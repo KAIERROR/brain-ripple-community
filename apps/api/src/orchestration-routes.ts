@@ -1122,6 +1122,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
     const file = await o.run(bridge.session, async (tx) => {
       const row = await claimed(tx, bridge, taskId);
       if (isFinal(row.status)) throw new ApiError('NOT_FOUND');
+      if (row.origin === 'staff_plan') throw new ApiError('NOT_FOUND');
       return dm.download(tx, bridge.session, param(c.req.param('attachmentId')), row);
     });
     return c.body(file.bytes, 200, file.headers);
