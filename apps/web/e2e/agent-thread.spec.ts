@@ -168,6 +168,12 @@ test('核准卡的保留草稿：工作暫停、內容留著，畫面說明可�
   await input.fill('[A3] 寄週報');
   await input.press('Enter');
   const card = page.getByRole('region', { name: '核准卡：對外寄出郵件（假資料）' });
+  await expect(card).toBeVisible(slow);
+  for (const [name, width] of [['wide', 1280], ['narrow', 390]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await card.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`approval-card-${name}.png`) });
+  }
   await card.getByRole('button', { name: '保留草稿' }).click({ timeout: 15_000 });
   await expect(page.getByRole('status', { name: '核准卡：對外寄出郵件（假資料）' })).toContainText('已保留草稿');
   await expect(thread(page).locator('.turn').last()).toContainText('已保留草稿：工作暫停，內容留著', slow);
