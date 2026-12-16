@@ -1911,11 +1911,17 @@ void test('with web search on, a channel task keeps its own knowledge limits (do
 
 const scopeQuestion = '極光演練安排在每月第幾週？';
 const scopeKinds = ['company', 'unit', 'shared'] as const;
-type ScopeKind = typeof scopeKinds[number];
+/** Two more in the company-wide space that answer a question of their own: a guest reads the public one only. */
+const guestKinds = ['open', 'internal'] as const;
+type ScopeKind = typeof scopeKinds[number] | typeof guestKinds[number];
+interface ScopeTopic { question: string; query: string; kinds: readonly ScopeKind[] }
+const scopeTopic: ScopeTopic = { question: scopeQuestion, query: '極光演練', kinds: scopeKinds };
+const guestTopic: ScopeTopic = { question: '琥珀盤點訂於季末前幾天？', query: '琥珀盤點', kinds: guestKinds };
 
 /**
  * Three internal documents that answer the same question: one in a company-wide space, one in a project of Alice and
- * Bob, and Alice's own one shared with Bob. Alice and Bob read all three; Carol reads only the first.
+ * Bob, and Alice's own one shared with Bob. Alice and Bob read all three; Carol reads only the first. Two more in the
+ * company-wide space, a public and an internal one, answer a second question.
  */
 async function makeScope() {
   const page = (title: string, marker: string, more: string, share = '') => '---\nclassification: 內部\n' + share + '---\n\n# ' + title
@@ -1924,6 +1930,8 @@ async function makeScope() {
     company: { path: '範圍公司/甲.md', title: '極光全員版', marker: 'AX7001' },
     unit: { path: '範圍單位/乙.md', title: '極光小組版', marker: 'BX7002' },
     shared: { path: '範圍個人/丙.md', title: '極光分享版', marker: 'CX7003' },
+    open: { path: '範圍公司/丁.md', title: '琥珀訪客版', marker: 'DX7004' },
+    internal: { path: '範圍公司/戊.md', title: '琥珀同仁版', marker: 'EX7005' },
   };
   for (const { path } of Object.values(pages)) mkdirSync(join(vault, path, '..'), { recursive: true });
   // The company-wide page links to the project's page, and both other pages link back to it.
@@ -1931,6 +1939,10 @@ async function makeScope() {
   writeFileSync(join(vault, pages.unit.path), page(pages.unit.title, pages.unit.marker, '另見 [[範圍公司/甲]]。'));
   writeFileSync(join(vault, pages.shared.path), page(pages.shared.title, pages.shared.marker, '另見 [[範圍公司/甲]]。',
     "share:\n  - 'user:" + people.bob.email + "'\n"));
+  for (const [kind, level] of [['open', '公開'], ['internal', '內部']] as const) {
+    writeFileSync(join(vault, pages[kind].path), '---\nclassification: ' + level + '\n---\n\n# ' + pages[kind].title
+      + '\n\n琥珀盤點訂於季末前五天，代號 ' + pages[kind].marker + '。\n');
+  }
   git(['add', '-A']);
   git(['commit', '-m', 'kb test: one question, three scopes']);
   assert.equal((await requestSync(sourceId)).status, 202);
@@ -1956,6 +1968,8 @@ async function makeScope() {
     company: { ...pages.company, id: await idOf(pages.company.path) },
     unit: { ...pages.unit, id: await idOf(pages.unit.path) },
     shared: { ...pages.shared, id: await idOf(pages.shared.path) },
+    open: { ...pages.open, id: await idOf(pages.open.path) },
+    internal: { ...pages.internal, id: await idOf(pages.internal.path) },
   };
   for (const [who, expected] of [['alice', [200, 200, 200]], ['bob', [200, 200, 200]], ['carol', [200, 404, 404]]] as const) {
     const statuses: number[] = [];
@@ -1979,15 +1993,16 @@ async function makeScope() {
 let scopeMade: ReturnType<typeof makeScope> | undefined;
 const scopeFixture = () => (scopeMade ??= makeScope());
 
-/** Which of the three documents a text gives away, by id, title or content. */
-async function shownIn(text: string) {
+/** Which of the documents a text gives away, by id, title or content. */
+async function shownIn(text: string, kinds: readonly ScopeKind[] = scopeKinds) {
   const { docs } = await scopeFixture();
-  return scopeKinds.filter((kind) => [docs[kind].id, docs[kind].title, docs[kind].marker].some((part) => text.includes(part)));
+  return kinds.filter((kind) => [docs[kind].id, docs[kind].title, docs[kind].marker].some((part) => text.includes(part)));
 }
 
-/** A channel of Alice and Bob; Carol is not in it. */
-async function scopeRoom(visibility: 'public' | 'private') {
-  const room = await call('alice', '/channels', { name: '極光頻道 ' + randomUUID().slice(0, 8), visibility, member_ids: [people.bob.id] });
+/** A channel of Alice, Bob and the given others; Carol is not in it. */
+async function scopeRoom(visibility: 'public' | 'private', others: Who[] = []) {
+  const room = await call('alice', '/channels', { name: '極光頻道 ' + randomUUID().slice(0, 8), visibility,
+    member_ids: [people.bob.id, ...others.map((who) => people[who].id)] });
   assert.equal(room.status, 201, JSON.stringify(room.json));
   return (room.json as { id: string }).id;
 }
@@ -1999,13 +2014,13 @@ const channelText = async (who: Who, channelId: string) => {
   return JSON.stringify(read.json);
 };
 
-/** Bob asks the same question at one of the three entrances and his Bridge claims the task. */
-async function askScope(entrance: { message: string } | { request: string } | 'dm') {
+/** Bob asks the topic's question at one of the three entrances and his Bridge claims the task. */
+async function askScope(entrance: { message: string } | { request: string } | 'dm', topic = scopeTopic) {
   const { agent, docs, workSourceId } = await scopeFixture();
   const bob = bridges.bob;
   assert.ok(bob);
   await bridgeCall(bob.token, '/heartbeat', { accounts: [{ engine: 'claude', account: 'personal', models: ['sonnet'] }], running_task_ids: [] });
-  const body = mention(agent) + ' ' + scopeQuestion;
+  const body = mention(agent) + ' ' + topic.question;
   let taskId: string | undefined;
   if (entrance !== 'dm' && 'message' in entrance) {
     const posted = await call('bob', '/channels/' + entrance.message + '/messages', { topic: '一般', body });
@@ -2015,7 +2030,7 @@ async function askScope(entrance: { message: string } | { request: string } | 'd
       .execute(admin)).rows[0]?.id;
   } else {
     const asked = entrance === 'dm'
-      ? await call('bob', '/agents/' + agent.id + '/direct-messages', { body: scopeQuestion, data_level: 'internal' })
+      ? await call('bob', '/agents/' + agent.id + '/direct-messages', { body: topic.question, data_level: 'internal' })
       : await call('bob', '/staff/requests', { body,
         context: { channel_id: entrance.request, topic: '一般', message_ids: [], source_ids: [workSourceId] } });
     assert.equal(asked.status, 201, JSON.stringify(asked.json));
@@ -2033,18 +2048,19 @@ async function askScope(entrance: { message: string } | { request: string } | 'd
   const live = async (route: string, input: object) => {
     const result = await bridgeCall(bob.token, path + route, input);
     assert.equal(result.status, 200, JSON.stringify(result.json));
-    return shownIn(JSON.stringify(result.json));
+    return shownIn(JSON.stringify(result.json), topic.kinds);
   };
   return {
+    id,
     webSearch: claimed.external_services?.web_search === true,
-    excerpts: await shownIn(textOf('kb:')),
-    attached: await shownIn(textOf('source:')),
+    excerpts: await shownIn(textOf('kb:'), topic.kinds),
+    attached: await shownIn(textOf('source:'), topic.kinds),
     list: () => live('/kb/list', {}),
-    search: () => live('/kb/search', { query: '極光演練' }),
+    search: () => live('/kb/search', { query: topic.query }),
     /** The documents a direct read opens. */
     opens: async () => {
       const open: ScopeKind[] = [];
-      for (const kind of scopeKinds) if ((await bridgeCall(bob.token, path + '/kb/docs/' + docs[kind].id, {})).status === 200) open.push(kind);
+      for (const kind of topic.kinds) if ((await bridgeCall(bob.token, path + '/kb/docs/' + docs[kind].id, {})).status === 200) open.push(kind);
       return open;
     },
     /** What the company-wide page gives away, its links and backlinks included. */
@@ -2056,7 +2072,7 @@ async function askScope(entrance: { message: string } | { request: string } | 'd
         { status: 'succeeded', text: cited, summary: cited, engine: 'claude', account: 'personal', model_used: 'sonnet' });
       assert.equal(done.status, 204, JSON.stringify(done.json));
       const row = await withSession(db, { tenantId, userId: people.bob.id }, (tx) => readTaskRow(tx, { tenantId, userId: people.bob.id }, id));
-      return shownIn((row?.result ?? '') + (row?.summary ?? ''));
+      return shownIn((row?.result ?? '') + (row?.summary ?? ''), topic.kinds);
     },
   };
 }
@@ -2104,6 +2120,40 @@ void test('a knowledge source attached to a request for a public channel gives c
   } finally {
     await setSwitch(false);
   }
+});
+
+void test('with a guest in a public channel, an answer uses only the company-wide documents the guest reads too', () => withRetrieval(async () => {
+  const { docs } = await scopeFixture();
+  for (const [who, expected] of [['bob', [200, 200]], ['dave', [200, 404]]] as const) {
+    const statuses: number[] = [];
+    for (const kind of guestKinds) statuses.push((await call(who, '/kb/docs/' + docs[kind].id)).status);
+    assert.deepEqual(statuses, expected, 'control: what ' + who + ' reads without an Agent');
+  }
+  // The same question without the guest first: every way out can show both documents.
+  for (const [others, expected] of [[[], guestKinds], [['dave'], ['open']]] as [Who[], readonly ScopeKind[]][]) {
+    const what = others.length > 0 ? 'with the guest: ' : 'control, without the guest: ';
+    const task = await askScope({ request: await scopeRoom('public', others) }, guestTopic);
+    assert.deepEqual(task.excerpts, expected, what + 'excerpts at claim');
+    assert.deepEqual(task.attached, expected, what + 'the attached source');
+    assert.deepEqual(await task.list(), expected, what + 'list');
+    assert.deepEqual(await task.search(), expected, what + 'search');
+    assert.deepEqual(await task.opens(), expected, what + 'open');
+    assert.deepEqual(await task.complete('盤點的答案'), expected, what + 'the source list at completion');
+  }
+}));
+
+void test('when the result channel is not found, no document is left to use', async () => {
+  const task = await askScope({ request: await scopeRoom('private') });
+  const session = { tenantId, userId: people.bob.id };
+  const audience = await withSession(db, session, async (tx) => {
+    const row = await readTaskRow(tx, session, task.id);
+    assert.ok(row);
+    assert.equal(await orchestrator.publicAudience(tx, session, row), null, 'control: the private channel it was asked in');
+    const context = { ...row.handoff.context, channel_id: 'chn_' + randomUUID() };
+    return orchestrator.publicAudience(tx, session, { ...row, handoff: { ...row.handoff, context } });
+  });
+  assert.equal(audience?.docs?.size, 0);
+  await task.complete('完成');
 });
 
 void test('the knowledge extractor keeps to the documents and the highest level of an audience', async () => {
