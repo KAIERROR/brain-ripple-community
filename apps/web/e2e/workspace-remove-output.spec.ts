@@ -144,7 +144,7 @@ test('已無法使用的 Agent：舊私訊的附檔也能複製移除連結；�
 
   // Nothing is reloaded or pressed on this page from here on.
   const removed = await postWaiting(alice, dmApiPaths.removeAttachment(file.id), { reason: 'personal_data' });
-  expect(removed.status()).toBe(201);
+  expect(removed.status()).toBe(200);
   await expect(files).toContainText('已由核心圈移除', { timeout: 15_000 });
   await expect(old).not.toContainText(name);
   await expect(files.getByRole('button')).toHaveCount(0);
