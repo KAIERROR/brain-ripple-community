@@ -529,7 +529,8 @@ export class Orchestrator {
     return { context: { ...thread, source_ids: [] }, note: null };
   }
 
-  async assembleContext(tx: DbTransaction, session: DbSession, context: Context, until?: Date, threadAgentId?: string) {
+  async assembleContext(tx: DbTransaction, session: DbSession, context: Context, until?: Date, threadAgentId?: string,
+    audience?: KbAudience | null) {
     const { context: kept } = await this.resolveContext(tx, session, context);
     const items: { ref: string; text: string }[] = [];
     interface Row {
@@ -573,7 +574,7 @@ export class Orchestrator {
       const rows = (await sql<{ id: string; kind: string; uri: string; title: string }>`select id, kind, uri, title from sources
         where tenant_id = ${session.tenantId} and id = any(${kept.source_ids}::text[])`.execute(tx)).rows;
       for (const row of rows) {
-        const extracted = await this.extractors?.extract(tx, session, row);
+        const extracted = await this.extractors?.extract(tx, session, row, audience);
         const text = extracted ? extracted.text : row.title + '\n' + row.kind + ' ' + row.uri;
         items.push({ ref: 'source:' + row.id, text: asData('source', row.id, text) });
       }
@@ -1378,6 +1379,21 @@ export class Orchestrator {
     return direct?.channel_id ?? task.handoff.context.channel_id ?? undefined;
   }
 
+  /** The given documents that sit in a space of the whole company, not of one person, channel or unit. */
+  private async companyDocs(tx: DbTransaction, session: DbSession, ids: Set<string>) {
+    // Only the knowledge role reads kb_spaces; its kb_docs policy still applies the signed-in user's access.
+    await sql`set local role brain_ripple_knowledge`.execute(tx);
+    const rows = (await sql<{ id: string }>`select d.id from kb_docs d
+      join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+      where d.tenant_id = ${session.tenantId} and d.id = any(${[...ids]}::text[]) and s.kind = 'tenant'`.execute(tx)).rows;
+    await sql`set local role none`.execute(tx);
+    return new Set(rows.map((row) => row.id));
+  }
+
+  /**
+   * The documents an answer may use, for every path that reads or names one. In a private channel: what all its
+   * members may read. In a public channel, which the whole company reads: also only company-wide documents.
+   */
   async kbAudience(tx: DbTransaction, session: DbSession, task: TaskRow): Promise<KbAudience | null> {
     const ceiling = await this.chainCeiling(tx, session, task.handoff.chain);
     const channelId = this.resultChannel(task);
@@ -1403,11 +1419,27 @@ export class Orchestrator {
         for (const ids of lists) docs = docs ? new Set(ids.filter((id) => docs?.has(id))) : new Set(ids);
         if (docs?.size === 0) break;
       }
+      if (docs?.size && channel.visibility !== 'private') docs = await this.companyDocs(tx, session, docs);
     }
     const audience = { docs: docs ?? new Set<string>(), maxLevel };
     if (this.audiences.size >= 500) this.audiences.clear();
     this.audiences.set(key, { at: Date.now(), audience });
     return audience;
+  }
+
+  /** kbAudience for a result the whole company can read; null in a private channel and where only the asker reads it. */
+  async publicAudience(tx: DbTransaction, session: DbSession, task: TaskRow): Promise<KbAudience | null> {
+    const channelId = this.resultChannel(task);
+    if (!channelId) return null;
+    const channel = (await sql<{ visibility: string }>`select visibility from channels
+      where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);
+    if (channel?.visibility === 'private') return null;
+    try {
+      return await this.kbAudience(tx, session, task);
+    } catch (error) {
+      if (!(error instanceof AuthzUnavailable)) throw error;
+      return { docs: new Set(), maxLevel: 'public' }; // fail closed, as in knowledgeContext
+    }
   }
 
   async knowledgeContext(tx: DbTransaction, session: DbSession, task: TaskRow, room: number) {
@@ -1642,7 +1674,8 @@ export class Orchestrator {
     const kept = status === 'succeeded';
     const cited = kept && task.kb_refs?.length ? citedNumbers(result.text + '\n' + result.summary) : new Set<number>();
     const sources = cited.size > 0 && this.knowledge
-      ? await this.knowledge.stillReadable(tx, session, (task.kb_refs ?? []).filter((ref) => cited.has(ref.n)))
+      ? await this.knowledge.stillReadable(tx, session, (task.kb_refs ?? []).filter((ref) => cited.has(ref.n)),
+        await this.publicAudience(tx, session, task))
       : [];
     const footer = citationFooter(sources);
     const text = withFooter(result.text, footer, 20000);
