@@ -55,10 +55,10 @@ test('移除連結：沒登入只看到登入頁；登出後表單馬上消失�
 test('頻道裡的 Agent 摘要含有被移除的成果：讀作「已由核心圈移除」，人自己打的同樣幾個字不改', async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
-  await page.goto('/?as=carol');
+  await page.goto('/?as=bob');
   await signInHere(page);
   const name = '移除成果 ' + Math.random().toString(36).slice(2, 8);
-  const created = await page.request.post('/api/channels', { data: { name, visibility: 'private' } });
+  const created = await postWaiting(page, '/api/channels', { name, visibility: 'private' });
   expect(created.status()).toBe(201);
   const channel = channelRecord.parse(await created.json()).id;
   const post = async (body: string) => {
