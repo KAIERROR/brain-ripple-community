@@ -236,6 +236,7 @@ export class KbVectors {
       part.forEach((chunk, index) => { known.set(chunk.sha256, vectorLiteral(vectors[index] ?? [])); });
     }
     try {
+      // Nothing makes a set-up folder wait again. A change that does must lock the folder's row here or delete its vectors.
       const written = await withKbSync(this.db, tenantId, async (tx) => {
         const now = (await sql<{ body: string; title: string }>`select d.body, d.title from kb_docs d
           join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id

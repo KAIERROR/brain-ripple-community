@@ -1,5 +1,6 @@
 # test: apps/api/test/kb-folder-setup-lock.integration.ts
 # expect-red: a waiting folder is there for nobody, by any way in; once set it opens as it was set
+# expect-red: a share name that matches nobody in a waiting folder is told to nobody, not even to the folder's owner
 diff --git a/apps/api/migrations/142-kb-awaiting-setup-lock.sql b/apps/api/migrations/142-kb-awaiting-setup-lock.sql
 index cb4a19a..98edfb5 100644
 --- a/apps/api/migrations/142-kb-awaiting-setup-lock.sql

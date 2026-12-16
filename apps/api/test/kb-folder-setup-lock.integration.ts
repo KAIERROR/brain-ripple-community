@@ -38,10 +38,11 @@ const people = {
 type Who = keyof typeof people;
 const everyone = Object.keys(people) as Who[];
 
+const kb = new KbService(db, sync, () => undefined);
 const app = createApp(db, (request) => {
   const userId = request.headers.get('cookie') ?? '';
   return Promise.resolve(Object.values(people).some((person) => person.id === userId) ? { tenantId, userId } : null);
-}, audit, { authzSync: sync, kb: new KbService(db, sync, () => undefined), bridgeTokenPepper: 'test-pepper-' + run,
+}, audit, { authzSync: sync, kb, bridgeTokenPepper: 'test-pepper-' + run,
   orchestrator: new Orchestrator(db, audit, new AgentAccess(sync), { log: () => undefined }) });
 
 async function call(who: Who, path: string, body?: object, method = body ? 'PUT' : 'GET') {
@@ -429,4 +430,77 @@ void test('a waiting folder takes no company copy, and none is made of its docum
   assert.equal((await share(locked.docId, open.spaceId)).status, 404);
   await assert.rejects(direct(locked.docId, open.spaceId), { code: 'P0002' });
   assert.deepEqual([await docsIn(open), await docsIn(locked)], before, 'no copy was made');
+});
+
+void test('a share name that matches nobody in a waiting folder is told to nobody, not even to the folder\'s owner', async () => {
+  const vault = 'kbs_kbshare_' + run;
+  const wrong = 'user:nobody-' + run + '@example.test';
+  // Two folders are set up and one waits although it has an owner; the sync itself makes the new one.
+  const company = '錯名公開-' + run, personal = '錯名筆記-' + run, personalWaiting = '錯名等設定的筆記-' + run, fresh = '錯名新的-' + run;
+  const folders = [company, personal, personalWaiting, fresh];
+  const path = (folder: string) => folder + '/錯名.md';
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
+      values (${vault}, ${tenantId}, 'FAKE shares', 'example/fake-shares', 'main', ${people.boss.id}, 60, ${people.boss.id})`.execute(tx);
+    for (const [folder, owner, waiting] of [[company, null, false], [personal, people.ming.id, false],
+      [personalWaiting, people.ming.id, true]] as const) {
+      await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+        values (${'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24)}, ${tenantId}, ${vault}, ${folder},
+          ${owner ? 'personal' : 'tenant'}, ${owner}, ${waiting})`.execute(tx);
+    }
+    await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status)
+      values (${'kbr_kbshare_' + run}, ${tenantId}, ${vault}, 'manual', 'queued')`.execute(tx);
+  });
+  // One sync, as the Bridge of the source's sync user sends it.
+  const bridge = 'brg_kbshare_' + run;
+  const commit = 'c'.repeat(40);
+  const job = await kb.claim(as('boss'), bridge);
+  assert.ok(job);
+  assert.equal(job.source_id, vault);
+  const content = "---\nclassification: 公開\nshare:\n  - '" + wrong + "'\n---\n\n# 錯名\n\n分享寫錯了。\n";
+  assert.equal(await kb.applyChanges(as('boss'), bridge, job.run_id, commit,
+    folders.map((folder) => ({ op: 'upsert' as const, path: path(folder), content }))), folders.length);
+  assert.equal(await kb.complete(as('boss'), bridge, job.run_id, 'succeeded', commit, null), true);
+
+  const synced = (await sql<{ path: string; waiting: boolean; names: string[] }>`select d.path, s.awaiting_setup as waiting,
+      d.unresolved_share as names from kb_docs d join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+    where d.tenant_id = ${tenantId} and d.source_id = ${vault}`.execute(admin)).rows;
+  for (const folder of folders) {
+    assert.deepEqual(synced.find((row) => row.path === path(folder)),
+      { path: path(folder), waiting: folder === personalWaiting || folder === fresh, names: [wrong] }, 'the sync found the wrong name');
+  }
+  const toldAbout = async (folder: string) => {
+    const owners = (await sql<{ owner_id: string }>`select owner_id from staff_messages where tenant_id = ${tenantId}
+      and strpos(body, ${path(folder)}) > 0`.execute(admin)).rows.map((row) => row.owner_id);
+    return everyone.filter((who) => owners.includes(people[who].id));
+  };
+  assert.deepEqual(await toldAbout(company), ['boss', 'alice'], 'control: the core tier hears about a folder that is set up');
+  assert.deepEqual(await toldAbout(personal), ['ming'], 'control: so does the owner of a personal folder');
+  assert.deepEqual(await toldAbout(fresh), [], 'a folder this sync brought');
+  assert.deepEqual(await toldAbout(personalWaiting), [], 'a waiting folder with an owner');
+});
+
+void test('the query that checks an upgrade counts the vectors of waiting folders, for a role that sees every row', async () => {
+  const locked = await folderWith('升級檢查-' + run);
+  const check = sql<{ sees_all_rows: boolean; vectors_in_waiting_folders: string }>`
+    SELECT (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user) AS sees_all_rows,
+      (SELECT count(*) FROM kb_chunks c
+         JOIN kb_docs d ON d.tenant_id = c.tenant_id AND d.id = c.doc_id
+         JOIN kb_spaces s ON s.tenant_id = d.tenant_id AND s.id = d.space_id
+         WHERE s.awaiting_setup) AS vectors_in_waiting_folders`;
+  // A role under row-level security counts none although there is one: the first column tells the two apart.
+  assert.deepEqual((await withKb(db, as('boss'), (tx) => check.execute(tx))).rows,
+    [{ sees_all_rows: false, vectors_in_waiting_folders: '0' }]);
+  const migration = readFileSync(new URL('../migrations/142-kb-awaiting-setup-lock.sql', import.meta.url), 'utf8');
+  const clear = /^DELETE FROM kb_chunks[\s\S]*?;$/m.exec(migration)?.[0];
+  assert.ok(clear, 'migration 142 removes the vectors of waiting folders');
+  await assert.rejects(admin.transaction().execute(async (tx) => {
+    // The folders of the other tests wait with a vector each.
+    await sql`delete from kb_chunks c using kb_docs d, kb_spaces s where d.tenant_id = c.tenant_id and d.id = c.doc_id
+      and s.tenant_id = d.tenant_id and s.id = d.space_id and s.awaiting_setup and d.id <> ${locked.docId}`.execute(tx);
+    assert.deepEqual((await check.execute(tx)).rows, [{ sees_all_rows: true, vectors_in_waiting_folders: '1' }]);
+    await sql.raw(clear).execute(tx);
+    assert.deepEqual((await check.execute(tx)).rows, [{ sees_all_rows: true, vectors_in_waiting_folders: '0' }]);
+    throw new Error('rolled back on purpose');
+  }), /rolled back on purpose/);
 });
