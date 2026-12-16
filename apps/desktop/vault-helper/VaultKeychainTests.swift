@@ -14,11 +14,10 @@ struct VaultKeychainTests {
     static func main() {
         let item = UUID()
         let group = "EXAMPLE.ai.belld.vault.tests"
-        let user = UUID()
-        let workspace = UUID()
-        let first = VaultKeychain(accessGroup: group, userID: user, workspaceID: workspace)
-        let otherUser = VaultKeychain(accessGroup: group, userID: UUID(), workspaceID: workspace)
-        let otherWorkspace = VaultKeychain(accessGroup: group, userID: user, workspaceID: UUID())
+        func owner(_ workspace: String, _ user: String) -> VaultOwner { VaultOwner(workspaceID: workspace, userID: user)! }
+        let first = VaultKeychain(accessGroup: group, owner: owner("tnt_a", "usr_1"))
+        let otherUser = VaultKeychain(accessGroup: group, owner: owner("tnt_a", "usr_2"))
+        let otherWorkspace = VaultKeychain(accessGroup: group, owner: owner("tnt_b", "usr_1"))
         let query = first.itemQuery(item)
 
         let service = kSecAttrService as String
@@ -31,7 +30,7 @@ struct VaultKeychainTests {
 
         let accessibility = first.writeAttributes(Data())[kSecAttrAccessible as String] as? String
         check(accessibility == kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String, "stores only on this unlocked device")
-        let unconfigured = VaultKeychain(accessGroup: "", userID: user, workspaceID: workspace)
+        let unconfigured = VaultKeychain(accessGroup: "", owner: first.owner)
         var calls: [String] = []
         var added: [String: Any] = [:]
         let fakeAdd: (CFDictionary) -> OSStatus = { query in

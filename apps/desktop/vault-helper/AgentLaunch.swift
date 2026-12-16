@@ -9,20 +9,23 @@ struct AgentLaunch {
     /// Google's own signature, whatever the version.
     static let signer = "anchor apple generic and identifier \"com.google.Chrome\" and certificate leaf[subject.OU] = \"EQHXZ8M8AV\""
     /// Inside the app's own folder, which the Agent's command sandbox may neither read nor write.
-    static var folder: URL {
+    static var root: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Brain Ripple/AgentBrowser", isDirectory: true)
     }
 
-    static func start() -> Result<AgentProcess, AgentRefusal> {
+    /// One folder for each person in each workspace: the next one never finds the sign-ins of the one before.
+    static func folder(_ owner: VaultOwner) -> URL { root.appendingPathComponent(owner.name, isDirectory: true) }
+
+    static func start(_ owner: VaultOwner) -> Result<AgentProcess, AgentRefusal> {
         // The signature first: a Chrome with a file missing hangs at the start and leaves a system window open.
         switch choose(apps, signer: signer) {
         case let .failure(refusal): return .failure(refusal)
-        case let .success(app): return run(app + "/" + program, folder: folder, signer: signer)
+        case let .success(app): return run(app + "/" + program, folder: folder(owner), signer: signer)
         }
     }
 
     static func run(_ program: String, folder: URL, signer: String) -> Result<AgentProcess, AgentRefusal> {
-        guard hasEnded(folder), prepare(folder) else { return .failure(.folderUnusable) }
+        guard own(folder.deletingLastPathComponent()), hasEnded(folder), prepare(folder) else { return .failure(.folderUnusable) }
         guard let child = AgentChild(program: program, arguments: arguments(folder: folder.path), folder: folder) else { return .failure(.chromeUnusable) }
         // Again, for what really runs: the file may have been changed since.
         guard isSigned(running: child.pid, by: signer) else { child.read({ _ in false }, ended: {}); child.close(); return .failure(.chromeUnusable) }

@@ -28,7 +28,7 @@ export function fakeApp(fake: Fake) {
       transformCallback: () => 0,
       invoke: (command: string, args: unknown) => {
         calls.push({ command, args });
-        if (command === 'desktop_protocol') return Promise.resolve(3);
+        if (command === 'desktop_protocol') return Promise.resolve(4);
         if (command === 'bridge_status') return Promise.resolve({ phase: fake.phase ?? 'not_paired', running: 0 });
         // Tauri rejects with the command's Err value, a plain string (bridge.rs, lib.rs).
         // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
