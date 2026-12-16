@@ -17,7 +17,7 @@ const table: TableDetail = {
 const people = [{ id: 'usr_a', name: '範例甲' }, { id: 'usr_b', name: '範例乙' }];
 const row = (cells: Record<string, Cell>, more: Partial<Row> = {}): Row =>
   ({ id: 'drw_1', cells, version: 1, created_by: 'usr_a', updated_by: 'usr_a', by_agent: false, created_at: stamp, updated_at: stamp, ...more });
-const on = { sort: nothing, settings: nothing, open: nothing, close: nothing, save: nothing, remove: nothing };
+const on = { sort: nothing, settings: nothing, open: nothing, close: nothing, typed: nothing, save: nothing, remove: nothing };
 const grid = (item: Row, write: boolean, drafts: Parameters<typeof TableGrid>[0]['drafts'] = []) =>
   renderToStaticMarkup(<TableGrid table={table} rows={[item]} write={write} people={people} drafts={drafts} busy={false} on={on} />);
 

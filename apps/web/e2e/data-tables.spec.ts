@@ -18,6 +18,7 @@ const phone = { width: 390, height: 844 };
 const unique = (name: string) => `${name} ${crypto.randomUUID().slice(0, 8)}`;
 const cell = (page: Page, row: number, column: string) => page.getByRole('button', { name: `編輯第 ${String(row)} 列${column}`, exact: true });
 const unsaved = (page: Page) => page.getByRole('region', { name: '還沒存到的修改' });
+const question = (page: Page) => page.getByRole('alertdialog', { name: '確認離開資料表' });
 
 async function signedIn(browser: Browser, who: string, viewport = { width: 1280, height: 800 }) {
   const context = await browser.newContext({ viewport });
@@ -244,4 +245,110 @@ test('a channel table: every member edits cells, only the channel owner sees lev
   await heidi.getByRole('button', { name: '資料表設定' }).click();
   await expect(heidi.getByLabel('資料等級')).toBeVisible();
   await expect(heidi.getByRole('button', { name: '封存資料表' })).toBeVisible();
+});
+
+/** Someone on a table of their own, with one row in it. */
+async function ownTable(browser: Browser, who: string, label: string, viewport?: typeof phone) {
+  const name = unique(label);
+  const page = await signedIn(browser, who, viewport);
+  const seeded = await seed(page, name, { scope: 'personal' });
+  await openTable(page, name);
+  return { page, name, seeded, rowPath: '**' + tableApiPaths.row(seeded.id, seeded.row.id) };
+}
+
+async function typeInCell(page: Page, text: string) {
+  await cell(page, 1, '客戶').click();
+  await page.getByRole('textbox', { name: '客戶' }).fill(text);
+}
+
+test('leaving with an unsaved edit asks first: staying keeps the text, leaving drops it', async ({ browser }, info) => {
+  test.setTimeout(60_000);
+  const { page, name, seeded, rowPath } = await ownTable(browser, 'gina', '離開前提醒', phone);
+  await page.route(rowPath, route => route.abort());
+  await typeInCell(page, '還沒存到的字');
+  await page.getByRole('textbox', { name: '客戶' }).press('Enter');
+  await expect(unsaved(page)).toContainText('還沒存到的字');
+
+  await category(page, '工作');
+  await expect(question(page)).toBeVisible();
+  // On a phone the open column would cover the question.
+  const column = page.locator('.second-column');
+  await expect(column).toBeHidden();
+  await expect(page).toHaveURL(/#\/tables$/);
+  await page.screenshot({ path: info.outputPath('tables-leave-390.png') });
+  await question(page).getByRole('button', { name: '留下' }).click();
+  await expect(question(page)).toHaveCount(0);
+  await expect(unsaved(page)).toContainText('還沒存到的字');
+  await expect(column).toBeHidden();
+
+  await category(page, '工作');
+  await expect(question(page)).toBeVisible();
+  await question(page).getByRole('button', { name: '有修改還沒存到，確定離開' }).click();
+  await expect(page).toHaveURL(/#\/work-items$/);
+  await expect(page.getByRole('heading', { level: 1, name })).toHaveCount(0);
+  await page.locator('.column-close').click();
+  await openTable(page, name);
+  await expect(cell(page, 1, '客戶')).toHaveText('範例客戶');
+  await expect(unsaved(page)).toHaveCount(0);
+  expect(await stored(page, seeded)).toBe('範例客戶');
+});
+
+test('with nothing unsaved another category opens at once', async ({ browser }) => {
+  const { page, seeded } = await ownTable(browser, 'ivan', '已經存好');
+  await typeInCell(page, '已存的字');
+  await page.getByRole('textbox', { name: '客戶' }).press('Enter');
+  await expect.poll(() => stored(page, seeded)).toBe('已存的字');
+  await expect(cell(page, 1, '客戶')).toHaveText('已存的字');
+  await category(page, '工作');
+  await expect(page).toHaveURL(/#\/work-items$/);
+  await expect(question(page)).toHaveCount(0);
+});
+
+test('Back while a cell is open asks first, and what was typed is still there', async ({ browser }) => {
+  const { page, rowPath } = await ownTable(browser, 'gina', '打到一半');
+  await page.route(rowPath, route => route.abort());
+  await typeInCell(page, '打到一半的字');
+  await page.goBack();
+  await expect(question(page)).toBeVisible();
+  await expect(page).toHaveURL(/#\/tables$/);
+  await question(page).getByRole('button', { name: '留下' }).click();
+  // The focus left the cell, so its save was tried, and that did not arrive.
+  await expect(unsaved(page)).toContainText('打到一半的字');
+});
+
+test('a half-filled new row asks first too', async ({ browser }) => {
+  const { page } = await ownTable(browser, 'ivan', '填到一半');
+  await page.getByRole('button', { name: /新增一列/ }).click();
+  const field = page.getByRole('form', { name: '新增一列' }).getByLabel('客戶');
+  await field.fill('填到一半的字');
+  await category(page, '工作');
+  await expect(question(page)).toBeVisible();
+  await question(page).getByRole('button', { name: '留下' }).click();
+  await expect(field).toHaveValue('填到一半的字');
+});
+
+test('a save still on its way holds the change of page until it has ended', async ({ browser }) => {
+  const { page, seeded, rowPath } = await ownTable(browser, 'gina', '還在存');
+  let release: () => void = () => undefined;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(rowPath, async route => { await held; await route.continue(); });
+  await typeInCell(page, '慢慢存的字');
+  await page.getByRole('textbox', { name: '客戶' }).press('Enter');
+  await category(page, '工作');
+  await expect(question(page)).toBeVisible();
+  release();
+  await expect(page).toHaveURL(/#\/work-items$/);
+  expect(await stored(page, seeded)).toBe('慢慢存的字');
+});
+
+test('deleting a row asks twice and says that it cannot be undone', async ({ browser }, info) => {
+  const { page, seeded } = await ownTable(browser, 'ivan', '刪除一列');
+  await page.getByRole('button', { name: '刪除第 1 列', exact: true }).click();
+  const confirm = page.getByRole('button', { name: '確定刪除第 1 列，不能復原', exact: true });
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toHaveText('確定刪除，不能復原');
+  await page.screenshot({ path: info.outputPath('tables-delete-row.png') });
+  await confirm.click();
+  await expect(page.getByText('還沒有資料列。')).toBeVisible();
+  expect(await stored(page, seeded)).toBeUndefined();
 });

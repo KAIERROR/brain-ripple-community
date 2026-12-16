@@ -66,6 +66,8 @@ interface GridActions {
   settings: (column: Column) => void;
   open: (cell: CellPlace) => void;
   close: (cell: CellPlace, byKey: boolean) => void;
+  /** Something was typed into the open cell. */
+  typed: () => void;
   save: (cell: CellPlace, value: Cell, version: number) => void;
   remove: (row: Row) => void;
 }
@@ -76,7 +78,7 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
   active?: CellPlace | undefined; focused?: CellPlace | undefined; drafts: readonly Draft[]; busy: boolean; on: GridActions;
 }) {
   const [removing, setRemoving] = useState<string>();
-  return <div className="data-table-scroll" tabIndex={0} role="region" aria-label={`${table.name}資料格`}>
+  return <div className="data-table-scroll" tabIndex={0} role="region" aria-label={`${table.name}資料格`} onChange={on.typed}>
     <table><caption className="sr-only">{table.name}</caption>
       <thead><tr>{table.columns.map(column => {
         const order = sort?.column_id === column.id ? sort.direction : undefined;
@@ -107,10 +109,11 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
               {position === 0 && agent && <small className="data-table-agent">{agent}</small>}
             </td>;
           })}
-          {write && <td><button type="button" disabled={busy} aria-label={`${removing === row.id ? '確定刪除' : '刪除'}第 ${at} 列`} onClick={() => {
+          {write && <td><button type="button" disabled={busy} onClick={() => {
             setRemoving(removing === row.id ? undefined : row.id);
             if (removing === row.id) on.remove(row);
-          }}>{removing === row.id ? '確定刪除' : '刪除'}</button></td>}
+          }} aria-label={removing === row.id ? `確定刪除第 ${at} 列，不能復原` : `刪除第 ${at} 列`}>
+            {removing === row.id ? '確定刪除，不能復原' : '刪除'}</button></td>}
         </tr>;
       })}</tbody>
     </table>
@@ -140,10 +143,21 @@ export function UnsavedEdits({ drafts, columns, people, onRetry, onDrop }: {
   </section>;
 }
 
+/** How a table page with unsaved text holds a change to another page (app.tsx). */
+export interface Leave {
+  /** Another page was asked for, and waits. */
+  asked: boolean;
+  hold: (unsaved: boolean) => void;
+  stay: () => void;
+  go: () => void;
+}
+const leaveText = '有修改還沒存到，確定離開';
+
 interface RowView { filters: RowFilter[]; sort?: Sort; cursors: string[] }
 
-function TableView({ api, id, viewer, channels, people, onBack }: {
-  api: DataTablesApi; id: string; viewer: Viewer; channels: readonly TableChannel[]; people: readonly Named[]; onBack: () => void;
+function TableView({ api, id, viewer, channels, people, leave, onBack }: {
+  api: DataTablesApi; id: string; viewer: Viewer; channels: readonly TableChannel[]; people: readonly Named[]; leave: Leave;
+  onBack: () => void;
 }) {
   const [table, setTable] = useState<TableDetail>();
   const [page, setPage] = useState<RowsPage>();
@@ -154,6 +168,8 @@ function TableView({ api, id, viewer, channels, people, onBack }: {
   const [focused, setFocused] = useState<CellPlace>();
   const [panel, setPanel] = useState<'row' | 'column' | 'settings' | Column>();
   const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [typedCell, setTypedCell] = useState(false);
+  const [typedForm, setTypedForm] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [save] = useState(() => cellSaver(api, id));
   const { busy, message, setMessage, run } = useAction();
@@ -177,6 +193,15 @@ function TableView({ api, id, viewer, channels, people, onBack }: {
     return () => { current = false; };
   }, [api, id, rowView, reloads]);
 
+  const pending = drafts.length > 0 || (table !== undefined && (typedCell || typedForm));
+  const { asked, hold, go } = leave;
+  useEffect(() => {
+    hold(pending);
+    return () => { hold(false); };
+  }, [hold, pending]);
+  // The last save ended while the question was open: nothing is left to ask about.
+  useEffect(() => { if (asked && !pending) go(); }, [asked, pending, go]);
+
   const showRow = (row: Row) => {
     setPage(current => current && { ...current, items: newestRows(current.items, [row]) });
   };
@@ -197,15 +222,26 @@ function TableView({ api, id, viewer, channels, people, onBack }: {
   const unsaved = <UnsavedEdits drafts={drafts} columns={table?.columns ?? []} people={people}
     onRetry={draft => { saveCell({ row: draft.row, column: draft.column }, draft.value, draft.version); }}
     onDrop={draft => { setDrafts(current => current.filter(item => item !== draft)); }} />;
-  const back = <button type="button" onClick={() => { if (drafts.length && !leaving) setLeaving(true); else onBack(); }}>
-    {drafts.length && leaving ? '有修改還沒存到，確定離開' : '← 所有資料表'}</button>;
+  const back = <>
+    {asked && <div className="confirm" role="alertdialog" aria-label="確認離開資料表">
+      <button type="button" className="danger" onClick={go}>{leaveText}</button>
+      <button type="button" autoFocus onClick={leave.stay}>留下</button>
+    </div>}
+    <button type="button" onClick={() => { if (pending && !leaving) setLeaving(true); else onBack(); }}>
+      {pending && leaving ? leaveText : '← 所有資料表'}</button>
+  </>;
   if (!table || !page) {
     return <section className="content data-tables">{back}{problem ? <Notice text={problem} /> : <p>載入中…</p>}{unsaved}</section>;
   }
   const access = accessOf(table, viewer, channels);
   const reload = () => { setReloads(count => count + 1); };
   const show = (next: Partial<RowView>) => { setFocused(undefined); setRowView(current => ({ ...current, cursors: [], ...next })); };
-  const openPanel = (next: typeof panel) => { setMessage(''); setPanel(next); };
+  const openPanel = (next: typeof panel) => {
+    if (next !== panel) setTypedForm(false);
+    setMessage('');
+    setPanel(next);
+  };
+  const typedInForm = () => { setTypedForm(true); setLeaving(false); };
   const closePanel = () => { openPanel(undefined); };
 
   const forgetColumn = (columnId: string) => {
@@ -261,18 +297,20 @@ function TableView({ api, id, viewer, channels, people, onBack }: {
     </div>
     <Notice text={problem} />
     {!panel && <Notice text={message} />}
-    {access.write && panel === 'settings' && <TableSettings table={table} viewer={viewer} manage={access.manage} busy={busy} message={message}
-      onCancel={closePanel} onSave={next => {
-        run(async () => {
-          await api.update(id, next);
-          if (next.archived) { onBack(); return; }
-          closePanel();
-          reload();
-        });
-      }} />}
-    {access.write && (panel === 'column' || typeof panel === 'object') && <ColumnForm key={typeof panel === 'object' ? panel.id : 'new'}
-      {...(typeof panel === 'object' && { column: panel })} busy={busy} message={message} onSave={saveColumn} onCancel={closePanel}
-      onRemove={access.manage && typeof panel === 'object' ? () => { removeColumn(panel); } : undefined} />}
+    <div onChange={typedInForm}>
+      {access.write && panel === 'settings' && <TableSettings table={table} viewer={viewer} manage={access.manage} busy={busy} message={message}
+        onCancel={closePanel} onSave={next => {
+          run(async () => {
+            await api.update(id, next);
+            if (next.archived) { onBack(); return; }
+            closePanel();
+            reload();
+          });
+        }} />}
+      {access.write && (panel === 'column' || typeof panel === 'object') && <ColumnForm key={typeof panel === 'object' ? panel.id : 'new'}
+        {...(typeof panel === 'object' && { column: panel })} busy={busy} message={message} onSave={saveColumn} onCancel={closePanel}
+        onRemove={access.manage && typeof panel === 'object' ? () => { removeColumn(panel); } : undefined} />}
+    </div>
     {unsaved}
     {table.columns.length === 0 ? <p>{access.write ? '這張表還沒有欄位，先新增一個。' : '這張表還沒有欄位。'}</p>
       : <TableGrid table={table} rows={page.items} write={access.write} people={people} sort={rowView.sort}
@@ -283,8 +321,10 @@ function TableView({ api, id, viewer, channels, people, onBack }: {
           },
           settings: openPanel,
           open: cell => { setFocused(undefined); setActive(cell); },
+          typed: () => { setTypedCell(true); setLeaving(false); },
           // Another cell may be open already: leaving this one by a click must not close that one.
           close: (cell, byKey) => {
+            setTypedCell(false);
             setActive(current => current && sameCell(current, cell) ? undefined : current);
             if (byKey) setFocused(cell);
           },
@@ -292,14 +332,16 @@ function TableView({ api, id, viewer, channels, people, onBack }: {
           remove: removeRow,
         }} />}
     {table.columns.length > 0 && page.items.length === 0 && <p>{rowView.filters.length ? '沒有符合篩選的資料列。' : '還沒有資料列。'}</p>}
-    {access.write && panel === 'row' && <RowForm columns={table.columns} people={people} busy={busy} message={message}
-      onCancel={closePanel} onSave={cells => {
-        run(async () => {
-          await api.addRow(id, cells);
-          closePanel();
-          reload();
-        });
-      }} />}
+    <div onChange={typedInForm}>
+      {access.write && panel === 'row' && <RowForm columns={table.columns} people={people} busy={busy} message={message}
+        onCancel={closePanel} onSave={cells => {
+          run(async () => {
+            await api.addRow(id, cells);
+            closePanel();
+            reload();
+          });
+        }} />}
+    </div>
     <div className="data-table-actions">
       {access.write && table.columns.length > 0 && panel !== 'row'
         && <button type="button" onClick={() => { openPanel('row'); }}>＋ 新增一列</button>}
@@ -329,8 +371,9 @@ function grouped(tables: readonly TableSummary[], channels: readonly Named[]) {
   return [...groups];
 }
 
-export function DataTablesPage({ api, viewer, channels, members }: {
+export function DataTablesPage({ api, viewer, channels, members, leave }: {
   api: DataTablesApi; viewer: Viewer & { name: string }; channels: readonly TableChannel[]; members: readonly Named[];
+  leave: Leave;
 }) {
   const [tables, setTables] = useState<TableSummary[]>();
   const [problem, setProblem] = useState('');
@@ -342,8 +385,8 @@ export function DataTablesPage({ api, viewer, channels, members }: {
 
   const people = members.some(member => member.id === viewer.userId) ? members : [{ id: viewer.userId, name: viewer.name }, ...members];
   if (selected) {
-    return <TableView key={selected} api={api} id={selected} viewer={viewer} channels={channels} people={people}
-      onBack={() => { setSelected(undefined); void load(); }} />;
+    return <TableView key={selected} api={api} id={selected} viewer={viewer} channels={channels} people={people} leave={leave}
+      onBack={() => { setSelected(undefined); leave.stay(); void load(); }} />;
   }
   return <section className="content data-tables">
     <div className="data-table-heading"><div><h1>資料表</h1><p>你和 Agent 一起用的表格。只列出你看得到的。</p></div>

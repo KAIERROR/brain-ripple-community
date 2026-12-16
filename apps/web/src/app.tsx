@@ -112,20 +112,41 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
 
 function useHashRoute() {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
+  // Only the page of one shared table sets `unsaved`. While it is set, a change to another page waits for the person.
+  const unsaved = useRef(false);
+  const [waiting, setWaiting] = useState<Route>();
+  const wait = useCallback((next: Route) => {
+    if (!unsaved.current || next.view === 'tables') return false;
+    setWaiting(next);
+    return true;
+  }, []);
   useEffect(() => {
-    const update = () => { setRoute(parseRoute(window.location.hash)); };
+    const update = () => {
+      const next = parseRoute(window.location.hash);
+      // Back, or a link: the address has changed already, so it returns to the page that still shows.
+      if (wait(next)) window.history.replaceState(null, '', routeHash({ view: 'tables' }));
+      else setRoute(next);
+    };
     window.addEventListener('hashchange', update);
     return () => { window.removeEventListener('hashchange', update); };
-  }, []);
+  }, [wait]);
   const navigate = useCallback((next: Route, replace = false) => {
+    if (wait(next)) return;
     const hash = routeHash(next);
     if (window.location.hash !== hash) {
       if (replace) window.location.replace(hash);
       else window.location.hash = hash;
     }
     setRoute(next);
-  }, []);
-  return [route, navigate] as const;
+  }, [wait]);
+  const hold = useCallback((value: boolean) => { unsaved.current = value; }, []);
+  const stay = useCallback(() => { setWaiting(undefined); }, []);
+  const go = useCallback(() => {
+    unsaved.current = false;
+    setWaiting(undefined);
+    if (waiting) navigate(waiting);
+  }, [waiting, navigate]);
+  return [route, navigate, { asked: waiting !== undefined, hold, stay, go }] as const;
 }
 
 function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, tablesApi, onUnauthorized, onSignedOut, signOut }: {
@@ -147,7 +168,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   onSignedOut: AuthSession['onSignedOut'];
   signOut: AuthSession['signOut'];
 }) {
-  const [route, navigate] = useHashRoute();
+  const [route, navigate, leave] = useHashRoute();
   const [api_] = useState(() => api);
   const [agentsApi_] = useState(() => agentsApi);
   const chat = useChat(api_, user.id, onUnauthorized);
@@ -275,7 +296,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     main = <KnowledgeDoc key={route.id} api={kbApi} id={route.id} {...(route.anchor && { anchor: route.anchor })} onOpen={navigate} />;
   } else if (route.view === 'tables') {
     main = <DataTablesPage api={tables} viewer={{ userId: user.id, name: user.name, tier: agents.tier }}
-      channels={chat.channels.filter(channel => channel.my_role)} members={chat.members} />;
+      channels={chat.channels.filter(channel => channel.my_role)} members={chat.members}
+      leave={{ ...leave, stay: () => { leave.stay(); setColumnOpen(false); } }} />;
   } else if (route.view === 'members') {
     main = <MembersPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
       channels={chat.channels} onSettings={setTierSettings} onStale={refreshAgents} />;
@@ -316,7 +338,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   return (
     <S5aContext value={s5aContext}>
       <div className="workspace">
-        <nav aria-label="工作區" className={'nav-shell' + (columnOpen ? ' column-open' : '')}
+        {/* On a phone the column covers the page, and with it the question whether to leave. */}
+        <nav aria-label="工作區" className={'nav-shell' + (columnOpen && !leave.asked ? ' column-open' : '')}
           onKeyDown={event => { if (event.key === 'Escape') { setColumnOpen(false); setMoreOpen(false); } }}>
           <Rail pins={pins} section={section} moreOpen={moreOpen} counts={{ agents: waitingOnMe, chat: chatCount }}
             running={running} quotaOut={quotaOut} userName={user.name} signingOut={signingOut}
