@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent } from 'react';
+import type { LiHTMLAttributes, MouseEvent, ReactNode } from 'react';
 import { dmFilesExpiredLabel, dmPeerLeftMessage, extractMentions, limits, messageRemovedLabel } from '@brain-ripple/contracts/chat';
 import type { DmFile, DmFileUpload, DmMessage, Member, Message, MessageRemoval, MessageRemovalReason } from '@brain-ripple/contracts/chat';
 
@@ -30,6 +30,8 @@ import type { ChatState } from './use-chat.ts';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
+import { AgentMessageMeta, AgentMessageText, agentFields, autoSpeakNotice, autoSpeakOn, isAgentMessage } from './agent-messages.tsx';
+import type { AgentMessageFields } from './agent-messages.tsx';
 import { ChannelThreadNotice } from './personal-ai-notice.tsx';
 import { deletedLabel, dmChangeLimit, dmDeleteQuestion, dmTooManyFiles, fileProblem, fileSize, isDeleted, isImage, rejectionText } from './dm-changes.ts';
 import { dmPersonMaxFiles } from '@brain-ripple/contracts/chat';
@@ -45,6 +47,8 @@ export interface Line {
   mentions: string[];
   kind?: 'user' | 'agent_summary' | 'agent_message';
   via_agent_id?: string | null;
+  // An Agent speaking in the channel on its own (Agent to Agent); only the server's stamped fields.
+  agent?: AgentMessageFields | undefined;
   deleted_at?: string | null | undefined;
   deleted_by?: 'author' | 'admin' | null | undefined;
   files?: DmFile[] | undefined;
@@ -56,7 +60,39 @@ export function summaryActor(line: Pick<Line, 'origin'>) {
   return line.origin === 'direct' ? ' 直接交辦' : ' 的幕僚';
 }
 
-function fromChannel(message: Message): Line {
+/** A line an Agent posted on its own; the conversation shows it with AgentLine, never as a person's line. */
+export function isAgentLine(line: Line): line is Line & { agent: AgentMessageFields } {
+  return line.kind === 'agent_message' && line.agent !== undefined;
+}
+
+/** An Agent's line: whose Agent, its tags, and its text (a locked reply shows only the fixed sentence). */
+export function AgentLine({ line, focused, ownerName, agentName, me, onReplyTo, menu, panel, pick }: {
+  line: Line & { agent: AgentMessageFields }; focused: boolean; ownerName: string; agentName: string; me: string;
+  onReplyTo: (messageId: string) => void; menu?: ReactNode; panel?: ReactNode;
+  pick?: { className: string; row: Pick<LiHTMLAttributes<HTMLLIElement>, 'onClick'>; box: ReactNode } | undefined;
+}) {
+  return (
+    <li className={'message agent-message' + (line.agent.locked ? ' locked' : '') + (focused ? ' focused' : '') + (pick?.className ?? '')}
+      {...pick?.row} data-id={line.id} aria-current={focused ? 'true' : undefined}>
+      <div className="meta">
+        {pick?.box}
+        <AgentMessageMeta fields={line.agent} ownerName={ownerName} agentName={agentName} onReplyTo={onReplyTo} />
+        <time dateTime={line.created_at}>{timeFormat.format(new Date(line.created_at))}</time>
+        {menu}
+      </div>
+      {panel}
+      {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p>
+        : <AgentMessageText fields={line.agent} body={line.body} me={me} />}
+    </li>
+  );
+}
+
+export function fromChannel(message: Message): Line {
+  if (isAgentMessage(message)) {
+    const { id, topic, body, author_id, mentions, created_at, edited_at, deleted_at, deleted_by } = message;
+    return { id, topic, body, author_id, mentions, created_at, edited_at, deleted_at, deleted_by, kind: 'agent_message',
+      via_agent_id: null, agent: agentFields(message) };
+  }
   return { ...message, topic: message.topic };
 }
 function fromDm(message: DmMessage): Line {
@@ -128,6 +164,8 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const [olderLoading, setOlderLoading] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [focusMissing, setFocusMissing] = useState(false);
+  // 「回覆 → 原訊息」 pointed at a message that is not loaded (or was removed).
+  const [replyMissing, setReplyMissing] = useState(false);
   // Undefined until the server's list has been read once.
   const [listed, setListed] = useState<Topic[]>();
   const topics = listed ?? noTopics;
@@ -612,6 +650,13 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
     peerKnown ? members : freshMembers?.peer === peer ? freshMembers.list : [], dmRow));
   const composerTopic = topic ?? lines.at(-1)?.topic ?? topics[0]?.topic ?? defaultTopic;
 
+  // 「回覆 → 原訊息」 scrolls to the message it answers when it is on screen.
+  const showReplied = (messageId: string) => {
+    const target = list.current?.querySelector(`[data-id="${CSS.escape(messageId)}"]`);
+    setReplyMissing(!target);
+    target?.scrollIntoView({ block: 'center' });
+  };
+
   const tombstone = (messageId: string) => {
     setLines(current => current.map(item => item.id === messageId ? removedByAdmin(item) : item));
     setRemovals(current => current.filter(item => item.message_id !== messageId));
@@ -693,9 +738,12 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       .then(answer => { stopPicking(); setPromoted(answer); }, (problem: unknown) => { setPromoteError(failureText(problem)); })
       .finally(() => { setPromoteBusy(false); });
   };
+  const agentNameOf = (line: Line & { agent: AgentMessageFields }) => line.agent.agent_name ?? agentNames?.get(line.agent.agent_id) ?? 'Agent';
+  /** Who a line's controls name: an Agent's own line is that Agent's, not its owner's. */
+  const speaker = (line: Line) => isAgentLine(line) ? agentNameOf(line) : name(line.author_id);
   /** In a row while ticking: the checkbox; the whole row ticks too (a phone), except on a link or a button. */
   const pickBox = (line: Line) => ticked && !promoting && pickable(line) && (
-    <input type="checkbox" className="pick" aria-label={'選取：' + name(line.author_id) + ' 的訊息'} checked={ticked.has(line.id)}
+    <input type="checkbox" className="pick" aria-label={'選取：' + speaker(line) + ' 的訊息'} checked={ticked.has(line.id)}
       disabled={!ticked.has(line.id) && pickedIds.length >= promotionMaxMessages}
       onChange={() => { setPicked(togglePick(new Set(pickedIds), line.id)); }} />
   );
@@ -707,7 +755,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   } : {};
   const pickClass = (line: Line) => !ticked || !pickable(line) ? '' : ticked.has(line.id) ? ' picking picked' : ' picking';
   const menuFor = (line: Line, more: readonly MessageAction[]) => ticked ? null
-    : <MessageMenu author={name(line.author_id)} actions={[
+    : <MessageMenu author={speaker(line)} actions={[
       ...(source && pickable(line) ? [{ label: promoteLabel(source), onPick: () => { startPicking(line.id); } }] : []), ...more]} />;
   const removalControls = (line: Line) => {
     if (!removal || kind !== 'channel' || line.deleted_by) return { menu: menuFor(line, []), panel: null };
@@ -729,6 +777,9 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
         {closed && <span className="archived-badge">已封存</span>}
         {headerExtra}
         {left && <span className="left-badge">已離開</span>}
+        {kind === 'channel' && autoSpeakOn(chat.channels.find(item => item.id === id)) && (
+          <span className="auto-speak" role="note">{autoSpeakNotice}</span>
+        )}
         {chat.status !== 'open' && <span className="connection" role="status">
           {chat.status === 'connecting' ? '連線中…' : '連線中斷，正在重新連線…'}
         </span>}
@@ -736,6 +787,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       {[...new Set([error, topicsProblem])].filter(text => text && text !== rereadProblem).map(text => <p key={text} className="error" role="alert">{text}</p>)}
       {rereadProblem && <p className="error reread-failed" role="alert">{rereadProblem}{maybeStale}
         <button type="button" onClick={() => { setError(''); setTopicsProblem(''); clearReread(); setLoading(true); setReloads(count => count + 1); }}>重新載入</button></p>}
+      {replyMissing && <p className="muted" role="status">原訊息不在目前載入的範圍：可能已移除，或要往上捲動載入更早的訊息。</p>}
       {focusMissing && <p className="muted" role="status">找不到這則訊息：可能已刪除，或太早而沒有自動載入，請往上捲動載入更早的訊息。</p>}
       <div className="conversation-body">
         {kind === 'channel' && (
@@ -774,7 +826,12 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                 index === dividerIndex && <li key="divider" className="unread-divider" role="separator">以下是新訊息</li>,
                 showTopic && <li key={`topic-${line.id}`} className="topic-mark">
                   <button onClick={() => { onTopic(line.topic ?? undefined); }}>{line.topic}</button></li>,
-                line.kind === 'agent_summary' ? (
+                isAgentLine(line) ? (
+                  <AgentLine key={line.id} line={line} focused={line.id === focus} ownerName={name(line.agent.agent_owner_id)}
+                    agentName={agentNameOf(line)} me={me}
+                    onReplyTo={showReplied} menu={controls.menu} panel={controls.panel}
+                    pick={{ className: pickClass(line), row: pickRow(line), box: pickBox(line) }} />
+                ) : line.kind === 'agent_summary' ? (
                   <li key={line.id} className={'message agent-summary' + (line.id === focus ? ' focused' : '') + pickClass(line)} data-id={line.id}
                     {...pickRow(line)}
                     aria-current={line.id === focus ? 'true' : undefined}>

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
-import { dmDeletedLabels, messageRemovedLabel, messageRemovedStoredLabel } from '@brain-ripple/contracts/chat';
+import { dmDeletedLabels, messageRecord, messageRemovedLabel, messageRemovedStoredLabel } from '@brain-ripple/contracts/chat';
 import type { MessageRemoval } from '@brain-ripple/contracts/chat';
 
 import { ApiFailure, RateLimited } from './api.ts';
@@ -133,4 +133,29 @@ test('the tombstone and the removal screens say 核心圈, never 管理員', () 
     onRemoveSummaries={() => Promise.resolve(none)} onClose={nothing} />);
   expect(result).toContain('所有人現在只看到「已由核心圈移除」');
   for (const html of [form, result]) expect(html).not.toContain('管理員');
+});
+
+test('an Agent message removed by 核心圈 shows only the tombstone: not its text, not the locked sentence', async () => {
+  const { AgentLine, fromChannel, isAgentLine } = await import('./conversation.tsx');
+  const line = (extra: Record<string, unknown>) => {
+    const row = fromChannel(messageRecord.parse({
+      id: 'msg_9', channel_id: 'chn_1', topic: 't', body: '原文：報價 NT$1（假）', author_id: 'usr_bob', mentions: [],
+      created_at: at, edited_at: null, kind: 'agent_message', agent_id: 'agt_fake', agent_owner_id: 'usr_bob',
+      agent_kind: 'personal', agent_name: '小研', depth: 1, ...extra,
+    }));
+    if (!isAgentLine(row)) throw new Error('not an Agent line');
+    return row;
+  };
+  const shown = (row: ReturnType<typeof line>) => renderToStaticMarkup(<AgentLine line={row} focused={false} ownerName="Bob"
+    agentName="小研" me="usr_alice" onReplyTo={nothing} />);
+  expect(shown(line({}))).toContain('NT$1');
+  const gone = { deleted_at: at, deleted_by: 'admin' as const };
+  for (const locked of [undefined, 'money']) {
+    for (const row of [line({ ...gone, body: '', locked }), { ...line({ locked }), ...gone }]) {
+      const removed = shown(row);
+      expect(removed).toContain(`<p class="removed">${messageRemovedLabel}</p>`);
+      expect(removed).not.toContain('NT$1');
+      expect(removed).not.toContain('我不能自動回');
+    }
+  }
 });
