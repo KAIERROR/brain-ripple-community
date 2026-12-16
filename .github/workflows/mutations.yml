@@ -69,7 +69,7 @@ jobs:
       E2E_DATABASE: 127.0.0.1:15433/mutation_run
     services:
       postgres:
-        image: pgvector/pgvector:pg17
+        image: mirror.gcr.io/pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
         env:
           POSTGRES_DB: brain_ripple
           POSTGRES_USER: brain_ripple

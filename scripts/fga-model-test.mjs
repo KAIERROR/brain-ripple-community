@@ -6,8 +6,9 @@ import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// From Google's public mirror of Docker Hub, which can refuse GitHub's runners. The digest pins the content.
 export const FGA_CLI_IMAGE =
-  'openfga/cli:v0.9.0@sha256:7a7f9fb0a27a788a0fa7907eb5fc751c3134ca0776245578308e011606b61091';
+  'mirror.gcr.io/openfga/cli:v0.9.0@sha256:7a7f9fb0a27a788a0fa7907eb5fc751c3134ca0776245578308e011606b61091';
 // Search order: earlier directories win when two files share a name.
 export const TEST_DIRS = ['authz'];
 export const D1_PREFIX = 'd1-agent-tiers';
