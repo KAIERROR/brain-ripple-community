@@ -312,7 +312,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
       const levelNow = sql`(select t.data_level from data_tables t
         where t.tenant_id = ${session.tenantId} and t.id = ${id} and not t.archived) as level_now`;
       const counted = (await sql<{ total: string; level_now: string | null }>`select count(*) as total, ${levelNow}
-        from data_table_rows where ${condition}`.execute(tx)).rows[0];
+        from data_table_rows where ${condition}`.execute(tx)).rows.at(0);
       const rows = (await sql<Record<string, unknown>>`select ${rowFields}, ${levelNow} from data_table_rows where ${condition}
         order by ${order} limit ${input.limit + 1} offset ${offset}`.execute(tx)).rows;
       const more = rows.length > input.limit;

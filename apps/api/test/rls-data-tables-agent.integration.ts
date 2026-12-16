@@ -293,13 +293,14 @@ const columnsLock = sql`lock table data_table_columns in access exclusive mode`;
 const setLevel = (t: Tenant, id: string, level: string) =>
   sql`update data_tables set data_level = ${level} where tenant_id = ${t.tenantId} and id = ${id}`;
 
+interface Answer { status: number; text: string; json: unknown }
 /** A transaction as Ann. `waiting` returns once another connection waits for a lock that this one holds. */
-const asAnn = <T>(t: Tenant, work: (tx: DbTransaction, waiting: () => Promise<unknown>, pid: number) => Promise<T>) =>
+const asAnn = (t: Tenant, work: (tx: DbTransaction, waiting: () => Promise<unknown>, pid: number) => Promise<void>): Promise<void> =>
   world.admin.transaction().execute(async (tx) => {
     const pid = (await sql<{ pid: number }>`select pg_backend_pid() as pid, set_config('app.tenant_id', ${t.tenantId}, true),
       set_config('app.user_id', ${t.ids.ann}, true)`.execute(tx)).rows[0]?.pid;
     assert.ok(pid);
-    return work(tx, () => t.until(() => blockedBy(pid), 'a request that waits'), pid);
+    await work(tx, () => t.until(() => blockedBy(pid), 'a request that waits'), pid);
   });
 const blockedBy = async (pid: number) => Number((await sql<{ n: string }>`select count(*) as n from pg_stat_activity
   where ${pid}::int = any(pg_blocking_pids(pid))`.execute(world.admin)).rows[0]?.n) > 0;
@@ -321,15 +322,16 @@ void test('a table raised while it is queried: the task is raised to the level i
   const { t, task } = await setup();
   const { id, tool, raises } = await task('A1');
   const table = await changedTable(t, 'FAKE 查詢時調高');
-  const { asked } = await asAnn(t, async (tx, waiting) => {
+  const asked: Promise<Answer>[] = [];
+  await asAnn(t, async (tx, waiting) => {
     // The query has read the level and waits for the columns, before it reads a row.
     await columnsLock.execute(tx);
-    const asked = tool('/' + table.id + '/query');
+    asked.push(tool('/' + table.id + '/query'));
     await waiting();
     await setLevel(t, table.id, 'confidential').execute(tx);
-    return { asked };
   });
-  const answer = await asked;
+  const [answer] = await Promise.all(asked);
+  assert.ok(answer);
   assert.equal(answer.status, 200, answer.text);
   assert.deepEqual(tableRowsPage.parse(answer.json).items.map((item) => item.id), [table.row.id]);
   assert.equal((await t.taskRow(id)).data_level, 'confidential', 'the rows were read at confidential, so the task is there too');
@@ -342,14 +344,15 @@ void test('a table made secret while a run that may hold web search queries it: 
   const { id, tool, raises } = await task('A1', await t.company('ann', { position: 'core', confirmer: 'bea' }));
   const table = await changedTable(t, 'FAKE 查詢時改絕密');
   assert.equal((await tool('/' + table.id + '/query')).status, 200, 'control, this run reads the table while it is internal');
-  const { asked } = await asAnn(t, async (tx, waiting) => {
+  const asked: Promise<Answer>[] = [];
+  await asAnn(t, async (tx, waiting) => {
     await columnsLock.execute(tx);
-    const asked = tool('/' + table.id + '/query');
+    asked.push(tool('/' + table.id + '/query'));
     await waiting();
     await setLevel(t, table.id, 'secret').execute(tx);
-    return { asked };
   });
-  const answer = await asked;
+  const [answer] = await Promise.all(asked);
+  assert.ok(answer);
   const missing = await tool('/dt_' + 'x'.repeat(24) + '/query');
   assert.deepEqual([answer.status, answer.text], [404, missing.text]);
   assert.ok(!answer.text.includes('FAKE'), 'no cell in the answer');
@@ -361,26 +364,28 @@ void test('a table whose level changes again while the query is repeated: CONFLI
   const { t, task } = await setup();
   const { id, tool, raises } = await task('A1');
   const table = await changedTable(t, 'FAKE 連續調高');
-  const { asked, second } = await asAnn(t, async (first, waiting, firstPid) => {
+  const asked: Promise<Answer>[] = [];
+  const second: Promise<void>[] = [];
+  await asAnn(t, async (first, waiting, firstPid) => {
     await columnsLock.execute(first);
-    const asked = tool('/' + table.id + '/query');
+    asked.push(tool('/' + table.id + '/query'));
     await waiting();
     // Queued behind the query's first read and ahead of its second.
     let queued = 0;
-    const second = asAnn(t, async (tx, waitingAgain, pid) => {
+    second.push(asAnn(t, async (tx, waitingAgain, pid) => {
       queued = pid;
       await columnsLock.execute(tx);
       // An answer before that would be one read at the first change's level; the checks below refuse it.
-      await Promise.race([waitingAgain(), asked]);
+      await Promise.race([waitingAgain(), ...asked]);
       await setLevel(t, table.id, 'secret').execute(tx);
-    });
+    }));
     await t.until(async () => queued > 0 && (await sql<{ waits: boolean }>`select ${firstPid}::int = any(pg_blocking_pids(${queued}::int))
       as waits`.execute(world.admin)).rows[0]?.waits, 'the second change to queue');
     await setLevel(t, table.id, 'confidential').execute(first);
-    return { asked, second };
   });
-  await second;
-  const answer = await asked;
+  await Promise.all(second);
+  const [answer] = await Promise.all(asked);
+  assert.ok(answer);
   assert.equal(answer.status, 409, answer.text);
   assert.equal(refusal(answer.json), 'CONFLICT');
   assert.ok(!answer.text.includes('FAKE'), 'no cell in the answer');
@@ -404,14 +409,15 @@ for (const { what, call, then } of [
       order by id`.execute(world.admin)).rows;
     const before = await rows();
     const [path, body] = call({ row: table.row.id, note: table.note });
-    const { asked } = await asAnn(t, async (tx, waiting) => {
+    const asked: Promise<Answer>[] = [];
+    await asAnn(t, async (tx, waiting) => {
       // Not committed: the write still finds the table internal, then waits for the table's own row.
       await setLevel(t, table.id, 'confidential').execute(tx);
-      const asked = tool('/' + table.id + path, body);
+      asked.push(tool('/' + table.id + path, body));
       await waiting();
-      return { asked };
     });
-    const answer = await asked;
+    const [answer] = await Promise.all(asked);
+    assert.ok(answer);
     assert.equal(answer.status, 409, answer.text);
     assert.equal(refusal(answer.json), 'CONFLICT', answer.text);
     assert.ok(!answer.text.includes('FAKE'), 'no cell in the answer');
