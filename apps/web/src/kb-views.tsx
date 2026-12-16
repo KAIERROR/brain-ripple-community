@@ -389,9 +389,9 @@ export function KnowledgeDoc({ api, id, anchor, onOpen }: {
           {' · '}<a href={doc.obsidian_url}>在 Obsidian 開啟</a>
           {!doc.editable && <span className="muted"> · 唯讀</span>}
         </p>
-        {doc.company_copies && <ShareToCompany api={api} doc={doc} onOpen={onOpen}
-          onShared={() => { setReload(current => current + 1); }} />}
       </header>
+      {doc.company_copies && <ShareToCompany api={api} doc={doc} onOpen={onOpen}
+        onShared={() => { setReload(current => current + 1); }} />}
       <div className="kb-doc-layout">
         <Markdown body={doc.body} links={links} anchors={anchors} onOpen={onOpen} />
         <aside className="kb-side">

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page, Route, TestInfo } from '@playwright/test';
+import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { kbApiPaths, kbDocDetail, kbShareConflict, kbShareSpaceList, kbShareToCompanyResult } from '@brain-ripple/contracts/kb';
 
 const docId = 'kbd_s5b201d_note';
@@ -24,6 +24,25 @@ async function signIn(page: Page) {
 /** The states in the middle of a test, for a review; CI keeps the files in test-results/. */
 const shot = (page: Page, testInfo: TestInfo, name: string) =>
   page.screenshot({ path: testInfo.outputPath(name + '.png'), fullPage: true });
+
+/** How many lines the text of an element takes: a squeezed title or button breaks after every character. */
+const lines = (target: Locator) => target.evaluate(element => {
+  const text = document.createRange();
+  text.selectNodeContents(element);
+  return new Set([...text.getClientRects()].map(box => Math.round(box.top))).size;
+});
+
+/** Checks the title and takes a picture at the desktop width, then the same at a phone's width. */
+async function atBothWidths(page: Page, testInfo: TestInfo, name: string) {
+  const title = page.getByRole('heading', { level: 1, name: '假資料週報' });
+  const desktop = page.viewportSize() ?? { width: 1280, height: 720 };
+  await expect.poll(() => lines(title), 'the title stays on one line').toBe(1);
+  await shot(page, testInfo, name);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => lines(title), 'the title stays on one line on a phone').toBe(1);
+  await shot(page, testInfo, name + '-phone');
+  await page.setViewportSize(desktop);
+}
 
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -50,9 +69,11 @@ test('share a personal document: choose a space, see the default level, confirm;
     await expect(page.getByRole('heading', { name: '假資料週報' })).toBeVisible();
     const copiesBox = page.getByRole('region', { name: '公司那份' });
     await expect(copiesBox.getByRole('note')).toContainText('公司那份是舊的，要更新嗎？');
-    await shot(page, testInfo, 'outdated-copy');
+    const open = page.getByRole('button', { name: '分享到公司' });
+    expect(await lines(open), 'the button stays on one line').toBe(1);
+    await atBothWidths(page, testInfo, 'outdated-copy');
 
-    await page.getByRole('button', { name: '分享到公司' }).click();
+    await open.click();
     const form = page.getByRole('region', { name: '分享到公司' });
     await expect(form.getByText('已有一份（是舊的，這次會更新它）')).toBeVisible();
     await expect(form.getByRole('button', { name: '確認分享' })).toBeDisabled();
@@ -65,14 +86,14 @@ test('share a personal document: choose a space, see the default level, confirm;
     await expect(level.locator('option')).toHaveText(['內部', '機密']);
     await level.selectOption('confidential');
     expect(shares, 'nothing is sent before the person confirms').toEqual([]);
-    await shot(page, testInfo, 'share-form');
+    await atBothWidths(page, testInfo, 'share-form');
     await form.getByRole('button', { name: '確認分享' }).click();
 
     await expect(page.getByRole('status').filter({ hasText: '已分享到「內部」' })).toContainText('等級：機密');
     expect(shares).toEqual([{ space_id: innerSpace, data_level: 'confidential' }]);
     await expect(copiesBox.getByRole('link', { name: '內部' })).toBeVisible();
     await expect(form).toHaveCount(0);
-    await shot(page, testInfo, 'shared');
+    await atBothWidths(page, testInfo, 'shared');
   });
 
 test('a refused share says so without naming the rule; the update button opens the form on that space', async ({ page }) => {
@@ -125,7 +146,7 @@ test('a copy somebody edited: the question first; 「取消」 sends nothing mor
     await form.getByRole('button', { name: '確認分享' }).click();
     await expect(question).toContainText('公司那份在你上次分享後有人改過（最後修改：');
     await expect(question).toContainText('目前這版會留在版本紀錄，可以還原。');
-    await shot(page, testInfo, 'edited-copy-question');
+    await atBothWidths(page, testInfo, 'edited-copy-question');
     await expect(form.getByRole('button', { name: '確認分享' })).toHaveCount(0);
     await question.getByRole('button', { name: '取消' }).click();
     await expect(form).toHaveCount(0);
