@@ -3,6 +3,7 @@ import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { tableDetail, tableList, tableRow, tableRowList, tableRowsPage } from '@brain-ripple/contracts/tables';
+import type { DbTransaction } from '../src/db.ts';
 import { setExternalService } from '../src/external-services.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import type { RateLimiter } from '../src/rate-limit.ts';
@@ -286,6 +287,143 @@ void test('a run that may hold web search never reads a secret table; one that c
   assert.equal(await claimedLocal(local.id), true);
   await readsSecret(local, 'local run, switch on');
 });
+
+type Tenant = Awaited<ReturnType<typeof world.tenant>>;
+const columnsLock = sql`lock table data_table_columns in access exclusive mode`;
+const setLevel = (t: Tenant, id: string, level: string) =>
+  sql`update data_tables set data_level = ${level} where tenant_id = ${t.tenantId} and id = ${id}`;
+
+/** A transaction as Ann. `waiting` returns once another connection waits for a lock that this one holds. */
+const asAnn = <T>(t: Tenant, work: (tx: DbTransaction, waiting: () => Promise<unknown>, pid: number) => Promise<T>) =>
+  world.admin.transaction().execute(async (tx) => {
+    const pid = (await sql<{ pid: number }>`select pg_backend_pid() as pid, set_config('app.tenant_id', ${t.tenantId}, true),
+      set_config('app.user_id', ${t.ids.ann}, true)`.execute(tx)).rows[0]?.pid;
+    assert.ok(pid);
+    return work(tx, () => t.until(() => blockedBy(pid), 'a request that waits'), pid);
+  });
+const blockedBy = async (pid: number) => Number((await sql<{ n: string }>`select count(*) as n from pg_stat_activity
+  where ${pid}::int = any(pg_blocking_pids(pid))`.execute(world.admin)).rows[0]?.n) > 0;
+
+/** An internal table of Ann's with one row, changed once (so version 1 is an old one). */
+async function changedTable(t: Tenant, name: string) {
+  const table = tableDetail.parse(await t.ok(t.call('ann', '/tables', { name, data_level: 'internal', scope: 'tenant',
+    columns: [{ name: 'FAKE note', kind: 'text', position: 0 }] }), 201));
+  const note = table.columns[0]?.id ?? '';
+  const added = tableRowList.parse(await t.ok(t.call('ann', '/tables/' + table.id + '/rows', { rows: [{ [note]: 'FAKE 儲存格' }] }),
+    201)).items[0];
+  assert.ok(added);
+  const row = tableRow.parse(await t.ok(t.call('ann', '/tables/' + table.id + '/rows/' + added.id,
+    { cells: { [note]: 'FAKE 儲存格 2' }, version: added.version }, 'PATCH'), 200));
+  return { id: table.id, note, row };
+}
+
+void test('a table raised while it is queried: the task is raised to the level its rows were read at', async () => {
+  const { t, task } = await setup();
+  const { id, tool, raises } = await task('A1');
+  const table = await changedTable(t, 'FAKE 查詢時調高');
+  const { asked } = await asAnn(t, async (tx, waiting) => {
+    // The query has read the level and waits for the columns, before it reads a row.
+    await columnsLock.execute(tx);
+    const asked = tool('/' + table.id + '/query');
+    await waiting();
+    await setLevel(t, table.id, 'confidential').execute(tx);
+    return { asked };
+  });
+  const answer = await asked;
+  assert.equal(answer.status, 200, answer.text);
+  assert.deepEqual(tableRowsPage.parse(answer.json).items.map((item) => item.id), [table.row.id]);
+  assert.equal((await t.taskRow(id)).data_level, 'confidential', 'the rows were read at confidential, so the task is there too');
+  assert.deepEqual(await raises(), [[t.ids.ann, { from: 'internal', to: 'confidential', cause: 'table' }]]);
+});
+
+void test('a table made secret while a run that may hold web search queries it: the same answer as for a missing table', async () => {
+  const { t, task } = await setup();
+  await setExternalService(world.admin, audit, t.tenantId, 'web_search', true);
+  const { id, tool, raises } = await task('A1', await t.company('ann', { position: 'core', confirmer: 'bea' }));
+  const table = await changedTable(t, 'FAKE 查詢時改絕密');
+  assert.equal((await tool('/' + table.id + '/query')).status, 200, 'control, this run reads the table while it is internal');
+  const { asked } = await asAnn(t, async (tx, waiting) => {
+    await columnsLock.execute(tx);
+    const asked = tool('/' + table.id + '/query');
+    await waiting();
+    await setLevel(t, table.id, 'secret').execute(tx);
+    return { asked };
+  });
+  const answer = await asked;
+  const missing = await tool('/dt_' + 'x'.repeat(24) + '/query');
+  assert.deepEqual([answer.status, answer.text], [404, missing.text]);
+  assert.ok(!answer.text.includes('FAKE'), 'no cell in the answer');
+  assert.equal((await t.taskRow(id)).data_level, 'internal');
+  assert.deepEqual(await raises(), []);
+});
+
+void test('a table whose level changes again while the query is repeated: CONFLICT without a row, and the task stays', async () => {
+  const { t, task } = await setup();
+  const { id, tool, raises } = await task('A1');
+  const table = await changedTable(t, 'FAKE 連續調高');
+  const { asked, second } = await asAnn(t, async (first, waiting, firstPid) => {
+    await columnsLock.execute(first);
+    const asked = tool('/' + table.id + '/query');
+    await waiting();
+    // Queued behind the query's first read and ahead of its second.
+    let queued = 0;
+    const second = asAnn(t, async (tx, waitingAgain, pid) => {
+      queued = pid;
+      await columnsLock.execute(tx);
+      // An answer before that would be one read at the first change's level; the checks below refuse it.
+      await Promise.race([waitingAgain(), asked]);
+      await setLevel(t, table.id, 'secret').execute(tx);
+    });
+    await t.until(async () => queued > 0 && (await sql<{ waits: boolean }>`select ${firstPid}::int = any(pg_blocking_pids(${queued}::int))
+      as waits`.execute(world.admin)).rows[0]?.waits, 'the second change to queue');
+    await setLevel(t, table.id, 'confidential').execute(first);
+    return { asked, second };
+  });
+  await second;
+  const answer = await asked;
+  assert.equal(answer.status, 409, answer.text);
+  assert.equal(refusal(answer.json), 'CONFLICT');
+  assert.ok(!answer.text.includes('FAKE'), 'no cell in the answer');
+  assert.equal((await t.taskRow(id)).data_level, 'internal');
+  assert.deepEqual(await raises(), []);
+});
+
+interface Cell { row: string; note: string }
+for (const { what, call, then } of [
+  { what: 'a change at an old version', then: 409, call: ({ row, note }: Cell) =>
+    ['/rows/' + row, { cells: { [note]: 'FAKE 新' }, version: 1 }] as const },
+  { what: 'a change at the current version', then: 200, call: ({ row, note }: Cell) =>
+    ['/rows/' + row, { cells: { [note]: 'FAKE 新' }, version: 2 }] as const },
+  { what: 'an add', then: 201, call: ({ note }: Cell) => ['/rows', { rows: [{ [note]: 'FAKE 新' }] }] as const },
+]) {
+  void test('a table raised while an Agent writes, ' + what + ': CONFLICT without a row, and nothing is written', async () => {
+    const { t, task } = await setup();
+    const { id, tool, raises } = await task('A2');
+    const table = await changedTable(t, 'FAKE 寫入時調高');
+    const rows = async () => (await sql`select * from data_table_rows where tenant_id = ${t.tenantId} and table_id = ${table.id}
+      order by id`.execute(world.admin)).rows;
+    const before = await rows();
+    const [path, body] = call({ row: table.row.id, note: table.note });
+    const { asked } = await asAnn(t, async (tx, waiting) => {
+      // Not committed: the write still finds the table internal, then waits for the table's own row.
+      await setLevel(t, table.id, 'confidential').execute(tx);
+      const asked = tool('/' + table.id + path, body);
+      await waiting();
+      return { asked };
+    });
+    const answer = await asked;
+    assert.equal(answer.status, 409, answer.text);
+    assert.equal(refusal(answer.json), 'CONFLICT', answer.text);
+    assert.ok(!answer.text.includes('FAKE'), 'no cell in the answer');
+    assert.deepEqual(await rows(), before, 'nothing written');
+    assert.equal((await t.taskRow(id)).data_level, 'internal');
+    assert.deepEqual(await raises(), []);
+    // Control: the same call once the level stands is answered as usual (the old version with the current row).
+    const again = await tool('/' + table.id + path, body);
+    assert.equal(again.status, then, again.text);
+    if (then === 409) assert.equal(refusal(again.json), 'stale_row');
+  });
+}
 
 void test('an Agent can never archive a table, change its level or remove a column, whoever asks', async () => {
   const t = await world.tenant({ ann: 'core', amy: 'outer' });

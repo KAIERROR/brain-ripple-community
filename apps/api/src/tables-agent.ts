@@ -66,9 +66,11 @@ export function tableTools(options: TableRouteOptions) {
   const needsA2 = (task: TableTask) => {
     if (actionLevelRank[task.actionCeiling] < actionLevelRank.A2) throw new TableRefused('needs_level');
   };
-  const writeFor = (task: TableTask): AgentWrite => ({
+  /** A write into a table whose audience was checked at `level`: at another level by now, it is refused. */
+  const writeFor = (task: TableTask, level: string): AgentWrite => ({
     agentId: task.agentId, taskId: task.taskId,
     check: (table) => {
+      if (table.data_level !== level) throw new ApiError('CONFLICT');
       if (rank(table.data_level) < dataLevelRank[task.dataLevel]) throw new TableRefused('level_down');
     },
   });
@@ -91,8 +93,13 @@ export function tableTools(options: TableRouteOptions) {
 
     /** table_query: the caller raises the task to `level` before the rows leave the service. */
     async query(task: TableTask, id: string, input: z.infer<typeof tableQaQuery>) {
-      const table = await audienceTable(task, id);
-      return { page: await store.queryRows(asker(task), id, input), level: table.data_level as DataLevel };
+      // The audience was checked at one level. If the rows were read at another, both are done again, once.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const table = await audienceTable(task, id);
+        const { page, level } = await store.queryRows(asker(task), id, input);
+        if (level === table.data_level) return { page, level: level as DataLevel };
+      }
+      throw new ApiError('CONFLICT');
     },
 
     /** table_create (A2): at max(asked, the task's level), owned by the asker, created_by_agent the Agent. */
@@ -105,8 +112,8 @@ export function tableTools(options: TableRouteOptions) {
     /** table_insert (A2): up to 20 rows. */
     async insert(task: TableTask, id: string, input: z.infer<typeof tableQaInsert>) {
       needsA2(task);
-      await audienceTable(task, id);
-      return store.addRows(asker(task), id, input.rows, writeFor(task));
+      const table = await audienceTable(task, id);
+      return store.addRows(asker(task), id, input.rows, writeFor(task, table.data_level));
     },
 
     /** table_update (A2): at the version read. stale_row hands back the current row, so it raises the task first. */
@@ -115,7 +122,7 @@ export function tableTools(options: TableRouteOptions) {
       needsA2(task);
       const table = await audienceTable(task, id);
       try {
-        return await store.updateRow(asker(task), id, rowId, input, writeFor(task));
+        return await store.updateRow(asker(task), id, rowId, input, writeFor(task, table.data_level));
       } catch (error) {
         if (error instanceof TableRefused && error.row) await raise(table.data_level as DataLevel);
         throw error;

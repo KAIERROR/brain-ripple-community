@@ -287,7 +287,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
     return created;
   };
 
-  /** One page of rows by bound filters and a sort on one of the table's columns. */
+  /** One page of rows by bound filters and a sort on one of the table's columns, and the level they were read at. */
   const queryRows = (session: DbSession, id: string, input: z.infer<typeof tableRowsQuery>) => {
     const offset = decodeCursor(input.cursor);
     return run(session, async (tx) => {
@@ -308,14 +308,23 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
         order = sql`${sortKey(input.sort.column_id, kind)} ${direction} nulls last, id asc`;
       }
       const condition = sql.join(where, sql` and `);
-      const total = Number((await sql<{ total: string }>`select count(*) as total from data_table_rows
-        where ${condition}`.execute(tx)).rows[0]?.total ?? 0);
-      const rows = (await sql<Record<string, unknown>>`select ${rowFields} from data_table_rows where ${condition}
+      // Each statement sees the table as it is when it starts, so each reads the level next to what it returns.
+      const levelNow = sql`(select t.data_level from data_tables t
+        where t.tenant_id = ${session.tenantId} and t.id = ${id} and not t.archived) as level_now`;
+      const counted = (await sql<{ total: string; level_now: string | null }>`select count(*) as total, ${levelNow}
+        from data_table_rows where ${condition}`.execute(tx)).rows[0];
+      const rows = (await sql<Record<string, unknown>>`select ${rowFields}, ${levelNow} from data_table_rows where ${condition}
         order by ${order} limit ${input.limit + 1} offset ${offset}`.execute(tx)).rows;
       const more = rows.length > input.limit;
-      return tableRowsPage.parse({
-        items: rows.slice(0, input.limit).map(rowOut), next_cursor: more ? encodeCursor(offset + input.limit) : null, total,
-      });
+      const level = counted?.level_now ?? null;
+      return {
+        page: tableRowsPage.parse({
+          items: rows.slice(0, input.limit).map(rowOut), next_cursor: more ? encodeCursor(offset + input.limit) : null,
+          total: Number(counted?.total ?? 0),
+        }),
+        /** null: the count and the rows were not read at one level. */
+        level: rows.every((row) => row.level_now === level) ? level : null,
+      };
     });
   };
 
@@ -485,7 +494,7 @@ export function tableRoutes(options: TableRouteOptions) {
     const session = c.get('session');
     take(readLimiter, session);
     const id = idParam(DataTableId, c.req.param('id'));
-    return c.json(await store.queryRows(session, id, await parseBody(c.req.raw, tableRowsQuery)));
+    return c.json((await store.queryRows(session, id, await parseBody(c.req.raw, tableRowsQuery))).page);
   });
 
   routes.post('/tables/:id/rows', async (c) => {

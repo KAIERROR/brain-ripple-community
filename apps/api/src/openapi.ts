@@ -767,6 +767,8 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?: 
   const tableId = { name: 'tableId', in: 'path', required: true, schema: string };
   const levels = { 403: { description: 'needs_level (writes need action level A2) or level_down (the task has read data above '
     + 'this table\'s level); error.code says which' } };
+  const moved = { 409: { description: 'CONFLICT (the table\'s level changed during the call; nothing was read or written, try again) '
+    + 'or another refusal as above; error.code says which' } };
   return {
     '/api/bridge/tasks/{taskId}/tables/list': { post: { ...bridge, parameters: [taskId], requestBody: body(z.strictObject({})),
       summary: 'Tables the asker (and every member of the answer\'s channel) can read, at or below the task level',
@@ -775,12 +777,12 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?: 
       summary: 'Create a table as the asker (A2), at least at the task level', responses: { 201: ok(tableDetail, 'Created'), ...errors, ...levels } } },
     '/api/bridge/tasks/{taskId}/tables/{tableId}/query': { post: { ...bridge, parameters: [taskId, tableId],
       requestBody: body(tableQaQuery), summary: 'Up to 50 rows; raises the task to the table level first',
-      responses: { 200: ok(tableRowsPage), ...errors } } },
+      responses: { 200: ok(tableRowsPage), ...errors, ...moved } } },
     '/api/bridge/tasks/{taskId}/tables/{tableId}/rows': { post: { ...bridge, parameters: [taskId, tableId],
       requestBody: body(tableQaInsert), summary: 'Add 1 to 20 rows (A2, never into a table below the task level)',
-      responses: { 201: ok(tableRowList, 'Created'), ...errors, ...levels } } },
+      responses: { 201: ok(tableRowList, 'Created'), ...errors, ...levels, ...moved } } },
     '/api/bridge/tasks/{taskId}/tables/{tableId}/rows/{rowId}': { post: { ...bridge, parameters: [taskId, tableId, rowId],
       requestBody: body(tableRowUpdate), summary: 'Change cells at the version read (A2); stale_row raises the task first',
-      responses: { 200: ok(tableRow), ...errors, ...levels } } },
+      responses: { 200: ok(tableRow), ...errors, ...levels, ...moved } } },
   };
 }
