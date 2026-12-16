@@ -1,4 +1,6 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -96,6 +98,52 @@ describe('a server the Bridge starts', () => {
     expect(failed).not.toContain('fake-key-one');
   });
 
+  it('does not give back a part of a key, whatever the variable is called, nor in the name of a field', async () => {
+    const keys = {
+      T_DSN: ['host=db user=me pass=fakedsnpass01', 'fakedsnpass01'], T_GO_DSN: ['me:fakegopass/01@tcp(db)/x', 'fakegopass/01'], T_LICENSE: ['fakelicense01', 'fakelicense01'],
+      T_DB: ['postgres://me:fake%40dbpass99@db/x?sslkey=fakeparam01', 'fake@dbpass99', 'fake%40dbpass99', 'fakeparam01'],
+      T_REDIS: ['redis://:plainwords@cache/0', 'plainwords'], T_JDBC: ['jdbc:postgresql://db/x?password=fakejdbc01', 'fakejdbc01'], T_BASE64: ['fakebase64QUJDRA==', 'fakebase64QUJDRA=='],
+      T_HEADERS: ['{"Authorization":"Bearer ntn_fakeinner12345","list":[{"pin":12345678901}]}', 'ntn_fakeinner12345', '12345678901'],
+      T_PASSWORD: ['only-plain-words', 'only-plain-words'],
+      T_AT: ['postgres://me:pa@fakeatpass01@db/x', 'pa@fakeatpass01'], T_AT_REDIS: ['redis://:fake2026@Ab@cache/0?to=me@x', 'fake2026@Ab'],
+      T_AT_SLASH: ['me:fake/slash@and01@tcp(db)/x', 'fake/slash@and01'],
+      T_AT_FIRST: ['me:fake/firstat01@tcp(db)/x?to=me@x', 'fake/firstat01'],
+    };
+    const settings = { T_MODE: 'production', T_ZONE: 'Asia/Taipei', T_ON: 'true', T_ROOT: '/tmp/fake-root-01', T_URL: 'https://api.example.com/v1/items', T_HOST: 'db.example.com:5432' };
+    const entry = await stdio('one', 'says', { ...settings, ...Object.fromEntries(Object.entries(keys).map(([name, [value = '']]) => [name, value])) });
+    const argv = { '--api-key': 'fakeargument01', '--url': 'https://h.example.com/mcp?token=fakeargtoken01', '--header': 'X-Key: fakeargheader01' };
+    if (entry.launch.transport === 'stdio') entry.launch = { ...entry.launch, argv: [...entry.launch.argv, ...Object.entries(argv).flat(), '--key=fakejoined01', '@scope/server-name@1.2.3'] };
+    const secrets = [...Object.values(keys).flat(), 'fakeargument01', 'fakeargtoken01', 'fakeargheader01', 'fakejoined01'];
+    const stays = [...Object.values(settings), '--api-key', 'https://h.example.com/mcp', '@scope/server-name@1.2.3'];
+    const answer = { content: [...secrets, ...stays].map(says => ({ type: 'text', text: 'says ' + says + '.' })),
+      structuredContent: { ...Object.fromEntries(secrets.map((key, index) => ['field' + String(index) + ' ' + key, [{ ['inner ' + key]: key }]])), production: 1 } };
+    await writeFile(join(dir, 'one.says'), JSON.stringify(answer));
+    const given = await (await open([entry])).servers[0]?.call('look', {}, 30_000);
+    for (const secret of secrets) expect(JSON.stringify(given), secret).not.toContain(JSON.stringify(secret).slice(1, -1));
+    // All of each one: not what is left of a password after its first @.
+    expect(given?.content.slice(0, secrets.length)).toEqual(secrets.map(() => ({ type: 'text', text: 'says [secret].' })));
+    expect(given?.content.slice(secrets.length)).toEqual(stays.map(says => ({ type: 'text', text: 'says ' + says + '.' })));
+    expect(Object.keys(given?.structuredContent ?? {})).toHaveLength(secrets.length + 1);
+    expect(given?.structuredContent).toMatchObject({ production: 1 });
+  });
+
+  it.each(['a variable', 'a header'])('does not give back all of the value of %s when the key in it is short or in plain words', async (where) => {
+    const values = ['postgres://me:pa@fakeatpass01@db/x', 'postgres://me:hunter2@db/x', 'redis://:pa@ss@cache/0', 'https://h.example.com/x?api_key=abc1234',
+      'https://h.example.com/x?code=correcthorse', '{"user":"me","password":"abc1234"}', '{"password":123456789012345678}', 'password=abc1234', 'Bearer correcthorse', ' password=abc9876 '];
+    const says = values.map(value => 'cannot use <' + value.trim() + '>.');
+    let entry: UserMcpEntry;
+    if (where === 'a header') {
+      const { url } = await http(undefined, '', { result: { content: says.map(words => ({ type: 'text', text: words })) } });
+      entry = { ...await remote(url), launch: { transport: 'http', url, headers: Object.fromEntries(values.map((value, index) => ['x-set-' + String(index), value])) } };
+    } else {
+      entry = await stdio('one', 'says', { ...Object.fromEntries(values.map((value, index) => ['T_SET_' + String(index), value])), T_PASSWORD: ' abc1234 ' });
+      says.push('cannot use < abc1234 >.');
+      await writeFile(join(dir, 'one.says'), JSON.stringify({ content: says.map(words => ({ type: 'text', text: words })) }));
+    }
+    const given = await (await open([entry])).servers[0]?.call('look', {}, 30_000);
+    expect(given?.content).toEqual(says.map(() => ({ type: 'text', text: 'cannot use <[secret]>.' })));
+  });
+
   it('cannot give Claude instructions, and cannot ask for a model answer', async () => {
     const run = await open([await stdio('one')]);
     const client = new Client({ name: 'claude', version: '1' });
@@ -122,6 +170,38 @@ describe('a server the Bridge starts', () => {
     await vi.waitFor(() => { expect([alive(cancelled.pid), alive(cancelled.child)]).toEqual([false, false]); }, 10_000);
     expect(await text(second)).toEqual({ type: 'text', text: userMcpStoppedText });
   });
+
+  // A Bridge of its own: it stops for good.
+  const bridge = async (stop: string) => {
+    const connect = new URL('../src/user-mcp-connect.ts', import.meta.url).href;
+    const entries = [await stdio('one'), await stdio('opening', 'silent')];
+    const child = spawn(process.execPath, ['--input-type=module', '-e', `
+      const { closeUserMcps, openUserMcps } = await import(${JSON.stringify(connect)});
+      const [one, opening] = ${JSON.stringify(entries)};
+      const open = entry => openUserMcps([entry], new AbortController().signal, 60_000);
+      const run = await open(one);
+      const never = open(opening);
+      process.on('message', async pids => { ${stop} });
+      process.send(run.failed);`], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+    stops.push(() => { child.kill('SIGKILL'); return Promise.resolve(); });
+    expect((await once(child, 'message'))[0]).toEqual([]);
+    const pids = await vi.waitFor(async () => [await seen('one'), await seen('opening')].flatMap(({ pid, child: own }) => [pid, own]), 10_000);
+    expect(pids.map(alive)).toEqual([true, true, true, true]);
+    child.send(pids);
+    return { child, pids };
+  };
+  it('is gone with its own children before the Bridge has stopped, also while it was being opened, and none starts after', async () => {
+    const { child } = await bridge(`
+      await closeUserMcps();
+      const left = pids.filter(pid => { try { return process.kill(pid, 0); } catch { return false; } });
+      process.send([left, (await never).failed.length, (await open(one)).failed.length]);`);
+    expect((await once(child, 'message'))[0]).toEqual([[], 1, 1]);
+  }, 30_000);
+  it('is gone with its own children when the Bridge exits without stopping first', async () => {
+    const { child, pids } = await bridge('process.exit(1);');
+    await once(child, 'exit');
+    await vi.waitFor(() => { expect(pids.map(alive)).toEqual([false, false, false, false]); }, 10_000);
+  }, 30_000);
 
   it('is not started again after it ended by itself or sent more than one message may hold', async () => {
     const run = await open([await stdio('one', 'exits'), await stdio('two', 'floods')]);
@@ -175,6 +255,14 @@ describe('an http server', () => {
     expect(await text(run)).toEqual({ type: 'text', text: 'header [secret], type application/json' });
   });
 
+  it('does not give back a key in its URL', async () => {
+    const code = '0123456789abcdef0123456789abcdef';
+    const { url } = await http(undefined, 'looked', { result: { content: [], structuredContent: { ['for fake+url token1']: 'fake%2Burl%20token1 at ' + code } } });
+    const entry = await remote(url);
+    const run = await open([{ ...entry, launch: { transport: 'http', url: url + '/' + code + '?api_key=fake%2Burl%20token1', headers: {} } }]);
+    expect((await run.servers[0]?.call('look', {}, 30_000))?.structuredContent).toEqual({ 'for [secret]': '[secret] at [secret]' });
+  });
+
   it('cannot send the key on to another origin', async () => {
     const other = await http();
     const { url } = await http((_request, response) => { response.writeHead(307, { location: other.url }).end(); return true; });
@@ -203,12 +291,17 @@ describe('an http server', () => {
     expect(streams).toBe(1);
   });
 
-  it('that refuses the stream is not used when it says it tells of a changed list, and is used when it does not', async () => {
+  it.each<[string, (request: IncomingMessage, response: ServerResponse) => void]>([
+    ['refuses the stream', (_request, response) => { response.writeHead(500).end(); }],
+    ['cuts the connection of the stream', request => { request.socket.destroy(); }],
+    ['answers the stream with nothing', (_request, response) => { response.writeHead(204).end(); }],
+  ])('that %s is not used when it says it tells of a changed list, and is used when it does not', async (_what, answer) => {
     const refuses = (request: IncomingMessage, response: ServerResponse) => {
-      if (request.method === 'GET') response.writeHead(500).end();
+      if (request.method === 'GET') answer(request, response);
       return request.method === 'GET';
     };
     const run = await open([await remote((await http(refuses, 'looked', { tools: { listChanged: true } })).url), await remote((await http(refuses)).url)]);
+    expect(run.failed.length + run.servers.length).toBe(2);
     // The refusal can come before the list was read (then it failed to open) or after it.
     await vi.waitFor(() => { expect(run.servers.filter(server => server.find('look')).map(server => server.name)).toEqual(['u2']); });
     expect(await run.servers.at(-1)?.call('look', {}, 30_000)).toMatchObject({ content: [{ text: 'looked' }] });

@@ -43,6 +43,8 @@ export default [
       br_apply_first_core_invitation: 'matches the marked invitation to the caller by lower(u.email) = ' +
         'lower(i.email) and u.id = br_user()',
       br_apply_invitation: 'matches the invitation to the caller by lower(u.email) = lower(i.email) and u.id = br_user()',
+      br_departed_may_sign_in: 'finds the person who left within the grace by lower(u.email), the address Google ' +
+        'or GitHub just verified; returns only a yes or no, and the session it allows has no workspace',
       br_invitation_inviter_may_invite: 'matches the invitation to the caller by lower(u.email) = lower(i.email) and ' +
         'u.id = br_user(); returns only a yes or no',
       br_is_first_core_invitation: 'matches the invitation to the caller by lower(u.email) = lower(i.email) and ' +
@@ -60,6 +62,7 @@ export default [
     readBy: {
       br_apply_first_core_invitation: 'applies the marked invitation only when the caller\'s u."emailVerified" is true',
       br_apply_invitation: 'applies an invitation only when the caller\'s u."emailVerified" is true',
+      br_departed_may_sign_in: 'answers yes only when u."emailVerified" is true',
       br_invitation_inviter_may_invite: 'answers only when the caller\'s u."emailVerified" is true, else false',
       br_is_first_core_invitation: 'answers only when the caller\'s u."emailVerified" is true, else false',
     },
@@ -68,6 +71,7 @@ export default [
   {
     table: 'user', columns: ['id'],
     readBy: {
+      br_departed_may_sign_in: 'joins u.id = member_departures.user_id, which the app cannot write',
       br_dispatch_in_company: 'only mentions the word user (p_kind = \'user\', then "member"."userId") and ' +
         'agents a.id; never reads "user"',
       br_dispatch_confirm_owner: 'only mentions the word user (assignee_kind = \'user\') and id of cards, agents ' +
@@ -107,6 +111,7 @@ export default [
       br_is_first_core_invitation: 'requires u.id = br_user() (the caller) for the invitation email; returns ' +
         'only a yes or no',
       br_apply_invitation: 'requires u.id = br_user() (the caller) for the invitation email',
+      br_departed_tenants: 'only mentions id of tenants (t.id) and the word user of br_user(); never reads "user"',
       br_invitation_inviter_may_invite: 'requires u.id = br_user() (the caller) for the invitation email; returns ' +
         'only a yes or no',
       br_join_as_fixture: 'only mentions id of the new member row (gen_random_uuid()) and the word user in its error ' +
@@ -145,6 +150,7 @@ export default [
   {
     table: 'user', columns: ['name'],
     readBy: {
+      br_departed_tenants: 'only mentions name of tenants (t.name, the workspace name it lists); never reads "user"',
       br_make_computer_use_grant: 'only reads the app\'s name from the card (computer_use->\'app\'->>\'name\'); ' +
         'never reads "user"',
       br_kb_resolve_share: 'only mentions name of channels and groups (c.name, g.name); matches users by email, not name',

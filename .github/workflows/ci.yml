@@ -61,9 +61,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@127.0.0.1:54329/brain_ripple
-      DATABASE_MIGRATION_URL: postgresql://brain_ripple:brain_ripple@127.0.0.1:54329/brain_ripple
-      DATABASE_ADMIN_TEST_URL: postgresql://brain_ripple:brain_ripple@127.0.0.1:54329/brain_ripple
+      DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@127.0.0.1:15432/brain_ripple
+      DATABASE_MIGRATION_URL: postgresql://brain_ripple:brain_ripple@127.0.0.1:15432/brain_ripple
+      DATABASE_ADMIN_TEST_URL: postgresql://brain_ripple:brain_ripple@127.0.0.1:15432/brain_ripple
       OPENFGA_TEST_URL: http://127.0.0.1:8089
       OPENFGA_TEST_TOKEN: ci-local-openfga
     services:
@@ -73,7 +73,8 @@ jobs:
           POSTGRES_DB: brain_ripple
           POSTGRES_USER: brain_ripple
           POSTGRES_PASSWORD: brain_ripple
-        ports: ['54329:5432']
+        # Below 32768: from there on Linux hands ports out to any program, and the one asked for may be taken.
+        ports: ['15432:5432']
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U brain_ripple -d brain_ripple"
           --health-interval 2s --health-timeout 3s --health-retries 30
@@ -131,7 +132,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      E2E_DATABASE: 127.0.0.1:54330/brain_ripple_e2e
+      E2E_DATABASE: 127.0.0.1:15433/brain_ripple_e2e
       API_PORT: '4311'
       WEB_PORT: '5184'
     services:
@@ -141,7 +142,8 @@ jobs:
           POSTGRES_DB: brain_ripple_e2e
           POSTGRES_USER: brain_ripple
           POSTGRES_PASSWORD: brain_ripple
-        ports: ['54330:5432']
+        # Below 32768, as above.
+        ports: ['15433:5432']
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U brain_ripple -d brain_ripple_e2e"
           --health-interval 2s --health-timeout 3s --health-retries 30
@@ -152,6 +154,9 @@ jobs:
         with: { node-version-file: .nvmrc, package-manager-cache: false }
       - run: npm install --global pnpm@12.18.0
       - run: pnpm install --frozen-lockfile
+      # The libraries come from Ubuntu. Microsoft's source, also set up on the runner, can refuse a request and stop the job.
+      - name: Only Ubuntu's package sources
+        run: grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --
       - name: Prepare fixture database
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
@@ -164,7 +169,15 @@ jobs:
       - run: pnpm --filter @brain-ripple/web e2e --workers=2 --reporter=list
         env:
           E2E_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          E2E_SCREENSHOTS: '1'
           WO6_TEST_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-screenshots-${{ matrix.part }}
+          path: apps/web/test-results/**/*.png
+          retention-days: 7
 
   # The check that main requires: red unless every part passed (failed, cancelled and skipped are all red).
   e2e:
@@ -186,6 +199,8 @@ jobs:
       WEB_PORT: '5184'
       PLAYWRIGHT_USE_DEMO: '1'
       DEMO_WEB: built
+      # Below 32768, as above.
+      DEMO_POSTGRES_PORT: '15434'
       VITE_CHAT_MOCK: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -194,6 +209,9 @@ jobs:
         with: { node-version-file: .nvmrc, package-manager-cache: false }
       - run: npm install --global pnpm@12.18.0
       - run: pnpm install --frozen-lockfile
+      # The libraries come from Ubuntu. Microsoft's source, also set up on the runner, can refuse a request and stop the job.
+      - name: Only Ubuntu's package sources
+        run: grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --
       - run: pnpm --filter @brain-ripple/web exec playwright install --with-deps chromium
       - name: With mock Bridges
         env: { DEMO_BRIDGES: 'alice,bob' }
@@ -223,6 +241,7 @@ jobs:
       - name: Install the toolchain and libraries
         if: steps.crate.outputs.changed == 'true'
         run: |
+          grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
             libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev pkg-config zsh
