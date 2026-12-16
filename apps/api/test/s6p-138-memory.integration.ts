@@ -549,12 +549,12 @@ void test("work with a channel and a work item reads only that channel's notes a
 });
 
 void test("a channel mention that carries a work item reads only that channel's notes and the owner's", async () => {
-  const team = await agent('alice', 'team');
+  const team = await agent('alice', 'team', [], 'inner');
   const room = (await sql<{ home_channel_id: string }>`select home_channel_id from agents where id = ${team.id}`
     .execute(admin)).rows[0]?.home_channel_id;
   assert.ok(room);
-  // Above the Agent's level: the mention gets no thread, so only the task's entry names the channel.
-  await sql`update channels set data_level = 'confidential' where tenant_id = ${tenantId} and id = ${room}`.execute(admin);
+  // Above what an inner Agent reads (confidential): the mention gets no thread, so only the task's entry names the channel.
+  await sql`update channels set data_level = 'secret' where tenant_id = ${tenantId} and id = ${room}`.execute(admin);
   const item = await workItem('alice');
   const tag = unique('提及');
   const here = await saved('alice', team.id, tag + ' 這個頻道的', { channel: room, pinned: true });
