@@ -1427,13 +1427,9 @@ export class Orchestrator {
     return audience;
   }
 
-  /** kbAudience for a result the whole company can read; null in a private channel and where only the asker reads it. */
-  async publicAudience(tx: DbTransaction, session: DbSession, task: TaskRow): Promise<KbAudience | null> {
-    const channelId = this.resultChannel(task);
-    if (!channelId) return null;
-    const channel = (await sql<{ visibility: string }>`select visibility from channels
-      where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);
-    if (channel?.visibility === 'private') return null;
+  /** kbAudience for a result that a channel shows, public or private; null where only the asker reads it. */
+  async channelAudience(tx: DbTransaction, session: DbSession, task: TaskRow): Promise<KbAudience | null> {
+    if (!this.resultChannel(task)) return null;
     try {
       return await this.kbAudience(tx, session, task);
     } catch (error) {
@@ -1680,7 +1676,7 @@ export class Orchestrator {
     const cited = kept && task.kb_refs?.length ? citedNumbers(result.text + '\n' + result.summary) : new Set<number>();
     const sources = cited.size > 0 && this.knowledge
       ? await this.knowledge.stillReadable(tx, session, (task.kb_refs ?? []).filter((ref) => cited.has(ref.n)),
-        await this.publicAudience(tx, session, task))
+        await this.channelAudience(tx, session, task))
       : [];
     const footer = citationFooter(sources);
     const text = withFooter(result.text, footer, 20000);

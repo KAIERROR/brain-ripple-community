@@ -799,7 +799,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
         }
         const { found, context: allowedContext } = access;
         const threadAgentId = row.thread_level ? row.agent_id : undefined;
-        const audience = allowedContext.source_ids.length > 0 ? await o.publicAudience(tx, session, row) : null;
+        const audience = allowedContext.source_ids.length > 0 ? await o.channelAudience(tx, session, row) : null;
         const compiled = await o.compilePrompt(tx, session, row,
           await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience), threadAgentId);
         const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
