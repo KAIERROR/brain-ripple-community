@@ -95,9 +95,10 @@ async function folderWith(folder: string, waiting = true): Promise<Folder> {
   await admin.transaction().execute(async (tx) => {
     await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
       values (${made.spaceId}, ${tenantId}, ${sourceId}, ${folder}, 'tenant', ${waiting ? 'secret' : null}, ${waiting})`.execute(tx);
-    await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit, rev)
+    await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit, rev,
+        links_rev)
       values (${made.docId}, ${tenantId}, ${sourceId}, ${made.spaceId}, ${path}, ${made.title}, ${made.word}, 'public', ${level},
-        ${commit}, 1)`.execute(tx);
+        ${commit}, 1, 1)`.execute(tx);
     await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit)
       values (${tenantId}, ${made.docId}, 1, ${path}, ${made.title}, ${made.word}, 'sync', now(), ${commit})`.execute(tx);
     await sql`insert into kb_links (tenant_id, from_doc_id, ord, raw, target, target_key)
