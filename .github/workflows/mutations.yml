@@ -52,8 +52,6 @@ jobs:
     env:
       # The runner makes this database anew for every run.
       E2E_DATABASE: 127.0.0.1:54330/mutation_run
-      API_PORT: '4311'
-      WEB_PORT: '5184'
     services:
       postgres:
         image: pgvector/pgvector:pg17
