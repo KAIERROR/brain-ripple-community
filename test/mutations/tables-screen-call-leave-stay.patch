@@ -1,0 +1,15 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: leaving with an unsaved edit asks first: staying keeps the text, leaving drops it
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index 0a42055..b7955f0 100644
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -225,7 +225,7 @@ function TableView({ api, id, viewer, channels, people, leave, onBack }: {
+   const back = <>
+     {asked && <div className="confirm" role="alertdialog" aria-label="確認離開資料表">
+       <button type="button" className="danger" onClick={go}>{leaveText}</button>
+-      <button type="button" autoFocus onClick={leave.stay}>留下</button>
++      <button type="button" autoFocus onClick={go}>留下</button>
+     </div>}
+     <button type="button" onClick={() => { if (pending && !leaving) setLeaving(true); else onBack(); }}>
+       {pending && leaving ? leaveText : '← 所有資料表'}</button>

@@ -1,5 +1,6 @@
 # test: apps/web/e2e/session-tables.spec.ts
 # expect-red: a cell saved after the session ended goes back to sign-in, and the table is gone from the page
+# expect-red: an ended session does not wait for an unsaved edit: the question and the typed text are gone too
 diff --git a/apps/web/src/data-tables-api.ts b/apps/web/src/data-tables-api.ts
 index 9952f20..5bb9dd4 100644
 --- a/apps/web/src/data-tables-api.ts

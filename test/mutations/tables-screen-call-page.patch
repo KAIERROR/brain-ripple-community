@@ -1,15 +1,16 @@
 # test: apps/web/e2e/session-tables.spec.ts
 # expect-red: a table address opened while signed out asks to sign in first, then opens the tables
 diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
-index 006056f..2acd6f5 100644
+index da974cc..3a352bf 100644
 --- a/apps/web/src/app.tsx
 +++ b/apps/web/src/app.tsx
-@@ -274,8 +274,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
+@@ -295,9 +295,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
    } else if (route.view === 'kb-doc') {
      main = <KnowledgeDoc key={route.id} api={kbApi} id={route.id} {...(route.anchor && { anchor: route.anchor })} onOpen={navigate} />;
    } else if (route.view === 'tables') {
 -    main = <DataTablesPage api={tables} viewer={{ userId: user.id, name: user.name, tier: agents.tier }}
--      channels={chat.channels.filter(channel => channel.my_role)} members={chat.members} />;
+-      channels={chat.channels.filter(channel => channel.my_role)} members={chat.members}
+-      leave={{ ...leave, stay: () => { leave.stay(); setColumnOpen(false); } }} />;
 +    main = null;
    } else if (route.view === 'members') {
      main = <MembersPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}

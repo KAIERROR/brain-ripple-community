@@ -1,15 +1,15 @@
 # test: apps/web/e2e/data-tables.spec.ts
 # expect-red: a channel table: every member edits cells, only the channel owner sees level, archive and column removal
 diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
-index 4683a45..8e0f129 100644
+index 0a42055..4292c21 100644
 --- a/apps/web/src/data-tables-views.tsx
 +++ b/apps/web/src/data-tables-views.tsx
-@@ -261,7 +261,7 @@ function TableView({ api, id, viewer, channels, people, onBack }: {
-     </div>
+@@ -298,7 +298,7 @@ function TableView({ api, id, viewer, channels, people, leave, onBack }: {
      <Notice text={problem} />
      {!panel && <Notice text={message} />}
--    {access.write && panel === 'settings' && <TableSettings table={table} viewer={viewer} manage={access.manage} busy={busy} message={message}
-+    {access.write && panel === 'settings' && <TableSettings table={table} viewer={viewer} manage busy={busy} message={message}
-       onCancel={closePanel} onSave={next => {
-         run(async () => {
-           await api.update(id, next);
+     <div onChange={typedInForm}>
+-      {access.write && panel === 'settings' && <TableSettings table={table} viewer={viewer} manage={access.manage} busy={busy} message={message}
++      {access.write && panel === 'settings' && <TableSettings table={table} viewer={viewer} manage busy={busy} message={message}
+         onCancel={closePanel} onSave={next => {
+           run(async () => {
+             await api.update(id, next);

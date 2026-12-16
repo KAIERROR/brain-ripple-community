@@ -1,0 +1,15 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: deleting a row asks twice and says that it cannot be undone
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index 0a42055..8316b64 100644
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -113,7 +113,7 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
+             setRemoving(removing === row.id ? undefined : row.id);
+             if (removing === row.id) on.remove(row);
+           }} aria-label={removing === row.id ? `確定刪除第 ${at} 列，不能復原` : `刪除第 ${at} 列`}>
+-            {removing === row.id ? '確定刪除，不能復原' : '刪除'}</button></td>}
++            {removing === row.id ? '確定刪除' : '刪除'}</button></td>}
+         </tr>;
+       })}</tbody>
+     </table>

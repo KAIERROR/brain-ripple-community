@@ -1,15 +1,15 @@
 # test: apps/web/src/data-tables-views.test.tsx
 # expect-red: someone who may only read gets no edit, column or row control
 diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
-index 4683a45..09fef61 100644
+index 0a42055..a982fda 100644
 --- a/apps/web/src/data-tables-views.tsx
 +++ b/apps/web/src/data-tables-views.tsx
-@@ -107,7 +107,7 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
+@@ -109,7 +109,7 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
                {position === 0 && agent && <small className="data-table-agent">{agent}</small>}
              </td>;
            })}
--          {write && <td><button type="button" disabled={busy} aria-label={`${removing === row.id ? '確定刪除' : '刪除'}第 ${at} 列`} onClick={() => {
-+          {<td><button type="button" disabled={busy} aria-label={`${removing === row.id ? '確定刪除' : '刪除'}第 ${at} 列`} onClick={() => {
+-          {write && <td><button type="button" disabled={busy} onClick={() => {
++          {<td><button type="button" disabled={busy} onClick={() => {
              setRemoving(removing === row.id ? undefined : row.id);
              if (removing === row.id) on.remove(row);
-           }}>{removing === row.id ? '確定刪除' : '刪除'}</button></td>}
+           }} aria-label={removing === row.id ? `確定刪除第 ${at} 列，不能復原` : `刪除第 ${at} 列`}>
