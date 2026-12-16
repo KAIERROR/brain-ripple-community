@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { serve } from '@hono/node-server';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
+import { startBridge } from '@brain-ripple/bridge-mock/src/bridge.ts';
 import { staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { channelRecord } from '@brain-ripple/contracts/chat';
-import { bridgePairResult, eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
+import { bridgePairResult, claimResponse, eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
 import { workspaceApiPaths } from '@brain-ripple/contracts/members';
 import { createApp } from '../src/app.ts';
 import { AuthzSync } from '../src/authz-sync.ts';
-import { memoryAuthz } from '../src/authz.ts';
+import { AuthzUnavailable, memoryAuthz } from '../src/authz.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession } from '../src/db.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
@@ -20,7 +25,17 @@ const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
 if (!url || !adminUrl) throw new Error('Set DATABASE_URL and DATABASE_ADMIN_TEST_URL to the local migrated fixture databases');
 const db = openDb(url);
 const admin = openDb(adminUrl);
-const sync = new AuthzSync(db, memoryAuthz());
+// People the permission service cannot answer about right now.
+const unanswered = new Set<string>();
+const sync = new AuthzSync(db, new Proxy(memoryAuthz(), {
+  get(target, name) {
+    const value = Reflect.get(target, name) as unknown;
+    if (typeof value !== 'function') return value;
+    return (...args: unknown[]) => name === 'checkTenant' && unanswered.has(String(args[1]))
+      ? Promise.reject(new AuthzUnavailable())
+      : (value as (...input: unknown[]) => unknown).apply(target, args);
+  },
+}));
 
 const suffix = randomUUID().slice(0, 8);
 const tenantId = 'tnt_s6p60_' + suffix;
@@ -32,13 +47,16 @@ const relaxed = () => Object.fromEntries(['post', 'create', 'member', 'read', 'a
 const dave = 'usr_s6p60_dave_' + suffix;
 const erin = 'usr_s6p60_erin_' + suffix;
 const frank = 'usr_s6p60_frank_' + suffix;
-const inner = [carol, dave, erin, frank];
-const sessions: Record<string, string> = { alice, carol, frank };
+const gwen = 'usr_s6p60_gwen_' + suffix;
+const henry = 'usr_s6p60_henry_' + suffix;
+const iris = 'usr_s6p60_iris_' + suffix;
+const inner = [carol, dave, erin, frank, gwen, henry, iris];
+const sessions: Record<string, string> = { alice, carol, frank, iris };
 const api = () => createApp(db, (request) => {
   const userId = sessions[request.headers.get('cookie') ?? ''];
   return Promise.resolve(userId ? { tenantId, userId } : null);
 },
-  audit, { authzSync: sync, rateLimits: relaxed(), bridgeTokenPepper: 'card-ends-' + suffix });
+  audit, { authzSync: sync, rateLimits: relaxed(), bridgeTokenPepper: 'card-ends-' + suffix, claimWaitMs: 300 });
 const app = api();
 const company = [{ engine: 'claude' as const, account: 'company', models: ['sonnet'] }];
 const send = (path: string, body: object, who = 'alice') => app.request('/api' + path, {
@@ -254,10 +272,27 @@ const heartbeat = async (bearer: string, task: string) => {
   return heartbeatResponse.parse(await response.json()).approvals.filter((item) => item.task_id === task);
 };
 
+// The ways someone stops being a person who may approve.
+const lowered = async (id: string) => {
+  const changed = await app.request('/api/members/' + id + '/tier', {
+    method: 'PUT', headers: { cookie: 'alice', 'content-type': 'application/json' }, body: JSON.stringify({ tier: 'outer' }),
+  });
+  assert.equal(changed.status, 200, await changed.clone().text());
+};
+const removed = async (id: string) => {
+  const gone = await app.request('/api/members/' + id, { method: 'DELETE', headers: { cookie: 'alice' } });
+  assert.equal(gone.status, 204, await gone.clone().text());
+};
+const leaves = async (who: string) => {
+  const left = await send(workspaceApiPaths.leave.replace(/^\/api/, ''), {}, who);
+  assert.ok(left.ok, String(left.status) + ' ' + await left.clone().text());
+};
+
 void test('after the task moves to another Mac, an approval lets the same action through once', async () => {
   const { task, card } = await waitingCard();
   await call('/approvals/' + card, { decision: 'approve', via: 'button' }, 200);
   await movesTo(task, secondMac);
+  assert.deepEqual(await heartbeat(secondMac.token, task), [], 'the answer is for the Mac that asked');
   assert.equal(await asksAgain(task), 'allowed');
   assert.equal(await used(card), true);
   assert.equal(await asksAgain(task), 'pending');
@@ -290,26 +325,24 @@ void test('an approval by someone who may still approve is used on another Mac',
 
 void test('an approval is not used on another Mac once its approver is in a lower tier', async () => {
   const { task, card } = await leftApproved(dave);
-  const changed = await app.request('/api/members/' + dave + '/tier', {
-    method: 'PUT', headers: { cookie: 'alice', 'content-type': 'application/json' }, body: JSON.stringify({ tier: 'outer' }),
-  });
-  assert.equal(changed.status, 200, await changed.clone().text());
+  await lowered(dave);
+  assert.deepEqual(await heartbeat(secondMac.token, task), []);
   assert.equal(await asksAgain(task), 'pending');
   assert.equal(await used(card), false);
 });
 
 void test('an approval is not used on another Mac once its approver was removed', async () => {
   const { task, card } = await leftApproved(erin);
-  const removed = await app.request('/api/members/' + erin, { method: 'DELETE', headers: { cookie: 'alice' } });
-  assert.equal(removed.status, 204, await removed.clone().text());
+  await removed(erin);
+  assert.deepEqual(await heartbeat(secondMac.token, task), []);
   assert.equal(await asksAgain(task), 'pending');
   assert.equal(await used(card), false);
 });
 
 void test('an approval is not used on another Mac once its approver left the company', async () => {
   const { task, card } = await leftApproved(frank);
-  const left = await send(workspaceApiPaths.leave.replace(/^\/api/, ''), {}, 'frank');
-  assert.ok(left.ok, String(left.status) + ' ' + await left.clone().text());
+  await leaves('frank');
+  assert.deepEqual(await heartbeat(secondMac.token, task), []);
   assert.equal(await asksAgain(task), 'pending');
   assert.equal(await used(card), false);
 });
@@ -358,7 +391,132 @@ void test('an approval still on its way to the Mac that asked is left to it', as
   await pendingIds();
   assert.deepEqual(await state(task, card), { card: 'approved', task: 'running' });
   assert.deepEqual(await decided(card), []);
+  // It is past its time: the Mac hears no, and asks again.
+  assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'reject', approval_id: card }]);
+  assert.equal(await used(card), true);
+  assert.equal(await asksAgain(task, token), 'pending');
 });
+
+void test('an approval that was used stays approved past its time after the task moved on', async () => {
+  const { task, card } = await waitingCard();
+  await call('/approvals/' + card, { decision: 'approve', via: 'button' }, 200);
+  assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'approve' }]);
+  const records = await decided(card);
+  await movesTo(task, secondMac);
+  await sql`update approvals set expires_at = now() - interval '1 minute' where id = ${card}`.execute(admin);
+  assert.deepEqual(await heartbeat(secondMac.token, task), []);
+  await pendingIds();
+  assert.deepEqual(await state(task, card), { card: 'approved', task: 'running' });
+  assert.deepEqual(await decided(card), records, 'no record that it expired');
+});
+
+/** As leftApproved, with the task still at the Mac that asked. */
+async function onItsWay(approver: string) {
+  const { task, card } = await leftApproved(approver);
+  await movesTo(task, { id: bridgeId });
+  return { task, card };
+}
+
+void test('the Mac that asked hears once of an approval by someone who may still approve', async () => {
+  const { task, card } = await onItsWay(carol);
+  assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'approve' }]);
+  assert.equal(await used(card), true);
+  assert.deepEqual(await heartbeat(token, task), []);
+});
+
+for (const [how, approver, loses] of [
+  ['is in a lower tier', gwen, () => lowered(gwen)],
+  ['was removed', henry, () => removed(henry)],
+  ['left the company', iris, () => leaves('iris')],
+] as const) {
+  void test('the Mac that asked hears no, and asks again, once the approver ' + how, async () => {
+    const { task, card } = await onItsWay(approver);
+    await loses();
+    assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'reject', approval_id: card }]);
+    assert.equal(await used(card), true);
+    assert.equal(await asksAgain(task, token), 'pending');
+  });
+}
+
+void test('an approval whose approver cannot be checked waits, and goes out once the check answers', async () => {
+  const { task, card } = await onItsWay(carol);
+  unanswered.add(carol);
+  try {
+    assert.deepEqual(await heartbeat(token, task), []);
+    assert.equal(await used(card), false);
+  } finally {
+    unanswered.delete(carol);
+  }
+  assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'approve' }]);
+  assert.equal(await used(card), true);
+});
+
+void test('a run that starts over at the same Mac is not given an earlier answer; another Mac may still use it', async () => {
+  await call('/stop', { scope: 'mine' }, 200); // nothing else of hers is queued
+  const { task, card } = await leftApproved();
+  await movesTo(task, null);
+  const claimed = await bridge('/claim', {});
+  assert.equal(claimed.status, 200, await claimed.clone().text());
+  assert.equal(claimResponse.parse(await claimed.json()).task?.task_id, task);
+  assert.deepEqual(await heartbeat(token, task), []);
+  assert.equal(await used(card), false);
+  await movesTo(task, secondMac);
+  assert.equal(await asksAgain(task), 'allowed');
+});
+
+async function until(what: string, reached: () => boolean | Promise<boolean>) {
+  const started = Date.now();
+  while (!await reached()) {
+    assert.ok(Date.now() - started < 8000, what);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+/** The Bridge program at one Mac: it takes the task and tries `detail`, after a few heartbeats. `done`: what it went on to do. */
+async function program(t: TestContext, bearer: string, task: string, detail: string) {
+  const server = await new Promise<Server>((resolve) => {
+    const started = serve({ fetch: api().fetch, hostname: '127.0.0.1', port: 0 }, () => { resolve(started as Server); });
+  });
+  const seen = { beats: 0, done: [] as string[] };
+  const later = (count: number) => { const from = seen.beats; return until('heartbeats', () => seen.beats >= from + count); };
+  const runs = startBridge({
+    apiUrl: 'http://127.0.0.1:' + String((server.address() as AddressInfo).port), token: bearer, accounts: company,
+    heartbeatMs: 100, log: () => undefined, onHeartbeat: () => { seen.beats += 1; },
+    execute: async (job, tools) => {
+      if (job.task_id === task) {
+        await later(3);
+        if (await tools.requestAction({ type: 'action_request', level: 'A3', action: 'mail.send', detail })) seen.done.push(detail);
+      }
+      return { status: 'succeeded', text: '做完了', summary: '', engine: 'claude', account: 'company', model_used: 'sonnet' };
+    },
+  });
+  t.after(async () => {
+    await runs.stop();
+    server.closeAllConnections();
+    await new Promise((resolve) => { server.close(resolve); });
+  });
+  return { done: seen.done, later };
+}
+
+for (const [where, mac] of [['at another Mac', secondMac], ['started over at the same Mac', null]] as const) {
+  void test('the Bridge program, ' + where + ', does a different action only after its own approval', async (t) => {
+    await call('/stop', { scope: 'mine' }, 200); // nothing else of hers is queued
+    const { task, card } = await waitingCard();
+    await call('/approvals/' + card, { decision: 'approve', via: 'button' }, 200);
+    await movesTo(task, null);
+    const other = '寄給另一個人（假資料）';
+    const running = await program(t, mac?.token ?? token, task, other);
+    const asked = async () => (await sql<{ id: string }>`select id from approvals
+      where tenant_id = ${tenantId} and task_id = ${task} and id <> ${card}`.execute(admin)).rows.at(0)?.id;
+    await until('it asks', async () => await asked() !== undefined);
+    await running.later(3);
+    assert.deepEqual(running.done, [], 'the earlier approval was for something else');
+    assert.equal(await used(card), false);
+    await call('/approvals/' + (await asked() ?? ''), { decision: 'approve', via: 'button' }, 200);
+    await until('it goes on', () => running.done.length > 0);
+    assert.deepEqual(running.done, [other]);
+  });
+}
 
 const carolAsks = { who: 'carol', name: '公司寄信助理', agent: () => teamAgentId, bridge: () => carolBridge };
 const companyEndings: { name: string; end: (task: string) => Response | Promise<Response>; task: string; reason: string }[] = [

@@ -867,7 +867,7 @@ export class Orchestrator {
     for (const candidate of candidates) {
       const task = await readTaskRow(tx, session, candidate.task_id, true);
       if (candidate.status === 'approved') {
-        // The Bridge that asked still holds the task: its next heartbeat delivers the approval.
+        // The Bridge that asked still holds the task: its next heartbeat answers it.
         const unused = task && !isFinal(task.status) ? (await sql`update approvals set status = 'expired'
           where tenant_id = ${session.tenantId} and id = ${candidate.id} and status = 'approved' and consumed_at is null
             and expires_at <= now() and requested_by_bridge is distinct from ${task.claimed_by_bridge}
@@ -1480,6 +1480,29 @@ export class Orchestrator {
         and action = ${cutText(same.action, 200)} and match_hmac = ${same.match}
         and resubmitted_from is null and requested_by_bridge is distinct from ${task.claimed_by_bridge}
       order by expires_at desc, id limit 1`.execute(tx)).rows.at(0)?.id;
+  }
+
+  /**
+   * The approvals this Bridge asked for and has not heard about, by whether their approver may still approve. One that cannot
+   * be checked now is in neither. Asked before the caller's locks, as actionChecks.
+   */
+  async approversNow(tx: DbTransaction, session: DbSession, bridgeId: string) {
+    const cards = (await sql<{ id: string; agent_id: string; decided_by: string | null }>`select a.id, a.agent_id, a.decided_by
+      from approvals a join agent_tasks t on t.tenant_id = a.tenant_id and t.id = a.task_id
+      where a.tenant_id = ${session.tenantId} and t.claimed_by_bridge = ${bridgeId} and t.status = 'running'
+        and a.requested_by_bridge = ${bridgeId} and a.status = 'approved' and a.delivered_at is null
+        and a.resubmitted_from is null order by a.id`.execute(tx)).rows;
+    const may: string[] = [];
+    const lost: string[] = [];
+    for (const card of cards) {
+      try {
+        const still = card.decided_by !== null && await this.approverMay(tx, session, card.agent_id, card.decided_by);
+        (still ? may : lost).push(card.id);
+      } catch (error) {
+        if (!(error instanceof AuthzUnavailable)) throw error;
+      }
+    }
+    return { may, lost };
   }
 
   private async approverMay(tx: DbTransaction, session: DbSession, agentId: string, decidedBy: string) {
