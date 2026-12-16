@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: a change whose task cannot be raised answers 500 without a cell, at the current version and at an old one
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 4af0e56..35ddb27 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -135,7 +135,7 @@ export function tableTools(options: TableRouteOptions) {
+         await raise(level);
+         return row;
+       } catch (error) {
+-        if (error instanceof TableRefused && error.row) await raise(level);
++        if (error instanceof TableRefused && error.row) await raise(level).catch(() => undefined);
+         throw error;
+       }
+     },

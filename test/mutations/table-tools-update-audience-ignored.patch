@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: a run that may hold web search never reads a secret table; one that cannot search reads the same table
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 4af0e56..bf4dd78 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -127,7 +127,7 @@ export function tableTools(options: TableRouteOptions) {
+     async update(task: TableTask, id: string, rowId: string, input: z.infer<typeof tableRowUpdate>,
+       raise: (level: DataLevel) => Promise<void>) {
+       needsA2(task);
+-      const table = await audienceTable(task, id);
++      const table = await store.readTable(asker(task), id);
+       // Also the level of the locked table: writeFor refuses any other.
+       const level = table.data_level as DataLevel;
+       try {
