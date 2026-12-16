@@ -80,6 +80,9 @@ export const auditActions = [
   'dispatch.transfer_decided', 'dispatch.transfer_withdrawn', 'dispatch.submitted', 'dispatch.stopped', 'dispatch.cap_blocked',
   'dispatch.confirmed', 'dispatch.reviewed', 'dispatch.review_asked_origin', 'dispatch.auto_accepted', 'dispatch.self_completed',
   'dispatch.archived', 'dispatch.rollup_noted',
+  // shared tables (object = the table): its shape and level, column ids and kinds, never a name or a cell.
+  'table.created', 'table.renamed', 'table.level_changed', 'table.archived',
+  'table.column_added', 'table.column_updated', 'table.column_removed',
   'task.taken_over', 'task.takeover_refused',
   'memory.created', 'memory.updated', 'memory.pinned', 'memory.unpinned', 'memory.deleted', 'memory.rejected',
   'memory.confirmed', 'memory.refused',
@@ -201,6 +204,17 @@ const metadata = z.union([
     model: z.string().regex(/^$|^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/),
   }),
   z.strictObject({}),
+  // table.created (level_changed uses from/to above; renamed and archived carry nothing).
+  z.strictObject({
+    scope: z.enum(['personal', 'channel', 'tenant']), channel_id: objectId.nullable(),
+    data_level: z.enum(['public', 'internal', 'confidential', 'secret']), columns: z.number().int().min(0).max(30),
+  }),
+  // table.column_added, table.column_updated (which fields changed), table.column_removed.
+  z.strictObject({
+    column_id: objectId,
+    kind: z.enum(['text', 'number', 'date', 'checkbox', 'select', 'person', 'url']).optional(),
+    fields: z.array(z.enum(['kind', 'name', 'options', 'position', 'required'])).max(5).optional(),
+  }),
   z.strictObject({ repo: kbRepo, sync_user_id: objectId.optional() }),
   z.strictObject({ fields: z.array(state).max(6) }),
   z.strictObject({ outcome: state }),
