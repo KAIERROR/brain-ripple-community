@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    branches: [main]
   push:
     branches: [main]
 
@@ -138,3 +139,64 @@ jobs:
       - run: pnpm --filter @brain-ripple/web e2e --workers=2 --reporter=list
         env:
           WO6_TEST_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
+
+  # The whole product with several people signed in: permissions, the Bridge protocol and the AI teammates. The first
+  # step uses mock Bridges, the second the real agent runner with scripted engines. No account or API key is needed.
+  agents:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      API_PORT: '4311'
+      WEB_PORT: '5184'
+      PLAYWRIGHT_USE_DEMO: '1'
+      DEMO_WEB: built
+      VITE_CHAT_MOCK: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: npm install --global pnpm@12.18.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @brain-ripple/web exec playwright install --with-deps chromium
+      - name: With mock Bridges
+        env: { DEMO_BRIDGES: 'alice,bob' }
+        run: bash scripts/agents-e2e.sh
+      - name: With the agent runner on scripted engines
+        env: { DEMO_BRIDGES: 'alice,bob', DEMO_RUNNER: fake }
+        run: bash scripts/agents-e2e.sh
+
+  # The desktop app's Rust code on Linux. The macOS keychain is replaced by an in-memory store in these tests.
+  desktop-rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: Did the desktop crate change?
+        id: crate
+        env: { BASE: '${{ github.event.pull_request.base.sha || github.event.before }}' }
+        run: |
+          # Compare with the base; when there is nothing to compare with, run the checks.
+          if git cat-file -e "$BASE^{commit}" 2>/dev/null \
+            && git diff --quiet "$BASE" HEAD -- apps/desktop/src-tauri .github/workflows/ci.yml; then
+            echo 'The desktop crate did not change.'
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install the toolchain and libraries
+        if: steps.crate.outputs.changed == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev pkg-config zsh
+          rustup toolchain install 1.100.0 --profile minimal --component clippy,rustfmt
+          rustup default 1.100.0
+      - name: Format, clippy and tests
+        if: steps.crate.outputs.changed == 'true'
+        working-directory: apps/desktop/src-tauri
+        run: |
+          cargo fetch --locked
+          cargo fmt --check
+          cargo clippy --frozen --all-targets -- -D warnings
+          cargo test --frozen
