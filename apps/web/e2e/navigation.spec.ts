@@ -2,14 +2,14 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-import { category, fromMore, moreList, rail, sidebar, signInHere } from './nav.ts';
+import { category, fromMore, moreList, named, rail, sidebar, signInHere } from './nav.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const shot = async (page: Page, name: string) => { await page.screenshot({ path: test.info().outputPath(name + '.png') }); };
 const onRail = (page: Page) => rail(page).locator('.rail-pins > button:visible .rail-label');
 const inMore = (page: Page) => moreList(page).locator('.nav-item .label');
 const pin = (page: Page, label: string) => moreList(page).getByRole('button', { name: '釘選到左側：' + label });
-const unpin = (page: Page, label: string) => moreList(page).getByRole('button', { name: '取消釘選：' + label });
+const unpin = (page: Page, label: string) => moreList(page).getByRole('button', { name: '已釘選：' + label + '，再按一次拿掉', exact: true });
 
 /** The page with made-up data: its pins are in this browser context only. Signing in happens on the main page. */
 async function openMock(page: Page) {
@@ -24,13 +24,13 @@ const screens = [
   { name: 'phone', viewport: { width: 390, height: 844 } },
 ] as const;
 
-/** Each row of 「更多」 with the address and the heading of the page it opens. */
+/** Each row of 「更多」 with the note under its name, the address and the heading of the page it opens. */
 const entries = [
-  { label: '工作', hash: '#/work-items', heading: '我負責的工作項' },
-  { label: '排程', hash: '#/schedules', heading: '排程' },
-  { label: '知識庫', hash: '#/kb', heading: '知識庫' },
-  { label: '技能庫', hash: '#/skills', heading: '我的技能' },
-  { label: '決策紀錄', hash: '#/decisions', heading: '決策紀錄' },
+  { label: '工作', note: '我負責、可領、等待中', hash: '#/work-items', heading: '我負責的工作項' },
+  { label: '排程', note: '時間到自動做的事', hash: '#/schedules', heading: '排程' },
+  { label: '知識庫', note: '公司的文件和知識', hash: '#/kb', heading: '知識庫' },
+  { label: '技能庫', note: 'Agent 會的做法', hash: '#/skills', heading: '我的技能' },
+  { label: '決策紀錄', note: '做過的決定和原因', hash: '#/decisions', heading: '決策紀錄' },
 ];
 
 for (const { name, viewport } of screens) {
@@ -114,6 +114,57 @@ test.describe('phone pins', () => {
     await shot(page, 'phone-unpinned');
   });
 });
+
+for (const { name, viewport, touch } of [
+  { name: 'wide column', viewport: { width: 1440, height: 900 }, touch: false },
+  { name: 'narrow column', viewport: { width: 1200, height: 900 }, touch: false },
+  { name: 'phone', viewport: { width: 390, height: 844 }, touch: true },
+  { name: 'small phone', viewport: { width: 320, height: 700 }, touch: true },
+]) {
+  test(`「更多」, ${name}: every row shows its note and pin button in full, side by side or one under the other`, async ({ page }) => {
+    await openMock(page);
+    await page.setViewportSize(viewport);
+    await category(page, '更多');
+    const list = moreList(page);
+    for (const { label, note } of entries) {
+      const row = list.getByRole('button', { name: named(label) });
+      await expect(row).toHaveAccessibleDescription(note);
+      await expect(row.getByText(note, { exact: true })).toBeVisible();
+    }
+    await expect(pin(page, '工作')).toHaveText('釘選');
+    await pin(page, '工作').click();
+    await pin(page, '排程').click();
+    await expect(unpin(page, '工作')).toHaveText('已釘選');
+    await expect(unpin(page, '排程')).toHaveText('已釘選');
+
+    const problems = await list.evaluate((element, minimum) => {
+      const outer = element.getBoundingClientRect();
+      const found: string[] = [];
+      for (const row of element.querySelectorAll('li')) {
+        const buttons = [...row.querySelectorAll('button')];
+        const boxes = buttons.map(button => button.getBoundingClientRect());
+        buttons.forEach((button, index) => {
+          const box = boxes[index];
+          if (!box) return;
+          const what = button.getAttribute('aria-label') ?? button.innerText;
+          if (box.left < outer.left - 0.5 || box.right > outer.right + 0.5) found.push(`${what}: outside the list`);
+          if (box.height < minimum - 0.5) found.push(`${what}: ${String(box.height)}px high`);
+          for (const part of [button, ...button.querySelectorAll('.label, .more-note')]) {
+            if (part.scrollWidth > part.clientWidth + 1 && part.clientWidth > 0) found.push(`${what}: text is cut off`);
+          }
+          for (const other of boxes.slice(index + 1)) {
+            if (box.left < other.right - 0.5 && other.left < box.right - 0.5 && box.top < other.bottom - 0.5 && other.top < box.bottom - 0.5) {
+              found.push(`${what}: overlaps another button`);
+            }
+          }
+        });
+      }
+      return found;
+    }, touch ? 44 : 0);
+    expect(problems).toEqual([]);
+    await shot(page, 'more-' + name.replace(' ', '-'));
+  });
+}
 
 test('earlier addresses still open directly', async ({ page }) => {
   // Eight full loads of the app.

@@ -54,7 +54,7 @@ test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只�
   // Pin 工作, pin 排程 (to the end), move it up. The fixed three are not in the list, so they cannot be unpinned or moved.
   await category(page, '更多');
   const more = moreList(page);
-  await expect(more.getByRole('button', { name: /^(釘選到左側|取消釘選)：/ })).toHaveCount(3);
+  await expect(more.getByRole('button', { name: /^(釘選到左側|已釘選)：/ })).toHaveCount(3);
   const saved = async (name: string) => {
     const response = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/api/me/sidebar'));
     await more.getByRole('button', { name }).click();
@@ -70,8 +70,8 @@ test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只�
   await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '排程', '工作', '更多']);
   // Back to the default: this person's list is on the server and the other tests here use it.
   await category(page, '更多');
-  await saved('取消釘選：排程');
-  await saved('取消釘選：工作');
+  await saved('已釘選：排程');
+  await saved('已釘選：工作');
   await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '更多']);
 
   // Each rail click counts once, locally; a category reopens on the page last seen in it.

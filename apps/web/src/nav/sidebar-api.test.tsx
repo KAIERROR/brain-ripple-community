@@ -352,8 +352,36 @@ describe('「更多」', () => {
     expect(names(list())).toEqual(['工作', '排程', '知識庫', '技能庫', '決策紀錄']);
     const html = list({ pins: railWith('files', 'schedules') });
     expect(names(html)).toEqual(['知識庫', '排程', '工作', '技能庫', '決策紀錄']);
-    expect([...html.matchAll(/aria-label="((?:取消釘選|釘選到左側)：[^"]+)"/g)].map(match => match[1]))
-      .toEqual(['取消釘選：知識庫', '取消釘選：排程', '釘選到左側：工作']);
+    expect([...html.matchAll(/aria-label="((?:已釘選|釘選到左側)：[^"]+)"/g)].map(match => match[1]))
+      .toEqual(['已釘選：知識庫，再按一次拿掉', '已釘選：排程，再按一次拿掉', '釘選到左側：工作']);
+  });
+
+  test('the pin buttons say in words whether a row is pinned', () => {
+    const html = list({ pins: railWith('files') });
+    const buttons = [...html.matchAll(/<button type="button" class="pin" aria-pressed="(true|false)" aria-label="([^"]+)">(.*?)<\/button>/g)]
+      .map(([, pressed, name, content]) => [pressed, name, content?.replace(/<svg.*<\/svg>/, '')]);
+    expect(buttons).toEqual([
+      ['true', '已釘選：知識庫，再按一次拿掉', '已釘選'],
+      ['false', '釘選到左側：工作', '釘選'],
+      ['false', '釘選到左側：排程', '釘選'],
+    ]);
+  });
+
+  test('each row is described by the note under its name, pinned or not', () => {
+    for (const pins of [defaultPins, railWith('files', 'schedules')]) {
+      const rows = [...list({ pins }).matchAll(/aria-describedby="([^"]+)".*?<span class="label">([^<]+)<\/span>.*?id="([^"]+)" aria-hidden="true">([^<]+)</g)];
+      expect(rows.every(([, described, , id]) => described === id)).toBe(true);
+      expect(new Set(rows.map(row => row[3])).size).toBe(5);
+      expect(new Map(rows.map(row => [row[2], row[4]] as const))).toEqual(new Map([
+        ['工作', '我負責、可領、等待中'], ['排程', '時間到自動做的事'], ['知識庫', '公司的文件和知識'],
+        ['技能庫', 'Agent 會的做法'], ['決策紀錄', '做過的決定和原因'],
+      ]));
+    }
+  });
+
+  test('explains the pin button under the list', () => {
+    expect(list()).toContain('<p class="muted nav-note">按「釘選」就固定在左欄，再按一次拿掉。手機上，釘選的排在這頁最上面。'
+      + '只有你看得到這個安排，換瀏覽器或電腦也會帶過去。</p>');
   });
 
   test('marks the page on screen once, also when it belongs to a category in the list', () => {
