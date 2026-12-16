@@ -37,9 +37,6 @@ export default [
   {
     table: 'channels', columns: ['updated_at'],
     readBy: {
-      br_apply_invitation: 'never reads channels.updated_at: the updated_at it names is member_tiers.updated_at, set to ' +
-        'now() with the invited tier; channels is read only for id and data_level (through ' +
-        'br_channel_member_level_ok), so a member moving this timestamp changes nothing it decides',
       br_takeover_begin: 'only locks the channel row (FOR NO KEY UPDATE) and writes agent_tasks.updated_at; ' +
         'never reads channels.updated_at',
       br_takeover_notice: 'only names agent_tasks.updated_at (the same-transaction check) and reads channels.name ' +
