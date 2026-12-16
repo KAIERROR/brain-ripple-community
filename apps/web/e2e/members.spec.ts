@@ -1,0 +1,256 @@
+import { expect, test } from '@playwright/test';
+import { category, sidebar } from './nav.ts';
+import { channelRecord } from '@brain-ripple/contracts/chat';
+import { meView } from '@brain-ripple/contracts/auth';
+import { invitationCreated, invitationList, memberApiPaths, memberTierList } from '@brain-ripple/contracts/members';
+import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { readSynced } from './synced-read.ts';
+
+
+const contexts: BrowserContext[] = [];
+test.afterEach(async () => {
+  await Promise.all(contexts.splice(0).map(context => context.close()));
+});
+
+async function signIn(browser: Browser, who: string) {
+  const context = await browser.newContext();
+  contexts.push(context);
+  const page = await context.newPage();
+  await page.goto(`/?as=${who}`);
+  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  return page;
+}
+
+/** Opens an invitation link as a fresh invitee and signs in on the invitation page. */
+async function openInvite(browser: Browser, link: string, who: string) {
+  const context = await browser.newContext();
+  contexts.push(context);
+  const page = await context.newPage();
+  await page.goto(new URL(link).pathname + '?as=' + who);
+  const card = page.getByRole('region', { name: '接受邀請' });
+  await expect(card).toContainText('你受邀加入 Bell Tech 工作區');
+  await card.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await expect(card.getByRole('button', { name: '接受邀請' })).toBeVisible();
+  return page;
+}
+
+const suffix = () => Math.random().toString(36).slice(2, 10);
+
+async function channel(page: Page, name: string, dataLevel: 'public' | 'internal' = 'internal') {
+  const response = await page.request.post('/api/channels', { data: { name, visibility: 'public', data_level: dataLevel, member_ids: [] } });
+  expect(response.status()).toBe(201);
+  return channelRecord.parse(await response.json());
+}
+
+test('Alice 邀請更外圈的新成員並綁定頻道，對方接受後只看得到那個頻道', async ({ browser }) => {
+  const id = suffix();
+  const alice = await signIn(browser, 'alice');
+  const invited = await channel(alice, '受邀 ' + id, 'public');
+  const other = await channel(alice, '其他 ' + id);
+  await alice.reload();
+
+  await category(alice, '設定');
+  await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
+  await expect(alice.getByRole('table', { name: '成員與職等' })).toBeVisible();
+  await expect(alice.getByRole('table', { name: '每一圈能做什麼' })).toBeVisible();
+  const form = alice.getByRole('form', { name: '邀請成員' });
+  await form.getByLabel('Email').fill(`invitee-${id}@example.test`);
+  await form.getByLabel('職等').selectOption({ label: '更外圈' });
+  await expect(form.getByRole('button', { name: '建立邀請' })).toBeDisabled();
+  await form.getByRole('checkbox', { name: '# 受邀 ' + id }).check();
+  await form.getByRole('button', { name: '建立邀請' }).click();
+  const ready = alice.getByRole('status', { name: '邀請已建立' });
+  await expect(ready).toBeVisible();
+  const link = await ready.getByRole('textbox', { name: '邀請連結' }).inputValue();
+  expect(new URL(link).pathname).toMatch(/^\/invite\/inv_/);
+  await expect(alice.getByRole('list', { name: '待接受的邀請' })).toContainText(`invitee-${id}@example.test`);
+
+  const guest = await openInvite(browser, link, 'invitee-' + id);
+  await guest.getByRole('button', { name: '接受邀請' }).click();
+  await guest.getByRole('button', { name: '我已了解' }).click();
+  await expect(guest.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(guest).toHaveURL(/\/$|\/#/);
+  await category(guest, '對話');
+  await expect(sidebar(guest).getByRole('button', { name: '# 受邀 ' + id })).toBeVisible();
+  await expect(sidebar(guest).getByRole('button', { name: '# 其他 ' + id })).toHaveCount(0);
+  await expect(sidebar(guest).getByRole('button', { name: '瀏覽公開頻道' })).toHaveCount(0);
+  await expect(sidebar(guest).getByRole('button', { name: '＋建立頻道' })).toHaveCount(0);
+  await category(guest, '設定');
+  await expect(sidebar(guest).getByRole('button', { name: '成員', exact: true })).toHaveCount(0);
+  const me = meView.parse(await readSynced(guest, '/api/me'));
+  expect(me.tier).toBe('guest');
+  expect([403, 404]).toContain((await guest.request.post(`/api/channels/${other.id}/join`)).status());
+  expect([403, 404]).toContain((await guest.request.get(`/api/channels/${other.id}/messages`)).status());
+  expect((await guest.request.get(`/api/channels/${invited.id}/messages`)).status()).toBe(200);
+
+  // The accepted invitation leaves the pending list; removing the member signs them out on their next request.
+  await alice.reload();
+  await category(alice, '設定');
+  await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
+  await expect(alice.getByRole('list', { name: '待接受的邀請' }).or(alice.getByText('目前沒有待接受的邀請。')))
+    .not.toContainText(`invitee-${id}@example.test`);
+  const row = alice.getByRole('row').filter({ hasText: 'Invitee ' + id });
+  await row.getByRole('button', { name: '移除' }).click();
+  await alice.getByRole('alertdialog', { name: '確認移除成員' }).getByRole('button', { name: '確定移除' }).click();
+  await expect(row).toHaveCount(0);
+  expect((await guest.request.get('/api/me')).status()).toBe(401);
+});
+
+test('撤銷的邀請不能用，也不能用別人的帳號接受', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const [first, second] = [suffix(), suffix()];
+  const create = async (who: string) => invitationCreated.parse(await (await alice.request.post(memberApiPaths.invitations, {
+    data: { email: `invitee-${who}@example.test`, tier: 'outer' },
+  })).json());
+  const revoked = await create(first);
+  const mine = await create(second);
+  await category(alice, '設定');
+  await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
+  const pending = alice.getByRole('list', { name: '待接受的邀請' });
+  const item = pending.getByRole('listitem').filter({ hasText: `invitee-${first}@example.test` });
+  await item.getByRole('button', { name: '撤銷' }).click();
+  await expect(item).toHaveCount(0);
+  await expect(pending.getByRole('listitem').filter({ hasText: `invitee-${second}@example.test` })
+    .getByRole('button', { name: '複製連結' })).toBeVisible();
+
+  // A revoked invitation no longer lets its invitee sign in.
+  const gone = await browser.newContext();
+  contexts.push(gone);
+  const goneInvitee = await gone.newPage();
+  await goneInvitee.goto(new URL(revoked.invite_url).pathname + '?as=invitee-' + first);
+  await goneInvitee.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await expect(goneInvitee.getByRole('alert')).toContainText('登入未完成。請確認帳號已獲准加入 Bell Tech。');
+
+  // Someone else's invitation: a different invitee (with an invitation of their own) is refused.
+  const third = suffix();
+  await create(third);
+  const wrong = await openInvite(browser, mine.invite_url, 'invitee-' + third);
+  await wrong.getByRole('button', { name: '接受邀請' }).click();
+  await expect(wrong.getByRole('alert')).toContainText('這份邀請不是給目前登入的帳號');
+});
+
+test('內圈只能邀外圈和更外圈；外圈看不到成員頁，直接開網址也沒有權限', async ({ browser }) => {
+  const [bob, carol] = await Promise.all([signIn(browser, 'bob'), signIn(browser, 'carol')]);
+  await category(bob, '設定');
+  await expect(sidebar(bob).getByRole('button', { name: '成員', exact: true })).toHaveCount(0);
+  await sidebar(bob).getByRole('button', { name: '邀請', exact: true }).click();
+  const options = await bob.getByRole('form', { name: '邀請成員' }).getByLabel('職等').locator('option').allTextContents();
+  expect(options).toEqual(['外圈', '更外圈']);
+  expect((await bob.request.post(memberApiPaths.invitations, {
+    data: { email: `invitee-${suffix()}@example.test`, tier: 'inner' },
+  })).status()).toBe(403);
+  expect((await bob.request.post(memberApiPaths.invitations, {
+    data: { email: `invitee-${suffix()}@example.test`, tier: 'guest' },
+  })).status()).toBe(400);
+
+  await category(carol, '設定');
+  await expect(sidebar(carol).getByRole('button', { name: '成員', exact: true })).toHaveCount(0);
+  await expect(sidebar(carol).getByRole('button', { name: '邀請', exact: true })).toHaveCount(0);
+  await category(carol, '對話');
+  await expect(sidebar(carol).getByRole('button', { name: '瀏覽公開頻道' })).toBeVisible();
+  await expect(sidebar(carol).getByRole('button', { name: '＋建立頻道' })).toHaveCount(0);
+  await carol.goto('/#/members');
+  await carol.reload();
+  await expect(carol.getByRole('alert')).toContainText('找不到這個頁面，或你沒有權限。');
+  const me = meView.parse(await readSynced(carol, '/api/me'));
+  expect((await carol.request.put(memberApiPaths.memberTier(me.user_id), { data: { tier: 'core' } })).status()).toBe(403);
+  expect((await carol.request.post(memberApiPaths.invitations, {
+    data: { email: `invitee-${suffix()}@example.test`, tier: 'outer' },
+  })).status()).toBe(403);
+  expect(invitationList.parse(await readSynced(carol, memberApiPaths.invitations)).items).toEqual([]);
+});
+
+test('圈名：改名後畫面一律顯示新名稱；核心圈和還有成員的圈不能隱藏', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  await category(alice, '設定');
+  await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
+  const form = alice.getByRole('form', { name: '圈名與隱藏' });
+  await expect(form.getByRole('checkbox', { name: /^隱藏（核心圈不能隱藏）/ })).toBeDisabled();
+  await expect(form.getByRole('checkbox', { name: /^隱藏（還有成員，不能隱藏）/ }).first()).toBeDisabled();
+  const name = '夥伴 ' + suffix().slice(0, 4);
+  await form.getByLabel('外圈的名稱', { exact: true }).fill(name);
+  await form.getByRole('button', { name: '儲存' }).click();
+  await expect(form.getByRole('status')).toHaveText('已儲存');
+  try {
+    await expect(alice.getByRole('table', { name: '每一圈能做什麼' }).getByRole('columnheader', { name })).toBeVisible();
+    await expect(alice.getByRole('form', { name: '邀請成員' }).getByLabel('職等').locator('option', { hasText: name })).toHaveCount(1);
+    const carolRow = alice.getByRole('row').filter({ hasText: 'Carol' });
+    await expect(carolRow.getByRole('combobox')).toHaveValue('outer');
+    await expect(carolRow.getByRole('combobox').locator('option:checked')).toHaveText(name);
+  } finally {
+    await form.getByLabel('外圈的名稱', { exact: true }).fill('外圈');
+    await form.getByRole('button', { name: '儲存' }).click();
+    await expect(form.getByRole('status')).toHaveText('已儲存');
+  }
+});
+
+test('改職等遇到 503 一次：1 秒後自動再送一次就成功，不顯示錯誤', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const id = suffix();
+  // A fresh member, so the fixture people keep their tiers for the other tests.
+  const invitation = invitationCreated.parse(await (await alice.request.post(memberApiPaths.invitations, {
+    data: { email: `invitee-${id}@example.test`, tier: 'outer' },
+  })).json());
+  const invitee = await openInvite(browser, invitation.invite_url, 'invitee-' + id);
+  await invitee.getByRole('button', { name: '接受邀請' }).click();
+  await invitee.getByRole('button', { name: '我已了解' }).click();
+  await expect(invitee.getByText('Bell Tech', { exact: true })).toBeVisible();
+
+  const sent: number[] = [];
+  await alice.route('**/api/members/*/tier', async route => {
+    sent.push(Date.now());
+    if (sent.length === 1) {
+      await route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: '服務暫時無法使用，請稍後再試。', retryable: true } } });
+    } else {
+      await route.continue();
+    }
+  });
+  await alice.reload();
+  await category(alice, '設定');
+  await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
+  const tier = alice.getByRole('combobox', { name: `Invitee ${id} 的職等` });
+  await tier.selectOption({ label: '內圈' });
+  await expect.poll(() => sent.length).toBe(2);
+  expect((sent[1] ?? 0) - (sent[0] ?? 0)).toBeGreaterThanOrEqual(900);
+  await expect(tier).toBeEnabled();
+  await expect(tier).toHaveValue('inner');
+  await expect(alice.getByText('系統忙碌')).toHaveCount(0);
+  const members = memberTierList.parse(await readSynced(alice, memberApiPaths.members)).items;
+  expect(members.find(member => member.name === `Invitee ${id}`)?.tier).toBe('inner');
+});
+
+test('三位核心圈有一位升上來未滿 7 天：公司 Agent 的申請沒有合格的確認人，成員頁說會在 7 天後失效', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const members = memberTierList.parse(await readSynced(alice, memberApiPaths.members)).items;
+  const me = members.find(member => member.name === 'Alice');
+  const bob = members.find(member => member.name === 'Bob');
+  if (!me || !bob) throw new Error('fixture people missing');
+  // The fixture has one core member; the lists are answered as the server would with three (the count itself is
+  // the server's, covered by apps/api/test/tier-changes.integration.ts).
+  const young = { ...bob, id: 'usr_s6p18young', name: 'Erin', tier: 'core' as const };
+  await alice.route('**/api/members', route => route.fulfill({ json: { items: [
+    ...members.map(member => member.id === bob.id ? { ...member, tier: 'core' } : member), young,
+  ] } }));
+  const created = new Date().toISOString();
+  const pending = {
+    id: 'tch_s6p18', kind: 'promote', subject: 'agent', target_id: 'agt_s6p18', target_name: '研究員', from_tier: 'outer', to_tier: 'inner',
+    requested_by: me.id, requested_by_name: 'Alice', status: 'pending_confirmation', created_at: created,
+    expires_at: new Date(Date.parse(created) + 7 * 86_400_000).toISOString(),
+  };
+  let eligible = 0;
+  await alice.route('**/api/tier-changes', route => route.fulfill({ json: { items: [{ ...pending, eligible_confirmers: eligible }] } }));
+  await category(alice, '設定');
+  await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
+  const item = alice.getByRole('list', { name: '待確認的公司 Agent 變更' }).getByRole('listitem');
+  await expect(item).toContainText('Alice 提議將公司 Agent「研究員」從 外圈 升為 內圈');
+  await expect(item.getByRole('note')).toHaveText('目前沒有合格的確認人，這個申請會在 7 天後失效');
+
+  // Once a core member could confirm it, the note is gone.
+  eligible = 1;
+  await alice.reload();
+  await category(alice, '設定');
+  await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
+  await expect(item).toContainText('Alice 提議將公司 Agent「研究員」從 外圈 升為 內圈');
+  await expect(item.getByRole('note')).toHaveCount(0);
+});

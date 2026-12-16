@@ -1,0 +1,82 @@
+import type { DispatchCardDetail, DispatchParty, DispatchStatus, ReturnCode } from '@brain-ripple/contracts/dispatch';
+
+import { ApiFailure } from './api.ts';
+
+export type DispatchCommand =
+  | { type: 'accept' | 'confirm' | 'withdraw' }
+  | { type: 'return'; code: ReturnCode; reason: string }
+  | { type: 'transfer'; to: DispatchParty; reason: string }
+  | { type: 'decide'; approve: boolean; note: string }
+  /**
+   * 「完成，請驗收」 for dispatched work; `complete` is the one-step 「完成」 when you dispatched it to yourself.
+   * `files`: B9 附檔 names. The contract has no attachment field yet, so only an adapter with `canAttach` takes them.
+   */
+  | { type: 'submit' | 'complete'; summary: string; files?: readonly string[] }
+  /** B4 改派 a returned card to someone new (never to who returned it); not counted as a transfer. */
+  | { type: 'redispatch'; to: DispatchParty }
+  /** 驗收 or 退回修改 (note required when not accepted). */
+  | { type: 'review'; accept: boolean; note: string }
+  | { type: 'reclaim' }
+  | { type: 'cancel'; reason: string };
+
+/** Contract `dispatchCancel`: the reason for 取消這一項 is 1..500 characters. */
+export const maxCancelReason = 500;
+
+export interface DispatchChoice { party: DispatchParty; name: string }
+
+export interface DispatchOutcome {
+  summary?: string;
+  archivedTo?: string;
+  autoAccepted?: boolean;
+  redoNote?: string;
+  /** How many times 退回修改 sent it back (B13 「第幾次修改」). */
+  redoCount?: number;
+  /** The dispatching Agent was unsure and handed 驗收 to the original asker (B12; the 3-day clock keeps running). */
+  askedOrigin?: boolean;
+  /** B9 附檔 names delivered with the result. */
+  files?: string[];
+}
+
+/** B9: at most this many 附檔 per delivery (preview limit until the contract sets one). */
+export const maxDispatchFiles = 5;
+export const maxRedoNote = 1000;
+
+export function isSelfDispatch(card: DispatchCardDetail, me: string) {
+  return card.assignee.kind === 'user' && card.assignee.id === me && card.origin_user_id === me
+    && (card.dispatcher.kind === 'agent' || card.dispatcher.id === me);
+}
+
+/** 409 CARD_CHANGED, or NOT_SUBMITTED when 自動驗收 got there first: the card changed under you, so reload it. */
+export function changedUnderYou(failure: unknown) {
+  return failure instanceof ApiFailure && failure.status === 409
+    && (failure.code === 'CARD_CHANGED' || failure.code === 'NOT_SUBMITTED');
+}
+
+/** One child result under 成果總整理: readable ones carry their card, the rest say only that they exist. */
+export type RollupLink =
+  | { visible: true; card_id: string; work_item_id: string; title: string; status: DispatchStatus; accepted_at: string | null }
+  | { visible: false };
+
+export interface DispatchRollup {
+  parent_work_item_id: string;
+  note: string | null;
+  version: number;
+  links: RollupLink[];
+  can_edit: boolean;
+}
+
+export interface DispatchApi {
+  /** Preview only: the delivery form offers 附檔. Leave unset until the contract carries attachments. */
+  canAttach?: boolean;
+  partyName?(party: DispatchParty): string | undefined;
+  parentTitle?(id: string): string | undefined;
+  outcome?(id: string): DispatchOutcome | undefined;
+  /** B15 preview: the card's upper task waits for an approval. The contract has no such field yet. */
+  parentWaiting?(id: string): boolean;
+  /** 成果總整理 of a parent work item; 404 (ApiFailure) when the reader may not see it. */
+  rollup?(workItemId: string): Promise<DispatchRollup>;
+  saveRollupNote?(workItemId: string, expectedVersion: number, note: string): Promise<DispatchRollup>;
+  list(): Promise<DispatchCardDetail[]>;
+  candidates(id: string): Promise<DispatchChoice[]>;
+  act(card: DispatchCardDetail, command: DispatchCommand): Promise<DispatchCardDetail>;
+}

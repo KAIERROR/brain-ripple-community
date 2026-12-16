@@ -1,0 +1,116 @@
+// The 401 path (auth-shell.tsx): every draft is cleared and the sign-in page comes back, saying why.
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, test, vi } from 'vitest';
+
+import { httpAgentsApi } from './agents-api.ts';
+import { ApiFailure, onUnauthorized } from './api.ts';
+import {
+  AuthShell, expire, expiredText, SignInPage, signedOut, SignOutFailed, signOutFailed, signOutFailedText, withoutWorkspaceText,
+} from './auth-shell.tsx';
+import { readFolded } from './agent-list.tsx';
+import { draftStore } from './mentions.tsx';
+import { foldedKey } from './nav/nav-model.ts';
+
+/** A browser's localStorage holding the last person's sidebar (nav-model.ts) and something else that is not ours. */
+function navStore() {
+  const data = new Map([['br-nav-pins', '["files"]'], ['br-nav-clicks', '{"agents":3}'], ['other', 'kept']]);
+  return { data, getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); },
+    removeItem: (key: string) => { data.delete(key); } };
+}
+
+test('a 401 clears the drafts and sends the user back to sign in with the reason', () => {
+  draftStore.claim('usr_alice');
+  draftStore.set('dm:agt_x', '還沒送出的草稿');
+  const state = expire(draftStore);
+  expect(draftStore.get('dm:agt_x')).toBe('');
+  expect(state).toEqual({ user: undefined, error: expiredText });
+  const page = renderToStaticMarkup(<SignInPage error={state.error} busy={false} onSignIn={vi.fn()} />);
+  expect(page).toContain('用 Google 帳號登入');
+  expect(page).toContain('登入已失效，請重新登入。');
+});
+
+test('a session that expired while reading the notices (「看全部」) leaves the workspace like any other 401', async () => {
+  draftStore.claim('usr_alice');
+  draftStore.set('dm:agt_x', '還沒送出的草稿');
+  const fetched = vi.fn<typeof fetch>(() => Promise.resolve(new Response('{}', { status: 401 })));
+  vi.stubGlobal('fetch', fetched);
+  let state: ReturnType<typeof expire> | undefined;
+  const off = onUnauthorized(() => { state = expire(draftStore); });
+  try {
+    const problem = await (httpAgentsApi.notifications?.() ?? Promise.resolve()).then(() => undefined, (error: unknown) => error);
+    expect(fetched).toHaveBeenCalledOnce();
+    expect(fetched.mock.calls[0]?.[0]).toBe('/api/notifications');
+    expect(fetched.mock.calls[0]?.[1]?.method).toBe('GET');
+    expect((problem as ApiFailure).message).toBe(expiredText);
+    expect(state).toEqual({ user: undefined, error: expiredText });
+    expect(draftStore.get('dm:agt_x')).toBe('');
+  } finally {
+    off();
+    vi.unstubAllGlobals();
+  }
+});
+
+test('signing out clears the drafts and shows the sign-in page without a message', () => {
+  const drafts = { clear: vi.fn() };
+  expect(signedOut(drafts)).toEqual({ user: undefined, error: '' });
+  expect(drafts.clear).toHaveBeenCalledOnce();
+  expect(renderToStaticMarkup(<SignInPage error="" busy={false} onSignIn={vi.fn()} />)).not.toContain('role="alert"');
+});
+
+test('a 401 and a sign-out also forget the sidebar pins and click counts, so the next person does not see them', () => {
+  const expired = navStore();
+  expire({ clear: vi.fn() }, expired);
+  expect([...expired.data.keys()]).toEqual(['other']);
+  const left = navStore();
+  signedOut({ clear: vi.fn() }, left);
+  expect([...left.data.keys()]).toEqual(['other']);
+});
+
+test('a 401 and a sign-out also forget the folded Agent groups, so the next person\'s Agents are not folded away', () => {
+  for (const leave of [expire, signedOut]) {
+    const store = navStore();
+    store.setItem(foldedKey, '["ungrouped","afd_of_the_last_person"]');
+    expect(readFolded(store)).toEqual(['ungrouped', 'afd_of_the_last_person']);
+    leave({ clear: vi.fn() }, store);
+    expect(readFolded(store)).toEqual([]);
+    expect([...store.data.keys()]).toEqual(['other']);
+  }
+});
+
+test('AuthShell shows only the loading state until the session is known, never the workspace', () => {
+  vi.stubGlobal('window', { location: { pathname: '/', search: '', hash: '' } });
+  const workspace = vi.fn(() => <p>工作區</p>);
+  const html = renderToStaticMarkup(<AuthShell inviteApi={vi.fn()}>{workspace}</AuthShell>);
+  expect(html).toContain('正在載入工作區…');
+  expect(html).not.toContain('工作區</p>');
+  expect(workspace).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
+
+test('a sign-out that failed (500 or network) clears the drafts but stays signed in, with a warning and retry', () => {
+  draftStore.claim('usr_alice');
+  draftStore.set('dm:agt_x', '還沒送出的草稿');
+  expect(signOutFailed(new ApiFailure(500), draftStore)).toBe('still-signed-in');
+  expect(draftStore.get('dm:agt_x')).toBe('');
+  draftStore.set('dm:agt_x', '另一份草稿');
+  expect(signOutFailed(new TypeError('Failed to fetch'), draftStore)).toBe('still-signed-in');
+  expect(draftStore.get('dm:agt_x')).toBe('');
+  const warning = renderToStaticMarkup(<SignOutFailed busy={false} onRetry={vi.fn()} />);
+  expect(warning).toContain(signOutFailedText);
+  expect(warning).toContain('再試一次');
+  expect(warning).not.toContain(expiredText);
+});
+
+test('a sign-out answered 401 counts as expired (onUnauthorized clears the drafts)', () => {
+  const drafts = { clear: vi.fn() };
+  expect(signOutFailed(new ApiFailure(401), drafts)).toBe('expired');
+});
+
+test('signed in without a workspace, the sign-in page says to accept the invitation in the browser first and offers 登出', () => {
+  const html = renderToStaticMarkup(<SignInPage error="" busy={false} onSignIn={vi.fn()} withoutWorkspace onSignOut={vi.fn()} />);
+  expect(html).toContain(withoutWorkspaceText);
+  expect(html).toContain('>登出</button>');
+  const plain = renderToStaticMarkup(<SignInPage error="" busy={false} onSignIn={vi.fn()} onSignOut={vi.fn()} />);
+  expect(plain).not.toContain(withoutWorkspaceText);
+  expect(plain).not.toContain('登出');
+});

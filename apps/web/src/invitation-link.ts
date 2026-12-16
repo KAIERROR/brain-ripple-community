@@ -1,0 +1,44 @@
+// Copied from CopilotKit/OpenBot app/src/lib/organizations/invitation-link.ts at commit d683fd9 (MIT).
+// Copyright (c) 2026 CopilotKit. Licensed under the MIT License; see THIRD_PARTY_NOTICES.md.
+// Changes: the invitation route is /invite/<id> (Brain Ripple's invite_url) and the storage key is renamed.
+
+/**
+ * An invitation's link, kept across signing in.
+ *
+ * Somebody invited by email opens `/invite/<id>` before they have signed in, or before they
+ * have an account at all. Sign-in may land on the home page, so the link is remembered in this tab
+ * while they sign in, and home hands them on to it once.
+ *
+ * Only an invitation's own address is ever kept or followed: anything else is ignored, so this is
+ * no way to send a person somewhere of a link's choosing.
+ */
+const KEY = 'brain-ripple.invitation-link';
+const INVITATION_LINK = /^\/invite\/([A-Za-z0-9_-]{1,128})$/;
+
+/** The invitation an address names, when it is an invitation's link. */
+export function invitationIn(pathname: string): string | undefined {
+  return INVITATION_LINK.exec(pathname)?.[1];
+}
+
+/** Remember the invitation a person was on their way to, when the address is one. */
+export function rememberInvitationLink(pathname: string): void {
+  const invitationId = invitationIn(pathname);
+  if (!invitationId) return;
+  try {
+    sessionStorage.setItem(KEY, invitationId);
+  } catch {
+    // No storage in this tab: they open the link again after signing in.
+  }
+}
+
+/** The invitation a person was on their way to, once: asking again answers nothing. */
+export function takeInvitationLink(): string | undefined {
+  try {
+    const kept = sessionStorage.getItem(KEY);
+    if (kept === null) return undefined;
+    sessionStorage.removeItem(KEY);
+    return invitationIn(`/invite/${kept}`);
+  } catch {
+    return undefined;
+  }
+}

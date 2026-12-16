@@ -1,0 +1,29 @@
+import type { AppOptions } from './app.ts';
+import { minExactLength } from '@brain-ripple/audit';
+import { attachmentRetentionDays } from './attachment-retention.ts';
+import { databaseUrlSettings } from './deployment-guard.ts';
+import { takeoverApprovalWait } from './orchestration.ts';
+
+/** What server.ts builds before the app: the permission client, the Bridge token key and the schedules. */
+export type ServerParts = Required<Pick<AppOptions, 'authz' | 'bridgeTokenPepper' | 'schedules'>>;
+
+export function serverAppOptions(env: NodeJS.ProcessEnv, parts: ServerParts): AppOptions & { attachmentRetentionDays: number } {
+  return { ...parts, attachmentRetentionDays: attachmentRetentionDays(env.ATTACHMENT_RETENTION_DAYS),
+    serverSecrets: serverSecrets(env, parts.bridgeTokenPepper),
+    orchestration: { takeoverApprovalWaitMs: takeoverApprovalWaitSetting(env.TAKEOVER_APPROVAL_WAIT_MS) } };
+}
+
+export function takeoverApprovalWaitSetting(value: string | undefined) {
+  if (value === undefined || value.trim() === '') return takeoverApprovalWait(undefined);
+  if (!/^\d{1,9}$/.test(value.trim())) return takeoverApprovalWait(Number.NaN);
+  return takeoverApprovalWait(Number(value.trim()));
+}
+
+export function serverSecrets(env: NodeJS.ProcessEnv, bridgeTokenPepper?: string): string[] {
+  const password = (value: string | undefined) => {
+    try { return value ? decodeURIComponent(new URL(value).password) : ''; } catch { return ''; }
+  };
+  const values = [env.BETTER_AUTH_SECRET, env.BRIDGE_TOKEN_PEPPER, bridgeTokenPepper, env.GOOGLE_CLIENT_SECRET,
+    env.GITHUB_CLIENT_SECRET, env.OPENFGA_API_TOKEN, ...databaseUrlSettings.map((name) => password(env[name]))];
+  return [...new Set(values.filter((value): value is string => typeof value === 'string' && value.length >= minExactLength))];
+}

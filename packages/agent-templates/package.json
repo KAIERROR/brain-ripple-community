@@ -1,0 +1,18 @@
+{
+  "name": "@brain-ripple/agent-templates",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Built-in agent templates adapted from agency-agents (MIT). See THIRD_PARTY_NOTICES.md.",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "generate": "node ../../scripts/generate-agent-templates.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@brain-ripple/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1"
+  }
+}

@@ -1,0 +1,138 @@
+model_file: ./model.fga
+tuples:
+  - {user: user:alice, relation: core, object: tenant:t}
+  - {user: user:carol, relation: outer, object: tenant:t}
+  - {user: user:dave, relation: guest, object: tenant:t}
+  - {user: user:erin, relation: guest, object: tenant:t}
+  - {user: user:mallory, relation: core, object: tenant:u}
+  - {user: tenant:t, relation: tenant, object: channel:proj}
+  - {user: user:alice, relation: member, object: channel:proj}
+  - {user: user:dave, relation: member, object: channel:proj}
+  - {user: tenant:u, relation: tenant, object: channel:foreign}
+  - {user: user:mallory, relation: member, object: channel:foreign}
+  # agent:both — misconfigured with BOTH team_of and channel_scope (doc says exactly one)
+  - {user: tenant:t, relation: tenant, object: agent:both}
+  - {user: tenant:t, relation: team_of, object: agent:both}
+  - {user: channel:proj, relation: channel_scope, object: agent:both}
+  - {user: tenant:t, relation: tier_outer, object: agent:both}
+  - {user: agent:both, relation: agent_outer, object: tenant:t}
+  # agent:x — tenant t agent scoped to a channel of tenant u
+  - {user: tenant:t, relation: tenant, object: agent:x}
+  - {user: channel:foreign, relation: channel_scope, object: agent:x}
+  - {user: tenant:t, relation: tier_guest, object: agent:x}
+  - {user: agent:x, relation: agent_guest, object: tenant:t}
+  # agent:chan — correct channel agent, tier inner
+  - {user: tenant:t, relation: tenant, object: agent:chan}
+  - {user: channel:proj, relation: channel_scope, object: agent:chan}
+  - {user: tenant:t, relation: tier_inner, object: agent:chan}
+  - {user: agent:chan, relation: agent_inner, object: tenant:t}
+  - {user: tenant:t, relation: team_of, object: agent:wide}
+  - {user: tenant:t, relation: tier_core, object: agent:wide}
+  - {user: agent:wide, relation: agent_core, object: tenant:t}
+  - {user: tenant:t, relation: tenant, object: agent:chanopen}
+  - {user: channel:proj, relation: channel_scope, object: agent:chanopen}
+  - {user: tenant:t, relation: tier_outer, object: agent:chanopen}
+  - {user: agent:chanopen, relation: agent_outer, object: tenant:t}
+  - {user: tenant:t, relation: guest_ask, object: agent:chanopen}
+  - {user: tenant:t, relation: tenant, object: agent:chanx}
+  - {user: channel:proj, relation: channel_scope, object: agent:chanx}
+  - {user: tenant:t, relation: tier_core, object: agent:chanx}
+  - {user: agent:chanx, relation: agent_core, object: tenant:t}
+  - {user: user:carol, relation: extra_assign, object: agent:chanx}
+  - {user: user:dave, relation: extra_assign, object: agent:chanx}
+  - {user: agent:wide, relation: extra_assign, object: agent:chanx}
+  - {user: user:erin, relation: extra_ask, object: agent:chanx}
+  - {user: user:mallory, relation: extra_assign, object: agent:chanx}
+  - {user: user:mallory, relation: extra_ask, object: agent:openy}
+  - {user: user:dave, relation: extra_ask, object: agent:chan}
+  # agent:openy — company-wide agent without guest_ask: a guest asks only through extra_ask
+  - {user: tenant:t, relation: tenant, object: agent:openy}
+  - {user: tenant:t, relation: team_of, object: agent:openy}
+  - {user: tenant:t, relation: tier_core, object: agent:openy}
+  - {user: agent:openy, relation: agent_core, object: tenant:t}
+  - {user: user:erin, relation: extra_ask, object: agent:openy}
+  # agent:openx — company-wide agent: exceptions and guest_ask keep working as before
+  - {user: tenant:t, relation: tenant, object: agent:openx}
+  - {user: tenant:t, relation: team_of, object: agent:openx}
+  - {user: tenant:t, relation: tier_core, object: agent:openx}
+  - {user: agent:openx, relation: agent_core, object: tenant:t}
+  - {user: tenant:t, relation: guest_ask, object: agent:openx}
+  - {user: user:carol, relation: extra_assign, object: agent:openx}
+tests:
+  - name: "E1 both team_of and channel_scope: channel scope should win (fail closed)"
+    check:
+      - user: user:carol
+        object: agent:both
+        assertions: {ask: false, assign: false}
+  - name: "E2 a channel of another tenant gives nothing"
+    check:
+      - user: user:mallory
+        object: agent:x
+        assertions: {ask: false, assign: false}
+  - name: "E3 guest who is a channel member asks the channel agent without guest_ask (by design?)"
+    check:
+      - user: user:dave
+        object: agent:chan
+        assertions: {ask: true, assign: false}
+      - user: user:mallory
+        object: agent:chanx
+        assertions: {ask: false, assign: false}
+  - name: "E4 tenant agents cannot delegate into a channel agent; channel agent delegates out by tier"
+    check:
+      - user: agent:wide
+        object: agent:chan
+        assertions: {assign: false}
+      - user: agent:chan
+        object: agent:wide
+        assertions: {assign: false}
+  - name: "E5 guest_ask on a channel agent: members ask, non-members (any tier, outer-ring guests too) do not"
+    check:
+      - user: user:alice
+        object: agent:chanopen
+        assertions: {ask: true, assign: true}
+      - user: user:dave
+        object: agent:chanopen
+        assertions: {ask: true, assign: false}
+      - user: user:carol
+        object: agent:chanopen
+        assertions: {ask: false, assign: false}
+      - user: user:erin
+        object: agent:chanopen
+        assertions: {ask: false, assign: false}
+      - user: user:mallory
+        object: agent:chanopen
+        assertions: {ask: false, assign: false}
+  - name: "E7 權 13: assign and ask exceptions on a channel agent reach channel members only"
+    check:
+      - user: user:dave
+        object: agent:chanx
+        assertions: {ask: true, assign: true, approve: false}
+      - user: user:carol
+        object: agent:chanx
+        assertions: {ask: false, assign: false}
+      - user: agent:wide
+        object: agent:chanx
+        assertions: {ask: false, assign: false}
+      - user: user:erin
+        object: agent:chanx
+        assertions: {ask: false, assign: false}
+      - user: user:dave
+        object: agent:chan
+        assertions: {ask: true, assign: false}
+      - user: user:mallory
+        object: agent:chanx
+        assertions: {ask: false, assign: false}
+  - name: "E6 company-wide agent: guest_ask and exceptions unchanged"
+    check:
+      - user: user:erin
+        object: agent:openx
+        assertions: {ask: true, assign: false}
+      - user: user:carol
+        object: agent:openx
+        assertions: {ask: true, assign: true, approve: false}
+      - user: user:erin
+        object: agent:openy
+        assertions: {ask: true, assign: false}
+      - user: user:mallory
+        object: agent:openy
+        assertions: {ask: false, assign: false}

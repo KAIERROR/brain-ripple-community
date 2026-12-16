@@ -1,0 +1,331 @@
+import { sql } from 'kysely';
+import type { Authz, GrantTuple, KbDoc, KbSpace, RoleTuple, Tier, TierTuple } from './authz.ts';
+import type { DataTableSnapshot, TenantPermission } from '@brain-ripple/authz';
+import type { UseExclusion } from '@brain-ripple/contracts/agents';
+import { AuthzUnavailable } from './authz.ts';
+import { ApiError } from './http.ts';
+import type { DbSession } from './db.ts';
+import { sharedSyncDb, withSystemTenant } from './db.ts';
+import type { DbTransaction, openDb } from './db.ts';
+
+type Db = ReturnType<typeof openDb>;
+type Log = (message: string) => void;
+const pendingPollMs = 25;
+export interface PendingWaitOptions {
+  /** Longest wait before the request goes on (and its in-transaction check answers 503). Default 2000. */
+  pendingWaitMs?: number;
+  /** Pending longer than this means its sync is stuck (the flush failed): no waiting. Default 5000. */
+  stalePendingMs?: number;
+  /** Most requests of this API process waiting at once; the rest go on at once (503 if they check). Default 4. */
+  maxWaiters?: number;
+}
+export type AuthzObjectType = 'agent' | 'channel' | 'group' | 'tenant' | 'kb_space' | 'kb_doc' | 'org_unit' | 'data_table';
+export interface AuthzObject { type: AuthzObjectType; id: string }
+
+interface KbSpaceSnapshot { kind: string; channel_id: string | null; owner_id: string | null; unit_id?: string | null }
+interface OrgUnitSnapshot { leads: string[]; members: string[]; agents: string[] }
+interface KbDocSnapshot {
+  space_id: string; level: string;
+  shares: { subject: string; subject_id: string }[];
+}
+
+interface AgentSnapshot {
+  owner_id: string | null; kind: string; grants: GrantTuple[]; open_to_outer: boolean; guest_ask: boolean;
+  position: Tier | null; channel_scope_id: string | null;
+  excluded: { subject: 'user' | 'group'; subject_id: string }[];
+}
+
+export class AuthzSync {
+  readonly authz: Authz;
+  private readonly db: Db;
+  private readonly log: Log;
+  private timer: NodeJS.Timeout | undefined;
+  private running = Promise.resolve();
+  pendingWaitMs: number;
+  stalePendingMs: number;
+  maxWaiters: number;
+  private waiters = 0;
+  private readonly ownSyncDb: Db | undefined;
+
+  constructor(db: Db, authz: Authz, log: Log = (message) => { console.warn(message); },
+    options: { syncDb?: Db } & PendingWaitOptions = {}) {
+    this.db = db;
+    this.ownSyncDb = options.syncDb;
+    this.authz = authz;
+    this.log = log;
+    this.pendingWaitMs = options.pendingWaitMs ?? 2000;
+    this.stalePendingMs = options.stalePendingMs ?? 5000;
+    this.maxWaiters = options.maxWaiters ?? 4;
+  }
+
+  get syncDb(): Db {
+    return this.ownSyncDb ?? sharedSyncDb();
+  }
+
+  async awaitTenantSynced(tenantId: string) {
+    const read = () => withSystemTenant(this.db, tenantId, async (tx) => (await sql<{ pending: boolean; age_ms: number }>`
+      select version <> synced_version as pending, (extract(epoch from clock_timestamp() - updated_at) * 1000)::int as age_ms
+      from authz_sync where tenant_id = ${tenantId} and object_type = 'tenant' and object_id = ${tenantId}`.execute(tx)).rows.at(0));
+    let state = await read();
+    if (!state?.pending) return;
+    if (state.age_ms >= this.stalePendingMs) {
+      this.log('[authz] pending for ' + String(state.age_ms) + ' ms (sync stuck); not waiting');
+      return;
+    }
+    if (this.waiters >= this.maxWaiters) {
+      this.log('[authz] ' + String(this.waiters) + ' requests already waiting; not waiting');
+      return;
+    }
+    this.waiters += 1;
+    const started = Date.now();
+    try {
+      while (state?.pending && state.age_ms < this.stalePendingMs && Date.now() - started < this.pendingWaitMs) {
+        await new Promise((resolve) => setTimeout(resolve, pendingPollMs));
+        state = await read();
+      }
+    } finally {
+      this.waiters -= 1;
+    }
+    const waited = Date.now() - started;
+    this.log(state?.pending ? '[authz] still pending after ' + String(waited) + ' ms; going on (503 if checked)'
+      : '[authz] waited ' + String(waited) + ' ms for a pending sync');
+  }
+
+  async check(tx: DbTransaction, session: DbSession, permission: TenantPermission) {
+    return this.checkSynced(tx, session.tenantId, [{ type: 'tenant', id: session.tenantId }],
+      () => this.authz.checkTenant(session.tenantId, session.userId, permission));
+  }
+
+  async require(tx: DbTransaction, session: DbSession, permission: TenantPermission) {
+    if (!await this.check(tx, session, permission)) throw new ApiError('FORBIDDEN');
+  }
+
+  /** Whether a company agent holds a tenant permission (read_* only; abilities are for people). */
+  async agentHolds(tx: DbTransaction, tenantId: string, agentId: string, permission: TenantPermission) {
+    return this.checkSynced(tx, tenantId, [{ type: 'tenant', id: tenantId }, { type: 'agent', id: agentId }],
+      () => this.authz.checkAgentTenant(tenantId, agentId, permission));
+  }
+
+  /** A company agent's use level on the next agent of a chain. */
+  async agentUses(tx: DbTransaction, tenantId: string, actingAgentId: string, agentId: string) {
+    return this.checkSynced(tx, tenantId, [{ type: 'tenant', id: tenantId }, { type: 'agent', id: actingAgentId },
+      { type: 'agent', id: agentId }], () => this.authz.agentUseLevel(tenantId, actingAgentId, agentId));
+  }
+
+  async positionMatches(tx: DbTransaction, tenantId: string, agentId: string, position: Tier | null) {
+    return this.checkSynced(tx, tenantId, [{ type: 'agent', id: agentId }], async () => {
+      const stored = await this.authz.agentPosition(tenantId, agentId);
+      const expected = position === null ? [] : [position];
+      const same = (values: readonly string[]) => values.length === expected.length && values.every((value, index) => value === expected[index]);
+      return same(stored.object) && same(stored.subject);
+    });
+  }
+
+  async canJoinPublic(tx: DbTransaction, session: DbSession, id: string) {
+    return this.checkSynced(tx, session.tenantId, [{ type: 'tenant', id: session.tenantId }, { type: 'channel', id }],
+      () => this.authz.canJoinPublic(session.tenantId, session.userId, id));
+  }
+
+  private async checkSynced<T>(tx: DbTransaction, tenantId: string, objects: AuthzObject[], check: () => Promise<T>) {
+    const keys = objects.map(({ type, id }) => sql`(object_type = ${type} and object_id = ${id})`);
+    const versions = async () => {
+      const { rows } = await sql<{ version: string; synced_version: string }>`select version, synced_version
+        from authz_sync where tenant_id = ${tenantId} and (${sql.join(keys, sql` or `)})
+        order by object_type, object_id`.execute(tx);
+      if (rows.some((row) => row.version !== row.synced_version)) throw new AuthzUnavailable();
+      return rows.map((row) => row.version).join('|');
+    };
+    const before = await versions();
+    const allowed = await check();
+    if (before !== await versions()) throw new AuthzUnavailable();
+    return allowed;
+  }
+
+  /** In the transaction that changes the object. Locks the sync row until commit. */
+  async markPending(tx: DbTransaction, tenantId: string, objects: readonly AuthzObject[]) {
+    for (const object of objects) await sql`select br_authz_mark_pending(${tenantId}, ${object.type}, ${object.id})`.execute(tx);
+  }
+
+  /**
+   * For writes that push to OpenFGA before their own commit (agent create and use-list changes):
+   * the pending mark is committed first, so a failed commit after a successful push stays visible as pending.
+   */
+  async markPendingCommitted(tenantId: string, object: AuthzObject) {
+    await withSystemTenant(this.db, tenantId, (tx) => this.markPending(tx, tenantId, [object]));
+  }
+
+  async pushInTransaction(tx: DbTransaction, tenantId: string, object: AuthzObject & { type: 'agent' }) {
+    const version = (await sql<{ version: string }>`select br_authz_agent_lock(${tenantId}, ${object.id}) as version`.execute(tx)).rows[0]?.version;
+    if (!version) throw new Error('authz_sync row missing');
+    await this.push(tx, tenantId, object, 'br_authz_agent_for_admin');
+    await sql`select br_authz_agent_confirm(${tenantId}, ${object.id}, ${version}::bigint)`.execute(tx);
+  }
+
+  /** After commit. Never throws; returns whether every object is now confirmed. */
+  async flush(tenantId: string, objects: readonly AuthzObject[]) {
+    for (const object of objects) {
+      try {
+        await withSystemTenant(this.syncDb, tenantId, async (tx) => {
+          const version = await this.lock(tx, tenantId, object);
+          await this.push(tx, tenantId, object);
+          await this.markSynced(tx, tenantId, object, version);
+        });
+      } catch {
+        // The service is down or rejected the write: the rest stay pending for the next retry.
+        this.log('[authz] ' + object.type + ' sync pending; will retry');
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Retries every pending object of the tenant. */
+  async reconcile(tenantId: string) {
+    const pending = await withSystemTenant(this.syncDb, tenantId, (tx) => sql<{ object_type: AuthzObjectType; object_id: string }>`
+      select object_type, object_id from authz_sync where tenant_id = ${tenantId} and synced_version < version
+      order by object_type, object_id`.execute(tx));
+    if (pending.rows.length === 0) return true;
+    return this.flush(tenantId, pending.rows.map((row) => ({ type: row.object_type, id: row.object_id })));
+  }
+
+  /**
+   * Startup check: marks every object of the tenant pending and pushes it again from Postgres. Rebuilds an
+   * empty in-memory store and repairs any drift in OpenFGA. Team agents stay hidden until it completes.
+   */
+  async rebuild(tenantId: string) {
+    await withSystemTenant(this.syncDb, tenantId, async (tx) => {
+      const objects: AuthzObject[] = [{ type: 'tenant', id: tenantId }];
+      for (const row of (await sql<{ id: string }>`select id from groups where tenant_id = ${tenantId}`.execute(tx)).rows) {
+        objects.push({ type: 'group', id: row.id });
+      }
+      // Channels and team agents are not readable without a user; list them through the sync rows plus the
+      // definer helper that reports use-list subjects.
+      for (const row of (await sql<{ object_type: AuthzObjectType; object_id: string }>`select object_type, object_id
+          from authz_sync where tenant_id = ${tenantId}
+          and object_type in ('agent', 'channel', 'kb_space', 'kb_doc', 'org_unit', 'data_table')`.execute(tx)).rows) {
+        objects.push({ type: row.object_type, id: row.object_id });
+      }
+      await this.markPending(tx, tenantId, objects);
+    });
+    try {
+      await this.authz.ensureStore(tenantId);
+    } catch {
+      this.log('[authz] store unavailable; will retry');
+      return false;
+    }
+    return this.reconcile(tenantId);
+  }
+
+  /** Periodic retry of pending objects. */
+  start(tenantIds: readonly string[], intervalMs = 5000) {
+    const tick = () => {
+      this.running = this.running.then(async () => {
+        for (const tenantId of tenantIds) await this.reconcile(tenantId).catch(() => { this.log('[authz] reconcile failed; will retry'); });
+      });
+    };
+    this.running = this.running.then(async () => {
+      for (const tenantId of tenantIds) await this.rebuild(tenantId).catch(() => { this.log('[authz] rebuild failed; will retry'); });
+    });
+    this.timer = setInterval(tick, intervalMs);
+    this.timer.unref();
+  }
+
+  async stop() {
+    clearInterval(this.timer);
+    await this.running;
+  }
+
+  private async lock(tx: DbTransaction, tenantId: string, object: AuthzObject) {
+    await sql`insert into authz_sync (tenant_id, object_type, object_id) values (${tenantId}, ${object.type}, ${object.id})
+      on conflict do nothing`.execute(tx);
+    const row = (await sql<{ version: string }>`select version from authz_sync where tenant_id = ${tenantId}
+      and object_type = ${object.type} and object_id = ${object.id} for update`.execute(tx)).rows.at(0);
+    if (!row) throw new Error('authz_sync row missing');
+    return row.version;
+  }
+
+  private async markSynced(tx: DbTransaction, tenantId: string, object: AuthzObject, version: string) {
+    if (object.type === 'tenant') {
+      const pending = (await sql<{ ms: number }>`select (extract(epoch from clock_timestamp() - updated_at) * 1000)::int as ms
+        from authz_sync where tenant_id = ${tenantId} and object_type = 'tenant' and object_id = ${object.id}
+        and synced_version < version`.execute(tx)).rows.at(0);
+      if (pending) this.log('[authz] tenant confirmed ' + String(pending.ms) + ' ms after it went pending');
+    }
+    await sql`update authz_sync set synced_version = greatest(synced_version, ${version}::bigint), updated_at = now()
+      where tenant_id = ${tenantId} and object_type = ${object.type} and object_id = ${object.id}`.execute(tx);
+  }
+
+  private async push(tx: DbTransaction, tenantId: string, object: AuthzObject,
+    agentSnapshot: 'br_authz_agent' | 'br_authz_agent_for_admin' = 'br_authz_agent') {
+    switch (object.type) {
+      case 'agent': {
+        const snapshot = (await sql<{ snapshot: AgentSnapshot | null }>`select ${sql.raw(agentSnapshot)}(${object.id}) as snapshot`
+          .execute(tx)).rows.at(0)?.snapshot ?? null;
+        // Only team agents live in OpenFGA; 幕僚 and personal agents are recognised from local ownership.
+        if (snapshot?.kind !== 'team') {
+          await this.authz.writeAgentGrants(tenantId, object.id, null, []);
+          return;
+        }
+        const excluded = snapshot.excluded.map((entry): UseExclusion => entry.subject === 'user'
+          ? { subject: 'user', user_id: entry.subject_id } : { subject: 'group', group_id: entry.subject_id });
+        await this.authz.writeAgentGrants(tenantId, object.id, snapshot.owner_id, snapshot.grants, {
+          team: true, position: snapshot.position, channelScopeId: snapshot.channel_scope_id,
+          guestAsk: snapshot.guest_ask, excluded,
+        });
+        return;
+      }
+      case 'channel': {
+        const members = (await sql<RoleTuple>`select user_id, role from br_authz_channel_members(${object.id})`.execute(tx)).rows;
+        await this.authz.syncChannelMembers(tenantId, object.id, members);
+        return;
+      }
+      case 'group': {
+        const members = (await sql<{ user_id: string }>`select user_id from group_members
+          where tenant_id = ${tenantId} and group_id = ${object.id} order by user_id`.execute(tx)).rows;
+        await this.authz.syncGroupMembers(tenantId, object.id, members.map((member) => member.user_id));
+        return;
+      }
+      case 'tenant': {
+        const members = (await sql<TierTuple>`select user_id, tier from br_authz_tiers()`.execute(tx)).rows;
+        await this.authz.syncTenantTiers(tenantId, members);
+        return;
+      }
+      case 'kb_space': {
+        const snapshot = (await sql<{ snapshot: KbSpaceSnapshot | null }>`select br_authz_kb_space(${object.id}) as snapshot`
+          .execute(tx)).rows.at(0)?.snapshot ?? null;
+        const space: KbSpace = snapshot
+          ? { kind: snapshot.kind as KbSpace['kind'], channel_id: snapshot.channel_id, owner_id: snapshot.owner_id,
+            unit_id: snapshot.unit_id ?? null }
+          : { kind: 'tenant', channel_id: null, owner_id: null };
+        await this.authz.syncKbSpace(tenantId, object.id, space);
+        return;
+      }
+      case 'org_unit': {
+        const snapshot = (await sql<{ snapshot: OrgUnitSnapshot | null }>`select br_authz_org_unit(${object.id}) as snapshot`
+          .execute(tx)).rows.at(0)?.snapshot ?? { leads: [], members: [], agents: [] };
+        await this.authz.syncOrgUnit(tenantId, object.id, snapshot);
+        return;
+      }
+      case 'kb_doc': {
+        const snapshot = (await sql<{ snapshot: KbDocSnapshot | null }>`select br_authz_kb_doc(${object.id}) as snapshot`
+          .execute(tx)).rows.at(0)?.snapshot ?? null;
+        // A deleted document clears its tuples; a live one replaces space, level and shares.
+        const doc: KbDoc | null = snapshot === null ? null : {
+          space_id: snapshot.space_id,
+          level: snapshot.level as KbDoc['level'],
+          shares: snapshot.shares.map((share): KbDoc['shares'][number] => ({
+            subject: share.subject as 'user' | 'group' | 'channel', subject_id: share.subject_id,
+          })),
+        };
+        await this.authz.syncKbDoc(tenantId, object.id, doc);
+        return;
+      }
+      case 'data_table': {
+        const snapshot = (await sql<{ snapshot: DataTableSnapshot | null }>`
+          select br_authz_data_table(${object.id}) as snapshot`.execute(tx)).rows.at(0)?.snapshot ?? null;
+        await this.authz.syncDataTable(tenantId, object.id, snapshot);
+        return;
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "name": "@brain-ripple/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --experimental-strip-types src/server.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:integration": "node --experimental-strip-types --test --test-concurrency=1 test/*.integration.ts",
+    "test:integration:parallel": "node --experimental-strip-types test/run-parallel.ts",
+    "db:migrate": "node --experimental-strip-types src/db-cli.ts migrate",
+    "db:seed": "node --experimental-strip-types src/db-cli.ts seed",
+    "authz:d1-migrate": "node --experimental-strip-types src/d1-migrate-cli.ts",
+    "files:purge-member": "node --experimental-strip-types src/attachment-purge-cli.ts",
+    "workspace:set-admin": "node --experimental-strip-types src/workspace-admin-cli.ts",
+    "workspace:first-invite": "node --experimental-strip-types src/first-invite-cli.ts",
+    "audit:verify": "node --experimental-strip-types src/audit-cli.ts verify",
+    "audit:digest": "node --experimental-strip-types src/audit-cli.ts digest",
+    "tenant:external-services": "node --experimental-strip-types src/external-services-cli.ts"
+  },
+  "dependencies": {
+    "@brain-ripple/agent-templates": "workspace:*",
+    "@brain-ripple/audit": "workspace:*",
+    "@brain-ripple/authz": "workspace:*",
+    "@brain-ripple/contracts": "workspace:*",
+    "@brain-ripple/office": "workspace:*",
+    "@googleapis/drive": "27.1.0",
+    "@hono/node-server": "2.1.8",
+    "better-auth": "1.7.25",
+    "hono": "4.13.18",
+    "kysely": "0.29.9",
+    "pg": "8.23.1",
+    "pg-boss": "12.38.2",
+    "ws": "8.23.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@brain-ripple/bridge-mock": "workspace:*",
+    "@types/node": "22.19.1",
+    "@types/pg": "8.15.6",
+    "@types/ws": "8.18.2",
+    "fflate": "0.8.3",
+    "typescript": "6.0.3"
+  }
+}

@@ -1,0 +1,340 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, test } from 'vitest';
+import { hiddenAgentId } from '@brain-ripple/contracts/a2a';
+import type { Approval, DecisionCard } from '@brain-ripple/contracts/a2a';
+import type { Agent } from '@brain-ripple/contracts/agents';
+import { scheduleRecord } from '@brain-ripple/contracts/schedules';
+import { skillRefusalMessages } from '@brain-ripple/contracts/skills';
+
+import { InlineDecision } from './agent-thread/inline-decision.tsx';
+import { ApiFailure } from './api.ts';
+import { ApprovalCardView } from './cards/approval-card.tsx';
+import {
+  approvalActions, canAnswerDecisionCard, canSeeSteps, decisionCardState, decisionSendLabel, decisionTimeoutWords, hiddenAgentNotice, progressLine,
+  timeLeft,
+  taskAlreadyEnded, taskEndedNotice,
+} from './cards/card-rules.ts';
+import { DecisionCardView } from './cards/decision-card.tsx';
+import { applyInboxEvent } from './cards/use-inbox.ts';
+import { shownDecisions } from './decisions-views.tsx';
+import { myOwnAgents, needsMeCount } from './home.tsx';
+import { createMockS5aLists } from './mock-s5a.ts';
+import { parseRoute, routeHash } from './route.ts';
+import { skillRefusalText } from './s5a-api.ts';
+import type { DecisionView } from './s5a-api.ts';
+import { cronFor, cronWords, lastRunWords, schedulableAgents, tokenOnce } from './schedules-views.tsx';
+import { initialInstall, installableAgents, skillMarkdown, skillPreview } from './skills-views.tsx';
+
+const me = 'usr_alice';
+const now = Date.parse('2026-12-05T02:00:00Z');
+const hour = 3600_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+const noop = () => Promise.resolve();
+
+const card = (extra: Partial<DecisionCard> = {}): DecisionCard => ({
+  id: 'dcc_1', task_id: 'tsk_1', agent_id: 'agt_mine', origin_user_id: me, question: '報告要用哪個版本？',
+  options: [
+    { id: 'short', label: '一頁摘要', detail: '' }, { id: 'full', label: '完整報告', detail: '含附錄' },
+    { id: 'slides', label: '簡報', detail: '' }, { id: 'none', label: '先不要', detail: '' },
+  ],
+  recommended: { option_id: 'short', reason: '你上次選一頁版。' }, risk: '完整報告要多花一天。', on_timeout: 'stay',
+  status: 'pending', answer: null, answered_at: null, due_at: iso(now + 3 * hour), created_at: iso(now - hour), ...extra,
+});
+const approval = (extra: Partial<Approval> = {}): Approval => ({
+  id: 'apr_1', tenant_id: 'tnt_x', task_id: 'tsk_1', agent_id: 'agt_mine', origin_user_id: me, action: '對外寄出郵件',
+  detail: '寄給客戶：本週進度。', status: 'pending', decided_by: null, decided_at: null, created_at: iso(now - hour),
+  expires_at: iso(now + hour), ...extra,
+});
+const agent = (id: string, kind: Agent['kind'], owner: string, extra: Partial<Agent> = {}): Agent => ({
+  id, tenant_id: 'tnt_x', kind, name: id, avatar: null, owner_id: owner, runtime: 'bridge', model: { engine: 'claude', model: '' },
+  scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: id, skills: [], examples: [] },
+  home_channel_id: null, status: 'idle', template_id: null, created_at: iso(now), updated_at: iso(now), my_use: 'approve', ...extra,
+});
+
+describe('decision card states', () => {
+  test('pending until due, then expired; answered and stopped as given', () => {
+    expect(decisionCardState(card(), now)).toBe('pending');
+    expect(decisionCardState(card({ due_at: iso(now - 1) }), now)).toBe('expired');
+    expect(decisionCardState(card({ status: 'answered', answer: { option_id: 'full', note: '' } }), now)).toBe('answered');
+    expect(decisionCardState(card({ status: 'stopped' }), now)).toBe('stopped');
+  });
+
+  test('only the original asker answers, and only while pending', () => {
+    expect(canAnswerDecisionCard(card(), me, now)).toBe(true);
+    expect(canAnswerDecisionCard(card(), 'usr_bob', now)).toBe(false);
+    expect(canAnswerDecisionCard(card({ due_at: iso(now - 1) }), me, now)).toBe(false);
+  });
+
+  test('nothing is picked at first: the send button names the picked option only', () => {
+    expect(decisionSendLabel(card(), undefined)).toBe('先選一個選項');
+    expect(decisionSendLabel(card(), 'full')).toBe('選「完整報告」並送出');
+    expect(decisionTimeoutWords.stay).toContain('停在原地');
+  });
+
+  test('a pending card shows 2–4 options, the recommendation with its reason, risk, deadline and 停在原地', () => {
+    const html = renderToStaticMarkup(<DecisionCardView card={card()} agentName="研究助理" me={me} onAnswer={noop} now={now} />);
+    expect(html.match(/type="radio"/g)).toHaveLength(4);
+    expect(html).not.toContain('checked');
+    expect(html).toContain('Agent 建議「一頁摘要」');
+    expect(html).toContain('你上次選一頁版。');
+    expect(html).toContain('完整報告要多花一天。');
+    expect(html).toContain('還有 3 小時');
+    expect(html).toContain('停在原地');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>先選一個選項<\/button>/);
+  });
+
+  test('answered folds into one line; someone else sees the card locked', () => {
+    const answered = renderToStaticMarkup(<DecisionCardView card={card({ status: 'answered', answer: { option_id: 'full', note: '' } })}
+      agentName="研究助理" me={me} onAnswer={noop} now={now} />);
+    expect(answered).toContain('已選「完整報告」');
+    expect(answered).not.toContain('type="radio"');
+    const other = renderToStaticMarkup(<DecisionCardView card={card()} agentName="研究助理" me="usr_bob" onAnswer={noop} now={now} />);
+    expect(other).toContain('<fieldset disabled=""');
+    expect(other).toContain('只有提問的人可以回答');
+  });
+
+  test('an expired card that stays offers only cancelling the task', () => {
+    const html = renderToStaticMarkup(<DecisionCardView card={card({ due_at: iso(now - 1) })} agentName="研究助理" me={me}
+      onAnswer={noop} onCancelTask={noop} now={now} />);
+    expect(html).toContain('決定卡已過期');
+    expect(html).toContain('取消這項工作');
+    expect(html).not.toContain('type="radio"');
+  });
+});
+
+describe('approval card states (保留草稿)', () => {
+  test('pending: the asker gets 核准, 拒絕 and 保留草稿', () => {
+    expect(approvalActions(approval(), me, now)).toEqual({
+      state: 'pending', approve: true, reject: true, keepDraft: true, resubmit: false, cancel: false, notice: null,
+    });
+  });
+
+  test('on the home card nobody but the asker decides, approve level or not', () => {
+    expect(approvalActions(approval({ origin_user_id: 'usr_bob' }), me, now)).toMatchObject({ approve: false, reject: false, keepDraft: false });
+    const html = renderToStaticMarkup(<ApprovalCardView approval={approval({ origin_user_id: 'usr_bob' })} agentName="研究助理" me={me}
+      onDecide={noop} onResubmit={noop} onCancelTask={noop} now={now} />);
+    expect(html).toContain('只有原始提問人可以決定');
+    expect([...html.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(match => match[1])).toEqual(['核准', '拒絕']);
+    expect(html.match(/disabled=""/g)).toHaveLength(2);
+  });
+
+  test('kept: resubmit or cancel, asker only; expired or decided: nothing', () => {
+    expect(approvalActions(approval({ status: 'kept' }), me, now)).toMatchObject({ state: 'kept', resubmit: true, cancel: true, approve: false });
+    expect(approvalActions(approval({ status: 'kept', origin_user_id: 'usr_bob' }), me, now)).toMatchObject({ resubmit: false, cancel: false });
+    expect(approvalActions(approval({ expires_at: iso(now - 1) }), me, now).state).toBe('closed');
+    expect(approvalActions(approval({ status: 'resubmitted' }), me, now).state).toBe('closed');
+  });
+
+  test('my own card for an Agent I can no longer see: only 取消工作, and it says why', () => {
+    for (const hidden of [approval({ hidden: true }), approval({ agent_id: hiddenAgentId })]) {
+      expect(approvalActions(hidden, me, now)).toEqual({
+        state: 'pending', approve: false, reject: false, keepDraft: false, resubmit: false, cancel: true, notice: hiddenAgentNotice,
+      });
+      expect(approvalActions({ ...hidden, status: 'kept' }, me, now)).toMatchObject({ state: 'kept', resubmit: false, cancel: true });
+    }
+    const buttons = (html: string) => [...html.matchAll(/<button([^>]*)>([^<]+)<\/button>/g)]
+      .map(match => (match[1]?.includes('disabled=""') ? '(off) ' : '') + String(match[2]));
+    const pending = renderToStaticMarkup(<ApprovalCardView approval={approval({ hidden: true })} agentName="一位你看不到的 Agent" me={me}
+      onDecide={noop} onResubmit={noop} onCancelTask={noop} now={now} />);
+    expect(buttons(pending)).toEqual(['(off) 核准', '(off) 拒絕', '取消工作']);
+    expect(pending).toContain('這個 Agent 你已經看不到，只能取消這件工作。');
+    expect(pending).not.toContain('只有原始提問人可以決定');
+    const kept = renderToStaticMarkup(<ApprovalCardView approval={approval({ status: 'kept', hidden: true })} agentName="一位你看不到的 Agent"
+      me={me} onDecide={noop} onResubmit={noop} onCancelTask={noop} now={now} />);
+    expect(buttons(kept)).toEqual(['取消工作']);
+    expect(kept).toContain('這個 Agent 你已經看不到，只能取消這件工作。');
+    expect(kept).not.toContain('可以再送一次核准');
+    // Someone else's card for a hidden Agent: nothing to press, and the usual words.
+    const theirs = renderToStaticMarkup(<ApprovalCardView approval={approval({ hidden: true, origin_user_id: 'usr_bob' })}
+      agentName="一位你看不到的 Agent" me={me} onDecide={noop} onResubmit={noop} onCancelTask={noop} now={now} />);
+    expect(buttons(theirs)).toEqual(['(off) 核准', '(off) 拒絕']);
+    expect(theirs).toContain('只有原始提問人可以決定');
+  });
+
+  test('the cards render buttons, never clickable text', () => {
+    const pending = renderToStaticMarkup(<ApprovalCardView approval={approval()} agentName="研究助理" me={me}
+      onDecide={noop} onResubmit={noop} onCancelTask={noop} now={now} />);
+    expect([...pending.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(match => match[1])).toEqual(['核准', '拒絕', '保留草稿']);
+    expect(pending).toContain('在對話裡打「好」不算核准');
+    const kept = renderToStaticMarkup(<ApprovalCardView approval={approval({ status: 'kept' })} agentName="研究助理" me={me}
+      onDecide={noop} onResubmit={noop} onCancelTask={noop} now={now} />);
+    expect([...kept.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(match => match[1])).toEqual(['再送核准', '取消工作']);
+    expect(kept).toContain('aria-label="保留的草稿：對外寄出郵件"');
+  });
+});
+
+describe('inbox and progress', () => {
+  test('only my cards enter 要我處理; kept drafts arrive by event; a finished task clears its cards', () => {
+    const empty = { cards: [], kept: [] };
+    expect(applyInboxEvent(empty, { type: 'decision_card.requested', card: card({ origin_user_id: 'usr_bob' }) }, me)).toEqual(empty);
+    const withCard = applyInboxEvent(empty, { type: 'decision_card.requested', card: card() }, me);
+    expect(withCard.cards).toHaveLength(1);
+    const kept = applyInboxEvent(withCard, { type: 'approval.decided', approval: approval({ status: 'kept' }) }, me);
+    expect(kept.kept).toHaveLength(1);
+    expect(applyInboxEvent(empty, { type: 'approval.decided', approval: approval({ status: 'kept', origin_user_id: 'usr_bob' }) }, me).kept).toHaveLength(0);
+    const task = { status: 'cancelled' } as const;
+    const cleared = applyInboxEvent(kept, { type: 'task.updated', task: { ...taskLike(), ...task } }, me);
+    expect(cleared).toEqual(empty);
+    expect(needsMeCount({ approvals: [approval()] }, kept)).toBe(3);
+  });
+
+  test('one line of progress; steps only for the original asker', () => {
+    expect(progressLine({ status: 'running', progress: '整理回答' })).toBe('整理回答');
+    expect(progressLine({ status: 'waiting_bridge', progress: null })).toBe('等你的 Brain Bridge 上線');
+    // A wait on the asker wins over a stale step label.
+    expect(progressLine({ status: 'awaiting_approval', progress: '讀取你的問題' })).toBe('等你核准');
+    expect(progressLine({ status: 'succeeded' })).toBe('已結束');
+    expect(canSeeSteps(taskLike(), me)).toBe(true);
+    expect(canSeeSteps(taskLike(), 'usr_bob')).toBe(false);
+    expect(timeLeft(iso(now + 20 * 60_000), now)).toBe('還有 20 分鐘');
+    expect(timeLeft(iso(now - 1), now)).toBe('已過期');
+  });
+});
+
+function taskLike() {
+  return {
+    id: 'tsk_1', tenant_id: 'tnt_x', request_id: 'req_1', agent_id: 'agt_mine', status: 'running' as const, summary: null, result: null,
+    error_kind: null, error_message: null, run_record_id: null, created_at: iso(now), updated_at: iso(now),
+    executor: { runtime: 'bridge' as const, bridge_id: null, engine: null, account: null, model_used: null },
+    handoff: {
+      version: 1 as const, id: 'hnd_1', tenant_id: 'tnt_x', origin_user_id: me, hop: 1, to_agent_id: 'agt_mine', request_id: 'req_1',
+      chain: [{ kind: 'user' as const, id: me }, { kind: 'agent' as const, id: 'agt_mine' }], action_level: 'A1' as const,
+      data_level: 'internal' as const, task: { title: 't', instructions: 't', expected_output: '' },
+      context: { message_ids: [], source_ids: [] }, parent_task_id: null, created_at: iso(now),
+    },
+  };
+}
+
+describe('webhook token shown once', () => {
+  const result = { token: 'tok_' + 'a'.repeat(40), url: 'http://127.0.0.1/api/hooks/schedules/sch_1' };
+
+  test('shown after it is issued, gone for good once dismissed', () => {
+    const shown = tokenOnce(null, { type: 'issued', scheduleId: 'sch_1', title: '週報', result });
+    expect(shown?.token).toBe(result.token);
+    expect(tokenOnce(shown, { type: 'dismissed' })).toBeNull();
+    // A new one only comes from the server again (regenerate), and it replaces the old one.
+    const again = tokenOnce(shown, { type: 'issued', scheduleId: 'sch_1', title: '週報', result: { ...result, token: 'tok_' + 'b'.repeat(40) } });
+    expect(again?.token).not.toBe(result.token);
+  });
+
+  test('no list ever carries the token: the record has no field for it and the fake never returns it again', async () => {
+    const lists = createMockS5aLists({ id: me, name: 'Alice' }, ['agt_mine']);
+    const issued = await lists.webhookToken('sch_mock_hook');
+    const listed = await lists.schedules();
+    expect(JSON.stringify(listed)).not.toContain(issued.token);
+    expect(listed.items.find(item => item.id === 'sch_mock_hook')?.has_webhook_token).toBe(true);
+    const first = listed.items[0];
+    expect(first && JSON.stringify(scheduleRecord.parse({ ...first, token: issued.token }))).not.toContain(issued.token);
+    expect((await lists.webhookToken('sch_mock_hook')).token).not.toBe(issued.token);
+  });
+
+  test('schedule words', () => {
+    expect(cronWords('0 9 * * 1')).toBe('每週一 09:00');
+    expect(cronWords('30 18 * * *')).toBe('每天 18:30');
+    expect(cronWords('*/5 * * * *')).toBe('自訂時間（*/5 * * * *）');
+    expect(cronFor('weekdays', '08:05')).toBe('5 8 * * 1-5');
+    expect(lastRunWords(null)).toEqual({ text: '還沒執行過', tone: 'quiet' });
+  });
+});
+
+describe('decisions: current vs history', () => {
+  const decision = (id: string, status: DecisionView['status'], updated = iso(now)): DecisionView => ({
+    id, tenant_id: 'tnt_x', created_by: me, created_at: iso(now), updated_at: updated, title: id, context: '', decision: id,
+    decided_by: me, space_id: null, superseded_by: null, status, decided_at: null, supersedes: null,
+  });
+  const items = [decision('dec_old', 'superseded'), decision('dec_new', 'decided'), decision('dec_gone', 'withdrawn'), decision('dec_draft', 'proposed', iso(now + 1))];
+
+  test('the default list keeps only current versions, even if an old one slips in', () => {
+    expect(shownDecisions(items, false).map(item => item.id)).toEqual(['dec_draft', 'dec_new']);
+  });
+
+  test('history shows every one, current first', () => {
+    expect(shownDecisions(items, true).map(item => item.id)).toEqual(['dec_draft', 'dec_new', 'dec_old', 'dec_gone']);
+  });
+
+  test('routes for the list and one decision', () => {
+    expect(parseRoute('#/decisions')).toEqual({ view: 'decisions' });
+    expect(parseRoute('#/decision/dec_new')).toEqual({ view: 'decision', id: 'dec_new' });
+    expect(routeHash({ view: 'decision', id: 'dec new' })).toBe('#/decision/dec%20new');
+    expect(parseRoute('#/skills')).toEqual({ view: 'skills' });
+    expect(parseRoute('#/schedules')).toEqual({ view: 'schedules' });
+  });
+});
+
+describe('skills: the install picker offers only my own agents', () => {
+  const agents = [
+    agent('agt_staff', 'staff', me), agent('agt_mine', 'personal', me),
+    agent('agt_team', 'team', 'usr_bob', { my_use: 'approve' }), agent('agt_bob', 'personal', 'usr_bob'),
+    agent('agt_team_mine', 'team', me),
+  ];
+
+  test('my 幕僚 and personal agents only: never a company agent (even mine or with approve) or someone else\'s', () => {
+    expect(installableAgents(agents, me).map(item => item.id)).toEqual(['agt_staff', 'agt_mine']);
+    expect(myOwnAgents(agents, me).map(item => item.id)).toEqual(['agt_staff', 'agt_mine']);
+  });
+
+  test('ticked at first: installed ones among those offered', () => {
+    expect(initialInstall({ installed_agent_ids: ['agt_mine', 'agt_team', 'agt_gone'] }, installableAgents(agents, me))).toEqual(['agt_mine']);
+  });
+
+  test('schedules: my own agents; company agents only for the core tier and not ask-only', () => {
+    const withAsk = [...agents, agent('agt_team_ask', 'team', 'usr_bob', { my_use: 'ask' })];
+    expect(schedulableAgents(withAsk, me, 'inner').map(item => item.id)).toEqual(['agt_staff', 'agt_mine']);
+    expect(schedulableAgents(withAsk, me, 'core').map(item => item.id)).toEqual(['agt_staff', 'agt_mine', 'agt_team', 'agt_team_mine']);
+  });
+
+  test('the form checks frontmatter and length before sending; refusals use the contract sentences', () => {
+    expect(skillPreview('只有正文')).toEqual({ ok: false, message: skillRefusalMessages.no_frontmatter });
+    expect(skillPreview(skillMarkdown({ name: '週報', description: '整理', body: '列出完成事項。' }))).toEqual({
+      ok: true, name: '週報', description: '整理', length: 7,
+    });
+    expect(skillPreview('---\nname: 長\ndescription: x\n---\n' + 'a'.repeat(20001))).toEqual({ ok: false, message: skillRefusalMessages.too_long });
+    expect(skillRefusalText({ error: { code: 'BAD_REQUEST', message: 'has_files', retryable: false } })).toBe(skillRefusalMessages.has_files);
+    expect(skillRefusalText({ error: { code: 'BAD_REQUEST', message: skillRefusalMessages.name_taken, retryable: false } })).toBe(skillRefusalMessages.name_taken);
+    expect(skillRefusalText({ error: { code: 'BAD_REQUEST', message: 'something else', retryable: false } })).toBeNull();
+  });
+
+  test('#103 r1: the server refusal (code in error.code, sentence plus detail in message) is shown as is', () => {
+    const said = skillRefusalMessages.has_files + '（提到「scripts/fill.py」；請把需要的內容直接寫進說明，或拿掉這段）';
+    expect(skillRefusalText({ error: { code: 'has_files', message: said, retryable: false } })).toBe(said);
+    expect(skillRefusalText({ error: { code: 'name_taken', message: 'name_taken', retryable: false } })).toBe(skillRefusalMessages.name_taken);
+    expect(skillRefusalText({ error: { code: 'too_long', message: '', retryable: false } })).toBe(skillRefusalMessages.too_long);
+  });
+
+  test('#103 r1: editing and saving keeps the description exactly (#, quotes, a leading colon, backslashes)', () => {
+    for (const description of ['整理 #週報 的步驟', '他說 "好" 就做', ': 開頭是冒號', 'C:\\報告\\本週', "單引號 'x' 也行"]) {
+      const text = skillMarkdown({ name: '週報', description, body: '列出完成事項。' });
+      expect(skillPreview(text)).toMatchObject({ ok: true, description });
+      const raw = /^description: (.*)$/m.exec(text)?.[1] ?? '';
+      expect(JSON.parse(raw)).toBe(description);
+    }
+  });
+
+  test('#103 r1: a run that absorbed later triggers says how many', () => {
+    const run = { id: 'run_1', schedule_id: 'sch_1', task_id: null, test: false, status: 'succeeded' as const, location: 'owner_bridge' as const,
+      folded: 3, started_at: '2026-12-05T08:00:00.000Z', finished_at: '2026-12-05T08:01:00.000Z' };
+    expect(lastRunWords(run).text).toContain('期間又觸發 3 次，合併成這一次');
+    expect(lastRunWords({ ...run, folded: 0 }).text).not.toContain('合併');
+  });
+});
+
+describe('kept drafts and ended tasks on the page', () => {
+  const inline = (canDecide: boolean) => renderToStaticMarkup(<InlineDecision kind="approval" title="mail.send" caption="A3"
+    status="pending" canDecide={canDecide} choices={[{ value: 'approve', label: '核准這一次', description: '只核准這一個動作' }]}
+    onDecide={() => Promise.resolve()} onReact={() => Promise.resolve()} />);
+
+  test('✅ / ❌ are not there at all for someone who cannot decide; the asker has them', () => {
+    expect(inline(false)).not.toContain('表情回應');
+    expect(inline(false)).not.toContain('✅');
+    expect(inline(true)).toContain('表情回應');
+    expect(inline(true)).toContain('✅');
+  });
+
+  test('a cancel answered 409 means the task already ended (the page drops the card and says so); nothing else does', () => {
+    expect(taskAlreadyEnded(new ApiFailure(409))).toBe(true);
+    expect(taskAlreadyEnded(new ApiFailure(404))).toBe(false);
+    expect(taskAlreadyEnded(new ApiFailure(503))).toBe(false);
+    expect(taskAlreadyEnded(new Error('409'))).toBe(false);
+    expect(taskEndedNotice).toBe('這件工作已經結束了。');
+  });
+});

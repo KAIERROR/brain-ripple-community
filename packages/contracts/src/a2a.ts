@@ -1,0 +1,353 @@
+import { z } from 'zod';
+
+import {
+  AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, HandoffId, MessageId, NotificationId, RequestId, RunId, SourceId,
+  TaskId, TenantId,
+  UserId, WorkItemId,
+} from './ids.ts';
+import { actionLevel, aiAccountKind, dataLevel, maxHops } from './policy.ts';
+import { engineId } from './agents.ts';
+import { computerUseRequest, desktopProof } from './desktop.ts';
+import { notificationKind, notificationRecord } from './notifications.ts';
+
+const timestamp = z.iso.datetime({ offset: true });
+
+// ---- Fixed handoff JSON (version 1) --------------------------------------
+// Built by the server. Clients and runners never supply origin_user_id or chain: the server derives them
+// from the session (person → 幕僚) or from the parent task (agent → agent).
+export const chainLink = z.object({ kind: z.enum(['user', 'agent']), id: z.union([UserId, AgentId]) });
+
+export const handoffTask = z.strictObject({
+  title: z.string().trim().min(1).max(200),
+  instructions: z.string().trim().min(1).max(8000),
+  expected_output: z.string().trim().max(2000).default(''),
+  due_at: timestamp.optional(),
+});
+
+// Context is passed by reference only. The receiving side compiles content with the original asker's
+// permissions, so a handoff can never widen what an agent may read.
+export const handoffContext = z.strictObject({
+  channel_id: ChannelId.optional(),
+  topic: z.string().max(60).optional(),
+  message_ids: MessageId.array().max(50).default([]),
+  work_item_id: WorkItemId.optional(),
+  source_ids: SourceId.array().max(50).default([]),
+});
+
+export const taskEntry = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('channel'), channel_id: ChannelId, topic: z.string().max(60), message_id: MessageId }),
+  z.object({ kind: z.literal('agent_dm'), agent_id: AgentId }),
+]);
+
+export const handoff = z.object({
+  version: z.literal(1),
+  id: HandoffId,
+  tenant_id: TenantId,
+  origin_user_id: UserId,
+  chain: chainLink.array().min(2).max(maxHops + 1),
+  hop: z.number().int().min(1).max(maxHops),
+  to_agent_id: AgentId,
+  action_level: actionLevel,
+  data_level: dataLevel,
+  task: handoffTask,
+  context: handoffContext,
+  entry: taskEntry.optional(),
+  parent_task_id: TaskId.nullable(),
+  request_id: RequestId,
+  created_at: timestamp,
+});
+export type Handoff = z.infer<typeof handoff>;
+
+export const staffRequest = z.strictObject({
+  body: z.string().trim().min(1).max(8000),
+  action_level: actionLevel.optional()
+    .describe("Omitted: each agent's task starts at A1, or at A0 where the asker may only ask that agent. Send A0 to keep every task read-only."),
+  data_level: dataLevel.optional(),
+  context: handoffContext.default({ message_ids: [], source_ids: [] }),
+});
+
+export const staffMessageRecord = z.object({
+  id: z.string(),
+  owner_id: UserId,
+  agent_id: AgentId.nullable().optional(),
+  role: z.enum(['user', 'staff']),
+  body: z.string(),
+  task_id: TaskId.nullable(),
+  approval_id: ApprovalId.nullable(),
+  request_id: RequestId.nullable().optional(),
+  is_summary: z.boolean().optional(),
+  notification_id: NotificationId.nullable().optional(),
+  notification: notificationRecord.nullable().optional(),
+  // The daily digest: how many of each kind, and how many wait for the next one (0: nothing waits). Counts only; the
+  // full list is GET /api/notifications. The text says the same for older pages.
+  digest: z.object({
+    counts: z.array(z.object({ kind: notificationKind, count: z.number().int().positive() })),
+    more: z.number().int().nonnegative(),
+  }).nullable().optional(),
+  created_at: timestamp,
+});
+export type StaffMessage = z.infer<typeof staffMessageRecord>;
+export const staffMessagePage = z.object({ items: staffMessageRecord.array(), has_more: z.boolean() });
+
+// GET /api/staff/messages — the caller's own 幕僚 conversation only. Cursor by staff message id,
+// ordered oldest → newest, same rules as chat messageListQuery (before: older page; after: catch-up).
+export const staffMessageListQuery = z.strictObject({
+  before: z.string().min(1).max(80).optional(),
+  after: z.string().min(1).max(80).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+}).refine((q) => !(q.before && q.after), { message: 'before and after are exclusive' });
+
+// POST /api/staff/requests → 201. `message` is the caller's own message; `tasks` are the tasks the request
+// fanned out into (mention order), empty when the 幕僚 answers itself or refuses. `task` = tasks[0] ?? null,
+// kept for older clients. When every task of a request with two or more tasks has ended, the 幕僚 posts one
+// summary message carrying the request_id. The 幕僚's reply (and any refusal reason)
+// arrives later as realtime `staff_message.created`; the caller's own message is also pushed to the
+// caller's other connections, so clients de-duplicate by id.
+export const staffRequestResult = z.object({
+  message: staffMessageRecord,
+  task: z.lazy(() => taskRecord).nullable(),
+  tasks: z.lazy(() => taskRecord.array()),
+  routing: z.enum(['mention', 'auto', 'asked_back', 'self']).optional(),
+});
+
+
+export const taskStatus = z.enum([
+  'queued', 'waiting_bridge', 'waiting_quota', 'running', 'awaiting_approval', 'blocked_policy',
+  'succeeded', 'failed', 'cancelled', 'stopped', 'awaiting_decision', 'on_hold',
+]);
+export type TaskStatus = z.infer<typeof taskStatus>;
+export const finalTaskStatuses: readonly TaskStatus[] = ['blocked_policy', 'succeeded', 'failed', 'cancelled', 'stopped'];
+
+export const taskErrorKind = z.enum([
+  'quota', 'auth', 'missing', 'unsupported', 'blocked', 'other',
+  'permission', 'hop_limit', 'data_policy', 'rejected', 'timeout',
+  'loop', 'fanout_limit',
+  'auto_speak_off', 'guest_present', 'not_accepting', 'agent_paused', 'daily_limit', 'hourly_limit', 'thread_limit',
+  'reply_closed', 'reply_depth', 'not_usable',
+]);
+
+export const taskRecord = z.object({
+  id: TaskId,
+  tenant_id: TenantId,
+  request_id: RequestId,
+  handoff: handoff,
+  agent_id: AgentId,
+  status: taskStatus,
+  executor: z.object({
+    runtime: z.enum(['bridge', 'cloud']),
+    bridge_id: BridgeId.nullable(),
+    engine: engineId.nullable(),
+    account: aiAccountKind.nullable(),
+    // The model actually used; differs from the agent's preference when the asker lacks it.
+    model_used: z.string().nullable(),
+  }),
+  summary: z.string().nullable(),
+  result: z.string().nullable(),
+  error_kind: taskErrorKind.nullable(),
+  error_message: z.string().nullable(),
+  run_record_id: RunId.nullable(),
+  created_at: timestamp,
+  updated_at: timestamp,
+  /** The task's current action limit. Starts at handoff.action_level (which never changes); a level raise the
+   *  asker approved moves it up to A2 for this task only. action_request and handoff_request check this. */
+  action_ceiling: actionLevel.optional(),
+  /** The DM message that created this task, when it came from an Agent DM. */
+  message_id: z.string().max(80).nullable().optional(),
+  /** Short progress line for the task card (the latest step label). Asker only. */
+  progress: z.string().max(200).nullable().optional(),
+  context_deleted: z.boolean().optional(),
+  context_note: z.string().max(200).nullable().optional(),
+  hidden: z.literal(true).optional(),
+  data_level: dataLevel.optional(),
+  taken_over_by: UserId.nullable().optional(),
+  taken_over_from_user_id: UserId.nullable().optional(),
+});
+export type AgentTask = z.infer<typeof taskRecord>;
+export { hiddenAgentId, hiddenUserId } from './ids.ts';
+export const hiddenTaskTitle = '交接';
+export const hiddenTaskInstructions = '（已隱藏）';
+export const taskList = z.object({ items: taskRecord.array() });
+// GET /api/tasks → taskList: tasks whose ORIGINAL asker is the caller, newest first.
+// state=open excludes finalTaskStatuses on the server (home 「Agent 工作」 uses this, so a long
+// history cannot push open tasks past `limit`); state=final returns only finished ones.
+// `status` and `state` are exclusive.
+export const taskListQuery = z.strictObject({
+  status: taskStatus.optional(),
+  state: z.enum(['open', 'final']).optional(),
+  agent_id: InputAgentId.optional(),
+  request_id: RequestId.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+}).refine((q) => !(q.status && q.state), { message: 'status and state are exclusive' });
+
+export const taskTimelineParty = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('user'), id: UserId }),
+  z.strictObject({ kind: z.literal('agent'), id: AgentId }),
+  z.strictObject({ kind: z.literal('hidden') }),
+  z.strictObject({ kind: z.literal('member') }),
+]);
+export type TaskTimelineParty = z.infer<typeof taskTimelineParty>;
+export const taskTimelineEntry = z.strictObject({
+  task_id: TaskId.nullable(),
+  hop: z.number().int().min(1).max(maxHops),
+  /** Who handed it on: the previous link of the chain (the person, their 幕僚 or the Agent before). */
+  from: taskTimelineParty,
+  to: taskTimelineParty,
+  status: taskStatus,
+  created_at: timestamp,
+  finished_at: timestamp.nullable(),
+  summary: z.string().max(120).nullable(),
+  /** The task the timeline was asked for. */
+  current: z.boolean(),
+});
+export type TaskTimelineEntry = z.infer<typeof taskTimelineEntry>;
+export const taskTimeline = z.strictObject({
+  task_id: TaskId,
+  items: taskTimelineEntry.array().min(1).max(100),
+});
+export type TaskTimeline = z.infer<typeof taskTimeline>;
+export const taskTimelineHiddenLabel = '交給一位你看不到的 Agent';
+export const taskTimelineMemberLabel = '一位成員';
+
+export const agentApiPaths = {
+  computerUseGrants: '/api/computer-use/grants',
+  computerUseGrant: (grantId: string) => `/api/computer-use/grants/${grantId}`,
+  staffMessages: '/api/staff/messages', // GET staffMessageListQuery → staffMessagePage
+  agentDm: (agentId: string) => `/api/agents/${agentId}/direct-messages`,
+  staffRequests: '/api/staff/requests', // POST staffRequest → 201 staffRequestResult
+  tasks: '/api/tasks', // GET taskListQuery → taskList
+  task: (taskId: string) => `/api/tasks/${taskId}`, // GET → taskRecord (404 unless the original asker)
+  // POST, no body → taskRecord. Only the original asker. Already final → 409 CONFLICT. Also cancels the
+  // task's open sub-tasks (its handoffs, recursively); other tasks of the same request are not touched.
+  // 「全部取消」 cancels each open task of a request this way.
+  // Unknown or not visible → 404. Running bridge work stops via the next heartbeat's cancel_task_ids.
+  cancelTask: (taskId: string) => `/api/tasks/${taskId}/cancel`,
+  taskTimeline: (taskId: string) => `/api/tasks/${taskId}/timeline`,
+  approvals: '/api/approvals', // GET ?status=pending → approvalList
+  decideApproval: (approvalId: string) => `/api/approvals/${approvalId}`, // POST approvalDecision
+  stop: '/api/stop',
+  me: '/api/me', // GET → meView (auth.ts)
+  groups: '/api/groups',
+  resubmitApproval: (approvalId: string) => `/api/approvals/${approvalId}/resubmit`,
+  decisionCards: '/api/decision-cards',
+  answerDecisionCard: (cardId: string) => `/api/decision-cards/${cardId}`,
+  groupMember: (groupId: string, userId: string) => `/api/groups/${groupId}/members/${userId}`,
+  channelAgentAutoSpeak: (channelId: string) => `/api/channels/${channelId}/agent-auto-speak`,
+  agentAcceptQuestions: (agentId: string) => `/api/agents/${agentId}/accept-agent-questions`,
+  agentPauses: '/api/agent-pauses',
+  agentPause: (pauseId: string) => `/api/agent-pauses/${pauseId}`,
+  agentLimitsMe: '/api/agent-limits/me',
+} as const;
+
+// ---- Approval cards (A3) -------------------------------------------------
+// Created when an executor asks for an A3 action. Sent back to the ORIGINAL asker through their 幕僚.
+// Only someone with use level `approve` on the agent (normally the asker) can decide.
+export const approvalDetailMax = 4000;
+
+export const approvalRecord = z.object({
+  id: ApprovalId,
+  tenant_id: TenantId,
+  task_id: TaskId,
+  agent_id: AgentId,
+  origin_user_id: UserId,
+  action: z.string().max(200),
+  // Human-readable description of exactly what will happen. Never contains secrets.
+  detail: z.string().max(approvalDetailMax),
+  status: z.enum(['pending', 'approved', 'rejected', 'expired', 'stopped', 'kept', 'resubmitted']),
+  decided_by: UserId.nullable(),
+  decided_at: timestamp.nullable(),
+  created_at: timestamp,
+  expires_at: timestamp,
+  consumed_at: timestamp.nullable().optional(),
+  resubmitted_from: ApprovalId.nullable().optional(),
+  kind: z.enum(['action', 'computer_use']).optional(),
+  computer_use: computerUseRequest.nullable().optional(),
+  bridge_id: BridgeId.nullable().optional(),
+  hidden: z.literal(true).optional(),
+});
+export type Approval = z.infer<typeof approvalRecord>;
+export const approvalList = z.object({ items: approvalRecord.array() });
+export const approvalDecision = z.strictObject({
+  decision: z.enum(['approve', 'reject', 'keep_draft']),
+  note: z.string().max(1000).optional(),
+  via: z.enum(['button', 'reaction']).default('button'),
+  scope: z.enum(['once', 'conversation_app']).default('once'),
+  desktop_proof: desktopProof.optional(),
+}).refine(decision => decision.scope === 'once' || decision.decision === 'approve', {
+  message: 'conversation_app only with approve', path: ['scope'],
+});
+
+// ---- Emergency stop ------------------------------------------------------
+// mine:   every task whose original asker is me, or that runs an agent I own.
+// tenant: every task in the tenant (admins only).
+// All matching tasks reach `stopped` within emergencyStopDeadlineMs; pending approvals become `stopped`.
+export const stopRequest = z.strictObject({ scope: z.enum(['mine', 'tenant']) });
+export const stopResult = z.object({ stopped_task_ids: TaskId.array(), deadline_at: timestamp });
+
+export const DecisionCardId = z.string().regex(/^dcc_[A-Za-z0-9_-]{1,64}$/);
+export type DecisionCardId = z.infer<typeof DecisionCardId>;
+export const decisionCardOption = z.object({
+  id: z.string().regex(/^[a-z0-9_-]{1,32}$/),
+  label: z.string().trim().min(1).max(120),
+  detail: z.string().max(1000).default(''),
+});
+export const decisionCardTimeout = z.enum(['stay', 'recommended', 'cancel']);
+export const decisionCardRequest = z.strictObject({
+  question: z.string().trim().min(1).max(1000),
+  options: decisionCardOption.array().min(2).max(4),
+  recommended: z.object({ option_id: z.string().max(32), reason: z.string().max(1000) }).optional(),
+  risk: z.string().max(1000).default(''),
+  due_in_minutes: z.int().min(5).max(7 * 24 * 60).default(24 * 60),
+  on_timeout: decisionCardTimeout.default('stay'),
+}).refine(card => new Set(card.options.map(option => option.id)).size === card.options.length, {
+  message: 'option ids must be unique',
+}).refine(card => !card.recommended || card.options.some(option => option.id === card.recommended?.option_id), {
+  message: 'recommended option must be one of the options',
+});
+export const decisionCardStatus = z.enum(['pending', 'answered', 'expired', 'stopped']);
+export const decisionCardRecord = z.object({
+  id: DecisionCardId,
+  task_id: TaskId,
+  agent_id: AgentId,
+  origin_user_id: UserId,
+  question: z.string(),
+  options: decisionCardOption.array(),
+  recommended: z.object({ option_id: z.string(), reason: z.string() }).nullable(),
+  risk: z.string(),
+  on_timeout: decisionCardTimeout,
+  status: decisionCardStatus,
+  answer: z.object({ option_id: z.string(), note: z.string() }).nullable(),
+  answered_at: timestamp.nullable(),
+  due_at: timestamp,
+  created_at: timestamp,
+});
+export type DecisionCard = z.infer<typeof decisionCardRecord>;
+export const decisionCardList = z.object({ items: decisionCardRecord.array() });
+export const decisionCardAnswer = z.strictObject({
+  option_id: z.string().regex(/^[a-z0-9_-]{1,32}$/),
+  note: z.string().max(1000).default(''),
+  desktop_proof: desktopProof.optional(),
+});
+
+export const computerUseGrant = z.object({
+  id: z.string().regex(/^cug_[A-Za-z0-9_-]{1,64}$/),
+  agent_id: AgentId,
+  agent_name: z.string().max(100),
+  app: z.object({ bundle_id: z.string().max(255), name: z.string().max(255) }),
+  conversation_start_id: z.string().max(80),
+  created_at: timestamp,
+  expires_at: timestamp,
+});
+export const computerUseGrantList = z.object({ items: computerUseGrant.array() });
+
+export const takeoverPath = (channelId: string, messageId: string) =>
+  '/api/channels/' + encodeURIComponent(channelId) + '/messages/' + encodeURIComponent(messageId) + '/take-over';
+export const takeoverRequest = z.strictObject({});
+export const takeoverReason = z.enum(['failed', 'bridge_offline', 'asker_left', 'approval_wait']);
+export type TakeoverReason = z.infer<typeof takeoverReason>;
+export const takeoverResult = z.strictObject({ task: taskRecord });
+export type TakeoverResult = z.infer<typeof takeoverResult>;
+/** The 409 line, for every refusal (產品設計 may polish the wording; the one sentence for all cases stays). */
+export const takeoverRefusedText = (askerName: string) => `請 ${askerName} 停止或等 ${askerName}。`;
+/** What the asker reads on the task card and in their 幕僚 DM when a colleague took over. */
+export const takenOverNoticeText = (takerName: string, channelName: string) =>
+  `${takerName} 接手了你在 #${channelName} 交辦的工作。原工作已停止，待核准和待決定的卡已作廢。`;

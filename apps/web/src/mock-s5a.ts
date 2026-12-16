@@ -1,0 +1,676 @@
+import type { AgentTask, Approval, DecisionCard } from '@brain-ripple/contracts/a2a';
+import { hiddenAgentId, hiddenTaskInstructions, hiddenTaskTitle } from '@brain-ripple/contracts/a2a';
+import type { DecisionDetail, DecisionView } from '@brain-ripple/contracts/decisions';
+import {
+  attachmentMaxBytes, attachmentName, attachmentTypeOf, attachmentUploadMaxBytes, dmDefaultAction, dmMessageDataLevel,
+  dmRefusalMessages, dmReply, dmSend, levelRaiseAbilities,
+} from '@brain-ripple/contracts/dm';
+import type {
+  Attachment, DmLimits, DmSend, DmSendResult, DmThreadMessage, LevelRaise, TaskStreamEvent,
+} from '@brain-ripple/contracts/dm';
+import type { ActionLevel, DataLevel, UseLevel } from '@brain-ripple/contracts/policy';
+import { actionLevelRank, dataLevelRank } from '@brain-ripple/contracts/policy';
+import type { ServerEvent } from '@brain-ripple/contracts/realtime';
+import { scheduleCreate, scheduleUpdate } from '@brain-ripple/contracts/schedules';
+import type { Schedule } from '@brain-ripple/contracts/schedules';
+import { skillMaxChars, skillRefusalMessages } from '@brain-ripple/contracts/skills';
+import type { Skill } from '@brain-ripple/contracts/skills';
+import type { z } from 'zod';
+
+import { reactionRefused } from './agents-api.ts';
+import { ApiFailure } from './api.ts';
+import { previewHash, revisionProblem, type ApprovalRevision, type EditableDraft, type EditableField } from './approval-edit.ts';
+import { readSkillMd } from './s5a-api.ts';
+
+const tenant = 'tnt_demo';
+let clock = Date.parse('2026-12-05T02:00:00Z');
+const now = () => { clock += 1000; return new Date(clock).toISOString(); };
+let serial = 0;
+const next = (prefix: string) => { serial += 1; return `${prefix}_s5a${String(serial).padStart(5, '0')}`; };
+type ScheduleRun = NonNullable<Schedule['last_run']>;
+const final = new Set<AgentTask['status']>(['succeeded', 'failed', 'cancelled', 'stopped', 'blocked_policy']);
+
+export interface MockS5aOptions {
+  /** Milliseconds per scripted step; tests use 0. */
+  stepMs?: number;
+  /** The asker's highest data level (min with the agent's position is applied per agent). */
+  myMaxData?: DataLevel;
+  /** The agents to talk to (the preview passes the sidebar's agents); default: the two below. */
+  agents?: readonly MockDmAgent[];
+}
+
+export interface MockDmAgent { id: string; name: string; my_use: UseLevel; max_data_level: DataLevel }
+
+export function createMockS5a(me: { id: string; name: string }, options: MockS5aOptions = {}) {
+  const stepMs = options.stepMs ?? 500;
+  const myMax = options.myMaxData ?? 'confidential';
+  const lower = (a: DataLevel, b: DataLevel) => dataLevelRank[a] <= dataLevelRank[b] ? a : b;
+  const agents: MockDmAgent[] = options.agents ? options.agents.map(agent => ({ ...agent, max_data_level: lower(myMax, agent.max_data_level) })) : [
+    { id: 'agt_s5a_research', name: '研究助理', my_use: 'approve', max_data_level: lower(myMax, 'confidential') },
+    { id: 'agt_s5a_finance', name: '財務長 Agent', my_use: 'ask', max_data_level: 'public' },
+  ];
+  const threads = new Map<string, DmThreadMessage[]>();
+  const retiredId = 'agt_s5a_retired';
+  const retired: DmThreadMessage[] = [
+    { id: 'stm_s5a_retired1', owner_id: me.id, agent_id: hiddenAgentId, role: 'user', body: '幫我整理上個月的採購清單（假資料）', task_id: null, approval_id: null, created_at: '2026-11-20T03:00:00.000Z' },
+    { id: 'stm_s5a_retired2', owner_id: me.id, agent_id: hiddenAgentId, role: 'staff', body: '採購清單整理好了：共 12 筆（假資料）。', task_id: null, approval_id: null, created_at: '2026-11-20T03:01:00.000Z' },
+  ];
+  const tasks = new Map<string, AgentTask>();
+  const streams = new Map<string, TaskStreamEvent[]>();
+  const attachments = new Map<string, Attachment>();
+  const raises: LevelRaise[] = [];
+  const approvals: Approval[] = [];
+  const cards: DecisionCard[] = [];
+  const drafts = new Map<string, Omit<EditableDraft, 'hash'>>();
+  const steering = new Map<string, string[]>();
+  const installedSkills = new Map<string, { id: string; name: string }[]>(agents.filter(agent => agent.my_use !== 'ask')
+    .map(agent => [agent.id, [{ id: 'skl_mock_weekly', name: '週報' }]]));
+  const listeners = new Set<(event: ServerEvent) => void>();
+  const emit = (event: ServerEvent) => { for (const listener of listeners) listener(event); };
+  const sleep = () => new Promise<void>(resolve => { setTimeout(resolve, stepMs); });
+
+  const findAgent = (agentId: string) => {
+    const found = agents.find(agent => agent.id === agentId);
+    if (!found) throw new ApiFailure(404);
+    return found;
+  };
+  const limits = (agent: MockDmAgent): DmLimits => {
+    const action = dmDefaultAction(agent.my_use);
+    return {
+      mode: agent.my_use === 'ask' ? 'ask' : 'assign', my_use: agent.my_use, action_level: action,
+      max_data_level: agent.max_data_level, data_level: lower('internal', agent.max_data_level), can_raise: agent.my_use !== 'ask',
+    };
+  };
+  const thread = (agentId: string) => {
+    const list = threads.get(agentId) ?? [];
+    threads.set(agentId, list);
+    return list;
+  };
+  const post = (agentId: string, message: Omit<DmThreadMessage, 'id' | 'owner_id' | 'agent_id' | 'created_at'>) => {
+    const record: DmThreadMessage = { id: next('stm'), owner_id: me.id, agent_id: agentId, created_at: now(), ...message };
+    thread(agentId).push(record);
+    emit({ type: 'staff_message.created', message: record });
+    return record;
+  };
+  const update = (taskId: string, patch: Partial<AgentTask>) => {
+    const current = tasks.get(taskId);
+    if (!current || final.has(current.status)) return undefined;
+    const task = { ...current, ...patch, updated_at: now() };
+    tasks.set(taskId, task);
+    emit({ type: 'task.updated', task });
+    return task;
+  };
+  const isOpen = (taskId: string) => {
+    const status = tasks.get(taskId)?.status;
+    return status !== undefined && !final.has(status) && status !== 'on_hold';
+  };
+  const stream = (taskId: string, event: { type: 'step'; label: string } | { type: 'text_delta'; text: string }) => {
+    const list = streams.get(taskId) ?? [];
+    streams.set(taskId, list);
+    const seq = list.length + 1;
+    const at = now();
+    if (event.type === 'step') {
+      list.push({ type: 'step', seq, label: event.label, at });
+      emit({ type: 'task.step', task_id: taskId, seq, label: event.label });
+      update(taskId, { progress: event.label });
+    } else {
+      list.push({ type: 'text_delta', seq, text: event.text, at });
+      emit({ type: 'task.text_delta', task_id: taskId, seq, text: event.text });
+    }
+  };
+  const finish = (agentId: string, taskId: string, text: string) => {
+    const done = update(taskId, { status: 'succeeded', result: text, summary: text.slice(0, 80) });
+    if (done) post(agentId, { role: 'staff', body: text, task_id: taskId, approval_id: null, request_id: done.request_id });
+  };
+
+  async function run(agent: MockDmAgent, taskId: string, body: string, previous: string | null, skill?: string) {
+    await sleep();
+    if (skill) stream(taskId, { type: 'step', label: `套用技能「${skill}」` });
+    if (body.includes('[政策]')) {
+      update(taskId, { status: 'blocked_policy', error_kind: 'data_policy', error_message: '這則訊息的資料等級高於這個 Agent 讀得到的上限（假資料）。' });
+      return;
+    }
+    if (body.includes('[離線]')) { update(taskId, { status: 'waiting_bridge', progress: '等待你的 Brain Bridge 上線' }); return; }
+    if (body.includes('[額度]')) {
+      // A5 「等額度」: the engine's quota is used up; the runner retries at retry time (假資料).
+      update(taskId, { status: 'waiting_quota', progress: '等 AI 額度恢復，預計 1 小時後自動繼續（假資料）' });
+      return;
+    }
+    update(taskId, { status: 'running', executor: { runtime: 'bridge', bridge_id: 'brg_mock_mac', engine: 'claude', account: 'personal', model_used: 'claude-sonnet-5-5' } });
+    stream(taskId, { type: 'step', label: '讀取你的問題' });
+    await sleep();
+    if (body.includes('[別人停止]')) {
+      // An emergency stop pressed by someone else (假資料): the asker's screen must not say 「你停止」.
+      await sleep();
+      update(taskId, { status: 'stopped' });
+      return;
+    }
+    if (body.includes('[失敗]')) {
+      update(taskId, { status: 'failed', error_kind: 'other', error_message: '假引擎失敗（假資料）。' });
+      return;
+    }
+    if (body.includes('[A3看不到]')) {
+      const approval: Approval = {
+        id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: hiddenAgentId, origin_user_id: me.id,
+        action: hiddenTaskTitle, detail: hiddenTaskInstructions, status: 'pending', hidden: true,
+        decided_by: null, decided_at: null, created_at: now(), expires_at: new Date(Date.now() + 86400_000).toISOString(),
+      };
+      approvals.push(approval);
+      update(taskId, { status: 'awaiting_approval' });
+      emit({ type: 'approval.requested', approval });
+      emit({ type: 'task.approval_requested', task_id: taskId, approval });
+      return;
+    }
+    if (body.includes('[A3]')) {
+      const approval: Approval & { editable_fields: EditableField[] } = {
+        id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
+        action: '對外寄出郵件（假資料）', detail: '寄給 example@example.test：本週進度摘要。', status: 'pending',
+        decided_by: null, decided_at: null, created_at: now(), expires_at: new Date(Date.now() + 86400_000).toISOString(),
+        editable_fields: ['subject', 'body'],
+      };
+      approvals.push(approval);
+      drafts.set(approval.id, {
+        approval_id: approval.id, subject: '本週進度摘要',
+        body: 'Hi，\n\n本週完成首頁改版與登入流程，下週進行驗收。\n細節見 https://example.test/report\n\n謝謝',
+        fixed: [
+          { label: '收件人', value: 'example@example.test' }, { label: '寄件帳號', value: '示範帳號（假資料）' },
+          { label: '附件', value: '無' },
+        ],
+      });
+      update(taskId, { status: 'awaiting_approval' });
+      post(agent.id, { role: 'staff', body: '@[' + agent.name + '](' + agent.id + ') 要執行需要你核准的動作（A3）：' + approval.action + '\n' + approval.detail,
+        task_id: taskId, approval_id: approval.id, request_id: tasks.get(taskId)?.request_id ?? null });
+      emit({ type: 'approval.requested', approval });
+      emit({ type: 'task.approval_requested', task_id: taskId, approval });
+      return;
+    }
+    if (body.includes('[放寬]')) {
+      const raise: LevelRaise = {
+        id: next('lvr'), task_id: taskId, agent_id: agent.id, origin_user_id: me.id, from_level: 'A1', to_level: 'A2',
+        abilities: [...levelRaiseAbilities.A2 ?? []], reason: '我需要把摘要發到 #產品 頻道（假資料，Agent 的說法）。',
+        status: 'pending', decided_at: null, created_at: now(),
+      };
+      raises.push(raise);
+      emit({ type: 'task.level_raise_requested', task_id: taskId, level_raise: raise });
+      return;
+    }
+    if (body.includes('[決定]')) {
+      const card: DecisionCard = {
+        id: next('dcc'), task_id: taskId, agent_id: agent.id, origin_user_id: me.id, question: '報告要用哪個版本？',
+        options: [{ id: 'short', label: '一頁摘要', detail: '' }, { id: 'full', label: '完整報告', detail: '含附錄' }],
+        recommended: { option_id: 'short', reason: '你上次選一頁版（Agent 的說法）。' }, risk: '', on_timeout: 'stay',
+        status: 'pending', answer: null, answered_at: null, due_at: new Date(Date.now() + 86400_000).toISOString(), created_at: now(),
+      };
+      cards.push(card);
+      update(taskId, { status: 'awaiting_decision' });
+      emit({ type: 'decision_card.requested', card });
+      return;
+    }
+    if (body.includes('[慢]')) {
+      for (let step = 1; step <= 30 && isOpen(taskId); step += 1) {
+        const steer = steering.get(taskId)?.shift();
+        stream(taskId, { type: 'step', label: steer ? `收到補充指示：${steer}` : `慢工作 ${String(step)}/30` });
+        await sleep();
+      }
+      if (isOpen(taskId)) finish(agent.id, taskId, '慢工作完成（假資料）。');
+      return;
+    }
+    if (body.includes('[很長]')) {
+      const text = '很長的回答（假資料）開頭。' + '長'.repeat(9000) + '第 8,001 字以後的結尾（假資料）。';
+      const done = update(taskId, { status: 'succeeded', result: text, summary: '很長的回答（假資料）' });
+      if (done) post(agent.id, { role: 'staff', body: dmReply(text), task_id: taskId, approval_id: null, request_id: done.request_id });
+      return;
+    }
+    stream(taskId, { type: 'step', label: '整理回答' });
+    const text = previous && /上一題|剛剛|那/.test(body)
+      ? `接續上一題「${previous.slice(0, 40)}」：預算是 120 萬（假資料）。[[kb:kbd_mock_budget#預算|2027 預算]]`
+      : `這是「${agent.name}」的回答（假資料）。來源：[[kb:kbd_mock_plan|計畫]]、[[drive:mock_drive_file|會議紀錄]]`;
+    for (const piece of text.match(/.{1,12}/gsu) ?? []) {
+      if (!isOpen(taskId)) return;
+      stream(taskId, { type: 'text_delta', text: piece });
+      await sleep();
+    }
+    if (isOpen(taskId)) finish(agent.id, taskId, text);
+  }
+
+  return {
+    agents: () => Promise.resolve(agents.map(agent => ({ ...agent }))),
+    limits: (agentId: string) => Promise.resolve(limits(findAgent(agentId))),
+    skills: (agentId: string) => { findAgent(agentId); return Promise.resolve([...(installedSkills.get(agentId) ?? [])]); },
+    thread: (agentId: string) => {
+      if (agentId === retiredId) return Promise.resolve({ items: retired.map(message => ({ ...message })), has_more: false });
+      findAgent(agentId);
+      return Promise.resolve({ items: [...thread(agentId)], has_more: false });
+    },
+    pastAgents: () => Promise.resolve([{ agent_id: retiredId, last_message_at: '2026-11-20T03:01:00.000Z' }]),
+
+    send(agentId: string, raw: DmSend): Promise<DmSendResult> {
+      const parsed = dmSend.safeParse(raw);
+      if (!parsed.success) return Promise.reject(new ApiFailure(400));
+      if (parsed.data.body.includes('[送出失敗]')) return Promise.reject(new ApiFailure(500));
+      const input = parsed.data;
+      const agent = findAgent(agentId);
+      const auto = limits(agent);
+      const action: ActionLevel = input.advanced?.action_level ?? auto.action_level;
+      if (actionLevelRank[action] > actionLevelRank[auto.action_level]) {
+        return Promise.reject(new ApiFailure(400, { 400: dmRefusalMessages.override_raises }));
+      }
+      const files = input.attachment_ids.map(id => attachments.get(id));
+      if (files.some(file => file?.status !== 'ready' || file.task_id !== null)) {
+        return Promise.reject(new ApiFailure(400, { 400: dmRefusalMessages.attachment_not_ready }));
+      }
+      // 「進階」 only lowers: compared with the automatic level (attachments included), never with the ceiling.
+      const chosen = dmMessageDataLevel(auto.max_data_level, files.flatMap(file => file ? [file.data_level] : []),
+        input.advanced?.data_level);
+      if ('refusal' in chosen) return Promise.reject(new ApiFailure(400, { 400: dmRefusalMessages[chosen.refusal] }));
+      const data = chosen.level;
+      const skill = input.skill_id ? (installedSkills.get(agentId) ?? []).find(item => item.id === input.skill_id) : undefined;
+      if (input.skill_id && !skill) return Promise.reject(new ApiFailure(400, { 400: '這個技能不是你的，或沒有裝在這個 Agent 上。' }));
+      const fresh = input.conversation === 'new';
+      const earlier = fresh ? null : [...thread(agentId)].reverse().find(message => message.role === 'user')?.body ?? null;
+      const requestId = next('req');
+      const taskId = next('tsk');
+      const stamp = now();
+      const message = post(agentId, {
+        role: 'user', body: input.body, task_id: taskId, approval_id: null, request_id: requestId,
+        attachments: files.flatMap(file => file ? [{ ...file, task_id: taskId }] : []), ...(fresh && { context_start: true }),
+      });
+      for (const file of files) if (file) attachments.set(file.id, { ...file, task_id: taskId });
+      const task: AgentTask = {
+        id: taskId, tenant_id: tenant, request_id: requestId, agent_id: agentId, status: 'queued', summary: null, result: null,
+        error_kind: null, error_message: null, run_record_id: null, created_at: stamp, updated_at: stamp,
+        executor: { runtime: 'bridge', bridge_id: null, engine: null, account: null, model_used: null },
+        action_ceiling: action, message_id: message.id, progress: null,
+        handoff: {
+          version: 1, id: next('hnd'), tenant_id: tenant, origin_user_id: me.id, hop: 1, to_agent_id: agentId,
+          chain: [{ kind: 'user', id: me.id }, { kind: 'agent', id: agentId }], action_level: action, data_level: data,
+          task: { title: input.body.slice(0, 200), instructions: input.body, expected_output: '' },
+          context: { message_ids: [], source_ids: [], ...input.advanced?.context },
+          entry: { kind: 'agent_dm', agent_id: agentId }, parent_task_id: null, request_id: requestId, created_at: stamp,
+        },
+      };
+      tasks.set(taskId, task);
+      emit({ type: 'task.updated', task });
+      post(agentId, { role: 'staff', body: '已收到一項 Agent 私訊工作。', task_id: taskId, approval_id: null, request_id: requestId });
+      void run(agent, taskId, input.body, earlier, skill?.name);
+      return Promise.resolve({ message, task });
+    },
+
+    /** Like the server: the type comes from the bytes (attachmentTypeOf); a bad name → 400; over the body limit → 413. */
+    upload(agentId: string, file: { name: string; type: string; bytes: Uint8Array }, dataLevel: DataLevel = 'internal'): Promise<Attachment> {
+      const agent = findAgent(agentId);
+      if (!attachmentName.safeParse(file.name).success) return Promise.reject(new ApiFailure(400));
+      const size = file.bytes.length;
+      if (size > attachmentUploadMaxBytes) return Promise.reject(new ApiFailure(413));
+      const type = size === 0 || size > attachmentMaxBytes ? null : attachmentTypeOf(file.bytes, file.type, file.name);
+      const level: DataLevel = file.name.includes('機密') ? 'confidential' : dataLevel;
+      const rejection = size > attachmentMaxBytes ? 'too_large' as const : size === 0 ? 'empty' as const
+        : !type ? 'type' as const : dataLevelRank[level] > dataLevelRank[agent.max_data_level] ? 'data_level' as const : null;
+      const record: Attachment = {
+        id: next('att'), owner_id: me.id, agent_id: agentId, name: file.name, mime_type: type ?? file.type.slice(0, 100),
+        size, data_level: level, status: rejection ? 'rejected' : 'ready', rejection, task_id: null, created_at: now(),
+      };
+      if (!rejection) attachments.set(record.id, record);
+      return Promise.resolve(record);
+    },
+
+    stop(taskId: string) {
+      const task = update(taskId, { status: 'cancelled' });
+      if (!task) return Promise.reject(new ApiFailure(409));
+      for (const [index, raise] of raises.entries()) {
+        if (raise.task_id === taskId && raise.status === 'pending') raises[index] = { ...raise, status: 'expired', decided_at: now() };
+      }
+      return Promise.resolve(task);
+    },
+    instruct(taskId: string, body: string) {
+      if (!isOpen(taskId)) return Promise.reject(new ApiFailure(409));
+      steering.set(taskId, [...steering.get(taskId) ?? [], body]);
+      const task = tasks.get(taskId);
+      if (!task) return Promise.reject(new ApiFailure(404));
+      return Promise.resolve({ id: next('ins'), delivery: 'live' as const, task });
+    },
+    events(taskId: string, after = 0) {
+      if (!tasks.has(taskId)) return Promise.reject(new ApiFailure(404));
+      return Promise.resolve({ items: (streams.get(taskId) ?? []).filter(event => event.seq > after), has_more: false });
+    },
+    task(taskId: string) {
+      const task = tasks.get(taskId);
+      return task ? Promise.resolve(task) : Promise.reject(new ApiFailure(404));
+    },
+
+    levelRaises: () => Promise.resolve({ items: raises.filter(raise => raise.status === 'pending') }),
+    /** `by` defaults to the asker; anyone else gets 404, like the server (only the asker's press counts). */
+    decideLevelRaise(raiseId: string, decision: 'approve' | 'reject', by = me.id) {
+      const index = raises.findIndex(raise => raise.id === raiseId);
+      const found = raises[index];
+      if (found?.origin_user_id !== by) return Promise.reject(new ApiFailure(404));
+      if (found.status !== 'pending' || !isOpen(found.task_id)) return Promise.reject(new ApiFailure(409));
+      const raise: LevelRaise = { ...found, status: decision === 'approve' ? 'approved' : 'rejected', decided_at: now() };
+      raises[index] = raise;
+      emit({ type: 'task.level_raise_decided', task_id: raise.task_id, level_raise: raise });
+      const task = tasks.get(raise.task_id);
+      if (decision === 'approve') update(raise.task_id, { action_ceiling: raise.to_level });
+      if (task) setTimeout(() => { finish(task.agent_id, task.id, decision === 'approve' ? '已發到頻道（假資料）。' : '沒有放寬，只給你草稿（假資料）。'); }, stepMs);
+      return Promise.resolve(raise);
+    },
+
+    approvals: () => Promise.resolve({ items: approvals.filter(approval => approval.status === 'pending' || approval.status === 'kept') }),
+    decideApproval(approvalId: string, decision: 'approve' | 'reject' | 'keep_draft', via: 'button' | 'reaction' = 'button') {
+      const index = approvals.findIndex(approval => approval.id === approvalId);
+      const found = approvals[index];
+      if (!found) return Promise.reject(new ApiFailure(404));
+      // Approval cards are A3: a reaction never decides one (the server answers 400 and records it).
+      if (via === 'reaction') return Promise.reject(new ApiFailure(400, { 400: reactionRefused }));
+      if (found.status !== 'pending') return Promise.reject(new ApiFailure(409));
+      const status = decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'kept';
+      const approval: Approval = { ...found, status, decided_by: me.id, decided_at: now() };
+      approvals[index] = approval;
+      emit({ type: 'approval.decided', approval });
+      const task = tasks.get(approval.task_id);
+      if (decision === 'keep_draft') update(approval.task_id, { status: 'on_hold', progress: '保留草稿，等你再送核准' });
+      else if (decision === 'reject') update(approval.task_id, { status: 'cancelled', error_kind: 'rejected' });
+      else if (task) { update(task.id, { status: 'running' }); setTimeout(() => { finish(task.agent_id, task.id, '郵件已寄出（假資料）。'); }, stepMs); }
+      return Promise.resolve(approval);
+    },
+    approvalDraft(approvalId: string, by = me.id) {
+      const found = approvals.find(approval => approval.id === approvalId);
+      if (found?.origin_user_id !== by) return Promise.reject(new ApiFailure(404));
+      if (found.status !== 'pending') return Promise.reject(new ApiFailure(409));
+      const draft = drafts.get(approvalId);
+      return Promise.resolve(draft ? { ...draft, hash: previewHash(draft) } : null);
+    },
+    reviseApproval(approvalId: string, revision: ApprovalRevision, by = me.id) {
+      const index = approvals.findIndex(approval => approval.id === approvalId);
+      const found = approvals[index];
+      const draft = drafts.get(approvalId);
+      if (found?.origin_user_id !== by) return Promise.reject(new ApiFailure(404));
+      if (!draft || found.status !== 'pending' || revision.base_hash !== previewHash(draft)) return Promise.reject(new ApiFailure(409));
+      const problem = revisionProblem(draft, revision.subject, revision.body);
+      if (problem) return Promise.reject(new ApiFailure(400, { 400: problem }));
+      const approval: Approval = {
+        ...found, status: 'approved', decided_by: by, decided_at: now(),
+        detail: '寄給 example@example.test（已編輯後送出）：' + (revision.subject ?? ''),
+      };
+      approvals[index] = approval;
+      drafts.delete(approvalId);
+      emit({ type: 'approval.decided', approval });
+      const task = tasks.get(approval.task_id);
+      if (task) {
+        update(task.id, { status: 'running' });
+        setTimeout(() => { finish(task.agent_id, task.id, '郵件已照你編輯後的版本寄出（假資料）。'); }, stepMs);
+      }
+      return Promise.resolve(approval);
+    },
+    resubmitApproval(approvalId: string) {
+      const kept = approvals.find(approval => approval.id === approvalId);
+      if (kept?.status !== 'kept' || tasks.get(kept.task_id)?.status !== 'on_hold') return Promise.reject(new ApiFailure(409));
+      const approval: Approval = {
+        ...kept, id: next('apr'), status: 'pending', decided_by: null, decided_at: null, created_at: now(), resubmitted_from: kept.id,
+      };
+      // Like the contract: the kept card turns `resubmitted` (once only) and the task waits on the new card.
+      const keptIndex = approvals.indexOf(kept);
+      approvals[keptIndex] = { ...kept, status: 'resubmitted' };
+      approvals.push(approval);
+      const draft = drafts.get(kept.id);
+      if (draft) drafts.set(approval.id, { ...draft, approval_id: approval.id });
+      update(kept.task_id, { status: 'awaiting_approval', progress: '重新送出核准，等你決定' });
+      emit({ type: 'approval.requested', approval });
+      return Promise.resolve(approval);
+    },
+
+    decisionCards: () => Promise.resolve({ items: cards.filter(card => card.status === 'pending') }),
+    answerDecisionCard(cardId: string, optionId: string, note = '', by = me.id) {
+      const index = cards.findIndex(card => card.id === cardId);
+      const found = cards[index];
+      if (found?.origin_user_id !== by) return Promise.reject(new ApiFailure(404));
+      if (found.status !== 'pending' || !found.options.some(option => option.id === optionId)) return Promise.reject(new ApiFailure(409));
+      const card: DecisionCard = { ...found, status: 'answered', answer: { option_id: optionId, note }, answered_at: now() };
+      cards[index] = card;
+      emit({ type: 'decision_card.decided', card });
+      update(card.task_id, { status: 'running' });
+      setTimeout(() => { finish(card.agent_id, card.task_id, `照你選的「${optionId}」完成（假資料）。`); }, stepMs);
+      return Promise.resolve(card);
+    },
+
+    listen(listener: (event: ServerEvent) => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  };
+}
+export type MockS5a = ReturnType<typeof createMockS5a>;
+
+const hex = (bytes: Uint8Array) => [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
+async function sha256(text: string) {
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))));
+}
+
+export function createMockS5aLists(me: { id: string; name: string }, ownAgentIds: readonly string[]) {
+  const stamp = now();
+  const later = (ms: number) => new Date(Date.parse(stamp) + ms).toISOString();
+  const skills: Skill[] = [{
+    id: 'skl_mock_weekly', owner_id: me.id, name: '週報', description: '每週五整理本週完成事項（假資料）', body: '列出完成、卡住、下週計畫。',
+    version: 2, installed_agent_ids: ownAgentIds.slice(0, 1), created_at: stamp, updated_at: stamp,
+  }];
+  const versions = new Map<string, { version: number; body: string; name: string; description: string; created_at: string }[]>([
+    ['skl_mock_weekly', [
+      { version: 1, name: '週報', description: '每週五整理本週完成事項（假資料）', body: '列出完成事項。', created_at: stamp },
+      { version: 2, name: '週報', description: '每週五整理本週完成事項（假資料）', body: '列出完成、卡住、下週計畫。', created_at: stamp },
+    ]],
+  ]);
+  const schedules: Schedule[] = [
+    {
+      id: 'sch_mock_weekly', owner_id: me.id, agent_id: ownAgentIds[0] ?? 'agt_s5a_research', title: '每週一整理週報（假資料）',
+      instructions: '整理上週完成事項。', trigger: { kind: 'cron', cron: '0 9 * * 1', timezone: 'Asia/Taipei' }, completion: { kind: 'never' },
+      action_level: 'A1', data_level: 'internal', enabled: true, disabled_reason: null, completed_at: null, next_run_at: '2026-12-07T01:00:00.000Z',
+      last_run: { id: 'run_mock_1', schedule_id: 'sch_mock_weekly', task_id: null, test: false, status: 'succeeded', location: 'owner_bridge', folded: 0, started_at: stamp, finished_at: stamp },
+      has_webhook_token: false, created_at: stamp, updated_at: stamp,
+    },
+    {
+      id: 'sch_mock_hook', owner_id: me.id, agent_id: ownAgentIds[0] ?? 'agt_s5a_research', title: '收到 CI 結果時摘要（假資料）',
+      instructions: '摘要這次 CI 結果。', trigger: { kind: 'webhook' }, completion: { kind: 'after_runs', runs: 10 },
+      action_level: 'A0', data_level: 'internal', enabled: false, disabled_reason: 'by_person', completed_at: null, next_run_at: null,
+      last_run: { id: 'run_mock_2', schedule_id: 'sch_mock_hook', task_id: null, test: true, status: 'waiting_owner', location: null, folded: 3, started_at: stamp, finished_at: null },
+      has_webhook_token: true, created_at: stamp, updated_at: stamp,
+    },
+    {
+      // Someone else's schedule on a company agent: the core tier sees it and may turn it off or delete it.
+      id: 'sch_mock_company', owner_id: 'usr_mock_other', agent_id: 'agt_mock_company', title: '每天早上整理客服單（假資料，別人設定的）',
+      instructions: '整理昨天的客服單。', trigger: { kind: 'cron', cron: '0 8 * * *', timezone: 'Asia/Taipei' }, completion: { kind: 'never' },
+      action_level: 'A1', data_level: 'internal', enabled: true, disabled_reason: null, completed_at: null, next_run_at: '2026-12-06T00:00:00.000Z',
+      last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
+    },
+  ];
+  const runs = new Map<string, ScheduleRun[]>(schedules.flatMap(item => item.last_run ? [[item.id, [item.last_run]] as const] : []));
+  const decision = (id: string, title: string, status: DecisionView['status'], extra: Partial<DecisionView> = {}): DecisionView => ({
+    id, tenant_id: tenant, created_by: me.id, created_at: stamp, updated_at: stamp, title, context: '（假資料）', decision: title,
+    decided_by: me.id, space_id: null, superseded_by: null, status, decided_at: status === 'proposed' ? null : stamp, supersedes: null, ...extra,
+  });
+  const decisions: DecisionView[] = [
+    decision('dec_mock_old', '個人 AI 帳號只到內部', 'superseded', { superseded_by: 'dec_mock_new', supersedes: 'dec_mock_hidden' }),
+    decision('dec_mock_new', '個人 AI 帳號到機密為止', 'decided', { supersedes: 'dec_mock_old' }),
+    decision('dec_mock_draft', '先做部門與專案', 'proposed'),
+  ];
+  // Someone else's space: never listed, never named.
+  const hidden = new Map<string, DecisionView>([['dec_mock_hidden', decision('dec_mock_hidden', '別人空間的決策（不應出現）', 'superseded', {
+    created_by: 'usr_mock_bob', decided_by: 'usr_mock_bob', space_id: 'spc_mock_private', superseded_by: 'dec_mock_old',
+  })]]);
+  // A link to a decision the asker cannot read is never named, not even by id.
+  const masked = (item: DecisionView): DecisionView => ({
+    ...item,
+    supersedes: decisions.some(other => other.id === item.supersedes) ? item.supersedes ?? null : null,
+    superseded_by: decisions.some(other => other.id === item.superseded_by) ? item.superseded_by : null,
+  });
+  const chainLink = (id: string) => {
+    const shown = decisions.find(item => item.id === id);
+    return shown ? { hidden: false as const, decision: masked(shown) } : { hidden: true as const };
+  };
+
+  const refuse = (reason: keyof typeof skillRefusalMessages) => Promise.reject(new ApiFailure(400, { 400: skillRefusalMessages[reason] }));
+  const checkSkill = (skillMd: string, selfId?: string) => {
+    const parsed = readSkillMd(skillMd);
+    if (!parsed) return { refusal: 'no_frontmatter' as const };
+    if (/^\s*(?:scripts\/|allowed-tools:)/m.test(skillMd)) return { refusal: 'has_files' as const };
+    if (parsed.body.length > skillMaxChars) return { refusal: 'too_long' as const };
+    if (skills.some(skill => skill.id !== selfId && skill.name === parsed.name)) return { refusal: 'name_taken' as const };
+    return { parsed };
+  };
+  const keepVersion = (skill: Skill) => {
+    versions.set(skill.id, [...versions.get(skill.id) ?? [], {
+      version: skill.version, name: skill.name, description: skill.description, body: skill.body, created_at: skill.updated_at,
+    }]);
+  };
+  // FAKE: the preview user is core, so company schedules someone else set are visible (turn off only).
+  const visible = (item: Schedule) => item.owner_id === me.id || item.agent_id === 'agt_mock_company';
+  const findSchedule = (id: string, own = true) => {
+    const index = schedules.findIndex(item => item.id === id && (own ? item.owner_id === me.id : visible(item)));
+    const found = schedules[index];
+    return found ? { index, found } : undefined;
+  };
+  const saveSchedule = (index: number, schedule: Schedule) => { schedules[index] = schedule; return schedule; };
+  const nextRun = (schedule: Pick<Schedule, 'enabled' | 'trigger'>) => schedule.enabled && schedule.trigger.kind === 'cron' ? later(86400_000) : null;
+
+  return {
+    skills: () => Promise.resolve({ items: skills.filter(skill => skill.owner_id === me.id) }),
+    createSkill(skillMd: string) {
+      const checked = checkSkill(skillMd);
+      if (!checked.parsed) return refuse(checked.refusal);
+      const at = now();
+      const skill: Skill = { id: next('skl'), owner_id: me.id, ...checked.parsed, version: 1, installed_agent_ids: [], created_at: at, updated_at: at };
+      skills.push(skill);
+      keepVersion(skill);
+      return Promise.resolve(skill);
+    },
+    /** PUT skillCreate: a new version. */
+    updateSkill(skillId: string, skillMd: string) {
+      const index = skills.findIndex(skill => skill.id === skillId);
+      const found = skills[index];
+      if (!found) return Promise.reject(new ApiFailure(404));
+      const checked = checkSkill(skillMd, skillId);
+      if (!checked.parsed) return refuse(checked.refusal);
+      const skill: Skill = { ...found, ...checked.parsed, version: found.version + 1, updated_at: now() };
+      skills[index] = skill;
+      keepVersion(skill);
+      return Promise.resolve(skill);
+    },
+    deleteSkill(skillId: string) {
+      const index = skills.findIndex(skill => skill.id === skillId);
+      if (index < 0) return Promise.reject(new ApiFailure(404));
+      skills.splice(index, 1);
+      versions.delete(skillId);
+      return Promise.resolve();
+    },
+    async skillVersions(skillId: string) {
+      if (!skills.some(skill => skill.id === skillId)) throw new ApiFailure(404);
+      const items = await Promise.all((versions.get(skillId) ?? []).map(async item => ({
+        version: item.version, length: item.body.length, sha256: await sha256(item.body), created_at: item.created_at,
+      })));
+      return { items: items.reverse() };
+    },
+    restoreSkill(skillId: string, version: number) {
+      const index = skills.findIndex(skill => skill.id === skillId);
+      const found = skills[index];
+      const old = versions.get(skillId)?.find(item => item.version === version);
+      if (!found || !old) return Promise.reject(new ApiFailure(404));
+      const skill: Skill = { ...found, name: old.name, description: old.description, body: old.body, version: found.version + 1, updated_at: now() };
+      skills[index] = skill;
+      keepVersion(skill);
+      return Promise.resolve(skill);
+    },
+    installSkill(skillId: string, agentIds: readonly string[]) {
+      const index = skills.findIndex(skill => skill.id === skillId);
+      const found = skills[index];
+      if (!found || agentIds.some(id => !ownAgentIds.includes(id))) return Promise.reject(new ApiFailure(404));
+      const tooLong = agentIds.some(agentId => skills.filter(skill => skill.id !== skillId && skill.installed_agent_ids.includes(agentId))
+        .reduce((sum, skill) => sum + skill.body.length, found.body.length) > skillMaxChars);
+      if (tooLong) return refuse('combined_too_long');
+      const skill = { ...found, installed_agent_ids: [...agentIds], updated_at: now() };
+      skills[index] = skill;
+      return Promise.resolve(skill);
+    },
+
+    schedules: () => Promise.resolve({ items: schedules.filter(visible) }),
+    createSchedule(raw: z.input<typeof scheduleCreate>) {
+      const parsed = scheduleCreate.safeParse(raw);
+      if (!parsed.success) return Promise.reject(new ApiFailure(400));
+      if (!ownAgentIds.includes(parsed.data.agent_id)) return Promise.reject(new ApiFailure(404));
+      const at = now();
+      const schedule: Schedule = {
+        id: next('sch'), owner_id: me.id, ...parsed.data, disabled_reason: parsed.data.enabled ? null : 'by_person', completed_at: null,
+        next_run_at: nextRun(parsed.data), last_run: null, has_webhook_token: false, created_at: at, updated_at: at,
+      };
+      schedules.push(schedule);
+      return Promise.resolve(schedule);
+    },
+    updateSchedule(scheduleId: string, raw: z.input<typeof scheduleUpdate>) {
+      const parsed = scheduleUpdate.safeParse(raw);
+      const hit = findSchedule(scheduleId, false);
+      if (!hit) return Promise.reject(new ApiFailure(404));
+      if (!parsed.success) return Promise.reject(new ApiFailure(400));
+      // Someone else's company schedule: the core tier may only turn it off; an empty change is not turning off.
+      const onlyOff = parsed.data.enabled === false
+        && Object.entries(parsed.data).every(([key, value]) => value === undefined || key === 'enabled');
+      if (hit.found.owner_id !== me.id && !onlyOff) return Promise.reject(new ApiFailure(404));
+      // Absent fields keep their value (zod gives them as undefined).
+      const patch = Object.fromEntries(Object.entries(parsed.data).filter(([, value]) => value !== undefined)) as Partial<Schedule>;
+      const merged: Schedule = { ...hit.found, ...patch, updated_at: now() };
+      const enabled = merged.enabled;
+      return Promise.resolve(saveSchedule(hit.index, {
+        ...merged, disabled_reason: enabled ? null : parsed.data.enabled === false ? 'by_person' : merged.disabled_reason ?? 'by_person',
+        next_run_at: nextRun(merged),
+      }));
+    },
+    deleteSchedule(scheduleId: string) {
+      const hit = findSchedule(scheduleId, false);
+      if (!hit) return Promise.reject(new ApiFailure(404));
+      if (hit.found.owner_id !== me.id) return Promise.reject(new ApiFailure(403));
+      schedules.splice(hit.index, 1);
+      return Promise.resolve();
+    },
+    /** 202 queued, then (FAKE) succeeded on the owner's Bridge a moment later. */
+    testRun(scheduleId: string): Promise<ScheduleRun> {
+      const hit = findSchedule(scheduleId);
+      if (!hit) return Promise.reject(new ApiFailure(404));
+      const run: ScheduleRun = {
+        id: next('run'), schedule_id: scheduleId, task_id: null, test: true, status: 'queued', location: 'owner_bridge', folded: 0, started_at: now(), finished_at: null,
+      };
+      runs.set(scheduleId, [run, ...runs.get(scheduleId) ?? []]);
+      saveSchedule(hit.index, { ...hit.found, last_run: run });
+      setTimeout(() => {
+        const again = findSchedule(scheduleId);
+        const done: ScheduleRun = { ...run, status: 'succeeded', finished_at: now() };
+        runs.set(scheduleId, (runs.get(scheduleId) ?? []).map(item => item.id === run.id ? done : item));
+        if (again?.found.last_run?.id === run.id) saveSchedule(again.index, { ...again.found, last_run: done });
+      }, 300);
+      return Promise.resolve(run);
+    },
+    scheduleRuns: (scheduleId: string) => findSchedule(scheduleId)
+      ? Promise.resolve({ items: runs.get(scheduleId) ?? [] }) : Promise.reject(new ApiFailure(404)),
+    /** FAKE random token, returned once per call (create or rotate); lists only say has_webhook_token. */
+    webhookToken(scheduleId: string) {
+      const hit = findSchedule(scheduleId);
+      if (!hit) return Promise.reject(new ApiFailure(404));
+      if (hit.found.trigger.kind !== 'webhook') return Promise.reject(new ApiFailure(409));
+      saveSchedule(hit.index, { ...hit.found, has_webhook_token: true, updated_at: now() });
+      const token = 'fake-' + hex(crypto.getRandomValues(new Uint8Array(24)));
+      return Promise.resolve({ token, url: `http://127.0.0.1/api/hooks/schedules/${scheduleId}` });
+    },
+
+    decisions: (view: 'current' | 'history' = 'current') => Promise.resolve({
+      items: decisions.filter(item => view === 'history' || (item.status !== 'superseded' && item.status !== 'withdrawn')).map(masked), next_after: null,
+    }),
+    decisionDetail(id: string): Promise<DecisionDetail> {
+      const found = decisions.find(item => item.id === id);
+      if (!found) return Promise.reject(new ApiFailure(404));
+      const replaced: DecisionDetail['replaced'] = [];
+      for (let older = found.supersedes; older && replaced.length < 50;) {
+        replaced.unshift(chainLink(older));
+        older = (decisions.find(item => item.id === older) ?? hidden.get(older))?.supersedes ?? null;
+      }
+      const replacedBy: DecisionDetail['replaced_by'] = [];
+      for (let newer = found.superseded_by; newer && replacedBy.length < 50;) {
+        replacedBy.push(chainLink(newer));
+        newer = (decisions.find(item => item.id === newer) ?? hidden.get(newer))?.superseded_by ?? null;
+      }
+      return Promise.resolve({ decision: masked(found), replaced, replaced_by: replacedBy });
+    },
+  };
+}
+export type MockS5aLists = ReturnType<typeof createMockS5aLists>;

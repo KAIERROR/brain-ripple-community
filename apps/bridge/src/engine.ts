@@ -1,0 +1,377 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { BridgeExecution } from '@brain-ripple/bridge-mock/transport';
+import type { accountSummary, ReasoningEffort } from '@brain-ripple/contracts/agents';
+import { attachmentFileName } from '@brain-ripple/contracts/attachments';
+import { fallbackStickyMs } from '@brain-ripple/contracts/bridge';
+import { MemoryId, memoryPinnedNotice } from '@brain-ripple/contracts/memory';
+import type { FallbackReason } from '@brain-ripple/contracts/bridge';
+import { cutForSending, cutText } from '@brain-ripple/contracts/text';
+import type { z } from 'zod';
+
+import { folderLog, folderStore, pruneVersions } from './folders.ts';
+import type { FolderLogNote, StoredFolder } from './folders.ts';
+import { githubContext, runGh } from './github.ts';
+import type { RunGh } from './github.ts';
+import { defaultProjectsRoot, otherScopeFolders, privateFolderProblem, pruneScope, scopePaths, sessionStore, unlimited } from './local-scope.ts';
+import type { LocalRun, LocalScope, RunLimits, ScopeRoots } from './local-scope.ts';
+
+type Task = Parameters<BridgeExecution>[0];
+type Tools = Parameters<BridgeExecution>[1];
+export type Account = z.infer<typeof accountSummary>;
+export type LocalEngineId = 'claude' | 'codex';
+export type FailureKind = NonNullable<Awaited<ReturnType<BridgeExecution>>['error_kind']>;
+
+export interface LocalEngine {
+  id: LocalEngineId;
+  detect: () => Promise<Account | null>;
+  run: (input: {
+    model: string; cwd: string; task: Task; tools: Tools;
+    saved?: ReadonlySet<string>;
+    local?: LocalRun | undefined;
+    denied?: readonly string[] | undefined;
+    effort?: ReasoningEffort;
+  }) => Promise<{ text: string; model: string }>;
+  covers?: (task: Task, tools: Tools) => boolean;
+}
+
+const quota = /usage limit|limit reached|rate.?limit|quota|credit balance|insufficient|too many requests|\b429\b|out of (credits|tokens)|overloaded/i;
+const auth = /not logged in|unauthori[sz]ed|\b401\b|invalid api key|please (run|use) .*login|authenticat|login required/i;
+const blocked = /sandbox_apply: Operation not permitted|Failed to write file/i;
+const unsupported = /not supported|unknown (flag|argument)|unexpected argument/i;
+
+/** The failure kind reported when every model failed for this reason (complete's error_kind). */
+const reasonKind: Record<FallbackReason, FailureKind> = {
+  quota: 'quota', rate_limit: 'quota', overloaded: 'other', server_error: 'other',
+};
+
+export class EngineFailure extends Error {
+  readonly kind: FailureKind;
+  /** When the account's quota comes back, if the engine said so. */
+  readonly retryAt: Date | undefined;
+  readonly fallback: FallbackReason | undefined;
+  readonly userText: string | undefined;
+  /** `fallback` null: no fallback reason, whatever the kind (a quota-like text that is no status line). */
+  constructor(kind: FailureKind, message: string, retryAt?: Date, fallback?: FallbackReason | null, userText?: string) {
+    super(message);
+    this.kind = kind;
+    this.retryAt = retryAt;
+    this.fallback = fallback === null ? undefined : fallback ?? (kind === 'quota' ? 'quota' : undefined);
+    this.userText = userText;
+  }
+}
+
+export const fallbackFailure = (reason: FallbackReason, message: string, retryAt?: Date) =>
+  new EngineFailure(reasonKind[reason], message, retryAt, reason);
+
+const fallbackOf = (problem: unknown) => problem instanceof EngineFailure ? problem.fallback : undefined;
+
+export const tooLongText = '這件工作超過時間上限被停下，請拆小一點再試。';
+export const timeLimitFailure = (minutes: number) =>
+  new EngineFailure('other', 'Claude run exceeded ' + String(minutes) + ' minutes', undefined, null, tooLongText);
+
+/** The approver rejected an A3 action: the task ends as cancelled, like the mock Bridge. */
+export class ActionRejected extends Error {
+  constructor() { super('A3 action rejected'); }
+}
+
+export function classifyEngine(problem: unknown): FailureKind {
+  if (problem instanceof EngineFailure) return problem.kind;
+  if (typeof problem === 'object' && problem && 'code' in problem && problem.code === 'ENOENT') return 'missing';
+  const message = problem instanceof Error ? problem.message : String(problem);
+  if (unsupported.test(message)) return 'unsupported';
+  if (blocked.test(message)) return 'blocked';
+  if (quota.test(message)) return 'quota';
+  if (auth.test(message)) return 'auth';
+  return 'other';
+}
+
+const messages: Record<FailureKind | 'provider' | 'acted', string> = {
+  provider: '本機 AI 的服務暫時出錯（過載或伺服器錯誤），備用模型也沒能完成。請稍後再試。',
+  acted: '已經做過核准的對外動作，為了避免重複，這件工作不自動重跑，請手動決定要不要重新交辦。',
+  auth: '登入失效。請到「連接我的 AI」重新登入。',
+  quota: '本機 AI 帳號的額度用完。',
+  missing: '找不到本機 AI 程式。',
+  unsupported: '本機 AI 不支援此工作。',
+  blocked: '本機 AI 無法在允許的環境中完成這項工作。',
+  other: '本機 AI 執行失敗。',
+};
+
+export const localNeedsClaudeText = '這件工作會用到這台電腦上的資料夾，目前只能由 Claude 執行（Codex 還不能限制在授權的資料夾內），'
+  + '但這次 Claude 沒能接手。請確認這台電腦的 Claude 已登入、額度還沒用完，或把這個 Agent 的主要模型改成 Claude。';
+
+const allowedEnv = ['HOME', 'USER', 'LOGNAME', 'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'TERM'];
+export const engineEnv = () => Object.fromEntries(
+  allowedEnv.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]),
+);
+
+export const vcsEnvNames = ['SSH_AUTH_SOCK', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_HOST', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY',
+  'http_proxy', 'https_proxy', 'no_proxy'] as const;
+/** The environment of git and gh for knowledge-base sync (kb-sync.ts) and the program-repo tools (kb-qa.ts): the nine of
+ *  engineEnv, vcsEnvNames, and never a prompt (a Bridge has no terminal to answer one). */
+export const vcsEnv = (): NodeJS.ProcessEnv => ({
+  ...engineEnv(),
+  ...Object.fromEntries(vcsEnvNames.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]])),
+  GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0',
+});
+
+/** Content that is data, not instructions (same form as the service's asData). */
+export const dataBlock = (source: string, id: string, text: string) =>
+  '<data source="' + source + '" id="' + id + '">\n' + text.replace(/<(\/?)data/gi, '＜$1data') + '\n</data>';
+
+export const escapeInstructionsTag = (text: string) => text.replace(/<(\/?agent_instructions)/gi, '＜$1');
+
+export function memoryDataBlock(note: { id: string; body: string }) {
+  return MemoryId.safeParse(note.id).success ? dataBlock('memory', note.id, note.body) : undefined;
+}
+
+export function pinnedMemoryText(memory: Task['memory']) {
+  const blocks = (memory?.pinned ?? []).flatMap((note) => memoryDataBlock(note) ?? []);
+  return blocks.length ? [memoryPinnedNotice, ...blocks].join('\n\n') : '';
+}
+
+export function agentInstructionsOf(task: Task): string {
+  return [task.agent.system_prompt, pinnedMemoryText(task.memory), webSearchOn(task) ? webSearchRule : '']
+    .filter(Boolean).join('\n\n');
+}
+
+export const webSearchRule = '網頁搜尋會把搜尋字送到台灣以外的搜尋服務。搜尋字只寫公開的關鍵字：'
+  + '不要放檔案內容、檔名、人名、客戶名、電話、地址、身分證字號或任何從資料讀到的文字。';
+
+export const webSearchOn = (task: Pick<Task, 'action_level' | 'external_services' | 'data_level' | 'local'>) =>
+  task.external_services?.web_search === true && task.action_level !== 'A0'
+  && task.data_level !== 'secret' && task.local !== true;
+
+export function compileTask(task: Task, saved: ReadonlySet<string> = new Set()): string {
+  const history = task.history?.length
+    ? [dataBlock('history', 'dm', '同一個私訊裡先前的對話（舊到新）：\n\n'
+      + task.history.map(turn => (turn.role === 'user' ? '提問人：' : 'Agent：') + turn.text).join('\n\n'))]
+    : [];
+  const attachments = (task.attachments ?? []).map(file => dataBlock('attachment', file.id, [
+    '檔名：' + JSON.stringify(file.name), '類型：' + file.mime_type,
+    file.text ?? (saved.has(file.id) ? '內容在工作資料夾的檔案 ' + attachmentFileName(file.id, file.mime_type) + '。' : '這個附檔沒能下載，內容不可用。'),
+  ].join('\n')));
+  return [task.prompt, ...history, ...attachments, ...task.context.map(item => item.text)].join('\n\n');
+}
+
+async function attachmentBytes(task: Task, tools: Tools) {
+  const files = new Map<string, { name: string; bytes: Uint8Array }>();
+  if (!tools.attachment) return files;
+  for (const file of task.attachments ?? []) {
+    if (file.text !== undefined) continue;
+    try {
+      files.set(file.id, { name: attachmentFileName(file.id, file.mime_type), bytes: await tools.attachment(file.id) });
+    } catch {
+      tools.signal.throwIfAborted();
+    }
+  }
+  return files;
+}
+
+export interface LocalSetup {
+  scopeOf: (task: Task) => LocalScope | undefined;
+  /** The user's own limits (Bridge settings file, next to allowedDomains); read for every task. */
+  limits?: () => Promise<RunLimits>;
+  roots?: ScopeRoots;
+  /** Option (a): each key gets its own CLAUDE_CONFIG_DIR (needs `claude auth login` per key). Default (b). */
+  scopedConfig?: boolean;
+  authorizedFolders?: () => Promise<readonly string[]>;
+}
+
+
+interface Choice { engine: LocalEngineId; model: string | undefined }
+
+export function executeWithEngines(engines: readonly LocalEngine[], order: ReadonlyMap<string, readonly LocalEngineId[]> = new Map(),
+  localSetup?: LocalSetup, options: { now?: () => number; github?: RunGh } = {}): BridgeExecution {
+  const now = options.now ?? Date.now;
+  // The main model of an agent with fallback models that failed recently (key agent/engine/model): when, and why.
+  const failedAt = new Map<string, { at: number; reason: FallbackReason; model: string }>();
+  return async (claimed, tools) => {
+    let task = claimed;
+    if (task.github?.length) {
+      try {
+        const items = await githubContext(task.github, tools.signal, options.github ?? runGh);
+        if (items.length > 0) task = { ...task, context: [...task.context, ...items] };
+      } catch {
+        // A connector failure never fails the task; the answer simply has no GitHub content.
+      }
+    }
+    const preference = task.agent.model.engine;
+    const fallbacks = task.agent.fallback_models ?? [];
+    let chain: Choice[];
+    if (fallbacks.length > 0) {
+      chain = [
+        ...(preference === 'claude' || preference === 'codex' ? [{ engine: preference, model: task.agent.model.model }] : []),
+        ...fallbacks.map(item => ({ engine: item.engine, model: item.model })),
+      ];
+    } else {
+      const ordered = order.get(task.agent.id ?? '') ?? ['claude', 'codex'];
+      const ids = order.has(task.agent.id ?? '') ? ordered : preference === 'codex' ? ['codex', 'claude'] as const : ordered;
+      chain = ids.map(id => ({ engine: id, model: preference === id ? task.agent.model.model : undefined }));
+    }
+    const legacy = fallbacks.length === 0;
+    const scope = localSetup?.scopeOf(task);
+    const chosen = chain[0];
+    const codexRefused = scope !== undefined && chain.some(choice => choice.engine === 'codex');
+    if (codexRefused) {
+      chain = chain.filter(choice => choice.engine !== 'codex');
+      console.warn('[bridge] ' + task.task_id + ': codex skipped: local tasks run on Claude only');
+    }
+    const main = chain[0];
+    const mainKey = !legacy && main && task.agent.id ? task.agent.id + '/' + main.engine + '/' + (main.model ?? '') : undefined;
+    const recent = mainKey ? failedAt.get(mainKey) : undefined;
+    const sticky = recent !== undefined && now() - recent.at < fallbackStickyMs;
+    const mainEngine = main && engines.find(item => item.id === main.engine);
+    if (recent && !sticky && mainKey) failedAt.delete(mainKey);
+    // Within the sticky time the main model goes last: the fallback first, the main model only if that fails too.
+    if (sticky && main) chain = [...chain.slice(1), main];
+    const effort = task.agent.reasoning_effort ?? undefined;
+
+    const accounts = new Map<LocalEngineId, Promise<Account | null>>();
+    const accountOf = (id: LocalEngineId) => {
+      let found = accounts.get(id);
+      if (!found) {
+        const engine = engines.find(item => item.id === id);
+        found = engine ? engine.detect() : Promise.resolve(null);
+        accounts.set(id, found);
+      }
+      return found;
+    };
+    const files = await attachmentBytes(task, tools);
+    const saved: ReadonlySet<string> = new Set(files.keys());
+    const mainAccount = chosen ? await accountOf(chosen.engine) : null;
+    tools.signal.throwIfAborted();
+    let primaryAccount: Account['account'] | undefined =
+      mainAccount && task.allowed_accounts.includes(mainAccount.account) ? mainAccount.account : undefined;
+    const done = { approvedA3: false };
+    const attemptTools: typeof tools = {
+      ...tools,
+      requestAction: async (request, takenOver) => {
+        const ok = await tools.requestAction(request, takenOver);
+        if (ok && request.level === 'A3') done.approvedA3 = true;
+        return ok;
+      },
+    };
+    let quotaSeen = false;
+    let fallbackSeen = false;
+    let lastReason: FallbackReason | undefined = sticky ? recent.reason : undefined;
+    // The main model as it ran (the account default resolved), for the fallback notice.
+    let mainModel = sticky ? recent.model : main?.model ?? '';
+    let retryAt: Date | undefined;
+    let lastAttempt: { engine: LocalEngineId; model_used: string; account: Account['account'] } | undefined;
+    for (const choice of chain) {
+      tools.signal.throwIfAborted();
+      const engine = engines.find(item => item.id === choice.engine);
+      const account = engine && await accountOf(engine.id);
+      tools.signal.throwIfAborted();
+      if (!engine || !account || !task.allowed_accounts.includes(account.account)) continue;
+      if (primaryAccount === 'company' && account.account === 'personal' && ['secret', 'confidential'].includes(task.data_level)) continue;
+      const isMain = choice === main;
+      if (!legacy && main && engine.id !== main.engine && !(engine.covers?.(task, tools) && mainEngine?.covers?.(task, tools))) {
+        console.warn('[bridge] ' + task.task_id + ': ' + engine.id + ' skipped: it cannot offer this step\'s tools');
+        continue;
+      }
+      // '' = the account default (the first model the engine reported).
+      const model = choice.model !== undefined && choice.model !== '' ? choice.model : account.models[0] ?? '';
+      primaryAccount ??= account.account;
+      if (isMain) mainModel = model;
+      const fallback = !legacy && !isMain && main && lastReason
+        ? { reason: lastReason, from: { engine: main.engine, model: mainModel }, recent: sticky } : undefined;
+      await tools.emit([{ type: 'engine_changed', engine: engine.id, account: account.account, model, ...(fallback && { fallback }) }]);
+      lastAttempt = { engine: engine.id, model_used: model, account: account.account };
+      const paths = scope && scopePaths(scope, localSetup?.roots);
+      let local: LocalRun | undefined;
+      if (scope && paths) {
+        await mkdir(paths.cwd, { recursive: true, mode: 0o700 });
+        const store = folderStore({ root: paths.root });
+        let folders: StoredFolder[] = [];
+        try {
+          folders = await store.load();
+        } catch {
+          console.warn('[bridge] ' + task.task_id + ': the authorized folder list cannot be read; running without folders');
+        }
+        const problem = await privateFolderProblem(paths.cwd,
+          [...folders.map(folder => folder.path), ...await (localSetup?.authorizedFolders ?? (() => Promise.resolve([])))()]);
+        if (problem) {
+          console.warn('[bridge] ' + task.task_id + ': local working folder ' + problem);
+          return { status: 'failed', text: messages.blocked, summary: '', error_kind: 'blocked', ...lastAttempt };
+        }
+        const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))();
+        try {
+          await pruneScope(scope, limits.keep_days, { ...localSetup?.roots, scopedConfig: localSetup?.scopedConfig });
+          await pruneVersions(join(paths.root, 'versions'));
+        } catch {
+          // Clean-up never fails a task; it runs again next time.
+        }
+        local = {
+          conversationId: scope.conversationId, sessions: sessionStore(paths.sessions), limits,
+          projectsRoot: localSetup?.roots?.projectsRoot ?? (localSetup?.scopedConfig ? join(paths.configDir, 'projects') : defaultProjectsRoot()),
+          ...(localSetup?.scopedConfig && { configDir: paths.configDir }),
+          ...(folders.length > 0 && { folders: {
+            list: folders, agent: scope.agent, versions: join(paths.root, 'versions'), current: store.load,
+            log: (log => (note: FolderLogNote) => log.append({
+              ...note, at: new Date().toISOString(), agent_name: cutText(task.agent.name, 100), task_id: task.task_id,
+            }))(folderLog(paths.root)),
+          } }),
+        };
+      }
+      const cwd = paths ? paths.cwd : await mkdtemp(join(tmpdir(), 'brain-ripple-task-'));
+      const denied = await otherScopeFolders(scope, localSetup?.roots);
+      try {
+        for (const file of files.values()) await writeFile(join(cwd, file.name), file.bytes, { mode: 0o600 });
+        const result = await engine.run({ model, cwd, task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }) });
+        tools.signal.throwIfAborted();
+        if (isMain && mainKey) failedAt.delete(mainKey);
+        const text = cutForSending(result.text.trim(), 20000);
+        return { status: 'succeeded', text, summary: cutForSending(text, 500), ...lastAttempt, model_used: result.model.slice(0, 64) };
+      } catch (problem) {
+        tools.signal.throwIfAborted();
+        if (problem instanceof ActionRejected) {
+          return { status: 'cancelled', text: 'A3 動作未獲核准，工作取消。', summary: '', ...lastAttempt };
+        }
+        const error_kind = classifyEngine(problem);
+        const reason = fallbackOf(problem);
+        // Local console only: which engine stopped and why. Codex failures carry its stderr, which can echo the
+        // prompt and knowledge text (codex.ts never prints it), so only Claude's SDK-built reason is shown.
+        const detail = engine.id === 'claude' && problem instanceof EngineFailure ? ': ' + cutText(problem.message, 300) : '';
+        console.warn('[bridge] ' + task.task_id + ': ' + engine.id + ' failed (' + error_kind + (reason ? ', ' + reason : '') + ')' + detail);
+        if (done.approvedA3 && (reason || error_kind === 'quota')) {
+          return { status: 'failed', text: messages.acted, summary: '', ...lastAttempt, error_kind: 'blocked' };
+        }
+        if (legacy || !reason) {
+          if (error_kind !== 'quota') {
+            const text = problem instanceof EngineFailure && problem.userText ? problem.userText : messages[error_kind];
+            return { status: 'failed', text, summary: '', error_kind, ...lastAttempt };
+          }
+          quotaSeen = true;
+          const back = problem instanceof EngineFailure ? problem.retryAt : undefined;
+          if (back && (!retryAt || back < retryAt)) retryAt = back;
+          if (legacy) continue;
+          break;
+        }
+        if (isMain && mainKey) failedAt.set(mainKey, { at: now(), reason, model });
+        lastReason = reason;
+        fallbackSeen = true;
+        // When every model fails, the old classification decides between waiting and failing (a Codex 529 waited).
+        if (reasonKind[reason] === 'quota' || error_kind === 'quota') {
+          quotaSeen = true;
+          const back = problem instanceof EngineFailure ? problem.retryAt : undefined;
+          if (back && (!retryAt || back < retryAt)) retryAt = back;
+        }
+      } finally {
+        if (!paths) await rm(cwd, { recursive: true, force: true });
+        else for (const file of files.values()) await rm(join(cwd, file.name), { force: true });
+      }
+    }
+    if (quotaSeen && lastAttempt) return {
+      status: 'waiting_quota', text: messages.quota, summary: '', ...lastAttempt, error_kind: 'quota',
+      ...(retryAt && { retry_at: retryAt.toISOString() }),
+    };
+    if (fallbackSeen && lastAttempt) return { status: 'failed', text: messages.provider, summary: '', ...lastAttempt, error_kind: 'other' };
+    if (codexRefused && !lastAttempt) return { status: 'failed', text: localNeedsClaudeText, summary: '',
+      account: task.allowed_accounts[0] ?? 'personal', engine: 'mock', model_used: '', error_kind: 'unsupported' };
+    return { status: 'failed', text: messages.auth, summary: '', account: task.allowed_accounts[0] ?? 'personal',
+      engine: 'mock', model_used: '', error_kind: 'auth' };
+  };
+}

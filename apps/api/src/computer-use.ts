@@ -1,0 +1,151 @@
+import { Hono } from 'hono';
+import { sql } from 'kysely';
+import { agentApiPaths, computerUseGrant, computerUseGrantList, finalTaskStatuses } from '@brain-ripple/contracts/a2a';
+import { asksEachTime, computerUseElsewhereText, desktopOnlyApproveText } from '@brain-ripple/contracts/desktop';
+import type { ComputerUseRequest, DesktopProofFields } from '@brain-ripple/contracts/desktop';
+import type { Audit } from './audit-port.ts';
+import { hiddenAgentMention } from './agents.ts';
+import { withSession } from './db.ts';
+import type { DbSession, DbTransaction, openDb } from './db.ts';
+import { desktopProofValid } from './desktop-proof.ts';
+import { ApiError } from './http.ts';
+
+export type GrantEndReason = 'taken_back' | 'expired' | 'new_conversation' | 'new_pairing' | 'bridge_revoked' | 'switch_off'
+  | 'key_mismatch' | 'emergency_stop';
+export interface EndedGrant { grant_id: string; reason: GrantEndReason | 'replaced' }
+
+/** The caller has a run that may use Computer Use: every approve of theirs needs a desktop proof. */
+async function computerUseMayRun(tx: DbTransaction, session: DbSession) {
+  return (await sql<{ found: boolean }>`select exists (select from agent_tasks where tenant_id = ${session.tenantId}
+    and origin_user_id = ${session.userId} and computer_use_seen and status <> all(${finalTaskStatuses}::text[])) as found`
+    .execute(tx)).rows[0].found;
+}
+
+/**
+ * Checks the proof of an approve (a decision card's option, a core-tier confirmation) that is not a computer_use card:
+ * needed only while the caller's Computer Use may run, signed by any of their own paired Macs. 400 when it does not check.
+ */
+export async function requireDesktopProof(tx: DbTransaction, session: DbSession,
+  about: Pick<DesktopProofFields, 'kind' | 'id' | 'answer'> & { issuedAt: Date }, proof: string | undefined) {
+  if (!await computerUseMayRun(tx, session)) return;
+  const macs = (await sql<{ id: string; desktop_key: string }>`select id, desktop_key from bridges where tenant_id = ${session.tenantId}
+    and owner_id = ${session.userId} and revoked_at is null and desktop_key is not null and not desktop_key_mismatch`.execute(tx)).rows;
+  const { issuedAt, ...fields } = about;
+  if (!macs.some((mac) => desktopProofValid(mac.desktop_key, { ...fields, scope: 'once', bridge_id: mac.id,
+    tenant_id: session.tenantId, user_id: session.userId, issued_at: issuedAt.toISOString() }, proof))) {
+    throw new ApiError('BAD_REQUEST', desktopOnlyApproveText);
+  }
+}
+
+/**
+ * Checks the approve of a computer_use card: only the Mac that asked, still paired, with its switch on. Locks that
+ * Bridge's row, so call it before the task is locked; unpairing or the switch going off waits, or is seen here.
+ */
+export async function requireCardProof(tx: DbTransaction, session: DbSession,
+  card: { id: string; requested_by_bridge: string | null; created_at: Date }, scope: DesktopProofFields['scope'], proof: string | undefined) {
+  const mac = (await sql<{ id: string; desktop_key: string }>`select id, desktop_key from bridges where tenant_id = ${session.tenantId}
+    and id = ${card.requested_by_bridge} and owner_id = ${session.userId} and revoked_at is null and desktop_key is not null
+    and not desktop_key_mismatch and computer_use_enabled for update`.execute(tx)).rows.at(0);
+  if (!mac || !desktopProofValid(mac.desktop_key, { kind: 'approval', id: card.id, answer: 'approve', scope, bridge_id: mac.id,
+    tenant_id: session.tenantId, user_id: session.userId, issued_at: card.created_at.toISOString() }, proof)) {
+    throw new ApiError('BAD_REQUEST', computerUseElsewhereText);
+  }
+}
+
+interface StepTask { id: string; claimed_by_bridge: string | null; claimed_local?: boolean }
+
+/** Whether this run may send Computer Use steps: a local task on a Bridge with a matching desktop key and its switch on. */
+export async function stepsAccepted(tx: DbTransaction, session: DbSession, task: StepTask) {
+  if (!task.claimed_local || !task.claimed_by_bridge) return false;
+  return (await sql<{ ok: boolean }>`select desktop_key is not null and not desktop_key_mismatch and computer_use_enabled
+      and revoked_at is null as ok from bridges
+    where tenant_id = ${session.tenantId} and id = ${task.claimed_by_bridge} and owner_id = ${session.userId}`
+    .execute(tx)).rows.at(0)?.ok === true;
+}
+
+/**
+ * Lets a step through without a card and audits it (K-5), or false: it needs one. `bundleId` is the app's id as the
+ * Bridge sent it: the masked one could read the same for two apps.
+ */
+export async function letStepThrough(tx: DbTransaction, session: DbSession, audit: Audit, task: StepTask,
+  step: { request: ComputerUseRequest; bundleId: string; allowedBy?: 'app_setting' | undefined }) {
+  // a password or a code is asked for every time, whatever the Mac's setting or an earlier card allowed.
+  if (asksEachTime(step.request)) return false;
+  const about = { act: step.request.act, bundle_id: step.request.app.bundle_id };
+  const grantId = step.allowedBy ? null : (await sql<{ id: string | null }>`
+    select br_use_computer_use_grant(${task.id}, ${step.bundleId}) as id`.execute(tx)).rows[0]?.id ?? null;
+  if (!step.allowedBy && grantId === null) return false;
+  await audit.record(tx, {
+    tenantId: session.tenantId, actorId: session.userId, action: 'computer_use.step_allowed', objectId: task.id,
+    metadata: grantId === null ? { ...about, via: 'app_setting' } : { ...about, via: 'grant', grant_id: grantId },
+  });
+  return true;
+}
+
+/** Makes the grant of a card just approved with scope conversation_app. The caller audits the result (grantMade). */
+export async function makeGrant(tx: DbTransaction, approvalId: string) {
+  return (await sql<{ grant_id: string; ended_id: string | null; ended_reason: EndedGrant['reason'] | null }>`
+    select * from br_make_computer_use_grant(${approvalId})`.execute(tx)).rows.at(0);
+}
+
+export async function grantMade(tx: DbTransaction, session: DbSession, audit: Audit, approvalId: string, bundleId: string,
+  made: Awaited<ReturnType<typeof makeGrant>>) {
+  if (!made) return;
+  if (made.ended_id && made.ended_reason) await grantsEnded(tx, session, audit, [{ grant_id: made.ended_id, reason: made.ended_reason }]);
+  await audit.record(tx, {
+    tenantId: session.tenantId, actorId: session.userId, action: 'computer_use.grant_made', objectId: made.grant_id,
+    metadata: { approval_id: approvalId, bundle_id: bundleId },
+  });
+}
+
+/** Ends the caller's open grants (see br_end_computer_use_grants). The row changes only; the caller audits (grantsEnded). */
+export async function endGrants(tx: DbTransaction, reason: GrantEndReason,
+  which: { grantId?: string; dmAgentId?: string; everyone?: boolean } = {}) {
+  return (await sql<EndedGrant>`select * from br_end_computer_use_grants(${reason}, ${which.grantId ?? null}::text,
+    ${which.dmAgentId ?? null}::text, ${which.everyone ?? false})`.execute(tx)).rows;
+}
+
+/** Every grant ended here is the caller's own (br_end_computer_use_grants), expired ones too, so the caller is the actor:
+ *  computer_use.grant_ended is not a system action (migration 103 refuses it with no actor). */
+export async function grantsEnded(tx: DbTransaction, session: DbSession, audit: Audit, ended: readonly EndedGrant[]) {
+  for (const { grant_id: objectId, reason } of ended) {
+    await audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId, action: 'computer_use.grant_ended', objectId,
+      metadata: { end_reason: reason },
+    });
+  }
+}
+
+/** GET and DELETE /api/computer-use/grants: the caller's own, live ones. */
+export function computerUseRoutes(db: ReturnType<typeof openDb>, audit: Audit) {
+  const routes = new Hono<{ Variables: { session: DbSession } }>();
+  const strip = (path: string) => path.replace(/^\/api/, '');
+
+  routes.get(strip(agentApiPaths.computerUseGrants), async (c) => {
+    const session = c.get('session');
+    const rows = await withSession(db, session, async (tx) => (await sql<{ id: string; agent_id: string; agent_name: string | null;
+      bundle_id: string; app_name: string; conversation_start_id: string; created_at: Date; expires_at: Date }>`
+      select g.*, a.name as agent_name from computer_use_grants g
+        left join agents a on a.tenant_id = g.tenant_id and a.id = g.agent_id
+      where g.tenant_id = ${session.tenantId} and g.user_id = ${session.userId} and g.ended_at is null
+        and g.server_key is null -- App grants only; this list cannot show an MCP tool (adds that)
+        and g.expires_at > clock_timestamp() order by g.created_at desc, g.id`.execute(tx)).rows);
+    return c.json(computerUseGrantList.parse({ items: rows.map((row) => computerUseGrant.parse({
+      id: row.id, agent_id: row.agent_id, agent_name: row.agent_name ?? hiddenAgentMention,
+      app: { bundle_id: row.bundle_id, name: row.app_name }, conversation_start_id: row.conversation_start_id,
+      created_at: row.created_at.toISOString(), expires_at: row.expires_at.toISOString(),
+    })) }));
+  });
+
+  routes.delete(strip(agentApiPaths.computerUseGrant(':id')), async (c) => {
+    const session = c.get('session');
+    await withSession(db, session, async (tx) => {
+      const ended = await endGrants(tx, 'taken_back', { grantId: c.req.param('id') ?? '' });
+      if (ended.length === 0) throw new ApiError('NOT_FOUND');
+      await grantsEnded(tx, session, audit, ended);
+    });
+    return c.body(null, 204);
+  });
+
+  return routes;
+}

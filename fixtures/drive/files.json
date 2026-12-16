@@ -1,0 +1,37 @@
+{
+  "_comment": "Fixture Google Drive for dev:demo and e2e (never Google). shared_with = the people who can open each file, like Drive sharing.",
+  "files": [
+    {
+      "id": "fixtureDriveAliceBudget01",
+      "name": "第三季預算草稿",
+      "mime_type": "application/vnd.google-apps.document",
+      "shared_with": ["alice@example.test"],
+      "text": "第三季預算草稿\n\n只分享給 Alice 的檔案。行銷預算 120 萬，研發預算 300 萬。",
+      "modified_time": "2026-12-01T09:00:00Z"
+    },
+    {
+      "id": "fixtureDriveTeamNotes0001",
+      "name": "團隊週會筆記.md",
+      "mime_type": "text/markdown",
+      "shared_with": ["alice@example.test", "bob@example.test"],
+      "text": "# 團隊週會筆記\n\n下週一發佈新版，Bob 負責驗收清單。",
+      "modified_time": "2026-12-02T09:00:00Z"
+    },
+    {
+      "id": "fixtureDriveSlides000001",
+      "name": "產品簡報",
+      "mime_type": "application/vnd.google-apps.presentation",
+      "shared_with": ["alice@example.test", "bob@example.test"],
+      "text": "（簡報不支援讀取）",
+      "modified_time": "2026-12-03T09:00:00Z"
+    },
+    {
+      "id": "fixtureDriveErinNotes0001",
+      "name": "Erin 的客戶訪談筆記",
+      "mime_type": "text/markdown",
+      "shared_with": ["erin@example.test"],
+      "text": "# 客戶訪談筆記\n\n只分享給 Erin 的檔案（e2e s6p-33c.spec 用）。",
+      "modified_time": "2026-12-04T09:00:00Z"
+    }
+  ]
+}

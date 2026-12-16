@@ -1,0 +1,167 @@
+import { expect, test } from '@playwright/test';
+import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { desktopOnlyText, folderRefusalText } from '@brain-ripple/contracts/desktop';
+
+const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
+const contexts: BrowserContext[] = [];
+test.afterEach(async () => {
+  await Promise.all(contexts.splice(0).map(context => context.close()));
+});
+
+async function settings(browser: Browser, where: 'webUrl' | 'mockUrl') {
+  const context = await browser.newContext();
+  contexts.push(context);
+  const page = await context.newPage();
+  await page.goto(configUrl('webUrl') + '/?as=bob');
+  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  if (where === 'mockUrl') {
+    await page.goto(configUrl('mockUrl'));
+    await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  }
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  return page.getByRole('region', { name: '這台 Mac' });
+}
+
+const tab = (mac: ReturnType<Page['getByRole']>, name: string) =>
+  mac.getByRole('navigation', { name: '這台 Mac 的設定' }).getByRole('button', { name, exact: true });
+
+test('an ordinary browser says the settings live in the desktop app', async ({ browser }) => {
+  const mac = await settings(browser, 'webUrl');
+  await expect(mac).toContainText(desktopOnlyText);
+  await expect(mac.getByRole('button')).toHaveCount(0);
+});
+
+test.describe('mock page', () => {
+  test('授權資料夾：加入、拒絕家目錄與登入資料、讀寫紀錄、使用中要先確認才撤銷', async ({ browser }) => {
+    const mac = await settings(browser, 'mockUrl');
+    const folders = mac.getByRole('region', { name: '授權資料夾' });
+    await expect(folders.getByRole('list', { name: '已授權的資料夾' })).toContainText('客戶提案（假資料）');
+    await folders.screenshot({ path: test.info().outputPath('s6p-38a-folders.png') });
+
+    // 1st pick: an ordinary folder; defaults are read-only, public, staff only.
+    await folders.getByRole('button', { name: '加入資料夾…' }).click();
+    const form = folders.getByRole('form', { name: '授權這個資料夾' });
+    await expect(form.getByRole('radio', { name: '唯讀' })).toBeChecked();
+    await expect(form.getByRole('radio', { name: '只給幕僚' })).toBeChecked();
+    await form.getByRole('radio', { name: '讀寫' }).check();
+    await form.getByRole('button', { name: '授權', exact: true }).click();
+    await expect(folders.getByRole('status')).toHaveText('已授權。');
+    await expect(folders.getByRole('list', { name: '已授權的資料夾' }).getByRole('listitem')).toHaveCount(2);
+
+    // 2nd pick: a synced iCloud folder warns before granting.
+    await folders.getByRole('button', { name: '加入資料夾…' }).click();
+    await expect(form.getByRole('note')).toContainText('會上傳到雲端');
+    await form.getByRole('button', { name: '取消' }).click();
+    // 3rd and 4th: the home folder and ~/.ssh are refused with the reason.
+    for (const reason of [folderRefusalText.home, folderRefusalText.credentials]) {
+      await folders.getByRole('button', { name: '加入資料夾…' }).click();
+      const refused = folders.getByRole('alert', { name: '不能授權' });
+      await expect(refused).toContainText(reason);
+      await expect(refused.getByRole('button', { name: '授權' })).toHaveCount(0);
+      await refused.getByRole('button', { name: '知道了' }).click();
+    }
+
+    await folders.getByRole('button', { name: '全部讀寫紀錄' }).click();
+    const log = folders.getByRole('region', { name: '全部讀寫紀錄' });
+    await expect(log.getByRole('row', { name: /擋下/ })).toContainText('登入資料的位置，一律不能讀寫');
+    await log.getByRole('button', { name: '關閉紀錄' }).click();
+
+    const clients = folders.getByRole('listitem').filter({ hasText: '客戶提案（假資料）' });
+    await clients.getByRole('button', { name: '撤銷' }).click();
+    const confirm = folders.getByRole('alertdialog', { name: '撤銷確認' });
+    await expect(confirm).toContainText('撤銷會立刻停止那些工作');
+    await confirm.getByRole('button', { name: '停止工作並撤銷' }).click();
+    await expect(folders.getByRole('status')).toContainText('停止了 1 件正在使用的工作');
+    await expect(clients).toHaveCount(0);
+  });
+
+  test('Computer Use：兩項權限都開才能打開總開關；放寬要按確認鈕、不是真人的點擊不生效；密碼 App 固定不開放；我的瀏覽器要警告；收回「這次對話都允許」', async ({ browser }) => {
+    const mac = await settings(browser, 'mockUrl');
+    await tab(mac, 'Computer Use').click();
+    const cu = mac.getByRole('region', { name: 'Computer Use 和瀏覽器' });
+    const main = cu.getByRole('switch', { name: /允許 Computer Use/ });
+    await expect(main).toBeDisabled();
+    await cu.screenshot({ path: test.info().outputPath('s6p-38a-computer-use.png') });
+    await cu.getByRole('list', { name: 'macOS 權限' }).getByRole('button', { name: '打開系統設定' }).click();
+    await expect(main).toBeEnabled();
+    const widen = cu.getByRole('alertdialog', { name: '確認放寬' });
+    const refused = cu.getByRole('alert').filter({ hasText: '這個點擊不是真人操作，已拒絕。' });
+    await main.click();
+    await expect(widen).toContainText('打開 Computer Use？');
+    await expect(main).not.toBeChecked();
+    await widen.getByRole('button', { name: '確定打開' }).dispatchEvent('click');
+    await expect(refused).toBeVisible();
+    await expect(main).not.toBeChecked();
+    await main.click();
+    await widen.getByRole('button', { name: '確定打開' }).click();
+    await expect(main).toBeChecked();
+    await expect(refused).toHaveCount(0);
+
+    const apps = cu.getByRole('list', { name: 'App 清單' });
+    const mail = apps.getByRole('combobox', { name: '郵件 的設定' });
+    await expect(apps.getByRole('listitem').filter({ hasText: '密碼' })).toContainText('不開放');
+    await expect(apps.getByRole('combobox', { name: '密碼 的設定' })).toHaveCount(0);
+    await mail.selectOption({ label: '允許' });
+    await expect(widen).toContainText('允許 Agent 操作「郵件」？');
+    await widen.getByRole('button', { name: '確定允許' }).dispatchEvent('click');
+    await expect(refused).toBeVisible();
+    await expect(mail).not.toHaveValue('allow');
+    await mail.selectOption({ label: '允許' });
+    await widen.getByRole('button', { name: '確定允許' }).click();
+    await expect(mail).toHaveValue('allow');
+    // Narrowing goes out at once, with no confirm.
+    await mail.selectOption({ label: '不允許' });
+    await expect(mail).toHaveValue('deny');
+    await expect(widen).toHaveCount(0);
+
+    const mine = cu.getByRole('radio', { name: '我平常用的瀏覽器' });
+    await mine.click();
+    await widen.getByRole('button', { name: '確定改用' }).dispatchEvent('click');
+    await expect(refused).toBeVisible();
+    await expect(mine).not.toBeChecked();
+    await expect(cu.getByRole('note')).toHaveCount(0);
+    await mine.click();
+    await widen.getByRole('button', { name: '確定改用' }).click();
+    await expect(mine).toBeChecked();
+    await expect(cu.getByRole('note')).toContainText('已登入的帳號');
+    await main.click();
+    await expect(main).not.toBeChecked();
+    await expect(widen).toHaveCount(0);
+
+    const grants = cu.getByRole('list', { name: '這次對話都允許' });
+    await expect(grants).toContainText('研究助理（假資料） · Safari');
+    await grants.getByRole('button', { name: '收回' }).click();
+    await expect(cu).toContainText('目前沒有。');
+  });
+
+  test('Skills 與 MCP：逐項打開；MCP 工具清單變動要先確認', async ({ browser }) => {
+    const mac = await settings(browser, 'mockUrl');
+    await tab(mac, 'Skills 與 MCP').click();
+    const ext = mac.getByRole('region', { name: '我的 skills、CLAUDE.md、MCP' });
+    const claudeMd = ext.getByRole('switch', { name: /載入我的 CLAUDE.md/ });
+    await expect(claudeMd).not.toBeChecked();
+    await ext.screenshot({ path: test.info().outputPath('s6p-38a-extensions.png') });
+    await claudeMd.check();
+    await expect(claudeMd).toBeChecked();
+    const files = ext.getByRole('list', { name: 'MCP' }).getByRole('listitem').filter({ hasText: 'local-files' });
+    await expect(files).toContainText('確認前不會使用');
+    await files.getByRole('button', { name: '確認新的工具清單' }).click();
+    await expect(files).toContainText('已啟用');
+    await expect(files.getByRole('button', { name: '確認新的工具清單' })).toHaveCount(0);
+  });
+
+  test('長時間工作：預設不限，設上限後儲存', async ({ browser }) => {
+    const mac = await settings(browser, 'mockUrl');
+    await tab(mac, '長時間工作').click();
+    const limits = mac.getByRole('form', { name: '長時間工作' });
+    const turns = limits.getByRole('group', { name: '每件工作最多回合' });
+    await expect(turns.getByRole('checkbox', { name: '不限' })).toBeChecked();
+    await limits.screenshot({ path: test.info().outputPath('s6p-38a-work-limits.png') });
+    await turns.getByRole('checkbox', { name: '不限' }).uncheck();
+    await turns.getByRole('spinbutton', { name: '每件工作最多回合' }).fill('40');
+    await expect(limits.getByRole('spinbutton', { name: '對話紀錄保存天數' })).toHaveValue('90');
+    await limits.getByRole('button', { name: '儲存' }).click();
+    await expect(limits.getByRole('status')).toHaveText('已儲存，下一件工作開始生效。');
+  });
+});

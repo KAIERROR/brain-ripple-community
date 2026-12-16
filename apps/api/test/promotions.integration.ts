@@ -1,0 +1,728 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, test } from 'node:test';
+import { serve } from '@hono/node-server';
+import { sql } from 'kysely';
+import { WebSocket } from 'ws';
+import { audit as auditLog, verifyAudit } from '@brain-ripple/audit';
+import { channelRecord, chatApiError, dmMessageRecord, dmRecord, messageRecord } from '@brain-ripple/contracts/chat';
+import { workspaceApiPaths } from '@brain-ripple/contracts/members';
+import { orgUnitDetail } from '@brain-ripple/contracts/org-units';
+import type { Tier } from '@brain-ripple/contracts/members';
+import {
+  promotionDailyLimit, promotionDetail, promotionExpiryDays, promotionList, promotionMade, promotionResult,
+} from '@brain-ripple/contracts/promotions';
+import { realtimePath, serverEvent } from '@brain-ripple/contracts/realtime';
+import type { ServerEvent } from '@brain-ripple/contracts/realtime';
+import { workItemPage } from '@brain-ripple/contracts/work-graph';
+import { createApp } from '../src/app.ts';
+import { AgentAccess } from '../src/agents.ts';
+import type { Audit } from '../src/audit-port.ts';
+import { AuthzSync } from '../src/authz-sync.ts';
+import { memoryAuthz } from '../src/authz.ts';
+import { openDb, withSystemTenant } from '../src/db.ts';
+import { syncDatabaseUrl } from '../src/deployment-guard.ts';
+import { Orchestrator } from '../src/orchestration.ts';
+import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
+import {
+  decidedMessage, declinedAgainMessage, decisionLevelMessage, expiredMessage, privateChannelMessage, removedMessageMessage,
+  staleMessage, sweepPromotions,
+} from '../src/promotions.ts';
+
+const url = process.env.DATABASE_URL;
+const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
+if (!url || !adminUrl) throw new Error('Set the local migrated fixture database URLs');
+const db = openDb(url);
+const admin = openDb(adminUrl);
+const audit: Audit = { record: async (tx, entry) => {
+  if (entry.actorId === null) {
+    const user = (await sql<{ id: string | null }>`select br_user() as id`.execute(tx)).rows[0].id;
+    assert.equal(user, null, entry.action + ' names nobody while somebody is signed in');
+  }
+  return auditLog.record(tx, entry);
+} };
+const syncDb = openDb(syncDatabaseUrl(process.env) ?? 'postgresql://missing');
+const sync = new AuthzSync(db, memoryAuthz());
+const orchestrator = new Orchestrator(db, audit, new AgentAccess(sync));
+
+after(async () => {
+  await db.destroy();
+  await admin.destroy();
+  await syncDb.destroy();
+});
+
+async function fixture(tiers: Record<string, Tier>) {
+  const suffix = randomUUID().slice(0, 8);
+  const tenantId = 'tnt_s5k01_' + suffix;
+  const ids = Object.fromEntries(Object.keys(tiers).map((name) => [name, 'usr_s5k01_' + name + '_' + suffix]));
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into tenants (id, name) values (${tenantId}, 'S5k-01 fixture')`.execute(tx);
+    await sql`insert into "organization" (id, name, slug, "createdAt") values (${tenantId}, 'S5k-01 fixture', ${tenantId}, now())`.execute(tx);
+    for (const [name, tier] of Object.entries(tiers)) {
+      const id = ids[name];
+      await tx.insertInto('user').values({ id, name: 'Fake ' + name, email: id + '@example.test', emailVerified: true }).execute();
+      await tx.insertInto('member').values({
+        id: randomUUID(), organizationId: tenantId, userId: id, role: 'member', createdAt: new Date(),
+      }).execute();
+      await sql`update member_tiers set tier = ${tier} where tenant_id = ${tenantId} and user_id = ${id}`.execute(tx);
+      await sql`select set_config('app.tenant_id', ${tenantId}, true), set_config('app.user_id', ${id}, true)`.execute(tx);
+      await sql`select br_create_staff(${tenantId}, ${id})`.execute(tx);
+    }
+  });
+  const object = { type: 'tenant', id: tenantId } as const;
+  await sync.markPendingCommitted(tenantId, object);
+  assert.equal(await sync.flush(tenantId, [object]), true);
+  const resolveSession = (request: Request) => {
+    const userId = ids[request.headers.get('cookie') ?? ''];
+    return Promise.resolve(userId ? { tenantId, userId } : null);
+  };
+  const app = createApp(db, resolveSession, audit, { authzSync: sync, orchestrator });
+  async function call(who: string, resource: string, body?: object, method = body ? 'POST' : 'GET') {
+    const response = await app.request('/api' + resource, {
+      method, headers: { cookie: who, ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: response.status, json: response.status === 204 ? null : await response.json() as unknown };
+  }
+  async function expectError(promise: ReturnType<typeof call>, status: number, code: string, message?: string) {
+    const { status: actual, json } = await promise;
+    assert.equal(actual, status, JSON.stringify(json));
+    const error = chatApiError.parse(json).error;
+    assert.equal(error.code, code);
+    if (message) assert.equal(error.message, message);
+  }
+  async function channel(owner: string, visibility: 'public' | 'private', level: string, members: string[] = []) {
+    const { status, json } = await call(owner, '/channels', {
+      name: 'room-' + randomUUID().slice(0, 8), visibility, member_ids: members.map((name) => ids[name]),
+    });
+    assert.equal(status, 201, JSON.stringify(json));
+    const made = channelRecord.parse(json);
+    await sql`update channels set data_level = ${level} where tenant_id = ${tenantId} and id = ${made.id}`.execute(admin);
+    return made;
+  }
+  async function post(who: string, channelId: string, body: string) {
+    const { status, json } = await call(who, '/channels/' + channelId + '/messages', { topic: 'general', body });
+    assert.equal(status, 201, JSON.stringify(json));
+    return messageRecord.parse(json);
+  }
+  async function auditRows() {
+    const chain = await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId));
+    assert.equal(chain.firstBreak, null);
+    return (await sql<{ action: string; actor_id: string | null; object_id: string | null; metadata: unknown }>`select action,
+      actor_id, object_id, metadata from audit_records where tenant_id = ${tenantId} order by seq`.execute(admin)).rows;
+  }
+  return { tenantId, ids, app, resolveSession, call, expectError, channel, post, auditRows };
+}
+
+const count = async (table: 'work_items' | 'decisions' | 'message_promotions', tenantId: string) =>
+  Number((await sql<{ n: string }>`select count(*) as n from ${sql.table(table)} where tenant_id = ${tenantId}`
+    .execute(admin)).rows[0]?.n);
+
+// 必測 10: a reader of the channel makes it at once; the work item takes the channel's level and copies only the chosen
+// messages, in order, with a line naming the channel. Events and audit records carry ids and kinds only (必測 13).
+void test('channel messages become a work item at once, at the channel level, with only the chosen messages copied', async () => {
+  const f = await fixture({ alice: 'core', bob: 'inner' });
+  const room = await f.channel('alice', 'public', 'internal');
+  const first = await f.post('alice', room.id, 'FAKE first line ' + randomUUID());
+  const skipped = await f.post('alice', room.id, 'FAKE skipped line ' + randomUUID());
+  const third = await f.post('alice', room.id, 'FAKE third line ' + randomUUID());
+  const title = 'FAKE-TITLE-' + randomUUID();
+
+  // bob reads the public channel without being a member; he names the messages out of order.
+  const made = await f.call('bob', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [third.id, first.id], target_kind: 'work_item', title,
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const { promotion, object_id: objectId } = promotionMade.parse(made.json);
+  assert.match(objectId, /^wi_/);
+  assert.deepEqual([promotion.status, promotion.requested_by, promotion.counterpart_id, promotion.message_count,
+    promotion.result_object_id, promotion.expires_at], ['accepted', f.ids.bob, null, 2, objectId, null]);
+
+  const item = (await sql<{ title: string; description: string; data_level: string; owner_id: string; status: string }>`select
+      title, description, data_level, owner_id, status from work_items where tenant_id = ${f.tenantId} and id = ${objectId}`
+    .execute(admin)).rows[0];
+  assert.ok(item);
+  assert.deepEqual([item.title, item.data_level, item.owner_id, item.status], [title, 'internal', f.ids.bob, 'open']);
+  assert.ok(item.description.includes(first.body) && item.description.includes(third.body));
+  assert.ok(item.description.indexOf(first.body) < item.description.indexOf(third.body), 'copied in channel order');
+  assert.ok(!item.description.includes(skipped.body), 'a message nobody chose is not copied');
+  assert.ok(item.description.includes('Fake alice'));
+  assert.ok(item.description.endsWith('來自 #' + room.name));
+  assert.equal((await f.call('alice', '/work-items/' + objectId)).status, 200);
+
+  const events = (await sql<{ object_type: string; payload: unknown }>`select object_type, payload from events
+    where tenant_id = ${f.tenantId} and object_id = ${objectId}`.execute(admin)).rows;
+  assert.deepEqual(events, [{ object_type: 'work_item', payload: { promotion_id: promotion.id } }]);
+  const records = (await f.auditRows()).filter((row) => row.object_id === objectId || row.object_id === promotion.id);
+  assert.deepEqual(records.map((row) => [row.action, row.actor_id]), [['work_item.created', f.ids.bob], ['promotion.accepted', f.ids.bob]]);
+  assert.deepEqual(records[1]?.metadata, {
+    source_kind: 'channel', target_kind: 'work_item', message_count: 2, result_object_id: objectId,
+  });
+  const logged = JSON.stringify(await f.auditRows());
+  for (const text of [title, first.body, third.body, room.name]) assert.ok(!logged.includes(text), 'the audit log names no text');
+});
+
+void test('a decision only comes from a public channel', async () => {
+  const f = await fixture({ alice: 'core' });
+  for (const level of ['public']) {
+    const room = await f.channel('alice', 'public', level);
+    const message = await f.post('alice', room.id, 'FAKE we agreed ' + randomUUID());
+    const made = await f.call('alice', '/promotions', {
+      source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'decision',
+      title: 'FAKE decision', note: 'FAKE we do it',
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    const objectId = promotionMade.parse(made.json).object_id;
+    assert.match(objectId, /^dec_/);
+    const row = (await sql<{ context: string; decision: string; status: string; decided_by: string }>`select context,
+        decision, status, decided_by from decisions where tenant_id = ${f.tenantId} and id = ${objectId}`.execute(admin)).rows[0];
+    assert.ok(row);
+    assert.ok(row.context.includes(message.body));
+    assert.deepEqual([row.decision, row.status, row.decided_by], ['FAKE we do it', 'proposed', f.ids.alice]);
+  }
+  const decisionsBefore = await count('decisions', f.tenantId);
+  for (const level of ['confidential', 'secret']) {
+    const room = await f.channel('alice', 'public', level);
+    const message = await f.post('alice', room.id, 'FAKE secret plan ' + randomUUID());
+    await f.expectError(f.call('alice', '/promotions', {
+      source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'decision', title: 'FAKE',
+    }), 409, 'CONFLICT', decisionLevelMessage);
+    // A work item keeps the channel's level, so it may.
+    const made = await f.call('alice', '/promotions', {
+      source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE',
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    const objectId = promotionMade.parse(made.json).object_id;
+    assert.equal((await sql<{ data_level: string }>`select data_level from work_items where tenant_id = ${f.tenantId}
+      and id = ${objectId}`.execute(admin)).rows[0]?.data_level, level);
+  }
+  assert.equal(await count('decisions', f.tenantId), decisionsBefore);
+});
+
+void test('an internal channel message does not become a decision a guest could read (409, nothing made)', async () => {
+  const f = await fixture({ alice: 'core', ivan: 'inner', gus: 'guest' });
+  const internal = await f.channel('alice', 'public', 'internal');
+  const said = await f.post('alice', internal.id, 'FAKE internal plan ' + randomUUID());
+  await f.expectError(f.call('alice', '/promotions', {
+    source_kind: 'channel', channel_id: internal.id, message_ids: [said.id], target_kind: 'decision',
+    title: 'FAKE decision', note: 'FAKE we do it',
+  }), 409, 'CONFLICT', decisionLevelMessage);
+  assert.deepEqual(await Promise.all([count('decisions', f.tenantId), count('message_promotions', f.tenantId)]), [0, 0]);
+  assert.equal((await f.call('gus', '/channels/' + internal.id + '/messages')).status, 404);
+
+  const open = await f.channel('alice', 'public', 'public');
+  const agreed = await f.post('alice', open.id, 'FAKE public plan ' + randomUUID());
+  const made = await f.call('alice', '/promotions', {
+    source_kind: 'channel', channel_id: open.id, message_ids: [agreed.id], target_kind: 'decision', title: 'FAKE decision',
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const path = '/decisions/' + promotionMade.parse(made.json).object_id;
+  const decision = await f.call('ivan', path);
+  assert.equal(decision.status, 200, JSON.stringify(decision.json));
+  await f.expectError(f.call('gus', path), 404, 'NOT_FOUND');
+  assert.ok(JSON.stringify(decision.json).includes(agreed.body));
+  assert.deepEqual(await Promise.all([count('decisions', f.tenantId), count('message_promotions', f.tenantId)]), [1, 1]);
+});
+
+void test('a guest cannot promote a public channel message into a decision (403, nothing made); an outer member can', async () => {
+  const f = await fixture({ alice: 'core', olive: 'outer', gus: 'guest' });
+  // A guest reads a public channel only as a member of it (014), so gus is invited.
+  const open = await f.channel('alice', 'public', 'public', ['gus']);
+  const said = await f.post('alice', open.id, 'FAKE public plan ' + randomUUID());
+  const promote = (who: string, target_kind: 'work_item' | 'decision') => f.call(who, '/promotions', {
+    source_kind: 'channel', channel_id: open.id, message_ids: [said.id], target_kind, title: 'FAKE',
+  });
+  const counts = () => Promise.all([count('decisions', f.tenantId), count('message_promotions', f.tenantId)]);
+  await f.expectError(promote('gus', 'decision'), 403, 'FORBIDDEN');
+  assert.deepEqual(await counts(), [0, 0]);
+  assert.equal((await f.auditRows()).filter((row) => row.action === 'promotion.accepted').length, 0);
+
+  const outer = await promote('olive', 'decision');
+  assert.equal(outer.status, 201, JSON.stringify(outer.json));
+  const item = await promote('gus', 'work_item');
+  assert.equal(item.status, 201, JSON.stringify(item.json));
+  assert.deepEqual(await counts(), [1, 2]);
+});
+
+void test('a channel promotion is read by its asker and by readers of its result; others, a guest included, get 404', async () => {
+  const f = await fixture({ alice: 'core', olive: 'outer', ivan: 'inner', gus: 'guest' });
+  const open = await f.channel('alice', 'public', 'public', ['gus']);
+  const said = await f.post('alice', open.id, 'FAKE public plan ' + randomUUID());
+  const promote = async (who: string, target_kind: 'work_item' | 'decision') => {
+    const made = await f.call(who, '/promotions', {
+      source_kind: 'channel', channel_id: open.id, message_ids: [said.id], target_kind, title: 'FAKE title',
+      note: 'FAKE note that is the decision itself',
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    return promotionMade.parse(made.json);
+  };
+  const read = (who: string, id: string) => f.call(who, '/promotions/' + id);
+
+  // A decision is confidential by default (107): the outer asker and an inner member read its promotion; the guest
+  // (who reads the channel and the message) and the outer member who did not ask do not.
+  const decision = await promote('olive', 'decision');
+  for (const who of ['olive', 'ivan', 'alice']) {
+    const seen = await read(who, decision.promotion.id);
+    assert.equal(seen.status, 200, who + ' ' + JSON.stringify(seen.json));
+    assert.equal(promotionDetail.parse(seen.json).note, 'FAKE note that is the decision itself');
+  }
+  await f.expectError(read('gus', decision.promotion.id), 404, 'NOT_FOUND');
+  assert.equal((await f.call('gus', '/decisions/' + decision.object_id)).status, 404);
+
+  // A public work item is the guest's to read, so is its promotion; the rule follows the result's level when it changes.
+  const item = await promote('alice', 'work_item');
+  const guestSees = await read('gus', item.promotion.id);
+  assert.equal(guestSees.status, 200, JSON.stringify(guestSees.json));
+  assert.equal(promotionDetail.parse(guestSees.json).title, 'FAKE title');
+  await sql`update work_items set data_level = 'confidential' where tenant_id = ${f.tenantId}
+    and id = ${item.object_id}`.execute(admin);
+  await f.expectError(read('gus', item.promotion.id), 404, 'NOT_FOUND');
+  // Nor when the item is the guest's own: its row is theirs under RLS (107), so here only the level says no.
+  await sql`update work_items set owner_id = ${f.ids.gus} where tenant_id = ${f.tenantId}
+    and id = ${item.object_id}`.execute(admin);
+  await f.expectError(read('gus', item.promotion.id), 404, 'NOT_FOUND');
+  assert.equal((await f.call('gus', '/work-items/' + item.object_id)).status, 404);
+  assert.equal((await read('ivan', item.promotion.id)).status, 200);
+
+  // A result that is gone leaves the asker alone.
+  await sql`delete from work_items where tenant_id = ${f.tenantId} and id = ${item.object_id}`.execute(admin);
+  assert.equal((await read('alice', item.promotion.id)).status, 200);
+  await f.expectError(read('ivan', item.promotion.id), 404, 'NOT_FOUND');
+});
+
+void test('channel promotions: outsiders get 404, private channels and removed or foreign messages are refused', async () => {
+  const f = await fixture({ alice: 'core', bob: 'inner', carol: 'inner' });
+  const hidden = await f.channel('alice', 'private', 'internal', ['bob']);
+  const hiddenMessage = await f.post('alice', hidden.id, 'FAKE private ' + randomUUID());
+  const room = await f.channel('alice', 'public', 'internal');
+  const other = await f.channel('alice', 'public', 'internal');
+  const message = await f.post('alice', room.id, 'FAKE public ' + randomUUID());
+  const foreign = await f.post('alice', other.id, 'FAKE other room ' + randomUUID());
+  const removed = await f.post('alice', room.id, 'FAKE removed ' + randomUUID());
+  await sql`update messages set body = '', deleted_at = clock_timestamp(), deleted_by = 'admin'
+    where tenant_id = ${f.tenantId} and id = ${removed.id}`.execute(admin);
+  const ask = (who: string, channelId: string, messageIds: string[]) => f.call(who, '/promotions', {
+    source_kind: 'channel', channel_id: channelId, message_ids: messageIds, target_kind: 'work_item', title: 'FAKE',
+  });
+
+  await f.expectError(ask('carol', hidden.id, [hiddenMessage.id]), 404, 'NOT_FOUND');
+  await f.expectError(ask('bob', hidden.id, [hiddenMessage.id]), 409, 'CONFLICT', privateChannelMessage);
+  await f.expectError(ask('alice', hidden.id, [hiddenMessage.id]), 409, 'CONFLICT', privateChannelMessage);
+  await f.expectError(ask('alice', room.id, [message.id, foreign.id]), 404, 'NOT_FOUND');
+  await f.expectError(ask('alice', room.id, ['msg_' + randomUUID()]), 404, 'NOT_FOUND');
+  await f.expectError(ask('alice', room.id, [message.id, removed.id]), 409, 'CONFLICT', removedMessageMessage);
+  await f.expectError(ask('alice', room.id, [message.id, message.id]), 400, 'BAD_REQUEST');
+  await f.expectError(ask('alice', room.id, []), 400, 'BAD_REQUEST');
+  await f.expectError(f.call('alice', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE',
+    space_id: 'spc_' + randomUUID(),
+  }), 404, 'NOT_FOUND');
+  const unit = await f.call('alice', '/org-units', { kind: 'department', name: 'dept-' + randomUUID().slice(0, 8),
+    description: '', due_on: null, data_level: 'internal', lead_user_id: f.ids.bob, member_ids: [], agent_ids: [] });
+  assert.equal(unit.status, 201, JSON.stringify(unit.json));
+  const unitChannel = String(orgUnitDetail.parse(unit.json).channel_id);
+  const unitMessage = await f.post('bob', unitChannel, 'FAKE department ' + randomUUID());
+  await f.expectError(ask('bob', unitChannel, [unitMessage.id]), 409, 'CONFLICT', privateChannelMessage);
+  await f.expectError(ask('carol', unitChannel, [unitMessage.id]), 404, 'NOT_FOUND');
+  assert.deepEqual(await Promise.all([count('work_items', f.tenantId), count('decisions', f.tenantId),
+    count('message_promotions', f.tenantId)]), [0, 0, 0]);
+});
+
+// 必測 12: another workspace's channel or messages are 404, and promotions are not on the Bridge routes.
+void test('another workspace gets 404, and the Bridge routes have no promotions', async () => {
+  const home = await fixture({ alice: 'core' });
+  const away = await fixture({ alice: 'core' });
+  const room = await home.channel('alice', 'public', 'internal');
+  const message = await home.post('alice', room.id, 'FAKE home ' + randomUUID());
+  await away.expectError(away.call('alice', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE',
+  }), 404, 'NOT_FOUND');
+  const awayRoom = await away.channel('alice', 'public', 'internal');
+  await away.expectError(away.call('alice', '/promotions', {
+    source_kind: 'channel', channel_id: awayRoom.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE',
+  }), 404, 'NOT_FOUND');
+  const bridge = await home.call('alice', '/bridge/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE',
+  });
+  assert.ok(bridge.status === 401 || bridge.status === 404, JSON.stringify(bridge));
+  assert.deepEqual(await Promise.all([count('work_items', home.tenantId), count('message_promotions', home.tenantId),
+    count('message_promotions', away.tenantId)]), [0, 0, 0]);
+  // Signed out: 401.
+  await home.expectError(home.call('nobody', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE',
+  }), 401, 'UNAUTHORIZED');
+});
+
+
+async function dmFixture(more: Record<string, Tier> = {}) {
+  const f = await fixture({ alice: 'core', bob: 'inner', carol: 'inner', ...more });
+  const opened = await f.call('bob', '/dms', { user_id: f.ids.alice });
+  assert.equal(opened.status, 201, JSON.stringify(opened.json));
+  const dm = dmRecord.parse(opened.json);
+  const send = async (who: string, body: string) => {
+    const sent = await f.call(who, '/dms/' + dm.id + '/messages', { body });
+    assert.equal(sent.status, 201, JSON.stringify(sent.json));
+    return dmMessageRecord.parse(sent.json);
+  };
+  const ask = async (messageIds: string[], title = 'FAKE-DM-TITLE-' + randomUUID()) => {
+    const asked = await f.call('bob', '/promotions', {
+      source_kind: 'dm', dm_id: dm.id, message_ids: messageIds, target_kind: 'work_item', title, note: 'FAKE note',
+    });
+    assert.equal(asked.status, 201, JSON.stringify(asked.json));
+    return promotionResult.parse(asked.json).promotion;
+  };
+  const objects = async () => Promise.all([count('work_items', f.tenantId), count('decisions', f.tenantId)]);
+  return { ...f, dm, send, ask, objects };
+}
+
+// 必測 1, 6, 3 (level), 13: a request copies nothing until the other person accepts; then only the chosen messages, as a
+// confidential work item owned by the asker. Events and audit carry ids and kinds only.
+void test('a DM request makes nothing until the other person accepts; then only the chosen messages are copied', async () => {
+  const f = await dmFixture();
+  const chosen = await f.send('bob', 'FAKE chosen ' + randomUUID());
+  const skipped = await f.send('alice', 'FAKE not chosen ' + randomUUID());
+  const answer = await f.send('alice', 'FAKE chosen answer ' + randomUUID());
+  const title = 'FAKE-DM-TITLE-' + randomUUID();
+  const request = await f.ask([answer.id, chosen.id], title);
+  assert.deepEqual([request.status, request.requested_by, request.counterpart_id, request.result_object_id],
+    ['pending', f.ids.bob, f.ids.alice, null]);
+  assert.ok(request.expires_at && Date.parse(request.expires_at) - Date.parse(request.created_at) === promotionExpiryDays * 86400000);
+  assert.deepEqual(await f.objects(), [0, 0]);
+
+  // Both people see it; to_me and by_me split it; the detail gives the ids while it waits, never the text.
+  const toMe = promotionList.parse((await f.call('alice', '/promotions?role=to_me')).json).items;
+  assert.deepEqual(toMe.map((item) => item.id), [request.id]);
+  assert.deepEqual(promotionList.parse((await f.call('bob', '/promotions?role=to_me')).json).items, []);
+  assert.deepEqual(promotionList.parse((await f.call('bob', '/promotions?role=by_me&status=pending')).json).items.map((item) => item.id), [request.id]);
+  const detail = promotionDetail.parse((await f.call('alice', '/promotions/' + request.id)).json);
+  assert.deepEqual([...(detail.message_ids ?? [])].sort(), [answer.id, chosen.id].sort());
+  assert.ok(!JSON.stringify(detail).includes(chosen.body));
+
+  const accepted = await f.call('alice', '/promotions/' + request.id + '/accept', {});
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.json));
+  const made = promotionMade.parse(accepted.json);
+  assert.equal(made.promotion.status, 'accepted');
+  const item = (await sql<{ title: string; description: string; data_level: string; owner_id: string; created_by: string }>`select
+      title, description, data_level, owner_id, created_by from work_items where tenant_id = ${f.tenantId} and id = ${made.object_id}`
+    .execute(admin)).rows[0];
+  assert.ok(item);
+  assert.deepEqual([item.title, item.data_level, item.owner_id, item.created_by], [title, 'confidential', f.ids.bob, f.ids.alice]);
+  assert.ok(item.description.includes(chosen.body) && item.description.includes(answer.body));
+  assert.ok(item.description.indexOf(chosen.body) < item.description.indexOf(answer.body), 'copied in DM order');
+  assert.ok(!item.description.includes(skipped.body), 'a message nobody chose is not copied');
+  assert.ok(item.description.endsWith('來自私訊（雙方同意）'));
+  assert.deepEqual(await f.objects(), [1, 0]);
+  // Decided: no ids any more; a second answer is refused.
+  assert.equal(promotionDetail.parse((await f.call('bob', '/promotions/' + request.id)).json).message_ids, null);
+  await f.expectError(f.call('alice', '/promotions/' + request.id + '/decline', {}), 409, 'CONFLICT');
+
+  const records = (await f.auditRows()).filter((row) => row.action.startsWith('promotion.'));
+  assert.deepEqual(records.map((row) => [row.action, row.actor_id, row.object_id]),
+    [['promotion.requested', f.ids.bob, request.id], ['promotion.accepted', f.ids.alice, request.id]]);
+  const logged = JSON.stringify(await f.auditRows()) + JSON.stringify((await sql`select payload from events
+    where tenant_id = ${f.tenantId}`.execute(admin)).rows);
+  for (const text of [title, chosen.body, answer.body, skipped.body]) assert.ok(!logged.includes(text), 'no text in audit or events');
+});
+
+void test('an accepted DM copy is read by core and inner members only; outer members and guests get 404 and do not list it', async () => {
+  const f = await dmFixture({ olive: 'outer', gus: 'guest' });
+  const secret = 'FAKE-DM-SECRET-' + randomUUID();
+  const request = await f.ask([(await f.send('bob', secret)).id]);
+  const accepted = await f.call('alice', '/promotions/' + request.id + '/accept', {});
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.json));
+  const objectId = promotionMade.parse(accepted.json).object_id;
+  for (const who of ['alice', 'bob', 'carol']) {
+    const one = await f.call(who, '/work-items/' + objectId);
+    assert.equal(one.status, 200, who + ' ' + JSON.stringify(one.json));
+    assert.ok(JSON.stringify(one.json).includes(secret), who);
+    const list = await f.call(who, '/work-items?limit=100');
+    assert.equal(list.status, 200);
+    assert.deepEqual(workItemPage.parse(list.json).items.map((item) => item.id), [objectId], who);
+  }
+  for (const who of ['olive', 'gus']) {
+    await f.expectError(f.call(who, '/work-items/' + objectId), 404, 'NOT_FOUND');
+    const list = await f.call(who, '/work-items?limit=100');
+    assert.equal(list.status, 200);
+    assert.deepEqual(workItemPage.parse(list.json).items, [], who);
+    assert.ok(!JSON.stringify(list.json).includes(secret), who);
+  }
+});
+
+void test('a guest cannot accept a DM request into a space they do not see (403, nothing made, still pending); an inner member can', async () => {
+  const f = await dmFixture({ gus: 'guest' });
+  const made = await f.call('alice', '/spaces', { name: 'FAKE space ' + randomUUID(), description: '' });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const spaceId = (made.json as { id: string }).id;
+  const ask = async (who: 'gus' | 'carol') => {
+    const opened = await f.call('alice', '/dms', { user_id: f.ids[who] });
+    assert.equal(opened.status, 201, JSON.stringify(opened.json));
+    const dmId = dmRecord.parse(opened.json).id;
+    const sent = await f.call('alice', '/dms/' + dmId + '/messages', { body: 'FAKE ' + randomUUID() });
+    assert.equal(sent.status, 201, JSON.stringify(sent.json));
+    const asked = await f.call('alice', '/promotions', { source_kind: 'dm', dm_id: dmId,
+      message_ids: [dmMessageRecord.parse(sent.json).id], target_kind: 'work_item', title: 'FAKE', space_id: spaceId });
+    assert.equal(asked.status, 201, JSON.stringify(asked.json));
+    return promotionResult.parse(asked.json).promotion.id;
+  };
+  const toGuest = await ask('gus');
+  await f.expectError(f.call('gus', '/promotions/' + toGuest + '/accept', {}), 403, 'FORBIDDEN');
+  assert.deepEqual(await f.objects(), [0, 0]);
+  assert.equal(promotionDetail.parse((await f.call('gus', '/promotions/' + toGuest)).json).status, 'pending');
+  assert.equal((await f.auditRows()).filter((row) => row.action === 'promotion.accepted').length, 0);
+  assert.equal((await f.call('gus', '/promotions/' + toGuest + '/decline', {})).status, 200);
+
+  const toInner = await ask('carol');
+  const accepted = await f.call('carol', '/promotions/' + toInner + '/accept', {});
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.json));
+  const item = (await sql<{ space_id: string | null }>`select space_id from work_items where tenant_id = ${f.tenantId}
+    and id = ${promotionMade.parse(accepted.json).object_id}`.execute(admin)).rows[0];
+  assert.equal(item.space_id, spaceId);
+});
+
+// 必測 2: declined, withdrawn or expired, nothing is made; each leaves one audit record. Asking again for a batch the
+// other person declined waits 24 hours.
+void test('declined, withdrawn or expired requests make nothing, each audited once', async () => {
+  const f = await dmFixture();
+  const message = await f.send('bob', 'FAKE line ' + randomUUID());
+  const declined = await f.ask([message.id]);
+  // Only the other person declines or accepts; only the asker withdraws. Anyone else: 404.
+  await f.expectError(f.call('bob', '/promotions/' + declined.id + '/decline', {}), 404, 'NOT_FOUND');
+  await f.expectError(f.call('alice', '/promotions/' + declined.id + '/withdraw', {}), 404, 'NOT_FOUND');
+  assert.equal((await f.call('alice', '/promotions/' + declined.id + '/decline', {})).status, 200);
+  await f.expectError(f.call('bob', '/promotions', {
+    source_kind: 'dm', dm_id: f.dm.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE again',
+  }), 409, 'CONFLICT', declinedAgainMessage);
+
+  const other = await f.send('alice', 'FAKE other ' + randomUUID());
+  const withdrawn = await f.ask([other.id]);
+  const withdrew = await f.call('bob', '/promotions/' + withdrawn.id + '/withdraw', {});
+  assert.equal(promotionResult.parse(withdrew.json).promotion.status, 'withdrawn');
+  await f.expectError(f.call('alice', '/promotions/' + withdrawn.id + '/accept', {}), 409, 'CONFLICT', decidedMessage);
+
+  // 必測 9: past its 7 days (moved by the owner, no sleeping), accept is refused and it is expired.
+  const late = await f.ask([other.id, message.id]);
+  await sql`update message_promotions set expires_at = clock_timestamp() - interval '1 minute'
+    where tenant_id = ${f.tenantId} and id = ${late.id}`.execute(admin);
+  await f.expectError(f.call('alice', '/promotions/' + late.id + '/accept', {}), 409, 'CONFLICT', expiredMessage);
+  assert.equal(promotionDetail.parse((await f.call('bob', '/promotions/' + late.id)).json).status, 'expired');
+
+  assert.deepEqual(await f.objects(), [0, 0]);
+  const actions = (await f.auditRows()).filter((row) => row.action.startsWith('promotion.')).map((row) => [row.action, row.object_id]);
+  assert.deepEqual(actions, [
+    ['promotion.requested', declined.id], ['promotion.declined', declined.id],
+    ['promotion.requested', withdrawn.id], ['promotion.withdrawn', withdrawn.id],
+    ['promotion.requested', late.id], ['promotion.expired', late.id],
+  ]);
+});
+
+// 必測 4, 5, 12: a third person of the workspace, another workspace and the asker cannot read or answer it.
+void test('only the two people see a DM request; the asker cannot accept it; nobody else can answer', async () => {
+  const f = await dmFixture();
+  const message = await f.send('alice', 'FAKE line ' + randomUUID());
+  const request = await f.ask([message.id]);
+  for (const path of ['', '/accept', '/decline', '/withdraw']) {
+    await f.expectError(f.call('carol', '/promotions/' + request.id + path, path ? {} : undefined), 404, 'NOT_FOUND');
+  }
+  assert.deepEqual(promotionList.parse((await f.call('carol', '/promotions?role=to_me')).json).items, []);
+  await f.expectError(f.call('bob', '/promotions/' + request.id + '/accept', {}), 404, 'NOT_FOUND');
+  // A DM of other people, or messages of another DM: 404.
+  await f.expectError(f.call('carol', '/promotions', {
+    source_kind: 'dm', dm_id: f.dm.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE',
+  }), 404, 'NOT_FOUND');
+  const away = await fixture({ alice: 'core' });
+  await away.expectError(away.call('alice', '/promotions/' + request.id), 404, 'NOT_FOUND');
+  await away.expectError(away.call('alice', '/promotions/' + request.id + '/accept', {}), 404, 'NOT_FOUND');
+  await f.expectError(f.call('bob', '/promotions', {
+    source_kind: 'dm', dm_id: f.dm.id, message_ids: [message.id], target_kind: 'decision', title: 'FAKE',
+  }), 400, 'BAD_REQUEST');
+  assert.equal(promotionDetail.parse((await f.call('alice', '/promotions/' + request.id)).json).status, 'pending');
+  assert.deepEqual(await f.objects(), [0, 0]);
+});
+
+// Spec 第 3 節 (新風險 2): at most promotionDailyLimit (50) DM requests a person a day; the next one answers 429
+// RATE_LIMITED and writes nothing. The first 49 are written by the owner, to stay clear of the route's per-minute limiter.
+void test('the 51st DM request of one day answers 429 and makes no request', async () => {
+  const f = await dmFixture();
+  const message = await f.send('bob', 'FAKE limit ' + randomUUID());
+  const first = await f.ask([message.id]);
+  await sql`insert into message_promotions select (jsonb_populate_record(null::message_promotions, to_jsonb(p)
+      || jsonb_build_object('id', 'prm_' || gen_random_uuid(), 'status', 'withdrawn', 'decided_at', clock_timestamp()))).*
+    from message_promotions p, generate_series(1, ${promotionDailyLimit - 2}::int) where p.tenant_id = ${f.tenantId}
+      and p.id = ${first.id}`.execute(admin);
+  await f.ask([message.id]);
+  assert.equal(await count('message_promotions', f.tenantId), promotionDailyLimit);
+  await f.expectError(f.call('bob', '/promotions', {
+    source_kind: 'dm', dm_id: f.dm.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE one too many',
+  }), 429, 'RATE_LIMITED');
+  assert.equal(await count('message_promotions', f.tenantId), promotionDailyLimit);
+  // The limit is per person: the other one of the DM still asks.
+  const asked = await f.call('alice', '/promotions', {
+    source_kind: 'dm', dm_id: f.dm.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE other asker',
+  });
+  assert.equal(asked.status, 201, JSON.stringify(asked.json));
+});
+
+void test('a message changed after the request expires it; a departed asker leaves DM_PEER_LEFT', async () => {
+  const f = await dmFixture();
+  const edited = await f.send('bob', 'FAKE before ' + randomUUID());
+  const request = await f.ask([edited.id]);
+  assert.equal((await f.call('bob', '/dm-messages/' + edited.id, { body: 'FAKE after ' + randomUUID() }, 'PATCH')).status, 200);
+  await f.expectError(f.call('alice', '/promotions/' + request.id + '/accept', {}), 409, 'CONFLICT', staleMessage);
+  assert.equal(promotionDetail.parse((await f.call('alice', '/promotions/' + request.id)).json).status, 'expired');
+
+  const deleted = await f.send('alice', 'FAKE soon gone ' + randomUUID());
+  const second = await f.ask([deleted.id]);
+  assert.equal((await f.call('alice', '/dm-messages/' + deleted.id, undefined, 'DELETE')).status, 200);
+  await f.expectError(f.call('alice', '/promotions/' + second.id + '/accept', {}), 409, 'CONFLICT', staleMessage);
+
+  const kept = await f.send('alice', 'FAKE kept ' + randomUUID());
+  const third = await f.ask([kept.id]);
+  assert.equal((await f.call('bob', workspaceApiPaths.leave.slice('/api'.length), {})).status, 204);
+  await f.expectError(f.call('alice', '/promotions/' + third.id + '/accept', {}), 409, 'DM_PEER_LEFT');
+  assert.deepEqual(await f.objects(), [0, 0]);
+});
+
+// 必測 4 (realtime): the other person hears the request, the asker hears the answer, each with ids only; a third person
+// of the workspace hears nothing about it.
+void test('realtime: the request reaches the other person, the answer the asker, and a third person nothing', async () => {
+  const f = await dmFixture();
+  const origin = 'http://localhost:5189';
+  const bus = createPgRealtimeBus(url, () => undefined);
+  const server = await new Promise<Server>((resolve) => {
+    const started = serve({ fetch: f.app.fetch, hostname: '127.0.0.1', port: 0 }, () => { resolve(started as Server); });
+  });
+  const gateway = attachRealtime(server, { db, bus, resolveSession: f.resolveSession, trustedOrigins: new Set([origin]) });
+  const sockets: WebSocket[] = [];
+  try {
+    await bus.ready();
+    const base = '127.0.0.1:' + String((server.address() as AddressInfo).port);
+    const online = async (who: string) => {
+      const socket = new WebSocket('ws://' + base + realtimePath, { headers: { origin, cookie: who } });
+      sockets.push(socket);
+      const frames: ServerEvent[] = [];
+      socket.on('message', (data: Buffer) => { frames.push(serverEvent.parse(JSON.parse(data.toString('utf8')))); });
+      socket.on('error', () => undefined);
+      const until = async (found: () => boolean, what: string) => {
+        for (const started = Date.now(); !found();) {
+          if (Date.now() - started > 3000) throw new Error(who + ' timed out waiting for ' + what);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      };
+      await until(() => frames.some((frame) => frame.type === 'hello'), 'hello');
+      const promotions = () => frames.filter((frame) => frame.type.startsWith('promotion.'));
+      return { promotions, until };
+    };
+    const [asker, other, third] = [await online('bob'), await online('alice'), await online('carol')];
+    const secret = 'FAKE realtime ' + randomUUID();
+    const request = await f.ask([(await f.send('bob', secret)).id]);
+    await other.until(() => other.promotions().length > 0, 'promotion.requested');
+    assert.equal((await f.call('alice', '/promotions/' + request.id + '/decline', {})).status, 200);
+    await asker.until(() => asker.promotions().length > 0, 'promotion.decided');
+    // Give a stray event to the third person time to arrive before saying none came.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.deepEqual(other.promotions(), [{ type: 'promotion.requested', promotion_id: request.id }]);
+    assert.deepEqual(asker.promotions(), [{ type: 'promotion.decided', promotion_id: request.id, status: 'declined' }]);
+    assert.deepEqual(third.promotions(), []);
+    assert.ok(!JSON.stringify([other.promotions(), asker.promotions()]).includes(secret));
+  } finally {
+    for (const socket of sockets) socket.close();
+    await gateway.close();
+    await new Promise((resolve) => { server.close(resolve); });
+    await bus.close();
+  }
+});
+
+// 必測 11: two accepts at once make one object.
+void test('two accepts at once make one work item', async () => {
+  const f = await dmFixture();
+  const message = await f.send('bob', 'FAKE race ' + randomUUID());
+  const request = await f.ask([message.id]);
+  const answers = await Promise.all([1, 2].map(() => f.call('alice', '/promotions/' + request.id + '/accept', {})));
+  assert.deepEqual(answers.map((answer) => answer.status).sort(), [200, 409]);
+  assert.deepEqual(await f.objects(), [1, 0]);
+});
+
+void test('the daily sweep expires only past-due requests', async () => {
+  const f = await dmFixture();
+  const message = await f.send('bob', 'FAKE sweep ' + randomUUID());
+  const due = await f.ask([message.id]);
+  const waiting = await f.ask([message.id]);
+  await sql`update message_promotions set expires_at = clock_timestamp() - interval '1 minute'
+    where tenant_id = ${f.tenantId} and id = ${due.id}`.execute(admin);
+  // Only the sync role lists the workspaces; the app role is refused.
+  await assert.rejects(sql`select br_promotion_sweep_tenants()`.execute(db), { code: '42501' });
+  const swept = await sweepPromotions(db, syncDb, audit, () => undefined);
+  assert.ok(swept.expired >= 1);
+  const statuses = (await sql<{ id: string; status: string }>`select id, status from message_promotions
+    where tenant_id = ${f.tenantId} order by created_at`.execute(admin)).rows;
+  assert.deepEqual(statuses, [{ id: due.id, status: 'expired' }, { id: waiting.id, status: 'pending' }]);
+  const expired = (await f.auditRows()).filter((row) => row.action === 'promotion.expired');
+  assert.deepEqual(expired.map((row) => [row.object_id, row.actor_id]), [[due.id, null]]);
+});
+
+// The promotion routes are for signed-in people: never on the Bridge (token) or webhook routes.
+void test('promotions are mounted for signed-in people only, never on the Bridge or webhook routes', () => {
+  const app = createApp(db, () => Promise.resolve(null), audit, { authzSync: sync, orchestrator });
+  const paths = [...new Set(app.routes.filter((route) => route.path.includes('promotions')).map((route) => route.path))].sort();
+  assert.deepEqual(paths, ['/api/promotions', '/api/promotions/:id', '/api/promotions/:id/accept',
+    '/api/promotions/:id/decline', '/api/promotions/:id/withdraw']);
+});
+
+const attachFile = (table: 'channel_files' | 'dm_files', at: { tenantId: string; conversationId: string; ownerId: string; messageId: string }) => {
+  const id = 'att_s5k01h_' + randomUUID();
+  const values = sql`values (${id}, ${at.tenantId}, ${at.conversationId}, ${at.ownerId}, ${'FAKE-hidden-name-' + randomUUID() + '.txt'},
+    'text/plain', 4, ${Buffer.from('FAKE')}, ${at.messageId})`;
+  return table === 'channel_files'
+    ? sql`insert into channel_files (id, tenant_id, channel_id, owner_id, name, mime_type, size, content, message_id) ${values}`.execute(admin)
+    : sql`insert into dm_files (id, tenant_id, dm_id, owner_id, name, mime_type, size, content, message_id) ${values}`.execute(admin);
+};
+/** The text of each copied block (the line after "author · time"), in order. */
+const copiedBodies = (description: string) => description.split('\n\n').filter((block) => / · \d{4}-/.test(block))
+  .map((block) => block.slice(block.indexOf('\n') + 1));
+
+void test('a channel message with files is copied with a note and no file; files only is just the note', async () => {
+  const f = await fixture({ alice: 'core', bob: 'inner' });
+  const room = await f.channel('alice', 'public', 'internal');
+  const withText = await f.post('alice', room.id, 'FAKE text and a file ' + randomUUID());
+  const filesOnly = await f.post('alice', room.id, 'FAKE files only soon ' + randomUUID());
+  const plain = await f.post('alice', room.id, 'FAKE no file ' + randomUUID());
+  const at = { tenantId: f.tenantId, conversationId: room.id, ownerId: f.ids.alice };
+  await attachFile('channel_files', { ...at, messageId: withText.id });
+  // Two files on one message: still one note, no count.
+  await attachFile('channel_files', { ...at, messageId: filesOnly.id });
+  await attachFile('channel_files', { ...at, messageId: filesOnly.id });
+  await sql`update messages set body = '' where tenant_id = ${f.tenantId} and id = ${filesOnly.id}`.execute(admin);
+
+  // bob reads the public channel without being a member: he sees its files' existence through RLS (110).
+  const made = await f.call('bob', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [withText.id, filesOnly.id, plain.id], target_kind: 'work_item',
+    title: 'FAKE-TITLE-' + randomUUID(),
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const { object_id: objectId } = promotionMade.parse(made.json);
+  const description = (await sql<{ description: string }>`select description from work_items
+    where tenant_id = ${f.tenantId} and id = ${objectId}`.execute(admin)).rows[0]?.description ?? '';
+  assert.deepEqual(copiedBodies(description), [withText.body + '\n（附件未複製）', '（附件未複製）', plain.body]);
+  assert.ok(description.endsWith('\n\n來自 #' + room.name));
+  assert.ok(!description.includes('FAKE-hidden-name') && !description.includes('att_s5k01h_'), 'no file name or id');
+});
+
+void test('a DM message of files only is copied as just the note, with no empty line before it', async () => {
+  const f = await dmFixture();
+  const withText = await f.send('bob', 'FAKE DM text and a file ' + randomUUID());
+  const filesOnly = await f.send('alice', 'FAKE DM files only soon ' + randomUUID());
+  await attachFile('dm_files', { tenantId: f.tenantId, conversationId: f.dm.id, ownerId: f.ids.bob, messageId: withText.id });
+  await attachFile('dm_files', { tenantId: f.tenantId, conversationId: f.dm.id, ownerId: f.ids.alice, messageId: filesOnly.id });
+  await sql`update dm_messages set body = '' where tenant_id = ${f.tenantId} and id = ${filesOnly.id}`.execute(admin);
+
+  const request = await f.ask([withText.id, filesOnly.id]);
+  const accepted = await f.call('alice', '/promotions/' + request.id + '/accept', {});
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.json));
+  const { object_id: objectId } = promotionMade.parse(accepted.json);
+  const description = (await sql<{ description: string }>`select description from work_items
+    where tenant_id = ${f.tenantId} and id = ${objectId}`.execute(admin)).rows[0]?.description ?? '';
+  assert.deepEqual(copiedBodies(description), [withText.body + '\n（附件未複製）', '（附件未複製）']);
+  assert.ok(!description.includes('FAKE-hidden-name') && !description.includes('att_s5k01h_'), 'no file name or id');
+});

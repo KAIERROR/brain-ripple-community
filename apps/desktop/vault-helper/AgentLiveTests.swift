@@ -1,0 +1,585 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+
+// The whole helper with a real browser, on pages the test makes up itself: nothing leaves this machine and all
+// data is fake. Needs a Chromium that may be started by anyone (Chrome for Testing):
+//
+//   AGENT_TEST_BROWSER=/path/to/chrome bash apps/desktop/vault-helper/test.sh AgentLiveTests.swift
+//
+// Skipped without one. AGENT_TEST_WINDOW=1 shows the windows; otherwise there are none. With windows and a locked
+// screen a page gets no new frames, so no pictures (Chrome 159); `--disable-frame-rate-limit` makes them without the
+// screen. Only here: what it costs while the screen is on was not measured yet.
+
+private var failures = 0
+private func check(_ ok: Bool, _ name: String) {
+    print(ok ? "✓ \(name)" : "✖ \(name)")
+    if !ok { failures += 1 }
+}
+/// The form is the only red page: is this a picture of it? Looks at the lower right corner.
+private func isForm(_ picture: Data) -> Bool {
+    guard let source = CGImageSourceCreateWithData(picture as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+          let corner = image.cropping(to: CGRect(x: image.width - 4, y: image.height - 4, width: 1, height: 1)) else { return true }
+    var pixel = [UInt8](repeating: 0, count: 4)
+    let drawn = pixel.withUnsafeMutableBytes { bytes -> Bool in
+        guard let context = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        context.draw(corner, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return true
+    }
+    return !drawn || pixel[0] > 150 && pixel[1] < 100
+}
+private func soon(within seconds: Double = 8, _ what: () -> Bool) -> Bool {
+    let end = Date() + seconds
+    while Date() < end { if what() { return true }; usleep(10_000) }
+    return what()
+}
+
+private let site = "https://login.example.test", other = "https://elsewhere.test"
+private let password = "Fake-pw-0001-canary"
+private let itemID = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
+private struct Items: VaultItemSource {
+    func load(_ id: UUID) -> Data? {
+        id == itemID ? try? JSONEncoder().encode(VaultLoginItem(origins: [site], username: "someone-canary", password: password, totp: .init(secret: "JBSWY3DPEHPK3PXP"))) : nil
+    }
+}
+
+private typealias Object = [String: Any]
+
+/// The only real server, on this machine alone: a site that asks for a name and password itself (HTTP 401). An answer
+/// the test makes up in the browser never raises that question. Every address that starts with /secret asks.
+private final class Asking {
+    let port: UInt16
+    private let guardian = NSLock()
+    private var seen: [String] = []
+    var asked: Set<String> { guardian.withLock { Set(seen) } }
+
+    init?() {
+        let listener = socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listener, $0, size) == 0 && listen(listener, 64) == 0 && getsockname(listener, $0, &size) == 0 } }
+        guard bound else { return nil }
+        port = UInt16(bigEndian: address.sin_port)
+        Thread.detachNewThread { [self] in
+            while case let client = accept(listener, nil, nil), client >= 0 {
+                var bytes = [UInt8](repeating: 0, count: 8192), text = ""
+                while !text.contains("\r\n\r\n"), case let count = recv(client, &bytes, bytes.count, 0), count > 0 { text += String(decoding: bytes[0..<count], as: UTF8.self) }
+                let path = text.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+                let asks = path.hasPrefix("/secret")
+                if asks { guardian.withLock { seen.append(path) } }
+                let body = asks ? "<title>No entry</title>" : "<title>Open</title><img src='/secret-image'><iframe src='/secret-frame'></iframe><iframe src='http://localhost:\(port)/secret-other-site'></iframe><script>fetch('/secret-fetch').then(x => document.title = 'Got ' + x.status)</script>"
+                let answer = "HTTP/1.1 \(asks ? "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"x\"" : "200 OK")\r\nContent-Type: text/html\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+                _ = answer.withCString { Darwin.send(client, $0, strlen($0), 0) }
+                Darwin.close(client)
+            }
+        }
+    }
+}
+/// How many windows a process shows.
+private func windowCount(_ pid: Int32) -> Int {
+    (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).filter { $0[kCGWindowOwnerPID as String] as? Int32 == pid }.count
+}
+
+/// The real browser process, with the test's own messages mixed in: they answer every request the pages
+/// make, so there is no name look-up, and they look inside pages for the test. That the browser asks about
+/// its requests is the helper's doing (E-11); only those to `Asking` get the helper's answer.
+private final class Rig: AgentProcess {
+    private static let own = 1_000_000_000
+    let child: AgentChild
+    var pid: Int32 { child.pid }
+    var keepsNothing: Bool { child.keepsNothing }
+    private let guardian = NSLock()
+    private var buffer = Data()
+    private var last = own
+    private var answers: [Int: (Object) -> Void] = [:]
+    private var posts: [(url: String, body: String)] = []
+    private var sessions: [String] = []
+    /// What a page is, by its address without the query; the request's method and body.
+    let page: (String, String) -> (status: Int, headers: [String: String], body: String)
+
+    init(_ child: AgentChild, page: @escaping (String, String) -> (status: Int, headers: [String: String], body: String)) { self.child = child; self.page = page }
+
+    func write(_ data: Data) { child.write(data) }
+    func close() { child.close() }
+    var posted: [(url: String, body: String)] { guardian.withLock { posts } }
+    var lastSession: String { guardian.withLock { sessions.last ?? "" } }
+    func forget() { guardian.withLock { posts = [] } }
+
+    func read(_ bytes: @escaping (Data) -> Bool, ended: @escaping () -> Void) {
+        child.read({ [self] piece in
+            buffer.append(piece)
+            while let end = buffer.firstIndex(of: 0) {
+                let message = Data(buffer[buffer.startIndex...end])
+                buffer.removeSubrange(buffer.startIndex...end)
+                let object = try! JSONSerialization.jsonObject(with: message.dropLast()) as! Object
+                if let id = object["id"] as? Int, id > Self.own {
+                    guardian.withLock { answers.removeValue(forKey: id) }?(object["result"] as? Object ?? [:])
+                } else if object["method"] as? String == "Fetch.requestPaused", !Self.isReal(object["params"] as! Object) {
+                    serve(object["params"] as! Object)
+                } else {
+                    if object["method"] as? String == "Target.attachedToTarget", object["sessionId"] == nil, let session = (object["params"] as? Object)?["sessionId"] as? String { guardian.withLock { sessions.append(session) } }
+                    if !bytes(message) { return false }
+                }
+            }
+            return true
+        }, ended: ended)
+    }
+    private static func isReal(_ paused: Object) -> Bool { ["127.0.0.1", "localhost"].contains(URL(string: (paused["request"] as! Object)["url"] as! String)?.host) }
+    private func serve(_ paused: Object) {
+        let request = paused["request"] as! Object, url = request["url"] as! String, id = paused["requestId"]!
+        if url == site + "/never" { return } // A server that does not answer.
+        let body = request["postData"] as? String ?? ""
+        if request["method"] as? String == "POST" { guardian.withLock { posts.append((url, body)) } }
+        guard url.hasPrefix(site) || url.hasPrefix(other) else { return post("Fetch.failRequest", ["requestId": id, "errorReason": "Failed"]) }
+        let answer = page(url, body)
+        if answer.status == 0 { return post("Fetch.failRequest", ["requestId": id, "errorReason": "ConnectionRefused"]) }
+        let headers = ["Content-Type": "text/html; charset=utf-8"].merging(answer.headers) { $1 }
+        post("Fetch.fulfillRequest", ["requestId": id, "responseCode": answer.status, "responseHeaders": headers.map { ["name": $0.key, "value": $0.value] }, "body": Data(answer.body.utf8).base64EncodedString()])
+    }
+    func post(_ method: String, _ params: Object = [:], session: String? = nil, _ then: @escaping (Object) -> Void = { _ in }) {
+        let id = guardian.withLock { () -> Int in last += 1; answers[last] = then; return last }
+        var message: Object = ["id": id, "method": method, "params": params]
+        if let session { message["sessionId"] = session }
+        child.write(try! JSONSerialization.data(withJSONObject: message) + [0])
+    }
+    /// What a script in the newest tab gives; only for the test.
+    func script(_ text: String, session: String? = nil) -> Any? {
+        let done = DispatchSemaphore(value: 0)
+        var value: Any?
+        post("Runtime.evaluate", ["expression": text, "returnByValue": true, "awaitPromise": true, "userGesture": true], session: session ?? lastSession) { value = ($0["result"] as? Object)?["value"]; done.signal() }
+        return done.wait(timeout: .now() + 8) == .success ? value : nil
+    }
+}
+
+/// The Bridge's side, and what it can see.
+private final class World {
+    let folder: URL
+    private(set) var rigs: [Rig] = []
+    var rig: Rig { rigs.last! }
+    private(set) var browser: AgentBrowser!
+    private let guardian = NSLock()
+    private var got: [Object] = []
+    private var number = 0
+    var states: [AgentBrowser.State] = []
+
+    init(_ program: String, _ folder: URL, page: @escaping (String, String) -> (status: Int, headers: [String: String], body: String)) {
+        self.folder = folder
+        browser = AgentBrowser(start: { [unowned self] in
+            guard AgentLaunch.hasEnded(folder), AgentLaunch.prepare(folder) else { return .failure(.folderUnusable) }
+            let windows = ProcessInfo.processInfo.environment["AGENT_TEST_WINDOW"] == "1"
+            guard let child = AgentChild(program: program, arguments: AgentLaunch.arguments(folder: folder.path) + (windows ? ["--disable-frame-rate-limit"] : ["--headless"]), folder: folder) else { return .failure(.chromeUnusable) }
+            let rig = Rig(child, page: page)
+            rigs.append(rig)
+            return .success(rig)
+        }, items: Items(), list: { _ in [] }, mayFill: true, state: { [unowned self] in states.append($0) })
+        browser.connected { [unowned self] message in guardian.withLock { got.append(message) } }
+    }
+    var told: [Object] { guardian.withLock { got } }
+    func events(_ kind: String) -> [Object] { told.filter { $0["event"] as? String == kind } }
+    func forget() { guardian.withLock { got = [] } }
+
+    func ask(_ request: Object) -> Object? {
+        number += 1
+        let number = number
+        browser.handle(["id": number, "request": request])
+        guard soon(within: 40, { told.contains { $0["id"] as? Int == number } }) else { check(false, "no answer to \(request)"); return nil }
+        return told.first { $0["id"] as? Int == number }?["result"] as? Object
+    }
+    func cdp(_ method: String, _ params: Object = [:], _ tab: String, doc: Int? = nil) -> Object? {
+        var request: Object = ["op": "cdp", "method": method, "params": params, "tabId": tab]
+        if let doc { request["docId"] = doc }
+        return ask(request)
+    }
+    func open(_ url: String) -> String { ask(["op": "newTab", "url": url])?["tabId"] as? String ?? "none" }
+    func go(_ url: String, _ tab: String) -> Bool { cdp("Page.navigate", ["url": url], tab) != nil }
+    /// The newest document of a tab, and whether the Bridge was last told that it is locked.
+    func last(_ tab: String) -> (doc: Int, url: String, locked: Bool) {
+        let about = told.last { $0["tabId"] as? String == tab && $0["docId"] != nil }
+        return (about?["docId"] as? Int ?? 0, about?["url"] as? String ?? "", about?["locked"] as? Bool ?? false)
+    }
+    func arrives(_ url: String, _ tab: String) -> Bool { soon { last(tab).url == url } && soon { rig.script("document.readyState") as? String == "complete" } }
+    func nodes(_ tab: String) -> [Object]? { cdp("Accessibility.getFullAXTree", [:], tab)?["nodes"] as? [Object] }
+    func reads(_ tab: String) -> Bool { cdp("Page.getFrameTree", [:], tab) != nil }
+    func picture(_ tab: String) -> Data? { (cdp("Page.captureScreenshot", ["format": "jpeg", "quality": 40], tab)?["data"] as? String).flatMap { Data(base64Encoded: $0) } }
+    func pictures(_ tab: String) -> Bool { picture(tab) != nil }
+    /// The number of the element with this name, as the Bridge finds it.
+    func node(_ name: String, _ tab: String) -> Int {
+        nodes(tab)?.first { ($0["name"] as? Object)?["value"] as? String == name && $0["ignored"] as? Bool != true && ["textbox", "button", "link"].contains(($0["role"] as? Object)?["value"] as? String) }?["backendDOMNodeId"] as? Int ?? 0
+    }
+    func click(_ node: Int, _ tab: String, doc: Int? = nil) -> Bool { ask(["op": "click", "tabId": tab, "docId": doc ?? last(tab).doc, "backendNodeId": node]) != nil }
+    func fill(_ field: String, _ node: Int, _ tab: String) -> String { ask(["op": "fill", "itemId": itemID.uuidString, "field": field, "tabId": tab, "fieldRef": "\(last(tab).doc):\(node)"])?["outcome"] as? String ?? "none" }
+    /// A fresh tab on the form, filled and sent on to `action`.
+    func signIn(_ field: String, action: String) -> String {
+        let tab = open(site + "/form?to=" + action)
+        guard soon({ last(tab).url.contains("/form") }), soon({ node("Field " + field, tab) != 0 }) else { check(false, "the form opens"); return tab }
+        let box = node("Field " + field, tab), button = node("Send", tab), doc = last(tab).doc
+        check(fill(field, box, tab) == "filled", "fills a \(field) in a real page")
+        check(!reads(tab) && !pictures(tab), "then the tab is closed to reading")
+        check(click(button, tab, doc: doc), "but takes a click")
+        return tab
+    }
+}
+
+@main
+private struct AgentLiveTests {
+    static func main() throws {
+        guard let program = ProcessInfo.processInfo.environment["AGENT_TEST_BROWSER"] else { return print("AgentLiveTests: skipped, no AGENT_TEST_BROWSER") }
+        let base = URL(fileURLWithPath: "/tmp/agent-live-\(getpid())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let world = World(program, base) { url, body in
+            let address = URLComponents(string: url)!
+            let query = Dictionary((address.queryItems ?? []).map { ($0.name, $0.value ?? "") }) { $1 }
+            func html(_ text: String) -> (Int, [String: String], String) { (200, [:], "<!doctype html><title>\(address.path)</title><body>\(text)</body>") }
+            func form(_ action: String) -> (Int, [String: String], String) {
+                html("<style>body{background:#f00}</style><form method=post action=\"\(action)\"><input aria-label=\"Field username\" name=u><input aria-label=\"Field password\" name=p type=password><input aria-label=\"Field totp\" name=c inputmode=numeric><button>Send</button></form>")
+            }
+            switch address.path {
+            case "/form": return body.isEmpty ? form(query["to"] ?? "/home") : form("/form")
+            case "/boxed": return (200, ["Content-Security-Policy": "sandbox allow-scripts allow-forms"], form("/home").2)
+            case "/boxed-opens": return (200, ["Content-Security-Policy": "sandbox allow-scripts allow-popups"], html("<p>Box</p>").2)
+            case "/boxes": return html("<iframe width=400 sandbox=\"allow-scripts allow-forms\" src=\"/form\"></iframe>")
+            case "/inside": return html("<iframe width=400 src=\"/form\"></iframe>")
+            case "/again": return (303, ["Location": "/form"], "")
+            case "/home": return html("<h1>Welcome</h1><button onclick=\"history.back()\">Back</button>")
+            // A site that shows what was just sent: in its text, or in a frame of another site.
+            case "/echo": return html("<p>You sent " + (body.components(separatedBy: "&").last?.components(separatedBy: "=").last ?? "") + "</p>")
+            case "/frame": return html("<iframe width=300 src=\"\(other)/inner?" + (body.components(separatedBy: "&").last ?? "") + "\"></iframe>")
+            case "/inner": return html("<p>Code " + (query["c"] ?? "none") + "</p>")
+            // A site that puts the code back into the field itself: in the answer, or later by a script that kept it.
+            case "/kept", "/restored":
+                let code = body.components(separatedBy: "&").last?.components(separatedBy: "=").last ?? ""
+                return address.path == "/kept" ? html("<input aria-label=\"Field totp\" name=c value=\"\(code)\">")
+                    : html("<input aria-label=\"Field totp\" name=c><script>setTimeout(()=>{document.querySelector('input').value='\(code)'},300)</script>")
+            case "/popups":
+                return html("<button onclick=\"window.open('/home')\">Window</button><button onclick=\"window.open('/home','','noopener')\">Alone</button><a href=\"/home\" target=_blank>Blank</a>")
+            case "/things":
+                return html("""
+                <button onclick="alert('words');window.after=1">Alert</button><button onclick="window.said=confirm('words')">Confirm</button>
+                <label>File<input type=file aria-label="File" onclick="window.chose=1"></label>
+                <button onclick="window.count=(window.count||0)+1">Count</button><script>addEventListener('beforeunload',e=>{e.preventDefault()})</script>
+                """)
+            case "/file": return (200, ["Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=x.bin"], "data")
+            case "/refused": return (0, [:], "")
+            default: return (204, [:], "")
+            }
+        }
+        check(world.ask(["op": "open"]) != nil, "a real browser starts")
+        passwordWindows(world)
+        sandboxes(world)
+        signIns(world)
+        emptyWindows(world)
+        shows(world)
+        guard world.ask(["op": "open"]) != nil else { check(false, "opens again"); exit(1) }
+        windows(world)
+        things(world)
+        turns(world)
+        try leftovers(world)
+        if failures > 0 { print("✖ \(failures) check(s) failed"); exit(1) }
+    }
+
+    static func sandboxes(_ world: World) {
+        // The fields' text in every frame, read by the test itself.
+        func typed(_ tab: String, _ frames: [String]) -> String {
+            "\(([nil] + frames.map { $0 as String? }).map { frame in world.cdp("Accessibility.getFullAXTree", frame.map { ["frameId": $0] } ?? [:], tab) as Any })"
+        }
+        for (path, outcome) in [("/boxed", "field_gone"), ("/boxes", "field_gone"), ("/inside", "filled")] {
+            let tab = world.open(site + path)
+            check(world.arrives(site + path, tab), "\(path) opens")
+            var node = 0, frames: [String] = []
+            _ = soon {
+                let tree = world.cdp("Page.getFrameTree", [:], tab)?["frameTree"] as? Object
+                frames = (tree?["childFrames"] as? [Object] ?? []).compactMap { ($0["frame"] as? Object)?["id"] as? String }
+                for frame in [nil] + frames.map({ $0 as String? }) where node == 0 {
+                    let nodes = world.cdp("Accessibility.getFullAXTree", frame.map { ["frameId": $0] } ?? [:], tab)?["nodes"] as? [Object] ?? []
+                    node = nodes.first { ($0["name"] as? Object)?["value"] as? String == "Field password" }?["backendDOMNodeId"] as? Int ?? 0
+                }
+                return node != 0
+            }
+            // Chromium runs a sandboxed frame in a process of its own, so the Bridge never gets a number for its field.
+            check((node != 0) == (path != "/boxes"), "\(path): the password field is \(path == "/boxes" ? "out of reach" : "shown")")
+            if path == "/boxed" { check(world.rig.script("self.origin + ' ' + location.origin") as? String == "null " + site, "a page in a sandbox has the site's address and no origin") }
+            let got = world.fill("password", node, tab)
+            check(got == outcome, "\(path): \(outcome == "filled" ? "a frame of the site itself is filled" : "is refused") (\(got))")
+            if outcome != "filled" {
+                check(world.reads(tab) && !typed(tab, frames).contains(password) && world.states.isEmpty, "\(path): the password did not get into the page")
+            }
+            if path == "/boxed" { check(world.rig.script("document.querySelector('[name=p]').value") as? String == "", "\(path): the page's own script sees an empty field") }
+            _ = world.ask(["op": "closeTab", "tabId": tab])
+        }
+    }
+
+    static func signIns(_ world: World) {
+        var tab = world.signIn("password", action: "/home")
+        check(world.arrives(site + "/home", tab) && world.reads(tab) && world.pictures(tab), "the next page opens the tab")
+        check(soon { world.events("tab").last { $0["tabId"] as? String == tab }?["title"] as? String == "/home" }, "and its title is told")
+        check(world.rig.posted.last?.body.contains("p=" + password) == true, "the site got the password")
+        check(!"\(world.told)".contains(password), "the Bridge did not")
+
+        // Back to the form (F-1): Chrome puts the code back into its field.
+        tab = world.signIn("totp", action: "/home")
+        _ = world.arrives(site + "/home", tab)
+        let back = world.node("Back", tab)
+        check(world.click(back, tab), "goes back")
+        check(soon { world.last(tab).locked }, "a tab that goes back to the form is locked again")
+        check(soon { (world.rig.script("location.pathname") as? String) == "/form" && world.rig.script("document.readyState") as? String == "complete" }, "the form is there")
+        print("  (the code is in its field again: \((world.rig.script("document.querySelector('[name=c]').value") as? String ?? "").isEmpty ? "no" : "yes"))")
+        check(!world.reads(tab) && !world.pictures(tab), "and nothing of it is read")
+        check(world.go(site + "/home", tab) && world.arrives(site + "/home", tab) && world.reads(tab), "another address opens it")
+
+        // Reading without a pause while the tab goes back, from the same site and from another one.
+        for (place, name) in [(site, "the same site"), (other, "another site")] {
+            tab = world.signIn("totp", action: place + "/home")
+            _ = world.arrives(place + "/home", tab)
+            var texts = 0, shots = 0, early = 0, kept = 0
+            for round in 1...15 {
+                // The page goes by itself, at another moment each time, while reads are on their way.
+                _ = world.rig.script("setTimeout(()=>history.back(),\(round * 9)),1")
+                let end = Date() + 8
+                while !world.last(tab).locked, Date() < end {
+                    if let nodes = world.nodes(tab) { texts += 1; if "\(nodes)".contains("Field totp") { early += 1 } }
+                    if let picture = world.picture(tab) { shots += 1; if isForm(picture) { early += 1 } }
+                }
+                check(world.last(tab).locked && !world.reads(tab), "back from \(name): locked")
+                _ = soon { (world.rig.script("location.pathname") as? String) == "/form" && world.rig.script("document.readyState") as? String == "complete" }
+                if (world.rig.script("document.querySelector('[name=c]').value") as? String ?? "").count == 6 { kept += 1 }
+                check(world.go(place + "/home", tab) && world.arrives(place + "/home", tab), "and opened by another address")
+            }
+            print("  (\(name): \(texts) texts and \(shots) pictures before the lock; the code was in its field again \(kept) of 15 times)")
+            check(early == 0 && world.states.isEmpty, "back from \(name): no text and no picture of the form came out")
+            _ = world.ask(["op": "closeTab", "tabId": tab])
+        }
+
+        // F-5: the form sent to itself, as after a wrong password.
+        for (action, name) in [("/form", "a form that answers with itself"), ("/again", "a form that leads back to itself")] {
+            for field in ["password", "totp"] {
+                tab = world.signIn(field, action: action)
+                check(world.arrives(site + "/form", tab), "\(name) opens the tab (\(field))")
+                check(world.rig.script("[...document.querySelectorAll('input')].map(x=>x.value).join('')") as? String == "", "its fields are empty")
+                check(world.nodes(tab) != nil && world.states.isEmpty, "and it can be read")
+            }
+        }
+        // An error page and a reload.
+        tab = world.signIn("password", action: "/refused")
+        check(soon { world.rig.script("location.href") as? String == "chrome-error://chromewebdata/" } && !world.reads(tab), "an error page leaves it locked")
+        _ = world.ask(["op": "closeTab", "tabId": tab])
+    }
+
+    /// D-7 and F-6 with a code that the site itself shows.
+    static func shows(_ world: World) {
+        for (action, picture) in [("/echo", false), ("/echo", true), ("/frame", true), ("/kept", false), ("/kept", true), ("/restored", false), ("/restored", true)] {
+            let tab = world.signIn("totp", action: action)
+            _ = world.arrives(site + action, tab)
+            if action == "/frame" || action == "/restored" { usleep(700_000) } // The frame of the other site and the script come after the page.
+            if action == "/kept" || action == "/restored" { check((world.rig.script("document.querySelector('[name=c]').value") as? String)?.count == 6, "\(action) has the code in its field again") }
+            world.forget()
+            let got = picture ? world.pictures(tab) : world.nodes(tab) != nil
+            check(!got && world.states.last == .stopped && world.events("lock_all").count == 1, "\(picture ? "a picture" : "the text") of \(action) with the code stops everything")
+            world.browser.handBack()
+            for event in world.events("tab") { if let id = event["tabId"] as? String { _ = world.ask(["op": "closeTab", "tabId": id]) } }
+            world.states = []
+        }
+        // E-13: the title alone. The frames, which every read starts with, carry no text.
+        do {
+            let tab = world.signIn("totp", action: "/home")
+            _ = world.arrives(site + "/home", tab)
+            let code = world.rig.posted.last?.body.components(separatedBy: "c=").last ?? ""
+            world.forget()
+            _ = world.rig.script("document.title='Inbox'")
+            check(world.reads(tab) && world.events("tab").contains { $0["title"] as? String == "Inbox" } && world.states.isEmpty, "a title that changes is told with the next read")
+            _ = world.rig.script("document.title='Code \(code)'")
+            check(code.count == 6 && !world.reads(tab) && world.states.last == .stopped && world.events("lock_all").count == 1 && !"\(world.told)".contains(code), "a title with the code stops everything and is not told")
+            world.browser.handBack()
+            for event in world.events("tab") { if let id = event["tabId"] as? String { _ = world.ask(["op": "closeTab", "tabId": id]) } }
+            world.states = []
+        }
+        // A window that the site makes itself (blob:) and that shows the code.
+        for picture in [false, true] {
+            let tab = world.signIn("totp", action: "/home")
+            _ = world.arrives(site + "/home", tab)
+            let code = world.rig.posted.last?.body.components(separatedBy: "c=").last ?? ""
+            check(code.count == 6, "the site got the code")
+            world.forget()
+            _ = world.rig.script("String(window.open(URL.createObjectURL(new Blob(['<p>Code \(code)</p>'],{type:'text/html'}))))")
+            check(soon { world.events("document").contains { ($0["url"] as? String)?.hasPrefix("blob:" + site) == true } }, "a blob: window of the site is told")
+            let id = world.events("document").last?["tabId"] as? String ?? ""
+            usleep(700_000)
+            let got = picture ? world.pictures(id) : world.nodes(id) != nil
+            check(!got && world.states.last == .stopped, "\(picture ? "a picture" : "the text") of a blob: window with the code stops everything")
+            world.browser.handBack()
+            for event in world.events("tab") { if let id = event["tabId"] as? String { _ = world.ask(["op": "closeTab", "tabId": id]) } }
+            world.states = []
+        }
+        // A window without an address of its own, so there is no site to compare with: it is not given at all.
+        for (name, page, script) in [
+            ("an empty window", "/home", "var w=window.open('');w.document.body.innerHTML='<p>Code CODE</p>'"),
+            ("a window that was emptied", "/home", "var w=window.open('/home');setTimeout(()=>{w.location='about:blank'},1500);setTimeout(()=>{w.document.body.innerHTML='<p>Code CODE</p>'},2500)"),
+            ("a blob: window of a sandbox", "/boxed-opens", "String(window.open(URL.createObjectURL(new Blob(['<p>Code CODE</p>'],{type:'text/html'}))))"),
+        ] {
+            let tab = world.signIn("totp", action: page)
+            _ = world.arrives(site + page, tab)
+            let code = world.rig.posted.last?.body.components(separatedBy: "c=").last ?? ""
+            check(code.count == 6, "\(name): the site got the code")
+            world.forget()
+            _ = world.rig.script(script.replacingOccurrences(of: "CODE", with: code))
+            let shown = soon { (world.rig.script("document.body.innerText") as? String)?.contains(code) == true }
+            check(shown, "\(name): shows the code")
+            let id = world.told.compactMap { $0["tabId"] as? String }.last { $0 != tab } ?? ""
+            check(!id.isEmpty && world.nodes(id) == nil && !world.pictures(id), "\(name): neither its text nor a picture is given")
+            world.browser.takeOver(); world.browser.handBack()
+            for event in world.events("tab") + world.events("document") { if let id = event["tabId"] as? String { _ = world.ask(["op": "closeTab", "tabId": id]) } }
+            world.states = []
+        }
+        // The frame alone, without a code, is no reason to stop.
+        let tab = world.signIn("password", action: "/frame")
+        _ = world.arrives(site + "/frame", tab)
+        check(soon { world.pictures(tab) } && world.states.isEmpty, "a picture of a page with a frame of another site is taken")
+        _ = world.ask(["op": "closeTab", "tabId": tab])
+    }
+
+    static func emptyWindows(_ world: World) {
+        let write = "w.document.write('<title>Code CODE</title><p>Code CODE</p>');w.document.close()"
+        for (name, path, text) in [
+            ("no content", "/nothing", "w.document.body.innerHTML='<p>Code CODE</p>'"),
+            ("no content, written anew", "/nothing", write),
+            ("no answer, written anew", "/never", write),
+            ("no content, in its address and title", "/nothing", "w.document.title='Code CODE';w.location.hash='CODE'"),
+            ("no content, written anew by itself", "/nothing", "w.eval(\"document.open();document.write('<title>Code CODE</title>');document.close()\")"),
+        ] {
+            let tab = world.signIn("totp", action: "/home")
+            check(world.arrives(site + "/home", tab), "\(name): signed in, the tab opens")
+            let code = world.rig.posted.last?.body.components(separatedBy: "c=").last ?? "", opener = world.rig.lastSession
+            check(code.count == 6, "\(name): the site got the code")
+            world.forget()
+            _ = world.rig.script("window.w=window.open('\(path)');" + text.replacingOccurrences(of: "CODE", with: code) + ";0", session: opener)
+            check(soon { world.events("tab").contains { $0["tabId"] as? String != tab } }, "\(name): the window is told")
+            let id = world.events("tab").compactMap { $0["tabId"] as? String }.first { $0 != tab } ?? ""
+            let shown = "[w.document.body&&w.document.body.innerText,w.document.title,w.location.href].join()"
+            check(soon { (world.rig.script(shown, session: opener) as? String ?? "").contains(code) }, "\(name): the window does show the code")
+            usleep(800_000) // Nothing should come, so there is nothing to wait for.
+            check(!world.reads(id) && world.nodes(id) == nil && !world.pictures(id), "\(name): it is not read")
+            check(!"\(world.told)".contains(code) && world.states.isEmpty, "\(name): the code is told nowhere")
+            for id in [id, tab] { _ = world.ask(["op": "closeTab", "tabId": id]) }
+        }
+    }
+
+    static func windows(_ world: World) {
+        let tab = world.open(site + "/popups")
+        _ = world.arrives(site + "/popups", tab)
+        for name in ["Window", "Alone", "Blank"] {
+            let button = world.node(name, tab), doc = world.last(tab).doc
+            world.forget()
+            check(world.click(button, tab, doc: doc), "\(name): takes a click")
+            check(soon { world.events("document").contains { $0["url"] as? String == site + "/home" } }, "\(name): a window a page opens is told")
+            let id = world.events("document").last?["tabId"] as? String ?? ""
+            check(world.reads(id) && world.pictures(id), "\(name): it can be read")
+            _ = world.ask(["op": "closeTab", "tabId": id])
+            _ = world.go(site + "/popups", tab)
+            _ = soon { world.last(tab).url == site + "/popups" && world.node(name, tab) != 0 }
+        }
+        // With a locked tab, such a window starts locked.
+        let form = world.open(site + "/form?to=/home")
+        _ = soon { world.node("Field password", form) != 0 }
+        check(world.fill("password", world.node("Field password", form), form) == "filled", "another tab is filled")
+        world.forget()
+        world.rig.post("Target.createTarget", ["url": "about:blank"])
+        check(soon { world.events("tab").contains { $0["locked"] as? Bool == true && $0["url"] as? String == "" } }, "a tab that nobody asked for starts locked while one is")
+        for event in world.events("tab") { if let id = event["tabId"] as? String { _ = world.ask(["op": "closeTab", "tabId": id]) } }
+        for id in [tab, form] { _ = world.ask(["op": "closeTab", "tabId": id]) }
+    }
+
+    static func things(_ world: World) {
+        let tab = world.open(site + "/things")
+        _ = soon { world.node("Count", tab) != 0 }
+        let session = world.rig.lastSession
+        let front = world.open(site + "/home")
+        _ = world.arrives(site + "/home", front)
+        check(world.click(world.node("Count", tab), tab) && soon { world.rig.script("window.count", session: session) as? Int == 1 } && world.pictures(tab), "a tab in the background takes a click and a picture")
+        for name in ["Alert", "Confirm"] { check(world.click(world.node(name, tab), tab), "\(name): the click ends") }
+        check(soon { world.rig.script("window.after", session: session) as? Int == 1 && world.rig.script("window.said", session: session) as? Bool == false }, "dialogs are closed and refused")
+        _ = world.click(world.node("File", tab), tab)
+        check(soon { world.rig.script("window.chose", session: session) as? Int == 1 } && world.rig.script("document.querySelector('[type=file]').files.length", session: session) as? Int == 0, "no file is chosen")
+        let asked = world.rig.script("Promise.all(['geolocation','notifications','camera','microphone','clipboard-read'].map(name=>navigator.permissions.query({name}).then(x=>x.state))).then(x=>x.join())", session: session) as? String
+        check(asked == "denied,denied,denied,denied,denied", "what a site may ask for is refused: \(asked ?? "nothing")")
+        check(world.go(site + "/home", tab) && soon { world.last(tab).url == site + "/home" }, "a page cannot keep the tab")
+        // Files.
+        check(!world.go(site + "/file", tab) && world.reads(tab), "a file is not downloaded, and the answer is only that it failed")
+        let code = Process(), out = Pipe()
+        code.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+        code.arguments = ["-nP", "-a", "-g", "\(world.rig.pid)", "-iTCP", "-sTCP:LISTEN", "-t"]
+        code.standardOutput = out
+        code.standardError = FileHandle.nullDevice
+        try? code.run()
+        code.waitUntilExit()
+        check(out.fileHandleForReading.readDataToEndOfFile().isEmpty, "the browser listens on no port")
+        for id in [tab, front] { _ = world.ask(["op": "closeTab", "tabId": id]) }
+    }
+
+    /// E-11: a site that asks for a name and password itself gets a no, and nobody sees a window.
+    static func passwordWindows(_ world: World) {
+        guard let server = Asking() else { return check(false, "the test's own site starts") }
+        let start = "http://127.0.0.1:\(server.port)", tab = world.open(site + "/home")
+        _ = world.arrives(site + "/home", tab)
+        let session = world.rig.lastSession, before = windowCount(world.rig.pid)
+        func title(_ wanted: String) -> Bool { soon { world.rig.script("document.readyState + ' ' + document.title", session: session) as? String == "complete " + wanted } }
+        check(world.go(start + "/open", tab) && title("Got 401"), "a picture, frames and a script that are asked for a password are refused, and the page is done")
+        check(server.asked == ["/secret-image", "/secret-frame", "/secret-other-site", "/secret-fetch"], "the site did ask each of them: \(server.asked.sorted())")
+        check(world.go(start + "/secret", tab) && title("No entry"), "a page that asks for a password shows what the site says without one")
+        world.browser.takeOver()
+        _ = world.rig.script("void (location.href = '/secret-turn')", session: session)
+        check(soon { server.asked.contains("/secret-turn") } && title("No entry"), "also during a person's turn")
+        usleep(700_000) // A window takes a moment to show.
+        check(windowCount(world.rig.pid) == before, "no password window is there: \(before) before, \(windowCount(world.rig.pid)) after")
+        world.browser.handBack()
+        world.states = [] // The checks that follow count on no turn and no stop before them.
+        for event in world.events("tab") { if let id = event["tabId"] as? String { _ = world.ask(["op": "closeTab", "tabId": id]) } }
+    }
+
+    static func turns(_ world: World) {
+        let tab = world.open(site + "/form?to=/home")
+        _ = soon { world.node("Field totp", tab) != 0 }
+        world.browser.takeOver()
+        check(!world.reads(tab) && !world.go(site + "/home", tab), "nothing is done during a person's turn")
+        _ = world.rig.script("document.querySelector('[name=p]').value='typed-canary'")
+        world.forget()
+        world.browser.handBack()
+        let new = world.events("tab").first?["tabId"] as? String ?? ""
+        check(new != tab && !world.reads(tab) && !world.reads(new), "given back: a new name, and locked")
+        check(world.go(site + "/home", new) && world.arrives(site + "/home", new) && world.reads(new), "another address opens it")
+        _ = world.ask(["op": "closeTab", "tabId": new])
+    }
+
+    /// What is on the disk after fills, a crash, and the end.
+    static func leftovers(_ world: World) throws {
+        let files = FileManager.default
+        func dumps() -> Set<String> {
+            Set([files.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Google"), world.folder].flatMap { root in
+                (files.enumerator(atPath: root.path)?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".dmp") }.map { root.path + "/" + $0 }
+            })
+        }
+        let before = dumps()
+        let tab = world.signIn("password", action: "/wait") // 204: the password stays in the page.
+        // Chrome refuses to end a page whose form is still on its way; so it is asked until it did.
+        let page = world.rig.lastSession
+        check(soon { world.rig.post("Page.crash", session: page); usleep(300_000); return world.events("gone").contains { $0["tabId"] as? String == tab } },
+              "a page that crashes is told gone")
+        usleep(2_000_000)
+        check(dumps() == before && AgentLaunch.keepsNothing(world.folder), "a page that crashes leaves no copy of its memory")
+        let code = world.signIn("totp", action: "/wait")
+        let shown = world.rig.script("document.querySelector('[name=c]').value") as? String ?? ""
+        check(shown.count == 6 && !world.reads(code), "a page that stays after sending stays locked")
+        let pid = world.rig.pid
+        world.browser.end()
+        check(kill(-pid, 0) != 0, "the browser and all its processes end")
+        var found: [String] = []
+        for case let name as String in files.enumerator(atPath: world.folder.path) ?? FileManager.DirectoryEnumerator() {
+            guard let data = files.contents(atPath: world.folder.path + "/" + name) else { continue }
+            for secret in [password, "someone-canary", "typed-canary"] + (shown.count == 6 ? [shown] : []) where [String.Encoding.utf8, .utf16LittleEndian].contains(where: { data.range(of: secret.data(using: $0)!) != nil }) {
+                found.append(name + ": " + secret)
+            }
+        }
+        check(found.isEmpty, "nothing that was filled is left in the browser's folder \(found)")
+    }
+}

@@ -1,0 +1,48 @@
+.agent-avatar { display: inline-block; flex: none; line-height: 0; vertical-align: middle; }
+.agent-avatar img { width: 100%; height: 100%; }
+.agent-avatar.av-sm { width: 20px; height: 20px; }
+.agent-avatar.av-md { width: 28px; height: 28px; }
+.agent-avatar.av-lg { width: 48px; height: 48px; }
+.agent-avatar.av-xl { width: 96px; height: 96px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The feet stand at y 185 of the 192 px picture. */
+  .av-moving { position: relative; }
+  .av-moving img {
+    position: relative; transform-origin: 50% 96%;
+    animation: av-breathe 3.6s ease-in-out infinite, av-hop var(--av-beat, 5s) ease-in-out infinite;
+  }
+  .av-moving.av-blink-3 { --av-beat: 3s; }
+  .av-moving.av-blink-4 { --av-beat: 4s; }
+  .av-moving.av-blink-5 { --av-beat: 5s; }
+  .av-moving.av-blink-6 { --av-beat: 6s; }
+  .av-moving.av-blink-7 { --av-beat: 7s; }
+  .av-moving.av-busy::before {
+    content: ""; position: absolute; inset: auto 0 0; box-sizing: border-box; height: 24%;
+    border: 2px solid var(--c-accent); border-radius: 50%; animation: av-ripple 1.4s ease-out infinite;
+  }
+}
+
+@keyframes av-breathe { 50% { scale: 1 1.03; } }
+@keyframes av-hop { 0%, 90%, 100% { translate: 0 0; } 94% { translate: 0 -5%; } 97% { translate: 0 0; } 98.5% { translate: 0 -1.5%; } }
+@keyframes av-ripple { 0% { scale: 0.5; opacity: 1; } 100% { scale: 1; opacity: 0; } }
+
+/* 「形象」picker: the radio covers its tile, unseen, so the tile is the click and focus target. */
+.avatar-picker { container-type: inline-size; display: grid; gap: 10px; border: 1px solid var(--c-line-strong); border-radius: 8px; }
+.avatar-preview { display: flex; align-items: center; gap: 14px; min-height: 96px; }
+.avatar-preview p { margin: 0; }
+.avatar-auto { display: grid; place-items: center; flex: none; width: 96px; height: 96px; border: 2px dashed var(--c-line-strong); border-radius: 50%; color: var(--c-text-2); font-size: 2rem; }
+.avatar-grid { display: grid; grid-template-columns: repeat(4, 64px); gap: 8px; }
+@container (min-width: 424px) { .avatar-grid { grid-template-columns: repeat(6, 64px); } }
+.entry-form .avatar-option, .avatar-option {
+  position: relative; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 10px; cursor: pointer;
+}
+.avatar-option:hover { background: var(--c-hover); }
+.avatar-option input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.avatar-option .agent-avatar { border-radius: 8px; outline: 2px solid transparent; outline-offset: 5px; }
+.avatar-option input:checked + .agent-avatar { outline-color: var(--c-text); background: var(--c-selected); }
+.avatar-option input:focus-visible + .agent-avatar { outline: 3px solid var(--c-focus); }
+.agent-avatar-settings form { display: grid; gap: 10px; max-width: 520px; }
+
+/* Next to a name: the picture leads, the name follows. */
+h1 > .agent-avatar, .meta .agent-avatar, .status-list .agent-avatar, .mention-menu .agent-avatar, strong > .agent-avatar { margin-right: 6px; }

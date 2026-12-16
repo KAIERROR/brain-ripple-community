@@ -1,0 +1,22 @@
+{
+  "name": "@brain-ripple/authz",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenFGA permission checks for Brain Ripple agents.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@brain-ripple/contracts": "workspace:*",
+    "@openfga/sdk": "0.9.8",
+    "@openfga/syntax-transformer": "0.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "typescript": "6.0.3"
+  }
+}

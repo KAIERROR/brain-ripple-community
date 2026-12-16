@@ -1,0 +1,736 @@
+import { randomUUID } from 'node:crypto';
+import { Hono } from 'hono';
+import { sql } from 'kysely';
+import { finalTaskStatuses, hiddenAgentId, staffMessageListQuery, staffRequest } from '@brain-ripple/contracts/a2a';
+import { AgentId } from '@brain-ripple/contracts';
+import {
+  attachmentDownloadHeaders, attachmentMaxBytes, attachmentName, attachmentRecord, attachmentRetention, attachmentTypeOf,
+  attachmentUnsentHours, attachmentUploadMaxBytes,
+  dmApiPaths, dmDefaultAction, dmLimits, dmMaxRaise, dmMessageDataLevel, dmPastAgentList, dmPastAgentMax, dmRefusalMessages,
+  dmSend, dmSendResult,
+  dmThreadPage, instructionResult, levelRaiseAbilities, levelRaiseDecision, levelRaiseList, levelRaiseRecord, lowerData,
+  taskInstruction, taskStreamPage, taskStreamQuery,
+} from '@brain-ripple/contracts/dm';
+import type { Attachment, DmLimits, LevelRaise, TaskStreamEvent } from '@brain-ripple/contracts/dm';
+import { AttachmentId } from '@brain-ripple/contracts/attachments';
+import type { AttachmentType } from '@brain-ripple/contracts/attachments';
+import { actionLevel, actionLevelRank, dataLevel as dataLevelSchema, dataLevelRank, raiseEntryKinds, useAllows } from '@brain-ripple/contracts/policy';
+import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
+import { cutText } from '@brain-ripple/contracts/text';
+import type { z } from 'zod';
+import type { Audit } from './audit-port.ts';
+import type { WithDenialAudit } from './access-denial-audit.ts';
+import { notify } from './chat.ts';
+import { endGrants, grantsEnded, requireDesktopProof } from './computer-use.ts';
+import type { DbSession, DbTransaction } from './db.ts';
+import { AuthzUnavailable } from './authz.ts';
+import { ApiError, readBody } from './http.ts';
+import { ceilingOf, entryKindOf, maxData, readTaskRow, staffMessageSelect, toStaffMessage, toTask } from './orchestration.ts';
+import { maskStaffMessages, maskTasks } from './task-timeline.ts';
+import type { Orchestrator, TaskRow } from './orchestration.ts';
+import type { RateLimiter } from './rate-limit.ts';
+import { installedSkills } from './skills.ts';
+
+const iso = (value: Date | string) => new Date(value).toISOString();
+const isFinal = (status: string) => (finalTaskStatuses as readonly string[]).includes(status);
+const levels = dataLevelSchema.options;
+
+/** Earlier turns of one DM context carried into a new task: at most this many tasks, and this many characters in
+ *  total (the system prompt's limit, agents.ts system_prompt max 20000). Newest turns are kept first. */
+export const dmHistoryTurns = 20;
+export const dmHistoryChars = 20_000;
+
+/** `/skill` with a skill that is not the asker's, or not installed on this agent. */
+export const dmSkillRefusal = '這個技能不是你的，或還沒有安裝在這個 Agent 上。';
+
+/**
+ * The instructions of a task sent with `/skill`: the agent's instructions (installed skills already inside
+ * <user_skills>) and which of them this task should follow. Nothing when the skill is no longer installed.
+ */
+export async function withRequestedSkill(tx: DbTransaction, session: DbSession, agentId: string, skillId: string | null | undefined,
+  instructions: string) {
+  if (!skillId) return instructions;
+  const skill = (await installedSkills(tx, session, agentId)).find((entry) => entry.id === skillId);
+  if (!skill) return instructions;
+  return instructions + '\n\n<requested_skill>\n使用者這次指定用上面 <user_skills> 裡的技能「' + skill.name.replace(/[<>"]/g, '')
+    + '」（第 ' + String(skill.version) + ' 版）處理這件工作。技能只是說明，不改變權限、動作上限或資料等級。\n</requested_skill>';
+}
+
+// ---- Reads used by realtime (asker's RLS) -------------------------------------------------------------------
+
+interface StreamRow { type: 'step' | 'text_delta'; seq: number; payload: { label?: string; text?: string }; created_at: Date }
+const toStreamEvent = (row: StreamRow): TaskStreamEvent => row.type === 'step'
+  ? { type: 'step', seq: row.seq, label: cutText(row.payload.label ?? '', 200), at: iso(row.created_at) }
+  : { type: 'text_delta', seq: row.seq, text: cutText(row.payload.text ?? '', 20000), at: iso(row.created_at) };
+
+export async function readStreamEvent(tx: DbTransaction, session: DbSession, taskId: string, seq: number) {
+  const row = (await sql<StreamRow>`select type, seq, payload, created_at from task_events
+    where tenant_id = ${session.tenantId} and task_id = ${taskId} and seq = ${seq}`.execute(tx)).rows.at(0);
+  return row ? toStreamEvent(row) : null;
+}
+
+interface LevelRaiseRow {
+  id: string; task_id: string; agent_id: string; origin_user_id: string; from_level: ActionLevel; to_level: ActionLevel;
+  abilities: string[]; reason: string; status: LevelRaise['status']; requested_by_bridge: string | null;
+  decided_at: Date | null; created_at: Date;
+}
+const toLevelRaise = (row: LevelRaiseRow): LevelRaise => levelRaiseRecord.parse({
+  id: row.id, task_id: row.task_id, agent_id: row.agent_id, origin_user_id: row.origin_user_id,
+  from_level: row.from_level, to_level: row.to_level, abilities: row.abilities, reason: row.reason, status: row.status,
+  decided_at: row.decided_at ? iso(row.decided_at) : null, created_at: iso(row.created_at),
+});
+
+export async function readLevelRaise(tx: DbTransaction, session: DbSession, id: string) {
+  const row = (await sql<LevelRaiseRow>`select * from level_raises where tenant_id = ${session.tenantId} and id = ${id}`
+    .execute(tx)).rows.at(0);
+  return row ? toLevelRaise(row) : null;
+}
+
+interface AttachmentRow {
+  id: string; owner_id: string; agent_id: string; name: string; mime_type: AttachmentType; size: number;
+  data_level: DataLevel; task_id: string | null; created_at: Date;
+}
+const attachmentColumns = sql`id, owner_id, agent_id, name, mime_type, size, data_level, task_id, created_at`;
+const toAttachment = (row: AttachmentRow): Attachment => attachmentRecord.parse({
+  ...row, status: 'ready', rejection: null, created_at: iso(row.created_at),
+});
+
+// ---- History (多輪上下文) ------------------------------------------------------------------------------------
+
+interface Turn { level: DataLevel; kbLevel: DataLevel | null; drive: boolean; user: string; agent: string | null }
+
+const turnLevel = (task: TaskRow): DataLevel =>
+  maxData(maxData(task.data_level, task.kb_level ?? 'public'), task.drive_touched ? 'confidential' : 'public');
+
+// ---- Service ------------------------------------------------------------------------------------------------
+
+export type DmSendInput = z.output<typeof dmSend>;
+
+export class AgentDm {
+  private readonly o: Orchestrator;
+  private readonly audit: Audit;
+
+  constructor(orchestrator: Orchestrator, audit: Audit) {
+    this.o = orchestrator;
+    this.audit = audit;
+  }
+
+  /** The agent as the asker may use it (not 幕僚), else 404. */
+  private async agent(tx: DbTransaction, session: DbSession, agentId: string) {
+    const found = await this.o.access.levelOf(tx, session, agentId);
+    if (!found || found.row.kind === 'staff') throw new ApiError('NOT_FOUND');
+    return found;
+  }
+
+  async ceiling(tx: DbTransaction, session: DbSession, agentId: string): Promise<DataLevel> {
+    let asker: DataLevel = 'public';
+    for (const level of [...levels].reverse()) {
+      if (await this.o.mayRead(tx, session, level)) {
+        asker = level;
+        break;
+      }
+    }
+    return lowerData(asker, await this.o.chainCeiling(tx, session, [{ kind: 'user', id: session.userId }, { kind: 'agent', id: agentId }]));
+  }
+
+  async limits(tx: DbTransaction, session: DbSession, agentId: string): Promise<DmLimits> {
+    const { level } = await this.agent(tx, session, agentId);
+    const ceiling = await this.ceiling(tx, session, agentId);
+    const action = dmDefaultAction(level);
+    const history = (await this.carried(tx, session, agentId, ceiling))
+      .reduce<DataLevel | null>((top, turn) => top ? maxData(top, turn.level) : turn.level, null);
+    return dmLimits.parse({
+      mode: level === 'ask' ? 'ask' : 'assign', my_use: level, action_level: action, max_data_level: ceiling,
+      data_level: lowerData('internal', ceiling), ...(history && { history_data_level: history }),
+      can_raise: useAllows(level, dmMaxRaise) && actionLevelRank[action] < actionLevelRank[dmMaxRaise],
+    });
+  }
+
+  /**
+   * Root tasks of one DM context, newest first: since the last 「＋ 新對話」 at or before `beforeSeq`, and before it.
+   * `beforeSeq` null = the context a new message would join.
+   */
+  private async turns(tx: DbTransaction, session: DbSession, agentId: string, beforeSeq: string | null) {
+    const start = (await sql<{ seq: string | null }>`select max(seq)::text as seq from staff_messages
+      where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and agent_id = ${agentId} and context_start
+        ${beforeSeq ? sql`and seq <= ${beforeSeq}` : sql``}`.execute(tx)).rows.at(0)?.seq ?? null;
+    return (await sql<TaskRow & { message_seq: string }>`select t.*, h.body as handoff, m.seq::text as message_seq
+      from staff_messages m
+        join agent_tasks t on t.tenant_id = m.tenant_id and t.message_id = m.id
+        join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
+      where m.tenant_id = ${session.tenantId} and m.owner_id = ${session.userId} and m.agent_id = ${agentId}
+        and m.role = 'user' and t.origin_user_id = ${session.userId}
+        ${start ? sql`and m.seq >= ${start}` : sql``} ${beforeSeq ? sql`and m.seq < ${beforeSeq}` : sql``}
+      order by m.seq desc limit ${dmHistoryTurns}`.execute(tx)).rows;
+  }
+
+  private async carried(tx: DbTransaction, session: DbSession, agentId: string, maxLevel: DataLevel) {
+    return this.history(await this.turns(tx, session, agentId, null), maxLevel);
+  }
+
+  /** Turns within `maxLevel` and the character budget, oldest first. Unfinished turns carry the question only. */
+  private history(rows: readonly TaskRow[], maxLevel: DataLevel) {
+    const kept: Turn[] = [];
+    let used = 0;
+    for (const task of rows) {
+      const level = turnLevel(task);
+      if (dataLevelRank[level] > dataLevelRank[maxLevel]) continue;
+      const user = task.handoff.task.instructions;
+      const agent = task.status === 'succeeded' ? task.result : null;
+      used += user.length + (agent?.length ?? 0);
+      if (used > dmHistoryChars) break;
+      kept.unshift({ level, kbLevel: task.kb_level ?? null, drive: task.drive_touched ?? false, user, agent });
+    }
+    return kept;
+  }
+
+  /** POST dmApiPaths.messages: one task, limits computed here; refusals before any task exists (400). */
+  async send(tx: DbTransaction, session: DbSession, agentId: string, input: DmSendInput) {
+    const found = await this.agent(tx, session, agentId);
+    const automatic = dmDefaultAction(found.level);
+    const advanced = input.advanced;
+    if (advanced?.action_level && actionLevelRank[advanced.action_level] > actionLevelRank[automatic]) {
+      throw new ApiError('BAD_REQUEST', dmRefusalMessages.override_raises);
+    }
+    const actionLevel = advanced?.action_level ?? automatic;
+    if (input.skill_id && !(await installedSkills(tx, session, agentId)).some((skill) => skill.id === input.skill_id)) {
+      throw new ApiError('BAD_REQUEST', dmSkillRefusal);
+    }
+    const ceiling = await this.ceiling(tx, session, agentId);
+    const ids = [...new Set(input.attachment_ids)];
+    if (ids.length !== input.attachment_ids.length) throw new ApiError('BAD_REQUEST');
+    const files = ids.length === 0 ? [] : (await sql<AttachmentRow>`select ${attachmentColumns} from attachments
+      where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and agent_id = ${agentId}
+        and task_id is null and id = any(${ids}::text[]) for update`.execute(tx)).rows;
+    if (files.length !== ids.length) throw new ApiError('BAD_REQUEST', dmRefusalMessages.attachment_not_ready);
+    const background = await this.o.resolveContext(tx, session, advanced?.context ?? { message_ids: [], source_ids: [] });
+    const parts: DataLevel[] = files.map((file) => file.data_level);
+    if (background.references > 0) parts.push(this.o.dataLevelFor('public', background.references, background.level));
+    // History never pushes the message over a level: turns above the ceiling (or a lower 「進階」 level) stay out.
+    const turns = input.conversation === 'new' ? [] : await this.carried(tx, session, agentId, advanced?.data_level ?? ceiling);
+    const decided = dmMessageDataLevel(ceiling, [...parts, ...turns.map((turn) => turn.level)], advanced?.data_level);
+    if ('refusal' in decided) throw new ApiError('BAD_REQUEST', dmRefusalMessages[decided.refusal]);
+    const kbLevel = turns.reduce<DataLevel | null>((top, turn) => turn.kbLevel ? (top ? maxData(top, turn.kbLevel) : turn.kbLevel) : top, null);
+    const requestId = 'req_' + randomUUID();
+    const body = await this.o.redactAgentMentions(tx, session, cutText(input.body, 8000));
+    const { task } = await this.o.createHandoff(tx, session, {
+      chain: [{ kind: 'user', id: session.userId }, { kind: 'agent', id: agentId }],
+      hop: 1, toAgentId: agentId, actionLevel, dataLevel: decided.level,
+      actionLevelChosen: advanced?.action_level !== undefined,
+      task: { title: cutText(body.replace(/@\[([^\]\n]{1,80})\]\((?:agt|usr)_[A-Za-z0-9_-]{1,64}\)/g, '$1').trim(), 200),
+        instructions: body, expected_output: '' },
+      context: background.context, parentTaskId: null, runtime: found.row.runtime, requestId,
+      entry: { kind: 'agent_dm', agent_id: agentId }, workOrigin: 'agent_dm',
+      // What earlier turns read (knowledge, Drive) counts for this task too: a demotion fails it (taskAccess).
+      inherit: { kbLevel, driveTouched: turns.some((turn) => turn.drive) },
+    });
+    const said = await this.o.staffSay(tx, session, 'user', task.handoff.task.instructions,
+      { request_id: requestId, task_id: task.id, agent_id: agentId }, { contextStart: input.conversation === 'new' });
+    await sql`update agent_tasks set message_id = ${said.id}, skill_id = ${input.skill_id ?? null}
+      where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
+    task.message_id = said.id;
+    if (ids.length > 0) {
+      await sql`update attachments set task_id = ${task.id} where tenant_id = ${session.tenantId}
+        and id = any(${ids}::text[])`.execute(tx);
+    }
+    await this.o.staffSay(tx, session, 'staff', '已收到一項 Agent 私訊工作。', { request_id: requestId, task_id: task.id, agent_id: agentId });
+    // As the thread shows it (GET dmApiPaths.messages).
+    const message = (await maskStaffMessages(tx, session, this.o.access, [toStaffMessage(said)])).at(0);
+    if (!message) throw new Error('Staff message is not readable by its owner');
+    return {
+      message: { ...message, attachments: files.map((file) => toAttachment({ ...file, task_id: task.id })),
+        ...(input.conversation === 'new' && { context_start: true }) },
+      task,
+    };
+  }
+
+  async endGrants(tx: DbTransaction, session: DbSession, agentId: string) {
+    await grantsEnded(tx, session, this.audit, await endGrants(tx, 'new_conversation', { dmAgentId: agentId }));
+  }
+
+  async pastAgents(tx: DbTransaction, session: DbSession) {
+    const rows = (await sql<{ agent_id: string; last_at: Date }>`select agent_id, max(created_at) as last_at
+      from staff_messages where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and agent_id is not null
+      group by agent_id order by max(seq) desc limit ${dmPastAgentMax * 4}`.execute(tx)).rows;
+    if (rows.length === 0) return dmPastAgentList.parse({ items: [] });
+    const usable = new Set((await this.o.access.usable(tx, session)).map((agent) => agent.id));
+    const items: { agent_id: string; last_message_at: string }[] = [];
+    for (const row of rows) {
+      if (items.length >= dmPastAgentMax) break;
+      if (usable.has(row.agent_id)) continue;
+      // usable() reads an unanswered permission service as "no team Agents": confirm each loss, and stop at the first
+      // unanswered one instead of listing an Agent the caller may still use (one wait at most, not one per Agent).
+      try {
+        if (await this.o.access.confirmedLevelOf(tx, session, row.agent_id)) continue;
+      } catch (error) {
+        if (error instanceof AuthzUnavailable) break;
+        throw error;
+      }
+      items.push({ agent_id: row.agent_id, last_message_at: iso(row.last_at) });
+    }
+    return dmPastAgentList.parse({ items });
+  }
+
+  /** GET dmApiPaths.messages: the asker's thread with this agent, with attachments and context starts. */
+  async thread(tx: DbTransaction, session: DbSession, agentId: string, query: z.output<typeof staffMessageListQuery>) {
+    const found = await this.o.access.levelOf(tx, session, agentId);
+    if (found?.row.kind === 'staff') throw new ApiError('NOT_FOUND');
+    if (!found) {
+      const history = (await sql<{ found: boolean }>`select exists (select from staff_messages where tenant_id = ${session.tenantId}
+        and owner_id = ${session.userId} and agent_id = ${agentId}) as found`.execute(tx)).rows[0]?.found;
+      if (!history) throw new ApiError('NOT_FOUND');
+    }
+    const cursor = async (id: string | undefined) => {
+      if (!id) return undefined;
+      const row = (await sql<{ seq: string }>`select seq from staff_messages where tenant_id = ${session.tenantId}
+        and owner_id = ${session.userId} and agent_id = ${agentId} and id = ${id}`.execute(tx)).rows.at(0);
+      if (!row) throw new ApiError('BAD_REQUEST');
+      return row.seq;
+    };
+    const [beforeSeq, afterSeq] = [await cursor(query.before), await cursor(query.after)];
+    const rows = (await sql<Parameters<typeof toStaffMessage>[0] & { context_start: boolean }>`${staffMessageSelect}
+      where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and agent_id = ${agentId}
+      ${afterSeq ? sql`and seq > ${afterSeq}` : beforeSeq ? sql`and seq < ${beforeSeq}` : sql``}
+      order by seq ${afterSeq ? sql`asc` : sql`desc`} limit ${query.limit + 1}`.execute(tx)).rows;
+    const page = rows.slice(0, query.limit);
+    const taskIds = page.flatMap((row) => row.role === 'user' && row.task_id ? [row.task_id] : []);
+    const files = taskIds.length === 0 ? [] : (await sql<AttachmentRow>`select ${attachmentColumns} from attachments
+      where tenant_id = ${session.tenantId} and task_id = any(${taskIds}::text[]) order by created_at, id`.execute(tx)).rows;
+    const views = await maskStaffMessages(tx, session, this.o.access, page.map(toStaffMessage), found ? [] : [agentId]);
+    const items = page.map((row, index) => {
+      const attached = row.role === 'user' ? files.filter((file) => file.task_id === row.task_id) : [];
+      return { ...views[index], ...(!found && { agent_id: hiddenAgentId }),
+        ...(attached.length > 0 && { attachments: attached.map(toAttachment) }),
+        ...(row.context_start && { context_start: true }) };
+    });
+    return dmThreadPage.parse({ items: afterSeq ? items : items.reverse(), has_more: rows.length > query.limit });
+  }
+
+  // ---- Attachments ----------------------------------------------------------------------------------------
+
+  /** One uploaded file: stored when ready, else a `rejected` record that is never stored. */
+  async upload(tx: DbTransaction, session: DbSession, agentId: string, file: { name: string; type: string; bytes: Uint8Array },
+    level: DataLevel) {
+    await this.agent(tx, session, agentId);
+    const ceiling = await this.ceiling(tx, session, agentId);
+    const id = 'att_' + randomUUID();
+    const base = { id, owner_id: session.userId, agent_id: agentId, name: file.name, size: file.bytes.length, data_level: level,
+      task_id: null, created_at: new Date().toISOString() };
+    const rejected = (rejection: 'too_large' | 'type' | 'empty' | 'data_level') => attachmentRecord.parse({
+      ...base, mime_type: cutText(file.type, 100), status: 'rejected', rejection,
+    });
+    if (file.bytes.length === 0) return rejected('empty');
+    if (file.bytes.length > attachmentMaxBytes) return rejected('too_large');
+    const type = attachmentTypeOf(file.bytes, file.type, file.name);
+    if (!type) return rejected('type');
+    if (dataLevelRank[level] > dataLevelRank[ceiling]) return rejected('data_level');
+    const row = (await sql<AttachmentRow>`insert into attachments (id, tenant_id, owner_id, agent_id, name, mime_type, size,
+        data_level, content)
+      values (${id}, ${session.tenantId}, ${session.userId}, ${agentId}, ${file.name}, ${type}, ${file.bytes.length},
+        ${level}, ${Buffer.from(file.bytes)})
+      returning ${attachmentColumns}`.execute(tx)).rows.at(0);
+    if (!row) throw new Error('Attachment insert returned nothing');
+    await this.audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId, action: 'attachment.uploaded', objectId: id,
+      metadata: { mime_type: type, size: file.bytes.length, data_level: level },
+    });
+    return toAttachment(row);
+  }
+
+  /** The bytes of an attachment the caller owns; the Bridge can only read attachments on its claimed task. */
+  async download(tx: DbTransaction, session: DbSession, attachmentId: string,
+    task?: Pick<TaskRow, 'id' | 'origin_user_id' | 'agent_id'>) {
+    const row = (await sql<AttachmentRow & { content: Buffer }>`select ${attachmentColumns}, content from attachments
+      where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and id = ${attachmentId}
+        ${task ? sql`and task_id = ${task.id}` : sql``}`.execute(tx)).rows.at(0);
+    if (!row) throw new ApiError('NOT_FOUND');
+    await this.audit.record(tx, {
+      tenantId: session.tenantId, actorId: task?.origin_user_id ?? session.userId,
+      action: 'attachment.downloaded', objectId: attachmentId,
+      metadata: { data_level: row.data_level, ...(task ? { via: 'bridge', task_id: task.id, agent_id: task.agent_id } : { via: 'web' }) },
+    });
+    return { headers: attachmentDownloadHeaders(row), bytes: Uint8Array.from(row.content) };
+  }
+
+  async remove(tx: DbTransaction, session: DbSession, attachmentId: string) {
+    const row = (await sql<AttachmentRow>`delete from attachments where tenant_id = ${session.tenantId}
+      and owner_id = ${session.userId} and id = ${attachmentId} and task_id is null returning ${attachmentColumns}`.execute(tx)).rows.at(0);
+    if (!row) {
+      const sent = (await sql`select 1 from attachments where tenant_id = ${session.tenantId} and id = ${attachmentId}`.execute(tx)).rows.length;
+      throw new ApiError(sent ? 'CONFLICT' : 'NOT_FOUND');
+    }
+    await this.audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId, action: 'attachment.deleted', objectId: attachmentId,
+      metadata: { mime_type: row.mime_type, size: row.size, data_level: row.data_level },
+    });
+  }
+
+
+  async claimExtras(tx: DbTransaction, session: DbSession, task: TaskRow, level: DataLevel) {
+    const dm = task.handoff.entry?.kind === 'agent_dm';
+    // History only for the message that started the task (handoff children have none).
+    let history: { role: 'user' | 'agent'; text: string }[] = [];
+    if (dm && task.message_id && !task.handoff.parent_task_id) {
+      const seq = (await sql<{ seq: string }>`select seq::text as seq from staff_messages where tenant_id = ${session.tenantId}
+        and owner_id = ${session.userId} and id = ${task.message_id}`.execute(tx)).rows.at(0)?.seq;
+      if (seq) {
+        const agentId = task.handoff.entry?.kind === 'agent_dm' ? task.handoff.entry.agent_id : task.agent_id;
+        history = this.history(await this.turns(tx, session, agentId, seq), level).flatMap((turn) => [
+          { role: 'user' as const, text: cutText(turn.user, 20000) },
+          ...(turn.agent ? [{ role: 'agent' as const, text: cutText(turn.agent, 20000) }] : []),
+        ]).slice(-40);
+      }
+    }
+    const files = (await sql<AttachmentRow & { content: Buffer | null }>`select ${attachmentColumns},
+        case when mime_type in ('text/plain', 'text/markdown') then content else null end as content
+      from attachments where tenant_id = ${session.tenantId} and task_id = ${task.id} order by created_at, id`.execute(tx)).rows;
+    const attachments = files.map((file) => ({
+      id: file.id, name: file.name, mime_type: file.mime_type, size: file.size,
+      ...(file.content && { text: cutText(new TextDecoder('utf-8').decode(file.content), 200000) }),
+    }));
+    // Every 補充指示 so far: a re-claim (lease expiry, Codex restart) runs with all of them.
+    const instructions = (await sql<{ body: string }>`update task_instructions set delivered_at = coalesce(delivered_at, now())
+      where tenant_id = ${session.tenantId} and task_id = ${task.id} returning body, created_at`.execute(tx)).rows;
+    return {
+      ...(history.length > 0 && { history }),
+      ...(attachments.length > 0 && { attachments }),
+      ...(dm && { stream: true }),
+      instructions: instructions.map((row) => row.body),
+      handedOver: files.filter((file) => file.content).map((file) => ({ id: file.id, data_level: file.data_level })),
+    };
+  }
+
+  async recordHandedOver(tx: DbTransaction, session: DbSession, task: TaskRow, handedOver: { id: string; data_level: DataLevel }[]) {
+    for (const file of handedOver) {
+      await this.audit.record(tx, {
+        tenantId: session.tenantId, actorId: task.origin_user_id, action: 'attachment.downloaded', objectId: file.id,
+        metadata: { data_level: file.data_level, via: 'bridge', task_id: task.id, agent_id: task.agent_id },
+      });
+    }
+  }
+
+  // ---- Stream events (Bridge → asker) -------------------------------------------------------------------------
+
+  /** Stores a step or text piece with the task's next seq and pushes it to the asker only. */
+  async stream(tx: DbTransaction, session: DbSession, task: TaskRow, event: { type: 'step'; label: string } | { type: 'text_delta'; text: string },
+    bridgeId: string) {
+    const seq = (await sql<{ stream_seq: number }>`update agent_tasks set stream_seq = stream_seq + 1
+        ${event.type === 'step' ? sql`, progress = ${cutText(event.label, 200)}` : sql``}
+      where tenant_id = ${session.tenantId} and id = ${task.id} returning stream_seq`.execute(tx)).rows.at(0)?.stream_seq;
+    if (!seq) throw new Error('Stream seq not assigned');
+    await sql`insert into task_events (tenant_id, task_id, type, payload, seq) values (${session.tenantId}, ${task.id},
+      ${event.type}, ${JSON.stringify({ ...event, bridge_id: bridgeId })}, ${seq})`.execute(tx);
+    await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: task.id, kind: 'task.stream',
+      user_id: task.origin_user_id, seq });
+    if (event.type === 'step') {
+      task.progress = cutText(event.label, 200);
+      await this.o.notice(tx, session, 'task.updated', task.id, task.origin_user_id);
+    }
+  }
+
+  async streamPage(tx: DbTransaction, session: DbSession, taskId: string, query: z.output<typeof taskStreamQuery>) {
+    const task = await readTaskRow(tx, session, taskId);
+    if (task?.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
+    const rows = (await sql<StreamRow>`select type, seq, payload, created_at from task_events
+      where tenant_id = ${session.tenantId} and task_id = ${taskId} and seq > ${query.after}
+      order by seq limit ${query.limit + 1}`.execute(tx)).rows;
+    return taskStreamPage.parse({ items: rows.slice(0, query.limit).map(toStreamEvent), has_more: rows.length > query.limit });
+  }
+
+  // ---- Level raises ---------------------------------------------------------------------------------------
+
+  async requestRaise(tx: DbTransaction, session: DbSession, task: TaskRow, event: { to_level: ActionLevel; reason: string }) {
+    const from = ceilingOf(task);
+    const deny = { outcome: 'denied' as const };
+    const entry = entryKindOf(task);
+    if (task.status !== 'running' || task.handoff.parent_task_id || !raiseEntryKinds.has(entry) || !task.claimed_by_bridge) {
+      return deny;
+    }
+    if (actionLevelRank[event.to_level] > actionLevelRank[dmMaxRaise] || actionLevelRank[event.to_level] <= actionLevelRank[from]) return deny;
+    const found = await this.o.access.confirmedLevelOf(tx, session, task.agent_id);
+    if (!found || !useAllows(found.level, event.to_level)) return deny;
+    const open = (await sql<{ to_level: ActionLevel }>`select to_level from level_raises where tenant_id = ${session.tenantId}
+      and task_id = ${task.id} and status = 'pending'`.execute(tx)).rows.at(0);
+    if (open) return open.to_level === event.to_level ? { outcome: 'pending' as const } : deny;
+    const id = 'lvr_' + randomUUID();
+    await sql`insert into level_raises (id, tenant_id, task_id, agent_id, origin_user_id, from_level, to_level, abilities,
+        reason, requested_by_bridge)
+      values (${id}, ${session.tenantId}, ${task.id}, ${task.agent_id}, ${session.userId}, ${from}, ${event.to_level},
+        ${JSON.stringify(levelRaiseAbilities[event.to_level] ?? [])}::jsonb, ${cutText(event.reason, 1000)}, ${task.claimed_by_bridge})`
+      .execute(tx);
+    await this.audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId, action: 'level_raise.requested', objectId: id,
+      metadata: { task_id: task.id, from_level: from, to_level: event.to_level },
+    });
+    await this.o.staffSay(tx, session, 'staff', '這件工作想把動作上限從 ' + from + ' 放寬到 ' + event.to_level
+      + '，請在卡片上決定。', { task_id: task.id, request_id: task.request_id, ...this.o.dmOf(task) });
+    await this.o.notice(tx, session, 'level_raise.requested', id);
+    return { outcome: 'pending' as const };
+  }
+
+  async decideRaise(tx: DbTransaction, session: DbSession, id: string, decision: 'approve' | 'reject',
+    via: 'button' | 'reaction' = 'button', proof?: string) {
+    const taskId = (await sql<{ task_id: string }>`select task_id from level_raises where tenant_id = ${session.tenantId}
+      and id = ${id} and origin_user_id = ${session.userId}`.execute(tx)).rows.at(0)?.task_id;
+    if (!taskId) throw new ApiError('NOT_FOUND');
+    const task = await readTaskRow(tx, session, taskId, true);
+    const card = (await sql<LevelRaiseRow>`select * from level_raises where tenant_id = ${session.tenantId} and id = ${id}
+      and origin_user_id = ${session.userId} for update`.execute(tx)).rows.at(0);
+    if (!card) throw new ApiError('NOT_FOUND');
+    if (card.status !== 'pending') throw new ApiError('CONFLICT');
+    if (decision === 'approve') {
+      await requireDesktopProof(tx, session, { kind: 'approval', id, answer: 'approve', issuedAt: card.created_at }, proof);
+    }
+    let status: 'approved' | 'rejected' = decision === 'approve' ? 'approved' : 'rejected';
+    let conflict = false;
+    if (status === 'approved') {
+      const found = task ? await this.o.access.confirmedLevelOf(tx, session, task.agent_id) : null;
+      const usable = Boolean(found && useAllows(found.level, card.to_level));
+      const sameRun = task?.status === 'running' && task.claimed_by_bridge !== null && task.claimed_by_bridge === card.requested_by_bridge;
+      const higher = task ? actionLevelRank[card.to_level] > actionLevelRank[ceilingOf(task)] : false;
+      if (!usable || !sameRun || !higher) {
+        status = 'rejected';
+        conflict = true;
+      }
+    }
+    await sql`update level_raises set status = ${status}, decided_at = now() where tenant_id = ${session.tenantId}
+      and id = ${id}`.execute(tx);
+    if (status === 'approved' && task) {
+      await sql`update agent_tasks set action_ceiling = ${card.to_level}, updated_at = now()
+        where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
+      await this.o.notice(tx, session, 'task.updated', task.id);
+    }
+    await this.audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId, action: 'level_raise.decided', objectId: id,
+      metadata: { task_id: card.task_id, from_level: card.from_level, to_level: card.to_level, status, via },
+    });
+    await this.o.notice(tx, session, 'level_raise.decided', id);
+    const decided = await readLevelRaise(tx, session, id);
+    if (!decided) throw new Error('Decided level raise is not readable');
+    return { card: decided, conflict };
+  }
+
+  async raises(tx: DbTransaction, session: DbSession, status?: LevelRaise['status']) {
+    // Cards of tasks that ended without a status change through setStatus (none expected) are not shown as pending.
+    const rows = (await sql<LevelRaiseRow>`select r.* from level_raises r where r.tenant_id = ${session.tenantId}
+      and r.origin_user_id = ${session.userId} ${status ? sql`and r.status = ${status}` : sql``}
+      order by r.created_at desc limit 100`.execute(tx)).rows;
+    return levelRaiseList.parse({ items: rows.map(toLevelRaise) });
+  }
+
+  /** Heartbeat: decided cards of tasks this Bridge is running, once each. */
+  async deliverRaises(tx: DbTransaction, session: DbSession, bridgeId: string) {
+    return (await sql<{ task_id: string; status: 'approved' | 'rejected'; action_ceiling: ActionLevel }>`update level_raises r
+        set delivered_at = now()
+      from agent_tasks t, handoffs h
+      where r.tenant_id = ${session.tenantId} and t.tenant_id = r.tenant_id and t.id = r.task_id
+        and h.tenant_id = t.tenant_id and h.id = t.handoff_id and t.claimed_by_bridge = ${bridgeId}
+        and t.status = 'running' and r.requested_by_bridge = ${bridgeId}
+        and r.status in ('approved', 'rejected') and r.delivered_at is null
+      returning r.task_id, r.status, coalesce(t.action_ceiling, h.body->>'action_level') as action_ceiling`.execute(tx)).rows
+      .map((row) => ({ task_id: row.task_id, decision: row.status === 'approved' ? 'approve' as const : 'reject' as const,
+        action_ceiling: row.action_ceiling }));
+  }
+
+  // ---- 補充指示 -------------------------------------------------------------------------------------------
+
+  /**
+   * POST dmApiPaths.instructions. live: the running engine takes it (Claude streaming input), or the next claim
+   * includes it. restart: the run is on Codex, which cannot take input mid-run: the task goes back to the queue
+   * and runs again with every instruction so far.
+   */
+  async instruct(tx: DbTransaction, session: DbSession, taskId: string, body: string) {
+    const task = await readTaskRow(tx, session, taskId, true);
+    if (task?.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
+    if (isFinal(task.status)) throw new ApiError('CONFLICT');
+    const restart = task.status === 'running' && task.runtime === 'bridge' && task.engine === 'codex';
+    const delivery = restart ? 'restart' as const : 'live' as const;
+    if (restart) {
+      await this.o.lockWaitChannel(tx, session, task);
+      await this.o.lockDependents(tx, session, [task.id]);
+    }
+    const id = 'ins_' + randomUUID();
+    await sql`insert into task_instructions (id, tenant_id, task_id, origin_user_id, body, delivery)
+      values (${id}, ${session.tenantId}, ${task.id}, ${session.userId}, ${body}, ${delivery})`.execute(tx);
+    await this.audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId, action: 'task.instruction_added', objectId: id,
+      metadata: { task_id: task.id, delivery },
+    });
+    const dmAgent = task.handoff.entry?.kind === 'agent_dm' ? task.handoff.entry.agent_id : undefined;
+    const refs = { task_id: task.id, request_id: task.request_id, ...(dmAgent && { agent_id: dmAgent }) };
+    await this.o.staffSay(tx, session, 'user', '補充指示：' + body, refs);
+    if (restart) {
+      const hold = task.claimed_by_bridge;
+      await this.o.setStatus(tx, session, task, await this.o.resumeStatus(tx, session), { claimed_by_bridge: null });
+      await sql`update agent_tasks set restart_hold = ${hold}, restart_hold_at = now()
+        where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
+      await this.o.staffSay(tx, session, 'staff', 'Codex 不能在執行中接收補充指示：已停止這次執行，帶著新的指示重新開始。', refs);
+    }
+    const updated = await readTaskRow(tx, session, task.id);
+    if (!updated) throw new Error('Instructed task is not readable');
+    const [view] = await maskTasks(tx, session, this.o.access, [toTask(updated)]);
+    return instructionResult.parse({ id, delivery, task: view });
+  }
+
+  /** Heartbeat: instructions for tasks this Bridge is running, once each. */
+  async deliverInstructions(tx: DbTransaction, session: DbSession, bridgeId: string) {
+    return (await sql<{ task_id: string; id: string; body: string }>`update task_instructions i set delivered_at = now()
+      from agent_tasks t where i.tenant_id = ${session.tenantId} and t.tenant_id = i.tenant_id and t.id = i.task_id
+        and t.claimed_by_bridge = ${bridgeId} and t.status in ('running', 'awaiting_approval') and i.delivered_at is null
+      returning i.task_id, i.id, i.body`.execute(tx)).rows;
+  }
+}
+
+// ---- Session routes -------------------------------------------------------------------------------------------
+
+const legacyDmSend = staffRequest.extend({ action_level: actionLevel.default('A0') });
+
+function readDmSend(value: unknown): DmSendInput {
+  const parsed = dmSend.safeParse(value);
+  if (parsed.success) return parsed.data;
+  const legacy = legacyDmSend.safeParse(value);
+  if (!legacy.success) throw new ApiError('BAD_REQUEST');
+  const { body, action_level: action, data_level: data, context } = legacy.data;
+  return dmSend.parse({ body, advanced: { action_level: action, data_level: data, context } });
+}
+
+export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, withDenialAudit, retentionDays }: {
+  dm: AgentDm; orchestrator: Orchestrator; limiter: RateLimiter; readLimiter: RateLimiter;
+  withDenialAudit: WithDenialAudit; retentionDays: number;
+}) {
+  const routes = new Hono<{ Variables: { session: DbSession } }>();
+  const takeSlot = (session: DbSession) => {
+    if (!limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
+  };
+  const agentParam = (value: string | undefined) => {
+    const id = AgentId.safeParse(value);
+    if (!id.success) throw new ApiError('NOT_FOUND');
+    return id.data;
+  };
+  const strip = (path: string) => path.slice('/api'.length);
+  const need = (value: string | undefined) => {
+    if (!value) throw new ApiError('NOT_FOUND');
+    return value;
+  };
+
+  routes.get(strip(dmApiPaths.limits(':agentId')), async (c) => {
+    const session = c.get('session');
+    const agentId = agentParam(c.req.param('agentId'));
+    return c.json(await o.run(session, (tx) => dm.limits(tx, session, agentId)));
+  });
+
+  routes.get(strip(dmApiPaths.pastAgents), async (c) => {
+    const session = c.get('session');
+    return c.json(await o.run(session, (tx) => dm.pastAgents(tx, session)));
+  });
+
+  routes.get(strip(dmApiPaths.messages(':agentId')), async (c) => {
+    const session = c.get('session');
+    const agentId = agentParam(c.req.param('agentId'));
+    const query = staffMessageListQuery.safeParse(c.req.query());
+    if (!query.success) throw new ApiError('BAD_REQUEST');
+    return c.json(await o.run(session, (tx) => dm.thread(tx, session, agentId, query.data)));
+  });
+
+  routes.post(strip(dmApiPaths.messages(':agentId')), async (c) => {
+    const session = c.get('session');
+    takeSlot(session);
+    const agentId = agentParam(c.req.param('agentId'));
+    const input = readDmSend(await readBody(c.req.raw));
+    const { message, task, view } = await o.run(session, async (tx) => {
+      const sent = await dm.send(tx, session, agentId, input);
+      const [masked] = await maskTasks(tx, session, o.access, [toTask(sent.task)]);
+      return { ...sent, view: masked };
+    });
+    if (task.runtime === 'cloud' && task.status === 'queued') o.cloud.start(session, task.id);
+    if (input.conversation === 'new') {
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        const failed = await o.run(session, async (tx) => { await dm.endGrants(tx, session, agentId); })
+          .then(() => null, (error: unknown) => error instanceof Error ? error.message : String(error));
+        if (failed === null) break;
+        console.warn(`[dm] could not end the grants of the conversation before (try ${String(attempt)} of 2): ${failed}`);
+      }
+    }
+    return c.json({ ...dmSendResult.parse({ message, task: view }), tasks: [view] }, 201);
+  });
+
+  routes.post(strip(dmApiPaths.attachments(':agentId')), async (c) => {
+    const session = c.get('session');
+    takeSlot(session);
+    const agentId = agentParam(c.req.param('agentId'));
+    const length = Number(c.req.header('content-length') ?? 'NaN');
+    if (!Number.isFinite(length)) throw new ApiError('BAD_REQUEST');
+    if (length > attachmentUploadMaxBytes) throw new ApiError('PAYLOAD_TOO_LARGE');
+    if (c.req.header('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'multipart/form-data') throw new ApiError('BAD_REQUEST');
+    let form: FormData;
+    try {
+      form = await c.req.raw.formData();
+    } catch {
+      throw new ApiError('BAD_REQUEST');
+    }
+    const file = form.get('file');
+    const level = dataLevelSchema.safeParse(form.get('data_level') ?? 'internal');
+    if (!(file instanceof File) || !level.success || !attachmentName.safeParse(file.name).success) throw new ApiError('BAD_REQUEST');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const record = await o.run(session, (tx) => dm.upload(tx, session, agentId, { name: file.name, type: file.type, bytes }, level.data));
+    return c.json(record, 201);
+  });
+
+  routes.get(strip(dmApiPaths.attachmentRetention), (c) =>
+    c.json(attachmentRetention.parse({ sent_days: retentionDays, unsent_hours: attachmentUnsentHours })));
+
+  routes.get(strip(dmApiPaths.attachment(':id')), async (c) => {
+    const session = c.get('session');
+    if (!readLimiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
+    const id = AttachmentId.safeParse(c.req.param('id'));
+    if (!id.success) throw new ApiError('NOT_FOUND');
+    const file = await withDenialAudit(session, { kind: 'attachment', id: id.data },
+      () => o.run(session, (tx) => dm.download(tx, session, id.data)));
+    return c.body(file.bytes, 200, file.headers);
+  });
+
+  routes.delete(strip(dmApiPaths.attachment(':id')), async (c) => {
+    const session = c.get('session');
+    const id = need(c.req.param('id'));
+    await o.run(session, (tx) => dm.remove(tx, session, id));
+    return c.body(null, 204);
+  });
+
+  routes.post(strip(dmApiPaths.instructions(':id')), async (c) => {
+    const session = c.get('session');
+    takeSlot(session);
+    const id = need(c.req.param('id'));
+    const input = taskInstruction.safeParse(await readBody(c.req.raw));
+    if (!input.success) throw new ApiError('BAD_REQUEST');
+    return c.json(await o.run(session, (tx) => dm.instruct(tx, session, id, input.data.body)), 202);
+  });
+
+  routes.get(strip(dmApiPaths.events(':id')), async (c) => {
+    const session = c.get('session');
+    const id = need(c.req.param('id'));
+    const query = taskStreamQuery.safeParse(c.req.query());
+    if (!query.success) throw new ApiError('BAD_REQUEST');
+    return c.json(await o.run(session, (tx) => dm.streamPage(tx, session, id, query.data)));
+  });
+
+  routes.get(dmApiPaths.levelRaises.slice('/api'.length), async (c) => {
+    const session = c.get('session');
+    const status = c.req.query('status');
+    if (status !== undefined && !['pending', 'approved', 'rejected', 'expired'].includes(status)) throw new ApiError('BAD_REQUEST');
+    return c.json(await o.run(session, (tx) => dm.raises(tx, session, status as LevelRaise['status'] | undefined)));
+  });
+
+  routes.post(strip(dmApiPaths.decideLevelRaise(':id')), async (c) => {
+    const session = c.get('session');
+    takeSlot(session);
+    const id = need(c.req.param('id'));
+    const input = levelRaiseDecision.safeParse(await readBody(c.req.raw));
+    if (!input.success) throw new ApiError('BAD_REQUEST');
+    const { card, conflict } = await o.run(session, (tx) => dm.decideRaise(tx, session, id, input.data.decision, input.data.via,
+      input.data.desktop_proof));
+    if (conflict) throw new ApiError('CONFLICT', '工作已結束、換了執行的 Bridge，或你已不能交辦這個 Agent：放寬未生效。');
+    return c.json(card);
+  });
+
+  return routes;
+}

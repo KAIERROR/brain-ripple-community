@@ -1,0 +1,144 @@
+import type { AppWritable } from '../app-writable-check.ts';
+
+const notifyParty = (table: string) => 'through plain helper br_notify_party it reads ' + table + ' only for ' +
+  'origin_user_id and task_id (the asker is the party); the status it names is dispatch_cards.status, not this column';
+const approvalOwn = 'policy approval_update: USING and WITH CHECK tenant_id = br_tenant() AND origin_user_id = br_user(), ' +
+  'so only the person whose task asked decides their own approval; column grants (008, 013, 034, 134) are status, ' +
+  'decided_by, decided_at, delivered_at, consumed_at, note, scope, desktop_proof; CHECK limits status';
+const makesGrant = 'br_make_computer_use_grant makes the caller\'s own Computer Use grant from a card that is theirs, approved by them, ';
+const usesGrant = 'br_use_computer_use_grant lets a step of the caller\'s own task through ';
+const cardOwn = 'policy decision_card_own: USING and WITH CHECK tenant_id = br_tenant() AND origin_user_id = br_user(); ' +
+  'column grant (034) is status, answer, outcome, answered_at, delivered_at; CHECK limits status';
+const bridgeOwn = 'policy bridge_own: USING and WITH CHECK tenant_id = br_tenant() AND owner_id = br_user(), so only the ' +
+  'owner of a bridge changes it; column grants (008, 134) are accounts, last_seen_at, revoked_at, ' +
+  'desktop_key_mismatch, computer_use_enabled (desktop_key has none: it is set at pairing only)';
+const stopsOnly = (fn: string, what: string, returned = '') => `${fn} picks ${what} of finished tasks the caller ` +
+  'may stop (their own, an agent they own, or the whole company as admin) and sets them to stopped; a row whose ' +
+  `status is outside that list is left alone${returned}`;
+
+export default [
+  {
+    table: 'approvals', columns: ['decided_at'],
+    readBy: {
+      br_stop_approvals: 'only writes decided_at = now() when it stops an approval; never reads it',
+      br_takeover_begin: 'same as br_stop_approvals, through the shared body br_stop_approval_rows (106)',
+    },
+    why: approvalOwn,
+  },
+  {
+    table: 'approvals', columns: ['decided_by'],
+    readBy: {
+      br_make_computer_use_grant: makesGrant + 'so decided_by = br_user()',
+      br_stop_approvals: 'only writes decided_by = br_user() when it stops an approval; never reads it',
+      br_takeover_begin: 'same as br_stop_approvals, through br_stop_approval_rows: decided_by is the colleague who ' +
+        'took the task over',
+    },
+    why: approvalOwn,
+  },
+  {
+    table: 'approvals', columns: ['status'],
+    readBy: {
+      br_make_computer_use_grant: makesGrant + 'WHERE status = approved; a CHECK (134) keeps a computer_use card from being approved ' +
+        'without a proof, and the API checks that proof in the same transaction',
+      br_stop_approvals: stopsOnly('br_stop_approvals', 'approvals WHERE status IN (pending, kept)',
+        '; the old status (pending or kept) is returned as from_status'),
+      br_takeover_begin: 'judges approval_wait from the asker\'s card: a pending card older than the threshold, or an ' +
+        'expired one on a task cancelled by timeout; then stops pending and kept cards through br_stop_approval_rows. ' +
+        'Only the asker sets her own card\'s status, so at most she makes her own task look stuck',
+      br_notify: notifyParty('approvals'),
+    },
+    why: approvalOwn,
+  },
+  {
+    table: 'bridges', columns: ['last_seen_at'],
+    readBy: {
+      br_kb_bridge_online: 'tells whether p_user has a bridge seen within p_online_secs in this company',
+      br_sweep_bridge_tasks: 'treats bridges seen within p_online_secs as online and moves the other tasks back; ' +
+        'a later last_seen_at only keeps the owner\'s own tasks waiting on their own bridge',
+      br_takeover_begin: 'a task waiting for its asker\'s Bridge is taken over only when none of her bridges was seen ' +
+        'in the last 10 seconds; only the owner sets it, so at most she makes her own task look stuck',
+    },
+    why: bridgeOwn + '; the API writes now() on heartbeat (orchestration-routes.ts:561, :662), and the value only ' +
+      'affects the owner\'s own tasks',
+  },
+  {
+    table: 'bridges', columns: ['revoked_at'],
+    readBy: {
+      br_bridge_by_token: 'finds a bridge by token hash only WHERE revoked_at IS NULL',
+      br_bridge_left_member: 'tells a revoked bridge of someone who left (revoked_at IS NOT NULL and no "member" row)',
+      br_kb_bridge_online: 'counts only bridges WHERE revoked_at IS NULL',
+      br_make_computer_use_grant: makesGrant + 'only on their own bridge WHERE revoked_at IS NULL',
+      br_remove_member_rows: 'revokes the leaving person\'s bridges (SET revoked_at = now() WHERE revoked_at IS NULL)',
+      br_sweep_bridge_tasks: 'counts only bridges WHERE revoked_at IS NULL as online',
+      br_takeover_begin: 'counts only the asker\'s bridges WHERE revoked_at IS NULL as online',
+      br_use_computer_use_grant: usesGrant + 'only on their own bridge WHERE revoked_at IS NULL',
+    },
+    why: bridgeOwn + '; the API only writes coalesce(revoked_at, now()) (orchestration-routes.ts:448). Open point for ' +
+      'security: nothing in the database stops the owner setting it back to NULL; a trigger that only ' +
+      'allows NULL to a time would make revoking final',
+  },
+  {
+    table: 'decision_cards', columns: ['status'],
+    readBy: {
+      br_stop_decision_cards: stopsOnly('br_stop_decision_cards', 'cards WHERE status = pending'),
+      br_takeover_begin: 'stops pending cards of the tasks it just stopped, through the shared body ' +
+        'br_stop_decision_card_rows (106); a card the asker moved off pending is left alone',
+      br_notify: notifyParty('decision_cards'),
+    },
+    why: cardOwn,
+  },
+  {
+    table: 'decision_cards', columns: ['outcome'],
+    readBy: { br_takeover_begin: 'outcome is only the name of its own result column (taken_over, not_found, ' +
+      'not_allowed); never reads decision_cards.outcome' },
+    why: cardOwn,
+  },
+  {
+    table: 'bridges', columns: ['computer_use_enabled'],
+    readBy: {
+      br_make_computer_use_grant: makesGrant + 'only while that bridge says the switch is on',
+      br_use_computer_use_grant: usesGrant + 'only while that bridge says the switch is on',
+    },
+    why: bridgeOwn + '; what the owner\'s own bridge reports: it can only let the owner\'s own tasks go on on that Mac',
+  },
+  {
+    table: 'bridges', columns: ['desktop_key_mismatch'],
+    readBy: {
+      br_make_computer_use_grant: makesGrant + 'only while that bridge says its key matches',
+      br_use_computer_use_grant: usesGrant + 'only while that bridge says its key matches',
+    },
+    why: bridgeOwn + '; what the owner\'s own bridge reports: it can only let the owner\'s own tasks go on on that Mac',
+  },
+  {
+    table: 'approvals', columns: ['desktop_proof'],
+    readBy: { br_make_computer_use_grant: makesGrant + 'only when the card has a proof (desktop_proof IS NOT NULL)' },
+    why: approvalOwn + '; a CHECK (134) limits the proof\'s format; the API writes it only after checking the proof',
+  },
+  {
+    table: 'approvals', columns: ['scope'],
+    readBy: { br_make_computer_use_grant: makesGrant + 'only with scope conversation_app' },
+    why: approvalOwn + '; a CHECK (134) limits scope; the API writes it only with a checked proof',
+  },
+  {
+    table: 'approvals', columns: ['consumed_at', 'delivered_at', 'note'], readBy: {},
+    why: approvalOwn + '; no definer mentions these columns (cross-check above)',
+  },
+  {
+    table: 'bridges', columns: ['accounts'], readBy: {},
+    why: bridgeOwn + '; no definer mentions this column (cross-check above); the bridge\'s account summary',
+  },
+  {
+    table: 'bridges', columns: ['device_capabilities'], readBy: {},
+    why: bridgeOwn + '; column grant (144); no definer mentions this column (cross-check above); the tools the ' +
+      'bridge reports on heartbeat (orchestration-routes.ts:566), CHECK limits it to the three known names',
+  },
+  {
+    table: 'decision_cards', columns: ['answer', 'answered_at', 'delivered_at'], readBy: {},
+    why: cardOwn + '; no definer mentions these columns (cross-check above)',
+  },
+  {
+    table: 'task_instructions', columns: ['delivered_at'], readBy: {},
+    why: 'policy task_instruction_own: USING and WITH CHECK tenant_id = br_tenant() AND origin_user_id = br_user(); ' +
+      'column grant (033) is delivered_at only; no definer mentions it (cross-check above)',
+  },
+] satisfies AppWritable[];

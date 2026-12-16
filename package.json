@@ -1,0 +1,47 @@
+{
+  "name": "brain-ripple",
+  "version": "0.1.0",
+  "description": "Brain Ripple",
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @brain-ripple/web dev",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "lint": "eslint .",
+    "typecheck": "pnpm -r --parallel typecheck",
+    "test": "vitest run",
+    "check:rust": "pnpm --filter @brain-ripple/desktop check:rust",
+    "dev:up": "node scripts/dev.mjs up",
+    "dev:down": "node scripts/dev.mjs down",
+    "dev:reset": "node scripts/dev.mjs reset",
+    "dev:demo": "node scripts/dev.mjs demo",
+    "dev:demo:reset": "node scripts/dev.mjs demo:reset",
+    "bridge:mock": "pnpm --filter @brain-ripple/bridge-mock start --pair-fixture",
+    "license:scan": "node scripts/license-scan.mjs",
+    "authz:model-test": "node scripts/fga-model-test.mjs",
+    "db:migrate": "pnpm --filter @brain-ripple/api db:migrate",
+    "db:seed": "pnpm --filter @brain-ripple/api db:seed",
+    "authz:d1-migrate": "pnpm --filter @brain-ripple/api authz:d1-migrate",
+    "workspace:set-admin": "pnpm --filter @brain-ripple/api workspace:set-admin",
+    "workspace:first-invite": "pnpm --filter @brain-ripple/api workspace:first-invite",
+    "audit:verify": "pnpm --filter @brain-ripple/api audit:verify",
+    "audit:digest": "pnpm --filter @brain-ripple/api audit:digest",
+    "tenant:external-services": "pnpm --filter @brain-ripple/api tenant:external-services",
+    "dev:bridge": "pnpm --filter @brain-ripple/bridge start"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.5",
+    "eslint": "10.14.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.14.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.2",
+    "vitest": "5.1.0"
+  },
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "SEE LICENSE IN LICENSE",
+  "private": true
+}

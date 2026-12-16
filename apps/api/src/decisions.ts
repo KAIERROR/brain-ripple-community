@@ -1,0 +1,290 @@
+import { randomUUID } from 'node:crypto';
+import { Hono } from 'hono';
+import { sql } from 'kysely';
+import {
+  agentApiPaths, decisionCardAnswer, decisionCardList, decisionCardRecord, decisionCardRequest, decisionCardStatus,
+} from '@brain-ripple/contracts/a2a';
+import type { DecisionCard } from '@brain-ripple/contracts/a2a';
+import { decisionApiPaths, decisionDetail, decisionListQuery, decisionViewPage } from '@brain-ripple/contracts/decisions';
+import type { DecisionView } from '@brain-ripple/contracts/decisions';
+import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
+import type { z } from 'zod';
+import type { Audit } from './audit-port.ts';
+import { requireDesktopProof } from './computer-use.ts';
+import type { DbSession, DbTransaction } from './db.ts';
+import { ApiError, readBody } from './http.ts';
+import { asData, readTaskRow } from './orchestration.ts';
+import type { Orchestrator, TaskRow } from './orchestration.ts';
+import type { RateLimiter } from './rate-limit.ts';
+
+const iso = (value: Date | string) => new Date(value).toISOString();
+
+type Outcome = 'answered' | 'timeout_recommended' | 'timeout_cancel';
+interface CardRow {
+  id: string; task_id: string; agent_id: string; origin_user_id: string; question: string;
+  options: DecisionCard['options']; recommended: DecisionCard['recommended']; risk: string;
+  on_timeout: DecisionCard['on_timeout']; status: DecisionCard['status']; answer: DecisionCard['answer'];
+  outcome: Outcome | null; answered_at: Date | null; due_at: Date; created_at: Date; requested_by_bridge: string | null;
+}
+const toCard = (row: CardRow): DecisionCard => decisionCardRecord.parse({
+  id: row.id, task_id: row.task_id, agent_id: row.agent_id, origin_user_id: row.origin_user_id, question: row.question,
+  options: row.options, recommended: row.recommended, risk: row.risk, on_timeout: row.on_timeout, status: row.status,
+  answer: row.answer, answered_at: row.answered_at ? iso(row.answered_at) : null, due_at: iso(row.due_at),
+  created_at: iso(row.created_at),
+});
+
+/** Read back under the reader's RLS: only the original asker gets a card (realtime uses this too). */
+export async function readDecisionCard(tx: DbTransaction, session: DbSession, id: string) {
+  const row = (await sql<CardRow>`select * from decision_cards where tenant_id = ${session.tenantId} and id = ${id}`
+    .execute(tx)).rows.at(0);
+  return row ? toCard(row) : null;
+}
+
+/** The option the card ended with (answer or the recommended one), as words for the agent. */
+const chosenWords = (row: CardRow) => {
+  const optionId = row.outcome === 'answered' ? row.answer?.option_id : row.recommended?.option_id;
+  const option = row.options.find((entry) => entry.id === optionId);
+  const label = option ? option.label + '（' + option.id + '）' : optionId ?? '';
+  if (row.outcome === 'timeout_recommended') return '決定卡「' + row.question + '」逾時，照建議選項：' + label + '。';
+  return '提問人在決定卡「' + row.question + '」選了：' + label + '。' + (row.answer?.note ? '附註：' + row.answer.note : '');
+};
+
+export class DecisionCards {
+  private readonly o: Orchestrator;
+  private readonly audit: Audit;
+
+  constructor(orchestrator: Orchestrator, audit: Audit) {
+    this.o = orchestrator;
+    this.audit = audit;
+  }
+
+  /** bridge.ts decision_request from the Bridge running the task. 'pending' creates the card; 'denied' otherwise. */
+  async request(tx: DbTransaction, session: DbSession, task: TaskRow, event: Extract<BridgeEvent, { type: 'decision_request' }>) {
+    const deny = { outcome: 'denied' as const };
+    if (!task.claimed_by_bridge || task.origin_user_id !== session.userId) return deny;
+    const parsed = decisionCardRequest.safeParse({
+      question: event.question, options: event.options, recommended: event.recommended, risk: event.risk,
+      due_in_minutes: event.due_in_minutes, on_timeout: event.on_timeout,
+    });
+    if (!parsed.success) return deny;
+    const card = parsed.data;
+    // One open card per task. The same question again from the same Bridge (a retried events call) is the same card.
+    const open = (await sql<{ question: string; requested_by_bridge: string | null }>`select question, requested_by_bridge
+      from decision_cards where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'pending'`.execute(tx)).rows.at(0);
+    if (open) {
+      return open.question === card.question && open.requested_by_bridge === task.claimed_by_bridge && task.status === 'awaiting_decision'
+        ? { outcome: 'pending' as const } : deny;
+    }
+    if (task.status !== 'running') return deny;
+    const id = 'dcc_' + randomUUID();
+    await sql`insert into decision_cards (id, tenant_id, task_id, agent_id, origin_user_id, question, options, recommended,
+        risk, on_timeout, due_at, requested_by_bridge)
+      values (${id}, ${session.tenantId}, ${task.id}, ${task.agent_id}, ${session.userId}, ${card.question},
+        ${JSON.stringify(card.options)}::jsonb, ${card.recommended ? JSON.stringify(card.recommended) : null}::jsonb,
+        ${card.risk}, ${card.on_timeout}, now() + make_interval(mins => ${card.due_in_minutes}), ${task.claimed_by_bridge})`
+      .execute(tx);
+    await this.audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId, action: 'decision_card.requested', objectId: id,
+      metadata: { task_id: task.id, options: card.options.length, on_timeout: card.on_timeout, due_in_minutes: card.due_in_minutes },
+    });
+    await this.o.setStatus(tx, session, task, 'awaiting_decision');
+    const dmAgent = task.handoff.entry?.kind === 'agent_dm' ? task.handoff.entry.agent_id : undefined;
+    await this.o.staffSay(tx, session, 'staff', '這件工作需要你做個決定：' + card.question + '\n請在決定卡上選擇。',
+      { task_id: task.id, request_id: task.request_id, ...(dmAgent && { agent_id: dmAgent }) });
+    await this.o.notice(tx, session, 'decision_card.requested', id);
+    return { outcome: 'pending' as const };
+  }
+
+  /** The asker picks an option. Anyone else (or an unknown card) → 404; already ended → 409; unknown option → 400. */
+  async answer(tx: DbTransaction, session: DbSession, id: string, input: z.output<typeof decisionCardAnswer>) {
+    const taskId = (await sql<{ task_id: string }>`select task_id from decision_cards where tenant_id = ${session.tenantId}
+      and id = ${id} and origin_user_id = ${session.userId}`.execute(tx)).rows.at(0)?.task_id;
+    if (!taskId) throw new ApiError('NOT_FOUND');
+    const task = await readTaskRow(tx, session, taskId, true);
+    await this.o.lockDependents(tx, session, [taskId]);
+    const row = (await sql<CardRow & { due: boolean }>`select *, due_at <= now() as due from decision_cards
+      where tenant_id = ${session.tenantId} and id = ${id} and origin_user_id = ${session.userId} for update`.execute(tx)).rows.at(0);
+    if (!row) throw new ApiError('NOT_FOUND');
+    // Past due since the route's expiry ran: ended by the next expiry, not answered now.
+    if (row.status !== 'pending' || row.due) throw new ApiError('CONFLICT');
+    if (!row.options.some((option) => option.id === input.option_id)) throw new ApiError('BAD_REQUEST');
+    if (task?.status !== 'awaiting_decision') throw new ApiError('CONFLICT');
+    await requireDesktopProof(tx, session, { kind: 'decision', id, answer: input.option_id, issuedAt: row.created_at }, input.desktop_proof);
+    await sql`update decision_cards set status = 'answered', outcome = 'answered', answered_at = now(),
+        answer = ${JSON.stringify({ option_id: input.option_id, note: input.note })}::jsonb
+      where tenant_id = ${session.tenantId} and id = ${id}`.execute(tx);
+    await this.ended(tx, session, row, 'answered');
+    const dmAgent = task.handoff.entry?.kind === 'agent_dm' ? task.handoff.entry.agent_id : undefined;
+    const label = row.options.find((option) => option.id === input.option_id)?.label ?? input.option_id;
+    await this.o.staffSay(tx, session, 'user', '決定：' + label + (input.note ? '\n' + input.note : ''),
+      { task_id: task.id, request_id: task.request_id, ...(dmAgent && { agent_id: dmAgent }) });
+    await this.resume(tx, session, task);
+    const card = await readDecisionCard(tx, session, id);
+    if (!card) throw new Error('Answered decision card is not readable');
+    return card;
+  }
+
+  /** The task goes on: on the Bridge that still holds it, or back to the queue when it lost its Bridge. */
+  private async resume(tx: DbTransaction, session: DbSession, task: TaskRow) {
+    await this.o.setStatus(tx, session, task, task.runtime === 'bridge' && !task.claimed_by_bridge
+      ? await this.o.resumeStatus(tx, session) : 'running');
+  }
+
+  private async ended(tx: DbTransaction, session: DbSession, row: CardRow, outcome: Outcome | 'stay') {
+    await this.audit.record(tx, {
+      tenantId: session.tenantId, ...(outcome === 'answered'
+        ? { actorId: session.userId, action: 'decision_card.decided' }
+        : { actorId: null, action: 'decision_card.timed_out' }),
+      objectId: row.id, metadata: { task_id: row.task_id, outcome },
+    });
+    await this.o.notice(tx, session, 'decision_card.decided', row.id, row.origin_user_id);
+  }
+
+  /** Applies on_timeout to the asker's cards that are past due_at. */
+  async expire(tx: DbTransaction, session: DbSession) {
+    const candidates = (await sql<{ task_id: string }>`select task_id from decision_cards where tenant_id = ${session.tenantId}
+      and origin_user_id = ${session.userId} and status = 'pending' and due_at <= now()`.execute(tx)).rows;
+    if (candidates.length === 0) return;
+    await this.o.lockDependents(tx, session, await this.o.lockTasks(tx, session, candidates.map((row) => row.task_id), true));
+    const due = (await sql<CardRow>`select * from decision_cards where tenant_id = ${session.tenantId}
+      and origin_user_id = ${session.userId} and status = 'pending' and due_at <= now()
+      order by task_id, id for update`.execute(tx)).rows;
+    for (const row of due) {
+      const task = await readTaskRow(tx, session, row.task_id, true);
+      const rule = row.on_timeout === 'recommended' && !row.recommended ? 'stay' : row.on_timeout;
+      const outcome = rule === 'stay' ? null : rule === 'recommended' ? 'timeout_recommended' : 'timeout_cancel';
+      await sql`update decision_cards set status = 'expired', outcome = ${outcome}, answered_at = now()
+        where tenant_id = ${session.tenantId} and id = ${row.id}`.execute(tx);
+      await this.ended(tx, session, row, outcome ?? 'stay');
+      if (task?.status !== 'awaiting_decision') continue;
+      if (outcome === 'timeout_recommended') await this.resume(tx, session, task);
+      else if (outcome === 'timeout_cancel') {
+        const below = await this.o.openDescendants(tx, session, task.id);
+        await this.o.stopTasks(tx, session, [task, ...below], 'cancelled', '決定卡逾時，工作已取消。');
+      }
+      // stay: the task keeps waiting; the asker can still cancel it.
+    }
+  }
+
+  async list(tx: DbTransaction, session: DbSession, status?: DecisionCard['status']) {
+    await this.expire(tx, session);
+    const rows = (await sql<CardRow>`select * from decision_cards where tenant_id = ${session.tenantId}
+      and origin_user_id = ${session.userId} ${status ? sql`and status = ${status}` : sql``}
+      order by created_at desc, id desc limit 100`.execute(tx)).rows;
+    return decisionCardList.parse({ items: rows.map(toCard) });
+  }
+
+  /** Heartbeat: answers (and timeout results) for tasks this Bridge is running and asked on, once each. */
+  async deliver(tx: DbTransaction, session: DbSession, bridgeId: string) {
+    const rows = (await sql<CardRow>`update decision_cards d set delivered_at = now()
+      from agent_tasks t where d.tenant_id = ${session.tenantId} and t.tenant_id = d.tenant_id and t.id = d.task_id
+        and t.claimed_by_bridge = ${bridgeId} and d.requested_by_bridge = ${bridgeId} and d.outcome is not null
+        and d.delivered_at is null and (t.status = 'running' or d.outcome = 'timeout_cancel')
+      returning d.*`.execute(tx)).rows;
+    return rows.map((row) => ({
+      task_id: row.task_id, card_id: row.id, note: row.answer?.note ?? '', outcome: row.outcome ?? 'answered',
+      option_id: row.outcome === 'answered' ? row.answer?.option_id ?? null
+        : row.outcome === 'timeout_recommended' ? row.recommended?.option_id ?? null : null,
+    }));
+  }
+
+  /** Claim: answers the new run has not been given yet (the Bridge that asked went away). Marked delivered. */
+  async claimNotes(tx: DbTransaction, session: DbSession, taskId: string) {
+    const rows = (await sql<CardRow>`update decision_cards set delivered_at = now() where tenant_id = ${session.tenantId}
+      and task_id = ${taskId} and outcome in ('answered', 'timeout_recommended') and delivered_at is null
+      returning *`.execute(tx)).rows;
+    return rows.sort((a, b) => (a.answered_at?.getTime() ?? 0) - (b.answered_at?.getTime() ?? 0))
+      .map((row) => asData('decision_card', row.id, chosenWords(row)));
+  }
+}
+
+
+interface ViewRow {
+  id: string; tenant_id: string; title: string; context: string; decision: string; decided_by: string;
+  space_id: string | null; superseded_by: string | null; status: DecisionView['status']; created_by: string;
+  created_at: Date; updated_at: Date; decided_at: Date | null; supersedes: string | null;
+}
+const viewColumns = sql`d.id, d.tenant_id, d.title, d.context, d.decision, d.decided_by, d.space_id, d.superseded_by,
+  d.status, d.created_by, d.created_at, d.updated_at, d.decided_at,
+  (select min(o.id) from decisions o where o.tenant_id = d.tenant_id and o.superseded_by = d.id) as supersedes`;
+const toView = (row: ViewRow): DecisionView => ({
+  ...row, created_at: iso(row.created_at), updated_at: iso(row.updated_at),
+  decided_at: row.decided_at ? iso(row.decided_at) : null,
+});
+
+async function decisionViews(tx: DbTransaction, session: DbSession, query: z.output<typeof decisionListQuery>) {
+  const rows = (await sql<ViewRow>`select ${viewColumns} from decisions d where d.tenant_id = ${session.tenantId}
+    ${query.view === 'current' ? sql`and d.status in ('proposed', 'decided')` : sql``}
+    ${query.space_id ? sql`and d.space_id = ${query.space_id}` : sql``}
+    ${query.after ? sql`and d.id > ${query.after}` : sql``}
+    order by d.id limit ${query.limit + 1}`.execute(tx)).rows;
+  const page = rows.slice(0, query.limit);
+  return decisionViewPage.parse({ items: page.map(toView), next_after: rows.length > query.limit ? page.at(-1)?.id ?? null : null });
+}
+
+async function decisionChain(tx: DbTransaction, session: DbSession, id: string) {
+  const self = (await sql<ViewRow>`select ${viewColumns} from decisions d where d.tenant_id = ${session.tenantId}
+    and d.id = ${id}`.execute(tx)).rows.at(0);
+  if (!self) throw new ApiError('NOT_FOUND');
+  // Older decisions this one replaced (each step: the one whose superseded_by is the newer), and newer ones.
+  const older = (await sql<ViewRow>`with recursive chain(id, depth) as (
+      select ${self.supersedes}::text, 1 where ${self.supersedes}::text is not null
+      union all
+      select (select min(o.id) from decisions o where o.tenant_id = ${session.tenantId} and o.superseded_by = chain.id),
+        chain.depth + 1 from chain where chain.id is not null and chain.depth < 50)
+    select ${viewColumns} from chain join decisions d on d.tenant_id = ${session.tenantId} and d.id = chain.id
+    order by chain.depth desc`.execute(tx)).rows;
+  const newer = (await sql<ViewRow>`with recursive chain(id, depth) as (
+      select ${self.superseded_by}::text, 1 where ${self.superseded_by}::text is not null
+      union all
+      select d.superseded_by, chain.depth + 1 from chain join decisions d on d.tenant_id = ${session.tenantId} and d.id = chain.id
+        where d.superseded_by is not null and chain.depth < 50)
+    select ${viewColumns} from chain join decisions d on d.tenant_id = ${session.tenantId} and d.id = chain.id
+    order by chain.depth`.execute(tx)).rows;
+  const link = (row: ViewRow) => ({ hidden: false as const, decision: toView(row) });
+  return decisionDetail.parse({ decision: toView(self), replaced: older.map(link), replaced_by: newer.map(link) });
+}
+
+// ---- Routes ------------------------------------------------------------------------------------------------------
+
+export function decisionRoutes({ cards, orchestrator: o, limiter }: { cards: DecisionCards; orchestrator: Orchestrator; limiter: RateLimiter }) {
+  const routes = new Hono<{ Variables: { session: DbSession } }>();
+  const strip = (path: string) => path.slice('/api'.length);
+  const need = (value: string | undefined) => {
+    if (!value) throw new ApiError('NOT_FOUND');
+    return value;
+  };
+
+  routes.get(strip(agentApiPaths.decisionCards), async (c) => {
+    const session = c.get('session');
+    const status = c.req.query('status');
+    const parsed = status === undefined ? undefined : decisionCardStatus.safeParse(status);
+    if (parsed && !parsed.success) throw new ApiError('BAD_REQUEST');
+    return c.json(await o.run(session, (tx) => cards.list(tx, session, parsed?.data)));
+  });
+
+  routes.post(strip(agentApiPaths.answerDecisionCard(':id')), async (c) => {
+    const session = c.get('session');
+    if (!limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
+    const id = need(c.req.param('id'));
+    const input = decisionCardAnswer.safeParse(await readBody(c.req.raw));
+    if (!input.success) throw new ApiError('BAD_REQUEST');
+    await o.run(session, (tx) => cards.expire(tx, session));
+    return c.json(await o.run(session, (tx) => cards.answer(tx, session, id, input.data)));
+  });
+
+  routes.get(strip(decisionApiPaths.list), async (c) => {
+    const session = c.get('session');
+    const query = decisionListQuery.safeParse(c.req.query());
+    if (!query.success) throw new ApiError('BAD_REQUEST');
+    return c.json(await o.run(session, (tx) => decisionViews(tx, session, query.data)));
+  });
+
+  routes.get(strip(decisionApiPaths.detail(':id')), async (c) => {
+    const session = c.get('session');
+    const id = need(c.req.param('id'));
+    return c.json(await o.run(session, (tx) => decisionChain(tx, session, id)));
+  });
+
+  return routes;
+}

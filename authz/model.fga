@@ -1,0 +1,121 @@
+model
+  schema 1.1
+
+
+type user
+
+type group
+  relations
+    define member: [user]
+
+type tenant
+  relations
+    define core: [user]
+    define inner: [user] or core
+    define outer: [user] or inner
+    define guest: [user] or outer
+    define member: guest
+    define admin: core
+    # Company agents: one tier, kept apart from people so member sync never touches it.
+    define agent_core: [agent]
+    define agent_inner: [agent] or agent_core
+    define agent_outer: [agent] or agent_inner
+    define agent_guest: [agent] or agent_outer
+    define any_core: core or agent_core
+    define any_inner: inner or agent_inner
+    define any_outer: outer or agent_outer
+    define any_guest: guest or agent_guest
+    define create_channel: inner
+    define manage_units: core
+    define manage_team_agents: core
+    define manage_tiers: core
+    define read_secret: any_core
+    define read_confidential: any_inner
+    define read_internal: any_outer
+    define read_public: any_guest
+    define approve_high_risk: inner
+    define invite_core: core
+    define invite_inner: core
+    define invite_outer: inner
+    define invite_guest: inner
+    define manage_knowledge: core
+
+type channel
+  relations
+    define tenant: [tenant]
+    define member: [user]
+    define owner: [user]
+    define join_public: outer from tenant
+    define tenant_people: any_guest from tenant
+
+type agent
+  relations
+    define tenant: [tenant]
+    define team_of: [tenant]
+    define channel_scope: [channel]
+    define owner: [user]
+    # Tier needed to delegate to this agent: one tuple, written in the same OpenFGA Write as tenant#agent_<tier>.
+    define tier_core: [tenant]
+    define tier_inner: [tenant]
+    define tier_outer: [tenant]
+    define tier_guest: [tenant]
+    define guest_ask: [tenant]
+    define extra_assign: [user, group#member, agent]
+    define extra_ask: [user, group#member, agent]
+    define excluded: [user, group#member, agent]
+    # Strictest tier wins: a second, lower tier tuple never opens the agent wider (fail closed).
+    define by_tier: any_core from tier_core or (any_inner from tier_inner but not any_guest from tier_core) or (any_outer from tier_outer but not (any_guest from tier_core or any_guest from tier_inner)) or (any_guest from tier_guest but not (any_guest from tier_core or any_guest from tier_inner or any_guest from tier_outer))
+    define scope_member: member from channel_scope and guest from tenant
+    define in_scope: (any_guest from team_of but not tenant_people from channel_scope) or scope_member
+    define assign: ((by_tier or extra_assign) and in_scope) but not excluded
+    define ask: (assign or (extra_ask and in_scope) or (any_outer from team_of but not tenant_people from channel_scope) or scope_member or (guest from guest_ask but not tenant_people from channel_scope)) but not excluded
+    # A3 approval: tier and scope only, never extra_assign or ownership.
+    define approve: (by_tier and in_scope and approve_high_risk from tenant) but not excluded
+
+# A department or project. Leads and members are people; company agents may be members too (member) but are not user_member.
+type org_unit
+  relations
+    define tenant: [tenant]
+    define lead: [user]
+    define member: [user, agent]
+    define user_member: [user]
+    define has_member: lead or member
+
+type kb_space
+  relations
+    define tenant: [tenant]
+    define tenant_wide: [tenant]
+    define channel: [channel]
+    define owner: [user]
+    define unit: [org_unit]
+    define member: owner or member from channel or guest from tenant_wide or user_member from unit
+
+# One document. Exactly one level_* tuple (the higher of frontmatter and space; missing = confidential).
+# share adds readers outside the space but never past the level; the personal space owner always reads.
+type kb_doc
+  relations
+    define space: [kb_space]
+    define level_public: [tenant]
+    define level_internal: [tenant]
+    define level_confidential: [tenant]
+    define level_secret: [tenant]
+    define shared: [user, group#member, channel#member]
+    define cleared: read_public from level_public or read_internal from level_internal or read_confidential from level_confidential or read_secret from level_secret
+    define read: ((member from space or shared) and cleared) or owner from space
+
+type data_table
+  relations
+    define workspace: [tenant]
+    define company_scope: [tenant]
+    define channel_scope: [channel]
+    define personal_owner: [user]
+    define company_creator: [user]
+    define level_public: [tenant]
+    define level_internal: [tenant]
+    define level_confidential: [tenant]
+    define level_secret: [tenant]
+    define cleared: read_public from level_public or read_internal from level_internal or read_confidential from level_confidential or read_secret from level_secret
+    define in_scope: personal_owner or member from channel_scope or guest from company_scope
+    define read: in_scope and cleared and guest from workspace
+    define editor: personal_owner or member from channel_scope or company_creator or core from company_scope
+    define write: read and editor and outer from workspace

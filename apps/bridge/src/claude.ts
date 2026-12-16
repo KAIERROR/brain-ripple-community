@@ -1,0 +1,907 @@
+import { realpath } from 'node:fs/promises';
+import { isAbsolute, relative, sep } from 'node:path';
+import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseTool, HookCallback, McpServerConfig, Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { actionLevelRank } from '@brain-ripple/contracts/policy';
+import type { ActionLevel } from '@brain-ripple/contracts/policy';
+import { z } from 'zod';
+
+import { driveCite } from '@brain-ripple/contracts/drive';
+import {
+  driveDataAnswer, kbCallGate, kbDataAnswer, kbDataBlock, kbInstructions, kbLimitReached, kbNoHits, kbSearchAnswer, readMore,
+  readSlice,
+} from './kb-qa.ts';
+import type { AgentBrowser } from './agent-browser.ts';
+import { agentBrowserMcpServer, agentBrowserServer, agentBrowserStep, agentBrowserToolPrefix } from './agent-browser-tools.ts';
+import type { ApiKeyStore } from './api-key.ts';
+import { memoryInstructions, saveAnswer, searchAnswer } from './memory-qa.ts';
+import { memoryBodyMax, memorySearchMax } from '@brain-ripple/contracts/memory';
+import { anthropicTeamId, inspectClaude, signedBy, unsignedClaudePrompt, updatePrompt } from './claude-exec.ts';
+import {
+  computerUseLine, computerUseOffered, cuaServerName, cuaStep, cuaToolPrefix, hideAgentBrowserWindows, newCuaState,
+  readComputerUseSettings, recordCuaResult,
+} from './computer-use.ts';
+import type { ComputerUseHost, ComputerUseSettings, CuaContext } from './computer-use.ts';
+import { cuaProxyServer, type CuaTools } from './cua-socket.ts';
+import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
+import type { ClaudeInstall, Version } from './claude-exec.ts';
+import type { FallbackReason } from '@brain-ripple/contracts/bridge';
+import { cutForSending, cutText } from '@brain-ripple/contracts/text';
+import {
+  ActionRejected, agentInstructionsOf, compileTask, EngineFailure, engineEnv, fallbackFailure, timeLimitFailure, webSearchOn,
+} from './engine.ts';
+import type { Account, LocalEngine } from './engine.ts';
+import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, inProtectedMetadata, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableFolders } from './folders.ts';
+import type { FolderLogNote, StoredFolder } from './folders.ts';
+import { companyLimits, sessionInScope } from './local-scope.ts';
+import type { LocalRun } from './local-scope.ts';
+import { isCredentialPath, noSandboxWarning, probeSandbox, sandboxSettings } from './sandbox.ts';
+import type { SandboxProbe } from './sandbox.ts';
+import { cliDetectTimeoutMs, execPath } from './exec.ts';
+
+const capture = execPath;
+export const claudeModelDefault = 'sonnet';
+
+const authShape = z.object({
+  loggedIn: z.boolean(),
+  authMethod: z.string().optional(),
+  subscriptionType: z.string().nullable().optional(),
+});
+
+export function parseClaudeAuth(output: string): Account | null {
+  try {
+    const parsed = authShape.safeParse(JSON.parse(output));
+    if (!parsed.success || !parsed.data.loggedIn || parsed.data.authMethod !== 'claude.ai') return null;
+    const company = ['team', 'enterprise'].includes(parsed.data.subscriptionType ?? '');
+    return { engine: 'claude', account: company ? 'company' : 'personal', models: [claudeModelDefault] };
+  } catch {
+    return null;
+  }
+}
+
+// Tools by action level. A0 answers from the prompt only. A1–A2 may read and write inside the task's
+// temporary folder. A3 adds actions that leave the folder; each call needs an approval card first.
+const fileTools = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
+const externalTools = ['Bash', 'WebFetch'];
+export function claudeTools(level: string, webSearch = false) {
+  if (level === 'A0') return [];
+  const tools = level === 'A3' ? [...fileTools, ...externalTools] : fileTools;
+  return webSearch ? [...tools, 'WebSearch'] : tools;
+}
+
+export const canRaise = (input: Pick<Run, 'task' | 'tools'>) =>
+  Boolean(input.tools.requestLevelRaise) && actionLevelRank[input.task.action_level] < actionLevelRank.A2;
+
+const stepNames: Record<string, string> = {
+  Read: '讀取檔案', Write: '寫入檔案', Edit: '修改檔案', Glob: '尋找檔案', Grep: '搜尋內容', Bash: '執行指令', WebFetch: '讀取網頁', WebSearch: '搜尋網頁（境外）',
+};
+
+type Run = Parameters<LocalEngine['run']>[0] & {
+  executable?: string;
+  apiKeyHelper?: string;
+  sandbox?: SandboxProbe;
+  /** Domains sandboxed commands may reach (owner setting); none by default. */
+  allowedDomains?: readonly string[] | undefined;
+  computerUse?: ComputerUseRun | undefined;
+  denied?: readonly string[] | undefined;
+  local?: (LocalRun & { resume?: string | undefined }) | undefined;
+  toolsUsed?: Set<string> | undefined;
+};
+
+export interface ComputerUseRun extends CuaContext {
+  server: () => McpServerConfig;
+  /** The desktop app's status line (computerUseLine). */
+  report: (line: string) => void;
+  /** the Agent's own browser behind the signed helper, shared by every run; none until the helper is there. */
+  agentBrowser?: AgentBrowser | undefined;
+  /** Shared by every run: one task at a time. */
+  host: ComputerUseHost;
+  /** This Mac's settings now, from the signed file (readComputerUseSettings): read before every call, never cached. */
+  reread: () => Promise<ComputerUseSettings | undefined>;
+}
+
+export const computerUseLeadMs = 100;
+
+export const takenOverText = 'The person used this Mac while this step waited, so it was not done. '
+  + 'Take a new screenshot or snapshot first, then ask again.';
+
+async function decideComputerUse(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
+  const cu = input.computerUse;
+  if (!cu || input.task.local !== true) return { allow: false, reason: 'Computer Use is not available for this task.' };
+  if (!cu.host.acknowledged || !cu.host.desktopKeyMatches) return { allow: false, reason: 'Computer Use is off on this Mac.' };
+  const settings = await cu.reread();
+  if (!computerUseOffered(true, settings) || !settings) return { allow: false, reason: 'Computer Use is off on this Mac.' };
+  cu.settings = settings;
+  const browser = cu.agentBrowser;
+  if (!browser && toolName.startsWith(agentBrowserToolPrefix)) return { allow: false, reason: 'The Agent browser is not available for this task.' };
+  // Asked before every step, also a free one: the pid is known when the browser closes during the step.
+  const agentPids = await browser?.pids();
+  const step = browser && toolName.startsWith(agentBrowserToolPrefix)
+    ? agentBrowserStep(toolName.slice(agentBrowserToolPrefix.length), toolInput, {
+        browser, settings, blockedHosts: cu.blockedHosts, sandboxed: input.sandbox?.available === true,
+      })
+    : await cuaStep(toolName.slice(cuaToolPrefix.length), toolInput, browser ? { ...cu, agentBrowserPids: () => Promise.resolve(agentPids) } : cu);
+  if (step.kind === 'free') return { allow: true, reason: '' };
+  if (step.kind === 'refused') return { allow: false, reason: step.reason };
+  // One task at a time (cua-driver has one cursor; the COMPUTER_USE line is the whole Bridge's).
+  if (cu.host.owner !== null && cu.host.owner !== input.task.task_id) {
+    return { allow: false, reason: 'Another task is using Computer Use on this Mac. Try again after it ends.' };
+  }
+  cu.host.owner = input.task.task_id;
+  if (step.detail.length > approvalDetailMax) {
+    return { allow: false, reason: 'This step is too long to show on an approval card. Use a shorter one.' };
+  }
+  const held = { takenOver: false };
+  const ok = await input.tools.requestAction({
+    type: 'action_request', level: 'A3', action: 'computer_use.' + step.request.act, detail: step.detail,
+    computer_use: step.request, ...(step.allowed_by && { allowed_by: step.allowed_by }),
+  }, () => { held.takenOver = true; });
+  if (!ok) {
+    if (held.takenOver) return { allow: false, reason: takenOverText };
+    onReject();
+    return { allow: false, reason: 'The approver rejected this step.' };
+  }
+  cu.host.inFlight.add(toolUseId ?? 'unknown');
+  cu.report(computerUseLine(true, input.task.agent.name, step.request.app.name));
+  await new Promise(resolve => setTimeout(resolve, computerUseLeadMs));
+  return { allow: true, reason: '' };
+}
+
+/** True when `value` (absolute, relative, through `..` or a symlink) stays inside the task folder. A symlink that
+ *  cannot be resolved (its target does not exist yet) is never inside: writing through it could land anywhere. */
+export async function insideTaskFolder(cwd: string, value: string) {
+  try {
+    const root = await realpath(cwd);
+    const rel = relative(root, await realPathOf(pathFrom(cwd, value)));
+    return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
+  } catch {
+    return false;
+  }
+}
+
+const localWritable = async (local: Run['local']) => local?.folders ? writableFolders(local.folders.list, local.folders.agent) : [];
+const localReadOnly = async (local: Run['local']) => local?.folders ? closedInsideWritable(local.folders.list, local.folders.agent) : [];
+async function usableFolders(folders: NonNullable<LocalRun['folders']>) {
+  const out: string[] = [];
+  for (const folder of folders.list) {
+    if (await folderFor([folder], folder.path, folders.agent)) out.push(folder.path);
+  }
+  return out;
+}
+
+async function foldersNow(folders: NonNullable<LocalRun['folders']>): Promise<readonly StoredFolder[]> {
+  if (!folders.current) return folders.list;
+  try {
+    const started = new Set(folders.list.map(folder => folder.id));
+    return (await folders.current()).filter(folder => started.has(folder.id));
+  } catch {
+    return [];
+  }
+}
+
+const hasParent = (pattern: string) => pattern.split(/[\\/]/).includes('..');
+
+/** Tools that change a file. NotebookEdit is not offered (claudeTools), but would count as one if it were. */
+const writeTools = new Set(['Write', 'Edit', 'NotebookEdit']);
+/** Tools that read everything below their start folder. */
+const searchTools = new Set(['Glob', 'Grep']);
+
+async function fileCallInside(cwd: string, toolName: string, toolInput: unknown, folders?: LocalRun['folders']) {
+  const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
+  const needsPath = ['Read', 'Write', 'Edit'].includes(toolName);
+  const paths = ['file_path', 'path', 'notebook_path'].map(key => fields[key]).filter(value => value !== undefined);
+  if (paths.some(value => typeof value !== 'string')) return false;
+  if (needsPath && typeof fields['file_path'] !== 'string') return false;
+  for (const key of ['pattern', 'glob']) {
+    const pattern = fields[key];
+    if (toolName === 'Grep' && key === 'pattern') continue; // Grep's pattern is a regular expression, not a path.
+    if (pattern === undefined) continue;
+    if (typeof pattern !== 'string' || isAbsolute(pattern) || pattern.startsWith('~') || hasParent(pattern)) return false;
+  }
+  for (const value of paths as string[]) {
+    if (value.startsWith('~')) return false;
+    // The real path, walked as the system walks it (`link/..` included); one that cannot be resolved is refused.
+    let target: string;
+    try {
+      target = await realPathOf(pathFrom(cwd, value));
+    } catch {
+      return false;
+    }
+    const holdsClosed = async () => folders !== undefined && searchTools.has(toolName)
+      && await holdsClosedFolder(await foldersNow(folders), target, folders.agent);
+    if (await insideTaskFolder(cwd, target)) {
+      // K-4: never a credential location.
+      if (await isCredentialPath(target)) return false;
+      if (await holdsClosed()) return false;
+      continue;
+    }
+    if (!folders) return false;
+    const folder = await folderFor(await foldersNow(folders), target, folders.agent);
+    if (!folder) return false;
+    // folder_log (design 1-4, 1-5): every access to an authorized folder is written down first, file names only.
+    // No record, no access; a refusal is recorded when it can be.
+    const file = logFileName(folder, target);
+    const record = async (note: Omit<FolderLogNote, 'folder_id' | 'file'>) => {
+      if (!folders.log) return true;
+      try {
+        await folders.log({ folder_id: folder.id, file, ...note });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const refuse = async (reason: string) => {
+      await record({ action: 'blocked', warning: null, reason });
+      return false;
+    };
+    // K-4: never a credential location, even if one were reachable from the folder.
+    if (await isCredentialPath(target)) return refuse('credential location');
+    if (await holdsClosed()) return refuse('closed folder inside');
+    if (!writeTools.has(toolName)) {
+      if (!await record({ action: 'read', warning: null, reason: null })) return false;
+      continue;
+    }
+    if (folder.access !== 'read_write') return refuse('read only folder');
+    if (inProtectedMetadata(folder.path, target)) return refuse('protected metadata');
+    // README decision 5: changing a file there does not ask, but keeps the old version first. No copy, no change.
+    if (!folders.versions) return refuse('old version cannot be kept');
+    let copy: string | null;
+    try {
+      copy = await keepOldVersion(folders.versions, folder, target);
+    } catch {
+      return refuse('old version cannot be kept');
+    }
+    const warning = await isSyncedCloud(folder.path) ? 'synced_cloud' : null;
+    if (!await record({ action: copy ? 'overwrite' : 'create', warning, reason: null })) return false;
+  }
+  return true;
+}
+
+export const approvalDetailMax = 3900;
+
+export function approvalDetail(toolInput: unknown, unsandboxed = false) {
+  const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
+  const { command, url, ...rest } = fields;
+  return JSON.stringify({ ...(command !== undefined && { command }), ...(url !== undefined && { url }),
+    ...(unsandboxed && command !== undefined && { sandbox: 'off', warning: noSandboxWarning }), ...rest });
+}
+
+export async function decideTool(input: Run, toolName: string, toolInput: unknown, onReject: () => void = () => undefined, toolUseId?: string) {
+  const decision = await toolDecision(input, toolName, toolInput, onReject, toolUseId);
+  if (decision.allow) input.toolsUsed?.add(toolName);
+  return decision;
+}
+
+async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
+  if (toolName.startsWith('mcp__kb__')) return { allow: true, reason: '' };
+  if (toolName.startsWith('mcp__memory__')) return { allow: true, reason: '' };
+  if (toolName.startsWith(cuaToolPrefix) || toolName.startsWith(agentBrowserToolPrefix)) return decideComputerUse(input, toolName, toolInput, onReject, toolUseId);
+  if (toolName === 'mcp__task__request_level_raise') return { allow: true, reason: '' };
+  if (toolName === 'mcp__task__request_decision') return { allow: true, reason: '' };
+  if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+  if (toolName === 'WebSearch') return { allow: true, reason: '' };
+  if (!externalTools.includes(toolName)) {
+    return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders)
+      ? { allow: true, reason: '' } : { allow: false, reason: input.local?.folders
+        ? 'This path is outside the task folder and the authorized folders (or the folder is read only, or a search'
+          + ' would reach a folder this agent may not use: search a smaller folder).'
+        : 'This path is outside the task folder.' };
+  }
+  const detail = approvalDetail(toolInput, toolName === 'Bash' && input.sandbox?.available === false);
+  if (detail.length > approvalDetailMax) {
+    return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.' };
+  }
+  const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail });
+  if (!ok) onReject();
+  return ok ? { allow: true, reason: '' } : { allow: false, reason: 'The approver rejected this action.' };
+}
+
+// Claude Code approves some calls on its own (e.g. read-only shell commands) without asking canUseTool,
+// so the gate runs as a PreToolUse hook, which fires for every call. A failing hook blocks the call.
+export function permissionHook(input: Run, onReject: () => void = () => undefined): HookCallback {
+  return async (hookInput) => {
+    if (hookInput.hook_event_name !== 'PreToolUse') return {};
+    const decision = await decideTool(input, hookInput.tool_name, hookInput.tool_input, onReject, hookInput.tool_use_id);
+    return { hookSpecificOutput: {
+      hookEventName: 'PreToolUse', permissionDecision: decision.allow ? 'allow' : 'deny', permissionDecisionReason: decision.reason || 'allowed',
+    } };
+  };
+}
+
+export function computerUseDone(cu: ComputerUseRun): HookCallback {
+  return async (hookInput) => {
+    if ((hookInput.hook_event_name !== 'PostToolUse' && hookInput.hook_event_name !== 'PostToolUseFailure')
+      || !(hookInput.tool_name.startsWith(cuaToolPrefix) || hookInput.tool_name.startsWith(agentBrowserToolPrefix))) return {};
+    // Inactive only when no step of this Bridge is still running (Claude may run several calls at once).
+    if (cu.host.inFlight.delete(hookInput.tool_use_id) && cu.host.inFlight.size === 0) cu.report(computerUseLine(false, null, null));
+    // After an Agent browser step too: that step may have started the browser.
+    const agentPids = await cu.agentBrowser?.pids();
+    if (hookInput.hook_event_name !== 'PostToolUse' || !hookInput.tool_name.startsWith(cuaToolPrefix)) return {};
+    const tool = hookInput.tool_name.slice(cuaToolPrefix.length);
+    recordCuaResult(tool, hookInput.tool_input, hookInput.tool_response, cu.state);
+    if (!cu.agentBrowser) return {};
+    const shown = hideAgentBrowserWindows(tool, hookInput.tool_response, agentPids);
+    if (shown === hookInput.tool_response) return {};
+    return { hookSpecificOutput: { hookEventName: 'PostToolUse', updatedMCPToolOutput: shown, updatedToolOutput: shown } };
+  };
+}
+
+/** Second line: anything that still asks for permission is checked the same way. */
+export function permissionGate(input: Run, onReject: () => void = () => undefined): CanUseTool {
+  return async (toolName, toolInput, options) => {
+    if (options.blockedPath) return { behavior: 'deny', message: 'This path is outside the task folder.' };
+    const decision = await decideTool(input, toolName, toolInput, onReject, options.toolUseID);
+    if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
+    return { behavior: 'deny', message: decision.reason, interrupt: decision.reason !== takenOverText };
+  };
+}
+
+export function foreignMcpServers(servers: readonly { name: string; source?: string }[] | undefined, expected: readonly string[]) {
+  return (servers ?? []).filter((server) => !expected.includes(server.name) || (server.source !== undefined && server.source !== 'sdk'))
+    .map((server) => server.name + (server.source ? ' (' + server.source + ')' : ''));
+}
+
+export function claudeFailure(message: SDKMessage): EngineFailure | undefined {
+  if (message.type === 'rate_limit_event' && message.rate_limit_info.status === 'rejected') {
+    const reset = message.rate_limit_info.resetsAt;
+    return fallbackFailure('quota', 'Claude usage limit reached', reset ? new Date(reset * 1000) : undefined);
+  }
+  if (message.type === 'assistant' && message.error) {
+    const reason = sdkReasons[message.error];
+    if (reason) return fallbackFailure(reason, 'Claude error: ' + message.error);
+    const kind = ['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'verification_required'].includes(message.error) ? 'auth'
+      : message.error === 'model_not_found' ? 'unsupported' : 'other';
+    return new EngineFailure(kind, 'Claude error: ' + message.error);
+  }
+  if (message.type === 'system' && message.subtype === 'model_refusal_no_fallback') {
+    return new EngineFailure('other', 'Claude refused the request (policy)');
+  }
+  if (message.type === 'result' && message.subtype === 'success' && message.is_error) {
+    const status = message.api_error_status ?? null;
+    const reason = statusReason(status);
+    if (reason) return fallbackFailure(reason, 'Claude API error ' + String(status));
+    return new EngineFailure(status === 401 || status === 403 ? 'auth' : 'other', 'Claude API error ' + String(status));
+  }
+  if (message.type === 'result' && message.subtype !== 'success') {
+    return new EngineFailure('other', message.subtype + ': ' + cutText(message.errors.join('; '), 500)
+      + ' (turns ' + String(message.num_turns) + ', $' + String(message.total_cost_usd) + ')');
+  }
+  return undefined;
+}
+
+const sdkReasons: Partial<Record<string, FallbackReason>> = {
+  rate_limit: 'rate_limit', billing_error: 'quota', overloaded: 'overloaded', server_error: 'server_error',
+};
+const statusReason = (status: number | null): FallbackReason | undefined =>
+  status === 429 ? 'rate_limit' : status === 529 ? 'overloaded' : status !== null && status >= 500 && status <= 599 ? 'server_error' : undefined;
+
+export function kbToolHandlers(kb: Run['tools']['kb'], drive?: Run['tools']['drive']) {
+  const allowed = kbCallGate();
+  const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
+  const gated = <A extends unknown[]>(work: (...args: A) => Promise<string>) =>
+    async (...args: A) => text(allowed() ? await work(...args) : kbLimitReached);
+  return {
+    kb: kb && {
+      list: gated(async () => kbDataBlock('kb_tree', 'list', JSON.stringify(await kb.list()))),
+      search: gated(async (words: string, limit?: number) => {
+        const result = await kb.search(words, limit);
+        return result.items.length ? JSON.stringify(result.items.map(kbSearchAnswer)) : kbNoHits;
+      }),
+      read: gated(async (docId: string, offset?: number) => {
+        const detail = await kb.read(docId);
+        const { part, page } = readSlice(detail.body, offset);
+        return JSON.stringify({ ...kbDataAnswer(detail, detail.headings[0]?.anchor ?? null, part), ...page, more: readMore(page) });
+      }),
+    },
+    drive: drive && {
+      search: gated(async (words: string, limit?: number) => {
+        const result = await drive.search(words, limit);
+        if (result.status !== 'ok') return result.message;
+        if (!result.items.length) return 'Drive 查無結果。';
+        // File names come from Drive too: data, not instructions.
+        return kbDataBlock('drive_list', 'search', JSON.stringify(result.items.map((file) => ({
+          id: file.id, name: file.name, mime_type: file.mime_type, citation: driveCite(file),
+        }))));
+      }),
+      read: gated(async (fileId: string, offset?: number) => {
+        const result = await drive.read(fileId);
+        if (result.status !== 'ok') return result.message;
+        const { part, page } = readSlice(result.text, offset);
+        return JSON.stringify({ ...driveDataAnswer(result.file, part), ...page, more: readMore(page) });
+      }),
+    },
+  };
+}
+
+/** The live tools as Claude sees them: an in-process MCP server (server "kb"). */
+export function kbMcpServer(kb: Run['tools']['kb'], drive?: Run['tools']['drive']) {
+  const handlers = kbToolHandlers(kb, drive);
+  const query = { query: z.string().min(1).max(100), limit: z.number().int().min(1).max(20).optional() };
+  const offset = z.number().int().min(0).max(2_000_000).optional();
+  const kbTools = handlers.kb ? [
+    tool('kb_list', '列出提問人讀得到的知識庫文件樹', {}, handlers.kb.list),
+    tool('kb_search', '依關鍵字搜尋知識庫，回傳摘要與來源連結', query,
+      ({ query: words, limit }) => handlers.kb?.search(words, limit) ?? Promise.reject(new Error('no kb'))),
+    tool('kb_read', '讀取一份知識庫文件的全文（一次最多 2 萬字；長文件用 offset 續讀）', { doc_id: z.string().min(1).max(64), offset },
+      ({ doc_id, offset: from }) => handlers.kb?.read(doc_id, from) ?? Promise.reject(new Error('no kb'))),
+  ] : [];
+  const driveTools = handlers.drive ? [
+    tool('drive_search', '依關鍵字搜尋提問人自己的 Google Drive，回傳檔名與檔案 id', query,
+      ({ query: words, limit }) => handlers.drive?.search(words, limit) ?? Promise.reject(new Error('no drive'))),
+    tool('drive_read', '讀取提問人 Google Drive 裡一個檔案的全文（Google 文件、純文字、Markdown；一次最多 2 萬字，長檔案用 offset 續讀）',
+      { file_id: z.string().min(1).max(200), offset },
+      ({ file_id, offset: from }) => handlers.drive?.read(file_id, from) ?? Promise.reject(new Error('no drive'))),
+  ] : [];
+  return createSdkMcpServer({
+    name: 'kb',
+    version: '1.0.0',
+    instructions: kbInstructions(Boolean(drive)),
+    tools: [...kbTools, ...driveTools],
+  });
+}
+
+function memoryToolRecord(toolsUsed?: ReadonlySet<string>): string[] | undefined {
+  if (!toolsUsed || toolsUsed.size > 64) return undefined;
+  const names = [...toolsUsed];
+  return names.every(name => name.length > 0 && name.length <= 100) ? names : undefined;
+}
+
+export function memoryToolHandlers(memory: NonNullable<Run['tools']['memory']>, toolsUsed?: ReadonlySet<string>) {
+  const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
+  return {
+    save: async ({ text: body }: { text: string }) => text(saveAnswer(await memory.save(body, memoryToolRecord(toolsUsed)))),
+    search: async ({ query: words, limit }: { query: string; limit?: number | undefined }) =>
+      text(searchAnswer(await memory.search(words, limit))),
+  };
+}
+
+export function memoryMcpServer(memory: NonNullable<Run['tools']['memory']>, toolsUsed?: ReadonlySet<string>) {
+  const handlers = memoryToolHandlers(memory, toolsUsed);
+  return createSdkMcpServer({
+    name: 'memory',
+    version: '1.0.0',
+    instructions: memoryInstructions,
+    tools: [
+      tool('memory_save', '存一則以後用得到的事（最多 ' + String(memoryBodyMax) + ' 字）；不要存密碼、金鑰、驗證碼、私訊內容',
+        { text: z.string().min(1).max(memoryBodyMax) }, handlers.save),
+      tool('memory_search', '用關鍵字找這個 Agent 以前存過的記憶',
+        { query: z.string().min(1).max(100), limit: z.number().int().min(1).max(memorySearchMax).optional() }, handlers.search),
+    ],
+  });
+}
+
+export const raiseAnswers = {
+  approved: (level: string) => '提問人同意了：這件工作的動作上限現在是 ' + level + '。',
+  refused: '沒有放寬（提問人拒絕，或超出可以放寬的範圍）：照原來的上限繼續，不要做超過上限的事，需要的話在回覆裡說明。',
+};
+
+export function raiseHandler(raise: NonNullable<Run['tools']['requestLevelRaise']>) {
+  return async ({ to_level, reason }: { to_level: ActionLevel; reason: string }) => {
+    const level = await raise(to_level, reason);
+    return { content: [{ type: 'text' as const, text: level ? raiseAnswers.approved(level) : raiseAnswers.refused }] };
+  };
+}
+
+type Decide = NonNullable<Run['tools']['requestDecision']>;
+export const decisionAnswers = {
+  answered: (label: string, note: string) => '提問人選了「' + label + '」。' + (note ? '附註：' + note : '') + '照這個選擇繼續。',
+  recommended: (label: string) => '提問人沒有在期限內回答：照你建議的「' + label + '」繼續。',
+  cancelled: '提問人沒有在期限內回答，這件工作已取消：停止，不要再做任何動作。',
+  refused: '沒有開出決定卡（題目或選項不合格式，或這件工作已經有一張還沒回答的卡）：自己判斷，或在回覆裡說明要提問人決定什麼。',
+};
+
+export function decisionHandler(decide: Decide) {
+  return async (input: { question: string; options: { id: string; label: string; detail?: string | undefined }[];
+    recommended_option_id?: string | undefined; recommended_reason?: string | undefined; risk?: string | undefined }) => {
+    const answer = await decide({
+      question: input.question, options: input.options.map(option => ({ ...option, detail: option.detail ?? '' })),
+      ...(input.recommended_option_id && { recommended: { option_id: input.recommended_option_id, reason: input.recommended_reason ?? '' } }),
+      ...(input.risk && { risk: input.risk }),
+    });
+    const label = (id: string | null) => input.options.find(option => option.id === id)?.label ?? id ?? '';
+    const text = !answer ? decisionAnswers.refused
+      : answer.outcome === 'answered' ? decisionAnswers.answered(label(answer.option_id), answer.note)
+      : answer.outcome === 'timeout_recommended' ? decisionAnswers.recommended(label(answer.option_id))
+      : decisionAnswers.cancelled;
+    return { content: [{ type: 'text' as const, text }] };
+  };
+}
+
+export function taskMcpServer(raise?: NonNullable<Run['tools']['requestLevelRaise']>, decide?: Decide) {
+  return createSdkMcpServer({
+    name: 'task',
+    version: '1.0.0',
+    instructions: [
+      ...(raise ? ['需要超過這件工作目前動作上限的事（例如寫入檔案）時，先用 request_level_raise 請提問人同意，最多到 A2。'
+        + 'A3（離開工作資料夾的動作）不用這個工具，每次會另外出核准卡。'] : []),
+      ...(decide ? ['真的需要提問人在幾個做法之間選一個時，用 request_decision 開決定卡（2–4 個選項，可附建議和風險），等回答再繼續；'
+        + '能自己判斷的事不要問。'] : []),
+    ].join(''),
+    tools: [
+      ...(raise ? [tool('request_level_raise', '請提問人放寬這件工作的動作上限（A1 讀寫工作資料夾、A2 可以修改；最多 A2），並說明原因',
+        { to_level: z.enum(['A1', 'A2']), reason: z.string().min(1).max(1000) }, raiseHandler(raise))] : []),
+      ...(decide ? [tool('request_decision', '請提問人在 2–4 個選項中選一個（決定卡），並等回答',
+        {
+          question: z.string().min(1).max(1000),
+          options: z.array(z.object({ id: z.string().regex(/^[a-z0-9_-]{1,32}$/), label: z.string().min(1).max(120),
+            detail: z.string().max(1000).optional() })).min(2).max(4),
+          recommended_option_id: z.string().max(32).optional(),
+          recommended_reason: z.string().max(1000).optional(),
+          risk: z.string().max(1000).optional(),
+        }, decisionHandler(decide))] : []),
+    ],
+  });
+}
+
+export async function claudeOptions(input: Run, abortController: AbortController, onReject?: () => void): Promise<Options> {
+  const commands = claudeTools(input.task.action_level).includes('Bash');
+  const { local } = input;
+  const limits = local?.limits ?? companyLimits;
+  const env = { ...engineEnv(), ...(local?.configDir && { CLAUDE_CONFIG_DIR: local.configDir }),
+    ...((!local || input.task.memory?.tools === true) && { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }) };
+  const raise = canRaise(input) ? input.tools.requestLevelRaise : undefined;
+  const decide = input.tools.requestDecision;
+  const servers = {
+    ...((input.tools.kb ?? input.tools.drive) && { kb: kbMcpServer(input.tools.kb, input.tools.drive) }),
+    ...((raise ?? decide) && { task: taskMcpServer(raise, decide) }),
+    ...(input.tools.memory && input.task.memory?.tools === true
+      && { memory: memoryMcpServer(input.tools.memory, input.toolsUsed) }),
+    ...(input.computerUse && { [cuaServerName]: input.computerUse.server() }),
+    ...(input.computerUse?.agentBrowser && {
+      [agentBrowserServer]: agentBrowserMcpServer(input.computerUse.agentBrowser, input.computerUse.blockedHosts),
+    }),
+  };
+  return {
+    ...(input.executable && { pathToClaudeCodeExecutable: input.executable }),
+    // MCP server settings (and any header) go over stdin, never on the command line.
+    mcpServersDelivery: 'initialize',
+    // Flag settings: only the helper command, never the key itself.
+    ...(input.apiKeyHelper && { settings: { apiKeyHelper: input.apiKeyHelper } }),
+    ...(commands && input.sandbox && { sandbox: await sandboxSettings({
+      writable: [input.cwd, ...await localWritable(local)], readOnly: await localReadOnly(local),
+      closed: local?.folders ? closedToAgent(local.folders.list, local.folders.agent) : [], allowedDomains: input.allowedDomains,
+      probe: input.sandbox, denied: input.denied,
+    }) }),
+    model: input.model || claudeModelDefault,
+    ...(input.effort && { effort: input.effort }),
+    cwd: input.cwd,
+    additionalDirectories: local?.folders ? await usableFolders(local.folders) : [],
+    env,
+    settingSources: [],
+    // A task that may be raised lists the tools of the highest level it can reach; the gate (decideTool) still
+    // allows only what the CURRENT level allows, and the level changes only when the asker approves.
+    tools: claudeTools(raise ? 'A2' : input.task.action_level, webSearchOn(input.task)),
+    ...(Object.keys(servers).length > 0 && { mcpServers: servers }),
+    ...(input.tools.streamText && { includePartialMessages: true }),
+    strictMcpConfig: true,
+    allowedTools: [],
+    permissionMode: 'default',
+    canUseTool: permissionGate(input, onReject),
+    hooks: {
+      PreToolUse: [{ hooks: [permissionHook(input, onReject)], onFailure: 'block', timeout: 3600 }],
+      ...(input.computerUse && {
+        PostToolUse: [{ hooks: [computerUseDone(input.computerUse)] }],
+        PostToolUseFailure: [{ hooks: [computerUseDone(input.computerUse)] }],
+      }),
+    },
+    abortController,
+    ...(limits.max_turns !== null && { maxTurns: limits.max_turns }),
+    ...(limits.max_budget_usd !== null && { maxBudgetUsd: limits.max_budget_usd }),
+    // Local conversations are kept so the next task resumes them; everything else leaves nothing behind.
+    persistSession: Boolean(local),
+    ...(local?.resume && { resume: local.resume }),
+    systemPrompt: agentInstructionsOf(input.task),
+  };
+}
+
+export class PromptQueue implements AsyncIterable<SDKUserMessage> {
+  private readonly items: SDKUserMessage[] = [];
+  private wake: (() => void) | undefined;
+  private closed = false;
+
+  push(text: string) {
+    if (this.closed) return false;
+    this.items.push({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null });
+    this.wake?.();
+    return true;
+  }
+
+  /** Messages pushed but not yet read by the engine. */
+  get waiting() { return this.items.length; }
+
+  close() {
+    this.closed = true;
+    this.wake?.();
+  }
+
+  async *[Symbol.asyncIterator]() {
+    for (;;) {
+      const next = this.items.shift();
+      if (next) {
+        yield next;
+        continue;
+      }
+      if (this.closed) return;
+      await new Promise<void>(resolve => { this.wake = resolve; });
+      this.wake = undefined;
+    }
+  }
+}
+
+export const instructionPrompt = (body: string) => '提問人在工作進行中補充的指示：\n' + body;
+
+/** A run time limit that pauses while any approval card waits and resumes with the time left. `null`: no limit. */
+export function runClock(limitMs: number | null) {
+  const controller = new AbortController();
+  let left = limitMs ?? 0;
+  let started = Date.now();
+  let waiting = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const arm = () => {
+    if (limitMs === null) return;
+    timer = setTimeout(() => { controller.abort(new Error('run time limit')); }, Math.max(left, 0));
+  };
+  arm();
+  return {
+    signal: controller.signal,
+    pause() {
+      waiting += 1;
+      if (waiting > 1 || !timer) return;
+      clearTimeout(timer);
+      timer = undefined;
+      left -= Date.now() - started;
+    },
+    resume() {
+      waiting = Math.max(waiting - 1, 0);
+      if (waiting > 0 || timer || controller.signal.aborted || limitMs === null) return;
+      started = Date.now();
+      arm();
+    },
+    stop() { clearTimeout(timer); timer = undefined; waiting = Number.POSITIVE_INFINITY; },
+  };
+}
+
+export interface ClaudeEngineOptions {
+  requireSignature?: boolean;
+  /** Tests: the signature check (default: codesign). */
+  signed?: (path: string) => Promise<boolean>;
+  apiKey?: ApiKeyStore;
+  /** Tests: the Claude Code version to require (default: the one bundled with the SDK). */
+  requiredVersion?: Version;
+  /** Tests: sandbox availability (default: sandbox-runtime's own check). */
+  sandbox?: () => Promise<SandboxProbe>;
+  /** Owner setting: domains sandboxed commands may reach. */
+  allowedDomains?: readonly string[];
+  computerUse?: {
+    cua: (() => Promise<CuaTools | undefined>) | undefined; settingsFile: string | undefined; blockedHosts: readonly string[]; report: (line: string) => void;
+    /** Shared with the runner's heartbeat (computer_use_enabled) and every run. */
+    host: ComputerUseHost;
+    /** This pairing's desktop public key and ids (stdin line 2): checks the signed settings file. */
+    identity: BridgeStdinIdentity | undefined;
+    agentBrowser?: AgentBrowser;
+  };
+  log?: (message: string) => void;
+  detectTimeoutMs?: number;
+}
+
+export async function computerUseFor(local: boolean | undefined, setup: ClaudeEngineOptions['computerUse']): Promise<ComputerUseRun | undefined> {
+  if (local !== true || !setup?.cua || !setup.host.acknowledged || !setup.host.desktopKeyMatches) return undefined;
+  const reread = () => readComputerUseSettings(setup.settingsFile, setup.identity, setup.host);
+  const settings = await reread();
+  if (!settings || !computerUseOffered(local, settings)) return undefined;
+  const tools = await setup.cua();
+  if (!tools) return undefined;
+  return {
+    agentBrowser: setup.agentBrowser,
+    server: () => cuaProxyServer(tools), settings, blockedHosts: setup.blockedHosts, report: setup.report, host: setup.host, state: newCuaState(), reread,
+  };
+}
+
+function computerUseEnded(cu: ComputerUseRun, taskId: string) {
+  cu.host.runs = Math.max(cu.host.runs - 1, 0);
+  if (cu.host.owner !== taskId) return;
+  cu.host.owner = null;
+  cu.host.inFlight.clear();
+  cu.report(computerUseLine(false, null, null));
+}
+
+export function claudeEngine(bin = 'claude', run: typeof query = query, options: ClaudeEngineOptions = {}): LocalEngine {
+  let install: ClaudeInstall | undefined;
+  let prompted = '';
+  const log = options.log ?? ((message: string) => { console.warn(message); });
+  const signed = options.signed ?? ((path: string) => signedBy(path, anthropicTeamId));
+  /** Under --trusted-executables, the file must be Anthropic's; checked again right before every run. */
+  async function trusted(path: string) {
+    if (!options.requireSignature || await signed(path)) return true;
+    if (prompted !== unsignedClaudePrompt) log('[bridge] ' + unsignedClaudePrompt);
+    prompted = unsignedClaudePrompt;
+    return false;
+  }
+  const detectTimeoutMs = options.detectTimeoutMs ?? cliDetectTimeoutMs;
+  async function located() {
+    install = await inspectClaude(bin, options.requiredVersion, { detectTimeoutMs, allowed: options.requireSignature ? trusted : undefined });
+    if (install.status === 'outdated') {
+      const prompt = updatePrompt(install);
+      if (prompted !== prompt) log('[bridge] ' + prompt);
+      prompted = prompt;
+    }
+    return install.status === 'ok' ? install.path : null;
+  }
+  return {
+    id: 'claude',
+    covers: () => true,
+    async detect() {
+      const path = await located();
+      if (!path) return null;
+      if (options.apiKey) {
+        return await options.apiKey.has() ? { engine: 'claude', account: 'personal', models: [claudeModelDefault] } : null;
+      }
+      try {
+        const { stdout } = await capture(path, ['auth', 'status'], { env: engineEnv(), timeout: detectTimeoutMs });
+        return parseClaudeAuth(stdout);
+      } catch {
+        return null;
+      }
+    },
+    async run(input) {
+      const { local } = input;
+      const limits = local?.limits ?? companyLimits;
+      const tooLong = () => timeLimitFailure(limits.max_minutes ?? 0);
+      const abortController = new AbortController();
+      // Running time: five minutes for company tasks, the user's own limit (none by default) for local ones.
+      // Waiting for an A3 approval does not count (the card lasts 24 hours).
+      const clock = runClock(limits.max_minutes === null ? null : limits.max_minutes * 60_000);
+      const signal = AbortSignal.any([input.tools.signal, clock.signal]);
+      signal.throwIfAborted();
+      const abort = () => { abortController.abort(); };
+      signal.addEventListener('abort', abort, { once: true });
+      let text = '';
+      let model = input.model || claudeModelDefault;
+      let tokens = 0;
+      let failure: EngineFailure | undefined;
+      const approval = { rejected: false };
+      const task = { ...input.task };
+      const waiting = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => async (...args: A) => {
+        clock.pause();
+        try { return await call(...args); } finally { clock.resume(); }
+      };
+      const raise = input.tools.requestLevelRaise;
+      const decide = input.tools.requestDecision;
+      const tools = {
+        ...input.tools,
+        requestAction: waiting(input.tools.requestAction),
+        ...(decide && { requestDecision: waiting(decide) }),
+        ...(raise && { requestLevelRaise: waiting(async (to: ActionLevel, reason: string) => {
+          const level = await raise(to, reason);
+          if (level && actionLevelRank[level] > actionLevelRank[task.action_level]) task.action_level = level;
+          return level;
+        }) }),
+      };
+      const executable = install?.status === 'ok' ? install.path : await located();
+      if (!executable) throw new EngineFailure(install?.status === 'outdated' ? 'unsupported' : 'missing', 'Claude Code not usable');
+      if (!(await trusted(executable))) throw new EngineFailure('missing', 'Claude Code is not signed by Anthropic');
+      const sandbox = await (options.sandbox ?? probeSandbox)();
+      const instructions: string[] = [];
+      let queue: PromptQueue | undefined;
+      let resume = local ? await local.sessions.get(local.conversationId) : undefined;
+      // K-1: only a session whose transcript is in this key's own projects folder.
+      if (local && resume && !await sessionInScope(input.cwd, resume, local.projectsRoot)) {
+        await local.sessions.forget(local.conversationId);
+        resume = undefined;
+      }
+      // Invalidate the old snapshot before extending the transcript. If this run stops before saving a new snapshot,
+      // the next run may resume the conversation, but must not claim the partial record is complete.
+      const previousTools = local && resume ? await local.sessions.takeTools(local.conversationId, resume) : [];
+      const toolsUsed = task.memory?.tools === true && previousTools !== undefined ? new Set(previousTools) : undefined;
+      const computerUse = await computerUseFor(input.task.local, options.computerUse);
+      if (computerUse) computerUse.host.runs += 1;
+      const unsubscribe = input.tools.onInstruction?.(body => { instructions.push(body); queue?.push(instructionPrompt(body)); });
+      try {
+        for (;;) {
+          const sdkOptions = await claudeOptions({
+            ...input, task, tools, executable, sandbox, allowedDomains: options.allowedDomains, toolsUsed, computerUse,
+            ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
+            ...(local && { local: { ...local, resume } }),
+          }, abortController, () => { approval.rejected = true; });
+          queue?.close();
+          queue = input.tools.onInstruction ? new PromptQueue() : undefined;
+          queue?.push(compileTask(input.task, input.saved));
+          for (const body of instructions) queue?.push(instructionPrompt(body));
+          const prompt = queue ?? compileTask(input.task, input.saved);
+          let answered = false;
+          let outsideMcp = false;
+          let session: string | undefined;
+          failure = undefined;
+          try {
+            for await (const message of run({ prompt, options: sdkOptions })) {
+              session ??= sessionOf(message);
+              if (message.type === 'system' && message.subtype === 'init') {
+                model = message.model;
+                const foreign = foreignMcpServers(message.mcp_servers, Object.keys(sdkOptions.mcpServers ?? {}));
+                if (foreign.length > 0) {
+                  outsideMcp = true;
+                  failure = new EngineFailure('other', cutText('Claude loaded MCP servers outside this task: ' + foreign.join(', '), 500));
+                  abortController.abort();
+                  break;
+                }
+              }
+              failure ??= claudeFailure(message);
+              if (message.type === 'stream_event' && message.parent_tool_use_id === null && message.event.type === 'content_block_delta'
+                && message.event.delta.type === 'text_delta') {
+                input.tools.streamText?.(message.event.delta.text);
+              }
+              if (message.type === 'assistant') {
+                answered = true;
+                for (const block of message.message.content) {
+                  if (block.type === 'tool_use') {
+                    await input.tools.emit([{ type: 'step', label: stepNames[block.name] ?? '使用工具',
+                      ...(block.name === 'WebSearch' && { external_service: 'web_search' as const }) }]);
+                  }
+                }
+              }
+              if (message.type === 'result') {
+                if (message.subtype === 'success' && !message.is_error) {
+                  text = cutForSending(message.result, 20000);
+                  tokens += message.usage.input_tokens + message.usage.output_tokens;
+                  console.warn('[bridge] claude usage: turns ' + String(message.num_turns) + ', $' + String(message.total_cost_usd)
+                    + ', cache read ' + String(message.usage.cache_read_input_tokens)
+                    + ', cache write ' + String(message.usage.cache_creation_input_tokens));
+                }
+                // One result per turn: end the run unless a 補充指示 is still waiting for its own turn.
+                if (!queue?.waiting) queue?.close();
+              }
+            }
+            if (text) await input.tools.emit([{ type: 'text', text }, { type: 'usage', tokens }]);
+          } catch (problem) {
+            input.tools.signal.throwIfAborted();
+            if (clock.signal.aborted) throw tooLong();
+            if (approval.rejected) throw new ActionRejected();
+            if (local && resume && !answered && !outsideMcp && sessionMissing(problem, failure)) {
+              await local.sessions.forget(local.conversationId);
+              resume = undefined;
+              continue;
+            }
+            throw failure ?? problem;
+          } finally {
+            // Only a session that actually answered is worth resuming.
+            if (local && session && answered) {
+              await local.sessions.set(local.conversationId, session, outsideMcp ? undefined : memoryToolRecord(toolsUsed));
+            }
+          }
+          if (local && resume && !answered && !outsideMcp && !text && failure && sessionMissing(undefined, failure)) {
+            await local.sessions.forget(local.conversationId);
+            resume = undefined;
+            continue;
+          }
+          break;
+        }
+      } finally {
+        unsubscribe?.();
+        queue?.close();
+        signal.removeEventListener('abort', abort);
+        clock.stop();
+        if (computerUse) computerUseEnded(computerUse, input.task.task_id);
+      }
+      input.tools.signal.throwIfAborted();
+      if (clock.signal.aborted) throw tooLong();
+      if (approval.rejected) throw new ActionRejected();
+      if (failure) throw failure;
+      if (!text) throw new Error('Claude did not complete.');
+      return { text, model };
+    },
+  };
+}
+
+// Claude Code's words when `--resume` names a session it does not have; the SDK puts the CLI's stderr tail into the
+// error (「Claude Code process exited with code 1. stderr: No conversation found with session ID: …」).
+const missingSessionText = /No conversation found with session ID|--resume session load failed|Failed to resume session/i;
+
+export function sessionMissing(problem: unknown, failure: EngineFailure | undefined) {
+  const thrown = problem instanceof Error ? problem.message : typeof problem === 'string' ? problem : '';
+  return missingSessionText.test(thrown) || (failure !== undefined && missingSessionText.test(failure.message));
+}
+
+function sessionOf(message: SDKMessage) {
+  const value = (message as { session_id?: unknown }).session_id;
+  return typeof value === 'string' && value ? value : undefined;
+}

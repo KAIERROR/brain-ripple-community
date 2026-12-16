@@ -1,0 +1,47 @@
+# Brain Ripple
+
+A shared workspace where people and AI agents work together. Talk with teammates in channels and direct messages, hand work to agents, and approve anything that matters before it happens. Agents only read company data you are allowed to see, and they run on your own computer with your own AI account.
+
+> **Status: early preview.** It is not ready for production or real personal data. The interface is currently in Traditional Chinese.
+
+## What is inside
+
+| Path | Purpose |
+|---|---|
+| `apps/web` | Web interface (React, Vite) |
+| `apps/api` | API and realtime server (Hono, Postgres with row level security) |
+| `apps/bridge` | Runs agents on a person's own computer |
+| `apps/bridge-mock` | Scripted stand-in for the bridge, used in tests and the demo |
+| `apps/desktop` | Desktop app (Tauri) |
+| `packages/*` | Shared contracts, permissions, audit chain, agent templates, embeddings, office file reading |
+| `authz` | OpenFGA permission model and its tests |
+
+## Try the demo
+
+You need Docker and the Node.js version in `.nvmrc`. No keys or accounts are required: the demo uses fake sign-in and fake data.
+
+```sh
+npx --yes pnpm@12.18.0 install --frozen-lockfile
+WEB_PORT=5184 npx --yes pnpm@12.18.0 dev:demo
+```
+
+Open <http://localhost:5184/?as=alice>. Use another browser or a private window for `?as=bob` and `?as=carol`. Press Ctrl+C to stop.
+
+## Checks
+
+```sh
+npx --yes pnpm@12.18.0 check          # lint, types, unit tests
+npx --yes pnpm@12.18.0 license:scan   # dependency licenses
+```
+
+## License
+
+Brain Ripple is source-available under the [Brain Ripple Community License](LICENSE). It is **not an open source license**. In short:
+
+- Free for your own internal business use, personal use and non-commercial use.
+- Up to 10 users in each workspace, and up to 10 users in total across your company.
+- You may not sell the software, or charge anyone for installing, deploying, hosting, operating or maintaining it for them.
+
+Anything beyond this needs a commercial license from Bell Tech Co., Ltd. This summary is for convenience; the [LICENSE](LICENSE) file is what counts. Third-party parts keep their own licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Pull requests from outside the team are not accepted yet. To report a security problem, see [SECURITY.md](SECURITY.md).

@@ -1,0 +1,377 @@
+// Copyright (c) 2026 貝爾科技有限公司
+import { z } from 'zod';
+import { assertNoCredentialFields, assertNoCredentialPatterns } from './credentials.ts';
+import { maskRuleCodes } from './secret-mask.ts';
+
+export const auditActions = [
+  'auth.login', 'auth.logout', 'auth.login_failed',
+  'goal.created', 'goal.status_changed',
+  'space.created', 'space.status_changed',
+  'work_item.created', 'work_item.status_changed',
+  'work_item.claimed', 'work_item.released',
+  'wait.created', 'wait.status_changed',
+  'decision.created', 'decision.status_changed',
+  'source.created',
+  'run_record.created', 'run_record.status_changed',
+  'channel.created', 'channel.member_added',
+  'channel.member_removed',
+  'message.created', 'message.edited',
+  'dm.created', 'dm_message.created',
+  'dm_message.edited', 'dm_message.deleted', 'dm_file.uploaded', 'dm_file.deleted',
+  'channel_file.uploaded', 'channel_file.deleted', 'channel_file.downloaded',
+  'agent.created', 'agent.updated', 'agent.grants_changed',
+  'group.created', 'group.member_added', 'group.member_removed',
+  'handoff.created', 'task.status_changed', 'approval.requested', 'approval.decided', 'agent.emergency_stop',
+  'approval.reaction_refused',
+  'bridge.paired', 'bridge.revoked',
+  'bridge.desktop_key_mismatch',
+  'computer_use.step_allowed', 'computer_use.grant_made', 'computer_use.grant_ended',
+  'computer_use.step_voided',
+  'member.tier_changed', 'member.revoked', 'tenant.tiers_display_changed', 'tenant.admin_designee_changed',
+  'member.tier_change_requested', 'member.tier_change_cooling', 'member.tier_change_confirmed',
+  'member.tier_change_rejected', 'member.tier_change_withdrawn', 'member.tier_change_expired', 'member.tier_change_void',
+  'invitation.created', 'invitation.canceled', 'invitation.accepted',
+  'invitation.first_core_created',
+  'workspace.admin_transferred', 'member.left',
+  'task.engine_changed',
+  'kb.source_created', 'kb.source_updated', 'kb.sync_triggered', 'kb.import_requested', 'kb.space_updated',
+  'kb.doc_shared_to_company',
+  'kb.doc_edited', 'kb.doc_restored',
+  'kb.doc_archived', 'kb.doc_trashed', 'kb.doc_untrashed',
+  'kb.doc_moved',
+  'kb.doc_renamed',
+  'kb.doc_purged',
+  'drive.linked', 'drive.unlinked', 'drive.file_read',
+  'agent.position_changed', 'agent.position_change_requested', 'agent.position_change_confirmed',
+  'agent.position_change_rejected', 'agent.position_change_withdrawn', 'agent.position_change_expired',
+  'agent.position_change_void',
+  'authz.d1_migrated', 'authz.d1_review_confirmed', 'authz.d1_review_dropped', 'authz.agent_refused',
+  'level_raise.requested', 'level_raise.decided', 'task.instruction_added', 'attachment.uploaded', 'attachment.deleted',
+  'attachment.downloaded', 'dm_file.downloaded', 'kb.doc_opened', 'access.denied', 'task.level_raised',
+  'attachment.purged',
+  'schedule.created', 'schedule.updated', 'schedule.deleted', 'schedule.fired', 'schedule.completed',
+  'schedule.webhook_token_rotated', 'schedule.folded',
+  'skill.created', 'skill.updated', 'skill.restored', 'skill.deleted', 'skill.installed', 'skill.uninstalled',
+  'decision_card.requested', 'decision_card.decided', 'approval.resubmitted',
+  'decision_card.timed_out',
+  'kb.question_answered',
+  'kb.exclude_changed',
+  'task.local_refused',
+  'message.removal_requested', 'message.removal_rejected', 'message.removal_withdrawn', 'message.removal_expired',
+  'message.removed',
+  'task.secret_masked',
+  // 「請你接手」 cards and payment approvals: ids, the site's origin, the reason, amounts in minor units and the
+  // currency. Never a card number, a security code, what the person typed or the Agent's note.
+  'takeover.requested', 'takeover.decided', 'takeover.reopened',
+  'payment.requested', 'payment.card_fill_allowed', 'payment.submitted', 'payment.voided',
+  'tenant.external_service_changed',
+  'task.external_service_used', 'task.external_service_unexpected',
+  'promotion.requested', 'promotion.accepted', 'promotion.declined', 'promotion.withdrawn', 'promotion.expired',
+  'kb.doc_shared_by_mention',
+  'kb.share_revoked',
+  'org_unit.created', 'org_unit.renamed', 'org_unit.archived', 'org_unit.unarchived',
+  'org_unit.member_added', 'org_unit.member_removed', 'org_unit.lead_vacated',
+  'dispatch.created', 'dispatch.accepted', 'dispatch.returned', 'dispatch.redispatched', 'dispatch.transfer_requested',
+  'dispatch.transfer_decided', 'dispatch.transfer_withdrawn', 'dispatch.submitted', 'dispatch.stopped', 'dispatch.cap_blocked',
+  'dispatch.confirmed', 'dispatch.reviewed', 'dispatch.review_asked_origin', 'dispatch.auto_accepted', 'dispatch.self_completed',
+  'dispatch.archived', 'dispatch.rollup_noted',
+  'task.taken_over', 'task.takeover_refused',
+  'memory.created', 'memory.updated', 'memory.pinned', 'memory.unpinned', 'memory.deleted', 'memory.rejected',
+  'memory.confirmed', 'memory.refused',
+  'dispatch.overdue_notified',
+] as const;
+
+export const auditSystemActions = [
+  'agent.position_change_expired',
+  'agent.position_change_void',
+  'decision_card.timed_out',
+  'member.tier_change_expired',
+  'member.tier_change_void',
+  'message.removal_expired',
+  'schedule.fired',
+] as const satisfies readonly (typeof auditActions)[number][];
+
+const state = z.string().regex(/^[a-z_]{1,24}$/);
+const kbRepo = z.string().regex(/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/);
+const tier = z.enum(['core', 'inner', 'outer', 'guest']);
+const dataLevel = z.enum(['public', 'internal', 'confidential', 'secret']);
+const objectId = z.string().regex(/^[a-z]+_[A-Za-z0-9_-]{4,64}$/);
+const sha256 = z.string().regex(/^[0-9a-f]{64}$/);
+const webOrigin = z.string().max(300).regex(/^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/);
+const currency = z.string().regex(/^[A-Z]{3}$/);
+const minorUnits = z.number().int().nonnegative().max(100_000_000_000);
+const memoryExternalCode = z.string()
+  .regex(/^(webhook|no_tool_record|drive|local|guest_channel|a2a|tool:[A-Za-z0-9_.-]{1,100})$/);
+// Chat audit records carry IDs and sizes only, never message text or topic names.
+const metadata = z.union([
+  z.strictObject({ from: state, to: state }),
+  z.strictObject({ from: state, to: state, agent_id: objectId }),
+  z.strictObject({ from: state, to: state, reason: z.enum(['task_ended', 'permission', 'emergency_stop']) }),
+  z.strictObject({ act: z.enum(['read', 'click', 'type', 'key', 'scroll', 'navigate', 'launch', 'fill']), bundle_id: z.string().min(1).max(255),
+    via: z.literal('app_setting') }),
+  z.strictObject({ act: z.enum(['read', 'click', 'type', 'key', 'scroll', 'navigate', 'launch', 'fill']), bundle_id: z.string().min(1).max(255),
+    via: z.literal('grant'), grant_id: objectId }),
+  z.strictObject({ approval_id: objectId, bundle_id: z.string().min(1).max(255) }),
+  z.strictObject({ end_reason: z.enum(['taken_back', 'replaced', 'expired', 'new_conversation', 'new_pairing', 'bridge_revoked',
+    'switch_off', 'key_mismatch', 'emergency_stop']) }),
+  z.strictObject({ stage: z.enum(['callback', 'sign_in', 'desktop_redeem']) }),
+  z.strictObject({ client: z.literal('desktop') }),
+  z.strictObject({
+    conversation_id: objectId,
+    member_id: objectId.optional(),
+    mention_count: z.number().int().nonnegative().optional(),
+  }),
+  z.strictObject({ member_id: objectId }),
+  z.strictObject({ conversation_id: objectId, member_id: objectId, exception: z.literal(true) }),
+  z.strictObject({ conversation_id: objectId, member_id: objectId, reason: z.literal('tier_lowered') }),
+  z.strictObject({ kind: z.enum(['department', 'project']), channel_id: objectId, lead_id: objectId,
+    data_level: z.enum(['public', 'internal', 'confidential', 'secret']) }),
+  z.strictObject({ member_kind: z.enum(['user', 'agent']), member_id: objectId, role: z.enum(['lead', 'member']) }),
+  z.strictObject({ status: state, return_code: z.enum(['no_access', 'no_time', 'unclear', 'not_mine', 'other']).optional(),
+    approved: z.boolean().optional(), by_rule: z.literal(true).optional(), reclaimed: z.literal(true).optional(),
+    transfer_withdrawn: z.boolean().optional(), stopped: z.literal(true).optional(), agent_id: objectId.optional(),
+    upstream: z.literal(true).optional() }),
+  z.strictObject({ status: state, accepted: z.boolean().optional(), cleared: z.literal(true).optional(),
+    agent_id: objectId.optional() }),
+  z.strictObject({ refused: z.enum(['not_reviewer', 'card_changed', 'not_submitted', 'reason_required', 'not_found']) }),
+  z.strictObject({ recipients: z.number().int().min(1).max(16) }),
+  z.strictObject({ conversation_id: objectId, previous_body_hmac: sha256 }),
+  z.strictObject({ conversation_id: objectId, file_count: z.number().int().min(0).max(5) }),
+  z.strictObject({ conversation_id: objectId, size: z.number().int().positive() }),
+  z.strictObject({ data_level: dataLevel, via: z.literal('web'), rev: z.number().int().positive().optional() }),
+  z.strictObject({ data_level: dataLevel, via: z.enum(['bridge', 'agent']), task_id: objectId, agent_id: objectId }),
+  z.strictObject({ conversation_id: objectId, data_level: dataLevel.optional(), via: z.literal('web') }),
+  z.strictObject({ kind: z.enum(['attachment', 'kb_doc']), result: z.literal('not_accessible') }),
+  z.strictObject({ kind: z.enum(['dm_file', 'channel_file']), result: z.literal('not_accessible'), conversation_id: objectId }),
+  z.strictObject({ from: dataLevel, to: dataLevel, cause: z.enum(['kb', 'drive']) }),
+  z.strictObject({ conversation_id: objectId, shared_count: z.number().int().nonnegative(),
+    skipped_count: z.number().int().nonnegative() }),
+  z.strictObject({ user_id: objectId, removed_count: z.number().int().positive(),
+    removed_via: z.enum(['sync', 'mention']).array().min(1).max(2) }),
+  z.strictObject({ member_count: z.number().int().nonnegative() }),
+  z.strictObject({ grant_count: z.number().int().nonnegative().nullable(), excluded_count: z.number().int().nonnegative().nullable().optional(),
+    guest_ask_before: z.boolean().optional(), guest_ask_after: z.boolean().optional() }),
+  z.strictObject({ before: tier, after: tier, sole_core: z.literal(true).optional(), succession: z.literal(true).optional() }),
+  z.strictObject({ from_user_id: objectId.nullable(), to_user_id: objectId, reason: z.enum(['handover', 'leave', 'bell_tech']) }),
+  z.strictObject({ reason: z.enum(['inviter_demoted', 'inviter_removed', 'inviter_lost_right', 'bell_tech']) }),
+  z.strictObject({ target_id: objectId, kind: z.enum(['downgrade', 'remove', 'promote', 'scope']), to_tier: tier.nullable() }),
+  z.strictObject({ position_before: tier.nullable(), position_after: tier, sole_core: z.literal(true).optional() }),
+  z.strictObject({ agent_id: objectId, review_kind: z.enum(['approve_grant', 'channel_grant', 'role_grant', 'widened']),
+    batch_id: z.string().regex(/^bat_[a-f0-9]{32}$/).optional(),
+    remedy: z.enum(['exclude', 'position', 'channel_scope']).optional() }),
+  z.strictObject({ agent_count: z.number().int().nonnegative(), review_count: z.number().int().nonnegative(),
+    dropped_count: z.number().int().nonnegative(), sole_core: z.literal(true).optional() }),
+  z.strictObject({ agent_id: objectId, stage: z.enum(['assign', 'claim', 'handoff']),
+    reason: z.enum(['position_mismatch', 'chain_owner', 'chain_reach']) }),
+  z.strictObject({ tier, channel_count: z.number().int().nonnegative().optional(),
+    skipped_channel_count: z.number().int().nonnegative().optional(), first_core: z.literal(true).optional() }),
+  z.strictObject({
+    kind: z.enum(['staff', 'personal', 'team']),
+    runtime: z.enum(['bridge', 'cloud']),
+    prompt_length: z.number().int().nonnegative(),
+    prompt_sha256: sha256,
+    grant_count: z.number().int().nonnegative(),
+    template_id: z.string().regex(/^[a-z0-9-]{1,64}$/).nullable(),
+  }),
+  z.strictObject({
+    fields: z.enum(['name', 'system_prompt', 'model', 'scope', 'capability', 'open_to_outer', 'guest_ask', 'channel_scope_id',
+      'reasoning_effort', 'fallback_models']).array().min(1),
+    prompt_length: z.number().int().nonnegative().optional(),
+    prompt_sha256: sha256.optional(),
+    sole_core: z.literal(true).optional(),
+  }),
+  z.strictObject({
+    task_id: objectId,
+    to_agent_id: objectId,
+    hop: z.number().int().min(1).max(10),
+    action_level: z.enum(['A0', 'A1', 'A2', 'A3']),
+    data_level: z.enum(['public', 'internal', 'confidential', 'secret']),
+    parent_task_id: objectId.nullable(),
+  }),
+  z.strictObject({ task_id: objectId, action_level: z.literal('A3') }),
+  z.strictObject({ scope: z.enum(['mine', 'tenant']), task_count: z.number().int().nonnegative() }),
+  z.strictObject({
+    engine: z.enum(['claude', 'codex', 'gemini', 'mock']),
+    account: z.enum(['personal', 'company']),
+    model: z.string().regex(/^$|^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/),
+  }),
+  z.strictObject({}),
+  z.strictObject({ repo: kbRepo, sync_user_id: objectId.optional() }),
+  z.strictObject({ fields: z.array(state).max(6) }),
+  z.strictObject({ outcome: state }),
+  z.strictObject({ kind: state, classification: z.enum(['public', 'internal', 'confidential', 'secret']).nullable(),
+    max_level: z.enum(['public', 'internal', 'confidential', 'secret']).nullable().optional() }),
+  z.strictObject({ rev: z.number().int().positive(), from_rev: z.number().int().positive().optional() }),
+  z.strictObject({ rev: z.number().int().positive(), archived: z.boolean() }),
+  z.strictObject({ rev: z.number().int().positive(), from_space_id: objectId, to_space_id: objectId,
+    from_level: z.enum(['public', 'internal', 'confidential', 'secret']),
+    to_level: z.enum(['public', 'internal', 'confidential', 'secret']),
+    operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/) }),
+  z.strictObject({ rev: z.number().int().positive(), from_path_hash: z.string().regex(/^[0-9a-f]{64}$/),
+    to_path_hash: z.string().regex(/^[0-9a-f]{64}$/), operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/),
+    updated_doc_count: z.number().int().min(0) }),
+  z.strictObject({ doc_id: objectId, space_id: objectId, revision_count: z.number().int().min(0) }),
+  z.strictObject({ admin_user_id: objectId.nullable() }),
+  z.strictObject({ drive_file_id: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/) }),
+  z.strictObject({
+    task_id: objectId, from_level: z.enum(['A0', 'A1', 'A2']), to_level: z.enum(['A1', 'A2', 'A3']),
+    status: z.enum(['approved', 'rejected', 'expired']).optional(),
+    via: z.enum(['button', 'reaction']).optional(),
+  }),
+  z.strictObject({ task_id: objectId, delivery: z.enum(['live', 'restart']) }),
+  z.strictObject({
+    mime_type: z.enum(['text/plain', 'text/markdown', 'application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp']),
+    size: z.number().int().positive(), data_level: z.enum(['public', 'internal', 'confidential', 'secret']),
+  }),
+  z.strictObject({
+    reason: z.enum(['unsent_expired', 'retention']),
+    files: z.number().int().nonnegative(),
+  }),
+  z.strictObject({
+    reason: z.enum(['member_left', 'member_request']),
+    files: z.number().int().nonnegative(),
+    kept_sent: z.number().int().nonnegative(),
+  }),
+  z.strictObject({
+    trigger: z.enum(['cron', 'event', 'condition', 'webhook', 'test']),
+    status: z.enum(['queued', 'waiting_owner', 'running', 'succeeded', 'failed', 'blocked_policy']),
+  }),
+  z.strictObject({
+    trigger: z.enum(['cron', 'event', 'condition', 'webhook']),
+    run_id: z.string().regex(/^run_[A-Za-z0-9_-]{1,64}$/),
+    folded: z.number().int().positive(),
+  }),
+  z.strictObject({
+    version: z.number().int().min(1),
+    previous_version: z.number().int().min(1).optional(),
+    restored_from: z.number().int().min(1).optional(),
+    agent_id: objectId.optional(),
+    agent_kind: z.enum(['staff', 'personal']).optional(),
+    instructions_length: z.number().int().nonnegative().optional(),
+    uninstalled_agent_ids: objectId.array().max(1000).optional(),
+    name_length: z.number().int().nonnegative(),
+    description_length: z.number().int().nonnegative(),
+    body_length: z.number().int().nonnegative(),
+    body_sha256: sha256,
+  }),
+  z.strictObject({
+    task_id: objectId, options: z.number().int().min(2).max(4), on_timeout: z.enum(['stay', 'recommended', 'cancel']),
+    due_in_minutes: z.number().int().positive(),
+  }),
+  z.strictObject({
+    task_id: objectId.optional(),
+    outcome: z.enum(['answered', 'timeout_recommended', 'timeout_cancel', 'stay', 'stopped']),
+  }),
+  z.strictObject({ task_id: objectId, approval_id: objectId }),
+  z.strictObject({ task_id: objectId }),
+  z.strictObject({ reason: z.enum(['handoff_other_agent', 'channel', 'other_person']) }),
+  z.strictObject({
+    has_source: z.boolean(),
+    citation_count: z.number().int().nonnegative().max(1000),
+  }),
+  z.strictObject({
+    conversation_id: objectId,
+    request_id: z.string().regex(/^mrm_[a-f0-9]{32}$/),
+    reason: z.enum(['credential', 'personal_data', 'confidential', 'other']),
+    sole_core: z.literal(true).optional(),
+    task_count: z.number().int().nonnegative().optional(),
+    running_task_count: z.number().int().nonnegative().optional(),
+    sent_task_count: z.number().int().nonnegative().optional(),
+    summary_count: z.number().int().nonnegative().optional(),
+    unlinked_summary_count: z.number().int().nonnegative().optional(),
+    topic_message_count: z.number().int().nonnegative().optional(),
+    promoted_object_count: z.number().int().nonnegative().optional(),
+    memory_count: z.number().int().nonnegative().optional(),
+  }),
+  z.strictObject({ service: z.enum(['web_search']), enabled: z.boolean(), by: z.literal('bell_tech') }),
+  z.strictObject({
+    service: z.enum(['web_search']),
+    engine: z.enum(['claude', 'codex', 'gemini', 'mock']).optional(),
+    reason: z.enum(['switch_off', 'secret', 'local', 'a0']).optional(),
+  }),
+  z.strictObject({
+    pattern_count: z.number().int().nonnegative().max(100),
+    added_count: z.number().int().nonnegative().max(100),
+    removed_count: z.number().int().nonnegative().max(100),
+    patterns_sha256: sha256,
+  }),
+  z.strictObject({
+    source: z.enum(['bridge_events', 'bridge_complete', 'cloud']),
+    masked: z.strictObject({
+      rule: z.enum(maskRuleCodes),
+      count: z.number().int().positive(),
+    }).array().min(1).max(maskRuleCodes.length),
+  }),
+  z.strictObject({ to_task_id: objectId, reason: z.enum(['failed', 'bridge_offline', 'asker_left', 'approval_wait']) }),
+  z.strictObject({ reason: z.enum(['not_found', 'not_allowed']) }),
+  z.strictObject({
+    origin_doc_id: objectId, space_id: objectId, data_level: z.enum(['public', 'internal', 'confidential', 'secret']),
+    rev: z.number().int().positive(), created: z.boolean(),
+  }),
+  // takeover.requested, takeover.decided (the person's answer, the expiry or the task's end), takeover.reopened
+  // (the task's new status).
+  z.strictObject({
+    task_id: objectId,
+    reason: z.enum(['sign_in', 'verification_code', 'passkey', 'captcha', 'card_security_code', 'other']),
+    site_origin: webOrigin,
+  }),
+  z.strictObject({
+    task_id: objectId, outcome: z.enum(['done', 'cancelled', 'expired']),
+    reason: z.enum(['task_ended', 'permission', 'emergency_stop']).optional(),
+  }),
+  z.strictObject({ task_id: objectId, to: state }),
+  // payment.requested and payment.submitted (the approved payment was used; the event kind, never consumed_at,
+  // says a payment went out), payment.card_fill_allowed, payment.voided (the page differed from the approval).
+  z.strictObject({ task_id: objectId, merchant_origin: webOrigin, currency, total: minorUnits }),
+  z.strictObject({ task_id: objectId, frame_origin: webOrigin }),
+  z.strictObject({
+    task_id: objectId, reason: z.enum(['origin_mismatch', 'total_mismatch']), top_origin: webOrigin, frame_origin: webOrigin,
+  }),
+  z.strictObject({ agent_id: objectId }),
+  z.strictObject({
+    agent_id: objectId,
+    reason: z.enum(['not_allowed', 'secret', 'confidential', 'body_too_long', 'agent_full', 'task_limit', 'pinned_full']),
+    task_id: objectId.nullable(),
+  }),
+  z.strictObject({
+    agent_id: objectId,
+    task_id: objectId.nullable(),
+    status: z.enum(['active', 'pending']),
+    external: memoryExternalCode.array().max(16),
+    written_by: z.enum(['owner', 'agent']),
+  }),
+  z.strictObject({
+    source_kind: z.enum(['channel', 'dm']),
+    target_kind: z.enum(['work_item', 'decision']),
+    message_count: z.number().int().min(1).max(20),
+    result_object_id: objectId.optional(),
+  }),
+  ]);
+
+export const tenantIdSchema = z.string().regex(/^tnt_[A-Za-z0-9_-]{4,64}$/);
+const input = z.strictObject({
+  tenantId: tenantIdSchema,
+  actorId: objectId.nullable(),
+  action: z.enum(auditActions),
+  objectId: objectId.optional(),
+  metadata: metadata.optional(),
+});
+
+export function parseAuditInput(value: unknown) {
+  assertNoCredentialFields(value);
+  assertNoCredentialPatterns(value);
+  return input.parse(value);
+}
+
+export interface AuditRow {
+  id: string;
+  tenant_id: string;
+  seq: string;
+  actor_id: string | null;
+  action: (typeof auditActions)[number];
+  object_id: string | null;
+  metadata: z.infer<typeof metadata>;
+  recorded_at: Date;
+  prev_hash: string;
+  hash: string;
+}

@@ -1,0 +1,691 @@
+import { z } from 'zod';
+import {
+  channelCreate, channelList, channelMemberAdd, channelMemberList, channelMemberRecord, channelRecord, chatApiError,
+  dmFileUpload, dmList, dmMessageCreate, dmMessageEdit, dmMessagePage, dmMessageRecord, dmOpen, dmRecord, markRead, messageCreate,
+  messageEdit, messagePage, messageRecord, messageRemovalCreate, messageRemovalDecision, messageRemovalList,
+  messageRemovalRecord, topicList, unreadEntry, unreadSummary,
+} from '@brain-ripple/contracts/chat';
+import { graphApiError, workGraph, workItemClaim, workItemTransitions } from '@brain-ripple/contracts/work-graph';
+import {
+  agentCreate, agentDetail, agentList, agentPositionUpdate, agentRecord, agentTemplateList, agentUpdate, d1ReviewDecision,
+  d1ReviewList, d1ReviewPaths, d1ReviewRecord, groupCreate, groupList, groupRecord,
+} from '@brain-ripple/contracts/agents';
+import {
+  invitationAccepted, invitationCreate, invitationCreated, invitationList,
+  memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
+  workspaceAdminResult, workspaceAdminTransfer, workspaceLeave,
+} from '@brain-ripple/contracts/members';
+import { joinNoticeAccept, joinNoticeView, meView } from '@brain-ripple/contracts/auth';
+import {
+  dispatchCardRecord, dispatchResult, dispatchReview, dispatchRollup, rollupNoteUpdate,
+} from '@brain-ripple/contracts/dispatch';
+import { messageSearchResult } from '@brain-ripple/contracts/search';
+import {
+  refSearchResult, refShare, refShareCheck, refShareCheckResult, refShareResult, refShareRevokeResult,
+} from '@brain-ripple/contracts/refs';
+import {
+  agentApiPaths, approvalDecision, approvalList, approvalRecord, computerUseGrantList, decisionCardAnswer, decisionCardList, decisionCardRecord,
+  staffMessagePage, staffRequest, staffRequestResult, stopRequest, stopResult,
+  taskList, taskListQuery, taskRecord, taskTimeline,
+} from '@brain-ripple/contracts/a2a';
+import { decisionApiPaths, decisionDetail, decisionListQuery, decisionViewPage } from '@brain-ripple/contracts/decisions';
+import {
+  bridgeList, bridgePair, bridgePairResult, bridgeRecord, claimResponse, completeRequest, eventsRequest, eventsResponse,
+  heartbeatRequest, heartbeatResponse,
+} from '@brain-ripple/contracts/bridge';
+
+import {
+  attachmentRecord, attachmentRetention, dmApiPaths, dmLimits, dmPastAgentList, dmSend, dmSendResult, dmThreadPage, instructionResult,
+  levelRaiseDecision,
+  levelRaiseList, levelRaiseRecord, taskInstruction, taskStreamPage,
+} from '@brain-ripple/contracts/dm';
+import {
+  kbChangesRequest, kbChangesResponse, kbClaimResponse, kbCompleteRequest, kbDocArchive, kbDocDetail, kbDocMove, kbDocRestore, kbDocSave,
+  kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbTrashList,
+  kbRevision, kbRevisionList,
+  kbSearchResult, kbShareLevelSuggestion, kbShareToCompanyRequest, kbShareToCompanyResult,
+  kbSourceCreate, kbSourceList, kbSourceRecord, kbSourceUpdate, kbSpaceList, kbSpaceRecord, kbSpaceUpdate,
+  kbSyncRun, kbSyncRunList, kbTree, kbUnansweredReport, aiExcludeSettings, aiExcludeUpdate,
+} from '@brain-ripple/contracts/kb';
+import {
+  driveLinkRequest, driveLinkStart, driveReadResult, driveSearchRequest, driveSearchResult, driveStatus,
+} from '@brain-ripple/contracts/drive';
+
+import {
+  skillCreate, skillInstall, skillList, skillRecord, skillRefusal, skillRestore, skillVersionList,
+} from '@brain-ripple/contracts/skills';
+import {
+  agentConversationList, agentConversationRead, agentConversationRecord, agentFiling, agentFolderCreate, agentFolderList,
+  agentFolderOrder, agentFolderRecord, agentFolderRefusal, agentFolderRename, sidebarPrefs, sidebarPrefsUpdate,
+} from '@brain-ripple/contracts/sidebar';
+
+const json = (schema: object) => ({ 'application/json': { schema } });
+const error = (description: string) => ({
+  description, content: json({ $ref: '#/components/schemas/ApiError' }),
+});
+const failure = {
+  400: error('Invalid request'), 401: error('Sign-in required'),
+  404: error('Object unavailable'), 409: error('State or relation conflict'),
+  413: error('Request too large'), 500: error('Internal error'),
+};
+const tooBusy = { 429: error('Too many large Bridge requests at once; retry after the Retry-After seconds') };
+const pathId = { name: 'id', in: 'path', required: true, schema: { type: 'string' } };
+const scalarQuery = (name: string, schema: object) => ({ name, in: 'query', schema });
+const string = { type: 'string' };
+const timestamp = { type: 'string', format: 'date-time' };
+
+export function openApi() {
+  const paths: Record<string, object> = {};
+  const schemas: Record<string, object> = { ApiError: z.toJSONSchema(graphApiError) };
+
+  for (const [resource, entity] of Object.entries(workGraph)) {
+    const path = '/api/' + resource;
+    const create = z.toJSONSchema(entity.input);
+    const state = 'status' in entity ? entity.status.options : undefined;
+    const recordProperties = Object.fromEntries(Object.entries(create.properties ?? {}).map(([name, property]) =>
+      [name, create.required?.includes(name) ? property : { anyOf: [property, { type: 'null' }] }]));
+    if (resource === 'decisions') recordProperties.superseded_by = { type: ['string', 'null'] };
+    if (state) recordProperties.status = { type: 'string', enum: state };
+    if (resource === 'work-items') {
+      Object.assign(recordProperties, {
+        claimed_by_user_id: { type: ['string', 'null'] }, claimed_agent_id: { type: ['string', 'null'] },
+        claimed_at: { anyOf: [timestamp, { type: 'null' }] }, claim_source: { enum: ['self', null] },
+      });
+    }
+
+    schemas[entity.kind] = {
+      type: 'object',
+      properties: {
+        ...recordProperties, id: string, tenant_id: string, created_by: string,
+        created_at: timestamp, updated_at: timestamp,
+      },
+      required: [...Object.keys(recordProperties), 'id', 'tenant_id', 'created_by', 'created_at', 'updated_at'],
+      additionalProperties: false,
+    };
+    const item = { $ref: '#/components/schemas/' + entity.kind };
+    const response = { description: 'Object', content: json(item) };
+    paths[path] = {
+      post: {
+        summary: 'Create ' + entity.kind,
+        requestBody: { required: true, content: json(create) },
+        responses: { 201: response, ...failure },
+      },
+      get: {
+        summary: 'List ' + resource,
+        parameters: [
+          scalarQuery('after', string), scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
+          ...(state ? [scalarQuery('status', { type: 'string', enum: state })] : []),
+          ...('owner' in entity ? [scalarQuery('owner_id', string)] : []),
+          ...(resource === 'work-items' ? [scalarQuery('claimable', { type: 'string', enum: ['1'] })] : []),
+        ],
+        responses: { 200: { description: 'Page', content: json({
+          type: 'object', required: ['items', 'next_after'],
+          properties: { items: { type: 'array', items: item }, next_after: { type: ['string', 'null'] } },
+        }) }, ...failure },
+      },
+    };
+    paths[path + '/{id}'] = {
+      get: { summary: 'Get ' + entity.kind, parameters: [pathId], responses: { 200: response, ...failure } },
+    };
+    if (state) {
+      const status = { type: 'string', enum: state };
+      const schema = resource === 'decisions'
+        ? { oneOf: [
+            { type: 'object', required: ['status'], additionalProperties: false,
+              properties: { status: { type: 'string', enum: state.filter((value) => value !== 'superseded') } } },
+            { type: 'object', required: ['status', 'superseded_by'], additionalProperties: false,
+              properties: { status: { const: 'superseded' }, superseded_by: string } },
+          ] }
+        : { type: 'object', required: ['status'], properties: { status }, additionalProperties: false };
+      paths[path + '/{id}/status'] = {
+        patch: {
+          summary: 'Change ' + entity.kind + ' status', parameters: [pathId],
+          requestBody: { required: true, content: json(schema) },
+          responses: { 200: response, ...failure, 403: error('Core or inner tier; goals and decisions: creator, owner or core') },
+          ...(resource === 'work-items' ? { 'x-status-transitions': workItemTransitions } : {}),
+        },
+      };
+    }
+    if (resource === 'work-items') {
+      paths[path + '/{id}/claim'] = { post: {
+        summary: 'Claim an open work item for yourself; who and when come from the server. 404 when the '
+          + 'item is above your level; 403 when you may not assign work to the Agent or it may not hold the level; 409 '
+          + 'when someone holds it or it is not open; 503 when permissions cannot be checked',
+        parameters: [pathId], requestBody: { required: true, content: json(z.toJSONSchema(workItemClaim)) },
+        responses: { 200: response, ...failure } } };
+      paths[path + '/{id}/release'] = { post: {
+        summary: 'Release a claimed work item back to open (the claimer or the owner)',
+        parameters: [pathId], requestBody: { required: true, content: json({ type: 'object', additionalProperties: false }) },
+        responses: { 200: response, ...failure } } };
+    }
+  }
+
+  Object.assign(paths, chatPaths(), agentPaths(), orchestrationPaths(), knowledgePaths(), skillPaths(), sidebarPaths(),
+    dispatchReviewPaths());
+  schemas.ChatError = z.toJSONSchema(chatApiError);
+
+  return {
+    openapi: '3.1.0', info: { title: 'Brain Ripple API', version: '1.1.0' },
+    servers: [{ url: '/' }],
+    security: [{ session: [] }], paths,
+    components: { schemas, securitySchemes: {
+      session: { type: 'apiKey', in: 'cookie', name: 'better-auth.session_token' },
+      bridgeToken: { type: 'http', scheme: 'bearer', description: 'Bridge token, shown once at pairing; stored as HMAC only' },
+    } },
+  };
+}
+
+function chatPaths() {
+  const chatError = (description: string) => ({ description, content: json({ $ref: '#/components/schemas/ChatError' }) });
+  const chatFailure = {
+    400: chatError('Invalid request'), 401: chatError('Sign-in required'), 403: chatError('Readable but not allowed'),
+    404: chatError('Conversation unavailable'), 409: chatError('Conflict'), 413: chatError('Request too large'),
+    500: chatError('Internal error'), 503: chatError('Authorization temporarily unavailable'),
+  };
+  const ok = (schema: z.ZodType, description = 'OK') => ({ description, content: json(z.toJSONSchema(schema, { io: 'output' })) });
+  const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
+  const page = [
+    scalarQuery('before', string), scalarQuery('after', string),
+    scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
+  ];
+  const limited = { 429: chatError('More than 20 posts in 10 seconds (channels and DMs combined)') };
+  const peerLeft = { 409: chatError('Conflict; DM_PEER_LEFT when the other person has left the workspace (the DM is read-only)') };
+  const fileIdParam = { name: 'fileId', in: 'path', required: true, schema: { type: 'string' } };
+  return {
+    '/api/members': { get: { summary: 'List tenant members', responses: { 200: ok(memberTierList), ...chatFailure } } },
+    '/api/members/{id}': { delete: { summary: 'Revoke a member (core only; a core member by the workspace admin only, never the admin)',
+      parameters: [pathId], responses: { 204: { description: 'Revoked' }, ...chatFailure } } },
+    '/api/members/{id}/tier': { put: { summary: 'Change a member tier (core only; into or out of core by the workspace admin only, at once)',
+      parameters: [pathId], requestBody: body(tierUpdate), responses: { 200: ok(memberWithTier), ...chatFailure } } },
+    '/api/workspace/admin': { post: { summary: 'Hand the workspace admin over to another core member (the admin only; at once)',
+      requestBody: body(workspaceAdminTransfer), responses: { 200: ok(workspaceAdminResult), ...chatFailure } } },
+    '/api/workspace/leave': { post: { summary: 'Leave the workspace (the admin hands over first; 409 when nobody can take over; 409 SUCCESSOR_CHANGED when expected_successor_id is not the one chosen now)',
+      requestBody: { ...body(workspaceLeave), required: false }, responses: { 204: { description: 'Left' }, ...chatFailure } } },
+    '/api/tier-changes': { get: { summary: 'List open company-agent position and scope changes, the workspace admin, and (admin only) who would take over on leaving',
+      responses: { 200: ok(tierChangeList), ...chatFailure } } },
+    ...Object.fromEntries(['confirm', 'reject', 'withdraw'].map((action) => [
+      '/api/tier-changes/{id}/' + action, { post: { summary: action + ' a company-agent position or scope change', parameters: [pathId],
+        ...(action === 'confirm' && { requestBody: { ...body(tierChangeConfirm), required: false } }),
+        responses: { 200: ok(tierChangeRecord), ...chatFailure } } },
+    ])),
+    '/api/notice': { get: { summary: 'Whether the caller accepted the current join notice', responses: { 200: ok(joinNoticeView), ...chatFailure } } },
+    '/api/notice/acceptance': { post: { summary: 'Accept the current join notice (409 for an older version)',
+      requestBody: body(joinNoticeAccept), responses: { 200: ok(joinNoticeView), ...chatFailure } } },
+    '/api/tier-settings': {
+      get: { summary: 'Read tier labels and visibility', responses: { 200: ok(tierSettings), ...chatFailure } },
+      put: { summary: 'Set tier labels and visibility (core only; admin_user_id is refused)', requestBody: body(tierSettingsUpdate),
+        responses: { 200: ok(tierSettings), ...chatFailure } },
+    },
+    '/api/invitations': {
+      get: { summary: 'List visible pending invitations', responses: { 200: ok(invitationList), ...chatFailure } },
+      post: { summary: 'Create a copyable invitation link', requestBody: body(invitationCreate),
+        responses: { 201: ok(invitationCreated, 'Created'), ...chatFailure,
+          400: chatError('Bad request; INVITATION_CHANNEL_LEVEL with error.channel_ids when listed channels are above the invited tier (nothing is created)') } },
+    },
+    '/api/invitations/{id}': { delete: { summary: 'Cancel a pending invitation', parameters: [pathId],
+      responses: { 204: { description: 'Canceled' }, ...chatFailure } } },
+    '/api/invitations/{id}/accept': { post: { summary: 'Accept an invitation matching the verified session email', parameters: [pathId],
+      responses: { 200: ok(invitationAccepted), ...chatFailure } } },
+    '/api/channels': {
+      get: { summary: 'List readable channels', responses: { 200: ok(channelList), ...chatFailure } },
+      post: { summary: 'Create channel (creator becomes owner)', requestBody: body(channelCreate),
+        responses: { 201: ok(channelRecord, 'Created'), ...chatFailure } },
+    },
+    '/api/channels/{id}': { get: { summary: 'Get channel', parameters: [pathId], responses: { 200: ok(channelRecord), ...chatFailure } } },
+    '/api/channels/{id}/members': {
+      get: { summary: 'List channel members', parameters: [pathId], responses: { 200: ok(channelMemberList), ...chatFailure } },
+      post: { summary: 'Add member (self for public channels, anyone for owners)', parameters: [pathId],
+        requestBody: body(channelMemberAdd),
+        responses: { 200: ok(channelMemberRecord, 'Already a member'), 201: ok(channelMemberRecord, 'Added'), ...chatFailure } },
+    },
+    '/api/channels/{id}/topics': { get: { summary: 'List topics with unread counts', parameters: [pathId], responses: { 200: ok(topicList), ...chatFailure } } },
+    '/api/channels/{id}/messages': {
+      get: { summary: 'List messages oldest to newest', parameters: [pathId, scalarQuery('topic', string), ...page],
+        responses: { 200: ok(messagePage), ...chatFailure } },
+      post: { summary: 'Post message (members only). @ of your own 幕僚 makes it a 幕僚 request; the reply comes back to the topic', parameters: [pathId], requestBody: body(messageCreate),
+        responses: { 201: ok(messageRecord, 'Created'), ...chatFailure, ...limited } },
+    },
+    '/api/messages/{id}': { patch: { summary: 'Edit own message', parameters: [pathId], requestBody: body(messageEdit),
+      responses: { 200: ok(messageRecord), ...chatFailure } } },
+    '/api/messages/{id}/removal': { post: { summary: 'Ask to remove a channel message (core; at once for a single core member)',
+      parameters: [pathId], requestBody: body(messageRemovalCreate),
+      responses: { 201: ok(messageRemovalRecord, 'Requested or removed'), ...chatFailure, ...limited } } },
+    '/api/message-removals': { get: { summary: 'Open removal requests (core)', responses: { 200: ok(messageRemovalList), ...chatFailure } } },
+    '/api/message-removals/{id}/decision': { post: { summary: 'Confirm, reject (a second core member) or withdraw (the requester)',
+      parameters: [pathId], requestBody: body(messageRemovalDecision),
+      responses: { 200: ok(messageRemovalRecord), ...chatFailure, ...limited } } },
+    '/api/channels/{id}/read': { post: { summary: 'Move read position forward', parameters: [pathId], requestBody: body(markRead),
+      responses: { 200: ok(unreadEntry), ...chatFailure } } },
+    '/api/dms': {
+      get: { summary: 'List my direct messages', responses: { 200: ok(dmList), ...chatFailure } },
+      post: { summary: 'Get or open a 1:1 direct message', requestBody: body(dmOpen),
+        responses: { 200: ok(dmRecord, 'Existing'), 201: ok(dmRecord, 'Created'), ...chatFailure } },
+    },
+    '/api/dms/{id}/messages': {
+      get: { summary: 'List direct messages oldest to newest', parameters: [pathId, ...page], responses: { 200: ok(dmMessagePage), ...chatFailure } },
+      post: { summary: 'Send direct message', parameters: [pathId], requestBody: body(dmMessageCreate),
+        responses: { 201: ok(dmMessageRecord, 'Created'), ...chatFailure, ...peerLeft, ...limited } },
+    },
+    '/api/dm-messages/{id}': {
+      patch: { summary: 'Edit own direct message (the old text is not kept)', parameters: [pathId], requestBody: body(dmMessageEdit),
+        responses: { 200: ok(dmMessageRecord), ...chatFailure, ...peerLeft, ...limited } },
+      delete: { summary: 'Delete own direct message (returns the tombstone; again → the same tombstone)', parameters: [pathId],
+        responses: { 200: ok(dmMessageRecord), ...chatFailure, ...limited } },
+    },
+    '/api/dms/{id}/files': { post: { summary: 'Upload a file to send (multipart field "file"; rejected files are not stored)',
+      parameters: [pathId],
+      requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
+        properties: { file: { type: 'string', format: 'binary' } } } } } },
+      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...peerLeft, ...limited } } },
+    '/api/dms/{id}/files/{fileId}': {
+      get: { summary: 'Download a sent file (both people) or your own unsent file', parameters: [pathId, fileIdParam],
+        responses: { 200: { description: 'The file', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
+          ...chatFailure } },
+      delete: { summary: 'Delete your own unsent file (a sent file goes with its message)', parameters: [pathId, fileIdParam],
+        responses: { 204: { description: 'Deleted' }, ...chatFailure, ...limited } },
+    },
+    '/api/channels/{id}/files': { post: { summary: 'Upload a file to send in the channel (multipart field "file"; rejected files are not stored)',
+      parameters: [pathId],
+      requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
+        properties: { file: { type: 'string', format: 'binary' } } } } } },
+      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...limited } } },
+    '/api/channels/{id}/files/{fileId}': {
+      get: { summary: 'Download a sent file (readers of the channel) or your own unsent file', parameters: [pathId, fileIdParam],
+        responses: { 200: { description: 'The file', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
+          ...chatFailure } },
+      delete: { summary: 'Delete your own unsent file (a sent file goes with its message)', parameters: [pathId, fileIdParam],
+        responses: { 204: { description: 'Deleted' }, ...chatFailure, ...limited } },
+    },
+    '/api/dms/{id}/read': { post: { summary: 'Move read position forward', parameters: [pathId], requestBody: body(markRead),
+      responses: { 200: ok(unreadEntry), ...chatFailure } } },
+    '/api/unread': { get: { summary: 'Unread and mention counts per conversation', responses: { 200: ok(unreadSummary), ...chatFailure } } },
+    '/api/search/messages': { get: {
+      summary: 'Search messages in my channels and person DMs, newest first',
+      parameters: [
+        { ...scalarQuery('q', string), required: true }, scalarQuery('scope', { type: 'string', enum: ['all', 'channels', 'dms'] }),
+        scalarQuery('channel_id', string), scalarQuery('person_id', string), scalarQuery('from', timestamp),
+        scalarQuery('to', timestamp), scalarQuery('cursor', string),
+        scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 50, default: 20 }),
+      ],
+      responses: { 200: ok(messageSearchResult), ...chatFailure, 429: chatError('More than 60 searches per minute') },
+    } },
+    '/api/refs/search': { get: {
+      summary: 'Work items, decisions and documents I can read, to @ in a message (at most 20)',
+      parameters: [{ ...scalarQuery('q', string), required: true }, scalarQuery('type', { type: 'string', enum: ['work', 'decision', 'doc'] })],
+      responses: { 200: ok(refSearchResult), ...chatFailure },
+    } },
+    '/api/refs/share-check': { post: {
+      summary: 'Members of a conversation I am in who cannot read these documents (ids only)',
+      requestBody: body(refShareCheck), responses: { 200: ok(refShareCheckResult), ...chatFailure },
+    } },
+    '/api/refs/share': { post: {
+      summary: 'Share my personal document @-ed in my sent message with the conversation (tier too low: skipped)',
+      requestBody: body(refShare), responses: { 200: ok(refShareResult), ...chatFailure },
+    } },
+    '/api/kb/docs/{id}/shares/{userId}': { delete: {
+      summary: 'Take back the share a person has of my personal document (by @ or frontmatter); 404 unless I own it',
+      parameters: [pathId, { name: 'userId', in: 'path', required: true, schema: string }],
+      responses: { 200: ok(refShareRevokeResult), 204: { description: 'No share to take back' }, ...chatFailure },
+    } },
+  };
+}
+
+function agentPaths() {
+  const chatError = (description: string) => ({ description, content: json({ $ref: '#/components/schemas/ChatError' }) });
+  const failure = {
+    400: chatError('Invalid request'), 401: chatError('Sign-in required'), 403: chatError('Visible but not allowed'),
+    404: chatError('Unavailable or not usable'), 409: chatError('Conflict'), 429: chatError('Too many agent or group writes'),
+    500: chatError('Internal error'), 503: chatError('Permission service unavailable; the write was not made (retryable)'),
+  };
+  const ok = (schema: z.ZodType, description = 'OK') => ({ description, content: json(z.toJSONSchema(schema, { io: 'output' })) });
+  const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
+  const userId = { name: 'userId', in: 'path', required: true, schema: { type: 'string' } };
+  return {
+    '/api/me': { get: { summary: 'My user, tenant and tenant role (member.role)', responses: { 200: ok(meView), ...failure } } },
+    '/api/agent-templates': { get: { summary: 'Built-in agent templates', responses: { 200: ok(agentTemplateList), ...failure } } },
+    '/api/agents': {
+      get: { summary: 'Agents I may use, with my_use', parameters: [scalarQuery('kind', { type: 'string', enum: ['staff', 'personal', 'team'] })],
+        responses: { 200: ok(agentList), ...failure } },
+      post: { summary: 'Create a personal agent, or a team agent (core). A team agent starts at outer; a higher position opens a promotion request (no other core member: 409)', requestBody: body(agentCreate),
+        responses: { 201: ok(agentDetail, 'Created'), ...failure } },
+    },
+    '/api/agents/{id}': {
+      get: { summary: 'Agent detail; system_prompt and grants for owner and admins only', parameters: [pathId],
+        responses: { 200: ok(agentDetail), ...failure } },
+      patch: { summary: 'Update a personal agent (owner) or a team agent (core). Clearing or changing a channel scope (alone) is 202: a second core member confirms',
+        parameters: [pathId], requestBody: body(agentUpdate),
+        responses: { 200: ok(agentDetail), 202: ok(tierChangeRecord, 'Scope change requested'), ...failure } },
+    },
+    '/api/agents/{id}/position': { put: { summary: 'Set a company agent position (core). Demotion 200 at once; promotion 202 waits for a second core member',
+      parameters: [pathId], requestBody: body(agentPositionUpdate),
+      responses: { 200: ok(agentRecord, 'Demoted (or unchanged)'), 202: ok(tierChangeRecord, 'Promotion requested'), ...failure } } },
+    [d1ReviewPaths.list]: { get: { summary: 'D1 migration review list (core); pending first', responses: { 200: ok(d1ReviewList), ...failure } } },
+    [d1ReviewPaths.decide('{id}')]: { post: { summary: 'Confirm or drop a D1 review item (core, audited); a widened drop needs a remedy that takes it away (else 400); decided items 409',
+      parameters: [pathId], requestBody: body(d1ReviewDecision), responses: { 200: ok(d1ReviewRecord), ...failure } } },
+    [d1ReviewPaths.decideGroup('{key}')]: { post: { summary: 'Sign a D1 group <rule>:<tier> at once (core); one batch id, audited per row; drop takes exclude or position',
+      parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string' } }], requestBody: body(d1ReviewDecision),
+      responses: { 200: ok(d1ReviewList), ...failure } } },
+    '/api/groups': {
+      get: { summary: 'List groups (admins)', responses: { 200: ok(groupList), ...failure } },
+      post: { summary: 'Create group (admins)', requestBody: body(groupCreate), responses: { 201: ok(groupRecord, 'Created'), ...failure } },
+    },
+    '/api/groups/{id}/members': { post: { summary: 'Add group member (admins)', parameters: [pathId],
+      requestBody: { required: true, content: json({ type: 'object', required: ['user_id'], additionalProperties: false, properties: { user_id: string } }) },
+      responses: { 200: ok(groupRecord, 'Already a member'), 201: ok(groupRecord, 'Added'), ...failure } } },
+    '/api/groups/{id}/members/{userId}': { delete: { summary: 'Remove group member (admins)', parameters: [pathId, userId],
+      responses: { 200: ok(groupRecord), ...failure } } },
+  };
+}
+
+function orchestrationPaths() {
+  const chatError = (description: string) => ({ description, content: json({ $ref: '#/components/schemas/ChatError' }) });
+  const failure = {
+    400: chatError('Invalid request'), 401: chatError('Sign-in or Bridge token required'), 403: chatError('Not allowed'),
+    404: chatError('Unavailable'), 409: chatError('Already final or not pending'), 429: chatError('Too many requests'),
+    500: chatError('Internal error'), 503: chatError('Authorization temporarily unavailable'),
+  };
+  const ok = (schema: z.ZodType, description = 'OK') => ({ description, content: json(z.toJSONSchema(schema, { io: 'output' })) });
+  const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
+  const bridge = { security: [{ bridgeToken: [] }] };
+  const page = [
+    scalarQuery('before', string), scalarQuery('after', string),
+    scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
+  ];
+  return {
+    '/api/staff/messages': { get: { summary: 'My 幕僚 conversation (oldest first within the page)', parameters: page,
+      responses: { 200: ok(staffMessagePage), ...failure } } },
+    '/api/staff/requests': { post: { summary: 'Ask my 幕僚; up to five distinct @Agent mentions are dispatched (hop 2); without one it routes by capability or asks back (routing)',
+      requestBody: body(staffRequest), responses: { 201: ok(staffRequestResult, 'Accepted'), ...failure } } },
+    '/api/tasks': { get: { summary: 'Tasks I asked for, newest first', parameters: [
+      scalarQuery('status', string), scalarQuery('state', { type: 'string', enum: ['open', 'final'] }),
+      scalarQuery('agent_id', string), scalarQuery('request_id', z.toJSONSchema(taskListQuery.shape.request_id.unwrap())),
+      scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
+    ], responses: { 200: ok(taskList), ...failure } } },
+    '/api/tasks/{id}': { get: { summary: 'Task (original asker only; an Agent they cannot use now is hidden)', parameters: [pathId], responses: { 200: ok(taskRecord), ...failure } } },
+    '/api/tasks/{id}/timeline': { get: { summary: 'Handoff timeline of a task: the chain above it and what it handed on; Agents the asker cannot use are hidden (original asker only)',
+      parameters: [pathId], responses: { 200: ok(taskTimeline), ...failure } } },
+    '/api/tasks/{id}/cancel': { post: { summary: 'Cancel a task and its open descendants (original asker only)', parameters: [pathId],
+      responses: { 200: ok(taskRecord), ...failure } } },
+    '/api/approvals': { get: { summary: 'Approval cards I can see', parameters: [scalarQuery('status', { type: 'string',
+      enum: ['pending', 'approved', 'rejected', 'expired', 'stopped', 'kept', 'resubmitted'] })], responses: { 200: ok(approvalList), ...failure } } },
+    '/api/approvals/{id}': { post: { summary: 'Decide an A3 card (use level approve); keep_draft pauses the task on_hold with its output kept',
+      parameters: [pathId], requestBody: body(approvalDecision), responses: { 200: ok(approvalRecord), ...failure } } },
+    [agentApiPaths.resubmitApproval('{id}')]: { post: { summary: 'Resubmit a kept A3 card of my on_hold task as a new card (once; again → 409)',
+      parameters: [pathId], responses: { 201: ok(approvalRecord, 'New pending card'), ...failure } } },
+    [agentApiPaths.decisionCards]: { get: { summary: 'My decision cards (timeouts applied first)', parameters: [scalarQuery('status', { type: 'string',
+      enum: ['pending', 'answered', 'expired', 'stopped'] })], responses: { 200: ok(decisionCardList), ...failure } } },
+    [agentApiPaths.answerDecisionCard('{id}')]: { post: { summary: 'Answer a decision card (original asker only); the task goes on',
+      parameters: [pathId], requestBody: body(decisionCardAnswer), responses: { 200: ok(decisionCardRecord), ...failure } } },
+    [agentApiPaths.computerUseGrants]: { get: { summary: 'My live Computer Use grants (one agent, conversation and app each; 24 hours)',
+      responses: { 200: ok(computerUseGrantList), ...failure } } },
+    [agentApiPaths.computerUseGrant('{id}')]: { delete: { summary: 'Take back one of my live Computer Use grants',
+      parameters: [pathId], responses: { 204: { description: 'Ended' }, ...failure } } },
+    [decisionApiPaths.list]: { get: { summary: 'Decisions: current (proposed, decided) by default; view=history adds superseded and withdrawn',
+      parameters: [scalarQuery('view', { type: 'string', enum: ['current', 'history'], default: 'current' }),
+        scalarQuery('space_id', string), scalarQuery('after', string),
+        scalarQuery('limit', z.toJSONSchema(decisionListQuery.shape.limit, { io: 'input' }))],
+      responses: { 200: ok(decisionViewPage), ...failure } } },
+    [decisionApiPaths.detail('{id}')]: { get: { summary: 'A decision with what it replaced and what replaced it', parameters: [pathId],
+      responses: { 200: ok(decisionDetail), ...failure } } },
+    '/api/stop': { post: { summary: 'Emergency stop (core tier only): mine, or tenant; everything stops within 10 s',
+      requestBody: body(stopRequest), responses: { 200: ok(stopResult), ...failure } } },
+    '/api/bridges': {
+      get: { summary: 'My paired Bridges', responses: { 200: ok(bridgeList), ...failure } },
+      post: { summary: 'Pair a Bridge; the token is returned once', requestBody: body(bridgePair),
+        responses: { 201: ok(bridgePairResult, 'Paired'), ...failure } },
+    },
+    '/api/bridges/{id}': { delete: { summary: 'Revoke a Bridge; its running work returns to the queue', parameters: [pathId],
+      responses: { 200: ok(bridgeRecord), ...failure } } },
+    '/api/bridge/heartbeat': { post: { ...bridge, summary: 'Bridge heartbeat (every 3 s)', requestBody: body(heartbeatRequest),
+      responses: { 200: ok(heartbeatResponse), ...failure, ...tooBusy } } },
+    '/api/bridge/claim': { post: { ...bridge, summary: 'Claim the next task (long poll up to 25 s)',
+      requestBody: { required: true, content: json({ type: 'object', additionalProperties: false }) },
+      responses: { 200: ok(claimResponse), ...failure, ...tooBusy } } },
+    '/api/bridge/tasks/{id}/events': { post: { ...bridge, summary: 'Report events of a claimed task', parameters: [pathId],
+      requestBody: body(eventsRequest), responses: { 200: ok(eventsResponse), ...failure, ...tooBusy } } },
+    '/api/bridge/tasks/{id}/complete': { post: { ...bridge, summary: 'Finish a claimed task', parameters: [pathId],
+      requestBody: body(completeRequest), responses: { 204: { description: 'Recorded' }, ...failure, ...tooBusy } } },
+    [dmApiPaths.pastAgents]: { get: { summary: 'Agents I wrote to and cannot use now (id and last message time only, newest first)',
+      responses: { 200: ok(dmPastAgentList), ...failure } } },
+    [dmApiPaths.limits('{id}')]: { get: { summary: 'Automatic limits for a new DM message to this agent', parameters: [pathId],
+      responses: { 200: ok(dmLimits), ...failure } } },
+    [dmApiPaths.messages('{id}')]: {
+      get: { summary: 'My DM thread with this agent', parameters: [pathId, ...page], responses: { 200: ok(dmThreadPage), ...failure } },
+      post: { summary: 'Send a DM: one task at the computed limits (「進階」 only lowers); skill_id must be mine and installed here',
+        parameters: [pathId], requestBody: body(dmSend), responses: { 201: ok(dmSendResult, 'Task created'), ...failure } },
+    },
+    [dmApiPaths.attachments('{id}')]: { post: { summary: 'Upload an attachment (multipart: file, data_level); a refused file is 201 with status rejected and is not stored',
+      parameters: [pathId], requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
+        properties: { file: { type: 'string', format: 'binary' }, data_level: { type: 'string', enum: ['public', 'internal', 'confidential', 'secret'] } } } } } },
+      responses: { 201: ok(attachmentRecord, 'Stored or rejected'), 413: chatError('Body too large'), ...failure } } },
+    [dmApiPaths.attachmentRetention]: { get: { summary: 'How long attachments stay: sent ones sent_days after their task finished (default 365), unsent ones 24 hours',
+      responses: { 200: ok(attachmentRetention), ...failure } } },
+    [dmApiPaths.attachment('{id}')]: {
+      get: { summary: 'Attachment bytes (uploader only; attachment, nosniff, CSP sandbox)', parameters: [pathId],
+        responses: { 200: { description: 'The file' }, ...failure } },
+      delete: { summary: 'Delete an unsent attachment (sent: 409)', parameters: [pathId], responses: { 204: { description: 'Deleted' }, ...failure } },
+    },
+    [dmApiPaths.instructions('{id}')]: { post: { summary: '補充指示 for a running task (asker only): live for Claude, restart for Codex',
+      parameters: [pathId], requestBody: body(taskInstruction), responses: { 202: ok(instructionResult, 'Accepted'), ...failure } } },
+    [dmApiPaths.events('{id}')]: { get: { summary: 'Steps and text pieces after a seq (asker only; realtime catch-up)', parameters: [pathId,
+      scalarQuery('after', { type: 'integer', minimum: 0, default: 0 }), scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 500, default: 200 })],
+    responses: { 200: ok(taskStreamPage), ...failure } } },
+    [dmApiPaths.levelRaises]: { get: { summary: 'My level raise cards', parameters: [scalarQuery('status', { type: 'string',
+      enum: ['pending', 'approved', 'rejected', 'expired'] })], responses: { 200: ok(levelRaiseList), ...failure } } },
+    [dmApiPaths.decideLevelRaise('{id}')]: { post: { summary: 'Decide a level raise (original asker only, button or ✅/❌ reaction); approve re-checks access and the run (else 409)',
+      parameters: [pathId], requestBody: body(levelRaiseDecision), responses: { 200: ok(levelRaiseRecord), ...failure } } },
+    '/api/bridge/tasks/{id}/attachments/{attachmentId}': { get: { ...bridge, summary: 'Attachment bytes of a task this Bridge is running',
+      parameters: [pathId, { name: 'attachmentId', in: 'path', required: true, schema: string }],
+      responses: { 200: { description: 'The file' }, ...failure } } },
+  };
+}
+
+
+function knowledgePaths() {
+  const errors = { ...failure, 403: error('Core tier required'), 503: error('Authorization temporarily unavailable') };
+  const ok = (schema: z.ZodType) => ({ description: 'OK', content: json(z.toJSONSchema(schema, { io: 'output' })) });
+  const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
+  const source = scalarQuery('source_id', string);
+  const bridge = { security: [{ bridgeToken: [] }] };
+  return {
+    '/api/kb/sources': {
+      get: { summary: 'List vaults (core only)', responses: { 200: ok(kbSourceList), ...errors } },
+      post: { summary: 'Add a vault (core only)', requestBody: body(kbSourceCreate), responses: { 201: ok(kbSourceRecord), ...errors } },
+    },
+    '/api/kb/sources/{id}': {
+      get: { summary: 'Read vault settings (core only)', parameters: [pathId], responses: { 200: ok(kbSourceRecord), ...errors } },
+      patch: { summary: 'Change vault settings (core only)', parameters: [pathId],
+        requestBody: body(kbSourceUpdate), responses: { 200: ok(kbSourceRecord), ...errors } },
+    },
+    '/api/kb/sources/{id}/sync': { post: { summary: 'Request an immediate sync (core only)', parameters: [pathId],
+      responses: { 202: ok(kbSyncRun), ...errors } } },
+    '/api/kb/sources/{id}/import': { post: { summary: 'Import the repo once; Postgres holds the documents afterwards (core only)',
+      parameters: [pathId], responses: { 202: ok(kbSyncRun), ...errors } } },
+    '/api/kb/sources/{id}/runs': { get: { summary: 'List sync runs (core only)', parameters: [pathId],
+      responses: { 200: ok(kbSyncRunList), ...errors } } },
+    '/api/kb/sources/{id}/spaces': { get: { summary: 'List vault spaces (core only)', parameters: [pathId],
+      responses: { 200: ok(kbSpaceList), ...errors } } },
+    '/api/kb/sources/{id}/spaces/{folder}': { put: { summary: 'Set space access (core only)', parameters: [
+      pathId, { name: 'folder', in: 'path', required: true, schema: string },
+    ], requestBody: body(kbSpaceUpdate), responses: { 200: ok(kbSpaceRecord), ...errors } } },
+    '/api/kb/tree': { get: { summary: 'List readable documents', parameters: [source], responses: { 200: ok(kbTree), ...errors } } },
+    '/api/kb/docs/{id}': { get: { summary: 'Read a permitted document and its links', parameters: [pathId],
+      responses: { 200: ok(kbDocDetail), ...errors } } },
+    '/api/kb/docs/{id}/share-to-company': { post: { summary: 'Share a document of your personal space to a company space',
+      parameters: [pathId], requestBody: body(kbShareToCompanyRequest),
+      responses: { 200: ok(kbShareToCompanyResult), 201: ok(kbShareToCompanyResult), ...errors } } },
+    '/api/kb/docs/{id}/share-to-company/suggest-level': { post: { summary: 'Suggest a level before sharing',
+      parameters: [pathId], responses: { 200: ok(kbShareLevelSuggestion), ...errors } } },
+    '/api/kb/docs/{id}/revisions': { get: { summary: 'Versions of a permitted document, newest first',
+      parameters: [pathId], responses: { 200: ok(kbRevisionList), ...errors } } },
+    '/api/kb/docs/{id}/revisions/{rev}': { get: { summary: 'One version of a permitted document, with its text',
+      parameters: [pathId, { name: 'rev', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+      responses: { 200: ok(kbRevision), ...errors } } },
+    '/api/kb/docs/{id}/body': { put: { summary: 'Save a document from the editor (409 when someone saved since base_rev)',
+      parameters: [pathId], requestBody: body(kbDocSave), responses: { 200: ok(kbDocSaved), ...errors } } },
+    '/api/kb/docs/{id}/restore': { post: { summary: 'Restore an older version as a new version (history stays)',
+      parameters: [pathId], requestBody: body(kbDocRestore), responses: { 200: ok(kbDocSaved), ...errors } } },
+    '/api/kb/docs/{id}/archive': { post: { summary: 'Archive (edit right) or leave the archive (manage right)',
+      parameters: [pathId], requestBody: body(kbDocArchive), responses: { 200: ok(kbDocSaved), ...errors } } },
+    '/api/kb/docs/{id}/trash': { post: { summary: 'Move to the trash (edit right); it then opens as 404',
+      parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors } } },
+    '/api/kb/docs/{id}/untrash': { post: { summary: 'Take out of the trash (manage right)',
+      parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors } } },
+    '/api/kb/docs/{id}/move': { post: { summary: 'Move to another space of the same source (edit right here, add right there)',
+      parameters: [pathId], requestBody: body(kbDocMove), responses: { 200: ok(kbDocSaved), ...errors } } },
+    '/api/kb/docs/{id}/rename': { post: { summary: 'Rename inside the space; links in documents the caller may edit follow',
+      parameters: [pathId], requestBody: body(kbDocRename), responses: { 200: ok(kbDocRenamed), ...errors } } },
+    '/api/kb/trash': { get: { summary: 'Trashed documents the caller may manage, newest first',
+      parameters: [source], responses: { 200: ok(kbTrashList), ...errors } } },
+    '/api/kb/search': { get: { summary: 'Search readable documents', parameters: [
+      { ...scalarQuery('q', string), required: true }, source, scalarQuery('limit', { type: 'integer' }),
+    ], responses: { 200: ok(kbSearchResult), ...errors } } },
+    '/api/kb/unanswered': { get: { summary: 'Knowledge questions without a source, last 7 days, no asker (core only)',
+      responses: { 200: ok(kbUnansweredReport), ...errors } } },
+    '/api/kb/exclude': {
+      get: { summary: 'Files the AI never reads: defaults and admin additions (core only)', responses: { 200: ok(aiExcludeSettings), ...errors } },
+      put: { summary: 'Replace the admin additions (core only, audited)', requestBody: body(aiExcludeUpdate),
+        responses: { 200: ok(aiExcludeSettings), ...errors } },
+    },
+    '/api/bridge/kb/claim': { post: { ...bridge, summary: 'Claim the sync assigned to the Bridge owner',
+      requestBody: body(z.strictObject({})), responses: { 200: ok(kbClaimResponse), ...errors, ...tooBusy } } },
+    '/api/bridge/kb/runs/{id}/changes': { post: { ...bridge, summary: 'Stage changed Markdown files', parameters: [pathId],
+      requestBody: body(kbChangesRequest), responses: { 200: ok(kbChangesResponse), ...errors, ...tooBusy } } },
+    '/api/bridge/kb/runs/{id}/complete': { post: { ...bridge, summary: 'Publish or fail the sync', parameters: [pathId],
+      requestBody: body(kbCompleteRequest), responses: { 204: { description: 'Completed' }, ...errors, ...tooBusy } } },
+    '/api/drive': { get: { summary: 'Google Drive link status', responses: { 200: ok(driveStatus), ...errors } } },
+    '/api/drive/link': {
+      post: { summary: 'Start linking Google Drive (drive.readonly)', requestBody: body(driveLinkRequest),
+        responses: { 200: ok(driveLinkStart), ...errors } },
+      delete: { summary: 'Unlink Google Drive and delete the stored tokens', responses: { 204: { description: 'Unlinked' }, ...errors } },
+    },
+    '/api/bridge/tasks/{id}/drive/search': { post: { ...bridge, summary: 'Search the asker\'s Drive (Agent DM tasks only)',
+      parameters: [pathId], requestBody: body(driveSearchRequest), responses: { 200: ok(driveSearchResult), ...errors, ...tooBusy } } },
+    '/api/bridge/tasks/{id}/drive/files/{fileId}': { post: { ...bridge, summary: 'Read one file of the asker\'s Drive as text',
+      parameters: [pathId, { name: 'fileId', in: 'path', required: true, schema: string }],
+      requestBody: body(z.strictObject({})), responses: { 200: ok(driveReadResult), ...errors, ...tooBusy } } },
+  };
+}
+
+function skillPaths() {
+  const chatError = (description: string) => ({ description, content: json({ $ref: '#/components/schemas/ChatError' }) });
+  const refusal = {
+    description: 'Invalid input, or refused: error.code is ' + skillRefusal.options.join(' | ') + ' (reason in message)',
+    content: json({ type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'retryable'],
+      properties: { code: { type: 'string', enum: ['BAD_REQUEST', ...skillRefusal.options] }, message: string, retryable: { type: 'boolean' } } } } }),
+  };
+  const errors = {
+    400: refusal, 401: chatError('Sign-in required'), 404: chatError('Not your skill, or not your own 幕僚/personal agent'),
+    429: chatError('Too many writes'), 500: chatError('Internal error'),
+  };
+  const ok = (schema: z.ZodType, description = 'OK') => ({ description, content: json(z.toJSONSchema(schema, { io: 'output' })) });
+  const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
+  return {
+    '/api/skills': {
+      get: { summary: 'My skills', responses: { 200: ok(skillList), ...errors } },
+      post: { summary: 'Create a skill from SKILL.md (version 1)', requestBody: body(skillCreate),
+        responses: { 201: ok(skillRecord, 'Created'), ...errors } },
+    },
+    '/api/skills/{id}': {
+      get: { summary: 'My skill', parameters: [pathId], responses: { 200: ok(skillRecord), ...errors } },
+      put: { summary: 'Save a new version from SKILL.md', parameters: [pathId], requestBody: body(skillCreate),
+        responses: { 200: ok(skillRecord), ...errors } },
+      delete: { summary: 'Delete the skill and uninstall it everywhere', parameters: [pathId],
+        responses: { 204: { description: 'Deleted' }, ...errors } },
+    },
+    '/api/skills/{id}/versions': { get: { summary: 'Versions, newest first (length and hash)', parameters: [pathId],
+      responses: { 200: ok(skillVersionList), ...errors } } },
+    '/api/skills/{id}/restore': { post: { summary: 'Copy an old version as the new latest version', parameters: [pathId],
+      requestBody: body(skillRestore), responses: { 200: ok(skillRecord), ...errors } } },
+    '/api/skills/{id}/agents': { put: { summary: 'Set the agents carrying this skill (my own 幕僚 and personal agents only)',
+      parameters: [pathId], requestBody: body(skillInstall), responses: { 200: ok(skillRecord), ...errors } } },
+  };
+}
+
+function sidebarPaths() {
+  const chatError = (description: string) => ({ description, content: json({ $ref: '#/components/schemas/ChatError' }) });
+  const refusal = (description: string, codes: readonly string[]) => ({
+    description,
+    content: json({ type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'retryable'],
+      properties: { code: { type: 'string', enum: codes }, message: string, retryable: { type: 'boolean' } } } } }),
+  });
+  const errors = {
+    400: refusal('Invalid input, or refused: error.code is ' + agentFolderRefusal.exclude(['stale_order']).options.join(' | '),
+      ['BAD_REQUEST', ...agentFolderRefusal.exclude(['stale_order']).options]),
+    401: chatError('Sign-in required'),
+    404: chatError('Not your folder, or an agent you cannot see (the same answer as one that does not exist)'),
+    429: chatError('Too many writes'), 500: chatError('Internal error'),
+  };
+  const ok = (schema: z.ZodType, description = 'OK') => ({ description, content: json(z.toJSONSchema(schema, { io: 'output' })) });
+  const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
+  const agentId = { name: 'agentId', in: 'path', required: true, schema: string };
+  return {
+    '/api/me/sidebar': {
+      get: { summary: 'My pinned sidebar categories (the default order until I save mine)', responses: { 200: ok(sidebarPrefs), ...errors } },
+      put: { summary: 'Replace my pinned categories (last write wins; only_if_unsaved: only while nothing is saved)',
+        requestBody: body(sidebarPrefsUpdate),
+        responses: { 200: ok(sidebarPrefs), 409: chatError('only_if_unsaved, and a list was already saved: nothing changed'),
+          ...errors } },
+    },
+    '/api/agent-folders': {
+      get: { summary: 'My Agent folders in order (置頂 and 封存 always there; once per person, the first read also makes 個人 Agent and 公司 Agent with the agents I can use then)',
+        responses: { 200: ok(agentFolderList), ...errors } },
+      post: { summary: 'Add a folder (last, empty)', requestBody: body(agentFolderCreate),
+        responses: { 201: ok(agentFolderRecord, 'Created'), ...errors } },
+    },
+    '/api/agent-folders/order': {
+      put: { summary: 'Reorder my folders: every folder of mine exactly once', requestBody: body(agentFolderOrder),
+        responses: { 200: ok(agentFolderList), 409: refusal('The order did not list exactly my folders: stale_order', ['stale_order']), ...errors } },
+    },
+    '/api/agent-folders/{id}': {
+      patch: { summary: 'Rename my folder (not 置頂 or 封存)', parameters: [pathId], requestBody: body(agentFolderRename),
+        responses: { 200: ok(agentFolderRecord), ...errors } },
+      delete: { summary: 'Delete my folder; its agents go back to no folder (not 置頂 or 封存)', parameters: [pathId],
+        responses: { 204: { description: 'Deleted' }, ...errors } },
+    },
+    '/api/agent-folders/agents/{agentId}': {
+      put: { summary: 'Put an agent I can see in one of my folders (out of any other); the 幕僚 goes only in 置頂 or 封存 (staff_folder)',
+        parameters: [agentId], requestBody: body(agentFiling), responses: { 200: ok(agentFolderList), ...errors } },
+      delete: { summary: 'Take an agent out of its folder (nothing to do is still 204)', parameters: [agentId],
+        responses: { 204: { description: 'Done' }, ...errors } },
+    },
+    '/api/agent-conversations': {
+      get: { summary: 'Each Agent I can use now (my 幕僚 first): last stored message, preview of at most 80 characters, unread replies (99, then unread_more)',
+        responses: { 200: ok(agentConversationList), ...errors } },
+    },
+    '/api/agent-conversations/{agentId}/read': {
+      post: { summary: 'Move my read position in that Agent\'s DM forward (to message_id, or to its last message); it never moves back',
+        parameters: [agentId], requestBody: body(agentConversationRead), responses: { 200: ok(agentConversationRecord), ...errors } },
+    },
+  };
+}
+
+function dispatchReviewPaths() {
+  const chatError = (description: string) => ({ description, content: json({ $ref: '#/components/schemas/ChatError' }) });
+  const ok = (schema: z.ZodType, description = 'OK') => ({ description, content: json(z.toJSONSchema(schema, { io: 'output' })) });
+  const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
+  const common = {
+    400: chatError('Invalid input'), 401: chatError('Sign-in required'),
+    404: chatError('Not a party of this card (or work item), another company\'s, or nothing there yet: one answer'),
+    500: chatError('Internal error'),
+  };
+  return {
+    '/api/dispatch-cards/{id}/review': { post: {
+      summary: '驗收 (accept) or 退回修改 (send back, note required); the current reviewer when a person', parameters: [pathId],
+      requestBody: body(dispatchReview), responses: { 200: ok(dispatchCardRecord), ...common,
+        403: chatError('Not the current reviewer (also the executor)'),
+        409: chatError('CARD_CHANGED: moved since read; NOT_SUBMITTED: not waiting for review'),
+        422: chatError('REASON_REQUIRED: sending back needs a note'), 429: chatError('Too many writes') } } },
+    '/api/dispatch-cards/{id}/result': { get: {
+      summary: 'The accepted result of a card (its parties only; 404 until accepted)', parameters: [pathId],
+      responses: { 200: ok(dispatchResult), ...common } } },
+    '/api/work-items/{id}/rollup': { get: {
+      summary: 'A parent work item\'s 成果總整理: the note and each child card, { visible: false } when the reader cannot read it',
+      parameters: [pathId], responses: { 200: ok(dispatchRollup), ...common } } },
+    '/api/work-items/{id}/rollup/note': { put: {
+      summary: 'Write or clear the rollup note (the parent\'s owner, or a person who dispatched one of its child cards)',
+      parameters: [pathId], requestBody: body(rollupNoteUpdate), responses: { 200: ok(dispatchRollup), ...common,
+        403: chatError('A reader who may not write the note'), 409: chatError('CARD_CHANGED: the note moved since read'),
+        429: chatError('Too many writes') } } },
+  };
+}

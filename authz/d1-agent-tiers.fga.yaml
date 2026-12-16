@@ -1,0 +1,126 @@
+model_file: ./model.fga
+tuples:
+  # people
+  - {user: user:alice, relation: core, object: tenant:t}
+  - {user: user:bob, relation: inner, object: tenant:t}
+  - {user: user:carol, relation: outer, object: tenant:t}
+  - {user: user:dave, relation: guest, object: tenant:t}
+  # erin was core, demoted to outer: the tier sync replaced core→outer but left person_core (dual write missed)
+  - {user: user:erin, relation: outer, object: tenant:t}
+  # agent:hi — core tier, consistent tuples
+  - {user: agent:hi, relation: agent_core, object: tenant:t}
+  - {user: tenant:t, relation: tier_core, object: agent:hi}
+  - {user: tenant:t, relation: tenant, object: agent:hi}
+  - {user: tenant:t, relation: team_of, object: agent:hi}
+  - {user: user:alice, relation: owner, object: agent:hi}
+  - {user: user:carol, relation: owner, object: agent:hi}
+  - {user: user:bob, relation: extra_assign, object: agent:hi}
+  - {user: user:dave, relation: extra_assign, object: agent:hi}
+  # agent:dup — two object tier tuples (stale guest + new core) after a half-applied promotion
+  - {user: agent:dup, relation: agent_core, object: tenant:t}
+  - {user: tenant:t, relation: tier_core, object: agent:dup}
+  - {user: tenant:t, relation: tier_guest, object: agent:dup}
+  - {user: tenant:t, relation: team_of, object: agent:dup}
+  # agent:mix — subject says core, object says guest (inconsistent)
+  - {user: agent:mix, relation: agent_core, object: tenant:t}
+  - {user: tenant:t, relation: tier_guest, object: agent:mix}
+  - {user: tenant:t, relation: team_of, object: agent:mix}
+  # agent:low — guest tier; delegation target
+  - {user: agent:low, relation: agent_guest, object: tenant:t}
+  - {user: tenant:t, relation: tier_guest, object: agent:low}
+  - {user: tenant:t, relation: team_of, object: agent:low}
+  # public channel; tenant-wide kb space with a secret doc; channel space doc
+  - {user: tenant:t, relation: tenant, object: channel:pub}
+  - {user: tenant:t, relation: tenant_wide, object: kb_space:co}
+  - {user: kb_space:co, relation: space, object: kb_doc:plan}
+  - {user: tenant:t, relation: level_secret, object: kb_doc:plan}
+  - {user: channel:pub, relation: channel, object: kb_space:ch}
+  - {user: kb_space:ch, relation: space, object: kb_doc:notes}
+  - {user: tenant:t, relation: level_internal, object: kb_doc:notes}
+  - {user: user:alice, relation: member, object: channel:proj}
+  - {user: user:dave, relation: member, object: channel:proj}
+  - {user: agent:chan, relation: agent_inner, object: tenant:t}
+  - {user: tenant:t, relation: tier_inner, object: agent:chan}
+  - {user: tenant:t, relation: tenant, object: agent:chan}
+  - {user: channel:proj, relation: channel_scope, object: agent:chan}
+tests:
+  - name: "Q1 an agent in a tier gets no person abilities"
+    check:
+      - user: agent:hi
+        object: tenant:t
+        assertions: {manage_tiers: false, invite_core: false, create_channel: false, approve_high_risk: false, read_secret: true}
+      - user: agent:hi
+        object: tenant:t
+        assertions: {admin: false, member: false}
+      - user: agent:hi
+        object: channel:pub
+        assertions: {join_public: false}
+  - name: "Q1b a demoted person loses person abilities (relies on person_* being rewritten with the tier)"
+    check:
+      - user: user:erin
+        object: tenant:t
+        assertions: {manage_tiers: false, invite_core: false, read_secret: false}
+  - name: "Q2 inconsistent or duplicate tier tuples fail closed"
+    check:
+      - user: user:dave
+        object: agent:dup
+        assertions: {assign: false}
+      - user: agent:mix
+        object: tenant:t
+        assertions: {read_secret: true}
+  - name: "Q3 extra_assign lets a lower person delegate but never approve above their tier"
+    check:
+      - user: user:dave
+        object: agent:hi
+        assertions: {assign: true, approve: false}
+      - user: user:bob
+        object: agent:hi
+        assertions: {assign: true, approve: false}
+      - user: user:alice
+        object: agent:hi
+        assertions: {approve: true}
+  - name: "Q3b delegation between agents follows the tier; agent reach is tier-capped"
+    check:
+      - user: agent:hi
+        object: agent:low
+        assertions: {assign: true}
+      - user: agent:low
+        object: agent:hi
+        assertions: {assign: false, ask: false}  # guest-tier agent, like a guest person, asks upward only with guest_ask
+      - user: agent:low
+        object: tenant:t
+        assertions: {read_internal: false, read_public: true}
+  - name: "Q4 kb: an agent never reads a doc by itself (min is the API's job; channel spaces stay closed)"
+    check:
+      - user: agent:hi
+        object: kb_doc:plan
+        assertions: {read: false}
+      - user: agent:hi
+        object: kb_doc:notes
+        assertions: {read: false}
+  - name: "Q5 guests ask every company agent (widening vs guest_ask today)"
+    check:
+      - user: user:dave
+        object: agent:dup
+        assertions: {ask: false}
+  - name: "F1 owner path removed: an outer owner cannot delegate a core agent by ownership"
+    check:
+      - user: user:carol
+        object: agent:hi
+        assertions: {assign: false, approve: false}
+  - name: "F2 the agent:mix subject/object mismatch the model cannot see (needs the API rule)"
+    check:
+      - user: user:dave
+        object: agent:mix
+        assertions: {assign: true}
+  - name: "S-2 a channel-scoped agent: only channel members ask; delegate needs scope and tier"
+    check:
+      - user: user:alice
+        object: agent:chan
+        assertions: {ask: true, assign: true, approve: true}
+      - user: user:bob
+        object: agent:chan
+        assertions: {ask: false, assign: false, approve: false}
+      - user: user:dave
+        object: agent:chan
+        assertions: {ask: true, assign: false, approve: false}

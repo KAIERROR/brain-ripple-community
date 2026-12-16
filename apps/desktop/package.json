@@ -1,0 +1,24 @@
+{
+  "name": "@brain-ripple/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Brain Ripple Tauri desktop shell.",
+  "scripts": {
+    "tauri": "node tauri.config.mjs",
+    "dev": "pnpm tauri dev",
+    "build": "tauri build",
+    "check:rust": "cd src-tauri && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked",
+    "bundle:bridge": "node scripts/bundle-bridge.mjs",
+    "fetch:cua-driver": "node scripts/fetch-cua-driver.mjs",
+    "build:internal": "node scripts/build-internal.mjs",
+    "test": "pnpm --workspace-root exec vitest run --project scripts apps/desktop/scripts",
+    "fetch:node": "node scripts/fetch-node.mjs",
+    "fetch:codex": "node scripts/fetch-codex.mjs",
+    "build:tcc-self-test": "node scripts/build-tcc-self-test.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.4",
+    "rolldown": "1.2.19"
+  }
+}

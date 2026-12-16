@@ -1,0 +1,135 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { finalTaskStatuses } from '@brain-ripple/contracts/a2a';
+import type { ServerEvent } from '@brain-ripple/contracts/realtime';
+
+import { ApiFailure } from './api.ts';
+import type { MyPermissions, Tier } from '@brain-ripple/contracts/members';
+
+import type { Agent, AgentsApi, AgentTask, Approval, StaffMessage, TenantRole } from './agents-api.ts';
+import { withShownName } from './agent-name.ts';
+import { useSnapshotList } from './use-chat.ts';
+import type { ChatState } from './use-chat.ts';
+
+function upsert<T extends { id: string }>(list: readonly T[], item: T) {
+  return list.some(current => current.id === item.id)
+    ? list.map(current => current.id === item.id ? item : current) : [...list, item];
+}
+
+export function isOpen(task: AgentTask) {
+  return !finalTaskStatuses.includes(task.status);
+}
+
+/** A REST read can land after a newer live update: never move a task back to an older or still-open state. */
+export function newerTask(current: AgentTask | undefined, next: AgentTask) {
+  if (!current) return next;
+  if (!isOpen(current) && isOpen(next)) return current;
+  return next.updated_at < current.updated_at ? current : next;
+}
+const keep = (map: Map<string, AgentTask>, task: AgentTask) => new Map(map).set(task.id, newerTask(map.get(task.id), task));
+
+export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'resync' | 'fail'>) {
+  const [role, setRole] = useState<TenantRole>('member');
+  const [permissions, setPermissions] = useState<MyPermissions>();
+  const [tier, setTier] = useState<Tier>();
+  // An Agent created (or changed) here while the list is being read is newer than that answer: it is kept.
+  const [agents, agentList] = useSnapshotList<Agent>();
+  const [tasks, setTasks] = useState(new Map<string, AgentTask>());
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [staff, setStaff] = useState<StaffMessage[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const { subscribe, resync, fail } = chat;
+  const failRef = useRef(fail);
+  useEffect(() => { failRef.current = fail; }, [fail]);
+
+  const report = useCallback((problem: unknown) => {
+    if (problem instanceof ApiFailure && problem.status === 404) return;
+    failRef.current(problem);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const applyAgents = agentList.read();
+    try {
+      const [, list, open, pending, page] = await Promise.all([
+        api.me().then(me => {
+          setRole(me.tenant_role);
+          setPermissions(me.permissions);
+          setTier(me.tier);
+        }),
+        api.agents(), api.tasks(), api.approvals(), api.staffMessages(),
+      ]);
+      applyAgents(list.map(withShownName));
+      setTasks(current => {
+        // Keep finished tasks already on screen (their cards stay); replace the open set with the server's.
+        const merged = new Map([...current].filter(([, task]) => !isOpen(task)));
+        for (const task of open) merged.set(task.id, newerTask(current.get(task.id), task));
+        return merged;
+      });
+      setApprovals(pending);
+      setStaff(current => [...page.items, ...current.filter(message => message.agent_id)]);
+    } catch (problem) {
+      applyAgents();
+      report(problem);
+    } finally {
+      setLoaded(true);
+    }
+  }, [api, report, agentList]);
+
+  const apply = useCallback((event: ServerEvent) => {
+    switch (event.type) {
+      case 'task.updated':
+        setTasks(current => keep(current, event.task));
+        break;
+      case 'approval.requested':
+        setApprovals(current => upsert(current, event.approval));
+        break;
+      case 'approval.decided':
+        setApprovals(current => current.filter(item => item.id !== event.approval.id));
+        break;
+      case 'staff_message.created':
+        // My own message also comes back on my other connections; the id makes it idempotent.
+        setStaff(current => upsert(current, event.message));
+        break;
+      case 'agent.status':
+        agentList.change(current => current.map(agent => agent.id === event.agent_id ? { ...agent, status: event.status } : agent));
+        break;
+      default:
+        break;
+    }
+  }, [agentList]);
+
+  useEffect(() => { void Promise.resolve().then(refresh); }, [refresh, resync]);
+  useEffect(() => subscribe(apply), [subscribe, apply]);
+  useEffect(() => api.listen?.(apply), [api, apply]);
+
+  // Only the Agent list (e.g. one created in another tab). A full refresh here could race live task updates.
+  const reloadAgents = useCallback(async () => {
+    const applyAgents = agentList.read();
+    try {
+      applyAgents((await api.agents()).map(withShownName));
+    } catch (problem) {
+      applyAgents();
+      report(problem);
+    }
+  }, [api, report, agentList]);
+
+  const remember = useCallback((task: AgentTask) => {
+    setTasks(current => keep(current, task));
+  }, []);
+  const addStaff = useCallback((message: StaffMessage) => { setStaff(current => upsert(current, message)); }, []);
+  const addAgent = useCallback((agent: Agent) => { agentList.change(current => upsert(current, withShownName(agent))); }, [agentList]);
+  const settle = useCallback((approval: Approval) => {
+    setApprovals(current => current.filter(item => item.id !== approval.id));
+  }, []);
+
+  const openTasks = useMemo(() => [...tasks.values()].filter(isOpen)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at)), [tasks]);
+  const agentMap = useMemo(() => new Map(agents.map(agent => [agent.id, agent])), [agents]);
+
+  return {
+    api, role, permissions, tier,
+    isAdmin: permissions ? permissions.manage_team_agents : role === 'owner' || role === 'admin', agents, agentMap, tasks, openTasks, approvals, staff,
+    loaded, resync, refresh, reloadAgents, remember, addStaff, addAgent, settle, report,
+  };
+}
+
+export type AgentsState = ReturnType<typeof useAgents>;

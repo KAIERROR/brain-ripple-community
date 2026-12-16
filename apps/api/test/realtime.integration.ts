@@ -1,0 +1,467 @@
+import { memoryAuthz } from '../src/authz.ts';
+import { AuthzSync } from '../src/authz-sync.ts';
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+import { after, before, test } from 'node:test';
+import { serve } from '@hono/node-server';
+import { sql } from 'kysely';
+import { WebSocket } from 'ws';
+import { audit } from '@brain-ripple/audit';
+import {
+  channelRecord, dmMessagePage, dmMessageRecord, dmRecord, messagePage, messageRecord, messageRemovalRecord, unreadEntry,
+} from '@brain-ripple/contracts/chat';
+import { closeCodes, realtimePath, serverEvent } from '@brain-ripple/contracts/realtime';
+import type { ServerEvent } from '@brain-ripple/contracts/realtime';
+import { createApp } from '../src/app.ts';
+import { openDb, withSystemTenant } from '../src/db.ts';
+import type { DbSession } from '../src/db.ts';
+import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
+import { notify } from '../src/chat.ts';
+import { joinAsFixture } from './fixture-member.ts';
+
+const url = process.env.DATABASE_URL;
+if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
+const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
+if (!adminUrl) throw new Error('Set DATABASE_ADMIN_TEST_URL to test LISTEN reconnects');
+const db = openDb(url);
+const admin = openDb(adminUrl);
+
+const tenantId = 'tnt_belltech';
+const origin = 'http://localhost:5187';
+const run = randomUUID().slice(0, 8);
+const users = Object.fromEntries(['a', 'b', 'c', 'd'].map((key) => [key, 'usr_rt_' + key + '_' + run])) as Record<'a' | 'b' | 'c' | 'd', string>;
+type Who = keyof typeof users;
+const warnings: string[] = [];
+
+// Test identity: a plain cookie naming one of the fixture users stands in for the better-auth session.
+const resolveSession = (request: Request): Promise<DbSession | null> => {
+  const userId = /(?:^|;\s*)rt_user=([^;]+)/.exec(request.headers.get('cookie') ?? '')?.[1];
+  return Promise.resolve(userId && Object.values(users).includes(userId) ? { tenantId, userId } : null);
+};
+const authzSync = new AuthzSync(db, memoryAuthz());
+const app = createApp(db, resolveSession, audit, { authzSync });
+const bus = createPgRealtimeBus(url, (message) => warnings.push(message));
+let server: Server;
+let gateway: ReturnType<typeof attachRealtime>;
+let base = '';
+
+before(async () => {
+  await withSystemTenant(db, tenantId, async (tx) => {
+    for (const id of Object.values(users)) {
+      await tx.insertInto('user').values({ id, name: id, email: id + '@example.test', emailVerified: true }).execute();
+      await joinAsFixture(tx, tenantId, id, id === users.a ? 'core' : 'outer');
+    }
+  });
+  assert.ok(await authzSync.flush(tenantId, [{ type: 'tenant', id: tenantId }]));
+  server = await new Promise<Server>((resolve) => {
+    const started = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 }, () => { resolve(started as Server); });
+  });
+  gateway = attachRealtime(server, { db, bus, resolveSession, trustedOrigins: new Set([origin]) });
+  await bus.ready();
+  base = '127.0.0.1:' + String((server.address() as AddressInfo).port);
+});
+
+after(async () => {
+  await gateway.close();
+  await new Promise((resolve) => { server.close(resolve); });
+  await bus.close();
+  await db.destroy();
+  await admin.destroy();
+});
+
+async function rest(who: Who, path: string, body?: object, method = body ? 'POST' : 'GET') {
+  const response = await fetch('http://' + base + '/api' + path, {
+    method,
+    headers: { cookie: 'rt_user=' + users[who], ...(body ? { 'content-type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  assert.ok(response.ok, path + ' ' + String(response.status));
+  return response.json() as Promise<unknown>;
+}
+
+interface Client {
+  socket: WebSocket;
+  frames: ServerEvent[];
+  closed: Promise<number>;
+  next(type: ServerEvent['type'], timeoutMs?: number): Promise<{ event: ServerEvent; ms: number }>;
+}
+
+function connect(who: Who | null, headers: Record<string, string> = { origin }): Client {
+  const socket = new WebSocket('ws://' + base + realtimePath, {
+    headers: { ...headers, ...(who ? { cookie: 'rt_user=' + users[who] } : {}) }, autoPong: false,
+  });
+  const frames: ServerEvent[] = [];
+  const waiters: (() => void)[] = [];
+  socket.on('message', (data: Buffer) => {
+    frames.push(serverEvent.parse(JSON.parse(data.toString('utf8'))));
+    for (const wake of waiters.splice(0)) wake();
+  });
+  socket.on('error', () => undefined);
+  const closed = new Promise<number>((resolve) => { socket.on('close', (code) => { resolve(code); }); });
+  return {
+    socket, frames, closed,
+    async next(type, timeoutMs = 1000) {
+      const started = performance.now();
+      const seen = new Set<ServerEvent>();
+      while (performance.now() - started < timeoutMs) {
+        const found = frames.find((frame) => frame.type === type && !seen.has(frame));
+        if (found) {
+          frames.splice(frames.indexOf(found), 1);
+          return { event: found, ms: performance.now() - started };
+        }
+        await new Promise<void>((resolve) => {
+          waiters.push(resolve);
+          setTimeout(resolve, 20);
+        });
+      }
+      throw new Error('Timed out waiting for ' + type);
+    },
+  };
+}
+
+async function online(who: Who) {
+  const client = connect(who);
+  const hello = (await client.next('hello')).event;
+  assert.deepEqual(hello.type === 'hello' && hello.user_id, users[who]);
+  return client;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+void test('rejects missing sessions, foreign origins and extra sockets', async () => {
+  assert.equal(await connect(null).closed, closeCodes.unauthorized);
+  assert.equal(await connect('a', { origin: 'https://evil.example' }).closed, closeCodes.originRejected);
+  assert.equal(await connect('a', {}).closed, closeCodes.originRejected);
+  const five = await Promise.all([1, 2, 3, 4, 5].map(() => online('d')));
+  assert.equal(await connect('d').closed, closeCodes.tooManyConnections);
+  for (const client of five) client.socket.close();
+  await Promise.all(five.map((client) => client.closed));
+  const again = await online('d');
+  again.socket.close();
+  await again.closed;
+});
+
+void test('channel messages reach readable members within a second and nobody else', async (t) => {
+  const [a, b, c] = [await online('a'), await online('b'), await online('c')];
+  // Public channel: C could read it over REST but is not a member, so it gets no pushes.
+  const channel = channelRecord.parse(await rest('a', '/channels', { name: 'rt-' + run, member_ids: [users.b] }));
+  const joined = await b.next('channel.joined');
+  assert.equal(joined.event.type === 'channel.joined' && joined.event.channel.id, channel.id);
+  const posted = messageRecord.parse(await rest('a', '/channels/' + channel.id + '/messages', { topic: 'live', body: 'hello ' + run }));
+
+  const created = await b.next('message.created');
+  assert.ok(created.ms < 1000, 'latency ' + String(created.ms));
+  t.diagnostic('channel push latency ms ' + created.ms.toFixed(1));
+  const unread = await b.next('unread.changed');
+  const fromRest = messagePage.parse(await rest('b', '/channels/' + channel.id + '/messages')).items.at(-1);
+  assert.deepEqual(created.event.type === 'message.created' && created.event.message, fromRest);
+  assert.deepEqual(fromRest?.id, posted.id);
+  assert.deepEqual(unread.event.type === 'unread.changed' && [unread.event.entry.conversation_id, unread.event.entry.unread_count],
+    [channel.id, 1]);
+  assert.equal((await a.next('message.created')).event.type, 'message.created');
+
+  await sleep(2000);
+  assert.deepEqual(c.frames, []);
+  for (const client of [a, b, c]) client.socket.close();
+  await Promise.all([a, b, c].map((client) => client.closed));
+});
+
+void test('a removal pushes the tombstone (no text) to channel members and nobody else', async () => {
+  // d becomes a second core member for this test, so a's request needs d's confirmation.
+  await sql`update member_tiers set tier = 'core' where tenant_id = ${tenantId} and user_id = ${users.d}`.execute(admin);
+  await authzSync.markPendingCommitted(tenantId, { type: 'tenant', id: tenantId });
+  assert.ok(await authzSync.flush(tenantId, [{ type: 'tenant', id: tenantId }]));
+  try {
+    const channel = channelRecord.parse(await rest('a', '/channels', { name: 'rt-rm-' + run, visibility: 'private', member_ids: [users.b] }));
+    const leaked = 'FAKE-TOKEN-rt-' + run;
+    const oldTopic = 'oops ' + leaked;
+    const [a, b, c, d] = [await online('a'), await online('b'), await online('c'), await online('d')];
+    const message = messageRecord.parse(await rest('b', '/channels/' + channel.id + '/messages', { topic: oldTopic, body: leaked }));
+    for (const client of [a, b]) {
+      const created = (await client.next('message.created', 10_000)).event;
+      assert.ok(created.type === 'message.created' && created.message.id === message.id);
+    }
+    const request = messageRemovalRecord.parse(await rest('a', '/messages/' + message.id + '/removal', { reason: 'credential' }));
+    assert.equal(request.status, 'pending');
+    const decided = messageRemovalRecord.parse(await rest('d', '/message-removals/' + request.id + '/decision', { decision: 'confirm' }));
+    assert.equal(decided.status, 'removed');
+    for (const client of [a, b]) {
+      for (let i = 0; i < 100 && !client.frames.some((frame) => frame.type === 'message.deleted'); i++) await sleep(20);
+      const types = client.frames.map((frame) => frame.type);
+      assert.ok(types.includes('topic.renamed') && types.indexOf('topic.renamed') < types.indexOf('message.deleted'), types.join());
+      const removed = await client.next('message.deleted');
+      assert.ok(removed.ms < 1000);
+      assert.ok(removed.event.type === 'message.deleted');
+      assert.deepEqual([removed.event.message.id, removed.event.message.body, removed.event.message.deleted_by], [message.id, '', 'admin']);
+      const renamed = '已由管理員移除 · ' + createHash('sha256').update(message.id).digest('hex').slice(0, 6);
+      assert.deepEqual(client.frames.find((frame) => frame.type === 'topic.renamed'),
+        { type: 'topic.renamed', channel_id: channel.id, message_id: message.id, topic: renamed });
+      assert.equal(removed.event.message.topic, renamed);
+      assert.ok(!JSON.stringify(client.frames).includes(leaked));
+    }
+    await sleep(1500);
+    // c is outside; d is core but not in the private channel: neither gets the event.
+    assert.ok(!c.frames.some((frame) => frame.type === 'message.deleted' || frame.type === 'topic.renamed'));
+    assert.ok(!d.frames.some((frame) => frame.type === 'message.deleted' || frame.type === 'topic.renamed'));
+    for (const client of [a, b, c, d]) client.socket.close();
+    await Promise.all([a, b, c, d].map((client) => client.closed));
+  } finally {
+    await sql`update member_tiers set tier = 'outer' where tenant_id = ${tenantId} and user_id = ${users.d}`.execute(admin);
+    await authzSync.markPendingCommitted(tenantId, { type: 'tenant', id: tenantId });
+    assert.ok(await authzSync.flush(tenantId, [{ type: 'tenant', id: tenantId }]));
+  }
+});
+
+void test('direct messages reach only the two participants', async (t) => {
+  const [a, b, c] = [await online('a'), await online('b'), await online('c')];
+  const dm = dmRecord.parse(await rest('a', '/dms', { user_id: users.b }));
+  const opened = await b.next('dm.created');
+  assert.equal(opened.event.type === 'dm.created' && opened.event.dm.id, dm.id);
+  await rest('a', '/dms/' + dm.id + '/messages', { body: 'private ' + run });
+  const received = await b.next('dm_message.created');
+  assert.ok(received.ms < 1000);
+  t.diagnostic('dm push latency ms ' + received.ms.toFixed(1));
+  const fromRest = dmMessagePage.parse(await rest('b', '/dms/' + dm.id + '/messages')).items.at(-1);
+  assert.deepEqual(received.event.type === 'dm_message.created' && received.event.message, fromRest);
+  const unread = await b.next('unread.changed');
+  assert.deepEqual(unread.event.type === 'unread.changed' && unread.event.entry.unread_count, 1);
+
+  const id = fromRest?.id ?? assert.fail('no message');
+  await a.next('dm_message.created');
+  await rest('a', '/dm-messages/' + id, { body: 'edited ' + run }, 'PATCH');
+  for (const client of [a, b]) {
+    const edited = (await client.next('dm_message.edited')).event;
+    assert.deepEqual(edited.type === 'dm_message.edited' && [edited.message.id, edited.message.body], [id, 'edited ' + run]);
+  }
+  await rest('a', '/dm-messages/' + id, undefined, 'DELETE');
+  for (const client of [a, b]) {
+    const deleted = (await client.next('dm_message.deleted')).event;
+    assert.deepEqual(deleted.type === 'dm_message.deleted' && [deleted.message.id, deleted.message.body, deleted.message.deleted_by],
+      [id, '', 'author']);
+  }
+  const after = await b.next('unread.changed');
+  assert.deepEqual(after.event.type === 'unread.changed' && after.event.entry.unread_count, 0);
+  await sleep(2000);
+  assert.deepEqual(c.frames, []);
+  for (const client of [a, b, c]) client.socket.close();
+  await Promise.all([a, b, c].map((client) => client.closed));
+});
+
+void test('group direct messages reach only the group\'s people', async () => {
+  const [a, b, c, d] = [await online('a'), await online('b'), await online('c'), await online('d')];
+  const group = dmRecord.parse(await rest('a', '/dms', { user_ids: [users.b, users.d] }));
+  assert.equal(group.kind, 'group');
+  for (const client of [b, d]) {
+    const opened = (await client.next('dm.created')).event;
+    assert.equal(opened.type === 'dm.created' && opened.dm.id, group.id);
+  }
+  await rest('b', '/dms/' + group.id + '/messages', { body: 'group ' + run });
+  for (const client of [a, b, d]) {
+    const received = (await client.next('dm_message.created')).event;
+    assert.equal(received.type === 'dm_message.created' && received.message.body, 'group ' + run);
+  }
+  await sleep(2000);
+  assert.deepEqual(c.frames, []);
+  for (const client of [a, b, c, d]) client.socket.close();
+  await Promise.all([a, b, c, d].map((client) => client.closed));
+});
+
+void test('marking read pushes unread.changed to all of the reader\'s sockets and nobody else', async () => {
+  const [a1, a2, b] = [await online('a'), await online('a'), await online('b')];
+  const channel = channelRecord.parse(await rest('a', '/channels', { name: 'rt-read-' + run, visibility: 'private', member_ids: [users.b] }));
+  const message = messageRecord.parse(await rest('b', '/channels/' + channel.id + '/messages', { topic: 'sync', body: 'read me' }));
+  for (const client of [a1, a2]) {
+    await client.next('message.created');
+    const pushed = await client.next('unread.changed');
+    assert.equal(pushed.event.type === 'unread.changed' && pushed.event.entry.unread_count, 1);
+  }
+  await b.next('message.created');
+  // Drain the author's channel unread update before waiting for the DM update.
+  const authorChannelUnread = (await b.next('unread.changed')).event;
+  assert.ok(authorChannelUnread.type === 'unread.changed');
+  assert.equal(authorChannelUnread.entry.conversation_id, channel.id);
+  b.frames.length = 0;
+
+  const marked = unreadEntry.parse(await rest('a', '/channels/' + channel.id + '/read', { last_read_message_id: message.id }));
+  assert.equal(marked.unread_count, 0);
+  for (const client of [a1, a2]) {
+    const pushed = await client.next('unread.changed');
+    assert.deepEqual(pushed.event.type === 'unread.changed' && pushed.event.entry, marked);
+  }
+
+  const dm = dmRecord.parse(await rest('b', '/dms', { user_id: users.a }));
+  const dmMessage = dmMessageRecord.parse(await rest('b', '/dms/' + dm.id + '/messages', { body: 'dm read me' }));
+  for (const client of [a1, a2]) {
+    await client.next('dm_message.created');
+    await client.next('unread.changed');
+  }
+  // The author's own socket also gets its message; drain it before checking that b receives nothing more.
+  await b.next('dm_message.created');
+  const authorDmUnread = (await b.next('unread.changed')).event;
+  assert.ok(authorDmUnread.type === 'unread.changed');
+  assert.equal(authorDmUnread.entry.conversation_id, dm.id);
+  b.frames.length = 0;
+  const dmMarked = unreadEntry.parse(await rest('a', '/dms/' + dm.id + '/read', { last_read_message_id: dmMessage.id }));
+  for (const client of [a1, a2]) {
+    const pushed = await client.next('unread.changed');
+    assert.deepEqual(pushed.event.type === 'unread.changed' && pushed.event.entry, dmMarked);
+  }
+
+  await sleep(1000);
+  assert.deepEqual(b.frames.filter((frame) => frame.type !== 'ping'), []);
+  for (const client of [a1, a2, b]) client.socket.close();
+  await Promise.all([a1, a2, b].map((client) => client.closed));
+});
+
+void test('private channel members hear when the member list changes; public channels and outsiders do not', async () => {
+  const [a, b, c] = [await online('a'), await online('b'), await online('c')];
+  const room = channelRecord.parse(await rest('a', '/channels', { name: 'rt-members-' + run, visibility: 'private', member_ids: [users.b] }));
+  for (const client of [a, b]) {
+    const event = (await client.next('channel.members_changed')).event;
+    assert.deepEqual(event, { type: 'channel.members_changed', channel_id: room.id });
+  }
+  await rest('a', '/channels/' + room.id + '/members', { user_id: users.d });
+  for (const client of [a, b]) assert.equal((await client.next('channel.members_changed')).event.type, 'channel.members_changed');
+  // The admin removes d from the workspace: d leaves the channel, the others' member lists refresh.
+  const removed = await fetch('http://' + base + '/api/members/' + users.d, { method: 'DELETE', headers: { cookie: 'rt_user=' + users.a } });
+  assert.equal(removed.status, 204);
+  for (const client of [a, b]) assert.equal((await client.next('channel.members_changed', 2000)).event.type, 'channel.members_changed');
+  // A public channel's member list is not pushed.
+  channelRecord.parse(await rest('a', '/channels', { name: 'rt-public-' + run, visibility: 'public', member_ids: [users.b] }));
+  await b.next('channel.joined');
+  await sleep(500);
+  assert.equal(b.frames.some((frame) => frame.type === 'channel.members_changed'), false);
+  assert.equal(c.frames.some((frame) => frame.type === 'channel.members_changed'), false);
+  for (const client of [a, b, c]) client.socket.close();
+  await Promise.all([a, b, c].map((client) => client.closed));
+});
+
+void test('leaving the workspace refreshes the private channel member lists, like a removal', async () => {
+  const [a, b] = [await online('a'), await online('b')];
+  const room = channelRecord.parse(await rest('a', '/channels', { name: 'rt-leave-' + run, visibility: 'private', member_ids: [users.b, users.c] }));
+  for (const client of [a, b]) assert.deepEqual((await client.next('channel.members_changed')).event, { type: 'channel.members_changed', channel_id: room.id });
+  // Creating the channel notifies once per member added. A message sent after it arrives after all of them (one
+  // notification channel, commit order), so once both have it, every earlier list change is in and can be dropped.
+  await rest('a', '/channels/' + room.id + '/messages', { body: 'barrier-' + run, topic: 't' });
+  for (const client of [a, b]) {
+    await client.next('message.created');
+    client.frames.splice(0, client.frames.length, ...client.frames.filter((frame) => frame.type !== 'channel.members_changed'));
+  }
+  const left = await fetch('http://' + base + '/api/workspace/leave', { method: 'POST', headers: { 'cookie': 'rt_user=' + users.c, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(left.status, 204);
+  for (const client of [a, b]) assert.deepEqual((await client.next('channel.members_changed', 2000)).event, { type: 'channel.members_changed', channel_id: room.id });
+  for (const client of [a, b]) client.socket.close();
+  await Promise.all([a, b].map((client) => client.closed));
+});
+
+void test('clients may only send pong; anything else closes with 1008', async () => {
+  const pong = await online('a');
+  pong.socket.send(JSON.stringify({ type: 'pong' }));
+  await sleep(200);
+  assert.equal(pong.socket.readyState, WebSocket.OPEN);
+  pong.socket.close();
+  await pong.closed;
+  const subscribe = await online('a');
+  subscribe.socket.send(JSON.stringify({ type: 'subscribe', conversation_id: 'chn_x' }));
+  assert.equal(await subscribe.closed, closeCodes.policyViolation);
+  const binary = await online('a');
+  binary.socket.send(Buffer.from([1, 2, 3]));
+  assert.equal(await binary.closed, closeCodes.policyViolation);
+  const garbage = await online('a');
+  garbage.socket.send('not json');
+  assert.equal(await garbage.closed, closeCodes.policyViolation);
+  const large = await online('a');
+  large.socket.send(JSON.stringify({ type: 'pong', padding: 'x'.repeat(2048) }));
+  assert.equal(await large.closed, 1009);
+});
+
+void test('heartbeat pings, keeps answering clients and drops silent ones', async () => {
+  const fast = await new Promise<Server>((resolve) => {
+    const started = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 }, () => { resolve(started as Server); });
+  });
+  const quietBus = { publish: () => Promise.resolve(), subscribe: () => () => undefined, onReconnect: () => () => undefined, ready: () => Promise.resolve(), close: () => Promise.resolve() };
+  const fastGateway = attachRealtime(fast, { db, bus: quietBus, resolveSession, trustedOrigins: new Set([origin]), heartbeatMs: 100, pongTimeoutMs: 350 });
+  const fastBase = '127.0.0.1:' + String((fast.address() as AddressInfo).port);
+  const open = (who: Who) => new WebSocket('ws://' + fastBase + realtimePath, { headers: { origin, cookie: 'rt_user=' + users[who] } });
+  const answering = open('a');
+  let pings = 0;
+  answering.on('message', (data: Buffer) => {
+    if (serverEvent.parse(JSON.parse(data.toString('utf8'))).type === 'ping') {
+      pings++;
+      answering.send(JSON.stringify({ type: 'pong' }));
+    }
+  });
+  const silent = open('b');
+  const silentClosed = new Promise((resolve) => { silent.on('close', resolve); });
+  await silentClosed;
+  await sleep(300);
+  assert.equal(answering.readyState, WebSocket.OPEN);
+  assert.ok(pings >= 3);
+  answering.close();
+  await fastGateway.close();
+  await new Promise((resolve) => { fast.close(resolve); });
+});
+
+void test('after LISTEN reconnects, every socket closes with 1012 and fresh sockets get pushes again', async () => {
+  const [before1, before2] = [await online('a'), await online('b')];
+  const listeners = await sql<{ pid: number }>`select pid from pg_stat_activity
+    where application_name = 'brain-ripple-realtime-listen' and datname = current_database()`.execute(admin);
+  assert.ok(listeners.rows.length >= 1);
+  for (const { pid } of listeners.rows) await sql`select pg_terminate_backend(${pid})`.execute(admin);
+  assert.deepEqual(await Promise.all([before1.closed, before2.closed]), [1012, 1012]);
+  await bus.ready();
+  assert.ok(warnings.some((warning) => warning.includes('reconnecting')));
+  assert.ok(!warnings.join('\n').includes(run));
+
+  const [a, b] = [await online('a'), await online('b')];
+  const channel = channelRecord.parse(await rest('a', '/channels', { name: 'rt-reconnect-' + run, visibility: 'private', member_ids: [users.b] }));
+  await rest('a', '/channels/' + channel.id + '/messages', { topic: 'after', body: 'still live' });
+  assert.equal((await b.next('message.created', 3000)).event.type, 'message.created');
+  for (const client of [a, b]) client.socket.close();
+  await Promise.all([a, b].map((client) => client.closed));
+});
+
+void test('task.updated and approval.requested for an Agent the asker cannot use now arrive masked', async () => {
+  // Bob's personal Agent did a hop of Alice's work; Alice cannot use it (now).
+  const hidden = 'agt_rt_hidden_' + run;
+  const taskId = 'tsk_rt_' + randomUUID();
+  const handoffId = 'hnd_rt_' + randomUUID();
+  const approvalId = 'apr_rt_' + randomUUID().slice(0, 8);
+  const requestId = 'req_' + randomUUID();
+  const at = new Date();
+  await withSystemTenant(admin, tenantId, async (tx) => {
+    await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability)
+      values (${hidden}, ${tenantId}, 'personal', '機密助理 RT', ${users.b}, '測試', 'cloud', '{"engine":"claude","model":""}'::jsonb,
+        '{}'::jsonb, '{"summary":"測試"}'::jsonb)`.execute(tx);
+    const body = { version: 1, id: handoffId, tenant_id: tenantId, origin_user_id: users.a,
+      // Hop 2: what Alice's own Agent wrote to Bob's (hop 1 is Alice's own words and stays).
+      chain: [{ kind: 'user', id: users.a }, { kind: 'agent', id: 'agt_rt_mine_' + run }, { kind: 'agent', id: hidden }], hop: 2,
+      to_agent_id: hidden, action_level: 'A0',
+      data_level: 'internal', task: { title: '請機密助理 RT 查帳', instructions: '機密指示內容', expected_output: '' },
+      context: { message_ids: [], source_ids: [] }, parent_task_id: null, request_id: requestId, created_at: at.toISOString() };
+    await sql`insert into handoffs (id, tenant_id, origin_user_id, to_agent_id, hop, parent_task_id, body, created_at)
+      values (${handoffId}, ${tenantId}, ${users.a}, ${hidden}, 2, null, ${JSON.stringify(body)}::jsonb, ${at})`.execute(tx);
+    await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level,
+        summary, result, created_at, request_id)
+      values (${taskId}, ${tenantId}, ${handoffId}, ${hidden}, ${users.a}, 'queued', 'cloud', 'internal', '機密摘要內容',
+        '機密結果內容', ${at}, ${requestId})`.execute(tx);
+    await sql`insert into approvals (id, tenant_id, task_id, agent_id, origin_user_id, action, detail)
+      values (${approvalId}, ${tenantId}, ${taskId}, ${hidden}, ${users.a}, '寄信給機密助理 RT 的客戶', '機密細節內容')`.execute(tx);
+  });
+  const alice = await online('a');
+  await withSystemTenant(admin, tenantId, async (tx) => {
+    await sql`update agent_tasks set status = 'running' where tenant_id = ${tenantId} and id = ${taskId}`.execute(tx);
+    await notify(tx, { tenant_id: tenantId, scope: 'agent', conversation_id: taskId, kind: 'task.updated', user_id: users.a });
+    await notify(tx, { tenant_id: tenantId, scope: 'agent', conversation_id: approvalId, kind: 'approval.requested', user_id: users.a });
+  });
+  const updated = (await alice.next('task.updated', 3000)).event;
+  const requested = (await alice.next('approval.requested', 3000)).event;
+  assert.ok(updated.type === 'task.updated' && updated.task.hidden === true && updated.task.status === 'running');
+  assert.ok(requested.type === 'approval.requested' && requested.approval.hidden === true);
+  const text = JSON.stringify([updated, requested]);
+  for (const leak of [hidden, '機密助理', '機密摘要', '機密結果', '機密指示', '機密細節']) assert.equal(text.includes(leak), false, leak);
+  alice.socket.close();
+  await alice.closed;
+});

@@ -1,0 +1,597 @@
+import { expect, test } from '@playwright/test';
+import { category, sidebar } from './nav.ts';
+import { agentApiPaths } from '@brain-ripple/contracts/a2a';
+import { meView } from '@brain-ripple/contracts/auth';
+import { channelCreate, channelMemberList, channelRecord, markRead, unreadEntry, unreadSummary } from '@brain-ripple/contracts/chat';
+import type { Browser, BrowserContext, Page, WebSocketRoute } from '@playwright/test';
+
+
+// Contexts from browser.newContext() outlive the test; close them so repeated runs do not pile up sockets.
+const contexts: BrowserContext[] = [];
+test.afterEach(async () => {
+  await Promise.all(contexts.splice(0).map(context => context.close()));
+});
+
+async function signIn(browser: Browser, who: string) {
+  const context = await browser.newContext();
+  contexts.push(context);
+  const page = await context.newPage();
+  await page.goto(`/?as=${who}`);
+  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  return page;
+}
+
+const messages = (page: Page) => page.getByRole('list', { name: '訊息' });
+const live = { timeout: 2000 };
+
+test('三人即時聊天：頻道、主題、提及、未讀、私訊隔離、編輯', async ({ browser }) => {
+  // Unique per run: reruns and parallel workers share the same people and their DM.
+  const suffix = Math.random().toString(36).slice(2, 8);
+  const channelName = '產品 ' + suffix;
+  const [alice, bob, carol] = await Promise.all(['alice', 'bob', 'carol'].map(who => signIn(browser, who)));
+  if (!alice || !bob || !carol) throw new Error('sign-in failed');
+  for (const page of [alice, bob, carol]) await category(page, '對話');
+
+  // 1. Alice creates the public channel; Bob and Carol join it.
+  await sidebar(alice).getByRole('button', { name: '＋建立頻道' }).click();
+  await alice.getByLabel('名稱').fill(channelName);
+  await alice.getByRole('button', { name: '建立頻道', exact: true }).click();
+  await expect(alice.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
+  for (const page of [bob, carol]) {
+    await sidebar(page).getByRole('button', { name: '瀏覽公開頻道' }).click();
+    await page.getByRole('button', { name: '加入 ' + channelName }).click();
+    await expect(page.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
+  }
+  // Out of the channel but still in 對話, so its count shows in the second column.
+  await sidebar(carol).getByRole('button', { name: '＋新私訊' }).click();
+
+  await alice.getByRole('textbox', { name: '主題' }).fill('S2 驗收');
+  const box = alice.getByRole('textbox', { name: '訊息' });
+  await box.pressSequentially('@Bo');
+  await expect(alice.getByRole('option', { name: 'Bob' })).toBeVisible();
+  await expect(alice.getByRole('listbox', { name: '提及成員' }).locator('.agent-avatar')).toHaveCount(0);
+  await alice.getByRole('option', { name: 'Bob' }).click();
+  await box.pressSequentially('請看一下驗收清單' + suffix);
+  await box.press('Enter');
+  const mention = messages(bob).getByRole('listitem').filter({ hasText: '請看一下驗收清單' + suffix });
+  await expect(mention).toBeVisible(live);
+  await expect(mention).toHaveClass(/mentions-me/);
+  await expect(mention.locator('.mention.me')).toHaveText('@Bob');
+  const carolChannel = sidebar(carol).getByRole('button', { name: new RegExp('# ' + channelName) });
+  await expect(carolChannel.getByLabel('1 則未讀')).toBeVisible(live);
+
+  // 3. Bob replies; Alice sees it live.
+  await bob.getByRole('textbox', { name: '訊息' }).fill('收到，我來看' + suffix);
+  await bob.getByRole('textbox', { name: '訊息' }).press('Enter');
+  await expect(messages(alice).getByText('收到，我來看' + suffix)).toBeVisible(live);
+  await expect(carolChannel.getByLabel('2 則未讀')).toBeVisible(live);
+
+  // 4. Alice and Bob message privately; Carol cannot see or open it.
+  await sidebar(alice).getByRole('button', { name: '＋新私訊' }).click();
+  await alice.getByRole('button', { name: '傳私訊給 Bob' }).click();
+  await alice.getByRole('textbox', { name: '訊息' }).fill('私下問：預算表在哪？' + suffix);
+  await alice.getByRole('textbox', { name: '訊息' }).press('Enter');
+  await expect(messages(alice).getByText('私下問：預算表在哪？' + suffix)).toBeVisible();
+  const dmHash = new URL(alice.url()).hash;
+  expect(dmHash).toMatch(/^#\/dm\/dm_/);
+  const bobDm = sidebar(bob).getByRole('button', { name: /^Alice/ });
+  await expect(bobDm).toBeVisible(live);
+  await bobDm.click();
+  await expect(messages(bob).getByText('私下問：預算表在哪？' + suffix)).toBeVisible();
+  await bob.getByRole('textbox', { name: '訊息' }).fill('在共用資料夾' + suffix);
+  await bob.getByRole('textbox', { name: '訊息' }).press('Enter');
+  await expect(messages(alice).getByText('在共用資料夾' + suffix)).toBeVisible(live);
+  await expect(sidebar(carol).getByRole('button', { name: /^(Alice|Bob)/ })).toHaveCount(0);
+  await carol.goto('/' + dmHash);
+  await expect(carol.getByText('找不到這個對話，或你沒有權限。')).toBeVisible();
+  await expect(carol.getByText('私下問：預算表在哪？' + suffix)).toHaveCount(0);
+
+  // 5. Bob edits his channel message; Alice sees "已編輯".
+  await sidebar(bob).getByRole('button', { name: new RegExp('# ' + channelName) }).click();
+  const own = messages(bob).getByRole('listitem').filter({ hasText: '收到，我來看' + suffix });
+  await own.hover();
+  await own.getByRole('button', { name: '編輯' }).click();
+  await bob.getByRole('form', { name: '編輯訊息' }).getByLabel('訊息內容').fill('收到，今天下班前看完' + suffix);
+  await bob.getByRole('button', { name: '儲存' }).click();
+  await expect(alice).toHaveURL(/#\/dm\//);
+  await sidebar(alice).getByRole('button', { name: new RegExp('# ' + channelName) }).click();
+  const edited = messages(alice).getByRole('listitem').filter({ hasText: '收到，今天下班前看完' + suffix });
+  await expect(edited).toBeVisible(live);
+  await expect(edited.getByText('已編輯')).toBeVisible();
+});
+
+test('不在允許清單的 Mallory 無法登入', async ({ page }) => {
+  await page.goto('/?as=mallory');
+  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await expect(page.getByRole('alert')).toContainText('登入未完成。請確認帳號已獲准加入 Bell Tech。');
+});
+
+test('只看單一主題時，其他主題的未讀保留，左側欄數字與 @ 跟伺服器一致；看全部主題才全部歸零', async ({ browser }) => {
+  const suffix = Math.random().toString(36).slice(2, 8);
+  const channelName = '主題已讀 ' + suffix;
+  const [grace, bob] = await Promise.all(['grace', 'bob'].map(who => signIn(browser, who)));
+  if (!grace || !bob) throw new Error('sign-in failed');
+  for (const page of [grace, bob]) await category(page, '對話');
+  await sidebar(grace).getByRole('button', { name: '＋建立頻道' }).click();
+  await grace.getByLabel('名稱').fill(channelName);
+  await grace.getByRole('button', { name: '建立頻道', exact: true }).click();
+  await expect(grace.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
+  const channelHash = new URL(grace.url()).hash;
+  const channelId = channelHash.split('/')[2] ?? '';
+  await sidebar(bob).getByRole('button', { name: '瀏覽公開頻道' }).click();
+  await bob.getByRole('button', { name: '加入 ' + channelName }).click();
+  // The join handler opens the channel when its request returns. Leaving for 首頁 before that lets the late
+  // navigation put Bob back in the channel, so Grace's posts are read on arrival ([0,0] instead of [3,1]).
+  await expect(bob.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
+  await sidebar(bob).getByRole('button', { name: '＋新私訊' }).click();
+  await expect(bob.getByRole('heading', { name: '# ' + channelName })).toHaveCount(0);
+
+  const post = async (topic: string, body: string, mentionBob = false) => {
+    await grace.getByRole('textbox', { name: '主題' }).fill(topic);
+    const box = grace.getByRole('textbox', { name: '訊息' });
+    if (mentionBob) {
+      await box.pressSequentially('@Bo');
+      await grace.getByRole('option', { name: 'Bob' }).click();
+    }
+    await box.pressSequentially(body);
+    await box.press('Enter');
+    await expect(messages(grace).getByText(body)).toBeVisible();
+  };
+  const channelButton = (page: Page) => sidebar(page).getByRole('button', { name: new RegExp('# ' + channelName) });
+  const bobChannel = channelButton(bob);
+  const bobRequest = bob.request;
+  const bobOtherTab = await bob.context().newPage();
+  let otherSocket: WebSocketRoute | undefined;
+  let suppressOtherUnreadEvents = false;
+  await bobOtherTab.routeWebSocket('**/api/realtime', socket => {
+    otherSocket = socket;
+    socket.connectToServer().onMessage(message => {
+      if (!suppressOtherUnreadEvents || !String(message).includes('"type":"unread.changed"')) socket.send(message);
+    });
+  });
+  await bobOtherTab.goto('/#/new-dm');
+  const otherChannel = channelButton(bobOtherTab);
+  // Sidebar must show exactly what GET /api/unread reports for Bob.
+  async function matchesServer(unread: number, mentions: number) {
+    await expect.poll(async () => {
+      const response = await bobRequest.get('/api/unread');
+      if (!response.ok()) return null;
+      const body = await response.json() as { items: { conversation_id: string; unread_count: number; mention_count: number }[] };
+      const item = body.items.find(entry => entry.conversation_id === channelId);
+      return [item?.unread_count, item?.mention_count];
+    }).toEqual([unread, mentions]);
+    if (unread > 0) await expect(bobChannel.getByLabel(`${String(unread)} 則未讀`)).toBeVisible();
+    else await expect(bobChannel.locator('.badge')).toHaveCount(0);
+    await expect(bobChannel.locator('.mention-badge')).toHaveCount(unread > 0 && mentions > 0 ? 1 : 0);
+  }
+
+  await post('X', 'X 第一則 ' + suffix);
+  await post('X', 'X 第二則 ' + suffix);
+  await post('Y', ' Y 第一則 ' + suffix, true);
+  await matchesServer(3, 1);
+  await expect(otherChannel.getByLabel('3 則未讀')).toBeVisible();
+  await expect(otherChannel.locator('.mention-badge')).toBeVisible();
+
+  // Commit the read on the server but hold its HTTP answer until a newer socket snapshot arrives.
+  let releaseRead: (() => void) | undefined;
+  const delayedRead = new Promise<void>(resolve => { releaseRead = resolve; });
+  const readPath = '**/api/channels/' + channelId + '/read';
+  await bob.route(readPath, async route => {
+    const response = await route.fetch();
+    await delayedRead;
+    await route.fulfill({ response });
+  }, { times: 1 });
+
+  // Open only topic Y (same page, so the realtime connection stays up): @ goes away, X keeps 2.
+  await bob.evaluate(hash => { window.location.hash = hash; }, channelHash + '/Y');
+  await expect(messages(bob).getByText('Y 第一則 ' + suffix)).toBeVisible();
+  const topics = bob.getByRole('navigation', { name: '主題' });
+  await matchesServer(2, 0);
+  await expect(otherChannel.getByLabel('2 則未讀')).toBeVisible();
+  await expect(otherChannel.locator('.mention-badge')).toHaveCount(0);
+  await expect(topics.getByRole('button', { name: /^X/ }).getByLabel('2 則未讀')).toBeVisible();
+  await expect(topics.getByRole('button', { name: /^Y/ }).locator('.badge')).toHaveCount(0);
+
+  // A new message in another topic adds one before the old HTTP read answer gets back.
+  await post('X', 'X 第三則 ' + suffix);
+  await matchesServer(3, 0);
+  await expect(topics.getByRole('button', { name: /^X/ }).getByLabel('3 則未讀')).toBeVisible();
+  const topicsRefreshed = bob.waitForResponse('**/api/channels/' + channelId + '/topics');
+  if (!releaseRead) throw new Error('read response gate was not initialized');
+  releaseRead();
+  await topicsRefreshed;
+  await matchesServer(3, 0);
+
+  // A new message in the topic Bob is looking at is read at once: the count stays at 3.
+  await post('Y', 'Y 第二則 ' + suffix);
+  await expect(messages(bob).getByText('Y 第二則 ' + suffix)).toBeVisible(live);
+  await matchesServer(3, 0);
+
+  async function holdReconnectSnapshot(count: number) {
+    let releaseSnapshot: (() => void) | undefined;
+    const delayedSnapshot = new Promise<void>(resolve => { releaseSnapshot = resolve; });
+    let snapshotCount: number | undefined;
+    await bobOtherTab.route('**/api/unread', async route => {
+      const response = await route.fetch();
+      const body = await response.json() as { items: { conversation_id: string; unread_count: number }[] };
+      snapshotCount = body.items.find(entry => entry.conversation_id === channelId)?.unread_count;
+      await delayedSnapshot;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    if (!otherSocket) throw new Error('second tab has no realtime connection');
+    await otherSocket.close();
+    await expect.poll(() => snapshotCount).toBe(count);
+
+    return async () => {
+      const snapshotDelivered = bobOtherTab.waitForResponse('**/api/unread');
+      if (!releaseSnapshot) throw new Error('unread response gate was not initialized');
+      releaseSnapshot();
+      await (await snapshotDelivered).finished();
+      // Let the fetch handler and React commit the refresh before asserting the badge.
+      await bobOtherTab.evaluate(() => new Promise<void>(resolve => {
+        requestAnimationFrame(() => { requestAnimationFrame(() => { resolve(); }); });
+      }));
+    };
+  }
+
+  // A later socket event makes the real unread snapshot taken on reconnect stale.
+  const deliverBeforeMessage = await holdReconnectSnapshot(3);
+  await post('X', 'X 第四則 ' + suffix);
+  await matchesServer(4, 0);
+  await expect(otherChannel.getByLabel('4 則未讀')).toBeVisible();
+  await deliverBeforeMessage();
+  await expect(otherChannel.getByLabel('4 則未讀')).toBeVisible();
+  await expect(otherChannel.locator('.mention-badge')).toHaveCount(0);
+
+  // Suppress unread events on the second tab to verify that its own POST /read also takes precedence.
+  suppressOtherUnreadEvents = true;
+  const deliverBeforeRead = await holdReconnectSnapshot(4);
+  await otherChannel.click();
+  await expect(otherChannel.locator('.badge')).toHaveCount(0);
+  await deliverBeforeRead();
+  await expect(otherChannel.locator('.badge')).toHaveCount(0);
+
+  await topics.getByRole('button', { name: '全部主題' }).click();
+  await expect(messages(bob).getByText('X 第一則 ' + suffix)).toBeVisible();
+  await expect(topics.locator('.badge')).toHaveCount(0);
+  await matchesServer(0, 0);
+  await expect(otherChannel.locator('.badge')).toHaveCount(0);
+  await bob.reload();
+  await expect(sidebar(bob).getByRole('button', { name: new RegExp('# ' + channelName) }).locator('.badge')).toHaveCount(0);
+});
+
+for (const order of ['依序', '逆序'] as const) {
+  test(`切換主題的兩筆已讀回應${order}抵達時，兩個分頁都和伺服器一致`, async ({ browser }) => {
+    const channelName = '切換主題 ' + Math.random().toString(36).slice(2, 8);
+    const [grace, bob] = await Promise.all([signIn(browser, 'grace'), signIn(browser, 'bob')]);
+    for (const page of [grace, bob]) await category(page, '對話');
+    await sidebar(grace).getByRole('button', { name: '＋建立頻道' }).click();
+    await grace.getByLabel('名稱').fill(channelName);
+    await grace.getByRole('button', { name: '建立頻道', exact: true }).click();
+    await expect(grace.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
+    const channelHash = new URL(grace.url()).hash;
+    const channelId = channelHash.split('/')[2];
+    if (!channelId) throw new Error('created channel has no ID in the route');
+    const channelPath = '/api/channels/' + channelId;
+    await sidebar(bob).getByRole('button', { name: '瀏覽公開頻道' }).click();
+    await bob.getByRole('button', { name: '加入 ' + channelName }).click();
+    await expect(bob.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
+    await sidebar(bob).getByRole('button', { name: '＋新私訊' }).click();
+
+    const channelButton = (page: Page) => sidebar(page).getByRole('button', { name: new RegExp('# ' + channelName) });
+    const other = await bob.context().newPage();
+    let suppressUnread = false;
+    let connected = false;
+    let suppressed = 0;
+    await other.routeWebSocket('**/api/realtime', socket => {
+      socket.connectToServer().onMessage(message => {
+        const frame = String(message);
+        if (frame.includes('"type":"hello"')) connected = true;
+        if (suppressUnread && frame.includes('"type":"unread.changed"')) {
+          suppressed += 1;
+          return;
+        }
+        socket.send(message);
+      });
+    });
+    await other.goto('/#/new-dm');
+    await expect(channelButton(other)).toBeVisible();
+    await expect.poll(() => connected).toBe(true);
+    for (const [topic, count] of [['X', 1], ['Y', 2]] as const) {
+      const posted = await grace.request.post(channelPath + '/messages', { data: { topic, body: topic + ' 未讀' } });
+      expect(posted.ok()).toBe(true);
+      await expect(channelButton(other).getByLabel(String(count) + ' 則未讀')).toBeVisible();
+    }
+    suppressUnread = true;
+
+    const readPath = '**' + channelPath + '/read';
+    const gates = new Map<string, { hold: Promise<void>; fetched: (count: number) => void }>();
+    await other.route(readPath, async route => {
+      const topic = markRead.parse(route.request().postDataJSON()).topic;
+      const gate = topic ? gates.get(topic) : undefined;
+      if (!gate) {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      gate.fetched(unreadEntry.parse(await response.json()).unread_count);
+      await gate.hold;
+      await route.fulfill({ response });
+    });
+    function holdRead(topic: string, expected: number) {
+      let release: (() => void) | undefined;
+      const delayed = new Promise<void>(resolve => { release = resolve; });
+      let responseCount: number | undefined;
+      gates.set(topic, { hold: delayed, fetched: count => { responseCount = count; } });
+      return {
+        fetched: () => expect.poll(() => responseCount).toBe(expected),
+        deliver: async () => {
+          const delivered = other.waitForResponse(readPath);
+          if (!release) throw new Error('read response gate was not initialized');
+          release();
+          await (await delivered).finished();
+          await other.evaluate(() => new Promise<void>(resolve => {
+            requestAnimationFrame(() => { requestAnimationFrame(() => { resolve(); }); });
+          }));
+        },
+      };
+    }
+
+    const readX = holdRead('X', 1);
+    await other.evaluate(hash => { location.hash = hash; }, channelHash + '/X');
+    await expect(messages(other).getByText('X 未讀')).toBeVisible();
+    await readX.fetched();
+
+    const readY = holdRead('Y', 0);
+    await other.getByRole('navigation', { name: '主題' }).getByRole('button', { name: /^Y/ }).click();
+    await expect(messages(other).getByText('Y 未讀')).toBeVisible();
+    await readY.fetched();
+    await expect(channelButton(bob).getByLabel(/則未讀/)).toHaveCount(0);
+    await expect.poll(() => suppressed).toBeGreaterThan(0);
+
+    const responses = order === '依序' ? [readX, readY] : [readY, readX];
+    for (const response of responses) await response.deliver();
+
+    const snapshot = await bob.request.get('/api/unread');
+    const entry = unreadSummary.parse(await snapshot.json()).items.find(item => item.conversation_id === channelId);
+    expect([entry?.unread_count, entry?.mention_count]).toEqual([0, 0]);
+    await expect(channelButton(other).locator('.badge')).toHaveCount(0);
+  });
+}
+
+const slow = { timeout: 10_000 };
+test('草稿依頻道＋主題分開保存，主題欄一起保留；送出只清掉那一份', async ({ browser }) => {
+  const bob = await signIn(browser, 'bob');
+  const suffix = Math.random().toString(36).slice(2, 8);
+  const channelName = '草稿 ' + suffix;
+  await category(bob, '對話');
+  await sidebar(bob).getByRole('button', { name: '＋建立頻道' }).click();
+  await bob.getByLabel('名稱').fill(channelName);
+  await bob.getByRole('button', { name: '建立頻道', exact: true }).click();
+  await expect(bob.getByRole('heading', { name: '# ' + channelName })).toBeVisible(slow);
+  const box = bob.getByRole('textbox', { name: '訊息' });
+  const topicField = bob.getByRole('textbox', { name: '主題' });
+  for (const topic of ['甲', '乙']) {
+    await topicField.fill(topic);
+    await box.pressSequentially(topic + ' 開頭 ' + suffix);
+    await box.press('Enter');
+    await expect(messages(bob).getByText(topic + ' 開頭 ' + suffix)).toBeVisible(slow);
+  }
+  const topics = bob.getByRole('navigation', { name: '主題' });
+  // The topic's own button: its name, then an unread count or nothing (甲 must not match 甲#topic).
+  const topicButton = (topic: string) => topics.getByRole('button', { name: new RegExp('^' + topic.replace(/[#]/g, '\\$&') + '(\\s|$)') });
+  const open = async (topic: string) => {
+    await topicButton(topic).click();
+    await expect(topicButton(topic)).toHaveAttribute('aria-current', 'page');
+  };
+
+  await open('甲');
+  await box.pressSequentially('草稿甲');
+  await topicField.fill('甲-改');
+  await open('乙');
+  await expect(box).toHaveText('');
+  await expect(topicField).toHaveValue('乙');
+  await box.pressSequentially('草稿乙');
+  await open('甲');
+  await expect(box).toHaveText('草稿甲');
+  await expect(topicField).toHaveValue('甲-改');
+  await open('乙');
+  await expect(box).toHaveText('草稿乙');
+  await expect(topicField).toHaveValue('乙');
+
+  // Sending in 乙 clears only 乙's draft.
+  await box.press('Enter');
+  await expect(messages(bob).getByText('草稿乙')).toBeVisible(slow);
+  await expect(box).toHaveText('');
+  await open('甲');
+  await expect(box).toHaveText('草稿甲');
+  await expect(topicField).toHaveValue('甲-改');
+
+  await open('乙');
+  await topicField.fill('甲#topic');
+  await box.pressSequentially('收尾 ' + suffix);
+  await box.press('Enter');
+  await expect(messages(bob).getByText('收尾 ' + suffix)).toBeVisible(slow);
+  await open('甲#topic');
+  await box.pressSequentially('稿X');
+  await open('甲');
+  await expect(box).toHaveText('草稿甲');
+  await expect(topicField).toHaveValue('甲-改');
+});
+
+test('私人頻道的 @ 選單：打開時重新取得成員（30 秒快取），成員異動的即時事件也更新', async ({ browser }) => {
+  const [alice, bob, carol] = await Promise.all(['alice', 'bob', 'carol'].map(who => signIn(browser, who)));
+  if (!alice || !bob || !carol) throw new Error('sign-in failed');
+  const idOf = async (page: Page) => meView.parse(await (await page.request.get(agentApiPaths.me)).json()).user_id;
+  const [aliceId, carolId] = await Promise.all([idOf(alice), idOf(carol)]);
+  const name = '私人 ' + Math.random().toString(36).slice(2, 8);
+  const created = await bob.request.post('/api/channels', { data: channelCreate.parse({ name, visibility: 'private', member_ids: [aliceId, carolId] }) });
+  expect(created.status()).toBe(201);
+  const channel = channelRecord.parse(await created.json());
+
+  let carolRemoved = false;
+  await bob.route('**/api/channels/' + channel.id + '/members', async route => {
+    if (route.request().method() !== 'GET' || !carolRemoved) { await route.continue(); return; }
+    const response = await route.fetch();
+    const list = channelMemberList.parse(await response.json());
+    await route.fulfill({ response, json: { items: list.items.filter(item => item.user_id !== carolId) } });
+  });
+  let socket: WebSocketRoute | undefined;
+  await bob.routeWebSocket('**/api/realtime', ws => {
+    socket = ws;
+    ws.connectToServer().onMessage(message => { ws.send(message); });
+  });
+  await bob.clock.install();
+  await bob.reload();
+  await category(bob, '對話');
+  await sidebar(bob).getByRole('button', { name: new RegExp('# ' + name) }).click();
+  await expect(bob.getByRole('heading', { name: '# ' + name })).toBeVisible(slow);
+  const box = bob.getByRole('textbox', { name: '訊息' });
+  const menu = bob.getByRole('listbox', { name: '提及成員' });
+  const mention = async () => {
+    await box.press('Backspace');
+    await box.pressSequentially('@');
+    await expect(menu).toBeVisible();
+  };
+  await box.pressSequentially('@');
+  await expect(menu.getByRole('option', { name: 'Carol' })).toBeVisible();
+
+  // Removed: within 30 s the menu reuses its list; after that, opening the menu fetches it again.
+  carolRemoved = true;
+  await bob.clock.fastForward('00:31');
+  await mention();
+  await expect(menu.getByRole('option', { name: 'Carol' })).toHaveCount(0);
+  await expect(menu.getByRole('option', { name: 'Alice' })).toBeVisible();
+
+  // Added back and the server says so: the list is fetched at once, no 30 s wait.
+  carolRemoved = false;
+  expect(socket).toBeDefined();
+  socket?.send(JSON.stringify({ type: 'channel.members_changed', channel_id: channel.id }));
+  await mention();
+  await expect(menu.getByRole('option', { name: 'Carol' })).toBeVisible(slow);
+});
+
+const limitWait = { timeout: 10_000 };
+async function channelWithMessage(page: Page, text: string) {
+  const name = '限流 ' + Math.random().toString(36).slice(2, 8);
+  await category(page, '對話');
+  await sidebar(page).getByRole('button', { name: '＋建立頻道' }).click();
+  await page.getByLabel('名稱').fill(name);
+  await page.getByRole('button', { name: '建立頻道', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '# ' + name })).toBeVisible(limitWait);
+  const box = page.getByRole('textbox', { name: '訊息' });
+  await box.pressSequentially(text);
+  await box.press('Enter');
+  await expect(messages(page).getByText(text)).toBeVisible(limitWait);
+  return name;
+}
+
+test('限流：讀取訊息遇到 429 依 Retry-After 自動重讀，畫面照常、不跳錯', async ({ browser }) => {
+  const grace = await signIn(browser, 'grace');
+  const text = '舊訊息 ' + Math.random().toString(36).slice(2, 8);
+  await channelWithMessage(grace, text);
+  let reads = 0;
+  await grace.route('**/api/channels/*/messages*', async route => {
+    if (route.request().method() !== 'GET') { await route.continue(); return; }
+    reads += 1;
+    if (reads === 1) await route.fulfill({ status: 429, headers: { 'Retry-After': '1' }, body: '' });
+    else await route.continue();
+  });
+  // A fresh load of the same channel: the first read gets 429, so the only way to see the message is the retry.
+  await grace.reload();
+  await expect(messages(grace).getByText(text)).toBeVisible(limitWait);
+  expect(reads).toBe(2);
+  await expect(grace.getByRole('alert')).toHaveCount(0);
+});
+
+test('限流：送出遇到 429 不自動重送，文字留著，倒數完按重試只建立 1 則', async ({ browser }) => {
+  const grace = await signIn(browser, 'grace');
+  await channelWithMessage(grace, '開頭 ' + Math.random().toString(36).slice(2, 8));
+  let posts = 0;
+  await grace.route('**/api/channels/*/messages', async route => {
+    if (route.request().method() !== 'POST') { await route.continue(); return; }
+    posts += 1;
+    if (posts === 1) await route.fulfill({ status: 429, headers: { 'Retry-After': '2' }, body: '' });
+    else await route.continue();
+  });
+  const text = '只送一次 ' + Math.random().toString(36).slice(2, 8);
+  const box = grace.getByRole('textbox', { name: '訊息' });
+  await box.pressSequentially(text);
+  await box.press('Enter');
+  const notice = grace.getByRole('form', { name: '發送訊息' }).getByRole('status');
+  await expect(notice).toContainText(/操作太頻繁，[12] 秒後可以再送。/);
+  await expect(box).toHaveText(text);
+  const retry = notice.getByRole('button', { name: '重試' });
+  await expect(retry).toBeDisabled();
+  expect(posts).toBe(1);
+  // Enter during the wait sends nothing.
+  await box.press('Enter');
+  await expect(retry).toBeEnabled(limitWait);
+  expect(posts).toBe(1);
+  await retry.click();
+  await expect(messages(grace).getByText(text)).toHaveCount(1, limitWait);
+  await expect(box).toHaveText('');
+  await expect(notice).toHaveCount(0);
+  expect(posts).toBe(2);
+  await grace.reload();
+  await expect(messages(grace).getByText(text)).toHaveCount(1, limitWait);
+});
+
+test('移除開主題那則後，開著的畫面換成新主題名稱：主題畫面、全部主題畫面，含開主題那則不在已載入頁的長主題', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const [alice, bob] = await Promise.all([signIn(browser, 'alice'), signIn(browser, 'bob')]);
+  const name = '改名 ' + Math.random().toString(36).slice(2, 8);
+  for (const page of [alice, bob]) await category(page, '對話');
+  await sidebar(alice).getByRole('button', { name: '＋建立頻道' }).click();
+  await alice.getByLabel('名稱').fill(name);
+  await alice.getByRole('button', { name: '建立頻道', exact: true }).click();
+  await expect(alice.getByRole('heading', { name: '# ' + name })).toBeVisible();
+  const id = new URL(alice.url()).hash.split('/')[2] ?? '';
+  await sidebar(bob).getByRole('button', { name: '瀏覽公開頻道' }).click();
+  await bob.getByRole('button', { name: '加入 ' + name }).click();
+  await expect(bob.getByRole('heading', { name: '# ' + name })).toBeVisible();
+  // Through the API, waiting out the posting limit (20 per 10 s per person) when the long topic reaches it.
+  const post = async (page: Page, topic: string, body: string) => {
+    for (;;) {
+      const response = await page.request.post(`/api/channels/${id}/messages`, { data: { topic, body } });
+      if (response.status() === 429) { await page.waitForTimeout(Number(response.headers()['retry-after'] ?? 2) * 1000); continue; }
+      expect(response.status(), await response.text()).toBe(201);
+      return (await response.json() as { id: string }).id;
+    }
+  };
+  const remove = async (messageId: string) => {
+    const response = await alice.request.post(`/api/messages/${messageId}/removal`, { data: { reason: 'credential' } });
+    expect(response.status(), await response.text()).toBe(201);
+  };
+  const tag = () => 'FAKE-TOPIC-' + Math.random().toString(36).slice(2, 8);
+  const topicNav = bob.getByRole('navigation', { name: '主題' });
+  const renamed = /^已由管理員移除 · [0-9a-f]{6}/;
+  const gone = async (old: string) => {
+    await expect(topicNav.getByRole('button', { name: renamed })).toBeVisible();
+    await expect.poll(async () => (await bob.content()).includes(old) || decodeURIComponent(bob.url()).includes(old)).toBe(false);
+  };
+
+  // A long topic in its own view: the newest 50 lines are loaded, the opening message is not.
+  const long = tag();
+  const opening = await post(alice, long, 'FAKE opening line');
+  for (let index = 1; index <= 51; index += 1) await post(index % 2 ? bob : alice, long, 'filler ' + String(index));
+  await topicNav.getByRole('button', { name: new RegExp('^' + long) }).click();
+  await expect(messages(bob).getByText('filler 51')).toBeVisible();
+  await expect(messages(bob).getByText('FAKE opening line')).toHaveCount(0);
+  await remove(opening);
+  await gone(long);
+  expect(decodeURIComponent(bob.url())).toMatch(/已由管理員移除 · [0-9a-f]{6}$/);
+  await expect(messages(bob).getByText('filler 51')).toBeVisible();
+
+  // A short topic in the all-topics view: its lines are renamed in place.
+  await topicNav.getByRole('button', { name: '全部主題' }).click();
+  const short = tag();
+  const first = await post(alice, short, 'FAKE short opening');
+  await post(bob, short, 'FAKE short reply');
+  await expect(messages(bob).getByText('FAKE short reply')).toBeVisible();
+  await expect(messages(bob).getByText(short)).not.toHaveCount(0);
+  await remove(first);
+  await expect(messages(bob).getByText('FAKE short reply')).toBeVisible();
+  await expect.poll(async () => (await bob.content()).includes(short)).toBe(false);
+});

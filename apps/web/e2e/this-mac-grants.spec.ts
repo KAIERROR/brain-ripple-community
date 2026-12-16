@@ -1,0 +1,114 @@
+import { expect, test } from '@playwright/test';
+import type { Browser, BrowserContext, Page, Route } from '@playwright/test';
+
+const webUrl = () => String((test.info().config.metadata as Record<string, unknown>)['webUrl']);
+const contexts: BrowserContext[] = [];
+test.afterEach(async () => { await Promise.all(contexts.splice(0).map(context => context.close())); });
+
+/** FAKE DATA */
+const grant = (id: string, app: string) => ({
+  id, agent_id: 'agt_fake', agent_name: '測試助理（假資料）', app: { bundle_id: 'com.example.' + app, name: app },
+  conversation_start_id: 'msg_fake', created_at: '2026-12-11T00:00:00.000Z', expires_at: '2026-12-11T08:00:00.000Z',
+});
+type FakeGrant = ReturnType<typeof grant>;
+
+/** A pretend server for GET /api/computer-use/grants and DELETE /api/computer-use/grants/:id. */
+function fakeServer(items: FakeGrant[], listStatus = 200) {
+  return async (page: Page) => {
+    await page.route('**/api/computer-use/grants**', async (route: Route) => {
+      const request = route.request();
+      if (request.method() === 'GET') {
+        await route.fulfill(listStatus === 200 ? { json: { items } } : { status: listStatus, json: { error: { code: 'X' } } });
+        return;
+      }
+      const id = decodeURIComponent(new URL(request.url()).pathname.split('/').pop() ?? '');
+      await new Promise(done => setTimeout(done, 300));
+      const at = items.findIndex(item => item.id === id);
+      if (at < 0) { await route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } }); return; }
+      items.splice(at, 1);
+      await route.fulfill({ status: 204 });
+    });
+  };
+}
+
+async function open(browser: Browser, setup: (page: Page) => Promise<void>) {
+  const context = await browser.newContext();
+  contexts.push(context);
+  const page = await context.newPage();
+  await page.goto(webUrl() + '/?as=bob');
+  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await context.addInitScript(() => {
+    const calls: string[] = [];
+    Object.assign(window, {
+      isTauri: true, __desktopCalls: calls,
+      __TAURI_INTERNALS__: {
+        transformCallback: () => 0,
+        invoke: (command: string, args: unknown) => {
+          calls.push(command + ' ' + JSON.stringify(args ?? {}));
+          if (command === 'desktop_protocol') return Promise.resolve(3);
+          if (command === 'computer_use_get') return Promise.resolve({
+            status: { screen_recording: 'granted', accessibility: 'granted', enabled: true, browser: 'agent_profile', supported: true },
+            apps: [{ bundle_id: 'com.apple.Safari', name: 'Safari', decision: 'allow', fixed: null }],
+          });
+          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+          return Promise.reject('not in this fake');
+        },
+      },
+    });
+  });
+  const sent: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/computer-use')) sent.push(`${request.method()} ${url.pathname}`);
+  });
+  await setup(page);
+  await page.reload();
+  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => 'isTauri' in window)).toBe(true);
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  const mac = page.getByRole('region', { name: '這台 Mac' });
+  await mac.getByRole('navigation', { name: '這台 Mac 的設定' }).getByRole('button', { name: 'Computer Use', exact: true }).click();
+  return { page, sent, cu: mac.getByRole('region', { name: 'Computer Use 和瀏覽器' }) };
+}
+
+test('the list comes from the server; 收回 sends DELETE, reads the list again, and never asks the desktop', async ({ browser }) => {
+  const { page, sent, cu } = await open(browser, fakeServer([grant('cug_a', 'Safari'), grant('cug_b', 'Mail')]));
+  const list = cu.getByRole('list', { name: '這次對話都允許' });
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await list.getByRole('listitem').filter({ hasText: 'Safari' }).getByRole('button', { name: '收回' }).click();
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await expect(list).toContainText('測試助理（假資料） · Mail');
+  await expect(cu.getByRole('alert')).toHaveCount(0);
+  expect(sent).toEqual(['GET /api/computer-use/grants', 'DELETE /api/computer-use/grants/cug_a', 'GET /api/computer-use/grants']);
+  const calls = await page.evaluate(() => (window as unknown as { __desktopCalls: string[] }).__desktopCalls);
+  expect(calls.filter(call => call.includes('grant'))).toEqual([]);
+});
+
+test('empty list, a list that fails, a list the server does not have yet', async ({ browser }) => {
+  const empty = await open(browser, fakeServer([]));
+  await expect(empty.cu).toContainText('目前沒有。');
+  const broken = await open(browser, fakeServer([], 500));
+  await expect(broken.cu.getByRole('alert')).toBeVisible();
+  const missing = await open(browser, fakeServer([], 404));
+  await expect(missing.cu.getByRole('alert')).toContainText('伺服器還不支援這份清單');
+  await expect(missing.cu.getByRole('alert')).not.toContainText('失效');
+});
+
+test('a grant already gone: the message, then the list is read again', async ({ browser }) => {
+  const items = [grant('cug_a', 'Safari')];
+  const { cu } = await open(browser, fakeServer(items));
+  await expect(cu.getByRole('button', { name: '收回' })).toBeVisible();
+  items.splice(0);
+  await cu.getByRole('button', { name: '收回' }).click();
+  await expect(cu.getByRole('alert')).toContainText('這項授權已經失效或不是你的。');
+  await expect(cu).toContainText('目前沒有。');
+});
+
+test('a double click on 收回 sends one DELETE', async ({ browser }) => {
+  const { sent, cu } = await open(browser, fakeServer([grant('cug_a', 'Safari')]));
+  await cu.getByRole('button', { name: '收回' }).dblclick();
+  await expect(cu).toContainText('目前沒有。');
+  await expect(cu.getByRole('alert')).toHaveCount(0);
+  expect(sent.filter(call => call.startsWith('DELETE'))).toEqual(['DELETE /api/computer-use/grants/cug_a']);
+});

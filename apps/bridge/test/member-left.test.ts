@@ -1,0 +1,170 @@
+import { spawn } from 'node:child_process';
+import { createServer, type Server } from 'node:http';
+import { chmod, mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { ForgetIncomplete, forgetScope, projectFolderName, scopePaths } from '../src/local-scope.ts';
+
+const leaving = 'lk_' + '1'.repeat(32);
+const staying = 'lk_' + '2'.repeat(32);
+let dir = '';
+let server: Server | undefined;
+let body: unknown = null;
+// When set, the stand-in service holds its next answer until this is over, and the Bridge stays up meanwhile.
+// 'reply': until the Bridge wrote a whole reply line, however slow the machine is. 'quiet': 1.5 s, where none may come.
+let hold: 'reply' | 'quiet' | undefined;
+let replied = Promise.resolve();
+
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'bridge-s6p12f-'));
+  server = createServer((request, response) => {
+    request.resume();
+    const answer = () => response.writeHead(401, { 'content-type': 'application/json' })
+      .end(JSON.stringify(body ?? { error: { code: 'UNAUTHORIZED', message: 'x', retryable: false } }));
+    const held = hold;
+    hold = undefined;
+    if (held === 'reply') void replied.then(answer);
+    else if (held === 'quiet') setTimeout(answer, 1500);
+    else answer();
+  });
+  await new Promise<void>(resolve => server?.listen(0, '127.0.0.1', resolve));
+});
+afterAll(async () => {
+  await new Promise(resolve => server?.close(resolve));
+  await rm(dir, { recursive: true, force: true });
+});
+
+/** A home and temp folder with local work data for two keys: sessions, working folder, a transcript each. */
+async function machine(name: string) {
+  const home = join(dir, name, 'home');
+  const temp = join(dir, name, 'tmp');
+  const roots = { dataRoot: join(home, '.brain-ripple'), workRoot: join(temp, 'brain-ripple-conversations'), projectsRoot: join(home, '.claude', 'projects') };
+  const places = new Map<string, string[]>();
+  for (const key of [leaving, staying]) {
+    const paths = scopePaths({ key }, roots);
+    await mkdir(paths.root, { recursive: true });
+    await writeFile(paths.sessions, '{}');
+    await mkdir(paths.cwd, { recursive: true });
+    await writeFile(join(paths.cwd, 'notes.md'), 'x');
+    const transcripts = join(roots.projectsRoot, projectFolderName(await realpath(paths.cwd)));
+    await mkdir(transcripts, { recursive: true });
+    await writeFile(join(transcripts, 'ses_1.jsonl'), '{}');
+    places.set(key, [paths.sessions, join(paths.cwd, 'notes.md'), join(transcripts, 'ses_1.jsonl')]);
+  }
+  return { home, temp, roots, places };
+}
+const exists = (path: string) => stat(path).then(() => true, () => false);
+
+const appStdin = 't'.repeat(40) + '\n\n\n';
+function runBridge(home: string, temp: string, keepStdinOpen = false, stdinText = appStdin, desktop = true) {
+  const port = String((server?.address() as AddressInfo).port);
+  const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', join(import.meta.dirname, '..', 'src', 'cli.ts'),
+    '--api', 'http://127.0.0.1:' + port, '--web', 'http://127.0.0.1:' + port, '--token-stdin', ...(desktop ? ['--desktop-status'] : []), '--fake-engines', ''],
+  { env: { PATH: process.env['PATH'] ?? '', HOME: home, TMPDIR: temp }, stdio: ['pipe', 'pipe', 'pipe'] });
+  let stdout = '';
+  let stderr = '';
+  replied = new Promise<void>((resolve) => {
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString();
+      if (/^BRIDGE_REPLY .*\n/m.test(stdout)) resolve();
+    });
+  });
+  child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+  child.stdin.on('error', () => undefined);
+  child.stdin.write(stdinText);
+  if (!keepStdinOpen) child.stdin.end();
+  return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
+    const timer = setTimeout(() => { child.kill('SIGKILL'); }, 30_000);
+    child.once('exit', (code) => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
+  });
+}
+
+describe('a Bridge whose owner left the workspace', () => {
+  it('BRIDGE_NOT_MEMBER: deletes that key\'s sessions, transcripts and folders only, tells the desktop app, stops', async () => {
+    const { home, temp, places } = await machine('left');
+    body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
+    const result = await runBridge(home, temp, false, 't'.repeat(40) + '\n');
+    expect(result.code).toBe(3);
+    expect(result.stdout).toContain('BRIDGE_STATUS {"running":0,"member_left":true}');
+    expect(result.stderr).toContain('你已不是這個工作空間的成員');
+    for (const path of places.get(leaving) ?? []) expect(await exists(path), path).toBe(false);
+    for (const path of places.get(staying) ?? []) expect(await exists(path), path).toBe(true);
+  }, 40_000);
+
+  it('ends although the desktop app keeps stdin open', async () => {
+    const { home, temp, places } = await machine('open-stdin');
+    body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
+    const result = await runBridge(home, temp, true);
+    expect(result.code).toBe(3);
+    expect(result.stdout).toContain('"member_left":true');
+    for (const path of places.get(leaving) ?? []) expect(await exists(path), path).toBe(false);
+  }, 40_000);
+
+  it('a plain 401 (expired or revoked token): nothing is deleted, the app is not told the person left', async () => {
+    const { home, temp, places } = await machine('expired');
+    body = null;
+    const result = await runBridge(home, temp);
+    expect(result.code).toBe(1);
+    expect(result.stdout).not.toContain('member_left');
+    for (const key of [leaving, staying]) for (const path of places.get(key) ?? []) expect(await exists(path), path).toBe(true);
+  }, 40_000);
+
+  it.each([[false, 0], [true, 1]])('--desktop-status %s: a folder request on line 4 gets %i answers', async (desktop, answers) => {
+    const { home, temp } = await machine('no-desktop-' + String(desktop));
+    body = null;
+    hold = answers > 0 ? 'reply' : 'quiet';
+    const lines = 't'.repeat(40) + '\n\n\n' + JSON.stringify({ id: 'r1', command: 'folder_list', input: {} }) + '\n';
+    const result = await runBridge(home, temp, true, lines, desktop);
+    expect(result.code).toBe(1);
+    expect(result.stdout.split('\n').filter(line => line.startsWith('BRIDGE_REPLY ')).length).toBe(answers);
+  }, 40_000);
+
+  it('11: an answer to a folder command never holds the cua-driver token from line 3', async () => {
+    const { home, temp } = await machine('cua-token');
+    body = null;
+    hold = 'reply';
+    // Fake identity, socket and token.
+    const identity = { desktop_public_key: 'k'.repeat(43), bridge_id: 'brg_mac', tenant_id: 'tnt_1', user_id: 'usr_me' };
+    const cua = { socket: join(temp, 'fake-cua.sock'), token: 'ab'.repeat(32) };
+    const lines = ['t'.repeat(40), JSON.stringify(identity), JSON.stringify(cua), JSON.stringify({ id: cua.token, command: 'folders_list', input: {} }), ''].join('\n');
+    const result = await runBridge(home, temp, true, lines);
+    expect(result.stdout.split('\n').filter(line => line.startsWith('BRIDGE_REPLY '))).toEqual(['BRIDGE_REPLY ' + JSON.stringify({ id: null, ok: false, error: 'invalid' })]);
+    expect(result.stdout + result.stderr).not.toContain(cua.token);
+  }, 40_000);
+
+  it('a place that cannot be deleted: the others still go, and the Bridge says what is left', async () => {
+    const { home, temp, roots, places } = await machine('stuck');
+    const [sessions, notes, transcript] = places.get(leaving) ?? [];
+    const transcripts = join(roots.projectsRoot, projectFolderName(await realpath(join(notes ?? '', '..'))));
+    await chmod(transcripts, 0o500);
+    try {
+      body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
+      const result = await runBridge(home, temp);
+      expect(result.code).toBe(3);
+      expect(result.stdout).toContain('BRIDGE_STATUS {"running":0,"member_left":true,"data_kept":true}');
+      expect(result.stderr).toContain('有本機工作資料沒刪掉');
+      expect(result.stderr).toContain(transcripts);
+      expect(result.stderr).not.toContain('已刪除');
+      expect(await exists(transcript ?? ''), 'the read-only transcript stays').toBe(true);
+      expect(await exists(sessions ?? ''), 'sessions deleted anyway').toBe(false);
+      expect(await exists(notes ?? ''), 'working folder deleted anyway').toBe(false);
+      // The retry (next launch) finds the transcripts although the working folder is gone, and reports them again.
+      await expect(forgetScope(leaving, roots)).rejects.toBeInstanceOf(ForgetIncomplete);
+      await chmod(transcripts, 0o700);
+      await forgetScope(leaving, roots);
+      expect(await exists(transcripts), 'the retry deletes them once it can').toBe(false);
+    } finally {
+      await chmod(transcripts, 0o700).catch(() => undefined);
+    }
+  }, 40_000);
+
+  it('forgetScope removes the key\'s transcripts in the user\'s own projects folder (option b), not another key\'s', async () => {
+    const { roots, places } = await machine('direct');
+    await forgetScope(leaving, roots);
+    for (const path of places.get(leaving) ?? []) expect(await exists(path), path).toBe(false);
+    for (const path of places.get(staying) ?? []) expect(await exists(path), path).toBe(true);
+  });
+});

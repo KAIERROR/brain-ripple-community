@@ -1,0 +1,39 @@
+Brain Ripple desktop app
+
+src-tauri/src/quit-hold.js and src-tauri/src/quit.rs adapt the hold-to-quit behaviour of
+CopilotKit/openbot (desktop/src-tauri/src/quit-shortcut.js, main.rs macos_quit), used under the MIT License:
+
+MIT License
+
+Copyright (c) 2026 CopilotKit
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+The internal build ships cua-driver (trycua/cua libs/cua-driver, release cua-driver-rs-v0.73.1), unchanged, as
+Contents/Resources/cua-driver, under the MIT License (Copyright (c) 2025 Cua AI, Inc.). Its LICENSE and
+THIRD_PARTY_NOTICES.md ship beside it in Contents/Resources/cua-driver-licenses/. cua-perception (AGPL-3.0) is not used.
+
+the internal build also ships, as the programs its built-in Bridge runs:
+- Node.js v22.23.5 (official darwin-arm64 binary, re-signed with the hardened runtime and without the debugging
+  entitlements; scripts/fetch-node.mjs) as Contents/Resources/node/node, under the MIT License (Copyright Node.js
+  contributors); its LICENSE, which lists the licenses of the code Node.js includes, ships in
+  Contents/Resources/node-licenses/LICENSE.
+- OpenAI Codex CLI 0.174.0 (openai/codex release rust-v0.174.0, native binary, unchanged; scripts/fetch-codex.mjs)
+  as Contents/Resources/codex/codex, under the Apache License 2.0 (Copyright 2025 OpenAI). Its LICENSE and NOTICE
+  ship in Contents/Resources/codex-licenses/.

@@ -1,0 +1,339 @@
+// schedules page: my schedules with the next run, the last result, on/off, 立即試跑, and webhook tokens that
+// are shown exactly once (right after creation or regeneration) and never again.
+// Row structure rewritten from CopilotKit/OpenBot app/src/components/routines/routine-row.tsx and
+// routine-runs.tsx (commit 9f7af11c75467aad3889711806622cd57e676260, MIT License, Copyright (c) 2026 CopilotKit):
+// one row per routine with its name, one line saying where it stands, the on/off switch beside the name (never
+// inside it), and a last-run cell that tells 「never ran」 from 「a run is open」 and gives only a real failure the
+// warning tone. Rewritten for plain React (no react-query, no router links, no UI kit) and for Brain Ripple's
+// rules: runs happen on the owner's own computer, a test run passes the same checks as a real one, and other
+// people's schedules (core members see company agents') can only be turned off or deleted, by the core tier.
+import { useReducer, useState } from 'react';
+import type { SubmitEvent } from 'react';
+import type { Agent } from '@brain-ripple/contracts/agents';
+import type { Tier } from '@brain-ripple/contracts/members';
+import type { ActionLevel } from '@brain-ripple/contracts/policy';
+
+import { when } from './cards/card-rules.ts';
+import { errorMessage } from './home.tsx';
+import { useLoad } from './hooks/use-resource.ts';
+import { notOpenYet } from './s5a-api.ts';
+import type { S5aApi, Schedule, ScheduleCreateInput, ScheduleRun, WebhookToken } from './s5a-api.ts';
+
+// ---- Words -------------------------------------------------------------------------------------------
+
+const weekdays = ['日', '一', '二', '三', '四', '五', '六', '日'];
+const pad = (value: string) => value.padStart(2, '0');
+
+/** A cron in plain words for the common shapes; anything else is shown as is. */
+export function cronWords(cron: string): string {
+  const [minute = '', hour = '', day = '', month = '', weekday = ''] = cron.trim().split(/\s+/);
+  const plain = /^\d{1,2}$/;
+  if (!plain.test(minute) || !plain.test(hour) || day !== '*' || month !== '*') return `自訂時間（${cron}）`;
+  const time = `${pad(hour)}:${pad(minute)}`;
+  if (weekday === '*') return `每天 ${time}`;
+  if (weekday === '1-5') return `平日（週一到週五） ${time}`;
+  if (/^[0-7]$/.test(weekday)) return `每週${weekdays[Number(weekday)] ?? ''} ${time}`;
+  return `自訂時間（${cron}）`;
+}
+
+const eventWords = {
+  'work_item.status_changed': '工作項狀態改變時', 'decision.superseded': '決策被取代時', 'task.succeeded': 'Agent 工作完成時',
+} as const;
+export function triggerWords(trigger: Schedule['trigger']): string {
+  switch (trigger.kind) {
+    case 'cron': return cronWords(trigger.cron);
+    case 'event': return eventWords[trigger.event];
+    case 'condition':
+      return (trigger.condition === 'work_item.done' ? '指定的工作項完成時' : '空間裡的工作項都完成時') + `（每 ${String(trigger.every_minutes)} 分鐘檢查一次）`;
+    case 'webhook': return '收到 Webhook 時（只在你的電腦上）';
+  }
+}
+
+const runWords: Record<ScheduleRun['status'], string> = {
+  queued: '排隊中', running: '執行中', succeeded: '成功', failed: '失敗',
+  blocked_policy: '被權限擋下，排程已自動關閉', waiting_owner: '等你的電腦上線後補跑',
+};
+/** 「never ran」 and 「a run is open」 are different facts; only a failure is a warning. */
+export function lastRunWords(run: ScheduleRun | null): { text: string; tone: 'quiet' | 'ok' | 'warn' } {
+  if (!run) return { text: '還沒執行過', tone: 'quiet' };
+  const words = (run.test ? '試跑：' : '') + runWords[run.status] + ' · ' + when(run.finished_at ?? run.started_at)
+    + (run.folded > 0 ? ` · 期間又觸發 ${String(run.folded)} 次，合併成這一次` : '');
+  if (run.status === 'failed' || run.status === 'blocked_policy') return { text: words, tone: 'warn' };
+  return { text: words, tone: run.status === 'succeeded' ? 'ok' : 'quiet' };
+}
+
+const disabledWords: Record<NonNullable<Schedule['disabled_reason']>, string> = {
+  by_person: '已關閉', completed: '已達完成條件，自動停用', owner_lost_access: '設定的人已經沒有權限，自動停用',
+};
+export function scheduleStateWords(schedule: Pick<Schedule, 'enabled' | 'disabled_reason' | 'completed_at'>) {
+  if (schedule.enabled) return '開啟中';
+  if (schedule.completed_at) return disabledWords.completed;
+  return disabledWords[schedule.disabled_reason ?? 'by_person'];
+}
+
+// ---- The webhook token, once ------------------------------------------------------------------------
+
+export interface RevealedToken { scheduleId: string; title: string; token: string; url: string }
+export type TokenAction = { type: 'issued'; scheduleId: string; title: string; result: WebhookToken } | { type: 'dismissed' };
+
+/**
+ * The token lives only here, in memory, from the moment the server returns it (creation or regeneration) until
+ * the person closes the box. Nothing else ever holds it: lists only say has_webhook_token, and there is no call
+ * that reads it back, so once dismissed it is gone for good (regenerating gives a new one).
+ */
+export function tokenOnce(current: RevealedToken | null, action: TokenAction): RevealedToken | null {
+  if (action.type === 'dismissed') return null;
+  return { scheduleId: action.scheduleId, title: action.title, token: action.result.token, url: action.result.url };
+}
+
+function TokenBox({ revealed, onDismiss }: { revealed: RevealedToken; onDismiss: () => void }) {
+  const [copied, setCopied] = useState('');
+  return (
+    <section className="token-once" aria-label="Webhook 權杖（只顯示這一次）">
+      <strong>「{revealed.title}」的 Webhook 權杖</strong>
+      <p>這個權杖只會顯示這一次。關掉之後就再也看不到；忘記的話只能重新產生，舊的會立刻失效。</p>
+      <code className="token" aria-label="權杖">{revealed.token}</code>
+      <p className="muted">呼叫網址：<code>{revealed.url}</code>（只在你的電腦上收得到；呼叫時帶 <code>Authorization: Bearer 權杖</code>）。送進來的內容只當資料，不會當成指示。</p>
+      <div className="form-actions">
+        <button type="button" onClick={() => {
+          // Some shells have no clipboard: a throw becomes the 「手動選取」 message.
+          Promise.resolve().then(() => navigator.clipboard.writeText(revealed.token)).then(() => { setCopied('已複製。'); }, () => { setCopied('沒辦法自動複製，請手動選取。'); });
+        }}>複製權杖</button>
+        <button type="button" className="primary" onClick={onDismiss}>我已經存好了，關掉</button>
+      </div>
+      {copied && <p role="status" className="muted">{copied}</p>}
+    </section>
+  );
+}
+
+// ---- Rows --------------------------------------------------------------------------------------------
+
+function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDeleted, onToken }: {
+  /** canStop: the core tier may turn off company schedules someone else set; only the owner deletes (contract schedules.ts). */
+  schedule: Schedule; agentName: string; mine: boolean; canStop: boolean; api: S5aApi;
+  onChanged: (schedule: Schedule) => void; onDeleted: () => void; onToken: (result: WebhookToken) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+  const [confirm, setConfirm] = useState<'delete' | 'rotate'>();
+  const run = (action: () => Promise<void>) => {
+    setBusy(true);
+    setError('');
+    setNote('');
+    action().catch((problem: unknown) => { setError(errorMessage(problem)); }).finally(() => { setBusy(false); });
+  };
+  const last = lastRunWords(schedule.last_run);
+  const webhook = schedule.trigger.kind === 'webhook';
+  return (
+    <article className={'item-card schedule' + (schedule.enabled ? '' : ' off')} aria-label={'排程：' + schedule.title}>
+      <header>
+        <h2>{schedule.title}</h2>
+        {mine && (
+          <button type="button" className="switch" aria-pressed={schedule.enabled} disabled={busy}
+            aria-label={(schedule.enabled ? '關閉排程：' : '開啟排程：') + schedule.title}
+            onClick={() => { run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: !schedule.enabled })); }); }}>
+            {schedule.enabled ? '開' : '關'}
+          </button>
+        )}
+        {!mine && canStop && schedule.enabled && (
+          <button type="button" disabled={busy} aria-label={'停用排程：' + schedule.title}
+            onClick={() => { run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: false })); setNote('已停用。只有設定的人可以再打開。'); }); }}>
+            停用
+          </button>
+        )}
+      </header>
+      <dl className="facts">
+        <div><dt>交給</dt><dd>{agentName}</dd></div>
+        <div><dt>什麼時候</dt><dd>{triggerWords(schedule.trigger)}</dd></div>
+        <div><dt>狀態</dt><dd>{scheduleStateWords(schedule)}</dd></div>
+        <div><dt>下次執行</dt><dd>{schedule.enabled && schedule.next_run_at ? when(schedule.next_run_at) : webhook && schedule.enabled ? '收到 Webhook 時' : '—'}</dd></div>
+        <div><dt>上次結果</dt><dd className={'run-' + last.tone}>{last.text}</dd></div>
+        {webhook && <div><dt>權杖</dt><dd>{schedule.has_webhook_token ? '已設定（只在產生時顯示過一次，不會再顯示）' : '還沒有權杖'}</dd></div>}
+      </dl>
+      {mine && (
+        <div className="form-actions">
+          <button type="button" disabled={busy} onClick={() => {
+            run(async () => {
+              const started = await api.testRun(schedule.id);
+              onChanged({ ...schedule, last_run: started });
+              setNote('已送出試跑。試跑和正式執行一樣要通過權限檢查，結果會出現在「上次結果」。');
+            });
+          }}>立即試跑</button>
+          {webhook && (
+            <button type="button" disabled={busy} onClick={() => {
+              if (schedule.has_webhook_token) setConfirm('rotate');
+              else run(async () => { onToken(await api.rotateWebhookToken(schedule.id)); onChanged({ ...schedule, has_webhook_token: true }); });
+            }}>{schedule.has_webhook_token ? '重新產生權杖' : '產生權杖'}</button>
+          )}
+          <button type="button" disabled={busy} onClick={() => { setConfirm('delete'); }}>刪除</button>
+        </div>
+      )}
+      {confirm && (
+        <div className="confirm" role="group" aria-label={confirm === 'delete' ? '確認刪除' : '確認重新產生權杖'}>
+          <p>{confirm === 'delete' ? '刪除後這個排程不會再執行。' : '重新產生後，舊的權杖立刻失效，用舊權杖的呼叫都會被拒絕。'}</p>
+          <button type="button" className="danger" disabled={busy} onClick={() => {
+            const kind = confirm;
+            setConfirm(undefined);
+            run(async () => {
+              if (kind === 'delete') { await api.deleteSchedule(schedule.id); onDeleted(); return; }
+              onToken(await api.rotateWebhookToken(schedule.id));
+              onChanged({ ...schedule, has_webhook_token: true });
+            });
+          }}>{confirm === 'delete' ? '確定刪除' : '確定重新產生'}</button>
+          <button type="button" onClick={() => { setConfirm(undefined); }}>取消</button>
+        </div>
+      )}
+      {note && <p className="muted" role="status">{note}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+    </article>
+  );
+}
+
+// ---- Create ------------------------------------------------------------------------------------------
+
+/** Who I may schedule: my own 幕僚 and personal agents; company agents only for the core tier (the server checks). */
+export function schedulableAgents(agents: readonly Agent[], me: string, tier: Tier | undefined) {
+  return agents.filter(agent => agent.kind === 'team'
+    ? tier === 'core' && agent.my_use !== 'ask'
+    : agent.owner_id === me);
+}
+
+/** The simple time picker as a five-field cron. */
+export function cronFor(repeat: string, time: string) {
+  const [hour = '9', minute = '0'] = time.split(':');
+  const weekday = repeat === 'daily' ? '*' : repeat === 'weekdays' ? '1-5' : repeat;
+  return `${String(Number(minute))} ${String(Number(hour))} * * ${weekday}`;
+}
+
+const field = (form: FormData, name: string) => { const value = form.get(name); return typeof value === 'string' ? value : ''; };
+const actionChoices: { value: ActionLevel; label: string }[] = [
+  { value: 'A0', label: 'A0 只回答' }, { value: 'A1', label: 'A1 讀資料、寫草稿' }, { value: 'A2', label: 'A2 內部變更' },
+];
+
+function ScheduleForm({ agents, onSubmit, onCancel }: {
+  agents: readonly Agent[]; onSubmit: (input: ScheduleCreateInput) => Promise<void>; onCancel: () => void;
+}) {
+  const [kind, setKind] = useState<'cron' | 'webhook'>('cron');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const runs = Number(field(form, 'runs'));
+    const input: ScheduleCreateInput = {
+      agent_id: field(form, 'agent'), title: field(form, 'title'), instructions: field(form, 'instructions'),
+      trigger: kind === 'cron' ? { kind: 'cron', cron: cronFor(field(form, 'repeat'), field(form, 'time')), timezone: 'Asia/Taipei' } : { kind: 'webhook' },
+      completion: field(form, 'completion') === 'after_runs' && runs > 0 ? { kind: 'after_runs', runs } : { kind: 'never' },
+      action_level: (actionChoices.find(choice => choice.value === field(form, 'action'))?.value ?? 'A0'),
+    };
+    setBusy(true);
+    setError('');
+    onSubmit(input).catch((problem: unknown) => { setError(errorMessage(problem)); }).finally(() => { setBusy(false); });
+  };
+  return (
+    <form className="entry-form" aria-label="新增排程" onSubmit={submit}>
+      <label>名稱<input name="title" required maxLength={200} /></label>
+      <label>交給哪個 Agent
+        <select name="agent" required>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select>
+      </label>
+      <label>要做的事<textarea name="instructions" required maxLength={8000} /></label>
+      <fieldset className="choices">
+        <legend>什麼時候執行</legend>
+        <label><input type="radio" name="kind" checked={kind === 'cron'} onChange={() => { setKind('cron'); }} />固定時間</label>
+        <label><input type="radio" name="kind" checked={kind === 'webhook'} onChange={() => { setKind('webhook'); }} />收到 Webhook 時（只在你的電腦上）</label>
+      </fieldset>
+      {kind === 'cron' && (
+        <div className="form-grid">
+          <label>重複
+            <select name="repeat" defaultValue="1">
+              <option value="daily">每天</option>
+              <option value="weekdays">平日（週一到週五）</option>
+              {[1, 2, 3, 4, 5, 6, 0].map(day => <option key={day} value={String(day)}>每週{weekdays[day]}</option>)}
+            </select>
+          </label>
+          <label>時間（台北）<input type="time" name="time" defaultValue="09:00" required /></label>
+        </div>
+      )}
+      {kind === 'webhook' && <p className="muted">建立後會產生一組權杖，只顯示一次。</p>}
+      <div className="form-grid">
+        <label>動作上限
+          <select name="action" defaultValue="A0">{actionChoices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}</select>
+        </label>
+        <label>什麼時候停
+          <select name="completion" defaultValue="never">
+            <option value="never">一直執行，直到我關掉</option>
+            <option value="after_runs">執行指定次數後自動停用</option>
+          </select>
+        </label>
+        <label>次數（選「指定次數」時）<input type="number" name="runs" min={1} max={1000} defaultValue={10} /></label>
+      </div>
+      <p className="muted">對外或不能復原的動作（A3）每次都會跳核准卡給你，排程不能跳過。只會在完成、需要你決定、或同一步連續失敗兩次時通知你。</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="form-actions">
+        <button className="primary" type="submit" disabled={busy || agents.length === 0}>建立排程</button>
+        <button type="button" onClick={onCancel}>取消</button>
+      </div>
+    </form>
+  );
+}
+
+// ---- Page --------------------------------------------------------------------------------------------
+
+export function SchedulesPage({ api, agents, me, tier }: { api: S5aApi; agents: readonly Agent[]; me: string; tier: Tier | undefined }) {
+  const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [state, setState] = useState<'loading' | 'ready' | 'closed' | 'failed'>('loading');
+  const [message, setMessage] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [revealed, reveal] = useReducer(tokenOnce, null);
+  useLoad('schedules', () => api.schedules(), items => { setSchedules(items); setState('ready'); }, problem => {
+    setState(notOpenYet(problem) ? 'closed' : 'failed');
+    setMessage(errorMessage(problem));
+  });
+  const names = new Map(agents.map(agent => [agent.id, agent.name]));
+  const mine = schedules.filter(item => item.owner_id === me);
+  const others = schedules.filter(item => item.owner_id !== me);
+  const replace = (schedule: Schedule) => { setSchedules(current => current.map(item => item.id === schedule.id ? schedule : item)); };
+  const row = (schedule: Schedule, own: boolean) => (
+    <ScheduleRow key={schedule.id} schedule={schedule} agentName={names.get(schedule.agent_id) ?? 'Agent'} mine={own}
+      canStop={own || tier === 'core'} api={api}
+      onChanged={replace} onDeleted={() => { setSchedules(current => current.filter(item => item.id !== schedule.id)); }}
+      onToken={result => { reveal({ type: 'issued', scheduleId: schedule.id, title: schedule.title, result }); }} />
+  );
+  return (
+    <main className="content schedules-page">
+      <header className="section-header">
+        <h1>排程</h1>
+        {state === 'ready' && (
+          <button className="primary" type="button" aria-expanded={creating} onClick={() => { setCreating(!creating); }}>新增排程</button>
+        )}
+      </header>
+      <p className="muted">排程會在你自己的電腦（Brain Bridge）上、用你自己的 AI 帳號執行；電腦離線時會等它上線後補跑一次。</p>
+      {revealed && <TokenBox revealed={revealed} onDismiss={() => { reveal({ type: 'dismissed' }); }} />}
+      {state === 'loading' && <p role="status">正在讀取排程…</p>}
+      {state === 'closed' && <p className="muted">排程頁還沒開放（伺服器還沒提供這個功能）。</p>}
+      {state === 'failed' && <p className="error" role="alert">{message}</p>}
+      {creating && (
+        <ScheduleForm agents={schedulableAgents(agents, me, tier)} onCancel={() => { setCreating(false); }}
+          onSubmit={async input => {
+            const created = await api.createSchedule(input);
+            let schedule = created;
+            if (created.trigger.kind === 'webhook') {
+              reveal({ type: 'issued', scheduleId: created.id, title: created.title, result: await api.rotateWebhookToken(created.id) });
+              schedule = { ...created, has_webhook_token: true };
+            }
+            setSchedules(current => [...current, schedule]);
+            setCreating(false);
+          }} />
+      )}
+      {state === 'ready' && mine.length === 0 && !creating && <p className="empty">還沒有排程。按「新增排程」讓 Agent 定時或收到 Webhook 時幫你做事。</p>}
+      {mine.map(schedule => row(schedule, true))}
+      {others.length > 0 && (
+        <section aria-labelledby="schedules-others">
+          <h2 id="schedules-others">{tier === 'core' ? '公司 Agent 的排程（別人設定的：你可以停用，其他只有設定的人能改）' : '公司 Agent 的排程（別人設定的，只能看）'}</h2>
+          {others.map(schedule => row(schedule, false))}
+        </section>
+      )}
+    </main>
+  );
+}

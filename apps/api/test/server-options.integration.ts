@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import { attachmentRetentionDefaultDays } from '@brain-ripple/contracts/attachments';
+
+import { memoryAuthz } from '../src/authz.ts';
+import { databaseUrlSettings } from '../src/deployment-guard.ts';
+import { serverAppOptions } from '../src/server-options.ts';
+import type { ServerParts } from '../src/server-options.ts';
+
+const parts: ServerParts = {
+  authz: memoryAuthz(),
+  bridgeTokenPepper: 'FAKE-PEPPER-for-tests',
+  schedules: {} as ServerParts['schedules'],
+};
+
+void test('ATTACHMENT_RETENTION_DAYS reaches the app options the Bridge claims are built from', () => {
+  const options = serverAppOptions({ ATTACHMENT_RETENTION_DAYS: '30' }, parts);
+  assert.equal(options.attachmentRetentionDays, 30);
+  assert.equal(options.authz, parts.authz);
+  assert.equal(options.bridgeTokenPepper, parts.bridgeTokenPepper);
+  assert.equal(options.schedules, parts.schedules);
+});
+
+void test('unset or empty is the 365-day default, an invalid value stops the server', () => {
+  assert.equal(serverAppOptions({}, parts).attachmentRetentionDays, attachmentRetentionDefaultDays);
+  assert.equal(serverAppOptions({ ATTACHMENT_RETENTION_DAYS: ' ' }, parts).attachmentRetentionDays, 365);
+  assert.throws(() => serverAppOptions({ ATTACHMENT_RETENTION_DAYS: '0' }, parts), /1 to 3650/);
+  assert.throws(() => serverAppOptions({ ATTACHMENT_RETENTION_DAYS: '7d' }, parts), /1 to 3650/);
+});
+
+void test('TAKEOVER_APPROVAL_WAIT_MS reaches the app options, unset or blank is one hour, an invalid value stops the server', () => {
+  const secret = 'FAKE-auth-secret-0123456789abcdef';
+  const options = (wait?: string) => serverAppOptions({ ATTACHMENT_RETENTION_DAYS: '30', BETTER_AUTH_SECRET: secret,
+    ...(wait === undefined ? {} : { TAKEOVER_APPROVAL_WAIT_MS: wait }) }, { ...parts, bridgeTokenPepper: '' });
+  for (const [wait, expected] of [['1800000', 1_800_000], [undefined, 3_600_000], ['', 3_600_000], [' ', 3_600_000]] as const) {
+    const set = options(wait);
+    assert.equal(set.orchestration?.takeoverApprovalWaitMs, expected, String(wait));
+    assert.equal(set.attachmentRetentionDays, 30, 'the retention days are kept');
+    assert.deepEqual(set.serverSecrets, [secret], 'the secrets to mask are kept');
+  }
+  for (const bad of ['0', '14m', String(15 * 60_000 - 1), String(23 * 3_600_000 + 1)]) {
+    assert.throws(() => options(bad), /15 minutes to 23 hours/, bad);
+  }
+});
+
+void test('the auth secret, the Bridge token pepper, the Google, GitHub and OpenFGA secrets and the database passwords are masked, short ones are not', () => {
+  const env = {
+    BETTER_AUTH_SECRET: 'FAKE-auth-secret-0123456789abcdef',
+    BRIDGE_TOKEN_PEPPER: 'FAKE-env-pepper-0123456789',
+    DATABASE_URL: 'postgres://app:FAKE%2Fdb-password-123@localhost:5432/app',
+    GOOGLE_CLIENT_SECRET: 'GOCSPX-FAKEclientSecret0123456789', OPENFGA_API_TOKEN: 'FAKE-openfga-token-0123456789',
+    GITHUB_CLIENT_SECRET: 'FAKE-github-client-secret-0123456789',
+    DATABASE_MIGRATION_URL: 'postgres://owner:FAKE-migration-password-1@localhost:5432/app',
+    DATABASE_SYNC_URL: 'postgres://sync:FAKE-sync-password-012345@localhost:5432/app',
+  };
+  const options = serverAppOptions(env, { ...parts, bridgeTokenPepper: 'FAKE-derived-pepper-0123456789' });
+  assert.deepEqual(options.serverSecrets, [env.BETTER_AUTH_SECRET, env.BRIDGE_TOKEN_PEPPER,
+    'FAKE-derived-pepper-0123456789', env.GOOGLE_CLIENT_SECRET, env.GITHUB_CLIENT_SECRET, env.OPENFGA_API_TOKEN, 'FAKE/db-password-123',
+    'FAKE-migration-password-1', 'FAKE-sync-password-012345']);
+  // Unset, short (under 16 characters) or an unreadable URL: nothing to mask, nothing thrown.
+  assert.deepEqual(serverAppOptions({ BETTER_AUTH_SECRET: 'short', DATABASE_URL: 'postgres://app:pw@localhost/app' },
+    { ...parts, bridgeTokenPepper: 'short-pepper' }).serverSecrets, []);
+  assert.deepEqual(serverAppOptions({ DATABASE_URL: 'not a url' }, { ...parts, bridgeTokenPepper: '' }).serverSecrets, []);
+});
+
+void test('the password of every database URL setting is masked', () => {
+  for (const name of databaseUrlSettings) {
+    const secret = 'FAKE-' + name + '-password-0123';
+    const env = { [name]: 'postgres://role:' + secret + '@localhost:5432/app' };
+    assert.deepEqual(serverAppOptions(env, { ...parts, bridgeTokenPepper: '' }).serverSecrets, [secret], name);
+  }
+  assert.ok(databaseUrlSettings.includes('DATABASE_SYNC_URL'), 'the permission sync connection is one of them');
+});
+
+void test('the production entry uses chat.ts defaultRateLimits: it passes no rateLimits, whatever the environment', () => {
+  const env = { NODE_ENV: 'test', CI: 'true', E2E: '1', FIXTURE: '1', RATE_LIMITS: 'off', RATE_LIMIT_FACTOR: '10',
+    FIXTURE_RATE_FACTOR: '10', DISABLE_RATE_LIMITS: '1' };
+  assert.equal('rateLimits' in serverAppOptions(env, parts), false);
+  assert.equal('rateLimits' in serverAppOptions({}, parts), false);
+  const server = readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(server, /rateLimits|RateLimiter|slidingWindowLimiter|fixture-rate-limits/);
+  assert.match(server, /createAuthenticated\(db, \{[\s\S]*?\}, audit, \{ \.\.\.appOptions, authzSyncDb, authzPendingWait \}\);/);
+});
+
+void test('in src/, rateLimits is only read, falling back to defaultRateLimits, and nothing loads the fixture limits', () => {
+  const src = fileURLToPath(new URL('../src/', import.meta.url));
+  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts'));
+  assert.ok(files.includes('server.ts') && files.includes('app.ts'));
+  const allowed = [
+    /^export interface ChatOptions \{ rateLimits\?: Partial<Record<RateBucket, RateLimiter>> \}$/,
+    /^const limiters = \{ \.\.\.defaultRateLimits\(\), \.\.\.options\.rateLimits \};$/,
+  ];
+  const fallback = /options\.rateLimits\?\.(\w+) \?\? defaultRateLimits\(\)\.(\w+)/g;
+  for (const name of files) {
+    const text = readFileSync(path.join(src, name), 'utf8');
+    assert.doesNotMatch(text, /fixture-rate-limits|fixtureRateLimits|(?:\bfrom|\bimport\s*\(?|\brequire\s*\()\s*['"`][^'"`]*\/test\//, name);
+    if (/limiter|ratelimit/i.test(text)) assert.doesNotMatch(text,
+      /\bprocess\s*(?:\??\.\s*(?:env\b|\[)|\[)|=\s*(?:globalThis\.)?process\b(?!\s*\??[.[])|\bfrom\s*['"](?:node:)?process['"]|import\.meta\.env|\b(?:Bun|Deno)\.env|\bgetenv\b/, name);
+    for (const line of text.split('\n').map((each) => each.trim()).filter((each) => each.includes('rateLimits'))) {
+      if (allowed.some((re) => re.test(line))) continue;
+      const reads = [...line.matchAll(fallback)];
+      assert.ok(reads.length > 0 && reads.every((read) => read[1] === read[2]), `${name}: ${line}`);
+      assert.equal(line.split('rateLimits').length - 1, reads.length, `${name}: ${line}`);
+    }
+  }
+});

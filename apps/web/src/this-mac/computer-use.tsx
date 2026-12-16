@@ -1,0 +1,171 @@
+import { computerUseUnsupportedText } from '@brain-ripple/contracts/desktop';
+import type { DesktopInput, DesktopOutput } from '@brain-ripple/contracts/desktop';
+import { useState } from 'react';
+
+import { useLoad } from '../hooks/use-resource.ts';
+import type { DesktopApi } from './desktop-api.ts';
+import { type Grant, type GrantsApi, revokeThenReload } from './grants-api.ts';
+
+type Settings = DesktopOutput<'computer_use_get'>;
+type Change = Omit<DesktopInput<'computer_use_set'>, 'click'>;
+interface Widen { where: 'switch' | 'apps' | 'browser'; change: Change; question: string; yes: string }
+type Permission = Settings['status']['screen_recording'];
+type Decision = Settings['apps'][number]['decision'];
+const said = (problem: unknown) => problem instanceof Error ? problem.message : '沒有完成，請再試一次。';
+const permissionWords: Record<Permission, string> = { granted: '已開啟', not_granted: '未開啟', needs_restart: '要重新開啟 Brain Ripple 才生效', unknown: '查不到狀態（當作未開啟）' };
+const decisionWords: Record<Decision, string> = { ask: '第一次用時問我', allow: '允許', deny: '不允許' };
+const fixedWords = { brain_ripple: 'Brain Ripple 自己的視窗，固定不開放', passwords: '密碼與鑰匙圈，固定不開放', admin_blocked: '管理員禁止' } as const;
+const panes = [
+  { key: 'screen_recording', label: '螢幕與系統錄音', path: '系統設定 › 隱私權與安全性 › 螢幕與系統錄音' },
+  { key: 'accessibility', label: '輔助使用', path: '系統設定 › 隱私權與安全性 › 輔助使用' },
+] as const;
+
+export function MacPermissions({ settings, onOpen }: { settings: Settings; onOpen: (pane: typeof panes[number]['key']) => void }) {
+  if (!settings.status.supported) return <p className="muted" role="note">Computer Use：{computerUseUnsupportedText}。</p>;
+  return (
+    <>
+      <h4>macOS 權限</h4>
+      <ul className="card-list" aria-label="macOS 權限">
+        {panes.map(pane => (
+          <li key={pane.key}>
+            <div>
+              <strong>{pane.label}</strong>
+              <small className={settings.status[pane.key] === 'granted' ? 'muted' : 'warning'}>{permissionWords[settings.status[pane.key]]}</small>
+              {settings.status[pane.key] !== 'granted' && <small className="muted">在「{pane.path}」打開 Brain Ripple。</small>}
+            </div>
+            {settings.status[pane.key] !== 'granted' && (
+              <button type="button" onClick={() => { onOpen(pane.key); }}>打開系統設定</button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+export function ComputerUseSettings({ desktop, grants }: { desktop: DesktopApi; grants: GrantsApi }) {
+  const [settings, setSettings] = useState<Settings>();
+  const [error, setError] = useState('');
+  const [grantList, setGrantList] = useState<Grant[]>();
+  const [grantError, setGrantError] = useState('');
+  const [widen, setWiden] = useState<Widen>();
+  const [revoking, setRevoking] = useState(false);
+  useLoad('computer_use_get', () => desktop.call('computer_use_get', {}), setSettings, problem => { setError(said(problem)); });
+  useLoad('grants', () => grants.list(), setGrantList, problem => { setGrantError(said(problem)); });
+
+  async function revoke(id: string) {
+    setGrantError('');
+    setRevoking(true);
+    const result = await revokeThenReload(grants, id);
+    setRevoking(false);
+    setGrantError(result.error);
+    if (result.items) setGrantList(result.items);
+  }
+
+  async function apply(work: () => Promise<Settings>) {
+    setError('');
+    try { setSettings(await work()); } catch (problem) { setError(said(problem)); }
+  }
+  const set = (input: DesktopInput<'computer_use_set'>) => apply(() => desktop.call('computer_use_set', input));
+  const ask = (next: Widen) => { setError(''); setWiden(next); };
+  // Shown under the control that asked; the click on 「確定…」 goes with the change.
+  const confirm = (where: Widen['where']) => widen?.where === where && (
+    <div role="alertdialog" aria-label="確認放寬" className="confirm">
+      <p>{widen.question}</p>
+      <button type="button" className="danger" onClick={event => {
+        const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+        const click = { detail: event.detail, x: event.clientX, y: event.clientY, rect: { left, top, width, height } };
+        setWiden(undefined);
+        void set({ ...widen.change, click });
+      }}>{widen.yes}</button>
+      <button type="button" onClick={() => { setWiden(undefined); }}>取消</button>
+    </div>
+  );
+
+  const ready = settings?.status.screen_recording === 'granted' && settings.status.accessibility === 'granted';
+  return (
+    <section aria-label="Computer Use 和瀏覽器" className="this-mac-section">
+      <h3>Computer Use 和瀏覽器</h3>
+      <p className="muted">讓你的幕僚和個人 Agent 看畫面、點選、輸入。每個動作都會問你，或在核准卡上選「這次對話都允許」。A3 的動作一律逐次核准。</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      {settings && (
+        <>
+          <MacPermissions settings={settings} onOpen={pane => { void apply(async () => {
+            await desktop.call('open_system_settings', { pane });
+            return desktop.call('computer_use_get', {});
+          }); }} />
+          {settings.status.supported && <label className="setting-row">
+            <span><strong>允許 Computer Use</strong><small>{ready ? '總開關' : '兩項權限都開啟後才能打開'}</small></span>
+            <input type="checkbox" role="switch" checked={settings.status.enabled} disabled={!ready && !settings.status.enabled}
+              onChange={event => {
+                if (!event.currentTarget.checked) { setWiden(undefined); void set({ enabled: false }); return; }
+                ask({ where: 'switch', change: { enabled: true }, question: '打開 Computer Use？Agent 會能看畫面、點選、輸入，每個動作仍會問你。', yes: '確定打開' });
+              }} />
+          </label>}
+          {confirm('switch')}
+
+          <h4>依 App 允許</h4>
+          <p className="muted">沒列出的 App 在第一次用到時會問你。</p>
+          <ul className="card-list" aria-label="App 清單">
+            {settings.apps.map(app => (
+              <li key={app.bundle_id}>
+                <div><strong>{app.name}</strong>{app.fixed && <small className="muted">{fixedWords[app.fixed]}</small>}</div>
+                {app.fixed ? <span className="muted">不開放</span> : (
+                  <select aria-label={`${app.name} 的設定`} value={app.decision}
+                    onChange={event => {
+                      const change = { app: { bundle_id: app.bundle_id, decision: event.currentTarget.value as Decision } };
+                      if (change.app.decision !== 'allow') { setWiden(undefined); void set(change); return; }
+                      ask({ where: 'apps', change, question: `允許 Agent 操作「${app.name}」？`, yes: '確定允許' });
+                    }}>
+                    {(['ask', 'allow', 'deny'] as const).map(value => <option key={value} value={value}>{decisionWords[value]}</option>)}
+                  </select>
+                )}
+              </li>
+            ))}
+          </ul>
+          {confirm('apps')}
+
+          <h4>瀏覽器</h4>
+          <fieldset aria-label="瀏覽器">
+            <label><input type="radio" name="browser" checked={settings.status.browser === 'agent_profile'}
+              onChange={() => { setWiden(undefined); void set({ browser: 'agent_profile' }); }} />Agent 專用的瀏覽器（建議）</label>
+            <label><input type="radio" name="browser" checked={settings.status.browser === 'my_browser'}
+              onChange={() => {
+                ask({ where: 'browser', change: { browser: 'my_browser' }, question: '改用你平常用的瀏覽器？Agent 會用到你在裡面已登入的帳號（郵件、雲端硬碟、公司系統）。', yes: '確定改用' });
+              }} />我平常用的瀏覽器</label>
+          </fieldset>
+          {confirm('browser')}
+          {settings.status.browser === 'my_browser' && (
+            <p className="warning" role="note">Agent 會用到你在這個瀏覽器裡已登入的帳號（郵件、雲端硬碟、公司系統）。</p>
+          )}
+
+        </>
+      )}
+
+      <GrantList items={grantList} error={grantError} busy={revoking} onRevoke={id => { void revoke(id); }} />
+    </section>
+  );
+}
+
+/** 「這次對話都允許」: the server's list; 收回 is off while one is being taken back, so a double click sends one. */
+export function GrantList({ items, error, busy, onRevoke }: {
+  items: Grant[] | undefined; error: string; busy: boolean; onRevoke: (id: string) => void;
+}) {
+  return (
+    <>
+      <h4>「這次對話都允許」</h4>
+      {error && <p className="error" role="alert">{error}</p>}
+      {items && (items.length === 0 ? <p className="empty">目前沒有。</p> : (
+        <ul className="card-list" aria-label="這次對話都允許">
+          {items.map(grant => (
+            <li key={grant.id}>
+              <div><strong>{grant.agent_name} · {grant.app.name}</strong>
+                <small className="muted">只在這段對話有效；對話結束、停止工作或改了授權就失效。</small></div>
+              <button type="button" disabled={busy} onClick={() => { onRevoke(grant.id); }}>收回</button>
+            </li>
+          ))}
+        </ul>
+      ))}
+    </>
+  );
+}

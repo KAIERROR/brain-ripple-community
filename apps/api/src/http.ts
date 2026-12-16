@@ -1,0 +1,72 @@
+import { dmPeerLeftMessage } from '@brain-ripple/contracts/chat';
+import type { ChatErrorCode } from '@brain-ripple/contracts/chat';
+import type { MiddlewareHandler } from 'hono';
+
+// One error envelope for Work Graph and chat routes (chat adds FORBIDDEN and RATE_LIMITED).
+export const errors = {
+  BAD_REQUEST: [400, '請確認請求欄位。'],
+  UNAUTHORIZED: [401, '請先登入。'],
+  FORBIDDEN: [403, '你沒有權限執行此操作。'],
+  NOT_FOUND: [404, '找不到這筆記錄。'],
+  CONFLICT: [409, '目前狀態或關聯無法接受此變更。'],
+  PAYLOAD_TOO_LARGE: [413, '請求內容過大。'],
+  RATE_LIMITED: [429, '發文太頻繁，請稍後再試。'],
+  INTERNAL: [500, '服務暫時無法處理請求。'],
+  UNAVAILABLE: [503, '服務暫時無法使用，請稍後再試。'],
+  SUCCESSOR_CHANGED: [409, '接手的管理員已經換人，請重新確認後再離開。'],
+  DM_PEER_LEFT: [409, dmPeerLeftMessage],
+  INVITATION_CHANNEL_LEVEL: [400, '有頻道的等級高過受邀職等，請拿掉後再邀請；對方加入後，請管理員用例外加入這個頻道。'],
+  NAME_TAKEN: [409, '已有同名的部門。'],
+  UNIT_ARCHIVED: [409, '這個部門或專案已封存，不能再加成員。'],
+  LAST_LEAD: [409, '這是最後一位負責人，請先指定新的負責人。'],
+  UNIT_NOT_PROJECT: [422, '知識空間只能綁專案，部門不設知識空間。'],
+  UNIT_CHANNEL: [409, '部門或專案頻道的成員，請從部門或專案那邊管理。'],
+  NOT_COMPANY_AGENT: [422, '只有公司 Agent 可以加入部門或專案。'],
+  CARD_CHANGED: [409, '這項工作已經變了，請重新載入。'],
+  TRANSFER_PENDING: [409, '這張卡已經有一個等待同意的轉交申請。'],
+  TRANSFER_CAP: [409, '這張卡已經轉交 3 次，不能再轉交。'],
+  HANDLED_BEFORE: [409, '這張卡經手過這個對象，不能再交回去。'],
+  TARGET_CANNOT_READ: [422, '這個對象不能接這張卡。'],
+  REASON_REQUIRED: [422, '請寫下原因。'],
+  RETURNED_BY_TARGET: [409, '這個對象退回過這張卡，請改派別人。'],
+  NOT_ALLOWED_NOW: [409, '這張卡現在不能做這個動作。'],
+  NOT_SUBMITTED: [409, '這張卡現在沒有在等驗收。'],
+  TAKEOVER_NOT_ALLOWED: [409, '請交辦的人停止或等交辦的人。'],
+} as const satisfies Record<ChatErrorCode, readonly [number, string]>;
+
+export class ApiError extends Error {
+  readonly code: ChatErrorCode;
+  readonly channelIds: string[] | undefined;
+
+  constructor(code: ChatErrorCode, message?: string, channelIds?: string[]) {
+    super(message ?? errors[code][1]);
+    this.code = code;
+    this.channelIds = channelIds;
+  }
+}
+
+export function errorBody(code: ChatErrorCode, message: string = errors[code][1], channelIds?: string[]) {
+  return { error: { code, message, retryable: code === 'RATE_LIMITED' || code === 'UNAVAILABLE',
+    ...(channelIds ? { channel_ids: channelIds } : {}) } };
+}
+
+/** The envelope for an error thrown in a route: an ApiError keeps its own message and ids, anything else the code's. */
+export function errorBodyOf(code: ChatErrorCode, error: unknown) {
+  return error instanceof ApiError ? errorBody(code, error.message, error.channelIds) : errorBody(code);
+}
+
+export async function readBody(request: Request): Promise<unknown> {
+  if (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
+    throw new ApiError('BAD_REQUEST');
+  }
+  try {
+    return await request.json();
+  } catch {
+    throw new ApiError('BAD_REQUEST');
+  }
+}
+
+export const closeAfterTooLarge: MiddlewareHandler = async (c, next) => {
+  await next();
+  if (c.res.status === 413) c.header('connection', 'close');
+};

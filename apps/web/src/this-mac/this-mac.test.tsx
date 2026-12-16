@@ -1,0 +1,166 @@
+// 設定 ›「這台 Mac」: the FAKE desktop answers every command in the contract's shapes and reaches the refusals the
+// screens show; an ordinary browser gets only 「請在桌面 App 設定」.
+import { computerUseUnsupportedText, desktopCommands, desktopOnlyText, folderRefusalText, folderTrashReason } from '@brain-ripple/contracts/desktop';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, test } from 'vitest';
+
+import { DesktopFailure } from './desktop-api.ts';
+import { AddFolder, FolderLog } from './folders.tsx';
+import { createMockGrants } from './grants-api.ts';
+import { createMockDesktop } from './mock-desktop.ts';
+import { MacPermissions } from './computer-use.tsx';
+import { ThisMacSettings } from './this-mac.tsx';
+import { saveProblem } from './work-limits.tsx';
+
+const failure = async (work: Promise<unknown>) => {
+  const problem: unknown = await work.then(() => undefined, (error: unknown) => error);
+  expect(problem).toBeInstanceOf(DesktopFailure);
+  return (problem as DesktopFailure).code;
+};
+
+describe('FAKE desktop (mock-desktop.ts)', () => {
+  test('folder picks cycle through ordinary, synced, home and credentials; refused ones cannot be added', async () => {
+    const desktop = createMockDesktop();
+    const picks = [];
+    for (let round = 0; round < 4; round += 1) picks.push((await desktop.call('folder_pick', {})).picked);
+    expect(picks.map(pick => pick?.refusal ?? null)).toEqual([null, null, 'home', 'credentials']);
+    expect(picks[1]?.synced_cloud).toBe(true);
+    expect(await failure(desktop.call('folder_add', { path: picks[2]?.path ?? '', access: 'read', max_data_level: 'public', agents: 'staff' }))).toBe('refused');
+
+    const added = await desktop.call('folder_add', { path: picks[0]?.path ?? '', access: 'read_write', max_data_level: 'internal', agents: 'staff' });
+    expect(desktopCommands.folder_add.output.parse(added).access).toBe('read_write');
+    expect((await desktop.call('folders_list', {})).items).toHaveLength(2);
+    // The same folder again is already added.
+    expect((await desktop.call('folder_pick', {})).picked?.refusal).toBe('already_added');
+  });
+
+  test('revoking a folder a task is using asks first, then stops the task', async () => {
+    const desktop = createMockDesktop();
+    expect(await failure(desktop.call('folder_revoke', { id: 'fld_mock_clients', confirm: false }))).toBe('in_use');
+    const result = await desktop.call('folder_revoke', { id: 'fld_mock_clients', confirm: true });
+    expect(result).toEqual({ revoked: 1, stopped_task_ids: ['tsk_mock_running'] });
+    expect((await desktop.call('folders_list', {})).items).toEqual([]);
+    expect(await failure(desktop.call('folder_revoke', { id: 'fld_mock_clients', confirm: true }))).toBe('not_found');
+  });
+
+  test('Computer Use stays off until both macOS permissions are on; fixed apps cannot be opened', async () => {
+    const desktop = createMockDesktop();
+    const click = { detail: 1, x: 20, y: 10, rect: { left: 0, top: 0, width: 80, height: 24 } };
+    expect(await failure(desktop.call('computer_use_set', { enabled: true, click }))).toBe('no_permission');
+    await desktop.call('open_system_settings', { pane: 'accessibility' });
+    expect(await failure(desktop.call('computer_use_set', { enabled: true }))).toBe('no_click');
+    expect(await failure(desktop.call('computer_use_set', { enabled: true, click: { ...click, detail: 0 } }))).toBe('not_human');
+    expect((await desktop.call('computer_use_get', {})).status.enabled).toBe(false);
+    expect((await desktop.call('computer_use_set', { enabled: true, click })).status.enabled).toBe(true);
+    expect((await desktop.call('computer_use_set', { enabled: false })).status.enabled).toBe(false);
+    expect(await failure(desktop.call('computer_use_set', { app: { bundle_id: 'com.apple.Passwords', decision: 'allow' }, click }))).toBe('refused');
+    expect(await failure(desktop.call('computer_use_set', { revoke_grant_id: 'grt_mock_safari' } as never))).toBe('invalid');
+  });
+
+  test('a build without Computer Use shows no permission section and opens no settings pane', async () => {
+    const desktop = createMockDesktop();
+    const settings = await desktop.call('computer_use_get', {});
+    const supported = renderToStaticMarkup(<MacPermissions settings={settings} onOpen={() => undefined} />);
+    expect(supported).toContain('macOS 權限');
+    expect(supported).toContain('打開系統設定');
+    const release = { ...settings, status: { ...settings.status, screen_recording: 'not_granted' as const, supported: false } };
+    const html = renderToStaticMarkup(<MacPermissions settings={release} onOpen={() => undefined} />);
+    expect(html).toContain(computerUseUnsupportedText);
+    expect(html).not.toContain('macOS 權限');
+    expect(html).not.toContain('打開系統設定');
+    // The app refuses too: Rust may_open_settings (computer_use.rs test), not this mock.
+  });
+
+  test('「這次對話都允許」 grants come from the server list (FAKE here) and 收回 removes them there', async () => {
+    const grants = createMockGrants();
+    expect((await grants.list()).map(grant => grant.id)).toEqual(['cug_mock_safari']);
+    await grants.revoke('cug_mock_safari');
+    expect(await grants.list()).toEqual([]);
+    await expect(grants.revoke('cug_mock_safari')).rejects.toThrow('已經失效');
+  });
+
+  test('commands: nothing running, paired as brg_mock, a proof only for a real click', async () => {
+    const desktop = createMockDesktop();
+    expect(await desktop.call('computer_use_active', {})).toEqual({ active: false, agent_name: null, app: null });
+    expect((await desktop.call('this_bridge', {})).bridge_id).toBe('brg_mock');
+    expect((await desktop.call('desktop_key_new', {})).desktop_key).toHaveLength(43);
+    const fields = { kind: 'approval', id: 'apr_1', answer: 'approve', scope: 'once', tenant_id: 'tnt_1', user_id: 'usr_1', issued_at: new Date().toISOString() } as const;
+    const rect = { left: 0, top: 0, width: 10, height: 10 };
+    expect((await desktop.call('desktop_confirm', { fields, click: { detail: 1, x: 5, y: 5, rect } })).proof).toHaveLength(86);
+    expect(await failure(desktop.call('desktop_confirm', { fields, click: { detail: 0, x: 5, y: 5, rect } }))).toBe('not_human');
+  });
+
+  test('skills, CLAUDE.md and MCP are switched one by one; a changed MCP tool list needs confirming', async () => {
+    const desktop = createMockDesktop();
+    const listed = await desktop.call('extensions_list', {});
+    expect(listed.claude_md.enabled).toBe(false);
+    expect((await desktop.call('extension_set', { kind: 'claude_md', enabled: true })).claude_md.enabled).toBe(true);
+    const changed = await desktop.call('extension_set', { kind: 'mcp_server', id: 'mcp_mock_files', enabled: true });
+    expect(changed.mcp_servers.find(server => server.id === 'mcp_mock_files')?.status).toBe('tools_changed');
+    const accepted = await desktop.call('mcp_accept_tools', { id: 'mcp_mock_files' });
+    expect(accepted.mcp_servers.find(server => server.id === 'mcp_mock_files')?.status).toBe('ok');
+    expect(await failure(desktop.call('extension_set', { kind: 'skill', id: 'lsk_nope', enabled: true }))).toBe('not_found');
+  });
+
+  test('work limits start unlimited and keep 90 days; input outside the contract is refused', async () => {
+    const desktop = createMockDesktop();
+    const limits = await desktop.call('work_limits_get', {});
+    expect(limits).toMatchObject({ max_turns: null, max_minutes: null, max_budget_usd: null, keep_days: 90 });
+    expect((await desktop.call('work_limits_set', { ...limits, max_turns: 40 })).max_turns).toBe(40);
+    expect(await failure(desktop.call('work_limits_set', { ...limits, keep_days: 0 }))).toBe('invalid');
+  });
+
+  test('a save the person turned down in the app says nothing was saved', () => {
+    expect(saveProblem(new DesktopFailure('refused'))).toBe('沒有儲存，設定維持原樣。');
+    expect(saveProblem(new DesktopFailure('computer_use_running'))).toContain('Agent 正在操作這台 Mac');
+    expect(saveProblem(new DesktopFailure('invalid'))).toBe('設定內容不正確。');
+  });
+});
+
+describe('screens', () => {
+  test('an ordinary browser only says to use the desktop app', () => {
+    const html = renderToStaticMarkup(<ThisMacSettings />);
+    expect(html).toContain(desktopOnlyText);
+    expect(html).not.toContain('<button');
+  });
+
+  test('a refused folder says why and offers no grant', () => {
+    const html = renderToStaticMarkup(<AddFolder picked={{ path: '/Users/me', synced_cloud: false, refusal: 'home' }} onAdd={() => Promise.resolve()} onCancel={() => undefined} />);
+    expect(html).toContain(folderRefusalText.home);
+    expect(html).not.toContain('授權</button>');
+  });
+
+  test('a synced folder warns that written files upload; the default is read-only, public, staff only', () => {
+    const html = renderToStaticMarkup(<AddFolder picked={{ path: '/Users/me/iCloud/會議', synced_cloud: true, refusal: null }} onAdd={() => Promise.resolve()} onCancel={() => undefined} />);
+    expect(html).toContain('會上傳到雲端');
+    expect(html).toMatch(/<input type="radio" name="access" checked=""\/>唯讀/);
+    expect(html).toMatch(/<input type="radio" name="agents" checked=""\/>只給幕僚/);
+  });
+
+  test('the log shows blocked attempts with the reason', () => {
+    const html = renderToStaticMarkup(<FolderLog folder={undefined} onClose={() => undefined} items={[
+      { at: '2026-12-05T01:00:00.000Z', folder_id: 'fld_x', agent_name: '研究助理', task_id: 'tsk_x', action: 'blocked', file: '../.ssh/id_ed25519', warning: null, reason: '登入資料的位置，一律不能讀寫' },
+    ]} />);
+    expect(html).toContain('擋下');
+    expect(html).toContain('登入資料的位置，一律不能讀寫');
+  });
+
+  test('ruling: only file tools keep old versions; 「已移到垃圾桶」 only for a file that really went there', () => {
+    const form = renderToStaticMarkup(<AddFolder picked={{ path: '/Users/me/專案', synced_cloud: false, refusal: null }} onAdd={() => Promise.resolve()} onCancel={() => undefined} />);
+    expect(form).toContain('檔案工具覆寫會留舊版 7 天；用指令改或刪的檔案不會留，執行前會先問你');
+    expect(form).not.toContain('刪除會移到垃圾桶');
+    const entry = { at: '2026-12-05T01:00:00.000Z', folder_id: 'fld_x', agent_name: '我的幕僚', task_id: 'tsk_x', action: 'delete' as const, warning: null };
+    const trashed = renderToStaticMarkup(<FolderLog folder={undefined} onClose={() => undefined} items={[
+      { ...entry, file: '舊稿.md', reason: folderTrashReason },
+    ]} />);
+    expect(trashed).toContain('刪除（已移到垃圾桶）');
+    expect(trashed).not.toContain(folderTrashReason);
+    // A delete by a command (or any delete without the Trash) never claims the Trash.
+    const byCommand = renderToStaticMarkup(<FolderLog folder={undefined} onClose={() => undefined} items={[
+      { ...entry, file: '草稿.md', reason: null },
+      { ...entry, file: '筆記.md', reason: '用指令刪除' },
+    ]} />);
+    expect(byCommand).toContain('刪除');
+    expect(byCommand).not.toContain('垃圾桶');
+  });
+});

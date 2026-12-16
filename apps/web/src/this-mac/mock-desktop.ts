@@ -1,0 +1,161 @@
+import { desktopCommands } from '@brain-ripple/contracts/desktop';
+import type { DesktopCommand, DesktopOutput } from '@brain-ripple/contracts/desktop';
+import type { z } from 'zod';
+
+import type { DesktopApi } from './desktop-api.ts';
+import { DesktopFailure } from './desktop-api.ts';
+
+type Folder = z.infer<typeof desktopCommands.folder_add.output>;
+type Extensions = z.infer<typeof desktopCommands.extensions_list.output>;
+type ComputerUse = z.infer<typeof desktopCommands.computer_use_get.output>;
+type LogEntry = z.infer<typeof desktopCommands.folder_log.output>['items'][number];
+
+export function createMockDesktop(now: () => Date = () => new Date()): DesktopApi {
+  const stamp = () => now().toISOString();
+  let counter = 0;
+  const next = (prefix: string) => `${prefix}_mock${String(++counter).padStart(4, '0')}`;
+  const home = '/Users/me';
+  const folders: Folder[] = [{
+    id: 'fld_mock_clients', path: home + '/Documents/客戶提案', name: '客戶提案（假資料）', access: 'read_write',
+    max_data_level: 'internal', agents: 'staff', synced_cloud: false, status: 'ok',
+    last_used: { agent_name: '我的幕僚', action: 'write', at: stamp() }, created_at: stamp(),
+  }];
+  const running = new Map([['fld_mock_clients', ['tsk_mock_running']]]);
+  const log: LogEntry[] = [
+    { at: stamp(), folder_id: 'fld_mock_clients', agent_name: '我的幕僚', task_id: 'tsk_mock_1', action: 'read', file: '需求.md', warning: null, reason: null },
+    { at: stamp(), folder_id: 'fld_mock_clients', agent_name: '我的幕僚', task_id: 'tsk_mock_1', action: 'overwrite', file: '報價.xlsx', warning: 'level_above_folder', reason: '寫入的內容是機密，資料夾標的是內部（已提醒並記錄）' },
+    { at: stamp(), folder_id: 'fld_mock_clients', agent_name: '研究助理', task_id: 'tsk_mock_2', action: 'blocked', file: '../.ssh/id_ed25519', warning: null, reason: '登入資料的位置，一律不能讀寫' },
+  ];
+  const picks = [
+    { path: home + '/Projects/報價', synced_cloud: false, refusal: null },
+    { path: home + '/Library/Mobile Documents/com~apple~CloudDocs/會議紀錄', synced_cloud: true, refusal: null },
+    { path: home, synced_cloud: false, refusal: 'home' as const },
+    { path: home + '/.ssh', synced_cloud: false, refusal: 'credentials' as const },
+  ];
+  let pickIndex = 0;
+  const extensions: Extensions = {
+    claude_md: { found: true, path: home + '/.claude/CLAUDE.md', chars: 1840, enabled: false },
+    skills: [
+      { id: 'lsk_mock_weekly', name: 'weekly-report', description: '整理本週完成事項（假資料）', path: home + '/.claude/skills/weekly-report', enabled: true },
+      { id: 'lsk_mock_review', name: 'code-review', description: '檢查程式變更（假資料）', path: home + '/.claude/skills/code-review', enabled: false },
+    ],
+    mcp_servers: [
+      { id: 'mcp_mock_notion', name: 'notion', transport: 'http', target: 'https://mcp.notion.com/mcp', has_headers: true, enabled: false, status: 'off', tools: ['search', 'fetch'] },
+      { id: 'mcp_mock_files', name: 'local-files', transport: 'stdio', target: 'npx local-files-mcp', has_headers: false, enabled: true, status: 'tools_changed', tools: ['read_file', 'write_file', 'delete_file'] },
+    ],
+  };
+  const computerUse: ComputerUse = {
+    status: { screen_recording: 'granted', accessibility: 'not_granted', enabled: false, browser: 'agent_profile', supported: true },
+    apps: [
+      { bundle_id: 'com.apple.Safari', name: 'Safari', decision: 'allow', fixed: null },
+      { bundle_id: 'com.apple.mail', name: '郵件', decision: 'ask', fixed: null },
+      { bundle_id: 'com.apple.Notes', name: '備忘錄', decision: 'deny', fixed: null },
+      { bundle_id: 'com.belltech.brainripple', name: 'Brain Ripple', decision: 'deny', fixed: 'brain_ripple' },
+      { bundle_id: 'com.apple.Passwords', name: '密碼', decision: 'deny', fixed: 'passwords' },
+    ],
+  };
+  let limits = desktopCommands.work_limits_get.output.parse({});
+
+  const fail = (code: string) => Promise.reject(new DesktopFailure(code));
+  const fakeBase64url = (length: number) => 'FAKE'.padEnd(length, 'A');
+  const copy = <T>(value: T): T => structuredClone(value);
+  const handlers: { [C in DesktopCommand]: (input: z.infer<(typeof desktopCommands)[C]['input']>) => Promise<DesktopOutput<C>> } = {
+    folders_list: () => Promise.resolve({ items: copy(folders) }),
+    folder_pick: () => {
+      const picked = picks[pickIndex % picks.length] ?? null;
+      pickIndex += 1;
+      return Promise.resolve({ picked: picked && { ...picked, refusal: folders.some(folder => folder.path === picked.path) ? 'already_added' : picked.refusal } });
+    },
+    folder_add: input => {
+      const picked = picks.find(item => item.path === input.path);
+      if (!picked || picked.refusal || folders.some(folder => folder.path === input.path)) return fail('refused');
+      const folder: Folder = {
+        id: next('fld'), path: input.path, name: input.path.split('/').pop() ?? input.path, access: input.access,
+        max_data_level: input.max_data_level, agents: input.agents, synced_cloud: picked.synced_cloud, status: 'ok', last_used: null, created_at: stamp(),
+      };
+      folders.push(folder);
+      return Promise.resolve(copy(folder));
+    },
+    folder_update: input => {
+      const folder = folders.find(item => item.id === input.id);
+      if (!folder) return fail('not_found');
+      Object.assign(folder, {
+        ...(input.access && { access: input.access }), ...(input.max_data_level && { max_data_level: input.max_data_level }),
+        ...(input.agents && { agents: input.agents }),
+      });
+      return Promise.resolve(copy(folder));
+    },
+    folder_revoke: input => {
+      const chosen = input.all ? [...folders] : folders.filter(folder => folder.id === input.id);
+      if (!input.all && chosen.length === 0) return fail('not_found');
+      const busy = chosen.flatMap(folder => running.get(folder.id) ?? []);
+      if (busy.length > 0 && !input.confirm) return fail('in_use');
+      for (const folder of chosen) {
+        folders.splice(folders.indexOf(folder), 1);
+        running.delete(folder.id);
+      }
+      return Promise.resolve({ revoked: chosen.length, stopped_task_ids: busy });
+    },
+    folder_log: input => Promise.resolve({ items: copy(log.filter(entry => !input.folder_id || entry.folder_id === input.folder_id).slice(0, input.limit)) }),
+    extensions_list: () => Promise.resolve(copy(extensions)),
+    extension_set: input => {
+      if (input.kind === 'claude_md') extensions.claude_md.enabled = input.enabled;
+      else {
+        const list: { id: string; enabled: boolean }[] = input.kind === 'skill' ? extensions.skills : extensions.mcp_servers;
+        const found = list.find(item => item.id === input.id);
+        if (!found) return fail('not_found');
+        found.enabled = input.enabled;
+        const server = extensions.mcp_servers.find(item => item.id === input.id);
+        if (server && server.status !== 'tools_changed') server.status = input.enabled ? 'ok' : 'off';
+      }
+      return Promise.resolve(copy(extensions));
+    },
+    mcp_accept_tools: input => {
+      const server = extensions.mcp_servers.find(item => item.id === input.id);
+      if (!server) return fail('not_found');
+      server.status = server.enabled ? 'ok' : 'off';
+      return Promise.resolve(copy(extensions));
+    },
+    computer_use_get: () => Promise.resolve(copy(computerUse)),
+    computer_use_set: input => {
+      const { status } = computerUse;
+      const widens = input.enabled === true || input.browser === 'my_browser' || input.app?.decision === 'allow';
+      if (widens && !input.click) return fail('no_click');
+      if (widens && input.click && input.click.detail < 1) return fail('not_human');
+      if (input.enabled && (status.screen_recording !== 'granted' || status.accessibility !== 'granted')) return fail('no_permission');
+      if (input.enabled !== undefined) status.enabled = input.enabled;
+      if (input.browser) status.browser = input.browser;
+      if (input.app) {
+        const app = computerUse.apps.find(item => item.bundle_id === input.app?.bundle_id);
+        if (!app) return fail('not_found');
+        if (app.fixed) return fail('refused');
+        app.decision = input.app.decision;
+      }
+      return Promise.resolve(copy(computerUse));
+    },
+    open_system_settings: input => {
+      if (!computerUse.status.supported) return fail('unsupported');
+      if (input.pane === 'accessibility') computerUse.status.accessibility = 'granted';
+      else computerUse.status.screen_recording = 'granted';
+      return Promise.resolve({ ok: true as const });
+    },
+    computer_use_active: () => Promise.resolve({ active: false, agent_name: null, app: null }),
+    this_bridge: () => Promise.resolve({ bridge_id: 'brg_mock', repair_needed: false }),
+    desktop_key_new: () => Promise.resolve({ desktop_key: fakeBase64url(43) }),
+    desktop_confirm: input => input.click.detail >= 1
+      ? Promise.resolve({ proof: fakeBase64url(86), bridge_id: 'brg_mock' })
+      : fail('not_human'),
+    work_limits_get: () => Promise.resolve(copy(limits)),
+    work_limits_set: input => { limits = copy(input); return Promise.resolve(copy(limits)); },
+  };
+
+  return {
+    async call(command, input) {
+      const parsed = desktopCommands[command].input.safeParse(input);
+      if (!parsed.success) throw new DesktopFailure('invalid');
+      const handler = handlers[command] as (value: unknown) => Promise<DesktopOutput<typeof command>>;
+      return desktopCommands[command].output.parse(await handler(parsed.data)) as DesktopOutput<typeof command>;
+    },
+  };
+}
+

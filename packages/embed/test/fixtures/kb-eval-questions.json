@@ -1,0 +1,185 @@
+{
+  "note": "Evaluation set over fake data (kb-eval/: the 3 base documents plus fake additions). Gold = document path and section heading ('' = the text before the first ##).",
+  "questions": [
+    {
+      "question": "白鷺",
+      "doc": "專案/路線圖.md",
+      "section": "第二季",
+      "kind": "short"
+    },
+    {
+      "question": "能答應客戶白鷺嗎？",
+      "doc": "專案/路線圖.md",
+      "section": "第二季",
+      "kind": "short"
+    },
+    {
+      "question": "海燕什麼時候開始？",
+      "doc": "專案/客戶導入計畫.md",
+      "section": "海燕",
+      "kind": "short"
+    },
+    {
+      "question": "下午茶",
+      "doc": "公開/公告.md",
+      "section": "",
+      "kind": "short"
+    },
+    {
+      "question": "日支費",
+      "doc": "內部/出差規定.md",
+      "section": "日支費",
+      "kind": "short"
+    },
+    {
+      "question": "想休假的話要多早跟公司說？",
+      "doc": "內部/手冊.md",
+      "section": "請假",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "發票過了一個多月還能報嗎？",
+      "doc": "內部/報帳流程.md",
+      "section": "單據",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "報帳的錢什麼時候會進戶頭？",
+      "doc": "內部/報帳流程.md",
+      "section": "核銷",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "加班到很晚坐小黃可以請款嗎？",
+      "doc": "內部/報帳流程.md",
+      "section": "交通",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "登入除了密碼還要做什麼保護？",
+      "doc": "內部/資安守則.md",
+      "section": "密碼",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "電腦掉了該怎麼辦？",
+      "doc": "內部/資安守則.md",
+      "section": "裝置",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "可以把客戶檔案放到自己的 Google Drive 嗎？",
+      "doc": "內部/資安守則.md",
+      "section": "外部分享",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "新進員工第一個禮拜要做什麼？",
+      "doc": "內部/新人訓練.md",
+      "section": "第一週",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "我想多要一個螢幕",
+      "doc": "內部/新人訓練.md",
+      "section": "設備",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "試用期多久？",
+      "doc": "內部/新人訓練.md",
+      "section": "試用期",
+      "kind": "lexical"
+    },
+    {
+      "question": "二十個人開會要訂哪一間？",
+      "doc": "內部/會議室預約.md",
+      "section": "大會議室",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "會議室可以提前多久訂？",
+      "doc": "內部/會議室預約.md",
+      "section": "預約方式",
+      "kind": "lexical"
+    },
+    {
+      "question": "去國外出差要誰同意？",
+      "doc": "內部/出差規定.md",
+      "section": "申請",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "出差住飯店一晚預算多少？",
+      "doc": "內部/出差規定.md",
+      "section": "住宿",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "一週可以遠端上班幾天？",
+      "doc": "內部/在家工作.md",
+      "section": "次數",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "鍵盤壞了怎麼申請新的？",
+      "doc": "內部/硬體設備申請.md",
+      "section": "申請流程",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "筆電用幾年可以換新？",
+      "doc": "內部/硬體設備申請.md",
+      "section": "汰換",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "禮拜五可以上線新版本嗎？",
+      "doc": "內部/部署流程.md",
+      "section": "發布時間",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "新版本出錯多少要退回去？",
+      "doc": "內部/部署流程.md",
+      "section": "回退",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "專業版一個人一個月多少錢？",
+      "doc": "公開/價格方案.md",
+      "section": "方案",
+      "kind": "lexical"
+    },
+    {
+      "question": "買了兩個禮拜後不想用了能退錢嗎？",
+      "doc": "公開/退款政策.md",
+      "section": "退款",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "週末打客服電話有人接嗎？",
+      "doc": "公開/客服服務.md",
+      "section": "服務時間",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "可以答應客戶桌機沒網路也能編輯嗎？",
+      "doc": "公開/產品功能.md",
+      "section": "離線模式",
+      "kind": "paraphrase"
+    },
+    {
+      "question": "文件能轉成 PDF 嗎？",
+      "doc": "公開/產品功能.md",
+      "section": "匯出",
+      "kind": "lexical"
+    },
+    {
+      "question": "首頁太慢的改善目標是多少秒？",
+      "doc": "專案/效能改善.md",
+      "section": "目標",
+      "kind": "paraphrase"
+    }
+  ]
+}

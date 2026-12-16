@@ -1,0 +1,276 @@
+import { z } from 'zod';
+
+import { BridgeId, TenantId, UserId } from './ids.ts';
+
+export const desktopOnlyText = '請在桌面 App 設定';
+
+export const desktopError = z.enum(['not_found', 'refused', 'in_use', 'no_permission', 'bridge_offline', 'local_not_allowed', 'invalid',
+  'unsupported']);
+export const computerUseUnsupportedText = '這個版本還不支援';
+
+const timestamp = z.iso.datetime({ offset: true });
+const LocalId = z.string().regex(/^[a-z]+_[A-Za-z0-9_-]{4,64}$/);
+const empty = z.strictObject({});
+const ok = z.object({ ok: z.literal(true) });
+
+/** Folders take public, internal or confidential; secret never lands in an authorized folder. */
+export const folderDataLevel = z.enum(['public', 'internal', 'confidential']);
+/** Which of the person's own agents may use it (K-2: never company agents or other people's tasks). */
+export const folderAgents = z.enum(['staff', 'staff_and_personal']);
+export const authorizedFolder = z.object({
+  id: LocalId,
+  /** Real path (symlinks resolved), for display. */
+  path: z.string().max(4096),
+  name: z.string().max(255),
+  access: z.enum(['read', 'read_write']),
+  /** Used for reminders only (README decision 2): reading does not raise the task's level. */
+  max_data_level: folderDataLevel,
+  agents: folderAgents,
+  /** Inside iCloud Drive, Dropbox, Google Drive or OneDrive: shown as a reminder, not blocked. */
+  synced_cloud: z.boolean(),
+  status: z.enum(['ok', 'missing', 'no_permission']),
+  last_used: z.object({ agent_name: z.string().max(100), action: z.enum(['read', 'write']), at: timestamp }).nullable(),
+  created_at: timestamp,
+});
+/** Why a picked folder cannot be authorized (K-4 and the design's list). */
+export const folderRefusal = z.enum([
+  'home', 'disk_root', 'system', // the whole home folder, a disk root, /System, /Library, /Applications …
+  'credentials', // ~/.ssh, keychains, AI tool sign-ins, password managers (sandbox.ts credentialLocations)
+  'brain_ripple', // Brain Ripple's own data
+  'not_folder', 'already_added',
+]);
+export const folderRefusalText: Record<z.infer<typeof folderRefusal>, string> = {
+  home: '不能授權整個家目錄，請選裡面的資料夾。',
+  disk_root: '不能授權整顆磁碟。',
+  system: '不能授權系統資料夾。',
+  credentials: '這裡放著密碼或登入資料，不能授權。',
+  brain_ripple: '這是 Brain Ripple 自己的資料，不能授權。',
+  not_folder: '請選一個資料夾。',
+  already_added: '這個資料夾已經授權過了。',
+};
+/** folder_pick opens the native picker (no path is typed in the web page). Cancelled → `picked: null`. */
+export const folderPick = z.object({
+  picked: z.object({ path: z.string().max(4096), synced_cloud: z.boolean(), refusal: folderRefusal.nullable() }).nullable(),
+});
+/** Defaults (design 1-3): read only, public, 幕僚 only. `path` must be the one folder_pick just returned. */
+export const folderAdd = z.strictObject({
+  path: z.string().min(1).max(4096),
+  access: z.enum(['read', 'read_write']).default('read'),
+  max_data_level: folderDataLevel.default('public'),
+  agents: folderAgents.default('staff'),
+});
+export const folderUpdate = z.strictObject({
+  id: LocalId,
+  access: z.enum(['read', 'read_write']).optional(),
+  max_data_level: folderDataLevel.optional(),
+  agents: folderAgents.optional(),
+});
+/** Revoking takes effect at once. With running tasks using it: `in_use` unless confirm (which stops them). */
+export const folderRevoke = z.strictObject({ id: LocalId.optional(), all: z.boolean().default(false), confirm: z.boolean().default(false) })
+  .refine(input => input.all !== (input.id !== undefined), 'id or all');
+export const folderRevokeResult = z.object({ revoked: z.number().int().nonnegative(), stopped_task_ids: z.string().max(80).array() });
+/** One line of the read/write log (design 1-4, 1-5). File names only, relative to the folder; never contents. */
+export const folderLogEntry = z.object({
+  at: timestamp,
+  folder_id: LocalId,
+  agent_name: z.string().max(100),
+  task_id: z.string().max(80).nullable(),
+  action: z.enum(['read', 'create', 'overwrite', 'delete', 'blocked']),
+  file: z.string().max(1024),
+  warning: z.enum(['level_above_folder', 'synced_cloud']).nullable(),
+  reason: z.string().max(200).nullable(),
+});
+/** A delete entry's reason when the file really went to the Trash; the only case the log may say so. */
+export const folderTrashReason = 'moved_to_trash';
+export const folderLogQuery = z.strictObject({ folder_id: LocalId.optional(), limit: z.number().int().min(1).max(500).default(100) });
+
+export const localClaudeMd = z.object({ found: z.boolean(), path: z.string().max(4096), chars: z.number().int().nonnegative(), enabled: z.boolean() });
+export const localSkill = z.object({
+  id: LocalId, name: z.string().max(100), description: z.string().max(1000), path: z.string().max(4096), enabled: z.boolean(),
+});
+export const localMcpServer = z.object({
+  id: LocalId,
+  name: z.string().max(100),
+  transport: z.enum(['stdio', 'http', 'sse']),
+  /** The command or URL, for display. Header VALUES are in the keychain and never cross this boundary. */
+  target: z.string().max(1000),
+  has_headers: z.boolean(),
+  enabled: z.boolean(),
+  status: z.enum(['off', 'ok', 'error', 'tools_changed']),
+  tools: z.string().max(200).array().max(500),
+});
+export const localExtensions = z.object({ claude_md: localClaudeMd, skills: localSkill.array(), mcp_servers: localMcpServer.array() });
+export const extensionToggle = z.strictObject({ kind: z.enum(['claude_md', 'skill', 'mcp_server']), id: LocalId.optional(), enabled: z.boolean() })
+  .refine(input => (input.kind === 'claude_md') === (input.id === undefined), 'id for skills and MCP servers only');
+
+export const macPermission = z.enum(['granted', 'not_granted', 'needs_restart', 'unknown']); // unknown counts as not granted
+export const computerUseStatus = z.object({
+  screen_recording: macPermission,
+  accessibility: macPermission,
+  /** The main switch; can only be on while both permissions are granted. */
+  enabled: z.boolean(),
+  browser: z.enum(['agent_profile', 'my_browser']),
+  supported: z.boolean(),
+});
+export const computerUseApp = z.object({
+  bundle_id: z.string().max(255),
+  name: z.string().max(255),
+  /** ask: asked the first time it is used (README decision 6). */
+  decision: z.enum(['ask', 'allow', 'deny']),
+  /** Always closed: Brain Ripple's own windows (K-5), passwords and keychains (K-4); or the admin's block list. */
+  fixed: z.enum(['brain_ripple', 'passwords', 'admin_blocked']).nullable(),
+});
+export const computerUseSettings = z.object({ status: computerUseStatus, apps: computerUseApp.array() });
+export const computerUseSettingsPayload = z.strictObject({
+  settings: computerUseSettings,
+  bridge_id: BridgeId,
+  issued_at_ms: z.number().int().nonnegative(),
+});
+export const computerUseSettingsFile = z.strictObject({ payload: z.string().max(200_000), signature: z.string() });
+export const computerUseSettingsFileMessage = (payload: string) => 'brain-ripple/computer-use-settings/v1\n' + payload;
+export const computerUseSettingsMaxAgeMs = 120_000;
+export const computerUseSettingsSkewMs = 5_000;
+export const computerUseUpdate = z.strictObject({
+  enabled: z.boolean().optional(),
+  browser: z.enum(['agent_profile', 'my_browser']).optional(),
+  app: z.strictObject({ bundle_id: z.string().max(255), decision: z.enum(['ask', 'allow', 'deny']) }).optional(),
+});
+export const systemSettingsPane = z.strictObject({ pane: z.enum(['screen_recording', 'accessibility']) });
+
+/** One Computer Use step: what the card shows (a2a.ts approvalRecord.computer_use) and what the Bridge sends
+ *  (bridge.ts action_request.computer_use). `app.name` comes from macOS, never from the agent. `target` is the
+ *  element, coordinates, key or URL the step acts on. Typed text appears only as text_preview (first 80 characters,
+ *  masked by the Bridge in a password field); it is never in the action's detail and never in the audit log.
+ *  act 'fill' types a vault item's user name, password or code into a login field. `fill` says which, and is
+ *  there for that act only: item_name is the person's own name for the item and site the page's origin, both from the
+ *  signed helper through the Bridge, never from the agent. The name is the owner's: it is on their card, and nowhere
+ *  else (not in detail, task_events or the audit log). */
+export const computerUseRequest = z.object({
+  app: z.object({ bundle_id: z.string().min(1).max(255), name: z.string().min(1).max(255) }),
+  /** read: look at a window or tab; navigate: open a URL in the browser; launch: open an app. */
+  act: z.enum(['read', 'click', 'type', 'key', 'scroll', 'navigate', 'launch', 'fill']),
+  target: z.string().max(200),
+  text_preview: z.string().max(80).nullable(),
+  /** Length of the typed text when text_preview shows only its start. */
+  text_length: z.number().int().nonnegative().optional(),
+  fill: z.strictObject({
+    item_name: z.string().min(1).max(200),
+    field: z.enum(['username', 'password', 'totp']),
+    site: z.string().min(1).max(300),
+  }).optional(),
+}).refine(step => (step.act === 'fill') === (step.fill !== undefined), { message: 'fill with act fill only', path: ['fill'] });
+export type ComputerUseRequest = z.infer<typeof computerUseRequest>;
+
+/** filling a password or a code asks the person every time. Neither this Mac's 「允許」 nor a 「這次對話、這個 App
+ *  都允許」 grant lets it through, and its card takes scope 'once' only (conversation_app → 400). A user name is not a
+ *  secret: it goes like any other step. */
+export const asksEachTime = (step: Pick<ComputerUseRequest, 'fill'>) => step.fill !== undefined && step.fill.field !== 'username';
+
+export const computerUseActive = z.object({
+  active: z.boolean(),
+  agent_name: z.string().max(100).nullable(),
+  app: z.string().max(255).nullable(),
+});
+export const computerUseActiveEvent = 'computer-use://active';
+export const computerUseLinePrefix = 'COMPUTER_USE ';
+export const computerUseHoldMs = 1500;
+export const desktopKeyMismatchLine = 'DESKTOP_KEY_MISMATCH';
+export const desktopKeyRepairEvent = 'desktop-key://repair-needed';
+export const desktopKeyRepair = z.object({ repair_needed: z.boolean() });
+export const desktopKeyRepairText = '需要重新配對';
+
+export const humanAction = z.enum(['approve', 'reject', 'stop', 'decide']);
+export const humanClickRefusal = z.enum([
+  'no_click', 'not_mouse', 'not_human', 'other_window', 'stale', 'moved', 'outside_button', 'too_soon', 'hidden',
+  'only_in_app', 'computer_use_running',
+]);
+export const domClick = z.strictObject({
+  detail: z.number().int().nonnegative(),
+  x: z.number(),
+  y: z.number(),
+  rect: z.strictObject({ left: z.number(), top: z.number(), width: z.number().nonnegative(), height: z.number().nonnegative() }),
+});
+export const computerUseSet = computerUseUpdate.extend({ click: domClick.optional() });
+export const touchIdConfirm = z.strictObject({ action: humanAction, reason: z.string().min(1).max(200) });
+
+export const desktopKey = z.string().regex(/^[A-Za-z0-9_-]{43}$/); // 32 bytes, base64url without padding
+export const desktopProof = z.string().regex(/^[A-Za-z0-9_-]{86}$/); // 64 bytes, base64url without padding
+export const desktopProofFields = z.strictObject({
+  kind: z.enum(['approval', 'decision', 'tier_change', 'takeover']),
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
+  /** approval: 'approve'; decision: the option id; tier_change: 'confirm'; takeover: 'done'. Rejecting (a takeover's
+   *  cancel and reopen too) never needs a proof. */
+  answer: z.string().regex(/^[a-z0-9_-]{1,32}$/),
+  /** conversation_app only on a computer_use card: 「這次對話、這個 App 都允許」. */
+  scope: z.enum(['once', 'conversation_app']),
+  bridge_id: BridgeId,
+  tenant_id: TenantId,
+  user_id: UserId,
+  issued_at: timestamp,
+});
+export type DesktopProofFields = z.infer<typeof desktopProofFields>;
+export const desktopProofMessage = (fields: DesktopProofFields) => [
+  'brain-ripple/desktop-confirm/v1', fields.kind, fields.id, fields.answer, fields.scope, fields.bridge_id, fields.tenant_id,
+  fields.user_id, fields.issued_at,
+].join('\n');
+/** desktop_confirm: the app checks the click like confirm_human_click (refusing with a humanClickRefusal code; while
+ *  Computer Use runs it refuses), fills in bridge_id itself (its own built-in Bridge; refused when not paired), and
+ *  signs. The page sends the proof with the answer (a2a.ts approvalDecision / decisionCardAnswer, members.ts
+ *  tierChangeConfirm, takeover-payment.ts takeoverResolve). */
+export const bridgeStdinIdentity = z.strictObject({
+  desktop_public_key: desktopKey,
+  bridge_id: BridgeId,
+  tenant_id: TenantId,
+  user_id: UserId,
+});
+export type BridgeStdinIdentity = z.infer<typeof bridgeStdinIdentity>;
+
+export const bridgeStdinCua = z.strictObject({
+  socket: z.string().startsWith('/').max(103),
+  token: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type BridgeStdinCua = z.infer<typeof bridgeStdinCua>;
+
+export const desktopConfirm = z.strictObject({
+  fields: desktopProofFields.omit({ bridge_id: true }),
+  click: domClick,
+});
+/** Only the Mac that runs a computer_use card's task can approve it: elsewhere the card says this (rejecting works
+ *  everywhere). While a person's Computer Use may run (a2a.ts approvalDecision), every approve outside the desktop
+ *  app says desktopOnlyApproveText. */
+export const computerUseElsewhereText = '請在執行這項工作的 Mac 上核准';
+export const desktopOnlyApproveText = 'Computer Use 開著時，請在桌面 App 核准';
+
+export const workLimits = z.strictObject({
+  max_turns: z.number().int().min(1).max(10_000).nullable().default(null),
+  max_minutes: z.number().int().min(1).max(7 * 24 * 60).nullable().default(null),
+  max_budget_usd: z.number().positive().max(10_000).nullable().default(null),
+  keep_days: z.number().int().min(1).max(3650).default(90),
+});
+
+// ---- Commands --------------------------------------------------------------------------------------------------------
+export const desktopCommands = {
+  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
+  folder_pick: { input: empty, output: folderPick },
+  folder_add: { input: folderAdd, output: authorizedFolder },
+  folder_update: { input: folderUpdate, output: authorizedFolder },
+  folder_revoke: { input: folderRevoke, output: folderRevokeResult },
+  folder_log: { input: folderLogQuery, output: z.object({ items: folderLogEntry.array() }) },
+  extensions_list: { input: empty, output: localExtensions },
+  extension_set: { input: extensionToggle, output: localExtensions },
+  mcp_accept_tools: { input: z.strictObject({ id: LocalId }), output: localExtensions },
+  computer_use_get: { input: empty, output: computerUseSettings },
+  computer_use_set: { input: computerUseSet, output: computerUseSettings },
+  open_system_settings: { input: systemSettingsPane, output: ok },
+  computer_use_active: { input: empty, output: computerUseActive },
+  /** The built-in Bridge's id (null: not paired), so a page shows a computer_use card's approve only on its Mac. */
+  this_bridge: { input: empty, output: z.object({ bridge_id: BridgeId.nullable(), repair_needed: z.boolean() }) },
+  /** At pairing: a new key pair; the public key goes with bridgePair (bridge.ts). */
+  desktop_key_new: { input: empty, output: z.object({ desktop_key: desktopKey }) },
+  desktop_confirm: { input: desktopConfirm, output: z.object({ proof: desktopProof, bridge_id: BridgeId }) },
+  work_limits_get: { input: empty, output: workLimits },
+  work_limits_set: { input: workLimits, output: workLimits },
+} as const;
+export type DesktopCommand = keyof typeof desktopCommands;
+export type DesktopInput<C extends DesktopCommand> = z.input<(typeof desktopCommands)[C]['input']>;
+export type DesktopOutput<C extends DesktopCommand> = z.infer<(typeof desktopCommands)[C]['output']>;

@@ -1,0 +1,109 @@
+import { createHmac } from 'node:crypto';
+import { sql } from 'kysely';
+import type { RawBuilder } from 'kysely';
+import { dataLevelRank } from '@brain-ripple/contracts/policy';
+import type { DataLevel } from '@brain-ripple/contracts/policy';
+import type { DbSession, DbTransaction } from './db.ts';
+
+export const localKeyDomain = 'brain-ripple/local-key/v1:';
+const localTiers = new Set(['core', 'inner', 'outer']);
+
+export function localKey(pepper: string, tenantId: string, userId: string) {
+  return 'lk_' + createHmac('sha256', pepper).update(localKeyDomain + tenantId + ':' + userId).digest('hex').slice(0, 32);
+}
+
+interface LocalTask {
+  id: string; agent_id: string; origin_user_id: string; request_id: string; origin?: string;
+  kb_level?: DataLevel | null; drive_touched?: boolean;
+  handoff: { entry?: { kind: string; agent_id?: string } | undefined };
+}
+
+interface LocalOptions {
+  pepper: string; attachmentRetentionDays: number | null;
+  /** This claim's final data level (the task's level after its context and knowledge). */
+  dataLevel: DataLevel;
+  /** Whether the asker may read a level right now (Orchestrator.mayRead). */
+  mayRead: (level: DataLevel) => Promise<boolean>;
+}
+
+export async function localClaim(tx: DbTransaction, session: DbSession, task: LocalTask,
+  agent: { kind: string; owner_id: string }, options: LocalOptions) {
+  const entryAgent = task.handoff.entry?.agent_id;
+  if (!entryAgent || !await isLocal(tx, session, task, agent)) return { local: false as const };
+  // The asker's own message that started this request, in this DM. None (e.g. unreadable) = not local.
+  const asked = (await sql<{ id: string }>`select m.id from staff_messages m
+    where m.tenant_id = ${session.tenantId} and m.owner_id = ${session.userId} and m.agent_id = ${entryAgent}
+      and m.request_id = ${task.request_id} and m.role = 'user' order by m.created_at, m.id limit 1`.execute(tx)).rows.at(0);
+  if (!asked) return { local: false as const };
+  // The current context of the DM: its latest 「＋ 新對話」 up to this request, else the agent.
+  // Timestamps are compared in SQL (a JS Date drops the microseconds).
+  const at = (id: string) => sql`(select s.created_at from staff_messages s where s.tenant_id = ${session.tenantId} and s.id = ${id})`;
+  const start = (await sql<{ id: string }>`select m.id from staff_messages m
+    where m.tenant_id = ${session.tenantId} and m.owner_id = ${session.userId} and m.agent_id = ${entryAgent}
+      and m.role = 'user' and m.context_start and m.created_at <= ${at(asked.id)}
+    order by m.created_at desc, m.id desc limit 1`.execute(tx)).rows.at(0);
+  const fresh = await belowConversation(tx, session, task, entryAgent, start ? at(start.id) : null, at(asked.id), options);
+  return {
+    local: true as const,
+    local_key: localKey(options.pepper, session.tenantId, session.userId),
+    local_agent: agent.kind === 'staff' ? 'staff' as const : 'personal' as const,
+    conversation_id: fresh ? asked.id : start?.id ?? entryAgent,
+    attachment_retention_days: options.attachmentRetentionDays,
+  };
+}
+
+/** K-2 + K-3. Fail closed: any missing piece is false. */
+async function isLocal(tx: DbTransaction, session: DbSession, task: LocalTask, agent: { kind: string; owner_id: string }) {
+  if (task.origin !== 'person') return false;
+  if (task.origin_user_id !== session.userId || task.handoff.entry?.kind !== 'agent_dm') return false;
+  if ((agent.kind !== 'personal' && agent.kind !== 'staff') || agent.owner_id !== session.userId) return false;
+  return localTierNow(tx);
+}
+
+async function localTierNow(tx: DbTransaction) {
+  const tier = (await sql<{ tier: string | null }>`select br_tier() as tier`.execute(tx)).rows.at(0)?.tier ?? null;
+  return tier !== null && localTiers.has(tier);
+}
+
+export async function heartbeatLocalKey(tx: DbTransaction, session: DbSession, pepper: string) {
+  return await localTierNow(tx) ? { local_key: localKey(pepper, session.tenantId, session.userId) } : {};
+}
+
+const levelsUp: readonly DataLevel[] = ['public', 'internal', 'confidential', 'secret'];
+const above = (level: DataLevel, than: DataLevel | null) => than === null || dataLevelRank[level] > dataLevelRank[than];
+
+async function belowConversation(tx: DbTransaction, session: DbSession, task: LocalTask, entryAgent: string,
+  from: RawBuilder<unknown> | null, until: RawBuilder<unknown>, options: LocalOptions) {
+  const read = (await sql<{ data_level: DataLevel; kb_level: DataLevel | null; drive_touched: boolean }>`
+    select distinct t.data_level, t.kb_level, t.drive_touched from agent_tasks t
+    where t.tenant_id = ${session.tenantId} and t.id <> ${task.id} and t.request_id in (select m.request_id from staff_messages m
+      where m.tenant_id = ${session.tenantId} and m.owner_id = ${session.userId} and m.agent_id = ${entryAgent}
+        and m.role = 'user' and m.request_id is not null and m.created_at <= ${until}
+        ${from ? sql`and m.created_at >= ${from}` : sql``})`.execute(tx)).rows;
+  const top = (values: (DataLevel | null)[]) => levelsUp.findLast((level) => values.includes(level)) ?? null;
+  const data = top(read.map((row) => row.data_level));
+  const kb = top(read.map((row) => row.kb_level));
+  const drive = read.some((row) => row.drive_touched);
+  if (data && above(data, options.dataLevel)) return true;
+  if (kb && above(kb, task.kb_level ?? null)) return true;
+  if (drive && !task.drive_touched) return true;
+  for (const level of [data, kb, drive ? 'confidential' as const : null]) {
+    if (level && !await options.mayRead(level)) return true;
+  }
+  return false;
+}
+
+export type LocalTarget =
+  | { kind: 'agent'; agent: { kind: string; owner_id: string } }
+  | { kind: 'channel' }
+  | { kind: 'person'; userId: string };
+export type LocalRefusal = 'handoff_other_agent' | 'channel' | 'other_person';
+
+/** Where a local_touched task's result may not go. Null = allowed (the asker's own agents, the asker). */
+export function localTouchedRefusal(task: { local_touched?: boolean; origin_user_id: string }, target: LocalTarget): LocalRefusal | null {
+  if (!task.local_touched) return null;
+  if (target.kind === 'channel') return 'channel';
+  if (target.kind === 'person') return target.userId === task.origin_user_id ? null : 'other_person';
+  const own = (target.agent.kind === 'personal' || target.agent.kind === 'staff') && target.agent.owner_id === task.origin_user_id;
+  return own ? null : 'handoff_other_agent';
+}

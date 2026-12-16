@@ -1,0 +1,75 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { category } from './nav.ts';
+
+const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
+const sidebar = (page: Page) => page.getByRole('navigation', { name: '工作區' });
+const messages = (page: Page) => page.getByRole('list', { name: '訊息' });
+const fixture = (name: string) => decodeURIComponent(new URL('./fixtures/s6p-09b/' + name, import.meta.url).pathname);
+
+async function openBobDm(page: Page) {
+  await page.goto(configUrl('webUrl') + '/');
+  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await expect(sidebar(page)).toBeVisible();
+  await page.goto(configUrl('mockUrl'));
+  await category(page, '對話');
+  await sidebar(page).locator('[data-section="dms"]').getByText('Bob', { exact: true }).click();
+  await expect(messages(page).getByText('報價單放這裡（假資料），你看一下。')).toBeVisible();
+}
+
+test('私訊：自己的訊息可以編輯、刪除（要確認）；對方的不行；附檔可以送出和下載', async ({ page }) => {
+  await openBobDm(page);
+  const expired = messages(page).locator('li.message', { hasText: '去年的合約（假資料）。' });
+  await expect(expired.getByRole('note')).toHaveText('附檔已過保存期限');
+  await expect(expired.getByRole('link')).toHaveCount(0);
+  await expired.screenshot({ path: test.info().outputPath('s6p-09c-files-expired.png') });
+  await expect(page.locator('.content .agent-avatar')).toHaveCount(0);
+  const fromBob = messages(page).locator('li.message', { hasText: '報價單放這裡' });
+  // Bob's message: a download link for his file, no edit or delete.
+  await expect(fromBob.getByRole('link', { name: '📎 報價單-範例.txt' })).toHaveAttribute('download', '報價單-範例.txt');
+  await expect(fromBob.getByRole('button', { name: '編輯' })).toHaveCount(0);
+  await expect(fromBob.getByRole('button', { name: '刪除' })).toHaveCount(0);
+
+  // Edit my own message: 「已編輯」.
+  const mine = messages(page).locator('li.message', { hasText: '收到，我下午回你。' });
+  await mine.getByRole('button', { name: '編輯' }).click();
+  await expect(page.getByRole('form', { name: '編輯訊息' })).toContainText('已經發出的通知和 Agent 回答不會跟著改。');
+  await page.getByRole('form', { name: '編輯訊息' }).getByRole('textbox', { name: '訊息內容' }).fill('收到，我三點回你。');
+  await page.getByRole('button', { name: '儲存' }).click();
+  const edited = messages(page).locator('li.message', { hasText: '收到，我三點回你。' });
+  await expect(edited.getByText('已編輯')).toBeVisible();
+
+  // Send a message with a file; it shows with its size and downloads under its name.
+  await page.getByLabel('附加檔案').setInputFiles(fixture('筆記.txt'));
+  await expect(page.getByRole('list', { name: '要送出的附檔' })).toContainText('筆記.txt');
+  await page.getByRole('textbox', { name: '訊息' }).fill('附上筆記');
+  await page.getByRole('button', { name: '送出' }).click();
+  const withFile = messages(page).locator('li.message', { hasText: '附上筆記' });
+  await expect(withFile.getByRole('link', { name: '📎 筆記.txt' })).toBeVisible();
+  await expect(page.getByRole('list', { name: '要送出的附檔' })).toHaveCount(0);
+
+  // A refused type is listed with the reason and is not sent.
+  await page.getByLabel('附加檔案').setInputFiles(fixture('x.svg'));
+  await expect(page.getByRole('list', { name: '要送出的附檔' })).toContainText('只能附文字、Markdown、PDF 或圖片。');
+  await page.getByRole('button', { name: '移除 x.svg' }).click();
+
+  // Delete asks first; cancel keeps it, confirm leaves 「已刪除」 without the text or the file.
+  await withFile.getByRole('button', { name: '刪除' }).click();
+  const confirm = page.getByRole('alertdialog', { name: '刪除訊息' });
+  await expect(confirm).toContainText('對方看不到內容，附檔會一起刪除');
+  await expect(confirm).toContainText('已經發出的通知和 Agent 回答不會跟著改。');
+  await expect(confirm).toContainText('對方可能已經看過');
+  await confirm.getByRole('button', { name: '取消' }).click();
+  await expect(withFile.getByRole('link', { name: '📎 筆記.txt' })).toBeVisible();
+  await withFile.getByRole('button', { name: '刪除' }).click();
+  await page.getByRole('alertdialog', { name: '刪除訊息' }).getByRole('button', { name: '刪除' }).click();
+  await expect(messages(page).getByText('已刪除', { exact: true })).toBeVisible();
+  await expect(messages(page).getByText('附上筆記')).toHaveCount(0);
+  await expect(messages(page).getByRole('link', { name: '📎 筆記.txt' })).toHaveCount(0);
+
+  // A message may be files only.
+  await page.getByLabel('附加檔案').setInputFiles(fixture('筆記.txt'));
+  await expect(page.getByRole('list', { name: '要送出的附檔' })).toContainText('27 B');
+  await page.getByRole('button', { name: '送出' }).click();
+  await expect(messages(page).getByRole('link', { name: '📎 筆記.txt' })).toBeVisible();
+});

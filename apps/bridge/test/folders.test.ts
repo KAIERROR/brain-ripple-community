@@ -1,0 +1,289 @@
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import {
+  checkFolder, closedInsideWritable, folderFor, FolderFailure, folderLog, folderStore, isSyncedCloud, keepOldVersion, pruneVersions, realPathOf,
+  writableFolders,
+} from '../src/folders.ts';
+
+let home = '';
+let other = '';
+beforeAll(async () => {
+  home = await realpath(await mkdtemp(join(tmpdir(), 'bridge-s5d02-')));
+  other = await realpath(await mkdtemp(join(tmpdir(), 'bridge-s5d02-other-')));
+  for (const folder of ['Projects/app/src', 'Projects/notes', '.ssh', '.config/gh', '.config/fish', '.brain-ripple/scopes',
+    'Library/Keychains', 'Library/Application Support/Slack', 'Library/CloudStorage/GoogleDrive-me/工作',
+    'Library/Mobile Documents/com~apple~CloudDocs/報告', 'Dropbox/團隊', 'OneDrive - Bell/共用']) {
+    await mkdir(join(home, folder), { recursive: true });
+  }
+  await writeFile(join(home, '.ssh', 'id_ed25519'), 'FAKE-KEY');
+  await writeFile(join(home, 'Projects', 'readme.txt'), 'hello');
+  await symlink(join(home, '.ssh'), join(home, 'Projects', 'keys'));
+  await symlink(join(home, 'Projects', 'notes'), join(home, 'notes-link'));
+});
+afterAll(async () => {
+  await rm(home, { recursive: true, force: true });
+  await rm(other, { recursive: true, force: true });
+});
+
+describe('checkFolder (K-4)', () => {
+  const refusal = async (path: string) => (await checkFolder(path, { home })).refusal;
+
+  it('allows an ordinary folder in the home folder and returns its real path', async () => {
+    expect(await checkFolder(join(home, 'notes-link'), { home })).toEqual({ real: join(home, 'Projects', 'notes'), refusal: null, synced_cloud: false });
+  });
+
+  it('refuses the home folder, a folder that holds it, a disk root and the system folders', async () => {
+    expect(await refusal(home)).toBe('home');
+    expect(await refusal(join(home, '..'))).toBe('home');
+    expect(await refusal('/')).toBe('disk_root');
+    // Only macOS has /System; on Linux (CI) a missing folder is not_folder.
+    if (process.platform === 'darwin') expect(await refusal('/System')).toBe('system');
+    expect(await refusal('/etc')).toBe('system');
+    expect(await refusal('/usr/bin')).toBe('system');
+    expect(await refusal(other)).toBe('system'); // a temporary folder outside the home folder
+  });
+
+  it('refuses credential locations, folders that hold one, and a symlink into one', async () => {
+    expect(await refusal(join(home, '.ssh'))).toBe('credentials');
+    expect(await refusal(join(home, '.config'))).toBe('credentials'); // holds .config/gh
+    expect(await refusal(join(home, 'Projects', 'keys'))).toBe('credentials'); // symlink to ~/.ssh
+    expect(await refusal(join(home, 'Library', 'Keychains'))).toBe('credentials');
+  });
+
+  it("refuses Brain Ripple's own data and app data in ~/Library", async () => {
+    expect(await refusal(join(home, '.brain-ripple', 'scopes'))).toBe('brain_ripple');
+    expect(await refusal(join(home, 'Library', 'Application Support', 'Slack'))).toBe('system');
+    expect(await refusal(join(home, 'Library'))).toBe('credentials'); // holds Keychains
+  });
+
+  it('allows synced cloud folders, marked as such (reminder, not a refusal)', async () => {
+    for (const folder of ['Library/CloudStorage/GoogleDrive-me/工作', 'Library/Mobile Documents/com~apple~CloudDocs/報告', 'Dropbox/團隊', 'OneDrive - Bell/共用']) {
+      expect(await checkFolder(join(home, folder), { home })).toMatchObject({ refusal: null, synced_cloud: true });
+    }
+    expect(await isSyncedCloud(join(home, 'Projects'), home)).toBe(false);
+  });
+
+  it('refuses a file, a missing path and a relative path as not a folder', async () => {
+    expect(await refusal(join(home, 'Projects', 'readme.txt'))).toBe('not_folder');
+    expect(await refusal(join(home, 'nothing-here'))).toBe('not_folder');
+    expect(await refusal('Projects')).toBe('not_folder');
+  });
+
+  it("refuses another key's working folder when it is named as Brain Ripple's", async () => {
+    const work = join(home, 'Projects', 'app');
+    expect((await checkFolder(work, { home, brainRipple: [work] })).refusal).toBe('brain_ripple');
+  });
+});
+
+describe('folderStore (K-1: one list per key)', () => {
+  const now = () => new Date('2026-12-11T02:00:00+08:00');
+
+  it('adds with the defaults, lists, updates and revokes; the file is owner-only', async () => {
+    const root = join(home, '.brain-ripple', 'scopes', 'a');
+    const store = folderStore({ root, home, now });
+    const added = await store.add({ path: join(home, 'notes-link') });
+    expect(added).toMatchObject({
+      path: join(home, 'Projects', 'notes'), name: 'notes', access: 'read', max_data_level: 'public', agents: 'staff',
+      synced_cloud: false, status: 'ok', last_used: null, created_at: '2026-12-10T18:00:00.000Z',
+    });
+    expect(added.id).toMatch(/^fld_[A-Za-z0-9_-]{16}$/);
+    expect((await stat(store.file)).mode & 0o777).toBe(0o600);
+    await expect(store.add({ path: join(home, 'Projects', 'notes') })).rejects.toMatchObject({ code: 'refused', refusal: 'already_added' });
+    expect(await store.update({ id: added.id, access: 'read_write' })).toMatchObject({ access: 'read_write', max_data_level: 'public' });
+    expect((await store.list()).map(folder => folder.access)).toEqual(['read_write']);
+    await expect(store.update({ id: 'fld_nothinghere', access: 'read' })).rejects.toMatchObject({ code: 'not_found' });
+    expect(await store.revoke({ id: added.id })).toEqual({ revoked: 1, stopped_task_ids: [] });
+    expect(await store.list()).toEqual([]);
+  });
+
+  it('keeps keys apart: a folder added for one key is not in the other', async () => {
+    const a = folderStore({ root: join(other, 'a'), home });
+    const b = folderStore({ root: join(other, 'b'), home });
+    await a.add({ path: join(home, 'Projects', 'app') });
+    expect(await b.list()).toEqual([]);
+    expect(await a.list()).toHaveLength(1);
+  });
+
+  it('refuses to add what checkFolder refuses, and bad input', async () => {
+    const store = folderStore({ root: join(other, 'c'), home });
+    await expect(store.add({ path: join(home, '.ssh') })).rejects.toMatchObject({ code: 'refused', refusal: 'credentials' });
+    await expect(store.add({ path: '' })).rejects.toBeInstanceOf(FolderFailure);
+    expect(await store.list()).toEqual([]);
+  });
+
+  it('revoking a folder a task uses needs confirm; confirmed, it names the tasks to stop', async () => {
+    const store = folderStore({ root: join(other, 'd'), home });
+    const folder = await store.add({ path: join(home, 'Projects', 'app') });
+    const running = (ids: readonly string[]) => ids.includes(folder.id) ? ['tsk_1'] : [];
+    await expect(store.revoke({ id: folder.id }, running)).rejects.toMatchObject({ code: 'in_use' });
+    expect(await store.list()).toHaveLength(1);
+    expect(await store.revoke({ all: true, confirm: true }, running)).toEqual({ revoked: 1, stopped_task_ids: ['tsk_1'] });
+    expect(await store.list()).toEqual([]);
+  });
+
+  it('a damaged list authorizes nothing and is not overwritten', async () => {
+    const root = join(other, 'e');
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, 'folders.json'), '{"version":1,"folders":[{"path":"/"}]}');
+    const store = folderStore({ root, home });
+    await expect(store.load()).rejects.toThrow();
+    await expect(store.add({ path: join(home, 'Projects', 'app') })).rejects.toThrow();
+    expect(await readFile(join(root, 'folders.json'), 'utf8')).toBe('{"version":1,"folders":[{"path":"/"}]}');
+  });
+
+  it('shows a folder that is gone as missing', async () => {
+    const store = folderStore({ root: join(other, 'f'), home });
+    await mkdir(join(home, 'Projects', 'temp'));
+    await store.add({ path: join(home, 'Projects', 'temp') });
+    await rm(join(home, 'Projects', 'temp'), { recursive: true });
+    expect((await store.list())[0]?.status).toBe('missing');
+  });
+});
+
+describe('folderFor and writableFolders', () => {
+  const entry = (path: string, extra: Record<string, unknown> = {}) => ({
+    id: 'fld_' + path.length.toString().padStart(4, '0'), path, name: 'x', access: 'read' as const, max_data_level: 'public' as const,
+    agents: 'staff' as const, last_used: null, created_at: '2026-12-11T02:00:00.000Z', ...extra,
+  });
+
+  it('the most specific folder wins; paths outside, through .. or a symlink out are not covered', async () => {
+    const projects = entry(join(home, 'Projects'), { access: 'read_write', agents: 'staff_and_personal' });
+    const app = entry(join(home, 'Projects', 'app'), { agents: 'staff_and_personal' });
+    const folders = [projects, app];
+    expect(await folderFor(folders, join(home, 'Projects', 'app', 'src', 'new-file.ts'), 'staff')).toBe(app);
+    expect(await folderFor(folders, join(home, 'Projects', 'readme.txt'), 'personal')).toBe(projects);
+    expect(await folderFor(folders, join(home, 'Projects', '..', '.ssh', 'id_ed25519'), 'staff')).toBeNull();
+    expect(await folderFor(folders, join(home, 'Projects', 'keys', 'id_ed25519'), 'staff')).toBeNull();
+    expect(await folderFor(folders, join(home, 'Projects', 'keys', 'new-key'), 'staff')).toBeNull();
+    expect(await folderFor(folders, join(home, 'Library'), 'staff')).toBeNull();
+  });
+
+  it('a 幕僚-only folder does not serve the personal agent', async () => {
+    const notes = entry(join(home, 'Projects', 'notes'));
+    expect(await folderFor([notes], join(home, 'Projects', 'notes', 'a.md'), 'staff')).toBe(notes);
+    expect(await folderFor([notes], join(home, 'Projects', 'notes', 'a.md'), 'personal')).toBeNull();
+  });
+
+  it('a folder replaced by a symlink after it was authorized covers nothing', async () => {
+    const moved = join(home, 'Projects', 'moved');
+    await symlink(join(home, '.ssh'), moved);
+    expect(await folderFor([entry(moved)], join(moved, 'id_ed25519'), 'staff')).toBeNull();
+    expect(await writableFolders([entry(moved, { access: 'read_write' })], 'staff')).toEqual([]);
+  });
+
+  it('the closest folder decides even when this agent may not use it (never the wider one around it)', async () => {
+    const projects = entry(join(home, 'Projects'), { access: 'read_write', agents: 'staff_and_personal' });
+    const staffOnly = entry(join(home, 'Projects', 'app'));
+    const folders = [projects, staffOnly];
+    expect(await folderFor(folders, join(home, 'Projects', 'app', 'src', 'a.ts'), 'personal')).toBeNull();
+    expect(await folderFor(folders, join(home, 'Projects', 'app', 'src', 'a.ts'), 'staff')).toBe(staffOnly);
+    expect(await folderFor(folders, join(home, 'Projects', 'readme.txt'), 'personal')).toBe(projects);
+  });
+
+  it('closedInsideWritable: read-only and 幕僚-only folders inside a writable one, for the sandbox', async () => {
+    const projects = entry(join(home, 'Projects'), { access: 'read_write', agents: 'staff_and_personal' });
+    const folders = [
+      projects,
+      entry(join(home, 'Projects', 'app'), { access: 'read_write' }), // 幕僚 only
+      entry(join(home, 'Projects', 'notes'), { agents: 'staff_and_personal' }), // read only
+      entry(join(home, 'Library'), { access: 'read' }), // not inside a writable one
+    ];
+    expect(await closedInsideWritable(folders, 'personal')).toEqual([join(home, 'Projects', 'app'), join(home, 'Projects', 'notes')]);
+    expect(await closedInsideWritable(folders, 'staff')).toEqual([join(home, 'Projects', 'notes')]);
+    expect(await closedInsideWritable(folders.slice(1), 'personal')).toEqual([]);
+  });
+
+  it('realPathOf: missing parts are added back by name; a dangling symlink or a loop throws', async () => {
+    const base = await realpath(await mkdtemp(join(tmpdir(), 'bridge-s5d02-real-')));
+    await mkdir(join(base, 'in'));
+    expect(await realPathOf(join(base, 'in', 'new', 'a.md'))).toBe(join(base, 'in', 'new', 'a.md'));
+    await symlink(join(base, 'out', 'x.txt'), join(base, 'in', 'dangling'));
+    await symlink(join(base, 'in', 'loop'), join(base, 'in', 'loop'));
+    await expect(realPathOf(join(base, 'in', 'dangling'))).rejects.toThrow();
+    await expect(realPathOf(join(base, 'in', 'dangling', 'deeper.md'))).rejects.toThrow();
+    await expect(realPathOf(join(base, 'in', 'loop'))).rejects.toThrow();
+    const folder = entry(join(base, 'in'), { access: 'read_write', agents: 'staff_and_personal' });
+    expect(await folderFor([folder], join(base, 'in', 'dangling'), 'staff')).toBeNull();
+    await rm(base, { recursive: true, force: true });
+  });
+
+  it('realPathOf: `..` after a symlink leaves the link\'s target, as the system reads it (never as text)', async () => {
+    const base = await realpath(await mkdtemp(join(tmpdir(), 'bridge-s5d02-dotdot-')));
+    await mkdir(join(base, 'in', 'sub'), { recursive: true });
+    await mkdir(join(base, 'out', 'deep'), { recursive: true });
+    await symlink(join(base, 'out', 'deep'), join(base, 'in', 'link'));
+    // join() would read `..` as text, so these paths are spelled out.
+    expect(await realPathOf(join(base, 'in', 'link') + '/../x.md')).toBe(join(base, 'out', 'x.md'));
+    expect(await realPathOf(join(base, 'in', 'sub') + '/../x.md')).toBe(join(base, 'in', 'x.md'));
+    await expect(realPathOf(join(base, 'in', 'missing') + '/../x.md')).rejects.toThrow();
+    await expect(realPathOf('in/x.md')).rejects.toThrow(); // relative: the caller gives the folder it is read from
+    const folder = entry(join(base, 'in'), { access: 'read_write', agents: 'staff_and_personal' });
+    expect(await folderFor([folder], join(base, 'in', 'link') + '/../x.md', 'staff')).toBeNull();
+    expect(await folderFor([folder], join(base, 'in', 'sub') + '/../x.md', 'staff')).toBe(folder);
+    await rm(base, { recursive: true, force: true });
+  });
+
+  it('writableFolders: read-write ones this agent may use', async () => {
+    const folders = [
+      entry(join(home, 'Projects', 'app'), { access: 'read_write' }),
+      entry(join(home, 'Projects', 'notes'), { access: 'read_write', agents: 'staff_and_personal' }),
+      entry(join(home, 'Projects'), { access: 'read' }),
+      entry(join(home, 'gone'), { access: 'read_write', agents: 'staff_and_personal' }),
+    ];
+    expect(await writableFolders(folders, 'staff')).toEqual([join(home, 'Projects', 'app'), join(home, 'Projects', 'notes')]);
+    expect(await writableFolders(folders, 'personal')).toEqual([join(home, 'Projects', 'notes')]);
+  });
+});
+
+describe('old versions (README decision 5)', () => {
+  it('keeps the old file before a change, skips a new file, refuses outside the folder, prunes after 7 days', async () => {
+    const base = await realpath(await mkdtemp(join(tmpdir(), 'bridge-s5d02-versions-')));
+    const folder = { id: 'fld_v', path: join(base, '專案') };
+    const versions = join(base, 'versions');
+    await mkdir(join(folder.path, 'sub'), { recursive: true });
+    await writeFile(join(folder.path, 'sub', 'a.md'), '舊');
+    const copy = await keepOldVersion(versions, folder, join(folder.path, 'sub', 'a.md'), new Date('2026-12-01T00:00:00Z'));
+    expect(copy && await readFile(copy, 'utf8')).toBe('舊');
+    expect(copy?.endsWith(join('sub', 'a.md'))).toBe(true);
+    expect(await keepOldVersion(versions, folder, join(folder.path, 'new.md'))).toBeNull();
+    await writeFile(join(base, 'outside.md'), 'x');
+    await expect(keepOldVersion(versions, folder, join(base, 'outside.md'))).rejects.toThrow();
+    const stamp = (await readdir(join(versions, 'fld_v')))[0] ?? '';
+    const old = new Date(Date.now() - 8 * 86_400_000);
+    await utimes(join(versions, 'fld_v', stamp), old, old);
+    await keepOldVersion(versions, folder, join(folder.path, 'sub', 'a.md'));
+    await pruneVersions(versions);
+    expect(await readdir(join(versions, 'fld_v'))).toHaveLength(1);
+    await rm(base, { recursive: true, force: true });
+  });
+});
+
+describe('folder_log (design 1-4, 1-5)', () => {
+  it('appends owner-only lines, reads newest first per folder, skips damaged lines, keeps the newest when long', async () => {
+    const base = await realpath(await mkdtemp(join(tmpdir(), 'bridge-s5d02-log-')));
+    const log = folderLog(join(base, 'key'), 3);
+    const line = (n: number, folder = 'fld_aaaa') => ({
+      at: `2026-12-11T03:0${String(n)}:00.000Z`, folder_id: folder, agent_name: '幕僚', task_id: 'tsk_' + String(n),
+      action: 'read' as const, file: `f${String(n)}.md`, warning: null, reason: null,
+    });
+    expect(await log.read()).toEqual({ items: [] });
+    await log.append(line(1));
+    await log.append(line(2, 'fld_bbbb'));
+    expect((await stat(log.file)).mode & 0o777).toBe(0o600);
+    await writeFile(log.file, (await readFile(log.file, 'utf8')) + '{not json\n');
+    await log.append(line(3));
+    expect((await log.read()).items.map(each => each.file)).toEqual(['f3.md', 'f2.md', 'f1.md']);
+    expect((await log.read({ folder_id: 'fld_aaaa', limit: 1 })).items.map(each => each.file)).toEqual(['f3.md']);
+    await expect(log.read({ limit: 0 })).rejects.toBeInstanceOf(FolderFailure);
+    await expect(log.append({ ...line(4), action: 'peek' } as never)).rejects.toThrow();
+    const small = folderLog(join(base, 'small'), 2);
+    for (let n = 1; n <= 4; n++) {
+      await small.append({ ...line(n), file: 'x'.repeat(900) + String(n) });
+    }
+    expect((await small.read()).items.map(each => each.file.slice(-1))).toEqual(['4', '3']);
+    await rm(base, { recursive: true, force: true });
+  });
+});

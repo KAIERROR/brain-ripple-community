@@ -1,0 +1,162 @@
+import { expect, test } from '@playwright/test';
+import { fromMore } from './nav.ts';
+import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { meView } from '@brain-ripple/contracts/auth';
+import { bridgePairResult, bridgePaths } from '@brain-ripple/contracts/bridge';
+import { kbApiPaths, kbBridgePaths, kbClaimResponse, kbSearchResult, kbSourceRecord } from '@brain-ripple/contracts/kb';
+import { readSynced } from './synced-read.ts';
+
+type Who = 'alice' | 'bob' | 'carol' | 'dave';
+const contexts: BrowserContext[] = [];
+test.afterEach(async () => {
+  await Promise.all(contexts.splice(0).map(context => context.close()));
+});
+
+async function signIn(browser: Browser, who: Who) {
+  const context = await browser.newContext();
+  contexts.push(context);
+  const page = await context.newPage();
+  await page.goto('/?as=' + who);
+  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  return page;
+}
+
+const vaultFor = (tag: string, word: string) => [
+  { path: '公開/公告.md', content: `---\nclassification: 公開\n---\n\n# 公司公告 ${tag}\n\n${word} 歡迎。安裝見 [[內部/手冊#安裝]]，計畫見 [[專案/路線圖]]。\n` },
+  { path: '內部/手冊.md', content: `---\nclassification: 內部\n---\n\n# 操作手冊 ${tag}\n\n## 安裝\n\n${word} 安裝同步程式。\n` },
+  { path: '專案/路線圖.md', content: `---\nclassification: 機密\n---\n\n# 路線圖 ${tag}\n\n${word} 第二季計畫，依 [[內部/手冊#安裝]]。\n` },
+];
+
+async function openFolders(alice: Page, sourceId: string) {
+  for (const folder of ['公開', '內部', '專案']) {
+    const set = await alice.request.put(kbApiPaths.sourceSpace(sourceId, folder), { data: { kind: 'tenant', classification: null } });
+    expect(set.status()).toBe(200);
+  }
+}
+
+/** Alice (core) adds a source and syncs a fresh vault as her own Bridge would, then opens its folders (unless told not to). */
+async function seed(alice: Page, open = true, extra: { path: string; content: string }[] = []) {
+  const tag = crypto.randomUUID().slice(0, 6);
+  const word = '知識' + tag;
+  const vault = [...vaultFor(tag, word), ...extra];
+  const paired = bridgePairResult.parse(await (await alice.request.post(bridgePaths.pair, { data: { device_name: 'e2e 知識同步 ' + tag } })).json());
+  const bearer = { authorization: 'Bearer ' + paired.token };
+  expect((await alice.request.post(bridgePaths.heartbeat, { headers: bearer, data: { accounts: [], running_task_ids: [] } })).status()).toBe(200);
+  const me = meView.parse(await readSynced(alice, '/api/me'));
+  const created = await alice.request.post(kbApiPaths.sources, { data: {
+    name: '公司知識庫 ' + tag, repo: 'belltech/e2e-vault-' + tag, sync_user_id: me.user_id,
+  } });
+  expect(created.status()).toBe(201);
+  const source = kbSourceRecord.parse(await created.json());
+  // 409: the background sweep already queued the first scheduled run for the new source; claim that one.
+  expect([202, 409]).toContain((await alice.request.post(kbApiPaths.sourceSync(source.id))).status());
+  const { job } = kbClaimResponse.parse(await (await alice.request.post(kbBridgePaths.claim, { headers: bearer, data: {} })).json());
+  if (job?.source_id !== source.id) throw new Error('the sync run was not handed to Alice\'s Bridge');
+  const head = 'a'.repeat(40);
+  const changes = await alice.request.post(kbBridgePaths.changes(job.run_id), { headers: bearer, data: {
+    head_commit: head, changes: vault.map(file => ({ op: 'upsert', ...file })),
+  } });
+  expect(changes.status()).toBe(200);
+  expect((await alice.request.post(kbBridgePaths.complete(job.run_id), { headers: bearer, data: { status: 'succeeded', head_commit: head } })).status()).toBe(204);
+  if (open) await openFolders(alice, source.id);
+  return { bridgeId: paired.bridge.id, sourceId: source.id, tag, word };
+}
+
+async function search(page: Page, word: string, expected: number) {
+  await fromMore(page, '檔案');
+  await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
+  await page.getByRole('searchbox', { name: '搜尋文字' }).fill(word);
+  await page.getByRole('button', { name: '搜尋', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: '「' + word + '」共' })).toHaveText(`「${word}」共 ${String(expected)} 筆`);
+  const results = page.getByRole('region', { name: '搜尋結果' });
+  await expect(results.locator('.kb-doc-row')).toHaveCount(expected);
+  const api = kbSearchResult.parse(await (await page.request.get(kbApiPaths.search + '?q=' + encodeURIComponent(word))).json());
+  expect(api.total).toBe(expected);
+  return results;
+}
+
+test('四圈看同一份知識庫：搜尋筆數只算讀得到的，外圈和更外圈看不到機密，核心圈看得到來源', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const { bridgeId, sourceId, tag, word } = await seed(alice, false);
+  try {
+    await search(await signIn(browser, 'bob'), word, 0);
+    await search(alice, word, 3);
+    await openFolders(alice, sourceId);
+    const expected: [Who, number][] = [['alice', 3], ['bob', 3], ['carol', 2], ['dave', 1]];
+    for (const [who, count] of expected) {
+      const page = who === 'alice' ? alice : await signIn(browser, who);
+      const results = await search(page, word, count);
+      await expect(results.getByRole('link', { name: '路線圖 ' + tag, exact: true })).toHaveCount(who === 'alice' || who === 'bob' ? 1 : 0);
+      if (who === 'dave') await expect(results.getByRole('link', { name: '操作手冊 ' + tag, exact: true })).toHaveCount(0);
+    }
+    await alice.getByRole('searchbox', { name: '搜尋文字' }).fill('');
+    await expect(alice.getByRole('region', { name: '來源' })).toContainText('belltech/e2e-vault-' + tag);
+    const carol = await signIn(browser, 'carol');
+    await fromMore(carol, '檔案');
+    await carol.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
+    await expect(carol.getByRole('link', { name: '公司公告 ' + tag, exact: true })).toBeVisible();
+    await expect(carol.getByRole('link', { name: '操作手冊 ' + tag, exact: true })).toBeVisible();
+    await expect(carol.getByRole('link', { name: '路線圖 ' + tag, exact: true })).toHaveCount(0);
+    await expect(carol.getByRole('region', { name: '來源' })).toHaveCount(0);
+  } finally {
+    await alice.request.delete(bridgePaths.pair + '/' + bridgeId);
+  }
+});
+
+test('來源的常駐清單：等核心圈設定的資料夾、分享名稱對不到的文件、最近一次同步發現的新資料夾', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  // FAKE: a share name that matches nobody in the workspace.
+  const stray = { path: '內部/分享.md', content: "---\nclassification: 內部\nshare:\n  - 'user:nobody@example.invalid'\n---\n\n# 分享測試\n" };
+  const { bridgeId, tag } = await seed(alice, false, [stray]);
+  try {
+    await fromMore(alice, '檔案');
+    await alice.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
+    const item = alice.getByRole('region', { name: '來源' }).locator('li').filter({ hasText: 'belltech/e2e-vault-' + tag });
+    const findings = item.locator('.kb-sync-findings');
+    await expect(findings).toContainText('最近一次同步：發現 3 個新資料夾');
+    await expect(findings.getByRole('note')).toContainText('3 個資料夾等核心圈設定：');
+    const shares = findings.locator('details');
+    await expect(shares.locator('summary')).toHaveText('1 份文件有分享名稱對不到（沒有分享給這些名稱）');
+    await shares.locator('summary').click();
+    await expect(shares.getByRole('listitem')).toContainText(['內部/分享.md：']);
+    await expect(shares.getByRole('listitem')).toContainText(['nobody@example.invalid']);
+    await expect(findings).not.toContainText('只列前');
+    await item.screenshot({ path: test.info().outputPath('s6p-151-standing-lists.png') });
+  } finally {
+    await alice.request.delete(bridgePaths.pair + '/' + bridgeId);
+  }
+});
+
+test('文件頁：讀不到的連結看起來跟不存在一樣，反向連結不洩漏，直接開網址顯示找不到', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const { bridgeId, tag, word } = await seed(alice);
+  try {
+    const roadmap = kbSearchResult.parse(await (await alice.request.get(kbApiPaths.search + '?q=' + encodeURIComponent(word))).json())
+      .items.find(hit => hit.doc.title === '路線圖 ' + tag);
+    if (!roadmap) throw new Error('roadmap not indexed');
+    // Alice: the manual lists both documents that link to it.
+    let results = await search(alice, word, 3);
+    await results.getByRole('link', { name: '操作手冊 ' + tag }).click();
+    const backlinks = alice.getByRole('region', { name: '反向連結' });
+    await expect(backlinks.locator('.kb-doc-row')).toHaveCount(2);
+
+    const carol = await signIn(browser, 'carol');
+    results = await search(carol, word, 2);
+    await results.getByRole('link', { name: '公司公告 ' + tag }).click();
+    const doc = carol.getByRole('article', { name: '文件：公司公告 ' + tag });
+    await expect(doc.getByRole('link', { name: '內部/手冊#安裝' })).toBeVisible();
+    await expect(doc.locator('.kb-link.broken')).toHaveText('專案/路線圖');
+    await expect(doc.locator('a[href*="' + roadmap.doc.id + '"]')).toHaveCount(0);
+    await doc.getByRole('link', { name: '內部/手冊#安裝' }).click();
+    await expect(carol.getByRole('heading', { name: '安裝', exact: true })).toBeInViewport();
+    await expect(carol.getByRole('region', { name: '反向連結' }).locator('.kb-doc-row')).toHaveCount(1);
+    await expect(carol.getByRole('region', { name: '反向連結' })).not.toContainText('路線圖');
+    await carol.goto('/#/kb-doc/' + roadmap.doc.id);
+    await expect(carol.getByRole('alert')).toHaveText('找不到這份文件，或你沒有權限閱讀。');
+    await carol.goto('/#/kb-doc/kbd_never_existed');
+    await expect(carol.getByRole('alert')).toHaveText('找不到這份文件，或你沒有權限閱讀。');
+  } finally {
+    await alice.request.delete(bridgePaths.pair + '/' + bridgeId);
+  }
+});

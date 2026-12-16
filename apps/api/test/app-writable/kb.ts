@@ -1,0 +1,170 @@
+import type { AppWritable } from '../app-writable-check.ts';
+
+// Two permissive UPDATE policies, ORed by Postgres:
+//   kb_edit_app (094): USING and WITH CHECK tenant_id = br_tenant() AND br_kb_can_edit(tenant_id, id);
+//   kb_organize_app (098): USING br_kb_can_manage(tenant_id, id), WITH CHECK br_kb_can_add(tenant_id, space_id,
+//     data_level) and trashed_by = br_user() when trashed.
+// Because either policy alone passes a row, trigger kb_docs_organize_guard (BEFORE UPDATE, skipped only for the
+// knowledge sync writer) holds each change to its own rule, comparing the old and new row: text, path, space and
+// level changes, archiving and trashing need br_kb_can_edit on the old row; a space, path or level change also needs
+// the path's first folder to be the space's folder, data_level = max(declared, space floor) and br_kb_can_add;
+// tenant, source, share and declared level never change; the trash time is the database's.
+const edit = 'policies kb_edit_app (br_kb_can_edit) and kb_organize_app (br_kb_can_manage, WITH CHECK br_kb_can_add), ' +
+  'trigger kb_docs_organize_guard: changing it needs br_kb_can_edit on the old row';
+const organize = 'policy kb_organize_app (USING br_kb_can_manage, WITH CHECK br_kb_can_add(space_id, data_level)) and ' +
+  'trigger kb_docs_organize_guard (edit right on the old row; folder, level and add right checked on the new row)';
+
+const moved = 'finds the one version the move itself wrote (this rev, origin move, the document\'s own title and text) ' +
+  'to give it the new space; a version of other text is never matched, and the space passed br_kb_can_add in the trigger';
+
+const shareSource = 'copies it from the caller\'s own personal document (only its owner may edit that one, ' +
+  'br_kb_can_edit) into the company copy, and compares title and body with the copy to see if a new version is needed; ' +
+  'a colleague\'s edit of the copy only makes the next share write a version (theirs stays in kb_revisions). Who ' +
+  'may share, the space and the level do not depend on it';
+
+export default [
+  {
+    table: 'kb_docs', columns: ['body'],
+    readBy: {
+      br_kb_share_to_company: shareSource,
+      br_kb_move_revision_space: moved,
+      br_kb_docs_organize_guard: 'compares NEW.body with OLD.body only to tell a text edit (needs the edit right) ' +
+        'from leaving the archive or trash; never copies it',
+    },
+    why: edit,
+  },
+  {
+    table: 'kb_docs', columns: ['headings'],
+    readBy: {
+      br_kb_share_to_company: shareSource,
+      br_kb_docs_organize_guard: 'compares NEW.headings with OLD.headings only to tell a text edit from leaving the ' +
+        'archive or trash; never copies it',
+    },
+    why: edit,
+  },
+  {
+    table: 'kb_docs', columns: ['title'],
+    readBy: {
+      br_kb_share_to_company: shareSource,
+      br_kb_move_revision_space: moved,
+      br_kb_docs_organize_guard: 'compares NEW.title with OLD.title only to tell a text edit from leaving the archive ' +
+        'or trash; never copies it',
+    },
+    why: edit,
+  },
+  {
+    table: 'kb_docs', columns: ['archived'],
+    readBy: {
+      br_kb_share_to_company: 'refuses to update a copy a colleague archived; archiving needs the edit right, ' +
+        'and leaving the archive br_kb_can_manage, so the flag only ever stops a share',
+      br_kb_can_edit: 'an archived document cannot be edited; archiving needs this right on the old row (trigger) and ' +
+        'unarchiving needs br_kb_can_manage, which does not read archived',
+      br_kb_docs_organize_guard: 'compares NEW with OLD to tell which change this is (it needs the edit right on the old row); archiving needs br_kb_can_edit, leaving the archive only the policy\'s ' +
+        'br_kb_can_manage',
+    },
+    why: organize,
+  },
+  {
+    table: 'kb_docs', columns: ['data_level'],
+    readBy: {
+      br_kb_share_to_company: 'the existing copy\'s level is a floor for the next share (never lowered) and must ' +
+        'stay within the caller\'s tier, the channel and the ceiling; the trigger pins it to max(declared, space floor)',
+      br_authz_kb_doc: 'pushes the level to OpenFGA; the trigger pins a changed level to max(declared, space floor) and ' +
+        'the move marks the document pending first, so OpenFGA answers about it are ignored until the push lands',
+      br_kb_can_place: 'compares the old data level with the proposed one; a change requires br_kb_can_add',
+      br_kb_can_read: 'compares it with the reader\'s tier; the trigger only accepts max(declared_level, space ' +
+        'classification), the sync\'s own value, and br_kb_can_add requires the mover to read that level',
+      br_kb_user_can_read: 'the rule of br_kb_can_read for another person of the company (p_user\'s tier against the ' +
+        'level); the level is held by the same trigger',
+      br_kb_share_on_mention: 'skips people below the level of the caller\'s own personal document; the trigger only ' +
+        'accepts max(declared_level, space classification), so lowering it here is not possible',
+      br_kb_docs_organize_guard: 'checks a changed level equals max(declared, space floor) and passes it to ' +
+        'br_kb_can_add (ceiling and the mover\'s clearance)',
+    },
+    why: organize,
+  },
+  {
+    table: 'kb_docs', columns: ['path'],
+    readBy: {
+      br_kb_share_to_company: 'the file name of the caller\'s own original names the copy in the target ' +
+        'space\'s folder; a taken name gets a number; no permission depends on it',
+      br_kb_set_share_links: 'the copy\'s file name, to resolve links that name it; a link shows its target ' +
+        'only to someone who may read that document',
+      br_kb_docs_organize_guard: 'checks the new path\'s first folder is the new space\'s folder; the unique ' +
+        '(tenant_id, source_id, path) gives 409 on a clash',
+    },
+    why: organize,
+  },
+  {
+    table: 'kb_docs', columns: ['space_id'],
+    readBy: {
+      br_kb_share_to_company: 'the original must be in the caller\'s own personal space (a document moves there ' +
+        'only by its owner, br_kb_can_add), and the copy to update is the one now in the target space',
+      br_authz_kb_doc: 'pushes the space to OpenFGA; the move marks the document pending first, so OpenFGA answers ' +
+        'about it are ignored until the push lands',
+      br_kb_can_manage: 'finds the document\'s space (personal owner or the tier rule); a new space_id passed the ' +
+        'trigger\'s br_kb_can_add for that space',
+      br_kb_can_place: 'compares the old space with the target space; a move requires br_kb_can_add',
+      br_kb_can_purge: '2.6: finds the document\'s space to tell a personal one (its owner purges) from the ' +
+        'rest (core only), on top of br_kb_can_manage; a new space_id passed the trigger\'s br_kb_can_add',
+      br_kb_can_read: 'finds the document\'s space (members, channel, personal owner); a new space_id needs ' +
+        'br_kb_can_add (add right there, the mover reads the level, level under the ceiling) in the trigger',
+      br_kb_user_can_read: 'the rule of br_kb_can_read for another person of the company; a new space_id passed the ' +
+        'trigger\'s br_kb_can_add',
+      br_kb_share_on_mention: 'shares only from the caller\'s own personal space; a document moves into a personal ' +
+        'space only by its owner (br_kb_can_add)',
+      br_kb_share_revoke: 'takes shares back only in the caller\'s own personal space; a document moves into a ' +
+        'personal space only by its owner (br_kb_can_add), and it only removes access',
+      br_kb_can_read_revision: 'compares the version\'s space with the document\'s, on top of br_kb_can_read; a ' +
+        'version written elsewhere needs br_kb_can_see_space of that space; a new space_id passed the trigger\'s br_kb_can_add',
+      br_kb_move_revision_space: 'gives the version the move itself wrote the new space, which passed the trigger\'s ' +
+        'br_kb_can_add; earlier versions keep theirs',
+      br_kb_revision_level: 'stamps the document\'s space on a new version, whose insert needs br_kb_can_edit',
+      br_kb_docs_organize_guard: 'reads the new space to check the folder, the level and br_kb_can_add',
+      br_remove_member_rows: 'finds the removed member\'s personal-space documents to drop their shares; a document ' +
+        'moves into a personal space only by its owner (br_kb_can_add)',
+    },
+    why: organize,
+  },
+  {
+    table: 'kb_docs', columns: ['trashed_at'],
+    readBy: {
+      br_kb_share_to_company: 'refuses a trashed original and refuses to update a trashed copy; trashing needs ' +
+        'the edit right, leaving the trash br_kb_can_manage, so it only ever stops a share',
+      br_kb_can_edit: 'a trashed document cannot be edited; trashing needs this right on the old row (trigger), ' +
+        'leaving the trash needs br_kb_can_manage, which does not read trashed_at',
+      br_kb_docs_organize_guard: 'sets the time to clock_timestamp() when trashing, keeps the old time otherwise, and ' +
+        'clears trashed_by when it is NULL',
+      br_kb_purge: '2.6: deletes only a trashed document; putting one in the trash needs the edit right ' +
+        '(trigger) and the purge right is checked as well, so a person can only purge what they may already trash',
+      br_kb_user_can_read: 'a trashed document is readable to no one, so it is never shared by @; leaving the trash ' +
+        'needs br_kb_can_manage (trigger)',
+    },
+    why: organize,
+  },
+  {
+    table: 'kb_docs', columns: ['trashed_by'],
+    readBy: {
+      br_kb_docs_organize_guard: 'sets it to br_user() when trashing, keeps it while trashed, clears it on leaving; ' +
+        'the value sent is never kept',
+    },
+    why: organize,
+  },
+  {
+    table: 'kb_docs', columns: ['rev'],
+    readBy: {
+      br_kb_move_revision_space: moved,
+      br_kb_share_to_company: 'the next number of the copy\'s version (kb_revisions is unique per document and ' +
+        'number, so a changed number never overwrites a version) and origin_revision_id, which only drives the ' +
+        '「公司那份是舊的」 reminder to the owner of the original; no permission depends on it',
+      br_kb_set_share_links: 'sets links_rev = rev on the copy the caller shared in this transaction, so a read ' +
+        'does not build its links again; no permission depends on it',
+    },
+    why: edit + '; kb.ts compares rev with the base the editor started from under the row lock (409 if it moved)',
+  },
+  {
+    table: 'kb_docs', columns: ['updated_at'],
+    readBy: { br_kb_share_to_company: 'only writes updated_at = now() on the copy; never reads it' },
+    why: edit,
+  },
+] satisfies AppWritable[];

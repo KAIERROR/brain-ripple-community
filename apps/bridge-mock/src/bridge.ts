@@ -1,0 +1,844 @@
+import {
+  bridgeNotMemberError, bridgePaths, claimResponse, completeRequest, eventsRequest, eventsResponse, heartbeatRequest, heartbeatResponse,
+} from '@brain-ripple/contracts/bridge';
+import type { BridgeEvent, DeviceCapability } from '@brain-ripple/contracts/bridge';
+import type { KbDocDetail, KbSearchResult, KbTree } from '@brain-ripple/contracts/kb';
+import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
+import type { DriveReadResult, DriveSearchResult } from '@brain-ripple/contracts/drive';
+import type { MemoryBridgeSaveResult, MemoryBridgeSearchResult } from '@brain-ripple/contracts/memory';
+import { attachmentMaxBytes } from '@brain-ripple/contracts/attachments';
+import { bridgeHeartbeatMs } from '@brain-ripple/contracts/policy';
+import type { ActionLevel } from '@brain-ripple/contracts/policy';
+import type { z } from 'zod';
+
+import { computerUseApproved } from './desktop-proof.ts';
+
+import { chooseAccount, parseScript, type AccountSummary, type BridgeTask, type ErrorKind } from './scenario.ts';
+
+type CompleteRequest = z.infer<typeof completeRequest>;
+type ApprovalEntry = z.infer<typeof heartbeatResponse>['approvals'][number];
+type RaiseDecision = NonNullable<z.infer<typeof heartbeatResponse>['level_raises']>[number];
+type DecisionDelivery = NonNullable<z.infer<typeof heartbeatResponse>['decisions']>[number];
+export type DecisionCardAsk = Omit<Extract<BridgeEvent, { type: 'decision_request' }>, 'type'>;
+export interface DecisionAnswer { option_id: string | null; note: string; outcome: DecisionDelivery['outcome'] }
+export type EventsResponse = z.infer<typeof eventsResponse>;
+export type BridgeExecution = (task: BridgeTask, tools: {
+  signal: AbortSignal;
+  emit: (events: BridgeEvent[]) => Promise<EventsResponse>;
+  requestAction: (event: Extract<BridgeEvent, { type: 'action_request' }>, takenOver?: () => void) => Promise<boolean>;
+  kb?: BridgeKbTools;
+  repo?: BridgeRepoTools;
+  drive?: BridgeDriveTools;
+  /** Agent DM tasks only (claimed with `stream: true`): asks the asker to raise THIS task's limit (≤ A2) and waits
+   *  for the card. The new limit when approved; null when the service refused it (above A2, ask-only asker, already
+   *  at that limit) or the asker rejected it. */
+  requestLevelRaise?: (toLevel: ActionLevel, reason: string) => Promise<ActionLevel | null>;
+  /** Agent DM tasks only: a piece of the reply while it is written. Batched (streamBatchMs / streamBatchChars) and
+   *  sent as text_delta; emit() and complete send what is buffered first, so the service sees the same order. */
+  streamText?: (text: string) => void;
+  /** 補充指示 for this running task, in order; ones that arrived before the listener are given to it first.
+   *  Returns the unsubscribe. The service only sends them for Agent DM tasks. */
+  onInstruction?: (listener: (body: string) => void) => () => void;
+  /** Agent DM tasks only: bytes of one of this task's attachments (PDF, images; text arrives inline). */
+  attachment?: (attachmentId: string) => Promise<Uint8Array>;
+  /** Asks the asker to choose (decision card) and waits for the answer; null when the service refused the card.
+   *  A card left unanswered past its due time with on_timeout 'stay' keeps the run waiting. */
+  requestDecision?: (card: DecisionCardAsk) => Promise<DecisionAnswer | null>;
+  /** The Agent's memory for this task: only when the claim says `memory.tools` (the server decides everything else). */
+  memory?: BridgeMemoryTools;
+}) => Promise<CompleteRequest>;
+
+export interface BridgeKbTools {
+  list(): Promise<KbTree>;
+  search(query: string, limit?: number): Promise<KbSearchResult>;
+  read(docId: string): Promise<KbDocDetail>;
+}
+
+export interface BridgeDriveTools {
+  search(query: string, limit?: number): Promise<DriveSearchResult>;
+  read(fileId: string): Promise<DriveReadResult>;
+}
+
+export interface BridgeMemoryTools {
+  save(body: string, toolsUsed?: readonly string[]): Promise<MemoryBridgeSaveResult>;
+  search(query: string, limit?: number): Promise<MemoryBridgeSearchResult>;
+}
+
+export interface BridgeRepoTools {
+  list(repo: string, path?: string): Promise<RepoListing>;
+  read(repo: string, path: string): Promise<string>;
+}
+
+export interface RepoListing { items: { path: string; type: 'file' | 'dir' }[] }
+
+/** `owner/name` of each GitHub reference the asker attached to this task (lower case). */
+export function taskRepos(task: Pick<BridgeTask, 'github'>) {
+  const repos = new Set<string>();
+  for (const ref of task.github ?? []) {
+    const match = /^https:\/\/github\.com\/([A-Za-z0-9_][A-Za-z0-9_.-]{0,99})\/([A-Za-z0-9_][A-Za-z0-9_.-]{0,99})(?:[/?#]|$)/.exec(ref.uri);
+    if (match?.[1] && match[2]) repos.add((match[1] + '/' + match[2].replace(/\.git$/, '')).toLowerCase());
+  }
+  return repos;
+}
+
+export function scopedRepoTools(repo: BridgeRepoTools | undefined, task: Pick<BridgeTask, 'github'>): BridgeRepoTools | undefined {
+  const allowed = taskRepos(task);
+  if (!repo || !allowed.size) return undefined;
+  const check = (name: string) => {
+    if (!allowed.has(name.toLowerCase())) throw new Error('repo not attached to this task');
+  };
+  return {
+    list: async (name, path) => { check(name); return repo.list(name, path); },
+    read: async (name, path) => { check(name); return repo.read(name, path); },
+  };
+}
+
+
+export interface BridgeOptions {
+  apiUrl: string;
+  token: string;
+  accounts: AccountSummary[];
+  deviceCapabilities?: readonly DeviceCapability[];
+  execute?: BridgeExecution;
+  /** ≤ 3000 (contract bridgeHeartbeatMs). Default 1000 so a stop arrives quickly. */
+  heartbeatMs?: number;
+  /** Tasks run at the same time. Default 5. */
+  maxTasks?: number;
+  /** [慢] runs slowSteps steps, one every slowStepMs. Default 30 × 1000 ms. */
+  slowSteps?: number;
+  slowStepMs?: number;
+  kb?: (taskId: string) => BridgeKbTools | undefined;
+  repo?: BridgeRepoTools;
+  drive?: (taskId: string) => BridgeDriveTools | undefined;
+  memory?: (taskId: string) => BridgeMemoryTools | undefined;
+  log?: (line: string) => void;
+  /**
+   * How the Bridge waits before retrying a 503 or a lost connection (task calls and claim). Default: a real, abortable
+   * sleep. Tests pass one that records the delays and returns at once, so they check the backoff without real time.
+   */
+  backoff?: (delayMs: number, what: string, signal: AbortSignal) => Promise<void>;
+  onRunning?: (count: number) => void;
+  onHeartbeat?: (answer: z.infer<typeof heartbeatResponse>) => void;
+  desktop?: BridgeStdinIdentity;
+  computerUse?: { enabled: () => boolean | Promise<boolean>; heard: (enabled: boolean, keyMatches: boolean) => void };
+  onNotMember?: (localKey: string) => Promise<void>;
+}
+
+export class HttpError extends Error {
+  readonly status: number;
+  readonly localKey: string | undefined;
+  readonly retryAfterMs: number;
+  constructor(status: number, message: string, localKey?: string, retryAfterMs = 0) {
+    super(message);
+    this.status = status;
+    this.localKey = localKey;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+/** The error for a failed response. A 401 whose body is BRIDGE_NOT_MEMBER carries the key to forget (K-3). */
+async function httpFailure(response: Response, path: string) {
+  let localKey: string | undefined;
+  if (response.status === 401) {
+    try {
+      localKey = bridgeNotMemberError.parse(await response.json()).local_key;
+    } catch {
+      // A plain 401: the token is unknown, revoked or expired; nothing is deleted.
+    }
+  } else {
+    await response.body?.cancel();
+  }
+  const seconds = Number(response.headers.get('retry-after') ?? 0);
+  return new HttpError(response.status, `${path} → HTTP ${String(response.status)}`, localKey, seconds > 0 ? seconds * 1000 : 0);
+}
+
+export function memberLeftKey(error: unknown) {
+  return error instanceof HttpError && error.status === 401 ? error.localKey : undefined;
+}
+
+class Stopped extends Error {}
+
+/** text_delta batching: a batch goes out after this long, or as soon as it holds this many characters. */
+export const streamBatchMs = 250;
+export const streamBatchChars = 4000;
+
+/** Splits text into pieces of at most `size` UTF-16 units without cutting a surrogate pair. */
+export function textPieces(text: string, size = 20000) {
+  const pieces: string[] = [];
+  for (let at = 0; at < text.length;) {
+    let end = Math.min(at + size, text.length);
+    if (end < text.length && /[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end -= 1;
+    pieces.push(text.slice(at, end));
+    at = end;
+  }
+  return pieces;
+}
+
+/** Longest wait between retries of a 429, a 503 or a connection error (contract: ≤ 5 s). */
+export const maxRetryDelayMs = 5000;
+
+export type Failure = 'revoked' | 'task_gone' | 'task_final' | 'retry' | 'other';
+
+/** How the contract says a Bridge must treat an error from a Bridge-token route. */
+export function classifyFailure(error: unknown): Failure {
+  if (error instanceof HttpError) {
+    if (error.status === 401) return 'revoked';
+    if (error.status === 403 || error.status === 404) return 'task_gone';
+    if (error.status === 409) return 'task_final';
+    if ([429, 502, 503, 504].includes(error.status)) return 'retry';
+    return 'other';
+  }
+  // fetch() rejects with TypeError on refused/reset connections; AbortSignal.timeout gives TimeoutError.
+  if (error instanceof TypeError) return 'retry';
+  if (error instanceof Error && error.name === 'TimeoutError') return 'retry';
+  return 'other';
+}
+
+/** Backoff for attempt n (0-based): 250 ms, 500 ms, 1 s, 2 s, 4 s, then 5 s. */
+export function retryDelay(attempt: number) {
+  return Math.min(maxRetryDelayMs, 250 * 2 ** Math.min(attempt, 10));
+}
+
+export interface RunningBridge {
+  /** Resolves when the Bridge has stopped (after stop(), or a revoked token). */
+  done: Promise<void>;
+  /** Stops claiming, reports running tasks as stopped, then resolves `done`. */
+  stop(): Promise<void>;
+  runningTaskIds(): string[];
+}
+
+export function startBridge(options: BridgeOptions): RunningBridge {
+  const heartbeatMs = options.heartbeatMs ?? 1000;
+  if (heartbeatMs > bridgeHeartbeatMs) throw new Error(`heartbeatMs must be ≤ ${String(bridgeHeartbeatMs)}`);
+  const maxTasks = options.maxTasks ?? 5;
+  const slowSteps = options.slowSteps ?? 30;
+  const slowStepMs = options.slowStepMs ?? 1000;
+  const log = options.log ?? noop;
+  const backoff = options.backoff ?? ((delayMs: number, _what: string, signal: AbortSignal) => sleep(delayMs, signal));
+  const lifetime = new AbortController();
+  interface Running {
+    abort: AbortController;
+    approval?: (entry: ApprovalEntry) => void;
+    raise?: (decision: RaiseDecision) => void;
+    /** 補充指示 that arrived before a listener; the listener gets them first. */
+    instructions: string[];
+    listener?: (body: string) => void;
+    decision?: (answer: DecisionDelivery) => void;
+    kept?: boolean;
+  }
+  const running = new Map<string, Running>();
+  const pendingApprovals = new Map<string, ApprovalEntry>();
+  const pendingRaises = new Map<string, RaiseDecision>();
+  const pendingDecisions = new Map<string, DecisionDelivery>();
+  const usedApprovalIds = new Set<string>();
+  let desktopKeyMismatch = false;
+  const stoppingNow = () => lifetime.signal.aborted;
+  const state: { stopping: Promise<void> | null; fatal: Error | null; left: string | null } = { stopping: null, fatal: null, left: null };
+
+  async function request<T>(path: string, body: unknown, schema: z.ZodType<T> | null, timeoutMs = 10000): Promise<T | undefined> {
+    const response = await fetch(new URL(path, options.apiUrl), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), lifetime.signal]),
+    });
+    if (!response.ok) throw await httpFailure(response, path);
+    if (!schema) {
+      await response.body?.cancel();
+      return undefined;
+    }
+    return schema.parse(await response.json());
+  }
+
+  async function download(path: string, signal: AbortSignal) {
+    const response = await fetch(new URL(path, options.apiUrl), {
+      headers: { authorization: `Bearer ${options.token}` },
+      signal: AbortSignal.any([AbortSignal.timeout(30000), lifetime.signal, signal]),
+    });
+    if (!response.ok) throw await httpFailure(response, path);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length > attachmentMaxBytes) throw new Error(`${path}: attachment larger than the limit`);
+    return bytes;
+  }
+
+  // Retries a task call while the service answers 429 or 503 or cannot be reached. Gives up only when the task is
+  // aborted (cancel / Bridge stop) or the error is not retryable.
+  async function retrying<T>(what: string, call: () => Promise<T>, signal: AbortSignal): Promise<T> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await call();
+      } catch (error) {
+        if (signal.aborted || stoppingNow() || classifyFailure(error) !== 'retry') throw error;
+        const asked = error instanceof HttpError ? error.retryAfterMs : 0;
+        const delay = Math.min(maxRetryDelayMs, Math.max(retryDelay(attempt), asked));
+        log(`${what}: service unavailable (${(error as Error).message}); retrying in ${String(delay)} ms`);
+        await backoff(delay, what, signal);
+      }
+    }
+  }
+
+  function failFatal(error: unknown) {
+    if (classifyFailure(error) === 'revoked') {
+      const left = memberLeftKey(error);
+      // The member-left answer wins over a plain 401 seen first: its key must still be forgotten.
+      if (left !== undefined) state.left ??= left;
+      if (!state.fatal || left !== undefined) state.fatal = error as Error;
+      log(left !== undefined ? 'The owner of this Bridge left the workspace (401 BRIDGE_NOT_MEMBER); stopping.'
+        : 'Bridge token rejected (401: revoked or unknown); stopping.');
+      void stop();
+      return true;
+    }
+    return false;
+  }
+
+  // ---- Heartbeat ------------------------------------------------------------
+  let serverAcceptsCapabilities = false;
+  const takeoverWaiters: (() => void)[] = [];
+  async function heartbeatOnce() {
+    const enabled = options.computerUse ? await options.computerUse.enabled() : undefined;
+    const body = heartbeatRequest.parse({
+      accounts: options.accounts, running_task_ids: [...running.keys()].slice(0, 20),
+      ...(serverAcceptsCapabilities && { device_capabilities: options.deviceCapabilities }),
+      ...(enabled !== undefined && { computer_use_enabled: enabled }),
+      ...(desktopKeyMismatch && { desktop_key_mismatch: true }),
+    });
+    const answer = await required(request(bridgePaths.heartbeat, body, heartbeatResponse));
+    serverAcceptsCapabilities = answer.device_capability_protocol === 1;
+    options.onHeartbeat?.(answer);
+    if (options.desktop) desktopKeyMismatch = answer.desktop_public_key !== options.desktop.desktop_public_key;
+    if (enabled !== undefined) options.computerUse?.heard(enabled, Boolean(options.desktop) && !desktopKeyMismatch);
+    for (const taskId of answer.cancel_task_ids) running.get(taskId)?.abort.abort();
+    if (answer.takeover_waiting !== true) for (const go of takeoverWaiters.splice(0)) go();
+    for (const entry of answer.approvals) {
+      const task = running.get(entry.task_id);
+      if (entry.decision === 'keep_draft') {
+        if (task) {
+          task.kept = true;
+          task.abort.abort();
+        }
+        continue;
+      }
+      if (task?.approval) task.approval(entry);
+      else if (task) pendingApprovals.set(entry.task_id, entry);
+    }
+    for (const answered of answer.decisions ?? []) {
+      const task = running.get(answered.task_id);
+      if (task?.decision) task.decision(answered);
+      else if (task) pendingDecisions.set(answered.task_id, answered);
+    }
+    for (const raise of answer.level_raises ?? []) {
+      const task = running.get(raise.task_id);
+      if (task?.raise) task.raise(raise);
+      else if (task) pendingRaises.set(raise.task_id, raise);
+    }
+    for (const { task_id, body: text } of answer.instructions ?? []) {
+      const task = running.get(task_id);
+      if (task?.listener) task.listener(text);
+      else task?.instructions.push(text);
+    }
+  }
+  const heartbeatLoop = (async () => {
+    let failures = 0;
+    while (!lifetime.signal.aborted) {
+      let wait = heartbeatMs;
+      try {
+        await heartbeatOnce();
+        failures = 0;
+      } catch (error) {
+        if (stoppingNow() || failFatal(error)) break;
+        // After an API rollback, a legacy server can reject the extension. Renegotiate on the next heartbeat.
+        if (error instanceof HttpError && error.status === 400) serverAcceptsCapabilities = false;
+        // Any other answer (503, connection error, …) never stops the Bridge: keep the tasks and retry.
+        wait = Math.min(heartbeatMs, retryDelay(failures));
+        failures += 1;
+        log(`heartbeat failed: ${(error as Error).message}`);
+      }
+      await sleep(wait, lifetime.signal).catch(noop);
+    }
+  })();
+
+  // ---- Tasks ------------------------------------------------------------------
+  async function sendEvents(taskId: string, signal: AbortSignal, events: BridgeEvent[]) {
+    const body = eventsRequest.parse({ events });
+    return retrying(`${taskId}: events`, () => required(request(bridgePaths.events(taskId), body, eventsResponse)), signal);
+  }
+
+  function textStream(taskId: string, signal: AbortSignal) {
+    let buffer = '';
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let chain: Promise<void> = Promise.resolve();
+    const flush = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (buffer) {
+        const pieces = textPieces(buffer);
+        buffer = '';
+        chain = chain.then(async () => {
+          for (let at = 0; at < pieces.length; at += 50) {
+            await sendEvents(taskId, signal, pieces.slice(at, at + 50).map(text => ({ type: 'text_delta' as const, text })));
+          }
+        }).catch((error: unknown) => {
+          if (!signal.aborted) log(`${taskId}: text pieces not sent: ${(error as Error).message}`);
+        });
+      }
+      return chain;
+    };
+    return {
+      push(text: string) {
+        if (!text || signal.aborted) return;
+        buffer += text;
+        if (buffer.length >= streamBatchChars) void flush();
+        else timer ??= setTimeout(() => { void flush(); }, streamBatchMs);
+      },
+      flush,
+    };
+  }
+
+  // Complete is retried until the Bridge itself stops (a cancelled task still has to report `stopped`).
+  async function complete(taskId: string, body: CompleteRequest) {
+    const parsed = completeRequest.parse(body);
+    await retrying(`${taskId}: complete`, () => request(bridgePaths.complete(taskId), parsed, null), lifetime.signal);
+  }
+
+  function taskMemory(taskId: string, tools: BridgeMemoryTools, abort: AbortController, ended: { error?: Error }): BridgeMemoryTools {
+    const call = async <T>(what: string, work: () => Promise<T>) => {
+      try {
+        return await retrying(`${taskId}: memory ${what}`, work, abort.signal);
+      } catch (error) {
+        if (classifyFailure(error) !== 'other' && !abort.signal.aborted) {
+          ended.error = error instanceof Error ? error : new Error(String(error));
+          abort.abort();
+        }
+        throw error;
+      }
+    };
+    return {
+      save: (body, toolsUsed) => call('save', () => tools.save(body, toolsUsed)),
+      search: (query, limit) => call('search', () => tools.search(query, limit)),
+    };
+  }
+
+  async function runTask(task: BridgeTask, abort: AbortController) {
+    const { signal } = abort;
+    const stream = task.stream ? textStream(task.task_id, signal) : undefined;
+    const draft = { text: '', streamed: '' };
+    const kept = () => running.get(task.task_id)?.kept === true;
+    const draftText = () => (draft.text || draft.streamed || '（工作在 A3 核准前暫停，還沒有輸出。）').slice(0, 20000);
+    const hints = [...task.approved_actions ?? []];
+    const withApproval = (event: BridgeEvent): BridgeEvent => {
+      // A Computer Use step is approved only on its own card (computerUseAnswer), never from these hints.
+      if (event.type !== 'action_request' || event.level !== 'A3' || event.approval_id || event.computer_use) return event;
+      const at = hints.findIndex(hint => hint.action === event.action && hint.detail === event.detail);
+      const hint = at >= 0 ? hints.splice(at, 1)[0] : undefined;
+      return hint ? { ...event, approval_id: hint.approval_id } : event;
+    };
+    const send = (events: BridgeEvent[]) => {
+      for (const event of events) if (event.type === 'text') draft.text = event.text;
+      return sendEvents(task.task_id, signal, events.map(withApproval));
+    };
+    const emit = async (events: BridgeEvent[]) => {
+      await stream?.flush();
+      return send(events);
+    };
+    const decide = async (card: DecisionCardAsk) => {
+      await stream?.flush();
+      return requestDecision(task.task_id, signal, card);
+    };
+    const dm = stream ? {
+      requestLevelRaise: (toLevel: ActionLevel, reason: string) => requestLevelRaise(task.task_id, signal, toLevel, reason),
+      streamText: (text: string) => {
+        draft.streamed += text;
+        stream.push(text);
+      },
+      attachment: (id: string) => download(bridgePaths.attachment(task.task_id, id), signal),
+    } : {};
+    const onHold = (base: Pick<CompleteRequest, 'engine' | 'account' | 'model_used'>): CompleteRequest => ({
+      status: 'on_hold', text: draftText(), summary: '已保留草稿，等待重新送出核准。', engine: base.engine,
+      account: base.account, model_used: base.model_used,
+    });
+    const onInstruction = (listener: (body: string) => void) => {
+      const entry = running.get(task.task_id);
+      if (!entry) return noop;
+      entry.listener = listener;
+      for (const body of entry.instructions.splice(0)) listener(body);
+      return () => { if (entry.listener === listener) delete entry.listener; };
+    };
+    if (options.execute) {
+      const ended: { error?: Error } = {};
+      try {
+        const kb = options.kb?.(task.task_id);
+        const repo = scopedRepoTools(options.repo, task);
+        const drive = task.drive ? options.drive?.(task.task_id) : undefined;
+        const memoryTools = task.memory?.tools ? options.memory?.(task.task_id) : undefined;
+        const memory = memoryTools && taskMemory(task.task_id, memoryTools, abort, ended);
+        const result = await options.execute(task, {
+          signal,
+          emit,
+          requestAction: async (event, takenOver) => {
+            if (event.computer_use && (task.local !== true || !options.desktop)) return false;
+            const response = await emit([event]);
+            const result = response.results[0];
+            if (result?.outcome === 'pending') {
+              if (event.computer_use) return await computerUseAnswer(task.task_id, signal, result, takenOver);
+              return (await waitForApproval(task.task_id, signal)).decision === 'approve';
+            }
+            if (event.computer_use && result?.reason === 'takeover_waiting') {
+              await takeoverEnded(signal);
+              takenOver?.();
+              return false;
+            }
+            return result?.outcome === 'allowed';
+          },
+          ...(kb && { kb }),
+          ...(repo && { repo }),
+          ...(drive && { drive }),
+          ...(memory && { memory }),
+          ...dm,
+          onInstruction,
+          requestDecision: decide,
+        });
+        if (ended.error !== undefined) throw ended.error;
+        await stream?.flush();
+        await complete(task.task_id, kept() ? onHold(result) : result);
+      } catch (error) {
+        if (ended.error !== undefined) throw ended.error;
+        if (!signal.aborted) throw error;
+        const base = { engine: 'mock' as const, account: task.allowed_accounts[0] ?? 'personal', model_used: '' };
+        await complete(task.task_id, kept() ? onHold(base) : {
+          status: 'stopped', text: '工作已停止（取消或緊急停止）。', summary: '', ...base,
+        });
+      }
+      return;
+    }
+    const choice = chooseAccount(task, options.accounts);
+    const base = choice.ok
+      ? { engine: choice.engine, account: choice.account, model_used: choice.model }
+      : { engine: 'mock' as const, account: task.allowed_accounts[0] ?? 'personal', model_used: '' };
+    const finish = (status: CompleteRequest['status'], text: string, error_kind?: ErrorKind) =>
+      complete(task.task_id, {
+        status, text, summary: text.slice(0, 500), ...base, ...(error_kind ? { error_kind } : {}),
+      });
+    if (!choice.ok) {
+      log(`${task.task_id}: refused (${choice.reason})`);
+      await finish('failed', choice.reason, 'blocked');
+      return;
+    }
+    const script = parseScript(task.prompt);
+    const notes: string[] = [];
+    const instructions: string[] = [];
+    const unsubscribe = onInstruction(body => { instructions.push(body); });
+    if (choice.fallback) {
+      notes.push(`偏好的模型 ${task.agent.model.engine}:${task.agent.model.model || '預設'} 不可用，改用 ${choice.engine}:${choice.model}。`);
+    }
+    try {
+      await send([{ type: 'step', label: `假 Bridge 開始：${task.agent.name}` }]);
+      if (script.fail) {
+        await finish('failed', `假 Bridge 劇本：失敗（${script.fail}）。`, script.fail);
+        return;
+      }
+      if (script.raiseTo) {
+        const level = await requestLevelRaise(task.task_id, signal, script.raiseTo, '假 Bridge 劇本 [放寬]：需要更高的動作上限。');
+        notes.push(level ? `動作上限已放寬到 ${level}。` : '放寬沒有通過，照原來的上限繼續。');
+      }
+      if (script.decide) {
+        const answer = await decide({
+          question: '假 Bridge 劇本 [決定]：先做哪一個？',
+          options: [{ id: 'first', label: '先做 A', detail: '' }, { id: 'second', label: '先做 B', detail: '' }],
+          recommended: { option_id: 'first', reason: 'A 比較快。' },
+          risk: '選 B 會晚一天。',
+          ...(script.decide === 'cancel' && { on_timeout: 'cancel' as const, due_in_minutes: 5 }),
+        });
+        notes.push(answer ? `決定卡：${answer.outcome}，選項 ${answer.option_id ?? '無'}${answer.note ? `（${answer.note}）` : ''}。` : '決定卡沒有建立。');
+      }
+      if (script.approvalA3) {
+        const result = await send([{
+          type: 'action_request', level: 'A3', action: 'mock.external_action', detail: '假 Bridge 劇本 [A3]：需要核准的外部動作。',
+        }]);
+        const outcome = result.results[0]?.outcome ?? 'denied';
+        if (outcome === 'denied') {
+          await finish('failed', 'A3 動作被拒絕（沒有權限）。', 'blocked');
+          return;
+        }
+        if (outcome === 'pending') {
+          const { decision } = await waitForApproval(task.task_id, signal);
+          if (decision !== 'approve') {
+            await finish('cancelled', 'A3 動作被拒絕，工作取消。');
+            return;
+          }
+        }
+        notes.push(outcome === 'allowed' && task.approved_actions?.length ? 'A3 動作用重新送出後的核准（假裝）完成。' : 'A3 動作已核准並（假裝）完成。');
+      }
+      if (script.slow) {
+        for (let step = 1; step <= slowSteps; step += 1) {
+          await sleep(slowStepMs, signal);
+          await sendEvents(task.task_id, signal, [{ type: 'step', label: `慢工作 ${String(step)}/${String(slowSteps)}` }]);
+        }
+      }
+      if (script.handoffTo) {
+        const result = await sendEvents(task.task_id, signal, [{
+          type: 'handoff_request', to_agent_id: script.handoffTo, title: `交接給 ${script.handoffTo}`,
+          instructions: task.prompt.replace(/\[交接\s+agt_[A-Za-z0-9_-]+\]/, '').trim() || '（無指示）',
+          action_level: task.action_level,
+        }]);
+        const first = result.results[0];
+        if (first?.outcome !== 'allowed') {
+          await finish('failed', `交接給 ${script.handoffTo} 被拒絕。`, 'blocked');
+          return;
+        }
+        notes.push(`已交接給 ${script.handoffTo}${first.task_id ? `（${first.task_id}）` : ''}。`);
+      }
+      notes.push(...dmNotes(task, instructions));
+      for (const file of task.attachments ?? []) {
+        if (file.text !== undefined) continue;
+        const bytes = await download(bridgePaths.attachment(task.task_id, file.id), signal);
+        notes.push(`附檔 ${file.id} 已下載（${String(bytes.length)} bytes）。`);
+      }
+      const text = [`假 Bridge 回覆（${choice.engine}:${choice.model}）：已處理「${task.prompt.slice(0, 200)}」。`, ...notes].join('\n');
+      if (stream) {
+        // Three pieces, then the full text, like a streaming engine.
+        const third = Math.ceil(text.length / 3);
+        for (const piece of [text.slice(0, third), text.slice(third, 2 * third), text.slice(2 * third)]) dm.streamText?.(piece);
+      }
+      await emit([{ type: 'text', text }, { type: 'usage', tokens: 42 }]);
+      await finish('succeeded', text);
+    } catch (error) {
+      if (error instanceof Stopped || signal.aborted) {
+        const ended = kept() ? complete(task.task_id, onHold(base)) : finish('stopped', '工作已停止（取消或緊急停止）。');
+        await ended.catch((cause: unknown) => {
+          if (classifyFailure(cause) === 'task_final') return; // already stopped on the service: fine
+          if (failFatal(cause)) return;
+          log(`${task.task_id}: could not report stop: ${(cause as Error).message}`);
+        });
+        return;
+      }
+      throw error;
+    } finally {
+      unsubscribe();
+    }
+  }
+
+  async function requestDecision(taskId: string, signal: AbortSignal, card: DecisionCardAsk): Promise<DecisionAnswer | null> {
+    const response = await sendEvents(taskId, signal, [{ type: 'decision_request', ...card }]);
+    if (response.results[0]?.outcome !== 'pending') return null;
+    const answered = await waitForDecision(taskId, signal);
+    return { option_id: answered.option_id, note: answered.note, outcome: answered.outcome };
+  }
+
+  function waitForDecision(taskId: string, signal: AbortSignal) {
+    return new Promise<DecisionDelivery>((resolve, reject) => {
+      const early = pendingDecisions.get(taskId);
+      if (early) {
+        pendingDecisions.delete(taskId);
+        resolve(early);
+        return;
+      }
+      const entry = running.get(taskId);
+      if (signal.aborted || !entry) { reject(new Stopped()); return; }
+      const abort = () => {
+        delete entry.decision;
+        reject(new Stopped());
+      };
+      entry.decision = answered => {
+        signal.removeEventListener('abort', abort);
+        delete entry.decision;
+        resolve(answered);
+      };
+      signal.addEventListener('abort', abort, { once: true });
+    });
+  }
+
+  async function requestLevelRaise(taskId: string, signal: AbortSignal, toLevel: ActionLevel, reason: string) {
+    const response = await sendEvents(taskId, signal, [{ type: 'level_raise_request', to_level: toLevel, reason: reason.slice(0, 1000) }]);
+    if (response.results[0]?.outcome !== 'pending') return null;
+    const decision = await waitForRaise(taskId, signal);
+    return decision.decision === 'approve' ? decision.action_ceiling : null;
+  }
+
+  function waitForRaise(taskId: string, signal: AbortSignal) {
+    return new Promise<RaiseDecision>((resolve, reject) => {
+      const early = pendingRaises.get(taskId);
+      if (early) {
+        pendingRaises.delete(taskId);
+        resolve(early);
+        return;
+      }
+      const entry = running.get(taskId);
+      if (signal.aborted || !entry) { reject(new Stopped()); return; }
+      const abort = () => {
+        delete entry.raise;
+        reject(new Stopped());
+      };
+      entry.raise = decision => {
+        signal.removeEventListener('abort', abort);
+        delete entry.raise;
+        resolve(decision);
+      };
+      signal.addEventListener('abort', abort, { once: true });
+    });
+  }
+
+  // Ends one task after an error, as the contract says. Only 401 reaches the Bridge-wide stop.
+  function endTask(taskId: string, error: unknown) {
+    const kind = classifyFailure(error);
+    if (kind === 'task_final') {
+      log(`${taskId}: already final on the service (409); stopped quietly`);
+    } else if (kind === 'task_gone') {
+      log(`${taskId}: ended by the service (${(error as Error).message}); Bridge keeps running`);
+    } else if (!failFatal(error)) {
+      log(`${taskId}: ${(error as Error).message}`);
+    }
+  }
+
+  async function computerUseAnswer(taskId: string, signal: AbortSignal, result: EventsResponse['results'][number],
+    takenOver?: () => void) {
+    const identity = options.desktop;
+    if (!identity || !result.approval_id || !result.issued_at || usedApprovalIds.has(result.approval_id)) return false;
+    const card = { approval_id: result.approval_id, issued_at: result.issued_at };
+    for (;;) {
+      const entry = await waitForApproval(taskId, signal);
+      // A repeat of an answer already used is ignored; anything else about another card is a rejection.
+      if (entry.approval_id && entry.approval_id !== card.approval_id && usedApprovalIds.has(entry.approval_id)) continue;
+      usedApprovalIds.add(card.approval_id);
+      if (entry.approval_id === card.approval_id && entry.decision === 'reject' && entry.reason === 'takeover') takenOver?.();
+      return entry.approval_id === card.approval_id && computerUseApproved(identity, card, entry);
+    }
+  }
+
+  function takeoverEnded(signal: AbortSignal) {
+    return new Promise<void>((resolve, reject) => {
+      if (signal.aborted) { reject(new Stopped()); return; }
+      const abort = () => { reject(new Stopped()); };
+      signal.addEventListener('abort', abort, { once: true });
+      takeoverWaiters.push(() => {
+        signal.removeEventListener('abort', abort);
+        resolve();
+      });
+    });
+  }
+
+  function waitForApproval(taskId: string, signal: AbortSignal) {
+    return new Promise<ApprovalEntry>((resolve, reject) => {
+      const early = pendingApprovals.get(taskId);
+      if (early) {
+        pendingApprovals.delete(taskId);
+        resolve(early);
+        return;
+      }
+      const entry = running.get(taskId);
+      if (signal.aborted) { reject(new Stopped()); return; }
+      const abort = () => {
+        if (entry) delete entry.approval;
+        reject(new Stopped());
+      };
+      if (entry) entry.approval = answer => {
+        signal.removeEventListener('abort', abort);
+        delete entry.approval;
+        resolve(answer);
+      };
+      signal.addEventListener('abort', abort, { once: true });
+    });
+  }
+
+  function launch(task: BridgeTask) {
+    const abort = new AbortController();
+    running.set(task.task_id, { abort, instructions: [] });
+    options.onRunning?.(running.size);
+    log(`${task.task_id}: claimed (${task.action_level}, ${task.data_level})`);
+    void runTask(task, abort)
+      .catch((error: unknown) => { endTask(task.task_id, error); })
+      .finally(() => {
+        running.delete(task.task_id);
+        options.onRunning?.(running.size);
+        pendingApprovals.delete(task.task_id);
+        pendingRaises.delete(task.task_id);
+        pendingDecisions.delete(task.task_id);
+        log(`${task.task_id}: done`);
+      });
+  }
+
+  const claimLoop = (async () => {
+    let failures = 0;
+    while (!lifetime.signal.aborted) {
+      if (running.size >= maxTasks) {
+        await sleep(200, lifetime.signal).catch(noop);
+        continue;
+      }
+      try {
+        // Long poll: the service holds the request for up to 25 s.
+        const { task } = await required(request(bridgePaths.claim, {}, claimResponse, 30000));
+        failures = 0;
+        if (task && !running.has(task.task_id)) launch(task);
+      } catch (error) {
+        if (stoppingNow() || failFatal(error)) break;
+        const delay = retryDelay(failures + 2); // 1 s, 2 s, 4 s, then 5 s
+        failures += 1;
+        log(`claim failed: ${(error as Error).message}; retrying in ${String(delay)} ms`);
+        await backoff(delay, 'claim', lifetime.signal).catch(noop);
+      }
+    }
+  })();
+
+  function stop() {
+    state.stopping ??= (async () => {
+      for (const { abort } of running.values()) abort.abort();
+      const deadline = Date.now() + 5000;
+      while (running.size && Date.now() < deadline) await sleep(50);
+      lifetime.abort();
+      await Promise.allSettled([heartbeatLoop, claimLoop]);
+    })();
+    return state.stopping;
+  }
+
+  const done = (async () => {
+    await Promise.allSettled([heartbeatLoop, claimLoop]);
+    await state.stopping;
+    if (state.left !== null && options.onNotMember) {
+      try {
+        await options.onNotMember(state.left);
+      } catch (problem) {
+        log('could not delete the local work data of the person who left: ' + (problem instanceof Error ? problem.message : 'unknown'));
+      }
+    }
+    if (state.fatal) throw state.fatal;
+  })();
+
+  return { done, stop, runningTaskIds: () => [...running.keys()] };
+}
+
+function noop() {
+  // intentionally empty
+}
+
+export function dmNotes(task: Pick<BridgeTask, 'history' | 'attachments'>, instructions: readonly string[]) {
+  const notes: string[] = [];
+  const history = task.history ?? [];
+  if (history.length > 0) {
+    const asked = history.findLast(turn => turn.role === 'user')?.text ?? '';
+    notes.push(`帶了 ${String(history.length)} 段先前對話；上一輪提問：「${asked.slice(0, 200)}」。`);
+  }
+  for (const file of task.attachments ?? []) {
+    notes.push(`附檔「${file.name}」（${file.mime_type}）` + (file.text === undefined ? '' : `：${file.text.slice(0, 100)}`));
+  }
+  if (instructions.length > 0) notes.push('已收到補充指示：' + instructions.join('；'));
+  return notes;
+}
+
+async function required<T>(promise: Promise<T | undefined>): Promise<T> {
+  const value = await promise;
+  if (value === undefined) throw new Error('empty response');
+  return value;
+}
+
+export function sleep(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Stopped());
+      return;
+    }
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => {
+      clearTimeout(timer);
+      reject(new Stopped());
+    }, { once: true });
+  });
+}

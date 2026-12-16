@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "pnpm --filter @brain-ripple/web build && pnpm --filter @brain-ripple/desktop bundle:bridge && pnpm --filter @brain-ripple/desktop fetch:cua-driver && pnpm --filter @brain-ripple/desktop fetch:node && pnpm --filter @brain-ripple/desktop fetch:codex"
+  },
+  "bundle": {
+    "resources": {
+      "resources/bridge/bridge.mjs": "bridge/bridge.mjs",
+      "resources/cua-driver/cua-driver": "cua-driver",
+      "resources/cua-driver/LICENSE": "cua-driver-licenses/LICENSE",
+      "resources/cua-driver/THIRD_PARTY_NOTICES.md": "cua-driver-licenses/THIRD_PARTY_NOTICES.md",
+      "resources/node/node": "node/node",
+      "resources/node/LICENSE": "node-licenses/LICENSE",
+      "resources/codex/codex": "codex/codex",
+      "resources/codex/LICENSE": "codex-licenses/LICENSE",
+      "resources/codex/NOTICE": "codex-licenses/NOTICE"
+    },
+    "macOS": {
+      "minimumSystemVersion": "13.3"
+    }
+  }
+}

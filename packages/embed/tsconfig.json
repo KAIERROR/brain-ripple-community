@@ -1,0 +1,11 @@
+{
+  "extends": "../../apps/api/tsconfig.json",
+  "include": [
+    "src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"
+  ],
+  "compilerOptions": {
+    "types": [
+      "node"
+    ]
+  }
+}

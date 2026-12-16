@@ -1,0 +1,165 @@
+import { describe, expect, test } from 'vitest';
+
+import { approvalDecision, approvalRecord, computerUseGrant, decisionCardAnswer } from './a2a.ts';
+import { bridgeEvent, bridgePair, eventsResponse, heartbeatRequest, heartbeatResponse } from './bridge.ts';
+import { tierChangeConfirm } from './members.ts';
+import {
+  asksEachTime, authorizedFolder, bridgeStdinIdentity, computerUseActive, computerUseSettingsFile, computerUseSettingsFileMessage,
+  computerUseSettingsPayload, desktopKeyMismatchLine, desktopKeyRepair, desktopKeyRepairEvent, computerUseRequest, computerUseSet, computerUseUpdate, desktopConfirm, desktopKey, desktopProofFields,
+  desktopProofMessage, humanClickRefusal, touchIdConfirm, desktopCommands, desktopError, extensionToggle, folderAdd, folderLogEntry, folderRevoke,
+  localMcpServer, workLimits,
+} from './desktop.ts';
+
+const at = '2026-12-05T08:00:00.000Z';
+
+describe('desktop settings contract', () => {
+  test('a new folder defaults to read only, public, 幕僚 only; secret never lands in a folder', () => {
+    expect(folderAdd.parse({ path: '/Users/me/報告' })).toEqual({ path: '/Users/me/報告', access: 'read', max_data_level: 'public', agents: 'staff' });
+    expect(folderAdd.safeParse({ path: '/Users/me/報告', max_data_level: 'secret' }).success).toBe(false);
+    expect(authorizedFolder.parse({
+      id: 'fld_abcd', path: '/Users/me/報告', name: '報告', access: 'read_write', max_data_level: 'internal', agents: 'staff_and_personal',
+      synced_cloud: true, status: 'ok', last_used: null, created_at: at,
+    }).synced_cloud).toBe(true);
+  });
+
+  test('revoke takes one folder or all of them; the log keeps names only and says what happened', () => {
+    expect(folderRevoke.parse({ id: 'fld_abcd' })).toEqual({ id: 'fld_abcd', all: false, confirm: false });
+    expect(folderRevoke.parse({ all: true, confirm: true })).toMatchObject({ all: true });
+    expect(folderRevoke.safeParse({}).success).toBe(false);
+    expect(folderRevoke.safeParse({ id: 'fld_abcd', all: true }).success).toBe(false);
+    expect(folderLogEntry.parse({
+      at, folder_id: 'fld_abcd', agent_name: '幕僚', task_id: 'tsk_1', action: 'overwrite', file: '週報.md', warning: 'level_above_folder', reason: null,
+    }).action).toBe('overwrite');
+    expect(folderLogEntry.safeParse({ at, folder_id: 'fld_abcd', agent_name: '幕僚', task_id: null, action: 'read', file: 'a', warning: null, reason: null, text: '內容' }).success).toBe(true);
+    expect(Object.keys(folderLogEntry.parse({ at, folder_id: 'fld_abcd', agent_name: '幕僚', task_id: null, action: 'read', file: 'a', warning: null, reason: null, text: '內容' }))).not.toContain('text');
+  });
+
+  test('MCP servers show the target and whether headers exist, never header values; CLAUDE.md has no id', () => {
+    const server = localMcpServer.parse({
+      id: 'mcp_notion', name: 'notion', transport: 'http', target: 'https://mcp.notion.com/mcp', has_headers: true, enabled: false,
+      status: 'tools_changed', tools: ['search'], headers: { Authorization: 'Bearer x' },
+    });
+    expect(server).not.toHaveProperty('headers');
+    expect(extensionToggle.safeParse({ kind: 'claude_md', enabled: true }).success).toBe(true);
+    expect(extensionToggle.safeParse({ kind: 'claude_md', id: 'skl_abcd', enabled: true }).success).toBe(false);
+    expect(extensionToggle.safeParse({ kind: 'mcp_server', enabled: true }).success).toBe(false);
+  });
+
+  test('Computer Use: per app ask, allow or deny; grants are on the server now', () => {
+    expect(computerUseUpdate.parse({ app: { bundle_id: 'com.apple.Safari', decision: 'allow' } })).toBeTruthy();
+    expect(computerUseUpdate.safeParse({ app: { bundle_id: 'com.apple.Safari', decision: 'always' } }).success).toBe(false);
+    expect(computerUseUpdate.safeParse({ revoke_grant_id: 'grt_abcd' }).success).toBe(false);
+    const click = { detail: 1, x: 20, y: 10, rect: { left: 0, top: 0, width: 80, height: 24 } };
+    expect(computerUseSet.parse({ enabled: true, click })).toEqual({ enabled: true, click });
+    expect(computerUseSet.safeParse({ enabled: true, click, proof: 'x' }).success).toBe(false);
+  });
+
+  test('the Bridge\'s settings copy: signed text, its own prefix, this Bridge only', () => {
+    const payload = JSON.stringify({ settings: { status: { screen_recording: 'granted', accessibility: 'granted', enabled: true,
+      browser: 'agent_profile', supported: true }, apps: [] }, bridge_id: 'brg_1', issued_at_ms: 1_765_000_000_000 });
+    expect(computerUseSettingsPayload.parse(JSON.parse(payload)).bridge_id).toBe('brg_1');
+    expect(computerUseSettingsPayload.safeParse({ ...JSON.parse(payload) as object, bridge_id: 'x' }).success).toBe(false);
+    expect(computerUseSettingsFile.parse({ payload, signature: 'A'.repeat(86) }).payload).toBe(payload);
+    expect(computerUseSettingsFileMessage(payload)).toBe('brain-ripple/computer-use-settings/v1\n' + payload);
+    expect(computerUseSettingsFileMessage(payload).startsWith('brain-ripple/desktop-confirm/v1')).toBe(false);
+  });
+
+  test('at work: the running signal is for display; Touch ID gets the action', () => {
+    expect(computerUseActive.parse({ active: true, agent_name: '研究助理', app: 'Safari' }).active).toBe(true);
+    expect(humanClickRefusal.options).toContain('computer_use_running');
+    expect(desktopKeyMismatchLine).toBe('DESKTOP_KEY_MISMATCH');
+    expect(desktopKeyRepairEvent).toBe('desktop-key://repair-needed');
+    expect(desktopKeyRepair.parse({ repair_needed: true }).repair_needed).toBe(true);
+    expect(desktopCommands.this_bridge.output.parse({ bridge_id: 'brg_1', repair_needed: true }).repair_needed).toBe(true);
+    expect(desktopCommands.this_bridge.output.safeParse({ bridge_id: 'brg_1' }).success).toBe(false);
+    expect(touchIdConfirm.parse({ action: 'stop', reason: 'Brain Ripple：停止 Agent 的工作' }).action).toBe('stop');
+    expect(touchIdConfirm.safeParse({ reason: 'x' }).success).toBe(false);
+  });
+
+  test('desktop proof: fixed fields in a fixed order; the app adds its own Bridge', () => {
+    const fields = {
+      kind: 'approval', id: 'apr_1', answer: 'approve', scope: 'conversation_app', bridge_id: 'brg_1', tenant_id: 'tnt_1',
+      user_id: 'usr_1', issued_at: at,
+    } as const;
+    expect(desktopProofMessage(desktopProofFields.parse(fields)))
+      .toBe(['brain-ripple/desktop-confirm/v1', 'approval', 'apr_1', 'approve', 'conversation_app', 'brg_1', 'tnt_1', 'usr_1', at].join('\n'));
+    const click = { detail: 1, x: 30, y: 12, rect: { left: 10, top: 5, width: 80, height: 24 } };
+    const fromPage = { kind: 'approval', id: 'apr_1', answer: 'approve', scope: 'conversation_app', tenant_id: 'tnt_1', user_id: 'usr_1', issued_at: at };
+    expect(desktopConfirm.parse({ fields: fromPage, click }).fields).not.toHaveProperty('bridge_id');
+    expect(desktopConfirm.safeParse({ fields, click }).success).toBe(false);
+    expect(desktopProofMessage(desktopProofFields.parse({ ...fields, kind: 'takeover', id: 'tko_1', answer: 'done', scope: 'once' })))
+      .toBe(['brain-ripple/desktop-confirm/v1', 'takeover', 'tko_1', 'done', 'once', 'brg_1', 'tnt_1', 'usr_1', at].join('\n'));
+    expect(desktopProofFields.safeParse({ ...fields, answer: 'Approve!' }).success).toBe(false);
+    expect(desktopProofFields.safeParse({ ...fields, id: 'apr_1\napprove' }).success).toBe(false);
+    expect(desktopCommands.desktop_confirm.output.safeParse({ proof: 'A'.repeat(43), bridge_id: 'brg_1' }).success).toBe(false);
+    expect(desktopCommands.desktop_confirm.output.parse({ proof: 'A'.repeat(86), bridge_id: 'brg_1' }).proof).toHaveLength(86);
+    expect(desktopKey.safeParse('A'.repeat(43)).success).toBe(true);
+    expect(bridgePair.parse({ device_name: 'Mac', desktop_key: 'A'.repeat(43) }).desktop_key).toHaveLength(43);
+    const identity = { desktop_public_key: 'A'.repeat(43), bridge_id: 'brg_1', tenant_id: 'tnt_1', user_id: 'usr_1' };
+    expect(bridgeStdinIdentity.parse(identity)).toEqual(identity);
+    expect(bridgeStdinIdentity.safeParse({ ...identity, desktop_private_key: 'A'.repeat(43) }).success).toBe(false);
+  });
+
+  test('cards: older cards and decisions parse as before; 「這次對話都允許」 only with approve', () => {
+    const step = { app: { bundle_id: 'com.apple.Safari', name: 'Safari' }, act: 'type', target: 's1:4', text_preview: '季報', text_length: 2 } as const;
+    expect(computerUseRequest.parse(step)).toEqual(step);
+    expect(computerUseRequest.safeParse({ ...step, text_preview: 'x'.repeat(81) }).success).toBe(false);
+    expect(approvalDecision.parse({ decision: 'approve' })).toEqual({ decision: 'approve', via: 'button', scope: 'once' });
+    expect(approvalDecision.safeParse({ decision: 'reject', scope: 'conversation_app' }).success).toBe(false);
+    expect(approvalDecision.parse({ decision: 'approve', scope: 'conversation_app', desktop_proof: 'A'.repeat(86) }).scope).toBe('conversation_app');
+    expect(decisionCardAnswer.parse({ option_id: 'full', desktop_proof: 'A'.repeat(86) }).desktop_proof).toHaveLength(86);
+    expect(tierChangeConfirm.parse({})).toEqual({});
+    const card = {
+      id: 'apr_1', tenant_id: 'tnt_1', task_id: 'tsk_1', agent_id: 'agt_1', origin_user_id: 'usr_1', action: 'computer_use.type',
+      detail: '{"tool":"type_text"}', status: 'pending', decided_by: null, decided_at: null, created_at: at, expires_at: at,
+    };
+    expect(approvalRecord.parse(card).kind).toBeUndefined();
+    expect(approvalRecord.parse({ ...card, kind: 'computer_use', computer_use: step, bridge_id: 'brg_1' }).bridge_id).toBe('brg_1');
+    expect(computerUseGrant.parse({ id: 'cug_1', agent_id: 'agt_1', agent_name: '研究助理', app: step.app,
+      conversation_start_id: 'dmm_1', created_at: at, expires_at: at }).app.name).toBe('Safari');
+  });
+
+  test('a fill names its item, field and site; only a password or a code asks each time', () => {
+    const step = { app: { bundle_id: 'browser', name: '瀏覽器' }, act: 'fill', target: 'password p1n103', text_preview: null } as const;
+    const fill = { item_name: '公司採購帳號（假資料）', field: 'password', site: 'https://shop.example.test' } as const;
+    expect(computerUseRequest.parse({ ...step, fill })).toEqual({ ...step, fill });
+    expect(computerUseRequest.safeParse(step).success).toBe(false);
+    expect(computerUseRequest.safeParse({ ...step, act: 'type', fill }).success).toBe(false);
+    expect(computerUseRequest.safeParse({ ...step, fill: { ...fill, value: 'x' } }).success).toBe(false);
+    expect((['username', 'password', 'totp'] as const).map(field => asksEachTime({ fill: { ...fill, field } }))).toEqual([false, true, true]);
+    expect(asksEachTime({})).toBe(false);
+  });
+
+  test('Bridge: the switch on the heartbeat; pending steps name their card; proofs come back on it', () => {
+    expect(heartbeatRequest.parse({ accounts: [], running_task_ids: [], computer_use_enabled: true }).computer_use_enabled).toBe(true);
+    expect(heartbeatRequest.parse({ accounts: [], running_task_ids: [], desktop_key_mismatch: true }).desktop_key_mismatch).toBe(true);
+    expect(heartbeatResponse.parse({ cancel_task_ids: [], approvals: [], desktop_public_key: 'A'.repeat(43) }).desktop_public_key).toHaveLength(43);
+    expect(heartbeatResponse.parse({ cancel_task_ids: [], approvals: [], desktop_public_key: null }).desktop_public_key).toBeNull();
+    expect(heartbeatResponse.safeParse({ cancel_task_ids: [], approvals: [], desktop_public_key: 'short' }).success).toBe(false);
+    expect(eventsResponse.parse({ results: [{ index: 0, outcome: 'pending', approval_id: 'apr_1' }] }).results[0]?.approval_id).toBe('apr_1');
+    expect(eventsResponse.parse({ results: [{ index: 0, outcome: 'pending', approval_id: 'apr_1', issued_at: at }] }).results[0]?.issued_at).toBe(at);
+    const step = { app: { bundle_id: 'com.apple.Safari', name: 'Safari' }, act: 'click', target: 's1:2', text_preview: null } as const;
+    expect(bridgeEvent.parse({ type: 'action_request', level: 'A2', action: 'computer_use.click', detail: '{}',
+      computer_use: step, allowed_by: 'app_setting' })).toMatchObject({ allowed_by: 'app_setting' });
+    expect(bridgeEvent.safeParse({ type: 'action_request', level: 'A2', action: 'x', detail: 'x', allowed_by: 'conversation_grant' }).success).toBe(false);
+    expect(heartbeatResponse.parse({ cancel_task_ids: [], approvals: [
+      { task_id: 'tsk_1', decision: 'approve', approval_id: 'apr_1', scope: 'conversation_app', desktop_proof: 'A'.repeat(86) },
+    ] }).approvals[0]?.scope).toBe('conversation_app');
+    const voided = { task_id: 'tsk_1', decision: 'reject', approval_id: 'apr_1', reason: 'takeover' } as const;
+    expect(heartbeatResponse.parse({ cancel_task_ids: [], approvals: [voided], takeover_waiting: true }))
+      .toMatchObject({ approvals: [voided], takeover_waiting: true });
+    expect(heartbeatResponse.safeParse({ cancel_task_ids: [], approvals: [{ ...voided, reason: 'person' }] }).success).toBe(false);
+  });
+
+  test('limits: none by default, kept 90 days; every command has an input and an output', () => {
+    expect(workLimits.parse({})).toEqual({ max_turns: null, max_minutes: null, max_budget_usd: null, keep_days: 90 });
+    expect(workLimits.safeParse({ max_turns: 0 }).success).toBe(false);
+    for (const [name, command] of Object.entries(desktopCommands)) {
+      expect(name).toMatch(/^[a-z_]+$/);
+      expect(command.input).toBeDefined();
+      expect(command.output).toBeDefined();
+    }
+    expect(desktopError.options).toContain('in_use');
+    expect(desktopError.parse('unsupported')).toBe('unsupported');
+  });
+});

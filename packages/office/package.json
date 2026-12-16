@@ -1,0 +1,17 @@
+{
+  "name": "@brain-ripple/office",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@brain-ripple/contracts": "workspace:*",
+    "fflate": "0.8.3",
+    "unpdf": "2.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1"
+  }
+}

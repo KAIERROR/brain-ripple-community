@@ -1,0 +1,203 @@
+model_file: ./model.fga
+tuples:
+  - {user: user:alice, relation: core, object: tenant:t}
+  - {user: user:bob, relation: inner, object: tenant:t}
+  - {user: user:carol, relation: outer, object: tenant:t}
+  - {user: user:dave, relation: guest, object: tenant:t}
+  - {user: user:erin, relation: inner, object: tenant:t}
+  - {user: user:frank, relation: outer, object: tenant:t}
+  - {user: tenant:t, relation: tenant, object: channel:pub}
+  - {user: tenant:t, relation: tenant, object: agent:pm}
+  - {user: tenant:t, relation: team_of, object: agent:pm}
+  - {user: tenant:t, relation: tier_inner, object: agent:pm}
+  - {user: agent:pm, relation: agent_inner, object: tenant:t}
+  - {user: user:alice, relation: owner, object: agent:pm}
+  - {user: tenant:t, relation: tenant, object: agent:open}
+  - {user: tenant:t, relation: team_of, object: agent:open}
+  - {user: tenant:t, relation: tier_outer, object: agent:open}
+  - {user: agent:open, relation: agent_outer, object: tenant:t}
+  - {user: tenant:t, relation: guest_ask, object: agent:open}
+  - {user: user:alice, relation: owner, object: agent:open}
+  - {user: user:alice, relation: excluded, object: agent:open}
+  - {user: tenant:t, relation: tenant, object: agent:granted}
+  - {user: tenant:t, relation: team_of, object: agent:granted}
+  - {user: tenant:t, relation: tier_core, object: agent:granted}
+  - {user: agent:granted, relation: agent_core, object: tenant:t}
+  - {user: user:carol, relation: extra_assign, object: agent:granted}
+  - {user: user:dave, relation: extra_ask, object: agent:granted}
+  - {user: user:erin, relation: member, object: group:contractors}
+  - {user: user:frank, relation: member, object: group:contractors}
+  - {user: group:contractors#member, relation: excluded, object: agent:granted}
+  - {user: tenant:t, relation: tenant, object: agent:bob_personal}
+  - {user: user:bob, relation: owner, object: agent:bob_personal}
+  - {user: tenant:t, relation: tenant, object: agent:carol_personal}
+  - {user: user:carol, relation: owner, object: agent:carol_personal}
+  - {user: user:frank, relation: member, object: channel:proj}
+  - {user: tenant:t, relation: tenant, object: kb_space:all}
+  - {user: tenant:t, relation: tenant_wide, object: kb_space:all}
+  - {user: kb_space:all, relation: space, object: kb_doc:pub}
+  - {user: tenant:t, relation: level_public, object: kb_doc:pub}
+  - {user: kb_space:all, relation: space, object: kb_doc:int}
+  - {user: tenant:t, relation: level_internal, object: kb_doc:int}
+  - {user: kb_space:all, relation: space, object: kb_doc:conf}
+  - {user: tenant:t, relation: level_confidential, object: kb_doc:conf}
+  - {user: kb_space:all, relation: space, object: kb_doc:sec}
+  - {user: tenant:t, relation: level_secret, object: kb_doc:sec}
+  - {user: tenant:t, relation: tenant, object: kb_space:proj}
+  - {user: channel:proj, relation: channel, object: kb_space:proj}
+  - {user: kb_space:proj, relation: space, object: kb_doc:proj_int}
+  - {user: tenant:t, relation: level_internal, object: kb_doc:proj_int}
+  - {user: user:dave, relation: shared, object: kb_doc:proj_int}
+  - {user: kb_space:proj, relation: space, object: kb_doc:proj_conf}
+  - {user: tenant:t, relation: level_confidential, object: kb_doc:proj_conf}
+  - {user: group:contractors#member, relation: shared, object: kb_doc:proj_conf}
+  - {user: tenant:t, relation: tenant, object: kb_space:bob}
+  - {user: user:bob, relation: owner, object: kb_space:bob}
+  - {user: kb_space:bob, relation: space, object: kb_doc:bob_note}
+  - {user: tenant:t, relation: level_confidential, object: kb_doc:bob_note}
+  - {user: kb_space:bob, relation: space, object: kb_doc:bob_secret}
+  - {user: tenant:t, relation: level_secret, object: kb_doc:bob_secret}
+  - {user: kb_space:bob, relation: space, object: kb_doc:bob_shared}
+  - {user: tenant:t, relation: level_internal, object: kb_doc:bob_shared}
+  - {user: user:carol, relation: shared, object: kb_doc:bob_shared}
+  - {user: user:dave, relation: shared, object: kb_doc:bob_shared}
+  - {user: tenant:t, relation: workspace, object: data_table:personal}
+  - {user: tenant:t, relation: level_internal, object: data_table:personal}
+  - {user: user:carol, relation: personal_owner, object: data_table:personal}
+  - {user: tenant:t, relation: workspace, object: data_table:project}
+  - {user: tenant:t, relation: level_internal, object: data_table:project}
+  - {user: channel:proj, relation: channel_scope, object: data_table:project}
+  - {user: tenant:t, relation: workspace, object: data_table:company}
+  - {user: tenant:t, relation: company_scope, object: data_table:company}
+  - {user: tenant:t, relation: level_public, object: data_table:company}
+  - {user: user:carol, relation: company_creator, object: data_table:company}
+  - {user: tenant:t, relation: workspace, object: data_table:restricted}
+  - {user: tenant:t, relation: company_scope, object: data_table:restricted}
+  - {user: tenant:t, relation: level_confidential, object: data_table:restricted}
+  - {user: user:carol, relation: company_creator, object: data_table:restricted}
+  # A guest in the table's channel passes every check but the outer tier; and a table of another workspace that
+  # points at this one by mistake must still refuse this workspace's people.
+  - {user: user:dave, relation: member, object: channel:guests}
+  - {user: user:carol, relation: member, object: channel:guests}
+  - {user: tenant:t, relation: workspace, object: data_table:guest_channel}
+  - {user: tenant:t, relation: level_public, object: data_table:guest_channel}
+  - {user: channel:guests, relation: channel_scope, object: data_table:guest_channel}
+  - {user: tenant:other, relation: workspace, object: data_table:foreign}
+  - {user: tenant:t, relation: company_scope, object: data_table:foreign}
+  - {user: tenant:t, relation: level_public, object: data_table:foreign}
+tests:
+  - name: data tables enforce both scope and clearance, and guest cannot write
+    check:
+      - {user: user:carol, object: data_table:personal, assertions: {read: true, write: true}}
+      - {user: user:alice, object: data_table:personal, assertions: {read: false, write: false}}
+      - {user: user:frank, object: data_table:project, assertions: {read: true, write: true}}
+      - {user: user:alice, object: data_table:project, assertions: {read: false, write: false}}
+      - {user: user:dave, object: data_table:company, assertions: {read: true, write: false}}
+      - {user: user:bob, object: data_table:company, assertions: {read: true, write: false}}
+      - {user: user:carol, object: data_table:company, assertions: {read: true, write: true}}
+      - {user: user:alice, object: data_table:company, assertions: {read: true, write: true}}
+      - {user: user:carol, object: data_table:restricted, assertions: {read: false, write: false}}
+      - {user: user:bob, object: data_table:restricted, assertions: {read: true, write: false}}
+      - {user: user:zed, object: data_table:company, assertions: {read: false, write: false}}
+      - {user: user:dave, object: data_table:guest_channel, assertions: {read: true, write: false}}
+      - {user: user:carol, object: data_table:guest_channel, assertions: {read: true, write: true}}
+      - {user: user:alice, object: data_table:foreign, assertions: {read: false, write: false}}
+  - name: tenant permissions for each tier
+    check:
+      - {user: user:alice, object: tenant:t, assertions: {create_channel: true, manage_team_agents: true, manage_tiers: true, read_secret: true, read_confidential: true, read_internal: true, read_public: true, approve_high_risk: true, invite_core: true, invite_inner: true, invite_outer: true, invite_guest: true, member: true, admin: true}}
+      - {user: user:bob, object: tenant:t, assertions: {create_channel: true, manage_team_agents: false, manage_tiers: false, read_secret: false, read_confidential: true, read_internal: true, read_public: true, approve_high_risk: true, invite_core: false, invite_inner: false, invite_outer: true, invite_guest: true, member: true, admin: false}}
+      - {user: user:carol, object: tenant:t, assertions: {create_channel: false, manage_team_agents: false, manage_tiers: false, read_secret: false, read_confidential: false, read_internal: true, read_public: true, approve_high_risk: false, invite_core: false, invite_inner: false, invite_outer: false, invite_guest: false, member: true, admin: false}}
+      - {user: user:dave, object: tenant:t, assertions: {create_channel: false, manage_team_agents: false, manage_tiers: false, read_secret: false, read_confidential: false, read_internal: false, read_public: true, approve_high_risk: false, invite_core: false, invite_inner: false, invite_outer: false, invite_guest: false, member: true, admin: false}}
+      - {user: user:zed, object: tenant:t, assertions: {member: false, read_public: false}}
+  - name: joining public channels
+    check:
+      - {user: user:alice, object: channel:pub, assertions: {join_public: true}}
+      - {user: user:bob, object: channel:pub, assertions: {join_public: true}}
+      - {user: user:carol, object: channel:pub, assertions: {join_public: true}}
+      - {user: user:dave, object: channel:pub, assertions: {join_public: false}}
+  - name: inner position (pm) — inner and core assign and approve; outer only asks; guests nothing
+    check:
+      - {user: user:alice, object: agent:pm, assertions: {ask: true, assign: true, approve: true}}
+      - {user: user:bob, object: agent:pm, assertions: {ask: true, assign: true, approve: true}}
+      - {user: user:carol, object: agent:pm, assertions: {ask: true, assign: false, approve: false}}
+      - {user: user:dave, object: agent:pm, assertions: {ask: false, assign: false, approve: false}}
+      - {user: user:erin, object: agent:pm, assertions: {ask: true, assign: true, approve: true}}
+      - {user: user:frank, object: agent:pm, assertions: {ask: true, assign: false, approve: false}}
+  - name: outer position with guest_ask (open); alice is excluded and ownership gives nothing
+    check:
+      - {user: user:alice, object: agent:open, assertions: {ask: false, assign: false, approve: false}}
+      - {user: user:bob, object: agent:open, assertions: {ask: true, assign: true, approve: true}}
+      - {user: user:carol, object: agent:open, assertions: {ask: true, assign: true, approve: false}}
+      - {user: user:dave, object: agent:open, assertions: {ask: true, assign: false, approve: false}}
+      - {user: user:frank, object: agent:open, assertions: {ask: true, assign: true, approve: false}}
+  - name: core position (granted) — extra_assign and extra_ask add, never approve; group exclusion wins
+    check:
+      - {user: user:alice, object: agent:granted, assertions: {ask: true, assign: true, approve: true}}
+      - {user: user:bob, object: agent:granted, assertions: {ask: true, assign: false, approve: false}}
+      - {user: user:carol, object: agent:granted, assertions: {ask: true, assign: true, approve: false}}
+      - {user: user:dave, object: agent:granted, assertions: {ask: true, assign: false, approve: false}}
+      - {user: user:erin, object: agent:granted, assertions: {ask: false, assign: false, approve: false}}
+      - {user: user:frank, object: agent:granted, assertions: {ask: false, assign: false, approve: false}}
+  - name: personal agents have no position tuples; the API recognises the owner from Postgres
+    check:
+      - {user: user:bob, object: agent:bob_personal, assertions: {ask: false, assign: false, approve: false}}
+      - {user: user:alice, object: agent:bob_personal, assertions: {ask: false, assign: false, approve: false}}
+      - {user: user:carol, object: agent:carol_personal, assertions: {ask: false, assign: false, approve: false}}
+  - name: agents hold data reach, never abilities
+    check:
+      - {user: agent:granted, object: tenant:t, assertions: {read_secret: true, read_confidential: true, create_channel: false, approve_high_risk: false, manage_tiers: false}}
+      - {user: agent:open, object: tenant:t, assertions: {read_internal: true, read_confidential: false}}
+  - name: list usable agents
+    list_objects:
+      - {user: user:carol, type: agent, assertions: {assign: [agent:granted, agent:open], ask: [agent:granted, agent:open, agent:pm]}}
+      - {user: user:dave, type: agent, assertions: {assign: [], ask: [agent:granted, agent:open]}}
+  - name: knowledge settings are core only
+    check:
+      - {user: user:alice, object: tenant:t, assertions: {manage_knowledge: true}}
+      - {user: user:bob, object: tenant:t, assertions: {manage_knowledge: false}}
+      - {user: user:carol, object: tenant:t, assertions: {manage_knowledge: false}}
+      - {user: user:dave, object: tenant:t, assertions: {manage_knowledge: false}}
+  - name: tenant-wide space, 4 tiers × 4 levels
+    check:
+      - {user: user:alice, object: kb_doc:pub, assertions: {read: true}}
+      - {user: user:alice, object: kb_doc:int, assertions: {read: true}}
+      - {user: user:alice, object: kb_doc:conf, assertions: {read: true}}
+      - {user: user:alice, object: kb_doc:sec, assertions: {read: true}}
+      - {user: user:bob, object: kb_doc:pub, assertions: {read: true}}
+      - {user: user:bob, object: kb_doc:int, assertions: {read: true}}
+      - {user: user:bob, object: kb_doc:conf, assertions: {read: true}}
+      - {user: user:bob, object: kb_doc:sec, assertions: {read: false}}
+      - {user: user:carol, object: kb_doc:pub, assertions: {read: true}}
+      - {user: user:carol, object: kb_doc:int, assertions: {read: true}}
+      - {user: user:carol, object: kb_doc:conf, assertions: {read: false}}
+      - {user: user:carol, object: kb_doc:sec, assertions: {read: false}}
+      - {user: user:dave, object: kb_doc:pub, assertions: {read: true}}
+      - {user: user:dave, object: kb_doc:int, assertions: {read: false}}
+      - {user: user:dave, object: kb_doc:conf, assertions: {read: false}}
+      - {user: user:dave, object: kb_doc:sec, assertions: {read: false}}
+      - {user: user:zed, object: kb_doc:pub, assertions: {read: false}}
+  - name: channel space — members only, share adds readers but never past the level
+    check:
+      - {user: user:frank, object: kb_doc:proj_int, assertions: {read: true}}
+      - {user: user:alice, object: kb_doc:proj_int, assertions: {read: false}}
+      - {user: user:bob, object: kb_doc:proj_int, assertions: {read: false}}
+      - {user: user:dave, object: kb_doc:proj_int, assertions: {read: false}}
+      - {user: user:frank, object: kb_doc:proj_conf, assertions: {read: false}}
+      - {user: user:erin, object: kb_doc:proj_conf, assertions: {read: true}}
+      - {user: user:alice, object: kb_doc:proj_conf, assertions: {read: false}}
+  - name: personal space (D8) — the core tier cannot read someone else's unshared personal documents
+    check:
+      - {user: user:bob, object: kb_doc:bob_note, assertions: {read: true}}
+      - {user: user:bob, object: kb_doc:bob_secret, assertions: {read: true}}
+      - {user: user:alice, object: kb_doc:bob_note, assertions: {read: false}}
+      - {user: user:alice, object: kb_doc:bob_secret, assertions: {read: false}}
+      - {user: user:erin, object: kb_doc:bob_note, assertions: {read: false}}
+      - {user: user:carol, object: kb_doc:bob_shared, assertions: {read: true}}
+      - {user: user:dave, object: kb_doc:bob_shared, assertions: {read: false}}
+      - {user: user:alice, object: kb_doc:bob_shared, assertions: {read: false}}
+  - name: list readable documents
+    list_objects:
+      - {user: user:alice, type: kb_doc, assertions: {read: [kb_doc:conf, kb_doc:int, kb_doc:pub, kb_doc:sec]}}
+      - {user: user:carol, type: kb_doc, assertions: {read: [kb_doc:bob_shared, kb_doc:int, kb_doc:pub]}}
+      - {user: user:dave, type: kb_doc, assertions: {read: [kb_doc:pub]}}
+      - {user: user:frank, type: kb_doc, assertions: {read: [kb_doc:int, kb_doc:proj_int, kb_doc:pub]}}

@@ -1,0 +1,60 @@
+model_file: ./model.fga
+tuples:
+  - {user: user:alice, relation: core, object: tenant:t}
+  - {user: user:bob, relation: inner, object: tenant:t}
+  - {user: user:carol, relation: outer, object: tenant:t}
+  - {user: user:dave, relation: guest, object: tenant:t}
+  - {user: user:erin, relation: inner, object: tenant:t}
+  - {user: user:mallory, relation: core, object: tenant:u}
+  - {user: tenant:t, relation: tenant, object: org_unit:eng}
+  - {user: user:bob, relation: lead, object: org_unit:eng}
+  - {user: user:carol, relation: member, object: org_unit:eng}
+  - {user: user:carol, relation: user_member, object: org_unit:eng}
+  - {user: user:bob, relation: user_member, object: org_unit:eng}
+  - {user: user:dave, relation: member, object: org_unit:eng}
+  - {user: user:dave, relation: user_member, object: org_unit:eng}
+  - {user: agent:helper, relation: member, object: org_unit:eng}
+  - {user: agent:helper, relation: agent_core, object: tenant:t}
+  - {user: tenant:t, relation: tenant, object: kb_space:eng}
+  - {user: org_unit:eng, relation: unit, object: kb_space:eng}
+  - {user: kb_space:eng, relation: space, object: kb_doc:eng_pub}
+  - {user: tenant:t, relation: level_public, object: kb_doc:eng_pub}
+  - {user: kb_space:eng, relation: space, object: kb_doc:eng_int}
+  - {user: tenant:t, relation: level_internal, object: kb_doc:eng_int}
+  - {user: kb_space:eng, relation: space, object: kb_doc:eng_conf}
+  - {user: tenant:t, relation: level_confidential, object: kb_doc:eng_conf}
+tests:
+  - name: only core may manage units
+    check:
+      - {user: user:alice, object: tenant:t, assertions: {manage_units: true}}
+      - {user: user:bob, object: tenant:t, assertions: {manage_units: false}}
+      - {user: user:carol, object: tenant:t, assertions: {manage_units: false}}
+      - {user: user:dave, object: tenant:t, assertions: {manage_units: false}}
+      - {user: user:mallory, object: tenant:t, assertions: {manage_units: false}}
+  - name: unit space opens for the unit's people, levels follow the tier
+    check:
+      - {user: user:bob, object: kb_doc:eng_pub, assertions: {read: true}}
+      - {user: user:bob, object: kb_doc:eng_int, assertions: {read: true}}
+      - {user: user:bob, object: kb_doc:eng_conf, assertions: {read: true}}
+      - {user: user:carol, object: kb_doc:eng_pub, assertions: {read: true}}
+      - {user: user:carol, object: kb_doc:eng_int, assertions: {read: true}}
+      - {user: user:carol, object: kb_doc:eng_conf, assertions: {read: false}}
+      - {user: user:dave, object: kb_doc:eng_pub, assertions: {read: true}}
+      - {user: user:dave, object: kb_doc:eng_int, assertions: {read: false}}
+  - name: people outside the unit read nothing, whatever their tier
+    check:
+      - {user: user:erin, object: kb_doc:eng_pub, assertions: {read: false}}
+      - {user: user:erin, object: kb_doc:eng_int, assertions: {read: false}}
+      - {user: user:erin, object: kb_doc:eng_conf, assertions: {read: false}}
+      - {user: user:alice, object: kb_doc:eng_pub, assertions: {read: false}}
+      - {user: user:alice, object: kb_doc:eng_conf, assertions: {read: false}}
+      - {user: user:mallory, object: kb_doc:eng_pub, assertions: {read: false}}
+  - name: a company agent in the unit does not open the unit space for itself (A-2)
+    check:
+      - {user: agent:helper, object: kb_doc:eng_pub, assertions: {read: false}}
+      - {user: agent:helper, object: kb_doc:eng_int, assertions: {read: false}}
+      - {user: agent:helper, object: org_unit:eng, assertions: {has_member: true}}
+  - name: list the unit documents a person may read
+    list_objects:
+      - {user: user:carol, type: kb_doc, assertions: {read: [kb_doc:eng_int, kb_doc:eng_pub]}}
+      - {user: user:erin, type: kb_doc, assertions: {read: []}}

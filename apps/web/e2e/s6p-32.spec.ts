@@ -1,0 +1,63 @@
+import { expect, test } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
+import { bridgePaths } from '@brain-ripple/contracts/bridge';
+import { desktopApp, everyBridge } from './desktop-fake.ts';
+
+const contexts: BrowserContext[] = [];
+test.afterEach(async () => {
+  await Promise.all(contexts.splice(0).map(context => context.close()));
+});
+
+const activeNamed = async (page: Page, device: string) =>
+  (await everyBridge(page)).filter(bridge => bridge.revoked_at === null && bridge.device_name === device);
+const unique = (label: string) => `Bob 的 MacBook（${label} ${String(Date.now())}）`;
+const calls = (page: Page) => page.evaluate(() => (window as unknown as { __desktopCalls: { command: string; args: unknown }[] }).__desktopCalls);
+const pair = async (page: Page, device: string) => {
+  await page.getByLabel('裝置名稱').fill(device);
+  await page.getByRole('button', { name: '配對這台電腦的 Brain Bridge' }).click();
+};
+// The fake answers only the pairing commands, so the page's other desktop sections show their own alerts: look for
+// the pairing one by its words, and make sure the generic fallback is not what the person reads.
+const pairingSaid = async (page: Page, words: string) => {
+  await expect(page.getByRole('alert').filter({ hasText: words })).toHaveText(words);
+  await expect(page.getByRole('alert').filter({ hasText: '目前無法完成' })).toHaveCount(0);
+};
+
+test('桌面版：這台 Mac 已經配對，按配對只說明怎麼中斷，伺服器不多出裝置', async ({ browser }, testInfo) => {
+  const page = await desktopApp(browser, contexts, { phase: 'running' });
+  const device = unique('已配對');
+  await pair(page, device);
+  await pairingSaid(page, '這台 Mac 已經配對。要換帳號，請先從選單「Brain Ripple → 伺服器與桌面設定…」中斷配對。');
+  expect((await everyBridge(page)).filter(bridge => bridge.device_name === device)).toHaveLength(0);
+  expect((await calls(page)).map(call => call.command)).not.toContain('bridge_connect');
+  await page.screenshot({ path: testInfo.outputPath('s6p-32-already-paired.png') });
+});
+
+test('桌面版：App 拒絕存權杖時顯示它的原因，剛建的裝置被撤銷', async ({ browser }, testInfo) => {
+  const refuse = '讀不到鑰匙圈，沒有配對。請確認鑰匙圈已解鎖，再試一次。';
+  const page = await desktopApp(browser, contexts, { phase: 'not_paired', refuse });
+  const device = unique('鑰匙圈鎖著');
+  await pair(page, device);
+  await pairingSaid(page, refuse);
+  // The server did make the device, then the page revoked it.
+  const made = (await everyBridge(page)).filter(bridge => bridge.device_name === device);
+  expect(made).toHaveLength(1);
+  expect(made[0]?.revoked_at).not.toBeNull();
+  expect(await activeNamed(page, device)).toHaveLength(0);
+  await page.screenshot({ path: testInfo.outputPath('s6p-32-refused.png') });
+});
+
+test('桌面版：還沒配對的 Mac，權杖交給 App，不出現在畫面上', async ({ browser }, testInfo) => {
+  const page = await desktopApp(browser, contexts, { phase: 'not_paired' });
+  const device = unique('新配對');
+  await pair(page, device);
+  await expect(page.getByRole('status').filter({ hasText: '配對給這個 App 的內建 Bridge' })).toContainText(device);
+  await expect(page.getByTestId('bridge-token')).toHaveCount(0);
+  const connect = (await calls(page)).find(call => call.command === 'bridge_connect');
+  expect(connect?.args).toMatchObject({ token: expect.stringMatching(/^[\w-]{32,128}$/) });
+  const added = await activeNamed(page, device);
+  expect(added).toHaveLength(1);
+  await page.screenshot({ path: testInfo.outputPath('s6p-32-paired.png') });
+  // Leave Bob as he was.
+  if (added[0]) await page.request.delete(`${bridgePaths.pair}/${added[0].id}`);
+});

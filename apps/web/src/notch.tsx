@@ -1,0 +1,133 @@
+import { listen } from '@tauri-apps/api/event';
+import { useEffect, useState } from 'react';
+import { z } from 'zod';
+
+import { DesktopMismatch, desktopInvoke as invoke } from './desktop-ipc.tsx';
+import { builtInBridgeText, readBuiltInBridge } from './desktop-settings.tsx';
+import type { BuiltInBridge } from './desktop-settings.tsx';
+
+declare global {
+  interface Window { __BRAIN_RIPPLE_SURFACE__?: string }
+}
+
+export const isNotchSurface = () => typeof window !== 'undefined' && window.__BRAIN_RIPPLE_SURFACE__ === 'notch';
+
+export const notchView = z.object({
+  expanded: z.boolean(),
+  content: z.enum(['full', 'count_only', 'hidden']),
+  has_notch: z.boolean(),
+  approve_here: z.boolean(),
+});
+export type NotchView = z.infer<typeof notchView>;
+export type HumanAction = 'approve' | 'reject' | 'stop' | 'decide';
+
+export const readNotchView = async () => notchView.parse(await invoke('notch_view'));
+export const notchExpand = async () => notchView.parse(await invoke('notch_expand'));
+export const notchCollapse = async () => notchView.parse(await invoke('notch_collapse'));
+export const notchResize = (height: number) => invoke('notch_resize', { height });
+export const notchReport = (active: boolean) => invoke('notch_report', { active });
+export const notchOpenApp = () => invoke('notch_open_app');
+
+/** The parts of a button's click event K-5 needs (a React or DOM MouseEvent fits). */
+export interface ButtonClick {
+  detail: number;
+  clientX: number;
+  clientY: number;
+  currentTarget: { getBoundingClientRect: () => { left: number; top: number; width: number; height: number } };
+}
+
+const refused = z.object({ code: z.string(), message: z.string() });
+export type HumanClickResult = { ok: true } | { ok: false; code: string; message: string };
+
+/** K-5: true only for the person's own mouse press of this button; otherwise the reason to show. Works in the main
+ * window too. Call it first thing in the button's onClick, with that event. */
+export async function confirmHumanClick(action: HumanAction, event: ButtonClick): Promise<HumanClickResult> {
+  const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+  try {
+    await invoke('confirm_human_click', {
+      action,
+      click: { detail: event.detail, x: event.clientX, y: event.clientY, rect: { left, top, width, height } },
+    });
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof DesktopMismatch) return { ok: false, code: 'desktop_mismatch', message: error.message };
+    const parsed = refused.safeParse(error);
+    return parsed.success
+      ? { ok: false, ...parsed.data }
+      : { ok: false, code: 'unknown', message: '請直接用滑鼠或觸控板按這個按鈕。' };
+  }
+}
+
+export async function confirmWithTouchId(action: HumanAction, subject: string): Promise<boolean> {
+  try {
+    return (await invoke('confirm_with_touch_id', { action, subject })) === true;
+  } catch {
+    return false;
+  }
+}
+
+const collapsedText: Partial<Record<BuiltInBridge['phase'], string>> = {
+  member_left: '你已離開這個工作空間',
+  member_left_data_kept: '你已離開這個工作空間',
+};
+
+/** What the collapsed bar says (design 4-1); count only while the screen is shared. */
+export function notchLine(view: NotchView, bridge: BuiltInBridge | undefined) {
+  const running = bridge?.running ?? 0;
+  if (view.content === 'count_only') return running ? `${String(running)} 件工作進行中` : 'Brain Ripple';
+  if (bridge && bridge.phase !== 'running') return (view.expanded ? undefined : collapsedText[bridge.phase]) ?? builtInBridgeText(bridge);
+  return running ? `${String(running)} 件工作進行中` : 'Brain Ripple';
+}
+
+export function NotchShell({ view, bridge, onExpand, onCollapse, onOpenApp }: {
+  view: NotchView; bridge: BuiltInBridge | undefined;
+  onExpand: () => void; onCollapse: () => void; onOpenApp: () => void;
+}) {
+  if (view.content === 'hidden') return null;
+  const line = notchLine(view, bridge);
+  if (!view.expanded) {
+    return (
+      <button type="button" className="notch-bar" aria-label="展開 Brain Ripple 狀態" onClick={onExpand}>
+        <span className="notch-dot" aria-hidden="true" />{line}
+      </button>
+    );
+  }
+  return (
+    <section className="notch-card" aria-label="Brain Ripple 狀態">
+      <p>{line}</p>
+      {view.content === 'count_only' && <p className="muted">分享畫面時不顯示內容，也不能在這裡核准。</p>}
+      <div className="form-actions">
+        <button type="button" onClick={onOpenApp}>在 App 中看</button>
+        <button type="button" onClick={onCollapse}>收起</button>
+      </div>
+    </section>
+  );
+}
+
+export function NotchSurface() {
+  const [view, setView] = useState<NotchView>();
+  const [bridge, setBridge] = useState<BuiltInBridge>();
+  useEffect(() => {
+    document.documentElement.style.background = 'transparent';
+    document.body.style.background = 'transparent';
+    let active = true;
+    void readNotchView().then(value => { if (active) setView(value); }, () => undefined);
+    const stop = listen('notch://view', event => { if (active) setView(notchView.parse(event.payload)); });
+    const poll = () => {
+      void readBuiltInBridge().then(value => {
+        if (!active || !value) return;
+        setBridge(value);
+        // Only the minimal shell reports activity from the Bridge; the real content will add waiting cards.
+        void notchReport(value.running > 0);
+      }, () => undefined);
+    };
+    poll();
+    const timer = setInterval(poll, 3000);
+    return () => { active = false; clearInterval(timer); void stop.then(unlisten => { unlisten(); }); };
+  }, []);
+  if (!view) return null;
+  return <NotchShell view={view} bridge={bridge}
+    onExpand={() => { void notchExpand().then(setView, () => undefined); }}
+    onCollapse={() => { void notchCollapse().then(setView, () => undefined); }}
+    onOpenApp={() => { void notchOpenApp(); }} />;
+}

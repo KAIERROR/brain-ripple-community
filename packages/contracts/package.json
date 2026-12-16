@@ -1,0 +1,47 @@
+{
+  "name": "@brain-ripple/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Validated contracts shared by Brain Ripple web and API.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./work-graph": "./src/work-graph.ts",
+    "./auth": "./src/auth.ts",
+    "./chat": "./src/chat.ts",
+    "./realtime": "./src/realtime.ts",
+    "./agents": "./src/agents.ts",
+    "./a2a": "./src/a2a.ts",
+    "./bridge": "./src/bridge.ts",
+    "./policy": "./src/policy.ts",
+    "./members": "./src/members.ts",
+    "./kb": "./src/kb.ts",
+    "./org-units": "./src/org-units.ts",
+    "./dispatch": "./src/dispatch.ts",
+    "./tables": "./src/tables.ts",
+    "./notifications": "./src/notifications.ts",
+    "./drive": "./src/drive.ts",
+    "./dm": "./src/dm.ts",
+    "./memory": "./src/memory.ts",
+    "./attachments": "./src/attachments.ts",
+    "./skills": "./src/skills.ts",
+    "./sidebar": "./src/sidebar.ts",
+    "./skill-check": "./src/skill-check.ts",
+    "./mcp-identity": "./src/mcp-identity.ts",
+    "./schedules": "./src/schedules.ts",
+    "./decisions": "./src/decisions.ts",
+    "./promotions": "./src/promotions.ts",
+    "./search": "./src/search.ts",
+    "./desktop": "./src/desktop.ts",
+    "./takeover-payment": "./src/takeover-payment.ts",
+    "./text": "./src/text.ts",
+    "./sheet-text": "./src/sheet-text.ts",
+    "./refs": "./src/refs.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

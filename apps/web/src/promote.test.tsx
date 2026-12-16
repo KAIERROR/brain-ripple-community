@@ -1,0 +1,202 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, expect, test, vi } from 'vitest';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
+import { promotionList, promotionMade, promotionMaxMessages, promotionResult } from '@brain-ripple/contracts/promotions';
+import type { Tier } from '@brain-ripple/contracts/members';
+import type { PromotionSummary } from '@brain-ripple/contracts/promotions';
+
+import { createMockChat } from './mock-chat.ts';
+import { MessageMenu } from './message-menu.tsx';
+import { decisionRefusal, PromoteBar, PromoteForm, PromoteResult, promoteReady, promoteSource, togglePick, whoReads } from './promote-dialog.tsx';
+import type { PromoteSource } from './promote-dialog.tsx';
+import { httpPromotions } from './promotions-api.ts';
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+const nothing = () => { /* rendering only */ };
+const tierName = (tier: keyof typeof defaultTierLabels) => defaultTierLabels[tier];
+const internal: PromoteSource = { kind: 'channel', level: 'internal' };
+const open: PromoteSource = { kind: 'channel', level: 'public' };
+const dm: PromoteSource = { kind: 'dm' };
+const form = (source: PromoteSource, extra: { busy?: boolean; error?: string; gone?: number; tier?: Tier | undefined } = {}) => renderToStaticMarkup(
+  <PromoteForm source={source} count={2} gone={extra.gone ?? 0} peer="Bob" tier={'tier' in extra ? extra.tier : 'core'} busy={extra.busy ?? false} error={extra.error ?? ''} tierName={tierName}
+    onSubmit={nothing} onBack={nothing} onCancel={nothing} />);
+const summary = (extra: Partial<PromotionSummary> = {}): PromotionSummary => ({
+  id: 'prm_1', source_kind: 'channel', channel_id: 'chn_1', dm_id: null, message_count: 1, target_kind: 'work_item', title: '驗收清單',
+  space_id: null, requested_by: 'usr_me', counterpart_id: null, status: 'accepted', expires_at: null,
+  decided_at: '2026-12-12T04:00:00.000Z', result_object_id: 'wi_1', created_at: '2026-12-12T04:00:00.000Z', ...extra,
+});
+
+const base = { channel: undefined, dmMembers: undefined, left: false, dmRequests: true };
+
+test('升級 is offered in public channels only, never in a private one', () => {
+  expect(promoteSource({ ...base, kind: 'channel', channel: { visibility: 'public', data_level: 'internal' } })).toEqual(internal);
+  expect(promoteSource({ ...base, kind: 'channel', channel: { visibility: 'private', data_level: 'public' } })).toBeUndefined();
+  expect(promoteSource({ ...base, kind: 'channel' })).toBeUndefined();
+});
+
+test('升級 is offered in a DM between two people, not in a group DM or after the other person left', () => {
+  expect(promoteSource({ ...base, kind: 'dm', dmMembers: ['usr_a', 'usr_b'] })).toEqual(dm);
+  expect(promoteSource({ ...base, kind: 'dm', dmMembers: ['usr_a', 'usr_b', 'usr_c'] })).toBeUndefined();
+  expect(promoteSource({ ...base, kind: 'dm', dmMembers: ['usr_a', 'usr_b'], left: true })).toBeUndefined();
+  expect(promoteSource({ ...base, kind: 'dm', dmMembers: ['usr_a', 'usr_b'], dmRequests: false })).toBeUndefined();
+  expect(httpPromotions.dmRequests).toBe(false);
+});
+
+test('a message without any action has no 更多 menu', () => {
+  expect(renderToStaticMarkup(<MessageMenu author="Bob" actions={[]} />)).toBe('');
+});
+
+test('ticking takes at most 20 messages; unticking always works; 下一步 needs one', () => {
+  let picked: ReadonlySet<string> = new Set();
+  for (let index = 0; index <= promotionMaxMessages; index += 1) picked = togglePick(picked, 'msg_' + String(index));
+  expect(picked.size).toBe(20);
+  expect(picked.has('msg_20')).toBe(false);
+  expect(togglePick(picked, 'msg_3').size).toBe(19);
+  const bar = (count: number, gone = 0) => renderToStaticMarkup(
+    <PromoteBar count={count} gone={gone} onNext={nothing} onCancel={nothing} />);
+  expect(bar(0)).toMatch(/<button type="button" class="primary" disabled="">下一步/);
+  expect(bar(1)).toMatch(/<button type="button" class="primary">下一步/);
+  // A ticked message that was removed meanwhile is not sent; the bar and the form say so instead of only counting less.
+  expect(bar(1)).not.toContain('不會一起升級');
+  expect(bar(1, 2)).toContain('有 2 則選過的訊息已被移除，或不在目前載入的畫面裡，不會一起升級。');
+  expect(form(open, { gone: 1 })).toContain('有 1 則選過的訊息已被移除');
+});
+
+test('誰看得到 names the tiers of the copy: the channel level, 機密 for a DM and for every decision', () => {
+  expect(whoReads(internal, 'work_item', 2, tierName)).toBe('這 2 則訊息會複製成一筆工作項，資料等級是「內部」，核心圈、內圈和外圈看得到，不只這個頻道的成員。');
+  expect(whoReads({ kind: 'channel', level: 'secret' }, 'work_item', 1, tierName)).toContain('「極機密」，核心圈看得到');
+  expect(whoReads(dm, 'work_item', 1, tierName)).toContain('「機密」，核心圈和內圈看得到，不只這個私訊裡的人');
+  expect(whoReads(open, 'work_item', 1, tierName)).toContain('全公司都看得到，包含更外圈');
+  // The server: promotions.integration.ts reads a decision made from a public channel as inner (200) and as guest (404).
+  expect(whoReads(open, 'decision', 1, tierName)).toBe('這 1 則訊息會複製成一筆決策，資料等級是「機密」，核心圈和內圈看得到，你自己也看得到。');
+  expect(whoReads(internal, 'work_item', 1, tier => tier === 'outer' ? '夥伴' : tierName(tier))).toContain('內圈和夥伴');
+});
+
+test('決策 is off outside 公開 channels, with the reason; a DM has no choice and says the other person decides', () => {
+  expect(decisionRefusal(open, 'outer', tierName)).toBeUndefined();
+  for (const level of ['internal', 'confidential', 'secret'] as const) {
+    expect(decisionRefusal({ kind: 'channel', level }, 'core', tierName)).toContain('只有資料等級為「公開」的頻道，訊息才能升級成決策。');
+  }
+  const radio = /<input type="radio"[^>]*value="decision"[^>]*>/;
+  expect(radio.exec(form(internal))?.[0]).toContain('disabled=""');
+  expect(form(internal)).toContain('這個頻道的資料等級是「內部」。只有資料等級為「公開」的頻道，訊息才能升級成決策。');
+  expect(radio.exec(form(open))?.[0]).not.toContain('disabled');
+  const asked = form(dm);
+  expect(asked).not.toMatch(radio);
+  expect(asked).toContain('Bob 同意後才會建立。');
+  expect(asked).toContain('7 天沒回應會自動作廢');
+  expect(asked).toContain('刪除原本的訊息，不會刪掉已經複製出去的內容。');
+  expect(asked).toContain('可能會讀到這段內容');
+  expect(asked).toContain('你填的標題和補充，這些人也看得到。');
+});
+
+test('決策 is off for 更外圈 in a 公開 channel too, with the reason and the workspace’s own tier name; 工作項 stays', () => {
+  const radio = (value: string) => new RegExp(`<input type="radio"[^>]*value="${value}"[^>]*>`).exec(form(open, { tier: 'guest' }))?.[0];
+  expect(radio('decision')).toContain('disabled=""');
+  expect(radio('work_item')).not.toContain('disabled');
+  expect(form(open, { tier: 'guest' })).toContain('你的身分是「更外圈」，不能建立決策，只能升級成工作項。');
+  expect(decisionRefusal(open, 'guest', tier => tier === 'guest' ? '訪客' : tierName(tier))).toContain('「訪客」');
+});
+
+test('決策 stays off until my tier is known, and says so; 工作項 stays', () => {
+  const html = form(open, { tier: undefined });
+  expect(/<input type="radio"[^>]*value="decision"[^>]*>/.exec(html)?.[0]).toContain('disabled=""');
+  expect(/<input type="radio"[^>]*value="work_item"[^>]*>/.exec(html)?.[0]).not.toContain('disabled');
+  expect(html).toContain('還在確認你的身分，暫時不能選決策。可以先升級成工作項。');
+  // The channel's level is known already: that reason will not go away, so it comes first.
+  expect(decisionRefusal(internal, undefined, tierName)).toContain('資料等級是「內部」');
+});
+
+test('while sending every button is locked; a refusal is shown in the form', () => {
+  const html = form(internal, { busy: true });
+  expect(html).toContain('送出中…');
+  expect(html.match(/<button[^>]*disabled=""/g)).toHaveLength(3);
+  expect(form(internal, { error: '選的訊息有已刪除的，請重新選取。' })).toContain('role="alert">選的訊息有已刪除的，請重新選取。');
+});
+
+test('the result links to what was made; a DM request says it waits', () => {
+  const result = (answer: Parameters<typeof PromoteResult>[0]['answer']) => renderToStaticMarkup(<PromoteResult answer={answer} onClose={nothing} />);
+  expect(result({ promotion: summary(), object_id: 'wi_1' })).toContain('已建立工作項「驗收清單」。<a href="#/work-items">查看工作項</a>');
+  expect(result({ promotion: summary({ target_kind: 'decision' }), object_id: 'dec_1' })).toContain('<a href="#/decision/dec_1">查看決策</a>');
+  const waiting = result({ promotion: summary({ status: 'pending', source_kind: 'dm' }) });
+  expect(waiting).toContain('等對方同意後才會建立工作項');
+  expect(waiting).not.toContain('<a ');
+});
+
+const answer = (status: number, body: unknown) => {
+  const fetched = vi.fn<typeof fetch>(() => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })));
+  vi.stubGlobal('fetch', fetched);
+  return fetched;
+};
+const input = { source_kind: 'channel' as const, channel_id: 'chn_1', message_ids: ['msg_1'], target_kind: 'work_item' as const, title: '驗收清單' };
+
+test('the client posts the contract shape, reads my lists and answers requests', async () => {
+  let fetched = answer(201, { promotion: summary(), object_id: 'wi_1' });
+  await expect(httpPromotions.promote(input)).resolves.toMatchObject({ object_id: 'wi_1' });
+  expect(fetched.mock.calls[0]?.[0]).toBe('/api/promotions');
+  expect(JSON.parse(fetched.mock.calls[0]?.[1]?.body as string)).toEqual(input);
+  fetched = answer(200, { items: [summary()] });
+  await expect(httpPromotions.list({ role: 'to_me', status: 'pending' })).resolves.toHaveLength(1);
+  expect(fetched.mock.calls[0]?.[0]).toBe('/api/promotions?role=to_me&limit=20&status=pending');
+  fetched = answer(200, { promotion: summary({ status: 'declined', result_object_id: null }) });
+  await httpPromotions.decide('prm_1', 'decline');
+  expect(fetched.mock.calls[0]?.[0]).toBe('/api/promotions/prm_1/decline');
+  expect(fetched.mock.calls[0]?.[1]?.method).toBe('POST');
+});
+
+test('409 and 400 show the server’s own reason; other failures and an unreadable body show ours', async () => {
+  const error = (code: string, message: string) => ({ error: { code, message, retryable: false } });
+  answer(409, error('CONFLICT', '只有資料等級為「公開」的頻道，訊息才能升級成決策。'));
+  await expect(httpPromotions.promote(input)).rejects.toMatchObject({ status: 409, code: 'CONFLICT', message: '只有資料等級為「公開」的頻道，訊息才能升級成決策。' });
+  answer(400, error('BAD_REQUEST', '選的訊息合計太長，請少選幾則。'));
+  await expect(httpPromotions.promote(input)).rejects.toMatchObject({ message: '選的訊息合計太長，請少選幾則。' });
+  answer(404, error('NOT_FOUND', '找不到這筆記錄。'));
+  await expect(httpPromotions.promote(input)).rejects.toMatchObject({ message: '找不到選的訊息，或你沒有權限。請重新選取。' });
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('<html>', { status: 409 }))));
+  await expect(httpPromotions.promote(input)).rejects.toMatchObject({ message: '目前狀態無法執行這項變更。請重新整理後再試。' });
+});
+
+test('the fake data follows the contract: three requests, a channel promotion, the level rule, a DM request', async () => {
+  const api = createMockChat({ id: 'usr_me', name: '我' });
+  const promotions = api.promotions;
+  const [dmRow] = await api.dms();
+  const channels = await api.channels();
+  const product = channels.find(item => item.name === '產品');
+  const casual = channels.find(item => item.name === '閒聊');
+  if (!promotions || !dmRow || !product || !casual) throw new Error('mock rows');
+  const toMe = promotionList.parse({ items: await promotions.list({ role: 'to_me' }) }).items;
+  const byMe = promotionList.parse({ items: await promotions.list({ role: 'by_me' }) }).items;
+  expect(toMe.map(item => item.status)).toEqual(['pending']);
+  expect(byMe.map(item => item.status)).toEqual(['pending', 'expired']);
+
+  const [line] = (await api.messages(product.id, { topic: 'S2 驗收' })).items;
+  if (!line) throw new Error('mock message');
+  const fromProduct = { source_kind: 'channel' as const, channel_id: product.id, message_ids: [line.id], title: '驗收' };
+  expect(promotionMade.parse(await promotions.promote({ ...fromProduct, target_kind: 'work_item' })).promotion.status).toBe('accepted');
+  await expect(promotions.promote({ ...fromProduct, target_kind: 'decision' })).rejects.toMatchObject({ status: 409 });
+  await api.joinChannel(casual.id, 'usr_me');
+  const said = await api.sendMessage(casual.id, '午餐', '週五吃麵。');
+  const made = promotionMade.parse(await promotions.promote({ source_kind: 'channel', channel_id: casual.id, message_ids: [said.id], target_kind: 'decision', title: '週五' }));
+  expect(made.object_id).toMatch(/^dec_/);
+
+  const asked = (await api.dmMessages(dmRow.id, {})).items.at(-1);
+  if (!asked) throw new Error('mock DM message');
+  const request = promotionResult.parse(await promotions.promote({ source_kind: 'dm', dm_id: dmRow.id, message_ids: [asked.id], target_kind: 'work_item', title: '回覆' }));
+  expect(request.promotion).toMatchObject({ status: 'pending', result_object_id: null });
+  // Only the asked person accepts; the asker may withdraw, once.
+  await expect(promotions.decide(request.promotion.id, 'accept')).rejects.toMatchObject({ status: 404 });
+  await expect(promotions.decide(request.promotion.id, 'withdraw')).resolves.toMatchObject({ promotion: { status: 'withdrawn' } });
+  await expect(promotions.decide(request.promotion.id, 'withdraw')).rejects.toMatchObject({ status: 409 });
+});
+
+test('送出 stays off once 決策 was picked and then refused (the level or my tier changed); 工作項 still sends', () => {
+  const base = { count: 2, title: '週會結論', busy: false, refusal: undefined };
+  expect(promoteReady({ ...base, target: 'decision' })).toBe(true);
+  const refusal = '這個頻道的資料等級是「內部」。只有資料等級為「公開」的頻道，訊息才能升級成決策。';
+  expect(promoteReady({ ...base, target: 'decision', refusal })).toBe(false);
+  expect(promoteReady({ ...base, target: 'work_item', refusal })).toBe(true);
+  expect(promoteReady({ ...base, target: 'work_item', title: '  ' })).toBe(false);
+  expect(promoteReady({ ...base, target: 'work_item', count: 0 })).toBe(false);
+  expect(promoteReady({ ...base, target: 'work_item', busy: true })).toBe(false);
+});

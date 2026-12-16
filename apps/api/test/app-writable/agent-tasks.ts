@@ -1,0 +1,202 @@
+import type { AppWritable } from '../app-writable-check.ts';
+
+// task_update (FOR UPDATE, USING and WITH CHECK): tenant_id = br_tenant() AND origin_user_id = br_user(). Only the
+// asker's session changes a task (the orchestrator and the Bridge result path run as the asker), the row stays in its
+// company, and origin_user_id, agent_id, runtime, handoff_id, status_message_id and the five takeover columns (106:
+// result_message_id, taken_over_by, taken_over_task_id, taken_over_from_task_id, taken_over_from_user_id) have no
+// UPDATE grant.
+const asker = 'policy task_update (USING and WITH CHECK tenant_id = br_tenant() AND origin_user_id = br_user()): only ' +
+  'the asker\'s session changes a task and it stays in its company; origin_user_id, agent_id, runtime, handoff_id, ' +
+  'status_message_id and the takeover columns (result_message_id, taken_over_by, taken_over_task_id, ' +
+  'taken_over_from_task_id, taken_over_from_user_id) have no UPDATE grant';
+const takeoverJudges = (what: string) => `br_takeover_begin ${what}; only the asker can set it, on her own task, so ` +
+  'at most she lets a colleague in the channel take over her own task';
+const takeoverStops = 'br_takeover_begin sets this column on the task taken over and its open sub-tasks; it writes the ' +
+  'value, it does not trust the old one';
+const takeoverLink = (what: string) => `br_takeover_link requires ${what} on the old task, the mark br_takeover_begin ` +
+  'leaves in the same transaction; the old task is someone else\'s, which the caller cannot write (task_update), and ' +
+  'the asker setting it on her own task only lets a colleague link to it';
+// What the stop functions do: they read status to pick the open tasks, then write the stopped state.
+const stopWrites = (fn: string) => `${fn} sets this column on the open tasks it stops (emergency stop); it writes the ` +
+  'value, it does not trust the old one';
+// The attachment retention clock: coalesce(finished_at, least(updated_at, created_at + retention)).
+const retention = (fn: string) => `${fn} times attachment retention from coalesce(finished_at, least(updated_at, ` +
+  'created_at + retention)); only the asker can change it, for the attachments linked to this task (the API links ' +
+  'only the caller\'s own: src/dm.ts:232 under attachment_own, but the database lets a person point their own ' +
+  'attachment at another task). Open point for ' +
+  'security: a finished_at in the future keeps the asker\'s own files past retention, like attachments.task_id';
+
+export default [
+  {
+    table: 'agent_tasks', columns: ['claimed_by_bridge'],
+    readBy: {
+      br_sweep_bridge_tasks: 'puts a Bridge task back in the queue when its claiming Bridge is offline or it runs with ' +
+        'no Bridge; it then clears claimed_by_bridge. Only the asker can set it, on their own task, and trigger ' +
+        'agent_tasks_first_claim keeps first_claimed_at once set, so the task still counts as sent',
+      br_use_computer_use_grant: 'finds the bridge the caller\'s own task runs on; the grant must name the same one',
+    },
+    why: asker,
+  },
+  {
+    table: 'agent_tasks', columns: ['data_level'],
+    readBy: {
+      br_approval_data_level: 'returns the task\'s data level to the person who asked for the approval; trigger ' +
+        'agent_tasks_levels_only_rise refuses any lowering, so a change only makes the approval stricter',
+      br_notify: 'reads agent_tasks only for origin_user_id (br_notify_party); the data_level it names is ' +
+        'dispatch_cards.data_level and work_items.data_level (br_dispatch_party_of through br_dispatch_tier_reads), not this column',
+    },
+    why: asker + '; trigger agent_tasks_levels_only_rise: the data level never goes down',
+  },
+  {
+    table: 'agent_tasks', columns: ['error_kind'],
+    readBy: {
+      br_stop_mine: stopWrites('br_stop_mine'), br_stop_tenant: stopWrites('br_stop_tenant'),
+      br_takeover_begin: takeoverJudges('takes a cancelled task only with error_kind = \'timeout\' and an expired ' +
+        'approval card; it then writes error_kind = \'other\''),
+      br_takeover_link: takeoverLink('error_kind = \'other\''),
+    },
+    why: asker,
+  },
+  {
+    table: 'agent_tasks', columns: ['error_message'],
+    readBy: {
+      br_stop_mine: stopWrites('br_stop_mine'), br_stop_tenant: stopWrites('br_stop_tenant'),
+      br_takeover_begin: takeoverStops, br_takeover_link: takeoverLink('error_message = \'已由同事接手。\''),
+    },
+    why: asker,
+  },
+  {
+    table: 'agent_tasks', columns: ['finished_at'],
+    readBy: {
+      br_attachment_sweep_tenants: retention('br_attachment_sweep_tenants'),
+      br_purge_attachments: retention('br_purge_attachments'),
+      br_stop_mine: stopWrites('br_stop_mine'),
+      br_stop_tenant: stopWrites('br_stop_tenant'),
+      br_takeover_begin: takeoverStops,
+    },
+    why: asker,
+  },
+  {
+    table: 'agent_tasks', columns: ['lease_until'],
+    readBy: {
+      br_stop_mine: stopWrites('br_stop_mine'),
+      br_stop_tenant: stopWrites('br_stop_tenant'),
+      br_sweep_bridge_tasks: 'clears lease_until when it puts a stale Bridge task back in the queue; writes, does not ' +
+        'read it',
+      br_takeover_begin: takeoverStops,
+    },
+    why: asker,
+  },
+  {
+    table: 'agent_tasks', columns: ['local_touched'],
+    readBy: {
+      br_takeover_begin: takeoverJudges('refuses a task that already touched the asker\'s own computer (local_touched)'),
+    },
+    why: asker,
+  },
+  {
+    table: 'agent_tasks', columns: ['message_id'],
+    readBy: {
+      br_lock_message_tasks: 'only names the handoff\'s entry message_id (h.body->entry->>message_id), not this column; ' +
+        'tasks are joined by handoff_id, which has no UPDATE grant',
+      br_remove_message: 'only names message_removals, message_edits, message_mentions and agent_summary_details ' +
+        'message_id and the handoff\'s entry message_id; tasks are joined by handoff_id (no UPDATE grant)',
+      br_set_task_status_message: 'message_id is only the name of a column it returns; it joins the task by ' +
+        'status_message_id, which has no UPDATE grant',
+      br_set_task_status_message_id: 'only names agent_summary_details.message_id; it sets status_message_id itself ' +
+        'after checking the message (author, kind, channel, text)',
+      br_takeover_begin: 'only names p_message_id and the handoff\'s entry message_id; it finds the task by ' +
+        'status_message_id or result_message_id, which have no UPDATE grant',
+      br_takeover_link: 'only compares the two handoffs\' entry message_id (hn.body, ho.body); never this column',
+    },
+    why: asker + '; the Agent DM reply message (033), read by API code only',
+  },
+  {
+    table: 'agent_tasks', columns: ['retry_at'],
+    readBy: {
+      br_stop_mine: stopWrites('br_stop_mine'), br_stop_tenant: stopWrites('br_stop_tenant'),
+      br_takeover_begin: takeoverStops,
+    },
+    why: asker,
+  },
+  {
+    table: 'agent_tasks', columns: ['status'],
+    readBy: {
+      br_notify: 'through plain helper br_notify_party it reads agent_tasks only for origin_user_id (a task and ' +
+        'a card\'s task: the asker); the status it names is dispatch_cards.status (through br_dispatch_party_of), not this column',
+      br_task_wait_enter: 'counts an entry only for the asker (t.origin_user_id = br_user()) while the task is in ' +
+        'that wait (t.status = p_status); an asker setting their own task\'s status only raises their own count, which ' +
+        'at most sends them the fixed stuck-twice sentence about their own task once',
+      br_bridge_sweep_tenants: 'lists companies with an open Bridge task for the sweep; an asker setting their own task ' +
+        'open only makes the sweep visit their own company',
+      br_refresh_agent_status: 'shows the agent busy or waiting while it has open tasks; an asker can change only ' +
+        'their own tasks, so at most the shown status of an agent is wrong until the next refresh (display only)',
+      br_remove_message: 'reports each task the removed message started with its status; the API only skips the ' +
+        'asker\'s notice for finished ones (message-removal.ts finishedStates), so a changed status only affects the ' +
+        'asker\'s own notice',
+      br_set_task_result_message_id: 'records a result summary only for the caller\'s own ended task; an asker ' +
+        'marking her own task ended only lets her point it at her own summary in its channel',
+      br_set_task_status_message: 'only names "status" in its own error text (unknown status word); it takes the ' +
+        'status word as a parameter and does not read this column',
+      br_make_computer_use_grant: 'only names status of approvals (p.status = approved); never reads ' +
+        'agent_tasks.status',
+      br_stop_approvals: 'stops pending approvals of finished tasks the caller asked or owns the agent of (or all, for ' +
+        'a core member); an asker finishing their own task only stops their own approvals',
+      br_stop_decision_cards: 'stops pending decision cards of finished tasks; the asker can only finish their own',
+      br_stop_level_raises: 'expires pending level raises of finished tasks; the asker can only finish their own',
+      br_stop_mine: 'picks the caller\'s open tasks (or their agents\' tasks) to stop, then writes stopped; an asker ' +
+        'who already finished their own task has nothing to stop',
+      br_stop_takeovers: 'cancels waiting takeover cards of finished tasks; the asker can only finish their own',
+      br_stop_tenant: 'picks every open task of the company for a core member\'s emergency stop, then writes stopped; ' +
+        'a task its asker marked finished is not open any more',
+      br_sweep_bridge_tasks: 'picks stale Bridge tasks (running, awaiting_approval, awaiting_decision, queued) and puts ' +
+        'them back in the queue; only the asker\'s own tasks move',
+      br_takeover_begin: takeoverJudges('decides the case from status (failed, waiting_bridge, open, ' +
+        'awaiting_approval, cancelled) and stops the open sub-tasks; it then writes cancelled'),
+      br_takeover_link: takeoverLink('status = \'cancelled\''),
+    },
+    why: asker + '. Open point for security: the database has no status-transition guard, so the asker ' +
+      'may set any status of their own task; the transitions are checked in API code only',
+  },
+  {
+    table: 'agent_tasks', columns: ['updated_at'],
+    readBy: {
+      br_attachment_sweep_tenants: retention('br_attachment_sweep_tenants'),
+      br_purge_attachments: retention('br_purge_attachments'),
+      br_remove_message: 'only names topic_read_positions.updated_at (moving read positions to the renamed topic), ' +
+        'not this column',
+      br_stop_mine: stopWrites('br_stop_mine'),
+      br_stop_tenant: stopWrites('br_stop_tenant'),
+      br_sweep_bridge_tasks: 'sets updated_at when it puts a stale Bridge task back in the queue; writes, does not ' +
+        'read it',
+      br_takeover_begin: takeoverStops,
+      br_takeover_link: takeoverLink('updated_at = now() (the transaction\'s time)'),
+      br_takeover_notice: 'requires updated_at = now() and taken_over_by = br_user(): only the colleague who took the ' +
+        'task over in this same transaction may write the asker\'s one notice line; the asker can move updated_at but ' +
+        'cannot set taken_over_by (no UPDATE grant), so the check cannot be met for someone else\'s task',
+    },
+    why: asker,
+  },
+  {
+    table: 'agent_tasks', columns: ['claimed_local'],
+    readBy: {
+      br_make_computer_use_grant: 'through plain helper br_task_conversation: a grant is made only for the ' +
+        'caller\'s own task claimed as local (t.origin_user_id = br_user() AND t.claimed_local). An asker setting it on ' +
+        'their own task gains nothing more: the card must still be theirs, approved by them with a desktop proof, and ' +
+        'the Bridge their own, paired with a desktop key, switch on and key matching',
+      br_use_computer_use_grant: 'through br_task_conversation, the same rule at each step; the grant also ' +
+        'names the Bridge, so a step of a task on another Mac never matches it',
+      br_takeover_begin: takeoverJudges('refuses a task the asker claimed to run on her own computer (claimed_local)'),
+    },
+    why: asker + '; set when a local Bridge claims the task (orchestration.ts claim)',
+  },
+  {
+    table: 'agent_tasks', columns: ['account', 'action_ceiling', 'computer_use_seen', 'drive_touched', 'engine', 'kb_level',
+      'kb_refs', 'model_used', 'progress', 'restart_hold', 'restart_hold_at', 'result', 'run_record_id',
+      'memory_saves', 'skill_id', 'stream_seq', 'summary', 'summary_level', 'tool_calls'], readBy: {},
+    why: asker + '; no definer mentions these columns (cross-check above); trigger agent_tasks_levels_only_rise keeps ' +
+      'summary_level from going down. Open point for security: action_ceiling is CHECKed to A0–A3 only, and ' +
+      'the API raises it only after an approved level raise (dm.ts:451). memory_saves (089) only counts the asker\'s own ' +
+      'task\'s saves (MM-6, CHECK 0–5); lowering it lets the asker\'s own Agent save more notes for the asker only',
+  },
+] satisfies AppWritable[];

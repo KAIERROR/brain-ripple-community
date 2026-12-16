@@ -1,0 +1,1520 @@
+import { createHash, randomUUID } from 'node:crypto';
+
+import { sql } from 'kysely';
+
+import type { KbChange, KbRevisionSummary, KbSource } from '@brain-ripple/contracts/kb';
+import { isAiExcluded, kbMaxFileBytes, kbSourceRecord, kbUtf8Bytes } from '@brain-ripple/contracts/kb';
+import { dataLevelRank, type DataLevel } from '@brain-ripple/contracts/policy';
+import { cutText } from '@brain-ripple/contracts/text';
+import { ApiError } from './http.ts';
+import { markdownLinkSpans, markdownLinkTargets, wikiLinkSpans, wikiLinks } from './kb-parse.ts';
+import type { KbSpace as PortKbSpace } from './authz.ts';
+import type { AuthzSync } from './authz-sync.ts';
+import type { DbSession, DbTransaction, openDb } from './db.ts';
+import { withSession } from './db.ts';
+import { excludePatterns, withoutExcludedDocs } from './ai-exclude.ts';
+
+/** Space settings row (kb_spaces): kind, binding and the optional classification floor. */
+export interface KbSpaceSetting {
+  kind: 'tenant' | 'channel' | 'personal' | 'unit';
+  channel_id: string | null;
+  owner_id: string | null;
+  unit_id?: string | null;
+  classification: DataLevel | null;
+  max_level?: DataLevel | null;
+}
+
+class CeilingBelowDocs extends Error {}
+class ExcludedOriginal extends Error {}
+
+type Db = ReturnType<typeof openDb>;
+type Log = (message: string) => void;
+
+const maxData = (a: DataLevel, b: DataLevel): DataLevel => dataLevelRank[a] >= dataLevelRank[b] ? a : b;
+const levelNames: Readonly<Record<string, DataLevel>> = {
+  public: 'public', internal: 'internal', confidential: 'confidential', secret: 'secret',
+  公開: 'public', 內部: 'internal', 機密: 'confidential', 極機密: 'secret',
+};
+
+const id = (prefix: string) => prefix + randomUUID().replaceAll('-', '');
+const spaceId = () => 'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24);
+const folderId = () => 'kbf_' + randomUUID().replaceAll('-', '').slice(0, 24);
+const folderPrefixes = (path: string) => {
+  const parts = path.split('/').slice(0, -1);
+  return parts.map((_, index) => parts.slice(0, index + 1).join('/'));
+};
+
+// ---- Transactions ---------------------------------------------------------------------------
+// Session-scoped kb work: switches to the knowledge role, keeps the signed-in user for RLS.
+export function withKb<T>(db: Db, session: DbSession, operation: (tx: DbTransaction) => Promise<T>) {
+  return db.transaction().execute(async (tx) => {
+    await sql`select set_config('app.tenant_id', ${session.tenantId}, true), set_config('app.user_id', ${session.userId}, true)`.execute(tx);
+    await sql`set local role brain_ripple_knowledge`.execute(tx);
+    return operation(tx);
+  });
+}
+
+// Sync writer: no user, app.kb_sync = 'on'. The kb_write RLS policies allow exactly this shape.
+export function withKbSync<T>(db: Db, tenantId: string, operation: (tx: DbTransaction) => Promise<T>) {
+  return db.transaction().execute(async (tx) => {
+    await sql`select set_config('app.tenant_id', ${tenantId}, true), set_config('app.kb_sync', 'on', true)`.execute(tx);
+    await sql`set local role brain_ripple_knowledge`.execute(tx);
+    return operation(tx);
+  });
+}
+
+// ---- Markdown parsing (pure; unit tested) ----------------------------------------------------
+export interface KbHeading { depth: number; text: string; anchor: string }
+export interface KbLink { raw: string; target: string; anchor: string | null }
+export interface ParsedDoc {
+  title: string;
+  body: string;
+  declared: DataLevel;
+  archived: boolean;
+  share: string[];
+  headings: KbHeading[];
+  links: KbLink[];
+}
+
+/** Very small YAML subset: `key: value`, `- item` lists and inline `[a, b]`. Enough for vault frontmatter. */
+export function parseFrontmatter(raw: string): Record<string, string | string[]> {
+  const lines = raw.split(/\r?\n/);
+  if (lines[0]?.trim() !== '---') return {};
+  const fields: Record<string, string | string[]> = {};
+  let list: string[] | null = null;
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.trim() === '---' || line.trim() === '...') break;
+    const item = /^-\s?(.*)$/.exec(line.trim());
+    if (item && list) {
+      list.push(item[1].trim().replace(/^['"]|['"]$/g, ''));
+      continue;
+    }
+    const keyPart = /^[A-Za-z_][\w-]*:/.exec(line);
+    if (!keyPart) continue;
+    const key = keyPart[0].slice(0, -1);
+    const rest = line.slice(keyPart[0].length).trimStart();
+    if (/[\r\n\u2028\u2029]/.test(rest)) continue;
+    list = null;
+    if (rest === '') {
+      list = [];
+      fields[key] = list;
+    } else if (rest.startsWith('[') && rest.endsWith(']')) {
+      fields[key] = rest.slice(1, -1).split(',').map((value) => value.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
+    } else {
+      fields[key] = rest.trim().replace(/^['"]|['"]$/g, '');
+    }
+  }
+  return fields;
+}
+
+// GitHub-style heading anchors: lower-case, drop punctuation, spaces become hyphens. CJK letters survive.
+export function anchorOf(text: string): string {
+  return text.trim().toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
+}
+
+/** Vault-relative file name without directories or .md, lower-cased: the link re-resolution key. */
+export const fileKey = (path: string) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '').toLowerCase();
+export const linkRows = (links: KbLink[]) => links.map((link, ord) => ({ ord, raw: link.raw, target: link.target,
+  target_key: fileKey(link.target), anchor: link.anchor }));
+
+export function parseHeading(line: string): { depth: number; text: string } | null {
+  const marks = /^#{1,6}\s/.exec(line);
+  if (!marks) return null;
+  const depth = marks[0].length - 1;
+  const text = line.slice(depth).trim();
+  if (!text || /[\n\r\u2028\u2029]/.test(text)) return null;
+  // Drop a closing run of #, then the spaces before it; the text keeps at least its first character.
+  let end = text.length;
+  while (end > 1 && text[end - 1] === '#') end -= 1;
+  while (end > 1 && /\s/.test(text[end - 1] ?? '')) end -= 1;
+  return { depth, text: text.slice(0, end) };
+}
+
+function decodeOrKeep(text: string) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+export function parseDoc(path: string, raw: string): ParsedDoc {
+  const fields = parseFrontmatter(raw);
+  const lines = raw.split(/\r?\n/);
+  let body = raw;
+  if (lines[0]?.trim() === '---') {
+    const close = lines.findIndex((line, index) => index > 0 && line.trim() === '---');
+    body = close > 0 ? lines.slice(close + 1).join('\n') : '';
+  }
+  body = body.replace(/^\r?\n/, '');
+  const declared = levelNames[String(fields.classification).trim()] ?? 'confidential';
+  const share = (Array.isArray(fields.share) ? fields.share : fields.share ? [fields.share] : [])
+    .map((entry) => entry.trim()).filter(Boolean);
+  const headings: KbHeading[] = [];
+  const links: KbLink[] = [];
+  let title = typeof fields.title === 'string' && fields.title.trim() ? fields.title.trim() : '';
+  for (const line of body.split(/\r?\n/)) {
+    const heading = parseHeading(line);
+    if (heading) {
+      headings.push({ ...heading, anchor: anchorOf(heading.text) });
+      if (!title && heading.depth === 1) title = heading.text;
+    }
+  }
+  for (const match of wikiLinks(body)) {
+    links.push({ raw: match.target.trim() + (match.anchor ? '#' + match.anchor.trim() : ''), target: match.target.trim(), anchor: match.anchor?.trim() ?? null });
+  }
+  for (const target of markdownLinkTargets(body)) {
+    if (/^([a-z]+:|#|\/\/)/i.test(target)) continue;
+    const [pathPart, anchorPart] = target.split('#');
+    links.push({ raw: target, target: decodeOrKeep(pathPart), anchor: anchorPart ? decodeOrKeep(anchorPart) : null });
+  }
+  return {
+    title: title || fileKey(path), body, declared, archived: String(fields.archived).trim() === 'true',
+    share, headings, links,
+  };
+}
+
+/** A Markdown link target's file name, escaped where a link target would end or change meaning. */
+const markdownName = (name: string) => name.replace(/[%\s()<>#]/g, (char) => encodeURIComponent(char));
+
+export function rewriteLinksTo(body: string, oldPath: string, newPath: string, maxBytes: number):
+  { body: string; count: number } | { body: null; count: 0 } {
+  const oldKey = fileKey(oldPath);
+  const newName = newPath.slice(newPath.lastIndexOf('/') + 1);
+  const newMarkdownName = markdownName(newName);
+  const edits: { start: number; end: number; text: string }[] = [];
+  for (const link of wikiLinkSpans(body)) {
+    const written = body.slice(link.start, link.end);
+    const target = written.trim();
+    if (fileKey(target) !== oldKey) continue;
+    const withMd = /\.md$/i.test(target);
+    const next = (target.includes('/') ? newPath : newName).replace(/\.md$/i, '') + (withMd ? '.md' : '');
+    const lead = written.length - written.trimStart().length;
+    edits.push({ start: link.start + lead, end: link.start + lead + target.length, text: next });
+  }
+  for (const link of markdownLinkSpans(body)) {
+    if (/^([a-z]+:|#|\/\/)/i.test(link.target)) continue;
+    const pathPart = link.target.split('#')[0];
+    if (fileKey(decodeOrKeep(pathPart)) !== oldKey) continue;
+    const nameStart = link.start + pathPart.lastIndexOf('/') + 1;
+    edits.push({ start: nameStart, end: link.start + pathPart.length, text: newMarkdownName });
+  }
+  edits.sort((a, b) => a.start - b.start);
+  // Front to back. Where a wiki link and a Markdown link overlap in the text, the one that starts first is rewritten.
+  const changes: typeof edits = [];
+  let from = 0;
+  for (const edit of edits) {
+    if (edit.start < from || body.slice(edit.start, edit.end) === edit.text) continue;
+    changes.push(edit);
+    from = edit.end;
+  }
+  if (changes.length === 0) return { body, count: 0 };
+  // Every edit writes one of a few names: each is measured once.
+  const sizes = new Map<string, number>();
+  let bytes = kbUtf8Bytes(body);
+  for (const { start, end, text } of changes) {
+    let size = sizes.get(text);
+    if (size === undefined) sizes.set(text, size = kbUtf8Bytes(text));
+    bytes += size - kbUtf8Bytes(body.slice(start, end));
+  }
+  if (bytes > maxBytes) return { body: null, count: 0 };
+  const pieces: string[] = [];
+  from = 0;
+  for (const { start, end, text } of changes) {
+    pieces.push(body.slice(from, start), text);
+    from = end;
+  }
+  pieces.push(body.slice(from));
+  return { body: pieces.join(''), count: changes.length };
+}
+
+const unlinkable = /[[\]|#]/;
+
+// ---- Rows -------------------------------------------------------------------------------------
+export interface KbRow {
+  id: string; source_id: string; path: string; title: string; body: string; data_level: DataLevel;
+  archived: boolean; headings: KbHeading[]; commit: string; updated_at: Date; space_id: string; space_folder: string;
+  awaiting_setup?: boolean;
+}
+
+function docSummary(row: KbRow) {
+  return {
+    id: row.id, source_id: row.source_id, space: row.space_folder, path: row.path, title: row.title,
+    data_level: row.data_level, archived: row.archived, commit: row.commit, updated_at: row.updated_at.toISOString(),
+    ...(row.awaiting_setup !== undefined && { awaiting_setup: row.awaiting_setup }),
+  };
+}
+
+function webUrl(repo: string, branch: string) {
+  return `https://github.com/${repo}/blob/${branch}`;
+}
+const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+
+const docColumns = (alias: string) => sql`${sql.raw(alias)}.id, ${sql.raw(alias)}.source_id, ${sql.raw(alias)}.path,
+  ${sql.raw(alias)}.title, ${sql.raw(alias)}.body, ${sql.raw(alias)}.data_level, ${sql.raw(alias)}.archived,
+  ${sql.raw(alias)}.headings, ${sql.raw(alias)}.commit, ${sql.raw(alias)}.updated_at, ${sql.raw(alias)}.space_id`;
+
+interface RevisionRow {
+  rev: number; origin: KbRevisionSummary['origin']; title: string; author_id: string | null;
+  author_name: string | null; authored_at: Date; commit: string | null;
+}
+const revisionColumns = sql`rev, origin, title, author_id, author_name, authored_at, commit`;
+function revisionSummary(row: RevisionRow) {
+  return { rev: row.rev, origin: row.origin, title: row.title, author_id: row.author_id, author_name: row.author_name,
+    authored_at: row.authored_at.toISOString(), commit: row.commit };
+}
+
+// ---- Service -----------------------------------------------------------------------------------
+export const kbRetryMinutes = { network: 5, other: 15 } as const;
+
+export interface KbShareResult {
+  copy_id: string; rev: number; created: boolean; changed: boolean; space_id: string; data_level: DataLevel;
+}
+export interface KbUnresolvedShares { doc_id: string; path: string; names: string[]; owner_id: string | null; new: boolean }
+
+export class KbService {
+  readonly db: Db;
+  readonly sync: AuthzSync;
+  private readonly log: Log;
+  private timer: NodeJS.Timeout | undefined;
+  onUnresolvedShares: ((tenantId: string, items: readonly KbUnresolvedShares[]) => Promise<void>) | undefined;
+  onSynced: ((tenantId: string, sourceId: string) => Promise<void>) | undefined;
+  levelSuggester: ((session: DbSession, input: { title: string; text: string }) => Promise<DataLevel | null>) | undefined;
+
+  constructor(db: Db, sync: AuthzSync, log: Log = (message) => { console.warn(message); }) {
+    this.db = db;
+    this.sync = sync;
+    this.log = log;
+  }
+
+  /** Document ids OpenFGA (fail closed) allows; row reads re-check the identical RLS rule. */
+  private async readableIds(session: DbSession): Promise<Set<string>> {
+    const allowed = await this.sync.authz.listReadableKbDocs(session.tenantId, session.userId);
+    if (allowed.length === 0) return new Set();
+    const patterns = await withSession(this.db, session, (tx) => excludePatterns(tx, session.tenantId));
+    const ids = new Set(await withKb(this.db, session, async (tx) => {
+      const kept = await withoutExcludedDocs(tx, session.tenantId, allowed, patterns);
+      if (kept.length === 0) return [];
+      return (await sql<{ id: string }>`select id from kb_docs where tenant_id = ${session.tenantId}
+        and id = any(${kept}::text[]) and trashed_at is null`.execute(tx)).rows.map((row) => row.id);
+    }));
+    return ids;
+  }
+
+  private async patterns(session: DbSession) {
+    return withSession(this.db, session, (tx) => excludePatterns(tx, session.tenantId));
+  }
+
+  async listSources(session: DbSession): Promise<KbSource[]> {
+    const rows = (await withKb(this.db, session, (tx) => sql<{
+      id: string; name: string; repo: string; branch: string; sync_user_id: string; status: string; interval_minutes: number;
+      head_commit: string | null; last_synced_at: Date | null; last_error: string | null; created_at: Date;
+      canonical: string; imported_at: Date | null; imported_commit: string | null; import_error: string | null;
+    }>`select s.id, s.name, s.repo, s.branch, s.sync_user_id, s.interval_minutes, s.canonical, s.imported_at, s.imported_commit, case when r.status = 'running' then 'syncing' when r.status = 'succeeded' then 'idle' else coalesce(r.status, 'idle') end as status,
+        s.head_commit, s.last_synced_at, r.error_kind as last_error, s.created_at,
+        case when s.canonical = 'github' and i.status = 'failed' then i.error_kind end as import_error
+      from kb_sources s
+      left join lateral (select status, error_kind from kb_sync_runs
+        where tenant_id = s.tenant_id and source_id = s.id order by created_at desc, id desc limit 1) r
+        on true
+      -- the latest import, so its reason outlives the next ordinary sync.
+      left join lateral (select status, error_kind from kb_sync_runs
+        where tenant_id = s.tenant_id and source_id = s.id and trigger = 'import' order by created_at desc, id desc limit 1) i
+        on true
+      where s.tenant_id = ${session.tenantId} order by s.created_at, s.id`.execute(tx))).rows;
+    const patterns = await this.patterns(session);
+    const { waiting, unresolved } = await withKb(this.db, session, async (tx) => ({
+      waiting: (await sql<{ source_id: string; folder: string }>`select source_id, folder from kb_spaces
+        where tenant_id = ${session.tenantId} and awaiting_setup order by source_id, folder`.execute(tx)).rows,
+      unresolved: (await sql<{ source_id: string; id: string; path: string; unresolved_share: string[] }>`
+        select source_id, id, path, unresolved_share from kb_docs where tenant_id = ${session.tenantId}
+          and cardinality(unresolved_share) > 0 order by source_id, path`.execute(tx)).rows,
+    }));
+    return rows.map((row) => kbSourceRecord.parse({
+      id: row.id, name: row.name, repo: row.repo, branch: row.branch, sync_user_id: row.sync_user_id,
+      interval_minutes: row.interval_minutes, status: row.status, head_commit: row.head_commit,
+      last_synced_at: row.last_synced_at?.toISOString() ?? null, last_error: row.last_error,
+      web_url: webUrl(row.repo, row.branch), created_at: row.created_at.toISOString(),
+      canonical: row.canonical, imported_at: row.imported_at?.toISOString() ?? null, imported_commit: row.imported_commit,
+      import_error: row.import_error,
+      awaiting_setup_folders: waiting.filter((space) => space.source_id === row.id).map((space) => space.folder).slice(0, 200),
+      unresolved_shares: unresolved.filter((doc) => doc.source_id === row.id && !isAiExcluded(doc.path, patterns)).slice(0, 200)
+        .map((doc) => ({ doc_id: doc.id, path: doc.path, names: doc.unresolved_share })),
+    }));
+  }
+
+  async createSource(session: DbSession, input: { name: string; repo: string; branch: string;
+    sync_user_id: string; interval_minutes?: number }): Promise<KbSource> {
+    const sourceId = id('kbs_');
+    const interval = input.interval_minutes ?? 60;
+    const createdAt = new Date().toISOString();
+    await withKbSync(this.db, session.tenantId, async (tx) => {
+      if (input.sync_user_id !== session.userId) throw new ApiError('FORBIDDEN');
+      const core = (await sql<{ ok: boolean }>`select br_kb_is_core(${input.sync_user_id}) as ok`
+        .execute(tx)).rows[0].ok;
+      if (!core) throw new ApiError('FORBIDDEN');
+      await sql`insert into kb_sources
+      (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
+      values (${sourceId}, ${session.tenantId}, ${input.name}, ${input.repo}, ${input.branch},
+        ${input.sync_user_id}, ${interval}, ${session.userId})`.execute(tx);
+    });
+    return kbSourceRecord.parse({
+      id: sourceId, name: input.name, repo: input.repo, branch: input.branch, sync_user_id: input.sync_user_id,
+      interval_minutes: interval, status: 'idle', head_commit: null, last_synced_at: null, last_error: null,
+      web_url: webUrl(input.repo, input.branch), created_at: createdAt,
+    });
+  }
+
+  async updateSource(session: DbSession, sourceId: string,
+    patch: { name?: string; repo?: string; branch?: string; sync_user_id?: string; interval_minutes?: number }) {
+    const updated = await withKbSync(this.db, session.tenantId, async (tx) => {
+      const row = (await sql<{ id: string; sync_user_id: string; canonical: string }>`select id, sync_user_id, canonical
+        from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId}`.execute(tx)).rows.at(0);
+      if (!row) return null;
+      if (row.canonical === 'postgres' && (patch.repo !== undefined || patch.branch !== undefined
+        || patch.sync_user_id !== undefined || patch.interval_minutes !== undefined)) throw new ApiError('CONFLICT');
+      const changesWhat = patch.repo !== undefined || patch.branch !== undefined || patch.sync_user_id !== undefined;
+      const syncUser = patch.sync_user_id ?? row.sync_user_id;
+      if (changesWhat && syncUser !== session.userId) throw new ApiError('FORBIDDEN');
+      if (patch.sync_user_id !== undefined && !(await sql<{ ok: boolean }>`select br_kb_is_core(${syncUser}) as ok`
+        .execute(tx)).rows[0].ok) throw new ApiError('FORBIDDEN');
+      await sql`update kb_sources set
+        name = ${patch.name ?? sql`name`}, repo = ${patch.repo ?? sql`repo`}, branch = ${patch.branch ?? sql`branch`},
+        sync_user_id = ${patch.sync_user_id ?? sql`sync_user_id`},
+        interval_minutes = ${patch.interval_minutes ?? sql`interval_minutes`}, updated_at = now()
+        where tenant_id = ${session.tenantId} and id = ${sourceId}`.execute(tx);
+      return row.id;
+    });
+    return updated;
+  }
+
+  async hasSource(session: DbSession, sourceId: string) {
+    return (await withKb(this.db, session, async (tx) => (await sql`select 1 from kb_sources
+      where tenant_id = ${session.tenantId} and id = ${sourceId}`.execute(tx)).rows.length)) > 0;
+  }
+
+  async runs(session: DbSession, sourceId: string) {
+    const rows = (await withKb(this.db, session, async (tx) => await sql<{
+      id: string; source_id: string; trigger: string; status: string; base_commit: string | null;
+      head_commit: string | null; upserted: number; deleted: number; renamed: number; error_kind: string | null;
+      created_at: Date; finished_at: Date | null; unresolved_share_list: { doc_id?: string; path: string; names: string[] }[];
+      new_folders: string[];
+    }>`select id, source_id, trigger, status, base_commit, head_commit, upserted, deleted, renamed, error_kind,
+        created_at, finished_at, unresolved_share_list, new_folders from kb_sync_runs where tenant_id = ${session.tenantId} and source_id = ${sourceId}
+      order by created_at desc, id desc limit 50`.execute(tx))).rows;
+    const listed = [...new Set(rows.flatMap((row) => row.unresolved_share_list.flatMap((item) => item.doc_id ?? [])))];
+    const readable = listed.length === 0 ? new Set<string>() : new Set((await withKb(this.db, session, async (tx) =>
+      await sql<{ id: string }>`select id from kb_docs where tenant_id = ${session.tenantId}
+        and id = any(${listed}::text[])`.execute(tx))).rows.map((row) => row.id));
+    const patterns = await this.patterns(session);
+    return rows.map((row) => ({
+      id: row.id, source_id: row.source_id, trigger: row.trigger as 'schedule' | 'manual' | 'import',
+      status: row.status as 'queued' | 'waiting_bridge' | 'running' | 'succeeded' | 'failed',
+      base_commit: row.base_commit, head_commit: row.head_commit, upserted: row.upserted,
+      deleted: row.deleted, renamed: row.renamed, error_kind: row.error_kind,
+      created_at: row.created_at.toISOString(), finished_at: row.finished_at?.toISOString() ?? null,
+      unresolved_shares: row.unresolved_share_list.filter((item) => item.doc_id !== undefined && readable.has(item.doc_id)
+        && !isAiExcluded(item.path, patterns))
+        .map((item) => ({ path: item.path, names: item.names })),
+      new_folders: row.new_folders,
+    }));
+  }
+
+  /** The tree of readable documents, grouped by source and space. Unreadable documents are left out entirely. */
+  async tree(session: DbSession, sourceId?: string) {
+    const readable = await this.readableIds(session);
+    if (readable.size === 0) return { items: [] };
+    const ids = [...readable];
+    const rows = (await withKb(this.db, session, (tx) => sql<KbRow & { awaiting_setup: boolean }>`select ${docColumns('d')},
+        sp.folder as space_folder, sp.awaiting_setup
+      from kb_docs d join kb_spaces sp on sp.tenant_id = d.tenant_id and sp.id = d.space_id
+      where d.tenant_id = ${session.tenantId} and not d.archived and d.id = any(${ids}::text[])
+        ${sourceId ? sql`and d.source_id = ${sourceId}` : sql``}`.execute(tx))).rows;
+    const bySpace = new Map<string, { source_id: string; space: string; awaiting_setup: boolean; docs: KbRow[] }>();
+    for (const row of rows) {
+      const key = row.source_id + '/' + row.space_folder;
+      let group = bySpace.get(key);
+      if (!group) {
+        bySpace.set(key, group = { source_id: row.source_id, space: row.space_folder, awaiting_setup: row.awaiting_setup, docs: [] });
+      }
+      group.docs.push(row);
+    }
+    return {
+      items: [...bySpace.values()].sort((a, b) => a.source_id.localeCompare(b.source_id) || a.space.localeCompare(b.space))
+        .map(({ source_id, space, awaiting_setup, docs }) => ({
+          source_id, space, awaiting_setup,
+          docs: docs.sort((a, b) => a.path.localeCompare(b.path)).map((row) => docSummary(row)),
+        })),
+    };
+  }
+
+  /** Full document, or null when it does not exist or the reader may not see it. */
+  async detail(session: DbSession, docId: string,
+    onOpened?: (tx: DbTransaction, document: Pick<KbRow, 'id' | 'data_level'>) => Promise<void>) {
+    const readable = await this.readableIds(session);
+    if (!readable.has(docId)) return null;
+    const editable = (await withSession(this.db, session, (tx) => sql<{ ok: boolean }>`
+      select br_kb_can_edit(${session.tenantId}, ${docId}) as ok`.execute(tx))).rows[0].ok;
+    const state = (await withKb(this.db, session, (tx) => sql<{ rev: number; links_rev: number }>`
+      select rev, links_rev from kb_docs where tenant_id = ${session.tenantId} and id = ${docId}`.execute(tx))).rows.at(0);
+    if (!state) return null;
+    if (state.links_rev < state.rev) await this.relinkDoc(session.tenantId, docId);
+    return withKb(this.db, session, async (tx) => {
+      const row = (await sql<KbRow & { repo: string; branch: string; rev: number }>`
+      select ${docColumns('d')}, d.rev, sp.folder as space_folder, sp.awaiting_setup, s.repo, s.branch
+      from kb_docs d join kb_spaces sp on sp.tenant_id = d.tenant_id and sp.id = d.space_id
+      join kb_sources s on s.tenant_id = d.tenant_id and s.id = d.source_id
+      where d.tenant_id = ${session.tenantId} and d.id = ${docId}`.execute(tx)).rows.at(0);
+      if (!row) return null;
+      const linkRows = (await sql<{ raw: string; anchor: string | null; to_doc_id: string | null;
+      to_level: DataLevel | null }>`
+      select l.raw, l.anchor, l.to_doc_id, t.data_level as to_level from kb_links l
+      left join kb_docs t on t.tenant_id = l.tenant_id and t.id = l.to_doc_id
+      where l.tenant_id = ${session.tenantId} and l.from_doc_id = ${docId}
+      order by l.ord`.execute(tx)).rows;
+      const backlinkRows = (await sql<KbRow>`select ${docColumns('d')}, sp.folder as space_folder,
+        sp.awaiting_setup
+      from kb_links l join kb_docs d on d.tenant_id = l.tenant_id and d.id = l.from_doc_id
+      join kb_spaces sp on sp.tenant_id = d.tenant_id and sp.id = d.space_id
+      where l.tenant_id = ${session.tenantId} and l.to_doc_id = ${docId} and not d.archived`.execute(tx)).rows;
+      const copyRows = (await sql<{ id: string; space_id: string; space_folder: string;
+        origin_revision_id: number | null; rev: number; archived: boolean }>`
+        select c.id, c.space_id, csp.folder as space_folder, c.origin_revision_id, d.rev, c.archived
+        from kb_docs d join kb_spaces sp on sp.tenant_id = d.tenant_id and sp.id = d.space_id
+        join kb_docs c on c.tenant_id = d.tenant_id and c.origin_doc_id = d.id
+        join kb_spaces csp on csp.tenant_id = c.tenant_id and csp.id = c.space_id
+        where d.tenant_id = ${session.tenantId} and d.id = ${docId} and sp.kind = 'personal'
+          and sp.owner_id = ${session.userId}
+        order by csp.folder, c.id`.execute(tx)).rows;
+      if (onOpened) {
+        // The restricted knowledge role can read the document, while the app role can write the audit chain.
+        await sql`set local role none`.execute(tx);
+        await onOpened(tx, { id: row.id, data_level: row.data_level });
+      }
+      return {
+        ...docSummary(row),
+        body: row.body,
+        headings: row.headings,
+        links: linkRows.map((link) => ({
+          raw: link.raw,
+          doc_id: link.to_doc_id !== null && readable.has(link.to_doc_id) ? link.to_doc_id : null,
+          anchor: link.anchor,
+          data_level: link.to_doc_id !== null && readable.has(link.to_doc_id) ? link.to_level : null,
+        })),
+        backlinks: backlinkRows.filter((backRow) => readable.has(backRow.id))
+          .sort((a, b) => a.path.localeCompare(b.path)).map((backRow) => docSummary(backRow)),
+        web_url: webUrl(row.repo, row.branch) + '/' + encodePath(row.path),
+        obsidian_url: 'obsidian://open?vault=' + encodeURIComponent(row.repo.split('/')[1])
+          + '&file=' + encodeURIComponent(row.path.replace(/\.md$/i, '')),
+        company_copies: copyRows.filter((copy) => readable.has(copy.id)).map((copy) => ({
+          doc_id: copy.id, space_id: copy.space_id, space: copy.space_folder,
+          // An archived copy takes no update (157), so there is nothing to remind about.
+          outdated: !copy.archived && (copy.origin_revision_id === null || copy.origin_revision_id < copy.rev),
+        })),
+        rev: row.rev,
+        editable,
+      };
+    });
+  }
+
+  /**
+   * A document of the caller's own personal space in an imported source (canonical 'postgres', as 157 requires), or
+   * undefined. RLS: only its owner reads a personal document.
+   */
+  private async ownPersonalDoc(session: DbSession, docId: string) {
+    return (await withKb(this.db, session, (tx) => sql<{ path: string; title: string; body: string;
+      data_level: DataLevel }>`
+      select d.path, d.title, d.body, d.data_level from kb_docs d
+      join kb_spaces sp on sp.tenant_id = d.tenant_id and sp.id = d.space_id
+      join kb_sources so on so.tenant_id = d.tenant_id and so.id = d.source_id
+      where d.tenant_id = ${session.tenantId} and d.id = ${docId} and sp.kind = 'personal'
+        and sp.owner_id = ${session.userId} and so.canonical = 'postgres'`.execute(tx))).rows.at(0);
+  }
+
+  async shareToCompany(session: DbSession, docId: string, input: { space_id: string; data_level: DataLevel },
+    record: (tx: DbTransaction, copy: KbShareResult) => Promise<void>):
+    Promise<{ status: 'not_found' } | { status: 'forbidden' } | ({ status: 'shared' } & KbShareResult)> {
+    const own = await this.ownPersonalDoc(session, docId);
+    if (!own) return { status: 'not_found' };
+    let copy: KbShareResult;
+    let changedSource: string | null = null;
+    try {
+      copy = await withSession(this.db, session, async (tx) => {
+        const row = (await sql<{ copy_id: string; copy_rev: number; copy_level: DataLevel; created: boolean;
+          changed: boolean; copy_path: string; copy_source: string; original_path: string; original_body: string }>`
+          select * from br_kb_share_to_company(${session.tenantId}, ${docId}, ${input.space_id},
+            ${input.data_level})`.execute(tx)).rows[0];
+        if (isAiExcluded(row.original_path, await excludePatterns(tx, session.tenantId))) throw new ExcludedOriginal();
+        if (row.changed) {
+          changedSource = row.copy_source;
+          const links = linkRows(parseDoc(row.copy_path, '---\n---\n' + row.original_body).links);
+          await sql`select br_kb_set_share_links(${session.tenantId}, ${row.copy_id},
+            ${JSON.stringify(links)}::jsonb)`.execute(tx);
+        }
+        const result = { copy_id: row.copy_id, rev: row.copy_rev, created: row.created, changed: row.changed,
+          space_id: input.space_id, data_level: row.copy_level };
+        await record(tx, result);
+        return result;
+      });
+    } catch (problem) {
+      if (problem instanceof ExcludedOriginal) return { status: 'forbidden' };
+      const code = problem && typeof problem === 'object' && 'code' in problem ? problem.code : undefined;
+      if (code === 'P0002') return { status: 'not_found' };
+      if (code === '42501') return { status: 'forbidden' };
+      throw problem;
+    }
+    if (copy.changed) await this.pushSettings(session.tenantId, [{ type: 'kb_doc', id: copy.copy_id }]);
+    await this.queueVectors(session.tenantId, changedSource);
+    return { status: 'shared', ...copy };
+  }
+
+  async suggestShareLevel(session: DbSession, docId: string):
+    Promise<{ level: DataLevel; by: 'ai' | 'default'; reason?: 'confidential' | 'excluded' | 'no_ai' } | null> {
+    const own = await this.ownPersonalDoc(session, docId);
+    if (!own) return null;
+    if (dataLevelRank[own.data_level] >= dataLevelRank.confidential) {
+      return { level: own.data_level, by: 'default', reason: 'confidential' };
+    }
+    const patterns = await withSession(this.db, session, (tx) => excludePatterns(tx, session.tenantId));
+    if (isAiExcluded(own.path, patterns)) return { level: own.data_level, by: 'default', reason: 'excluded' };
+    if (!this.levelSuggester) return { level: own.data_level, by: 'default', reason: 'no_ai' };
+    try {
+      const level = await this.levelSuggester(session, { title: own.title, text: cutText(own.body, 2000) });
+      if (level) return { level, by: 'ai' };
+    } catch {
+      this.log('[kb] the level suggestion failed; suggesting the level it has');
+    }
+    return { level: own.data_level, by: 'default', reason: 'no_ai' };
+  }
+
+  async revisions(session: DbSession, docId: string) {
+    if (!(await this.readableIds(session)).has(docId)) return null;
+    const rows = (await withKb(this.db, session, (tx) => sql<RevisionRow>`select ${revisionColumns} from kb_revisions
+      where tenant_id = ${session.tenantId} and doc_id = ${docId} order by rev desc`.execute(tx))).rows;
+    return rows.map(revisionSummary);
+  }
+
+  /** One version with its text, or null (not readable, or no such version). onOpened gets the version's own level. */
+  async revision(session: DbSession, docId: string, rev: number,
+    onOpened?: (tx: DbTransaction, version: { data_level: DataLevel }) => Promise<void>) {
+    if (!(await this.readableIds(session)).has(docId)) return null;
+    return withKb(this.db, session, async (tx) => {
+      const row = (await sql<RevisionRow & { path: string; body: string; declared_level: DataLevel }>`
+        select ${revisionColumns}, path, body, declared_level from kb_revisions
+        where tenant_id = ${session.tenantId} and doc_id = ${docId} and rev = ${rev}`.execute(tx)).rows.at(0);
+      if (!row) return null;
+      if (onOpened) {
+        // As in detail(): only the app role writes the audit chain.
+        await sql`set local role none`.execute(tx);
+        await onOpened(tx, { data_level: row.declared_level });
+      }
+      return { ...revisionSummary(row), path: row.path, body: row.body };
+    });
+  }
+
+  async saveDoc(session: DbSession, docId: string, input: { base_rev: number } & ({ body: string } | { restore: number })):
+    Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'conflict'; rev: number }
+      | { status: 'saved'; rev: number; changed: boolean; origin: 'edit' | 'restore' }> {
+    if (!(await this.readableIds(session)).has(docId)) return { status: 'not_found' };
+    const allowed = (await withSession(this.db, session, (tx) => sql<{ ok: boolean }>`
+      select br_kb_can_edit(${session.tenantId}, ${docId}) as ok`.execute(tx))).rows[0].ok;
+    if (!allowed) return { status: 'forbidden' };
+    const origin = 'restore' in input ? 'restore' as const : 'edit' as const;
+    let changedSource = null as string | null;
+    const result = await withSession(this.db, session, async (tx) => {
+      // FOR UPDATE takes the kb_edit_app policy too, so a document that stopped being editable (an archive, a
+      // GitHub-canonical source, a tier change) since the check above comes back empty: re-checked under the lock.
+      const doc = (await sql<{ source_id: string; space_id: string; path: string; rev: number; title: string; body: string;
+        declared_level: DataLevel }>`
+        select d.source_id, d.space_id, d.path, d.rev, d.title, d.body, d.declared_level from kb_docs d
+        where d.tenant_id = ${session.tenantId} and d.id = ${docId} for update of d`.execute(tx)).rows.at(0);
+      if (!doc) return { status: 'forbidden' as const };
+      if (doc.rev !== input.base_rev) return { status: 'conflict' as const, rev: doc.rev };
+      // An empty frontmatter first, so a body that starts with its own '---' line is kept whole, never read as metadata.
+      const parse = (body: string) => parseDoc(doc.path, '---\n---\n' + body);
+      const firstHeading = (headings: { depth: number; text: string }[]) => headings.find((h) => h.depth === 1)?.text ?? null;
+      let text: string;
+      let title: string;
+      if ('restore' in input) {
+        // RLS (094 kb_read_app) hides a version whose own level the person is not cleared for: not found.
+        const old = (await sql<{ body: string; title: string; declared_level: DataLevel; space_id: string }>`
+          select body, title, declared_level, space_id from kb_revisions where tenant_id = ${session.tenantId} and doc_id = ${docId} and rev = ${input.restore}`
+          .execute(tx)).rows.at(0);
+        if (!old) return { status: 'not_found' as const };
+        if (dataLevelRank[old.declared_level] > dataLevelRank[doc.declared_level]) return { status: 'forbidden' as const };
+        if (old.space_id !== doc.space_id) return { status: 'forbidden' as const };
+        text = old.body;
+        title = old.title;
+      } else {
+        text = input.body;
+        const heading = firstHeading(parse(text).headings);
+        title = heading !== null && heading !== firstHeading(parse(doc.body).headings) ? heading : doc.title;
+      }
+      const parsed = { ...parse(text), title };
+      if (parsed.title === doc.title && parsed.body === doc.body) {
+        return { status: 'saved' as const, rev: doc.rev, changed: false, origin };
+      }
+      const rev = doc.rev + 1;
+      const written = (await sql`update kb_docs set title = ${parsed.title}, body = ${parsed.body},
+          headings = ${JSON.stringify(parsed.headings)}::jsonb, rev = ${rev}, updated_at = now()
+        where tenant_id = ${session.tenantId} and id = ${docId} and rev = ${input.base_rev}`.execute(tx)).numAffectedRows;
+      if (written !== 1n) return { status: 'conflict' as const, rev: doc.rev };
+      await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at)
+        values (${session.tenantId}, ${docId}, ${rev}, ${doc.path}, ${parsed.title}, ${parsed.body}, ${origin},
+          ${session.userId}, now())`.execute(tx);
+      changedSource = doc.source_id;
+      return { status: 'saved' as const, rev, changed: true, origin };
+    });
+    if (changedSource !== null) {
+      try { await this.relinkDoc(session.tenantId, docId); } catch {
+        this.log('[kb] rebuilding the links after an edit failed; the next read of this document rebuilds them');
+      }
+    }
+    await this.queueVectors(session.tenantId, changedSource);
+    return result;
+  }
+
+  private async queueVectors(tenantId: string, changedSource: string | null) {
+    if (changedSource === null || !this.onSynced) return;
+    try { await this.onSynced(tenantId, changedSource); } catch {
+      this.log('[kb] queueing the vector index after an edit failed; the next edit or sync queues it again');
+    }
+  }
+
+  async organizeDoc(session: DbSession, docId: string, input: { base_rev: number;
+    action: 'archive' | 'unarchive' | 'trash' | 'untrash'; }):
+    Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'conflict'; rev: number }
+      | { status: 'saved'; rev: number; changed: boolean }> {
+    const leaving = input.action === 'unarchive' || input.action === 'untrash';
+    if (input.action === 'untrash') {
+      if (!(await this.manageableTrash(session)).has(docId)) return { status: 'not_found' };
+    } else if (!(await this.readableIds(session)).has(docId)) return { status: 'not_found' };
+    const allowed = (await withSession(this.db, session, (tx) => sql<{ ok: boolean }>`
+      select ${leaving ? sql`br_kb_can_manage` : sql`br_kb_can_edit`}(${session.tenantId}, ${docId}) as ok`
+      .execute(tx))).rows[0].ok;
+    if (!allowed) return { status: 'forbidden' };
+    let changedSource = null as string | null;
+    const result = await withSession(this.db, session, async (tx) => {
+      const doc = (await sql<{ source_id: string; path: string; rev: number; title: string; body: string;
+        archived: boolean; trashed: boolean }>`
+        select d.source_id, d.path, d.rev, d.title, d.body, d.archived, d.trashed_at is not null as trashed
+        from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId} for update of d`.execute(tx)).rows.at(0);
+      if (!doc) return { status: 'forbidden' as const };
+      if (doc.rev !== input.base_rev) return { status: 'conflict' as const, rev: doc.rev };
+      const already = input.action === 'archive' ? doc.archived : input.action === 'unarchive' ? !doc.archived
+        : input.action === 'trash' ? doc.trashed : !doc.trashed;
+      if (already) return { status: 'saved' as const, rev: doc.rev, changed: false };
+      const rev = doc.rev + 1;
+      await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at)
+        values (${session.tenantId}, ${docId}, ${rev}, ${doc.path}, ${doc.title}, ${doc.body}, ${input.action},
+          ${session.userId}, now())`.execute(tx);
+      const change = input.action === 'archive' || input.action === 'unarchive'
+        ? sql`archived = ${input.action === 'archive'}`
+        : input.action === 'trash' ? sql`trashed_at = now(), trashed_by = ${session.userId}`
+          : sql`trashed_at = null, trashed_by = null`;
+      const written = (await sql`update kb_docs set ${change}, rev = ${rev}, updated_at = now()
+        where tenant_id = ${session.tenantId} and id = ${docId} and rev = ${input.base_rev}`.execute(tx)).numAffectedRows;
+      if (written !== 1n) throw new Error('kb organize: the locked row changed');
+      changedSource = doc.source_id;
+      return { status: 'saved' as const, rev, changed: true };
+    });
+    if (changedSource !== null && this.onSynced) {
+      try { await this.onSynced(session.tenantId, changedSource); } catch {
+        this.log('[kb] queueing the vector index after an organize change failed; the next edit or sync queues it again');
+      }
+    }
+    return result;
+  }
+
+  async moveDoc(session: DbSession, docId: string, input: { base_rev: number; space_id: string; path?: string }):
+    Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'bad_request' }
+      | { status: 'conflict'; reason: 'stale' | 'level_above_space' | 'path_taken'; rev: number }
+      | { status: 'saved' | 'unconfirmed'; rev: number; changed: boolean; from_space_id: string; from_level: DataLevel;
+        to_level: DataLevel; operation_id: string | null }> {
+    if (!(await this.readableIds(session)).has(docId)) return { status: 'not_found' };
+    // The target space is readable when the caller could read a document there (br_kb_can_see_space, 084: the
+    // personal owner, a channel or project member, or anyone in the workspace for a tenant-wide one, cleared for its floor).
+    // Anything else is the same 404 as a space that does not exist. kb_spaces is read through the knowledge role.
+    const space = (await withKb(this.db, session, (tx) => sql<{ id: string; source_id: string; folder: string;
+      kind: string; classification: DataLevel | null }>`select id, source_id, folder, kind, classification from kb_spaces
+      where tenant_id = ${session.tenantId} and id = ${input.space_id}
+        and br_kb_can_see_space(tenant_id, id)`.execute(tx))).rows.at(0);
+    if (!space) return { status: 'not_found' };
+    const target = await withSession(this.db, session, async (tx) => {
+      const doc = (await sql<{ source_id: string; space_id: string; path: string; declared_level: DataLevel;
+        data_level: DataLevel; can_edit: boolean }>`select d.source_id, d.space_id, d.path, d.declared_level,
+          d.data_level, br_kb_can_edit(d.tenant_id, d.id) as can_edit
+        from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId}`.execute(tx)).rows.at(0);
+      if (!doc) return null;
+      const level = maxData(doc.declared_level, space.classification ?? 'public');
+      const flags = (await sql<{ can_add: boolean; ceiling: DataLevel }>`select
+          br_kb_can_add(${session.tenantId}, ${space.id}, ${level}) as can_add,
+          br_kb_space_ceiling(${session.tenantId}, ${space.id}) as ceiling`.execute(tx)).rows[0];
+      return { doc, level, ...flags };
+    });
+    if (!target) return { status: 'not_found' };
+    const { doc, level } = target;
+    if (space.source_id !== doc.source_id) return { status: 'bad_request' };
+    if (!doc.can_edit) return { status: 'forbidden' };
+    if (space.kind === 'personal' && space.id !== doc.space_id) {
+      const from = (await withKb(this.db, session, (tx) => sql<{ kind: string }>`select kind from kb_spaces
+        where tenant_id = ${session.tenantId} and id = ${doc.space_id}`.execute(tx))).rows.at(0);
+      if (from?.kind !== 'personal') return { status: 'forbidden' };
+    }
+    if (dataLevelRank[level] > dataLevelRank[target.ceiling]) {
+      return { status: 'conflict', reason: 'level_above_space', rev: -1 };
+    }
+    if (!target.can_add) return { status: 'forbidden' };
+    const fileName = doc.path.includes('/') ? doc.path.slice(doc.path.indexOf('/') + 1) : doc.path;
+    const path = input.path ?? (space.folder === '' ? fileName : space.folder + '/' + fileName);
+    const firstFolder = path.includes('/') ? path.slice(0, path.indexOf('/')) : '';
+    if (firstFolder !== space.folder) return { status: 'bad_request' };
+    if (space.id === doc.space_id && path === doc.path) {
+      const rev = (await withSession(this.db, session, (tx) => sql<{ rev: number }>`select rev from kb_docs
+        where tenant_id = ${session.tenantId} and id = ${docId}`.execute(tx))).rows[0].rev;
+      return { status: 'saved', rev, changed: false, from_space_id: doc.space_id, from_level: doc.data_level,
+        to_level: doc.data_level, operation_id: null };
+    }
+    const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
+    let result: Awaited<ReturnType<KbService['moveDoc']>>;
+    try {
+      result = await withSession(this.db, session, async (tx) => {
+        const row = (await sql<{ rev: number; title: string; body: string }>`select d.rev, d.title, d.body
+          from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId} for update of d`.execute(tx)).rows.at(0);
+        if (!row) return { status: 'forbidden' as const };
+        if (row.rev !== input.base_rev) return { status: 'conflict' as const, reason: 'stale' as const, rev: row.rev };
+        const rev = row.rev + 1;
+        // The version goes first: a moved document is pending, so the version policy (edit right) would refuse it after.
+        // The database gives this version the new space when the row below moves (098 br_kb_move_revision_space).
+        await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at,
+            operation_id)
+          values (${session.tenantId}, ${docId}, ${rev}, ${path}, ${row.title}, ${row.body}, 'move', ${session.userId},
+            now(), ${operationId})`.execute(tx);
+        const written = (await sql`update kb_docs set space_id = ${space.id}, path = ${path}, data_level = ${level},
+            rev = ${rev}, updated_at = now()
+          where tenant_id = ${session.tenantId} and id = ${docId} and rev = ${input.base_rev}`.execute(tx)).numAffectedRows;
+        if (written !== 1n) throw new Error('kb move: the locked row changed');
+        await this.sync.markPending(tx, session.tenantId, [{ type: 'kb_doc', id: docId }]);
+        return { status: 'saved' as const, rev, changed: true, from_space_id: doc.space_id, from_level: doc.data_level,
+          to_level: level, operation_id: operationId };
+      });
+    } catch (error) {
+      // The same source's paths are unique (readable or not, 2.3): one fixed answer, from the constraint itself.
+      if ((error as { code?: string }).code === '23505') return { status: 'conflict', reason: 'path_taken', rev: -1 };
+      throw error;
+    }
+    if (result.status !== 'saved') return result;
+    try { await this.relinkDoc(session.tenantId, docId); } catch {
+      this.log('[kb] rebuilding the links after a move failed; the next read of this document rebuilds them');
+    }
+    if (this.onSynced) {
+      try { await this.onSynced(session.tenantId, doc.source_id); } catch {
+        this.log('[kb] queueing the vector index after a move failed; the next edit or sync queues it again');
+      }
+    }
+    // Answer only once OpenFGA holds the new space and level (2.2): until then the document stays pending.
+    if (!(await this.sync.flush(session.tenantId, [{ type: 'kb_doc', id: docId }]))) {
+      return { ...result, status: 'unconfirmed' };
+    }
+    return result;
+  }
+
+  async renameDoc(session: DbSession, docId: string, input: { base_rev: number; path: string }):
+    Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'bad_request' } | { status: 'bad_name' }
+      | { status: 'too_large' } | { status: 'conflict'; reason: 'stale' | 'path_taken'; rev: number }
+      | { status: 'saved'; rev: number; changed: boolean; from_path: string; operation_id: string | null;
+        updated: string[]; not_updated: { doc_id: string; path: string }[] }> {
+    const readable = await this.readableIds(session);
+    if (!readable.has(docId)) return { status: 'not_found' };
+    const found = await withSession(this.db, session, async (tx) => {
+      const doc = (await sql<{ source_id: string; path: string; rev: number; can_edit: boolean }>`select d.source_id,
+          d.path, d.rev, br_kb_can_edit(d.tenant_id, d.id) as can_edit
+        from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId}`.execute(tx)).rows.at(0);
+      if (!doc) return null;
+      // Documents linking here, as the caller sees them: only readable ones are considered at all.
+      const from = (await sql<{ id: string; path: string; can_edit: boolean }>`select d.id, d.path,
+          br_kb_can_edit(d.tenant_id, d.id) as can_edit
+        from kb_docs d where d.tenant_id = ${session.tenantId} and d.id <> ${docId}
+          and exists (select from kb_links l where l.tenant_id = d.tenant_id and l.from_doc_id = d.id
+            and l.to_doc_id = ${docId})
+        order by d.id`.execute(tx)).rows.filter((row) => readable.has(row.id));
+      return { doc, from };
+    });
+    if (!found) return { status: 'not_found' };
+    const { doc } = found;
+    if (!doc.can_edit) return { status: 'forbidden' };
+    const folderOf = (path: string) => path.includes('/') ? path.slice(0, path.indexOf('/')) : '';
+    if (folderOf(input.path) !== folderOf(doc.path)) return { status: 'bad_request' };
+    if (input.path === doc.path) {
+      return { status: 'saved', rev: doc.rev, changed: false, from_path: doc.path, operation_id: null, updated: [],
+        not_updated: [] };
+    }
+    // Links are about to be written with this name: folders the document already sits in may keep theirs.
+    const split = (path: string) => ({ dir: path.slice(0, path.lastIndexOf('/') + 1), name: path.slice(path.lastIndexOf('/') + 1) });
+    const [to, was] = [split(input.path), split(doc.path)];
+    if (unlinkable.test(to.name) || (to.dir !== was.dir && unlinkable.test(to.dir))) return { status: 'bad_name' };
+    const editable = found.from.filter((row) => row.can_edit).map((row) => row.id);
+    const notUpdated = found.from.filter((row) => !row.can_edit).map((row) => ({ doc_id: row.id, path: row.path }));
+    const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
+    let result: Awaited<ReturnType<KbService['renameDoc']>>;
+    try {
+      result = await withSession(this.db, session, async (tx) => {
+        // Every row this rename writes, locked in id order. FOR UPDATE takes the update policies too, so a linking
+        // document that stopped being editable since the check above is not returned and is listed as not updated.
+        const rows = (await sql<{ id: string; path: string; rev: number; title: string; body: string }>`
+          select d.id, d.path, d.rev, d.title, d.body from kb_docs d
+          where d.tenant_id = ${session.tenantId} and d.id = any(${[docId, ...editable]}::text[])
+          order by d.id for update of d`.execute(tx)).rows;
+        const self = rows.find((row) => row.id === docId);
+        if (!self) return { status: 'forbidden' as const };
+        if (self.rev !== input.base_rev) return { status: 'conflict' as const, reason: 'stale' as const, rev: self.rev };
+        const write = async (row: typeof self, path: string, body: string) => {
+          const text = parseDoc(path, '---\n---\n' + body);
+          const fromText = parseDoc(row.path, '---\n---\n' + row.body).title === row.title;
+          const parsed = { ...text, title: fromText ? text.title : row.title };
+          const rev = row.rev + 1;
+          await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at,
+              operation_id)
+            values (${session.tenantId}, ${row.id}, ${rev}, ${path}, ${parsed.title}, ${parsed.body}, 'rename',
+              ${session.userId}, now(), ${operationId})`.execute(tx);
+          const written = (await sql`update kb_docs set path = ${path}, title = ${parsed.title}, body = ${parsed.body},
+              headings = ${JSON.stringify(parsed.headings)}::jsonb, rev = ${rev}, updated_at = now()
+            where tenant_id = ${session.tenantId} and id = ${row.id} and rev = ${row.rev}`.execute(tx)).numAffectedRows;
+          if (written !== 1n) throw new Error('kb rename: the locked row changed');
+          return rev;
+        };
+        // The renamed document's own links to itself follow the new name in the same version.
+        const own = rewriteLinksTo(self.body, doc.path, input.path, kbMaxFileBytes);
+        if (own.body === null) return { status: 'too_large' as const };
+        const rev = await write(self, input.path, own.body);
+        const updated: string[] = [];
+        const skipped = new Set(editable);
+        for (const row of rows) {
+          if (row.id === docId) continue;
+          const next = rewriteLinksTo(row.body, doc.path, input.path, kbMaxFileBytes);
+          if (next.body === null) continue; // stays in skipped: listed in not_updated
+          skipped.delete(row.id);
+          if (next.count === 0) continue;
+          await write(row, row.path, next.body);
+          updated.push(row.id);
+        }
+        const lost = found.from.filter((row) => skipped.has(row.id)).map((row) => ({ doc_id: row.id, path: row.path }));
+        return { status: 'saved' as const, rev, changed: true, from_path: doc.path, operation_id: operationId, updated,
+          not_updated: [...notUpdated, ...lost].sort((a, b) => a.doc_id.localeCompare(b.doc_id)) };
+      });
+    } catch (error) {
+      // The same source's paths are unique (readable or not): one fixed answer, from the constraint itself.
+      if ((error as { code?: string }).code === '23505') return { status: 'conflict', reason: 'path_taken', rev: -1 };
+      throw error;
+    }
+    if (result.status !== 'saved') return result;
+    for (const changed of [docId, ...result.updated]) {
+      try { await this.relinkDoc(session.tenantId, changed); } catch {
+        this.log('[kb] rebuilding the links after a rename failed; the next read of this document rebuilds them');
+      }
+    }
+    // Links not rewritten (documents the caller may not edit or read) still name the old file: they no longer
+    // resolve here. Links naming the new file elsewhere may now resolve here. Both are derived data (system writer).
+    try { await this.resolveFileKeys(session.tenantId, doc.source_id, [fileKey(doc.path), fileKey(input.path)]); } catch {
+      this.log('[kb] re-resolving the links after a rename failed; the next edit or sync of those documents fixes them');
+    }
+    if (this.onSynced) {
+      try { await this.onSynced(session.tenantId, doc.source_id); } catch {
+        this.log('[kb] queueing the vector index after a rename failed; the next edit or sync queues it again');
+      }
+    }
+    return result;
+  }
+
+  /** Re-resolve every link of a source written to one of these file keys, as the sync resolves them (unique name). */
+  private async resolveFileKeys(tenantId: string, sourceId: string, keys: string[]) {
+    await withKbSync(this.db, tenantId, async (tx) => {
+      const docs = (await sql<{ id: string; path: string }>`select id, path from kb_docs
+        where tenant_id = ${tenantId} and source_id = ${sourceId}`.execute(tx)).rows;
+      for (const key of new Set(keys)) {
+        const matches = docs.filter((candidate) => fileKey(candidate.path) === key);
+        const to = matches.length === 1 ? matches[0].id : null;
+        await sql`update kb_links l set to_doc_id = ${to}::text
+          from kb_docs d where l.tenant_id = ${tenantId} and l.target_key = ${key} and d.tenant_id = l.tenant_id
+            and d.id = l.from_doc_id and d.source_id = ${sourceId}
+            and l.to_doc_id is distinct from ${to}::text`.execute(tx);
+      }
+    });
+  }
+
+  /** Trashed documents the caller may manage: OpenFGA's readable list, minus AI-excluded files, through RLS. */
+  private async manageableTrash(session: DbSession, sourceId?: string): Promise<Set<string>> {
+    const allowed = await this.sync.authz.listReadableKbDocs(session.tenantId, session.userId);
+    if (allowed.length === 0) return new Set();
+    const patterns = await withSession(this.db, session, (tx) => excludePatterns(tx, session.tenantId));
+    const kept = await withKb(this.db, session, (tx) => withoutExcludedDocs(tx, session.tenantId, allowed, patterns));
+    if (kept.length === 0) return new Set();
+    // As the person: kb_read_app (098) shows a trashed row only to those br_kb_can_manage allows; the explicit
+    // check repeats it in the query so the rule does not rest on the policy alone.
+    return new Set((await withSession(this.db, session, (tx) => sql<{ id: string }>`select d.id from kb_docs d
+      where d.tenant_id = ${session.tenantId} and d.id = any(${kept}::text[]) and d.trashed_at is not null
+        and br_kb_can_manage(d.tenant_id, d.id) ${sourceId ? sql`and d.source_id = ${sourceId}` : sql``}`
+      .execute(tx))).rows.map((row) => row.id));
+  }
+
+  async trash(session: DbSession, sourceId?: string) {
+    const ids = [...await this.manageableTrash(session, sourceId)];
+    if (ids.length === 0) return { items: [] };
+    const rows = (await withKb(this.db, session, (tx) => sql<KbRow & { rev: number; trashed_at: Date;
+      trashed_by: string }>`select ${docColumns('d')}, d.rev, d.trashed_at, d.trashed_by, sp.folder as space_folder,
+        sp.awaiting_setup
+      from kb_docs d join kb_spaces sp on sp.tenant_id = d.tenant_id and sp.id = d.space_id
+      where d.tenant_id = ${session.tenantId} and d.id = any(${ids}::text[]) and d.trashed_at is not null
+      order by d.trashed_at desc, d.id`.execute(tx))).rows;
+    return {
+      items: rows.map((row) => ({ ...docSummary(row), rev: row.rev, trashed_at: row.trashed_at.toISOString(),
+        trashed_by: row.trashed_by })),
+    };
+  }
+
+  async purgeDoc(session: DbSession, docId: string,
+    beforeDelete: (tx: DbTransaction, record: { space_id: string; revision_count: number }) => Promise<void>):
+    Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'not_trashed' }
+      | { status: 'purged'; revision_count: number }> {
+    if (!(await this.readableIds(session)).has(docId) && !(await this.manageableTrash(session)).has(docId)) {
+      return { status: 'not_found' };
+    }
+    const result = await withSession(this.db, session, async (tx) => {
+      const check = (await sql<{ can_purge: boolean }>`select br_kb_can_purge(${session.tenantId}, ${docId}) as can_purge`
+        .execute(tx)).rows[0];
+      if (!check.can_purge) return { status: 'forbidden' as const };
+      // The purge right includes the manage right, so kb_organize_app lets this caller lock the row.
+      const doc = (await sql<{ space_id: string; rev: number; trashed: boolean }>`select d.space_id, d.rev,
+          d.trashed_at is not null as trashed
+        from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId} for update of d`.execute(tx)).rows.at(0);
+      if (!doc) return { status: 'forbidden' as const };
+      if (!doc.trashed) return { status: 'not_trashed' as const };
+      // Versions count from 1 without gaps. Counting the rows would leave out those this person may not read (written in
+      // an earlier space or at a higher level, 094), and the record must say how many are deleted.
+      const revisions = doc.rev;
+      await beforeDelete(tx, { space_id: doc.space_id, revision_count: revisions });
+      const purged = (await sql<{ ok: boolean }>`select br_kb_purge(${session.tenantId}, ${docId}) as ok`
+        .execute(tx)).rows[0].ok;
+      // Every check passed above under the same lock; a refusal here means the rules disagree. Roll back the record.
+      if (!purged) throw new Error('kb purge: br_kb_purge refused a document the checks allowed');
+      return { status: 'purged' as const, revision_count: revisions };
+    });
+    if (result.status === 'purged' && !(await this.sync.flush(session.tenantId, [{ type: 'kb_doc', id: docId }]))) {
+      this.log('[kb] authz push after a purge pending; the reconciler will clear the tuples');
+    }
+    return result;
+  }
+
+  private async relinkDoc(tenantId: string, docId: string) {
+    await withKbSync(this.db, tenantId, async (tx) => {
+      const doc = (await sql<{ source_id: string; path: string; body: string; rev: number; links_rev: number }>`
+        select source_id, path, body, rev, links_rev from kb_docs
+        where tenant_id = ${tenantId} and id = ${docId} for update`.execute(tx)).rows.at(0);
+      // Another reader or the save itself rebuilt it in the meantime.
+      if (!doc || doc.links_rev >= doc.rev) return;
+      const parsed = parseDoc(doc.path, '---\n---\n' + doc.body);
+      await sql`delete from kb_links where tenant_id = ${tenantId} and from_doc_id = ${docId}`.execute(tx);
+      const docs = (await sql<{ id: string; path: string }>`select id, path from kb_docs
+        where tenant_id = ${tenantId} and source_id = ${doc.source_id}`.execute(tx)).rows;
+      let ord = 0;
+      for (const link of parsed.links) {
+        const candidates = docs.filter((candidate) => fileKey(candidate.path) === fileKey(link.target));
+        await sql`insert into kb_links (tenant_id, from_doc_id, ord, raw, target, target_key, anchor, to_doc_id)
+          values (${tenantId}, ${docId}, ${ord++}, ${link.raw}, ${link.target}, ${fileKey(link.target)},
+          ${link.anchor}, ${candidates.length === 1 ? candidates[0].id : null})`.execute(tx);
+      }
+      await sql`update kb_docs set links_rev = ${doc.rev} where tenant_id = ${tenantId} and id = ${docId}`.execute(tx);
+    });
+  }
+
+  async search(session: DbSession, query: string, sourceId: string | undefined, limit: number) {
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+    if (terms.length === 0) return { items: [], total: 0 };
+    const readable = await this.readableIds(session);
+    if (readable.size === 0) return { items: [], total: 0 };
+    const ids = [...readable];
+    const rows = (await withKb(this.db, session, (tx) => sql<KbRow>`select ${docColumns('d')}, sp.folder as space_folder,
+        sp.awaiting_setup
+      from kb_docs d join kb_spaces sp on sp.tenant_id = d.tenant_id and sp.id = d.space_id
+      where d.tenant_id = ${session.tenantId} and not d.archived and d.id = any(${ids}::text[])
+        ${sourceId ? sql`and d.source_id = ${sourceId}` : sql``}
+        and d.grams @> (select coalesce(array_agg(distinct g), '{}')
+          from unnest(${terms}::text[]) t, unnest(br_kb_bigrams(t)) g)
+        and (select bool_and(strpos(d.search_text, t) > 0) from unnest(${terms}::text[]) t)`.execute(tx))).rows;
+    const titleHit = (row: KbRow) => terms.every((term) => row.title.toLowerCase().includes(term));
+    rows.sort((a, b) => Number(titleHit(b)) - Number(titleHit(a)) || b.updated_at.getTime() - a.updated_at.getTime()
+      || a.id.localeCompare(b.id));
+    return {
+      items: rows.slice(0, limit).map((row) => {
+        const haystack = row.title + '\n' + row.body;
+        const lowered = haystack.toLowerCase();
+        const first = Math.min(...terms.map((term) => {
+          const found = lowered.indexOf(term);
+          return found < 0 ? Number.MAX_SAFE_INTEGER : found;
+        }));
+        const start = first === Number.MAX_SAFE_INTEGER ? 0 : Math.max(0, first - 80);
+        const snippet = (start > 0 ? '…' : '') + haystack.slice(start, start + 200).trim()
+          + (start + 200 < haystack.length ? '…' : '');
+        const position = first === Number.MAX_SAFE_INTEGER ? 0 : first;
+        const heading = [...row.headings].reverse().find((entry) => {
+          const at = lowered.indexOf(entry.text.toLowerCase());
+          return at >= 0 && at <= position;
+        }) ?? row.headings.at(0);
+        return { doc: docSummary(row), snippet, anchor: heading?.anchor ?? null };
+      }),
+      total: rows.length,
+    };
+  }
+
+  // ---- Spaces (core tier settings) ------------------------------------------------------------
+  async updateSpace(session: DbSession, sourceId: string, folder: string, input: KbSpaceSetting):
+    Promise<{ space_id: string; max_level: DataLevel | null } | 'level_above_space' | null> {
+    let applied: { spaceId: string; maxLevel: DataLevel | null; docIds: string[] } | null;
+    try {
+      applied = await withKbSync(this.db, session.tenantId, (tx) => this.saveSpace(tx, session, sourceId, folder, input));
+    } catch (error) {
+      if (error instanceof CeilingBelowDocs
+        || (error instanceof Error && 'constraint' in error && error.constraint === 'kb_spaces_project_level')) {
+        return 'level_above_space';
+      }
+      throw error;
+    }
+    if (!applied) return null;
+    await this.pushSettings(session.tenantId, [{ type: 'kb_space', id: applied.spaceId },
+      ...applied.docIds.map((docId) => ({ type: 'kb_doc' as const, id: docId }))]);
+    return { space_id: applied.spaceId, max_level: applied.maxLevel };
+  }
+
+  private async saveSpace(tx: DbTransaction, session: DbSession, sourceId: string, folder: string,
+    input: KbSpaceSetting) {
+    const space = (await sql<{ id: string; kind: string; owner_id: string | null; max_level: DataLevel | null }>`
+      select id, kind, owner_id, max_level
+      from kb_spaces where tenant_id = ${session.tenantId} and source_id = ${sourceId} and folder = ${folder} for update`
+      .execute(tx)).rows.at(0);
+    if (!space) return null;
+    const othersPersonal = space.kind === 'personal' && space.owner_id !== null && space.owner_id !== session.userId;
+    if (othersPersonal && (input.kind !== 'personal' || input.owner_id !== space.owner_id)) throw new ApiError('FORBIDDEN');
+    const maxLevel = input.max_level === undefined ? space.max_level : input.max_level;
+    if (othersPersonal && maxLevel !== space.max_level) throw new ApiError('FORBIDDEN');
+    await sql`update kb_spaces set kind = ${input.kind}, channel_id = ${input.channel_id},
+      owner_id = ${input.owner_id}, unit_id = ${input.kind === 'unit' ? input.unit_id ?? null : null},
+      classification = ${input.classification ?? null}, max_level = ${maxLevel},
+      awaiting_setup = false, updated_at = now()
+      where tenant_id = ${session.tenantId} and id = ${space.id}`.execute(tx);
+    // The space classification raises (or resets) every document's effective level: the higher of the
+    // frontmatter declaration and the space setting.
+    await sql`update kb_docs set data_level = (array['public','internal','confidential','secret'])[
+        greatest(array_position(array['public','internal','confidential','secret'], declared_level),
+          coalesce(array_position(array['public','internal','confidential','secret'],
+            ${input.classification ?? null}::text), 0))], updated_at = now()
+      where tenant_id = ${session.tenantId} and space_id = ${space.id}`.execute(tx);
+    const docs = (await sql<{ id: string; data_level: DataLevel }>`select id, data_level from kb_docs
+      where tenant_id = ${session.tenantId} and space_id = ${space.id}`.execute(tx)).rows;
+    // A ceiling below a document already there (archived and trashed ones too: this runs as the sync writer, which
+    // sees every row) or below the space's own floor is refused, and the transaction keeps the old setting.
+    if (maxLevel !== null && [input.classification ?? 'public', ...docs.map((doc) => doc.data_level)]
+      .some((level) => dataLevelRank[level] > dataLevelRank[maxLevel])) throw new CeilingBelowDocs();
+    return { spaceId: space.id, maxLevel, docIds: docs.map((doc) => doc.id) };
+  }
+
+  async listSpaces(session: DbSession, sourceId: string) {
+    const rows = (await withKb(this.db, session, async (tx) => await sql<{
+      source_id: string; folder: string; kind: string; channel_id: string | null; owner_id: string | null;
+      unit_id: string | null; classification: DataLevel | null; max_level: DataLevel | null; awaiting_setup: boolean;
+    }>`select ${sourceId} as source_id, folder, kind, channel_id, owner_id, unit_id, classification, max_level, awaiting_setup
+      from kb_spaces
+      where tenant_id = ${session.tenantId} and source_id = ${sourceId} order by folder`.execute(tx))).rows;
+    return rows.map((row) => ({
+      source_id: row.source_id, folder: row.folder, kind: row.kind as PortKbSpace['kind'],
+      channel_id: row.channel_id, owner_id: row.owner_id, unit_id: row.unit_id, classification: row.classification,
+      max_level: row.max_level, awaiting_setup: row.awaiting_setup,
+    }));
+  }
+
+  // ---- Sync runs --------------------------------------------------------------------------------
+  /** Creates runs for due sources and moves runs whose Bridge went offline to waiting_bridge (and back). */
+  async sweep(onlineSecs = 15) {
+    let tenants: string[];
+    try {
+      tenants = (await sql<{ tenant_id: string }>`select br_kb_tenants() as tenant_id`.execute(this.sync.syncDb)).rows
+        .map((row) => row.tenant_id);
+    } catch {
+      return;
+    }
+    for (const tenantId of tenants) {
+      try {
+        await this.sweepTenant(tenantId, onlineSecs);
+      } catch (error) {
+        this.log('[kb] sweep failed for a tenant: ' + (error instanceof Error ? error.message : 'unknown'));
+      }
+    }
+  }
+
+  private async sweepTenant(tenantId: string, onlineSecs: number) {
+    const touched = await withKbSync(this.db, tenantId, async (tx) => {
+      await sql`update kb_sync_runs r set status = 'waiting_bridge', bridge_id = null, lease_until = null
+        from kb_sources s where s.tenant_id = r.tenant_id and s.id = r.source_id
+        and r.status in ('queued', 'running') and (r.status = 'running' and r.lease_until < now()
+          or not br_kb_bridge_online(s.sync_user_id, ${onlineSecs}))`.execute(tx);
+      // A waiting run whose Bridge came back is queued again.
+      await sql`update kb_sync_runs r set status = 'queued'
+        from kb_sources s where s.tenant_id = r.tenant_id and s.id = r.source_id
+        and r.status = 'waiting_bridge' and br_kb_bridge_online(s.sync_user_id, ${onlineSecs})`.execute(tx);
+      // Due sources: every interval, one run (queued when the sync user has a Bridge online).
+      const due = (await sql<{ id: string; sync_user_id: string }>`select s.id, s.sync_user_id from kb_sources s
+        where s.tenant_id = ${tenantId} and s.canonical = 'github'
+        and not exists (select from kb_sync_runs r where r.tenant_id = s.tenant_id
+          and r.source_id = s.id and r.status in ('queued', 'waiting_bridge', 'running'))
+        and (s.head_commit is null or s.last_synced_at is null
+          or s.last_synced_at < now() - make_interval(mins => s.interval_minutes))
+        -- A failed run also counts as an attempt: without it a source that never synced (repo gone, not on the
+        -- Bridge's --kb-repo list) was queued again on every sweep, piling up failed runs. how long it
+        -- waits depends on why it failed; lasting causes wait the whole interval (kbRetryMinutes).
+        and not exists (select from kb_sync_runs r where r.tenant_id = s.tenant_id and r.source_id = s.id
+          and r.status = 'failed' and r.finished_at > now() - make_interval(mins => least(s.interval_minutes,
+            case r.error_kind when 'network' then ${kbRetryMinutes.network} when 'other' then ${kbRetryMinutes.other}
+              else s.interval_minutes end)))`.execute(tx)).rows;
+      for (const source of due) {
+        const online = (await sql<{ online: boolean }>`select br_kb_bridge_online(${source.sync_user_id}, ${onlineSecs}) as online`
+          .execute(tx)).rows[0].online;
+        await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status)
+          values (${id('kbr_')}, ${tenantId}, ${source.id}, 'schedule', ${online ? 'queued' : 'waiting_bridge'})`.execute(tx);
+      }
+      return (await sql<{ id: string }>`select id from kb_sources where tenant_id = ${tenantId}
+        and exists (select from kb_sync_runs r where r.tenant_id = kb_sources.tenant_id and r.source_id = kb_sources.id
+          and r.status in ('queued', 'waiting_bridge', 'running'))`.execute(tx)).rows;
+    });
+    if (touched.length > 0) await this.refreshSourceStatus(tenantId, touched.map((row) => row.id));
+  }
+
+  async triggerSync(session: DbSession, sourceId: string, trigger: 'manual' | 'import' = 'manual'):
+    Promise<'queued' | 'waiting_bridge' | 'busy' | 'imported' | null> {
+    const created = await withKbSync(this.db, session.tenantId, async (tx) => {
+      const source = (await sql<{ id: string; sync_user_id: string; canonical: string }>`select id, sync_user_id, canonical
+        from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId} for update`.execute(tx)).rows.at(0);
+      if (!source) return null;
+      if (source.canonical === 'postgres') return 'imported' as const;
+      const busy = (await sql<{ id: string }>`select id from kb_sync_runs where tenant_id = ${session.tenantId}
+        and source_id = ${sourceId} and status in ('queued', 'waiting_bridge', 'running')`.execute(tx)).rows.at(0);
+      if (busy) return 'busy' as const;
+      const online = (await sql<{ online: boolean }>`select br_kb_bridge_online(${source.sync_user_id}, 15) as online`
+        .execute(tx)).rows[0].online;
+      await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status, requested_by)
+        values (${id('kbr_')}, ${session.tenantId}, ${sourceId}, ${trigger}, ${online ? 'queued' : 'waiting_bridge'},
+        ${session.userId})`.execute(tx);
+      return (online ? 'queued' : 'waiting_bridge');
+    });
+    if (created === 'queued' || created === 'waiting_bridge') await this.refreshSourceStatus(session.tenantId, [sourceId]);
+    return created;
+  }
+
+  /** Mirrors run state onto kb_sources.status for the source list. */
+  private async refreshSourceStatus(tenantId: string, sourceIds: readonly string[]) {
+    if (sourceIds.length === 0) return;
+    await withKbSync(this.db, tenantId, async (tx) => {
+      await sql`update kb_sources s set status = coalesce((
+          select case r.status when 'running' then 'syncing' when 'succeeded' then 'idle' else r.status end
+          from kb_sync_runs r where r.tenant_id = s.tenant_id and r.source_id = s.id
+          order by r.created_at desc, r.id desc limit 1), 'idle'),
+        last_error = (select r.error_kind from kb_sync_runs r where r.tenant_id = s.tenant_id and r.source_id = s.id
+          order by r.created_at desc limit 1)
+        where s.tenant_id = ${tenantId} and s.id = any(${[...sourceIds]}::text[])`.execute(tx);
+    });
+  }
+
+  /** The Bridge claims its owner's oldest queued run. Returns the job, or null when nothing to do. */
+  async claim(session: DbSession, bridgeId: string, exclude: readonly string[] = []): Promise<{
+    run_id: string; source_id: string; repo: string; branch: string; base_commit: string | null; exclude: string[];
+    resend_all: boolean; import: boolean;
+  } | null> {
+    return withKbSync(this.db, session.tenantId, async (tx) => {
+      const run = (await sql<{ id: string; source_id: string; repo: string; branch: string; sync_user_id: string;
+        base_commit: string | null; resend_all: boolean; is_import: boolean }>`
+        select r.id, r.source_id, s.repo, s.branch, s.sync_user_id, (r.trigger = 'import') as is_import,
+          -- the import reads every file (no base), whatever was synced before.
+          case when r.trigger = 'import' then null else s.head_commit end as base_commit,
+          not (s.exclude_applied <@ ${[...exclude]}::text[]) as resend_all
+        from kb_sync_runs r join kb_sources s on s.tenant_id = r.tenant_id and s.id = r.source_id
+        where r.tenant_id = ${session.tenantId} and r.status = 'queued' and s.sync_user_id = ${session.userId}
+          and br_kb_is_core(s.sync_user_id) and s.canonical = 'github'
+        order by r.created_at, r.id limit 1 for update of r skip locked`.execute(tx)).rows
+        .at(0);
+      if (!run) return null;
+      await sql`update kb_sync_runs set status = 'running', bridge_id = ${bridgeId},
+        lease_until = now() + interval '10 minutes', started_at = now(),
+        base_commit = ${run.base_commit}, head_commit = null, exclude = ${[...exclude]}::text[]
+        where tenant_id = ${session.tenantId} and id = ${run.id}`.execute(tx);
+      await sql`delete from kb_sync_batches where tenant_id = ${session.tenantId} and run_id = ${run.id}`.execute(tx);
+      return { run_id: run.id, source_id: run.source_id, repo: run.repo, branch: run.branch, base_commit: run.base_commit,
+        exclude: [...exclude], resend_all: run.base_commit !== null && run.resend_all, import: run.is_import };
+    });
+  }
+
+  async applyChanges(session: DbSession, bridgeId: string, runId: string, headCommit: string, changes: readonly KbChange[],
+    filtered: readonly string[] = []) {
+    return withKbSync(this.db, session.tenantId, async (tx) => {
+      const syncRun = await this.activeRun(tx, session, bridgeId, runId);
+      if (!syncRun || (syncRun.head_commit && syncRun.head_commit !== headCommit)) return null;
+      const payload = JSON.stringify(changes);
+      const digest = createHash('sha256').update(payload).digest('hex');
+      await sql`insert into kb_sync_batches (tenant_id, run_id, digest, changes)
+        values (${session.tenantId}, ${runId}, ${digest}, ${payload}::jsonb) on conflict do nothing`.execute(tx);
+      await sql`update kb_sync_runs set head_commit = ${headCommit}, lease_until = now() + interval '10 minutes',
+          exclude = array(select distinct p from unnest(exclude || ${[...filtered]}::text[]) p order by p)
+        where tenant_id = ${session.tenantId} and id = ${runId}`.execute(tx);
+      return changes.length;
+    });
+  }
+
+  private async activeRun(tx: DbTransaction, session: DbSession, bridgeId: string, runId: string) {
+    return (await sql<{ source_id: string; head_commit: string | null; exclude: string[]; trigger: string }>`
+      select r.source_id, r.head_commit, r.exclude, r.trigger from kb_sync_runs r join kb_sources s
+        on r.tenant_id = s.tenant_id and r.source_id = s.id
+      where r.tenant_id = ${session.tenantId} and r.id = ${runId} and r.status = 'running'
+        and r.bridge_id = ${bridgeId} and r.lease_until > now() and s.sync_user_id = ${session.userId}
+        and br_kb_is_core(s.sync_user_id) and s.canonical = 'github'
+        and (r.base_commit is not distinct from s.head_commit or (r.trigger = 'import' and r.base_commit is null))
+      for update of r, s`.execute(tx)).rows.at(0);
+  }
+
+  private async indexCommit(tx: DbTransaction, session: DbSession, runId: string, run: { source_id: string; trigger: string },
+    headCommit: string, changes: readonly KbChange[]) {
+    const pending: { type: 'kb_space' | 'kb_doc'; id: string }[] = [];
+    let upserted = 0, deleted = 0, renamed = 0, unresolvedShares = 0;
+    const unresolved: KbUnresolvedShares[] = [];
+    const newFolders: string[] = [];
+    const spaceInfo = new Map<string, { kind: string; owner_id: string | null; frozen: boolean }>();
+    const infoOf = async (space: string) => {
+      const known = spaceInfo.get(space);
+      if (known) return known;
+      const row = (await sql<{ kind: string; owner_id: string | null; frozen: boolean }>`select kind, owner_id,
+          (kind = 'personal' and owner_id is not null and not br_kb_is_member(owner_id)) as frozen
+        from kb_spaces where tenant_id = ${session.tenantId} and id = ${space}`.execute(tx)).rows[0];
+      spaceInfo.set(space, row);
+      return row;
+    };
+    const affectedKeys = new Set<string>();
+    const folders = new Set<string>();
+    for (const change of changes) {
+      const path = change.path;
+      folders.add(path.includes('/') ? path.slice(0, path.indexOf('/')) : '');
+      if (change.op === 'rename') affectedKeys.add(fileKey(change.from));
+      affectedKeys.add(fileKey(path));
+    }
+    const spaceIds = new Map<string, string>();
+    for (const folder of folders) {
+      const existing = (await sql<{ id: string }>`select id from kb_spaces where tenant_id = ${session.tenantId}
+        and source_id = ${run.source_id} and folder = ${folder}`.execute(tx)).rows.at(0);
+      if (existing) spaceIds.set(folder, existing.id);
+      else {
+        const created = spaceId();
+        await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
+          values (${created}, ${session.tenantId}, ${run.source_id}, ${folder}, 'tenant', 'secret', true)`.execute(tx);
+        newFolders.push(folder);
+        spaceIds.set(folder, created);
+        pending.push({ type: 'kb_space', id: created });
+      }
+    }
+    for (const change of changes) {
+      if (change.op === 'delete') {
+        if (await this.deleteDoc(tx, session.tenantId, run.source_id, change.path, pending)) deleted++;
+        continue;
+      }
+      if (change.op === 'rename') {
+        await this.deleteDoc(tx, session.tenantId, run.source_id, change.from, pending);
+        deleted++; renamed++;
+      }
+      const parsed = parseDoc(change.path, change.content);
+      const folder = change.path.includes('/') ? change.path.slice(0, change.path.indexOf('/')) : '';
+      const existing = (await sql<{ id: string; unresolved_share: string[]; rev: number; title: string; body: string }>`
+        select id, unresolved_share, rev, title, body from kb_docs
+        where tenant_id = ${session.tenantId} and source_id = ${run.source_id} and path = ${change.path}`.execute(tx)).rows.at(0);
+      const doc = existing?.id ?? id('kbd_');
+      const space = spaceIds.get(folder);
+      if (!space) throw new Error('Knowledge space is missing');
+      const info = await infoOf(space);
+      const resolved = parsed.share.length === 0 || info.frozen ? [] : (await sql<{ entry: string; subject: string; subject_id: string }>`
+        select entry, subject, subject_id from br_kb_resolve_share(${parsed.share}::text[])`.execute(tx)).rows;
+      const matched = new Set(resolved.map((row) => row.entry));
+      const missing = info.frozen ? [] : [...new Set(parsed.share.filter((entry) => !matched.has(entry)))].slice(0, 50);
+      const spaceLevel = (await sql<{ classification: DataLevel | null }>`select classification from kb_spaces
+        where tenant_id = ${session.tenantId} and id = ${space}`.execute(tx)).rows[0].classification;
+      const level = maxData(parsed.declared, spaceLevel ?? 'public');
+      await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level,
+          data_level, archived, headings, share, commit, seen_run, unresolved_share)
+        values (${doc}, ${session.tenantId}, ${run.source_id}, ${space}, ${change.path}, ${parsed.title},
+          ${parsed.body}, ${parsed.declared}, ${level}, ${parsed.archived}, ${JSON.stringify(parsed.headings)}::jsonb,
+          ${JSON.stringify(parsed.share)}::jsonb, ${headCommit}, ${runId}, ${missing}::text[])
+        on conflict (tenant_id, source_id, path) do update set space_id = excluded.space_id, title = excluded.title,
+          body = excluded.body, declared_level = excluded.declared_level, data_level = excluded.data_level,
+          archived = excluded.archived, headings = excluded.headings, share = excluded.share,
+          commit = excluded.commit, seen_run = excluded.seen_run, unresolved_share = excluded.unresolved_share,
+          updated_at = now()`.execute(tx);
+      const importing = run.trigger === 'import';
+      if (importing || existing?.title !== parsed.title || existing.body !== parsed.body) {
+        const rev = (existing?.rev ?? 0) + 1;
+        await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_name, authored_at, commit)
+          values (${session.tenantId}, ${doc}, ${rev}, ${change.path}, ${parsed.title}, ${parsed.body},
+            ${importing ? 'import' : 'sync'}, ${change.author ?? null}, ${change.authored_at ?? sql`now()`}, ${headCommit})`
+          .execute(tx);
+        // The links below are built from this text in the same transaction (094 links_rev).
+        await sql`update kb_docs set rev = ${rev}, links_rev = ${rev} where tenant_id = ${session.tenantId} and id = ${doc}`
+          .execute(tx);
+      }
+      for (const folderPath of folderPrefixes(change.path)) {
+        await sql`insert into kb_folders (id, tenant_id, source_id, space_id, path)
+          values (${folderId()}, ${session.tenantId}, ${run.source_id}, ${space}, ${folderPath})
+          on conflict (tenant_id, source_id, path) do nothing`.execute(tx);
+      }
+      await sql`delete from kb_doc_shares where tenant_id = ${session.tenantId} and doc_id = ${doc} and via = 'sync'`.execute(tx);
+      unresolvedShares += missing.length;
+      for (const row of resolved) {
+        await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id)
+          values (${session.tenantId}, ${doc}, ${row.subject}, ${row.subject_id}) on conflict do nothing`.execute(tx);
+      }
+      if (missing.length > 0) {
+        const before = new Set(existing?.unresolved_share ?? []);
+        unresolved.push({ doc_id: doc, path: change.path, names: missing, owner_id: info.kind === 'personal' ? info.owner_id : null,
+          new: missing.some((name) => !before.has(name)) });
+      }
+      await sql`delete from kb_links where tenant_id = ${session.tenantId} and from_doc_id = ${doc}`.execute(tx);
+      for (const link of linkRows(parsed.links)) {
+        await sql`insert into kb_links (tenant_id, from_doc_id, ord, raw, target, target_key, anchor)
+          values (${session.tenantId}, ${doc}, ${link.ord}, ${link.raw}, ${link.target}, ${link.target_key},
+          ${link.anchor})`.execute(tx);
+      }
+      pending.push({ type: 'kb_doc', id: doc });
+      upserted++;
+    }
+    // Re-resolve links that point at renamed, created or deleted files (by file-name key).
+    const docs = (await sql<{ id: string; path: string }>`select id, path from kb_docs
+      where tenant_id = ${session.tenantId} and source_id = ${run.source_id}`.execute(tx)).rows;
+    const byKey = new Map<string, string[]>();
+    for (const doc of docs) {
+      const key = fileKey(doc.path);
+      byKey.set(key, [...(byKey.get(key) ?? []), doc.id]);
+    }
+    const openLinks = (await sql<{ from_doc_id: string; ord: number; target_key: string }>`
+      select l.from_doc_id, l.ord, l.target_key from kb_links l join kb_docs d
+      on d.tenant_id = l.tenant_id and d.id = l.from_doc_id
+      where l.tenant_id = ${session.tenantId} and d.source_id = ${run.source_id}
+        and (l.to_doc_id is null or l.target_key = any(${[...affectedKeys]}::text[]))`.execute(tx)).rows;
+    for (const link of openLinks) {
+      const candidates = byKey.get(link.target_key);
+      // Quartz/Foam rule: a unique file-name match resolves; ambiguous or missing targets stay broken.
+      const target = candidates?.length === 1 ? candidates[0] : null;
+      await sql`update kb_links set to_doc_id = ${target} where tenant_id = ${session.tenantId}
+        and from_doc_id = ${link.from_doc_id} and ord = ${link.ord}`.execute(tx);
+    }
+    const forCore = unresolved.slice(0, 200).map((item) => ({ doc_id: item.doc_id, path: item.path, names: item.names }));
+    await sql`update kb_sync_runs set upserted = ${upserted}, deleted = ${deleted},
+      renamed = ${renamed}, unresolved_shares = ${unresolvedShares}, unresolved_share_list = ${JSON.stringify(forCore)}::jsonb,
+      new_folders = ${newFolders.slice(0, 200)}::text[]
+      where tenant_id = ${session.tenantId} and id = ${runId}`.execute(tx);
+    return { pending, unresolved };
+  }
+
+  async complete(session: DbSession, bridgeId: string, runId: string,
+    status: 'succeeded' | 'failed', headCommit: string | null, errorKind: string | null, skipped = 0) {
+    const done = await withKbSync(this.db, session.tenantId, async (tx) => {
+      const run = await this.activeRun(tx, session, bridgeId, runId);
+      if (!run || (status === 'succeeded' && (!headCommit || run.head_commit !== headCommit))) return null;
+      let outcome = status, kind = errorKind;
+      let pending: { type: 'kb_space' | 'kb_doc'; id: string }[] = [];
+      let unresolved: KbUnresolvedShares[] = [];
+      const changes = status === 'succeeded' ? (await sql<{ changes: KbChange[] }>`select changes from kb_sync_batches
+          where tenant_id = ${session.tenantId} and run_id = ${runId}
+          order by received_at, digest`.execute(tx)).rows.flatMap((row) => row.changes) : [];
+      if (status === 'succeeded' && run.trigger === 'import') {
+        if (skipped > 0) [outcome, kind] = ['failed', 'import_incomplete'];
+        else if (!changes.some((change) => change.op !== 'delete')) [outcome, kind] = ['failed', 'import_empty'];
+      }
+      if (outcome === 'succeeded' && headCommit) {
+        ({ pending, unresolved } = await this.indexCommit(tx, session, runId, run, headCommit, changes));
+        const exclude = run.exclude;
+        const stored = (await sql<{ path: string }>`select path from kb_docs where tenant_id = ${session.tenantId}
+          and source_id = ${run.source_id}`.execute(tx)).rows;
+        for (const { path } of stored.filter((row) => isAiExcluded(row.path, exclude))) {
+          await this.deleteDoc(tx, session.tenantId, run.source_id, path, pending);
+        }
+        if (run.trigger === 'import') {
+          const gone = (await sql<{ path: string }>`select path from kb_docs where tenant_id = ${session.tenantId}
+            and source_id = ${run.source_id} and seen_run is distinct from ${runId}`.execute(tx)).rows;
+          for (const { path } of gone) await this.deleteDoc(tx, session.tenantId, run.source_id, path, pending);
+        } else {
+          // While GitHub is the source, a folder lives only as long as a document sits in it.
+          await sql`delete from kb_folders f where f.tenant_id = ${session.tenantId} and f.source_id = ${run.source_id}
+            and not exists (select from kb_docs d where d.tenant_id = f.tenant_id and d.source_id = f.source_id
+              and starts_with(d.path, f.path || '/'))`.execute(tx);
+        }
+        await sql`update kb_sources set head_commit = ${headCommit}, last_synced_at = now(), exclude_applied = ${exclude}::text[]
+          where tenant_id = ${session.tenantId} and id = ${run.source_id}`.execute(tx);
+        if (run.trigger === 'import') {
+          await sql`update kb_sources set canonical = 'postgres', imported_at = now(), imported_commit = ${headCommit},
+            updated_at = now() where tenant_id = ${session.tenantId} and id = ${run.source_id}`.execute(tx);
+        }
+      }
+      await sql`delete from kb_sync_batches where tenant_id = ${session.tenantId} and run_id = ${runId}`.execute(tx);
+      await sql`update kb_sync_runs set status = ${outcome}, head_commit = ${headCommit}, error_kind = ${kind},
+        skipped = ${skipped}, finished_at = now() where tenant_id = ${session.tenantId} and id = ${runId}`.execute(tx);
+      return { sourceId: run.source_id, outcome, pending, unresolved };
+    });
+    if (!done) return false;
+    await this.pushSettings(session.tenantId, done.pending);
+    await this.refreshSourceStatus(session.tenantId, [done.sourceId]);
+    if (done.unresolved.length > 0 && this.onUnresolvedShares) {
+      try {
+        const patterns = await this.patterns(session);
+        const announce = done.unresolved.filter((item) => item.new && !isAiExcluded(item.path, patterns));
+        if (announce.length > 0) await this.onUnresolvedShares(session.tenantId, announce);
+      } catch {
+        this.log('[kb] unresolved share notice failed');
+      }
+    }
+    if (done.outcome === 'succeeded' && this.onSynced) {
+      try {
+        await this.onSynced(session.tenantId, done.sourceId);
+      } catch {
+        this.log('[kb] queueing the vector index failed; the next sync queues it again');
+      }
+    }
+    return true;
+  }
+
+  /** Removes a document and its rows; links pointing at it stay unresolved until re-resolution. */
+  private async deleteDoc(tx: DbTransaction, tenantId: string, sourceId: string, path: string,
+    pending: { type: 'kb_space' | 'kb_doc'; id: string }[]) {
+    const existing = (await sql<{ id: string }>`select id from kb_docs where tenant_id = ${tenantId}
+      and source_id = ${sourceId} and path = ${path}`.execute(tx)).rows.at(0);
+    if (!existing) return false;
+    await sql`delete from kb_docs where tenant_id = ${tenantId} and id = ${existing.id}`.execute(tx);
+    pending.push({ type: 'kb_doc', id: existing.id });
+    return true;
+  }
+
+  /**
+   * Publishes touched kb objects to OpenFGA through the AuthzSync pending queue: the version is bumped first
+   * (a reader's checkSynced then fails closed until the push lands), the push reads the committed Postgres
+   * state, and a failed push stays pending for the reconciler.
+   */
+  async pushSettings(tenantId: string, objects: readonly { type: 'kb_space' | 'kb_doc'; id: string }[]) {
+    if (objects.length === 0) return;
+    try {
+      for (const object of objects) await this.sync.markPendingCommitted(tenantId, object);
+      const confirmed = await this.sync.flush(tenantId, objects);
+      if (!confirmed) this.log('[kb] authz push pending; the reconciler will retry');
+    } catch {
+      this.log('[kb] authz push failed; objects stay pending');
+    }
+  }
+
+  /** Background sweep: due sources, offline Bridges, expired leases. */
+  start(intervalMs = 5000) {
+    this.timer = setInterval(() => { void this.sweep(); }, intervalMs);
+    this.timer.unref();
+  }
+  stop() { clearInterval(this.timer); }
+}
+
+export type { KbSource };

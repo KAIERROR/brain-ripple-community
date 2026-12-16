@@ -1,0 +1,591 @@
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { sql } from 'kysely';
+import { agentApiPaths, approvalRecord, computerUseGrantList } from '@brain-ripple/contracts/a2a';
+import type { Approval } from '@brain-ripple/contracts/a2a';
+import { bridgePairResult, heartbeatResponse } from '@brain-ripple/contracts/bridge';
+import { dmApiPaths, levelRaiseList } from '@brain-ripple/contracts/dm';
+import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
+import { computerUseElsewhereText, desktopOnlyApproveText, desktopProofMessage } from '@brain-ripple/contracts/desktop';
+import type { DesktopProofFields } from '@brain-ripple/contracts/desktop';
+import { tierChangeList } from '@brain-ripple/contracts/members';
+import { withSession } from '../src/db.ts';
+import {
+  admin, agent, api, audited, bridgeCall, call, card, claim, complete, completeOk, db, events, expectError, fixtures, people, personal,
+  scope, send, task, tenantId, unique,
+} from './dm-world.ts';
+import type { Who } from './dm-world.ts';
+
+type Step = Extract<BridgeEvent, { type: 'action_request' }>;
+const notes = { bundle_id: 'com.example.notes', name: '備忘錄' };
+const secretText = 'typed-text-' + randomUUID();
+const step = (extra: Partial<Step> = {}, app = notes): Step => ({
+  type: 'action_request', level: 'A1', action: 'anything', detail: 'computer_type target=標題',
+  computer_use: { app, act: 'type', target: '標題', text_preview: secretText }, ...extra,
+});
+
+/** A Mac with the desktop app: paired with a key made here, its switch on unless told otherwise. */
+async function mac(t: TestContext, who: Who, on = true) {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const desktopKey = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url');
+  const response = await call(who, '/bridges', { device_name: unique('Mac'), desktop_key: desktopKey });
+  assert.equal(response.status, 201, JSON.stringify(response.json));
+  const { bridge, token } = bridgePairResult.parse(response.json);
+  const beat = async (running: string[] = [], extra: object = { computer_use_enabled: true }) => {
+    const { status, json } = await bridgeCall(token, '/heartbeat', { accounts: personal, running_task_ids: running, ...extra });
+    assert.equal(status, 200, JSON.stringify(json));
+    return heartbeatResponse.parse(json);
+  };
+  const prove = (fields: Pick<DesktopProofFields, 'kind' | 'id' | 'answer' | 'issued_at'> & Partial<DesktopProofFields>) =>
+    sign(null, Buffer.from(desktopProofMessage({ scope: 'once', bridge_id: bridge.id, tenant_id: tenantId, user_id: people[who].id, ...fields })),
+      privateKey).toString('base64url');
+  const retire = async () => { await call(who, '/bridges/' + bridge.id, undefined, 'DELETE'); };
+  t.after(retire);
+  await beat([], on ? { computer_use_enabled: true } : {});
+  return { id: bridge.id, token, beat, prove, retire };
+}
+type Mac = Awaited<ReturnType<typeof mac>>;
+
+/** A local task of Alice's running on `on`, in her DM with `agentId`. */
+async function work(t: TestContext, on: Mac, agentId = fixtures.alicesOwn.id, extra: object = {}) {
+  const sent = await send('alice', agentId, unique('操作 App'), extra);
+  const claimed = await claim(on.token, sent.task.id);
+  assert.equal(claimed.local, true);
+  t.after(() => call('alice', '/tasks/' + sent.task.id + '/cancel', {}));
+  return { id: sent.task.id, conversation: claimed.conversation_id };
+}
+const one = async (on: Mac, taskId: string, event: BridgeEvent) => {
+  const [result] = await events(on.token, taskId, [event]);
+  return result;
+};
+/** Asks for a step that needs a card and returns that card. */
+async function cardFor(on: Mac, taskId: string, event = step()) {
+  const result = await one(on, taskId, event);
+  assert.equal(result.outcome, 'pending', JSON.stringify(result));
+  assert.ok(result.approval_id && result.issued_at);
+  return { id: result.approval_id, issued_at: result.issued_at };
+}
+const decide = (id: string, body: object) => call('alice', '/approvals/' + id, { decision: 'approve', ...body });
+const approve = async (on: Mac, asked: { id: string; issued_at: string }, pick: 'once' | 'conversation_app' = 'once') => {
+  const response = await decide(asked.id, { scope: pick,
+    desktop_proof: on.prove({ kind: 'approval', id: asked.id, answer: 'approve', scope: pick, issued_at: asked.issued_at }) });
+  assert.equal(response.status, 200, JSON.stringify(response.json));
+  return approvalRecord.parse(response.json);
+};
+const pending = async (id: string) => (await sql<{ status: string }>`select status from approvals where id = ${id}`.execute(admin)).rows[0]?.status;
+const grants = async (who: Who = 'alice') => computerUseGrantList.parse((await call(who, api(agentApiPaths.computerUseGrants))).json).items;
+const grantRow = async (approvalId: string) => (await sql<{ id: string; end_reason: string | null; hours: number }>`select id, end_reason,
+  extract(epoch from expires_at - created_at)::float8 / 3600 as hours from computer_use_grants where approval_id = ${approvalId}`
+  .execute(admin)).rows.at(0);
+const records = (action: string, objectId: string) => audited.filter((entry) => entry.action === action && entry.objectId === objectId)
+  .map((entry) => entry.metadata);
+/** A live grant for Notes in a new conversation, and its running task. */
+async function granted(t: TestContext, on: Mac) {
+  const running = await work(t, on, fixtures.alicesOwn.id, { conversation: 'new' });
+  const asked = await cardFor(on, running.id);
+  await approve(on, asked, 'conversation_app');
+  const row = await grantRow(asked.id);
+  assert.ok(row);
+  assert.equal(row.end_reason, null);
+  assert.equal((await one(on, running.id, step())).outcome, 'allowed');
+  return { ...running, grant: row.id, approval: asked.id };
+}
+
+// ---- Steps and their card ------------------------------------------------------------------------------------------
+
+void test('a step opens an A3 card only its own Mac approves; the approval, scope and proof reach that Mac once', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const asked = await cardFor(here, id);
+  const shown = (await call('alice', '/approvals?status=pending')).json as { items: Approval[] };
+  const view = shown.items.find((item) => item.id === asked.id);
+  assert.deepEqual([view?.kind, view?.bridge_id, view?.computer_use, view?.action, view?.created_at],
+    ['computer_use', here.id, step().computer_use, 'computer_use.type', asked.issued_at]);
+
+  const other = await mac(t, 'alice');
+  const fields = { kind: 'approval', id: asked.id, answer: 'approve', issued_at: asked.issued_at } as const;
+  await expectError(decide(asked.id, {}), 400, computerUseElsewhereText);
+  await expectError(decide(asked.id, { desktop_proof: other.prove(fields) }), 400, computerUseElsewhereText);
+  await expectError(decide(asked.id, { desktop_proof: here.prove({ ...fields, scope: 'conversation_app' }) }), 400, computerUseElsewhereText);
+  await expectError(decide(asked.id, { scope: 'conversation_app', desktop_proof: here.prove(fields) }), 400, computerUseElsewhereText);
+  await expectError(call('alice', '/approvals/' + asked.id, { decision: 'keep_draft' }), 400);
+  assert.equal(await pending(asked.id), 'pending', 'a refused approve leaves the card');
+
+  await approve(here, asked);
+  assert.deepEqual((await here.beat([id])).approvals, [{ task_id: id, decision: 'approve', approval_id: asked.id, scope: 'once',
+    desktop_proof: here.prove(fields) }]);
+  assert.deepEqual((await here.beat([id])).approvals, []);
+  assert.equal((await decide(asked.id, { desktop_proof: here.prove(fields) })).status, 409, 'a proof is used once');
+  assert.equal(await grantRow(asked.id), undefined, 'scope once makes no grant');
+  await cardFor(here, id);
+});
+
+void test('a rejection needs no proof and ends the task', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const asked = await cardFor(here, id);
+  assert.equal((await call('alice', '/approvals/' + asked.id, { decision: 'reject' })).status, 200);
+  assert.equal((await task('alice', id)).status, 'cancelled');
+});
+
+void test('an approved step never lets a plain action through, nor the other way round', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const asked = await cardFor(here, id);
+  await approve(here, asked);
+  assert.equal((await one(here, id, step({ approval_id: asked.id }))).outcome, 'denied');
+  assert.equal((await one(here, id, step({ approval_id: 'apr_' + randomUUID() }))).outcome, 'denied');
+  const plain = { type: 'action_request', level: 'A3', action: 'computer_use.type', detail: step().detail } as const;
+  assert.equal((await one(here, id, { ...plain, approval_id: asked.id })).outcome, 'pending');
+});
+
+void test('a step\'s approval never reaches another Mac that took the run over', async (t) => {
+  const here = await mac(t, 'alice');
+  const other = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  await approve(here, await cardFor(here, id));
+  await sql`update agent_tasks set claimed_by_bridge = ${other.id} where id = ${id}`.execute(admin);
+  assert.deepEqual((await other.beat([id])).approvals, []);
+  await cardFor(other, id);
+});
+
+void test('steps are denied unless a local task runs on a Mac with its key matching and its switch on', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  await here.beat([id], {});
+  assert.equal((await one(here, id, step({ allowed_by: 'app_setting' }))).outcome, 'denied', 'switch off');
+  await here.beat([id], { computer_use_enabled: true, desktop_key_mismatch: true });
+  assert.equal((await one(here, id, step({ allowed_by: 'app_setting' }))).outcome, 'denied', 'another key');
+  await here.beat([id]);
+  assert.equal((await one(here, id, step({ allowed_by: 'app_setting' }))).outcome, 'allowed');
+  await sql`update agent_tasks set claimed_local = false where id = ${id}`.execute(admin);
+  assert.equal((await one(here, id, step({ allowed_by: 'app_setting' }))).outcome, 'denied', 'not a local task');
+
+  const paired = await call('alice', '/bridges', { device_name: unique('no desktop app') });
+  const bare = bridgePairResult.parse(paired.json);
+  t.after(() => call('alice', '/bridges/' + bare.bridge.id, undefined, 'DELETE'));
+  await here.retire();
+  await bridgeCall(bare.token, '/heartbeat', { accounts: personal, running_task_ids: [], computer_use_enabled: true });
+  const second = await send('alice', fixtures.alicesOwn.id, unique('無桌面 App'));
+  t.after(() => call('alice', '/tasks/' + second.task.id + '/cancel', {}));
+  for (;;) {
+    const next = await bridgeCall(bare.token, '/claim', {});
+    const taskId = (next.json as { task: { task_id: string } | null }).task?.task_id;
+    if (taskId === second.task.id) break;
+    if (taskId) await call('alice', '/tasks/' + taskId + '/cancel', {});
+  }
+  assert.equal((await events(bare.token, second.task.id, [step({ allowed_by: 'app_setting' })]))[0].outcome, 'denied', 'no key');
+});
+
+const itemName = '公司採購帳號-' + randomUUID();
+const filling = (field: 'username' | 'password' | 'totp', extra: Partial<Step> = {}) => step({ detail: 'fill_login item_id=1 field=' + field,
+  computer_use: { app: notes, act: 'fill', target: field + ' p1n103', text_preview: null,
+    fill: { item_name: itemName, field, site: 'https://shop.example.test' } }, ...extra });
+
+void test('a password or a code gets its own card each time, whatever the Mac or a grant allows; a user name does not', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await granted(t, here);
+  for (const field of ['password', 'totp'] as const) {
+    for (const extra of [{}, { allowed_by: 'app_setting' as const }]) {
+      const asked = await cardFor(here, id, filling(field, extra));
+      // Approved for the conversation it would let the next one through: refused, and the card stays.
+      await expectError(decide(asked.id, { scope: 'conversation_app',
+        desktop_proof: here.prove({ kind: 'approval', id: asked.id, answer: 'approve', scope: 'conversation_app', issued_at: asked.issued_at }) }), 400);
+      assert.equal(await pending(asked.id), 'pending');
+      const view = await approve(here, asked);
+      assert.deepEqual([view.action, view.computer_use?.fill], ['computer_use.fill', { item_name: itemName, field, site: 'https://shop.example.test' }]);
+      assert.equal(await grantRow(asked.id), undefined);
+    }
+  }
+  assert.equal((await one(here, id, filling('username'))).outcome, 'allowed', 'by the grant');
+  assert.equal((await one(here, id, filling('username', { allowed_by: 'app_setting' }))).outcome, 'allowed');
+  assert.deepEqual(records('computer_use.step_allowed', id).map((entry) => (entry as { act: string }).act), ['type', 'fill', 'fill']);
+});
+
+void test('the person\'s name for an item is on the card only, not in the audit log, the task\'s events or a message', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  await approve(here, await cardFor(here, id, filling('password')));
+  assert.equal((await one(here, id, filling('username', { allowed_by: 'app_setting' }))).outcome, 'allowed');
+  assert.ok(!JSON.stringify(audited).includes(itemName));
+  const found = await sql`select 1 from task_events where task_id = ${id} and payload::text like ${'%' + itemName + '%'}`.execute(admin);
+  assert.equal(found.rows.length, 0);
+  const kept = (await sql<{ fill: object }>`select payload->'computer_use'->'fill' as fill from task_events
+    where task_id = ${id} and type = 'action_request' order by id limit 1`.execute(admin)).rows;
+  assert.deepEqual(kept.map((row) => row.fill), [{ field: 'password', site: 'https://shop.example.test' }]);
+  const said = (await call('alice', api(dmApiPaths.messages(fixtures.alicesOwn.id)))).json;
+  assert.ok(!JSON.stringify(said).includes(itemName));
+});
+
+void test('a schedule or webhook run never gets a password or a code filled; it is told nobody is there', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  await sql`update agent_tasks set origin = 'schedule' where id = ${id}`.execute(admin);
+  for (const field of ['password', 'totp'] as const) {
+    const result = await one(here, id, filling(field, { allowed_by: 'app_setting' }));
+    assert.deepEqual([result.outcome, result.reason], ['denied', 'unattended']);
+  }
+  assert.equal((await sql`select 1 from approvals where task_id = ${id}`.execute(admin)).rows.length, 0);
+});
+
+/** Turns a running task into another Agent's request (a2a) or a staff plan (admin role): no route starts one here. */
+async function reorigin(id: string, origin: 'a2a' | 'staff_plan') {
+  if (origin === 'staff_plan') {
+    await sql`update agent_tasks set origin = 'staff_plan' where id = ${id}`.execute(admin);
+    return;
+  }
+  const channel = unique('ch');
+  const message = unique('msg');
+  await sql`insert into channels (id, tenant_id, name, visibility, created_by)
+    values (${channel}, ${tenantId}, ${channel}, 'private', ${people.alice.id})`.execute(admin);
+  await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind)
+    values (${message}, ${tenantId}, ${channel}, 1, '空', '另一個 Agent 的請求（假資料）', ${people.alice.id}, 'user')`.execute(admin);
+  await sql`update agent_tasks set origin = 'a2a', a2a_asker_id = ${fixtures.alicesOwn.id}, a2a_message_id = ${message},
+    a2a_data_ceiling = 'secret' where id = ${id}`.execute(admin);
+}
+
+void test('another Agent or a staff plan never gets a password or a code filled, and opens no card', async (t) => {
+  const here = await mac(t, 'alice');
+  for (const origin of ['a2a', 'staff_plan'] as const) {
+    const { id } = await work(t, here);
+    await reorigin(id, origin);
+    for (const field of ['password', 'totp'] as const) {
+      for (const extra of [{}, { allowed_by: 'app_setting' as const }]) {
+        const result = await one(here, id, filling(field, extra));
+        assert.deepEqual([result.outcome, result.reason], ['denied', 'unattended'], origin + ' ' + field);
+      }
+    }
+    assert.equal((await sql`select 1 from approvals where task_id = ${id}`.execute(admin)).rows.length, 0, origin);
+  }
+});
+
+void test('every step let through is audited with what let it through; the typed text is only on the card', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id, grant } = await granted(t, here);
+  assert.equal((await one(here, id, step({ allowed_by: 'app_setting' }))).outcome, 'allowed');
+  assert.deepEqual(records('computer_use.step_allowed', id), [
+    { act: 'type', bundle_id: notes.bundle_id, via: 'grant', grant_id: grant },
+    { act: 'type', bundle_id: notes.bundle_id, via: 'app_setting' },
+  ]);
+  assert.ok(!JSON.stringify(audited).includes(secretText));
+  const stored = await sql`select 1 from task_events where task_id = ${id} and payload::text like ${'%' + secretText + '%'}`.execute(admin);
+  assert.equal(stored.rows.length, 0);
+});
+
+// ---- Grants --------------------------------------------------------------------------------------------------------
+
+void test('a grant covers its agent, conversation and app for 24 hours, is the owner\'s alone, and can be taken back', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id, grant, approval, conversation } = await granted(t, here);
+  const row = await grantRow(approval);
+  assert.equal(row?.hours, 24);
+  assert.deepEqual(records('computer_use.grant_made', grant), [{ approval_id: approval, bundle_id: notes.bundle_id }]);
+  const [listed] = (await grants()).filter((item) => item.id === grant);
+  assert.deepEqual([listed.agent_id, listed.app, listed.conversation_start_id], [fixtures.alicesOwn.id, notes, conversation]);
+  assert.ok(!(await grants('bob')).some((item) => item.id === grant));
+  await expectError(call('bob', api(agentApiPaths.computerUseGrant(grant)), undefined, 'DELETE'), 404);
+
+  // The same conversation's next task is covered; another app, and another agent's conversation, are not.
+  const next = await work(t, here);
+  assert.equal((await one(here, next.id, step())).outcome, 'allowed');
+  const otherApp = await cardFor(here, next.id, step({}, { bundle_id: 'com.example.mail', name: '郵件' }));
+  assert.ok(otherApp.id);
+  const second = await agent('alice', 'personal');
+  const elsewhere = await work(t, here, second.id);
+  await cardFor(here, elsewhere.id);
+
+  assert.equal((await call('alice', api(agentApiPaths.computerUseGrant(grant)), undefined, 'DELETE')).status, 204);
+  await expectError(call('alice', api(agentApiPaths.computerUseGrant(grant)), undefined, 'DELETE'), 404);
+  assert.deepEqual(records('computer_use.grant_ended', grant), [{ end_reason: 'taken_back' }]);
+  await cardFor(here, id);
+});
+
+void test('the API role reads its own grants only and cannot write one', async (t) => {
+  const here = await mac(t, 'alice');
+  const { grant } = await granted(t, here);
+  const as = (who: Who, query: ReturnType<typeof sql>) => withSession(db, { tenantId, userId: people[who].id }, (tx) => query.execute(tx));
+  assert.equal((await as('alice', sql`select 1 from computer_use_grants where id = ${grant}`)).rows.length, 1);
+  assert.equal((await as('bob', sql`select 1 from computer_use_grants where id = ${grant}`)).rows.length, 0);
+  for (const write of [
+    sql`update computer_use_grants set expires_at = now() + interval '1 year' where id = ${grant}`,
+    sql`delete from computer_use_grants where id = ${grant}`,
+    sql`insert into computer_use_grants select * from computer_use_grants where id = ${grant}`,
+  ]) await assert.rejects(as('alice', write), { code: '42501' });
+  assert.equal((await as('bob', sql`select * from br_end_computer_use_grants('taken_back', ${grant}, null, false)`)).rows.length, 0);
+});
+
+void test('past 24 hours a grant lets nothing through and the next heartbeat ends it', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id, grant, approval } = await granted(t, here);
+  await sql`update computer_use_grants set expires_at = now() - interval '1 second' where id = ${grant}`.execute(admin);
+  assert.ok(!(await grants()).some((item) => item.id === grant));
+  await expectError(call('alice', api(agentApiPaths.computerUseGrant(grant)), undefined, 'DELETE'), 404);
+  await cardFor(here, id);
+  await here.beat([id]);
+  assert.equal((await grantRow(approval))?.end_reason, 'expired');
+  assert.deepEqual(records('computer_use.grant_ended', grant), [{ end_reason: 'expired' }]);
+});
+
+void test('a new conversation ends the grants of the one before, also for its run still going', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id, approval } = await granted(t, here);
+  const fresh = await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
+  assert.equal((await grantRow(approval))?.end_reason, 'new_conversation');
+  await cardFor(here, fresh.id);
+  // The older run's card still approves its one step, but makes no grant: its conversation is over.
+  const late = await cardFor(here, id);
+  await approve(here, late, 'conversation_app');
+  assert.equal(await grantRow(late.id), undefined);
+});
+
+void test('even a grant left open is refused once its conversation is not the current one', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id, grant } = await granted(t, here);
+  const fresh = await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
+  await sql`update computer_use_grants set ended_at = null, end_reason = null where id = ${grant}`.execute(admin);
+  await cardFor(here, id);
+  // The same Mac, Agent and App in the conversation now current: the grant is held to the conversation it was made in.
+  await cardFor(here, fresh.id);
+});
+
+for (const [reason, act] of [
+  ['switch_off', (here: Mac, id: string) => here.beat([id], {})],
+  ['key_mismatch', (here: Mac, id: string) => here.beat([id], { computer_use_enabled: true, desktop_key_mismatch: true })],
+  ['bridge_revoked', (here: Mac) => here.retire()],
+  ['new_pairing', (_here: Mac, _id: string, t: TestContext) => mac(t, 'alice')],
+  ['emergency_stop', () => call('alice', '/stop', { scope: 'mine' })],
+] as const) {
+  void test('a grant ends on ' + reason, async (t) => {
+    const here = await mac(t, 'alice');
+    const { id, grant, approval } = await granted(t, here);
+    await act(here, id, t);
+    assert.equal((await grantRow(approval))?.end_reason, reason);
+    assert.deepEqual(records('computer_use.grant_ended', grant), [{ end_reason: reason }]);
+  });
+}
+
+void test('another core member\'s own stop leaves the grant; a company-wide stop ends it', async (t) => {
+  const here = await mac(t, 'alice');
+  const { approval } = await granted(t, here);
+  assert.equal((await call('bob', '/stop', { scope: 'mine' })).status, 200);
+  assert.equal((await grantRow(approval))?.end_reason, null);
+  assert.equal((await call('bob', '/stop', { scope: 'tenant' })).status, 200);
+  assert.equal((await grantRow(approval))?.end_reason, 'emergency_stop');
+});
+
+// ---- Every approve while Computer Use may run ----------------------------------------------------------------------
+
+void test('while Computer Use may run, plain cards need a proof from any of the person\'s Macs, until the run ends', async (t) => {
+  const here = await mac(t, 'alice');
+  const other = await mac(t, 'alice', false);
+  const { id } = await work(t, here);
+  const ask = { type: 'action_request', level: 'A3', action: 'mail.send', detail: '寄信' } as const;
+  const first = await one(here, id, ask);
+  assert.deepEqual(first, { index: 0, outcome: 'pending' }, 'a plain card\'s answer is as before');
+  const open = async () => {
+    const list = (await call('alice', '/approvals?status=pending')).json as { items: Approval[] };
+    const found = list.items.find((item) => item.task_id === id);
+    assert.ok(found && !found.kind && found.bridge_id === undefined);
+    return found;
+  };
+  const plain = await open();
+  const fields = { kind: 'approval', id: plain.id, answer: 'approve', issued_at: plain.created_at } as const;
+  await expectError(decide(plain.id, {}), 400, desktopOnlyApproveText);
+  await expectError(decide(plain.id, { scope: 'conversation_app', desktop_proof: here.prove({ ...fields, scope: 'conversation_app' }) }), 400);
+  await here.beat([id], {});
+  await expectError(decide(plain.id, {}), 400, desktopOnlyApproveText);
+  await expectError(decide(plain.id, { desktop_proof: here.prove({ ...fields, user_id: people.bob.id }) }), 400, desktopOnlyApproveText);
+  assert.equal((await decide(plain.id, { desktop_proof: other.prove(fields) })).status, 200);
+  assert.deepEqual((await here.beat([id], {})).approvals, [{ task_id: id, decision: 'approve' }]);
+
+  // The run ends, Computer Use off: the web approves as before.
+  await complete(here.token, id, '好');
+  const later = await work(t, here);
+  await one(here, later.id, ask);
+  const list = (await call('alice', '/approvals?status=pending')).json as { items: Approval[] };
+  const free = list.items.find((item) => item.task_id === later.id);
+  assert.ok(free);
+  assert.equal((await decide(free.id, {})).status, 200);
+});
+
+void test('while Computer Use may run, a level raise is approved only with a proof; a reaction cannot approve it', async (t) => {
+  const here = await mac(t, 'alice');
+  const other = await mac(t, 'alice', false);
+  const { id } = await work(t, here);
+  assert.deepEqual(await one(here, id, { type: 'level_raise_request', to_level: 'A2', reason: '要改檔' }), { index: 0, outcome: 'pending' });
+  const raise = levelRaiseList.parse((await call('alice', api(dmApiPaths.levelRaises) + '?status=pending')).json).items
+    .find((item) => item.task_id === id);
+  assert.ok(raise);
+  const decideRaise = (body: object) => call('alice', api(dmApiPaths.decideLevelRaise(raise.id)), { decision: 'approve', ...body });
+  const fields = { kind: 'approval', id: raise.id, answer: 'approve', issued_at: raise.created_at } as const;
+  await expectError(decideRaise({}), 400, desktopOnlyApproveText);
+  await expectError(decideRaise({ via: 'reaction' }), 400, desktopOnlyApproveText);
+  await expectError(decideRaise({ desktop_proof: here.prove({ ...fields, user_id: people.bob.id }) }), 400, desktopOnlyApproveText);
+  assert.equal((await task('alice', id)).action_ceiling, 'A1', 'a refused approve raises nothing');
+  assert.equal((await decideRaise({ desktop_proof: other.prove(fields) })).status, 200);
+  assert.equal((await task('alice', id)).action_ceiling, 'A2');
+  // Rejecting raises nothing, so it needs no proof, also by a reaction.
+  const second = (await work(t, here)).id;
+  assert.deepEqual(await one(here, second, { type: 'level_raise_request', to_level: 'A2', reason: '要改檔' }), { index: 0, outcome: 'pending' });
+  const rejected = levelRaiseList.parse((await call('alice', api(dmApiPaths.levelRaises) + '?status=pending')).json).items
+    .find((item) => item.task_id === second);
+  assert.ok(rejected);
+  const reject = await call('alice', api(dmApiPaths.decideLevelRaise(rejected.id)), { decision: 'reject', via: 'reaction' });
+  assert.equal(reject.status, 200, JSON.stringify(reject.json));
+  assert.equal((await task('alice', second)).action_ceiling, 'A1');
+});
+
+void test('the switch going on during a run counts; a run waiting for quota has ended', async (t) => {
+  const here = await mac(t, 'alice', false);
+  const { id } = await work(t, here);
+  const seen = async () => (await sql<{ computer_use_seen: boolean }>`select computer_use_seen from agent_tasks where id = ${id}`.execute(admin))
+    .rows[0].computer_use_seen;
+  assert.equal(await seen(), false);
+  await here.beat([id]);
+  assert.equal(await seen(), true);
+  await here.beat([id], {});
+  assert.equal(await seen(), true, 'the switch going off does not clear it');
+  const done = await bridgeCall(here.token, '/tasks/' + id + '/complete', { ...completeOk, status: 'waiting_quota', text: '', summary: '' });
+  assert.equal(done.status, 204, JSON.stringify(done.json));
+  assert.equal(await seen(), false);
+});
+
+void test('a run whose draft was kept counts until its Mac says it ended', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  await one(here, id, { type: 'action_request', level: 'A3', action: 'mail.send', detail: '寄信' });
+  const seen = async () => (await sql<{ computer_use_seen: boolean }>`select computer_use_seen from agent_tasks where id = ${id}`.execute(admin))
+    .rows[0].computer_use_seen;
+  const { items } = (await call('alice', '/approvals?status=pending')).json as { items: Approval[] };
+  const asked = items.find((item) => item.task_id === id);
+  assert.ok(asked);
+  assert.equal((await call('alice', '/approvals/' + asked.id, { decision: 'keep_draft' })).status, 200);
+  assert.equal(await seen(), true);
+  assert.deepEqual((await here.beat([id])).approvals, [{ task_id: id, decision: 'keep_draft' }]);
+  await complete(here.token, id, '草稿');
+  assert.equal(await seen(), false);
+});
+
+void test('decision cards and core-tier confirmations need the proof too', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  await one(here, id, { type: 'decision_request', question: '先做哪一個？', options: [{ id: 'a', label: '甲' }, { id: 'b', label: '乙' }],
+    recommended: { option_id: 'a', reason: '比較快' } });
+  const decisions = (await call('alice', api(agentApiPaths.decisionCards) + '?status=pending')).json as {
+    items: { id: string; task_id: string; created_at: string }[] };
+  const asked = decisions.items.find((item) => item.task_id === id);
+  assert.ok(asked);
+  const answer = (body: object) => call('alice', api(agentApiPaths.answerDecisionCard(asked.id)), { option_id: 'a', ...body });
+  const fields = { kind: 'decision', id: asked.id, answer: 'a', issued_at: asked.created_at } as const;
+  await expectError(answer({}), 400, desktopOnlyApproveText);
+  await expectError(answer({ desktop_proof: here.prove({ ...fields, answer: 'b' }) }), 400, desktopOnlyApproveText);
+  assert.equal((await answer({ desktop_proof: here.prove(fields) })).status, 200);
+
+  // Bob asks for an inner company agent; Alice, the other core member, confirms it.
+  const room = (await call('bob', '/channels', { name: unique('room'), visibility: 'public', member_ids: [] })).json as { id: string };
+  const made = await call('bob', '/agents', { kind: 'team', name: unique('團隊').slice(0, 60), system_prompt: '測試', runtime: 'bridge',
+    model: { engine: 'claude', model: '' }, scope, capability: card, home_channel_id: room.id, position: 'inner' });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const change = tierChangeList.parse((await call('alice', '/tier-changes')).json).items
+    .find((item) => item.target_id === (made.json as { id: string }).id);
+  assert.ok(change);
+  const confirm = (body?: object) => call('alice', '/tier-changes/' + change.id + '/confirm', body, 'POST');
+  const tier = { kind: 'tier_change', id: change.id, answer: 'confirm', issued_at: change.created_at } as const;
+  await expectError(confirm(), 400, desktopOnlyApproveText);
+  await expectError(confirm({ desktop_proof: here.prove({ ...tier, kind: 'approval' }) }), 400, desktopOnlyApproveText);
+  assert.equal((await confirm({ desktop_proof: here.prove(tier) })).status, 200);
+});
+
+
+interface Target { bundle_id: string | null; app_name: string | null; server_key: string | null; tool: string | null;
+  schema_hash: string | null }
+const mcpTool = (tool = 'search_docs'): Target => ({ bundle_id: null, app_name: null,
+  server_key: randomBytes(16).toString('hex'), tool, schema_hash: randomBytes(32).toString('hex') });
+/** Another card of the same conversation (a new task, a step in Mail), for a row that needs an approval of its own. */
+async function anotherCard(t: TestContext, on: Mac) {
+  const next = await work(t, on);
+  return (await cardFor(on, next.id, step({}, { bundle_id: 'com.example.mail', name: '郵件' }))).id;
+}
+/** A grant row beside `grant` with these target columns, for `approvalId`. */
+const beside = async (grant: string, approvalId: string, target: Target) => {
+  const id = 'cug_' + randomUUID();
+  await sql`insert into computer_use_grants (id, tenant_id, user_id, agent_id, dm_agent_id, conversation_start_id, bundle_id,
+      app_name, server_key, tool, schema_hash, bridge_id, approval_id, created_at, expires_at)
+    select ${id}, tenant_id, user_id, agent_id, dm_agent_id, conversation_start_id, ${target.bundle_id}::text,
+      ${target.app_name}::text, ${target.server_key}::text, ${target.tool}::text, ${target.schema_hash}::text, bridge_id,
+      ${approvalId}, clock_timestamp(), clock_timestamp() + interval '24 hours'
+    from computer_use_grants where id = ${grant}`.execute(admin);
+  return id;
+};
+const endReason = async (id: string) =>
+  (await sql<{ end_reason: string | null }>`select end_reason from computer_use_grants where id = ${id}`.execute(admin)).rows[0]?.end_reason;
+const refusedBy = (attempt: Promise<unknown>, code: string, what = code) =>
+  assert.rejects(attempt, (error: { code?: string }) => error.code === code, what);
+
+void test('an MCP grant in the same conversation lets no Computer Use step through', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id, grant } = await granted(t, here);
+  // Its tool named like the App, so only the kind tells them apart.
+  await beside(grant, await anotherCard(t, here), { ...mcpTool(), tool: notes.bundle_id });
+  await sql`update computer_use_grants set ended_at = clock_timestamp(), end_reason = 'taken_back' where id = ${grant}`.execute(admin);
+  await cardFor(here, id);
+});
+
+void test('a grant is an App or an MCP tool, whole: never both, neither or part of one', async (t) => {
+  const here = await mac(t, 'alice');
+  const { grant } = await granted(t, here);
+  const app = { bundle_id: 'com.example.app', app_name: 'App', server_key: null, tool: null, schema_hash: null };
+  const tool = mcpTool();
+  const wrong: [string, Target][] = [
+    ['both', { ...tool, bundle_id: app.bundle_id, app_name: app.app_name }],
+    ['neither', { ...app, bundle_id: null, app_name: null }],
+    ['an App without its name', { ...app, app_name: null }],
+    ['an App with a server', { ...app, server_key: tool.server_key }],
+    ['an App with a tool', { ...app, tool: tool.tool }],
+    ['a tool without its schema', { ...tool, schema_hash: null }],
+    ['a tool without its server', { ...tool, server_key: null }],
+    ['a tool with an App name', { ...tool, app_name: 'App' }],
+  ];
+  for (const [what, target] of wrong) {
+    await refusedBy(beside(grant, await anotherCard(t, here), target), '23514', what);
+  }
+  for (const target of [{ ...tool, server_key: tool.server_key?.toUpperCase() ?? null }, { ...tool, tool: 'mcp__x__y' },
+    { ...tool, schema_hash: tool.schema_hash?.slice(1) ?? null }]) {
+    await refusedBy(beside(grant, await anotherCard(t, here), target), '23514');
+  }
+  // The two whole kinds go in.
+  assert.ok(await beside(grant, await anotherCard(t, here), tool));
+});
+
+void test('one live MCP grant per tool in a conversation', async (t) => {
+  const here = await mac(t, 'alice');
+  const { grant } = await granted(t, here);
+  const tool = mcpTool();
+  const first = await beside(grant, await anotherCard(t, here), tool);
+  // A changed schema is the same tool: it must replace the grant, not sit beside it.
+  await refusedBy(beside(grant, await anotherCard(t, here), { ...tool, schema_hash: randomBytes(32).toString('hex') }), '23505');
+  assert.ok(await beside(grant, await anotherCard(t, here), mcpTool('another_tool')));
+  await sql`update computer_use_grants set ended_at = clock_timestamp(), end_reason = 'taken_back' where id = ${first}`.execute(admin);
+  assert.ok(await beside(grant, await anotherCard(t, here), tool));
+});
+
+void test('the grants list shows App grants only; a new conversation ends MCP grants too', async (t) => {
+  const here = await mac(t, 'alice');
+  const { grant } = await granted(t, here);
+  const mcp = await beside(grant, await anotherCard(t, here), mcpTool());
+  const listed = (await grants()).map((item) => item.id);
+  assert.ok(listed.includes(grant));
+  assert.ok(!listed.includes(mcp));
+  await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
+  assert.deepEqual([await endReason(grant), await endReason(mcp)], ['new_conversation', 'new_conversation']);
+});
+
+void test('an emergency stop ends MCP grants too', async (t) => {
+  const here = await mac(t, 'alice');
+  const { grant } = await granted(t, here);
+  const mcp = await beside(grant, await anotherCard(t, here), mcpTool());
+  assert.equal((await call('alice', '/stop', { scope: 'mine' })).status, 200);
+  assert.deepEqual([await endReason(grant), await endReason(mcp)], ['emergency_stop', 'emergency_stop']);
+});

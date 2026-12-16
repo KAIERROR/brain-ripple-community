@@ -1,0 +1,532 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+
+import type { Agent } from '@brain-ripple/contracts/agents';
+
+import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
+import { staffName } from './agent-name.ts';
+import type { AgentFolder, AgentFolders } from './nav/agent-folders-api.ts';
+import { folderNameProblem } from './nav/agent-folders-api.ts';
+import { foldedKey } from './nav/nav-model.ts';
+import type { Route } from './route.ts';
+import { sameRoute } from './route.ts';
+
+export type AgentEntry = Pick<Agent, 'id' | 'name'>
+  & Partial<Pick<Agent, 'status' | 'my_use' | 'position' | 'avatar' | 'kind' | 'runtime' | 'template_id'>>;
+
+const statusNames: Record<Agent['status'], string> = { idle: '閒置', busy: '忙碌', waiting: '等待中', stopped: '已停止' };
+
+export function AgentState({ agent }: { agent: AgentEntry }) {
+  if (!agent.status) return null;
+  return <span className={'agent-dot ' + agent.status} role="img" aria-label={statusNames[agent.status]} title={statusNames[agent.status]} />;
+}
+
+export function agentSubtitle(agent: AgentEntry, templateName: (id: string) => string | undefined = () => undefined) {
+  const job = agent.template_id ? templateName(agent.template_id)?.trim() : undefined;
+  return job && job !== agent.name.trim() ? job : undefined;
+}
+
+export function AgentRow({ agent, label = agent.name, subtitle, current, extra, onOpen }: {
+  agent: AgentEntry; label?: string; subtitle?: string | undefined; current: boolean; extra?: ReactNode;
+  onOpen: () => void;
+}) {
+  return (
+    <button type="button" className="nav-item agent-row" title={label} aria-current={current ? 'page' : undefined}
+      onClick={onOpen}>
+      <AgentAvatar agent={agent} />
+      <span className="agent-row-text">
+        <span className="label">{label}</span>
+        {subtitle && <small className="agent-sub">{subtitle}</small>}
+      </span>
+      {extra}
+    </button>
+  );
+}
+
+export type AgentFilter = 'all' | 'busy' | 'ask' | 'assign';
+export type AgentSort = 'given' | 'name';
+export const filterNames: Record<AgentFilter, string> = { all: '全部', busy: '只看執行中', ask: '只看提問', assign: '只看交辦' };
+
+/**
+ * What a group shows: names (or the template's name) holding the search text, then the filter. 只看交辦 keeps the
+ * Agents I may hand work to, 核准 included (it allows 交辦 too). 名稱 sorts by name; otherwise the given order stays.
+ */
+export function visibleAgents(list: readonly AgentEntry[], { query, filter, sort, templateName }: {
+  query: string; filter: AgentFilter; sort: AgentSort; templateName?: ((id: string) => string | undefined) | undefined;
+}): AgentEntry[] {
+  const needle = query.trim().toLocaleLowerCase();
+  const shown = list.filter(agent => {
+    if (needle && ![agent.name, agentSubtitle(agent, templateName) ?? '']
+      .some(text => text.toLocaleLowerCase().includes(needle))) return false;
+    if (filter === 'busy') return agent.status === 'busy';
+    if (filter === 'ask') return agent.my_use === 'ask';
+    if (filter === 'assign') return agent.my_use === 'assign' || agent.my_use === 'approve';
+    return true;
+  });
+  return sort === 'name' ? shown.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant')) : shown;
+}
+
+export interface AgentConversation {
+  /** The last message, already shortened by the server; null when there is none. */
+  preview: string | null;
+  at: string | null;
+  /** Its replies I have not read yet. */
+  unread: number;
+}
+
+/** Today: the time (下午5:03); another day this year: 12月12日; another year: 2025年12月12日. */
+export function listTime(at: string, now = new Date()) {
+  const when = new Date(at);
+  if (Number.isNaN(when.getTime())) return '';
+  if (when.toDateString() === now.toDateString()) {
+    return when.toLocaleTimeString('zh-TW', { hour: 'numeric', minute: '2-digit' });
+  }
+  const day = `${String(when.getMonth() + 1)}月${String(when.getDate())}日`;
+  return when.getFullYear() === now.getFullYear() ? day : `${String(when.getFullYear())}年${day}`;
+}
+
+const countText = (count: number) => (count > 99 ? '99+' : String(count));
+
+export type GroupStore = Pick<Storage, 'getItem' | 'setItem'>;
+const browserStore = (): GroupStore | undefined => {
+  try { return typeof localStorage === 'undefined' ? undefined : localStorage; } catch { return undefined; }
+};
+
+/** The groups folded in this browser; anything unreadable means none. */
+export function readFolded(store = browserStore()): string[] {
+  try {
+    const kept: unknown = JSON.parse(store?.getItem(foldedKey) ?? '[]');
+    return Array.isArray(kept) ? kept.filter((item): item is string => typeof item === 'string' && item.length <= 80) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The Agents placed: the pinned ones (system folder 置頂), each own folder with its Agents in the folder's order, the
+ * archived ones, and the rest (未分組) in the given order. Only Agents in `agents` (the ones I may see now) appear
+ * anywhere, whatever a folder lists; an Agent listed twice counts where it is listed first.
+ */
+export function placeAgents(agents: readonly AgentEntry[], folders: readonly AgentFolder[]) {
+  const byId = new Map(agents.map(agent => [agent.id, agent]));
+  const placed = new Set<string>();
+  const take = (ids: readonly string[]) => ids.flatMap(id => {
+    const agent = byId.get(id);
+    if (!agent || placed.has(id)) return [];
+    placed.add(id);
+    return [agent];
+  });
+  const pinned = take(folders.find(folder => folder.system === 'pinned')?.agent_ids ?? []);
+  const archived = take(folders.find(folder => folder.system === 'archived')?.agent_ids ?? []);
+  const own = folders.filter(folder => folder.system === null)
+    .map(folder => ({ folder, agents: take(folder.agent_ids) }));
+  return { pinned, own, archived, ungrouped: agents.filter(agent => !placed.has(agent.id)) };
+}
+
+export function foldersFor(folders: readonly AgentFolder[], personal: boolean) {
+  return folders.filter(folder => folder.system !== null || personal);
+}
+
+/** A button that opens a few actions under it. Escape or a click outside closes it and focus goes back to the button. */
+function Menu({ label, describedBy, className, icon = '⋯', children }: {
+  label: string; describedBy?: string; className?: string; icon?: ReactNode;
+  children: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !box.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => { document.removeEventListener('pointerdown', outside); };
+  }, [open]);
+  // Focus moves in an effect: the actions get `close` while rendering, and refs are read only after it.
+  const [closed, setClosed] = useState(0);
+  useEffect(() => { if (closed > 0) trigger.current?.focus(); }, [closed]);
+  const close = () => { setOpen(false); setClosed(count => count + 1); };
+  return (
+    <div ref={box} className={'list-menu' + (className ? ' ' + className : '') + (open ? ' open' : '')}
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || !open) return;
+        close();
+        event.stopPropagation();
+      }}>
+      <button ref={trigger} type="button" className="list-menu-button" aria-label={label} title={label}
+        aria-describedby={describedBy} aria-expanded={open} aria-controls={id} onClick={() => { setOpen(!open); }}>
+        <span aria-hidden="true">{icon}</span>
+      </button>
+      {open && <div id={id} className="list-menu-panel" role="group" aria-label={label}>{children(close)}</div>}
+    </div>
+  );
+}
+
+const folderShapes = {
+  closed: 'M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3.6l1.8 2h6.6a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z',
+  open: 'M2.5 14.5v-9A1.5 1.5 0 0 1 4 4h3.6l1.8 2h5.1A1.5 1.5 0 0 1 16 7.5V9M2.5 14.5l1.7-4.5A1.5 1.5 0 0 1 5.6 9h11.5a1 1 0 0 1 .95 1.3l-1.5 4.7a1.5 1.5 0 0 1-1.4 1H4a1.5 1.5 0 0 1-1.5-1.5z',
+};
+const FolderIcon = ({ open = false }: { open?: boolean }) => (
+  <svg viewBox="0 0 20 20" width="18" height="18" data-folder={open ? 'open' : 'closed'} aria-hidden="true" focusable="false">
+    <path d={open ? folderShapes.open : folderShapes.closed}
+      fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+  </svg>
+);
+
+/** The name field of 新增分組 and 改名: Enter saves, Escape (or 取消) leaves it. */
+function FolderNameForm({ label, initial = '', onSave, onCancel }: {
+  label: string; initial?: string; onSave: (name: string) => Promise<string | undefined>; onCancel: () => void;
+}) {
+  const [name, setName] = useState(initial);
+  const [problem, setProblem] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const errorId = useId();
+  return (
+    <form className="folder-form" aria-label={label} onSubmit={event => {
+      event.preventDefault();
+      const refused = folderNameProblem(name);
+      if (refused) { setProblem(refused); return; }
+      setSaving(true);
+      void onSave(name.trim()).then(result => { setSaving(false); setProblem(result); });
+    }} onKeyDown={event => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      onCancel();
+    }}>
+      <input autoFocus aria-label="分組名稱" maxLength={40} value={name} aria-invalid={problem ? true : undefined}
+        aria-describedby={problem ? errorId : undefined} onChange={event => { setName(event.target.value); setProblem(undefined); }} />
+      <span className="folder-form-actions">
+        <button type="submit" disabled={saving}>儲存</button>
+        <button type="button" className="link" onClick={onCancel}>取消</button>
+      </span>
+      {problem && <span id={errorId} className="error" role="alert">{problem}</span>}
+    </form>
+  );
+}
+
+export interface AgentListProps {
+  route: Route;
+  /** The user's own 幕僚 (its look); its picture is there before the list has loaded too. */
+  staff?: AgentEntry | undefined;
+  staffAttention: number;
+  myAgents: readonly AgentEntry[];
+  companyAgents: readonly AgentEntry[];
+  templateName?: ((id: string) => string | undefined) | undefined;
+  canCreateTeam: boolean;
+  /** The person's groups; undefined (or still loading, or failed): every Agent is in 未分組 and nothing can be moved. */
+  folders?: AgentFolders | undefined;
+  conversations?: ReadonlyMap<string, AgentConversation> | undefined;
+  now?: Date;
+  store?: GroupStore | undefined;
+  onOpen: (target: Route) => void;
+}
+
+export function AgentList({
+  route, staff, staffAttention, myAgents, companyAgents, templateName, canCreateTeam, folders, conversations, now = new Date(),
+  store = browserStore(), onOpen,
+}: AgentListProps) {
+  const [query, setQuery] = useState('');
+  const [tab, setTab] = useState<'all' | 'unread'>('all');
+  const [filter, setFilter] = useState<AgentFilter>('all');
+  const [sort, setSort] = useState<AgentSort>('given');
+  const [folded, setFolded] = useState<string[]>(() => readFolded(store));
+  const [problem, setProblem] = useState<string>();
+  const [renaming, setRenaming] = useState<string>();
+  const [creating, setCreating] = useState(false);
+  // Where the keyboard goes after a change moves or removes the focused thing (a row to another group, a closed form).
+  // A new object each time, so asking for the same place twice still moves the focus.
+  const [focusNext, setFocus] = useState<{ id: string }>();
+  const setFocusNext = (id: string) => { setFocus({ id }); };
+  useEffect(() => {
+    const next = focusNext && document.getElementById(focusNext.id);
+    // A row moved into a folded group cannot take the focus; its group's heading does.
+    const foldedList = next?.closest('ul[hidden]');
+    (foldedList ? document.getElementById(foldedList.id.replace(/-list$/, '-toggle')) : next)?.focus();
+  }, [focusNext]);
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const ids = useId();
+  const fold = (key: string) => {
+    const next = folded.includes(key) ? folded.filter(item => item !== key) : [...folded, key];
+    setFolded(next);
+    try { store?.setItem(foldedKey, JSON.stringify(next)); } catch { /* a full or blocked storage only forgets it */ }
+  };
+  const filterMenu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (event: PointerEvent) => {
+      const menu = filterMenu.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+    };
+    document.addEventListener('pointerdown', close);
+    return () => { document.removeEventListener('pointerdown', close); };
+  }, []);
+
+  const searching = query.trim() !== '';
+  const narrowed = searching || filter !== 'all';
+  const chosen = (filter === 'all' ? 0 : 1) + (sort === 'name' ? 1 : 0);
+  const ready = folders?.status === 'ready';
+  const all = [...myAgents, ...companyAgents];
+  const place = placeAgents(all, ready ? folders.items : []);
+  const options = { query, filter, sort, templateName };
+  const shown = (list: readonly AgentEntry[]) => visibleAgents(list, options);
+  const ownFolders = ready ? folders.items.filter(folder => folder.system === null) : [];
+  const mine = new Set(myAgents.map(agent => agent.id));
+  const folderOf = new Map(place.own.flatMap(group => group.agents.map(agent => [agent.id, group.folder] as const)));
+  const pinnedIds = new Set(place.pinned.map(agent => agent.id));
+  const archivedIds = new Set(place.archived.map(agent => agent.id));
+
+  const isCurrent = (id: string) => sameRoute(route, { view: 'agent-dm', id }) || sameRoute(route, { view: 'agent', id });
+  const unreadOf = (id: string) => (opened.has(id) || isCurrent(id) ? 0 : conversations?.get(id)?.unread ?? 0);
+  const open = (agent: AgentEntry) => {
+    setOpened(current => new Set(current).add(agent.id));
+    onOpen({ view: 'agent-dm', id: agent.id });
+  };
+  const rowId = (agentId: string) => `${ids}-r-${agentId}`;
+  const newFolderId = `${ids}-new-folder`;
+  const act = (change: () => Promise<string | undefined>, focusAfter: string) => {
+    setProblem(undefined);
+    void change().then(result => { setProblem(result); setFocusNext(focusAfter); });
+  };
+
+  const rowMenu = (agent: AgentEntry, nameId: string, close: () => void) => {
+    const inFolder = folderOf.get(agent.id);
+    const offered = foldersFor(ready ? folders.items : [], mine.has(agent.id));
+    const pinnedFolder = offered.find(folder => folder.system === 'pinned');
+    const archivedFolder = offered.find(folder => folder.system === 'archived');
+    const choose = (change: () => Promise<string | undefined>) => () => { close(); act(change, rowId(agent.id)); };
+    return <>
+      {folders && pinnedFolder && (pinnedIds.has(agent.id)
+        ? <button type="button" onClick={choose(() => folders.unfile(agent.id))}>取消置頂</button>
+        : <button type="button" onClick={choose(() => folders.file(agent.id, pinnedFolder.id))}>置頂</button>)}
+      {folders && offered.filter(folder => folder.system === null && folder.id !== inFolder?.id).map(folder => (
+        <button type="button" key={folder.id} onClick={choose(() => folders.file(agent.id, folder.id))}>移到「{folder.name}」</button>
+      ))}
+      {folders && inFolder && <button type="button" onClick={choose(() => folders.unfile(agent.id))}>移出「{inFolder.name}」</button>}
+      {folders && archivedFolder && (archivedIds.has(agent.id)
+        ? <button type="button" onClick={choose(() => folders.unfile(agent.id))}>取消封存</button>
+        : <button type="button" onClick={choose(() => folders.file(agent.id, archivedFolder.id))}>封存</button>)}
+      {folders && ready && !mine.has(agent.id) && ownFolders.length > 0 && (
+        <p className="muted list-menu-note">自建分組只放你的個人 Agent；公司 Agent 可以置頂或封存。</p>
+      )}
+      <button type="button" aria-describedby={nameId} onClick={() => { close(); onOpen({ view: 'agent', id: agent.id }); }}>Agent 設定</button>
+    </>;
+  };
+
+  const describe = (agent: AgentEntry, sub: string | undefined, unread: number) => {
+    const talk = conversations?.get(agent.id);
+    return [
+      sub, agent.status === 'busy' ? '執行中' : undefined, unread > 0 ? `${countText(unread)} 則未讀` : undefined,
+      talk?.at ? listTime(talk.at, now) : undefined, conversations ? talk?.preview ?? '還沒有訊息' : undefined,
+    ].filter(Boolean).join('，');
+  };
+
+  // The count on the picture is for the eye; the description says it in words.
+  const avatar = (agent: AgentEntry, unread: number) => (
+    <span className="avatar-wrap">
+      <AgentAvatar agent={agent} size="lg" />
+      {unread > 0 && <span className="avatar-badge" aria-hidden="true">{countText(unread)}</span>}
+    </span>
+  );
+
+  const row = (agent: AgentEntry) => {
+    const sub = agentSubtitle(agent, templateName);
+    const talk = conversations?.get(agent.id);
+    const unread = unreadOf(agent.id);
+    const nameId = `${ids}-n-${agent.id}`;
+    const descId = `${ids}-d-${agent.id}`;
+    return (
+      <li key={agent.id} className="agent-item">
+        <button type="button" id={rowId(agent.id)} className="agent-line" aria-labelledby={nameId} aria-describedby={descId}
+          title={agent.name} aria-current={isCurrent(agent.id) ? 'page' : undefined} onClick={() => { open(agent); }}>
+          {avatar(agent, unread)}
+          <span className="agent-line-text">
+            <span className="agent-line-top">
+              <span id={nameId} className="label agent-name">{agent.name}</span>
+              {sub && <small className="agent-chip" title={sub}>{sub}</small>}
+              {talk?.at && <time className="agent-time" dateTime={talk.at}>{listTime(talk.at, now)}</time>}
+            </span>
+            {conversations && <span className={'agent-preview' + (talk?.preview ? '' : ' no-message')}>{talk?.preview ?? '還沒有訊息'}</span>}
+          </span>
+          <span id={descId} className="sr-only">{describe(agent, sub, unread)}</span>
+        </button>
+        <Menu label="其他動作" describedBy={nameId} className="row-menu">{close => rowMenu(agent, nameId, close)}</Menu>
+      </li>
+    );
+  };
+
+  const staffTile = (
+    <li className="pinned-item pinned-staff" key="staff">
+      <button type="button" className="pinned-tile" aria-label={staffName} aria-describedby={`${ids}-staff-d`}
+        title={`${staffName} · 替你分派、追進度`} aria-current={sameRoute(route, { view: 'staff' }) ? 'page' : undefined}
+        onClick={() => { onOpen({ view: 'staff' }); }}>
+        {avatar(staff ?? { id: 'staff', name: staffName, kind: 'staff' }, staffAttention)}
+        <span className="pinned-name">{staffName}</span>
+        <small className="agent-chip">替你分派、追進度</small>
+        <span id={`${ids}-staff-d`} className="sr-only">
+          {['替你分派、追進度', staffAttention > 0 ? `${countText(staffAttention)} 張待核准` : undefined].filter(Boolean).join('，')}
+        </span>
+      </button>
+    </li>
+  );
+  const pinnedTile = (agent: AgentEntry) => {
+    const sub = agentSubtitle(agent, templateName);
+    const unread = unreadOf(agent.id);
+    const nameId = `${ids}-n-${agent.id}`;
+    return (
+      <li className="pinned-item" key={agent.id}>
+        <button type="button" id={rowId(agent.id)} className="pinned-tile" aria-labelledby={nameId} aria-describedby={`${ids}-d-${agent.id}`}
+          title={agent.name} aria-current={isCurrent(agent.id) ? 'page' : undefined} onClick={() => { open(agent); }}>
+          {avatar(agent, unread)}
+          <span id={nameId} className="pinned-name">{agent.name}</span>
+          {sub && <small className="agent-chip">{sub}</small>}
+          <span id={`${ids}-d-${agent.id}`} className="sr-only">{describe(agent, sub, unread)}</span>
+        </button>
+        <Menu label="其他動作" describedBy={nameId} className="tile-menu">{close => rowMenu(agent, nameId, close)}</Menu>
+      </li>
+    );
+  };
+
+  const isUnfolded = (key: string) => searching || !folded.includes(key);
+  /** A group: its heading folds it (a search opens every group, so folding waits until it is cleared). */
+  const group = (key: string, title: ReactNode, agents: readonly AgentEntry[], options: {
+    kind: 'ungrouped' | 'folder' | 'archived'; count?: boolean; tools?: ReactNode; folder?: AgentFolder;
+  }) => {
+    const list = shown(agents);
+    if (narrowed && list.length === 0) return null;
+    const headingId = `${ids}-g-${key}`;
+    const isOpen = isUnfolded(key);
+    return (
+      <section key={key} data-section={options.kind} className={'agent-group ' + options.kind} aria-labelledby={headingId}>
+        <div className="agent-group-header">
+          {options.folder && renaming === options.folder.id
+            ? <FolderNameForm label={`把「${options.folder.name}」改名`} initial={options.folder.name}
+              onCancel={() => { setRenaming(undefined); setFocusNext(headingId + '-toggle'); }} onSave={async name => {
+                const result = folders && options.folder ? await folders.rename(options.folder.id, name) : undefined;
+                if (!result) { setRenaming(undefined); setFocusNext(headingId + '-toggle'); }
+                return result;
+              }} />
+            : <h2 id={headingId}>
+              <button type="button" id={headingId + '-toggle'} className="group-toggle" aria-expanded={isOpen} aria-controls={headingId + '-list'}
+                disabled={searching} title={searching ? '搜尋時每一組都會展開' : undefined} onClick={() => { fold(key); }}>
+                {title}{options.count && <span className="group-count"> ({list.length})</span>}
+              </button>
+            </h2>}
+          {renaming !== options.folder?.id && options.tools}
+        </div>
+        <ul id={headingId + '-list'} className="agent-rows" hidden={!isOpen}>{list.map(row)}</ul>
+      </section>
+    );
+  };
+  const folderTools = (folder: AgentFolder) => folders && (
+    <Menu label={`「${folder.name}」分組選項`} className="folder-menu" icon={<FolderIcon open={isUnfolded(folder.id)} />}>{close => <DeleteOrRename folder={folder}
+      onRename={() => { close(); setRenaming(folder.id); }}
+      onDelete={() => { close(); act(() => folders.remove(folder.id), newFolderId); }} />}</Menu>
+  );
+
+  const pinnedShown = shown(place.pinned);
+  const allUnread = shown(all).filter(agent => unreadOf(agent.id) > 0);
+  const unreadTotal = staffAttention + allUnread.reduce((sum, agent) => sum + unreadOf(agent.id), 0);
+  const nothing = narrowed && pinnedShown.length === 0 && shown(all).length === 0;
+
+  const createTeam = canCreateTeam && (
+    <button type="button" className="nav-item" title="＋建立公司 Agent" onClick={() => { onOpen({ view: 'new-agent', kind: 'team' }); }}>
+      <span className="label">＋建立公司 Agent</span>
+    </button>
+  );
+
+  return (
+    <div className="agent-list">
+      <input type="search" className="agent-search" aria-label="搜尋 Agent" placeholder="搜尋 Agent" value={query}
+        onChange={event => { setQuery(event.target.value); }} />
+      <div className="agent-list-bar">
+        <div className="agent-tabs" role="group" aria-label="顯示哪些 Agent">
+          <button type="button" aria-pressed={tab === 'all'} onClick={() => { setTab('all'); }}>全部</button>
+          <button type="button" aria-pressed={tab === 'unread'} onClick={() => { setTab('unread'); }}>
+            未讀{unreadTotal > 0 && <span className="badge" aria-label={`${countText(unreadTotal)} 則待看`}>{countText(unreadTotal)}</span>}
+          </button>
+        </div>
+        {/* Escape closes the menu and goes back to 篩選 (and leaves the column open). */}
+        <details ref={filterMenu} className="agent-filter" onKeyDown={event => {
+          const menu = event.currentTarget;
+          if (event.key !== 'Escape' || !menu.open) return;
+          menu.open = false;
+          menu.querySelector('summary')?.focus();
+          event.stopPropagation();
+        }}>
+          <summary>篩選{chosen > 0 && <span className="badge" aria-label={`已選 ${String(chosen)} 項`}>{chosen}</span>}</summary>
+          <div className="agent-filter-menu">
+            <fieldset>
+              <legend>排序</legend>
+              {([['given', '預設順序'], ['name', '依名稱']] as const).map(([value, label]) => (
+                <label key={value}><input type="radio" name="agent-sort" checked={sort === value}
+                  onChange={() => { setSort(value); }} />{label}</label>
+              ))}
+            </fieldset>
+            <fieldset>
+              <legend>只看</legend>
+              {(Object.keys(filterNames) as AgentFilter[]).map(value => (
+                <label key={value}><input type="radio" name="agent-filter" checked={filter === value}
+                  onChange={() => { setFilter(value); }} />{filterNames[value]}</label>
+              ))}
+            </fieldset>
+          </div>
+        </details>
+      </div>
+
+      {folders?.status === 'error' && <p className="error nav-note" role="alert">分組載入失敗，先全部放在未分組。
+        <button type="button" className="link" onClick={() => { folders.retry(); }}>重試</button></p>}
+      {problem && <p className="error nav-note" role="alert">{problem}</p>}
+
+      {tab === 'unread' ? <>
+        {staffAttention > 0 && <section data-section="pinned" aria-label="置頂"><ul className="pinned-tiles">{staffTile}</ul></section>}
+        {allUnread.length > 0 && <ul className="agent-rows" aria-label="有未讀的 Agent">{allUnread.map(row)}</ul>}
+        {staffAttention === 0 && allUnread.length === 0 && <p className="muted nav-note">沒有未讀的 Agent。</p>}
+        {!conversations && <p className="muted nav-note">目前「未讀」只算幕僚等你核准的卡片。</p>}
+      </> : <>
+        <section data-section="pinned" aria-label="置頂">
+          <ul className="pinned-tiles">{staffTile}{pinnedShown.map(pinnedTile)}</ul>
+        </section>
+        {group('ungrouped', '未分組', place.ungrouped, { kind: 'ungrouped', count: true })}
+        {place.own.map(({ folder, agents }) => group(folder.id, <>{folder.name}</>, agents, {
+          kind: 'folder', folder, tools: folderTools(folder),
+        }))}
+        {place.archived.length > 0 && group('archived', '封存', place.archived, { kind: 'archived', count: true })}
+        {nothing && <p className="muted nav-note">沒有符合的 Agent。</p>}
+        <div className="agent-list-create">
+          {ready && (creating
+            ? <FolderNameForm label="新增分組" onCancel={() => { setCreating(false); setFocusNext(newFolderId); }} onSave={async name => {
+              const result = await folders.create(name);
+              if (!result) { setCreating(false); setFocusNext(newFolderId); }
+              return result;
+            }} />
+            : <button type="button" id={newFolderId} className="nav-item" onClick={() => { setCreating(true); }}>
+              <FolderIcon /><span className="label">新增分組</span>
+            </button>)}
+          <button type="button" className="nav-item" title="建立我的 Agent"
+            onClick={() => { onOpen({ view: 'new-agent', kind: 'personal' }); }}><span className="label">＋建立我的 Agent</span></button>
+          {createTeam}
+        </div>
+      </>}
+    </div>
+  );
+}
+
+/** A group's menu: 改名, or 刪除 after one more press that says where its Agents go. */
+function DeleteOrRename({ folder, onRename, onDelete }: { folder: AgentFolder; onRename: () => void; onDelete: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const confirm = useRef<HTMLButtonElement>(null);
+  // The question replaces the button that was pressed; the keyboard stays on the answer.
+  useEffect(() => { if (confirming) confirm.current?.focus(); }, [confirming]);
+  if (confirming) {
+    return <>
+      <p className="list-menu-note">刪除「{folder.name}」？裡面的 Agent 會回到未分組。</p>
+      <button ref={confirm} type="button" className="danger" onClick={onDelete}>刪除分組</button>
+      <button type="button" onClick={() => { setConfirming(false); }}>取消</button>
+    </>;
+  }
+  return <>
+    <button type="button" onClick={onRename}>改名</button>
+    <button type="button" onClick={() => { setConfirming(true); }}>刪除分組</button>
+  </>;
+}

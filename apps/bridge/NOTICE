@@ -1,0 +1,16 @@
+Brain Ripple Bridge
+
+The command sandbox (src/sandbox.ts) follows design notes from OpenAI Codex
+(https://github.com/openai/codex, codex-rs/sandboxing/src/seatbelt.rs and
+seatbelt_base_policy.sbpl), licensed under the Apache License, Version 2.0.
+No Codex source code is included. Codex's NOTICE file reads:
+
+  OpenAI Codex
+  Copyright 2025 OpenAI
+
+  This project includes code derived from [Ratatui](https://github.com/ratatui/ratatui), licensed under the MIT license.
+  Copyright (c) 2016-2022 Florian Dehau
+  Copyright (c) 2023-2025 The Ratatui Developers
+
+Commands run inside @anthropic-ai/sandbox-runtime (Apache-2.0), through Claude
+Code's sandbox settings; its license is listed in THIRD_PARTY_LICENSES.md.

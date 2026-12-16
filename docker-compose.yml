@@ -1,0 +1,103 @@
+# OpenFGA (Apache-2.0) v1.22.1, released 2026-10-28 (older than the 14-day rule). Keep in sync with
+# OPENFGA_IMAGE in .github/workflows/ci.yml; packages/authz tests check that both match.
+x-openfga: &openfga
+  image: openfga/openfga:v1.22.1@sha256:b852071314f1fda1194d341a6ebac0a4f619b3cd87a6626d2ccc7048af4ec671
+  environment: &openfga-env
+    OPENFGA_DATASTORE_ENGINE: postgres
+    OPENFGA_DATASTORE_URI: postgres://openfga:openfga@postgres:5432/openfga?sslmode=disable
+    OPENFGA_PLAYGROUND_ENABLED: 'false'
+    OPENFGA_METRICS_ENABLED: 'false'
+    OPENFGA_DATASTORE_METRICS_ENABLED: 'false'
+    OPENFGA_AUTHN_METHOD: preshared
+    # Local-only key so other local processes cannot write tuples. Not a real secret.
+    OPENFGA_AUTHN_PRESHARED_KEYS: ${OPENFGA_API_TOKEN:-brain-ripple-local-openfga}
+    OPENFGA_LOG_FORMAT: json
+  healthcheck:
+    test: ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=127.0.0.1:8081"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: brain_ripple
+      POSTGRES_USER: brain_ripple
+      POSTGRES_PASSWORD: brain_ripple
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-54329}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./scripts/postgres/init.sql:/docker-entrypoint-initdb.d/001-app-role.sql:ro
+      - ./scripts/postgres/openfga.sql:/docker-entrypoint-initdb.d/002-openfga.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "brain_ripple", "-d", "brain_ripple"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # One-shot: dev.mjs runs `compose run --rm openfga-migrate` before starting openfga.
+  openfga-migrate:
+    <<: *openfga
+    profiles: [tools]
+    command: migrate
+    healthcheck:
+      disable: true
+
+  # HTTP API on 127.0.0.1 only. gRPC, metrics, and the playground are not published.
+  openfga:
+    <<: *openfga
+    command: run
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${OPENFGA_PORT:-8089}:8080"
+
+  # dev:demo only (multi-user fake-login demo). Separate port, database, and volume.
+  postgres-demo:
+    profiles: [demo]
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: brain_ripple_demo
+      POSTGRES_USER: brain_ripple
+      POSTGRES_PASSWORD: brain_ripple
+    ports:
+      - "127.0.0.1:${DEMO_POSTGRES_PORT:-54339}:5432"
+    volumes:
+      - postgres-demo-data:/var/lib/postgresql/data
+      - ./scripts/postgres/init.sql:/docker-entrypoint-initdb.d/001-app-role.sql:ro
+      - ./scripts/postgres/openfga.sql:/docker-entrypoint-initdb.d/002-openfga.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "brain_ripple", "-d", "brain_ripple_demo"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  openfga-demo-migrate:
+    <<: *openfga
+    profiles: [tools]
+    command: migrate
+    environment:
+      <<: *openfga-env
+      OPENFGA_DATASTORE_URI: postgres://openfga:openfga@postgres-demo:5432/openfga?sslmode=disable
+    healthcheck:
+      disable: true
+
+  openfga-demo:
+    <<: *openfga
+    profiles: [demo]
+    command: run
+    environment:
+      <<: *openfga-env
+      OPENFGA_DATASTORE_URI: postgres://openfga:openfga@postgres-demo:5432/openfga?sslmode=disable
+    depends_on:
+      postgres-demo:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${OPENFGA_PORT:-8089}:8080"
+
+volumes:
+  postgres-data:
+  postgres-demo-data:

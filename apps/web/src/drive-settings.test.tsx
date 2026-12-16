@@ -1,0 +1,48 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, expect, test, vi } from 'vitest';
+
+import { DriveCard, driveLinkMessages, linkDrive } from './drive-settings.tsx';
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+const card = (status: Parameters<typeof DriveCard>[0]['status']) =>
+  renderToStaticMarkup(<DriveCard status={status} busy={false} onLink={vi.fn()} onUnlink={vi.fn()} />);
+
+test('offers linking when Google is set up and Drive is not linked', () => {
+  const html = card({ available: true, linked: false });
+  expect(html).toContain('連結 Google Drive');
+  expect(html).not.toContain('中斷連結');
+});
+
+test('a linked Drive shows the unlink button and says channels never read it', () => {
+  const html = card({ available: true, linked: true });
+  expect(html).toContain('中斷連結');
+  expect(html).toContain('頻道裡的 Agent 不會讀你的 Drive');
+});
+
+test('without Google sign-in there is no link button', () => {
+  expect(card({ available: false, linked: false })).not.toContain('<button');
+});
+
+test('linking in an environment without Google says so, not 「服務暫時忙碌」', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({
+    error: { code: 'GOOGLE_LOGIN_UNAVAILABLE', message: '此環境尚未設定 Google 登入。', retryable: false },
+  }, { status: 503 }))));
+  const go = vi.fn();
+  await expect(linkDrive(go)).rejects.toThrow(driveLinkMessages[503]);
+  expect(go).not.toHaveBeenCalled();
+
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ url: 'https://accounts.google.com/o/oauth2/auth?x=1' }))));
+  await linkDrive(go);
+  expect(go).toHaveBeenCalledWith('https://accounts.google.com/o/oauth2/auth?x=1');
+});
+
+test('A-2: someone who signs in with GitHub is told Drive goes on a Google sign-in', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({
+    error: { code: 'CONFLICT', message: 'x', retryable: false },
+  }, { status: 409 }))));
+  const go = vi.fn();
+  await expect(linkDrive(go)).rejects.toThrow(driveLinkMessages[409]);
+  expect(driveLinkMessages[409]).toContain('GitHub');
+  expect(go).not.toHaveBeenCalled();
+});

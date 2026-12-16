@@ -1,0 +1,208 @@
+import { readFile } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
+import { memberLeftKey, startBridge } from '@brain-ripple/bridge-mock/transport';
+import { fixtureSignIn, pairBridge } from '@brain-ripple/bridge-mock/pair';
+import { z } from 'zod';
+
+import { keychainStore, readKeyFromStdin } from './api-key.ts';
+import { isLoopback, serverOrigins } from './server-url.ts';
+import { claudeEngine } from './claude.ts';
+import { codexEngine } from './codex.ts';
+import { ComputerUseHost, computerUseOffered, readComputerUseSettings } from './computer-use.ts';
+import { cuaConnection } from './cua-socket.ts';
+import { executeWithEngines } from './engine.ts';
+import { runGh, untrustedGh } from './github.ts';
+import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop } from './desktop-channel.ts';
+import { ForgetIncomplete, forgetScope, localScopeOf, readRunLimits } from './local-scope.ts';
+import { fakeEngines } from './fake.ts';
+import { repoKey, runKnowledgeSync } from './kb-sync.ts';
+import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
+import { memoryQaTools } from './memory-qa.ts';
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    'claude-auth': { type: 'string', default: 'subscription' },
+    // Keychain item for the API key; one per Bridge profile.
+    'api-key-profile': { type: 'string', default: 'default' },
+    // Domains sandboxed commands may reach. Repeat for several; none = no network for commands.
+    'allow-domain': { type: 'string', multiple: true },
+    'limits-file': { type: 'string' },
+    'scoped-claude-config': { type: 'boolean', default: false },
+    api: { type: 'string', default: `http://localhost:${process.env['API_PORT'] ?? '4310'}` },
+    web: { type: 'string' },
+    'token-file': { type: 'string' },
+    'token-stdin': { type: 'boolean', default: false },
+    'desktop-status': { type: 'boolean', default: false },
+    'pair-fixture': { type: 'string' },
+    config: { type: 'string' },
+    'kb-fixture': { type: 'string' },
+    'kb-repo': { type: 'string', multiple: true },
+    'repo-fixture': { type: 'string' },
+    // CI and dev:demo: the real runner loop with fake engines (no AI). Optional account specs, e.g. claude:company:sonnet.
+    'fake-engines': { type: 'string' },
+    'computer-use-settings': { type: 'string' },
+    'trusted-executables': { type: 'boolean', default: false },
+    'codex-bin': { type: 'string' },
+    'codex-cdhash': { type: 'string' },
+    'block-host': { type: 'string', multiple: true },
+    'detect-timeout-ms': { type: 'string' },
+  },
+});
+if (positionals[0] === 'api-key') {
+  const store = keychainStore(values['api-key-profile']);
+  const command = positionals[1] ?? 'status';
+  if (command === 'set') {
+    if (process.stdin.isTTY) process.stdout.write('貼上 Anthropic API 金鑰後按 Enter（不會顯示）：');
+    await store.set(await readKeyFromStdin());
+    console.log('\n已存進鑰匙圈。用 --claude-auth api-key 啟動 Bridge 就會改用這把金鑰。');
+  } else if (command === 'remove') {
+    console.log(await store.remove() ? '已從鑰匙圈刪除。' : '鑰匙圈裡沒有這把金鑰。');
+  } else {
+    console.log(await store.has() ? '已設定（存在鑰匙圈）。' : '尚未設定。用 `api-key set` 設定。');
+  }
+  process.exit(0);
+}
+const claudeAuth = values['claude-auth'];
+if (!['subscription', 'api-key'].includes(claudeAuth)) throw new Error('--claude-auth 只能是 subscription 或 api-key。');
+
+const { api, web } = serverOrigins(values.api, values.web, process.env['WEB_PORT'] ?? '5173');
+const tokenFile = values['token-file'];
+const person = values['pair-fixture'];
+const tokenStdin = values['token-stdin'];
+if ([Boolean(tokenFile), Boolean(person), tokenStdin].filter(Boolean).length !== 1) {
+  throw new Error('選擇 --token-file、--token-stdin 或 --pair-fixture（僅供本機示範）。');
+}
+// The fixture sign-in exists only in local development; never try it against a server.
+if (person && !isLoopback(api)) throw new Error('--pair-fixture 只能用在本機 API。');
+const desktop = values['desktop-status'];
+if (desktop) console.log = console.info = console.debug = (...items: unknown[]) => { console.error(...items); };
+const status = (running: number) => { if (desktop) process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running }) + '\n'); };
+const stdinLines = tokenStdin ? channelLines(process.stdin)[Symbol.asyncIterator]() : undefined;
+
+const detectFlag = values['detect-timeout-ms'];
+if (detectFlag !== undefined && !/^[1-9]\d{0,5}$/.test(detectFlag)) throw new Error('--detect-timeout-ms 要是 1–999999 的毫秒數。');
+const detect = detectFlag === undefined ? {} : { detectTimeoutMs: Number(detectFlag) };
+const fake = values['fake-engines'];
+const stdin = stdinLines ? await readStdinStart(stdinLines, desktop, () => { process.stdin.destroy(); }) : undefined;
+const cuaDriver = stdin?.desktop && stdin.cua ? cuaConnection(stdin.cua) : undefined;
+const cuHost = new ComputerUseHost();
+const settingsFile = values['computer-use-settings'];
+const trustedOnly = values['trusted-executables'];
+const codexBin = values['codex-bin'];
+const codexCdhash = values['codex-cdhash'];
+if (trustedOnly) console.warn('[bridge] 只執行可驗證簽章的程式：Claude Code 要是 Anthropic 簽章的，Codex 只用 App 內附、OpenAI 簽章的版本，不執行 gh（GitHub 來源不讀）。');
+const codex = trustedOnly
+  ? (codexBin && codexCdhash ? [codexEngine(codexBin, { ...detect, requireSignature: true, cdhash: codexCdhash })] : [])
+  : [codexEngine(codexBin ?? 'codex', detect)];
+const engines = fake === undefined ? [claudeEngine('claude', undefined, {
+  requireSignature: trustedOnly,
+  ...(claudeAuth === 'api-key' && { apiKey: keychainStore(values['api-key-profile']) }),
+  computerUse: {
+    cua: cuaDriver, settingsFile, host: cuHost, identity: stdin?.desktop,
+    blockedHosts: [...new Set([api.hostname, web.hostname, ...(values['block-host'] ?? [])].map(host => host.toLowerCase()))],
+    // Only the desktop app reads these lines.
+    report: line => { if (desktop) process.stdout.write(line); },
+  },
+  allowedDomains: values['allow-domain'] ?? [],
+  ...detect,
+}), ...codex]
+  : fakeEngines(fake.trim() ? fake.split(/\s+/) : undefined);
+const accounts = (await Promise.all(engines.map(engine => engine.detect()))).filter(account => account !== null);
+if (!accounts.length) console.warn('目前沒有可用的本機 AI（Claude Code 或 Codex）。登入後重啟 Bridge。');
+else console.log('[bridge] 可用的本機 AI：' + accounts.map(account => account.engine + '（' + (account.account === 'company' ? '公司' : '個人') + '）').join('、'));
+// dev:demo starts the runner with the API; keep trying to pair for up to a minute while the API comes up.
+async function pairFixture(name: string) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return (await pairBridge(api.origin, web.origin, await fixtureSignIn(api.origin, web.origin, name), 'local-' + name)).token;
+    } catch (error) {
+      if (attempt >= 30) throw error;
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+  }
+}
+const token = tokenFile ? (await readFile(tokenFile, 'utf8')).trim() : stdin ? stdin.token : await pairFixture(person ?? '');
+
+const configSchema = z.record(z.string().regex(/^agt_[A-Za-z0-9_-]+$/), z.enum(['claude', 'codex', 'company_api']).array().max(3));
+const config = values.config ? configSchema.parse(JSON.parse(await readFile(values.config, 'utf8'))) : {};
+let localKeyNow: string | null | undefined;
+const folders = memberGate(folderRunner(() => localKeyNow));
+const order = new Map(Object.entries(config).map(([id, entries]) =>
+  [id, [...new Set(entries.filter(entry => entry !== 'company_api'))]]));
+const forgot: { kept: string[] } = { kept: [] };
+const bridge = startBridge({
+  apiUrl: api.origin, token, accounts,
+  // local_workspace says only that an engine account is set up here, not that the command sandbox works.
+  deviceCapabilities: fake === undefined && accounts.length > 0 ? ['local_workspace'] : [],
+  execute: executeWithEngines(engines, order, {
+    scopeOf: localScopeOf,
+    limits: () => readRunLimits(values['limits-file'], line => { console.warn(line); }),
+    scopedConfig: values['scoped-claude-config'],
+  }, { github: trustedOnly ? untrustedGh : runGh }),
+  kb: taskId => kbQaTools(api.origin, token, taskId),
+  drive: taskId => driveQaTools(api.origin, token, taskId),
+  memory: taskId => memoryQaTools(api.origin, token, taskId),
+  ...(values['repo-fixture'] ? { repo: fixtureRepoTools(values['repo-fixture']) } : !trustedOnly && { repo: ghRepoTools() }),
+  log: message => { console.log('[bridge]', message); },
+  onRunning: status,
+  onHeartbeat: answer => { localKeyNow = answer.local_key ?? null; },
+  ...(stdin?.desktop && { desktop: stdin.desktop }),
+  ...(cuaDriver && fake === undefined && { computerUse: {
+    enabled: async () => computerUseOffered(true, await readComputerUseSettings(settingsFile, stdin?.desktop, cuHost)) || cuHost.runs > 0,
+    heard: (enabled: boolean, keyMatches: boolean) => {
+      cuHost.acknowledged = enabled;
+      cuHost.desktopKeyHeard(keyMatches, line => { if (desktop) process.stdout.write(line); });
+    },
+  } }),
+  onNotMember: async key => {
+    // A command that already started may still write in the folder: it ends first, then everything is deleted.
+    await folders.leave();
+    try {
+      await forgetScope(key);
+    } catch (problem) {
+      forgot.kept = problem instanceof ForgetIncomplete ? [...problem.kept] : ['（位置不明）'];
+      throw problem;
+    }
+  },
+});
+status(0);
+if (stdin?.channel && stdinLines) {
+  void serveDesktop(stdinLines, {
+    run: folders.run,
+    write: line => { process.stdout.write(line); },
+    secrets: () => [token, ...(localKeyNow ? [localKeyNow] : []), ...(stdin.cua ? [stdin.cua.token] : [])],
+    log: line => { console.error(line); },
+  }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); });
+}
+const knowledge = new AbortController();
+if (trustedOnly && values['kb-repo']?.length) console.warn('[bridge] 只執行可驗證簽章的程式：不同步 --kb-repo（需要 gh 和 git）。');
+const kbRepos = new Set(trustedOnly ? [] : (values['kb-repo'] ?? []).map(repoKey));
+const kbSync = tokenFile || tokenStdin || values['kb-fixture']
+  ? runKnowledgeSync(api.origin, token, knowledge.signal, values['kb-fixture'], kbRepos) : Promise.resolve();
+function stop() { knowledge.abort(); void bridge.stop(); }
+process.once('SIGINT', stop);
+process.once('SIGTERM', stop);
+try {
+  await bridge.done;
+} catch (error) {
+  if (memberLeftKey(error) !== undefined) {
+    const kept = forgot.kept.length > 0;
+    if (desktop) {
+      process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running: 0, member_left: true, ...(kept && { data_kept: true }) }) + '\n');
+    }
+    console.error(kept
+      ? '你已不是這個工作空間的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次；也可以自己刪除這些資料夾：\n'
+        + forgot.kept.join('\n')
+      : '你已不是這個工作空間的成員。這台電腦上你在這個工作空間的工作階段和資料夾已刪除，Bridge 停止接工作。');
+    process.exitCode = 3;
+  } else {
+    console.error('Brain Bridge 已離線。請檢查配對狀態。');
+    process.exitCode = 1;
+  }
+} finally {
+  knowledge.abort();
+  await kbSync;
+  // The desktop app keeps stdin open for folder commands; an open stdin would keep this ended Bridge running.
+  if (stdinLines) process.stdin.destroy();
+}

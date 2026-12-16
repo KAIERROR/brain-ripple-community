@@ -1,0 +1,56 @@
+:root {
+  color-scheme: dark;
+  --c-rail: #060709; /* 圖示列、窄螢幕底部列 */
+  --c-sidebar: #0a0c0f; /* 第二排 */
+  --c-bg: #08090b; /* 內容區底、登入頁底 */
+  --c-surface: #0f1115; /* 卡片、對話串、表格、表單 */
+  --c-surface-dim: #0c0e11; /* 過期、保留、停用中的卡片和列 */
+  --c-raised: #14171c; /* 彈出面板、選單、對話框、表頭 */
+  --c-input: #0b0d10; /* 輸入框底 */
+  --c-inset: #050607; /* 程式碼區塊、權杖、提示詞 */
+  --c-button: #12151a; /* 次要按鈕底 */
+  --c-hover: #1a1e24; /* 滑過的列和次要按鈕 */
+  --c-selected: #1d222a; /* 目前位置、選取中的主題和分頁 */
+  --c-off: #0e1013; /* 停用的輸入框和按鈕底 */
+  --c-line: #1a1e25; /* 分隔線（裝飾） */
+  --c-line-strong: #252a33; /* 卡片外框（裝飾） */
+  --c-wait-edge: #7e6231; /* 待處理卡片的整圈框 */
+  --c-control: #6a7380; /* 輸入框、按鈕、核取框外框（3:1 以上） */
+  --c-text: #f1f4f8; /* 內文、標題、在線點 */
+  --c-text-2: #a6aebb; /* 次要說明、表頭、時間、忙碌的空心圈、開關開啟底 */
+  --c-text-3: #8a929f; /* 輸入框提示字、失效連結 */
+  --c-text-off: #666e7a; /* 停用文字（WCAG 不要求） */
+  --c-link: #f1f4f8; /* 連結、文字按鈕（一律加底線） */
+  --c-accent: #c6ff3d; /* 主要按鈕底、目前位置指示 */
+  --c-accent-hover: #d6ff72; /* 主要按鈕滑過 */
+  --c-on-accent: #1a2100; /* 萊姆綠底上的字 */
+  --c-focus: #c6ff3d; /* focus 外框 */
+  --c-wait: #f0b44a; /* 等待中的點、提及徽章、額度用完的執行環 */
+  --c-wait-text: #ffd58a; /* 警告文字 */
+  --c-wait-soft: #2c2210; /* 「等你」狀態標籤底 */
+  --c-wait-line: #b08228; /* 警告框 */
+  --c-on-wait: #241600; /* 琥珀實心上的字 */
+  --c-danger: #ff8a7a; /* 停止點 */
+  --c-danger-text: #ffb4a9; /* 錯誤文字、危險按鈕字 */
+  --c-danger-soft: #321816; /* 錯誤訊息和失敗標籤底 */
+  --c-danger-line: #d9604f; /* 危險框、錯誤輸入框 */
+  --c-danger-solid: #b83529; /* 確認視窗的危險按鈕底 */
+  --c-danger-hover: #9c2b21; /* 同上滑過 */
+  --c-on-danger: #ffffff; /* 紅實心上的字 */
+  --c-badge: #c93a2c; /* 通知數字徽章底 */
+  --c-on-badge: #ffffff; /* 徽章數字 */
+  --c-chip: #171b21; /* 中性狀態標籤、提及、Agent 標籤底 */
+  --c-chip-text: #d3d9e2; /* 中性標籤字 */
+  --c-dot-idle: #7c8592; /* 閒置點 */
+  --c-series-1: #338ced; /* 序列 1 藍 */
+  --c-series-2: #e76624; /* 序列 2 橘 */
+  --c-series-3: #00a888; /* 序列 3 青 */
+  --c-series-4: #d28e05; /* 序列 4 黃 */
+  --c-series-other: #7c8592; /* 「其他」（併起來的序列） */
+  --c-grid: #1a1e25; /* 格線 */
+  --c-axis: #49515d; /* 座標軸基線 */
+  --c-shadow: rgb(0 0 0 / 55%);
+  --c-scrim: rgb(0 0 0 / 55%);
+  --c-ripple: rgb(198 255 61 / 40%);
+  --c-ripple-faint: rgb(198 255 61 / 14%);
+}

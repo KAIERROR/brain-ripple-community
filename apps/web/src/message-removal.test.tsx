@@ -1,0 +1,136 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, expect, test, vi } from 'vitest';
+import { dmDeletedLabels, messageRemovedLabel, messageRemovedStoredLabel } from '@brain-ripple/contracts/chat';
+import type { MessageRemoval } from '@brain-ripple/contracts/chat';
+
+import { ApiFailure, RateLimited } from './api.ts';
+import { httpMessageRemovalApi, staleDecisionText, PendingRemoval, RemovalForm, RemovalResult, removeSummaries } from './message-removal.tsx';
+import type { MessageRemovalApi } from './message-removal.tsx';
+import { MessageMenu } from './message-menu.tsx';
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+const at = '2026-12-06T04:00:00.000Z';
+const removal = (extra: Partial<MessageRemoval> = {}): MessageRemoval => ({
+  id: 'mrm_' + 'a'.repeat(32), message_id: 'msg_1', channel_id: 'chn_1', author_id: 'usr_bob', requested_by: 'usr_alice',
+  reason: 'credential', status: 'pending', sole_core: false, created_at: at, expires_at: at, decided_by: null, decided_at: null,
+  sent_task_ids: [], summary_ids_to_check: [], ...extra,
+});
+const nothing = () => { /* rendering only */ };
+const none = { removed: 0, waiting: 0, handled: [], failed: [], limited: false };
+
+test('the menu offers 以核心圈身分移除 only once opened; the form needs a reason before 確認移除', () => {
+  const menu = renderToStaticMarkup(<MessageMenu author="Bob" actions={[{ label: '以核心圈身分移除', danger: true, onPick: nothing }]} />);
+  expect(menu).toContain('aria-label="更多：Bob 的訊息"');
+  expect(menu).toContain('aria-haspopup="menu"');
+  expect(menu).not.toContain('以核心圈身分移除');
+  const form = renderToStaticMarkup(<RemovalForm author="Bob" busy={false} error="" onSubmit={nothing} onCancel={nothing} />);
+  for (const label of ['金鑰、密碼或權杖', '個人資料', '機密內容', '其他']) expect(form).toContain(label);
+  expect(form).toContain('原文不保留，也不能復原');
+  expect(form).toMatch(/<button type="submit" class="danger" disabled="">確認移除<\/button>/);
+});
+
+test('a waiting request: the requester may withdraw it, another core member confirms or declines', () => {
+  const mine = renderToStaticMarkup(<PendingRemoval removal={removal()} me="usr_alice" busy={false} onDecide={nothing} />);
+  expect(mine).toContain('等第二位核心圈確認（金鑰、密碼或權杖）');
+  expect(mine).toContain('>撤回<');
+  expect(mine).not.toContain('確認移除');
+  const other = renderToStaticMarkup(<PendingRemoval removal={removal()} me="usr_carol" busy={false} onDecide={nothing} />);
+  expect(other).toContain('>確認移除<');
+  expect(other).toContain('>拒絕<');
+  expect(other).not.toContain('>撤回<');
+});
+
+test('the result names sent Agent work and lists older summaries, all ticked, for removing together', () => {
+  const html = renderToStaticMarkup(<RemovalResult removal={removal({
+    status: 'removed', sent_task_ids: ['tsk_1', 'tsk_2'], summary_ids_to_check: ['msg_s1', 'msg_s2'],
+  })} describe={messageId => '摘要 ' + messageId} onRemoveSummaries={() => Promise.resolve(none)} onClose={nothing} />);
+  expect(html).toContain('有 2 項 Agent 工作已經把這則訊息送給執行端，內容收不回來');
+  expect(html).toContain('下面 2 則較早的幕僚摘要');
+  expect(html.match(/type="checkbox" checked=""/g)).toHaveLength(2);
+  expect(html).toContain('移除勾選的 2 則摘要');
+  const plain = renderToStaticMarkup(<RemovalResult removal={removal({ status: 'removed' })} describe={String}
+    onRemoveSummaries={() => Promise.resolve(none)} onClose={nothing} />);
+  expect(plain).toContain('訊息已移除');
+  expect(plain).not.toContain('Agent 工作');
+  expect(plain).not.toContain('幕僚摘要');
+});
+
+test('removing summaries together: one request each, with the same reason; failures stay listed', async () => {
+  const asked: string[] = [];
+  const api: MessageRemovalApi = {
+    request: (messageId, reason) => {
+      asked.push(messageId + ':' + reason);
+      if (messageId === 'msg_bad') return Promise.reject(new Error('network'));
+      if (messageId === 'msg_done') return Promise.reject(new ApiFailure(409));
+      return Promise.resolve(removal({ message_id: messageId, status: messageId === 'msg_wait' ? 'pending' : 'removed' }));
+    },
+    pending: () => Promise.resolve([]),
+    decide: () => Promise.reject(new Error('unused')),
+  };
+  const outcome = await removeSummaries(api, ['msg_a', 'msg_wait', 'msg_bad', 'msg_done'], 'personal_data');
+  expect(asked).toEqual(['msg_a:personal_data', 'msg_wait:personal_data', 'msg_bad:personal_data', 'msg_done:personal_data']);
+  // 409: someone already removed it or asked for it; nothing left to do, so it leaves the list.
+  expect(outcome).toEqual({ removed: 1, waiting: 1, handled: ['msg_done'], failed: ['msg_bad'], limited: false });
+});
+
+test('a 429 stops the rest: they are not sent and stay on the list (more than 20 summaries)', async () => {
+  const asked: string[] = [];
+  const api: MessageRemovalApi = {
+    request: (messageId) => {
+      asked.push(messageId);
+      return asked.length > 2 ? Promise.reject(new RateLimited(30_000)) : Promise.resolve(removal({ message_id: messageId, status: 'removed' }));
+    },
+    pending: () => Promise.resolve([]),
+    decide: () => Promise.reject(new Error('unused')),
+  };
+  const ids = Array.from({ length: 25 }, (_, index) => 'msg_' + String(index));
+  const outcome = await removeSummaries(api, ids, 'credential');
+  expect(asked).toEqual(['msg_0', 'msg_1', 'msg_2']);
+  expect(outcome).toEqual({ removed: 2, waiting: 0, handled: [], failed: ids.slice(2), limited: true });
+});
+
+test('the client posts the reason, lists open requests and sends decisions', async () => {
+  const calls: string[] = [];
+  vi.stubGlobal('fetch', (path: string, init: RequestInit) => {
+    calls.push((init.method ?? 'GET') + ' ' + path + (typeof init.body === 'string' ? ' ' + init.body : ''));
+    const body = path.endsWith('/api/message-removals') ? { items: [removal()] } : removal();
+    return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+  });
+  await httpMessageRemovalApi.request('msg_1', 'other');
+  await expect(httpMessageRemovalApi.pending()).resolves.toHaveLength(1);
+  await httpMessageRemovalApi.decide('mrm_' + 'a'.repeat(32), 'confirm');
+  expect(calls).toEqual([
+    'POST /api/messages/msg_1/removal {"reason":"other"}',
+    'GET /api/message-removals',
+    `POST /api/message-removals/mrm_${'a'.repeat(32)}/decision {"decision":"confirm"}`,
+  ]);
+});
+
+test('each call says what its 403 and 409 mean', async () => {
+  const answer = (status: number) => {
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(JSON.stringify({ error: { code: 'X', message: 'x', retryable: false } }), { status })));
+  };
+  const reject = async (call: () => Promise<unknown>) => { try { await call(); } catch (problem) { return (problem as ApiFailure).message; } throw new Error('resolved'); };
+  answer(409);
+  expect(await reject(() => httpMessageRemovalApi.decide('mrm_1', 'confirm'))).toBe(staleDecisionText);
+  expect(await reject(() => httpMessageRemovalApi.request('msg_1', 'other'))).toBe('這則訊息已經被移除，或已經有一份移除申請在等確認。');
+  answer(404);
+  expect(await reject(() => httpMessageRemovalApi.decide('mrm_1', 'reject'))).toBe(staleDecisionText);
+  answer(403);
+  expect(await reject(() => httpMessageRemovalApi.request('msg_1', 'other'))).toBe('只有核心圈能移除訊息。');
+  expect(await reject(() => httpMessageRemovalApi.decide('mrm_1', 'confirm'))).toContain('自己提出的申請要由另一位核心圈確認');
+});
+
+test('the tombstone and the removal screens say 核心圈, never 管理員', () => {
+  expect(messageRemovedLabel).toBe('已由核心圈移除');
+  expect(dmDeletedLabels.admin).toBe('已由核心圈移除');
+  expect(messageRemovedStoredLabel).toBe('已由管理員移除');
+  const form = renderToStaticMarkup(<RemovalForm author="Bob" busy={false} error="" onSubmit={nothing} onCancel={nothing} />);
+  expect(form).toContain('aria-label="以核心圈身分移除"');
+  expect(form).toContain('所有人都只會看到「已由核心圈移除」');
+  const result = renderToStaticMarkup(<RemovalResult removal={removal({ status: 'removed' })} describe={String}
+    onRemoveSummaries={() => Promise.resolve(none)} onClose={nothing} />);
+  expect(result).toContain('所有人現在只看到「已由核心圈移除」');
+  for (const html of [form, result]) expect(html).not.toContain('管理員');
+});

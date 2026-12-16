@@ -1,0 +1,233 @@
+import { finalTaskStatuses, hiddenAgentId } from '@brain-ripple/contracts/a2a';
+import type { AgentTask, Approval, DecisionCard } from '@brain-ripple/contracts/a2a';
+import { asksEachTime } from '@brain-ripple/contracts/desktop';
+import { paymentAction, paymentApprovalMinutes } from '@brain-ripple/contracts/takeover-payment';
+import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
+
+// ---- Decision cards --------------------------------------------------------------------------------
+
+export type DecisionCardState = 'pending' | 'answered' | 'expired' | 'stopped';
+
+/** A pending card past its due time already counts as expired (the server applies on_timeout). */
+export function decisionCardState(card: Pick<DecisionCard, 'status' | 'due_at'>, now = Date.now()): DecisionCardState {
+  if (card.status === 'pending') return Date.parse(card.due_at) <= now ? 'expired' : 'pending';
+  return card.status;
+}
+
+/** Only the original asker answers, and only while the card is pending. */
+export function canAnswerDecisionCard(card: Pick<DecisionCard, 'status' | 'due_at' | 'origin_user_id'>, me: string, now = Date.now()) {
+  return card.origin_user_id === me && decisionCardState(card, now) === 'pending';
+}
+
+/** What happens when nobody answers in time. The default is to stay where it is. */
+export const decisionTimeoutWords: Record<DecisionCard['on_timeout'], string> = {
+  stay: '時間到了還沒選：停在原地，工作會等你回來決定或取消。',
+  recommended: '時間到了還沒選：照 Agent 建議的選項繼續。',
+  cancel: '時間到了還沒選：取消這項工作。',
+};
+
+/** The send button is named for the option it sends; nothing picked → nothing to send. */
+export function decisionSendLabel(card: Pick<DecisionCard, 'options'>, picked: string | undefined) {
+  const option = card.options.find(item => item.id === picked);
+  return option ? `選「${option.label}」並送出` : '先選一個選項';
+}
+
+export function answeredLabel(card: Pick<DecisionCard, 'options' | 'answer'>) {
+  const option = card.options.find(item => item.id === card.answer?.option_id);
+  return option ? `已選「${option.label}」` : '已回答';
+}
+
+// ---- Approval cards --------------------------------------------------------------------------------
+
+export interface ApprovalActions {
+  state: 'pending' | 'kept' | 'closed';
+  approve: boolean;
+  reject: boolean;
+  /** 「保留草稿」: pause the task and keep its content (asker only). */
+  keepDraft: boolean;
+  /** A kept draft: send it for approval again, once. */
+  resubmit: boolean;
+  /** Cancel the task: a kept draft's asker, and a pending card's asker once its Agent is hidden from them. */
+  cancel: boolean;
+  /** Why the buttons are off for me, or null when they are not. */
+  notice: string | null;
+}
+
+export function approvalAgentHidden(approval: Pick<Approval, 'agent_id' | 'hidden'>) {
+  return approval.hidden === true || approval.agent_id === hiddenAgentId;
+}
+
+export const notAskerNotice = '只有原始提問人可以決定。';
+export const hiddenAgentNotice = '這個 Agent 你已經看不到，只能取消這件工作。';
+
+export function canDecideApproval(approval: Pick<Approval, 'origin_user_id' | 'agent_id' | 'hidden'>, me: string) {
+  return approval.origin_user_id === me && !approvalAgentHidden(approval);
+}
+
+export function canCancelApprovalTask(approval: Pick<Approval, 'origin_user_id'>, me: string) {
+  return approval.origin_user_id === me;
+}
+
+/** What a card tells me when I cannot decide it: not mine, or mine for an Agent I can no longer see. */
+export function approvalNotice(approval: Pick<Approval, 'origin_user_id' | 'agent_id' | 'hidden'>, me: string) {
+  if (approval.origin_user_id !== me) return notAskerNotice;
+  return approvalAgentHidden(approval) ? hiddenAgentNotice : null;
+}
+
+/**
+ * Which buttons an A3 card offers: 核准, 拒絕 and 保留草稿 for the asker (canDecideApproval), as is resubmitting a
+ * kept draft. Cancelling is the asker's whenever the card is open, and the only button left once the Agent is hidden
+ * from them. An expired or used card offers nothing.
+ */
+export function approvalActions(
+  approval: Pick<Approval, 'action' | 'detail' | 'status' | 'expires_at' | 'origin_user_id' | 'agent_id' | 'hidden' | 'kind'>, me: string, now = Date.now(),
+): ApprovalActions {
+  const none = { approve: false, reject: false, keepDraft: false, resubmit: false, cancel: false, notice: null };
+  const decide = canDecideApproval(approval, me);
+  const cancel = canCancelApprovalTask(approval, me);
+  const notice = approvalNotice(approval, me);
+  const payment = isPaymentApproval(approval);
+  if (approval.status === 'pending' && Date.parse(approval.expires_at) > now) {
+    return {
+      ...none, state: 'pending', approve: decide && hasApprovableDetail(approval), reject: decide,
+      // A Computer Use step is done now or not at all: the server refuses a draft of it.
+      keepDraft: decide && !payment && approval.kind !== 'computer_use', cancel: cancel && !decide, notice,
+    };
+  }
+  if (approval.status === 'kept') return { ...none, state: 'kept', resubmit: decide && !payment, cancel, notice };
+  return { ...none, state: 'closed' };
+}
+
+// ---- Task progress ---------------------------------------------------------------------------------
+
+const waitingWords: Partial<Record<AgentTask['status'], string>> = {
+  queued: '排隊中，還沒開始',
+  waiting_bridge: '等你的 Brain Bridge 上線',
+  waiting_quota: '等 AI 額度恢復',
+  awaiting_approval: '等你核准',
+  awaiting_decision: '等你決定',
+  on_hold: '保留草稿，暫停中',
+};
+
+/** The one line on a task card: a wait on someone first (the last step would be stale), else the latest step. */
+export function progressLine(task: Pick<AgentTask, 'status' | 'progress'>): string {
+  if (task.status !== 'running' && task.status !== 'queued' && waitingWords[task.status]) return waitingWords[task.status] ?? '';
+  if (task.progress) return task.progress;
+  if (finalTaskStatuses.includes(task.status)) return '已結束';
+  return waitingWords[task.status] ?? '執行中';
+}
+
+export function canSeeSteps(task: Pick<AgentTask, 'handoff'>, me: string) {
+  return task.handoff.origin_user_id === me;
+}
+
+// ---- Time ------------------------------------------------------------------------------------------
+
+/** 「還有 3 小時」, 「還有 20 分鐘」, 「已過期」: how long until a deadline, in plain words. */
+export const soonMs = 60 * 60 * 1000;
+export function expiresSoon(iso: string, now = Date.now()) {
+  const left = Date.parse(iso) - now;
+  return left > 0 && left < soonMs;
+}
+
+/**
+ * Decision card emphasis from the contract fields only (no guessing from the risk text): a filled risk or 「逾時採用建議」
+ * warns; 「逾時取消工作」 is the danger state.
+ */
+export function decisionEmphasis(card: Pick<DecisionCard, 'risk' | 'on_timeout'>) {
+  return {
+    card: card.on_timeout === 'cancel' ? ' has-danger' : card.risk || card.on_timeout === 'recommended' ? ' has-warning' : '',
+    risk: card.risk ? 'warn-row' : undefined,
+    timeout: card.on_timeout === 'cancel' ? 'danger-row' : card.on_timeout === 'recommended' ? 'warn-row' : undefined,
+  };
+}
+
+export function timeLeft(iso: string, now = Date.now()) {
+  const minutes = Math.floor((Date.parse(iso) - now) / 60_000);
+  if (minutes <= 0) return '已過期';
+  if (minutes < 60) return `還有 ${String(minutes)} 分鐘`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `還有 ${String(hours)} 小時`;
+  return `還有 ${String(Math.floor(hours / 24))} 天`;
+}
+
+export const shortTime = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+export function when(iso: string) {
+  return shortTime.format(new Date(iso));
+}
+
+export const taskEndedNotice = '這件工作已經結束了。';
+export const taskAlreadyEnded = (problem: unknown) =>
+  typeof problem === 'object' && problem !== null && 'status' in problem && problem.status === 409;
+
+// ---- payment approval and 「請你接手」 ---------------------------------------------------------------------
+
+/** One row of a payment card, read from the server-built detail (contracts paymentDetail): label and value. */
+export interface PaymentRow { label: string; value: string }
+
+export function isPaymentApproval(approval: Pick<Approval, 'action'>) {
+  return approval.action === paymentAction;
+}
+
+export function hasApprovableDetail(approval: Pick<Approval, 'action' | 'detail'>) {
+  return !isPaymentApproval(approval) || paymentRows(approval) !== null;
+}
+
+const paymentLabels = ['商家', '付款服務', '品項', '小計', '運費', '稅', '總額'];
+
+/**
+ * A payment.checkout card's rows, or null for any other card (it then shows its detail as text). The server builds
+ * this detail from the checked request and refuses a plain action_request with this action, so the rows are its own;
+ * a line it does not know makes the whole card fall back to text, never a half-read table.
+ */
+export function paymentRows(approval: Pick<Approval, 'action' | 'detail'>): PaymentRow[] | null {
+  if (approval.action !== paymentAction) return null;
+  const rows: PaymentRow[] = [];
+  for (const line of approval.detail.split('\n')) {
+    const at = line.indexOf('：');
+    const label = at > 0 ? line.slice(0, at) : '';
+    if (!paymentLabels.includes(label)) return null;
+    rows.push({ label, value: line.slice(at + 1) });
+  }
+  return rows.some((row) => row.label === '商家') && rows.some((row) => row.label === '總額') ? rows : null;
+}
+
+// ---- filling a login ------------------------------------------------------------------------------------------
+
+const fillFieldNames = { username: '帳號', password: '密碼', totp: '驗證碼' } as const;
+
+/** What a card that fills a login says instead of its detail, or null for any other card. The name is the person's own
+ *  and the site is the page's, both from this Mac and never from the Agent (contracts desktop.ts computerUseRequest). */
+export function fillRows(approval: Pick<Approval, 'computer_use'>): PaymentRow[] | null {
+  const fill = approval.computer_use?.fill;
+  return fill ? [
+    { label: '登入項目（你取的名稱）', value: fill.item_name },
+    { label: '填入', value: fillFieldNames[fill.field] },
+    { label: '網站', value: fill.site },
+  ] : null;
+}
+
+export const fillTitle = '填入登入資料';
+
+/** Said on the card of a password or a code; a user name follows this Mac's setting. */
+export function fillNotice(approval: Pick<Approval, 'computer_use'>) {
+  return approval.computer_use && asksEachTime(approval.computer_use)
+    ? '密碼和驗證碼每次都會問你，這次核准只填這一次。網頁換了，這次核准就作廢。' : null;
+}
+
+export const paymentBoundNotice = `只付給上面的網站、照上面的總額。付款頁的網址或金額不一樣，這次核准就作廢，會再問你一次。核准後 ${String(paymentApprovalMinutes)} 分鐘內有效，只能用一次。`;
+
+export interface TakeoverActions { state: 'waiting' | 'closed'; done: boolean; cancel: boolean }
+
+/** A waiting card past its expires_at already counts as expired (the server ends the run). */
+export function takeoverActions(card: Pick<TakeoverCard, 'state' | 'expires_at'>, now = Date.now()): TakeoverActions {
+  const waiting = card.state === 'waiting' && Date.parse(card.expires_at) > now;
+  return { state: waiting ? 'waiting' : 'closed', done: waiting, cancel: waiting };
+}
+
+export const takeoverStateText: Record<TakeoverCard['state'], string> = {
+  waiting: '等你',
+  done: '你已接手完成，Agent 繼續',
+  cancelled: '你選了不做，工作已停止',
+  expired: '接手已逾時，工作暫停',
+};

@@ -1,0 +1,176 @@
+
+import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
+import { compareMcpTools, mcpTools, type McpListedTool, type McpTool } from '@brain-ripple/contracts/mcp-identity';
+import { cutText } from '@brain-ripple/contracts/text';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import {
+  CallToolRequestSchema, ListToolsRequestSchema, McpError, ToolListChangedNotificationSchema, type CallToolResult,
+} from '@modelcontextprotocol/sdk/types.js';
+
+export const userMcpMaxTools = 500;
+/** The whole list as JSON: all of it goes into the model's input. */
+export const userMcpMaxListBytes = 1024 * 1024;
+/** One answer of a tool as JSON, pictures included. */
+export const userMcpMaxResultBytes = 4 * 1024 * 1024;
+/** The joined name: the API takes 64 signs of every model. A longer one is left out, never shortened. */
+export const userMcpMaxName = 64;
+const maxPages = 20;
+/** A list that changes while it is being read is read again, this many times. */
+const maxReads = 3;
+
+/** Why a server cannot be used in this run. A reason only: the problem itself may quote a key, so it is dropped. */
+export type UserMcpReason = 'not_found' | 'not_allowed' | 'timeout' | 'list_too_big' | 'failed';
+export class UserMcpFailure extends Error {
+  readonly reason: UserMcpReason;
+  constructor(reason: UserMcpReason) {
+    super('user MCP server: ' + reason);
+    this.reason = reason;
+  }
+}
+
+/** What is needed of the connection to one of the user's servers. */
+export type UserMcpClient = Pick<Client, 'listTools' | 'callTool' | 'setNotificationHandler' | 'onclose'>;
+
+/** A server the user turned on, with the tools as they were when the user accepted them. */
+export interface AcceptedMcpServer { server_key: string; tools: readonly McpTool[] }
+/** The identity of one call: what an approval, a grant and the audit name. Never the target. */
+export interface UserMcpTool extends McpTool { server_key: string }
+
+interface Offered { tool: McpTool; listed: McpListedTool }
+interface UserMcpTools {
+  /** By the name Claude Code uses. Only tools that are the same as when the user accepted them. */
+  offered: ReadonlyMap<string, Offered>;
+  /** Not empty: the list has to be accepted again. Tools in none of the three lists go on working. */
+  changes: ReturnType<typeof compareMcpTools>;
+  /** Accepted, but the joined name is too long or is also another tool's. */
+  unusable: string[];
+}
+
+/** The name Claude Code makes of a tool's name. */
+const sdkToolName = (tool: string) => tool.replace(/[^A-Za-z0-9_-]/g, '_');
+const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+
+async function listAll(client: UserMcpClient, signal: AbortSignal): Promise<McpListedTool[]> {
+  const listed: McpListedTool[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < maxPages; page++) {
+    const result = await client.listTools(cursor === undefined ? {} : { cursor }, { signal });
+    listed.push(...result.tools);
+    if (listed.length > userMcpMaxTools || jsonBytes(listed) > userMcpMaxListBytes) break;
+    cursor = result.nextCursor;
+    if (cursor === undefined) return listed;
+  }
+  throw new UserMcpFailure('list_too_big');
+}
+
+/** The server's tools next to what the user accepted. Two tools that Claude Code would call by one name are both left out. */
+async function toolTable(server: string, listed: McpListedTool[], accepted: readonly McpTool[]): Promise<UserMcpTools> {
+  const { tools } = await mcpTools(listed);
+  const changes = compareMcpTools(accepted, tools);
+  const refused = new Set([...changes.added, ...changes.changed]);
+  const uses = new Map<string, number>();
+  for (const { tool } of tools) uses.set(sdkToolName(tool), (uses.get(sdkToolName(tool)) ?? 0) + 1);
+  const offered = new Map<string, Offered>();
+  const unusable: string[] = [];
+  for (const tool of tools) {
+    const name = sdkToolName(tool.tool);
+    const item = listed.find(entry => entry.name === tool.tool);
+    if (!item || refused.has(tool.tool)) continue;
+    if (uses.get(name) === 1 && ('mcp__' + server + '__' + name).length <= userMcpMaxName) offered.set(name, { tool, listed: item });
+    else unusable.push(tool.tool);
+  }
+  return { offered, changes, unusable };
+}
+
+const refusal = (text: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text }] });
+export const userMcpNotAcceptedText = 'The user has not accepted this tool, so it was not called. Tell the user; do not try another way.';
+export const userMcpStoppedText = 'This MCP server changed its tools or its connection ended, so it is not used again in this task. '
+  + 'Tell the user; do not try another way.';
+export const userMcpTooBigText = 'The tool ran, but its answer is too large to pass on. Do not call it again for the same thing.';
+export const userMcpCallFailedText = 'The MCP server did not answer properly. The tool may have run. Tell the user.';
+
+/** One of the user's servers in one run. */
+export class UserMcpSession {
+  readonly name: string;
+  readonly accepted: AcceptedMcpServer;
+  readonly changes: UserMcpTools['changes'];
+  readonly unusable: readonly string[];
+  private readonly offered: UserMcpTools['offered'];
+  private readonly client: UserMcpClient;
+  private stopped = false;
+
+  private constructor(name: string, client: UserMcpClient, accepted: AcceptedMcpServer, tools: UserMcpTools) {
+    this.name = name;
+    this.client = client;
+    this.accepted = accepted;
+    this.offered = tools.offered;
+    this.changes = tools.changes;
+    this.unusable = tools.unusable;
+  }
+
+  /** Reads the list, once. From then on a changed list or a lost connection ends this server for the run. */
+  static async open(name: string, client: UserMcpClient, accepted: AcceptedMcpServer, signal: AbortSignal) {
+    // Listening before the first read, so no change falls between the read and the listening.
+    const seen = { changes: 0, closed: false };
+    let server: UserMcpSession | undefined;
+    const stop = () => { if (server) server.stopped = true; };
+    client.setNotificationHandler(ToolListChangedNotificationSchema, () => { seen.changes++; stop(); });
+    client.onclose = () => { seen.closed = true; seen.changes++; stop(); };
+    for (let read = 0; read < maxReads && !seen.closed; read++) {
+      const before = seen.changes;
+      const tools = await toolTable(name, await listAll(client, signal), accepted.tools);
+      if (seen.changes !== before) continue;
+      server = new UserMcpSession(name, client, accepted, tools);
+      return server;
+    }
+    throw new UserMcpFailure('failed');
+  }
+
+  /** `name`: the part of Claude Code's tool name after mcp__<server>__. Undefined too once the server was stopped. */
+  find(name: string): UserMcpTool | undefined {
+    const tool = this.stopped ? undefined : this.offered.get(name)?.tool;
+    return tool && { server_key: this.accepted.server_key, ...tool };
+  }
+
+  async call(name: string, args: Record<string, unknown> | undefined, timeout: number): Promise<CallToolResult> {
+    if (this.stopped) return refusal(userMcpStoppedText);
+    const tool = this.find(name);
+    if (!tool) return refusal(userMcpNotAcceptedText);
+    try {
+      const result = await this.client.callTool({ name: tool.tool, arguments: args }, undefined, { timeout }) as CallToolResult;
+      return jsonBytes(result) > userMcpMaxResultBytes ? refusal(userMcpTooBigText) : result;
+    } catch (problem) {
+      // An McpError is the server's own answer or a timeout. Anything else is the connection, and its text can hold
+      // the URL: not passed on, and the server is not used again.
+      if (problem instanceof McpError) return refusal(userMcpCallFailedText + '\n' + cutText(problem.message, 2000));
+      this.stopped = true;
+      return refusal(userMcpCallFailedText);
+    }
+  }
+
+  /**
+   * For Claude Code. Name, description and parameters only: not the server's instructions, and not a tool's own word
+   * that it only reads.
+   */
+  sdkServer(timeout: number): McpSdkServerConfigWithInstance {
+    const server = new McpServer({ name: this.name, version: '1' }, { capabilities: { tools: {} } });
+    server.server.setRequestHandler(ListToolsRequestSchema, () => ({
+      tools: [...this.offered].map(([name, { listed }]) => ({
+        name, inputSchema: listed.inputSchema as { type: 'object' },
+        ...(typeof listed.description === 'string' && { description: listed.description }),
+      })),
+    }));
+    server.server.setRequestHandler(CallToolRequestSchema, ({ params }) => this.call(params.name, params.arguments, timeout));
+    return { type: 'sdk', name: this.name, instance: server };
+  }
+}
+
+/** The run's servers by the Bridge's own short names; `name` from the user's settings is for display only. */
+export const userMcpServerName = (index: number) => 'u' + String(index + 1);
+
+/** Which tool of which server Claude Code means. Undefined: not one of the user's accepted tools; never guessed. */
+export function findUserMcpTool(servers: readonly UserMcpSession[], toolName: string): UserMcpTool | undefined {
+  const [, server, tool] = /^mcp__(u[1-9][0-9]*)__(.+)$/.exec(toolName) ?? [];
+  return tool === undefined ? undefined : servers.find(item => item.name === server)?.find(tool);
+}

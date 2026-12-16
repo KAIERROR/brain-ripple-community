@@ -1,0 +1,58 @@
+import type { AppWritable } from '../app-writable-check.ts';
+
+const schedule = 'policy schedule_access (FOR ALL, USING and WITH CHECK tenant_id = br_tenant() AND (br_user() IS NULL ' +
+  'OR owner_id = br_user() OR (company AND br_is_admin()))): only the owner, or a core member for a company schedule, ' +
+  'changes a row, and it stays in its company; each firing re-checks the owner\'s access to the agent (schedules.ts dispatch)';
+// The webhook lookup: the token hash is the secret and the lookup runs before any tenant is known (schedules.ts
+// matchWebhook). Changing these columns only changes which of the caller's own schedules a token fires.
+const webhook = 'br_schedule_by_webhook finds the schedule a webhook call fires (id, token hash, enabled, not completed, ' +
+  'trigger kind webhook) before any tenant is known; only the owner (or a core member for a company schedule) can change ' +
+  'these columns of a row, so the most they do is make their own schedule fire or stop firing, which they can already do ' +
+  'through the API (schedules.ts:329, :408); the firing runs as the owner and re-checks access (dispatch)';
+const run = 'policy schedule_run_access (FOR ALL, USING and WITH CHECK tenant_id = br_tenant() AND EXISTS a schedules ' +
+  'row of the same company with this schedule_id, itself filtered by schedule_access): only who may change the schedule ' +
+  'changes its runs; no definer mentions these columns (cross-check above). task_id is set only at insert, where ' +
+  'policy schedule_run_insert_task (RESTRICTIVE FOR INSERT) keeps it to a task a schedule started for the run\'s executor';
+
+export default [
+  {
+    table: 'schedules', columns: ['completed_at'],
+    readBy: { br_schedule_by_webhook: webhook + '. completed_at IS NULL is required: setting it stops the webhook' },
+    why: schedule,
+  },
+  {
+    table: 'schedules', columns: ['enabled'],
+    readBy: { br_schedule_by_webhook: webhook + '. enabled is required: the owner turns it on and off through the API too' },
+    why: schedule,
+  },
+  {
+    table: 'schedules', columns: ['trigger'],
+    readBy: { br_schedule_by_webhook: webhook + '. trigger->>kind must be webhook: the owner sets the trigger through the API' },
+    why: schedule,
+  },
+  {
+    table: 'schedules', columns: ['webhook_token_hash'],
+    readBy: {
+      br_schedule_by_webhook: webhook + '. Writing a hash of a token they chose equals minting a token (schedules.ts:408); ' +
+        'CHECK keeps it 64 hex characters and the unique index schedules_webhook keeps another schedule\'s hash out',
+    },
+    why: schedule,
+  },
+  {
+    table: 'schedules', columns: ['action_level', 'completion', 'condition_checked_at', 'condition_met',
+      'consecutive_failures', 'data_level', 'disabled_reason', 'event_cursor', 'instructions', 'run_count', 'title',
+      'updated_at'], readBy: {},
+    why: schedule + '; no definer mentions these columns (cross-check above). the identity columns (id, ' +
+      'tenant_id, owner_id, agent_id, company, created_at) are no longer updatable, and policy schedule_insert_owner ' +
+      '(RESTRICTIVE FOR INSERT) lets a signed-in person insert only a schedule they own, so a firing runs as the ' +
+      'person who created the schedule. (111): trigger schedule_update_guard lets only the owner (or the ' +
+      'system) change these columns; anyone else with schedule_access may only turn the schedule off (enabled false, ' +
+      'disabled_reason by_person). Policy schedule_insert_company keeps company equal to the Agent being a team Agent, ' +
+      'and schedule_run_insert_executor keeps a signed-in run\'s executor the schedule\'s owner',
+  },
+  {
+    table: 'schedule_runs', columns: ['digested', 'finished_at', 'folded', 'needs_person_notified', 'notified',
+      'status'], readBy: {},
+    why: run + '; the API writes status, finished_at, folded, digested, notified, needs_person_notified (schedules.ts)',
+  },
+] satisfies AppWritable[];

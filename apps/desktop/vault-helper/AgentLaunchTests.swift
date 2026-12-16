@@ -1,0 +1,155 @@
+import Foundation
+
+private var failures = 0
+private func check(_ ok: Bool, _ name: String) {
+    print(ok ? "✓ \(name)" : "✖ \(name)")
+    if !ok { failures += 1 }
+}
+private func soon(_ what: () -> Bool) -> Bool {
+    for _ in 0..<1000 { if what() { return true }; usleep(5000) }
+    return what()
+}
+private func mode(_ url: URL) -> mode_t { var info = stat(); return lstat(url.path, &info) == 0 ? info.st_mode & 0o777 : 0 }
+
+@main
+private struct AgentLaunchTests {
+    static func main() throws {
+        // A copy of this test stands for a browser that still runs.
+        if CommandLine.arguments.last == "--stay" { sleep(60); return }
+        let files = FileManager.default
+        let base = files.temporaryDirectory.appendingPathComponent("agent-launch-\(getpid())", isDirectory: true)
+        try files.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: base) }
+
+        // The arguments.
+        let arguments = AgentLaunch.arguments(folder: "/x y")
+        check(arguments.contains("--remote-debugging-pipe") && !arguments.contains { $0.contains("remote-debugging-port") || $0.contains("remote-allow-origins") },
+              "the browser listens on no port")
+        check(arguments.contains("--user-data-dir=/x y") && !arguments.contains { $0.contains("site-isolation") || $0.contains("no-sandbox") || $0.contains("web-security") },
+              "the browser's own protections stay on")
+        for flag in ["--disable-sync", "--disable-extensions", "--disable-breakpad", "--disable-crash-reporter", "--disable-back-forward-cache", "--use-mock-keychain"] {
+            check(arguments.contains(flag), "starts with \(flag)")
+        }
+        check(AgentLaunch.folder.path.hasSuffix("/Library/Application Support/Brain Ripple/AgentBrowser") && AgentLaunch.apps == ["/Applications/Google Chrome.app", NSHomeDirectory() + "/Applications/Google Chrome.app"], "the program and the folder are fixed")
+
+        // The signature. Apple's own programs stand in for Chrome, which a build machine may not have.
+        check(AgentLaunch.isSigned("/bin/ls", by: "anchor apple"), "takes a program with the right signature")
+        check(!AgentLaunch.isSigned("/bin/ls", by: AgentLaunch.signer), "refuses a program of another signer")
+        check(!AgentLaunch.isSigned(base.path + "/none", by: "anchor apple"), "refuses a program that is not there")
+        let copy = base.appendingPathComponent("changed")
+        var bytes = try Data(contentsOf: URL(fileURLWithPath: "/bin/ls"))
+        bytes[bytes.count / 4] ^= 0xff
+        bytes[bytes.count * 3 / 5] ^= 0xff
+        try bytes.write(to: copy)
+        check(!AgentLaunch.isSigned(copy.path, by: "anchor apple"), "refuses a program that was changed after it was signed")
+
+        check(AgentLaunch.choose([base.path + "/none.app"], signer: "anchor apple") == .failure(.chromeMissing), "no Chrome: says that it is missing")
+        check(AgentLaunch.choose([copy.path], signer: "anchor apple") == .failure(.chromeUnusable), "a Chrome that was changed: says that it cannot be used")
+        check(AgentLaunch.choose([copy.path, "/bin/ls"], signer: "anchor apple") == .success("/bin/ls"), "takes the one that is signed")
+        // This test's own process has no signature of Apple's.
+        check(!AgentLaunch.isSigned(running: getpid(), by: "anchor apple"), "a running program of another signer is seen")
+        check(AgentLaunch.isSigned(running: 1, by: "anchor apple"), "a running program with the right signature is seen")
+
+        // The folder.
+        let folder = base.appendingPathComponent("AgentBrowser", isDirectory: true), profile = folder.appendingPathComponent("Default"), sessions = profile.appendingPathComponent("Sessions")
+        check(AgentLaunch.prepare(folder) && mode(folder) == 0o700 && mode(profile) == 0o700, "the folder is for this user only")
+        check(mode(sessions) == 0o500, "Chrome cannot write what was in the fields of its tabs")
+        let preferences = profile.appendingPathComponent("Preferences")
+        func read() throws -> [String: Any] { try JSONSerialization.jsonObject(with: Data(contentsOf: preferences)) as! [String: Any] }
+        check(try read()["credentials_enable_service"] as? Bool == false && mode(preferences) == 0o600, "Chrome's password manager is off")
+        try Data("{\"credentials_enable_service\":true,\"profile\":{\"name\":\"Mine\",\"password_manager_enabled\":true}}".utf8).write(to: preferences)
+        chmod(sessions.path, 0o700)
+        try Data("typed".utf8).write(to: sessions.appendingPathComponent("Tabs_1"))
+        chmod(folder.path, 0o755)
+        check(AgentLaunch.prepare(folder) && mode(folder) == 0o700, "a folder that was opened up is closed again")
+        let again = try read(), kept = again["profile"] as? [String: Any]
+        check(again["credentials_enable_service"] as? Bool == false && kept?["password_manager_enabled"] as? Bool == false && kept?["name"] as? String == "Mine",
+              "settings that were changed are set back, others stay")
+        check(try files.contentsOfDirectory(atPath: sessions.path).isEmpty && mode(sessions) == 0o500, "what earlier tabs left is removed")
+        check(AgentLaunch.keepsNothing(folder), "the folder keeps nothing")
+        chmod(sessions.path, 0o700)
+        check(!AgentLaunch.keepsNothing(folder), "a folder that can be written again is seen")
+        try Data("typed".utf8).write(to: sessions.appendingPathComponent("Tabs_1"))
+        chmod(sessions.path, 0o500)
+        check(!AgentLaunch.keepsNothing(folder), "a file in it is seen")
+        // The browser's home: where its crash files would go.
+        let home = AgentLaunch.home(folder)
+        check(AgentLaunch.prepare(folder) && mode(home) == 0o500 && AgentLaunch.keepsNothing(folder), "the browser's home cannot be written")
+        chmod(home.path, 0o700)
+        check(!AgentLaunch.keepsNothing(folder), "a home that can be written again is seen")
+        try files.createDirectory(at: home.appendingPathComponent("Library/Crashpad"), withIntermediateDirectories: true)
+        chmod(home.path, 0o500)
+        check(!AgentLaunch.keepsNothing(folder), "a crash folder in it is seen")
+        check(AgentLaunch.prepare(folder) && AgentLaunch.keepsNothing(folder), "and removed at the next start")
+        chmod(sessions.path, 0o700)
+        let elsewhere = base.appendingPathComponent("elsewhere")
+        try files.createDirectory(at: elsewhere, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o500])
+        chmod(sessions.path, 0o700)
+        try files.removeItem(at: sessions)
+        try files.createSymbolicLink(at: sessions, withDestinationURL: elsewhere)
+        check(!AgentLaunch.keepsNothing(folder), "a link in its place is seen")
+        check(!AgentLaunch.prepare(folder) && mode(elsewhere) == 0o500, "a link in its place: the browser does not start, and where it led stays as it was")
+        try files.removeItem(at: sessions)
+        check(AgentLaunch.prepare(folder) && AgentLaunch.keepsNothing(folder), "without the link it starts")
+        chmod(profile.path, 0o500)
+        chmod(folder.path, 0o500)
+        chmod(preferences.path, 0o400)
+        check(AgentLaunch.hasEnded(folder, seconds: 0), "no browser has the folder")
+        chmod(folder.path, 0o700)
+        // launchd stands for a program that is no browser; the test's own copy under an app's path for one that is.
+        let mark = folder.appendingPathComponent("SingletonLock")
+        try files.createSymbolicLink(atPath: mark.path, withDestinationPath: "my-mac.local-1")
+        check(AgentLaunch.hasEnded(folder, seconds: 0), "a mark whose number is another program's by now is old")
+        try files.removeItem(at: mark)
+        let other = base.appendingPathComponent("Other.app/Contents/MacOS", isDirectory: true)
+        try files.createDirectory(at: other, withIntermediateDirectories: true)
+        try files.copyItem(at: URL(fileURLWithPath: CommandLine.arguments[0]), to: other.appendingPathComponent("Other"))
+        let sleeper = Process()
+        sleeper.executableURL = other.appendingPathComponent("Other")
+        sleeper.arguments = ["--stay"]
+        try sleeper.run()
+        try files.createSymbolicLink(atPath: mark.path, withDestinationPath: "my-mac.local-\(sleeper.processIdentifier)")
+        usleep(300_000)
+        check(sleeper.isRunning && !AgentLaunch.hasEnded(folder, seconds: 0), "a browser that still has the folder is seen")
+        sleeper.terminate()
+        check(AgentLaunch.hasEnded(folder), "its end is waited for")
+        let link = base.appendingPathComponent("link")
+        try files.createSymbolicLink(at: link, withDestinationURL: folder)
+        check(!AgentLaunch.prepare(link), "a link in place of the folder is refused")
+
+        // The process: what it gets, and that it ends.
+        setenv("SSLKEYLOGFILE", base.path + "/keys", 1)
+        setenv("DYLD_PROBE", "1", 1)
+        let script = base.appendingPathComponent("browser")
+        let seen = base.appendingPathComponent("seen")
+        // `env` before anything else; then sends one message, gives back what it reads, and stays until its pipe closes.
+        try Data("#!/bin/sh\n/usr/bin/env > '\(seen.path)'\nls /dev/fd >> '\(seen.path)'\nprintf '{\"method\":\"hello\"}\\0' >&4\nexec /bin/cat <&3 >&4\n".utf8).write(to: script)
+        chmod(script.path, 0o700)
+        let secret = open(script.path, O_RDONLY) // A file this process has open: it must not go along.
+        let child = AgentChild(program: script.path, arguments: ["--one"], folder: folder)
+        check(child != nil, "starts a program")
+        guard let child else { exit(1) }
+        let guardian = NSLock()
+        var got = Data(), ended = 0
+        child.read({ data in guardian.withLock { got.append(data); return true } }, ended: { guardian.withLock { ended += 1 } })
+        child.write(Data("ping\0".utf8))
+        check(soon { guardian.withLock { String(decoding: got, as: UTF8.self) == "{\"method\":\"hello\"}\0ping\0" } }, "talks over files 3 and 4")
+        let environment = (try? String(contentsOf: seen, encoding: .utf8)) ?? ""
+        check(!environment.contains("SSLKEYLOGFILE") && !environment.contains("DYLD") && !environment.contains("\nHOME=") && !environment.hasPrefix("HOME=") && !environment.contains("PATH="), "the environment starts empty")
+        check(environment.contains("CFFIXED_USER_HOME=" + AgentLaunch.home(folder).path + "\n"), "the browser's home is the folder that cannot be written")
+        check(!environment.split(separator: "\n").contains("\(secret)") || secret < 5, "no other open file goes along")
+        child.close()
+        child.close()
+        check(soon { guardian.withLock { ended == 1 } } && kill(child.pid, 0) != 0, "closing the pipe ends it, once")
+        // One that does not end by itself.
+        try Data("#!/bin/sh\ntrap '' TERM HUP\nexec 3<&- 4>&-\nwhile :; do /bin/sleep 1; done\n".utf8).write(to: script)
+        let stubborn = AgentChild(program: script.path, arguments: [], folder: folder)
+        var over = false
+        stubborn?.read({ _ in true }, ended: { guardian.withLock { over = true } })
+        check(soon { guardian.withLock { over } } && kill(stubborn?.pid ?? 0, 0) != 0, "one that stays is ended after a while")
+        check(AgentChild(program: base.path + "/none", arguments: [], folder: folder) == nil, "a program that is not there does not start")
+        // /bin/cat is Apple's: the signature of the file was fine once, what runs is of another signer.
+        if case .failure(.chromeUnusable) = AgentLaunch.run("/bin/cat", folder: base.appendingPathComponent("other"), signer: AgentLaunch.signer) { check(true, "what runs is checked for its signature too") } else { check(false, "what runs is checked for its signature too") }
+        if failures > 0 { print("✖ \(failures) check(s) failed"); exit(1) }
+    }
+}
