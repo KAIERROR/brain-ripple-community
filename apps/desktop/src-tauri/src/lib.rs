@@ -13,6 +13,7 @@ mod macos;
 mod notch;
 #[cfg(target_os = "macos")]
 mod notch_panel;
+mod person;
 mod quit;
 mod runtime;
 mod server;
@@ -1628,7 +1629,7 @@ mod tests {
             assert!(desktop.login.lock().unwrap().is_none(), "bridge={bridge}");
             // No Bridge runs here: a path still remembered would answer bridge_offline.
             let add = serde_json::json!({ "path": "/Users/fake/a", "access": "read_only" });
-            let added = channel.add(add, Duration::from_secs(1));
+            let added = channel.add(add, Ok(()), Duration::from_secs(1));
             assert_eq!(added, Err("refused"), "bridge={bridge}");
             assert_eq!(desktop.link().url.as_deref(), Some(NEW));
             assert_eq!(desktop.bridge.server(), on(if bridge { NEW } else { OLD }));
