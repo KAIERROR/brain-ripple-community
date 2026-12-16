@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: is not used when it says that its list changed while it is opened again
+diff --git a/apps/bridge/src/user-mcp.ts b/apps/bridge/src/user-mcp.ts
+index b6d6c7f..13a3f04 100644
+--- a/apps/bridge/src/user-mcp.ts
++++ b/apps/bridge/src/user-mcp.ts
+@@ -158,7 +158,7 @@ export class UserMcpSession {
+     try {
+       await this.again?.connect(async (client, signal) => {
+         const seen = { ended: false };
+-        client.setNotificationHandler(ToolListChangedNotificationSchema, () => { seen.ended = true; this.state = 'stopped'; });
++        client.setNotificationHandler(ToolListChangedNotificationSchema, () => { this.state = 'stopped'; });
+         client.onclose = () => { seen.ended = true; if (this.client === client) this.ended(); };
+         const { identity } = await toolTable(this.name, await listAll(client, signal), this.accepted.tools);
+         if (seen.ended || identity !== this.identity) throw new UserMcpFailure('failed');

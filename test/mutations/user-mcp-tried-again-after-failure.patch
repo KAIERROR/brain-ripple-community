@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: is tried once: a server that does not answer properly then is not used again
+diff --git a/apps/bridge/src/user-mcp.ts b/apps/bridge/src/user-mcp.ts
+index b6d6c7f..72a32d2 100644
+--- a/apps/bridge/src/user-mcp.ts
++++ b/apps/bridge/src/user-mcp.ts
+@@ -166,7 +166,7 @@ export class UserMcpSession {
+         this.state = 'open';
+       });
+     } catch {
+-      this.state = 'stopped'; // the problem may quote the URL: dropped
++      this.state = 'broken'; // the problem may quote the URL: dropped
+     }
+   }
+ 
