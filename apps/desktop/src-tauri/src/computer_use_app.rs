@@ -1,12 +1,10 @@
+#[cfg(target_os = "macos")]
+use crate::macos;
 use crate::{
     computer_use::{self, Active, BridgeLine, Prefs, Settings, Tracker, Update},
     desktop_key,
-    notch::{Action, DomClick, Refusal},
-};
-#[cfg(target_os = "macos")]
-use crate::{
-    macos,
-    notch_panel::{self, Notch},
+    notch::{Action, DomClick},
+    person::{self, Needs},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -301,61 +299,14 @@ fn native_permissions() -> (bool, bool) {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn check_native_click(
-    app: &AppHandle,
-    window: &WebviewWindow,
-    action: Action,
-    click: &DomClick,
-) -> Result<(), &'static str> {
-    notch_panel::check_click(app, window, action, click, &app.state::<Notch>())
-        .map_err(|refused| refused.code())
-}
+/// Touch ID's sentence for a widening change: fixed here, nothing from the page or an Agent.
+const WIDEN_REASON: &str = "Brain Ripple：放寬 Computer Use 權限";
 
-#[cfg(not(target_os = "macos"))]
-fn check_native_click(
-    _app: &AppHandle,
-    _window: &WebviewWindow,
-    _action: Action,
-    _click: &DomClick,
-) -> Result<(), &'static str> {
-    Err("unsupported")
-}
-
-/// Use a fixed Touch ID prompt for widening permissions.
-fn confirm_widening() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        macos::touch_id("Brain Ripple：放寬 Computer Use 權限")
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        false
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum Needs {
-    Nothing,
-    /// A keyboard or VoiceOver press of the confirm button: Touch ID (or the Mac password) instead.
-    TouchId,
-    Refused(&'static str),
-}
-
-/// A widening change (`Update::widens`) needs the person's own press of its confirm button, checked by `check`
-/// (confirm_human_click's check, action approve: also refused while Computer Use runs). Narrowing needs nothing.
 fn needs(update: &Update, check: impl FnOnce(&DomClick) -> Result<(), &'static str>) -> Needs {
     if !update.widens() {
         return Needs::Nothing;
     }
-    let Some(click) = update.click.as_ref() else {
-        return Needs::Refused(Refusal::NoClick.code());
-    };
-    match check(click) {
-        Ok(()) => Needs::Nothing,
-        Err(code) if code == Refusal::NotMouse.code() => Needs::TouchId,
-        Err(code) => Needs::Refused(code),
-    }
+    person::needs(update.click.as_ref(), check)
 }
 
 #[tauri::command]
@@ -365,20 +316,9 @@ pub async fn computer_use_set(
     input: Update,
 ) -> Result<Settings, &'static str> {
     let needed = needs(&input, |click| {
-        check_native_click(&app, &window, Action::Approve, click)
+        person::human_click(&app, &window, Action::Approve, click)
     });
-    match needed {
-        Needs::Nothing => {}
-        Needs::Refused(code) => return Err(code),
-        Needs::TouchId => {
-            let passed = tauri::async_runtime::spawn_blocking(confirm_widening)
-                .await
-                .unwrap_or(false);
-            if !passed {
-                return Err(Refusal::NotMouse.code());
-            }
-        }
-    }
+    person::settle(needed, WIDEN_REASON).await?;
     tauri::async_runtime::spawn_blocking(move || app.state::<ComputerUse>().set_prefs(input))
         .await
         .map_err(|_| "refused")?
@@ -492,7 +432,7 @@ fn signed_press(
     check: impl FnOnce(Action) -> Result<(), &'static str>,
 ) -> Result<(), &'static str> {
     if computer_use_running {
-        return Err(Refusal::ComputerUseRunning.code());
+        return Err(crate::notch::Refusal::ComputerUseRunning.code());
     }
     check(match kind {
         desktop_key::Kind::Decision => Action::Decide,
@@ -522,7 +462,7 @@ pub async fn desktop_confirm(
         let _ = macos::take_click(); // the refused press must not count for the next one
     }
     signed_press(input.fields.kind, running, |action| {
-        check_native_click(&app, &window, action, &input.click)
+        person::human_click(&app, &window, action, &input.click)
     })?;
     let desktop = app.state::<crate::Desktop>();
     let _credentials = desktop.bridge.try_credentials()?;
@@ -543,6 +483,7 @@ pub async fn desktop_confirm(
 mod tests {
     use super::*;
     use crate::computer_use::{AppChange, AppDecision, Browser, Update};
+    use crate::notch::Refusal;
 
     #[test]
     fn a_takeover_is_signed_only_for_a_persons_press_while_computer_use_rests() {
