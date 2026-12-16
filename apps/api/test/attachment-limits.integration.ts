@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { sql } from 'kysely';
@@ -29,9 +30,9 @@ const syncUrl = syncDatabaseUrl(process.env);
 if (!syncUrl) throw new Error('Run locally or in CI, or set DATABASE_SYNC_URL');
 const server = openDb(adminUrl); // only to create and drop the scratch database
 const scratch = 'br_uplim_' + randomUUID().replaceAll('-', '').slice(0, 12);
-const inScratch = (value: string) => {
+const inScratch = (value: string, database = scratch) => {
   const next = new URL(value);
-  next.pathname = '/' + scratch;
+  next.pathname = '/' + database;
   return next.toString();
 };
 let db: ReturnType<typeof openDb>;
@@ -68,11 +69,11 @@ const appWith = (rateLimits: ReturnType<typeof relaxed>) => createApp(db,
   (request) => Promise.resolve(Object.entries(sessions).find(([name]) => name === request.headers.get('cookie'))?.[1] ?? null),
   audit, { authzSync: sync, rateLimits, bridgeTokenPepper: 'uplim-' + suffix });
 
-const migrate = (env: Record<string, string> = {}) => spawnSync(process.execPath,
+const migrate = (env: Record<string, string> = {}, database = scratch) => spawnSync(process.execPath,
   ['--experimental-strip-types', 'src/db-cli.ts', 'migrate'], {
     cwd: fileURLToPath(new URL('..', import.meta.url)),
     env: { ...process.env, ATTACHMENT_MEMBER_DAILY_MIB: '', ATTACHMENT_WORKSPACE_MIB: '', ...env,
-      DATABASE_MIGRATION_URL: inScratch(adminUrl) },
+      DATABASE_MIGRATION_URL: inScratch(adminUrl, database) },
     encoding: 'utf8',
   });
 
@@ -147,10 +148,19 @@ async function keptBytes(tenant = tenantId) {
   return Number(row?.bytes);
 }
 
-async function makeOlder(kind: Kind, id: string, hours: number) {
-  const changed = await sql`update ${sql.table(tables[kind])} set created_at = now() - ${hours}::integer * interval '1 hour'
-    where id = ${id}`.execute(admin);
-  assert.equal(changed.numAffectedRows, 1n);
+/** Every file, and every upload that counts, happened `hours` ago. */
+async function setAge(hours: number) {
+  const then = sql`now() - ${hours}::integer * interval '1 hour'`;
+  for (const kind of kinds) await sql`update ${sql.table(tables[kind])} set created_at = ${then}`.execute(admin);
+  await sql`update attachment_uploads set uploaded_at = ${then}`.execute(admin);
+}
+
+async function clearFiles() {
+  for (const kind of kinds) await sql`delete from ${sql.table(tables[kind])}`.execute(admin);
+}
+async function clearAll() {
+  await clearFiles();
+  await sql`delete from attachment_uploads`.execute(admin);
 }
 
 /**
@@ -234,7 +244,7 @@ before(async () => {
 });
 
 beforeEach(async () => {
-  for (const kind of kinds) await sql`delete from ${sql.table(tables[kind])}`.execute(admin);
+  await clearAll();
   // So the first upload of a workspace is covered too, when it has no row to lock yet.
   await sql`delete from attachment_upload_locks`.execute(admin);
   await setLimits(1000, 1000);
@@ -275,7 +285,7 @@ void test('files on tasks, in direct messages and in channels count together', a
     [1000, 90, 'UPLOAD_LIMIT_WORKSPACE', 'BR002']] as const) {
     for (const last of kinds) {
       await setLimits(member, workspace);
-      for (const kind of kinds) await sql`delete from ${sql.table(tables[kind])}`.execute(admin);
+      await clearAll();
       for (const kind of kinds) if (kind !== last) await stored('alice', kind, 40);
       await refused('alice', last, 11, code);
       await assert.rejects(insertAs('alice', last, 11), { code: dbCode }, last);
@@ -321,15 +331,13 @@ void test('the database refuses a file over a limit that the API role inserts di
   assert.equal(await keptBytes(), 100);
 });
 
-void test('the API role cannot change the limits, read the usage or choose an upload time', async () => {
+void test('the API role cannot change the limits or the counted uploads, nor read the usage', async () => {
   const asAlice = (query: ReturnType<typeof sql>) => withSession(db, sessions.alice, (tx) => query.execute(tx));
   for (const query of [
     sql`select * from attachment_limits`, sql`update attachment_limits set workspace_bytes = 1`,
     sql`select * from attachment_upload_locks`, sql`delete from attachment_upload_locks`,
     sql`select br_attachment_refusal(${tenantId}, ${sessions.bob.userId}, 1)`,
-    sql`insert into channel_files (id, tenant_id, channel_id, owner_id, name, mime_type, size, content, created_at)
-      values (${'att_' + randomUUID()}, ${tenantId}, ${channels.alice}, ${sessions.alice.userId}, 'note.txt', 'text/plain', 1, 'x',
-        now() - interval '2 days')`,
+    sql`select * from attachment_uploads`, sql`delete from attachment_uploads`,
   ]) await assert.rejects(asAlice(query), { code: '42501' });
   // Asking for room needs a signed-in person and a size.
   await assert.rejects(withSystemTenant(db, tenantId, (tx) => sql`select br_attachment_room(1)`.execute(tx)), { code: '42501' });
@@ -358,10 +366,10 @@ void test('the API answers with the same refusal when another upload takes the r
 });
 
 void test('an upload does not hold up another workspace, and a withdrawn one leaves its room', async () => {
-  await setLimits(100, 100);
+  await setLimits(1000, 100);
   const other = await overlapping('alice', (tx) => insert(tx, 'alice', 'dm', 100), () => insertAs('dave', 'dm', 100));
   assert.deepEqual([other.waited, other.code], [false, null]);
-  await sql`delete from dm_files`.execute(admin);
+  await clearFiles();
   await assert.rejects(withSession(db, sessions.alice, async (tx) => {
     await insert(tx, 'alice', 'dm', 100);
     throw new Error('withdrawn');
@@ -376,41 +384,73 @@ void test('many uploads at once fill the room and never pass it', async () => {
   assert.equal(await keptBytes(), 80);
 });
 
-void test('a deleted file gives its room back for both limits', async () => {
-  for (const [member, workspace, code] of [[100, 1000, 'UPLOAD_LIMIT_MEMBER'], [1000, 100, 'UPLOAD_LIMIT_WORKSPACE']] as const) {
-    await setLimits(member, workspace);
-    // Files not sent yet, deleted by their owner.
-    for (const kind of kinds) {
-      const id = await stored('alice', kind, 100);
-      await refused('alice', kind, 1, code);
-      await call('alice', kind === 'task' ? '/attachments/' + id : uploadPath('alice', kind) + '/' + id, undefined, 'DELETE', 204);
-    }
-    // A sent file, with its direct message.
-    const inDm = await stored('alice', 'dm', 100);
-    const note = dmMessageRecord.parse(await call('alice', '/dms/' + dms.alice + '/messages', { body: '檔案', file_ids: [inDm] }));
-    await refused('alice', 'channel', 1, code);
-    await call('alice', '/dm-messages/' + note.id, undefined, 'DELETE', 200);
-    // A sent file, with its channel message (Alice is the only core member, so it goes at once).
-    const inChannel = await stored('alice', 'channel', 100);
-    const message = messageRecord.parse(await call('alice', '/channels/' + channels.alice + '/messages',
-      { topic: '附檔', body: '檔案', file_ids: [inChannel] }));
-    await refused('alice', 'dm', 1, code);
-    await call('alice', '/messages/' + message.id + '/removal', { reason: 'credential' });
-    const last = await stored('alice', 'task', 100);
-    await call('alice', '/attachments/' + last, undefined, 'DELETE', 204);
+void test('a deleted file gives its room back to the workspace', async () => {
+  await setLimits(1000, 100);
+  const full = (kind: Kind) => refused('alice', kind, 1, 'UPLOAD_LIMIT_WORKSPACE');
+  // Files not sent yet, deleted by their owner.
+  for (const kind of kinds) {
+    const id = await stored('alice', kind, 100);
+    await full(kind);
+    await call('alice', kind === 'task' ? '/attachments/' + id : uploadPath('alice', kind) + '/' + id, undefined, 'DELETE', 204);
+  }
+  // A sent file, with its direct message.
+  const inDm = await stored('alice', 'dm', 100);
+  const note = dmMessageRecord.parse(await call('alice', '/dms/' + dms.alice + '/messages', { body: '檔案', file_ids: [inDm] }));
+  await full('channel');
+  await call('alice', '/dm-messages/' + note.id, undefined, 'DELETE', 200);
+  // A sent file, with its channel message (Alice is the only core member, so it goes at once).
+  const inChannel = await stored('alice', 'channel', 100);
+  const message = messageRecord.parse(await call('alice', '/channels/' + channels.alice + '/messages',
+    { topic: '附檔', body: '檔案', file_ids: [inChannel] }));
+  await full('dm');
+  await call('alice', '/messages/' + message.id + '/removal', { reason: 'credential' });
+  assert.equal(await keptBytes(), 0);
+  await stored('alice', 'task', 100);
+});
+
+void test('a deleted file still counts for its member until 24 hours after the upload', async () => {
+  await setLimits(100, 1000);
+  for (const kind of kinds) {
+    await clearAll();
+    const id = await stored('alice', kind, 100);
+    await call('alice', kind === 'task' ? '/attachments/' + id : uploadPath('alice', kind) + '/' + id, undefined, 'DELETE', 204);
     assert.equal(await keptBytes(), 0);
+    for (const next of kinds) {
+      await refused('alice', next, 1, 'UPLOAD_LIMIT_MEMBER');
+      await assert.rejects(insertAs('alice', next, 1), { code: 'BR001' }, next);
+    }
+    await stored('bob', kind, 100);
+  }
+  await setAge(23);
+  await refused('alice', 'channel', 1, 'UPLOAD_LIMIT_MEMBER');
+  await setAge(24);
+  await stored('alice', 'channel', 100);
+  await refused('alice', 'channel', 1, 'UPLOAD_LIMIT_MEMBER');
+});
+
+void test('files that a member cannot see count for the workspace', async () => {
+  await setLimits(1000, 100);
+  await stored('alice', 'dm', 50);
+  await stored('alice', 'task', 50);
+  const seen = await withSession(db, sessions.bob, (tx) => sql<{ n: string }>`select (select count(*) from dm_files)
+    + (select count(*) from attachments) as n`.execute(tx));
+  assert.equal(Number(seen.rows.at(0)?.n), 0);
+  for (const kind of kinds) {
+    await refused('bob', kind, 1, 'UPLOAD_LIMIT_WORKSPACE');
+    await assert.rejects(insertAs('bob', kind, 1), { code: 'BR002' }, kind);
   }
 });
 
-void test('after 24 hours a file stops counting for its member; the workspace counts it until a sweep deletes it', async () => {
+void test('the workspace counts an old file until a sweep deletes it, and old uploads are not kept', async () => {
   await setLimits(100, 150);
-  const id = await stored('alice', 'channel', 100);
-  await makeOlder('channel', id, 23);
-  await refused('alice', 'channel', 1, 'UPLOAD_LIMIT_MEMBER');
-  await makeOlder('channel', id, 25);
+  await stored('alice', 'channel', 100);
+  await setAge(26);
   await refused('alice', 'channel', 51, 'UPLOAD_LIMIT_WORKSPACE');
   await stored('alice', 'channel', 50);
   await refused('bob', 'dm', 1, 'UPLOAD_LIMIT_WORKSPACE');
+  const counted = await sql<{ bytes: string }>`select bytes::text as bytes from attachment_uploads
+    where tenant_id = ${tenantId}`.execute(admin);
+  assert.deepEqual(counted.rows, [{ bytes: '50' }]);
   const swept = await withSystemTenant(db, tenantId, (tx) =>
     sql<{ files: string }>`select br_purge_channel_files()::text as files`.execute(tx));
   assert.equal(swept.rows.at(0)?.files, '1');
@@ -459,4 +499,41 @@ void test('migrate applies the configured limits, keeps files already over them,
     assert.match(invalid.stderr, /ATTACHMENT_WORKSPACE_MIB must be a whole number of MiB/);
   }
   assert.deepEqual(await limits(), [{ member: String(mib), workspace: String(3 * mib) }]);
+});
+
+void test('a database that already holds more than the limits migrates, keeps its files and counts the last 24 hours', async () => {
+  const older = scratch + '_old';
+  await sql.raw('create database ' + older).execute(server);
+  const old = openDb(inScratch(adminUrl, older));
+  try {
+    const directory = new URL('../migrations/', import.meta.url);
+    const files = (await readdir(directory)).filter((file) => file.endsWith('.sql') && file < '163').sort();
+    await old.transaction().execute(async (tx) => {
+      await sql`create table brain_ripple_migrations (name text primary key)`.execute(tx);
+      for (const file of files) {
+        await sql.raw(await readFile(new URL(file, directory), 'utf8')).execute(tx);
+        await sql`insert into brain_ripple_migrations (name) values (${file})`.execute(tx);
+      }
+    });
+    await old.transaction().execute(async (tx) => {
+      await sql`insert into tenants (id, name) values ('tnt_old', 'old')`.execute(tx);
+      // Only the files matter here, not the channel and the people around them.
+      await sql`set local session_replication_role = replica`.execute(tx);
+      for (const [id, owner, hours] of [['att_1', 'usr_recent', 1], ['att_2', 'usr_recent', 2], ['att_3', 'usr_earlier', 48]] as const) {
+        await sql`insert into channel_files (id, tenant_id, channel_id, owner_id, name, mime_type, size, content, created_at)
+          values (${id}, 'tnt_old', 'chn_old', ${owner}, 'note.txt', 'text/plain', ${mib}, ${Buffer.alloc(mib, 'x')},
+            now() - ${hours}::integer * interval '1 hour')`.execute(tx);
+      }
+    });
+    const migrated = migrate({ ATTACHMENT_MEMBER_DAILY_MIB: '1', ATTACHMENT_WORKSPACE_MIB: '2' }, older);
+    assert.equal(migrated.status, 0, migrated.stderr);
+    const kept = await sql<{ id: string }>`select id from channel_files order by id`.execute(old);
+    assert.deepEqual(kept.rows.map((row) => row.id), ['att_1', 'att_2', 'att_3']);
+    const answer = await sql<{ recent: string; earlier: string }>`select br_attachment_refusal('tnt_old', 'usr_recent', 1) as recent,
+      br_attachment_refusal('tnt_old', 'usr_earlier', 1) as earlier`.execute(old);
+    assert.deepEqual(answer.rows, [{ recent: 'member', earlier: 'workspace' }]);
+  } finally {
+    await old.destroy();
+    await sql.raw('drop database if exists ' + older + ' with (force)').execute(server);
+  }
 });
