@@ -1,5 +1,5 @@
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
-import { mcpAction, mcpArgsHash } from '@brain-ripple/contracts/mcp-identity';
+import { mcpAction, mcpArgsHash, type McpTool } from '@brain-ripple/contracts/mcp-identity';
 import { cutText } from '@brain-ripple/contracts/text';
 import { approvalDetailMax } from './engine.ts';
 import { openUserMcps, type UserMcpRun } from './user-mcp-connect.ts';
@@ -9,10 +9,15 @@ import { findUserMcpTool, type UserMcpReason } from './user-mcp.ts';
 export interface NamedMcpSetting extends Omit<UserMcpSetting, 'address'> {
   name: string;
   address: { transport: 'stdio'; argv: readonly string[] } | { transport: 'http'; url: string };
+  accepted_id?: string | undefined;
 }
 export interface UserMcpSetup {
-  /** The servers that are on now; read when a run starts. */
-  settings: () => Promise<readonly NamedMcpSetting[]>;
+  /** The servers that are on now, and the names of those that were until their settings changed; read when a run starts. */
+  settings: () => Promise<{ on: readonly NamedMcpSetting[]; changed: readonly string[] }>;
+  /** Asked again at every call: is it still on, by the same decision as when the run started? */
+  isOn: (id: string) => Promise<boolean>;
+  /** How the run found a server, for the person's settings page. */
+  seen?: ((id: string, status: 'ok' | 'error' | 'tools_changed', tools: readonly McpTool[]) => void) | undefined;
   store: UserMcpKeyStore;
   /** Where every server on this Mac runs: one folder of the Bridge's own, never a task's. */
   cwd: string;
@@ -22,6 +27,10 @@ export interface UserMcpSetup {
 export interface UserMcps extends UserMcpRun {
   /** By server_key: the name the user gave. */
   names: ReadonlyMap<string, string>;
+  /** By server_key: the person's decision that turned it on. */
+  acceptedIds: ReadonlyMap<string, string>;
+  /** By server_key: still on, by the same decision. */
+  isOn: (server_key: string) => Promise<boolean>;
   /** What the asker is told: a server that is not used in this run, or tools that are not. */
   notices: string[];
 }
@@ -37,22 +46,29 @@ const whyNot: Record<WhyNot, string> = {
 /** Opens the user's servers for a run. One that cannot be used never stops the run or the others. */
 export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal): Promise<UserMcps> {
   let settings: readonly NamedMcpSetting[] = [];
+  let changed: readonly string[] = [];
   let unread = false;
   // The problem itself may quote the file: dropped.
-  try { settings = await setup.settings(); } catch { unread = true; }
+  try { ({ on: settings, changed } = await setup.settings()); } catch { unread = true; }
   const names = new Map(settings.map(setting => [setting.accepted.server_key, cutText(setting.name, 100)]));
   const plain = ({ name }: NamedMcpSetting) => name.trim().normalize('NFC');
   const alike = settings.filter(one => settings.some(other => other.id !== one.id && plain(other) === plain(one)));
-  const { entries, failed } = await userMcpEntries(settings.filter(setting => !alike.includes(setting)).map(({ address, ...setting }) =>
-    ({ ...setting, address: address.transport === 'http' ? address : { ...address, cwd: setup.cwd } })), setup.store);
+  const { entries, failed } = await userMcpEntries(settings.filter(setting => !alike.includes(setting)).map(({ id, accepted, has_keys, address }) =>
+    ({ id, accepted, has_keys, address: address.transport === 'http' ? address : { ...address, cwd: setup.cwd } })), setup.store);
   const run = await openUserMcps(entries, signal);
   const left: { server_key: string; reason: WhyNot }[] = [
     ...alike.map(({ accepted }) => ({ server_key: accepted.server_key, reason: 'same_name' as const })), ...failed, ...run.failed];
+  const idOf = (key: string) => settings.find(({ accepted }) => accepted.server_key === key)?.id ?? '';
+  const isChanged = (server: UserMcpRun['servers'][number]) => server.changes.added.length + server.changes.changed.length > 0;
+  for (const { server_key } of [...failed, ...run.failed]) setup.seen?.(idOf(server_key), 'error', []);
+  for (const server of run.servers) setup.seen?.(idOf(server.accepted.server_key), isChanged(server) ? 'tools_changed' : 'ok', server.current);
   const nameOf = (key: string) => '「' + (names.get(key) ?? key.slice(0, 8)) + '」';
-  return { ...run, names, notices: [
+  const acceptedIds = new Map(settings.flatMap(({ accepted, accepted_id }) => (accepted_id ? [[accepted.server_key, accepted_id] as const] : [])));
+  return { ...run, names, acceptedIds, isOn: key => setup.isOn(idOf(key)), notices: [
     ...(unread ? ['讀不到你的 MCP 設定，這次沒有用到任何一台'] : []),
+    ...changed.map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.changed),
     ...left.map(({ server_key, reason }) => 'MCP ' + nameOf(server_key) + '這次沒有用到：' + whyNot[reason]),
-    ...run.servers.filter(server => server.changes.added.length + server.changes.changed.length > 0)
+    ...run.servers.filter(isChanged)
       .map(server => 'MCP ' + nameOf(server.accepted.server_key) + '的工具變了：新的和改過的要你確認後才會用'),
   ] };
 }
@@ -82,6 +98,7 @@ function shown(value: unknown, name = ''): unknown {
 
 export const userMcpRefusedText = 'The approver rejected this call.';
 export const userMcpUnknownText = 'This is not a tool the user accepted for this task, so it was not called. Tell the user; do not try another way.';
+export const userMcpTurnedOffText = 'The user turned this MCP server off or changed it, so the call was not made. Tell the user; do not try another way.';
 export const userMcpTooLongText = 'This call is too long to show on an approval card, so it was not made. Send less at once.';
 export const userMcpTakenOverText = 'The person was busy with another card while this call waited, so it was not made. Ask again if it is still needed.';
 
@@ -91,6 +108,10 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
   const found = local === true && mcps ? findUserMcpTool(mcps.servers, toolName) : undefined;
   if (!found || !mcps) return { allow: false, reason: userMcpUnknownText };
   const { server_key, tool, schema_hash } = found;
+  const accepted_id = mcps.acceptedIds.get(server_key);
+  // The person can turn it off while a run goes on: checked before the card, and again after it may have waited.
+  const off = async () => !await mcps.isOn(server_key).catch(() => false);
+  if (await off()) return { allow: false, reason: userMcpTurnedOffText };
   let detail: string;
   let args_sha256: string;
   try {
@@ -102,8 +123,8 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
   if (detail.length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
   const held = { takenOver: false };
   const ok = await requestAction({ type: 'action_request', level: 'A3', action: mcpAction(found), detail,
-    mcp: { server_key, tool, schema_hash, args_sha256 } }, () => { held.takenOver = true; });
-  if (ok) return { allow: true, reason: '' };
+    mcp: { server_key, tool, schema_hash, args_sha256, ...(accepted_id && { accepted_id }) } }, () => { held.takenOver = true; });
+  if (ok) return await off() ? { allow: false, reason: userMcpTurnedOffText } : { allow: true, reason: '' };
   if (held.takenOver) return { allow: false, reason: userMcpTakenOverText };
   onReject();
   return { allow: false, reason: userMcpRefusedText };

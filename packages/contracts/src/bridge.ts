@@ -161,6 +161,7 @@ export const mcpCall = z.strictObject({
   tool: z.string().regex(/^(?!.*__)[A-Za-z0-9_.-]{1,128}$/),
   schema_hash: z.string().regex(/^[0-9a-f]{64}$/),
   args_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  accepted_id: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).optional(),
 });
 export type McpCall = z.infer<typeof mcpCall>;
 export const bridgeEvent = z.discriminatedUnion('type', [

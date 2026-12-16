@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: without an identity nothing is read or started
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..01216dc 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -244,7 +244,6 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+     async run(name: string, input: unknown, key: string | null | undefined): Promise<FolderCommandResult> {
+       if (!isExtensionCommand(name)) return { ok: false, error: 'invalid' };
+       if (key === undefined || ending.signal.aborted) return { ok: false, error: 'bridge_offline' };
+-      if (key === null) return { ok: false, error: 'local_not_allowed' };
+       try {
+         return { ok: true, output: desktopCommands[name].output.parse(await inTurn(() => command(name, input, rootOf(key)))) };
+       } catch (problem) {

@@ -226,6 +226,29 @@ describe('serveDesktop', () => {
       { id: 'b', ok: false, error: 'invalid' },
     ]);
   });
+
+  it('passes the three extension commands on, and no folder command waits while a server is opened', async () => {
+    const commands = ['extension_set', 'folders_list', 'folder_log', 'mcp_accept_tools', 'extensions_list', 'extensions_forget'];
+    const lines = channelLines(chunks(...commands.map(command => JSON.stringify({ id: command, command, input: {} }) + '\n')))[Symbol.asyncIterator]();
+    let opened: () => void = () => undefined;
+    const slow = new Promise<void>(resolve => { opened = resolve; });
+    let folders = 0;
+    const { value, spy, replies } = channel(async name => {
+      if (name === 'extension_set') await slow;
+      if (name.startsWith('folder')) {
+        expect(folders += 1).toBe(1);
+        await new Promise(resolve => { setTimeout(resolve, 5); });
+        folders -= 1;
+      }
+      return { ok: true, output: name };
+    });
+    await serveDesktop(lines, value);
+    const done = commands.slice(1, 5).map(id => ({ id, ok: true, output: id }));
+    expect(replies()).toEqual([...done, { id: 'extensions_forget', ok: false, error: 'invalid' }]);
+    opened();
+    await vi.waitFor(() => { expect(replies()).toContainEqual({ id: 'extension_set', ok: true, output: 'extension_set' }); });
+    expect(spy.mock.calls.map(([name]) => name)).toEqual(commands.slice(0, 5));
+  });
 });
 
 describe('readStdinStart (stdin protocol, ruling 2026-12-12)', () => {

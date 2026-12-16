@@ -98,8 +98,12 @@ export const localMcpServer = z.object({
   enabled: z.boolean(),
   status: z.enum(['off', 'ok', 'error', 'tools_changed']),
   tools: z.string().max(200).array().max(500),
+  changed: z.boolean().optional(),
 });
-export const localExtensions = z.object({ claude_md: localClaudeMd, skills: localSkill.array(), mcp_servers: localMcpServer.array() });
+export const localExtensions = z.object({
+  claude_md: localClaudeMd, skills: localSkill.array(), mcp_servers: localMcpServer.array(),
+  keys_left: z.string().max(100).array().optional(),
+});
 export const extensionToggle = z.strictObject({ kind: z.enum(['claude_md', 'skill', 'mcp_server']), id: LocalId.optional(), enabled: z.boolean() })
   .refine(input => (input.kind === 'claude_md') === (input.id === undefined), 'id for skills and MCP servers only');
 

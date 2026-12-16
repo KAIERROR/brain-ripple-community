@@ -5,6 +5,7 @@ import { bridgeStdinCua, bridgeStdinIdentity, type BridgeStdinCua, type BridgeSt
 import {
   folderCommand, folderCommandNames, type DesktopErrorCode, type FolderCommandDeps, type FolderCommandResult,
 } from './desktop-folders.ts';
+import { isExtensionCommand } from './extensions.ts';
 import { folderLog, folderStore, type FolderPlaces } from './folders.ts';
 import { scopePaths, type ScopeRoots } from './local-scope.ts';
 
@@ -114,7 +115,7 @@ const request = z.strictObject({
 const isFolderCommand = (name: string) => (folderCommandNames as readonly string[]).includes(name);
 
 export interface DesktopChannel {
-  /** Runs one whitelisted folder command (desktop-folders.ts folderCommand with this key's store and log). */
+  /** Runs one whitelisted command: folderCommand with this key's store and log, or userExtensions. */
   run: (command: string, input: unknown) => Promise<FolderCommandResult>;
   /** Writes one stdout line (the prefix and newline are added here). */
   write: (line: string) => void;
@@ -123,9 +124,9 @@ export interface DesktopChannel {
   log?: (line: string) => void;
 }
 
-export async function answerLine(line: ChannelLine, channel: DesktopChannel) {
+interface Asked { id: string | null; request?: { command: string; input?: unknown } }
+function askedIn(line: ChannelLine): Asked {
   let id: string | null = null;
-  let result: FolderCommandResult = { ok: false, error: 'invalid' };
   if (typeof line === 'string') {
     let raw: unknown;
     try {
@@ -137,16 +138,20 @@ export async function answerLine(line: ChannelLine, channel: DesktopChannel) {
     // A malformed request still gets its id back when it has a usable one, so the App can end that wait early.
     const rawId = (raw as { id?: unknown } | null | undefined)?.id;
     if (typeof rawId === 'string' && rawId.length > 0 && rawId.length <= 128) id = rawId;
-    if (parsed.success) {
-      // Unknown commands stop here: they are never passed on (ruling (b) whitelist).
-      if (isFolderCommand(parsed.data.command)) {
-        try {
-          result = await channel.run(parsed.data.command, parsed.data.input);
-        } catch (problem) {
-          // Only the error's kind goes to the log: a message could quote a path or a value from the request.
-          channel.log?.('[bridge] desktop ' + parsed.data.command + ' failed: ' + (problem as Error).name);
-        }
-      }
+    // Unknown commands stop here: they are never passed on (ruling (b) whitelist).
+    if (parsed.success && (isFolderCommand(parsed.data.command) || isExtensionCommand(parsed.data.command))) return { id, request: parsed.data };
+  }
+  return { id };
+}
+
+async function answer({ id, request: asked }: Asked, channel: DesktopChannel) {
+  let result: FolderCommandResult = { ok: false, error: 'invalid' };
+  if (asked) {
+    try {
+      result = await channel.run(asked.command, asked.input);
+    } catch (problem) {
+      // Only the error's kind goes to the log: a message could quote a path or a value from the request.
+      channel.log?.('[bridge] desktop ' + asked.command + ' failed: ' + (problem as Error).name);
     }
   }
   const text = JSON.stringify({ id, ...result });
@@ -194,6 +199,13 @@ export function memberGate(run: DesktopChannel['run']) {
   };
 }
 
+export const answerLine = (line: ChannelLine, channel: DesktopChannel) => answer(askedIn(line), channel);
+
 export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: DesktopChannel) {
-  for (let next = await lines.next(); !next.done; next = await lines.next()) await answerLine(next.value, channel);
+  for (let next = await lines.next(); !next.done; next = await lines.next()) {
+    const asked = askedIn(next.value);
+    const answered = answer(asked, channel);
+    if (asked.request && isExtensionCommand(asked.request.command)) void answered.catch(() => undefined);
+    else await answered;
+  }
 }

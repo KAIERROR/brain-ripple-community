@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: opens it, then keeps its keys in the keychain and only names and hashes in a file of this user
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+index 14a823d..f0bc620 100644
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -92,6 +92,6 @@ export async function saveExtensions(root: string, state: ExtensionsState) {
+   }
+   await mkdir(root, { recursive: true, mode: 0o700 });
+   const temporary = `${fileOf(root)}.${randomBytes(6).toString('hex')}.tmp`;
+-  await writeFile(temporary, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
++  await writeFile(temporary, JSON.stringify(state, null, 2) + '\n', { mode: 0o644 });
+   await rename(temporary, fileOf(root));
+ }

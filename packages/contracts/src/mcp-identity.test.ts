@@ -682,4 +682,11 @@ describe('one call of a tool', () => {
       expect(asks(extra), JSON.stringify(extra)).toBe(false);
     }
   });
+
+  it('may say which decision of the person turned the server on, and nothing that looks like an address or a key', () => {
+    expect(asks({ accepted_id: 'Ab_-'.repeat(11) })).toBe(true);
+    for (const accepted_id of ['', 'short', 'x'.repeat(65), 'me@example.test/0123', 'Bearer 0123456789abc', null, 7]) {
+      expect(asks({ accepted_id }), String(accepted_id)).toBe(false);
+    }
+  });
 });
