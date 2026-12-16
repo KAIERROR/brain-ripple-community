@@ -58,7 +58,7 @@ const api = () => createApp(db, (request) => {
 },
   audit, { authzSync: sync, rateLimits: relaxed(), bridgeTokenPepper: 'card-ends-' + suffix, claimWaitMs: 300 });
 const app = api();
-const company = [{ engine: 'claude' as const, account: 'company', models: ['sonnet'] }];
+const company = [{ engine: 'claude' as const, account: 'company' as const, models: ['sonnet'] }];
 const send = (path: string, body: object, who = 'alice') => app.request('/api' + path, {
   method: 'POST', headers: { cookie: who, 'content-type': 'application/json' }, body: JSON.stringify(body),
 });
