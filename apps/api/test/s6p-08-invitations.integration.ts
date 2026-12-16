@@ -282,7 +282,7 @@ void test(' 邀請帶的頻道等級高過受邀職等：建邀請整筆 400；�
   assert.deepEqual(metadata, [{ tier: 'guest', channel_count: 2, skipped_channel_count: 1 }]);
 });
 
-void test('(私訊 134) 被移出公司的人，原本的登入立刻讀不到私訊，也登不進來', async () => {
+void test('(私訊 134) 被移出公司的人，原登入和寬限期重新登入都讀不到私訊', async () => {
   const me = z.object({ user_id: z.string() }).parse((await call(sessions.outer, '/me')).json).user_id;
   const opened = await call(sessions.core, '/dms', 'POST', { user_id: me });
   assert.ok(opened.status === 200 || opened.status === 201, opened.text);
@@ -293,13 +293,16 @@ void test('(私訊 134) 被移出公司的人，原本的登入立刻讀不到�
   assert.equal(before.status, 200, 'control');
   assert.equal(dmMessagePage.parse(before.json).items.length, 1);
   assert.equal((await call(sessions.core, '/members/' + me, 'DELETE')).status, 204);
-  for (const path of ['/dms', '/dms/' + dm + '/messages']) {
-    const refused = await call(sessions.outer, path);
-    assert.equal(refused.status, 401, path);
-    assert.ok(!refused.text.includes('只給對方看'));
+  const departedSession = await login(email('outer'));
+  assert.ok(departedSession, 'the grace period lets a departed member sign in for export');
+  for (const session of [sessions.outer, departedSession]) {
+    for (const path of ['/dms', '/dms/' + dm + '/messages']) {
+      const refused = await call(session, path);
+      assert.equal(refused.status, 401, path);
+      assert.ok(!refused.text.includes('只給對方看'));
+    }
+    assert.equal((await call(session, '/dms/' + dm + '/messages', 'POST', { body: '還在嗎' })).status, 401);
   }
-  assert.equal((await call(sessions.outer, '/dms/' + dm + '/messages', 'POST', { body: '還在嗎' })).status, 401);
-  assert.equal(await login(email('outer')), '');
 });
 
 /** OpenFGA as it is, except that a permission question is taken and never answered. */

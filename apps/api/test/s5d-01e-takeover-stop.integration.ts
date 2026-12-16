@@ -14,7 +14,7 @@ import { readTaskRow } from '../src/orchestration.ts';
 import { requestTakeover } from '../src/takeover-payment.ts';
 import { lockTakeovers } from '../src/takeover-waiting.ts';
 import {
-  admin, agent, audited, base, bridgeCall, call, claim, db, events, expectError, orchestrator, people, personal, recordingAudit, send, task,
+  admin, agent, audited, base, bridgeCall, call, claim, completeOk, db, events, expectError, orchestrator, people, personal, recordingAudit, send, task,
   tenantId, unique,
 } from './dm-world.ts';
 import type { Who } from './dm-world.ts';
@@ -23,6 +23,10 @@ type Event<T extends BridgeEvent['type']> = Extract<BridgeEvent, { type: T }>;
 const step = (extra: Partial<Event<'action_request'>> = {}): Event<'action_request'> => ({
   type: 'action_request', level: 'A1', action: 'anything', detail: 'computer_click target=好',
   computer_use: { app: { bundle_id: 'com.example.notes', name: '備忘錄' }, act: 'click', target: '好', text_preview: null }, ...extra,
+});
+const notes = '7988408d7450371ae6708d6412e74bfd';
+const mcpCall = (extra: Partial<Event<'action_request'>> = {}): Event<'action_request'> => ({
+  type: 'action_request', level: 'A3', action: 'mcp.' + notes + '.search', detail: '{"query":"假資料"}', ...extra,
 });
 const shop = 'https://shop.example.test';
 const takeover: Event<'takeover_request'> = { type: 'takeover_request', reason: 'sign_in', site_origin: shop, note: '假資料：要登入' };
@@ -310,6 +314,144 @@ void test('a step approved for the whole conversation is void after a takeover, 
   assert.equal((await one(here, other, step())).outcome, 'allowed', 'the next step needs no new card');
 });
 
+
+/** Asks for an MCP call, or another action that needs a card, and reads its card. */
+async function actionCard(on: Mac, taskId: string, event: Event<'action_request'>) {
+  const asked = await one(on, taskId, event);
+  assert.equal(asked.outcome, 'pending', JSON.stringify(asked));
+  return (await sql<{ id: string; created_at: Date }>`select id, created_at from approvals where task_id = ${taskId} and status = 'pending'`
+    .execute(admin)).rows[0];
+}
+async function approveAction(on: Mac, asked: { id: string; created_at: Date }) {
+  const response = await call(on.who, '/approvals/' + asked.id, { decision: 'approve',
+    desktop_proof: on.prove({ kind: 'approval', id: asked.id, answer: 'approve', issued_at: asked.created_at.toISOString() }) });
+  assert.equal(response.status, 200, JSON.stringify(response.json));
+}
+
+const consumed = async (id: string) =>
+  (await sql<{ used: boolean }>`select consumed_at is not null as used from approvals where id = ${id}`.execute(admin)).rows[0].used;
+
+void test('while a card waits no MCP call of its person goes on, and other actions still ask', async (t) => {
+  const here = await mac(t, 'alice');
+  const mine = await work(t, here);
+  const other = await work(t, here);
+  // Approved for a Mac that went away: the same call from this one would go through without a new card.
+  const kept = await actionCard(here, other, mcpCall());
+  await approveAction(here, kept);
+  await sql`update approvals set requested_by_bridge = null where id = ${kept.id}`.execute(admin);
+  const card = await handOver(here, mine);
+  for (const taskId of [mine, other]) {
+    assert.deepEqual(outcome(await one(here, taskId, mcpCall())), held, 'an approval kept for it changes nothing');
+    assert.deepEqual(outcome(await one(here, taskId, mcpCall({ level: 'A1' }))), held, 'whatever level it names');
+    assert.deepEqual(outcome(await one(here, taskId, mcpCall({ action: 'MCP.' + notes + '.search' }))), held, 'in any case');
+    assert.deepEqual(outcome(await one(here, taskId, mcpCall({ action: 'claude.mcp__notes__search' }))), held, 'under Claude\'s name');
+  }
+  assert.deepEqual((await sql<{ consumed_at: Date | null }>`select consumed_at from approvals where id = ${kept.id}`.execute(admin)).rows,
+    [{ consumed_at: null }], 'not used up');
+  const bobs = await mac(t, 'bob');
+  await actionCard(bobs, await work(t, bobs), mcpCall());
+  await actionCard(here, await work(t, here), mcpCall({ action: 'claude.Bash', detail: 'echo mcp.' + notes + '.search' }));
+  await done(here, card);
+  await actionCard(here, other, mcpCall({ detail: '{"query":"假資料：接手之後"}' }));
+});
+
+for (const when of ['before it opened', 'while it waited'] as const) {
+  void test('an MCP call approved ' + when + ' stays here during the takeover and is void afterwards', async (t) => {
+    const here = await mac(t, 'alice');
+    const id = await work(t, here);
+    const other = await work(t, here);
+    const plain = await work(t, here);
+    const asked = await actionCard(here, other, mcpCall());
+    const command = await actionCard(here, plain, mcpCall({ action: 'claude.Bash', detail: 'echo 假資料' }));
+    if (when === 'before it opened') await approveAction(here, asked);
+    const card = await handOver(here, id);
+    if (when === 'while it waited') await approveAction(here, asked);
+    await approveAction(here, command);
+    const running = [id, other, plain];
+    assert.deepEqual((await here.beat(running)).approvals, [{ task_id: plain, decision: 'approve' }], 'only what is no MCP call');
+    assert.deepEqual(records('mcp.call_voided', asked.id), []);
+    await done(here, card);
+    assert.deepEqual((await here.beat(running)).approvals,
+      [{ task_id: other, decision: 'reject', approval_id: asked.id, reason: 'takeover' }], 'asked before the person took over');
+    assert.deepEqual(records('mcp.call_voided', asked.id), [{ task_id: other }]);
+    assert.deepEqual(records('computer_use.step_voided', asked.id), [], 'not told as a Computer Use step');
+    assert.deepEqual((await here.beat(running)).approvals, [], 'once');
+    assert.notEqual((await actionCard(here, other, mcpCall())).id, asked.id, 'the run asks again');
+  });
+}
+
+void test('an MCP call approved for another Mac before a takeover asks again after it, the very same call', async (t) => {
+  const here = await mac(t, 'alice');
+  const mine = await work(t, here);
+  const other = await work(t, here);
+  // Approved for a Mac that went away, then asked again from this one.
+  const kept = async () => {
+    const asked = await actionCard(here, other, mcpCall());
+    await approveAction(here, asked);
+    await sql`update approvals set requested_by_bridge = null where id = ${asked.id}`.execute(admin);
+    return asked.id;
+  };
+  await done(here, await handOver(here, mine));
+  await kept();
+  assert.equal((await one(here, other, mcpCall())).outcome, 'allowed', 'approved after the takeover: no new card');
+  const before = await kept();
+  await done(here, await handOver(here, mine));
+  assert.notEqual((await actionCard(here, other, mcpCall())).id, before);
+  assert.equal(await consumed(before), false, 'never used');
+});
+
+void test('a resubmitted MCP card approved before a takeover lets nothing through after it, the very same call', async (t) => {
+  const here = await mac(t, 'alice');
+  const mine = await work(t, here);
+  /** A draft kept, its run ended, resubmitted and approved: the task is queued again. */
+  const resubmitted = async (event: Event<'action_request'>) => {
+    const id = await work(t, here);
+    const asked = await actionCard(here, id, event);
+    assert.equal((await call('alice', '/approvals/' + asked.id, { decision: 'keep_draft' })).status, 200);
+    await here.beat([id]);
+    const ended = await bridgeCall(here.token, '/tasks/' + id + '/complete',
+      { ...completeOk, status: 'on_hold', text: '假資料：草稿', summary: '假資料：草稿' });
+    assert.equal(ended.status, 204, JSON.stringify(ended.json));
+    assert.equal((await call('alice', '/approvals/' + asked.id + '/resubmit', {})).status, 201);
+    const again = (await sql<{ id: string; created_at: Date }>`select id, created_at from approvals where task_id = ${id}
+      and status = 'pending'`.execute(admin)).rows[0];
+    await approveAction(here, again);
+    return { id, card: again.id };
+  };
+  const named = async (id: string) => ((await claim(here.token, id)).approved_actions ?? []).map((item) => item.approval_id);
+
+  const fine = await resubmitted(mcpCall());
+  assert.deepEqual(await named(fine.id), [fine.card]);
+  assert.equal((await one(here, fine.id, mcpCall({ approval_id: fine.card }))).outcome, 'allowed', 'nobody took over');
+
+  // Its new run already knows the card when the person takes over for another task.
+  const known = await resubmitted(mcpCall());
+  assert.deepEqual(await named(known.id), [known.card]);
+  await done(here, await handOver(here, mine));
+  assert.notEqual((await actionCard(here, known.id, mcpCall({ approval_id: known.card }))).id, known.card);
+  assert.equal(await consumed(known.card), false, 'never used');
+
+  const late = await resubmitted(mcpCall());
+  await done(here, await handOver(here, mine));
+  assert.deepEqual(await named(late.id), []);
+
+  // What is no MCP call keeps its approval.
+  const command = mcpCall({ action: 'claude.Bash', detail: 'echo 假資料' });
+  const plain = await resubmitted(command);
+  await done(here, await handOver(here, mine));
+  assert.deepEqual(await named(plain.id), [plain.card]);
+  assert.equal((await one(here, plain.id, { ...command, approval_id: plain.card })).outcome, 'allowed');
+});
+
+void test('a rejected MCP call is told at once, also while a card waits', async (t) => {
+  const here = await mac(t, 'alice');
+  const other = await work(t, here);
+  const asked = await actionCard(here, other, mcpCall());
+  await handOver(here, await work(t, here));
+  assert.equal((await call('alice', '/approvals/' + asked.id, { decision: 'reject' })).status, 200);
+  assert.equal((await task('alice', other)).status, 'cancelled');
+});
+
 void test('a rejected step is told at once, also while a card waits', async (t) => {
   const here = await mac(t, 'alice');
   const other = await work(t, here);
@@ -342,6 +484,7 @@ void test('a card that opens first is seen by everything of another task that ar
   await approve(here, approved);
   const paths: [string, () => Promise<unknown>, unknown][] = [
     ['a step', async () => outcome(await one(here, other, step({ allowed_by: 'app_setting' }))), held],
+    ['an MCP call', async () => outcome(await one(here, other, mcpCall())), held],
     ['a payment asked for', async () => outcome(await one(here, other, checkout)), held],
     ['a payment about to go out', pay, { ok: false, reason: 'takeover_waiting' }],
     ['an approved step on its way', async () => (await here.beat([other])).approvals.filter((item) => item.approval_id === approved.id), []],
