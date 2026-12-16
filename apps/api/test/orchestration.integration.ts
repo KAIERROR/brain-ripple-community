@@ -111,6 +111,7 @@ const gated = (inner: Authz): Authz => {
   const guard = <T>(call: () => Promise<T>) => outage.down ? Promise.reject(new AuthzUnavailable()) : call();
   return {
     ensureStore: (...args) => guard(() => inner.ensureStore(...args)),
+    syncFence: (...args) => guard(() => inner.syncFence(...args)),
     writeAgentGrants: (...args) => guard(() => inner.writeAgentGrants(...args)),
     syncChannelMembers: (...args) => guard(() => inner.syncChannelMembers(...args)),
     syncGroupMembers: (...args) => guard(() => inner.syncGroupMembers(...args)),
