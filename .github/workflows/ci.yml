@@ -1,8 +1,8 @@
 name: CI
 
 on:
+  # Also a pull request into another pull request's branch.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 
