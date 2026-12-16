@@ -1,11 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
+import { kbPersonalSpaceKeepDays, personalSpaceExportGraceDays } from '@brain-ripple/contracts/kb';
 import { invitationRecord, tierChangeRecord } from '@brain-ripple/contracts/members';
 
 import { adminOf, confirmAllowed, httpMembersApi } from './members-api.ts';
 import type { MemberWithTier, TierChange } from './members-api.ts';
-import { AdminHandover, changeSummary, coreChangeText, InvitationRows, TierChangeList } from './members-views.tsx';
+import { AdminHandover, changeSummary, coreChangeText, InvitationRows, leavingText, TierChangeList } from './members-views.tsx';
 
 const change = (extra: Partial<TierChange> = {}): TierChange => tierChangeRecord.parse({
   id: 'tch_1', kind: 'promote', subject: 'agent', target_id: 'agt_research', target_name: '研究員', from_tier: 'outer',
@@ -111,4 +112,12 @@ test('an invitation its inviter can no longer make says 已失效, with no link 
   expect(row('expired')).not.toContain('到期');
   for (const status of ['pending', 'expired']) expect(row(status)).toContain('撤銷');
   vi.unstubAllGlobals();
+});
+
+test('leaving and being removed say the same about the personal knowledge base: locked now, deleted after both periods', () => {
+  const days = String(personalSpaceExportGraceDays + kbPersonalSpaceKeepDays);
+  expect(leavingText('你')).toBe(`你的個人知識庫會立刻鎖住，誰都不能看，管理員也不行；${days} 天後永久刪除。`);
+  expect(leavingText('他')).toBe(leavingText('你').replace('你', '他'));
+  // There is no page to export from after leaving, so the question must not promise one.
+  expect(leavingText('你')).not.toContain('匯出');
 });

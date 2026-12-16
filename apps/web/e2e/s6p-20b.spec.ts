@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { invitationCreated, memberApiPaths, memberTierList, tierChangeApiPaths, workspaceApiPaths } from '@brain-ripple/contracts/members';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
-import { category } from './nav.ts';
+import { category, questionAtBothWidths } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 
 
@@ -98,7 +98,7 @@ test('管理員：成員頁標「管理員」，升降核心圈先確認「立�
   await expect(alice.getByRole('form', { name: '邀請成員' }).getByRole('option', { name: '核心圈' })).toHaveCount(0);
 });
 
-test('離開工作區：成員按了就登出；管理員看到會交給誰，沒人能接手時說「要離開只能解散工作空間」', async ({ browser }) => {
+test('離開工作區：成員按了就登出；管理員看到會交給誰，沒人能接手時說「要離開只能解散工作空間」', async ({ browser }, testInfo) => {
   const alice = await signIn(browser, 'alice');
   // Bob signs in so there is an inner member to take over (fixture people exist once they have signed in).
   await signIn(browser, 'bob');
@@ -120,7 +120,10 @@ test('離開工作區：成員按了就登出；管理員看到會交給誰，�
   const leave = invitee.getByRole('region', { name: '工作區' });
   await expect(leave).toContainText('工作區管理員：Alice');
   await leave.getByRole('button', { name: '離開工作區' }).click();
-  await invitee.getByRole('alertdialog', { name: '確認離開工作區' }).getByRole('button', { name: '確定離開' }).click();
+  const question = invitee.getByRole('alertdialog', { name: '確認離開工作區' });
+  await expect(question).toContainText('你的個人知識庫會立刻鎖住，誰都不能看，管理員也不行；44 天後永久刪除。');
+  await questionAtBothWidths(invitee, question, testInfo, 'leave-workspace');
+  await question.getByRole('button', { name: '確定離開' }).click();
   await expect(invitee.getByRole('button', { name: '用 Google 帳號登入' })).toBeVisible();
   await expect.poll(async () => (await members(alice)).some(member => member.name === 'Invitee ' + id)).toBe(false);
 
