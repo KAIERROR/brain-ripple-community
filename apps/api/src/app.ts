@@ -54,6 +54,7 @@ import { DecisionCards, decisionRoutes } from './decisions.ts';
 import { promotionRoutes } from './promotions.ts';
 import { SkillRefused, skillRoutes } from './skills.ts';
 import { FolderRefused, sidebarRoutes } from './sidebar.ts';
+import { TableRefused, tableRoutes } from './tables.ts';
 import { routeStaffRequest, staffTargets } from './staff.ts';
 import { mayReadLevel, readableLevels, workClaimRoutes } from './work-claims.ts';
 
@@ -130,6 +131,11 @@ export function createApp(
     }
     if (error instanceof FolderRefused) {
       return c.json({ error: { code: error.refusal, message: error.message, retryable: false } }, error.status);
+    }
+    // table refusals, a fixed message each (never a name or a cell); stale_row also returns the current row.
+    if (error instanceof TableRefused) {
+      return c.json({ error: { code: error.refusal, message: error.message, retryable: false },
+        ...(error.row && { row: error.row }) }, error.status);
     }
     const dbCode = 'code' in error ? error.code : undefined;
     const code = error instanceof ApiError ? error.code
@@ -364,6 +370,7 @@ export function createApp(
   graph.route('/', promotionRoutes(db, audit, { limiter: routeOptions.limiter, agents: access, sync }));
   graph.route('/', workClaimRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, publicRow: publicGraphRow }));
   graph.route('/', kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit }));
+  graph.route('/', tableRoutes({ db, audit, sync, limiter: routeOptions.limiter, readLimiter }));
   graph.route('/', refRoutes(db, { audit, sync, kb, searchLimiter: options.rateLimits?.search ?? defaultRateLimits().search,
     postLimiter: routeOptions.limiter }));
   graph.route('/', noticeRoutes(db, options.notice));

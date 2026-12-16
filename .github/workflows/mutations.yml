@@ -118,7 +118,7 @@ jobs:
         run: grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --
       - name: Browser
         if: matrix.env == 'e2e'
-        run: pnpm --filter @brain-ripple/web exec playwright install --with-deps chromium
+        run: bash scripts/install-browser.sh
       - id: run
         env:
           BASE: ${{ needs.plan.outputs.base }}
