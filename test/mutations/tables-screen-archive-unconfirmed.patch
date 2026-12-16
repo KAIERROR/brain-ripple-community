@@ -1,0 +1,15 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: a company table: its creator fills and archives it, an inner member and a guest only read it
+diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
+index 8a29bd9..8ddc70b 100644
+--- a/apps/web/src/data-tables-forms.tsx
++++ b/apps/web/src/data-tables-forms.tsx
+@@ -205,7 +205,7 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
+     <div className="data-table-actions">
+       <button type="submit" className="primary" disabled={busy}>儲存設定</button>
+       <button type="button" onClick={onCancel}>取消</button>
+-      {manage && <button type="button" disabled={busy} onClick={() => { if (confirming) onSave({ archived: true }); else setConfirming(true); }}>
++      {manage && <button type="button" disabled={busy} onClick={() => { onSave({ archived: true }); }}>
+         {confirming ? '確定封存，封存後不能復原' : '封存資料表'}
+       </button>}
+     </div>

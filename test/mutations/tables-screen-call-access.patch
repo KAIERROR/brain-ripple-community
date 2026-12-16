@@ -1,0 +1,15 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: a company table: its creator fills and archives it, an inner member and a guest only read it
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index 4683a45..e759005 100644
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -202,7 +202,7 @@ function TableView({ api, id, viewer, channels, people, onBack }: {
+   if (!table || !page) {
+     return <section className="content data-tables">{back}{problem ? <Notice text={problem} /> : <p>載入中…</p>}{unsaved}</section>;
+   }
+-  const access = accessOf(table, viewer, channels);
++  const access = { write: true, manage: true };
+   const reload = () => { setReloads(count => count + 1); };
+   const show = (next: Partial<RowView>) => { setFocused(undefined); setRowView(current => ({ ...current, cursors: [], ...next })); };
+   const openPanel = (next: typeof panel) => { setMessage(''); setPanel(next); };

@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-views.test.tsx
+# expect-red: level, archive and column removal show only to someone who manages the table
+diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
+index 8a29bd9..36c966e 100644
+--- a/apps/web/src/data-tables-forms.tsx
++++ b/apps/web/src/data-tables-forms.tsx
+@@ -171,7 +171,7 @@ export function ColumnForm({ column, busy, message, onSave, onRemove, onCancel }
+     <div className="data-table-actions">
+       <button type="submit" className="primary" disabled={busy}>儲存欄位</button>
+       <button type="button" onClick={onCancel}>取消</button>
+-      {column && onRemove && <button type="button" disabled={busy} onClick={() => { if (confirming) onRemove(); else setConfirming(true); }}>
++      {column && <button type="button" disabled={busy} onClick={() => { if (confirming) onRemove?.(); else setConfirming(true); }}>
+         {confirming ? '確定刪除欄位與內容，不能復原' : '刪除欄位'}
+       </button>}
+     </div>

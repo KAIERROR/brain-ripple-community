@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-views.test.tsx
+# expect-red: a row an Agent wrote names the person it wrote for; other rows have no label
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index 4683a45..f824d4d 100644
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -88,7 +88,7 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
+       })}{write && <th scope="col">列動作</th>}</tr></thead>
+       <tbody>{rows.map((row, index) => {
+         const at = String(firstRow + index + 1);
+-        const agent = row.by_agent ? `由 ${personName(people, row.updated_by)} 的 Agent 寫入` : undefined;
++        const agent = row.by_agent ? `由 ${personName(people, row.created_by)} 的 Agent 寫入` : undefined;
+         return <tr key={row.id} title={agent}>
+           {table.columns.map((column, position) => {
+             const cell = { row: row.id, column: column.id };

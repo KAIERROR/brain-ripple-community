@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-api.test.ts
+# expect-red: a channel table: members write; its creator, an owner of that channel and core manage
+diff --git a/apps/web/src/data-tables-api.ts b/apps/web/src/data-tables-api.ts
+index 9952f20..2728a16 100644
+--- a/apps/web/src/data-tables-api.ts
++++ b/apps/web/src/data-tables-api.ts
+@@ -130,7 +130,7 @@ export const canWrite = (table: Place, viewer: Viewer) =>
+ /** Archiving, changing the level and removing a column: the table's creator, an owner of its channel, or the core tier. */
+ export const canManage = (table: Place, viewer: Viewer, channels: readonly TableChannel[]) =>
+   canWrite(table, viewer) && (table.owner_id === viewer.userId || viewer.tier === 'core'
+-    || (table.scope === 'channel' && channels.some(channel => channel.id === table.channel_id && channel.my_role === 'owner')));
++    || (table.scope === 'channel' && channels.some(channel => channel.my_role === 'owner')));
+ 
+ /** Which controls a table page shows. The server checks every change again. */
+ export const accessOf = (table: Place, viewer: Viewer, channels: readonly TableChannel[]) =>

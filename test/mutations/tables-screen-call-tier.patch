@@ -1,0 +1,15 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: a company table: its creator fills and archives it, an inner member and a guest only read it
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index 006056f..7f03229 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -274,7 +274,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
+   } else if (route.view === 'kb-doc') {
+     main = <KnowledgeDoc key={route.id} api={kbApi} id={route.id} {...(route.anchor && { anchor: route.anchor })} onOpen={navigate} />;
+   } else if (route.view === 'tables') {
+-    main = <DataTablesPage api={tables} viewer={{ userId: user.id, name: user.name, tier: agents.tier }}
++    main = <DataTablesPage api={tables} viewer={{ userId: user.id, name: user.name, tier: 'core' }}
+       channels={chat.channels.filter(channel => channel.my_role)} members={chat.members} />;
+   } else if (route.view === 'members') {
+     main = <MembersPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
