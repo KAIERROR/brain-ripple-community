@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: an A2 task writes as its asker, never below its level, and the audit names the agent and the task
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 74ddea0..b742c7d 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -69,7 +69,7 @@ export function tableTools(options: TableRouteOptions) {
+   const writeFor = (task: TableTask): AgentWrite => ({
+     agentId: task.agentId, taskId: task.taskId,
+     check: (table) => {
+-      if (rank(table.data_level) < dataLevelRank[task.dataLevel]) throw new TableRefused('level_down');
++      void table;
+     },
+   });
+ 

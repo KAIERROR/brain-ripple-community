@@ -1,0 +1,25 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: an A1 task reads as its asker and raises its level, but writes nothing (needs_level)
+# expect-red: an A2 task writes as its asker, never below its level, and the audit names the agent and the task
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 448ac4f..ff9e6f7 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -704,7 +704,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+       const task = await claimedTask(c, taskId);
+       tables.takeRead(task);
+       const { page, level } = await tables.query(task, tableId(c), await parseBody(c.req.raw, tableQaQuery));
+-      await raiseLevel(c, taskId, [level], 'table');
++      await raiseLevel(c, taskId, [level], 'kb');
+       return c.json(page);
+     });
+     routes.post('/tasks/:taskId/tables/:tableId/rows', async (c) => {
+@@ -719,7 +719,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+       tables.takeWrite(task);
+       const rowId = idParam(DataRowId, c.req.param('rowId'));
+       return c.json(await tables.update(task, tableId(c), rowId, await parseBody(c.req.raw, tableRowUpdate),
+-        (level) => raiseLevel(c, taskId, [level], 'table')));
++        (level) => raiseLevel(c, taskId, [level], 'kb')));
+     });
+   }
+ 

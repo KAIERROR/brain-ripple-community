@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: an A1 task reads as its asker and raises its level, but writes nothing (needs_level)
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 74ddea0..b595306 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -64,7 +64,7 @@ export function tableTools(options: TableRouteOptions) {
+   };
+ 
+   const needsA2 = (task: TableTask) => {
+-    if (actionLevelRank[task.actionCeiling] < actionLevelRank.A2) throw new TableRefused('needs_level');
++    void task;
+   };
+   const writeFor = (task: TableTask): AgentWrite => ({
+     agentId: task.agentId, taskId: task.taskId,

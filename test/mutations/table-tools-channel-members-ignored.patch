@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: an answer going to a channel reads only tables every member there can read
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 74ddea0..f220cff 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -36,7 +36,7 @@ export function tableTools(options: TableRouteOptions) {
+     const { audience } = task;
+     if (!audience) return new Set(tables.map((table) => table.id));
+     let keep = tables.filter((table) => rank(table.data_level) <= dataLevelRank[audience.maxLevel]).map((table) => table.id);
+-    if (!task.channelId || keep.length === 0) return new Set(keep);
++    if (keep.length >= 0) return new Set(keep);
+     const members = await withSession(db, asker(task), async (tx) => (await sql<{ user_id: string }>`select user_id
+       from channel_members where tenant_id = ${task.tenantId} and channel_id = ${task.channelId} order by user_id`
+       .execute(tx)).rows.map((row) => row.user_id));
