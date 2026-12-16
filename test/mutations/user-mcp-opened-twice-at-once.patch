@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: is opened once for two calls at the same time
+diff --git a/apps/bridge/src/user-mcp.ts b/apps/bridge/src/user-mcp.ts
+index b6d6c7f..7027d57 100644
+--- a/apps/bridge/src/user-mcp.ts
++++ b/apps/bridge/src/user-mcp.ts
+@@ -180,7 +180,7 @@ export class UserMcpSession {
+     const tool = this.find(name);
+     if (!tool) return refusal(this.state === 'stopped' ? userMcpStoppedText : userMcpNotAcceptedText);
+     if (this.state === 'broken') {
+-      this.reopening ??= this.reopen().finally(() => { this.reopening = undefined; });
++      this.reopening = this.reopen().finally(() => { this.reopening = undefined; });
+       await this.reopening;
+       if (!this.find(name)) return refusal(userMcpStoppedText);
+     }

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: is not opened again after it said that its list changed
+diff --git a/apps/bridge/src/user-mcp.ts b/apps/bridge/src/user-mcp.ts
+index b6d6c7f..82622a4 100644
+--- a/apps/bridge/src/user-mcp.ts
++++ b/apps/bridge/src/user-mcp.ts
+@@ -149,7 +149,7 @@ export class UserMcpSession {
+ 
+   /** The connection in use is gone. */
+   private ended() {
+-    this.state = this.state === 'open' && this.reopens < maxReopens && this.again?.broke() ? 'broken' : 'stopped';
++    this.state = this.reopens < maxReopens && this.again?.broke() ? 'broken' : 'stopped';
+   }
+ 
+   /** One try for every time the connection broke. Anything but the very same list ends this server for the run. */
