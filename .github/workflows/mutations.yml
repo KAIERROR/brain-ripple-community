@@ -99,7 +99,7 @@ jobs:
           docker logs openfga; exit 1
       - name: Browser
         if: matrix.env == 'e2e'
-        run: pnpm --filter @brain-ripple/web exec playwright install --with-deps chromium
+        run: bash scripts/install-browser.sh
       - id: run
         env:
           GROUP: ${{ matrix.group }}
