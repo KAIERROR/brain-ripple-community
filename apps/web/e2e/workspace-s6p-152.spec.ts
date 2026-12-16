@@ -41,7 +41,7 @@ test(' Carol 登入後，頻道 @ 選單只有她自己的幕僚，沒有 Alice 
   }) });
   expect(helper.status(), await helper.text()).toBe(201);
   await page.goto('/?as=carol#/channel/' + channel.id);
-  // Only the part after # changes here: reload, so the page reads its lists again after the setup above.
+  // Only the part after # changes, so the page keeps the Agents it read at sign-in, before the one above existed.
   await page.reload();
   const input = page.getByRole('textbox', { name: '訊息', exact: true });
   await input.fill('@幕僚');
