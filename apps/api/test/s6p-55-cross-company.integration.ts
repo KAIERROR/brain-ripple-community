@@ -48,6 +48,7 @@ const coveredElsewhere: Record<string, string> = {
   'POST /api/invitations/:id/accept': 's6p-55-signin',
   'GET /api/kb/docs/:id': 's6p-02-permission-scenarios ④',
   'POST /api/kb/docs/:id/share-to-company': 's5b2-01-share-company (another company: 404)',
+  'GET /api/kb/docs/:id/share-to-company/spaces': 's5b2-01-share-company (list, another company: 404)',
   'POST /api/kb/docs/:id/share-to-company/suggest-level': 's5b2-01-share-company (another company: 404)',
   'GET /api/kb/docs/:id/revisions': 's6p-02-permission-scenarios ④',
   'GET /api/kb/docs/:id/revisions/:rev': 's6p-02-permission-scenarios ④',

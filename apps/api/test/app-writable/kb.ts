@@ -156,7 +156,9 @@ export default [
       br_kb_move_revision_space: moved,
       br_kb_share_to_company: 'the next number of the copy\'s version (kb_revisions is unique per document and ' +
         'number, so a changed number never overwrites a version) and origin_revision_id, which only drives the ' +
-        '「公司那份是舊的」 reminder to the owner of the original; no permission depends on it',
+        '「公司那份是舊的」 reminder to the owner of the original. a copy whose number is not its last ' +
+        'shared version was edited, and the person is asked before it is replaced (409); every version stays in ' +
+        'kb_revisions either way. No permission depends on it',
       br_kb_set_share_links: 'sets links_rev = rev on the copy the caller shared in this transaction, so a read ' +
         'does not build its links again; no permission depends on it',
     },

@@ -8,7 +8,9 @@ import { after, before, test } from 'node:test';
 import { serve } from '@hono/node-server';
 import { type RawBuilder, sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
-import { kbDocDetail, kbRevisionList, kbShareLevelSuggestion, kbShareToCompanyResult } from '@brain-ripple/contracts/kb';
+import {
+  kbDocDetail, kbRevisionList, kbShareLevelSuggestion, kbShareConflict, kbShareSpaceList, kbShareToCompanyResult,
+} from '@brain-ripple/contracts/kb';
 import { orgUnitDetail } from '@brain-ripple/contracts/org-units';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { createApp } from '../src/app.ts';
@@ -184,8 +186,9 @@ async function call(who: Who, path: string, body?: object, extraCookie = '') {
   const text = await response.text();
   return { status: response.status, json: text ? JSON.parse(text) as unknown : null, text };
 }
-const share = (who: Who, docId: string, spaceId: string, level: DataLevel, extraCookie = '') =>
-  call(who, '/kb/docs/' + docId + '/share-to-company', { space_id: spaceId, data_level: level }, extraCookie);
+const share = (who: Who, docId: string, spaceId: string, level: DataLevel, extraCookie = '',
+  replace: { expected_revision?: number; force?: boolean } = {}) =>
+  call(who, '/kb/docs/' + docId + '/share-to-company', { space_id: spaceId, data_level: level, ...replace }, extraCookie);
 const suggest = (who: Who, docId: string, extraCookie = '') =>
   call(who, '/kb/docs/' + docId + '/share-to-company/suggest-level', {}, extraCookie);
 const copyRow = async (id: string) => (await sql<{ path: string; data_level: string; rev: number;
@@ -269,7 +272,7 @@ void test('a second share of the same text changes nothing; a newer original bec
     assert.equal(fresh.company_copies?.find((one) => one.doc_id === firstCopy)?.outdated, false);
     // Another person reading the copy never sees the reminder field.
     const ivan = kbDocDetail.parse((await call('ivan', '/kb/docs/' + firstCopy)).json);
-    assert.deepEqual(ivan.company_copies ?? [], []);
+    assert.equal(ivan.company_copies, undefined, 'only a document one may share carries the field');
   });
 
 void test('sharing the same text again at a stricter level closes the copy at once; a looser level changes nothing',
@@ -661,14 +664,81 @@ void test('the company copy has the same versions list and restore as any docume
       [[2, 'share', people.alice.id], [1, 'share', people.alice.id]]);
     const restored = await call('ivan', '/kb/docs/' + firstCopy + '/restore', { rev: 1, base_rev: 2 });
     assert.equal(restored.status, 200, restored.text);
-    // Alice shares again: the copy follows her original as a new version, and Ivan's version stays in the history.
-    const again = await share('alice', doc.note, space.pub, 'internal');
+    const asked = await share('alice', doc.note, space.pub, 'internal');
+    assert.equal(asked.status, 409, asked.text);
+    const again = await share('alice', doc.note, space.pub, 'internal', '', { expected_revision: 3, force: true });
     assert.equal(again.status, 200, again.text);
     assert.equal(kbShareToCompanyResult.parse(again.json).rev, 4);
     const after = await call('ivan', '/kb/docs/' + firstCopy + '/revisions');
     assert.deepEqual(kbRevisionList.parse(after.json).items.map((one) => [one.rev, one.origin, one.author_id]),
       [[4, 'share', people.alice.id], [3, 'restore', people.ivan.id], [2, 'share', people.alice.id],
         [1, 'share', people.alice.id]]);
+  });
+
+void test('a copy somebody edited since the last share is replaced only when the person says so, for that version',
+  async () => {
+    const restore = async (rev: number, base: number) => {
+      const answer = await call('ivan', '/kb/docs/' + firstCopy + '/restore', { rev, base_rev: base });
+      assert.equal(answer.status, 200, answer.text);
+    };
+    const audits = async () => (await sql`select 1 from audit_records where action = 'kb.doc_shared_to_company'
+      and object_id = ${firstCopy}`.execute(admin)).rows.length;
+    // Nobody edited it: a newer original is shared without a question (version 5).
+    await sql`update kb_docs set body = '假資料：本週進度，第三版。', rev = rev + 1 where id = ${doc.note}`.execute(admin);
+    const quiet = await share('alice', doc.note, space.pub, 'internal');
+    assert.equal(quiet.status, 200, quiet.text);
+    assert.equal(kbShareToCompanyResult.parse(quiet.json).rev, 5);
+    // Ivan edits the copy (version 6): the next share is refused, and writes neither a version nor an audit row.
+    await restore(1, 5);
+    const auditsBefore = await audits();
+    const asked = await share('alice', doc.note, space.pub, 'internal');
+    assert.equal(asked.status, 409, asked.text);
+    const conflict = kbShareConflict.parse(asked.json);
+    assert.equal(conflict.copy.revision, 6);
+    const saved = (await sql<{ authored_at: Date }>`select authored_at from kb_revisions where doc_id = ${firstCopy}
+      and rev = 6`.execute(admin)).rows[0].authored_at;
+    assert.equal(conflict.copy.modified_at, saved.toISOString());
+    // It says when, never who or what.
+    assert.deepEqual(Object.keys(asked.json as object).sort(), ['copy', 'error']);
+    assert.deepEqual(Object.keys((asked.json as { copy: object }).copy).sort(), ['modified_at', 'revision']);
+    assert.ok(!asked.text.includes(people.ivan.id) && !asked.text.includes('假資料'), asked.text);
+    assert.equal((await copyRow(firstCopy))?.rev, 6);
+    assert.equal(await audits(), auditsBefore);
+    // Naming the version without 「仍要分享」 is the same question; 「仍要分享」 without a version is a bad request.
+    assert.equal((await share('alice', doc.note, space.pub, 'internal', '', { expected_revision: 6 })).status, 409);
+    assert.equal((await share('alice', doc.note, space.pub, 'internal', '', { force: true })).status, 400);
+    // Ivan saves once more (version 7) while Alice is reading the question: her 「仍要分享」 was for version 6.
+    await restore(2, 6);
+    const late = await share('alice', doc.note, space.pub, 'internal', '', { expected_revision: 6, force: true });
+    assert.equal(late.status, 409, late.text);
+    assert.equal(kbShareConflict.parse(late.json).copy.revision, 7);
+    assert.equal((await copyRow(firstCopy))?.rev, 7);
+    const replaced = await share('alice', doc.note, space.pub, 'internal', '', { expected_revision: 7, force: true });
+    assert.equal(replaced.status, 200, replaced.text);
+    assert.equal(kbShareToCompanyResult.parse(replaced.json).rev, 8);
+    // Both of Ivan's versions stay in the history and can be restored.
+    const history = await revisions(firstCopy);
+    assert.deepEqual(history.slice(4).map((one) => [one.rev, one.origin]),
+      [[5, 'share'], [6, 'restore'], [7, 'restore'], [8, 'share']]);
+    assert.equal(history[5].body, history[0].body);
+    assert.equal(history[6].body, history[1].body);
+    assert.equal(history[7].body, '假資料：本週進度，第三版。');
+    // A person who may not share there learns nothing about the copy: still 404, not 409.
+    await restore(1, 8);
+    assert.equal((await share('bob', doc.note, space.pub, 'internal')).status, 404);
+    // Saving and 「仍要分享」 at the same moment: exactly one wins, and no version is lost.
+    const [edit, forced] = await Promise.all([
+      call('ivan', '/kb/docs/' + firstCopy + '/restore', { rev: 2, base_rev: 9 }),
+      share('alice', doc.note, space.pub, 'internal', '', { expected_revision: 9, force: true }),
+    ]);
+    assert.deepEqual([edit.status, forced.status].sort(), [200, 409], edit.text + forced.text);
+    assert.equal((await copyRow(firstCopy))?.rev, 10);
+    assert.deepEqual((await revisions(firstCopy)).map((one) => one.rev), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    // Whoever won, leave the copy as last shared for the tests after this one.
+    if (forced.status === 409) {
+      const rest = await share('alice', doc.note, space.pub, 'internal', '', { expected_revision: 10, force: true });
+      assert.equal(rest.status, 200, rest.text);
+    }
   });
 
 void test('only one\'s own personal document, in an imported source: everything else is 404 and copies nothing',
@@ -774,6 +844,29 @@ void test('the level suggestion: a confidential or excluded document never reach
     { level: 'internal', by: 'default', reason: 'no_ai' });
 });
 
+void test('an archived channel takes no share, new or repeated, and is not in the list', async () => {
+  const names = async () => kbShareSpaceList.parse((await call('alice', '/kb/docs/' + doc.note
+    + '/share-to-company/spaces', undefined)).json).items.map((one) => one.space_id);
+  const first = kbShareToCompanyResult.parse((await share('alice', doc.note, space.room, 'internal')).json);
+  assert.ok((await names()).includes(space.room));
+  const fresh = 'kbd_s5b201d_archived_' + run;
+  await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
+      commit, rev) values (${fresh}, ${tenantId}, ${ids.pg}, ${space.alice}, '個人-alice/封存.md', '封存', '假資料：封存測試。',
+      'internal', 'internal', ${commit}, 1)`.execute(admin);
+  const before = [await kbDocCount(), (await copyRow(first.copy_id))?.rev];
+  await sql`update channels set archived = true where id = ${ids.room}`.execute(admin);
+  try {
+    assert.ok(!(await names()).includes(space.room), 'not offered');
+    await sql`update kb_docs set body = body || ' 封存後又改。', rev = rev + 1 where id = ${doc.note}`.execute(admin);
+    assert.equal((await share('alice', doc.note, space.room, 'internal')).status, 403, 'the copy there is not updated');
+    assert.equal((await share('alice', fresh, space.room, 'internal')).status, 403, 'nor a new one made');
+    assert.deepEqual([await kbDocCount(), (await copyRow(first.copy_id))?.rev], before);
+  } finally {
+    await sql`update channels set archived = false where id = ${ids.room}`.execute(admin);
+  }
+  assert.ok((await names()).includes(space.room), 'offered again when the channel is back');
+});
+
 void test('a default suggestion is the level the document has, never a wider one', async () => {
   aiAnswer = 'fail';
   for (const level of ['public', 'internal', 'confidential', 'secret'] as const) {
@@ -857,3 +950,79 @@ void test('a share builds the copy\'s links in its own transaction; a second sha
   }
   assert.deepEqual(await links(copy), [[0, '沒有這份', null, null]]);
 });
+
+void test('an archived original can still be shared; the copy is not archived', async () => {
+  const id = await addNote('封存的原件', '假資料：封存的原件。');
+  await sql`update kb_docs set archived = true where id = ${id}`.execute(admin);
+  const shared = await share('alice', id, space.pub, 'internal');
+  assert.equal(shared.status, 201, shared.text);
+  const copy = kbShareToCompanyResult.parse(shared.json).copy_id;
+  const row = (await sql<{ archived: boolean; body: string }>`select archived, body from kb_docs where id = ${copy}`
+    .execute(admin)).rows[0];
+  assert.deepEqual(row, { archived: false, body: '假資料：封存的原件。' });
+});
+
+void test('a folder on the AI exclusion list refuses the original under it, though the copy would sit outside',
+  async () => {
+    const id = await addNote('不給AI/資料夾規則', '假資料：資料夾規則。');
+    await sql`insert into tenant_settings (tenant_id, ai_exclude) values (${tenantId}, ${['個人-alice/不給AI/*']}::text[])
+      on conflict (tenant_id) do update set ai_exclude = excluded.ai_exclude`.execute(admin);
+    try {
+      const refused = await share('alice', id, space.pub, 'internal');
+      assert.equal(refused.status, 403, refused.text);
+      assert.equal((await sql`select 1 from kb_docs where origin_doc_id = ${id}`.execute(admin)).rows.length, 0);
+    } finally {
+      await sql`update tenant_settings set ai_exclude = '{}' where tenant_id = ${tenantId}`.execute(admin);
+    }
+    assert.equal((await share('alice', id, space.pub, 'internal')).status, 201);
+  });
+
+void test('the list of spaces and levels is exactly what the share accepts (br_kb_can_share_to, one rule)',
+  async () => {
+    const levels: DataLevel[] = ['public', 'internal', 'confidential', 'secret'];
+    const list = async (who: Who, docId: string, extraCookie = '') => {
+      const answer = await call(who, '/kb/docs/' + docId + '/share-to-company/spaces', undefined, extraCookie);
+      return { status: answer.status, items: answer.status === 200 ? kbShareSpaceList.parse(answer.json).items : [] };
+    };
+    const listed = await list('alice', doc.note);
+    assert.equal(listed.status, 200);
+    // Core Alice, member of 專案室 (an internal channel) only: 公開 and 內部 from their floor up, 專案室 up to the
+    // channel's level; never 待設定 (not set up), 別人的 (not a member), anyone's personal space, the GitHub source.
+    const byName = new Map(listed.items.map((one) => [one.space, one]));
+    assert.deepEqual([...byName.keys()].sort(), ['公開', '內部', '專案室'].sort());
+    assert.deepEqual(byName.get('公開'), { space_id: space.pub, space: '公開', kind: 'tenant', levels });
+    assert.deepEqual(byName.get('內部'), { space_id: space.internal, space: '內部', kind: 'tenant',
+      levels: ['internal', 'confidential', 'secret'] });
+    assert.deepEqual(byName.get('專案室'), { space_id: space.room, space: '專案室', kind: 'channel',
+      levels: ['public', 'internal'] });
+    // Not one's own document: 404, as the share. A guest's own document: nothing to share to.
+    assert.equal((await list('bob', doc.note)).status, 404);
+    assert.equal((await list('alice', doc.bob)).status, 404);
+    assert.equal((await list('alice', doc.git)).status, 404);
+    assert.equal((await list('alice', doc.note, '; or_tenant=other')).status, 404);
+    assert.deepEqual(await list('gina', doc.gina), { status: 200, items: [] });
+    // Every space and level: a listed pair shares at that very level (a fresh original each, so each is a new copy);
+    // an unlisted one is refused, except a level under the space's floor, which the share raises to the floor.
+    let n = 0;
+    for (const spaceId of Object.values(space)) {
+      const accepted = listed.items.find((one) => one.space_id === spaceId)?.levels ?? [];
+      for (const level of levels) {
+        const original = 'kbd_s5b201d_' + String(n) + '_' + run;
+        await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level,
+            data_level, commit, rev) values (${original}, ${tenantId}, ${ids.pg}, ${space.alice},
+            ${'個人-alice/清單' + String(n++) + '.md'}, '清單', '假資料：清單測試。', 'internal', 'internal', ${commit}, 1)`
+          .execute(admin);
+        const answer = await share('alice', original, spaceId, level);
+        const where = spaceId + ' at ' + level + ': ' + answer.text;
+        if (accepted.includes(level)) {
+          assert.equal(answer.status, 201, where);
+          assert.equal(kbShareToCompanyResult.parse(answer.json).data_level, level, where);
+        } else if (accepted.length > 0 && levels.indexOf(level) < levels.indexOf(accepted[0])) {
+          assert.equal(answer.status, 201, where);
+          assert.equal(kbShareToCompanyResult.parse(answer.json).data_level, accepted[0], where);
+        } else {
+          assert.equal(answer.status, 403, where);
+        }
+      }
+    }
+  });
