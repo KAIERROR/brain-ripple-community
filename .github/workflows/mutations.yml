@@ -38,7 +38,8 @@ jobs:
     if: needs.plan.outputs.count != '0'
     name: run ${{ matrix.group }} (${{ matrix.env }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # The plan prints about how long each group takes.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -50,7 +51,7 @@ jobs:
       done_3: ${{ steps.run.outputs.done_3 }}
       done_4: ${{ steps.run.outputs.done_4 }}
     env:
-      # The runner makes this database anew for every run.
+      # The runner makes this database and its roles anew for every run.
       E2E_DATABASE: 127.0.0.1:54330/mutation_run
     services:
       postgres:
@@ -77,10 +78,6 @@ jobs:
           echo "BRAIN_RIPPLE_MODELS_DIR=$RUNNER_TEMP/models" >> "$GITHUB_ENV"
           echo "BR_EMBED_INFERENCE=require" >> "$GITHUB_ENV"
           BRAIN_RIPPLE_MODELS_DIR="$RUNNER_TEMP/models" node packages/embed/scripts/fetch-models.mjs multilingual-e5-small
-      - name: Database roles
-        if: matrix.env != 'unit'
-        env: { POSTGRES_CONTAINER: '${{ job.services.postgres.id }}' }
-        run: docker exec -i "$POSTGRES_CONTAINER" psql -q -v ON_ERROR_STOP=1 -U brain_ripple -d brain_ripple < scripts/postgres/init.sql
       - name: Start OpenFGA
         if: matrix.env == 'integration'
         env:

@@ -81,7 +81,7 @@ const without = (lines, more = '') => (text) => lines.reduce((all, line) => {
 const header = (testFile = guardTest, ...names) => `# test: ${testFile}\n` + (names.length ? names : ['a guest is refused']).map((name) => `# expect-red: ${name}\n`).join('');
 const why = (repo) => plan(repo.root, 'main').problems.map((problem) => problem.why).join('\n');
 
-/** Runs the patches of a project and returns { done, log }. */
+/** Runs the patches of a project and returns { done, log }, the log without the times. */
 async function run(repo, options = {}) {
   const { patches, problems } = plan(repo.root, 'main');
   expect(problems).toEqual([]);
@@ -89,7 +89,7 @@ async function run(repo, options = {}) {
   const database = (root, given, use) => use();
   const done = await runPatches(repo.root, patches, { env, database, log: (line) => lines.push(line), ...options });
   expect(repo.git('status', '--porcelain')).toBe('');
-  return { done, log: lines.join('\n') };
+  return { done, log: lines.join('\n').replace(/ \(\d+ s\)/g, '') };
 }
 
 describe('the header', () => {
@@ -255,8 +255,11 @@ describe('running vitest patches', () => {
     const repo = project();
     repo.write(guardTest, readFileSync(path.join(repo.root, guardTest), 'utf8').replace("toBe('guard')", "toBe('other')"));
     repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+    repo.add('b.patch', header() + change(repo, guard, without(noGuard, '  // gone\n')));
     const { done, log } = await run(repo);
-    expect(log).toContain(`FAIL test/mutations/a.patch: ${guardTest} must pass without the patch\n    "the label is right"`);
+    for (const name of ['a', 'b']) expect(log).toContain(`FAIL test/mutations/${name}.patch: ${guardTest} must pass without the patch\n    "the label is right"`);
+    // It ran once, not once for each patch.
+    expect(log.match(/without a patch$/gm)).toHaveLength(1);
     expect(done).toBe(0);
   });
   test('stops when a run leaves files behind', { timeout: slow }, async () => {
@@ -308,7 +311,53 @@ describe('running the other kinds', () => {
     const repo = project({ [apiTest]: '', 'apps/api/test/run-parallel.ts': '' });
     repo.add('a.patch', header(apiTest) + change(repo, guard, without(noGuard)));
     const { done, log } = await run(repo, { database: () => { throw new Error('the database could not be prepared (migrate)'); } });
-    expect(log).toBe('FAIL test/mutations/a.patch: the database could not be prepared (migrate)');
+    expect(log).toBe(`${apiTest} without a patch\nFAIL test/mutations/a.patch: the database could not be prepared (migrate)`);
+    expect(done).toBe(0);
+  });
+  test('every run gets a new database and new roles, made with the patched migrations', { timeout: slow }, async () => {
+    const migration = 'apps/api/migrations/001.sql';
+    const repo = project({
+      'apps/api/package.json': '{ "type": "module" }\n',
+      'scripts/postgres/init.sql': 'CREATE ROLES',
+      // These stand in for the real ones, which need a server. They write down what they are asked to do.
+      'apps/api/src/db-cli.ts': "import { appendFileSync, readFileSync } from 'node:fs';\n"
+        + "appendFileSync('node_modules/pg/log', process.argv[2] + (process.argv[2] === 'migrate' ? ' ' + readFileSync('migrations/001.sql', 'utf8') : '\\n'));\n",
+      'apps/api/test/run-parallel.ts': "import { appendFileSync } from 'node:fs';\nimport { spawnSync } from 'node:child_process';\nappendFileSync('node_modules/pg/log', 'test\\n');\n"
+        + "process.exit(spawnSync(process.execPath, ['--test', ...process.argv.slice(2)], { stdio: 'inherit' }).status ?? 1);\n",
+      [apiTest]: "import assert from 'node:assert/strict';\nimport { readFileSync } from 'node:fs';\nimport { test } from 'node:test';\nimport { allowed } from '../../../packages/demo/src/guard.mjs';\n"
+        + "test('a guest is refused', () => { assert.equal(allowed('guest'), false); });\n"
+        + "test('the table is locked', () => { assert.match(readFileSync('migrations/001.sql', 'utf8'), /^locked/); });\n",
+    });
+    const pg = path.join(repo.root, 'apps/api/node_modules/pg');
+    mkdirSync(pg, { recursive: true });
+    writeFileSync(path.join(pg, 'index.js'), `const write = (line) => require('node:fs').appendFileSync(${JSON.stringify(path.join(pg, 'log'))}, line + '\\n');
+      module.exports = { Client: class {
+        async connect() {}
+        async end() {}
+        async query(text) {
+          if (text.includes('FROM pg_database')) return { rows: [{ name: 'mutation_run_f1' }] };
+          if (text.includes('FROM pg_roles')) return { rows: [{ name: 'brain_ripple_app' }, { name: 'brain_ripple_sync' }] };
+          write(text);
+        }
+      } };\n`);
+    repo.write(migration, 'locked\n');
+    repo.commit();
+    repo.add('a.patch', header(apiTest, 'the table is locked') + change(repo, migration, () => 'open\n'));
+    repo.add('b.patch', header(apiTest) + change(repo, guard, without(noGuard)));
+    const url = 'postgresql://someone:secret@127.0.0.1:1/mutation_run';
+    const { done, log } = await run(repo, { database: undefined, env: { ...env, DATABASE_URL: url, DATABASE_MIGRATION_URL: url } });
+    expect(log).toContain('ok   test/mutations/a.patch\n  red: "the table is locked"');
+    expect(done).toBe(2);
+    const steps = (state) => ['DROP DATABASE mutation_run_f1 WITH (FORCE)', 'DROP ROLE brain_ripple_app, brain_ripple_sync', 'CREATE ROLES',
+      'CREATE DATABASE mutation_run', 'migrate ' + state, 'seed', 'test', 'DROP DATABASE mutation_run WITH (FORCE)'];
+    expect(readFileSync(path.join(pg, 'log'), 'utf8').trim().split('\n')).toEqual([...steps('locked'), ...steps('open'), ...steps('locked')]);
+  });
+  test('only a database made for this is dropped', { timeout: slow }, async () => {
+    const repo = project({ [apiTest]: '', 'apps/api/test/run-parallel.ts': '' });
+    repo.add('a.patch', header(apiTest) + change(repo, guard, without(noGuard)));
+    const url = 'postgresql://someone:secret@127.0.0.1:1/mutation_run';
+    const { done, log } = await run(repo, { database: undefined, env: { ...env, DATABASE_URL: url, DATABASE_MIGRATION_URL: url.replace('mutation_run', 'mine') } });
+    expect(log).toContain('FAIL test/mutations/a.patch: the database settings must name mutation_run');
     expect(done).toBe(0);
   });
 });
@@ -333,15 +382,26 @@ describe('names', () => {
 });
 
 describe('groups and the one result', () => {
-  const patch = (i, kind, weight) => ({ name: `${kind}-${String(i)}`, test: kind, env: kind, weight });
-  const many = (count, kind, weight) => Array.from({ length: count }, (_, i) => patch(i, kind, weight));
+  const many = (count, kind, seconds, testFile = kind) => Array.from({ length: count }, (_, i) => ({ name: `${testFile}-${String(i)}`, test: testFile, env: kind, seconds }));
+  const names = (patches) => patches.map(({ name }) => name).sort();
   test('at most four groups, one environment each, and no patch left out', () => {
-    const patches = [...many(9, 'unit', 1), ...many(5, 'integration', 2), ...many(1, 'e2e', 3)];
+    const patches = [...many(9, 'unit', 5), ...many(5, 'integration', 20, 'a'), ...many(2, 'integration', 30, 'b'), ...many(1, 'integration', 10, 'c'), ...many(1, 'e2e', 60)];
     const groups = split(patches);
-    expect(groups.map(({ group, env: kind, patches: list }) => [group, kind, list.length])).toEqual([[1, 'unit', 9], [2, 'integration', 2], [3, 'integration', 3], [4, 'e2e', 1]]);
-    expect(groups.flatMap((group) => group.patches).map(({ name }) => name).sort()).toEqual(patches.map(({ name }) => name).sort());
-    expect(split(many(2, 'unit', 1))).toHaveLength(2);
+    expect(groups.map(({ group }) => group)).toEqual([1, 2, 3, 4]);
+    for (const { env: kind, patches: list } of groups) expect(new Set(list.map((patch) => patch.env))).toEqual(new Set([kind]));
+    expect(names(groups.flatMap((group) => group.patches))).toEqual(names(patches));
     expect(split([])).toEqual([]);
+  });
+  test('the patches of one test file stay together, and the groups get about the same work', () => {
+    const groups = split([...many(5, 'integration', 20, 'a'), ...many(2, 'integration', 30, 'b'), ...many(1, 'integration', 10, 'c')], 2);
+    expect(groups.map(({ seconds, patches }) => [seconds, [...new Set(patches.map((patch) => patch.test))]])).toEqual([[120, ['a']], [110, ['b', 'c']]]);
+    expect(split(many(9, 'integration', 20))).toHaveLength(1);
+  });
+  test('only a file with too much work for one group is split', () => {
+    const patches = many(40, 'integration', 100);
+    const groups = split(patches);
+    expect(groups.map((group) => group.patches.length)).toEqual([17, 17, 6]);
+    expect(names(groups.flatMap((group) => group.patches))).toEqual(names(patches));
   });
   test.each([
     ['every patch red', { plan: 'success', run: 'success', count: '3', done: '2,1,,' }, true],
