@@ -782,7 +782,8 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?: 
       requestBody: body(tableQaInsert), summary: 'Add 1 to 20 rows (A2, never into a table below the task level)',
       responses: { 201: ok(tableRowList, 'Created'), ...errors, ...levels, ...moved } } },
     '/api/bridge/tasks/{taskId}/tables/{tableId}/rows/{rowId}': { post: { ...bridge, parameters: [taskId, tableId, rowId],
-      requestBody: body(tableRowUpdate), summary: 'Change cells at the version read (A2); stale_row raises the task first',
+      requestBody: body(tableRowUpdate), summary: 'Change cells at the version read (A2); raises the task to the table level '
+        + 'before the row comes back, also with stale_row',
       responses: { 200: ok(tableRow), ...errors, ...levels, ...moved } } },
   };
 }

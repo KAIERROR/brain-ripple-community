@@ -685,7 +685,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
     return c.json(driveReadResult.parse(result));
   });
 
-  // Shared tables (tables-agent.ts). Reads raise the task before rows leave; writes are A2 and never level down.
+  // Shared tables (tables-agent.ts). A query and a change raise the task before stored rows leave; writes are A2 and
+  // never level down.
   if (tables) {
     const tableId = (c: { req: { param: (name: 'tableId') => string | undefined } }) => idParam(DataTableId, c.req.param('tableId'));
     routes.post('/tasks/:taskId/tables/list', async (c) => {

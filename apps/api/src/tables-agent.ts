@@ -31,10 +31,14 @@ export function tableTools(options: TableRouteOptions) {
   const { db, limiter, readLimiter } = options;
   const asker = (task: TableTask): DbSession => ({ tenantId: task.tenantId, userId: task.originUserId });
 
-  /** The ids of these tables that the task's audience may read (all of them when the answer goes to the asker only). */
+  /**
+   * The ids of these tables that the task's audience may read (all of them when the answer goes to the asker only), at
+   * the levels given: a table that is at another level when a member's access is read does not count as readable.
+   */
   const inAudience = async (task: TableTask, tables: readonly Pick<TableRecord, 'id' | 'data_level'>[]) => {
     const { audience } = task;
     if (!audience) return new Set(tables.map((table) => table.id));
+    const levels = new Map(tables.map((table) => [table.id, table.data_level]));
     let keep = tables.filter((table) => rank(table.data_level) <= dataLevelRank[audience.maxLevel]).map((table) => table.id);
     if (!task.channelId || keep.length === 0) return new Set(keep);
     const members = await withSession(db, asker(task), async (tx) => (await sql<{ user_id: string }>`select user_id
@@ -44,10 +48,10 @@ export function tableTools(options: TableRouteOptions) {
     if (members.length === 0) return new Set<string>();
     for (let start = 0; start < members.length && keep.length > 0; start += memberBatch) {
       const lists = await Promise.all(members.slice(start, start + memberBatch).map((userId) =>
-        withSession(db, { tenantId: task.tenantId, userId }, async (tx) => (await sql<{ id: string }>`select t.id
-          from data_tables t where t.tenant_id = ${task.tenantId} and t.id = any(${keep}::text[]) and not t.archived
-            and br_dt_can_read(t.tenant_id, t.id)`
-          .execute(tx)).rows.map((row) => row.id))));
+        withSession(db, { tenantId: task.tenantId, userId }, async (tx) => (await sql<Pick<TableRecord, 'id' | 'data_level'>>`
+          select t.id, t.data_level from data_tables t where t.tenant_id = ${task.tenantId} and t.id = any(${keep}::text[])
+            and not t.archived and br_dt_can_read(t.tenant_id, t.id)`
+          .execute(tx)).rows.filter((row) => row.data_level === levels.get(row.id)).map((row) => row.id))));
       for (const ids of lists) {
         const readable = new Set(ids);
         keep = keep.filter((id) => readable.has(id));
@@ -109,22 +113,29 @@ export function tableTools(options: TableRouteOptions) {
       return store.createTable(asker(task), { ...input, data_level: level }, { agentId: task.agentId, taskId: task.taskId });
     },
 
-    /** table_insert (A2): up to 20 rows. */
+    /** table_insert (A2): up to 20 rows. The answer holds only the cells sent, so the task is not raised. */
     async insert(task: TableTask, id: string, input: z.infer<typeof tableQaInsert>) {
       needsA2(task);
       const table = await audienceTable(task, id);
       return store.addRows(asker(task), id, input.rows, writeFor(task, table.data_level));
     },
 
-    /** table_update (A2): at the version read. stale_row hands back the current row, so it raises the task first. */
+    /**
+     * table_update (A2): at the version read. The changed row comes back whole, and stale_row hands back the current
+     * one, so both raise the task to the table's level first; when that fails, no row comes back.
+     */
     async update(task: TableTask, id: string, rowId: string, input: z.infer<typeof tableRowUpdate>,
       raise: (level: DataLevel) => Promise<void>) {
       needsA2(task);
       const table = await audienceTable(task, id);
+      // Also the level of the locked table: writeFor refuses any other.
+      const level = table.data_level as DataLevel;
       try {
-        return await store.updateRow(asker(task), id, rowId, input, writeFor(task, table.data_level));
+        const row = await store.updateRow(asker(task), id, rowId, input, writeFor(task, level));
+        await raise(level);
+        return row;
       } catch (error) {
-        if (error instanceof TableRefused && error.row) await raise(table.data_level as DataLevel);
+        if (error instanceof TableRefused && error.row) await raise(level);
         throw error;
       }
     },
