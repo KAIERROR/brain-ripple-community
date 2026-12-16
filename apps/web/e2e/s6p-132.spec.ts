@@ -71,11 +71,10 @@ test('Agent 欄：幕僚釘在最上面；搜尋、篩選、依名稱排序；�
   await column.getByRole('heading', { name: 'Agent', level: 2 }).first().click();
   await expect.poll(() => filter.evaluate(element => (element as HTMLDetailsElement).open)).toBe(false);
 
-  // 未讀 lists only what waits for me (the 幕僚's cards), and says so.
   const tabs = column.getByRole('group', { name: '顯示哪些 Agent' });
   await tabs.getByRole('button', { name: /^未讀/ }).click();
   await expect(tabs.getByRole('button', { name: /^未讀/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(column.getByText('目前「未讀」只算幕僚等你核准的卡片。')).toBeVisible();
+  await expect(column.getByText('還沒讀到各個 Agent 的未讀數')).toHaveCount(0);
   await expect(row(amyName)).toHaveCount(0);
   await tabs.getByRole('button', { name: '全部', exact: true }).click();
 

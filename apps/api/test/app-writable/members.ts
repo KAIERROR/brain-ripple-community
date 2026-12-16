@@ -159,6 +159,7 @@ export default [
   {
     table: 'level_raises', columns: ['status'],
     readBy: {
+      br_remove_task_output: 'only names agent_tasks.status (is the task finished); never reads this column',
       br_notify: 'through plain helper br_notify_party it reads level_raises only for origin_user_id and ' +
         'task_id (the asker is the party); the status it names is dispatch_cards.status, not this column',
       br_stop_level_raises: 'expires rows WHERE r.status = \'pending\' of finished tasks; a row the asker already ' +

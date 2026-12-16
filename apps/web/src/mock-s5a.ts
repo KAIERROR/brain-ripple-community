@@ -86,8 +86,10 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
     threads.set(agentId, list);
     return list;
   };
-  const post = (agentId: string, message: Omit<DmThreadMessage, 'id' | 'owner_id' | 'agent_id' | 'created_at'>) => {
+  const receipts = new Set<string>();
+  const post = (agentId: string, message: Omit<DmThreadMessage, 'id' | 'owner_id' | 'agent_id' | 'created_at'>, receipt = false) => {
     const record: DmThreadMessage = { id: next('stm'), owner_id: me.id, agent_id: agentId, created_at: now(), ...message };
+    if (receipt) receipts.add(record.id);
     thread(agentId).push(record);
     emit({ type: 'staff_message.created', message: record });
     return record;
@@ -291,7 +293,7 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       };
       tasks.set(taskId, task);
       emit({ type: 'task.updated', task });
-      post(agentId, { role: 'staff', body: '已收到一項 Agent 私訊工作。', task_id: taskId, approval_id: null, request_id: requestId });
+      post(agentId, { role: 'staff', body: '已收到一項 Agent 私訊工作。', task_id: taskId, approval_id: null, request_id: requestId }, true);
       void run(agent, taskId, input.body, earlier, skill?.name);
       return Promise.resolve({ message, task });
     },
@@ -432,6 +434,7 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       return Promise.resolve(card);
     },
 
+    isReceipt: (messageId: string) => receipts.has(messageId),
     listen(listener: (event: ServerEvent) => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };
 }

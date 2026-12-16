@@ -10,7 +10,15 @@ export type ServerParts = Required<Pick<AppOptions, 'authz' | 'bridgeTokenPepper
 export function serverAppOptions(env: NodeJS.ProcessEnv, parts: ServerParts): AppOptions & { attachmentRetentionDays: number } {
   return { ...parts, attachmentRetentionDays: attachmentRetentionDays(env.ATTACHMENT_RETENTION_DAYS),
     serverSecrets: serverSecrets(env, parts.bridgeTokenPepper),
-    orchestration: { takeoverApprovalWaitMs: takeoverApprovalWaitSetting(env.TAKEOVER_APPROVAL_WAIT_MS) } };
+    orchestration: { staffAiPlan: staffAiPlan(env.STAFF_AI_PLAN),
+      takeoverApprovalWaitMs: takeoverApprovalWaitSetting(env.TAKEOVER_APPROVAL_WAIT_MS) } };
+}
+
+export function staffAiPlan(value: string | undefined) {
+  const word = (value ?? '').trim().toLowerCase();
+  if (['', 'off', '0', 'false'].includes(word)) return false;
+  if (['on', '1', 'true'].includes(word)) return true;
+  throw new Error('STAFF_AI_PLAN must be on or off');
 }
 
 export function takeoverApprovalWaitSetting(value: string | undefined) {

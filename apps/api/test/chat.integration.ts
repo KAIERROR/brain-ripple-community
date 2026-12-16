@@ -377,48 +377,47 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
     and proname not in ('br_core_tier_change_tenants', 'br_core_tier_tenure') order by proname`.execute(admin);
   assert.deepEqual(helpers.rows.map((row) => row.proname),
     ['br_a2a_target', 'br_admin_add_channel_exception', 'br_admin_successor', 'br_agent_core_by_admin',
-    'br_agent_positions', 'br_apply_first_core_invitation', 'br_apply_invitation', 'br_approval_data_level',
-    'br_attachment_sweep_tenants', 'br_authz_agent', 'br_authz_agent_confirm', 'br_authz_agent_for_admin',
-    'br_authz_agent_lock', 'br_authz_channel_members', 'br_authz_channel_members_for_admin', 'br_authz_data_table',
-    'br_authz_kb_doc', 'br_authz_kb_space', 'br_authz_mark_pending', 'br_authz_org_unit', 'br_authz_tiers',
-    'br_authz_tiers_for_core', 'br_authz_unsynced_agents', 'br_bridge_by_token', 'br_bridge_left_member',
-    'br_bridge_sweep_tenants', 'br_can_add_member', 'br_can_list_unit', 'br_can_read_channel',
-    'br_cancel_inviter_invitations', 'br_cancel_stale_core_invitations', 'br_cancel_stale_invitations',
-    'br_channel_file_sweep_tenants', 'br_channel_floor', 'br_channel_has_guest', 'br_channel_member_level_ok',
-    'br_channel_role', 'br_channel_unit_member_guard', 'br_count_agent_usage', 'br_departed_dm_file_tenants',
-    'br_dispatch_archive', 'br_dispatch_auto_accept', 'br_dispatch_auto_accept_due',
-    'br_dispatch_auto_accepted_people', 'br_dispatch_cap_hit', 'br_dispatch_confirm_owner', 'br_dispatch_in_company',
-    'br_dispatch_overdue', 'br_dispatch_party', 'br_dispatch_reads_level', 'br_dispatch_reclaim_withdraw',
-    'br_dispatch_reclaimable',
-    'br_dispatch_rollup_cards', 'br_dispatch_rollup_reader', 'br_dispatch_withdraw_on_close',
-    'br_dm_file_sweep_tenants', 'br_dm_group_open', 'br_dm_pair_members', 'br_dm_peer_present', 'br_dt_can_read',
-    'br_dt_can_write', 'br_dt_count_children', 'br_dt_visible', 'br_end_computer_use_grants', 'br_first_core_admin',
-    'br_first_core_invitation_open', 'br_invitation_inviter_may_invite', 'br_is_admin', 'br_is_dm_member',
-    'br_is_first_core_invitation', 'br_is_workspace_admin', 'br_join_as_fixture', 'br_kb_bridge_online',
-    'br_kb_can_add', 'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place', 'br_kb_can_purge', 'br_kb_can_read',
-    'br_kb_can_read_revision', 'br_kb_can_see_space', 'br_kb_docs_organize_guard', 'br_kb_is_core',
-    'br_kb_is_member', 'br_kb_move_revision_space', 'br_kb_purge', 'br_kb_resolve_share', 'br_kb_revision_level',
-    'br_kb_revision_level_raise', 'br_kb_set_share_links', 'br_kb_share_check', 'br_kb_share_on_mention',
-    'br_kb_share_revoke', 'br_kb_share_to_company', 'br_kb_space_ceiling', 'br_kb_space_project_only',
-    'br_kb_tenants', 'br_kb_user_can_read',
-    'br_keep_workspace_admin', 'br_keep_workspace_admin_member', 'br_leave_workspace', 'br_lock_message_tasks',
-    'br_make_computer_use_grant', 'br_mark_digested', 'br_member_default_tier', 'br_memory_channel_has_guest',
-    'br_message_files_gone', 'br_message_not_empty', 'br_message_refs_gone', 'br_message_removal_target',
-    'br_notification_due', 'br_notify', 'br_notify_system', 'br_org_unit_agent_gone', 'br_org_unit_level_check',
-    'br_org_unit_member_guard', 'br_owns_agent', 'br_promotion_sweep_tenants', 'br_purge_attachments',
-    'br_purge_channel_files', 'br_purge_departed_dm_files', 'br_purge_dm_files', 'br_purge_kb_unanswered',
-    'br_purge_member_attachments', 'br_purge_task_events', 'br_read_rank', 'br_reads_item_space', 'br_reads_space',
-    'br_reads_work_item', 'br_ref_conversation_people', 'br_refresh_agent_status', 'br_remove_member',
-    'br_remove_member_rows', 'br_remove_message', 'br_remove_message_promotions', 'br_schedule_by_webhook',
-    'br_schedule_tenants', 'br_search_messages', 'br_set_task_result_message_id', 'br_set_task_status_message',
-    'br_set_task_status_message_id', 'br_shares_unit', 'br_space_all_done', 'br_stale_core_invitation_tenants',
-    'br_stale_invitation_tenants', 'br_stop_approvals', 'br_stop_decision_cards', 'br_stop_level_raises',
-    'br_stop_mine', 'br_stop_takeovers', 'br_stop_tenant', 'br_sweep_bridge_tasks', 'br_takeover_begin',
-    'br_takeover_link', 'br_takeover_notice',
-    'br_task_is_scheduled', 'br_task_wait_enter', 'br_tier', 'br_tier_change_agent', 'br_tier_lowered_channels',
-    'br_transfer_workspace_admin', 'br_unit_add_ok', 'br_unit_lead', 'br_unit_lead_of', 'br_unit_leads',
-    'br_unit_manager', 'br_unit_member', 'br_unit_open', 'br_unit_overseer', 'br_unit_remove_ok', 'br_unit_space',
-    'br_use_computer_use_grant', 'br_workspace_admin']);
+      'br_agent_positions', 'br_apply_first_core_invitation', 'br_apply_invitation', 'br_approval_data_level',
+      'br_attachment_sweep_tenants', 'br_authz_agent', 'br_authz_agent_confirm', 'br_authz_agent_for_admin',
+      'br_authz_agent_lock', 'br_authz_channel_members', 'br_authz_channel_members_for_admin', 'br_authz_data_table',
+      'br_authz_kb_doc', 'br_authz_kb_space', 'br_authz_mark_pending', 'br_authz_org_unit', 'br_authz_tiers',
+      'br_authz_tiers_for_core', 'br_authz_unsynced_agents', 'br_bridge_by_token', 'br_bridge_left_member',
+      'br_bridge_sweep_tenants', 'br_can_add_member', 'br_can_list_unit', 'br_can_read_channel',
+      'br_cancel_inviter_invitations', 'br_cancel_stale_core_invitations', 'br_cancel_stale_invitations',
+      'br_channel_file_sweep_tenants', 'br_channel_floor', 'br_channel_has_guest', 'br_channel_member_level_ok',
+      'br_channel_role', 'br_channel_unit_member_guard', 'br_count_agent_usage', 'br_departed_dm_file_tenants',
+      'br_dispatch_archive', 'br_dispatch_auto_accept', 'br_dispatch_auto_accept_due',
+      'br_dispatch_auto_accepted_people', 'br_dispatch_cap_hit', 'br_dispatch_confirm_owner', 'br_dispatch_in_company',
+      'br_dispatch_overdue', 'br_dispatch_party', 'br_dispatch_reads_level', 'br_dispatch_reclaim_withdraw',
+      'br_dispatch_reclaimable', 'br_dispatch_rollup_cards', 'br_dispatch_rollup_reader',
+      'br_dispatch_withdraw_on_close', 'br_dm_file_sweep_tenants', 'br_dm_group_open', 'br_dm_pair_members',
+      'br_dm_peer_present', 'br_dt_can_read', 'br_dt_can_write', 'br_dt_count_children', 'br_dt_visible',
+      'br_end_computer_use_grants', 'br_first_core_admin', 'br_first_core_invitation_open',
+      'br_invitation_inviter_may_invite', 'br_is_admin', 'br_is_dm_member', 'br_is_first_core_invitation',
+      'br_is_workspace_admin', 'br_join_as_fixture', 'br_kb_bridge_online', 'br_kb_can_add', 'br_kb_can_edit',
+      'br_kb_can_manage', 'br_kb_can_place', 'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision',
+      'br_kb_can_see_space', 'br_kb_docs_organize_guard', 'br_kb_is_core', 'br_kb_is_member',
+      'br_kb_move_revision_space', 'br_kb_purge', 'br_kb_resolve_share', 'br_kb_revision_level',
+      'br_kb_revision_level_raise', 'br_kb_set_share_links', 'br_kb_share_check', 'br_kb_share_on_mention',
+      'br_kb_share_revoke', 'br_kb_share_to_company', 'br_kb_space_ceiling', 'br_kb_space_project_only',
+      'br_kb_tenants', 'br_kb_user_can_read', 'br_keep_workspace_admin', 'br_keep_workspace_admin_member',
+      'br_leave_workspace', 'br_lock_message_tasks', 'br_make_computer_use_grant', 'br_mark_digested',
+      'br_member_default_tier', 'br_memory_channel_has_guest', 'br_message_files_gone', 'br_message_not_empty',
+      'br_message_refs_gone', 'br_message_removal_target', 'br_notification_due', 'br_notify', 'br_notify_system',
+      'br_org_unit_agent_gone', 'br_org_unit_level_check', 'br_org_unit_member_guard', 'br_owns_agent',
+      'br_promotion_sweep_tenants', 'br_purge_attachments', 'br_purge_channel_files', 'br_purge_departed_dm_files',
+      'br_purge_dm_files', 'br_purge_kb_unanswered', 'br_purge_member_attachments', 'br_purge_task_events',
+      'br_read_rank', 'br_reads_item_space', 'br_reads_space', 'br_reads_work_item', 'br_ref_conversation_people',
+      'br_refresh_agent_status', 'br_remove_member', 'br_remove_member_rows', 'br_remove_message',
+      'br_remove_message_promotions', 'br_remove_task_attachment', 'br_remove_task_output', 'br_schedule_by_webhook',
+      'br_schedule_tenants', 'br_search_messages', 'br_set_task_result_message_id', 'br_set_task_status_message',
+      'br_set_task_status_message_id', 'br_shares_unit', 'br_space_all_done', 'br_stale_core_invitation_tenants',
+      'br_stale_invitation_tenants', 'br_stop_approvals', 'br_stop_decision_cards', 'br_stop_level_raises',
+      'br_stop_mine', 'br_stop_takeovers', 'br_stop_tenant', 'br_sweep_bridge_tasks', 'br_takeover_begin',
+      'br_takeover_link', 'br_takeover_notice', 'br_task_is_scheduled', 'br_task_wait_enter', 'br_tier',
+      'br_tier_change_agent', 'br_tier_lowered_channels', 'br_transfer_workspace_admin', 'br_unit_add_ok',
+      'br_unit_lead', 'br_unit_lead_of', 'br_unit_leads', 'br_unit_manager', 'br_unit_member', 'br_unit_open',
+      'br_unit_overseer', 'br_unit_remove_ok', 'br_unit_space', 'br_use_computer_use_grant', 'br_workspace_admin']);
   for (const row of helpers.rows) assert.deepEqual(row.proconfig, ['search_path=pg_catalog, public, pg_temp'], row.proname);
   await assert.rejects(withSystemTenant(db, tenantId, (tx) => sql`create temp table channels (id text)`.execute(tx)), { code: '42501' });
 });
@@ -877,10 +876,11 @@ async function threadFixture(tiers: Record<string, Tier>) {
     throw new Error('claim ' + taskId);
   };
   /** The task a channel message started (its entry), as stored. */
-  const taskOf = async (messageId: string) => {
+  /** Two Agents in one @ make two tasks at the same created_at: then say whose. */
+  const taskOf = async (messageId: string, agentId?: string) => {
     const id = (await sql<{ id: string }>`select t.id from agent_tasks t join handoffs h on h.tenant_id = t.tenant_id
       and h.id = t.handoff_id where t.tenant_id = ${tenantId} and h.body->'entry'->>'message_id' = ${messageId}
-      order by t.created_at`.execute(threadAdmin())).rows.at(0)?.id;
+        ${agentId ? sql`and t.agent_id = ${agentId}` : sql``} order by t.created_at`.execute(threadAdmin())).rows.at(0)?.id;
     assert.ok(id, 'a task for ' + messageId);
     return id;
   };
@@ -994,7 +994,7 @@ void test('other Agents in the thread read @Agent whatever the asker may use; th
   const typed = await f.post('alice', room, '剛剛問的是 ' + first.name + '（' + first.id + '），接著請 ' + second.name + ' 看');
 
   const askedText = threadMention(second) + ' 重述一次，並說明 ' + threadMention(first) + ' 做了什麼';
-  const taskId = await f.taskOf((await f.post('alice', room, askedText)).id);
+  const taskId = await f.taskOf((await f.post('alice', room, askedText)).id, second.id);
   const job = await f.claim(token, taskId);
   const texts = job.context.map((item) => item.text).join('\n');
   const given = job.prompt + '\n' + texts;

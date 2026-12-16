@@ -29,6 +29,9 @@ export default [
         'agent_tasks row past retention. A task_id that joins no task is never swept (see the open point in why)',
       br_purge_member_attachments: 'an admin deletes a person\'s files with task_id IS NULL and counts the ones with ' +
         'a task_id',
+      br_remove_task_attachment: 'a core member removes a task\'s file; task_id finds the task whose asker is ' +
+        'told and whose runner can no longer fetch it. Open point for security: a file owner who points their ' +
+        'own file at another task makes the removal notice go to that task\'s asker (wording only, nothing is read)',
     },
     why: 'policy attachment_own: USING and WITH CHECK tenant_id = br_tenant() AND owner_id = br_user(), so only the ' +
       'owner sets it on their own file; column grant (033) is task_id only. Open point for security: ' +
@@ -109,6 +112,8 @@ export default [
     readBy: {
       br_remove_message: 'writes body = \'\' on the removed message; it only reads body of handoffs, staff_messages and ' +
         'agent_summary_details, never messages.body',
+      br_remove_task_output: 'only reads and rewrites body of staff_messages and agent_summary_details; it ' +
+        'joins messages for id, channel_id, author_id, kind and created_at, never messages.body',
       br_message_not_empty: 'constraint trigger: refuses a live message whose body = \'\' when it has no ' +
         'channel_files row; it only reads body to refuse, never copies it. The author emptying their own text can only ' +
         'make their own message fail the check',

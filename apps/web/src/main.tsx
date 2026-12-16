@@ -10,7 +10,7 @@ import { createMockWorkspace } from './mock-workspace.ts';
 import { createMockDispatch } from './mock-dispatch.ts';
 import { createMockSidebar } from './nav/sidebar-api.ts';
 import { createMockAgentFolders } from './nav/agent-folders-api.ts';
-import { sampleConversations } from './mock-agent-conversations.ts';
+import { createMockAgentConversations } from './mock-agent-conversations.ts';
 import { acceptedNoticeApi } from './join-notice.tsx';
 import type { MockWorkspace } from './mock-workspace.ts';
 import { isNotchSurface, NotchSurface } from './notch.tsx';
@@ -32,11 +32,18 @@ const orgUnits = (user: { id: string; name: string }) => {
   unitStores.set(user.id, found);
   return found;
 };
+const conversationStores = new Map<string, ReturnType<typeof createMockAgentConversations>>();
+const conversations = (user: { id: string; name: string }) => {
+  const { agents } = workspace(user);
+  const found = conversationStores.get(user.id) ?? createMockAgentConversations(() => agents.agents(), workspace(user).dm);
+  conversationStores.set(user.id, found);
+  return found;
+};
 const surface = pickSurface(isNotchSurface(), isDesktopHome());
 if (surface === 'notch') createRoot(container).render(<NotchSurface />);
 else if (surface === 'desktop_home') createRoot(container).render(<DesktopHome />);
 else createRoot(container).render(<App {...(mock && {
-  chatApi: createMockChat,
+  chatApi: (user: { id: string; name: string }) => conversations(user).live(createMockChat(user)),
   dispatchApi: createMockDispatch,
   agentsApi: (user: { id: string; name: string }) => workspace(user).agents,
   s5aApi: (user: { id: string; name: string }) => workspace(user).s5a,
@@ -45,6 +52,6 @@ else createRoot(container).render(<App {...(mock && {
   removalApi: null,
   sidebarApi: (user: { id: string; name: string }) => createMockSidebar(user.id),
   agentFoldersApi: (user: { id: string; name: string }) => createMockAgentFolders(user.id, () => workspace(user).agents.agents()),
-  agentConversations: sampleConversations,
+  agentConversationsApi: (user: { id: string; name: string }) => conversations(user).api,
   orgUnitsApi: (user: { id: string; name: string }) => orgUnits(user),
 })} />);

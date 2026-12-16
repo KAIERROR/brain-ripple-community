@@ -46,12 +46,13 @@ async function threads(tx: DbTransaction, session: DbSession, ids: readonly stri
   return (await sql<ThreadRow>`select k.id as key, m.id, m.role, m.body, m.created_at,
       (select count(*)::int from (select 1 from staff_messages u where u.tenant_id = ${session.tenantId}
         and u.owner_id = ${session.userId} and ${threadOf('u', staff)} and u.role = 'staff'
-        and u.seq > coalesce(p.last_read_seq, 0) limit ${agentConversationUnreadMax + 1}) c) as unread
+        and not u.receipt and u.seq > coalesce(p.last_read_seq, 0) limit ${agentConversationUnreadMax + 1}) c) as unread
     from unnest(${ids}::text[]) k(id)
     left join agent_read_positions p on p.tenant_id = ${session.tenantId} and p.user_id = ${session.userId}
       and p.agent_id = k.id
     left join lateral (select s.id, s.role, s.body, s.created_at from staff_messages s
       where s.tenant_id = ${session.tenantId} and s.owner_id = ${session.userId} and ${threadOf('s', staff)}
+        and not s.receipt
       order by s.seq desc limit 1) m on true`.execute(tx)).rows;
 }
 

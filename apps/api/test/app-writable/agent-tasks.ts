@@ -50,6 +50,9 @@ export default [
   {
     table: 'agent_tasks', columns: ['error_kind'],
     readBy: {
+      br_remove_task_output: 'a core member removes a finished task\'s output; error_kind only picks whether the ' +
+        'request summary line quotes error_message (no fixed reason) or nothing. The asker can change it only on their ' +
+        'own task, so at most their own request summary is replaced whole instead of in place',
       br_stop_mine: stopWrites('br_stop_mine'), br_stop_tenant: stopWrites('br_stop_tenant'),
       br_takeover_begin: takeoverJudges('takes a cancelled task only with error_kind = \'timeout\' and an expired ' +
         'approval card; it then writes error_kind = \'other\''),
@@ -60,6 +63,9 @@ export default [
   {
     table: 'agent_tasks', columns: ['error_message'],
     readBy: {
+      br_remove_task_output: 'finds the 幕僚 notices and request summary line that quote this text and replaces ' +
+        'them with the label, then overwrites error_message itself. Matches stay within this task (task_id) and its own ' +
+        'request (request_id has no UPDATE grant), so an asker changing it only changes what is found in their own work',
       br_stop_mine: stopWrites('br_stop_mine'), br_stop_tenant: stopWrites('br_stop_tenant'),
       br_takeover_begin: takeoverStops, br_takeover_link: takeoverLink('error_message = \'已由同事接手。\''),
     },
@@ -101,6 +107,8 @@ export default [
         'tasks are joined by handoff_id, which has no UPDATE grant',
       br_remove_message: 'only names message_removals, message_edits, message_mentions and agent_summary_details ' +
         'message_id and the handoff\'s entry message_id; tasks are joined by handoff_id (no UPDATE grant)',
+      br_remove_task_output: 'only names agent_summary_details.message_id and messages.id (the channel summaries it ' +
+        'rewrites), not this column',
       br_set_task_status_message: 'message_id is only the name of a column it returns; it joins the task by ' +
         'status_message_id, which has no UPDATE grant',
       br_set_task_status_message_id: 'only names agent_summary_details.message_id; it sets status_message_id itself ' +
@@ -110,6 +118,15 @@ export default [
       br_takeover_link: 'only compares the two handoffs\' entry message_id (hn.body, ho.body); never this column',
     },
     why: asker + '; the Agent DM reply message (033), read by API code only',
+  },
+  {
+    table: 'agent_tasks', columns: ['result'],
+    readBy: {
+      br_remove_task_output: 'finds the Agent DM 幕僚 notice that starts with the answer (strpos(result, body) = ' +
+        '1, rows of this task only) and replaces it with the label, then overwrites result itself. The asker changing ' +
+        'it only changes which of their own task\'s notices match',
+    },
+    why: asker,
   },
   {
     table: 'agent_tasks', columns: ['retry_at'],
@@ -134,6 +151,10 @@ export default [
       br_remove_message: 'reports each task the removed message started with its status; the API only skips the ' +
         'asker\'s notice for finished ones (message-removal.ts finishedStates), so a changed status only affects the ' +
         'asker\'s own notice',
+      br_remove_task_attachment: 'returns the task\'s status so the API can tell the asker whether a running ' +
+        'task lost a file; the asker can change only their own task, so at most their own notice is worded wrong',
+      br_remove_task_output: 'refuses tasks that are not finished (status not in the final set). An asker ' +
+        'marking their own open task finished only lets a core member remove that asker\'s own output earlier',
       br_set_task_result_message_id: 'records a result summary only for the caller\'s own ended task; an asker ' +
         'marking her own task ended only lets her point it at her own summary in its channel',
       br_set_task_status_message: 'only names "status" in its own error text (unknown status word); it takes the ' +
@@ -159,6 +180,16 @@ export default [
       'may set any status of their own task; the transitions are checked in API code only',
   },
   {
+    table: 'agent_tasks', columns: ['summary'],
+    readBy: {
+      br_remove_task_output: 'replaces this text with the label in this task\'s 幕僚 notices, its request ' +
+        'summary, and channel summaries that name the task or that the same asker\'s work posted after it started; then ' +
+        'overwrites summary itself. An asker setting a common word as their summary only blanks it in their own ' +
+        'work\'s notices and summaries, and only when a core member removes that task. Open point for security',
+    },
+    why: asker + '; trigger agent_tasks_levels_only_rise keeps summary_level from going down',
+  },
+  {
     table: 'agent_tasks', columns: ['updated_at'],
     readBy: {
       br_attachment_sweep_tenants: retention('br_attachment_sweep_tenants'),
@@ -178,6 +209,16 @@ export default [
     why: asker,
   },
   {
+    table: 'agent_tasks', columns: ['engine'],
+    readBy: { br_remove_task_output: 'only mentions the word engine in a comment; never reads this column' },
+    why: asker,
+  },
+  {
+    table: 'agent_tasks', columns: ['progress'],
+    readBy: { br_remove_task_output: 'only writes progress = NULL when it clears a finished task; never reads it' },
+    why: asker,
+  },
+  {
     table: 'agent_tasks', columns: ['claimed_local'],
     readBy: {
       br_make_computer_use_grant: 'through plain helper br_task_conversation: a grant is made only for the ' +
@@ -191,9 +232,9 @@ export default [
     why: asker + '; set when a local Bridge claims the task (orchestration.ts claim)',
   },
   {
-    table: 'agent_tasks', columns: ['account', 'action_ceiling', 'computer_use_seen', 'drive_touched', 'engine', 'kb_level',
-      'kb_refs', 'model_used', 'progress', 'restart_hold', 'restart_hold_at', 'result', 'run_record_id',
-      'memory_saves', 'skill_id', 'stream_seq', 'summary', 'summary_level', 'tool_calls'], readBy: {},
+    table: 'agent_tasks', columns: ['account', 'action_ceiling', 'computer_use_seen', 'drive_touched', 'kb_level',
+      'kb_refs', 'model_used', 'restart_hold', 'restart_hold_at', 'run_record_id',
+      'memory_saves', 'skill_id', 'stream_seq', 'summary_level', 'tool_calls'], readBy: {},
     why: asker + '; no definer mentions these columns (cross-check above); trigger agent_tasks_levels_only_rise keeps ' +
       'summary_level from going down. Open point for security: action_ceiling is CHECKed to A0–A3 only, and ' +
       'the API raises it only after an approved level raise (dm.ts:451). memory_saves (089) only counts the asker\'s own ' +

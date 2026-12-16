@@ -73,3 +73,25 @@ test('私訊：自己的訊息可以編輯、刪除（要確認）；對方的�
   await page.getByRole('button', { name: '送出' }).click();
   await expect(messages(page).getByRole('link', { name: '📎 筆記.txt' })).toBeVisible();
 });
+
+test('同意卡開著時編輯、刪除私訊：卡上馬上換成新內容，刪除的原文不留在畫面上', async ({ page }) => {
+  await openBobDm(page);
+  const card = page.getByRole('article', { name: '同意卡：整理報價單（假資料）' });
+  const gone = '有訊息在申請後被編輯或刪除。按「同意」不會複製，這筆申請會作廢，對方要重新選取。';
+  await expect(card).toContainText('收到，我下午回你。');
+  await expect(card).not.toContainText(gone);
+
+  await messages(page).locator('li.message', { hasText: '收到，我下午回你。' }).getByRole('button', { name: '編輯' }).click();
+  await page.getByRole('form', { name: '編輯訊息' }).getByRole('textbox', { name: '訊息內容' }).fill('收到，我三點回你。');
+  await page.getByRole('button', { name: '儲存' }).click();
+  await expect(card).toContainText('收到，我三點回你。');
+  await expect(page.getByText('收到，我下午回你。')).toHaveCount(0);
+
+  await messages(page).locator('li.message', { hasText: '收到，我三點回你。' }).getByRole('button', { name: '刪除' }).click();
+  await page.getByRole('alertdialog', { name: '刪除訊息' }).getByRole('button', { name: '刪除' }).click();
+  await expect(card).toContainText('這則訊息已被刪除');
+  await expect(card).toContainText(gone);
+  await expect(page.getByText('收到，我三點回你。')).toHaveCount(0);
+  await expect(card).toContainText('報價單放這裡（假資料），你看一下。');
+  await page.screenshot({ path: test.info().outputPath('s5k-01e-deleted.png') });
+});

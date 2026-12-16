@@ -26,6 +26,7 @@ import { openDb, withSystemTenant, withSession } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
 import { TierChanges } from '../src/members.ts';
 import { Orchestrator } from '../src/orchestration.ts';
+import type { OrchestrationOptions } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 
@@ -35,7 +36,10 @@ if (!url || !adminUrl) throw new Error('Set the local migrated fixture database 
 
 const origin = 'http://localhost:5188';
 
-export async function startWorld(label: string, options: { productionLimits?: boolean } = {}) {
+export async function startWorld(label: string, options: {
+  productionLimits?: boolean;
+  orchestration?: OrchestrationOptions;
+} = {}) {
   const db = openDb(url);
   const admin = openDb(adminUrl);
   const run = randomUUID().slice(0, 8);
@@ -61,7 +65,8 @@ export async function startWorld(label: string, options: { productionLimits?: bo
   const sync = new TestAuthzSync(db, withTimeout(authz, 2500), () => undefined,
     { retryWhen: () => failing.size === 0 && silent.size === 0 && refused.size === 0 });
   const access = new AgentAccess(sync);
-  const orchestrator = new Orchestrator(db, audit, access, { cloudSlowSteps: 2, cloudStepMs: 20, log: () => undefined });
+  const orchestrator = new Orchestrator(db, audit, access,
+    { cloudSlowSteps: 2, cloudStepMs: 20, log: () => undefined, ...options.orchestration });
   const tierChanges = new TierChanges(db, audit, sync, orchestrator);
 
   const sessions = new Map<string, DbSession>();
@@ -262,7 +267,8 @@ export async function startWorld(label: string, options: { productionLimits?: bo
       assert.equal(chain.firstBreak, null);
     };
     const auditRows = async (action: string) => (await sql<{ actor_id: string | null; object_id: string; metadata: unknown }>`
-      select actor_id, object_id, metadata from audit_records where tenant_id = ${tenantId} and action = ${action}`.execute(admin)).rows;
+      select actor_id, object_id, metadata from audit_records where tenant_id = ${tenantId} and action = ${action}
+      order by seq`.execute(admin)).rows;
 
     return {
       tenantId, ids, sessionOf, call, ok, personal, company, usable, channel, openDm, mention, askDm, askStaff,

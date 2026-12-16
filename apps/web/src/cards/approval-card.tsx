@@ -41,7 +41,7 @@ export function ApprovalCardView({ approval, agentName, me, onDecide, onResubmit
   const [editing, setEditing] = useState<EditableDraft | 'none' | null>(null);
   const actions = approvalActions(approval, me, now);
   const fields = editableFields(approval);
-  const canEdit = edit !== undefined && fields.length > 0;
+  const canEdit = edit !== undefined && fields.length > 0 && !isPaymentApproval(approval);
   const act = (human: Promise<void>, action: () => Promise<void>) => {
     setBusy(true);
     setError('');

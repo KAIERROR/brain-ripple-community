@@ -14,14 +14,14 @@ export type PromoteSource = { kind: 'channel'; level: DataLevel } | { kind: 'dm'
 
 /**
  * What can be promoted here, or undefined when nothing can: a private channel (409 until space permissions exist), a
- * group DM (spec 第 7 點), a DM whose other person left, or a DM on an API without the consent card yet.
+ * group DM (spec 第 7 點; by its kind, also when only two people are left in it), or a DM whose other person left.
  */
-export function promoteSource({ kind, channel, dmMembers, left, dmRequests }: {
+export function promoteSource({ kind, channel, dmMembers, group, left }: {
   kind: 'channel' | 'dm'; channel: { visibility: 'public' | 'private'; data_level: DataLevel } | undefined;
-  dmMembers: readonly string[] | undefined; left: boolean; dmRequests: boolean;
+  dmMembers: readonly string[] | undefined; group: boolean; left: boolean;
 }): PromoteSource | undefined {
   if (kind === 'channel') return channel?.visibility === 'public' ? { kind, level: channel.data_level } : undefined;
-  return dmRequests && !left && dmMembers?.length === 2 ? { kind } : undefined;
+  return !left && !group && dmMembers?.length === 2 ? { kind } : undefined;
 }
 
 export const promoteLabel = (source: PromoteSource) => source.kind === 'dm' ? '升級成工作項' : '升級成工作項／決策';

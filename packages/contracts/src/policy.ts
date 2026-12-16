@@ -80,6 +80,18 @@ export const maxHops = 3;
 export const maxFanOut = 5;
 // …and at most this many tasks per 幕僚 request across all levels.
 export const maxTasksPerRequest = 15;
+
+export const staffAiPerDay = 50;
+// The server falls a plan back to the rules this long after it was made; the Bridge stops the engine sooner.
+export const staffPlanTimeoutMs = 90_000;
+export const staffPlanBridgeTimeoutMs = 60_000;
+// One turn, a small budget (Claude Agent SDK maxTurns, maxBudgetUsd).
+export const staffPlanMaxTurns = 1;
+export const staffPlanMaxBudgetUsd = 0.25;
+// The candidates the AI is offered (AI-5): at most 20 cards, each cut to 1000 characters, 8000 in all.
+export const staffPlanCandidatesMax = 20;
+export const staffPlanCardMax = 1000;
+export const staffPlanCardsMax = 8000;
 // An agent may appear only once in a chain (a handoff back to an agent already in it is refused: 'loop').
 
 export const a2aAgentDailyLimit = 15;

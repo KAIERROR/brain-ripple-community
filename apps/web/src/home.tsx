@@ -4,6 +4,7 @@ import type { Approval } from '@brain-ripple/contracts/a2a';
 import type { Agent } from '@brain-ripple/contracts/agents';
 import type { SessionUser } from '@brain-ripple/contracts/auth';
 import type { Member } from '@brain-ripple/contracts/chat';
+import { promotionTargetLabels } from '@brain-ripple/contracts/promotions';
 import { decisionTransitions, workGraph, workItemTransitions } from '@brain-ripple/contracts/work-graph';
 import type { Decision, DecisionStatus, WorkItem, WorkStatus } from '@brain-ripple/contracts/work-graph';
 
@@ -22,6 +23,8 @@ import { useNow } from './cards/use-now.ts';
 import { DispatchInbox } from './dispatch-inbox.tsx';
 import type { DispatchApi } from './dispatch-api.ts';
 import type { Inbox } from './cards/use-inbox.ts';
+import type { PromotionRequests } from './cards/use-promotions.ts';
+import { routeHash } from './route.ts';
 import type { Route } from './route.ts';
 import type { S5aApi } from './s5a-api.ts';
 import { StatusSelect } from './status-select.tsx';
@@ -60,20 +63,22 @@ export function errorMessage(problem: unknown) {
 /** How many things wait on me: the sidebar badge and the section heading use the same count. */
 export function needsMeCount(
   agents: Pick<AgentsState, 'approvals'>, inbox: Pick<Inbox, 'cards' | 'kept'> & Partial<Pick<Inbox, 'takeovers'>>,
-  now = Date.now(),
+  requests?: Pick<PromotionRequests, 'items'>, now = Date.now(),
 ) {
   const waiting = inbox.takeovers?.filter(card => card.state === 'waiting' && Date.parse(card.expires_at) > now).length ?? 0;
-  return agents.approvals.length + inbox.kept.length + inbox.cards.filter(card => card.status === 'pending').length + waiting;
+  return agents.approvals.length + inbox.kept.length + inbox.cards.filter(card => card.status === 'pending').length + waiting
+    + (requests?.items.length ?? 0);
 }
 
-export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members }: {
+export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, requests }: {
   agents: AgentsState; inbox: Inbox; api: S5aApi; me: string;
   dispatch?: DispatchApi | undefined;
   meName?: string;
   members?: ReadonlyMap<string, Member>;
+  requests?: PromotionRequests | undefined;
 }) {
   const name = (agentId: string) => agentLabel(agents, agentId);
-  const count = needsMeCount(agents, inbox, useNow());
+  const count = needsMeCount(agents, inbox, requests, useNow());
   const [ended, setEnded] = useState('');
   const [revised, setRevised] = useState<RevisedSend[]>([]);
   const editFor = (approval: Approval): ApprovalEditing | undefined => api.approvalDraft && api.reviseApproval ? {
@@ -147,6 +152,7 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members }: {
             onCancelTask={async () => { await cancel(approval.task_id); inbox.dropKept(approval.id); }} />
         ))}
       </div>
+      {requests && <PromotionAsks requests={requests} name={id => members?.get(id)?.name ?? '成員'} />}
       {dispatch && <DispatchInbox api={dispatch} me={me} name={party => {
         const previewName = dispatch.partyName?.(party);
         if (previewName) return previewName;
@@ -155,6 +161,21 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members }: {
       }} />}
     </section>
   );
+}
+
+export function PromotionAsks({ requests, name }: { requests: PromotionRequests; name: (userId: string) => string }) {
+  return <>
+    {requests.failed && <p className="error" role="alert">讀不到私訊升級的申請。
+      <button type="button" onClick={() => { void requests.refresh(); }}>再試一次</button></p>}
+    {requests.items.length > 0 && (
+      <ul className="row-list promotion-asks" aria-label="私訊升級的申請">
+        {requests.items.map(item => (
+          <li key={item.id}><span>{name(item.requested_by)} 想把私訊裡的 {item.message_count} 則訊息升級成{promotionTargetLabels[item.target_kind]}</span>
+            <a href={routeHash({ view: 'dm', id: item.dm_id })}>看內容再決定</a></li>
+        ))}
+      </ul>
+    )}
+  </>;
 }
 
 // ---- 我的 Agent 和 Bridge --------------------------------------------------------------------------

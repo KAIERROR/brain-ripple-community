@@ -60,6 +60,7 @@ export default [
         'reads are "user".name through br_task_status_text (u.name, b.name), never agents.name',
       br_tier_change_agent: 'returns a company agent\'s name to show on an open tier change; display only, and every ' +
         'member already reads company agents (policy agent_read)',
+      br_remove_task_output: 'only names attachments.name (writes the removed label); never reads agents.name',
     },
     why: update + '; CHECK keeps the name 1 to 60 characters',
   },
@@ -106,6 +107,7 @@ export default [
         'a value the owner set is overwritten at the next refresh, and no access check reads agents.status',
       br_remove_member_rows: 'only names invitation.status (cancels the leaving person\'s pending invitations), not ' +
         'this column',
+      br_remove_task_output: 'only names agent_tasks.status (is the task finished); never reads this column',
       br_takeover_begin: 'only names agent_tasks.status, approvals.status and the like; from agents it reads kind ' +
         '(only company Agents are taken over), not this column',
       br_tier_change_agent: 'only names core_tier_changes.status (c.status), not this column',

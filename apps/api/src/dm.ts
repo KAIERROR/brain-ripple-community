@@ -89,10 +89,11 @@ export async function readLevelRaise(tx: DbTransaction, session: DbSession, id: 
 interface AttachmentRow {
   id: string; owner_id: string; agent_id: string; name: string; mime_type: AttachmentType; size: number;
   data_level: DataLevel; task_id: string | null; created_at: Date;
+  removed_at: Date | null;
 }
-const attachmentColumns = sql`id, owner_id, agent_id, name, mime_type, size, data_level, task_id, created_at`;
-const toAttachment = (row: AttachmentRow): Attachment => attachmentRecord.parse({
-  ...row, status: 'ready', rejection: null, created_at: iso(row.created_at),
+const attachmentColumns = sql`id, owner_id, agent_id, name, mime_type, size, data_level, task_id, created_at, removed_at`;
+const toAttachment = ({ removed_at: removed, ...row }: AttachmentRow): Attachment => attachmentRecord.parse({
+  ...row, status: removed ? 'removed' : 'ready', rejection: null, created_at: iso(row.created_at),
 });
 
 // ---- History (多輪上下文) ------------------------------------------------------------------------------------
@@ -233,7 +234,8 @@ export class AgentDm {
       await sql`update attachments set task_id = ${task.id} where tenant_id = ${session.tenantId}
         and id = any(${ids}::text[])`.execute(tx);
     }
-    await this.o.staffSay(tx, session, 'staff', '已收到一項 Agent 私訊工作。', { request_id: requestId, task_id: task.id, agent_id: agentId });
+    await this.o.staffSay(tx, session, 'staff', '已收到一項 Agent 私訊工作。',
+      { request_id: requestId, task_id: task.id, agent_id: agentId }, { receipt: true });
     // As the thread shows it (GET dmApiPaths.messages).
     const message = (await maskStaffMessages(tx, session, this.o.access, [toStaffMessage(said)])).at(0);
     if (!message) throw new Error('Staff message is not readable by its owner');
@@ -342,7 +344,7 @@ export class AgentDm {
     task?: Pick<TaskRow, 'id' | 'origin_user_id' | 'agent_id'>) {
     const row = (await sql<AttachmentRow & { content: Buffer }>`select ${attachmentColumns}, content from attachments
       where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and id = ${attachmentId}
-        ${task ? sql`and task_id = ${task.id}` : sql``}`.execute(tx)).rows.at(0);
+        and removed_at is null ${task ? sql`and task_id = ${task.id}` : sql``}`.execute(tx)).rows.at(0);
     if (!row) throw new ApiError('NOT_FOUND');
     await this.audit.record(tx, {
       tenantId: session.tenantId, actorId: task?.origin_user_id ?? session.userId,
@@ -383,7 +385,8 @@ export class AgentDm {
     }
     const files = (await sql<AttachmentRow & { content: Buffer | null }>`select ${attachmentColumns},
         case when mime_type in ('text/plain', 'text/markdown') then content else null end as content
-      from attachments where tenant_id = ${session.tenantId} and task_id = ${task.id} order by created_at, id`.execute(tx)).rows;
+      from attachments where tenant_id = ${session.tenantId} and task_id = ${task.id} and removed_at is null
+      order by created_at, id`.execute(tx)).rows;
     const attachments = files.map((file) => ({
       id: file.id, name: file.name, mime_type: file.mime_type, size: file.size,
       ...(file.content && { text: cutText(new TextDecoder('utf-8').decode(file.content), 200000) }),

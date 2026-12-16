@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { handoffContext, staffMessageRecord, taskRecord } from './a2a.ts';
 import { AttachmentId, attachmentMaxBytes, attachmentName, attachmentType, attachmentUploadMaxBytes } from './attachments.ts';
+import { messageRemovalReason } from './chat.ts';
 import { desktopProof } from './desktop.ts';
 import { AgentId, TaskId, UserId } from './ids.ts';
 import { SkillId } from './skills.ts';
@@ -106,7 +107,7 @@ export const dmRefusalMessages: Record<z.infer<typeof dmRefusal>, string> = {
   not_allowed: '你不能使用這個 Agent。',
 };
 
-export const attachmentStatus = z.enum(['ready', 'rejected']);
+export const attachmentStatus = z.enum(['ready', 'rejected', 'removed']);
 export const attachmentRejection = z.enum(['too_large', 'type', 'empty', 'data_level']);
 export const attachmentRejectionMessages: Record<z.infer<typeof attachmentRejection>, string> = {
   too_large: '檔案超過單檔上限。',
@@ -131,8 +132,11 @@ export const attachmentRecord = z.object({
   created_at: timestamp,
 }).refine(record => record.status === 'rejected'
   ? record.rejection !== null && record.task_id === null
-  : record.rejection === null && record.size > 0 && record.size <= attachmentMaxBytes
-    && attachmentType.safeParse(record.mime_type).success, 'ready: detected type, 1 byte to 10 MiB; rejected: a reason');
+  : record.status === 'removed'
+    ? record.rejection === null && record.size === 0 && record.task_id !== null && record.name === taskRemovedLabel
+    : record.rejection === null && record.size > 0 && record.size <= attachmentMaxBytes
+      && attachmentType.safeParse(record.mime_type).success,
+'ready: detected type, 1 byte to 10 MiB; rejected: a reason; removed: a sent file, no bytes, the label');
 export type Attachment = z.infer<typeof attachmentRecord>;
 
 export const dmMessageExtra = {
@@ -213,6 +217,25 @@ export const taskStreamQuery = z.strictObject({
 });
 export const taskStreamPage = z.object({ items: taskStreamEvent.array(), has_more: z.boolean() });
 
+export const taskRemovedLabel = '已由管理員移除';
+export const taskRemovalCreate = z.strictObject({ reason: messageRemovalReason });
+export const taskRemovalRecord = z.strictObject({
+  target: z.enum(['output', 'attachment']),
+  task_id: TaskId,
+  attachment_id: AttachmentId.nullable(),
+  reason: messageRemovalReason,
+  removed_by: UserId,
+  removed_at: timestamp,
+  /** A runner of a task still open already had the removed file, or the instructions the removed output's Agent handed
+   *  to it: they cannot be taken back; the asker got a notice. */
+  sent_to_open_task: z.boolean(),
+});
+export type TaskRemoval = z.infer<typeof taskRemovalRecord>;
+/** Left for the asker when a removed attachment had already reached the runner of a task still open. */
+export const taskRemovedAttachmentSentNotice = '這個附檔已經送給執行端，收不回來；需要時請核心圈用緊急停止。';
+/** Left for the asker when the Agent had handed part of the work to another task that a runner still works on. */
+export const taskRemovedHandoffSentNotice = '它交給其他 Agent 的工作還在執行，交出去的內容收不回來；需要時請核心圈用緊急停止。';
+
 export const dmPastAgentMax = 50;
 export const dmPastAgent = z.object({ agent_id: AgentId, last_message_at: timestamp });
 export type DmPastAgent = z.infer<typeof dmPastAgent>;
@@ -232,6 +255,8 @@ export const dmApiPaths = {
   events: (taskId: string) => `/api/tasks/${taskId}/events`, // GET taskStreamQuery → taskStreamPage
   levelRaises: '/api/level-raises', // GET ?status=pending → levelRaiseList (mine)
   decideLevelRaise: (raiseId: string) => `/api/level-raises/${raiseId}`, // POST levelRaiseDecision → levelRaiseRecord
+  removeOutput: (taskId: string) => `/api/tasks/${taskId}/output-removal`,
+  removeAttachment: (attachmentId: string) => `/api/attachments/${attachmentId}/removal`,
 } as const;
 
 export const slashCommands = [

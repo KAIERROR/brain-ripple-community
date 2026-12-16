@@ -73,8 +73,13 @@ void test('typing and sending makes a task; outer and guest default limits come 
   assert.equal(typed.task.action_ceiling, 'A1');
   assert.equal(typed.task.handoff.data_level, 'internal');
   assert.equal(typed.message.agent_id, team.id);
+  const rowOf = async () => (await conversationsOf('erin')).find((entry) => entry.agent_id === team.id);
+  const unreadBefore = (await rowOf())?.unread;
   const asked = await send('erin', team.id, '第三季有幾場活動？');
   assert.equal(asked.task.action_ceiling, 'A0');
+  const row = await rowOf();
+  assert.deepEqual([row?.last_message?.id, row?.last_message?.preview, row?.unread],
+    [asked.message.id, '第三季有幾場活動？', unreadBefore]);
   // 「進階」 only lowers: above the automatic level is refused before any task exists.
   await expectError(call('carol', api(dmApiPaths.messages(team.id)), { body: 'x', advanced: { action_level: 'A2' } }), 400,
     dmRefusalMessages.override_raises);
@@ -1386,4 +1391,37 @@ void test('a removal replaces the preview on open Agent lists of the asker, and 
   for (const socket of others) {
     assert.ok(!entries(socket.frames).some((item) => item.agent_id === staffId || item.agent_id === own.id));
   }
+});
+
+void test('a removed output replaces the preview on open Agent lists of the asker, and tells nobody else', async () => {
+  const tag = 'OUTPUT-' + run;
+  const own = await agent('erin', 'personal');
+  const taskId = 'tsk_out_' + run;
+  // A finished 1:1 task, as dispatch writes it, with its answer last in the Agent's thread.
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into handoffs (id, tenant_id, origin_user_id, to_agent_id, hop, body)
+      values (${'hnd_out_' + run}, ${tenantId}, ${people.erin.id}, ${own.id}, 1, ${JSON.stringify({
+        task: { title: '整理', instructions: '整理', expected_output: '' }, entry: { kind: 'dm' },
+        context: { message_ids: [], source_ids: [] },
+      })}::jsonb)`.execute(tx);
+    await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id, summary, result)
+      values (${taskId}, ${tenantId}, ${'hnd_out_' + run}, ${own.id}, ${people.erin.id}, 'succeeded', 'bridge', 'internal',
+        ${'req_out_' + run}, ${tag}, ${tag})`.execute(tx);
+    await sql`insert into staff_messages (id, tenant_id, owner_id, role, body, task_id, agent_id)
+      values (${'stm_out_' + run}, ${tenantId}, ${people.erin.id}, 'staff', ${tag}, ${taskId}, ${own.id})`.execute(tx);
+  });
+  assert.equal((await conversationsOf('erin')).find((item) => item.agent_id === own.id)?.last_message?.preview, tag);
+  const mine = connect('erin');
+  // Alice is the core member who removes it; Frank is a bystander.
+  const others = [connect('frank'), connect('alice')];
+  await Promise.all([mine, ...others].map((socket) => socket.ready));
+  const entries = (frames: typeof mine.frames) => frames.flatMap((frame) => frame.type === 'agent_conversation.changed' ? [frame.conversation] : []);
+
+  const removed = await call('alice', '/tasks/' + taskId + '/output-removal', { reason: 'personal_data' });
+  assert.ok(removed.status < 300, JSON.stringify(removed.json));
+  const entry = await waitUntil(() => entries(mine.frames).find((item) => item.agent_id === own.id), 5000, 'rewritten entry pushed');
+  assert.equal(entry.last_message?.preview, '已由管理員移除');
+  await sleep(300);
+  assert.ok(!JSON.stringify(entries(mine.frames)).includes(tag));
+  for (const socket of others) assert.ok(!entries(socket.frames).some((item) => item.agent_id === own.id));
 });

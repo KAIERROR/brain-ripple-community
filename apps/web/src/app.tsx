@@ -3,7 +3,7 @@ import type { SessionUser } from '@brain-ripple/contracts/auth';
 
 import { AuthShell } from './auth-shell.tsx';
 import type { AuthSession } from './auth-shell.tsx';
-import type { Agent, AgentsApi } from './agents-api.ts';
+import type { AgentsApi } from './agents-api.ts';
 import { httpAgentsApi } from './agents-api.ts';
 import {
   AgentPage, AgentWork, BridgeSettings, EmergencyStop, NewAgent, StaffChat,
@@ -14,6 +14,7 @@ import { httpChatApi } from './chat-api.ts';
 import { BrowseChannels, NewChannel, NewDm } from './chat-views.tsx';
 import { Conversation } from './conversation.tsx';
 import { useInbox } from './cards/use-inbox.ts';
+import { usePromotions } from './cards/use-promotions.ts';
 import { DecisionPage, DecisionsPage } from './decisions-views.tsx';
 import { Home, MyAgentsStatus, NeedsMe, needsMeCount } from './home.tsx';
 import { StaffTodayCard } from './staff-today.tsx';
@@ -37,9 +38,10 @@ import { KnowledgeDoc, KnowledgePage } from './kb-views.tsx';
 import type { Category, Section } from './nav/nav-model.ts';
 import { countClick, firstRoute, sectionsOf } from './nav/nav-model.ts';
 import { httpSidebarApi, usePins } from './nav/sidebar-api.ts';
+import { httpAgentConversationsApi, useAgentConversations } from './nav/agent-conversations-api.ts';
+import type { AgentConversationsApi } from './nav/agent-conversations-api.ts';
 import { httpAgentFoldersApi, useAgentFolders } from './nav/agent-folders-api.ts';
 import type { AgentFoldersApi } from './nav/agent-folders-api.ts';
-import type { AgentConversation } from './agent-list.tsx';
 import type { SidebarApi } from './nav/sidebar-api.ts';
 import { MoreList, NavClicks, Rail } from './nav/rail.tsx';
 import { tierLabel } from './members-api.ts';
@@ -58,7 +60,7 @@ import { httpOrgUnitsApi } from './org-units-api.ts';
 import { OrgUnitList, OrgUnitPage, UnitChannelLinks, useOrgUnits } from './org-units.tsx';
 import { OrgUnitCreate } from './org-unit-create.tsx';
 
-export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversations, dispatchApi, orgUnitsApi }: {
+export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi }: {
   chatApi?: (user: SessionUser) => ChatApi;
   agentsApi?: (user: SessionUser) => AgentsApi;
   s5aApi?: (user: SessionUser) => S5aApi;
@@ -69,7 +71,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
   removalApi?: MessageRemovalApi | null;
   sidebarApi?: (user: SessionUser) => SidebarApi;
   agentFoldersApi?: (user: SessionUser) => AgentFoldersApi;
-  agentConversations?: (agents: readonly Agent[]) => ReadonlyMap<string, AgentConversation>;
+  agentConversationsApi?: (user: SessionUser) => AgentConversationsApi;
   dispatchApi?: (user: SessionUser) => DispatchApi;
   orgUnitsApi?: (user: SessionUser) => OrgUnitsApi;
 }) {
@@ -91,7 +93,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
           noticeApi={noticeApi}
           sidebarApi={sidebarApi ? sidebarApi(user) : httpSidebarApi}
           agentFoldersApi={agentFoldersApi ? agentFoldersApi(user) : httpAgentFoldersApi}
-          agentConversations={agentConversations}
+          agentConversationsApi={agentConversationsApi ? agentConversationsApi(user) : httpAgentConversationsApi}
           dispatchApi={dispatchApi?.(user)}
           orgUnitsApi={orgUnitsApi ? orgUnitsApi(user) : httpOrgUnitsApi}
           onUnauthorized={session.onUnauthorized}
@@ -120,7 +122,7 @@ function useHashRoute() {
   return [route, navigate] as const;
 }
 
-function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversations, dispatchApi, orgUnitsApi, onUnauthorized, onSignedOut, signOut }: {
+function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, onUnauthorized, onSignedOut, signOut }: {
   user: SessionUser;
   api: ChatApi;
   agentsApi: AgentsApi;
@@ -131,7 +133,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   removalApi: MessageRemovalApi | null;
   sidebarApi: SidebarApi;
   agentFoldersApi: AgentFoldersApi;
-  agentConversations: ((agents: readonly Agent[]) => ReadonlyMap<string, AgentConversation>) | undefined;
+  agentConversationsApi: AgentConversationsApi;
   dispatchApi: DispatchApi | undefined;
   orgUnitsApi: OrgUnitsApi;
   onUnauthorized: AuthSession['onUnauthorized'];
@@ -150,6 +152,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   const [s5a] = useState(() => s5aApi);
   const [dispatch] = useState(() => dispatchApi);
   const inbox = useInbox(s5a, user.id, chat);
+  const requests = usePromotions(api_.promotions, user.id, chat);
   const [s5aContext] = useState(() => ({ api: s5a, me: user.id }));
   const [signingOut, setSigningOut] = useState(false);
   // The channel (and topic) I was last in: the default background for a 幕僚 request.
@@ -188,6 +191,9 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   const { pins, change: changePins, problem: pinProblem } = usePins(pinsApi);
   const [foldersApi] = useState(() => agentFoldersApi);
   const agentFolders = useAgentFolders(foldersApi);
+  const [conversationsApi] = useState(() => agentConversationsApi);
+  const agentConversations = useAgentConversations(conversationsApi, chat, agents.loaded ? agents.agents.map(agent => agent.id) : undefined,
+    route.view === 'agent-dm' ? route.id : route.view === 'staff' ? 'staff' : undefined);
   const [moreOpen, setMoreOpen] = useState(false);
   const [columnOpen, setColumnOpen] = useState(false);
   const openSection = (next: Section) => {
@@ -198,7 +204,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   };
   const openCategory = (key: Category) => { countClick(key); openSection(key); };
   // Counts on the rail: each thing counts in one category only (design「圖示上的數字」).
-  const waitingOnMe = needsMeCount(agents, inbox);
+  const waitingOnMe = needsMeCount(agents, inbox, requests);
   const chatCount = [...chat.unread.values()].reduce((sum, entry) => sum + (entry.scope === 'dm' ? entry.unread_count : entry.mention_count), 0);
   const running = agents.openTasks.filter(task => task.status === 'running').length;
   const quotaOut = agents.openTasks.some(task => task.status === 'waiting_quota');
@@ -220,7 +226,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   } else if (route.view === 'dm') {
     const dm = chat.dms.find(item => item.id === route.id);
     main = <Conversation api={api_} chat={chat} kind="dm" id={route.id} focus={route.focus} title={dmTitle(dm, user.id, chat.memberMap)}
-      tierName={tier => tierLabel(tierSettings, tier)}
+      tierName={tier => tierLabel(tierSettings, tier)} requests={requests}
       onTopic={() => { /* Direct messages have no topics. */ }} />;
   } else if (route.view === 'search') {
     main = <SearchView api={api_} chat={chat} query={route.query} onNavigate={navigate} />;
@@ -288,7 +294,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   } else {
     main = <>
       <NeedsMe agents={agents} inbox={inbox} api={s5a} me={user.id} dispatch={dispatch}
-        meName={user.name} members={chat.memberMap} />
+        meName={user.name} members={chat.memberMap} requests={requests} />
       <StaffTodayCard agents={agents} me={user.id} onNavigate={navigate} />
       <AgentWork agents={agents} subscribe={chat.subscribe} />
       <MyAgentsStatus agents={agents} me={user.id} onNavigate={navigate} />
@@ -323,7 +329,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
                 canInvite={(permissions?.invite.length ?? 0) > 0}
                 canBrowsePublic={agents.tier !== 'guest'}
                 units={units} canCreateDepartment={isCore} canCreateProject={canCreateProject}
-                agentFolders={agentFolders} agentConversations={agentConversations?.(agents.agents)}
+                agentFolders={agentFolders} agentConversations={agentConversations}
                 myAgents={agents.agents.filter(agent => agent.kind === 'personal')}
                 companyAgents={agents.agents.filter(agent => agent.kind === 'team')} pastAgents={pastAgents} />}
             <button type="button" className="link column-close" onClick={() => { setColumnOpen(false); setMoreOpen(false); }}>收起</button>

@@ -48,7 +48,7 @@ import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { externalServices } from './external-services.ts';
 import { agentInstructions } from './skills.ts';
-import { routeStaffRequest } from './staff.ts';
+import { completeStaffPlan, staffConversationRequest, staffPlanFeature, staffPlanJob } from './staff-plan.ts';
 import { takeOver } from './takeover.ts';
 import { maskApprovals, maskStaffMessages, maskTasks, readTimeline } from './task-timeline.ts';
 import {
@@ -75,6 +75,7 @@ const param = (value: string | undefined) => {
 interface BridgeRow {
   id: string; owner_id: string; device_name: string; accounts: unknown; last_seen_at: Date | null; created_at: Date;
   revoked_at: Date | null;
+  features: string[];
   desktop_key: string | null; desktop_key_mismatch: boolean; computer_use_enabled: boolean;
   device_capabilities: unknown;
 }
@@ -162,7 +163,7 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
     const { result, cloudStarts } = await o.run(session, async (tx) => {
       const requestId = 'req_' + randomUUID();
       const said = await o.staffSay(tx, session, 'user', input.body, { request_id: requestId });
-      const routed = await routeStaffRequest(o, tx, session, {
+      const routed = await staffConversationRequest(o, tx, session, {
         body: input.body, actionLevel: input.action_level, dataLevel: input.data_level, context: input.context, requestId,
       });
       const tasks = await maskTasks(tx, session, o.access, routed.tasks.map(toTask));
@@ -503,7 +504,8 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
       await o.lockDependents(tx, session, held.map((task) => task.id));
       const grants = await endGrants(tx, 'bridge_revoked');
       for (const task of held) {
-        await o.setStatus(tx, session, task, task.status === 'running' ? resume : task.status, { claimed_by_bridge: null });
+        const to = task.status !== 'running' || task.origin === 'staff_plan' ? task.status : resume;
+        await o.setStatus(tx, session, task, to, { claimed_by_bridge: null });
       }
       await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'bridge.revoked', objectId: bridgeId });
       await grantsEnded(tx, session, audit, grants);
@@ -603,6 +605,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
       const mismatch = input.desktop_key_mismatch ?? false;
       const enabled = input.computer_use_enabled ?? false;
       await sql`update bridges set last_seen_at = now(), accounts = ${JSON.stringify(accountSummary.array().parse(input.accounts))},
+          features = ${[...new Set(input.features ?? [])]}::text[],
           computer_use_enabled = ${enabled}, desktop_key_mismatch = ${mismatch},
           device_capabilities = ${input.device_capabilities ?? null}::text[]
         where tenant_id = ${session.tenantId} and id = ${bridgeId}`.execute(tx);
@@ -738,6 +741,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
         const expired = (await sql<TaskRow>`select t.*, h.body as handoff from agent_tasks t
           join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
           where t.tenant_id = ${session.tenantId} and t.origin_user_id = ${session.userId} and t.runtime = 'bridge'
+            -- (AI-6): a 幕僚 plan task is never queued again; sweepStaffPlans falls it back to the rules.
+            and t.origin <> 'staff_plan'
             and t.status = 'running' and t.lease_until < now() and not exists (select from bridges b
               where b.tenant_id = t.tenant_id and b.id = t.claimed_by_bridge and b.revoked_at is null
                 and b.last_seen_at > now() - make_interval(secs => ${bridgeOnlineMs / 1000}))
@@ -751,10 +756,14 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
         if (request.signal.aborted) return null;
         await sql`update bridges set last_seen_at = now() where tenant_id = ${session.tenantId} and id = ${bridgeId}`.execute(tx);
         if (accounts.length === 0) return null;
+        const planReady = active.features.includes(staffPlanFeature);
         const picked = (await sql<{ id: string }>`select id from agent_tasks where tenant_id = ${session.tenantId}
           and origin_user_id = ${session.userId} and runtime = 'bridge'
           and (status in ('queued', 'waiting_bridge') or (status = 'waiting_quota' and retry_at <= now()))
           and (restart_hold is distinct from ${bridgeId} or restart_hold_at < now() - interval '30 seconds')
+          and (origin <> 'staff_plan' or (${planReady} and exists (select from staff_plans p
+            where p.tenant_id = agent_tasks.tenant_id and p.plan_task_id = agent_tasks.id and p.status = 'planning'
+              and p.expires_at > now())))
           order by created_at, id limit 1 for update skip locked`.execute(tx)).rows.at(0);
         if (!picked) return null;
         const row = await readTaskRow(tx, session, picked.id);
@@ -774,8 +783,21 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
           await o.staffSay(tx, session, 'staff', '一項交辦的工作沒有執行：你的使用權限已變更。', { task_id: row.id, ...o.dmOf(row) });
           return 'retry';
         }
-        const { found, context: allowedContext } = access;
         const kinds = new Set(accounts.map((account) => account.account));
+        if (row.origin === 'staff_plan') {
+          let job;
+          try {
+            job = await staffPlanJob(o, tx, session, row, [...kinds]);
+          } catch (error) {
+            if (error instanceof AuthzUnavailable) return null;
+            throw error;
+          }
+          if (!job) return null;
+          request.signal.throwIfAborted();
+          await o.setStatus(tx, session, row, 'running', { claimed_by_bridge: bridgeId, lease: true });
+          return bridgeTask.parse(job);
+        }
+        const { found, context: allowedContext } = access;
         const threadAgentId = row.thread_level ? row.agent_id : undefined;
         const compiled = await o.compilePrompt(tx, session, row,
           await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId), threadAgentId);
@@ -899,6 +921,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
         }
         const row = await claimed(tx, bridge, taskId);
         if (isFinal(row.status)) throw new ApiError('CONFLICT');
+        if (row.origin === 'staff_plan' && events.some((event) => event.type !== 'usage')) throw new ApiError('BAD_REQUEST');
         if (!checked || row.data_level !== before?.data_level || row.kb_level !== before.kb_level
           || row.drive_touched !== before.drive_touched || row.thread_level !== before.thread_level) {
           throw new ApiError('UNAVAILABLE');
@@ -1109,6 +1132,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
     const taskId = param(c.req.param('id'));
     const token = requestToken(c);
     const { value: input, counts } = o.maskEngineOutput(await parse(c.req.raw, completeRequest), { bridgeToken: token });
+    let cloudStarts: string[] = [];
     const completed = await o.streams.serial(taskId, async () => {
       const rest = o.streams.finish(o.streams.tail(taskId), (text) => o.maskEngineOutput(text, { bridgeToken: token }));
       for (const [rule, count] of Object.entries(rest.counts) as [keyof typeof counts, number][]) counts[rule] = (counts[rule] ?? 0) + count;
@@ -1133,6 +1157,11 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
         if (!await o.taskAccess(tx, session, row)) {
           await o.failForPermission(tx, session, row);
           return false;
+        }
+        if (row.origin === 'staff_plan') {
+          cloudStarts = await completeStaffPlan(o, tx, session, row, input);
+          await o.secretMasked(tx, session, taskId, 'bridge_complete', counts);
+          return;
         }
         if (row.status === 'awaiting_approval' && input.status === 'succeeded') throw new ApiError('CONFLICT');
         await flush();
@@ -1170,6 +1199,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
       return done;
     });
     if (completed === false) throw new ApiError('FORBIDDEN');
+    for (const id of cloudStarts) o.cloud.start(session, id);
     return c.body(null, 204);
   });
 

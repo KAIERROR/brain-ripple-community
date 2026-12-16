@@ -7,6 +7,7 @@ import { AgentText } from './agent-text.tsx';
 import type { Agent } from './agents-api.ts';
 import { mentionOf } from './composer/rich-input.tsx';
 import { composerCandidates } from './conversation.tsx';
+import { ChannelThreadNotice, channelThreadText, personalAiLabel } from './personal-ai-notice.tsx';
 
 const time = '2026-12-11T01:00:00.000Z';
 const agent = (id: string, name: string, kind: Agent['kind'], owner = 'usr_alice', extra: Partial<Agent> = {}): Agent => ({
@@ -50,4 +51,33 @@ test("someone else's 幕僚 is never listed, and the Agent list keeps 幕僚 out
   expect(matchOwnStaff([bobStaff], 'usr_alice', '')).toEqual([]);
   // DMs, messages to the 幕僚 and Agent DMs use matchAgents: no 幕僚 there (agent-mentions.ts rule kept).
   expect(matchAgents([myStaff, pm], '')).toEqual([pm]);
+});
+
+test('the composer says my own 幕僚 may hand the topic to my AI account; someone else\'s says nothing', () => {
+  const notice = (text: string, own: Agent = myStaff) =>
+    renderToStaticMarkup(<ChannelThreadNotice text={text} agents={[pm]} ownStaff={{ agent: own, me: 'usr_alice' }} />);
+  const when = '交給在 Brain Bridge 上執行的 Agent 時，';
+  const sentence = '<strong>' + personalAiLabel + '</strong>：' + channelThreadText;
+  const viaStaff = notice(agentToken(myStaff) + ' 幫我整理');
+  expect(viaStaff).toContain(when + sentence);
+  expect(viaStaff).toContain('role="note"');
+  // With a company Agent on the Brain Bridge in the same text it is certain: that sentence, once.
+  const both = notice(agentToken(myStaff) + ' ' + agentToken(pm));
+  expect(both).toContain(sentence);
+  expect(both).not.toContain(when);
+  expect(both.split(personalAiLabel)).toHaveLength(2);
+  expect(notice(agentToken(bobStaff) + ' 幫我整理')).toBe('');
+  expect(notice(agentToken(bobStaff) + ' 幫我整理', bobStaff)).toBe('');
+  expect(notice('@[同事](usr_carol) 你看一下')).toBe('');
+});
+
+test('with no company Agent on the Brain Bridge in the list, my own 幕僚 has none to hand it to: no sentence', () => {
+  const notice = (agents: Agent[]) => renderToStaticMarkup(
+    <ChannelThreadNotice text={agentToken(myStaff) + ' 幫我整理'} agents={agents} ownStaff={{ agent: myStaff, me: 'usr_alice' }} />);
+  const cloud = agent('agt_cloud', '雲端助理', 'team', 'usr_alice', { runtime: 'cloud' });
+  expect(notice([])).toBe('');
+  expect(notice([cloud])).toBe('');
+  // My own Agent takes no work from the 幕僚.
+  expect(notice([cloud, agent('agt_mine', '我的助理', 'personal')])).toBe('');
+  expect(notice([cloud, pm])).toContain(personalAiLabel);
 });

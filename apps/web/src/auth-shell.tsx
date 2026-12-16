@@ -46,10 +46,27 @@ export function signedOut(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
   return { user: undefined, error: '' };
 }
 
+export function signInHere(provider?: SignInProvider) {
+  const { pathname, search, hash } = window.location;
+  // A refused sign-in came back with ?error=…: the next one must not carry that along.
+  const query = new URLSearchParams(search);
+  query.delete('error');
+  query.delete('error_description');
+  return signIn(pathname + (query.size ? '?' + query.toString() : '') + hash, provider);
+}
+
+export function forgetPage() {
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+}
+
 /** A sign-out that failed (exported for its test): 401 means the session is already gone (api.ts has called
- *  onUnauthorized); anything else clears drafts and stays signed in, warning that the session may still be valid. */
+ *  onUnauthorized), but the person did ask to leave, so the page goes from the address as after any sign-out; anything
+ *  else clears drafts and stays signed in, warning that the session may still be valid. */
 export function signOutFailed(problem: unknown, drafts: Pick<Drafts, 'clear'>): 'expired' | 'still-signed-in' {
-  if (problem instanceof ApiFailure && problem.status === 401) return 'expired';
+  if (problem instanceof ApiFailure && problem.status === 401) {
+    forgetPage();
+    return 'expired';
+  }
   drafts.clear();
   return 'still-signed-in';
 }
@@ -154,10 +171,14 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
     setError(next.error);
     setSignOutWarning(false);
   }, []);
+  // No forgetPage() here: an expired session keeps the address, so signing in again comes back to the same page.
   const onUnauthorized = useCallback(() => { apply(expire(drafts)); }, [apply, drafts]);
   // Registered only while someone is signed in, so the sign-in and invitation pages never react to a 401.
   useEffect(() => user ? handleUnauthorized(onUnauthorized) : undefined, [user, onUnauthorized]);
-  const ended = useCallback(() => { apply(signedOut(drafts)); }, [apply, drafts]);
+  const ended = useCallback(() => {
+    apply(signedOut(drafts));
+    forgetPage();
+  }, [apply, drafts]);
   const leave = useCallback(() => signOut().then(ended, (problem: unknown) => {
     if (signOutFailed(problem, drafts) === 'expired') onUnauthorized();
     else setSignOutWarning(true);
@@ -179,9 +200,13 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
       setBusy(true);
       setError('');
       setNotice('');
+      const gone = () => {
+        setSignedIn(false);
+        forgetPage();
+      };
       // 401: that session had already ended, which is what was asked.
-      signOut().then(() => { setSignedIn(false); }, (problem: unknown) => {
-        if (problem instanceof ApiFailure && problem.status === 401) setSignedIn(false);
+      signOut().then(gone, (problem: unknown) => {
+        if (problem instanceof ApiFailure && problem.status === 401) gone();
         else setError('登出沒有完成，請再試一次。');
       }).finally(() => { setBusy(false); });
     };
@@ -190,7 +215,7 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
         setBusy(true);
         setError('');
         setNotice('');
-        signIn('/', provider).then((way) => {
+        signInHere(provider).then((way) => {
           if (way === 'browser') { setNotice(desktopSignInText); setBusy(false); }
         }, (problem: unknown) => { setError(signInProblem(problem)); setBusy(false); });
     }} />;

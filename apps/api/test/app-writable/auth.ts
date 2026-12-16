@@ -114,6 +114,8 @@ export default [
       br_kb_can_add: 'only mentions the word user (member_kind = \'user\' for unit members) and id of ' +
         'kb_spaces and kb_sources (sp.id, src.id); never reads "user"',
       br_kb_can_read: 'only mentions id of kb_docs and kb_spaces (d.id, s.id); never reads "user"',
+      br_remove_task_output: 'only mentions the word user (staff_messages.role = \'user\') and id of other ' +
+        'tables; never reads "user"',
       br_kb_can_see_space: 'only mentions the word user (member_kind = \'user\') and s.id of kb_spaces; ' +
         'never reads "user"',
       br_kb_share_on_mention: 'only mentions id of kb_docs and kb_spaces and the share subject \'user\'; never ' +
@@ -146,6 +148,8 @@ export default [
       br_make_computer_use_grant: 'only reads the app\'s name from the card (computer_use->\'app\'->>\'name\'); ' +
         'never reads "user"',
       br_kb_resolve_share: 'only mentions name of channels and groups (c.name, g.name); matches users by email, not name',
+      br_remove_task_output: 'only mentions the word user (staff_messages.role = \'user\') and attachments.name; ' +
+        'never reads "user"',
       br_set_task_status_message: 'through plain helper br_task_status_text: writes coalesce(u.name, \'\') of the asker ' +
         'into the status message body (an agent_summary the app cannot edit itself), and after a takeover ' +
         'coalesce(b.name, \'\') of the colleague who took it over; see the open point in why',

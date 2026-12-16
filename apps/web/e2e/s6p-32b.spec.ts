@@ -76,7 +76,7 @@ test('登入了但還沒加入工作區：登入頁說明要先在瀏覽器接�
   let signedOut = 0;
   await page.route('**/api/auth/get-session', route => route.fulfill({ json: session }));
   await page.route('**/api/auth/sign-out', async route => { signedOut += 1; session = null; await route.fulfill({ json: { success: true } }); });
-  await page.goto('/');
+  await page.goto('/#/search/q%3DFAKE');
   await expect(page.getByText(withoutWorkspaceText)).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('s6p-32b-without-workspace.png') });
   await page.getByRole('button', { name: '登出' }).click();
@@ -84,4 +84,5 @@ test('登入了但還沒加入工作區：登入頁說明要先在瀏覽器接�
   await expect(page.getByRole('button', { name: '登出' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '用 Google 帳號登入' })).toBeEnabled();
   expect(signedOut).toBe(1);
+  await expect(page).not.toHaveURL(/#/);
 });

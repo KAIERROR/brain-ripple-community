@@ -52,10 +52,14 @@ export const bridgeRecord = z.object({
 export const bridgePairResult = z.object({ bridge: bridgeRecord, token: z.string().min(32) });
 export const bridgeList = z.object({ items: bridgeRecord.array() });
 
-// ---- Heartbeat (Bridge, every ≤ bridgeHeartbeatMs) -------------------------
+export const bridgeFeature = z.enum(['staff_plan_v1']);
+export type BridgeFeature = z.infer<typeof bridgeFeature>;
+
 export const heartbeatRequest = z.strictObject({
   accounts: accountSummary.array().max(10),
   running_task_ids: TaskId.array().max(20),
+  // Absent (older Bridges): none.
+  features: bridgeFeature.array().max(8).optional(),
   device_capabilities: deviceCapabilities.optional(),
   computer_use_enabled: z.boolean().optional(),
   desktop_key_mismatch: z.boolean().optional(),
@@ -129,6 +133,10 @@ export const bridgeTask = z.object({
    *  (「＋ 新對話」), or the agent id when the DM never started a new one. Sent with local: true. */
   conversation_id: z.string().regex(/^[a-z]+_[A-Za-z0-9_-]{1,80}$/).optional(),
   attachment_retention_days: z.number().int().min(1).max(3650).nullable().optional(),
+  /** A 幕僚 plan task: run it with no tools, no MCP, no settings, no memory, one turn (AI-3; apps/bridge
+   *  staff-plan.ts), and answer only with usage and complete. The server sends it only to a Bridge that announced
+   *  staff_plan_v1, with context [] and no github, drive, history, attachments, local or approved_actions. */
+  staff_plan: z.literal(true).optional(),
   /** Set only when the asker owns the agent, it is not a 幕僚, and the work came from memoryOrigins (MM-1, MM-3, MM-9).
    *  pinned: the owner's active pinned notes at or below this task's level, filtered to this channel or work item
    *  (MM-2). The Bridge puts memoryPinnedNotice before them. */
