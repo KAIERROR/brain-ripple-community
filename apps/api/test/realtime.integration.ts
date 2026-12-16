@@ -168,7 +168,7 @@ void test('channel messages reach readable members within a second and nobody el
   await Promise.all([a, b, c].map((client) => client.closed));
 });
 
-void test('WO-55b automatic speech notifies current channel members only', async () => {
+void test('automatic speech notifies current channel members only', async () => {
   const channel = channelRecord.parse(await rest('a', '/channels', {
     name: 'rt-auto-speak-' + run, visibility: 'public', member_ids: [users.b],
   }));

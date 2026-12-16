@@ -299,10 +299,10 @@ let postedForA2a: string | undefined;
  */
 async function a2aMessage() {
   if (postedForA2a) return postedForA2a;
-  const channel = 'ch_wo55b_' + randomUUID().slice(0, 8);
-  const message = 'msg_wo55b_' + randomUUID().slice(0, 8);
+  const channel = 'ch_speech_' + randomUUID().slice(0, 8);
+  const message = 'msg_speech_' + randomUUID().slice(0, 8);
   await sql`insert into channels (id, tenant_id, name, visibility, created_by)
-    values (${channel}, ${tenantId}, 'WO-55b S-13', 'private', ${alice})`.execute(admin);
+    values (${channel}, ${tenantId}, '付款測試頻道', 'private', ${alice})`.execute(admin);
   await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind)
     values (${message}, ${tenantId}, ${channel}, 1, '空', '另一個 Agent 的請求（假資料）', ${alice}, 'user')`.execute(admin);
   postedForA2a = message;

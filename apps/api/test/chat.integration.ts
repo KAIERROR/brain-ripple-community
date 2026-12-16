@@ -109,15 +109,15 @@ void test('members list returns tenant members without email', async () => {
   assert.ok(!JSON.stringify(json).includes('@example.test'));
 });
 
-void test('WO-55b automatic speech: only the signed-in channel owner may change it', async () => {
+void test('automatic speech: only the signed-in channel owner may change it', async () => {
   const channel = await createChannel('a', 'private', [people.b.id]);
   const path = '/channels/' + channel.id + '/agent-auto-speak';
-  const paired = await call('a', '/bridges', { device_name: 'WO-55b 測試裝置' });
+  const paired = await call('a', '/bridges', { device_name: '測試裝置' });
   assert.equal(paired.status, 201);
   const { token } = bridgePairResult.parse(paired.json);
-  const sessionApp = createApp(db, (request) => Promise.resolve(request.headers.get('cookie') === 'wo55b-owner=fixture'
+  const sessionApp = createApp(db, (request) => Promise.resolve(request.headers.get('cookie') === 'channel-owner=fixture'
     ? { tenantId, userId: people.a.id } : null), audit, { authzSync });
-  for (const cookie of [undefined, 'wo55b-owner=fixture']) {
+  for (const cookie of [undefined, 'channel-owner=fixture']) {
     const response = await sessionApp.request('/api' + path, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token, ...(cookie && { cookie }) },
@@ -155,7 +155,7 @@ void test('WO-55b automatic speech: only the signed-in channel owner may change 
   }
 });
 
-void test('WO-55b automatic speech: a guest joining turns it off and blocks turning it on again', async () => {
+void test('automatic speech: a guest joining turns it off and blocks turning it on again', async () => {
   const guestId = 'usr_chat_guest_' + run;
   await withSystemTenant(db, tenantId, async (tx) => {
     await tx.insertInto('user').values({

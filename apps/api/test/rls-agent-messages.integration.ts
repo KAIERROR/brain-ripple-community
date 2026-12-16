@@ -142,7 +142,7 @@ async function fixture() {
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
-void test('WO-55b only a live source message from the signed-in author establishes a human-started chain', async () => {
+void test('only a live source message from the signed-in author establishes a human-started chain', async () => {
   const f = await fixture();
   const source = await f.personMessage(f.ch.low, 'a');
   const otherSource = await f.personMessage(f.ch.low, 'b');
@@ -160,7 +160,7 @@ void test('WO-55b only a live source message from the signed-in author establish
   });
 });
 
-void test('WO-55b a fixed sentence with a code, an amount, a long run or another line goes on a card, not in the channel', async () => {
+void test('a fixed sentence with a code, an amount, a long run or another line goes on a card, not in the channel', async () => {
   const f = await fixture();
   const source = await f.personMessage(f.ch.low, 'a');
   const held: string[] = [];
@@ -181,7 +181,7 @@ void test('WO-55b a fixed sentence with a code, an amount, a long run or another
   assert.equal((await say('已完成。')).outcome, 'allow');
 });
 
-void test('WO-55b speech reads the task, channel, membership, work item and levels from the server, not the event',
+void test('speech reads the task, channel, membership, work item and levels from the server, not the event',
   async () => {
     const f = await fixture();
     type Task = Parameters<typeof checkTaskA2aSpeech>[2];
@@ -206,7 +206,7 @@ void test('WO-55b speech reads the task, channel, membership, work item and leve
     assert.deepEqual(await speak('a', f.ch.low, source, { thread_level: 'internal' }), denied);
     // A work item the asker cannot read (here: none with that id) is refused, not skipped.
     assert.deepEqual(await speak('a', f.ch.low, source, {},
-      { message_ids: [], source_ids: [], work_item_id: 'wi_wo55b_missing_' + randomUUID().slice(0, 8) }), denied);
+      { message_ids: [], source_ids: [], work_item_id: 'wi_speech_missing_' + randomUUID().slice(0, 8) }), denied);
 
     // pub is public: C reads it but is not a member, so C's Agent cannot speak there; A, its owner, can. Its label
     // comes down to internal first, the ceiling of a public channel, so that only membership decides.
@@ -231,12 +231,12 @@ function speaker(f: Fixture) {
       ...extra,
     }, '進行中。'));
 }
-void test('WO-55b speech: the channel level, the task label, the work item level, a pause and a guest each decide',
+void test('speech: the channel level, the task label, the work item level, a pause and a guest each decide',
   async () => {
     const f = await fixture();
     const speak = speaker(f);
     // solo: private, internal, A (core) only, so its floor is internal and only the levels below decide.
-    const solo = 'chn_wo55b_solo_' + randomUUID().slice(0, 8);
+    const solo = 'chn_speech_solo_' + randomUUID().slice(0, 8);
     await sql`insert into channels (id, tenant_id, name, visibility, created_by, data_level)
       values (${solo}, ${f.tenantId}, ${solo}, 'private', ${f.ids.a}, 'internal')`.execute(admin);
     await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
@@ -249,7 +249,7 @@ void test('WO-55b speech: the channel level, the task label, the work item level
     assert.deepEqual(await speak(solo, source, { data_level: 'confidential' }), { outcome: 'denied', reason: 'permission' });
 
     const workItem = async (level: Level) => {
-      const id = 'wi_wo55b_' + randomUUID().slice(0, 12);
+      const id = 'wi_speech_' + randomUUID().slice(0, 12);
       await sql`insert into work_items (id, tenant_id, title, description, owner_id, status, created_by, data_level)
         values (${id}, ${f.tenantId}, '假工作', '', ${f.ids.a}, 'open', ${f.ids.a}, ${level})`.execute(admin);
       return id;
@@ -276,7 +276,7 @@ void test('WO-55b speech: the channel level, the task label, the work item level
     assert.deepEqual(await speak(f.ch.low, low), { outcome: 'denied', reason: 'guest_present' });
   });
 
-void test('WO-55b a deleted, Agent-kind, other-topic or other-channel source message is not a human-started chain',
+void test('a deleted, Agent-kind, other-topic or other-channel source message is not a human-started chain',
   async () => {
     const f = await fixture();
     const speak = speaker(f);
@@ -293,7 +293,7 @@ void test('WO-55b a deleted, Agent-kind, other-topic or other-channel source mes
     assert.deepEqual(await speak(f.ch.low, source), off, 'a deleted message');
   });
 
-void test('WO-55b speech waits for a guest joining the channel, then sees the guest', async () => {
+void test('speech waits for a guest joining the channel, then sees the guest', async () => {
   const f = await fixture();
   const source = await f.personMessage(f.ch.low, 'a');
   let release!: () => void;
@@ -545,7 +545,7 @@ void test('the switch on a channel is not the API role\'s to write; accept_agent
     assert.equal(await changed('b'), 1);
   });
 
-void test('WO-55b a guest joining while the owner turns the switch on: the owner waits, then sees the guest', async () => {
+void test('a guest joining while the owner turns the switch on: the owner waits, then sees the guest', async () => {
   const f = await fixture();
   const switchOf = async () => (await sql<{ on: boolean }>`select agent_auto_speak as on from channels
     where tenant_id = ${f.tenantId} and id = ${f.ch.low}`.execute(admin)).rows[0]?.on;
@@ -800,7 +800,7 @@ async function counters(f: Fixture) {
     order by subject_kind, subject_id, window_kind`.execute(admin)).rows;
 }
 
-void test('WO-55b personal mentions share the per-Agent hourly cap even with concurrent sends', async () => {
+void test('personal mentions share the per-Agent hourly cap even with concurrent sends', async () => {
   const f = await fixture();
   const task = await f.task('a', f.agents.a);
   const otherTask = await f.task('a', f.agents.a);
@@ -816,7 +816,7 @@ void test('WO-55b personal mentions share the per-Agent hourly cap even with con
     [['agent_mention', 'day', 3], ['agent_mention', 'hour', 3]]);
 });
 
-void test('WO-55b personal mentions stop after ten on the Taipei day without charging a refused send', async () => {
+void test('personal mentions stop after ten on the Taipei day without charging a refused send', async () => {
   const f = await fixture();
   const task = await f.task('a', f.agents.a);
   await sql`update agent_tasks set status = 'running', finished_at = null where id = ${task}`.execute(admin);

@@ -35,7 +35,7 @@ test('agent_message event: exactly the listed fields, at most 5 asked Agents', a
   ] }).success).toBe(true);
 });
 
-test('WO-55b channel setting accepts a boolean only', async () => {
+test('channel setting accepts a boolean only', async () => {
   const { channelAgentAutoSpeakUpdate } = await import('./chat.ts');
   expect(channelAgentAutoSpeakUpdate.parse({ enabled: true })).toEqual({ enabled: true });
   expect(channelAgentAutoSpeakUpdate.parse({ enabled: false })).toEqual({ enabled: false });

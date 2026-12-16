@@ -22,9 +22,9 @@ void test('AG-5 allows recognized status and questions and holds unknown wording
   assert.equal(a2aSpeechReviewReason(''), 'unclassified');
 });
 
-void test('WO-55b a fixed sentence holds nothing the Agent can choose', () => {
-  for (const body of ['code-482913 已完成', 'ab-30000usd 已完成', 'pw-1hunter2 已完成', `a-1${'b'.repeat(367)} 已完成`, 'WO-55b 已完成。',
-    'WO-55b\n已完成', '已完成\n請看 code-482913', '目前進度：\n \n\t已完成', `目前進度：${' '.repeat(9)}已完成`]) {
+void test('a fixed sentence holds nothing the Agent can choose', () => {
+  for (const body of ['code-482913 已完成', 'ab-30000usd 已完成', 'pw-1hunter2 已完成', `a-1${'b'.repeat(367)} 已完成`, 'AB-12c 已完成。',
+    'AB-12c\n已完成', '已完成\n請看 code-482913', '目前進度：\n \n\t已完成', `目前進度：${' '.repeat(9)}已完成`]) {
     assert.notEqual(a2aSpeechReviewReason(body), null, JSON.stringify(body.slice(0, 40)));
   }
 });

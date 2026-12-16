@@ -552,8 +552,8 @@ void test('a held Agent speech draft is a private card for the speaking Agent\'s
   const decisions = new DecisionCards(orchestrator, recordingAudit);
   const alice: DbSession = { tenantId, userId: people.alice.id };
   const bob: DbSession = { tenantId, userId: people.bob.id };
-  const draft = '轉帳 12,000 元給供應商 WO55B-FAKE';
-  const channelEntry = { kind: 'channel', channel_id: 'chn_wo55b_fake', topic: 'general', message_id: 'msg_wo55b_fake' } as const;
+  const draft = '轉帳 12,000 元給供應商 SUPPLIER-FAKE';
+  const channelEntry = { kind: 'channel', channel_id: 'chn_speech_fake', topic: 'general', message_id: 'msg_speech_fake' } as const;
   const request = (body: string, who = alice, inChannel = true) => withSession(db, who, async (tx) => {
     const row = await readTaskRow(tx, who, sent.task.id, true);
     if (!row) return { outcome: 'denied' as const };
@@ -571,7 +571,7 @@ void test('a held Agent speech draft is a private card for the speaking Agent\'s
 
   const directCard = (body: string) => sql`insert into decision_cards (id, tenant_id, task_id, agent_id, origin_user_id,
       question, options, speech_draft, due_at)
-    values (${'dcc_wo55b_' + randomUUID().slice(0, 8)}, ${tenantId}, ${sent.task.id}, ${fixtures.own.id}, ${people.alice.id},
+    values (${'dcc_speech_' + randomUUID().slice(0, 8)}, ${tenantId}, ${sent.task.id}, ${fixtures.own.id}, ${people.alice.id},
       '假問題', ${JSON.stringify([{ id: 'revise', label: '改寫' }, { id: 'discard', label: '放棄' }])}::jsonb, ${body},
       now() + interval '1 hour')`;
   const rolledBack = new Error('rolled back on purpose');
@@ -610,10 +610,10 @@ void test('a held Agent speech draft is a private card for the speaking Agent\'s
   assert.equal((await cards('bob')).some((item) => item.id === card.id), false);
 
   // The draft stays in the card: not in any message (staff history included) and not in the audit metadata.
-  const leaked = (await sql<{ n: number }>`select count(*)::int as n from messages where body like ${'%WO55B-FAKE%'}`
+  const leaked = (await sql<{ n: number }>`select count(*)::int as n from messages where body like ${'%SUPPLIER-FAKE%'}`
     .execute(admin)).rows[0]?.n;
   assert.equal(leaked, 0);
-  assert.ok(!JSON.stringify(audited.filter((entry) => entry.objectId === card.id)).includes('WO55B-FAKE'));
+  assert.ok(!JSON.stringify(audited.filter((entry) => entry.objectId === card.id)).includes('SUPPLIER-FAKE'));
 
   await assert.rejects(withSession(db, alice, (tx) =>
     sql`update decision_cards set speech_draft = ${'改過的草稿'} where id = ${card.id}`.execute(tx)), /permission denied/);
