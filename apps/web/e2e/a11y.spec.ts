@@ -32,14 +32,14 @@ test('深色介面的文字對比達 WCAG AA：登入', async ({ page }) => {
 });
 
 // One scan per test: signing in and every scan in one test did not fit its 30 s on a loaded runner.
-for (const label of ['首頁', '對話', 'Agent', '工作', '排程', '檔案', '設定', '更多']) {
+for (const label of ['首頁', '對話', 'Agent', '工作', '排程', '檔案', '資料表', '設定', '更多']) {
   test(`深色介面的文字對比達 WCAG AA：${label}`, async ({ browser }) => {
     const page = await signIn(browser, 'alice');
     if (label === '更多') {
       await rail(page).getByRole('button', { name: /^更多/ }).click();
       await expect(page.getByRole('list', { name: '全部大類' })).toBeVisible();
     } else if (label !== '首頁') {
-      await (label === '排程' || label === '檔案' ? fromMore : category)(page, label);
+      await (['排程', '檔案', '資料表'].includes(label) ? fromMore : category)(page, label);
       await expect(sidebar(page).getByRole('heading', { name: label, exact: true })).toBeVisible();
     }
     expect(await contrast(page)).toEqual([]);

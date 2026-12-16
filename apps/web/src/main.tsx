@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 
 import { App } from './app.tsx';
 import { createMockChat } from './mock-chat.ts';
+import { createMockDataTables } from './mock-data-tables.ts';
 import { createMockMembers } from './mock-members.ts';
 import { createMockOrgUnits } from './mock-org-units.ts';
 import { DesktopHome, isDesktopHome, pickSurface } from './desktop-home.tsx';
@@ -54,4 +55,5 @@ else createRoot(container).render(<App {...(mock && {
   agentFoldersApi: (user: { id: string; name: string }) => createMockAgentFolders(user.id, () => workspace(user).agents.agents()),
   agentConversationsApi: (user: { id: string; name: string }) => conversations(user).api,
   orgUnitsApi: (user: { id: string; name: string }) => orgUnits(user),
+  tablesApi: (user: { id: string; name: string }) => createMockDataTables(user.id),
 })} />);

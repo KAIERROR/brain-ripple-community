@@ -55,12 +55,15 @@ import { GraphPage } from './graph-view.tsx';
 import { httpNoticeApi, JoinNoticeGate, NoticeSettings } from './join-notice.tsx';
 import { AttachmentRetentionSettings } from './attachment-retention.tsx';
 import type { NoticeApi } from './join-notice.tsx';
+import { httpDataTablesApi } from './data-tables-api.ts';
+import type { DataTablesApi } from './data-tables-api.ts';
+import { DataTablesPage } from './data-tables-views.tsx';
 import type { OrgUnitsApi } from './org-units-api.ts';
 import { httpOrgUnitsApi } from './org-units-api.ts';
 import { OrgUnitList, OrgUnitPage, UnitChannelLinks, useOrgUnits } from './org-units.tsx';
 import { OrgUnitCreate } from './org-unit-create.tsx';
 
-export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi }: {
+export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, tablesApi }: {
   chatApi?: (user: SessionUser) => ChatApi;
   agentsApi?: (user: SessionUser) => AgentsApi;
   s5aApi?: (user: SessionUser) => S5aApi;
@@ -74,6 +77,8 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
   agentConversationsApi?: (user: SessionUser) => AgentConversationsApi;
   dispatchApi?: (user: SessionUser) => DispatchApi;
   orgUnitsApi?: (user: SessionUser) => OrgUnitsApi;
+  /** Shared tables; the HTTP client when absent. */
+  tablesApi?: (user: SessionUser) => DataTablesApi;
 }) {
   // A factory membersApi (mock preview) needs a user; the invite flow runs before one is known, and its
   // accept() call does not use it.
@@ -96,6 +101,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
           agentConversationsApi={agentConversationsApi ? agentConversationsApi(user) : httpAgentConversationsApi}
           dispatchApi={dispatchApi?.(user)}
           orgUnitsApi={orgUnitsApi ? orgUnitsApi(user) : httpOrgUnitsApi}
+          tablesApi={tablesApi ? tablesApi(user) : httpDataTablesApi}
           onUnauthorized={session.onUnauthorized}
           onSignedOut={session.onSignedOut}
           signOut={session.signOut} />
@@ -122,7 +128,7 @@ function useHashRoute() {
   return [route, navigate] as const;
 }
 
-function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, onUnauthorized, onSignedOut, signOut }: {
+function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, tablesApi, onUnauthorized, onSignedOut, signOut }: {
   user: SessionUser;
   api: ChatApi;
   agentsApi: AgentsApi;
@@ -136,6 +142,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   agentConversationsApi: AgentConversationsApi;
   dispatchApi: DispatchApi | undefined;
   orgUnitsApi: OrgUnitsApi;
+  tablesApi: DataTablesApi;
   onUnauthorized: AuthSession['onUnauthorized'];
   onSignedOut: AuthSession['onSignedOut'];
   signOut: AuthSession['signOut'];
@@ -188,6 +195,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   const lastSeen = useRef(new Map<Section, typeof route>());
   useEffect(() => { lastSeen.current.set(section, route); }, [section, route]);
   const [pinsApi] = useState(() => sidebarApi);
+  const [tables] = useState(() => tablesApi);
   const { pins, change: changePins, problem: pinProblem } = usePins(pinsApi);
   const [foldersApi] = useState(() => agentFoldersApi);
   const agentFolders = useAgentFolders(foldersApi);
@@ -265,6 +273,9 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     main = <KnowledgePage api={kbApi} onOpen={navigate} />;
   } else if (route.view === 'kb-doc') {
     main = <KnowledgeDoc key={route.id} api={kbApi} id={route.id} {...(route.anchor && { anchor: route.anchor })} onOpen={navigate} />;
+  } else if (route.view === 'tables') {
+    main = <DataTablesPage api={tables} viewer={{ userId: user.id, name: user.name, tier: agents.tier }}
+      channels={chat.channels.filter(channel => channel.my_role)} members={chat.members} />;
   } else if (route.view === 'members') {
     main = <MembersPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
       channels={chat.channels} onSettings={setTierSettings} onStale={refreshAgents} />;

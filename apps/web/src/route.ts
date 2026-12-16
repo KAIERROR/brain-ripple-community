@@ -1,7 +1,7 @@
 // Hash routes, so the Tauri shell and the browser share one URL scheme and a DM link can be opened directly.
 export type Route =
   | { view: 'home' | 'staff' | 'new-channel' | 'browse' | 'new-dm' | 'settings' | 'members' | 'invites' | 'kb' }
-  | { view: 'decisions' | 'skills' | 'schedules' }
+  | { view: 'decisions' | 'skills' | 'schedules' | 'tables' }
   | { view: 'graph' }
   | { view: 'work-items'; list?: 'claimable' | 'waiting' }
   | { view: 'decision'; id: string }
@@ -17,7 +17,7 @@ export type Route =
 
 const simple = new Set([
   'home', 'staff', 'new-channel', 'browse', 'new-dm', 'settings', 'members', 'invites', 'kb', 'decisions', 'skills', 'schedules', 'graph',
-  'org-units',
+  'org-units', 'tables',
 ]);
 
 export function parseRoute(hash: string): Route {

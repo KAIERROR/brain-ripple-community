@@ -14,6 +14,7 @@ const icons: Record<Category | 'more' | 'settings', ReactNode> = {
   work: <><rect {...stroke} x="4" y="7" width="16" height="12" rx="1.5" /><path {...stroke} d="M9 7V5h6v2M4 12h16" /></>,
   schedules: <><circle {...stroke} cx="12" cy="12" r="8" /><path {...stroke} d="M12 7.5V12l3 2" /></>,
   files: <path {...stroke} d="M4 6.5A1.5 1.5 0 0 1 5.5 5H10l2 2h6.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" />,
+  tables: <><rect {...stroke} x="4" y="5" width="16" height="14" rx="2" /><path {...stroke} d="M4 10h16M4 14.5h16M10 10v9" /></>,
   more: <><circle cx="6" cy="12" r="1.6" fill="currentColor" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /><circle cx="18" cy="12" r="1.6" fill="currentColor" /></>,
   settings: <><circle {...stroke} cx="12" cy="12" r="3" /><path {...stroke} d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6" /></>,
 };

@@ -6,7 +6,7 @@ const timestamp = z.iso.datetime({ offset: true });
 
 // ---- Pinned categories ------------------------------------------------------------------------------------------
 
-export const navCategory = z.enum(['home', 'agents', 'chat', 'work', 'schedules', 'files', 'usage']);
+export const navCategory = z.enum(['home', 'agents', 'chat', 'work', 'schedules', 'files', 'usage', 'tables']);
 export type NavCategory = z.infer<typeof navCategory>;
 export const defaultPinned: readonly NavCategory[] = ['home', 'agents', 'chat', 'work', 'schedules', 'files'];
 

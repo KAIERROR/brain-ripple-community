@@ -196,6 +196,8 @@ export function Sidebar({
     </section>;
   } else if (shown === 'files') {
     body = <section data-section="files">{item({ view: 'kb' }, '知識庫')}</section>;
+  } else if (shown === 'tables') {
+    body = <section data-section="tables">{item({ view: 'tables' }, '所有資料表')}</section>;
   } else {
     body = <>
       <section data-section="settings-mine" aria-labelledby="nav-settings-mine">
