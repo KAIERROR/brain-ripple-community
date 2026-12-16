@@ -10,6 +10,7 @@ import {
   decisionTransitions, graphListQuery, graphStatusPatch, workGraph, workItemTransitions,
 } from '@brain-ripple/contracts/work-graph';
 import { AgentAccess, agentRoutes } from './agents.ts';
+import { uploadLimitCode } from './attachment-limits.ts';
 import type { Audit } from './audit-port.ts';
 import { AuthzUnavailable, unavailableAuthz } from './authz.ts';
 import type { Authz } from './authz.ts';
@@ -132,7 +133,7 @@ export function createApp(
     const code = error instanceof ApiError ? error.code
       : error instanceof AuthzUnavailable ? 'UNAVAILABLE'
       : dbCode === '23503' || dbCode === '23514' || dbCode === '23505' ? 'CONFLICT'
-      : dbCode === '40P01' || dbCode === '40001' ? 'UNAVAILABLE' : 'INTERNAL';
+      : uploadLimitCode(dbCode) ?? (dbCode === '40P01' || dbCode === '40001' ? 'UNAVAILABLE' : 'INTERNAL');
     console.error('[onError]', error instanceof ApiError ? 'ApiError | code=' + error.code
       : error.constructor.name + ' | code=' + (typeof dbCode === 'string' ? dbCode : ''));
     return c.json(errorBodyOf(code, error), errors[code][0]);
@@ -335,11 +336,13 @@ export function createApp(
   kb.onUnresolvedShares ??= (tenantId, items) => tierChanges.notifyUnresolvedShares(tenantId, items);
   graph.route('/', memberRoutes(db, audit, sync, tierChanges));
   const readLimiter = options.rateLimits?.read ?? defaultRateLimits().read;
+  // One limiter for the three kinds of upload, so they share its count.
+  const uploadLimiter = options.rateLimits?.upload ?? defaultRateLimits().upload;
   const withDenialAudit = databaseDenialAudit(db, audit);
   graph.route('/', orgUnitRoutes(db, audit, sync));
   graph.route('/', chatRoutes(db, audit, {
     agents: access, sync, orchestrator, pepper: routeOptions.tokenPepper, staff: routeStaffRequest, staffTargets,
-    readLimiter, withDenialAudit,
+    readLimiter, uploadLimiter, withDenialAudit,
   }, options));
   graph.route('/', searchRoutes(db, { agents: access, limiter: options.rateLimits?.search ?? defaultRateLimits().search }));
   graph.route('/', messageRemovalRoutes(db, audit, { sync, orchestrator }));
@@ -352,7 +355,7 @@ export function createApp(
     readLimiter: options.rateLimits?.read ?? defaultRateLimits().read }));
   graph.route('/', orchestrationRoutes(routeOptions));
   graph.route('/', dmRoutes({ dm, orchestrator, limiter: routeOptions.limiter,
-    readLimiter, withDenialAudit,
+    readLimiter, uploadLimiter, withDenialAudit,
     retentionDays: options.attachmentRetentionDays ?? attachmentRetentionDefaultDays }));
   graph.route('/', memoryRoutes({ memory, orchestrator, limiter: routeOptions.limiter }));
   graph.route('/', computerUseRoutes(db, audit));
