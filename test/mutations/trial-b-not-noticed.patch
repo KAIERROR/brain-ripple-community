@@ -1,0 +1,15 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: a confirmation that takes a moment is waited for; the request answers 200
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+index a08a12c..83cf38b 100644
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -10,7 +10,7 @@ import type { DbTransaction, openDb } from './db.ts';
+ 
+ type Db = ReturnType<typeof openDb>;
+ type Log = (message: string) => void;
+-const pendingPollMs = 25;
++const pendingPollMs = 30;
+ export interface PendingWaitOptions {
+   /** Longest wait before the request goes on (and its in-transaction check answers 503). Default 2000. */
+   pendingWaitMs?: number;

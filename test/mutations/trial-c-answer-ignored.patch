@@ -1,0 +1,18 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: a demotion never answers from the old, higher tier while it waits
+diff --git a/apps/api/src/authz-openfga.ts b/apps/api/src/authz-openfga.ts
+index b9a5aec..dda609e 100644
+--- a/apps/api/src/authz-openfga.ts
++++ b/apps/api/src/authz-openfga.ts
+@@ -71,7 +71,10 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
+       await (await store(tenantId)).syncTenantTiers(members);
+     },
+     async checkTenant(tenantId, userId, permission) {
+-      return confirmed(async () => (await store(tenantId)).checkTenant(userId, permission));
++      return confirmed(async () => {
++        await (await store(tenantId)).checkTenant(userId, permission);
++        return true;
++      });
+     },
+     async canJoinPublic(tenantId, userId, channelId) {
+       return confirmed(async () => (await store(tenantId)).canJoinPublic(userId, channelId));

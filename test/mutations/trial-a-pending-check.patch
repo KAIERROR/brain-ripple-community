@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: a demotion never answers from the old, higher tier while it waits
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+index a08a12c..3ab343b 100644
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -132,7 +132,6 @@ export class AuthzSync {
+       const { rows } = await sql<{ version: string; synced_version: string }>`select version, synced_version
+         from authz_sync where tenant_id = ${tenantId} and (${sql.join(keys, sql` or `)})
+         order by object_type, object_id`.execute(tx);
+-      if (rows.some((row) => row.version !== row.synced_version)) throw new AuthzUnavailable();
+       return rows.map((row) => row.version).join('|');
+     };
+     const before = await versions();
