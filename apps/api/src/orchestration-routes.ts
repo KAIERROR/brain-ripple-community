@@ -874,7 +874,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
     return row;
   };
 
-  const eventChecks = async (tx: DbTransaction, session: DbSession, task: TaskRow, events: z.infer<typeof eventsRequest>['events']) => {
+  const eventChecks = async (tx: DbTransaction, session: DbSession, task: TaskRow, events: z.infer<typeof eventsRequest>['events'],
+    raws: z.infer<typeof eventsRequest>['events']) => {
     const stamp = await o.authzStamp(tx, session);
     const { granted, refusal } = await o.taskAccessChecks(tx, session, task);
     const access = granted !== null;
@@ -882,7 +883,12 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
     const handoffs = new Map<number, HandoffChecks>();
     if (access) {
       for (const [index, event] of events.entries()) {
-        if (event.type === 'action_request') actions.set(index, await o.actionChecks(tx, session, task, event));
+        if (event.type === 'action_request') {
+          const raw = raws[index];
+          actions.set(index, await o.actionChecks(tx, session, task, { level: event.level, approval_id: event.approval_id,
+            ...(raw.type === 'action_request' && !raw.computer_use && {
+              same: { action: event.action, match: approvalMatch(tokenPepper, raw.action, raw.detail) } }) }));
+        }
         // a payment is an A3 action (never in an unattended run, refused below without asking).
         else if (event.type === 'payment_request' && task.origin !== 'schedule') {
           actions.set(index, await o.actionChecks(tx, session, task, { level: 'A3' }));
@@ -914,7 +920,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
       const written = await o.run(session, async (tx) => {
         const before = await readTaskRow(tx, session, taskId);
         const checked = before?.claimed_by_bridge === bridgeId && !isFinal(before.status)
-          ? await eventChecks(tx, session, before, events) : null;
+          ? await eventChecks(tx, session, before, events, parsed.events) : null;
         if (events.some((event) => event.type === 'takeover_request')) await lockTakeovers(tx, session, 'open');
         else if (parsed.events.some((event) => event.type === 'payment_request' || (event.type === 'action_request'
           && (event.computer_use !== undefined || isMcpAction(event.action))))) {
