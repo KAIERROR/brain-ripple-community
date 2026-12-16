@@ -1,0 +1,379 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, test } from 'vitest';
+import { findTest, kindOf, mustFail, parseHeader, plan, runPatches, split, summarize } from './mutation-check.mjs';
+
+const repository = fileURLToPath(new URL('..', import.meta.url));
+const script = path.join(repository, 'scripts/mutation-check.mjs');
+// Each run here starts vitest, node --test or Playwright on a tiny project of its own.
+const slow = 120_000;
+// The runs inside must not take themselves for workers of the vitest that runs this file.
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:VITEST|NODE_ENV|NODE_OPTIONS|TEST|VITE)/.test(key)));
+const folders = [];
+afterAll(() => { for (const folder of folders) rmSync(folder, { recursive: true, force: true }); });
+
+const guard = 'packages/demo/src/guard.mjs';
+const guardTest = 'packages/demo/src/guard.test.mjs';
+const apiTest = 'apps/api/test/guard.integration.ts';
+const specFile = 'apps/web/e2e/guard.spec.ts';
+const guardCode = "export function allowed(role) {\n  if (role !== 'admin') return false;\n  return true;\n}\nexport const label = 'guard';\n";
+const noGuard = ["-  if (role !== 'admin') return false;"];
+
+/** A small repository: `main`, and a branch that changes guard.mjs. Files given here are in both. */
+function project(files = {}) {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'mutation-check-')));
+  folders.push(root);
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const write = (name, text) => {
+    mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    writeFileSync(path.join(root, name), text);
+  };
+  const commit = () => {
+    git('add', '--all');
+    git('-c', 'user.name=test', '-c', 'user.email=test@example.test', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'change');
+  };
+  git('init', '-q', '-b', 'main');
+  const all = {
+    '.gitignore': 'node_modules\ntest-results\n',
+    'package.json': '{ "type": "module" }\n',
+    'pnpm-lock.yaml': 'lock\n',
+    'vitest.config.mjs': "export default { test: { include: ['packages/**/*.test.mjs'], testTimeout: 1000 } };\n",
+    '.github/workflows/ci.yml': 'name: CI\n',
+    'scripts/tool.mjs': 'export const tool = 1;\n',
+    [guard]: "export const label = 'guard';\n",
+    'packages/demo/src/other.mjs': 'export const other = 1;\n',
+    'packages/demo/vitest.config.ts': 'export default {};\n',
+    [guardTest]: "import { expect, test } from 'vitest';\nimport { allowed, label } from './guard.mjs';\n"
+      + "test('a guest is refused', () => { expect(allowed('guest')).toBe(false); });\n"
+      + "test('an admin is let in', async () => { expect(await allowed('admin')).toBe(true); });\n"
+      + "test('the label is right', () => { expect(label).toBe('guard'); });\n",
+    'test/mutations/old.patch': 'old\n',
+    ...files,
+  };
+  for (const [name, text] of Object.entries(all)) write(name, text);
+  symlinkSync(path.join(repository, 'node_modules'), path.join(root, 'node_modules'));
+  commit();
+  git('checkout', '-q', '-b', 'change');
+  // The branch also changes files that a patch may never touch, so that only the rule on the kind of file refuses them.
+  write(guard, guardCode);
+  for (const name of ['package.json', 'pnpm-lock.yaml', '.github/workflows/ci.yml', 'scripts/tool.mjs', 'packages/demo/vitest.config.ts', guardTest]) {
+    appendFileSync(path.join(root, name), '\n');
+  }
+  commit();
+  return { root, git, write, commit, add: (name, text) => { write('test/mutations/' + name, text); commit(); } };
+}
+
+/** A patch of one file: `change` lists the new text, or the lines of guard.mjs to take out as '-line' and put in as '+line'. */
+function change(repo, file, edit) {
+  const before = readFileSync(path.join(repo.root, file), 'utf8');
+  repo.write(file, edit(before));
+  const patch = repo.git('diff', '--', file);
+  repo.write(file, before);
+  return patch;
+}
+const without = (lines, more = '') => (text) => lines.reduce((all, line) => {
+  if (!all.includes(line.slice(1) + '\n')) throw new Error('no such line: ' + line);
+  return all.replace(line.slice(1) + '\n', more);
+}, text);
+const header = (testFile = guardTest, ...names) => `# test: ${testFile}\n` + (names.length ? names : ['a guest is refused']).map((name) => `# expect-red: ${name}\n`).join('');
+const why = (repo) => plan(repo.root, 'main').problems.map((problem) => problem.why).join('\n');
+
+/** Runs the patches of a project and returns { done, log }. */
+async function run(repo, options = {}) {
+  const { patches, problems } = plan(repo.root, 'main');
+  expect(problems).toEqual([]);
+  const lines = [];
+  const database = (root, given, use) => use();
+  const done = await runPatches(repo.root, patches, { env, database, log: (line) => lines.push(line), ...options });
+  expect(repo.git('status', '--porcelain')).toBe('');
+  return { done, log: lines.join('\n') };
+}
+
+describe('the header', () => {
+  test('takes one test file and the names that must fail', () => {
+    expect(parseHeader('# test: a.test.ts\n# expect-red: one\n# expect-red: two; $(x)\ndiff --git a/x b/x\n'))
+      .toMatchObject({ test: 'a.test.ts', expect: ['one', 'two; $(x)'] });
+  });
+  test.each([
+    ['a command', '# prove-red: touch pwned\n', 'the header takes only'],
+    ['a comment', '# a note\n', 'the header takes only'],
+    ['an empty line', '\n', 'the header takes only'],
+    ['a control character', '# expect-red: a\tb\n', 'the header takes only'],
+    ['a second test file', '# test: b.test.ts\n', 'one "# test:" line, not 2'],
+    ['the same name twice', '# expect-red: one\n', 'the same test twice'],
+  ])('refuses %s', (_, line, reason) => {
+    expect(() => parseHeader('# test: a.test.ts\n# expect-red: one\n' + line + 'diff --git a/x b/x\n')).toThrow(reason);
+  });
+  test('refuses a patch without a test file, without a name or without a change', () => {
+    expect(() => parseHeader('# expect-red: one\ndiff --git a/x b/x\n')).toThrow('one "# test:" line, not 0');
+    expect(() => parseHeader('# test: a.test.ts\ndiff --git a/x b/x\n')).toThrow('needs an "# expect-red:" line');
+    expect(() => parseHeader('# test: a.test.ts\n# expect-red: one\n')).toThrow('no "diff --git" line');
+  });
+});
+
+describe('the test file', () => {
+  test('a command in its place is refused and never runs', () => {
+    const repo = project();
+    const marker = path.join(repo.root, 'pwned');
+    const patch = change(repo, guard, without(noGuard));
+    const fields = [`${guardTest}; touch ${marker}`, `${guardTest} && touch pwned`, '$(touch pwned).test.mjs', '`touch pwned`.test.mjs', `${guardTest}|touch pwned`];
+    fields.forEach((field, i) => { repo.write(`test/mutations/${String(i)}.patch`, header(field) + patch); });
+    repo.commit();
+    for (const command of [['plan'], ['run', '--group', '1']]) {
+      const result = spawnSync(process.execPath, [script, ...command, '--base', 'main'], { cwd: repo.root, encoding: 'utf8', env });
+      expect(result.status).toBe(1);
+      expect(result.stdout.match(/is not a plain path from the repository root/g)).toHaveLength(fields.length);
+    }
+    expect(existsSync(marker)).toBe(false);
+  });
+  test.each([
+    ['a parent folder', 'packages/demo/../demo/src/guard.test.mjs', 'not a plain path'],
+    ['a path from the root of the disk', '/etc/passwd', 'not a plain path'],
+    ['an option', '--config=x.test.mjs', 'not a plain path'],
+    ['an option as a file name', 'packages/demo/src/-x.test.mjs', 'not a plain path'],
+    ['a pattern', 'packages/demo/src/*.test.mjs', 'not a plain path'],
+    ['a file that is not there', 'packages/demo/src/none.test.mjs', 'there is no test file'],
+    ['a folder', 'packages/demo/src', 'there is no test file'],
+    ['a link', 'packages/demo/src/link.test.mjs', 'is not a regular file'],
+    ['a file no test tool runs', guard, 'is not a kind of test this can run'],
+  ])('refuses %s', (_, file, reason) => {
+    const repo = project();
+    symlinkSync('guard.test.mjs', path.join(repo.root, 'packages/demo/src/link.test.mjs'));
+    repo.add('a.patch', header(file) + change(repo, guard, without(noGuard)));
+    expect(why(repo)).toContain(reason);
+  });
+  test('its place decides how it runs', () => {
+    expect([guardTest, 'packages/authz/src/authz.integration.test.ts', apiTest, specFile, 'apps/web/src/a.test.tsx', 'scripts/a.test.mjs'].map((file) => kindOf(file)?.env))
+      .toEqual(['unit', 'integration', 'integration', 'e2e', 'unit', 'unit']);
+    expect(['apps/desktop/vault-helper/VaultFillTests.swift', 'apps/api/test/run-parallel.ts', 'apps/web/e2e/join.setup.ts'].map(kindOf)).toEqual([undefined, undefined, undefined]);
+  });
+});
+
+describe('what a patch may change', () => {
+  const add = '+++ b/packages/demo/src/new.mjs\n@@ -0,0 +1 @@\n+export {};\n';
+  test.each([
+    ['a test file', guardTest, 'only change product code'],
+    ['a workflow', '.github/workflows/ci.yml', 'only change product code'],
+    ['a script', 'scripts/tool.mjs', 'only change product code'],
+    ['package.json', 'package.json', 'only change product code'],
+    ['the lock file', 'pnpm-lock.yaml', 'only change product code'],
+    ['a settings file', 'packages/demo/vitest.config.ts', 'only change product code'],
+    ['another patch', 'test/mutations/old.patch', 'only change product code'],
+    ['a product file this branch leaves alone', 'packages/demo/src/other.mjs', 'only change files this pull request changes'],
+  ])('refuses %s', (_, file, reason) => {
+    const repo = project();
+    repo.add('a.patch', header() + change(repo, file, (text) => text + '// more\n'));
+    expect(why(repo)).toContain(reason);
+  });
+  test.each([
+    ['a new file', () => `diff --git a/packages/demo/src/new.mjs b/packages/demo/src/new.mjs\nnew file mode 100644\n--- /dev/null\n${add}`, 'unexpected "new file mode 100644"'],
+    ['a deleted file', (repo) => { repo.git('rm', '-q', guard); const text = repo.git('diff', 'HEAD'); repo.git('reset', '-q', '--hard'); return text; }, 'unexpected "deleted file mode 100644"'],
+    ['a renamed file', (repo) => { repo.git('mv', guard, guard + '2'); const text = repo.git('diff', '-M', 'HEAD'); repo.git('reset', '-q', '--hard'); return text; }, 'the same on both sides'],
+    ['new permissions', () => `diff --git a/${guard} b/${guard}\nold mode 100644\nnew mode 100755\n`, 'unexpected "old mode 100644"'],
+    ['binary content', (repo) => {
+      repo.write(guard, 'a\0b');
+      const text = repo.git('diff', '--binary');
+      repo.git('reset', '-q', '--hard');
+      return text;
+    }, 'unexpected "GIT binary patch"'],
+    ['a link', () => `diff --git a/${guard} b/${guard}\nindex 1111111..2222222 120000\n--- a/${guard}\n+++ b/${guard}\n@@ -1 +1 @@\n-a\n+b\n`, 'unexpected "index 1111111..2222222 120000"'],
+    ['a name in quotes', () => `diff --git "a/${guard}" "b/${guard}"\n--- "a/${guard}"\n+++ "b/${guard}"\n@@ -5 +5 @@\n-export const label = 'guard';\n+export const label = 1;\n`, 'without quotes'],
+    ['another name in quotes below the first line', () => `diff --git a/${guard} b/${guard}\n--- "a/${guard}"\n+++ "b/${guard}"\n@@ -5 +5 @@\n-export const label = 'guard';\n+export const label = 1;\n`, 'unexpected "--- \\"a/'],
+    ['a first line that names another file', (repo) => change(repo, guardTest, (text) => text + '// more\n').replace(/^diff .*$/m, `diff --git a/${guard} b/${guard}`), 'unexpected "--- a/' + guardTest],
+  ])('refuses %s', (_, make, reason) => {
+    const repo = project();
+    repo.add('a.patch', header() + make(repo));
+    expect(why(repo)).toContain(reason);
+  });
+  // git also takes sections without a "diff --git" line. These hide behind a good one, so only what git really changes shows them.
+  test.each([
+    ['changes a test file', (repo) => change(repo, guardTest, (text) => text + '// more\n').replace(/^(?:diff|index) .*\n/gm, ''), `not "${guardTest}"`],
+    ['adds a file', () => '--- /dev/null\n' + add, '"packages/demo/src/new.mjs" is added'],
+    ['deletes a file', () => "--- a/packages/demo/src/other.mjs\n+++ /dev/null\n@@ -1 +0,0 @@\n-export const other = 1;\n", '"packages/demo/src/other.mjs" is added, deleted'],
+  ])('refuses a hidden section that %s', (_, make, reason) => {
+    const repo = project();
+    repo.add('a.patch', header() + change(repo, guard, without(noGuard)) + make(repo));
+    expect(why(repo)).toContain(reason);
+  });
+  test('refuses a product file that is a link, and a patch that is one', () => {
+    const repo = project();
+    symlinkSync('guard.mjs', path.join(repo.root, 'packages/demo/src/link.mjs'));
+    repo.commit();
+    const file = 'packages/demo/src/link.mjs';
+    repo.write('test/mutations/a.patch', header() + `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-guard.mjs\n\\ No newline at end of file\n+other.mjs\n\\ No newline at end of file\n`);
+    symlinkSync('a.patch', path.join(repo.root, 'test/mutations/b.patch'));
+    repo.commit();
+    expect(why(repo)).toMatch(/link\.mjs" is added, deleted or of another type\nit is not a regular file/);
+  });
+  test('refuses a patch that does not apply, and other files in the folder', () => {
+    const repo = project();
+    repo.add('a.patch', header() + change(repo, guard, without(noGuard)).replace('-  if (role', '-  if (person'));
+    repo.add('notes.txt', 'notes\n');
+    repo.add('Upper.patch', header());
+    const reasons = why(repo);
+    expect(reasons).toContain('it does not apply');
+    expect(reasons.match(/only lower-case \*\.patch files/g)).toHaveLength(2);
+  });
+});
+
+describe('running vitest patches', () => {
+  test('passes a patch whose test turns red, and says what turned red', { timeout: slow }, async () => {
+    const repo = project();
+    repo.add('no-guard.patch', header() + change(repo, guard, without(noGuard)));
+    const { done, log } = await run(repo);
+    expect(log).toContain('ok   test/mutations/no-guard.patch\n  red: "a guest is refused"\n    | AssertionError');
+    expect(done).toBe(1);
+  });
+  test.each([
+    ['no test notices', (text) => text + '// more\n', ['a guest is refused'], 'still passes with the patch'],
+    ['only another test fails', (text) => text.replace("label = 'guard'", "label = 'other'"), ['a guest is refused'], 'still passes with the patch'],
+    ['one of two named tests fails', without(noGuard), ['a guest is refused', 'an admin is let in'], '"an admin is let in" still passes'],
+    ['the code no longer compiles', (text) => text.replace('return true;', 'return true ('), ['a guest is refused'], 'does not compile with the patch'],
+    ['the file no longer loads', (text) => "import './none.mjs';\n" + text, ['a guest is refused'], 'did not run with the patch'],
+    ['the test runs out of time', (text) => text.replace('return true;', 'return new Promise(() => {});'), ['an admin is let in'], 'it is timeout'],
+    ['there is no such test', without(noGuard), ['a stranger is refused'], 'no test named "a stranger is refused" ran without the patch'],
+    ['the name fits several tests', without(noGuard), ['is'], '"is" fits 3 tests'],
+  ])('does not count it as red when %s', { timeout: slow }, async (_, edit, names, reason) => {
+    const repo = project();
+    repo.add('a.patch', header(guardTest, ...names) + change(repo, guard, edit));
+    const { done, log } = await run(repo);
+    expect(log).toContain(reason);
+    expect(done).toBe(0);
+  });
+  test('does not count a run that had to be stopped, and goes on with the next patch', { timeout: slow }, async () => {
+    const repo = project();
+    repo.add('a.patch', header() + change(repo, guard, without(noGuard, '  for (;;);\n')));
+    repo.add('b.patch', header() + change(repo, guard, without(noGuard)));
+    const { done, log } = await run(repo, { timeout: 15_000 });
+    expect(log).toMatch(/FAIL test\/mutations\/a\.patch: the run took too long and was stopped[^]*ok {3}test\/mutations\/b\.patch/);
+    expect(done).toBe(1);
+  });
+  test('needs the test file to pass without the patch', { timeout: slow }, async () => {
+    const repo = project();
+    repo.write(guardTest, readFileSync(path.join(repo.root, guardTest), 'utf8').replace("toBe('guard')", "toBe('other')"));
+    repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+    const { done, log } = await run(repo);
+    expect(log).toContain(`FAIL test/mutations/a.patch: ${guardTest} must pass without the patch\n    "the label is right"`);
+    expect(done).toBe(0);
+  });
+  test('stops when a run leaves files behind', { timeout: slow }, async () => {
+    const repo = project();
+    appendFileSync(path.join(repo.root, guardTest), "import { writeFileSync } from 'node:fs';\nwriteFileSync('left-behind', '');\n");
+    repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+    await expect(run(repo)).rejects.toThrow('left files behind: "?? left-behind"');
+  });
+});
+
+describe('running the other kinds', () => {
+  test('node --test: the named test must fail by itself', { timeout: slow }, async () => {
+    const repo = project({
+      // Stands in for the real one, which needs a database.
+      'apps/api/test/run-parallel.ts': "import { spawnSync } from 'node:child_process';\n"
+        + "process.exit(spawnSync(process.execPath, ['--test', ...process.argv.slice(2)], { stdio: 'inherit' }).status ?? 1);\n",
+      [apiTest]: "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { allowed } from '../../../packages/demo/src/guard.mjs';\n"
+        + "test('a guest is refused', () => { assert.equal(allowed('guest'), false); });\n"
+        + "test('an admin is let in', { timeout: 500 }, async () => { const keep = setTimeout(() => {}, 5000); assert.equal(await allowed('admin'), true); clearTimeout(keep); });\n",
+    });
+    repo.add('a-red.patch', header(apiTest) + change(repo, guard, without(noGuard)));
+    repo.add('b-late.patch', header(apiTest, 'an admin is let in') + change(repo, guard, (text) => text.replace('return true;', 'return new Promise(() => {});')));
+    repo.add('c-load.patch', header(apiTest) + change(repo, guard, (text) => "import './none.mjs';\n" + text));
+    const { done, log } = await run(repo);
+    expect(log).toContain('ok   test/mutations/a-red.patch\n  red: "a guest is refused"');
+    expect(log).toContain('FAIL test/mutations/b-late.patch: "an admin is let in" did not fail by itself with the patch, it is timeout');
+    expect(log).toContain('FAIL test/mutations/c-load.patch: "a guest is refused" did not run with the patch');
+    expect(done).toBe(1);
+  });
+  test('Playwright: runs the sign-ins and the one spec', { timeout: slow }, async () => {
+    const head = "import { expect, test } from '@playwright/test';\n";
+    const repo = project({
+      'apps/web/package.json': '{ "type": "module" }\n',
+      'apps/web/playwright.config.ts': "import { defineConfig } from '@playwright/test';\nexport default defineConfig({ testDir: './e2e', projects: [\n"
+        + "  { name: 'join', testMatch: '**/join.setup.ts' }, { name: 'main', dependencies: ['join'] }] });\n",
+      'apps/web/e2e/join.setup.ts': head + "test('sign in', () => {});\n",
+      // Its name fits guard.spec.ts read as a pattern without its folder; it must not run.
+      'apps/web/e2e/other-guard.spec.ts': head + "test('other', () => { expect(1).toBe(2); });\n",
+      [specFile]: head + "import { allowed } from '../../../packages/demo/src/guard.mjs';\n"
+        + "test.describe('doors', () => { test('a guest is refused', () => { expect(allowed('guest')).toBe(false); }); });\n",
+    });
+    symlinkSync(path.join(repository, 'apps/web/node_modules'), path.join(repo.root, 'apps/web/node_modules'));
+    repo.add('a.patch', header(specFile, 'doors > a guest is refused') + change(repo, guard, without(noGuard)));
+    const { done, log } = await run(repo);
+    expect(log).toContain('ok   test/mutations/a.patch\n  red: "a guest is refused"');
+    expect(done).toBe(1);
+  });
+  test('a database that cannot be prepared with the patch proves nothing', { timeout: slow }, async () => {
+    const repo = project({ [apiTest]: '', 'apps/api/test/run-parallel.ts': '' });
+    repo.add('a.patch', header(apiTest) + change(repo, guard, without(noGuard)));
+    const { done, log } = await run(repo, { database: () => { throw new Error('the database could not be prepared (migrate)'); } });
+    expect(log).toBe('FAIL test/mutations/a.patch: the database could not be prepared (migrate)');
+    expect(done).toBe(0);
+  });
+});
+
+describe('names', () => {
+  const tests = [
+    { title: 'a guest is refused', path: 'api > a guest is refused', state: 'passed' },
+    { title: 'a guest is refused', path: 'web > a guest is refused', state: 'passed' },
+    { title: 'skipped here', path: 'skipped here', state: 'skipped' },
+  ];
+  test('the full path picks one of two tests with the same title', () => {
+    expect(findTest(tests, 'web > a guest is refused')).toBe(tests[1]);
+    expect(() => findTest(tests, 'a guest is refused')).toThrow('fits 2 tests');
+    expect(() => findTest(tests, 'skipped here')).toThrow('must pass without the patch, but it is skipped');
+  });
+  test('only a failure of the test itself counts', () => {
+    for (const state of ['timeout', 'skipped', 'hookFailed', 'subtestsFailed', 'cancelledByParent', 'interrupted']) {
+      expect(() => mustFail([{ ...tests[0], state }], tests[0])).toThrow('did not fail by itself with the patch, it is ' + state);
+    }
+    expect(mustFail([{ ...tests[0], state: 'failed' }], tests[0]).state).toBe('failed');
+  });
+});
+
+describe('groups and the one result', () => {
+  const patch = (i, kind, weight) => ({ name: `${kind}-${String(i)}`, test: kind, env: kind, weight });
+  const many = (count, kind, weight) => Array.from({ length: count }, (_, i) => patch(i, kind, weight));
+  test('at most four groups, one environment each, and no patch left out', () => {
+    const patches = [...many(9, 'unit', 1), ...many(5, 'integration', 2), ...many(1, 'e2e', 3)];
+    const groups = split(patches);
+    expect(groups.map(({ group, env: kind, patches: list }) => [group, kind, list.length])).toEqual([[1, 'unit', 9], [2, 'integration', 2], [3, 'integration', 3], [4, 'e2e', 1]]);
+    expect(groups.flatMap((group) => group.patches).map(({ name }) => name).sort()).toEqual(patches.map(({ name }) => name).sort());
+    expect(split(many(2, 'unit', 1))).toHaveLength(2);
+    expect(split([])).toEqual([]);
+  });
+  test.each([
+    ['every patch red', { plan: 'success', run: 'success', count: '3', done: '2,1,,' }, true],
+    ['no patches', { plan: 'success', run: 'skipped', count: '0', done: ',,,' }, true],
+    ['one patch missing', { plan: 'success', run: 'success', count: '3', done: '2,,,' }, false],
+    ['one patch too many', { plan: 'success', run: 'success', count: '3', done: '2,2,,' }, false],
+    ['a failed run', { plan: 'success', run: 'failure', count: '3', done: '2,1,,' }, false],
+    ['a cancelled run', { plan: 'success', run: 'cancelled', count: '3', done: '2,1,,' }, false],
+    ['a skipped run', { plan: 'success', run: 'skipped', count: '3', done: ',,,' }, false],
+    ['a failed plan', { plan: 'failure', run: 'skipped', count: '', done: ',,,' }, false],
+    ['a cancelled plan', { plan: 'cancelled', run: 'skipped', count: '0', done: ',,,' }, false],
+    ['a plan without a count', { plan: 'success', run: 'skipped', count: '', done: ',,,' }, false],
+  ])('%s', (_, results, ok) => {
+    expect(summarize(results).ok).toBe(ok);
+    const { status } = spawnSync(process.execPath, [script, 'summary'], { env: { ...env, PLAN: results.plan, RUN: results.run, COUNT: results.count, DONE: results.done } });
+    expect(status).toBe(ok ? 0 : 1);
+  });
+  test('a branch without patches has an empty plan', () => {
+    const repo = project();
+    const output = path.join(repo.root, 'node-output');
+    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main'], { cwd: repo.root, encoding: 'utf8', env: { ...env, GITHUB_OUTPUT: output } });
+    expect([result.status, result.stdout, readFileSync(output, 'utf8')]).toEqual([0, 'no patches\n', 'count=0\ngroups=[]\n']);
+  });
+  test('the workflow asks for nothing it does not need', () => {
+    const workflow = readFileSync(path.join(repository, '.github/workflows/mutations.yml'), 'utf8');
+    const used = workflow.replace(/^\s*#.*$/gm, '');
+    expect(used).not.toMatch(/secrets\.|actions\/cache|upload-artifact|pull_request_target|github\.(?:event|head_ref|actor)|self-hosted/);
+    expect(used.match(/^permissions:\n(?: .*\n)+/m)?.[0]).toBe('permissions:\n  contents: read\n');
+    expect(used.match(/permissions:/g)).toHaveLength(1);
+    const uses = [...used.matchAll(/uses: (\S+)/g)].map((match) => match[1]);
+    expect(uses.filter((action) => !/@[0-9a-f]{40}$/.test(action))).toEqual([]);
+    expect(used.match(/persist-credentials: false/g)).toHaveLength(uses.filter((action) => action.startsWith('actions/checkout@')).length);
+    expect(used.match(/package-manager-cache: false/g)).toHaveLength(uses.filter((action) => action.startsWith('actions/setup-node@')).length);
+  });
+});
