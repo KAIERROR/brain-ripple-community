@@ -165,7 +165,7 @@ jobs:
           docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U brain_ripple -d brain_ripple_e2e < scripts/postgres/init.sql
           pnpm db:migrate
           pnpm db:seed
-      - run: pnpm --filter @brain-ripple/web exec playwright install --with-deps chromium
+      - run: bash scripts/install-browser.sh
       - run: pnpm --filter @brain-ripple/web e2e --workers=2 --reporter=list
         env:
           E2E_PART: ${{ matrix.part }}/${{ strategy.job-total }}
@@ -189,9 +189,13 @@ jobs:
       - run: test "$RESULT" = success
         env: { RESULT: '${{ needs.e2e-part.result }}' }
 
-  # The whole product with several people signed in: permissions, the Bridge protocol and the AI teammates. The first
-  # step uses mock Bridges, the second the real agent runner with scripted engines. No account or API key is needed.
-  agents:
+  # The whole product with several people signed in: permissions, the Bridge protocol and the AI teammates. One machine
+  # uses mock Bridges, the other the real agent runner with scripted engines. No account or API key is needed.
+  agents-part:
+    name: agents-part (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix: { runner: [mock, fake] }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -212,13 +216,19 @@ jobs:
       # The libraries come from Ubuntu. Microsoft's source, also set up on the runner, can refuse a request and stop the job.
       - name: Only Ubuntu's package sources
         run: grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --
-      - run: pnpm --filter @brain-ripple/web exec playwright install --with-deps chromium
-      - name: With mock Bridges
-        env: { DEMO_BRIDGES: 'alice,bob' }
-        run: bash scripts/agents-e2e.sh
-      - name: With the agent runner on scripted engines
-        env: { DEMO_BRIDGES: 'alice,bob', DEMO_RUNNER: fake }
-        run: bash scripts/agents-e2e.sh
+      - run: bash scripts/install-browser.sh
+      - run: bash scripts/agents-e2e.sh
+        env: { DEMO_BRIDGES: 'alice,bob', DEMO_RUNNER: '${{ matrix.runner }}' }
+
+  # Red unless both parts passed (failed, cancelled and skipped are all red).
+  agents:
+    needs: agents-part
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env: { RESULT: '${{ needs.agents-part.result }}' }
 
   # The desktop app's Rust code on Linux. The macOS keychain is replaced by an in-memory store in these tests.
   desktop-rust:

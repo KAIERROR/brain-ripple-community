@@ -58,6 +58,10 @@ import {
   agentConversationList, agentConversationRead, agentConversationRecord, agentFiling, agentFolderCreate, agentFolderList,
   agentFolderOrder, agentFolderRecord, agentFolderRefusal, agentFolderRename, sidebarPrefs, sidebarPrefsUpdate,
 } from '@brain-ripple/contracts/sidebar';
+import {
+  tableColumn, tableColumnCreate, tableColumnUpdate, tableCreate, tableDetail, tableList, tableRefusal, tableRow,
+  tableRowList, tableRowsCreate, tableRowsPage, tableRowsQuery, tableRowUpdate, tableStaleRowError, tableUpdate,
+} from '@brain-ripple/contracts/tables';
 
 const json = (schema: object) => ({ 'application/json': { schema } });
 const error = (description: string) => ({
@@ -161,7 +165,7 @@ export function openApi() {
   }
 
   Object.assign(paths, chatPaths(), agentPaths(), orchestrationPaths(), knowledgePaths(), skillPaths(), sidebarPaths(),
-    dispatchReviewPaths());
+    tablePaths(), dispatchReviewPaths());
   schemas.ChatError = z.toJSONSchema(chatApiError);
 
   return {
@@ -695,5 +699,68 @@ function dispatchReviewPaths() {
       parameters: [pathId], requestBody: body(rollupNoteUpdate), responses: { 200: ok(dispatchRollup), ...common,
         403: chatError('A reader who may not write the note'), 409: chatError('CARD_CHANGED: the note moved since read'),
         429: chatError('Too many writes') } } },
+  };
+}
+
+function tablePaths() {
+  const chatError = (description: string) => ({ description, content: json({ $ref: '#/components/schemas/ChatError' }) });
+  const refusal = (description: string, codes: readonly string[]) => ({
+    description,
+    content: json({ type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'retryable'],
+      properties: { code: { type: 'string', enum: codes }, message: string, retryable: { type: 'boolean' } } } } }),
+  });
+  const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row']).options;
+  const errors = {
+    400: refusal('Invalid input: error.code is BAD_REQUEST, invalid_cells or invalid_filter',
+      ['BAD_REQUEST', 'invalid_cells', 'invalid_filter']),
+    401: chatError('Sign-in required'),
+    403: chatError('You can read this table but not make this change, or the level is above your tier'),
+    404: chatError('A table you cannot read, archived, or missing (the same answer for all three)'),
+    409: refusal('Refused: error.code is ' + conflicts.join(' | '), conflicts),
+    413: chatError('The row is too large'), 429: chatError('Too many requests'), 500: chatError('Internal error'),
+  };
+  const ok = (schema: z.ZodType, description = 'OK') => ({ description, content: json(z.toJSONSchema(schema, { io: 'output' })) });
+  const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
+  const columnId = { name: 'columnId', in: 'path', required: true, schema: string };
+  const rowId = { name: 'rowId', in: 'path', required: true, schema: string };
+  const gone = { 204: { description: 'Deleted' }, ...errors };
+  return {
+    '/api/tables': {
+      get: { summary: 'Shared tables I can read (not archived)', responses: { 200: ok(tableList), ...errors } },
+      post: { summary: 'Create a table with its columns (personal, channel or whole workspace)', requestBody: body(tableCreate),
+        responses: { 201: ok(tableDetail, 'Created'), ...errors } },
+    },
+    '/api/tables/{id}': {
+      get: { summary: 'A table and its columns', parameters: [pathId], responses: { 200: ok(tableDetail), ...errors } },
+      patch: { summary: 'Rename or describe; the table\'s creator, a channel owner or the core tier also changes the level ' +
+        '(lowering is for the core tier) or archives (no undo)', parameters: [pathId],
+        requestBody: body(tableUpdate), responses: { 200: ok(tableDetail), ...errors } },
+    },
+    '/api/tables/{id}/columns': {
+      post: { summary: 'Add a column', parameters: [pathId], requestBody: body(tableColumnCreate),
+        responses: { 201: ok(tableColumn, 'Created'), ...errors } },
+    },
+    '/api/tables/{id}/columns/{columnId}': {
+      patch: { summary: 'Change a column (the kind only while the column is empty)', parameters: [pathId, columnId],
+        requestBody: body(tableColumnUpdate), responses: { 200: ok(tableColumn), ...errors } },
+      delete: { summary: 'Remove a column and its cells (the table\'s creator, a channel owner or the core tier)',
+        parameters: [pathId, columnId], responses: gone },
+    },
+    '/api/tables/{id}/rows/query': {
+      post: { summary: 'Rows by filters, sort and page', parameters: [pathId], requestBody: body(tableRowsQuery),
+        responses: { 200: ok(tableRowsPage), ...errors } },
+    },
+    '/api/tables/{id}/rows': {
+      post: { summary: 'Add 1 to 50 rows', parameters: [pathId], requestBody: body(tableRowsCreate),
+        responses: { 201: ok(tableRowList, 'Created'), ...errors } },
+    },
+    '/api/tables/{id}/rows/{rowId}': {
+      patch: { summary: 'Change cells (they merge into the row; null clears one) at the version I read', parameters: [pathId, rowId],
+        requestBody: body(tableRowUpdate),
+        responses: { 200: ok(tableRow), ...errors,
+          409: { description: 'stale_row: someone changed the row first; here is the current row. Or another refusal as above.',
+            content: json(z.toJSONSchema(tableStaleRowError, { io: 'output' })) } } },
+      delete: { summary: 'Delete a row', parameters: [pathId, rowId], responses: gone },
+    },
   };
 }
