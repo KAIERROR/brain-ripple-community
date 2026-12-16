@@ -129,7 +129,6 @@ fn seal_message(service: &str, content: &str) -> String {
     format!("{SEAL_VERSION}\n{service}\n{content}")
 }
 
-
 #[cfg(target_os = "macos")]
 pub fn keychain_read(service: &str) -> Option<Vec<u8>> {
     security_framework::passwords::get_generic_password(service, KEY_ACCOUNT).ok()
