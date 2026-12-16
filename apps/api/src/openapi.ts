@@ -706,7 +706,7 @@ function tablePaths() {
     400: refusal('Invalid input: error.code is BAD_REQUEST, invalid_cells or invalid_filter',
       ['BAD_REQUEST', 'invalid_cells', 'invalid_filter']),
     401: chatError('Sign-in required'),
-    403: chatError('You can read this table but not change it, or the level is above your tier'),
+    403: chatError('You can read this table but not make this change, or the level is above your tier'),
     404: chatError('A table you cannot read, archived, or missing (the same answer for all three)'),
     409: refusal('Refused: error.code is ' + conflicts.join(' | '), conflicts),
     413: chatError('The row is too large'), 429: chatError('Too many requests'), 500: chatError('Internal error'),
@@ -724,7 +724,8 @@ function tablePaths() {
     },
     '/api/tables/{id}': {
       get: { summary: 'A table and its columns', parameters: [pathId], responses: { 200: ok(tableDetail), ...errors } },
-      patch: { summary: 'Rename, change the level (lowering is for the core tier) or archive (no undo)', parameters: [pathId],
+      patch: { summary: 'Rename or describe; the table\'s creator, a channel owner or the core tier also changes the level ' +
+        '(lowering is for the core tier) or archives (no undo)', parameters: [pathId],
         requestBody: body(tableUpdate), responses: { 200: ok(tableDetail), ...errors } },
     },
     '/api/tables/{id}/columns': {
@@ -734,7 +735,8 @@ function tablePaths() {
     '/api/tables/{id}/columns/{columnId}': {
       patch: { summary: 'Change a column (the kind only while the column is empty)', parameters: [pathId, columnId],
         requestBody: body(tableColumnUpdate), responses: { 200: ok(tableColumn), ...errors } },
-      delete: { summary: 'Remove a column and its cells', parameters: [pathId, columnId], responses: gone },
+      delete: { summary: 'Remove a column and its cells (the table\'s creator, a channel owner or the core tier)',
+        parameters: [pathId, columnId], responses: gone },
     },
     '/api/tables/{id}/rows/query': {
       post: { summary: 'Rows by filters, sort and page', parameters: [pathId], requestBody: body(tableRowsQuery),

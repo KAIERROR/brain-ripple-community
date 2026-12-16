@@ -28,8 +28,12 @@ const suffix = randomUUID().slice(0, 8);
 const tenantId = `tnt_dtapi_${suffix}`;
 const otherTenant = `tnt_dtapi_other_${suffix}`;
 const channelId = `chn_dtapi_${suffix}`;
+// lead owns it; owner, peer and core are ordinary members.
+const teamChannel = `chn_dtteam_${suffix}`;
+// lead owns it and peer is a member; core is not in it.
+const noCoreChannel = `chn_dtnocore_${suffix}`;
 const agentId = `agt_dtapi_${suffix}`;
-const tiers = { core: 'core', owner: 'outer', peer: 'outer', guest: 'guest', stranger: 'core' } as const;
+const tiers = { core: 'core', owner: 'outer', peer: 'outer', lead: 'outer', guest: 'guest', stranger: 'core' } as const;
 type Who = keyof typeof tiers;
 const userId = (who: Who) => `usr_dt_${who}_${suffix}`;
 const tenantOf = (who: Who) => who === 'stranger' ? otherTenant : tenantId;
@@ -78,9 +82,14 @@ before(async () => {
         ${JSON.stringify({ engine: 'claude', model: '' })}, ${JSON.stringify({ space_ids: [], channel_ids: [], tools: [] })},
         ${JSON.stringify({ summary: 'Tables', skills: [], examples: [] })})`.execute(tx);
     await sql`insert into channels (tenant_id, id, name, visibility, created_by)
-      values (${tenantId}, ${channelId}, 'Tables API channel', 'public', ${userId('core')})`.execute(tx);
+      values (${tenantId}, ${channelId}, 'Tables API channel', 'public', ${userId('core')}),
+        (${tenantId}, ${teamChannel}, 'Tables team channel', 'public', ${userId('lead')}),
+        (${tenantId}, ${noCoreChannel}, 'Tables channel without core', 'public', ${userId('lead')})`.execute(tx);
     await sql`insert into channel_members (tenant_id, channel_id, user_id, role) values
-      (${tenantId}, ${channelId}, ${userId('core')}, 'owner'), (${tenantId}, ${channelId}, ${userId('owner')}, 'member')`
+      (${tenantId}, ${channelId}, ${userId('core')}, 'owner'), (${tenantId}, ${channelId}, ${userId('owner')}, 'member'),
+      (${tenantId}, ${teamChannel}, ${userId('lead')}, 'owner'), (${tenantId}, ${teamChannel}, ${userId('owner')}, 'member'),
+      (${tenantId}, ${teamChannel}, ${userId('peer')}, 'member'), (${tenantId}, ${teamChannel}, ${userId('core')}, 'member'),
+      (${tenantId}, ${noCoreChannel}, ${userId('lead')}, 'owner'), (${tenantId}, ${noCoreChannel}, ${userId('peer')}, 'member')`
       .execute(tx);
   });
   server = await new Promise<Server>((resolve) => {
@@ -125,10 +134,10 @@ const columns = [
   { name: '負責人', kind: 'person', position: 5 },
   { name: '連結', kind: 'url', position: 6 },
 ];
-async function newTable(who: Who, scope: 'personal' | 'tenant' | 'channel', level = 'internal') {
+async function newTable(who: Who, scope: 'personal' | 'tenant' | 'channel', level = 'internal', channel = channelId) {
   const response = await call(who, tableApiPaths.tables, {
     name: `${scope}-${randomUUID().slice(0, 6)}-${marker}`, description: '說明' + marker, data_level: level, scope,
-    ...(scope === 'channel' ? { channel_id: channelId } : {}), columns,
+    ...(scope === 'channel' ? { channel_id: channel } : {}), columns,
   });
   assert.equal(response.status, 201, JSON.stringify(response.json));
   const table = tableDetail.parse(response.json);
@@ -495,6 +504,134 @@ void test('write limit: every table change shares one limit per person, 429 past
   assert.deepEqual(await state(), before, 'nothing changed');
   assert.equal((await callOn(strict, 'owner', tableApiPaths.query(id), {})).status, 200, 'a read is not counted as a change');
   assert.equal((await callOn(strict, 'core', tableApiPaths.rows(id), { rows: [cells] })).status, 201, 'someone else goes on');
+});
+
+/** One table with its columns and rows as stored, read past row security. */
+const storedTable = async (id: string) => (await sql<{ everything: unknown }>`select jsonb_build_object(
+    'table', (select to_jsonb(t) from data_tables t where t.tenant_id = ${tenantId} and t.id = ${id}),
+    'columns', (select jsonb_agg(to_jsonb(c) order by c.id) from data_table_columns c where c.tenant_id = ${tenantId} and c.table_id = ${id}),
+    'rows', (select jsonb_agg(to_jsonb(r) order by r.id) from data_table_rows r where r.tenant_id = ${tenantId} and r.table_id = ${id})
+  ) as everything`.execute(admin)).rows[0]?.everything;
+/** The three changes only who manages the table makes, through the API; the last one archives it. */
+const manageThroughApi = (who: Who, id: string, columnId: string): [string, number, () => ReturnType<typeof call>][] => [
+  ['raise the level', 200, () => call(who, tableApiPaths.table(id), { data_level: 'internal' }, 'PATCH')],
+  ['remove a column', 204, () => call(who, tableApiPaths.column(id, columnId), undefined, 'DELETE')],
+  ['archive', 200, () => call(who, tableApiPaths.table(id), { archived: true }, 'PATCH')],
+];
+/** The same three as plain SQL of the app role, without the API. */
+const manageThroughSql = (who: Who, id: string, columnId: string) => ([
+  ['raise the level', sql`update data_tables set data_level = 'internal' where id = ${id}`],
+  ['remove a column', sql`delete from data_table_columns where id = ${columnId}`],
+  ['archive', sql`update data_tables set archived = true where id = ${id}`],
+] as const).map(([what, statement]) => [what, async () => Number((await withSession(db,
+  { tenantId: tenantOf(who), userId: userId(who) }, (tx) => statement.execute(tx))).numAffectedRows)] as const);
+// The triggers' own messages: row security answers 42501 too, so the code alone cannot tell which guard refused.
+const notManager = { code: '42501', message: /^only the table's creator, a channel owner or a core member may / };
+
+void test('channel tables: an ordinary member does not archive, change the level or remove a column, by the API or by SQL', async () => {
+  const { id, col } = await newTable('owner', 'channel', 'public', teamChannel);
+  assert.equal((await call('peer', tableApiPaths.rows(id), { rows: [{ [col.text]: 'a', [col.number]: 1 }] })).status, 201);
+  const before = await storedTable(id);
+  for (const [what, , change] of manageThroughApi('peer', id, col.number)) {
+    const refused = await change();
+    assert.equal(refused.status, 403, what);
+    assert.equal(refusal(refused.json), 'FORBIDDEN', what);
+    assert.deepEqual(await storedTable(id), before, what + ': nothing changed');
+  }
+  // One change they may make does not carry along one they may not.
+  assert.equal((await call('peer', tableApiPaths.table(id), { name: 'both' + marker, archived: true }, 'PATCH')).status, 403);
+  for (const [what, change] of manageThroughSql('peer', id, col.number)) {
+    await assert.rejects(change(), notManager, what);
+  }
+  assert.deepEqual(await storedTable(id), before, 'nothing changed');
+  assert.deepEqual((await auditRows(id)).map((item) => item.action), ['table.created'], 'no record of a refused change');
+
+  // Lowering is refused for the same reason, before the rule that only core lowers.
+  const inner = await newTable('owner', 'channel', 'internal', teamChannel);
+  assert.equal((await call('peer', tableApiPaths.table(inner.id), { data_level: 'public' }, 'PATCH')).status, 403);
+  await assert.rejects(withSession(db, { tenantId, userId: userId('peer') }, (tx) =>
+    sql`update data_tables set data_level = 'public' where id = ${inner.id}`.execute(tx)), notManager);
+});
+
+void test('channel tables: the creator, a channel owner and a core member archive, change the level and remove a column', async () => {
+  // Each of them has only one of the three reasons: peer made the tables of lead and core.
+  for (const [who, creator] of [['owner', 'owner'], ['lead', 'peer'], ['core', 'peer']] as const) {
+    const { id, col } = await newTable(creator, 'channel', 'public', teamChannel);
+    for (const [what, done, change] of manageThroughApi(who, id, col.number)) {
+      const response = await change();
+      assert.equal(response.status, done, `${who}: ${what}: ${JSON.stringify(response.json)}`);
+    }
+    assert.deepEqual((await auditRows(id)).map((item) => item.action),
+      ['table.created', 'table.level_changed', 'table.column_removed', 'table.archived'], who);
+    assert.equal((await call(creator, tableApiPaths.table(id))).status, 404, who + ': archived');
+    const direct = await newTable(creator, 'channel', 'public', teamChannel);
+    for (const [what, change] of manageThroughSql(who, direct.id, direct.col.number)) {
+      assert.equal(await change(), 1, `${who}: ${what} by SQL`);
+    }
+  }
+  // Managing a table does not lift the rule on lowering.
+  const { id } = await newTable('peer', 'channel', 'internal', teamChannel);
+  for (const who of ['peer', 'lead'] as const) {
+    assert.equal((await call(who, tableApiPaths.table(id), { data_level: 'public' }, 'PATCH')).status, 403, who);
+  }
+  assert.equal((await call('core', tableApiPaths.table(id), { data_level: 'public' }, 'PATCH')).status, 200);
+});
+
+void test('channel tables: an ordinary member still renames, describes, adds and changes columns, and edits rows', async () => {
+  const { id, col } = await newTable('owner', 'channel', 'internal', teamChannel);
+  const table = tableDetail.parse((await call('peer', tableApiPaths.table(id))).json);
+  // The level it already has is no change of level.
+  const renamed = await call('peer', tableApiPaths.table(id),
+    { name: 'by-peer-' + marker, description: 'by peer', data_level: table.data_level }, 'PATCH');
+  assert.equal(renamed.status, 200, JSON.stringify(renamed.json));
+  assert.equal(tableDetail.parse(renamed.json).description, 'by peer');
+  const added = await call('peer', tableApiPaths.columns(id), { name: '備註' + marker, kind: 'text', position: 9 });
+  assert.equal(added.status, 201);
+  const addedId = (added.json as { id: string }).id;
+  assert.equal((await call('peer', tableApiPaths.column(id, addedId), { name: '備註2' + marker }, 'PATCH')).status, 200);
+  const created = await call('peer', tableApiPaths.rows(id), { rows: [{ [col.text]: 'a' }] });
+  assert.equal(created.status, 201);
+  const row = tableRowList.parse(created.json).items[0];
+  assert.equal((await call('peer', tableApiPaths.row(id, row.id), { cells: { [addedId]: 'b' }, version: 1 }, 'PATCH')).status, 200);
+  assert.equal((await call('peer', tableApiPaths.row(id, row.id), undefined, 'DELETE')).status, 204);
+  // Adding a column does not make it theirs to remove.
+  assert.equal((await call('peer', tableApiPaths.column(id, addedId), undefined, 'DELETE')).status, 403);
+  assert.equal((await call('peer', tableApiPaths.column(id, 'dc_' + randomUUID()), undefined, 'DELETE')).status, 404, 'no such column');
+});
+
+void test('a core member outside the channel does not reach its table; its owner does', async () => {
+  const { id, col } = await newTable('peer', 'channel', 'public', noCoreChannel);
+  const before = await storedTable(id);
+  for (const [what, , change] of manageThroughApi('core', id, col.number)) assert.equal((await change()).status, 404, what);
+  for (const [what, change] of manageThroughSql('core', id, col.number)) assert.equal(await change(), 0, what);
+  assert.deepEqual(await storedTable(id), before, 'nothing changed');
+  for (const [what, done, change] of manageThroughApi('lead', id, col.number)) assert.equal((await change()).status, done, what);
+});
+
+void test('company and personal tables: the creator archives, changes the level and removes a column; core does on company ones', async () => {
+  for (const [who, scope] of [['owner', 'tenant'], ['core', 'tenant'], ['owner', 'personal']] as const) {
+    const { id, col } = await newTable('owner', scope, 'public');
+    const before = await storedTable(id);
+    // lead owns channels, which gives nothing on a table outside them.
+    for (const other of ['peer', 'lead'] as const) {
+      for (const [what, , change] of manageThroughApi(other, id, col.number)) {
+        assert.equal((await change()).status, scope === 'personal' ? 404 : 403, `${other}: ${what} (${scope})`);
+      }
+    }
+    assert.deepEqual(await storedTable(id), before, scope + ': nothing changed');
+    for (const [what, done, change] of manageThroughApi(who, id, col.number)) {
+      assert.equal((await change()).status, done, `${who}: ${what} (${scope})`);
+    }
+  }
+});
+
+void test('deleting a table takes its columns and rows along (migration 162 guards columns of a table that stays)', async () => {
+  const { id, col } = await newTable('owner', 'channel', 'public', teamChannel);
+  assert.equal((await call('owner', tableApiPaths.rows(id), { rows: [{ [col.text]: 'a' }] })).status, 201);
+  // The app role cannot delete a table. Signed in, because clearing a column stamps the person on its rows (129).
+  await withSession(admin, { tenantId, userId: userId('owner') }, (tx) =>
+    sql`delete from data_tables where tenant_id = ${tenantId} and id = ${id}`.execute(tx));
+  assert.deepEqual(await storedTable(id), { table: null, columns: null, rows: null });
 });
 
 void test('a workspace keeps at most 200 unarchived tables (migration 130 counts all of them, not only the visible ones)', async () => {

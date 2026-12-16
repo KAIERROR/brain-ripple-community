@@ -165,7 +165,8 @@ function refusalOf(error: unknown): unknown {
     || pg.message === 'table_columns_full')) return new TableRefused(pg.message);
   // 16 KB per row (129 CHECK on cells).
   if (pg.code === '23514' && pg.constraint === 'data_table_rows_cells_check') return new ApiError('PAYLOAD_TOO_LARGE');
-  // The level trigger and the insert policy: lowering a level without core, a level above the writer's tier, a guest.
+  // The triggers and the insert policy: lowering a level without core, a level above the writer's tier, a guest, and a
+  // channel member who archives, changes the level or removes a column of a table they may not manage (162).
   if (pg.code === '42501') return new ApiError('FORBIDDEN');
   return error;
 }
