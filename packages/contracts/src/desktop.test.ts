@@ -7,7 +7,7 @@ import {
   asksEachTime, authorizedFolder, bridgeStdinIdentity, computerUseActive, computerUseSettingsFile, computerUseSettingsFileMessage,
   computerUseSettingsPayload, desktopKeyMismatchLine, desktopKeyRepair, desktopKeyRepairEvent, computerUseRequest, computerUseSet, computerUseUpdate, desktopConfirm, desktopKey, desktopProofFields,
   desktopProofMessage, humanClickRefusal, touchIdConfirm, desktopCommands, desktopError, extensionToggle, folderAdd, folderLogEntry, folderRevoke,
-  localMcpServer, workLimits,
+  localMcpServer, vaultItemName, workLimits,
 } from './desktop.ts';
 
 const at = '2026-12-05T08:00:00.000Z';
@@ -128,6 +128,23 @@ describe('desktop settings contract', () => {
     expect(computerUseRequest.safeParse({ ...step, fill: { ...fill, value: 'x' } }).success).toBe(false);
     expect((['username', 'password', 'totp'] as const).map(field => asksEachTime({ fill: { ...fill, field } }))).toEqual([false, true, true]);
     expect(asksEachTime({})).toBe(false);
+  });
+
+  const names = ['公司採購帳號（假資料）', 'Shop login 2', 'Café・仕事 #1'];
+  test.each(names)('a fill takes the ordinary name %j', name => {
+    expect(vaultItemName.parse(name)).toBe(name);
+  });
+
+  test.each<[string, string]>([
+    ['a Hangul filler', '帳號\u3164'], ['only a Hangul filler', '\u3164'], ['an empty Braille pattern', '帳號\u2800'],
+    ['only empty Braille patterns', '\u2800\u2800'], ['a Hangul initial filler', '\u115F帳號'], ['a direction mark', '帳號\u202Emoc'],
+    ['a line end', '帳號\n網站：https://bank.example.test'], ['a line separator', '帳號\u2028x'], ['only blanks', '　 '],
+  ])('a fill refuses %s in the name and in the site', (_, text) => {
+    const step = { app: { bundle_id: 'browser', name: '瀏覽器' }, act: 'fill', target: 'x', text_preview: null } as const;
+    const fill = { item_name: '帳號', field: 'password', site: 'https://shop.example.test' } as const;
+    expect(computerUseRequest.safeParse({ ...step, fill }).success).toBe(true);
+    expect(computerUseRequest.safeParse({ ...step, fill: { ...fill, item_name: text } }).success).toBe(false);
+    expect(computerUseRequest.safeParse({ ...step, fill: { ...fill, site: text } }).success).toBe(false);
   });
 
   test('Bridge: the switch on the heartbeat; pending steps name their card; proofs come back on it', () => {

@@ -137,6 +137,12 @@ export const computerUseUpdate = z.strictObject({
 });
 export const systemSettingsPane = z.strictObject({ pane: z.enum(['screen_recording', 'accessibility']) });
 
+const asWritten = (max: number) => z.string().min(1).max(max)
+  .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]+$/u).refine(text => text.trim() !== '');
+/** The person's own name for a vault item. One rule for the Bridge (the helper's list) and the service (the card). The
+ *  helper takes these characters out when a name is saved (VaultIndex.clean): one left in would hide the whole list. */
+export const vaultItemName = asWritten(200);
+
 /** One Computer Use step: what the card shows (a2a.ts approvalRecord.computer_use) and what the Bridge sends
  *  (bridge.ts action_request.computer_use). `app.name` comes from macOS, never from the agent. `target` is the
  *  element, coordinates, key or URL the step acts on. Typed text appears only as text_preview (first 80 characters,
@@ -154,9 +160,9 @@ export const computerUseRequest = z.object({
   /** Length of the typed text when text_preview shows only its start. */
   text_length: z.number().int().nonnegative().optional(),
   fill: z.strictObject({
-    item_name: z.string().min(1).max(200),
+    item_name: vaultItemName,
     field: z.enum(['username', 'password', 'totp']),
-    site: z.string().min(1).max(300),
+    site: asWritten(300),
   }).optional(),
 }).refine(step => (step.act === 'fill') === (step.fill !== undefined), { message: 'fill with act fill only', path: ['fill'] });
 export type ComputerUseRequest = z.infer<typeof computerUseRequest>;
