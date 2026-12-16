@@ -645,7 +645,7 @@ void test("a 幕僚 Agent's task gets no memory, even from an origin that would 
     .execute(admin)).rows[0]?.n, 0);
 });
 
-void test('MM-3: only the chat, retention, promotion and definer files name the DM tables in apps/api and apps/bridge', () => {
+void test('MM-3: only the chat and promotion files name the DM tables in apps/api and apps/bridge', () => {
   // The memory paths read a task's own fields, never a person's DM history: a new reader of dm_messages or dm_files
   // must come through review (and this list), not slip into a prompt or a note.
   const readers: string[] = [];
@@ -654,5 +654,5 @@ void test('MM-3: only the chat, retention, promotion and definer files name the 
       if (/\bdm_(messages|files)\b/.test(readFileSync(new URL(name, dir), 'utf8'))) readers.push(name);
     }
   }
-  assert.deepEqual(readers.sort(), ['attachment-retention.ts', 'chat.ts', 'definer-owners.ts', 'promotions.ts']);
+  assert.deepEqual(readers.sort(), ['chat.ts', 'promotions.ts']);
 });

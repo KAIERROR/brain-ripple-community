@@ -67,7 +67,7 @@ test('A3 來源與檔案可以點：知識庫開在站內，雲端硬碟開新�
   await input.fill('整理第二季計畫');
   await input.press('Enter');
   const answer = thread(page).locator('.staff-staff').last();
-  await expect(answer.getByRole('link', { name: 'S5a 計畫' })).toHaveAttribute('href', /#\/kb-doc\/kbd_mock_plan/, slow);
+  await expect(answer.getByRole('link', { name: '計畫', exact: true })).toHaveAttribute('href', /#\/kb-doc\/kbd_mock_plan/, slow);
   await expect(answer.getByRole('link', { name: '會議紀錄' })).toHaveAttribute('href', /^https:\/\/drive\.google\.com\/open\?id=mock_drive_file$/);
 });
 
