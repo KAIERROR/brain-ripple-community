@@ -1,10 +1,13 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { filesOfPart, integrationPart } from './ci-part.mjs';
+import { filesIn, filesOfPart, integrationPart } from './ci-part.mjs';
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const list = (folder, ending) => readdirSync(new URL('../' + folder, import.meta.url)).filter((file) => file.endsWith(ending));
+const list = (folder, ending) => readdirSync(new URL('../' + folder, import.meta.url), { recursive: true }).filter((file) => file.endsWith(ending));
 const partsOf = (total) => Array.from({ length: total }, (_, index) => `${index + 1}/${total}`);
 
 afterEach(() => { vi.unstubAllEnvs(); vi.resetModules(); });
@@ -43,6 +46,17 @@ describe('each test file runs on exactly one machine', () => {
   }, 60_000);
 });
 
+test('a test file in a folder below counts too', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'ci-part-'));
+  try {
+    mkdirSync(join(folder, 'deep/er'), { recursive: true });
+    for (const file of ['a.spec.ts', 'deep/b.spec.ts', 'deep/er/c.spec.ts', 'deep/helper.ts']) writeFileSync(join(folder, file), '');
+    expect(filesIn(pathToFileURL(folder + '/'), '.spec.ts').sort()).toEqual(['a.spec.ts', 'deep/b.spec.ts', 'deep/er/c.spec.ts']);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
 test('the order of the list does not matter, and the parts are about the same size', () => {
   const groups = [9, 7, 5, 5, 3, 1].map((size, index) => ({ size, files: [`file-${index}`] }));
   for (const part of ['1/2', '2/2']) {
@@ -56,23 +70,31 @@ test.each(['', '0/2', '3/2', '1', '1/2 ', '2/2'])('a wrong or an empty part fail
   expect(() => filesOfPart([{ size: 1, files: ['only'] }], part)).toThrow();
 });
 
-describe.each(['integration', 'e2e'])('the required check %s', (name) => {
-  const job = (id) => new RegExp(`\\n  ${id}:\\n((?:    .*\\n|\\n)+)`).exec(read('.github/workflows/ci.yml'))?.[1] ?? '';
+const job = (id) => new RegExp(`\\n  ${id}:\\n((?:    .*\\n|\\n)+)`).exec(read('.github/workflows/ci.yml'))?.[1] ?? '';
 
+describe.each(['integration', 'e2e', 'agents'])('the check %s', (name) => {
   test('runs whatever happened to the parts, and is green only when all of them passed', () => {
     const gate = job(name);
     expect(gate).toContain(`    needs: ${name}-part\n    if: always()\n`);
     expect(gate).toContain('      - run: test "$RESULT" = success\n');
     expect(gate).toContain(`RESULT: '\${{ needs.${name}-part.result }}'`);
     expect(gate).not.toContain('continue-on-error');
+    expect(job(name + '-part')).not.toContain('continue-on-error');
   });
+});
 
+describe.each(['integration', 'e2e'])('the machines of %s', (name) => {
   test('its parts are numbered from 1 without a gap', () => {
     const parts = job(name + '-part');
     const numbers = /matrix: \{ part: \[([\d, ]+)\] \}/.exec(parts)?.[1]?.split(', ').map(Number) ?? [];
     expect(numbers.length).toBeGreaterThan(1);
     expect(numbers).toEqual(numbers.map((_, index) => index + 1));
     expect(parts).toContain('PART: ${{ matrix.part }}/${{ strategy.job-total }}\n');
-    expect(parts).not.toContain('continue-on-error');
   });
+});
+
+test('the agents run with mock Bridges and with the scripted runner', () => {
+  const parts = job('agents-part');
+  expect(parts).toContain('      matrix: { runner: [mock, fake] }\n');
+  expect(parts).toContain("DEMO_RUNNER: '${{ matrix.runner }}' }\n");
 });
