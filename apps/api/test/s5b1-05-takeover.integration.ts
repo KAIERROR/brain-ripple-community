@@ -470,10 +470,11 @@ void test('9: the thread is worked out again for B: B\'s tier cannot read 機密
   });
 
 void test('11: A approves while B takes over: one of them wins, and never both', async () => {
-  // Her computer is online: offline, B may take the task over for that reason even after the approval.
-  const { task: old } = await ask('approve-race-' + suffix, true);
+  const { task: old } = await ask('approve-race-' + suffix);
   const card = await pendingCard(old, 61);
   const line = await lineOf(old);
+  // Her computer is back before the race: offline, B may still take the approved task over (the next test).
+  await beat();
   const [approved, taken] = await Promise.all([
     send('carol', 'POST', '/approvals/' + card, { decision: 'approve' }), press('bob', line),
   ]);
@@ -494,6 +495,22 @@ void test('11: A approves while B takes over: one of them wins, and never both',
     assert.deepEqual([after.status, after.taken_over_by, takenOver.length], ['cancelled', people.bob, 1]);
     assert.equal((await audits('approval.decided', card)).length, 1, 'one decision on the card');
   }
+});
+
+void test('11: approved while A\'s computer is off and no one has the task: B may still take it over, with nothing approved', async () => {
+  const { task: old } = await ask('approved-offline-' + suffix);
+  const card = await pendingCard(old, 61);
+  const line = await lineOf(old);
+  const approved = await send('carol', 'POST', '/approvals/' + card, { decision: 'approve' });
+  assert.equal(approved.status, 200, await approved.clone().text());
+  assert.equal((await row(old)).status, 'waiting_bridge', 'it waits for her computer');
+  const taken = await takeOver('bob', line);
+  const after = await row(old);
+  assert.deepEqual([after.status, after.taken_over_by, after.taken_over_task_id], ['cancelled', people.bob, taken.id]);
+  // Her approval stays on her own ended task: B's task has no card of its own, so the step is asked for again.
+  const cards = (await sql<{ task_id: string; status: string }>`select task_id, status from approvals
+    where tenant_id = ${tenantId} and (id = ${card} or task_id = ${taken.id})`.execute(admin)).rows;
+  assert.deepEqual(cards, [{ task_id: old, status: 'approved' }]);
 });
 
 void test('22: A\'s @ message removed after the takeover: B\'s new task is found and cleared with A\'s', async () => {
