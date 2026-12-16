@@ -46,7 +46,8 @@ const projects = [
 
 export default defineConfig({
   testDir: './e2e',
-  use: { baseURL: url, browserName: 'chromium' },
+  // E2E_SCREENSHOTS=1: the page as each test left it, in test-results/. CI keeps them, so a review can see the pages.
+  use: { baseURL: url, browserName: 'chromium', screenshot: process.env['E2E_SCREENSHOTS'] === '1' ? 'on' : 'off' },
   metadata: { webUrl: url, mockUrl: `http://localhost:${mockWebPort}/` },
   // Demo runs: every fixture person joins, and permissions are confirmed, before the first test (e2e/demo-setup.ts).
   // Fixture runs: no unexpected CSP violation (e2e/csp-guard.ts).
