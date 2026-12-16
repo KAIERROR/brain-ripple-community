@@ -1,9 +1,9 @@
 mod awake;
 mod bridge;
 mod code_check;
-mod cua_host;
 mod computer_use;
 mod computer_use_app;
+mod cua_host;
 mod desktop_key;
 mod engine;
 mod folders;
@@ -186,7 +186,6 @@ fn account_field(pick: fn(&libc::passwd) -> *mut libc::c_char) -> Option<PathBuf
 fn settings_path() -> PathBuf {
     config_dir().join("desktop-settings.json")
 }
-
 
 #[used]
 static BUILD_PROFILE: [u8; 34] = *if cfg!(debug_assertions) {
