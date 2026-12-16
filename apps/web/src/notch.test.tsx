@@ -28,6 +28,12 @@ test('collapsed shows one line; sharing the screen shows only the count', () => 
   expect(notchLine({ ...full, content: 'count_only' }, { phase: 'no_node', running: 0 })).toBe('Brain Ripple');
 });
 
+test('a locked keychain and a damaged token are told apart, short when collapsed', () => {
+  expect(notchLine(full, { phase: 'keychain_unreadable', running: 0 })).toBe('讀不到鑰匙圈，請先解鎖');
+  expect(notchLine(full, { phase: 'token_damaged', running: 0 })).toBe('配對權杖壞了，請清除後重新配對');
+  expect(notchLine({ ...full, expanded: true }, { phase: 'token_damaged', running: 0 })).toContain('清除權杖');
+});
+
 test('after leaving, the collapsed bar says so in one short line and the card says what happened to the data', () => {
   for (const phase of ['member_left', 'member_left_data_kept'] as const) {
     const bridge = { phase, running: 0 };
