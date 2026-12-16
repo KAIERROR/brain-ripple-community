@@ -883,8 +883,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
     if (access) {
       for (const [index, event] of events.entries()) {
         if (event.type === 'action_request') actions.set(index, await o.actionChecks(tx, session, task, event));
-        // a payment is an A3 action (never in an unattended run, refused below without asking).
-        else if (event.type === 'payment_request' && task.origin !== 'schedule') {
+        // a payment is an A3 action (only in a run a person started; any other is refused below without asking).
+        else if (event.type === 'payment_request' && task.origin === 'person') {
           actions.set(index, await o.actionChecks(tx, session, task, { level: 'A3' }));
         }
         else if (event.type === 'handoff_request') handoffs.set(index, await o.handoffChecks(tx, session, task, event));
@@ -1019,7 +1019,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
             out.push({ index, outcome: asked.outcome, ...('reason' in asked && { reason: asked.reason }),
               ...('issued_at' in asked && { approval_id: asked.approvalId, issued_at: asked.issued_at }) });
           } else if (event.type === 'takeover_request' || event.type === 'payment_request') {
-            if (row.origin === 'schedule') {
+            if (row.origin !== 'person') {
               out.push({ index, outcome: 'denied', reason: 'unattended' });
               continue;
             }

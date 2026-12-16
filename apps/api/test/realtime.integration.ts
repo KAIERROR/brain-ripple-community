@@ -168,6 +168,24 @@ void test('channel messages reach readable members within a second and nobody el
   await Promise.all([a, b, c].map((client) => client.closed));
 });
 
+void test('WO-55b automatic speech notifies current channel members only', async () => {
+  const channel = channelRecord.parse(await rest('a', '/channels', {
+    name: 'rt-auto-speak-' + run, visibility: 'public', member_ids: [users.b],
+  }));
+  const [owner, member, outsider] = await Promise.all([online('a'), online('b'), online('c')]);
+  try {
+    const updated = channelRecord.parse(await rest('a', '/channels/' + channel.id + '/agent-auto-speak', { enabled: true }, 'PATCH'));
+    assert.equal(updated.agent_auto_speak, true);
+    const expected = { type: 'channel.agent_auto_speak_changed', channel_id: channel.id, enabled: true };
+    const notices = await Promise.all([owner, member].map((client) => client.next('channel.agent_auto_speak_changed')));
+    assert.deepEqual(notices.map(({ event }) => event), [expected, expected]);
+    await assert.rejects(outsider.next('channel.agent_auto_speak_changed', 300), /Timed out/);
+  } finally {
+    for (const client of [owner, member, outsider]) client.socket.close();
+    await Promise.all([owner, member, outsider].map((client) => client.closed));
+  }
+});
+
 void test('a removal pushes the tombstone (no text) to channel members and nobody else', async () => {
   // d becomes a second core member for this test, so a's request needs d's confirmation.
   await sql`update member_tiers set tier = 'core' where tenant_id = ${tenantId} and user_id = ${users.d}`.execute(admin);

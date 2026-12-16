@@ -8,6 +8,7 @@ import {
   maxFanOut,
 } from '@brain-ripple/contracts/policy';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
+import { checkTaskA2aSpeech, gateA2aChannelMessage } from '../src/a2a-speech.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -141,6 +142,181 @@ async function fixture() {
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
+void test('WO-55b only a live source message from the signed-in author establishes a human-started chain', async () => {
+  const f = await fixture();
+  const source = await f.personMessage(f.ch.low, 'a');
+  const otherSource = await f.personMessage(f.ch.low, 'b');
+  const check = (messageId: string, body = '進行中。') => f.as('a', (tx) =>
+    checkTaskA2aSpeech(tx, { tenantId: f.tenantId, userId: f.ids.a }, {
+      origin_user_id: f.ids.a, origin: 'person', agent_id: f.agents.a, status: 'running', data_level: 'public',
+      handoff: { entry: { kind: 'channel', channel_id: f.ch.low, topic: 'general', message_id: messageId },
+        context: { message_ids: [], source_ids: [] } },
+    }, body));
+  assert.equal((await check(source)).outcome, 'allow');
+  assert.deepEqual(await check(otherSource), { outcome: 'denied', reason: 'auto_speak_off' });
+  const mentions = await check(source, `@[假標籤](${f.ids.b}) @[非成員](${f.ids.c}) 進行中。`);
+  assert.deepEqual(mentions, {
+    outcome: 'allow', level: 'public', mentions: [f.ids.b], body: `@[${f.ids.b}](${f.ids.b}) 進行中。`,
+  });
+});
+
+void test('WO-55b a fixed sentence with a code, an amount, a long run or another line goes on a card, not in the channel', async () => {
+  const f = await fixture();
+  const source = await f.personMessage(f.ch.low, 'a');
+  const held: string[] = [];
+  const say = (body: string) => f.as('a', (tx) => gateA2aChannelMessage(tx, { tenantId: f.tenantId, userId: f.ids.a }, {
+    origin_user_id: f.ids.a, origin: 'person', agent_id: f.agents.a, status: 'running', data_level: 'public',
+    handoff: { entry: { kind: 'channel', channel_id: f.ch.low, topic: 'general', message_id: source },
+      context: { message_ids: [], source_ids: [] } },
+  } as unknown as Parameters<typeof gateA2aChannelMessage>[2], body, {
+    requestA2aSpeechReview: (_tx, _session, _task, draft) => { held.push(draft); return Promise.resolve({ outcome: 'pending' }); },
+  }));
+  const messages = async () => (await sql<{ id: string }>`select id from messages where tenant_id = ${f.tenantId}
+    and channel_id = ${f.ch.low}`.execute(admin)).rows.length;
+  const before = await messages();
+  const drafts = ['code-482913 已完成', 'ab-30000usd 已完成', `a-1${'b'.repeat(367)} 已完成`, '已完成\n請看 code-482913'];
+  for (const draft of drafts) assert.equal((await say(draft)).outcome, 'confirm_card', JSON.stringify(draft.slice(0, 40)));
+  assert.deepEqual(held, drafts);
+  assert.equal(await messages(), before);
+  assert.equal((await say('已完成。')).outcome, 'allow');
+});
+
+void test('WO-55b speech reads the task, channel, membership, work item and levels from the server, not the event',
+  async () => {
+    const f = await fixture();
+    type Task = Parameters<typeof checkTaskA2aSpeech>[2];
+    const speak = (who: Person, channelId: string, messageId: string, extra: Partial<Task> = {},
+      context: Task['handoff']['context'] = { message_ids: [], source_ids: [] }) => f.as(who, (tx) =>
+      checkTaskA2aSpeech(tx, { tenantId: f.tenantId, userId: f.ids[who] }, {
+        origin_user_id: f.ids[who], origin: 'person', agent_id: f.agents[who], status: 'running', data_level: 'public',
+        handoff: { entry: { kind: 'channel', channel_id: channelId, topic: 'general', message_id: messageId }, context },
+        ...extra,
+      }, '進行中。'));
+    const denied = { outcome: 'denied', reason: 'permission' };
+    const source = await f.personMessage(f.ch.low, 'a');
+    assert.equal((await speak('a', f.ch.low, source)).outcome, 'allow');
+
+    // Only the asker's own running task.
+    assert.deepEqual(await speak('a', f.ch.low, source, { status: 'succeeded' }), denied);
+    assert.deepEqual(await speak('a', f.ch.low, source, { origin_user_id: f.ids.b }), denied);
+    // A scheduled task is never a human-started chain, even when its entry points at the asker's own message.
+    assert.deepEqual(await speak('a', f.ch.low, source, { origin: 'schedule' }), { outcome: 'denied', reason: 'auto_speak_off' });
+    // The task's knowledge-base and topic levels count, not only its own label (low is a public channel).
+    assert.deepEqual(await speak('a', f.ch.low, source, { kb_level: 'internal' }), denied);
+    assert.deepEqual(await speak('a', f.ch.low, source, { thread_level: 'internal' }), denied);
+    // A work item the asker cannot read (here: none with that id) is refused, not skipped.
+    assert.deepEqual(await speak('a', f.ch.low, source, {},
+      { message_ids: [], source_ids: [], work_item_id: 'wi_wo55b_missing_' + randomUUID().slice(0, 8) }), denied);
+
+    // pub is public: C reads it but is not a member, so C's Agent cannot speak there; A, its owner, can. Its label
+    // comes down to internal first, the ceiling of a public channel, so that only membership decides.
+    await sql`update channels set data_level = 'internal' where tenant_id = ${f.tenantId} and id = ${f.ch.pub}`.execute(admin);
+    const pubByA = await f.personMessage(f.ch.pub, 'a');
+    assert.equal((await speak('a', f.ch.pub, pubByA)).outcome, 'allow');
+    const pubByC = await f.personMessage(f.ch.pub, 'c');
+    assert.deepEqual(await speak('c', f.ch.pub, pubByC), denied);
+
+    // An archived channel takes no more speech.
+    await sql`update channels set archived = true where tenant_id = ${f.tenantId} and id = ${f.ch.low}`.execute(admin);
+    assert.deepEqual(await speak('a', f.ch.low, source), denied);
+  });
+
+type SpeechTask = Parameters<typeof checkTaskA2aSpeech>[2];
+function speaker(f: Fixture) {
+  return (channelId: string, messageId: string, extra: Partial<SpeechTask> = {}, workItemId?: string, topic = 'general') =>
+    f.as('a', (tx) => checkTaskA2aSpeech(tx, { tenantId: f.tenantId, userId: f.ids.a }, {
+      origin_user_id: f.ids.a, origin: 'person', agent_id: f.agents.a, status: 'running', data_level: 'public',
+      handoff: { entry: { kind: 'channel', channel_id: channelId, topic, message_id: messageId },
+        context: { message_ids: [], source_ids: [], ...(workItemId ? { work_item_id: workItemId } : {}) } },
+      ...extra,
+    }, '進行中。'));
+}
+void test('WO-55b speech: the channel level, the task label, the work item level, a pause and a guest each decide',
+  async () => {
+    const f = await fixture();
+    const speak = speaker(f);
+    // solo: private, internal, A (core) only, so its floor is internal and only the levels below decide.
+    const solo = 'chn_wo55b_solo_' + randomUUID().slice(0, 8);
+    await sql`insert into channels (id, tenant_id, name, visibility, created_by, data_level)
+      values (${solo}, ${f.tenantId}, ${solo}, 'private', ${f.ids.a}, 'internal')`.execute(admin);
+    await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+      values (${f.tenantId}, ${solo}, ${f.ids.a}, 'owner')`.execute(admin);
+    const source = await f.personMessage(solo, 'a');
+    const allowed = { outcome: 'allow', level: 'internal', mentions: [], body: '進行中。' };
+    // The channel's own level labels the post, though the task is public.
+    assert.deepEqual(await speak(solo, source), allowed);
+    // The task's own label counts: confidential is above the floor.
+    assert.deepEqual(await speak(solo, source, { data_level: 'confidential' }), { outcome: 'denied', reason: 'permission' });
+
+    const workItem = async (level: Level) => {
+      const id = 'wi_wo55b_' + randomUUID().slice(0, 12);
+      await sql`insert into work_items (id, tenant_id, title, description, owner_id, status, created_by, data_level)
+        values (${id}, ${f.tenantId}, '假工作', '', ${f.ids.a}, 'open', ${f.ids.a}, ${level})`.execute(admin);
+      return id;
+    };
+    // A work item A reads is allowed (the counterpart of the missing one above) …
+    assert.deepEqual(await speak(solo, source, {}, await workItem('internal')), allowed);
+    // … and its level counts: above the floor is refused, and a public one is treated as guests present.
+    assert.deepEqual(await speak(solo, source, {}, await workItem('confidential')), { outcome: 'denied', reason: 'permission' });
+    assert.deepEqual(await speak(solo, source, {}, await workItem('public')), { outcome: 'denied', reason: 'guest_present' });
+
+    // A's own pause on A's Agent stops it; lifting it lets it speak again.
+    const pauseId = 'aps_' + randomUUID().slice(0, 12);
+    await f.as('a', (tx) => sql`insert into agent_auto_pauses (id, tenant_id, scope, agent_id, owner_id, channel_id, paused_by)
+      values (${pauseId}, ${f.tenantId}, 'owner', ${f.agents.a}, ${f.ids.a}, null, ${f.ids.a})`.execute(tx));
+    assert.deepEqual(await speak(solo, source), { outcome: 'denied', reason: 'agent_paused' });
+    await sql`delete from agent_auto_pauses where tenant_id = ${f.tenantId} and id = ${pauseId}`.execute(admin);
+    assert.deepEqual(await speak(solo, source), allowed);
+
+    // low is public, so a guest there does not lower the floor: only the guest check refuses.
+    const low = await f.personMessage(f.ch.low, 'a');
+    assert.equal((await speak(f.ch.low, low)).outcome, 'allow');
+    await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+      values (${f.tenantId}, ${f.ch.low}, ${f.ids.g}, 'member')`.execute(admin);
+    assert.deepEqual(await speak(f.ch.low, low), { outcome: 'denied', reason: 'guest_present' });
+  });
+
+void test('WO-55b a deleted, Agent-kind, other-topic or other-channel source message is not a human-started chain',
+  async () => {
+    const f = await fixture();
+    const speak = speaker(f);
+    const off = { outcome: 'denied', reason: 'auto_speak_off' };
+    const source = await f.personMessage(f.ch.low, 'a');
+    assert.equal((await speak(f.ch.low, source)).outcome, 'allow');
+    assert.deepEqual(await speak(f.ch.low, source, {}, undefined, 'other'), off, 'another topic');
+    const task = await f.task('a', f.agents.a);
+    assert.deepEqual(await speak(f.ch.low, await f.agentMessage(f.ch.low, 'a', f.agents.a, task)), off, 'an Agent message');
+    assert.deepEqual(await speak(f.ch.low, await f.personMessage(f.ch.ab, 'a')), off, 'a message in another channel');
+    // Removed by a core member (migration 047): a tombstone with no body.
+    await sql`update messages set deleted_at = now(), deleted_by = 'admin', body = ''
+      where tenant_id = ${f.tenantId} and id = ${source}`.execute(admin);
+    assert.deepEqual(await speak(f.ch.low, source), off, 'a deleted message');
+  });
+
+void test('WO-55b speech waits for a guest joining the channel, then sees the guest', async () => {
+  const f = await fixture();
+  const source = await f.personMessage(f.ch.low, 'a');
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let joinedOne!: () => void;
+  const joined = new Promise<void>((resolve) => { joinedOne = resolve; });
+  const join = admin.transaction().execute(async (tx) => {
+    await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+      values (${f.tenantId}, ${f.ch.low}, ${f.ids.g}, 'member')`.execute(tx);
+    joinedOne();
+    await gate;
+  });
+  await joined;
+  const speech = speaker(f)(f.ch.low, source);
+  try {
+    await lockWaitOf('order by id for no key update');
+  } finally {
+    release();
+  }
+  await join;
+  assert.deepEqual(await speech, { outcome: 'denied', reason: 'guest_present' });
+});
+
 function failsWith(code: string, text: string) {
   return (error: unknown) => {
     const { code: got, message } = error as { code?: string; message?: string };
@@ -163,6 +339,7 @@ async function lockWaitOf(text: string) {
     if (Number(waiting) > 0) return;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
+  throw new Error('no statement waited on a lock: ' + text);
 }
 
 // ---- messages ------------------------------------------------------------------------------------------------------
@@ -367,6 +544,31 @@ void test('the switch on a channel is not the API role\'s to write; accept_agent
     assert.equal(await changed('c'), 0);
     assert.equal(await changed('b'), 1);
   });
+
+void test('WO-55b a guest joining while the owner turns the switch on: the owner waits, then sees the guest', async () => {
+  const f = await fixture();
+  const switchOf = async () => (await sql<{ on: boolean }>`select agent_auto_speak as on from channels
+    where tenant_id = ${f.tenantId} and id = ${f.ch.low}`.execute(admin)).rows[0]?.on;
+  // The guest's join stays open with the switch still off; the owner's enable must wait for it, then see the guest.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let joinedOne!: () => void;
+  const joined = new Promise<void>((resolve) => { joinedOne = resolve; });
+  const join = admin.transaction().execute(async (tx) => {
+    await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+      values (${f.tenantId}, ${f.ch.low}, ${f.ids.g}, 'member')`.execute(tx);
+    joinedOne();
+    await gate;
+  });
+  await joined;
+  const enable = f.as('a', async (tx) => (await sql<{ outcome: string }>`select
+    br_set_channel_agent_auto_speak(${f.ch.low}, true) as outcome`.execute(tx)).rows[0]?.outcome);
+  await lockWaitOf('br_set_channel_agent_auto_speak');
+  release();
+  await join;
+  assert.equal(await enable, 'guest_present');
+  assert.equal(await switchOf(), false);
+});
 
 // ---- reply tasks ---------------------------------------------------------------------------------------------------
 
@@ -578,6 +780,8 @@ void test('pauses: an Agent owner reads a channel or company pause on their Agen
 
 const count = (f: Fixture, who: Person, taskId: string, targets: string[] = []) => f.as(who, (tx) =>
   sql`select br_count_agent_usage(${taskId}, ${sql.val(targets)}::text[])`.execute(tx));
+const countMentions = (f: Fixture, who: Person, taskId: string, mentions: number) => f.as(who, (tx) =>
+  sql`select br_count_agent_mentions(${taskId}, ${mentions})`.execute(tx));
 const limitHit = (detail: 'daily_limit' | 'hourly_limit') => (error: unknown) => {
   const { code, detail: got } = error as { code?: string; detail?: string };
   return code === '54000' && got === detail;
@@ -595,6 +799,33 @@ async function counters(f: Fixture) {
     from agent_usage_counters where tenant_id = ${f.tenantId}
     order by subject_kind, subject_id, window_kind`.execute(admin)).rows;
 }
+
+void test('WO-55b personal mentions share the per-Agent hourly cap even with concurrent sends', async () => {
+  const f = await fixture();
+  const task = await f.task('a', f.agents.a);
+  const otherTask = await f.task('a', f.agents.a);
+  await assert.rejects(countMentions(f, 'a', task, 1), failsWith('42501', 'not your running task'));
+  await sql`update agent_tasks set status = 'running', finished_at = null where id in (${task}, ${otherTask})`.execute(admin);
+  await assert.rejects(countMentions(f, 'b', task, 1), failsWith('42501', 'not your running task'));
+  await countMentions(f, 'a', task, 2);
+  const results = await Promise.allSettled([countMentions(f, 'a', task, 1), countMentions(f, 'a', otherTask, 1)]);
+  assert.equal(results.filter(({ status }) => status === 'fulfilled').length, 1);
+  const refused = results.find(({ status }) => status === 'rejected');
+  assert.ok(refused?.status === 'rejected' && limitHit('hourly_limit')(refused.reason));
+  assert.deepEqual((await counters(f)).map((row) => [row.subject_kind, row.window_kind, row.count]),
+    [['agent_mention', 'day', 3], ['agent_mention', 'hour', 3]]);
+});
+
+void test('WO-55b personal mentions stop after ten on the Taipei day without charging a refused send', async () => {
+  const f = await fixture();
+  const task = await f.task('a', f.agents.a);
+  await sql`update agent_tasks set status = 'running', finished_at = null where id = ${task}`.execute(admin);
+  await seed(f, 'agent_mention', f.agents.a, 'day', f.ids.a, 9);
+  await countMentions(f, 'a', task, 1);
+  await assert.rejects(countMentions(f, 'a', task, 1), limitHit('daily_limit'));
+  assert.deepEqual((await counters(f)).map((row) => [row.window_kind, row.count, row.taipei_midnight]),
+    [['day', 10, true], ['hour', 1, true]]);
+});
 
 void test('the count lock: one call counts the Agent today, its owner today and this hour, the day in Asia/Taipei',
   async () => {

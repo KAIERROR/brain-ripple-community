@@ -9,6 +9,7 @@ import { decisionApiPaths, decisionDetail, decisionListQuery, decisionViewPage }
 import type { DecisionView } from '@brain-ripple/contracts/decisions';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import type { z } from 'zod';
+import type { A2aSpeechReviewReason } from './a2a-locked.ts';
 import type { Audit } from './audit-port.ts';
 import { requireDesktopProof } from './computer-use.ts';
 import type { DbSession, DbTransaction } from './db.ts';
@@ -23,12 +24,15 @@ type Outcome = 'answered' | 'timeout_recommended' | 'timeout_cancel';
 interface CardRow {
   id: string; task_id: string; agent_id: string; origin_user_id: string; question: string;
   options: DecisionCard['options']; recommended: DecisionCard['recommended']; risk: string;
+  speech_draft: string | null;
   on_timeout: DecisionCard['on_timeout']; status: DecisionCard['status']; answer: DecisionCard['answer'];
   outcome: Outcome | null; answered_at: Date | null; due_at: Date; created_at: Date; requested_by_bridge: string | null;
 }
 const toCard = (row: CardRow): DecisionCard => decisionCardRecord.parse({
   id: row.id, task_id: row.task_id, agent_id: row.agent_id, origin_user_id: row.origin_user_id, question: row.question,
-  options: row.options, recommended: row.recommended, risk: row.risk, on_timeout: row.on_timeout, status: row.status,
+  options: row.options, recommended: row.recommended, risk: row.risk,
+  ...(row.speech_draft !== null && { speech_draft: row.speech_draft }),
+  on_timeout: row.on_timeout, status: row.status,
   answer: row.answer, answered_at: row.answered_at ? iso(row.answered_at) : null, due_at: iso(row.due_at),
   created_at: iso(row.created_at),
 });
@@ -67,21 +71,52 @@ export class DecisionCards {
       due_in_minutes: event.due_in_minutes, on_timeout: event.on_timeout,
     });
     if (!parsed.success) return deny;
-    const card = parsed.data;
-    // One open card per task. The same question again from the same Bridge (a retried events call) is the same card.
-    const open = (await sql<{ question: string; requested_by_bridge: string | null }>`select question, requested_by_bridge
-      from decision_cards where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'pending'`.execute(tx)).rows.at(0);
+    return this.open(tx, session, task, parsed.data, null);
+  }
+
+  /** A held draft stays in the owner's inbox, outside the task's channel and its staff history. */
+  async requestA2aSpeechReview(tx: DbTransaction, session: DbSession, task: TaskRow, draft: string, reason: A2aSpeechReviewReason) {
+    const deny = { outcome: 'denied' as const };
+    if (!task.claimed_by_bridge || task.tenant_id !== session.tenantId || task.origin_user_id !== session.userId
+      || task.handoff.entry?.kind !== 'channel' || !draft.trim() || draft.length > 4000 || draft.includes('\0')) return deny;
+    const speaker = (await sql<{ owned: boolean }>`select exists (select from agents a
+      where a.tenant_id = ${session.tenantId} and a.id = ${task.agent_id} and a.owner_id = ${session.userId}) as owned`
+      .execute(tx)).rows.at(0);
+    // The existing card belongs to the asker. The different-owner flow needs a dedicated owner's inbox.
+    if (!speaker?.owned) return deny;
+    const category: Record<A2aSpeechReviewReason, string> = {
+      account: '帳號或驗證碼', money: '金額', permission: '權限', commitment: '承諾',
+      people_and_legal: '人事或法務', unclassified: '未分類內容',
+    };
+    const card = decisionCardRequest.parse({
+      question: '這則 Agent 草稿涉及' + category[reason] + '，你希望怎麼處理？',
+      options: [
+        { id: 'revise', label: '請 Agent 改寫' },
+        { id: 'discard', label: '放棄這則發言' },
+      ],
+    });
+    return this.open(tx, session, task, card, draft);
+  }
+
+  private async open(tx: DbTransaction, session: DbSession, task: TaskRow,
+    card: z.output<typeof decisionCardRequest>, speechDraft: string | null) {
+    const deny = { outcome: 'denied' as const };
+    // A retry matches the same Bridge, question and held draft. A standard card cannot stand in for a speech card.
+    const open = (await sql<Pick<CardRow, 'question' | 'requested_by_bridge' | 'speech_draft'>>`
+      select question, requested_by_bridge, speech_draft from decision_cards
+      where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'pending'`.execute(tx)).rows.at(0);
     if (open) {
-      return open.question === card.question && open.requested_by_bridge === task.claimed_by_bridge && task.status === 'awaiting_decision'
+      return open.question === card.question && open.speech_draft === speechDraft
+        && open.requested_by_bridge === task.claimed_by_bridge && task.status === 'awaiting_decision'
         ? { outcome: 'pending' as const } : deny;
     }
     if (task.status !== 'running') return deny;
     const id = 'dcc_' + randomUUID();
     await sql`insert into decision_cards (id, tenant_id, task_id, agent_id, origin_user_id, question, options, recommended,
-        risk, on_timeout, due_at, requested_by_bridge)
+        risk, speech_draft, on_timeout, due_at, requested_by_bridge)
       values (${id}, ${session.tenantId}, ${task.id}, ${task.agent_id}, ${session.userId}, ${card.question},
         ${JSON.stringify(card.options)}::jsonb, ${card.recommended ? JSON.stringify(card.recommended) : null}::jsonb,
-        ${card.risk}, ${card.on_timeout}, now() + make_interval(mins => ${card.due_in_minutes}), ${task.claimed_by_bridge})`
+        ${card.risk}, ${speechDraft}, ${card.on_timeout}, now() + make_interval(mins => ${card.due_in_minutes}), ${task.claimed_by_bridge})`
       .execute(tx);
     await this.audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'decision_card.requested', objectId: id,

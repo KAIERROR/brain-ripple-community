@@ -58,6 +58,7 @@ export const channelCreate = z.strictObject({
   // The creator is always added as owner; extra members are optional.
   member_ids: UserId.array().max(200).default([]),
 });
+export const channelAgentAutoSpeakUpdate = z.strictObject({ enabled: z.boolean() });
 
 export const channelRecord = z.object({
   id: ChannelId,
@@ -66,6 +67,9 @@ export const channelRecord = z.object({
   description: z.string(),
   visibility: channelVisibility,
   data_level: dataLevel,
+  agent_auto_speak: z.boolean().optional(),
+  // Only owners need to know why they cannot enable the setting.
+  agent_auto_speak_blocked: z.boolean().optional(),
   archived: z.boolean(),
   created_by: UserId,
   created_at: timestamp,
@@ -387,6 +391,7 @@ export const chatApiError = z.strictObject({
       'PAYLOAD_TOO_LARGE', 'RATE_LIMITED', 'INTERNAL', 'UNAVAILABLE',
       'SUCCESSOR_CHANGED',
       'DM_PEER_LEFT',
+      'guest_present',
       'INVITATION_CHANNEL_LEVEL',
       'NAME_TAKEN', 'UNIT_ARCHIVED', 'LAST_LEAD', 'UNIT_CHANNEL', 'UNIT_NOT_PROJECT', 'NOT_COMPANY_AGENT',
       'CARD_CHANGED', 'TRANSFER_PENDING', 'TRANSFER_CAP', 'HANDLED_BEFORE', 'TARGET_CANNOT_READ', 'REASON_REQUIRED',

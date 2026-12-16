@@ -30,7 +30,8 @@ const noticeSchema = z.strictObject({
   scope: z.enum(['channel', 'dm', 'agent']),
   conversation_id: objectId,
   kind: z.enum(['message.created', 'message.edited', 'message.deleted', 'topic.renamed', 'dm.created', 'dm_message.created',
-    'dm_message.edited', 'dm_message.deleted', 'channel.member_added', 'channel.member_removed', 'read.changed',
+    'dm_message.edited', 'dm_message.deleted', 'channel.member_added', 'channel.member_removed',
+    'channel.agent_auto_speak_changed', 'read.changed',
     'staff_message.created', 'task.updated', 'approval.requested', 'approval.decided', 'agent.status',
     'task.stream', 'level_raise.requested', 'level_raise.decided', 'decision_card.requested', 'decision_card.decided',
     'promotion.requested', 'promotion.decided', 'agent_conversation.changed']),
@@ -359,6 +360,16 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
         if (notice.scope === 'agent') return [];
         const conversation = { scope: notice.scope, id: notice.conversation_id };
         switch (notice.kind) {
+          case 'channel.agent_auto_speak_changed': {
+            if (notice.scope !== 'channel') return [];
+            // Read membership live. Even public channels only notify their current members about this setting.
+            const setting = (await sql<{ agent_auto_speak: boolean }>`select agent_auto_speak from channels
+              where tenant_id = ${session.tenantId} and id = ${notice.conversation_id}
+                and br_channel_role(tenant_id, id) is not null`.execute(tx)).rows.at(0);
+            return setting ? [{
+              type: 'channel.agent_auto_speak_changed', channel_id: notice.conversation_id, enabled: setting.agent_auto_speak,
+            }] : [];
+          }
           case 'message.created':
           case 'message.edited':
           case 'message.deleted': {

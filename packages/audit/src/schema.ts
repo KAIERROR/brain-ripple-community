@@ -13,7 +13,7 @@ export const auditActions = [
   'decision.created', 'decision.status_changed',
   'source.created',
   'run_record.created', 'run_record.status_changed',
-  'channel.created', 'channel.member_added',
+  'channel.created', 'channel.member_added', 'channel.agent_auto_speak_changed',
   'channel.member_removed',
   'message.created', 'message.edited',
   'dm.created', 'dm_message.created',

@@ -35,6 +35,14 @@ test('agent_message event: exactly the listed fields, at most 5 asked Agents', a
   ] }).success).toBe(true);
 });
 
+test('WO-55b channel setting accepts a boolean only', async () => {
+  const { channelAgentAutoSpeakUpdate } = await import('./chat.ts');
+  expect(channelAgentAutoSpeakUpdate.parse({ enabled: true })).toEqual({ enabled: true });
+  expect(channelAgentAutoSpeakUpdate.parse({ enabled: false })).toEqual({ enabled: false });
+  expect(channelAgentAutoSpeakUpdate.safeParse({ enabled: 'true' }).success).toBe(false);
+  expect(channelAgentAutoSpeakUpdate.safeParse({ enabled: true, reverify: 'unused' }).success).toBe(false);
+});
+
 test('WO-55a contracts: the new refusal kinds, the message kind and the limits', async () => {
   const { taskErrorKind, agentApiPaths } = await import('./a2a.ts');
   const { messageRecord } = await import('./chat.ts');
