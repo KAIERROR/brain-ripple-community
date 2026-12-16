@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/memory-tab-unread.test.tsx
+# expect-red: a reply while 記憶 is open is not marked read, and the list shows it as unread
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -332,7 +332,7 @@
+                 canInvite={(permissions?.invite.length ?? 0) > 0}
+                 canBrowsePublic={agents.tier !== 'guest'}
+                 units={units} canCreateDepartment={isCore} canCreateProject={canCreateProject}
+-                agentFolders={agentFolders} agentConversations={agentConversations} coveredDm={coveredDm}
++                agentFolders={agentFolders} agentConversations={agentConversations}
+                 myAgents={agents.agents.filter(agent => agent.kind === 'personal')}
+                 companyAgents={agents.agents.filter(agent => agent.kind === 'team')} pastAgents={pastAgents} />}
+             <button type="button" className="link column-close" onClick={() => { setColumnOpen(false); setMoreOpen(false); }}>收起</button>

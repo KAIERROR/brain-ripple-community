@@ -17,6 +17,7 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { z } from 'zod';
 
 import type { DmApi } from './agent-thread/dm-api.ts';
+import type { MemoryApi } from './agent-thread/memory-api.ts';
 import { ApiFailure, request } from './api.ts';
 
 export type AgentDetail = z.infer<typeof agentDetail>;
@@ -56,6 +57,8 @@ export interface AgentsApi {
   // Only the fake API pushes its own events; the real ones arrive on the chat WebSocket.
   listen?(onEvent: (event: ServerEvent) => void): () => void;
   dm?: DmApi;
+  /** The 記憶 tab's calls: the mock workspace brings its own (mock-memory.ts), otherwise the real routes are used. */
+  memory?: MemoryApi;
 }
 
 export function checkAgentCreate(input: AgentCreateInput) {

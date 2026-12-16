@@ -192,8 +192,10 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   const [foldersApi] = useState(() => agentFoldersApi);
   const agentFolders = useAgentFolders(foldersApi);
   const [conversationsApi] = useState(() => agentConversationsApi);
+  // The Agent whose 記憶 tab covers its conversation: the address is the same, but nothing there is being read.
+  const [coveredDm, setCoveredDm] = useState<string>();
   const agentConversations = useAgentConversations(conversationsApi, chat, agents.loaded ? agents.agents.map(agent => agent.id) : undefined,
-    route.view === 'agent-dm' ? route.id : route.view === 'staff' ? 'staff' : undefined);
+    route.view === 'agent-dm' ? (route.id === coveredDm ? undefined : route.id) : route.view === 'staff' ? 'staff' : undefined);
   const [moreOpen, setMoreOpen] = useState(false);
   const [columnOpen, setColumnOpen] = useState(false);
   const openSection = (next: Section) => {
@@ -246,6 +248,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     const past = agent ? undefined : pastAgents.find(item => item.agent_id === route.id);
     main = agent && agent.kind !== 'staff'
       ? <AgentDm key={agent.id} agents={agents} agent={agent} channels={chat.channels} me={user.id} subscribe={chat.subscribe}
+        onCovered={setCoveredDm}
         onSettings={() => { navigate({ view: 'agent', id: agent.id }); }} />
       : past ? <PastAgentDm key={past.agent_id} api={agentsApi_} subscribe={chat.subscribe} past={past} />
       : <section className="content"><p>{agents.loaded ? '找不到這個 Agent，或你沒有權限。' : '載入中…'}</p></section>;
@@ -329,7 +332,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
                 canInvite={(permissions?.invite.length ?? 0) > 0}
                 canBrowsePublic={agents.tier !== 'guest'}
                 units={units} canCreateDepartment={isCore} canCreateProject={canCreateProject}
-                agentFolders={agentFolders} agentConversations={agentConversations}
+                agentFolders={agentFolders} agentConversations={agentConversations} coveredDm={coveredDm}
                 myAgents={agents.agents.filter(agent => agent.kind === 'personal')}
                 companyAgents={agents.agents.filter(agent => agent.kind === 'team')} pastAgents={pastAgents} />}
             <button type="button" className="link column-close" onClick={() => { setColumnOpen(false); setMoreOpen(false); }}>收起</button>

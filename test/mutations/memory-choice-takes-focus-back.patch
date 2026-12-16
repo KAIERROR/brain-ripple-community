@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-thread/memory-tab-press.test.tsx
+# expect-red: the focus is not taken back from a field the owner has moved to
+diff --git a/apps/web/src/agent-thread/memory-tab.tsx b/apps/web/src/agent-thread/memory-tab.tsx
+--- a/apps/web/src/agent-thread/memory-tab.tsx
++++ b/apps/web/src/agent-thread/memory-tab.tsx
+@@ -205,7 +205,6 @@
+     // The pressed button is gone or off. Not to the next card's button: one more Enter would throw away a note nobody
+     // has read. And not when the owner is already somewhere else, such as the search box.
+     const at = document.activeElement;
+-    if (at && at !== document.body && !pendingHeading.current?.parentElement?.contains(at)) return;
+     (pendingHeading.current ?? listHeading.current)?.focus();
+   }, [decided]);
+   if (load.kind === 'denied') return <p className="notice memory-denied" role="note">{deniedText}</p>;

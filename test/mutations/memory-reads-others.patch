@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-thread/agent-dm.test.tsx
+# expect-red: not my Agent: the conversation never asks for its notes, and 記憶 is one sentence
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -89,7 +89,6 @@
+   const countNotes = useCallback((count: number) => { if (periodNow.current === period) setPendingNotes(count); }, [period]);
+   useEffect(() => {
+     periodNow.current = period;
+-    if (!ownsMemory) return;
+     memory.list(agent.id).then(found => { countNotes(found.pending_count); }, () => { /* the tab says why */ });
+     return () => { setPendingNotes(0); };
+   }, [agent.id, countNotes, memory, ownsMemory, period]);

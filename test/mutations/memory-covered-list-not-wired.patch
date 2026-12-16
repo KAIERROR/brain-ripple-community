@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/memory-tab-unread.test.tsx
+# expect-red: a reply while 記憶 is open is not marked read, and the list shows it as unread
+diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
+--- a/apps/web/src/sidebar.tsx
++++ b/apps/web/src/sidebar.tsx
+@@ -107,7 +107,7 @@
+   } else if (shown === 'agents') {
+     body = <>
+       <AgentList route={route} staff={staffAgent} staffAttention={staffAttention} myAgents={myAgents} companyAgents={companyAgents}
+-        templateName={templateName} canCreateTeam={canCreateTeam} folders={agentFolders} conversations={agentConversations} coveredDm={coveredDm}
++        templateName={templateName} canCreateTeam={canCreateTeam} folders={agentFolders} conversations={agentConversations}
+         onOpen={target => { go(target); }} />
+       <section data-section="skills">{item({ view: 'skills' }, '我的技能庫')}</section>
+     </>;

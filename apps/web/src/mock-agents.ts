@@ -11,6 +11,7 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { DmApi } from './agent-thread/dm-api.ts';
 import { ApiFailure } from './api.ts';
 import { agentCreateProblem, reactionRefused } from './agents-api.ts';
+import { createMockMemory } from './mock-memory.ts';
 import { createMockS5a } from './mock-s5a.ts';
 import type { MockS5a } from './mock-s5a.ts';
 import type {
@@ -395,6 +396,8 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       return () => { listeners.delete(listener); off(); };
     },
     dm,
+    // FAKE: the owner reads up to 機密 here.
+    memory: createMockMemory(me, agentId => agents.find(item => item.id === agentId), { maxDataLevel: 'confidential', ...(options.stepMs === 0 && { slowMs: 0 }) }),
     s5a,
   };
 }

@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/memory-tab-press.test.tsx
+# expect-red: a pending note that arrives later does not take the focus
+diff --git a/apps/web/src/agent-thread/memory-tab.tsx b/apps/web/src/agent-thread/memory-tab.tsx
+--- a/apps/web/src/agent-thread/memory-tab.tsx
++++ b/apps/web/src/agent-thread/memory-tab.tsx
+@@ -232,7 +232,7 @@
+         <section className="memory-pending-list" aria-label="待你確認">
+           <h2 ref={pendingHeading} tabIndex={-1}>待你確認（{String(pending.length)}）</h2>
+           {pending.map((note, index) => (
+-            <PendingCard key={note.id} note={note} first={load.opening === true && index === 0} busy={busy} act={act} />
++            <PendingCard key={note.id} note={note} first={index === 0} busy={busy} act={act} />
+           ))}
+         </section>
+       )}

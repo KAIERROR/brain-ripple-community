@@ -233,13 +233,15 @@ export interface AgentListProps {
   folders?: AgentFolders | undefined;
   /** Undefined (not read yet, or that failed): no second line, no time, no per-Agent unread. */
   conversations?: Conversations | undefined;
+  /** The open conversation that 記憶 covers: it is not being read. */
+  coveredDm?: string | undefined;
   now?: Date;
   store?: GroupStore | undefined;
   onOpen: (target: Route) => void;
 }
 
 export function AgentList({
-  route, staff, staffAttention, myAgents, companyAgents, templateName, canCreateTeam, folders, conversations, now = new Date(),
+  route, staff, staffAttention, myAgents, companyAgents, templateName, canCreateTeam, folders, conversations, coveredDm, now = new Date(),
   store = browserStore(), onOpen,
 }: AgentListProps) {
   const [query, setQuery] = useState('');
@@ -290,7 +292,7 @@ export function AgentList({
 
   const isCurrent = (id: string) => sameRoute(route, { view: 'agent-dm', id }) || sameRoute(route, { view: 'agent', id });
   // The thread on screen is being read (spec 5); the server hears so from useAgentConversations.
-  const unreadOf = (id: string) => (sameRoute(route, { view: 'agent-dm', id }) ? 0 : conversations?.get(id)?.unread ?? 0);
+  const unreadOf = (id: string) => (id !== coveredDm && sameRoute(route, { view: 'agent-dm', id }) ? 0 : conversations?.get(id)?.unread ?? 0);
   const moreThanShown = (id: string) => conversations?.get(id)?.unread_more ?? false;
   const staffTalk = [...conversations?.values() ?? []].find(talk => talk.staff);
   const staffUnread = sameRoute(route, { view: 'staff' }) ? 0 : staffTalk?.unread ?? 0;

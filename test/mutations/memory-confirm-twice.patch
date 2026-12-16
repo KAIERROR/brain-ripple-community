@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-thread/memory-tab-press.test.tsx
+# expect-red: pressing 存下來 twice before the screen updates confirms once
+diff --git a/apps/web/src/agent-thread/memory-tab.tsx b/apps/web/src/agent-thread/memory-tab.tsx
+--- a/apps/web/src/agent-thread/memory-tab.tsx
++++ b/apps/web/src/agent-thread/memory-tab.tsx
+@@ -351,7 +351,6 @@
+   /** 存下來 or 拒絕 on a pending note: one at a time, until the list is read again and the press gap is over. */
+   async function choose(run: () => Promise<unknown>) {
+     // A ref, not the state behind the disabled buttons: two presses can come before the next render.
+-    if (choosing.current) return;
+     choosing.current = true;
+     setDeciding(true);
+     await change(run, decidedText);

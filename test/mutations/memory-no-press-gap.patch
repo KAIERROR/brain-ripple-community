@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-thread/memory-tab-press.test.tsx
+# expect-red: every pending card is off while a choice is sent, while the list is read again, and just after
+diff --git a/apps/web/src/agent-thread/memory-tab.tsx b/apps/web/src/agent-thread/memory-tab.tsx
+--- a/apps/web/src/agent-thread/memory-tab.tsx
++++ b/apps/web/src/agent-thread/memory-tab.tsx
+@@ -356,7 +356,6 @@
+     setDeciding(true);
+     await change(run, decidedText);
+     setDecided(count => count + 1);
+-    await new Promise(resolve => { setTimeout(resolve, pressGapMs); });
+     choosing.current = false;
+     setDeciding(false);
+   }

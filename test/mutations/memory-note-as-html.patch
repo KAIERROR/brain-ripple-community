@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/memory-tab.test.tsx
+# expect-red: a note is plain text, never Markdown, a link or HTML
+diff --git a/apps/web/src/agent-thread/memory-tab.tsx b/apps/web/src/agent-thread/memory-tab.tsx
+--- a/apps/web/src/agent-thread/memory-tab.tsx
++++ b/apps/web/src/agent-thread/memory-tab.tsx
+@@ -133,7 +133,7 @@
+             <button type="submit" disabled={tooLong || !draft.trim() || saving}>儲存</button>
+             <button type="button" onClick={() => { setEditing(false); setDraft(note.body); }}>取消</button>
+           </form>
+-          : note.body}
++          : <span dangerouslySetInnerHTML={{ __html: note.body }} />}
+       </td>
+       <td>{note.pinned ? '必帶' : '可搜尋'}</td>
+       <td><Source note={note} /></td>

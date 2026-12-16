@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/memory-tab-press.test.tsx
+# expect-red: search, clear, Enter: nothing is rejected and the focus stays in the search box
+diff --git a/apps/web/src/agent-thread/memory-tab.tsx b/apps/web/src/agent-thread/memory-tab.tsx
+--- a/apps/web/src/agent-thread/memory-tab.tsx
++++ b/apps/web/src/agent-thread/memory-tab.tsx
+@@ -220,7 +220,7 @@
+     );
+   }
+   const { list } = load;
+-  const pending = list.items.filter(note => note.status === 'pending');
++  const pending = (load.found ?? list.items).filter(note => note.status === 'pending');
+   const active = (load.found ?? list.items).filter(note => note.status === 'active'
+     && (filter === 'all' || (filter === 'pinned') === note.pinned));
+   const empty = list.total === 0 && list.hidden_above_level === 0 && !query;

@@ -18,6 +18,9 @@ import { RateLimitNotice, useRateLimit } from '../rate-limit.tsx';
 import type { AgentsState } from '../use-agents.ts';
 import { httpDmApi } from './dm-api.ts';
 import type { DmApi } from './dm-api.ts';
+import { httpMemoryApi } from './memory-api.ts';
+import type { MemoryApi } from './memory-api.ts';
+import { MemoryTab } from './memory-tab.tsx';
 import { AgentAvatar } from '../agent-avatar/agent-avatar.tsx';
 import { InlineDecision } from './inline-decision.tsx';
 import { RaiseCard } from './raise-card.tsx';
@@ -57,13 +60,40 @@ function readQueue(text: string): string[] {
   }
 }
 
-export function AgentDm({ agents, agent, channels, me, subscribe, onSettings }: {
+export function AgentDm({ agents, agent, channels, me, subscribe, onSettings, onCovered }: {
   agents: AgentsState; agent: Agent; channels: readonly Channel[]; me: string;
   subscribe: (onEvent: (event: ServerEvent) => void) => () => void;
   onSettings?: () => void;
+  /** The Agent whose conversation 記憶 covers now; undefined again when 對話 is back or this screen goes. Must be stable. */
+  onCovered?: (agentId: string | undefined) => void;
 }) {
   const { api, addStaff, remember, resync, tasks } = agents;
   const [dm] = useState<DmApi>(() => api.dm ?? httpDmApi(api, subscribe));
+  const [memory] = useState<MemoryApi>(() => api.memory ?? httpMemoryApi);
+  const [tab, setTab] = useState<'chat' | 'memory'>('chat');
+  // A reply that comes while 記憶 covers the conversation is not on screen, so it is not read yet.
+  useEffect(() => {
+    if (tab !== 'memory' || !onCovered) return;
+    onCovered(agent.id);
+    return () => { onCovered(undefined); };
+  }, [agent.id, onCovered, tab]);
+  // How many notes wait for the owner, beside the tab's button. Only the owner's own Agents are asked; anyone else gets
+  // the tab's one sentence. When the Agent changes owner, the number goes and an open tab starts over.
+  const [pendingNotes, setPendingNotes] = useState(0);
+  const ownsMemory = agent.kind !== 'staff' && agent.owner_id === me;
+  // One period: this Agent with the same answer to "is it mine?". An answer asked for in an earlier period never changes
+  // the number; within one, it counts even when 記憶 is closed again (存下來, then straight back to 對話).
+  const period = useMemo(() => ({ agentId: agent.id, mine: ownsMemory }), [agent.id, ownsMemory]);
+  const periodNow = useRef<typeof period>(undefined);
+  // The same function through one period: the tab reads again when it changes.
+  const countNotes = useCallback((count: number) => { if (periodNow.current === period) setPendingNotes(count); }, [period]);
+  useEffect(() => {
+    periodNow.current = period;
+    if (!ownsMemory) return;
+    memory.list(agent.id).then(found => { countNotes(found.pending_count); }, () => { /* the tab says why */ });
+    return () => { setPendingNotes(0); };
+  }, [agent.id, countNotes, memory, ownsMemory, period]);
+  const reportUnauthorized = useCallback((problem: ApiFailure) => { agents.report(problem); }, [agents]);
   const draftKey = 'agent:' + agent.id;
   const [text] = useDraft(draftKey);
   const [limits, setLimits] = useState<DmLimits>();
@@ -327,15 +357,18 @@ export function AgentDm({ agents, agent, channels, me, subscribe, onSettings }: 
         <h1><AgentAvatar agent={agent} size="md" animated />{'私訊：' + agent.name}</h1>
         <DemoBadge runtime={agent.runtime} />
         <nav className="dm-tabs" aria-label="Agent 分頁">
-          <button type="button" aria-current="page">對話</button>
-          {['記憶', '技能'].map(tab => (
-            <button key={tab} type="button" className="later" onClick={() => { setHint(`「${tab}」在這裡還沒開放。`); }}>{tab}</button>
-          ))}
+          <button type="button" aria-current={tab === 'chat' ? 'page' : undefined} onClick={() => { setTab('chat'); }}>對話</button>
+          <button type="button" aria-current={tab === 'memory' ? 'page' : undefined} onClick={() => { setTab('memory'); }}>
+            {ownsMemory && pendingNotes > 0 ? `記憶 ${String(pendingNotes)}` : '記憶'}
+          </button>
+          <button type="button" className="later" onClick={() => { setTab('chat'); setHint('「技能」在這裡還沒開放。'); }}>技能</button>
           {onSettings
             ? <button type="button" onClick={onSettings}>設定</button>
-            : <button type="button" className="later" onClick={() => { setHint('「設定」在這裡還沒開放。'); }}>設定</button>}
+            : <button type="button" className="later" onClick={() => { setTab('chat'); setHint('「設定」在這裡還沒開放。'); }}>設定</button>}
         </nav>
       </header>
+      {tab === 'memory' && <MemoryTab key={ownsMemory ? 'mine' : 'other'} agentId={agent.id} api={memory} onPending={countNotes} onUnauthorized={reportUnauthorized} />}
+      {tab === 'chat' && <>
       {onlyAsk && (
         <p className="notice ask-only" role="note">
           你對這個 Agent 只能提問：它不會替你做任何動作，回答只用你讀得到的資料。
@@ -462,6 +495,7 @@ export function AgentDm({ agents, agent, channels, me, subscribe, onSettings }: 
           <p className="muted">只能調低，不能高於自動判斷的上限。A3 對外動作不能預先開放，每次都會跳核准卡。</p>
         </details>
       </form>
+      </>}
     </section>
   );
 }

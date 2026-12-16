@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-thread/memory-tab-press.test.tsx
+# expect-red: after a choice the focus is on a heading, never on the next card's button
+diff --git a/apps/web/src/agent-thread/memory-tab.tsx b/apps/web/src/agent-thread/memory-tab.tsx
+--- a/apps/web/src/agent-thread/memory-tab.tsx
++++ b/apps/web/src/agent-thread/memory-tab.tsx
+@@ -355,7 +355,6 @@
+     choosing.current = true;
+     setDeciding(true);
+     await change(run, decidedText);
+-    setDecided(count => count + 1);
+     await new Promise(resolve => { setTimeout(resolve, pressGapMs); });
+     choosing.current = false;
+     setDeciding(false);

@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/memory-tab.test.tsx
+# expect-red: 設為必帶 is off when the note would not fit in what is left of 8 KB
+diff --git a/apps/web/src/agent-thread/memory-tab.tsx b/apps/web/src/agent-thread/memory-tab.tsx
+--- a/apps/web/src/agent-thread/memory-tab.tsx
++++ b/apps/web/src/agent-thread/memory-tab.tsx
+@@ -150,7 +150,7 @@
+             <button type="button" onClick={() => { setAsking(true); }}>刪除</button>
+             {note.pinned
+               ? <button type="button" onClick={() => { act.pin(note, false); }}>取消必帶</button>
+-              : <button type="button" disabled={!fits} onClick={() => { act.pin(note, true); }}
++              : <button type="button" onClick={() => { act.pin(note, true); }}
+                 title={fits ? undefined : `必帶只剩 ${kb(Math.max(0, left))} KB`}>設為必帶</button>}
+             {!fits && <small className="muted">必帶只剩 {kb(Math.max(0, left))} KB</small>}
+           </>}

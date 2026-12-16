@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/memory-tab-unread.test.tsx
+# expect-red: a reply while 記憶 is open is not marked read, and the list shows it as unread
+# expect-red: back on 對話 the reply is marked read and its number goes
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -74,7 +74,6 @@
+   // A reply that comes while 記憶 covers the conversation is not on screen, so it is not read yet.
+   useEffect(() => {
+     if (tab !== 'memory' || !onCovered) return;
+-    onCovered(agent.id);
+     return () => { onCovered(undefined); };
+   }, [agent.id, onCovered, tab]);
+   // How many notes wait for the owner, beside the tab's button. Only the owner's own Agents are asked; anyone else gets

@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/memory-tab-unread.test.tsx
+# expect-red: a reply while 記憶 is open is not marked read, and the list shows it as unread
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -195,7 +195,7 @@
+   // The Agent whose 記憶 tab covers its conversation: the address is the same, but nothing there is being read.
+   const [coveredDm, setCoveredDm] = useState<string>();
+   const agentConversations = useAgentConversations(conversationsApi, chat, agents.loaded ? agents.agents.map(agent => agent.id) : undefined,
+-    route.view === 'agent-dm' ? (route.id === coveredDm ? undefined : route.id) : route.view === 'staff' ? 'staff' : undefined);
++    route.view === 'agent-dm' ? route.id : route.view === 'staff' ? 'staff' : undefined);
+   const [moreOpen, setMoreOpen] = useState(false);
+   const [columnOpen, setColumnOpen] = useState(false);
+   const openSection = (next: Section) => {

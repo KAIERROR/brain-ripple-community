@@ -398,11 +398,18 @@ test('已無法使用的 Agent：側欄收合的「已無法使用」打開唯�
   await page.screenshot({ path: test.info().outputPath('s6p-76-past-agent-dm.png') });
 });
 
-test('「設定」分頁打開這個 Agent 的頁面；記憶、技能還沒開放只提示', async ({ page }) => {
+test('設定 opens the Agent\'s page, 記憶 lists its notes, and 技能 only says it is not open here', async ({ page }) => {
   await openDm(page, '研究助理');
   const tabs = page.getByRole('navigation', { name: 'Agent 分頁' });
-  await tabs.getByRole('button', { name: '記憶', exact: true }).click();
-  await expect(page.getByText('「記憶」在這裡還沒開放。')).toBeVisible();
+  // The mock Agent has two notes waiting for its owner (mock-memory.ts).
+  const memory = tabs.getByRole('button', { name: '記憶 2', exact: true });
+  await memory.click();
+  await expect(memory).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('region', { name: '待你確認' }).getByRole('form', { name: '待確認的記憶' })).toHaveCount(2);
+  await expect(page.getByRole('table', { name: '記憶' })).toContainText('週報用條列，結論放前面（假資料）');
+  await expect(page.getByText('「記憶」在這裡還沒開放。')).toHaveCount(0);
+  await tabs.getByRole('button', { name: '技能', exact: true }).click();
+  await expect(page.getByText('「技能」在這裡還沒開放。')).toBeVisible();
   await tabs.getByRole('button', { name: '設定', exact: true }).click();
   await expect(page).toHaveURL(/#\/agent\/[^/]+$/);
   await expect(page.getByRole('heading', { level: 1, name: '研究助理' })).toBeVisible();
