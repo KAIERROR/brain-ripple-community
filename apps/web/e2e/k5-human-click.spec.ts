@@ -25,7 +25,7 @@ function fakeDesktop(mockOrigin: string) {
     __TAURI_INTERNALS__: {
       invoke: (cmd: string, args: Record<string, unknown>) => {
         // The page checks the command version first (desktop-ipc.tsx) and calls nothing else when it differs.
-        if (cmd === 'desktop_protocol') return Promise.resolve(3);
+        if (cmd === 'desktop_protocol') return Promise.resolve(4);
         k5.calls.push({ cmd, args: JSON.parse(JSON.stringify(args)) as Record<string, unknown> });
         if (cmd === 'confirm_human_click') {
           // Tauri rejects with the command's error value: here the app's {code, message}.

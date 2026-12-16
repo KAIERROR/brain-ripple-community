@@ -10,6 +10,7 @@ import {
   memoryBridgeSave, memoryBridgeSaveResult, memoryBridgeSearch, memoryBridgeSearchResult, memoryToolIsInternal,
 } from '@brain-ripple/contracts/memory';
 import type { MemoryBridgeSaveResult } from '@brain-ripple/contracts/memory';
+import { bridgeTakeoverState, takeoverPaths } from '@brain-ripple/contracts/takeover-payment';
 import type { z } from 'zod';
 
 export const now = () => performance.now();
@@ -35,6 +36,8 @@ export interface FakeService {
   cards: Map<string, { approval_id: string; issued_at: string }[]>;
   registered: { desktopKey: string | null | undefined };
   takeover: { waiting: boolean };
+  /** what a takeover_request gets: a card in this state, no card for a reason, or a plain status code. */
+  takeoverCard: { denied?: 'unattended' | 'takeover_waiting'; state: 'waiting' | 'done' | 'cancelled' | 'expired' | number };
   deviceReports: { service: 'asks' | 'silent' | 'rejects' };
   answerDecision(taskId: string, answer: { option_id: string | null; note?: string; outcome?: 'answered' | 'timeout_recommended' | 'timeout_cancel' }): void;
   decideRaise(taskId: string, decision: 'approve' | 'reject', ceiling: 'A0' | 'A1' | 'A2'): void;
@@ -117,6 +120,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
     cards: new Map(),
     registered: { desktopKey: undefined },
     takeover: { waiting: false },
+    takeoverCard: { state: 'waiting' },
     deviceReports: { service: 'silent' },
     answerDecision(taskId, answer) {
       decisions.set(taskId, { option_id: answer.option_id, note: answer.note ?? '', outcome: answer.outcome ?? 'answered' });
@@ -217,7 +221,11 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
         const list = service.events.get(events[1]) ?? [];
         list.push(...parsed.events);
         service.events.set(events[1], list);
-        const results = parsed.events.flatMap((event, index): { index: number; outcome: Outcome; reason?: 'takeover_waiting'; task_id?: string; approval_id?: string; issued_at?: string }[] => {
+        const results = parsed.events.flatMap((event, index): { index: number; outcome: Outcome; reason?: 'takeover_waiting' | 'unattended'; task_id?: string; approval_id?: string; issued_at?: string; takeover_id?: string }[] => {
+          if (event.type === 'takeover_request') {
+            const { denied } = service.takeoverCard;
+            return [denied ? { index, outcome: 'denied' as const, reason: denied } : { index, outcome: 'pending' as const, takeover_id: 'tko_1' }];
+          }
           if (event.type === 'action_request' && event.computer_use && service.takeover.waiting) {
             return [{ index, outcome: 'denied' as const, reason: 'takeover_waiting' as const }];
           }
@@ -237,6 +245,12 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
           return [];
         });
         { send(response, 200, eventsResponse.parse({ results })); return; }
+      }
+      if (path === takeoverPaths.bridgeState('tko_1')) {
+        const { state } = service.takeoverCard;
+        service.answers.push({ path, status: typeof state === 'number' ? state : 200 });
+        if (typeof state === 'number') { send(response, state, { error: { code: 'FAKE' } }); return; }
+        { send(response, 200, bridgeTakeoverState.parse({ id: 'tko_1', state })); return; }
       }
       const complete = /^\/api\/bridge\/tasks\/([^/]+)\/complete$/.exec(path);
       if (complete?.[1]) {

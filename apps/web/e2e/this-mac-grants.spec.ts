@@ -46,7 +46,7 @@ async function open(browser: Browser, setup: (page: Page) => Promise<void>) {
         transformCallback: () => 0,
         invoke: (command: string, args: unknown) => {
           calls.push(command + ' ' + JSON.stringify(args ?? {}));
-          if (command === 'desktop_protocol') return Promise.resolve(3);
+          if (command === 'desktop_protocol') return Promise.resolve(4);
           if (command === 'computer_use_get') return Promise.resolve({
             status: { screen_recording: 'granted', accessibility: 'granted', enabled: true, browser: 'agent_profile', supported: true },
             apps: [{ bundle_id: 'com.apple.Safari', name: 'Safari', decision: 'allow', fixed: null }],

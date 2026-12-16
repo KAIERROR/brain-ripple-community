@@ -227,10 +227,9 @@ export const bridgeStdinIdentity = z.strictObject({
 });
 export type BridgeStdinIdentity = z.infer<typeof bridgeStdinIdentity>;
 
-export const bridgeStdinCua = z.strictObject({
-  socket: z.string().startsWith('/').max(103),
-  token: z.string().regex(/^[0-9a-f]{64}$/),
-});
+const appSocket = { socket: z.string().startsWith('/').max(103), token: z.string().regex(/^[0-9a-f]{64}$/) };
+export const bridgeStdinCua = z.strictObject({ ...appSocket, agent_browser: z.strictObject(appSocket).optional() });
+export type BridgeStdinAgentBrowser = NonNullable<z.infer<typeof bridgeStdinCua>['agent_browser']>;
 export type BridgeStdinCua = z.infer<typeof bridgeStdinCua>;
 
 export const desktopConfirm = z.strictObject({

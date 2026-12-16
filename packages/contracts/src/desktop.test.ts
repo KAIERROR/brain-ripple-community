@@ -4,7 +4,7 @@ import { approvalDecision, approvalRecord, computerUseGrant, decisionCardAnswer 
 import { bridgeEvent, bridgePair, eventsResponse, heartbeatRequest, heartbeatResponse } from './bridge.ts';
 import { tierChangeConfirm } from './members.ts';
 import {
-  asksEachTime, authorizedFolder, bridgeStdinIdentity, computerUseActive, computerUseSettingsFile, computerUseSettingsFileMessage,
+  asksEachTime, authorizedFolder, bridgeStdinCua, bridgeStdinIdentity, computerUseActive, computerUseSettingsFile, computerUseSettingsFileMessage,
   computerUseSettingsPayload, desktopKeyMismatchLine, desktopKeyRepair, desktopKeyRepairEvent, computerUseRequest, computerUseSet, computerUseUpdate, desktopConfirm, desktopKey, desktopProofFields,
   desktopProofMessage, humanClickRefusal, touchIdConfirm, desktopCommands, desktopError, extensionToggle, folderAdd, folderAddInput, folderLogEntry, folderPickInput, folderRevoke,
   localMcpServer, workLimits,
@@ -109,6 +109,17 @@ describe('desktop settings contract', () => {
     const identity = { desktop_public_key: 'A'.repeat(43), bridge_id: 'brg_1', tenant_id: 'tnt_1', user_id: 'usr_1' };
     expect(bridgeStdinIdentity.parse(identity)).toEqual(identity);
     expect(bridgeStdinIdentity.safeParse({ ...identity, desktop_private_key: 'A'.repeat(43) }).success).toBe(false);
+  });
+
+  test('stdin line 3 takes the helper\'s socket as one more field, as strict as its own; without it nothing changes', () => {
+    const cua = { socket: '/tmp/cua.sock', token: 'ab'.repeat(32) };
+    const agent_browser = { socket: '/tmp/helper.sock', token: 'cd'.repeat(32) };
+    expect(bridgeStdinCua.parse(cua)).toEqual(cua);
+    expect(bridgeStdinCua.parse({ ...cua, agent_browser })).toEqual({ ...cua, agent_browser });
+    for (const wrong of [null, {}, { socket: agent_browser.socket }, { ...agent_browser, token: 'short' }, { ...agent_browser, socket: 'helper.sock' }, { ...agent_browser, pid: 1 }]) {
+      expect(bridgeStdinCua.safeParse({ ...cua, agent_browser: wrong }).success).toBe(false);
+    }
+    expect(bridgeStdinCua.safeParse({ agent_browser }).success).toBe(false); // Never the helper without cua-driver.
   });
 
   test('cards: older cards and decisions parse as before; 「這次對話都允許」 only with approve', () => {

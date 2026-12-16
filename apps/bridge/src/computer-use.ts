@@ -209,12 +209,25 @@ export interface CuaState {
   tabs: Map<string, string | null>;
   /** list_windows: window_id → the pid that owns it. */
   windows: Map<number, number>;
+  /** the takeover round all this was learned in (takeover.ts). */
+  round: number;
+  /** only after a takeover: the apps (pids) read with get_window_state since. A step that names no element,
+   *  such as a click at a point, needs its app in here. */
+  reads?: Set<number>;
 }
-export const newCuaState = (): CuaState => ({ snapshots: new Map(), targets: new Map(), tabs: new Map(), windows: new Map() });
+export const newCuaState = (round = 0): CuaState => ({ snapshots: new Map(), targets: new Map(), tabs: new Map(), windows: new Map(), round });
+
+/** a person used the screen since: nothing learned before counts any more. */
+export function forgetBefore(state: CuaState, round: number) {
+  if (state.round === round) return;
+  Object.assign(state, newCuaState(round), { reads: new Set<number>() });
+}
 
 export type CuaStep =
   | { kind: 'free' }
   | { kind: 'refused'; reason: string }
+  /** 「請你接手」 (agent-browser-tools.ts): no card of its own, the request makes one. */
+  | { kind: 'takeover' }
   | { kind: 'step'; request: ComputerUseRequest; detail: string; allowed_by?: 'app_setting' };
 
 export interface CuaContext {
@@ -332,6 +345,9 @@ async function appOfStep(spec: Tool, tool: string, fields: Record<string, unknow
   }
   const app = typeof pid === 'number' ? await appOf(pid) : undefined;
   if (!app) return 'Name the app window (pid) this step acts on.';
+  if (token === undefined && tool !== 'get_window_state' && context.state.reads?.has(pid as number) === false) {
+    return 'The person used this Mac. Read the window with get_window_state again first.';
+  }
   return browsers.includes(app.bundle_id) ? 'Use the browser tools (get_browser_state, browser_*) in a browser.' : app;
 }
 
@@ -447,6 +463,7 @@ export function recordCuaResult(tool: string, input: unknown, response: unknown,
     for (const answer of answers) for (const [window, pid] of windowPids(answer)) state.windows.set(window, pid);
   }
   if (tool === 'get_window_state' && typeof fields['pid'] === 'number') {
+    state.reads?.add(fields['pid']);
     for (const answer of answers) {
       const snapshot = text(answer['snapshot_id']);
       if (snapshot && /^s[0-9a-f]{8}$/.test(snapshot) && (answer['pid'] === undefined || answer['pid'] === fields['pid'])) {

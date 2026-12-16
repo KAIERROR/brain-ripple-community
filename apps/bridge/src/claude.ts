@@ -12,17 +12,19 @@ import {
   readSlice,
 } from './kb-qa.ts';
 import type { AgentBrowser } from './agent-browser.ts';
+import type { TakeoverRequest } from './agent-browser-tools.ts';
 import { agentBrowserMcpServer, agentBrowserServer, agentBrowserStep, agentBrowserToolPrefix } from './agent-browser-tools.ts';
 import type { ApiKeyStore } from './api-key.ts';
 import { memoryInstructions, saveAnswer, searchAnswer } from './memory-qa.ts';
 import { memoryBodyMax, memorySearchMax } from '@brain-ripple/contracts/memory';
 import { anthropicTeamId, inspectClaude, signedBy, unsignedClaudePrompt, updatePrompt } from './claude-exec.ts';
 import {
-  computerUseLine, computerUseOffered, cuaServerName, cuaStep, cuaToolPrefix, hideAgentBrowserWindows, newCuaState,
+  computerUseLine, computerUseOffered, cuaServerName, cuaStep, cuaToolPrefix, forgetBefore, hideAgentBrowserWindows, newCuaState,
   readComputerUseSettings, recordCuaResult,
 } from './computer-use.ts';
 import type { ComputerUseHost, ComputerUseSettings, CuaContext } from './computer-use.ts';
 import { cuaProxyServer, type CuaTools } from './cua-socket.ts';
+import { notBackText, takenOverText } from './takeover.ts';
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 import type { ClaudeInstall, Version } from './claude-exec.ts';
 import type { FallbackReason } from '@brain-ripple/contracts/bridge';
@@ -98,17 +100,31 @@ export interface ComputerUseRun extends CuaContext {
   host: ComputerUseHost;
   /** This Mac's settings now, from the signed file (readComputerUseSettings): read before every call, never cached. */
   reread: () => Promise<ComputerUseSettings | undefined>;
+  /** stops the run's clock while a person has the browser (the engine sets it). */
+  paused?: <T>(work: () => Promise<T>) => Promise<T>;
+}
+
+/** a step that came, waited or was allowed while a person took over: wait until they gave the browser back,
+ *  then refuse it all the same. It was chosen on a screen that is not there any more. */
+async function refusedAfterTakeover(input: Run, cu: ComputerUseRun) {
+  const wait = async () => await cu.agentBrowser?.takeover.over(input.tools.signal) ?? true;
+  return { allow: false, reason: await (cu.paused ? cu.paused(wait) : wait()) ? takenOverText : notBackText };
 }
 
 export const computerUseLeadMs = 100;
 
-export const takenOverText = 'The person used this Mac while this step waited, so it was not done. '
-  + 'Take a new screenshot or snapshot first, then ask again.';
+export { takenOverText };
 
 async function decideComputerUse(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
   const cu = input.computerUse;
   if (!cu || input.task.local !== true) return { allow: false, reason: 'Computer Use is not available for this task.' };
   if (!cu.host.acknowledged || !cu.host.desktopKeyMatches) return { allow: false, reason: 'Computer Use is off on this Mac.' };
+  const takeover = cu.agentBrowser?.takeover;
+  // Every tool, also one that only lists windows: a title can hold what the person is doing.
+  if (takeover?.waiting) return await refusedAfterTakeover(input, cu);
+  const round = takeover?.round ?? 0;
+  const takenOver = () => takeover !== undefined && (takeover.waiting || takeover.round !== round);
+  forgetBefore(cu.state, round);
   const settings = await cu.reread();
   if (!computerUseOffered(true, settings) || !settings) return { allow: false, reason: 'Computer Use is off on this Mac.' };
   cu.settings = settings;
@@ -121,6 +137,7 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
         browser, settings, blockedHosts: cu.blockedHosts, sandboxed: input.sandbox?.available === true,
       })
     : await cuaStep(toolName.slice(cuaToolPrefix.length), toolInput, browser ? { ...cu, agentBrowserPids: () => Promise.resolve(agentPids) } : cu);
+  if (takenOver()) return await refusedAfterTakeover(input, cu);
   if (step.kind === 'free') return { allow: true, reason: '' };
   if (step.kind === 'refused') return { allow: false, reason: step.reason };
   // One task at a time (cua-driver has one cursor; the COMPUTER_USE line is the whole Bridge's).
@@ -128,6 +145,8 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
     return { allow: false, reason: 'Another task is using Computer Use on this Mac. Try again after it ends.' };
   }
   cu.host.owner = input.task.task_id;
+  // The card is the request's own, and the person must be able to press it: the app does not hear 「running」.
+  if (step.kind === 'takeover') return { allow: true, reason: '' };
   if (step.detail.length > approvalDetailMax) {
     return { allow: false, reason: 'This step is too long to show on an approval card. Use a shorter one.' };
   }
@@ -137,13 +156,21 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
     computer_use: step.request, ...(step.allowed_by && { allowed_by: step.allowed_by }),
   }, () => { held.takenOver = true; });
   if (!ok) {
+    if (takenOver()) return await refusedAfterTakeover(input, cu);
     if (held.takenOver) return { allow: false, reason: takenOverText };
     onReject();
     return { allow: false, reason: 'The approver rejected this step.' };
   }
-  cu.host.inFlight.add(toolUseId ?? 'unknown');
+  if (takenOver()) return await refusedAfterTakeover(input, cu);
+  const inFlight = toolUseId ?? 'unknown';
+  cu.host.inFlight.add(inFlight);
   cu.report(computerUseLine(true, input.task.agent.name, step.request.app.name));
   await new Promise(resolve => setTimeout(resolve, computerUseLeadMs));
+  // Allowed, not done yet: the person may have taken over in between.
+  if (takenOver()) {
+    if (cu.host.inFlight.delete(inFlight) && cu.host.inFlight.size === 0) cu.report(computerUseLine(false, null, null));
+    return await refusedAfterTakeover(input, cu);
+  }
   return { allow: true, reason: '' };
 }
 
@@ -332,7 +359,8 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
     if (options.blockedPath) return { behavior: 'deny', message: 'This path is outside the task folder.' };
     const decision = await decideTool(input, toolName, toolInput, onReject, options.toolUseID);
     if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
-    return { behavior: 'deny', message: decision.reason, interrupt: decision.reason !== takenOverText };
+    // Nobody said no to a step a takeover ended: the run goes on, or says what it still needs.
+    return { behavior: 'deny', message: decision.reason, interrupt: decision.reason !== takenOverText && decision.reason !== notBackText };
   };
 }
 
@@ -541,15 +569,16 @@ export async function claudeOptions(input: Run, abortController: AbortController
     ...((!local || input.task.memory?.tools === true) && { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }) };
   const raise = canRaise(input) ? input.tools.requestLevelRaise : undefined;
   const decide = input.tools.requestDecision;
+  const { computerUse } = input;
+  const ask = input.tools.requestTakeover;
+  const takeover: TakeoverRequest | undefined = ask && { ask, signal: input.tools.signal };
   const servers = {
     ...((input.tools.kb ?? input.tools.drive) && { kb: kbMcpServer(input.tools.kb, input.tools.drive) }),
     ...((raise ?? decide) && { task: taskMcpServer(raise, decide) }),
     ...(input.tools.memory && input.task.memory?.tools === true
       && { memory: memoryMcpServer(input.tools.memory, input.toolsUsed) }),
     ...(input.computerUse && { [cuaServerName]: input.computerUse.server() }),
-    ...(input.computerUse?.agentBrowser && {
-      [agentBrowserServer]: agentBrowserMcpServer(input.computerUse.agentBrowser, input.computerUse.blockedHosts),
-    }),
+    ...(computerUse?.agentBrowser && { [agentBrowserServer]: agentBrowserMcpServer(computerUse.agentBrowser, computerUse.blockedHosts, takeover) }),
   };
   return {
     ...(input.executable && { pathToClaudeCodeExecutable: input.executable }),
@@ -678,7 +707,7 @@ export interface ClaudeEngineOptions {
     host: ComputerUseHost;
     /** This pairing's desktop public key and ids (stdin line 2): checks the signed settings file. */
     identity: BridgeStdinIdentity | undefined;
-    agentBrowser?: AgentBrowser;
+    agentBrowser?: AgentBrowser | undefined;
   };
   log?: (message: string) => void;
   detectTimeoutMs?: number;
@@ -693,7 +722,7 @@ export async function computerUseFor(local: boolean | undefined, setup: ClaudeEn
   if (!tools) return undefined;
   return {
     agentBrowser: setup.agentBrowser,
-    server: () => cuaProxyServer(tools), settings, blockedHosts: setup.blockedHosts, report: setup.report, host: setup.host, state: newCuaState(), reread,
+    server: () => cuaProxyServer(tools, setup.agentBrowser?.takeover), settings, blockedHosts: setup.blockedHosts, report: setup.report, host: setup.host, state: newCuaState(), reread,
   };
 }
 
@@ -767,10 +796,12 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       };
       const raise = input.tools.requestLevelRaise;
       const decide = input.tools.requestDecision;
+      const takeover = input.tools.requestTakeover;
       const tools = {
         ...input.tools,
         requestAction: waiting(input.tools.requestAction),
         ...(decide && { requestDecision: waiting(decide) }),
+        ...(takeover && { requestTakeover: waiting(takeover) }),
         ...(raise && { requestLevelRaise: waiting(async (to: ActionLevel, reason: string) => {
           const level = await raise(to, reason);
           if (level && actionLevelRank[level] > actionLevelRank[task.action_level]) task.action_level = level;
@@ -794,7 +825,10 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       const previousTools = local && resume ? await local.sessions.takeTools(local.conversationId, resume) : [];
       const toolsUsed = task.memory?.tools === true && previousTools !== undefined ? new Set(previousTools) : undefined;
       const computerUse = await computerUseFor(input.task.local, options.computerUse);
-      if (computerUse) computerUse.host.runs += 1;
+      if (computerUse) {
+        computerUse.host.runs += 1;
+        computerUse.paused = work => waiting(work)();
+      }
       const unsubscribe = input.tools.onInstruction?.(body => { instructions.push(body); queue?.push(instructionPrompt(body)); });
       try {
         for (;;) {

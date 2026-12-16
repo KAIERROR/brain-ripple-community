@@ -4,6 +4,7 @@ import { memberLeftKey, startBridge } from '@brain-ripple/bridge-mock/transport'
 import { fixtureSignIn, pairBridge } from '@brain-ripple/bridge-mock/pair';
 import { z } from 'zod';
 
+import { AgentBrowser } from './agent-browser.ts';
 import { keychainStore, readKeyFromStdin } from './api-key.ts';
 import { isLoopback, serverOrigins } from './server-url.ts';
 import { claudeEngine } from './claude.ts';
@@ -12,7 +13,8 @@ import { ComputerUseHost, computerUseOffered, readComputerUseSettings } from './
 import { cuaConnection } from './cua-socket.ts';
 import { executeWithEngines } from './engine.ts';
 import { runGh, untrustedGh } from './github.ts';
-import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop } from './desktop-channel.ts';
+import { helperLink } from './helper-link.ts';
+import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
 import { ForgetIncomplete, forgetScope, localScopeOf, readRunLimits } from './local-scope.ts';
 import { fakeEngines } from './fake.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
@@ -86,6 +88,9 @@ const detect = detectFlag === undefined ? {} : { detectTimeoutMs: Number(detectF
 const fake = values['fake-engines'];
 const stdin = stdinLines ? await readStdinStart(stdinLines, desktop, () => { process.stdin.destroy(); }) : undefined;
 const cuaDriver = stdin?.desktop && stdin.cua ? cuaConnection(stdin.cua) : undefined;
+// the Agent browser only when line 3 names the helper's socket too; without it everything is as before. Runs get
+// it from computerUseFor only. One for the whole Bridge, connected on first use (helper-link.ts).
+const agentBrowser = cuaDriver && stdin?.cua?.agent_browser ? new AgentBrowser(helperLink(stdin.cua.agent_browser)) : undefined;
 const cuHost = new ComputerUseHost();
 const settingsFile = values['computer-use-settings'];
 const trustedOnly = values['trusted-executables'];
@@ -99,7 +104,7 @@ const engines = fake === undefined ? [claudeEngine('claude', undefined, {
   requireSignature: trustedOnly,
   ...(claudeAuth === 'api-key' && { apiKey: keychainStore(values['api-key-profile']) }),
   computerUse: {
-    cua: cuaDriver, settingsFile, host: cuHost, identity: stdin?.desktop,
+    cua: cuaDriver, settingsFile, host: cuHost, identity: stdin?.desktop, agentBrowser,
     blockedHosts: [...new Set([api.hostname, web.hostname, ...(values['block-host'] ?? [])].map(host => host.toLowerCase()))],
     // Only the desktop app reads these lines.
     report: line => { if (desktop) process.stdout.write(line); },
@@ -146,7 +151,11 @@ const bridge = startBridge({
   ...(values['repo-fixture'] ? { repo: fixtureRepoTools(values['repo-fixture']) } : !trustedOnly && { repo: ghRepoTools() }),
   log: message => { console.log('[bridge]', message); },
   onRunning: status,
-  onHeartbeat: answer => { localKeyNow = answer.local_key ?? null; },
+  onHeartbeat: answer => {
+    localKeyNow = answer.local_key ?? null;
+    // while a 「請你接手」 card of this person waits, nothing here uses the screen (takeover.ts).
+    agentBrowser?.takeover.heard(answer.takeover_waiting === true);
+  },
   ...(stdin?.desktop && { desktop: stdin.desktop }),
   ...(cuaDriver && fake === undefined && { computerUse: {
     enabled: async () => computerUseOffered(true, await readComputerUseSettings(settingsFile, stdin?.desktop, cuHost)) || cuHost.runs > 0,
@@ -171,7 +180,7 @@ if (stdin?.channel && stdinLines) {
   void serveDesktop(stdinLines, {
     run: folders.run,
     write: line => { process.stdout.write(line); },
-    secrets: () => [token, ...(localKeyNow ? [localKeyNow] : []), ...(stdin.cua ? [stdin.cua.token] : [])],
+    secrets: () => [...stdinSecrets(stdin), ...(localKeyNow ? [localKeyNow] : [])],
     log: line => { console.error(line); },
   }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); });
 }
