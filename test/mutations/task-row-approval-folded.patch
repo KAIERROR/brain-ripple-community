@@ -1,0 +1,19 @@
+# test: apps/web/e2e/agent-task-rows.spec.ts
+# expect-red: an approval is in the conversation itself: its buttons show without opening anything (desktop)
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index de5e9c7..10c014e 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -570,10 +570,10 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
+                   onCancel={human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); }} />
+               )}
+               {approval && (
+-                <ApprovalCard approval={approval} agentName={agentLabel(agents, approval.agent_id)} busy={decider.busy}
++                <details><summary>需要核准</summary><ApprovalCard approval={approval} agentName={agentLabel(agents, approval.agent_id)} busy={decider.busy}
+                   me={myId(agents)}
+                   onDecide={(decision, human) => { void decider.decide(approval, decision, human); }}
+-                  onCancel={human => { void run(() => cancelOne(agents.api, approval.task_id, agents.remember, human)); }} />
++                  onCancel={human => { void run(() => cancelOne(agents.api, approval.task_id, agents.remember, human)); }} /></details>
+               )}
+             </li>
+           );

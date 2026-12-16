@@ -338,6 +338,7 @@ test('幕僚交辦的工作卡：取消工作和全部取消，不認這次點�
 
   // One task card: refused, both tasks stay open; confirmed, that one is cancelled.
   await setClick(page, 'not_human');
+  await group.locator('.work-row > summary').first().click();
   await group.getByRole('button', { name: '取消工作' }).first().click();
   await expect(refused).toHaveText('這個點擊不是真人操作，已拒絕。');
   await expect(group).toContainText('2 項還沒結束');

@@ -1,0 +1,22 @@
+# test: apps/web/src/task-rows.test.tsx
+# expect-red: a failure, a refusal and every wait say why without opening the line
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index de5e9c7..d40219f 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -159,6 +159,7 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
+         <span className="task-status" data-status={task.status}>{taskStatusNames[task.status]}</span>
+       </>}>
+         {!running && <TaskProgress task={task} />}
++        {reason && <p className="task-reason" role="status">{reason}</p>}
+         <dl>
+           <div><dt>來源</dt><dd>{entry}</dd></div>
+           <div><dt>執行者</dt><dd>{where}</dd></div>
+@@ -174,7 +175,6 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
+         }}>取消工作</button>}
+       </WorkRow>
+       {running && <TaskProgress task={task} />}
+-      {reason && <p className="task-reason" role="status">{reason}</p>}
+       {task.summary && <AgentText text={task.summary} className="task-summary" />}
+       {task.context_deleted && <p className="task-context-deleted" role="note">{dmDeletedLabels.taskContext}</p>}
+       {task.context_note && <p className="task-context-note" role="note">{task.context_note}</p>}

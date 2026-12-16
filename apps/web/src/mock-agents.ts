@@ -315,6 +315,10 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
             later(task.id, 1, () => { raiseEmit({ type: 'task.level_raise_requested', task_id: task.id, level_raise: raise }); });
             return;
           }
+          if (input.body.includes('[失敗]')) {
+            later(task.id, 1, () => { update(task.id, { status: 'failed', error_kind: 'other', error_message: '假引擎失敗（假資料）。' }); });
+            return;
+          }
           if (!input.body.includes('[慢]')) later(task.id, 2, () => { finish(task.id, target); });
         });
         created.push(task);

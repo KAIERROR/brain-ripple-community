@@ -1,0 +1,22 @@
+# test: apps/web/src/task-rows.test.tsx
+# expect-red: the step of a running task, the summary of a finished one and text that was left out show without opening the line
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index de5e9c7..1303f89 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -159,6 +159,7 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
+         <span className="task-status" data-status={task.status}>{taskStatusNames[task.status]}</span>
+       </>}>
+         {!running && <TaskProgress task={task} />}
++        {task.context_note && <p className="task-context-note" role="note">{task.context_note}</p>}
+         <dl>
+           <div><dt>來源</dt><dd>{entry}</dd></div>
+           <div><dt>執行者</dt><dd>{where}</dd></div>
+@@ -177,7 +178,6 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
+       {reason && <p className="task-reason" role="status">{reason}</p>}
+       {task.summary && <AgentText text={task.summary} className="task-summary" />}
+       {task.context_deleted && <p className="task-context-deleted" role="note">{dmDeletedLabels.taskContext}</p>}
+-      {task.context_note && <p className="task-context-note" role="note">{task.context_note}</p>}
+     </article>
+   );
+ }

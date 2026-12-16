@@ -29,6 +29,8 @@ const staff = (page: Page) => ({ click: async () => {
 } });
 const composer = (page: Page) => page.getByRole('textbox', { name: '給幕僚的訊息' });
 const taskCard = (page: Page, id: string) => page.locator('[data-task="' + id + '"]');
+/** Opens the task's line: where it came from, its level, 取消工作. */
+const openRow = (page: Page, id: string) => taskCard(page, id).first().locator('.work-row > summary').click();
 const live = { timeout: 10_000 };
 
 /** POSTs, waiting out the API's per-person limits when it answers 429 (chat.ts defaultRateLimits: 10 new channels
@@ -219,6 +221,7 @@ test('取消或緊急停止後，另一個分頁的核准卡即時消失', async
 
   const cancelled = await ask(alice, agent, '[A3] 取消後收卡', undefined, true);
   await expect(cards(other)).toHaveCount(1, live);
+  await openRow(alice, cancelled.id);
   await taskCard(alice, cancelled.id).first().getByRole('button', { name: '取消工作', exact: true }).click();
   await expect(cards(other)).toHaveCount(0, live);
   await expect(cards(alice)).toHaveCount(0, live);
@@ -332,7 +335,10 @@ test('② Carol 交辦三個 Agent 時只收到兩筆工作及匿名拒絕', asy
   const group = carol.locator('[data-request="' + (result.message.request_id ?? '') + '"]');
   await expect(group.locator('[data-task]')).toHaveCount(2);
   await expect(await summaryOn(carol, result.message.request_id ?? '', 2)).toHaveCount(2, live);
-  // Carol's own message keeps the token she typed; everything the 幕僚 and the cards show must not name it.
+  // Carol's own message keeps the token she typed; everything the 幕僚 and the cards show, opened too, must not name it.
+  for (const line of await group.locator('.work-row > summary').all()) await line.click();
+  await expect(group.getByText('實際模型')).toHaveCount(2);
+  for (const label of await group.getByText('實際模型').all()) await expect(label).toBeVisible();
   const conversation = (await carol.getByRole('list', { name: '幕僚對話' }).locator('.staff-staff, [data-task]').allInnerTexts()).join('\n');
   expect(conversation).not.toContain(hidden.name);
   expect(conversation).not.toContain(hidden.id);
@@ -382,12 +388,14 @@ test('⑦ 取消父工作會取消子工作，其他工作保留直到逐筆取�
     expect(event.status()).toBe(200);
     const childId = eventsResponse.parse(await event.json()).results[0]?.task_id;
     if (!childId) throw new Error('預期父工作建立子工作');
+    await openRow(carol, parent.id);
     await taskCard(carol, parent.id).first().getByRole('button', { name: '取消工作' }).click();
     await expect(taskCard(carol, parent.id).first()).toHaveClass(/status-cancelled/, live);
     const childResponse = await carol.request.get(agentApiPaths.task(childId));
     expect(taskRecord.parse(await childResponse.json()).status).toBe('cancelled');
     const openResponse = await carol.request.get(agentApiPaths.tasks, { params: { request_id: message.request_id, state: 'open' } });
     expect(taskList.parse(await openResponse.json()).items.map(task => task.id)).toEqual([sibling.id]);
+    await openRow(carol, sibling.id);
     await taskCard(carol, sibling.id).first().getByRole('button', { name: '取消工作' }).click();
     await summaryOn(carol, message.request_id, 3);
     const finalResponse = await carol.request.get(agentApiPaths.tasks, { params: { request_id: message.request_id, state: 'final' } });
