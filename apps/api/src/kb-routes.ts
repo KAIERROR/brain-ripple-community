@@ -543,6 +543,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
       // A finished task answers 409 to any Bridge: nobody keeps reading after completion.
       if (isFinal(row.status)) throw new ApiError('CONFLICT');
       if (row.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
+      if (row.origin === 'staff_plan') throw new ApiError('FORBIDDEN');
       // AuthzUnavailable propagates → 503 UNAVAILABLE (retryable): the runner keeps the task and retries.
       if (!await orchestrator.taskAccess(tx, session, row)) {
         await orchestrator.failForPermission(tx, session, row);
