@@ -131,6 +131,16 @@ void test('outside the core tier the count is refused, by the route and by the d
   assert.equal((await app.request('/api/stop/count')).status, 401);
 });
 
+void test('outside the core tier the database refuses the tenant-wide stop, and no task stops', async () => {
+  const id = await addTask('inner', 'running');
+  for (const who of ['inner', 'outer'] as const) {
+    await assert.rejects(withSession(db, people[who], (tx) => sql`select * from br_stop_tenant()`.execute(tx)),
+      { code: '42501', message: /tenant admin required/ });
+  }
+  const task = await sql<{ status: string }>`select status from agent_tasks where tenant_id = ${tenantId} and id = ${id}`.execute(admin);
+  assert.deepEqual(task.rows, [{ status: 'running' }]);
+});
+
 void test('a count that cannot be read is an error, never 0', async () => {
   // The database answers the count query with no row; every other query is untouched.
   const counting = new WeakSet<object>();
