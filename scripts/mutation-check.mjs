@@ -2,6 +2,9 @@
 // must pass without the patch and fail with it. .github/workflows/mutations.yml runs this for the patches a pull
 // request adds or changes. It patches the checkout it runs in, so it only starts on a clean one.
 //
+// A check/ branch (.github/workflows/listed-checks.yml) runs what its test/check-list.txt names instead: one patch or
+// test file on each line, and nothing else. A listed patch follows the same rules; a listed test file only has to pass.
+//
 // A patch is the output of `git diff`, with a header of exactly these two kinds of lines on top:
 //
 //   # test: <one test file, from the repository root>
@@ -10,9 +13,9 @@
 // A name is a test's title, its full path ('suite > title'), or a part of the title that fits one test only.
 // The header holds no command: the runner builds it from where the test file is, and never goes through a shell.
 //
-//   node scripts/mutation-check.mjs plan --base <commit>               check the patches, split them into groups
-//   node scripts/mutation-check.mjs run --base <commit> --group <n>    run one group
-//   node scripts/mutation-check.mjs summary                            the one result, from the PLAN, RUN, COUNT and DONE variables
+//   node scripts/mutation-check.mjs plan --base <commit> --from <changes or list>                check it all, split it into groups
+//   node scripts/mutation-check.mjs run --base <commit> --from <changes or list> --group <n>     run one group
+//   node scripts/mutation-check.mjs summary    the one result, from the PLAN, RUN, COUNT and DONE variables
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -23,10 +26,18 @@ import { stripVTControlCharacters } from 'node:util';
 
 const folder = 'test/mutations/';
 const patchName = /^test\/mutations\/[a-z0-9][a-z0-9._-]*\.patch$/;
-const maxGroups = 4;
+const listFile = 'test/check-list.txt';
 const minute = 60_000;
-// A test file with more work than this is split over two groups, so that a group stays within its job's time limit.
-const longest = 30 * 60;
+
+/**
+ * Where the patches come from, and how they are split. At most `groups` groups; a test file with more than `longest`
+ * seconds of work is split over several, so that a group stays within its job's time limit. Groups are only added while
+ * one has more than `enough` seconds. A plan with a group of more than `most` seconds is refused.
+ */
+export const sources = {
+  changes: { groups: 4, longest: 30 * 60, enough: 0, most: Infinity },
+  list: { groups: 8, longest: 8 * 60, enough: 8 * 60, most: 12 * 60 },
+};
 
 // Product code lives here; notProduct takes tests, scripts and settings back out.
 const product = /^(?:(?:apps|packages)\/[^/]+\/(?:src|migrations)\/|apps\/desktop\/(?:src-tauri\/src|vault-helper)\/|authz\/[^/]+\.fga$)/;
@@ -119,7 +130,7 @@ export function parseHeader(text) {
 
 function checkTestFile(branch, test) {
   const plain = /^[A-Za-z0-9._/-]+$/.test(test) && test.split('/').every((part) => part && !/^(?:-|\.\.?$)/.test(part));
-  if (!plain) throw new Error(`"# test:" is not a plain path from the repository root: ${quote(test)}`);
+  if (!plain) throw new Error(`the test file is not a plain path from the repository root: ${quote(test)}`);
   if (!branch.modes.has(test)) throw new Error('there is no test file ' + quote(test));
   if (!regular(branch.modes.get(test))) throw new Error(`the test file ${quote(test)} is not a regular file`);
   if (!kindOf(test)) throw new Error(`${quote(test)} is not a kind of test this can run (vitest *.test.*, apps/api/test/*.integration.ts, apps/web/e2e/*.spec.ts)`);
@@ -157,6 +168,12 @@ function filesChangedBy(branch, name) {
   }
 }
 
+/** The environment a test file needs, and about how many seconds one run of it takes. */
+function cost(root, test) {
+  const { env, seconds } = kindOf(test);
+  return { env, seconds: seconds(statSync(path.join(root, test)).size / 1024) };
+}
+
 /** One patch, checked: { name, test, expect, files, env, seconds }. Throws the first reason to refuse it. */
 export function checkPatch(branch, name) {
   if (!patchName.test(name)) throw new Error(`only lower-case *.patch files go directly in ${folder}`);
@@ -169,55 +186,76 @@ export function checkPatch(branch, name) {
   for (const { file, status, before, after } of entries) {
     if (status !== 'M' || before !== after || !regular(after)) throw new Error(`it may only change lines of existing files; ${quote(file)} is added, deleted or of another type`);
     if (!product.test(file) || notProduct.test(file)) throw new Error(`it may only change product code, not ${quote(file)}`);
-    if (!branch.changed.has(file)) throw new Error(`it may only change files this pull request changes, not ${quote(file)}`);
+    if (!branch.changed.has(file)) throw new Error(`it may only change files this branch changes, not ${quote(file)}`);
   }
-  const { env, seconds } = kindOf(test);
-  return { name, test, expect, files: entries.map(({ file }) => file), env, seconds: seconds(statSync(path.join(branch.root, test)).size / 1024) };
+  return { name, test, expect, files: entries.map(({ file }) => file), ...cost(branch.root, test) };
 }
 
-/** The patches this branch adds or changes: { patches, problems: [{ name, why }] }. */
-export function plan(root, base) {
+/** The lines of the list this branch brings. Each is checked after this like any other name; none is ever a command. */
+function readList(branch) {
+  if (!branch.changed.has(listFile)) throw new Error(`this branch does not bring a ${listFile}`);
+  if (branch.modes.get(listFile) !== '100644') throw new Error(`${listFile} is not a regular file`);
+  const lines = git(branch.root, ['cat-file', 'blob', 'HEAD:' + listFile]).replace(/\n$/, '').split('\n');
+  const twice = lines.find((line, i) => lines.indexOf(line) !== i);
+  if (twice !== undefined) throw new Error(`${listFile} names ${quote(twice)} twice`);
+  return lines;
+}
+
+/** A test file of the list, as an item next to the patches: it has no test that must fail. */
+function checkListedTest(branch, test) {
+  checkTestFile(branch, test);
+  return { name: test, test, expect: [], files: [], ...cost(branch.root, test) };
+}
+
+/** What to run: the patches this branch adds or changes, or what its list names. { items, problems: [{ name, why }] }. */
+export function plan(root, base, from = 'changes') {
   const branch = readBranch(root, base);
-  const patches = [];
+  const names = from === 'list' ? readList(branch)
+    : branch.changes.filter(({ file, status }) => file.startsWith(folder) && status !== 'D').map(({ file }) => file);
+  const items = [];
   const problems = [];
-  for (const { file: name, status } of branch.changes) {
-    if (!name.startsWith(folder) || status === 'D') continue;
+  for (const name of names) {
     try {
-      patches.push(checkPatch(branch, name));
+      items.push(name.startsWith(folder) ? checkPatch(branch, name) : checkListedTest(branch, name));
     } catch (error) {
       problems.push({ name, why: error.message });
     }
   }
-  return { patches, problems };
+  return { items, problems };
 }
 
 /**
- * Splits patches into at most `limit` groups of one environment each, with about the same work: [{ group, env, seconds,
- * patches }]. The patches of one test file stay together, because the file runs once without any patch in each group.
+ * Splits items into groups of one environment each, with about the same work: [{ group, env, seconds, items }]. The
+ * patches of one test file stay together, because the file runs once without any patch in each group.
  */
-export function split(patches, limit = maxGroups) {
+export function split(items, { groups: limit, longest, enough, most } = sources.changes) {
   const sum = (list) => list.reduce((total, { seconds }) => total + seconds, 0);
-  const files = [...Map.groupBy(patches, ({ test }) => test).values()].flatMap((list) => {
+  const files = [...Map.groupBy(items, ({ test }) => test).values()].flatMap((list) => {
     const [{ env, seconds }] = list;
     const size = Math.max(1, Math.floor(longest / seconds) - 1);
     return Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size))
-      .map((part) => ({ env, seconds: (part.length + 1) * seconds, patches: part }));
-  }).toSorted((a, b) => b.seconds - a.seconds || a.patches[0].name.localeCompare(b.patches[0].name));
+      // A listed test file is the run without a patch.
+      .map((part) => ({ env, seconds: (part.filter(({ name, test }) => name !== test).length + 1) * seconds, items: part }));
+  }).toSorted((a, b) => b.seconds - a.seconds || a.items[0].name.localeCompare(b.items[0].name));
   const shares = [...Map.groupBy(files, ({ env }) => env)].map(([env, list]) => ({ env, list, parts: 1 }));
+  const load = ({ list, parts }) => sum(list) / parts;
   for (let left = limit - shares.length; left > 0; left -= 1) {
-    const [busiest] = shares.filter(({ list, parts }) => parts < list.length).toSorted((a, b) => sum(b.list) / b.parts - sum(a.list) / a.parts);
-    if (!busiest) break;
+    const [busiest] = shares.filter(({ list, parts }) => parts < list.length).toSorted((a, b) => load(b) - load(a));
+    if (!busiest || load(busiest) <= enough) break;
     busiest.parts += 1;
   }
-  return shares.flatMap(({ env, list, parts }) => {
-    const groups = Array.from({ length: parts }, () => ({ env, seconds: 0, patches: [] }));
+  const groups = shares.flatMap(({ env, list, parts }) => {
+    const share = Array.from({ length: parts }, () => ({ env, seconds: 0, items: [] }));
     for (const file of list) {
-      const lightest = groups.reduce((a, b) => (b.seconds < a.seconds ? b : a));
+      const lightest = share.reduce((a, b) => (b.seconds < a.seconds ? b : a));
       lightest.seconds += file.seconds;
-      lightest.patches.push(...file.patches);
+      lightest.items.push(...file.items);
     }
-    return groups;
+    return share;
   }).map((group, i) => ({ group: i + 1, ...group }));
+  const slowest = Math.max(0, ...groups.map(({ seconds }) => seconds));
+  if (slowest > most) throw new Error(`this is too much for one time: a group would take about ${String(Math.ceil(slowest / 60))} min, and the limit is ${String(most / 60)}`);
+  return groups;
 }
 
 // --- Reading a run's structured results: [{ title, path, state, detail }] for the tests of one file -----------------
@@ -400,12 +438,15 @@ async function runClean(root, test, options) {
   });
 }
 
-/** Runs checked patches one after another and returns how many turned exactly the named tests red. */
-export async function runPatches(root, patches, { env = process.env, timeout, log = console.log, database = withDatabase } = {}) {
+/**
+ * Runs checked items one after another and returns how many are right: a patch that turned exactly the named tests red,
+ * a listed test file that passed.
+ */
+export async function runItems(root, items, { env = process.env, timeout, log = console.log, database = withDatabase } = {}) {
   const options = { env, timeout, database };
   const clean = new Map();
   let done = 0;
-  for (const { name, test, expect, files } of patches) {
+  for (const { name, test, expect, files } of items) {
     if (dirty(root).length) throw new Error('the checkout is not clean, nothing more can be checked in it: ' + dirty(root).slice(0, 5).map(quote).join(', '));
     let started = Date.now();
     const took = () => `(${String(Math.round((Date.now() - started) / 1000))} s)`;
@@ -418,6 +459,12 @@ export async function runPatches(root, patches, { env = process.env, timeout, lo
       }
       const { tests: passed, error: broken } = clean.get(test);
       if (broken) throw broken;
+      if (name === test) {
+        if (!passed.some(({ state }) => state === 'passed')) throw new Error('none of its tests ran');
+        done += 1;
+        log(`ok   ${name}`);
+        continue;
+      }
       const named = expect.map((wanted) => findTest(passed, wanted));
       git(root, ['apply', '--whitespace=nowarn', name]);
       let failures;
@@ -439,14 +486,14 @@ export async function runPatches(root, patches, { env = process.env, timeout, lo
   return done;
 }
 
-/** The result of the whole workflow: { ok, message }. Every planned patch must have run and gone red. */
+/** The result of the whole workflow: { ok, message }. Every planned item must have run and be right. */
 export function summarize({ plan: planned, run, count, done }) {
-  if (planned !== 'success') return { ok: false, message: `the patches were not checked (plan: ${planned || 'missing'})` };
-  if (!/^\d+$/.test(count)) return { ok: false, message: 'the plan did not say how many patches there are' };
+  if (planned !== 'success') return { ok: false, message: `nothing was checked (plan: ${planned || 'missing'})` };
+  if (!/^\d+$/.test(count)) return { ok: false, message: 'the plan did not say how many checks there are' };
   if (count === '0') return run === 'skipped' ? { ok: true, message: 'no patches' } : { ok: false, message: `no patches, but the run is ${run}` };
-  const red = done.split(',').reduce((sum, part) => sum + (/^\d+$/.test(part) ? Number(part) : 0), 0);
-  const message = `${String(red)} of ${count} patches turned their test red (run: ${run || 'missing'})`;
-  return { ok: run === 'success' && red === Number(count), message };
+  const right = done.split(/, */).reduce((sum, part) => sum + (/^\d+$/.test(part) ? Number(part) : 0), 0);
+  const message = `${String(right)} of ${count} checks passed (run: ${run || 'missing'})`;
+  return { ok: run === 'success' && right === Number(count), message };
 }
 
 async function main([command, ...rest]) {
@@ -459,28 +506,33 @@ async function main([command, ...rest]) {
     return ok ? 0 : 1;
   }
   const base = option('base');
-  if (!['plan', 'run'].includes(command) || !base) throw new Error('usage: mutation-check.mjs plan --base <commit> | run --base <commit> --group <n> | summary');
+  const from = option('from');
+  if (!['plan', 'run'].includes(command) || !base || !Object.hasOwn(sources, from ?? '')) {
+    throw new Error('usage: mutation-check.mjs plan --base <commit> --from <changes or list> | run --base <commit> --from <changes or list> --group <n> | summary');
+  }
   const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
-  const { patches, problems } = plan(root, base);
+  const { items, problems } = plan(root, base, from);
   for (const { name, why } of problems) console.log(`FAIL ${quote(name)}: ${safe(why, 600)}`);
   if (problems.length) return 1;
-  const groups = split(patches);
+  const groups = split(items, sources[from]);
   if (command === 'plan') {
-    for (const { group, env, seconds, patches: list } of groups) {
-      console.log(`group ${String(group)} (${env}): ${String(list.length)} patches, about ${String(Math.ceil(seconds / 60))} min`);
-      for (const { name, test } of list) console.log(`  ${name} -> ${test}`);
+    for (const { group, env, seconds, items: list } of groups) {
+      console.log(`group ${String(group)} (${env}): ${String(list.length)} checks, about ${String(Math.ceil(seconds / 60))} min`);
+      for (const { name, test } of list) console.log(name === test ? `  ${test}` : `  ${name} -> ${test}`);
     }
-    console.log(patches.length ? `${String(patches.length)} patches` : 'no patches');
-    output('count', String(patches.length));
+    console.log(items.length ? `${String(items.length)} checks` : 'no patches');
+    output('count', String(items.length));
     output('groups', JSON.stringify(groups.map(({ group, env }) => ({ group, env }))));
+    // For the runs: the branch that --base names may move on before they start.
+    output('base', git(root, ['merge-base', '--end-of-options', base, 'HEAD']).trim());
     return 0;
   }
   const mine = groups.find(({ group }) => String(group) === option('group'));
   if (!mine) throw new Error('there is no such group');
-  const done = await runPatches(root, mine.patches);
-  console.log(`${String(done)} of ${String(mine.patches.length)} patches turned their test red`);
+  const done = await runItems(root, mine.items);
+  console.log(`${String(done)} of ${String(mine.items.length)} checks passed`);
   output('done_' + String(mine.group), String(done));
-  return done === mine.patches.length ? 0 : 1;
+  return done === mine.items.length ? 0 : 1;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

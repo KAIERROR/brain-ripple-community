@@ -1,0 +1,15 @@
+name: Listed checks
+
+# Runs the patches and test files that a check/ branch names in test/check-list.txt, the same way as for a pull request.
+# Its names are its own ("listed / result"), so it never stands in for the check of a pull request.
+on:
+  push:
+    branches: ['check/**']
+
+permissions:
+  contents: read
+
+jobs:
+  listed:
+    uses: ./.github/workflows/mutations.yml
+    with: { listed: true }
