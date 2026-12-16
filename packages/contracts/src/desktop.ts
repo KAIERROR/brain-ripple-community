@@ -191,6 +191,8 @@ export const domClick = z.strictObject({
   rect: z.strictObject({ left: z.number(), top: z.number(), width: z.number().nonnegative(), height: z.number().nonnegative() }),
 });
 export const computerUseSet = computerUseUpdate.extend({ click: domClick.optional() });
+export const folderPickInput = z.strictObject({ click: domClick.optional() });
+export const folderAddInput = folderAdd.extend({ click: domClick.optional() });
 export const touchIdConfirm = z.strictObject({ action: humanAction, reason: z.string().min(1).max(200) });
 
 export const desktopKey = z.string().regex(/^[A-Za-z0-9_-]{43}$/); // 32 bytes, base64url without padding
@@ -251,8 +253,8 @@ export const workLimits = z.strictObject({
 // ---- Commands --------------------------------------------------------------------------------------------------------
 export const desktopCommands = {
   folders_list: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
-  folder_pick: { input: empty, output: folderPick },
-  folder_add: { input: folderAdd, output: authorizedFolder },
+  folder_pick: { input: folderPickInput, output: folderPick },
+  folder_add: { input: folderAddInput, output: authorizedFolder },
   folder_update: { input: folderUpdate, output: authorizedFolder },
   folder_revoke: { input: folderRevoke, output: folderRevokeResult },
   folder_log: { input: folderLogQuery, output: z.object({ items: folderLogEntry.array() }) },
