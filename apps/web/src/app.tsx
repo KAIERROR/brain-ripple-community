@@ -248,7 +248,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     main = agent && agent.kind !== 'staff'
       ? <AgentDm key={agent.id} agents={agents} agent={agent} channels={chat.channels} me={user.id} subscribe={chat.subscribe}
         onSettings={() => { navigate({ view: 'agent', id: agent.id }); }} />
-      : past ? <PastAgentDm key={past.agent_id} api={agentsApi_} subscribe={chat.subscribe} past={past} resync={agents.resync} />
+      : past ? <PastAgentDm key={past.agent_id} agents={agents} subscribe={chat.subscribe} past={past} />
       : <section className="content"><p>{agents.loaded ? '找不到這個 Agent，或你沒有權限。' : '載入中…'}</p></section>;
   } else if (route.view === 'new-agent') {
     main = <NewAgent key={route.kind} agents={agents} kind={route.kind} channels={chat.channels} members={chat.members}

@@ -7,6 +7,8 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
 import { Turn } from './agent-thread/agent-dm.tsx';
 import type { DmApi } from './agent-thread/dm-api.ts';
+import { PastThread } from './agent-thread/past-agent-dm.tsx';
+import { whenThreadChanges } from './agent-thread/past-agents.ts';
 import type { Agent, AgentTask, StaffMessage } from './agents-api.ts';
 import { TaskCard } from './agents-views.tsx';
 import type { ApiFailure } from './api.ts';
@@ -170,6 +172,39 @@ test('a sent file offers its own link; once removed it shows the label, no name 
   expect(removed).toContain('📎 ' + messageRemovedLabel);
   expect(removed).not.toContain('att_example1');
   expect(shownFileName({ status: 'removed', name: 'old-name.md' })).toBe(messageRemovedLabel);
+});
+
+test('the history with an Agent I can no longer use offers the same link for a sent file, and the label once removed', () => {
+  const past = (tier: AgentsState['tier'], sent: Attachment) => renderToStaticMarkup(
+    <PastThread more={false} agents={viewer(tier)} items={[{ ...asked, attachments: [sent] }]} />);
+  const mine = past('inner', file());
+  expect(mine).toContain('客戶名單-機密.md');
+  expect(mine).toContain('複製移除連結');
+  expect(mine).not.toContain('>移除</a>');
+  expect(past('core', file())).toContain('href="#/work-removal/attachment/att_example1"');
+  const removed = past('core', file({ status: 'removed', name: taskRemovedLabel, size: 0 }));
+  expect(removed).toContain('📎 ' + messageRemovedLabel);
+  expect(removed).not.toContain('att_example1');
+});
+
+test('an open history with an Agent I can no longer use is read again when a file in it is removed', () => {
+  let shown: readonly DmThreadMessage[] | undefined = [{ ...asked, attachments: [file()] }];
+  const reread = vi.fn();
+  const apply = whenThreadChanges(() => shown, reread);
+  const update = (next: AgentTask) => { apply({ type: 'task.updated', task: next }); };
+  // The page never loaded this work, and the event of a removed file looks like any other update of it.
+  update(task());
+  expect(reread).toHaveBeenCalledTimes(1);
+  // A second file of the same work: the same time, status and progress.
+  update(task());
+  expect(reread).toHaveBeenCalledTimes(2);
+  // Work of another conversation reads nothing.
+  update(task({ id: 'tsk_other' }));
+  expect(reread).toHaveBeenCalledTimes(2);
+  // Removed while the thread is still being read: that answer may be older than the removal.
+  shown = undefined;
+  update(task({ id: 'tsk_early' }));
+  expect(reread).toHaveBeenCalledTimes(3);
 });
 
 test('every text the server or an Agent wrote reads 已由核心圈移除; what a person typed is never changed', () => {
