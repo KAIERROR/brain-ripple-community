@@ -95,9 +95,9 @@ async function folderWith(folder: string, waiting = true): Promise<Folder> {
   await admin.transaction().execute(async (tx) => {
     await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
       values (${made.spaceId}, ${tenantId}, ${sourceId}, ${folder}, 'tenant', ${waiting ? 'secret' : null}, ${waiting})`.execute(tx);
-    await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
+    await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit, rev)
       values (${made.docId}, ${tenantId}, ${sourceId}, ${made.spaceId}, ${path}, ${made.title}, ${made.word}, 'public', ${level},
-        ${commit})`.execute(tx);
+        ${commit}, 1)`.execute(tx);
     await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit)
       values (${tenantId}, ${made.docId}, 1, ${path}, ${made.title}, ${made.word}, 'sync', now(), ${commit})`.execute(tx);
     await sql`insert into kb_links (tenant_id, from_doc_id, ord, raw, target, target_key)
@@ -474,7 +474,8 @@ void test('a share name that matches nobody in a waiting folder is told to nobod
       and strpos(body, ${path(folder)}) > 0`.execute(admin)).rows.map((row) => row.owner_id);
     return everyone.filter((who) => owners.includes(people[who].id));
   };
-  assert.deepEqual(await toldAbout(company), ['boss', 'alice'], 'control: the core tier hears about a folder that is set up');
+  // Ming is written to because of the personal folder; the message also lists the public document, which ming can read.
+  assert.deepEqual(await toldAbout(company), ['boss', 'alice', 'ming'], 'control: the core tier hears about a folder that is set up');
   assert.deepEqual(await toldAbout(personal), ['ming'], 'control: so does the owner of a personal folder');
   assert.deepEqual(await toldAbout(fresh), [], 'a folder this sync brought');
   assert.deepEqual(await toldAbout(personalWaiting), [], 'a waiting folder with an owner');
