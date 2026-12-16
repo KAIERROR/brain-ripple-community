@@ -33,6 +33,16 @@ afterEach(() => { act(() => { close(); }); close = () => { /* closed */ }; });
 /** Lets the mock workspace answer what the last render, press or message asked for. */
 const answered = () => act(async () => { await new Promise(resolve => { setTimeout(resolve, 30); }); });
 
+/** What the mock sidebar keeps, in memory: not every Node that runs the unit tests has a localStorage. */
+function memoryStore() {
+  const data = new Map<string, string>();
+  return {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value); },
+    removeItem: (key: string) => { data.delete(key); },
+  };
+}
+
 /** The app with 研究助理's conversation open (the sample has one unread reply, and opening reads it). */
 async function openApp() {
   const workspace = createMockWorkspace(me, { stepMs: 0 });
@@ -46,8 +56,9 @@ async function openApp() {
     return found.id;
   };
   const members = createMockMembers(me);
-  const sidebar = createMockSidebar(me.id);
-  const folders = createMockAgentFolders(me.id, () => workspace.agents.agents());
+  const store = memoryStore();
+  const sidebar = createMockSidebar(me.id, store);
+  const folders = createMockAgentFolders(me.id, () => workspace.agents.agents(), store);
   const units = createMockOrgUnits(me);
   const box = page.createElement('div');
   page.body.appendChild(box);
