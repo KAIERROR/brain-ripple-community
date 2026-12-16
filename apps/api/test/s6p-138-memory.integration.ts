@@ -154,13 +154,13 @@ const staffOf = async (who: Who) => (await sql<{ id: string }>`select id from ag
   and owner_id = ${people[who].id} and kind = 'staff'`.execute(admin)).rows[0]?.id ?? '';
 /** A note as the Bridge will write it (a3): through the database, so the owner routes can be tried on it. */
 async function saved(who: Who, agentId: string, body: string,
-  extra: { status?: string; level?: string; channel?: string; pinned?: boolean; by?: 'owner' | 'agent' } = {}) {
+  extra: { status?: string; level?: string; channel?: string; item?: string; pinned?: boolean; by?: 'owner' | 'agent' } = {}) {
   const id = memoryId();
   await sql`insert into agent_memories (id, tenant_id, agent_id, owner_id, body, status, written_by, data_level, external,
-      source_channel_id, pinned)
+      source_channel_id, source_work_item_id, pinned)
     values (${id}, ${tenantId}, ${agentId}, ${people[who].id}, ${body}, ${extra.status ?? 'active'}, ${extra.by ?? 'agent'},
       ${extra.level ?? 'internal'}, ${extra.status === 'pending' ? ['no_tool_record'] : []}, ${extra.channel ?? null},
-      ${extra.pinned ?? false})`.execute(admin);
+      ${extra.item ?? null}, ${extra.pinned ?? false})`.execute(admin);
   return id;
 }
 
@@ -502,6 +502,82 @@ void test("MM-2, M-2: a channel task reads only that channel's notes and the own
 
 const stamp = async (id: string) => (await sql<{ u: Date }>`select updated_at as u from agent_memories where id = ${id}`
   .execute(admin)).rows[0]?.u.toISOString() ?? '';
+
+/** A work item the person owns, at a level an outer member and their Agents read (the default is confidential). */
+async function workItem(who: Who) {
+  const { status, json } = await call(who, '/work-items', { title: unique('工作項目'), description: '', owner_id: people[who].id });
+  assert.equal(status, 201, JSON.stringify(json));
+  const { id } = json as { id: string };
+  await sql`update work_items set data_level = 'internal' where tenant_id = ${tenantId} and id = ${id}`.execute(admin);
+  return id;
+}
+/** Puts ids into the context of a task's handoff before it is claimed. */
+const withContext = (context: { channel_id?: string; work_item_id?: string }) => async (taskId: string) => {
+  await sql`update handoffs h set body = jsonb_set(h.body, '{context}', (h.body->'context') || ${JSON.stringify(context)}::jsonb)
+    from agent_tasks t where t.id = ${taskId} and h.tenant_id = t.tenant_id and h.id = t.handoff_id`.execute(admin);
+};
+
+void test("work with a channel and a work item reads only that channel's notes and the owner's; without a channel, the item's", async () => {
+  const mine = await agent('carol', 'personal');
+  const [room, elsewhere] = await Promise.all(['記憶房', '別的房'].map(async (name) => channelRecord.parse((await call('alice',
+    '/channels', { name: unique(name), visibility: 'private', member_ids: [people.carol.id] })).json).id));
+  assert.ok(room && elsewhere);
+  await sql`update channels set data_level = 'internal' where tenant_id = ${tenantId} and id = ${room}`.execute(admin);
+  const item = await workItem('carol');
+  const other = await workItem('carol');
+  const tag = unique('項目');
+  // A note the Agent saves in a direct message that carries the work item, pinned by the owner afterwards.
+  const dm = await running('carol', mine.id, '私訊工作', withContext({ work_item_id: item }));
+  const fromDm = await save(dm.bridge.token, dm.taskId, { body: tag + ' 私訊裡同一項目的', tools_used: [] });
+  assert.ok(fromDm.outcome === 'saved' && fromDm.status === 'active', JSON.stringify(fromDm));
+  assert.deepEqual((await sql`select source_channel_id as channel, source_work_item_id as item from agent_memories
+    where id = ${fromDm.id}`.execute(admin)).rows, [{ channel: null, item }]);
+  assert.equal((await edit('carol', fromDm.id, { pinned: true, updated_at: await stamp(fromDm.id) })).status, 200);
+  const here = await saved('carol', mine.id, tag + ' 這個頻道的', { channel: room, pinned: true });
+  const there = await saved('carol', mine.id, tag + ' 別的頻道同一項目的', { channel: elsewhere, item, pinned: true });
+  await saved('carol', mine.id, tag + ' 別的項目的', { item: other, pinned: true });
+  const owners = await saved('carol', mine.id, tag + ' 主人寫的', { by: 'owner', pinned: true });
+
+  for (const [what, context, expected] of [
+    ['a channel and the work item', { channel_id: room, work_item_id: item }, [here, owners]],
+    ['control: the work item and no channel', { work_item_id: item }, [fromDm.id, there, owners]],
+  ] as const) {
+    const { bridge, taskId, job } = await running('carol', mine.id, '同一項目的工作', withContext(context));
+    assert.deepEqual(found(await search(bridge.token, taskId, tag)).sort(), [...expected].sort(), what + ': search');
+    assert.deepEqual(job.memory?.pinned.map((p) => p.id).sort(), [...expected].sort(), what + ': pinned');
+  }
+});
+
+void test("a channel mention that carries a work item reads only that channel's notes and the owner's", async () => {
+  const team = await agent('alice', 'team');
+  const room = (await sql<{ home_channel_id: string }>`select home_channel_id from agents where id = ${team.id}`
+    .execute(admin)).rows[0]?.home_channel_id;
+  assert.ok(room);
+  // Above the Agent's level: the mention gets no thread, so only the task's entry names the channel.
+  await sql`update channels set data_level = 'confidential' where tenant_id = ${tenantId} and id = ${room}`.execute(admin);
+  const item = await workItem('alice');
+  const tag = unique('提及');
+  const here = await saved('alice', team.id, tag + ' 這個頻道的', { channel: room, pinned: true });
+  const ofItem = await saved('alice', team.id, tag + ' 私訊裡同一項目的', { item, pinned: true });
+  const owners = await saved('alice', team.id, tag + ' 主人寫的', { by: 'owner', pinned: true });
+  const bridge = await rawBridge('alice');
+  const posted = await call('alice', '/channels/' + room + '/messages', { topic: '一般', body: '@[' + team.name + '](' + team.id + ') 摘要' });
+  assert.equal(posted.status, 201, JSON.stringify(posted.json));
+  const mentioned = (await sql<{ id: string; channel: string | null }>`select t.id, h.body->'context'->>'channel_id' as channel
+    from agent_tasks t join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
+    where t.agent_id = ${team.id} and h.body->'entry'->>'message_id' = ${(posted.json as { id: string }).id}`.execute(admin)).rows[0];
+  assert.ok(mentioned);
+  assert.equal(mentioned.channel, null, 'control: the context names no channel');
+  await withContext({ work_item_id: item })(mentioned.id);
+  const job = await claim(bridge.token, mentioned.id);
+  assert.deepEqual(found(await search(bridge.token, mentioned.id, tag)).sort(), [here, owners].sort());
+  assert.deepEqual(job.memory?.pinned.map((p) => p.id).sort(), [here, owners].sort());
+  await complete(bridge.token, mentioned.id, '完成');
+
+  const dm = await running('alice', team.id, '私訊工作');
+  assert.deepEqual(found(await search(dm.bridge.token, dm.taskId, tag)).sort(), [here, ofItem, owners].sort(),
+    'control: a direct message with neither reads all three');
+});
 
 void test("a note above the owner's level is not edited, pinned or confirmed (404, no text); delete and reject still work", async () => {
   const mine = await agent('carol', 'personal'); // carol is outer: reads up to internal

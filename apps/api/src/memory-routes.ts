@@ -266,9 +266,10 @@ export class AgentMemory {
   }
 
   /**
-   * MM-2: where this task's answer may go. Work tied to a channel or a work item (a channel @, or anything whose
-   * result or context is a channel, a schedule's included) reads only notes from that same channel or work item, or
-   * notes the owner wrote. An Agent DM with neither reads all of them.
+   * MM-2: where this task's answer may go. Work tied to a channel (a channel @, or anything whose result or context is
+   * a channel, a schedule's included) reads only notes from that same channel, or notes the owner wrote, also when it
+   * carries a work item. Work with a work item and no channel reads notes from that work item, or notes the owner
+   * wrote. An Agent DM with neither reads all of them.
    */
   scope(task: TaskRow) {
     const channelId = this.o.resultChannel(task) ?? task.handoff.context.channel_id ?? null;
@@ -278,8 +279,8 @@ export class AgentMemory {
   private scoped(task: TaskRow) {
     const { channelId, workItemId, limited } = this.scope(task);
     if (!limited) return sql``;
-    return sql`and (m.written_by = 'owner' ${channelId ? sql`or m.source_channel_id = ${channelId}` : sql``}
-      ${workItemId ? sql`or m.source_work_item_id = ${workItemId}` : sql``})`;
+    return sql`and (m.written_by = 'owner'
+      or ${channelId ? sql`m.source_channel_id = ${channelId}` : sql`m.source_work_item_id = ${workItemId}`})`;
   }
   private taskLevel(task: TaskRow) {
     return maxData(task.data_level, task.kb_level ?? 'public');
