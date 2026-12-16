@@ -1,4 +1,3 @@
-
 #[cfg(target_os = "macos")]
 use std::io;
 use std::{path::Path, process::Command};
@@ -117,6 +116,19 @@ mod tests {
         // A crafted pin cannot widen the requirement.
         assert_eq!(cdhash_requirement("0a\" or anchor apple"), None);
         assert_eq!(cdhash_requirement(""), None);
+    }
+
+    #[test]
+    fn a_pin_of_the_right_length_still_has_to_be_all_hex() {
+        let crafted = format!("{:0<40}", "0a\" or anchor apple or cdhash H\"");
+        assert_eq!(crafted.len(), 40);
+        assert_eq!(cdhash_requirement(&crafted), None);
+        assert_eq!(parse_cdhash(&format!("CDHash={crafted}\n")), None);
+        for length in [39, 65] {
+            let hash = "a".repeat(length);
+            assert_eq!(cdhash_requirement(&hash), None);
+            assert_eq!(parse_cdhash(&format!("CDHash={hash}\n")), None);
+        }
     }
 
     #[cfg(target_os = "macos")]

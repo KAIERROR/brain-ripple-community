@@ -1,7 +1,10 @@
+import { readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { defineConfig } from '@playwright/test';
+
+import { filesOfPart, group } from '../../scripts/ci-part.mjs';
 
 const port = process.env['WEB_PORT'] ?? '5184';
 const apiPort = process.env['API_PORT'] ?? '4311';
@@ -21,20 +24,37 @@ if (!useDemo) process.env['CSP_REPORT_FILE'] = cspReports;
 const membershipSpecs = ['members', 's5t-04b', 's6p-06', 's6p-20b', 's6p-24', 's6p-58', 's6p-145'].map((name) => `**/${name}.spec.ts`);
 const testIgnore = [...(useDemo ? ['**/agent-thread.spec.ts', '**/this-mac.spec.ts', '**/k5-human-click.spec.ts'] : ['**/agents.spec.ts']), ...(live ? [] : ['**/live-s4a.spec.ts', '**/live-s4b.spec.ts'])];
 
+// CI: this machine's share of the specs (E2E_PART=1/2, scripts/ci-part.mjs). Not --shard: `main` is a dependency of
+// `membership`, and Playwright runs dependencies in full on every shard. The membership specs stay together.
+const part = process.env['E2E_PART'];
+function projectsOfPart() {
+  const folder = new URL('./e2e/', import.meta.url);
+  const glob = (file: string) => '**/' + file;
+  const specs = readdirSync(folder).filter(file => file.endsWith('.spec.ts') && !testIgnore.includes(glob(file)));
+  const membership = specs.filter(file => membershipSpecs.includes(glob(file)));
+  const groups = specs.filter(file => !membership.includes(file)).map(file => group(folder, [file]));
+  const mine = filesOfPart([...groups, group(folder, membership)], part ?? '').map(glob);
+  const main = mine.filter(file => !membershipSpecs.includes(file));
+  return projects.filter(({ name }) => name !== 'membership' || main.length < mine.length)
+    .map(project => project.name === 'main' ? { ...project, testMatch: main } : project);
+}
+const projects = [
+  { name: 'join', testMatch: '**/join.setup.ts' },
+  // A project's own testIgnore replaces the one below, so it is repeated here.
+  { name: 'main', dependencies: ['join'], testIgnore: [...testIgnore, ...membershipSpecs] },
+  { name: 'membership', dependencies: ['main'], testMatch: membershipSpecs, workers: 1 },
+];
+
 export default defineConfig({
   testDir: './e2e',
-  use: { baseURL: url, browserName: 'chromium' },
+  // E2E_SCREENSHOTS=1: the page as each test left it, in test-results/. CI keeps them, so a review can see the pages.
+  use: { baseURL: url, browserName: 'chromium', screenshot: process.env['E2E_SCREENSHOTS'] === '1' ? 'on' : 'off' },
   metadata: { webUrl: url, mockUrl: `http://localhost:${mockWebPort}/` },
   // Demo runs: every fixture person joins, and permissions are confirmed, before the first test (e2e/demo-setup.ts).
   // Fixture runs: no unexpected CSP violation (e2e/csp-guard.ts).
   globalSetup: useDemo ? './e2e/demo-setup.ts' : './e2e/csp-guard.ts',
   testIgnore,
-  ...(useDemo ? {} : { projects: [
-    { name: 'join', testMatch: '**/join.setup.ts' },
-    // A project's own testIgnore replaces the one above, so it is repeated here.
-    { name: 'main', dependencies: ['join'], testIgnore: [...testIgnore, ...membershipSpecs] },
-    { name: 'membership', dependencies: ['main'], testMatch: membershipSpecs, workers: 1 },
-  ] }),
+  ...(useDemo ? {} : { projects: part === undefined ? projects : projectsOfPart() }),
   ...(useDemo ? {} : { webServer: [
     {
       command: 'pnpm --filter @brain-ripple/api exec node --experimental-strip-types test/desktop-fixture.ts',
