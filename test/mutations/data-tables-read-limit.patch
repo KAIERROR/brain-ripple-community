@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-data-tables-api.integration.ts
+# expect-red: read limit: the list, one table and its rows share one limit per person, 429 past it; others and changes go on
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index fe42d35..31c1d6e 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -483,7 +483,6 @@ export function tableRoutes(options: TableRouteOptions) {
+ 
+   routes.post('/tables/:id/rows/query', async (c) => {
+     const session = c.get('session');
+-    take(readLimiter, session);
+     const id = idParam(DataTableId, c.req.param('id'));
+     return c.json(await store.queryRows(session, id, await parseBody(c.req.raw, tableRowsQuery)));
+   });
