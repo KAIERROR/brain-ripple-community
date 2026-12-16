@@ -12,6 +12,7 @@ import { createApp } from '../src/app.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { openDb, withSession } from '../src/db.ts';
+import { loadCard } from '../src/dispatch-routes.ts';
 import { DispatchTasks, dispatchInstructions } from '../src/dispatch-tasks.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { bridgeTokenHash } from '../src/orchestration-routes.ts';
@@ -364,6 +365,41 @@ void test('an asker moved below the level gets no task either, and is not told t
   assert.equal(said.length, 1);
   assert.equal(said[0].includes('整理名單'), false, said[0]);
   assert.equal((await f.audits('dispatch.task_refused', id))[0].refusal, 'asker_cannot_read');
+});
+
+void test('an asker only the permission service puts below the level gets no task, and no notice names the card', async () => {
+  const f = await fixture(['boss']);
+  const from = await f.task(await f.agent('boss'), 'boss');
+  // The asker's own Agents: no use list is asked about them, so nothing after the question about the asker stops the task.
+  const [waiting, ended] = [await f.agent('boss', 'inner', 'personal'), await f.agent('boss', 'inner', 'personal')];
+  const id = await f.dispatch('boss', from, bot(waiting), { data_level: 'confidential' });
+  await f.forget(id);
+  const over = await f.dispatch('boss', from, bot(ended), { data_level: 'confidential' });
+  await sql`update agent_tasks set status = 'failed', finished_at = now() where tenant_id = ${f.tenantId}
+    and dispatch_card_id = ${over}`.execute(admin);
+  // A retry under way could read the tier put back below and push it.
+  await sync.withRetryPaused(async () => {
+    await f.tier('boss', 'outer');
+    await sql`update member_tiers set tier = 'inner' where tenant_id = ${f.tenantId} and user_id = ${f.ids.boss}`.execute(admin);
+    const asker = { tenantId: f.tenantId, userId: f.ids.boss };
+    for (const card of [id, over]) {
+      assert.equal((await f.as('boss', (tx) => loadCard(tx, asker, card, false)))?.title, '整理名單', 'the database still shows the card');
+    }
+    assert.equal(await f.as('boss', (tx) => sync.check(tx, asker, 'read_confidential')), false, 'the permission service says no');
+
+    assert.equal(await f.settle('boss', id), true);
+    assert.deepEqual(await f.cardTasks(id), [], 'no task');
+    const refused = await f.told('boss');
+    assert.equal(refused.length, 1);
+    assert.equal(refused[0].includes('整理名單'), false, refused[0]);
+    assert.deepEqual(await f.audits('dispatch.task_refused', id), [{ status: 'pending', agent_id: waiting, refusal: 'asker_cannot_read' }]);
+
+    // The notice that a task ended asks the same question.
+    assert.equal(await f.settle('boss', over), true);
+    const told = await f.told('boss');
+    assert.equal(told.length, 2);
+    assert.ok(told[1].includes('沒有交件') && !told[1].includes('整理名單'), told[1]);
+  });
 });
 
 void test('one card has one unfinished task, also when two settle it at once', async () => {
