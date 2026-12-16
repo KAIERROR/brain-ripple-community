@@ -11,5 +11,5 @@ index 8d340ff..460c650 100644
 -        and (a.expires_at <= clock_timestamp() or a.id = any(${approvers.lost}::text[])))`;
 +        and a.id = any(${approvers.lost}::text[]))`;
        const decided = (await sql<{ task_id: string; status: 'approved' | 'rejected' | 'kept'; id: string; kind: string;
-         scope: 'once' | 'conversation_app' | null; desktop_proof: string | null; voided: boolean;
+         scope: 'once' | 'conversation_app' | null; desktop_proof: string | null; named: boolean; voided: boolean;
          refused: boolean }>`update approvals a set delivered_at = now(),

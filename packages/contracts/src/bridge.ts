@@ -156,6 +156,13 @@ export const fallbackStickyMs = 30 * 60_000;
 const looseParty = z.object({ kind: z.string().max(20), id: z.string().max(200) });
 const looseText = z.string().max(20000);
 const onCard = { card_id: z.string().max(200), expected_version: z.number() };
+export const mcpCall = z.strictObject({
+  server_key: z.string().regex(/^[0-9a-f]{32}$/),
+  tool: z.string().regex(/^(?!.*__)[A-Za-z0-9_.-]{1,128}$/),
+  schema_hash: z.string().regex(/^[0-9a-f]{64}$/),
+  args_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type McpCall = z.infer<typeof mcpCall>;
 export const bridgeEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string().max(20000) }),
   z.object({ type: z.literal('step'), label: z.string().max(200), external_service: z.enum(['web_search']).optional() }),
@@ -187,6 +194,7 @@ export const bridgeEvent = z.discriminatedUnion('type', [
     approval_id: ApprovalId.optional(),
     computer_use: computerUseRequest.optional(),
     allowed_by: z.enum(['app_setting']).optional(),
+    mcp: mcpCall.optional(),
   }),
   z.object({
     type: z.literal('handoff_request'),
@@ -256,7 +264,7 @@ export const eventsResponse = z.object({
     issued_at: timestamp.optional(),
     // the 「請你接手」 card of a 'pending' takeover_request (poll takeoverPaths.bridgeState with it).
     takeover_id: TakeoverId.optional(),
-    reason: z.enum(['cap_exceeded', 'unattended', 'takeover_waiting', ...dispatchRefusal.options]).optional(),
+    reason: z.enum(['cap_exceeded', 'unattended', 'takeover_waiting', 'mcp_unknown_tool', ...dispatchRefusal.options]).optional(),
   }).array(),
 });
 

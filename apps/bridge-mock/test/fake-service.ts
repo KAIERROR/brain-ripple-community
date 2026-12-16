@@ -218,10 +218,10 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
         list.push(...parsed.events);
         service.events.set(events[1], list);
         const results = parsed.events.flatMap((event, index): { index: number; outcome: Outcome; reason?: 'takeover_waiting'; task_id?: string; approval_id?: string; issued_at?: string }[] => {
-          if (event.type === 'action_request' && event.computer_use && service.takeover.waiting) {
+          if (event.type === 'action_request' && (event.computer_use ?? event.mcp) && service.takeover.waiting) {
             return [{ index, outcome: 'denied' as const, reason: 'takeover_waiting' as const }];
           }
-          if (event.type === 'action_request' && event.computer_use && service.outcomes.action === 'pending') {
+          if (event.type === 'action_request' && (event.computer_use ?? event.mcp) && service.outcomes.action === 'pending') {
             const card = { approval_id: `apr_cu${String(cardCount += 1)}`, issued_at: new Date(Date.UTC(2026, 11, 6, 8, 0, cardCount)).toISOString() };
             service.cards.set(events[1] ?? '', [...service.cards.get(events[1] ?? '') ?? [], card]);
             return [{ index, outcome: 'pending' as const, ...card }];

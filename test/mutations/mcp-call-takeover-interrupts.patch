@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: s no from a takeover, which stops nothing
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 6f8801c..3f98521 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -337,7 +337,7 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
+     if (options.blockedPath) return { behavior: 'deny', message: 'This path is outside the task folder.' };
+     const decision = await decideTool(input, toolName, toolInput, onReject, options.toolUseID);
+     if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
+-    return { behavior: 'deny', message: decision.reason, interrupt: decision.reason !== takenOverText && decision.reason !== userMcpTakenOverText };
++    return { behavior: 'deny', message: decision.reason, interrupt: decision.reason !== takenOverText };
+   };
+ }
+ 

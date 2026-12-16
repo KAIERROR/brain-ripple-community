@@ -223,6 +223,63 @@ describe('runner: Computer Use steps', () => {
     expect(answers.get('tsk_a3')).toEqual([true]); // a plain A3 card needs no proof (unchanged)
   });
 
+  describe('a call of the person\'s own MCP server', () => {
+    const mcp = { server_key: 'a'.repeat(32), tool: 'look', schema_hash: 'b'.repeat(64), args_sha256: 'c'.repeat(64) };
+    const asks = (id: string) => ({ type: 'action_request', level: 'A3', action: id, detail: '{}' }) as const;
+    const calls: BridgeExecution = async (task, tools) => {
+      const event = task.prompt === 'command' ? asks('claude.Bash') : { ...asks('mcp.' + mcp.server_key + '.look'), mcp };
+      answers.set(task.task_id, [await tools.requestAction(event, () => { takenOver.add(task.task_id); })]);
+      return { status: 'succeeded', text: '', summary: '', engine: 'mock', account: 'personal', model_used: '' };
+    };
+    const asked = (id: string) => () => (fake.events.get(id)?.length ?? 0) > 0;
+    beforeEach(async () => { await restart({ execute: calls }); });
+
+    it('on a task that is not local the service is not even asked', async () => {
+      fake.push({ task_id: 'tsk_far', prompt: 'x' });
+      await fake.waitFor(done('tsk_far'));
+      expect([answers.get('tsk_far'), fake.events.get('tsk_far') ?? []]).toEqual([[false], []]);
+    });
+
+    it('counts only the yes that names its own card', async () => {
+      for (const [id, name, ok] of [['tsk_mcp', (own: string) => own, true], ['tsk_mcp_other', () => 'apr_other', false]] as const) {
+        fake.push({ task_id: id, prompt: 'x', local: true });
+        await fake.waitFor(carded(id));
+        fake.decide(id, 'approve', { approval_id: name(cardOf(id).approval_id) });
+        await fake.waitFor(done(id));
+        expect(answers.get(id)).toEqual([ok]);
+      }
+      fake.push({ task_id: 'tsk_mcp_bare', prompt: 'x', local: true });
+      await fake.waitFor(carded('tsk_mcp_bare'));
+      fake.decide('tsk_mcp_bare', 'approve');
+      await fake.waitFor(done('tsk_mcp_bare'));
+      expect(answers.get('tsk_mcp_bare')).toEqual([false]);
+    });
+
+    it('a command does not run on the yes of a card that has a name', async () => {
+      fake.push({ task_id: 'tsk_command', prompt: 'command', local: true });
+      await fake.waitFor(asked('tsk_command'));
+      fake.decide('tsk_command', 'approve', { approval_id: 'apr_mcp' });
+      await fake.waitFor(done('tsk_command'));
+      expect(answers.get('tsk_command')).toEqual([false]);
+    });
+
+    it('waits while a 「請你接手」 card waits, and a takeover is nobody\'s no', async () => {
+      fake.takeover.waiting = true;
+      fake.push({ task_id: 'tsk_mcp_held', prompt: 'x', local: true });
+      await fake.waitFor(asked('tsk_mcp_held'));
+      const beats = fake.heartbeats.length;
+      await fake.waitFor(() => fake.heartbeats.length >= beats + 3);
+      expect(fake.completions.has('tsk_mcp_held')).toBe(false);
+      fake.takeover.waiting = false;
+      await fake.waitFor(done('tsk_mcp_held'));
+      fake.push({ task_id: 'tsk_mcp_void', prompt: 'x', local: true });
+      await fake.waitFor(carded('tsk_mcp_void'));
+      fake.decide('tsk_mcp_void', 'reject', { approval_id: cardOf('tsk_mcp_void').approval_id, reason: 'takeover' });
+      await fake.waitFor(done('tsk_mcp_void'));
+      for (const id of ['tsk_mcp_held', 'tsk_mcp_void']) expect([answers.get(id), takenOver.has(id)]).toEqual([[false], true]);
+    });
+  });
+
   it('the registered desktop key must be stdin\'s; a mismatch is told on the next heartbeat', async () => {
     const heard: boolean[] = [];
     await restart({ computerUse: { enabled: () => true, heard: (_enabled, keyMatches) => { heard.push(keyMatches); } } });

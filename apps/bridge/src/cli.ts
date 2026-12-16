@@ -19,6 +19,7 @@ import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-pla
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
 import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
 import { memoryQaTools } from './memory-qa.ts';
+import { closeUserMcps } from './user-mcp-connect.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -205,6 +206,7 @@ try {
     process.exitCode = 1;
   }
 } finally {
+  await closeUserMcps();
   knowledge.abort();
   await kbSync;
   // The desktop app keeps stdin open for folder commands; an open stdin would keep this ended Bridge running.

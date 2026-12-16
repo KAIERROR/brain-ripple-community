@@ -701,3 +701,89 @@ void test('an App grant in the same conversation lets no MCP call through', asyn
   assert.equal(await endReason(grant), null);
   assert.equal(await letsThrough(), null);
 });
+
+
+type McpBlock = NonNullable<Step['mcp']>;
+const hex = (bytes: number) => randomBytes(bytes).toString('hex');
+/** One call as the Bridge asks for it; a made-up server. `same`: what the call is for, kept between requests. */
+const mcpCall = (same: Partial<McpBlock> = {}, extra: Partial<Step> = {}): Step => {
+  const mcp = { server_key: hex(16), tool: 'search_docs', schema_hash: hex(32), args_sha256: hex(32), ...same };
+  return { type: 'action_request', level: 'A3', action: 'mcp.' + mcp.server_key + '.' + mcp.tool,
+    detail: '{"server":"假資料","tool":"search_docs","args":{"query":"假資料"}}', mcp, ...extra };
+};
+const cardsOf = async (taskId: string) =>
+  Number((await sql<{ n: string }>`select count(*) as n from approvals where task_id = ${taskId}`.execute(admin)).rows[0]?.n);
+const answered = ({ outcome, reason }: { outcome: string; reason?: string | undefined }) => ({ outcome, reason });
+
+void test('an MCP call opens a card of its own, and its answer reaches the Mac under that card\'s id', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const asked = await cardFor(here, id, mcpCall());
+  await approve(here, asked);
+  assert.deepEqual((await here.beat([id])).approvals, [{ task_id: id, decision: 'approve', approval_id: asked.id }]);
+  // What is kept of the request does not tell its arguments.
+  const kept = (await sql<{ payload: { mcp?: object } }>`select payload from task_events where task_id = ${id}
+    and type = 'action_request'`.execute(admin)).rows;
+  assert.deepEqual(kept.map((row) => Object.keys(row.payload.mcp ?? {}).sort()), [['schema_hash', 'server_key', 'tool']]);
+});
+
+void test('what looks like an MCP call without its exact identity is refused without a card', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const good = mcpCall();
+  const bare = { type: 'action_request', level: 'A3', detail: good.detail } as const;
+  const unknown = { outcome: 'denied', reason: 'mcp_unknown_tool' };
+  const { computer_use } = step();
+  for (const [what, event] of [
+    ['no identity', { ...bare, action: good.action }], ['in capitals', { ...bare, action: good.action.toUpperCase() }],
+    ['under Claude\'s own name', { ...bare, action: 'claude.mcp__u1__search_docs' }],
+    ['the name of another server', { ...good, action: mcpCall().action }],
+    ['the name of another tool', { ...good, action: good.action + 's' }],
+    ['another kind of action', { ...good, action: 'claude.Bash' }],
+    ['a Computer Use step as well', { ...good, computer_use }],
+    ['let through by the Mac', { ...good, allowed_by: 'app_setting' }],
+  ] satisfies [string, Step][]) {
+    assert.deepEqual(answered(await one(here, id, event)), unknown, what);
+  }
+  assert.deepEqual(answered(await one(here, id, { ...good, level: 'A0' })), { outcome: 'denied', reason: undefined },
+    'a tool that says it only reads');
+  assert.equal(await cardsOf(id), 0);
+});
+
+void test('an MCP call of a task that is not local is refused without a card, also with a grant', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id, tool } = await mcpGranted(t, here);
+  await sql`update agent_tasks set claimed_local = false where id = ${id}`.execute(admin);
+  const before = await cardsOf(id);
+  for (const event of [mcpCall(), mcpCall(tool)]) {
+    assert.deepEqual(answered(await one(here, id, event)), { outcome: 'denied', reason: undefined });
+  }
+  assert.equal(await cardsOf(id), before);
+});
+
+void test('an approval kept for an MCP call counts for the same arguments and the same tool only', async (t) => {
+  const here = await mac(t, 'alice');
+  const asks = mcpCall();
+  for (const [what, change] of [['other arguments under the same text', { args_sha256: hex(32) }],
+    ['the tool changed', { schema_hash: hex(32) }], ['exactly the same call', {}]] as const) {
+    const { id } = await work(t, here);
+    const asked = await cardFor(here, id, asks);
+    await approve(here, asked);
+    await sql`update approvals set requested_by_bridge = null where id = ${asked.id}`.execute(admin);
+    const next = await one(here, id, { ...asks, mcp: { ...asks.mcp, ...change } as McpBlock });
+    assert.equal(next.outcome, Object.keys(change).length > 0 ? 'pending' : 'allowed', what);
+  }
+});
+
+void test('a live grant lets its own tool through without a card, and each call is audited', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id, tool, mcp } = await mcpGranted(t, here);
+  const before = await cardsOf(id);
+  for (const asks of [mcpCall(tool), mcpCall(tool)]) assert.equal((await one(here, id, asks)).outcome, 'allowed');
+  assert.equal(await cardsOf(id), before);
+  const entry = { server_key: tool.server_key, tool: tool.tool, grant_id: mcp };
+  assert.deepEqual(records('mcp.call_allowed', id), [entry, entry]);
+  // The server changed the tool since: the grant is not for this one.
+  assert.equal((await one(here, id, mcpCall({ ...tool, schema_hash: hex(32) }))).outcome, 'pending');
+  assert.equal(records('mcp.call_allowed', id).length, 2);
+});

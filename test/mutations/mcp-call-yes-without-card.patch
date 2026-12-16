@@ -1,0 +1,15 @@
+# test: apps/bridge-mock/test/desktop-proof.test.ts
+# expect-red: counts only the yes that names its own card
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index ad087dc..a632890 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -482,7 +482,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+             if (result?.outcome === 'pending') {
+               if (event.computer_use) return await computerUseAnswer(task.task_id, signal, result, takenOver);
+               const entry = await waitForApproval(task.task_id, signal);
+-              if (entry.approval_id !== (event.mcp && (result.approval_id ?? ''))) return false;
++              if (entry.approval_id !== undefined && entry.approval_id !== (event.mcp && result.approval_id)) return false;
+               if (entry.decision === 'reject' && entry.reason === 'takeover') takenOver?.();
+               return entry.decision === 'approve';
+             }
