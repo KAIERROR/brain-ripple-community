@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { chatApiError, extractMentions, mentionToken, messageListQuery } from './chat.ts';
+import { chatApiError, dmMessageListQuery, extractMentions, mentionToken, messageListQuery } from './chat.ts';
 import { ChannelId, DmMessageId } from './ids.ts';
 import { clientEvent, serverEvent } from './realtime.ts';
 
@@ -15,6 +15,18 @@ test('validates chat ids and exclusive cursors', () => {
   expect(DmMessageId.safeParse('msg_123').success).toBe(false);
   expect(messageListQuery.safeParse({ before: 'msg_aaaa', after: 'msg_bbbb' }).success).toBe(false);
   expect(messageListQuery.parse({ limit: '20' }).limit).toBe(20);
+});
+
+test('a DM is read by named messages alone: 1 to 20 DM message ids, never with a cursor', () => {
+  const ids = (count: number) => Array.from({ length: count }, (_, index) => 'dmm_' + String(index).padStart(4, '0'));
+  expect(dmMessageListQuery.parse({ ids: ids(20).join(',') }).ids).toEqual(ids(20));
+  expect(dmMessageListQuery.parse({}).ids).toBeUndefined();
+  for (const refused of [ids(21).join(','), '', 'dmm_0000,', 'msg_0000', 'dmm_0000,msg_0000']) {
+    expect(dmMessageListQuery.safeParse({ ids: refused }).success, refused).toBe(false);
+  }
+  expect(dmMessageListQuery.safeParse({ ids: 'dmm_0000', before: 'dmm_0001' }).success).toBe(false);
+  expect(dmMessageListQuery.safeParse({ ids: 'dmm_0000', after: 'dmm_0001' }).success).toBe(false);
+  expect(dmMessageListQuery.safeParse({ before: 'dmm_0000', after: 'dmm_0001' }).success).toBe(false);
 });
 
 test('realtime clients may only send pong', () => {

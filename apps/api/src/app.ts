@@ -18,6 +18,7 @@ import { databaseDenialAudit } from './access-denial-audit.ts';
 import type { PendingWaitOptions } from './authz-sync.ts';
 import { chatRoutes, defaultRateLimits } from './chat.ts';
 import { messageRemovalRoutes } from './message-removal.ts';
+import { taskRemovalRoutes } from './task-removal.ts';
 import type { ChatOptions } from './chat.ts';
 import { withSession } from './db.ts';
 import type { openDb } from './db.ts';
@@ -342,6 +343,7 @@ export function createApp(
   }, options));
   graph.route('/', searchRoutes(db, { agents: access, limiter: options.rateLimits?.search ?? defaultRateLimits().search }));
   graph.route('/', messageRemovalRoutes(db, audit, { sync, orchestrator }));
+  graph.route('/', taskRemovalRoutes(db, audit, { sync, orchestrator }));
   graph.route('/', agentRoutes(db, audit, {
     access, limiter: options.rateLimits?.agent ?? defaultRateLimits().agent, changes: tierChanges,
   }));

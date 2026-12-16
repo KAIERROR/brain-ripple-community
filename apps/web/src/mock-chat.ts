@@ -9,6 +9,7 @@ import type { PromotionSummary } from '@brain-ripple/contracts/promotions';
 
 import { ApiFailure } from './api.ts';
 import { mockUnitChannels } from './mock-org-units.ts';
+import { requestGoneMessage } from './promotions-api.ts';
 import type { ChatApi, Cursor, Page, RealtimeHandlers } from './chat-api.ts';
 import { extractMentions } from '@brain-ripple/contracts/chat';
 import { containsAll, displayText, searchSnippet, searchTerms } from '@brain-ripple/contracts/search';
@@ -110,6 +111,7 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     post(engineering.id, bob?.id ?? me.id, 'CI', 'e2e 今天會加進 CI。');
     reads.set(product.id, messages[0]?.id ?? '');
   }
+  let quoted: string[] = [];
   if (bob && bob.id !== me.id) {
     const dm: Dm = { id: next('dm'), tenant_id: tenant, member_ids: [me.id, bob.id], created_at: stamp, last_message_at: stamp };
     dms.push(dm);
@@ -124,13 +126,13 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
       return message;
     };
     say(bob.id, '去年的合約（假資料）。', [], 1);
-    say(bob.id, '報價單放這裡（假資料），你看一下。', [quote]);
-    say(me.id, '收到，我下午回你。');
+    quoted = [say(bob.id, '報價單放這裡（假資料），你看一下。', [quote]).id, say(me.id, '收到，我下午回你。').id];
     const last = dmMessages.at(-1);
     if (last) reads.set(dm.id, last.id);
   }
 
   const promotions: PromotionSummary[] = [];
+  const promotionAsks = new Map<string, { note: string; ids: readonly string[] }>();
   const later = (days: number) => new Date(clock + days * 86_400_000).toISOString();
   const promotion = (extra: Partial<PromotionSummary>): PromotionSummary => {
     const made: PromotionSummary = {
@@ -142,7 +144,8 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     return made;
   };
   if (bob && bob.id !== me.id) {
-    promotion({ title: '整理報價單（假資料）', requested_by: bob.id, counterpart_id: me.id });
+    const asked = promotion({ title: '整理報價單（假資料）', requested_by: bob.id, counterpart_id: me.id, message_count: quoted.length });
+    promotionAsks.set(asked.id, { note: '下週要給客戶看（假資料）', ids: quoted });
     promotion({ title: '下午回覆報價（假資料）' });
     promotion({ title: '去年的合約（假資料）', status: 'expired', expires_at: later(-1), decided_at: later(-1) });
   }
@@ -309,7 +312,6 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     },
     // FAKE: the server's main refusals (apps/api/src/promotions.ts), in its words.
     promotions: {
-      dmRequests: true,
       promote: input => attempt(() => {
         const chosen = input.source_kind === 'channel'
           ? messages.filter(item => item.channel_id === input.channel_id && input.message_ids.includes(item.id))
@@ -334,11 +336,16 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
       }),
       list: query => Promise.resolve(promotions.filter(item => (query.role === 'to_me' ? item.counterpart_id : item.requested_by) === me.id
         && (!query.status || item.status === query.status))),
+      preview: (promotionId, dmId) => attempt(() => {
+        const asked = promotionAsks.get(promotionId);
+        if (!asked || !promotions.some(item => item.id === promotionId && item.status === 'pending')) throw refuse(404, requestGoneMessage);
+        return { note: asked.note, messages: dmMessages.filter(item => item.dm_id === dmId && asked.ids.includes(item.id)) };
+      }),
       decide: (promotionId, decision) => attempt(() => {
         const index = promotions.findIndex(item => item.id === promotionId
           && (decision === 'withdraw' ? item.requested_by : item.counterpart_id) === me.id);
         const found = promotions[index];
-        if (!found) throw refuse(404, '這筆申請已不存在或你看不到。');
+        if (!found) throw refuse(404, requestGoneMessage);
         if (found.status === 'expired') throw refuse(409, '這筆申請已超過 7 天，已作廢。');
         if (found.status !== 'pending') throw refuse(409, '這筆申請已經處理過了。');
         const objectId = decision === 'accept' ? next('wi') : null;

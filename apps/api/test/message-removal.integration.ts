@@ -42,7 +42,7 @@ const tablesByCopy = {
   // Copies the removal would leave. The test shows each still holds the text
   // and fails once the removal clears it: then move it to cleared. None today.
   left: [] as string[],
-  agentWrites: ['agent_tasks', 'approvals', 'decision_cards', 'level_raises', 'run_records', 'takeovers', 'task_events'],
+  agentWrites: ['agent_tasks', 'approvals', 'decision_cards', 'level_raises', 'run_records', 'staff_plans', 'takeovers', 'task_events'],
   none: ['account', 'agent_ask_groups', 'agent_auto_pauses', 'agent_exclusions', 'agent_folder_items',
     'agent_folders', 'agent_grants', 'agent_limit_hits', 'agent_message_targets', 'agent_read_positions',
     'agent_skills', 'agent_usage_counters', 'agents', 'attachments', 'audit_daily_digests', 'audit_records',
@@ -54,7 +54,7 @@ const tablesByCopy = {
     'kb_spaces', 'kb_sync_batches', 'kb_sync_runs', 'member', 'member_tiers', 'message_mentions',
     'message_object_refs', 'message_promotions', 'message_removals', 'notice_acceptances', 'notifications',
     'org_unit_members', 'org_units', 'organization', 'payment_bindings', 'read_positions', 'schedule_runs',
-    'schedules', 'session', 'sidebar_prefs', 'skill_versions', 'skills', 'sources', 'spaces', 'task_instructions',
+    'schedules', 'session', 'sidebar_prefs', 'skill_versions', 'skills', 'sources', 'spaces', 'staff_ai_usage', 'task_instructions',
     'task_wait_entries',
     'tenant_external_services', 'tenant_settings', 'tenants', 'user', 'verification', 'waits'],
 };

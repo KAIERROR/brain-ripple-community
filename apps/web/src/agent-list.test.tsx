@@ -2,8 +2,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
 import type { AgentEntry, AgentListProps } from './agent-list.tsx';
+import type { AgentConversation } from './nav/agent-conversations-api.ts';
 import type { AgentFolder, AgentFolders } from './nav/agent-folders-api.ts';
-import { AgentList, agentSubtitle, foldersFor, listTime, placeAgents, readFolded, visibleAgents } from './agent-list.tsx';
+import { AgentList, RowActions, agentSubtitle, listTime, placeAgents, readFolded, visibleAgents } from './agent-list.tsx';
 import { foldedKey } from './nav/nav-model.ts';
 
 const templates = new Map([['agency-product-sprint-prioritizer', '產品經理'], ['agency-engineering-code-reviewer', '程式審查員']]);
@@ -77,10 +78,14 @@ const folders = (status: AgentFolders['status'] = 'ready', list: AgentFolder[] =
   create: vi.fn(), rename: vi.fn(), remove: vi.fn(), file: vi.fn(), unfile: vi.fn(),
 });
 const now = new Date(2026, 11, 13, 21, 0);
-const talks = new Map([
-  ['agt_local', { preview: '週報寫好了', at: new Date(2026, 11, 13, 17, 3).toISOString(), unread: 2 }],
-  ['agt_pm', { preview: '排程檢查完了', at: new Date(2026, 11, 12, 9, 0).toISOString(), unread: 1 }],
-  ['agt_boss', { preview: null, at: null, unread: 0 }],
+const talk = (agentId: string, unread: number, last?: [preview: string, at: Date], extra: Partial<AgentConversation> = {}) =>
+  [agentId, { agent_id: agentId, staff: false, unread, unread_more: false,
+    last_message: last ? { id: 'stm_' + agentId, role: 'staff', preview: last[0], created_at: last[1].toISOString() } : null,
+    ...extra }] as const satisfies [string, AgentConversation];
+const talks = new Map<string, AgentConversation>([
+  talk('agt_local', 2, ['週報寫好了', new Date(2026, 11, 13, 17, 3)]),
+  talk('agt_pm', 1, ['排程檢查完了', new Date(2026, 11, 12, 9, 0)]),
+  talk('agt_boss', 0),
 ]);
 const sections = (html: string) => [...html.matchAll(/data-section="([a-z-]+)"/g)].map(match => match[1]);
 
@@ -104,6 +109,7 @@ test('rows: picture, name and job, no tags, dots or tier headings; 執行中 onl
   // Cloud 助理 is busy: said in words, not drawn.
   expect(html).toContain('title="Cloud 助理"');
   expect(html).toMatch(/class="sr-only">執行中</);
+  // While the conversations are not read there is no second line and no time (not 「還沒有訊息」 for an Agent that may have some).
   expect(html).not.toContain('agent-preview');
   expect(html).not.toContain('還沒有訊息');
   expect(html).not.toContain('<time');
@@ -155,6 +161,28 @@ test('with the conversations: the time on the right, the last message under the 
   const reading = render({ folders: folders(), conversations: talks, now, route: { view: 'agent-dm', id: 'agt_local' } });
   expect(reading).toMatch(/aria-label="1 則待看">1</);
   expect(reading).toMatch(/aria-labelledby="[^"]+-n-agt_local"[^>]*aria-current="page"/);
+  // Its settings page does not show the messages, so they stay unread.
+  expect(render({ folders: folders(), conversations: talks, now, route: { view: 'agent', id: 'agt_local' } }))
+    .toMatch(/aria-label="3 則待看">3</);
+});
+
+test('an Agent the answer does not hold gets no second line; more than 99 unread reads 99+', () => {
+  // Cloud 助理 is not in `talks` (just made, say): 還沒有訊息 could be untrue, so only 總務 Agent says it.
+  const html = render({ folders: folders(), conversations: talks, now });
+  expect(html.match(/agent-preview no-message/g)).toHaveLength(1);
+  const many = render({ conversations: new Map([talk('agt_pm', 99, ['很多', now], { unread_more: true })]), now });
+  expect(many).toMatch(/<span class="avatar-badge" aria-hidden="true">99\+<\/span>/);
+  expect(many).toContain('99+ 則未讀');
+});
+
+test('the 幕僚 counts its cards and its unread replies, and says which is which; its page open, only the cards', () => {
+  const conversations = new Map([talk('agt_staff', 3, ['進度', now], { staff: true })]);
+  const props = { staff: { id: 'agt_staff', name: '幕僚', kind: 'staff' }, staffAttention: 2, conversations, now } as const;
+  const html = render({ ...props, route: { view: 'home' } });
+  expect(html).toMatch(/<span class="avatar-badge" aria-hidden="true">5<\/span><\/span><span class="pinned-name">我的幕僚/);
+  expect(html).toContain('替你分派、追進度，2 張待核准，3 則未讀');
+  expect(html).toMatch(/aria-label="5 則待看">5</);
+  expect(render(props)).toMatch(/aria-label="2 則待看">2</);
 });
 
 test('the time: today\'s clock time, another day 12月12日, another year with the year; nonsense shows nothing', () => {
@@ -176,9 +204,17 @@ test('placing: pinned and archived first, then folders in order; an Agent listed
   expect(placed.archived).toEqual([]);
 });
 
-test('the row menu: a personal Agent goes in any folder, a company Agent only in 置頂 and 封存 (until)', () => {
-  expect(foldersFor(items, true).map(item => item.name)).toEqual(['置頂', '寫作', '空的', '封存']);
-  expect(foldersFor(items, false).map(item => item.name)).toEqual(['置頂', '封存']);
+test('the row menu offers my own groups for a company Agent as for a personal one, not the group it is in', () => {
+  const actions = (agent: AgentEntry, props: Partial<Parameters<typeof RowActions>[0]> = {}) => [...renderToStaticMarkup(
+    <RowActions agent={agent} folders={folders()} pinned={false} archived={false} nameId="n" onChange={vi.fn()} onLeave={vi.fn()}
+      onOpen={vi.fn()} {...props} />).matchAll(/<button[^>]*>([^<]*)</g)].map(match => match[1]);
+  const everything = ['置頂', '移到「寫作」', '移到「空的」', '封存', 'Agent 設定'];
+  expect(actions(boss)).toEqual(everything);
+  expect(actions(local)).toEqual(everything);
+  expect(actions(boss, { inFolder: items[1] })).toEqual(['置頂', '移到「空的」', '移出「寫作」', '封存', 'Agent 設定']);
+  expect(actions(boss, { pinned: true })[0]).toBe('取消置頂');
+  // While the groups are not read there is nowhere to move.
+  expect(actions(boss, { folders: undefined })).toEqual(['Agent 設定']);
 });
 
 test('a search opens every group and hides the ones without a match; folded groups stay folded in this browser', () => {

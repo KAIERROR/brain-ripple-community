@@ -3,9 +3,12 @@ import { sql } from 'kysely';
 import {
   approvalDetailMax, approvalRecord, finalTaskStatuses, handoff as handoffSchema, staffMessageRecord, taskRecord,
 } from '@brain-ripple/contracts/a2a';
-import type { AgentTask, Approval, Handoff, StaffMessage, TaskStatus } from '@brain-ripple/contracts/a2a';
+import type {
+  AgentTask, Approval, Handoff, StaffMessage, StaffPlanFallbackReason, TaskStatus,
+} from '@brain-ripple/contracts/a2a';
 import {
-  actionLevelRank, dataLevelRank, defaultDataLevel, maxFanOut, maxHops, maxTasksPerRequest, useAllows,
+  actionLevelRank, dataLevelRank, defaultDataLevel, maxFanOut, maxHops, maxTasksPerRequest, staffAiPerDay,
+  staffPlanTimeoutMs, useAllows,
 } from '@brain-ripple/contracts/policy';
 import type { ActionLevel, AiAccountKind, DataLevel, TaskEntryKind } from '@brain-ripple/contracts/policy';
 import { dataLevel as dataLevelSchema, entryKindFrom } from '@brain-ripple/contracts/policy';
@@ -36,6 +39,8 @@ import { ApiError } from './http.ts';
 import { localTouchedRefusal } from './local-scope.ts';
 import type { LocalRefusal } from './local-scope.ts';
 import { sendNotification } from './notifications.ts';
+import { sweepStaffPlans } from './staff-plan.ts';
+import type { StaffPlanProposalHandler } from './staff-plan.ts';
 import { contextNoteText, initialLevels, summaryLevel } from './task-levels.ts';
 import type { ContextNote } from './task-levels.ts';
 import { takeoverWaiting } from './takeover-waiting.ts';
@@ -50,7 +55,7 @@ const lockTenantAudit = (tx: DbTransaction, tenantId: string) =>
   sql`select pg_advisory_xact_lock(hashtextextended(${'brain_ripple.audit:' + tenantId}, 0))`.execute(tx);
 const isFinal = (status: string) => (finalTaskStatuses as readonly string[]).includes(status);
 type DataTier = 'core' | 'inner' | 'outer' | 'guest';
-export type TaskOrigin = 'person' | 'schedule';
+export type TaskOrigin = 'person' | 'schedule' | 'staff_plan';
 export interface ChainRefusal { agentId: string; reason: 'position_mismatch' | 'chain_owner' | 'chain_reach' }
 
 type FoundAgent = Awaited<ReturnType<AgentAccess['confirmedLevelOf']>>;
@@ -87,6 +92,12 @@ export interface OrchestrationOptions {
   knowledge?: KbAnswer;
   log?: Log;
   serverSecrets?: readonly string[];
+  staffAiPlan?: boolean;
+  /** AI plans per person per Taipei day (default staffAiPerDay; the database's own limit stays 50). Tests use less. */
+  staffAiPerDay?: number;
+  /** A planning plan falls back to the rules this long after it was made. Default staffPlanTimeoutMs. */
+  staffPlanTimeoutMs?: number;
+  staffPlanProposal?: StaffPlanProposalHandler;
   takeoverApprovalWaitMs?: number;
 }
 
@@ -111,6 +122,7 @@ export interface TaskRow {
   engine: string | null; account: AiAccountKind | null; model_used: string | null; summary: string | null;
   result: string | null; error_kind: string | null; error_message: string | null; run_record_id: string | null;
   created_at: Date; updated_at: Date; handoff: Handoff; request_id: string; kb_refs?: KbRef[]; kb_level?: DataLevel | null;
+  output_removed_at?: Date | null;
   drive_touched?: boolean;
   claimed_local?: boolean; local_touched?: boolean;
   origin?: TaskOrigin;
@@ -165,6 +177,7 @@ export function toTask(row: TaskRow): AgentTask {
     context_note: row.context_note ? contextNoteText[row.context_note] : null,
     data_level: row.data_level,
     taken_over_by: row.taken_over_by ?? null, taken_over_from_user_id: row.taken_over_from_user_id ?? null,
+    ...(row.output_removed_at && { output_removed: true }),
   });
 }
 
@@ -319,6 +332,7 @@ export class Orchestrator {
   private readonly extractors?: ExtractorRegistry;
   private readonly knowledge?: KbAnswer;
   private readonly audiences = new Map<string, { at: number; audience: KbAudience }>();
+  readonly staffPlan: { enabled: boolean; perDay: number; timeoutMs: number; proposal?: StaffPlanProposalHandler | undefined };
   readonly takeoverApprovalWaitMs: number;
 
   constructor(db: Db, audit: Audit, access: AgentAccess, options: OrchestrationOptions = {}) {
@@ -329,6 +343,10 @@ export class Orchestrator {
     this.knowledge = options.knowledge;
     this.log = options.log ?? ((message) => { console.warn(message); });
     this.serverSecrets = options.serverSecrets ?? [];
+    this.staffPlan = {
+      enabled: options.staffAiPlan ?? false, perDay: options.staffAiPerDay ?? staffAiPerDay,
+      timeoutMs: options.staffPlanTimeoutMs ?? staffPlanTimeoutMs, proposal: options.staffPlanProposal,
+    };
     this.takeoverApprovalWaitMs = takeoverApprovalWait(options.takeoverApprovalWaitMs);
     this.cloud = new CloudRunner(this, options.cloudSlowSteps ?? 30, options.cloudStepMs ?? 1000, this.log,
       options.authzGraceMs ?? 120_000, options.authzRetryMs ?? 1000);
@@ -350,6 +368,11 @@ export class Orchestrator {
       metadata: { source, masked: Object.entries(counts).sort(([left], [right]) => left < right ? -1 : 1)
         .map(([rule, count]) => ({ rule, count })) },
     });
+  }
+
+  async auditStaffPlan(tx: DbTransaction, session: DbSession, action: 'staff_plan.created' | 'staff_plan.fallback', planId: string,
+    metadata: { request_id: string; task_id: string; candidate_ids: string[] } | { task_id: string | null; reason: StaffPlanFallbackReason }) {
+    await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action, objectId: planId, metadata });
   }
 
   async purgeTaskEvents() {
@@ -382,13 +405,15 @@ export class Orchestrator {
   async staffSay(tx: DbTransaction, session: DbSession, role: 'user' | 'staff', body: string,
     refs: { task_id?: string | null; approval_id?: string | null; request_id?: string | null; agent_id?: string;
       notification_id?: string } = {},
-    options: { contextStart?: boolean; id?: string; digest?: StaffDigest } = {}) {
+    options: { contextStart?: boolean; id?: string; digest?: StaffDigest;
+      receipt?: boolean } = {}) {
     const id = options.id ?? 'stm_' + randomUUID();
     await sql`insert into staff_messages (id, tenant_id, owner_id, role, body, task_id, approval_id, request_id, agent_id,
-        context_start, notification_id, digest)
+        context_start, notification_id, digest, receipt)
       values (${id}, ${session.tenantId}, ${session.userId}, ${role}, ${cutText(body, 8000)}, ${refs.task_id ?? null},
         ${refs.approval_id ?? null}, ${refs.request_id ?? null}, ${refs.agent_id ?? null}, ${options.contextStart ?? false},
-        ${refs.notification_id ?? null}, ${options.digest ? JSON.stringify(options.digest) : null}::jsonb)`.execute(tx);
+        ${refs.notification_id ?? null}, ${options.digest ? JSON.stringify(options.digest) : null}::jsonb,
+        ${options.receipt ?? false})`.execute(tx);
     await this.notice(tx, session, 'staff_message.created', id);
     // The row: a caller that sends it on masks it first (toStaffMessage inside maskStaffMessages).
     const message = await readStaffMessageRow(tx, session, id);
@@ -616,13 +641,13 @@ export class Orchestrator {
     return changed;
   }
 
-  /** Runs sweepBridges every intervalMs (about 5 s); returns a stop function. */
   startBridgeSweep(intervalMs = 5000) {
     let running = false;
     const timer = setInterval(() => {
       if (running) return;
       running = true;
       this.sweepBridges().catch(() => { this.log('[orchestration] Bridge sweep failed'); })
+        .then(() => sweepStaffPlans(this)).catch(() => { this.log('[orchestration] 幕僚 plan sweep failed'); })
         .finally(() => { running = false; });
     }, intervalMs);
     timer.unref();

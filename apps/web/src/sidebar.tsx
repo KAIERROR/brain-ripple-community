@@ -11,7 +11,8 @@ import { SearchBox } from './search.tsx';
 import { pastAgentEntry } from './agent-thread/past-agents.ts';
 import { AgentList, AgentRow, AgentState } from './agent-list.tsx';
 import { staffName } from './agent-name.ts';
-import type { AgentConversation, AgentEntry } from './agent-list.tsx';
+import type { AgentEntry } from './agent-list.tsx';
+import type { Conversations } from './nav/agent-conversations-api.ts';
 import type { AgentFolders } from './nav/agent-folders-api.ts';
 
 export type { AgentEntry };
@@ -34,7 +35,7 @@ export interface SidebarProps {
   staffAgent?: AgentEntry | undefined;
   templateName?: ((id: string) => string | undefined) | undefined;
   agentFolders?: AgentFolders | undefined;
-  agentConversations?: ReadonlyMap<string, AgentConversation> | undefined;
+  agentConversations?: Conversations | undefined;
   canCreateTeam?: boolean;
   canCreateChannel?: boolean;
   canBrowsePublic?: boolean;

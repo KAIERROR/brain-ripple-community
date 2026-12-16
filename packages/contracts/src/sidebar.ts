@@ -105,7 +105,6 @@ export const agentConversationRecord = z.object({
   /** The Agent; for the 幕僚 thread the caller's own 幕僚 agent id. */
   agent_id: AgentId,
   staff: z.boolean(),
-  /** null: no message yet (「還沒有訊息」). */
   last_message: z.object({
     id: z.string(),
     /** user: the caller wrote it; staff: the Agent (or 幕僚) did. */

@@ -353,6 +353,8 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/dispatch-cards/:id/transfer-requests/:rid/decide', [transferred, transfer], { ...transferredAt, approve: false }),
     c('POST /api/dispatch-cards/:id/cancel', [dispatched], { ...dispatchedAt, reason: 'FAKE' }),
     c('POST /api/tasks/:id/cancel', [working], {}),
+    c('POST /api/tasks/:id/output-removal', [working], { reason: 'personal_data' }),
+    c('POST /api/attachments/:id/removal', [pdf], { reason: 'personal_data' }),
     c('DELETE /api/dms/:id/files/:fileId', [dm.id, dmFile]), c('DELETE /api/channels/:id/files/:fileId', [room.id, roomFile]), c('DELETE /api/dm-messages/:id', [dmMessage]),
     c('DELETE /api/attachments/:id', [attachment]), c('DELETE /api/skills/:id', [skill]),
     c('DELETE /api/schedules/:id', [schedule]), c('DELETE /api/bridges/:id', [bridgeId]),

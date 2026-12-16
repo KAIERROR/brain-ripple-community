@@ -75,6 +75,9 @@ export type TaskId = z.infer<typeof TaskId>;
 export const RequestId = z.string().regex(/^req_[A-Za-z0-9_-]{1,64}$/);
 export type RequestId = z.infer<typeof RequestId>;
 
+export const StaffPlanId = z.string().regex(/^spl_[A-Za-z0-9_-]{1,64}$/);
+export type StaffPlanId = z.infer<typeof StaffPlanId>;
+
 export const ApprovalId = z.string().regex(/^apr_[A-Za-z0-9_-]{1,64}$/);
 export type ApprovalId = z.infer<typeof ApprovalId>;
 

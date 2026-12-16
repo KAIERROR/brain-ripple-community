@@ -117,6 +117,6 @@ export function createMockWorkspace(me: { id: string; name: string }, options: {
     listen: listener => dm.listen(listener),
   };
 
-  return { agents, s5a };
+  return { agents, s5a, dm };
 }
 export type MockWorkspace = ReturnType<typeof createMockWorkspace>;

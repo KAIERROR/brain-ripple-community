@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { httpS5aApi } from '../s5a-api.ts';
-import { ApprovalCardView } from './approval-card.tsx';
+import { ApprovalCardView, type ApprovalEditing } from './approval-card.tsx';
 import { approvalActions, fillNotice, fillRows, paymentRows, takeoverActions } from './card-rules.ts';
 import { TakeoverCardView } from './takeover-card.tsx';
 import { takeoversAfterTask } from './use-inbox.ts';
@@ -55,6 +55,19 @@ describe('WO-71a payment approval card', () => {
     expect(approvalActions(approval({ detail: '商家：https://shop.example.com' }), 'usr_alice', now))
       .toMatchObject({ approve: false, reject: true });
     expect(approvalActions(approval({ status: 'kept' }), 'usr_alice', now)).toMatchObject({ resubmit: false, cancel: true });
+  });
+
+  test('a payment card never offers 編輯, even when the server marks editable fields', () => {
+    const edit: ApprovalEditing = { draft: () => Promise.resolve(null), send: nothing };
+    const buttons = (extra: Partial<Approval>) => {
+      const card: Approval & { editable_fields: string[] } = { ...approval(extra), editable_fields: ['subject', 'body'] };
+      const html = renderToStaticMarkup(<ApprovalCardView approval={card} agentName="幕僚" me="usr_alice"
+        onDecide={nothing} onResubmit={nothing} onCancelTask={nothing} edit={edit} now={now} />);
+      return [...html.matchAll(/<button[^>]*>([^<]+)</g)].map((match) => match[1]);
+    };
+    expect(buttons({})).toEqual(['核准', '拒絕']);
+    // The same fields on any other action do offer it, so the line above is about the payment.
+    expect(buttons({ action: 'mail.send', detail: '寄給客戶' })).toEqual(['核准', '編輯', '拒絕', '保留草稿']);
   });
 
   test('a login fill shows the person\'s item, field and site, and says it asks each time', () => {

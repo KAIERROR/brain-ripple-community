@@ -38,6 +38,7 @@ export default [
   {
     table: 'approvals', columns: ['status'],
     readBy: {
+      br_remove_task_output: 'only names agent_tasks.status (is the task finished); never reads this column',
       br_make_computer_use_grant: makesGrant + 'WHERE status = approved; a CHECK (134) keeps a computer_use card from being approved ' +
         'without a proof, and the API checks that proof in the same transaction',
       br_stop_approvals: stopsOnly('br_stop_approvals', 'approvals WHERE status IN (pending, kept)',
@@ -80,6 +81,7 @@ export default [
   {
     table: 'decision_cards', columns: ['status'],
     readBy: {
+      br_remove_task_output: 'only names agent_tasks.status (is the task finished); never reads this column',
       br_stop_decision_cards: stopsOnly('br_stop_decision_cards', 'cards WHERE status = pending'),
       br_takeover_begin: 'stops pending cards of the tasks it just stopped, through the shared body ' +
         'br_stop_decision_card_rows (106); a card the asker moved off pending is left alone',
@@ -88,9 +90,26 @@ export default [
     why: cardOwn,
   },
   {
+    table: 'approvals', columns: ['note'],
+    readBy: { br_remove_task_output: 'clears takeovers.note (the Agent\'s words); the asker\'s note here stays' },
+    why: approvalOwn,
+  },
+  {
+    table: 'decision_cards', columns: ['answer'],
+    readBy: {
+      br_remove_task_output: 'finds the chosen option by answer.option_id, to clear its words from the asker\'s ' +
+        '「決定：…」 row, and rewrites option_id to option_N. An asker who changed their own answer in the database could ' +
+        'only keep those words in their own conversation; a removal allows nothing new',
+    },
+    why: cardOwn,
+  },
+  {
     table: 'decision_cards', columns: ['outcome'],
-    readBy: { br_takeover_begin: 'outcome is only the name of its own result column (taken_over, not_found, ' +
-      'not_allowed); never reads decision_cards.outcome' },
+    readBy: {
+      br_remove_task_output: 'only names the key outcome of the JSON it returns; never reads this column',
+      br_takeover_begin: 'outcome is only the name of its own result column (taken_over, not_found, ' +
+        'not_allowed); never reads decision_cards.outcome',
+    },
     why: cardOwn,
   },
   {
@@ -120,7 +139,7 @@ export default [
     why: approvalOwn + '; a CHECK (134) limits scope; the API writes it only with a checked proof',
   },
   {
-    table: 'approvals', columns: ['consumed_at', 'delivered_at', 'note'], readBy: {},
+    table: 'approvals', columns: ['consumed_at', 'delivered_at'], readBy: {},
     why: approvalOwn + '; no definer mentions these columns (cross-check above)',
   },
   {
@@ -133,7 +152,7 @@ export default [
       'bridge reports on heartbeat (orchestration-routes.ts:566), CHECK limits it to the three known names',
   },
   {
-    table: 'decision_cards', columns: ['answer', 'answered_at', 'delivered_at'], readBy: {},
+    table: 'decision_cards', columns: ['answered_at', 'delivered_at'], readBy: {},
     why: cardOwn + '; no definer mentions these columns (cross-check above)',
   },
   {

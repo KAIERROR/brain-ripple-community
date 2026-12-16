@@ -7,22 +7,24 @@ import type { AppWritable } from '../app-writable-check.ts';
 const owner = 'policy memory_owner (USING and WITH CHECK tenant_id = br_tenant() AND owner_id = br_user() AND ' +
   'br_owns_agent(tenant_id, agent_id)): only the note\'s owner, while they own its Agent, changes a note; agent_id, ' +
   'owner_id, written_by, data_level, source_* and external have no UPDATE grant';
-// The two definers only DELETE notes by owner_id, source_message_id or source_task_id; they never read these columns.
+// The three definers only DELETE notes by owner_id, source_message_id or source_task_id; they never read these columns.
 const removeMessage = 'deletes agent_memories rows by source_message_id and source_task_id and only counts ' +
   'them; the column it names is another table\'s (messages, handoffs, staff_messages, agent_summary_details, ' +
   'message_removals, topic_read_positions), not agent_memories\'';
+const removeOutput = 'deletes agent_memories rows by source_task_id and only counts them; the column it names is ' +
+  'another table\'s (agent_tasks, staff_messages, agent_summary_details, approvals), not agent_memories\'';
 const removeMember = 'deletes agent_memories rows by owner_id without reading them; the column it names is ' +
   'another table\'s (invitation.status), not agent_memories\'';
 
 export default [
   {
     table: 'agent_memories', columns: ['body'],
-    readBy: { br_remove_message: removeMessage },
+    readBy: { br_remove_message: removeMessage, br_remove_task_output: removeOutput },
     why: owner + '. The API re-runs the secret check (MM-7) on a changed body; CHECK keeps it 1–500 characters',
   },
   {
     table: 'agent_memories', columns: ['status'],
-    readBy: { br_remove_message: removeMessage, br_remove_member_rows: removeMember },
+    readBy: { br_remove_message: removeMessage, br_remove_task_output: removeOutput, br_remove_member_rows: removeMember },
     why: owner + '; CHECK keeps it active or pending. The owner confirming a pending note is the point of the column ' +
       '(MM-4); setting one back to pending only hides it from their own Agent',
   },

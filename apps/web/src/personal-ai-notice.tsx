@@ -46,16 +46,19 @@ export function taskPersonalAiText(task: Pick<AgentTask, 'executor' | 'handoff' 
 
 export const channelThreadText = '這個主題最近的訊息（含這一則，最多 20 則）會交給你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。';
 
-/**
- * Under a channel composer while the text @-mentions a company Agent that runs on the Brain Bridge: the server then
- * hands the topic's recent messages to it. Once for any number of such Agents; nothing for people or cloud Agents.
- * A hint, not a gate (like PersonalAiNotice). The server may still leave the thread out (the asker's tier or the
- * Agent's position cannot read the channel); the task card says so then.
- */
-export function ChannelThreadNotice({ text, agents }: {
+export function ChannelThreadNotice({ text, agents, ownStaff }: {
   text: string; agents: readonly Pick<Agent, 'id' | 'kind' | 'runtime'>[];
+  ownStaff?: { agent: Pick<Agent, 'id' | 'kind' | 'owner_id'>; me: string } | undefined;
 }) {
   const mentioned = new Set(agentMentionIds(text));
-  if (!agents.some(agent => mentioned.has(agent.id) && agent.kind === 'team' && agent.runtime === 'bridge')) return null;
-  return <p className="notice personal-ai channel-thread" role="note"><strong>{personalAiLabel}</strong>：{channelThreadText}</p>;
+  const onBridge = agents.filter(agent => agent.kind === 'team' && agent.runtime === 'bridge');
+  const direct = onBridge.some(agent => mentioned.has(agent.id));
+  const viaStaff = onBridge.length > 0 && ownStaff !== undefined && mentioned.has(ownStaff.agent.id)
+    && ownStaff.agent.kind === 'staff' && ownStaff.agent.owner_id === ownStaff.me;
+  if (!direct && !viaStaff) return null;
+  return (
+    <p className="notice personal-ai channel-thread" role="note">
+      {!direct && '交給在 Brain Bridge 上執行的 Agent 時，'}<strong>{personalAiLabel}</strong>：{channelThreadText}
+    </p>
+  );
 }

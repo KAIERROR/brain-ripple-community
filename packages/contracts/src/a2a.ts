@@ -2,10 +2,9 @@ import { z } from 'zod';
 
 import {
   AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, HandoffId, MessageId, NotificationId, RequestId, RunId, SourceId,
-  TaskId, TenantId,
-  UserId, WorkItemId,
+  StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
 } from './ids.ts';
-import { actionLevel, aiAccountKind, dataLevel, maxHops } from './policy.ts';
+import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops } from './policy.ts';
 import { engineId } from './agents.ts';
 import { computerUseRequest, desktopProof } from './desktop.ts';
 import { notificationKind, notificationRecord } from './notifications.ts';
@@ -76,6 +75,7 @@ export const staffMessageRecord = z.object({
   approval_id: ApprovalId.nullable(),
   request_id: RequestId.nullable().optional(),
   is_summary: z.boolean().optional(),
+  plan_id: StaffPlanId.nullable().optional(),
   notification_id: NotificationId.nullable().optional(),
   notification: notificationRecord.nullable().optional(),
   // The daily digest: how many of each kind, and how many wait for the next one (0: nothing waits). Counts only; the
@@ -107,8 +107,44 @@ export const staffRequestResult = z.object({
   message: staffMessageRecord,
   task: z.lazy(() => taskRecord).nullable(),
   tasks: z.lazy(() => taskRecord.array()),
-  routing: z.enum(['mention', 'auto', 'asked_back', 'self']).optional(),
+  routing: z.enum(['mention', 'auto', 'asked_back', 'self', 'planning']).optional(),
 });
+
+const clipped = (max: number, min = 0) => z.preprocess(
+  (value) => (typeof value === 'string' ? value.trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, '').trim() : value),
+  z.string().min(min).max(max));
+export const staffPlanProposal = z.object({
+  targets: z.object({ agentId: AgentId, instructions: clipped(8000, 1) }).array().min(1).max(maxFanOut),
+  level: actionLevel.optional(),
+  summary: clipped(200).optional(),
+});
+export type StaffPlanProposal = z.infer<typeof staffPlanProposal>;
+
+export const staffPlanStatus = z.enum(['planning', 'dispatched', 'proposed', 'confirmed', 'cancelled', 'expired',
+  'fallback']);
+export type StaffPlanStatus = z.infer<typeof staffPlanStatus>;
+export const staffPlanFallbackReason = z.enum(['offline', 'no_feature', 'quota', 'timeout', 'engine_failed',
+  'bad_format', 'no_target']);
+export type StaffPlanFallbackReason = z.infer<typeof staffPlanFallbackReason>;
+
+export const staffPlanRecord = z.object({
+  id: StaffPlanId,
+  request_id: RequestId,
+  status: staffPlanStatus,
+  // hidden: the agent is no longer one the owner may use; the card shows a placeholder, not its name.
+  items: z.object({
+    agent_id: AgentId, instructions: z.string().max(8000), level: actionLevel, hidden: z.literal(true).optional(),
+  }).array().max(maxFanOut),
+  level: actionLevel.nullable(),
+  summary: z.string().max(200).nullable(),
+  fallback_reason: staffPlanFallbackReason.nullable(),
+  created_at: timestamp,
+  expires_at: timestamp,
+  decided_at: timestamp.nullable(),
+  // The work it sent out.
+  task_ids: TaskId.array().max(maxFanOut),
+});
+export type StaffPlanRecord = z.infer<typeof staffPlanRecord>;
 
 
 export const taskStatus = z.enum([
@@ -122,6 +158,7 @@ export const taskErrorKind = z.enum([
   'quota', 'auth', 'missing', 'unsupported', 'blocked', 'other',
   'permission', 'hop_limit', 'data_policy', 'rejected', 'timeout',
   'loop', 'fanout_limit',
+  'staff_plan_fallback',
   'auto_speak_off', 'guest_present', 'not_accepting', 'agent_paused', 'daily_limit', 'hourly_limit', 'thread_limit',
   'reply_closed', 'reply_depth', 'not_usable',
 ]);
@@ -159,6 +196,7 @@ export const taskRecord = z.object({
   context_note: z.string().max(200).nullable().optional(),
   hidden: z.literal(true).optional(),
   data_level: dataLevel.optional(),
+  output_removed: z.boolean().optional(),
   taken_over_by: UserId.nullable().optional(),
   taken_over_from_user_id: UserId.nullable().optional(),
 });

@@ -19,6 +19,8 @@ import { MessageMenu } from './message-menu.tsx';
 import type { MessageAction } from './message-menu.tsx';
 import { PromoteBar, PromoteForm, promoteLabel, PromoteResult, promoteSource, togglePick } from './promote-dialog.tsx';
 import type { PromoteDraft } from './promote-dialog.tsx';
+import { DmPromotions } from './cards/promotion-card.tsx';
+import type { PromotionRequests } from './cards/use-promotions.ts';
 import { promotionMaxMessages } from '@brain-ripple/contracts/promotions';
 import type { PromotionMade, PromotionResult } from '@brain-ripple/contracts/promotions';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
@@ -80,6 +82,7 @@ export interface ConversationProps {
   removal?: MessageRemovalApi | undefined;
   tierName?: (tier: Tier) => string;
   tier?: Tier | undefined;
+  requests?: PromotionRequests | undefined;
   onForbidden?: (() => void) | undefined;
   headerExtra?: React.ReactNode;
   closed?: string | undefined;
@@ -106,7 +109,7 @@ export function Conversation(props: ConversationProps) {
 }
 
 function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNames, agentOptions, staffAgent, focus, removal, onForbidden,
-  headerExtra, closed, tierName = tier => defaultTierLabels[tier], tier, removed, setRemoved }: ConversationProps & { removed: Removed | undefined; setRemoved: (next: Removed | undefined) => void }) {
+  headerExtra, closed, tierName = tier => defaultTierLabels[tier], tier, requests, removed, setRemoved }: ConversationProps & { removed: Removed | undefined; setRemoved: (next: Removed | undefined) => void }) {
   const { me, memberMap, members, subscribe, resync, markRead, fail } = chat;
   const [lines, setLines] = useState<Line[]>([]);
   const linesRef = useRef<Line[]>([]);
@@ -665,8 +668,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
     const text = found.body.replace(/\s+/g, ' ');
     return timeFormat.format(new Date(found.created_at)) + ' · ' + (text.length > 40 ? text.slice(0, 40) + '…' : text);
   };
-  const source = api.promotions && promoteSource({ kind, channel: chat.channels.find(item => item.id === id), dmMembers, left,
-    dmRequests: api.promotions.dmRequests });
+  const source = api.promotions && promoteSource({ kind, channel: chat.channels.find(item => item.id === id), dmMembers, group: dmRow !== undefined && isGroupDm(dmRow), left });
   const pickable = (line: Line) => !line.deleted_by && !line.deleted_at;
   // No longer possible here (the channel became private, the other person left): the rows go back to normal.
   const ticked = source && picked;
@@ -844,6 +846,9 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
           {ticked && promoting && <PromoteForm source={source} count={pickedIds.length} gone={ticked.size - pickedIds.length} peer={name(dmMembers?.find(member => member !== me) ?? '')}
             tier={tier} busy={promoteBusy} error={promoteError} tierName={tierName} onSubmit={promote} onCancel={stopPicking}
             onBack={() => { setPromoting(false); setPromoteError(''); }} />}
+          {kind === 'dm' && api.promotions && requests && !ticked && (
+            <DmPromotions key={id} api={api.promotions} chat={chat} requests={requests} dmId={id} me={me} name={name} tierName={tierName} />
+          )}
           {left
             ? <p className="notice dm-left" role="note">{dmRow && isGroupDm(dmRow) ? dmGroupLeftMessage : dmPeerLeftMessage}</p>
             : closed ? <p className="notice composer-closed" role="note">{closed}</p>
@@ -1011,7 +1016,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, onSend, onMenu
           onEnter={() => { void submit(); }} onMenuOpen={onMenuOpen} />
         <button className="primary" type="submit" disabled={!canSend}>送出</button>
       </div>
-      {kind === 'channel' && <ChannelThreadNotice text={text} agents={mentionableAgents} />}
+      {kind === 'channel' && <ChannelThreadNotice text={text} agents={mentionableAgents} ownStaff={ownStaff} />}
       <RateLimitNotice limited={limit.limited} busy={sending} onRetry={() => { void submit(); }} />
     </form>
   );

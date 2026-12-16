@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext } from '@playwright/test';
-import { agentList } from '@brain-ripple/contracts/agents';
+import { agentCreate, agentList } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 
@@ -34,7 +34,13 @@ test(' Carol 登入後，頻道 @ 選單只有她自己的幕僚，沒有 Alice 
     name: '幕僚選單 ' + crypto.randomUUID().slice(0, 8), visibility: 'private', data_level: 'internal', member_ids: [carol.user_id],
   }) });
   expect(created.status(), await created.text()).toBe(201);
-  await page.goto('/?as=carol#/channel/' + channelRecord.parse(await created.json()).id);
+  const channel = channelRecord.parse(await created.json());
+  const helper = await alice.page.request.post('/api/agents', { data: agentCreate.parse({
+    name: '本機助理 ' + crypto.randomUUID().slice(0, 8), kind: 'team', runtime: 'bridge', model: { engine: 'claude', model: '' },
+    home_channel_id: channel.id, position: 'outer', system_prompt: '本機測試用。', capability: { summary: '本機測試' }, scope: {},
+  }) });
+  expect(helper.status(), await helper.text()).toBe(201);
+  await page.goto('/?as=carol#/channel/' + channel.id);
   const input = page.getByRole('textbox', { name: '訊息', exact: true });
   await input.fill('@幕僚');
   const option = page.getByRole('option', { name: /^我的幕僚\s*可交辦$/ });
@@ -43,4 +49,9 @@ test(' Carol 登入後，頻道 @ 選單只有她自己的幕僚，沒有 Alice 
   await option.click();
   await expect(input.locator('.mention')).toHaveAttribute('data-id', mine.id);
   await expect(input.locator('.mention')).toHaveText('@幕僚');
+  const notice = page.locator('.composer .channel-thread');
+  await expect(notice).toHaveText('交給在 Brain Bridge 上執行的 Agent 時，將送到你的個人 AI 帳號：這個主題最近的訊息（含這一則，最多 20 則）會交給你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。');
+  await page.screenshot({ path: test.info().outputPath('s6p-196-staff-mention-notice.png') });
+  await input.fill('沒有提到幕僚');
+  await expect(notice).toHaveCount(0);
 });

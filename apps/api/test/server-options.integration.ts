@@ -31,6 +31,18 @@ void test('unset or empty is the 365-day default, an invalid value stops the ser
   assert.throws(() => serverAppOptions({ ATTACHMENT_RETENTION_DAYS: '7d' }, parts), /1 to 3650/);
 });
 
+void test('STAFF_AI_PLAN reaches the orchestrator options, off by default, an invalid value stops the server', () => {
+  assert.equal(serverAppOptions({}, parts).orchestration?.staffAiPlan, false);
+  for (const value of ['', ' ', 'off', 'OFF', '0', 'false']) {
+    assert.equal(serverAppOptions({ STAFF_AI_PLAN: value }, parts).orchestration?.staffAiPlan, false, value);
+  }
+  for (const value of ['on', 'On', '1', 'true', ' true ']) {
+    assert.equal(serverAppOptions({ STAFF_AI_PLAN: value }, parts).orchestration?.staffAiPlan, true, value);
+  }
+  assert.throws(() => serverAppOptions({ STAFF_AI_PLAN: 'yes please' }, parts), /STAFF_AI_PLAN/);
+  assert.throws(() => serverAppOptions({ STAFF_AI_PLAN: 'onn' }, parts), /STAFF_AI_PLAN/);
+});
+
 void test('TAKEOVER_APPROVAL_WAIT_MS reaches the app options, unset or blank is one hour, an invalid value stops the server', () => {
   const secret = 'FAKE-auth-secret-0123456789abcdef';
   const options = (wait?: string) => serverAppOptions({ ATTACHMENT_RETENTION_DAYS: '30', BETTER_AUTH_SECRET: secret,

@@ -790,6 +790,37 @@ void test('a task that had failed, taken over: its open card stops', async () =>
   await assertStoppedByBob(card);
 });
 
+void test('self card: an approval waiting over the hour, taken over: the card A gave herself stops', async () => {
+  const { task: old } = await ask('self-approval-' + suffix);
+  const card = await dispatchFrom(old, 'carol');
+  await pendingCard(old, 61);
+  await takeOver('bob', await lineOf(old));
+  assert.equal((await row(old)).status, 'cancelled');
+  await assertStoppedByBob(card);
+});
+
+void test('self card: a task that had failed, taken over: the card A gave herself stops', async () => {
+  const { task: old } = await ask('self-failed-' + suffix);
+  const card = await dispatchFrom(old, 'carol');
+  await sql`update agent_tasks set status = 'failed', finished_at = now() where tenant_id = ${tenantId} and id = ${old}`.execute(admin);
+  await takeOver('bob', await lineOf(old));
+  await assertStoppedByBob(card);
+});
+
+void test('self card: A left the workspace, taken over: the card A gave herself stops', async () => {
+  const { task: old } = await ask('self-left-' + suffix);
+  const card = await dispatchFrom(old, 'carol');
+  const line = await lineOf(old);
+  await sql`delete from "member" where "organizationId" = ${tenantId} and "userId" = ${people.carol}`.execute(admin);
+  try {
+    await takeOver('bob', line);
+    await assertStoppedByBob(card);
+  } finally {
+    await admin.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId: people.carol,
+      role: 'member', createdAt: new Date() }).execute();
+  }
+});
+
 void test('a finished card, and one of another task, stay as they are when A\'s task is taken over', async () => {
   const [{ task: old }, { task: another }] = [await ask('dispatched-done-' + suffix), await ask('dispatched-other-' + suffix)];
   const done = await dispatchFrom(old, 'carol');

@@ -101,9 +101,15 @@ test('a sign-out that failed (500 or network) clears the drafts but stays signed
   expect(warning).not.toContain(expiredText);
 });
 
-test('a sign-out answered 401 counts as expired (onUnauthorized clears the drafts)', () => {
+test('a sign-out answered 401 counts as expired (onUnauthorized clears the drafts), and drops the page from the address', () => {
+  const replaceState = vi.fn();
+  vi.stubGlobal('window', { location: { pathname: '/', search: '?as=alice', hash: '#/search/q%3Dsecret' }, history: { replaceState } });
   const drafts = { clear: vi.fn() };
+  expect(signOutFailed(new ApiFailure(500), drafts)).toBe('still-signed-in');
+  expect(replaceState).not.toHaveBeenCalled();
   expect(signOutFailed(new ApiFailure(401), drafts)).toBe('expired');
+  expect(replaceState).toHaveBeenCalledWith(null, '', '/?as=alice');
+  vi.unstubAllGlobals();
 });
 
 test('signed in without a workspace, the sign-in page says to accept the invitation in the browser first and offers 登出', () => {

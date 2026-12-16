@@ -60,6 +60,8 @@ export const auditActions = [
   'message.removal_requested', 'message.removal_rejected', 'message.removal_withdrawn', 'message.removal_expired',
   'message.removed',
   'task.secret_masked',
+  'task.output_removed', 'task.attachment_removed',
+  'staff_plan.created', 'staff_plan.fallback',
   // 「請你接手」 cards and payment approvals: ids, the site's origin, the reason, amounts in minor units and the
   // currency. Never a card number, a security code, what the person typed or the Agent's note.
   'takeover.requested', 'takeover.decided', 'takeover.reopened',
@@ -283,6 +285,22 @@ const metadata = z.union([
     promoted_object_count: z.number().int().nonnegative().optional(),
     memory_count: z.number().int().nonnegative().optional(),
   }),
+  z.strictObject({
+    task_id: objectId,
+    reason: z.enum(['credential', 'personal_data', 'confidential', 'other']),
+    single_actor: z.literal(true),
+    // output: 幕僚 notices, channel summaries and streamed text events replaced or deleted with it.
+    staff_message_count: z.number().int().nonnegative().optional(),
+    summary_count: z.number().int().nonnegative().optional(),
+    event_count: z.number().int().nonnegative().optional(),
+    card_count: z.number().int().nonnegative().optional(),
+    // Notes the Agent had saved from the task, deleted with its output.
+    memory_count: z.number().int().nonnegative().optional(),
+    handoff_count: z.number().int().nonnegative().optional(),
+    // attachment: the task was still open and a runner had already had the file. output: a runner of a task still open
+    // had the instructions the Agent handed to it (handoff_count: the tasks it handed work to).
+    sent_to_open_task: z.boolean().optional(),
+  }),
   z.strictObject({ service: z.enum(['web_search']), enabled: z.boolean(), by: z.literal('bell_tech') }),
   z.strictObject({
     service: z.enum(['web_search']),
@@ -301,6 +319,15 @@ const metadata = z.union([
       rule: z.enum(maskRuleCodes),
       count: z.number().int().positive(),
     }).array().min(1).max(maskRuleCodes.length),
+  }),
+  z.strictObject({
+    request_id: z.string().regex(/^req_[A-Za-z0-9_-]{1,64}$/),
+    task_id: objectId,
+    candidate_ids: objectId.array().max(20),
+  }),
+  z.strictObject({
+    task_id: objectId.nullable(),
+    reason: z.enum(['offline', 'no_feature', 'quota', 'timeout', 'engine_failed', 'bad_format', 'no_target']),
   }),
   z.strictObject({ to_task_id: objectId, reason: z.enum(['failed', 'bridge_offline', 'asker_left', 'approval_wait']) }),
   z.strictObject({ reason: z.enum(['not_found', 'not_allowed']) }),

@@ -646,7 +646,7 @@ export function chatRoutes(db: Db, audit: Audit, {
           });
           if (task.runtime === 'cloud' && task.status === 'queued') cloudStarts.push(task.id);
           await orchestrator.staffSay(tx, session, 'staff', '已收到一項頻道 Agent 工作。',
-            { request_id: requestId, task_id: task.id });
+            { request_id: requestId, task_id: task.id }, { receipt: true });
         }
       }
       const created = await readMessage(tx, session, id, agents);
@@ -768,9 +768,14 @@ export function chatRoutes(db: Db, audit: Audit, {
     if (!query.success) throw new ApiError('BAD_REQUEST');
     const session = c.get('session');
     const dmId = param(c.req.param('id'));
-    const { before, after, limit } = query.data;
+    const { before, after, ids, limit } = query.data;
     const page = await run(session, async (tx) => {
       await dmAccess(tx, session, dmId);
+      if (ids) {
+        const chosen = (await sql<DmMessageRow>`select ${dmMessageColumns} from dm_messages
+          where tenant_id = ${session.tenantId} and dm_id = ${dmId} and id = any(${ids}::text[]) order by seq`.execute(tx)).rows;
+        return { items: await redactDm(tx, session, agents, await toDmMessages(tx, session, chosen)), has_more: false };
+      }
       const shape = pageQuery(
         await cursorSeq(tx, session, 'dm_messages', 'dm_id', dmId, before),
         await cursorSeq(tx, session, 'dm_messages', 'dm_id', dmId, after), limit);

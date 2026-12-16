@@ -614,3 +614,37 @@ void test('a cloud run that breaks off right after the asker kept the draft leav
   // The draft is still the asker's to send again.
   await expectStatus(await send('alice', 'POST', '/approvals/' + card.id + '/resubmit', {}), 201);
 });
+
+void test('a 幕僚 plan made, then falling back, with its channel, and a post in that channel: both answer', async () => {
+  const planApp = createApp(db, (request) => {
+    const who = request.headers.get('cookie') as Who | null;
+    return Promise.resolve(who && who in people ? { tenantId, userId: people[who] } : null);
+  }, audit, { authzSync: sync, rateLimits: relaxed(), bridgeTokenPepper: 'lock-order-' + suffix,
+    orchestration: { cloudSlowSteps: 2, cloudStepMs: 20, log: () => undefined, staffAiPlan: true } });
+  const plan = (path: string, init: { who?: Who; token?: string; body: object }) => planApp.request('/api' + path, {
+    method: 'POST', body: JSON.stringify(init.body), headers: { 'content-type': 'application/json',
+      ...(init.who ? { cookie: init.who } : { authorization: 'Bearer ' + (init.token ?? '') }) },
+  });
+  const paired = bridgePairResult.parse(await (await plan('/bridges', { who: 'dave', body: { device_name: 'S6p-134b 筆電' } })).json());
+  await expectStatus(await plan('/bridge/heartbeat', { token: paired.token,
+    body: { accounts: company, running_task_ids: [], features: ['staff_plan_v1'] } }), 200);
+  const [asked, posted] = await replay(holdAudit,
+    () => plan('/staff/requests', { who: 'dave', body: {
+      body: '整理這週的活動企劃', context: { message_ids: [], source_ids: [], channel_id: room },
+    } }),
+    () => send('alice', 'POST', '/channels/' + room + '/messages', { topic: '134b', body: '同時在頻道發文' }));
+  await expectStatus(asked, 201);
+  await expectStatus(posted, 201);
+  assert.equal(staffRequestResult.parse(await asked.json()).routing, 'planning');
+  const claimed = await plan('/bridge/claim', { token: paired.token, body: {} });
+  await expectStatus(claimed, 200);
+  const job = (await claimed.json() as { task: { task_id: string; staff_plan?: boolean } | null }).task;
+  assert.ok(job?.staff_plan);
+  const [fell, again] = await replay(holdAudit,
+    () => plan('/bridge/tasks/' + job.task_id + '/complete', { token: paired.token, body: { ...completed, text: '不是 JSON' } }),
+    () => send('alice', 'POST', '/channels/' + room + '/messages', { topic: '134b', body: '再發一則' }));
+  await expectStatus(fell, 204);
+  await expectStatus(again, 201);
+  assert.equal((await sql<{ fallback_reason: string }>`select fallback_reason from staff_plans where tenant_id = ${tenantId}
+    and plan_task_id = ${job.task_id}`.execute(admin)).rows[0]?.fallback_reason, 'bad_format');
+});

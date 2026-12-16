@@ -5,6 +5,7 @@ import type { Agent } from '@brain-ripple/contracts/agents';
 
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
 import { staffName } from './agent-name.ts';
+import type { Conversations } from './nav/agent-conversations-api.ts';
 import type { AgentFolder, AgentFolders } from './nav/agent-folders-api.ts';
 import { folderNameProblem } from './nav/agent-folders-api.ts';
 import { foldedKey } from './nav/nav-model.ts';
@@ -66,14 +67,6 @@ export function visibleAgents(list: readonly AgentEntry[], { query, filter, sort
   return sort === 'name' ? shown.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant')) : shown;
 }
 
-export interface AgentConversation {
-  /** The last message, already shortened by the server; null when there is none. */
-  preview: string | null;
-  at: string | null;
-  /** Its replies I have not read yet. */
-  unread: number;
-}
-
 /** Today: the time (下午5:03); another day this year: 12月12日; another year: 2025年12月12日. */
 export function listTime(at: string, now = new Date()) {
   const when = new Date(at);
@@ -85,7 +78,7 @@ export function listTime(at: string, now = new Date()) {
   return when.getFullYear() === now.getFullYear() ? day : `${String(when.getFullYear())}年${day}`;
 }
 
-const countText = (count: number) => (count > 99 ? '99+' : String(count));
+const countText = (count: number, more = false) => (count > 99 || more ? '99+' : String(count));
 
 export type GroupStore = Pick<Storage, 'getItem' | 'setItem'>;
 const browserStore = (): GroupStore | undefined => {
@@ -123,10 +116,6 @@ export function placeAgents(agents: readonly AgentEntry[], folders: readonly Age
   return { pinned, own, archived, ungrouped: agents.filter(agent => !placed.has(agent.id)) };
 }
 
-export function foldersFor(folders: readonly AgentFolder[], personal: boolean) {
-  return folders.filter(folder => folder.system !== null || personal);
-}
-
 /** A button that opens a few actions under it. Escape or a click outside closes it and focus goes back to the button. */
 function Menu({ label, describedBy, className, icon = '⋯', children }: {
   label: string; describedBy?: string; className?: string; icon?: ReactNode;
@@ -162,6 +151,31 @@ function Menu({ label, describedBy, className, icon = '⋯', children }: {
       {open && <div id={id} className="list-menu-panel" role="group" aria-label={label}>{children(close)}</div>}
     </div>
   );
+}
+
+export function RowActions({ agent, folders, pinned, archived, inFolder, nameId, onChange, onLeave, onOpen }: {
+  agent: AgentEntry;
+  /** Undefined while the groups are not read: then nothing offers to move. */
+  folders?: AgentFolders | undefined;
+  pinned: boolean; archived: boolean; inFolder?: AgentFolder | undefined; nameId: string;
+  onChange: (change: () => Promise<string | undefined>) => void; onLeave: () => void; onOpen: AgentListProps['onOpen'];
+}) {
+  const pinnedFolder = folders?.items.find(folder => folder.system === 'pinned');
+  const archivedFolder = folders?.items.find(folder => folder.system === 'archived');
+  const choose = (change: () => Promise<string | undefined>) => () => { onChange(change); };
+  return <>
+    {folders && pinnedFolder && (pinned
+      ? <button type="button" onClick={choose(() => folders.unfile(agent.id))}>取消置頂</button>
+      : <button type="button" onClick={choose(() => folders.file(agent.id, pinnedFolder.id))}>置頂</button>)}
+    {folders?.items.filter(folder => folder.system === null && folder.id !== inFolder?.id).map(folder => (
+      <button type="button" key={folder.id} onClick={choose(() => folders.file(agent.id, folder.id))}>移到「{folder.name}」</button>
+    ))}
+    {folders && inFolder && <button type="button" onClick={choose(() => folders.unfile(agent.id))}>移出「{inFolder.name}」</button>}
+    {folders && archivedFolder && (archived
+      ? <button type="button" onClick={choose(() => folders.unfile(agent.id))}>取消封存</button>
+      : <button type="button" onClick={choose(() => folders.file(agent.id, archivedFolder.id))}>封存</button>)}
+    <button type="button" aria-describedby={nameId} onClick={() => { onLeave(); onOpen({ view: 'agent', id: agent.id }); }}>Agent 設定</button>
+  </>;
 }
 
 const folderShapes = {
@@ -217,7 +231,8 @@ export interface AgentListProps {
   canCreateTeam: boolean;
   /** The person's groups; undefined (or still loading, or failed): every Agent is in 未分組 and nothing can be moved. */
   folders?: AgentFolders | undefined;
-  conversations?: ReadonlyMap<string, AgentConversation> | undefined;
+  /** Undefined (not read yet, or that failed): no second line, no time, no per-Agent unread. */
+  conversations?: Conversations | undefined;
   now?: Date;
   store?: GroupStore | undefined;
   onOpen: (target: Route) => void;
@@ -245,7 +260,6 @@ export function AgentList({
     const foldedList = next?.closest('ul[hidden]');
     (foldedList ? document.getElementById(foldedList.id.replace(/-list$/, '-toggle')) : next)?.focus();
   }, [focusNext]);
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const ids = useId();
   const fold = (key: string) => {
     const next = folded.includes(key) ? folded.filter(item => item !== key) : [...folded, key];
@@ -270,18 +284,18 @@ export function AgentList({
   const place = placeAgents(all, ready ? folders.items : []);
   const options = { query, filter, sort, templateName };
   const shown = (list: readonly AgentEntry[]) => visibleAgents(list, options);
-  const ownFolders = ready ? folders.items.filter(folder => folder.system === null) : [];
-  const mine = new Set(myAgents.map(agent => agent.id));
   const folderOf = new Map(place.own.flatMap(group => group.agents.map(agent => [agent.id, group.folder] as const)));
   const pinnedIds = new Set(place.pinned.map(agent => agent.id));
   const archivedIds = new Set(place.archived.map(agent => agent.id));
 
   const isCurrent = (id: string) => sameRoute(route, { view: 'agent-dm', id }) || sameRoute(route, { view: 'agent', id });
-  const unreadOf = (id: string) => (opened.has(id) || isCurrent(id) ? 0 : conversations?.get(id)?.unread ?? 0);
-  const open = (agent: AgentEntry) => {
-    setOpened(current => new Set(current).add(agent.id));
-    onOpen({ view: 'agent-dm', id: agent.id });
-  };
+  // The thread on screen is being read (spec 5); the server hears so from useAgentConversations.
+  const unreadOf = (id: string) => (sameRoute(route, { view: 'agent-dm', id }) ? 0 : conversations?.get(id)?.unread ?? 0);
+  const moreThanShown = (id: string) => conversations?.get(id)?.unread_more ?? false;
+  const staffTalk = [...conversations?.values() ?? []].find(talk => talk.staff);
+  const staffUnread = sameRoute(route, { view: 'staff' }) ? 0 : staffTalk?.unread ?? 0;
+  const staffWaiting = staffAttention + staffUnread;
+  const open = (agent: AgentEntry) => { onOpen({ view: 'agent-dm', id: agent.id }); };
   const rowId = (agentId: string) => `${ids}-r-${agentId}`;
   const newFolderId = `${ids}-new-folder`;
   const act = (change: () => Promise<string | undefined>, focusAfter: string) => {
@@ -290,48 +304,32 @@ export function AgentList({
   };
 
   const rowMenu = (agent: AgentEntry, nameId: string, close: () => void) => {
-    const inFolder = folderOf.get(agent.id);
-    const offered = foldersFor(ready ? folders.items : [], mine.has(agent.id));
-    const pinnedFolder = offered.find(folder => folder.system === 'pinned');
-    const archivedFolder = offered.find(folder => folder.system === 'archived');
-    const choose = (change: () => Promise<string | undefined>) => () => { close(); act(change, rowId(agent.id)); };
-    return <>
-      {folders && pinnedFolder && (pinnedIds.has(agent.id)
-        ? <button type="button" onClick={choose(() => folders.unfile(agent.id))}>取消置頂</button>
-        : <button type="button" onClick={choose(() => folders.file(agent.id, pinnedFolder.id))}>置頂</button>)}
-      {folders && offered.filter(folder => folder.system === null && folder.id !== inFolder?.id).map(folder => (
-        <button type="button" key={folder.id} onClick={choose(() => folders.file(agent.id, folder.id))}>移到「{folder.name}」</button>
-      ))}
-      {folders && inFolder && <button type="button" onClick={choose(() => folders.unfile(agent.id))}>移出「{inFolder.name}」</button>}
-      {folders && archivedFolder && (archivedIds.has(agent.id)
-        ? <button type="button" onClick={choose(() => folders.unfile(agent.id))}>取消封存</button>
-        : <button type="button" onClick={choose(() => folders.file(agent.id, archivedFolder.id))}>封存</button>)}
-      {folders && ready && !mine.has(agent.id) && ownFolders.length > 0 && (
-        <p className="muted list-menu-note">自建分組只放你的個人 Agent；公司 Agent 可以置頂或封存。</p>
-      )}
-      <button type="button" aria-describedby={nameId} onClick={() => { close(); onOpen({ view: 'agent', id: agent.id }); }}>Agent 設定</button>
-    </>;
+    const change = (made: () => Promise<string | undefined>) => { close(); act(made, rowId(agent.id)); };
+    return <RowActions agent={agent} folders={ready ? folders : undefined} nameId={nameId} onOpen={onOpen} onLeave={close}
+      pinned={pinnedIds.has(agent.id)} archived={archivedIds.has(agent.id)} inFolder={folderOf.get(agent.id)} onChange={change} />;
   };
 
   const describe = (agent: AgentEntry, sub: string | undefined, unread: number) => {
     const talk = conversations?.get(agent.id);
     return [
-      sub, agent.status === 'busy' ? '執行中' : undefined, unread > 0 ? `${countText(unread)} 則未讀` : undefined,
-      talk?.at ? listTime(talk.at, now) : undefined, conversations ? talk?.preview ?? '還沒有訊息' : undefined,
+      sub, agent.status === 'busy' ? '執行中' : undefined, unread > 0 ? `${countText(unread, talk?.unread_more)} 則未讀` : undefined,
+      talk?.last_message ? listTime(talk.last_message.created_at, now) : undefined, talk && (talk.last_message?.preview ?? '還沒有訊息'),
     ].filter(Boolean).join('，');
   };
 
   // The count on the picture is for the eye; the description says it in words.
-  const avatar = (agent: AgentEntry, unread: number) => (
+  const avatar = (agent: AgentEntry, unread: number, more = false) => (
     <span className="avatar-wrap">
       <AgentAvatar agent={agent} size="lg" />
-      {unread > 0 && <span className="avatar-badge" aria-hidden="true">{countText(unread)}</span>}
+      {unread > 0 && <span className="avatar-badge" aria-hidden="true">{countText(unread, more)}</span>}
     </span>
   );
 
   const row = (agent: AgentEntry) => {
     const sub = agentSubtitle(agent, templateName);
+    // An Agent the answer does not hold yet (just shared with me) gets no second line rather than 「還沒有訊息」.
     const talk = conversations?.get(agent.id);
+    const last = talk?.last_message;
     const unread = unreadOf(agent.id);
     const nameId = `${ids}-n-${agent.id}`;
     const descId = `${ids}-d-${agent.id}`;
@@ -339,14 +337,14 @@ export function AgentList({
       <li key={agent.id} className="agent-item">
         <button type="button" id={rowId(agent.id)} className="agent-line" aria-labelledby={nameId} aria-describedby={descId}
           title={agent.name} aria-current={isCurrent(agent.id) ? 'page' : undefined} onClick={() => { open(agent); }}>
-          {avatar(agent, unread)}
+          {avatar(agent, unread, moreThanShown(agent.id))}
           <span className="agent-line-text">
             <span className="agent-line-top">
               <span id={nameId} className="label agent-name">{agent.name}</span>
               {sub && <small className="agent-chip" title={sub}>{sub}</small>}
-              {talk?.at && <time className="agent-time" dateTime={talk.at}>{listTime(talk.at, now)}</time>}
+              {last && <time className="agent-time" dateTime={last.created_at}>{listTime(last.created_at, now)}</time>}
             </span>
-            {conversations && <span className={'agent-preview' + (talk?.preview ? '' : ' no-message')}>{talk?.preview ?? '還沒有訊息'}</span>}
+            {talk && <span className={'agent-preview' + (last ? '' : ' no-message')}>{last?.preview ?? '還沒有訊息'}</span>}
           </span>
           <span id={descId} className="sr-only">{describe(agent, sub, unread)}</span>
         </button>
@@ -360,11 +358,12 @@ export function AgentList({
       <button type="button" className="pinned-tile" aria-label={staffName} aria-describedby={`${ids}-staff-d`}
         title={`${staffName} · 替你分派、追進度`} aria-current={sameRoute(route, { view: 'staff' }) ? 'page' : undefined}
         onClick={() => { onOpen({ view: 'staff' }); }}>
-        {avatar(staff ?? { id: 'staff', name: staffName, kind: 'staff' }, staffAttention)}
+        {avatar(staff ?? { id: 'staff', name: staffName, kind: 'staff' }, staffWaiting, staffTalk?.unread_more)}
         <span className="pinned-name">{staffName}</span>
         <small className="agent-chip">替你分派、追進度</small>
         <span id={`${ids}-staff-d`} className="sr-only">
-          {['替你分派、追進度', staffAttention > 0 ? `${countText(staffAttention)} 張待核准` : undefined].filter(Boolean).join('，')}
+          {['替你分派、追進度', staffAttention > 0 ? `${countText(staffAttention)} 張待核准` : undefined,
+            staffUnread > 0 ? `${countText(staffUnread, staffTalk?.unread_more)} 則未讀` : undefined].filter(Boolean).join('，')}
         </span>
       </button>
     </li>
@@ -377,7 +376,7 @@ export function AgentList({
       <li className="pinned-item" key={agent.id}>
         <button type="button" id={rowId(agent.id)} className="pinned-tile" aria-labelledby={nameId} aria-describedby={`${ids}-d-${agent.id}`}
           title={agent.name} aria-current={isCurrent(agent.id) ? 'page' : undefined} onClick={() => { open(agent); }}>
-          {avatar(agent, unread)}
+          {avatar(agent, unread, moreThanShown(agent.id))}
           <span id={nameId} className="pinned-name">{agent.name}</span>
           {sub && <small className="agent-chip">{sub}</small>}
           <span id={`${ids}-d-${agent.id}`} className="sr-only">{describe(agent, sub, unread)}</span>
@@ -426,7 +425,7 @@ export function AgentList({
 
   const pinnedShown = shown(place.pinned);
   const allUnread = shown(all).filter(agent => unreadOf(agent.id) > 0);
-  const unreadTotal = staffAttention + allUnread.reduce((sum, agent) => sum + unreadOf(agent.id), 0);
+  const unreadTotal = staffWaiting + allUnread.reduce((sum, agent) => sum + unreadOf(agent.id), 0);
   const nothing = narrowed && pinnedShown.length === 0 && shown(all).length === 0;
 
   const createTeam = canCreateTeam && (
@@ -479,10 +478,10 @@ export function AgentList({
       {problem && <p className="error nav-note" role="alert">{problem}</p>}
 
       {tab === 'unread' ? <>
-        {staffAttention > 0 && <section data-section="pinned" aria-label="置頂"><ul className="pinned-tiles">{staffTile}</ul></section>}
+        {staffWaiting > 0 && <section data-section="pinned" aria-label="置頂"><ul className="pinned-tiles">{staffTile}</ul></section>}
         {allUnread.length > 0 && <ul className="agent-rows" aria-label="有未讀的 Agent">{allUnread.map(row)}</ul>}
-        {staffAttention === 0 && allUnread.length === 0 && <p className="muted nav-note">沒有未讀的 Agent。</p>}
-        {!conversations && <p className="muted nav-note">目前「未讀」只算幕僚等你核准的卡片。</p>}
+        {staffWaiting === 0 && allUnread.length === 0 && <p className="muted nav-note">沒有未讀的 Agent。</p>}
+        {!conversations && <p className="muted nav-note">還沒讀到各個 Agent 的未讀數，先只算幕僚等你核准的卡片。</p>}
       </> : <>
         <section data-section="pinned" aria-label="置頂">
           <ul className="pinned-tiles">{staffTile}{pinnedShown.map(pinnedTile)}</ul>

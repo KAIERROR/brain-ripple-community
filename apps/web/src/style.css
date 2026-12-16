@@ -176,6 +176,23 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .promote-send { position: sticky; bottom: -12px; display: grid; gap: 8px; margin: 0 -16px -12px; padding: 8px 16px 12px; background: var(--c-raised); }
 .promote-readers { display: grid; gap: 4px; font-size: .85rem; line-height: 1.5; }
 .promote-result { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.promotion-card { display: grid; gap: 10px; max-height: 60vh; overflow-y: auto; margin: 0; padding: 12px 16px; border-top: 2px solid var(--c-wait-edge); background: var(--c-raised); }
+.promotion-card header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.promotion-card h3 { margin: 0; font-size: .88rem; }
+.promotion-card p { margin: 0; }
+.promotion-card .question { font-weight: 600; }
+.promotion-messages { display: grid; gap: 8px; margin: 6px 0; padding: 8px 12px; list-style: none; border-left: 3px solid var(--c-line-strong); background: var(--c-surface); overflow-wrap: anywhere; }
+.promotion-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.promotion-answer { position: sticky; bottom: -12px; display: grid; gap: 8px; margin: 0 -16px -12px; padding: 8px 16px 12px; background: var(--c-raised); }
+.promotion-more { margin: 0; padding: 4px 16px; }
+.promotion-asks li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; }
+@media (max-width: 740px) {
+  .promotion-answer .form-actions { display: grid; }
+  .promotion-answer button { width: 100%; min-height: 44px; }
+  .workspace:has(.promotion-card) { height: 100dvh; min-height: 0; }
+  .workspace:has(.promotion-card) .thread { min-height: 0; }
+  .promotion-card { max-height: 50dvh; }
+}
 .removal-form fieldset { display: grid; gap: 4px; border: 0; padding: 0; margin: 8px 0; }
 .removal-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; font-size: .85rem; }
 .removal-result { border: 1px solid var(--c-line-strong); border-radius: 8px; padding: 10px 12px; margin: 0 0 8px; }

@@ -248,7 +248,7 @@ async function reorigin(id: string, origin: 'a2a' | 'staff_plan') {
 
 void test('another Agent or a staff plan never gets a password or a code filled, and opens no card', async (t) => {
   const here = await mac(t, 'alice');
-  for (const origin of ['a2a', 'staff_plan'] as const) {
+  for (const origin of ['a2a'] as const) {
     const { id } = await work(t, here);
     await reorigin(id, origin);
     for (const field of ['password', 'totp'] as const) {
@@ -259,6 +259,14 @@ void test('another Agent or a staff plan never gets a password or a code filled,
     }
     assert.equal((await sql`select 1 from approvals where task_id = ${id}`.execute(admin)).rows.length, 0, origin);
   }
+  const { id } = await work(t, here);
+  await reorigin(id, 'staff_plan');
+  for (const field of ['password', 'totp'] as const) {
+    for (const extra of [{}, { allowed_by: 'app_setting' as const }]) {
+      await expectError(bridgeCall(here.token, '/tasks/' + id + '/events', { events: [filling(field, extra)] }), 400);
+    }
+  }
+  assert.equal((await sql`select 1 from approvals where task_id = ${id}`.execute(admin)).rows.length, 0, 'staff_plan');
 });
 
 void test('every step let through is audited with what let it through; the typed text is only on the card', async (t) => {

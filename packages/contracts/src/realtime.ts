@@ -3,7 +3,9 @@ import { z } from 'zod';
 import {
   channelRecord, dmMessageRecord, dmRecord, messageRecord, unreadEntry,
 } from './chat.ts';
-import { approvalRecord, decisionCardRecord, staffMessageRecord, taskRecord } from './a2a.ts';
+import {
+  approvalRecord, decisionCardRecord, staffMessageRecord, staffPlanRecord, taskRecord,
+} from './a2a.ts';
 import { levelRaiseRecord } from './dm.ts';
 import { TaskId } from './ids.ts';
 import { agentStatus } from './agents.ts';
@@ -30,6 +32,7 @@ export const serverEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('channel.joined'), channel: channelRecord }),
   z.object({ type: z.literal('channel.left'), channel_id: ChannelId }),
   z.object({ type: z.literal('staff_message.created'), message: staffMessageRecord }),
+  z.object({ type: z.literal('staff_plan.updated'), plan: staffPlanRecord }),
   z.object({ type: z.literal('task.updated'), task: taskRecord }),
   z.object({ type: z.literal('approval.requested'), approval: approvalRecord }),
   z.object({ type: z.literal('approval.decided'), approval: approvalRecord }),

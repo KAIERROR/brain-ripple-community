@@ -27,7 +27,7 @@ const summary = (extra: Partial<PromotionSummary> = {}): PromotionSummary => ({
   decided_at: '2026-12-12T04:00:00.000Z', result_object_id: 'wi_1', created_at: '2026-12-12T04:00:00.000Z', ...extra,
 });
 
-const base = { channel: undefined, dmMembers: undefined, left: false, dmRequests: true };
+const base = { channel: undefined, dmMembers: undefined, group: false, left: false };
 
 test('升級 is offered in public channels only, never in a private one', () => {
   expect(promoteSource({ ...base, kind: 'channel', channel: { visibility: 'public', data_level: 'internal' } })).toEqual(internal);
@@ -37,10 +37,9 @@ test('升級 is offered in public channels only, never in a private one', () => 
 
 test('升級 is offered in a DM between two people, not in a group DM or after the other person left', () => {
   expect(promoteSource({ ...base, kind: 'dm', dmMembers: ['usr_a', 'usr_b'] })).toEqual(dm);
-  expect(promoteSource({ ...base, kind: 'dm', dmMembers: ['usr_a', 'usr_b', 'usr_c'] })).toBeUndefined();
+  expect(promoteSource({ ...base, kind: 'dm', dmMembers: ['usr_a', 'usr_b', 'usr_c'], group: true })).toBeUndefined();
+  expect(promoteSource({ ...base, kind: 'dm', dmMembers: ['usr_a', 'usr_b'], group: true })).toBeUndefined();
   expect(promoteSource({ ...base, kind: 'dm', dmMembers: ['usr_a', 'usr_b'], left: true })).toBeUndefined();
-  expect(promoteSource({ ...base, kind: 'dm', dmMembers: ['usr_a', 'usr_b'], dmRequests: false })).toBeUndefined();
-  expect(httpPromotions.dmRequests).toBe(false);
 });
 
 test('a message without any action has no 更多 menu', () => {
@@ -143,6 +142,8 @@ test('the client posts the contract shape, reads my lists and answers requests',
   await httpPromotions.decide('prm_1', 'decline');
   expect(fetched.mock.calls[0]?.[0]).toBe('/api/promotions/prm_1/decline');
   expect(fetched.mock.calls[0]?.[1]?.method).toBe('POST');
+  expect(fetched.mock.calls[0]?.[1]?.body).toBe('{}');
+  expect(new Headers(fetched.mock.calls[0]?.[1]?.headers).get('content-type')).toBe('application/json');
 });
 
 test('409 and 400 show the server’s own reason; other failures and an unreadable body show ours', async () => {

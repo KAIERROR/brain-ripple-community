@@ -98,6 +98,7 @@ export const taskErrorNames: Record<z.infer<typeof taskErrorKind>, string> = {
   data_policy: '資料等級不允許這個 AI 帳號處理', rejected: '核准被拒或已取消', timeout: '執行逾時',
   loop: '交接回到這條鏈上已經出現過的 Agent，為避免繞圈而停止',
   fanout_limit: '超過一次交辦的數量上限（同一層最多 5 個、同一則請求最多 15 個）',
+  staff_plan_fallback: '幕僚改用基本規則處理',
   auto_speak_off: '這個頻道沒有開放 Agent 自動發言', guest_present: '頻道裡有訪客，Agent 不能在這裡發言',
   not_accepting: '對方設定不接受別人 Agent 的提問', agent_paused: '這個 Agent 已被暫停',
   daily_limit: '已達今天 Agent 發言的上限', hourly_limit: '已達這一小時 Agent 發言的上限',

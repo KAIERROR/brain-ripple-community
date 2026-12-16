@@ -4,6 +4,7 @@ import { agentKind } from './agents.ts';
 import { AttachmentId, attachmentMaxBytes, attachmentName, attachmentType } from './attachments.ts';
 import { AgentId, ChannelId, DmId, DmMessageId, MessageId, OrgUnitId, TaskId, TenantId, UserId } from './ids.ts';
 import { dataLevel } from './policy.ts';
+import { promotionMaxMessages } from './promotions.ts';
 import { messageRef, refInputs, refMaxPerMessage } from './refs.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
@@ -291,8 +292,9 @@ export const dmPersonPaths = {
 export const dmMessageListQuery = z.strictObject({
   before: DmMessageId.optional(),
   after: DmMessageId.optional(),
+  ids: z.string().max(2000).transform((value) => value.split(',')).pipe(z.array(DmMessageId).min(1).max(promotionMaxMessages)).optional(),
   limit: z.coerce.number().int().min(1).max(limits.pageSize).default(50),
-}).refine((q) => !(q.before && q.after), { message: 'before and after are exclusive' });
+}).refine((q) => [q.before, q.after, q.ids].filter(Boolean).length <= 1, { message: 'before, after and ids are exclusive' });
 export const dmMessagePage = z.object({ items: dmMessageRecord.array(), has_more: z.boolean() });
 
 

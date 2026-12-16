@@ -7,8 +7,10 @@ import type { Agent, AgentTask } from './agents-api.ts';
 import { TaskCard } from './agents-views.tsx';
 import { Composer, composerCandidates, Conversation, DmFiles } from './conversation.tsx';
 import { deletedLabel, dmTooManyFiles, fileProblem, fileSize, httpDmChanges } from './dm-changes.ts';
+import { draftStore } from './mentions.tsx';
 import { dmGroupLeftMessage } from './dm-names.ts';
 import { createMockChat } from './mock-chat.ts';
+import { channelThreadText } from './personal-ai-notice.tsx';
 import type { ChatState } from './use-chat.ts';
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -174,6 +176,27 @@ test('(S5b1-F1) without closed the channel is as before: no 已封存, and the m
   expect(html).toContain('aria-label="發送訊息"');
   expect(html).toContain('>送出</button>');
   expect(send).not.toHaveBeenCalled();
+});
+
+test(' the channel composer passes my own 幕僚 to the notice; the same text in a DM shows none', () => {
+  const time = '2026-12-11T01:00:00.000Z';
+  const agent = (id: string, name: string, kind: Agent['kind']): Agent => ({
+    id, tenant_id: 'tnt_x', kind, name, avatar: null, owner_id: me.id, runtime: 'bridge', model: { engine: 'claude', model: '' },
+    scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: name, skills: [], examples: [] },
+    home_channel_id: null, status: 'idle', template_id: null, created_at: time, updated_at: time, my_use: 'approve',
+  });
+  const staff = agent('agt_staff_me', '我的幕僚', 'staff');
+  const composer = (kind: 'channel' | 'dm') => {
+    const draftKey = 'test:s6p-196:' + kind;
+    draftStore.set(draftKey, '@[我的幕僚](agt_staff_me) 幫我整理這串');
+    const html = renderToStaticMarkup(<Composer kind={kind} draftKey={draftKey} members={[]} defaultTopic="一般" onSend={vi.fn()}
+      agentOptions={[agent('agt_pm', '產品經理', 'team')]} ownStaff={{ agent: staff, me: me.id }} />);
+    draftStore.set(draftKey, '');
+    return html;
+  };
+  expect(composer('channel')).toContain('交給在 Brain Bridge 上執行的 Agent 時，');
+  expect(composer('channel')).toContain(channelThreadText);
+  expect(composer('dm')).not.toContain(channelThreadText);
 });
 
 function dmView(dm: Dm, here: readonly string[]) {

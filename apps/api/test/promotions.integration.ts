@@ -7,7 +7,7 @@ import { serve } from '@hono/node-server';
 import { sql } from 'kysely';
 import { WebSocket } from 'ws';
 import { audit as auditLog, verifyAudit } from '@brain-ripple/audit';
-import { channelRecord, chatApiError, dmMessageRecord, dmRecord, messageRecord } from '@brain-ripple/contracts/chat';
+import { channelRecord, chatApiError, dmMessagePage, dmMessageRecord, dmRecord, messageRecord } from '@brain-ripple/contracts/chat';
 import { workspaceApiPaths } from '@brain-ripple/contracts/members';
 import { orgUnitDetail } from '@brain-ripple/contracts/org-units';
 import type { Tier } from '@brain-ripple/contracts/members';
@@ -424,6 +424,30 @@ void test('a DM request makes nothing until the other person accepts; then only 
   const logged = JSON.stringify(await f.auditRows()) + JSON.stringify((await sql`select payload from events
     where tenant_id = ${f.tenantId}`.execute(admin)).rows);
   for (const text of [title, chosen.body, answer.body, skipped.body]) assert.ok(!logged.includes(text), 'no text in audit or events');
+});
+
+void test('the DM read route gives only the named messages of that DM, oldest first, to its two people', async () => {
+  const f = await dmFixture();
+  const first = await f.send('bob', 'FAKE first ' + randomUUID());
+  const other = await f.send('alice', 'FAKE not named ' + randomUUID());
+  const last = await f.send('alice', 'FAKE last ' + randomUUID());
+  const withCarol = dmRecord.parse((await f.call('alice', '/dms', { user_id: f.ids.carol })).json);
+  const elsewhere = dmMessageRecord.parse((await f.call('alice', '/dms/' + withCarol.id + '/messages', { body: 'FAKE elsewhere ' + randomUUID() })).json);
+  const read = async (who: string, named: string[], extra = '') =>
+    f.call(who, '/dms/' + f.dm.id + '/messages?ids=' + named.join(',') + extra);
+
+  const page = dmMessagePage.parse((await read('alice', [last.id, first.id, elsewhere.id])).json);
+  assert.deepEqual(page.items.map((item) => item.body), [first.body, last.body]);
+  assert.equal(page.has_more, false);
+  await f.expectError(read('carol', [first.id]), 404, 'NOT_FOUND');
+  assert.equal((await f.call('bob', '/dm-messages/' + first.id, undefined, 'DELETE')).status, 200);
+  const removed = dmMessagePage.parse((await read('alice', [first.id])).json).items[0];
+  assert.ok(removed.deleted_at);
+  assert.ok(!JSON.stringify(removed).includes(first.body));
+
+  await f.expectError(read('alice', [first.id], '&before=' + other.id), 400, 'BAD_REQUEST');
+  await f.expectError(read('alice', []), 400, 'BAD_REQUEST');
+  await f.expectError(read('alice', Array.from({ length: 21 }, (_, index) => 'dmm_' + String(index))), 400, 'BAD_REQUEST');
 });
 
 void test('an accepted DM copy is read by core and inner members only; outer members and guests get 404 and do not list it', async () => {
