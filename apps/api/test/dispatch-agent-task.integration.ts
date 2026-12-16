@@ -424,6 +424,42 @@ void test('cancelling a card ends its task, and the tasks of the cards sent out 
     ['stopped', 'cancelled', 'cancelled']);
 });
 
+/** The card's task runs and hands part of the work to another Agent: [the card's task, the work handed on]. */
+async function handsOn(f: Awaited<ReturnType<typeof fixture>>, id: string) {
+  const helper = await f.agent('boss');
+  const work = await f.start('boss', id);
+  const [result] = await f.send('boss', work, { type: 'handoff_request', to_agent_id: helper, title: '幫忙', instructions: '接手',
+    action_level: 'A0' });
+  assert.equal(result.outcome, 'allowed', result.error_kind);
+  assert.ok(result.task_id);
+  return [work, result.task_id];
+}
+const statusOf = async (id: string) => (await sql<{ status: string }>`select status from agent_tasks where id = ${id}`.execute(admin)).rows[0].status;
+
+void test('cancelling a card also ends the work its task handed to another Agent', async () => {
+  const f = await fixture(['boss']);
+  const id = await f.dispatch('boss', await f.task(await f.agent('boss'), 'boss'), bot(await f.agent('boss')));
+  const [work, handed] = await handsOn(f, id);
+  assert.ok(open.includes(await statusOf(handed)));
+  const answer = await f.call('boss', '/dispatch-cards/' + id + '/cancel', { expected_version: (await f.card(id)).version, reason: '不做了' });
+  assert.equal(answer.status, 200, answer.text);
+  assert.deepEqual([await statusOf(work), await statusOf(handed)], ['cancelled', 'cancelled']);
+});
+
+void test('sending a returned card to another Agent also ends the work the old task handed on', async () => {
+  const f = await fixture(['boss']);
+  const from = await f.task(await f.agent('boss'), 'boss');
+  const id = await f.dispatch('boss', from, bot(await f.agent('boss')));
+  const [work, handed] = await handsOn(f, id);
+  assert.deepEqual(await f.said('boss', work, on('dispatch_return', await f.card(id), { return_code: 'other', reason: '換人' })), ['allowed', undefined]);
+  assert.ok(open.includes(await statusOf(handed)), 'giving the card back does not end it yet');
+  const second = await f.agent('boss');
+  assert.deepEqual(await f.said('boss', from, on('dispatch_redispatch', await f.card(id), { to: bot(second) })), ['allowed', undefined]);
+  assert.deepEqual([await statusOf(work), await statusOf(handed)], ['cancelled', 'cancelled']);
+  const now = (await f.cardTasks(id)).at(-1);
+  assert.deepEqual([now?.agent_id, open.includes(now?.status ?? '')], [second, true]);
+});
+
 void test('taking a card back, cancelling the sender\'s task and the emergency stop end its task', async () => {
   const f = await fixture(['boss'], { boss: 'core' });
   const worker = await f.agent('boss');
