@@ -344,11 +344,19 @@ void test('a run that may hold web search never reads a secret table; one that c
   assert.equal(await claimedLocal(searching.id), false, 'not a local run, so it may hold web search');
   await refusedLikeAnyOther(searching.tool, 'switch on');
   assert.equal((await searching.tool('/' + open.id + '/query')).status, 200, 'the limit is on the level, not on tables');
+  const untouched = async (id: string, raises: () => Promise<unknown[]>) => {
+    assert.equal((await t.taskRow(id)).data_level, 'internal');
+    assert.deepEqual(await raises(), [], 'a refused read raises nothing');
+    await bridge.complete(id, 'FAKE 完成');
+  };
+  await untouched(searching.id, searching.raises);
+
+  // A second task, claimed with the switch still on: both rounds together are more calls than one task may make.
+  const claimedBefore = await task('A2', company);
+  assert.equal(await claimedLocal(claimedBefore.id), false, 'not a local run either');
   await setExternalService(world.admin, audit, t.tenantId, 'web_search', false);
-  await refusedLikeAnyOther(searching.tool, 'switched off after the claim');
-  assert.equal((await t.taskRow(searching.id)).data_level, 'internal');
-  assert.deepEqual(await searching.raises(), [], 'a refused read raises nothing');
-  await bridge.complete(searching.id, 'FAKE 完成');
+  await refusedLikeAnyOther(claimedBefore.tool, 'switched off after the claim');
+  await untouched(claimedBefore.id, claimedBefore.raises);
 
   // The same agent, asked the same way once the switch is off: nothing else was in the way.
   const offline = await task('A1', company);
