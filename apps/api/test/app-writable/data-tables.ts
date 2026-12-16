@@ -22,6 +22,8 @@ export default [
       br_dt_can_read: 'an archived table is unreadable (NOT t.archived), so its columns and rows hide with it; only a ' +
         'writer archives, and nobody restores (policy data_tables_update needs ' +
         'br_dt_can_write, which is false for an archived table)',
+      br_dt_limit_tables: 'counts unarchived tables of the company (NOT archived) to refuse the 201st; archiving ' +
+        'only frees room, and the app role cannot restore an archived table (br_dt_can_write needs it unarchived)',
     },
     why: tableWhy + '; trigger data_tables_authz_update marks the table for a permission sync when it changes',
   },
