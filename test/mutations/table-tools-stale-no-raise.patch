@@ -1,12 +1,12 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: an A2 task writes as its asker, never below its level, and the audit names the agent and the task
 diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
-index 74ddea0..2e9b79c 100644
+index f6e361a..a60ea87 100644
 --- a/apps/api/src/tables-agent.ts
 +++ b/apps/api/src/tables-agent.ts
-@@ -117,7 +117,7 @@ export function tableTools(options: TableRouteOptions) {
+@@ -124,7 +124,7 @@ export function tableTools(options: TableRouteOptions) {
        try {
-         return await store.updateRow(asker(task), id, rowId, input, writeFor(task));
+         return await store.updateRow(asker(task), id, rowId, input, writeFor(task, table.data_level));
        } catch (error) {
 -        if (error instanceof TableRefused && error.row) await raise(table.data_level as DataLevel);
 +        void raise;

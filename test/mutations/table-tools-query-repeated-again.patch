@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: a table whose level changes again while the query is repeated: CONFLICT without a row, and the task stays
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index f6e361a..62569f4 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -94,7 +94,7 @@ export function tableTools(options: TableRouteOptions) {
+     /** table_query: the caller raises the task to `level` before the rows leave the service. */
+     async query(task: TableTask, id: string, input: z.infer<typeof tableQaQuery>) {
+       // The audience was checked at one level. If the rows were read at another, both are done again, once.
+-      for (let attempt = 0; attempt < 2; attempt += 1) {
++      for (let attempt = 0; attempt < 3; attempt += 1) {
+         const table = await audienceTable(task, id);
+         const { page, level } = await store.queryRows(asker(task), id, input);
+         if (level === table.data_level) return { page, level: level as DataLevel };
