@@ -8,6 +8,7 @@ import { sql } from 'kysely';
 import { unsyncedAmong } from '../src/agents.ts';
 import { AttachmentRetention } from '../src/attachment-retention.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
+import { KbPersonalRetention } from '../src/kb-retention.ts';
 import { syncDatabaseUrl } from '../src/deployment-guard.ts';
 import { ScheduleService } from '../src/schedules.ts';
 
@@ -92,7 +93,8 @@ async function insertAgent(of: { tenantId: string; owner: string; channel: strin
 const closedToApp = [sql`select * from br_authz_tiers()`, sql`select br_kb_tenants()`, sql`select br_schedule_tenants()`,
   sql`select br_attachment_sweep_tenants(365::integer)`, sql`select br_dm_file_sweep_tenants()`,
   sql`select br_departed_dm_file_tenants()`, sql`select br_core_tier_change_tenants()`,
-  sql`select br_stale_core_invitation_tenants()`, sql`select br_stale_invitation_tenants()`];
+  sql`select br_stale_core_invitation_tenants()`, sql`select br_stale_invitation_tenants()`,
+  sql`select br_kb_personal_purge_tenants()`];
 
 const asApp = <T>(who: { tenantId: string; userId: string }, run: (tx: Parameters<Parameters<typeof withSession>[2]>[0]) => Promise<T>) =>
   withSession(db, who, run);
@@ -181,13 +183,14 @@ void test('the app role keeps what a request needs: tiers_for_core and unsynced_
     from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any(${[
       'br_authz_tiers', 'br_authz_tiers_for_core', 'br_authz_unsynced_agents', 'br_kb_tenants', 'br_schedule_tenants',
       'br_attachment_sweep_tenants', 'br_dm_file_sweep_tenants', 'br_departed_dm_file_tenants',
-      'br_core_tier_change_tenants', 'br_stale_core_invitation_tenants', 'br_stale_invitation_tenants']}::text[]) order by p.proname`.execute(admin);
+      'br_core_tier_change_tenants', 'br_stale_core_invitation_tenants', 'br_stale_invitation_tenants',
+      'br_kb_personal_purge_tenants']}::text[]) order by p.proname`.execute(admin);
   const by = new Map(privileges.rows.map((row) => [row.proname, row]));
-  assert.equal(by.size, 11);
+  assert.equal(by.size, 12);
   for (const name of ['br_authz_tiers_for_core', 'br_authz_unsynced_agents']) assert.equal(by.get(name)?.app, true, name);
   for (const name of ['br_authz_tiers', 'br_kb_tenants', 'br_schedule_tenants', 'br_attachment_sweep_tenants',
     'br_dm_file_sweep_tenants', 'br_departed_dm_file_tenants', 'br_core_tier_change_tenants',
-    'br_stale_core_invitation_tenants', 'br_stale_invitation_tenants']) {
+    'br_stale_core_invitation_tenants', 'br_stale_invitation_tenants', 'br_kb_personal_purge_tenants']) {
     assert.equal(by.get(name)?.app, false, name + ' is not for the app');
     assert.equal(by.get(name)?.sync, true, name + ' is for the sync role');
   }
@@ -254,4 +257,6 @@ void test('the sweeps list their workspaces through the sync pool, not the app p
   await retention.sweep();
   await retention.sweepDmFiles();
   await retention.sweepDeparted();
+  const kbRetention = new KbPersonalRetention(db, audit, () => Promise.resolve(), log, syncDb);
+  assert.equal((await kbRetention.sweep()).failed, 0);
 });

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, test } from 'vitest';
-import { findTest, kindOf, mustFail, parseHeader, plan, runPatches, split, summarize } from './mutation-check.mjs';
+import { findTest, kindOf, mustFail, parseHeader, plan, runItems, sources, split, summarize } from './mutation-check.mjs';
 
 const repository = fileURLToPath(new URL('..', import.meta.url));
 const script = path.join(repository, 'scripts/mutation-check.mjs');
@@ -79,15 +79,16 @@ const without = (lines, more = '') => (text) => lines.reduce((all, line) => {
   return all.replace(line.slice(1) + '\n', more);
 }, text);
 const header = (testFile = guardTest, ...names) => `# test: ${testFile}\n` + (names.length ? names : ['a guest is refused']).map((name) => `# expect-red: ${name}\n`).join('');
-const why = (repo) => plan(repo.root, 'main').problems.map((problem) => problem.why).join('\n');
+const why = (repo, from) => plan(repo.root, 'main', from).problems.map((problem) => problem.why).join('\n');
+const list = (repo, text) => { repo.write('test/check-list.txt', text); repo.commit(); };
 
 /** Runs the patches of a project and returns { done, log }, the log without the times. */
-async function run(repo, options = {}) {
-  const { patches, problems } = plan(repo.root, 'main');
+async function run(repo, { from, ...options } = {}) {
+  const { items, problems } = plan(repo.root, 'main', from);
   expect(problems).toEqual([]);
   const lines = [];
   const database = (root, given, use) => use();
-  const done = await runPatches(repo.root, patches, { env, database, log: (line) => lines.push(line), ...options });
+  const done = await runItems(repo.root, items, { env, database, log: (line) => lines.push(line), ...options });
   expect(repo.git('status', '--porcelain')).toBe('');
   return { done, log: lines.join('\n').replace(/ \(\d+ s\)/g, '') };
 }
@@ -123,7 +124,7 @@ describe('the test file', () => {
     fields.forEach((field, i) => { repo.write(`test/mutations/${String(i)}.patch`, header(field) + patch); });
     repo.commit();
     for (const command of [['plan'], ['run', '--group', '1']]) {
-      const result = spawnSync(process.execPath, [script, ...command, '--base', 'main'], { cwd: repo.root, encoding: 'utf8', env });
+      const result = spawnSync(process.execPath, [script, ...command, '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env });
       expect(result.status).toBe(1);
       expect(result.stdout.match(/is not a plain path from the repository root/g)).toHaveLength(fields.length);
     }
@@ -162,7 +163,7 @@ describe('what a patch may change', () => {
     ['the lock file', 'pnpm-lock.yaml', 'only change product code'],
     ['a settings file', 'packages/demo/vitest.config.ts', 'only change product code'],
     ['another patch', 'test/mutations/old.patch', 'only change product code'],
-    ['a product file this branch leaves alone', 'packages/demo/src/other.mjs', 'only change files this pull request changes'],
+    ['a product file this branch leaves alone', 'packages/demo/src/other.mjs', 'only change files this branch changes'],
   ])('refuses %s', (_, file, reason) => {
     const repo = project();
     repo.add('a.patch', header() + change(repo, file, (text) => text + '// more\n'));
@@ -381,33 +382,168 @@ describe('names', () => {
   });
 });
 
+describe('the list of a check/ branch', () => {
+  const other = 'packages/demo/src/other.test.mjs';
+  const listed = () => {
+    const repo = project({ [other]: "import { test } from 'vitest';\ntest('fine', () => {});\n" });
+    repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+    return repo;
+  };
+  test('names the patches and test files to run, and nothing else runs', { timeout: slow }, async () => {
+    const repo = listed();
+    repo.add('not-listed.patch', 'not a patch\n');
+    list(repo, `test/mutations/a.patch\n${other}\n`);
+    const { done, log } = await run(repo, { from: 'list' });
+    expect(log).toContain('ok   test/mutations/a.patch\n  red: "a guest is refused"');
+    expect(log).toContain(`${other} without a patch\nok   ${other}`);
+    expect(log).not.toContain('not-listed');
+    expect(done).toBe(2);
+  });
+  test.each([
+    ['fails', "test('broken', () => { expect(1).toBe(2); });", `${other} must pass without the patch\n    "broken"`],
+    ['skips all its tests', "test.skip('later', () => { expect(1).toBe(1); });", 'none of its tests ran'],
+  ])('does not count a listed test file that %s', { timeout: slow }, async (_, code, reason) => {
+    const repo = listed();
+    repo.write(other, "import { expect, test } from 'vitest';\n" + code + '\n');
+    list(repo, other + '\n');
+    const { done, log } = await run(repo, { from: 'list' });
+    expect(log).toContain(`FAIL ${other}: ${reason}`);
+    expect(done).toBe(0);
+  });
+  test.each([
+    ['nothing in it', '', 'not a plain path'],
+    ['an empty line', `${guardTest}\n\n${other}\n`, 'not a plain path'],
+    ['a comment', `# tests\n${guardTest}\n`, 'not a plain path'],
+    ['a command', `${guardTest}; touch pwned\n`, 'not a plain path'],
+    ['a command in place of a name', '$(touch pwned)\n', 'not a plain path'],
+    ['two names on a line', `${guardTest} ${other}\n`, 'not a plain path'],
+    ['an option', '--config=x.test.mjs\n', 'not a plain path'],
+    ['a pattern', 'packages/demo/src/*.test.mjs\n', 'not a plain path'],
+    ['a parent folder', 'packages/../packages/demo/src/guard.test.mjs\n', 'not a plain path'],
+    ['a path from the root of the disk', '/etc/passwd\n', 'not a plain path'],
+    ['a Windows line end', guardTest + '\r\n', 'not a plain path'],
+    ['a control character', guardTest + '\u001b[2K\n', 'not a plain path'],
+    ['a test file that is not there', 'packages/demo/src/none.test.mjs\n', 'there is no test file'],
+    ['a folder', 'packages/demo/src\n', 'there is no test file'],
+    ['a link', 'packages/demo/src/link.test.mjs\n', 'is not a regular file'],
+    ['a product file', guard + '\n', 'is not a kind of test this can run'],
+    ['a patch in another folder', 'packages/demo/a.patch\n', 'is not a kind of test this can run'],
+    ['a patch that is not there', 'test/mutations/none.patch\n', 'it is not a regular file'],
+    ['a patch reached through another folder', 'test/mutations/../mutations/a.patch\n', 'only lower-case *.patch files'],
+    ['a patch with an upper-case name', 'test/mutations/A.patch\n', 'only lower-case *.patch files'],
+    ['a patch and a command', 'test/mutations/a.patch; touch pwned\n', 'only lower-case *.patch files'],
+  ])('refuses a list with %s', (_, text, reason) => {
+    const repo = listed();
+    symlinkSync('guard.test.mjs', path.join(repo.root, 'packages/demo/src/link.test.mjs'));
+    repo.write('packages/demo/a.patch', 'text\n');
+    list(repo, text);
+    expect(why(repo, 'list')).toContain(reason);
+    // One bad line stops the whole list, before anything runs.
+    for (const command of [['plan'], ['run', '--group', '1']]) {
+      const result = spawnSync(process.execPath, [script, ...command, '--base', 'main', '--from', 'list'], { cwd: repo.root, encoding: 'utf8', env });
+      expect([result.status, result.stdout.split('\n').filter((line) => line && !line.startsWith('FAIL '))]).toEqual([1, []]);
+    }
+    expect(existsSync(path.join(repo.root, 'pwned'))).toBe(false);
+  });
+  test('refuses a name that is there twice', () => {
+    const repo = listed();
+    list(repo, `${guardTest}\n${other}\n${guardTest}\n`);
+    expect(() => plan(repo.root, 'main', 'list')).toThrow(`test/check-list.txt names "${guardTest}" twice`);
+  });
+  test('refuses a list that is a link, is missing, or came from the main branch', () => {
+    const linked = listed();
+    linked.write('test/names.txt', guardTest + '\n');
+    symlinkSync('names.txt', path.join(linked.root, 'test/check-list.txt'));
+    linked.commit();
+    expect(() => plan(linked.root, 'main', 'list')).toThrow('test/check-list.txt is not a regular file');
+    for (const files of [{}, { 'test/check-list.txt': guardTest + '\n' }]) {
+      expect(() => plan(project(files).root, 'main', 'list')).toThrow('this branch does not bring a test/check-list.txt');
+    }
+  });
+  test.each([
+    ['a product file this branch leaves alone', 'packages/demo/src/other.mjs', 'only change files this branch changes'],
+    ['a test file', guardTest, 'only change product code'],
+    ['a workflow', '.github/workflows/ci.yml', 'only change product code'],
+    ['a script', 'scripts/tool.mjs', 'only change product code'],
+  ])('refuses a listed patch that changes %s', (_, file, reason) => {
+    const repo = project();
+    repo.add('a.patch', header() + change(repo, file, (text) => text + '// more\n'));
+    list(repo, 'test/mutations/a.patch\n');
+    expect(why(repo, 'list')).toContain(reason);
+  });
+  test('refuses a listed patch with a command in its header', () => {
+    const repo = project();
+    repo.add('a.patch', '# prove-red: touch pwned\n' + header() + change(repo, guard, without(noGuard)));
+    list(repo, 'test/mutations/a.patch\n');
+    expect(why(repo, 'list')).toContain('the header takes only');
+  });
+  test('measures against the point where the branch left main, also when main has moved on', () => {
+    const repo = listed();
+    list(repo, 'test/mutations/a.patch\n');
+    const from = repo.git('rev-parse', 'main');
+    repo.git('checkout', '-q', 'main');
+    repo.write('packages/demo/src/other.mjs', 'export const other = 2;\n');
+    repo.commit();
+    repo.git('checkout', '-q', 'change');
+    const output = path.join(repo.root, 'node-output');
+    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'list'], { cwd: repo.root, encoding: 'utf8', env: { ...env, GITHUB_OUTPUT: output } });
+    expect([result.status, readFileSync(output, 'utf8')]).toEqual([0, 'count=1\ngroups=[{"group":1,"env":"unit"}]\nbase=' + from]);
+  });
+  test('has to be asked for by name', () => {
+    const repo = listed();
+    for (const from of [[], ['--from'], ['--from', 'all'], ['--from', 'toString']]) {
+      const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', ...from], { cwd: repo.root, encoding: 'utf8', env });
+      expect([result.status, result.stdout]).toEqual([1, expect.stringContaining('FAIL usage:')]);
+    }
+  });
+});
+
 describe('groups and the one result', () => {
+  const workflow = (file) => readFileSync(path.join(repository, '.github/workflows', file), 'utf8').replace(/^\s*#.*$/gm, '');
   const many = (count, kind, seconds, testFile = kind) => Array.from({ length: count }, (_, i) => ({ name: `${testFile}-${String(i)}`, test: testFile, env: kind, seconds }));
   const names = (patches) => patches.map(({ name }) => name).sort();
   test('at most four groups, one environment each, and no patch left out', () => {
     const patches = [...many(9, 'unit', 5), ...many(5, 'integration', 20, 'a'), ...many(2, 'integration', 30, 'b'), ...many(1, 'integration', 10, 'c'), ...many(1, 'e2e', 60)];
     const groups = split(patches);
     expect(groups.map(({ group }) => group)).toEqual([1, 2, 3, 4]);
-    for (const { env: kind, patches: list } of groups) expect(new Set(list.map((patch) => patch.env))).toEqual(new Set([kind]));
-    expect(names(groups.flatMap((group) => group.patches))).toEqual(names(patches));
+    for (const { env: kind, items } of groups) expect(new Set(items.map((item) => item.env))).toEqual(new Set([kind]));
+    expect(names(groups.flatMap((group) => group.items))).toEqual(names(patches));
     expect(split([])).toEqual([]);
   });
   test('the patches of one test file stay together, and the groups get about the same work', () => {
-    const groups = split([...many(5, 'integration', 20, 'a'), ...many(2, 'integration', 30, 'b'), ...many(1, 'integration', 10, 'c')], 2);
-    expect(groups.map(({ seconds, patches }) => [seconds, [...new Set(patches.map((patch) => patch.test))]])).toEqual([[120, ['a']], [110, ['b', 'c']]]);
+    const groups = split([...many(5, 'integration', 20, 'a'), ...many(2, 'integration', 30, 'b'), ...many(1, 'integration', 10, 'c')], { ...sources.changes, groups: 2 });
+    expect(groups.map(({ seconds, items }) => [seconds, [...new Set(items.map((item) => item.test))]])).toEqual([[120, ['a']], [110, ['b', 'c']]]);
     expect(split(many(9, 'integration', 20))).toHaveLength(1);
   });
   test('only a file with too much work for one group is split', () => {
     const patches = many(40, 'integration', 100);
     const groups = split(patches);
-    expect(groups.map((group) => group.patches.length)).toEqual([17, 17, 6]);
-    expect(names(groups.flatMap((group) => group.patches))).toEqual(names(patches));
+    expect(groups.map((group) => group.items.length)).toEqual([17, 17, 6]);
+    expect(names(groups.flatMap((group) => group.items))).toEqual(names(patches));
+  });
+  test('a list gets at most eight groups, and only as many as its work needs', () => {
+    expect(split(many(3, 'integration', 100, 'a').concat(many(1, 'integration', 30, 'b')), sources.list)).toHaveLength(1);
+    const tests = Array.from({ length: 24 }, (_, i) => many(1, 'integration', 100, 'file-' + String(i))).flat();
+    const groups = split(tests, sources.list);
+    expect(groups.map(({ group }) => group)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(names(groups.flatMap((group) => group.items))).toEqual(names(tests));
+    expect(split(many(9, 'integration', 100), sources.list).map((group) => group.items.length)).toEqual([3, 3, 3]);
+  });
+  test('a list with more work than eight groups may take is refused', () => {
+    const tests = Array.from({ length: 60 }, (_, i) => many(1, 'integration', 100, 'file-' + String(i))).flat();
+    expect(() => split(tests, sources.list)).toThrow('a group would take about 27 min, and the limit is 12');
+  });
+  test('a listed test file adds no run to those of its patches', () => {
+    const patches = many(2, 'unit', 10, 'a');
+    const file = { name: 'a', test: 'a', env: 'unit', seconds: 10 };
+    expect([[file], patches, [file, ...patches]].map((items) => split(items, sources.list)[0].seconds)).toEqual([10, 30, 30]);
   });
   test.each([
-    ['every patch red', { plan: 'success', run: 'success', count: '3', done: '2,1,,' }, true],
+    ['every patch red', { plan: 'success', run: 'success', count: '3', done: '2,1,,,,,,' }, true],
     ['no patches', { plan: 'success', run: 'skipped', count: '0', done: ',,,' }, true],
     ['one patch missing', { plan: 'success', run: 'success', count: '3', done: '2,,,' }, false],
     ['one patch too many', { plan: 'success', run: 'success', count: '3', done: '2,2,,' }, false],
+    ['eight groups', { plan: 'success', run: 'success', count: '8', done: '1, 1, 1, 1, 1, 1, 1, 1' }, true],
     ['a failed run', { plan: 'success', run: 'failure', count: '3', done: '2,1,,' }, false],
     ['a cancelled run', { plan: 'success', run: 'cancelled', count: '3', done: '2,1,,' }, false],
     ['a skipped run', { plan: 'success', run: 'skipped', count: '3', done: ',,,' }, false],
@@ -422,18 +558,32 @@ describe('groups and the one result', () => {
   test('a branch without patches has an empty plan', () => {
     const repo = project();
     const output = path.join(repo.root, 'node-output');
-    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main'], { cwd: repo.root, encoding: 'utf8', env: { ...env, GITHUB_OUTPUT: output } });
-    expect([result.status, result.stdout, readFileSync(output, 'utf8')]).toEqual([0, 'no patches\n', 'count=0\ngroups=[]\n']);
+    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env: { ...env, GITHUB_OUTPUT: output } });
+    expect([result.status, result.stdout, readFileSync(output, 'utf8')]).toEqual([0, 'no patches\n', `count=0\ngroups=[]\nbase=${repo.git('rev-parse', 'main')}`]);
   });
-  test('the workflow asks for nothing it does not need', () => {
-    const workflow = readFileSync(path.join(repository, '.github/workflows/mutations.yml'), 'utf8');
-    const used = workflow.replace(/^\s*#.*$/gm, '');
-    expect(used).not.toMatch(/secrets\.|actions\/cache|upload-artifact|pull_request_target|github\.(?:event|head_ref|actor)|self-hosted/);
+  test.each(['mutations.yml', 'listed-checks.yml'])('%s asks for nothing it does not need', (file) => {
+    const used = workflow(file);
+    expect(used).not.toMatch(/secrets[.:]|actions\/cache|upload-artifact|pull_request_target|github\.(?:event|head_ref|actor)|self-hosted/);
     expect(used.match(/^permissions:\n(?: .*\n)+/m)?.[0]).toBe('permissions:\n  contents: read\n');
     expect(used.match(/permissions:/g)).toHaveLength(1);
-    const uses = [...used.matchAll(/uses: (\S+)/g)].map((match) => match[1]);
+    const uses = [...used.matchAll(/uses: (\S+)/g)].map((match) => match[1]).filter((action) => action !== './.github/workflows/mutations.yml');
     expect(uses.filter((action) => !/@[0-9a-f]{40}$/.test(action))).toEqual([]);
-    expect(used.match(/persist-credentials: false/g)).toHaveLength(uses.filter((action) => action.startsWith('actions/checkout@')).length);
-    expect(used.match(/package-manager-cache: false/g)).toHaveLength(uses.filter((action) => action.startsWith('actions/setup-node@')).length);
+    expect(used.match(/persist-credentials: false/g) ?? []).toHaveLength(uses.filter((action) => action.startsWith('actions/checkout@')).length);
+    expect(used.match(/package-manager-cache: false/g) ?? []).toHaveLength(uses.filter((action) => action.startsWith('actions/setup-node@')).length);
+    // Values reach a command through the environment only.
+    expect(used.match(/^ *(?:- )?run: .*\$\{\{/gm)).toBeNull();
+  });
+  test('a check/ branch starts a workflow of another name, whose one result has another name too', () => {
+    const [own, listed] = ['mutations.yml', 'listed-checks.yml'].map(workflow);
+    expect([own, listed].map((text) => /^name: (.*)$/m.exec(text)?.[1])).toEqual(['Mutations', 'Listed checks']);
+    expect(listed).toContain("on:\n  push:\n    branches: ['check/**']\n\n");
+    expect(own).not.toMatch(/^ {2}push:/m);
+    expect(own).toContain("name: ${{ inputs.listed && 'result' || 'mutations' }}");
+  });
+  test('the workflow passes on the result of as many groups as there can be', () => {
+    const used = workflow('mutations.yml');
+    const all = Array.from({ length: Math.max(sources.changes.groups, sources.list.groups) }, (_, i) => 'done_' + String(i + 1));
+    expect([...used.matchAll(/steps\.run\.outputs\.(done_\d+)/g)].map((match) => match[1])).toEqual(all);
+    expect([...used.matchAll(/needs\.run\.outputs\.(done_\d+)/g)].map((match) => match[1])).toEqual(all);
   });
 });

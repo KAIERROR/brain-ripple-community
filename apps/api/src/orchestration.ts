@@ -43,7 +43,7 @@ import { sweepStaffPlans } from './staff-plan.ts';
 import type { StaffPlanProposalHandler } from './staff-plan.ts';
 import { contextNoteText, initialLevels, summaryLevel } from './task-levels.ts';
 import type { ContextNote } from './task-levels.ts';
-import { takeoverWaiting } from './takeover-waiting.ts';
+import { takeoverWaiting, voidedByTakeover } from './takeover-waiting.ts';
 
 type Db = ReturnType<typeof openDb>;
 type Log = (message: string) => void;
@@ -1472,6 +1472,7 @@ export class Orchestrator {
   async actionRequest(tx: DbTransaction, session: DbSession, task: TaskRow,
     request: { level: ActionLevel; action: string; detail: string; approval_id?: string; match: string;
       computer_use?: ComputerUseRequest; allowed_by?: 'app_setting'; bundle_id?: string;
+      mcp?: boolean;
       /** a payment card: always a new card (no approval is reused), and the Agent's note shown apart. */
       fresh?: { note: string } }, checks: ActionChecks) {
     const { found } = checks;
@@ -1481,6 +1482,9 @@ export class Orchestrator {
       return { outcome: 'denied' as const, reason: 'cap_exceeded' as const };
     }
     if (!dmCard && actionAbove(request.level, ceilingOf(task))) return { outcome: 'denied' as const };
+    if (request.mcp && await takeoverWaiting(tx, session, task.id)) {
+      return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
+    }
     if (request.level !== 'A3') return { outcome: 'allowed' as const };
     if (!checks.highRisk) return { outcome: 'denied' as const };
     const action = cutText(request.action, 200);
@@ -1504,11 +1508,11 @@ export class Orchestrator {
         return { outcome: 'allowed' as const };
       }
     } else {
-      const kept = task.claimed_by_bridge === null ? [] : (await sql<{ id: string }>`update approvals
+      const kept = task.claimed_by_bridge === null ? [] : (await sql<{ id: string }>`update approvals a
         set consumed_at = now(), delivered_at = coalesce(delivered_at, now())
         where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'approved' and consumed_at is null
           and action = ${action} and match_hmac = ${request.match} and resubmitted_from is null
-          and requested_by_bridge is distinct from ${task.claimed_by_bridge}
+          and requested_by_bridge is distinct from ${task.claimed_by_bridge} and not ${voidedByTakeover}
         returning id`.execute(tx)).rows;
       if (kept.length > 0) return { outcome: 'allowed' as const };
     }
@@ -1534,9 +1538,10 @@ export class Orchestrator {
 
   private async useApproval(tx: DbTransaction, session: DbSession, task: TaskRow, approvalId: string, action: string, match: string,
     approver: ActionChecks['approver']) {
-    const card = (await sql<{ id: string; decided_by: string | null }>`select id, decided_by from approvals
+    const card = (await sql<{ id: string; decided_by: string | null }>`select id, decided_by from approvals a
       where tenant_id = ${session.tenantId} and id = ${approvalId} and task_id = ${task.id} and status = 'approved'
         and consumed_at is null and expires_at > clock_timestamp() and action = ${action} and match_hmac = ${match}
+        and not ${voidedByTakeover}
       for update`.execute(tx)).rows.at(0);
     if (!card?.decided_by || approver?.approvalId !== card.id || approver.decidedBy !== card.decided_by) return false;
     if (!approver.still) return false;
