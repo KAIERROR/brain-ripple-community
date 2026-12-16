@@ -562,6 +562,31 @@ void test('attachments: whitelist and size limit; text inline, PDF by id for the
   await bridge.retire();
 });
 
+void test('the Bridge that holds a task gets its attachment until the task is a 幕僚 plan: then 404, nothing recorded as read', async () => {
+  const agentId = fixtures.carolsOwn.id;
+  const bytes = new TextEncoder().encode('%PDF-1.4\n%plan-' + run + '\n');
+  const pdf = attachmentRecord.parse((await upload('carol', agentId, '攤位.pdf', 'application/pdf', bytes)).json);
+  const bridge = await rawBridge('carol');
+  const sent = await send('carol', agentId, '看一下附檔', { attachment_ids: [pdf.id] });
+  await claim(bridge.token, sent.task.id);
+  const download = async () => {
+    const response = await fetch('http://' + base + '/api/bridge/tasks/' + sent.task.id + '/attachments/' + pdf.id,
+      { headers: { authorization: 'Bearer ' + bridge.token } });
+    return { status: response.status, bytes: new Uint8Array(await response.arrayBuffer()) };
+  };
+  const reads = () => audited.filter((entry) => entry.objectId === pdf.id && entry.action === 'attachment.downloaded').length;
+  assert.deepEqual(await download(), { status: 200, bytes });
+  const before = reads();
+  await sql`update agent_tasks set origin = 'staff_plan' where tenant_id = ${tenantId} and id = ${sent.task.id}`.execute(admin);
+  const refused = await download();
+  assert.equal(refused.status, 404);
+  assert.ok(!new TextDecoder().decode(refused.bytes).includes('%PDF'));
+  assert.equal(reads(), before, 'a refused call is not a read');
+  await sql`update agent_tasks set origin = 'person' where tenant_id = ${tenantId} and id = ${sent.task.id}`.execute(admin);
+  await complete(bridge.token, sent.task.id, '看完了');
+  await bridge.retire();
+});
+
 void test('an attachment whose download cannot be recorded is not given: 500 and no bytes, web and Bridge', async () => {
   const agentId = fixtures.carolsOwn.id;
   const secret = '%PDF-1.4\n%unrecorded-' + run + '\n';
