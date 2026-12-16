@@ -95,11 +95,11 @@ test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只�
   expect(await page.evaluate(() => localStorage.getItem('br-nav-clicks'))).toBeNull();
 });
 
-test('窄螢幕：底部列只放首頁、Agent、訊息和「更多」，緊急停止常駐在頁首', async ({ browser }) => {
+test('窄螢幕：底部列只放首頁、Agent、訊息和「更多」，「停止」常駐在頁首', async ({ browser }) => {
   const page = await signIn(browser, 'alice', { width: 390, height: 844 });
   const visible = rail(page).locator('.rail-pins > button:visible .rail-label');
   await expect(visible).toHaveText(['首頁', 'Agent', '訊息', '更多']);
-  await expect(page.getByRole('button', { name: '緊急停止' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '停止 Agent 工作' })).toBeVisible();
   await category(page, '訊息');
   await expect(sidebar(page).getByRole('button', { name: '＋新私訊' })).toBeVisible();
   await sidebar(page).getByRole('button', { name: '＋新私訊' }).click();
@@ -107,18 +107,23 @@ test('窄螢幕：底部列只放首頁、Agent、訊息和「更多」，緊急
   await expect(sidebar(page).getByRole('button', { name: '＋新私訊' })).toBeHidden();
 });
 
-test('窄螢幕：緊急停止的確認框不被蓋住，取消和確定停止都按得到', async ({ browser }) => {
+test('窄螢幕：停止的選單和確認框不被蓋住，取消和停我的都按得到', async ({ browser }) => {
   for (const width of [740, 390, 320]) {
     const page = await signIn(browser, 'alice', { width, height: 800 });
-    await page.getByRole('button', { name: '緊急停止' }).click();
-    const confirm = page.getByRole('alertdialog', { name: '確認緊急停止' });
-    await expect(confirm).toContainText('確定停止你所有執行中的 Agent 工作？');
-    // A plain click, so Playwright fails if anything covers the button.
+    const stop = page.getByRole('button', { name: '停止 Agent 工作' });
+    await stop.click();
+    const menu = page.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
+    await expect(menu.getByRole('button', { name: /^停我的/ })).toBeFocused();
+    // Plain clicks, so Playwright fails if anything covers the button.
+    await menu.getByRole('button', { name: /^停全公司/ }).click();
+    const confirm = page.getByRole('alertdialog', { name: /^確定停止全公司/ });
+    await expect(confirm.getByRole('button', { name: '確定停全公司' })).toBeInViewport({ ratio: 1 });
+    await expect(confirm.getByRole('button', { name: '取消' })).toBeFocused();
     await confirm.getByRole('button', { name: '取消' }).click();
     await expect(confirm).toHaveCount(0);
-    await page.getByRole('button', { name: '緊急停止' }).click();
-    await confirm.getByRole('button', { name: '確定停止' }).click();
-    await expect(page.getByRole('status').filter({ hasText: /已停止 \d+ 個工作/ })).toBeVisible();
+    await stop.click();
+    await menu.getByRole('button', { name: /^停我的/ }).click();
+    await expect(page.getByRole('status').filter({ hasText: /^已停止 \d+ 件$/ })).toBeVisible();
     await page.context().close();
   }
 });

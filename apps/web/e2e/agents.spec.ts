@@ -208,7 +208,7 @@ test('A3 核准後完成，拒絕後取消', async ({ browser }) => {
   }
 });
 
-test('取消或緊急停止後，另一個分頁的核准卡即時消失', async ({ browser }) => {
+test('取消或停止後，另一個分頁的核准卡即時消失', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
   await online(alice);
   const agent = await createAgent(alice, '核准卡-' + crypto.randomUUID().slice(0, 8));
@@ -226,13 +226,13 @@ test('取消或緊急停止後，另一個分頁的核准卡即時消失', async
 
   await ask(alice, agent, '[A3] 停止後收卡', undefined, true);
   await expect(cards(other)).toHaveCount(1, live);
-  await alice.getByRole('button', { name: '緊急停止', exact: true }).click();
-  await alice.getByRole('button', { name: '確定停止', exact: true }).click();
+  await alice.getByRole('button', { name: '停止 Agent 工作' }).click();
+  await alice.getByRole('button', { name: /^停我的/ }).click();
   await expect(cards(other)).toHaveCount(0, live);
   await expect(cards(alice)).toHaveCount(0, live);
 });
 
-test('緊急停止：三個執行中的工作在十秒內停止', async ({ browser }) => {
+test('停止：三個執行中的工作在十秒內停止', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
   await online(alice);
   const agent = await createAgent(alice, '停止-' + crypto.randomUUID().slice(0, 8));
@@ -240,12 +240,55 @@ test('緊急停止：三個執行中的工作在十秒內停止', async ({ brows
   const tasks = [];
   for (const number of [1, 2, 3]) tasks.push(await ask(alice, agent, '[慢] 工作 ' + String(number)));
   await Promise.all(tasks.map(task => expect(taskCard(alice, task.id).first()).toHaveClass(/status-running/, live)));
-  await alice.getByRole('button', { name: '緊急停止', exact: true }).click();
+  await alice.getByRole('button', { name: '停止 Agent 工作' }).click();
   const started = Date.now();
-  await alice.getByRole('button', { name: '確定停止', exact: true }).click();
-  await expect(alice.getByText('已停止 3 個工作', { exact: true })).toBeVisible(live);
+  await alice.getByRole('button', { name: /^停我的/ }).click();
+  await expect(alice.getByText('已停止 3 件', { exact: true })).toBeVisible(live);
   await Promise.all(tasks.map(task => expect(taskCard(alice, task.id).first()).toHaveClass(/status-stopped/, live)));
   expect(Date.now() - started).toBeLessThan(10_000);
+});
+
+test('停全公司要三次點擊：選單不預選它，問句帶件數，取消、Esc、點外面都不會停', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  await online(alice);
+  const agent = await createAgent(alice, '全停-' + crypto.randomUUID().slice(0, 8));
+  await alice.reload();
+  const task = await ask(alice, agent, '[慢] 等著被停');
+  await expect(taskCard(alice, task.id).first()).toHaveClass(/status-running/, live);
+  let sent = 0;
+  alice.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/stop') sent += 1; });
+  const stop = alice.getByRole('button', { name: '停止 Agent 工作' });
+  const menu = alice.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
+  const question = alice.getByRole('alertdialog', { name: /^確定停止全公司 \d+ 件執行中的工作？$/ });
+
+  await stop.click();
+  await expect(menu.getByRole('button', { name: /^停我的/ })).toBeFocused();
+  await alice.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(stop).toBeFocused();
+  for (const leave of [
+    () => alice.keyboard.press('Escape'),
+    () => question.getByRole('button', { name: '取消' }).click(),
+    () => alice.getByRole('main').first().click({ position: { x: 5, y: 5 } }),
+    // 「取消」 has the keyboard, so an Enter pressed without reading cancels.
+    () => alice.keyboard.press('Enter'),
+  ]) {
+    await stop.click();
+    await menu.getByRole('button', { name: /^停全公司/ }).click();
+    await expect(question).toBeVisible();
+    await expect(question.getByRole('button', { name: '取消' })).toBeFocused();
+    await leave();
+    await expect(question).toHaveCount(0);
+  }
+  expect(sent).toBe(0);
+  await expect(taskCard(alice, task.id).first()).toHaveClass(/status-running/);
+
+  await stop.click();
+  await menu.getByRole('button', { name: /^停全公司/ }).click();
+  await question.getByRole('button', { name: '確定停全公司' }).click();
+  await expect(alice.getByRole('status').filter({ hasText: /^已停止 [1-9]\d* 件$/ })).toBeVisible(live);
+  await expect(taskCard(alice, task.id).first()).toHaveClass(/status-stopped/, live);
+  expect(sent).toBe(1);
 });
 
 test('Carol 自己的 Bridge 離線時，首頁顯示等待中', async ({ browser }) => {

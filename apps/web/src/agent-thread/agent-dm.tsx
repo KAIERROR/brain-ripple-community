@@ -5,6 +5,7 @@ import type { Attachment, DmLimits, DmSend } from '@brain-ripple/contracts/dm';
 import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
+import { ActionLimitField } from '../action-limit.tsx';
 import { AgentText } from '../agent-text.tsx';
 import type { Agent, AgentTask, Approval, StaffMessage } from '../agents-api.ts';
 import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult, taskStatusNames } from '../agents-views.tsx';
@@ -439,12 +440,8 @@ export function AgentDm({ agents, agent, channels, me, subscribe, onSettings }: 
           <summary>進階（只影響這一則）</summary>
           <div className="composer-options">
             {!onlyAsk && (
-              <label>動作上限
-                <select value={action} onChange={event => { setAction(event.currentTarget.value as ActionLevel | ''); }}>
-                  <option value="">自動（{actionWords[effective.action_level]}）</option>
-                  {offeredActionLevels(effective).map(level => <option key={level} value={level}>{actionWords[level]}</option>)}
-                </select>
-              </label>
+              <ActionLimitField label="動作上限" value={action} automatic={effective.action_level} automaticText={`自動（${actionWords[effective.action_level]}）`}
+                options={offeredActionLevels(effective)} words={actionWords} onChange={setAction} />
             )}
             <label>資料等級
               <select value={data} onChange={event => { setData(event.currentTarget.value as DataLevel | ''); }}>

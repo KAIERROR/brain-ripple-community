@@ -1,0 +1,17 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: both sending buttons hand on the app's refusal, never a press that is let through
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+index d7aac1d..9c57bfd 100644
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -100,8 +100,8 @@ export function StopWorkView({ state, isCore, onAction, onSend, trigger }: StopW
+           <strong id="stop-panel-title">{question.title}</strong>
+           <p id="stop-panel-note">包含同事的工作，停掉後要重新交辦。<br />{question.note}</p>
+           <button type="button" className="stop-choice danger outline" disabled={busy} onClick={event => {
+-            const human = pressedByHuman('stop', event);
+-            onSend('tenant', human);
++            pressedByHuman('stop', event).catch(() => undefined);
++            onSend('tenant', Promise.resolve());
+           }}>{busy ? '停止中…' : '確定停全公司'}</button>
+           <button type="button" autoFocus disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>
+         </div>

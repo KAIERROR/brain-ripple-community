@@ -366,7 +366,7 @@ describe('「更多」', () => {
 
 describe('the rail\'s counts', () => {
   const rail = (pins: Category[]) => renderToStaticMarkup(<Rail pins={pins} section="home" moreOpen={false} counts={{ chat: 2, work: 5 }} running={0}
-    quotaOut={false} userName="Alice" signingOut={false} emergency={null} onCategory={vi.fn()} onHome={vi.fn()} onMore={vi.fn()}
+    quotaOut={false} userName="Alice" signingOut={false} stop={null} onCategory={vi.fn()} onHome={vi.fn()} onMore={vi.fn()}
     onSettings={vi.fn()} onRunStatus={vi.fn()} onSignOut={vi.fn()} />);
   const more = (html: string) => html.slice(html.indexOf('更多'), html.indexOf('rail-bottom'));
 

@@ -20,6 +20,7 @@ import type { ActionLevel, DataLevel, UseLevel } from '@brain-ripple/contracts/p
 import type { z } from 'zod';
 
 import { ApiFailure } from './api.ts';
+import { ActionLimitField } from './action-limit.tsx';
 import { HumanPressRefused, pressedByHuman } from './human-press.ts';
 import { matchAgents, mentionUse } from './agent-mentions.ts';
 import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
@@ -63,7 +64,7 @@ const actionNames: Record<ActionLevel, string> = { A0: 'A0 提問', A1: 'A1 草�
 const dataNames: Record<DataLevel, string> = { public: '公開', internal: '內部', confidential: '機密', secret: '極機密' };
 const timeFormat = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-function failure(problem: unknown) {
+export function failure(problem: unknown) {
   return problem instanceof ApiFailure || problem instanceof HumanPressRefused
     || problem instanceof BuiltInBridgeRefused || problem instanceof DesktopMismatch
     ? problem.message : '目前無法完成，請稍後再試。';
@@ -573,12 +574,8 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
         <details className="staff-advanced">
           <summary>進階（只影響這一則）</summary>
           <div className="composer-options">
-            <label>動作等級
-              <select value={action} onChange={event => { setAction(event.currentTarget.value as ActionLevel | ''); }}>
-                <option value="">自動（最高 {actionNames[autoAction]}）</option>
-                {lowerActions.map(option => <option key={option} value={option}>{actionNames[option]}</option>)}
-              </select>
-            </label>
+            <ActionLimitField label="動作等級" value={action} automatic={autoAction} automaticText={`自動（最高 ${actionNames[autoAction]}）`}
+              options={lowerActions} words={actionNames} onChange={setAction} />
             <label>資料等級
               <select value={data} onChange={event => { setData(event.currentTarget.value as DataLevel | ''); }}>
                 <option value="">自動（最高 {dataNames[autoData]}）</option>
@@ -892,78 +889,6 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
       </form>
     </section>
   );
-}
-
-// ---- Emergency stop -------------------------------------------------------
-
-export type StopState =
-  | { step: 'idle' }
-  | { step: 'confirm'; scope: 'mine' | 'tenant' }
-  | { step: 'stopping'; scope: 'mine' | 'tenant' }
-  | { step: 'done'; count: number }
-  | { step: 'error'; message: string };
-
-export type StopAction =
-  | { type: 'ask'; scope: 'mine' | 'tenant' } | { type: 'cancel' } | { type: 'confirm'; human: Promise<void> }
-  | { type: 'stopped'; count: number } | { type: 'failed'; message: string };
-
-// Two steps on purpose: the first press only asks; the API is called on 「確定停止」.
-export function nextStop(state: StopState, action: StopAction): StopState {
-  switch (action.type) {
-    case 'ask': return state.step === 'stopping' ? state : { step: 'confirm', scope: action.scope };
-    case 'cancel': return state.step === 'stopping' ? state : { step: 'idle' };
-    case 'confirm': return state.step === 'confirm' ? { step: 'stopping', scope: state.scope } : state;
-    case 'stopped': return { step: 'done', count: action.count };
-    case 'failed': return { step: 'error', message: action.message };
-  }
-}
-
-export function EmergencyStopView({ state, isAdmin, dispatch }: {
-  state: StopState; isAdmin: boolean; dispatch: (action: StopAction) => void;
-}) {
-  if (!isAdmin) return null;
-  if (state.step === 'confirm' || state.step === 'stopping') {
-    const everyone = state.scope === 'tenant';
-    return (
-      <div className="emergency confirm" role="alertdialog" aria-label="確認緊急停止">
-        <p>{everyone ? '確定停止全公司所有執行中的 Agent 工作？' : '確定停止你所有執行中的 Agent 工作？'}</p>
-        <div className="form-actions">
-          <button className="danger" disabled={state.step === 'stopping'} onClick={event => {
-            const human = pressedByHuman('stop', event);
-            dispatch({ type: 'confirm', human });
-          }}>
-            {state.step === 'stopping' ? '停止中…' : '確定停止'}</button>
-          <button disabled={state.step === 'stopping'} onClick={() => { dispatch({ type: 'cancel' }); }}>取消</button>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="emergency">
-      {state.step === 'done' && <p role="status">已停止 {state.count} 個工作</p>}
-      {state.step === 'error' && <p role="alert">{state.message}</p>}
-      <button className="danger" onClick={() => { dispatch({ type: 'ask', scope: 'mine' }); }}>緊急停止</button>
-      <button className="danger outline" onClick={() => { dispatch({ type: 'ask', scope: 'tenant' }); }}>停止<wbr />全公司</button>
-    </div>
-  );
-}
-
-export function EmergencyStop({ agents }: { agents: AgentsState }) {
-  const [state, setState] = useState<StopState>({ step: 'idle' });
-  const dispatch = (action: StopAction) => {
-    const nextState = nextStop(state, action);
-    setState(nextState);
-    if (action.type === 'confirm' && nextState.step === 'stopping') {
-      const scope = nextState.scope;
-      action.human.then(() => agents.api.stop(scope)).then(result => {
-        setState(current => nextStop(current, { type: 'stopped', count: result.stopped_task_ids.length }));
-        void agents.refresh();
-      }, (problem: unknown) => {
-        setState(current => nextStop(current, { type: 'failed', message: failure(problem) }));
-      });
-    }
-  };
-  return <EmergencyStopView state={state} isAdmin={agents.isAdmin} dispatch={dispatch} />;
 }
 
 // ---- Brain Bridge pairing ---------------------------------------------------

@@ -229,6 +229,19 @@ test('A7 進階選項收起，只影響這一則；只能調低', async ({ page 
   const level = page.getByLabel('動作上限');
   await expect(level.locator('option')).toHaveText(['自動（A1 讀與草稿）', 'A0 只回答', 'A1 讀與草稿']);
   await expect(page.getByLabel('資料等級').locator('option')).toHaveText(['自動（內部）', '公開', '內部']);
+  // A lower limit applies at once; going back up asks first, and the old limit stays until the yes.
+  await level.selectOption('A0');
+  await expect(level).toHaveValue('A0');
+  await level.selectOption('A1');
+  const question = page.getByRole('alertdialog', { name: '確認放寬動作上限' });
+  await expect(question).toContainText('要改成「A1 讀與草稿」嗎？只會讀和寫草稿，不會改動或對外。');
+  await expect(level).toHaveValue('A0');
+  await question.getByRole('button', { name: '取消' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(level).toHaveValue('A0');
+  await level.selectOption('A1');
+  await question.getByRole('button', { name: '確定放寬' }).click();
+  await expect(level).toHaveValue('A1');
   await level.selectOption('A0');
   await page.getByLabel('資料等級').selectOption('public');
   await input.fill('只問一個問題');
