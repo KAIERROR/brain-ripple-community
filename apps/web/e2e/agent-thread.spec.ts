@@ -132,8 +132,9 @@ test('填登入資料的核准卡：項目名稱、填入什麼、網站各自�
     expect(await detail.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     // One row under the other, so the site is never on the line of the name.
     const tops = await detail.locator('bdi').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
-    expect(tops[0]).toBeLessThan(tops[1] ?? 0);
-    expect(tops[1]).toBeLessThan(tops[2] ?? 0);
+    // More than a few pixels: a name in another script can sit a little higher on the same line.
+    expect((tops[1] ?? 0) - (tops[0] ?? 0)).toBeGreaterThan(10);
+    expect((tops[2] ?? 0) - (tops[1] ?? 0)).toBeGreaterThan(10);
     await page.screenshot({ path: info.outputPath(`login-fill-card-${name}.png`) });
   }
   await card.getByRole('button', { name: '核准這一次' }).click();
