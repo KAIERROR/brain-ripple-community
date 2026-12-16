@@ -37,7 +37,7 @@ test('成員名單讀取遇到 503：其他清單照常顯示，私訊一連串�
   await expect(banner).toHaveText('服務暫時忙碌，請稍後再試。');
   await expect.poll(() => reads).toBe(2);
   await channels;
-  await category(page, '對話');
+  await category(page, '訊息');
   await expect(sidebar(page).getByRole('button', { name: new RegExp('# ' + room) })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('503-sidebar-channels.png') });
 
@@ -112,7 +112,7 @@ test('開新私訊時，晚到的舊清單不會把剛開的私訊蓋掉', async
   // Bob is a member (listed under 新私訊) once he has signed in.
   await (await signIn('bob')).context.close();
   const { context, page } = await signIn('gina');
-  await category(page, '對話');
+  await category(page, '訊息');
   const start = sidebar(page).getByRole('button', { name: '＋新私訊' });
   await expect(start).toBeVisible();
   // Bob is in the list before any read is held: Gina's first member list can lack him (fresh database, parallel

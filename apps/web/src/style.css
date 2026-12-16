@@ -553,6 +553,7 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 .rail-item:hover:not(:disabled) { background: var(--c-hover); color: var(--c-text); }
 .rail-item[aria-current] { background: var(--c-selected); color: var(--c-accent); font-weight: 650; }
 .rail-item.lit { color: var(--c-accent); }
+.rail-item .only-phone { display: none; }
 .rail-icon { width: 22px; height: 22px; }
 .rail-item .badge { position: absolute; top: 1px; right: 4px; padding: 0 5px; font-size: .66rem; line-height: 1.45; }
 .run-ring { padding: 0; background: transparent; color: var(--c-text); font-size: .8rem; font-weight: 650; }
@@ -586,13 +587,15 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
   .nav-shell.column-open .second-column { display: flex; }
   .column-close { display: inline-block; }
 }
-/* 740 and below: a bottom bar with the first four pins and 「更多」; stop, settings and the account sit in the top bar. */
+/* 740 and below: a bottom bar with the fixed three and 「更多」, which lists the pinned ones first; stop, settings and the account sit in the top bar. */
 @media (max-width: 740px) {
   .nav-shell { display: contents; }
   .rail { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; flex-direction: row; height: 60px; padding: 4px 6px; overflow: visible; }
   .rail-mark { display: none; }
   .rail-pins { flex-direction: row; justify-content: space-around; }
-  .rail-item.beyond-4 { display: none; }
+  .rail-item.pinned-extra, .rail-item .only-wide { display: none; }
+  .rail-item .only-phone { display: inline; }
+  .rail-item.lit-phone { color: var(--c-accent); }
   .rail-item { min-height: 44px; }
   .rail-bottom { position: fixed; top: 0; left: 0; right: 0; flex-direction: row; justify-content: flex-end; height: 52px; margin: 0; padding: 6px 10px; background: var(--c-rail); }
   .rail-bottom .rail-item { width: auto; }

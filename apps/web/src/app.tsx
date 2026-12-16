@@ -38,6 +38,7 @@ import { KnowledgeDoc, KnowledgePage } from './kb-views.tsx';
 import type { Category, Section } from './nav/nav-model.ts';
 import { countClick, firstRoute, sectionsOf } from './nav/nav-model.ts';
 import { httpSidebarApi, usePins } from './nav/sidebar-api.ts';
+import { useWorkCount } from './nav/use-work-count.ts';
 import { httpAgentConversationsApi, useAgentConversations } from './nav/agent-conversations-api.ts';
 import type { AgentConversationsApi } from './nav/agent-conversations-api.ts';
 import { httpAgentFoldersApi, useAgentFolders } from './nav/agent-folders-api.ts';
@@ -203,9 +204,16 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     navigate(lastSeen.current.get(next) ?? firstRoute[next]);
   };
   const openCategory = (key: Category) => { countClick(key); openSection(key); };
+  /** A page opened straight from 「更多」: there is nothing left to choose in the column. */
+  const openPage = (view: 'skills' | 'decisions') => {
+    setMoreOpen(false);
+    setColumnOpen(false);
+    navigate({ view });
+  };
   // Counts on the rail: each thing counts in one category only (design「圖示上的數字」).
   const waitingOnMe = needsMeCount(agents, inbox, requests);
   const chatCount = [...chat.unread.values()].reduce((sum, entry) => sum + (entry.scope === 'dm' ? entry.unread_count : entry.mention_count), 0);
+  const counts = { agents: waitingOnMe, chat: chatCount, work: useWorkCount(s5a.graph, section) };
   const running = agents.openTasks.filter(task => task.status === 'running').length;
   const quotaOut = agents.openTasks.some(task => task.status === 'waiting_quota');
   useEffect(() => { document.title = waitingOnMe > 0 ? `(${String(waitingOnMe)}) Brain Ripple` : 'Brain Ripple'; }, [waitingOnMe]);
@@ -307,7 +315,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
       <div className="workspace">
         <nav aria-label="工作區" className={'nav-shell' + (columnOpen ? ' column-open' : '')}
           onKeyDown={event => { if (event.key === 'Escape') { setColumnOpen(false); setMoreOpen(false); } }}>
-          <Rail pins={pins} section={section} moreOpen={moreOpen} counts={{ agents: waitingOnMe, chat: chatCount }}
+          <Rail pins={pins} section={section} moreOpen={moreOpen} counts={counts}
             running={running} quotaOut={quotaOut} userName={user.name} signingOut={signingOut}
             emergency={<EmergencyStop agents={agents} />}
             onCategory={openCategory} onHome={() => { openSection('home'); navigate({ view: 'home' }); }}
@@ -320,7 +328,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
             }} />
           <div className="second-column">
             {moreOpen
-              ? <MoreList pins={pins} section={section} onPins={changePins} onOpen={openCategory} problem={pinProblem} />
+              ? <MoreList pins={pins} section={section} view={route.view} counts={counts} onPins={changePins} onOpen={openCategory}
+                onPage={openPage} problem={pinProblem} />
               : <Sidebar route={route} section={section} me={user.id} channels={chat.channels} dms={chat.dms} members={chat.memberMap}
                 unread={chat.unread} onNavigate={navigate} onPicked={() => { setColumnOpen(false); }}
                 staffAttention={agents.approvals.length} canCreateTeam={canCreateTeam} templateName={templateName}
