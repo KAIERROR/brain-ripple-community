@@ -1,0 +1,26 @@
+name: macOS
+
+on:
+  # Also a pull request into another pull request's branch.
+  pull_request:
+    paths: ['apps/desktop/vault-helper/**', '.github/workflows/macos.yml']
+  push:
+    branches: [main]
+    paths: ['apps/desktop/vault-helper/**', '.github/workflows/macos.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The vault helper's Swift tests. They do not use the real Keychain and need no system permission or signature.
+  swift:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: bash apps/desktop/vault-helper/test.sh
