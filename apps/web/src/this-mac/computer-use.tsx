@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { useLoad } from '../hooks/use-resource.ts';
 import type { DesktopApi } from './desktop-api.ts';
+import { clickOf } from './desktop-api.ts';
 import { type Grant, type GrantsApi, revokeThenReload } from './grants-api.ts';
 
 type Settings = DesktopOutput<'computer_use_get'>;
@@ -73,8 +74,7 @@ export function ComputerUseSettings({ desktop, grants }: { desktop: DesktopApi; 
     <div role="alertdialog" aria-label="確認放寬" className="confirm">
       <p>{widen.question}</p>
       <button type="button" className="danger" onClick={event => {
-        const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
-        const click = { detail: event.detail, x: event.clientX, y: event.clientY, rect: { left, top, width, height } };
+        const click = clickOf(event);
         setWiden(undefined);
         void set({ ...widen.change, click });
       }}>{widen.yes}</button>

@@ -57,16 +57,22 @@ export function createMockDesktop(now: () => Date = () => new Date()): DesktopAp
   let limits = desktopCommands.work_limits_get.output.parse({});
 
   const fail = (code: string) => Promise.reject(new DesktopFailure(code));
+  /** The refusal for a person's click, or null when it counts: none → no_click, keyboard (detail 0) → not_human. */
+  const clickRefusal = (click?: { detail: number }) => !click ? 'no_click' : click.detail < 1 ? 'not_human' : null;
   const fakeBase64url = (length: number) => 'FAKE'.padEnd(length, 'A');
   const copy = <T>(value: T): T => structuredClone(value);
   const handlers: { [C in DesktopCommand]: (input: z.infer<(typeof desktopCommands)[C]['input']>) => Promise<DesktopOutput<C>> } = {
     folders_list: () => Promise.resolve({ items: copy(folders) }),
-    folder_pick: () => {
+    folder_pick: input => {
+      const refused = clickRefusal(input.click);
+      if (refused) return fail(refused);
       const picked = picks[pickIndex % picks.length] ?? null;
       pickIndex += 1;
       return Promise.resolve({ picked: picked && { ...picked, refusal: folders.some(folder => folder.path === picked.path) ? 'already_added' : picked.refusal } });
     },
     folder_add: input => {
+      const refused = clickRefusal(input.click);
+      if (refused) return fail(refused);
       const picked = picks.find(item => item.path === input.path);
       if (!picked || picked.refusal || folders.some(folder => folder.path === input.path)) return fail('refused');
       const folder: Folder = {
@@ -120,8 +126,8 @@ export function createMockDesktop(now: () => Date = () => new Date()): DesktopAp
     computer_use_set: input => {
       const { status } = computerUse;
       const widens = input.enabled === true || input.browser === 'my_browser' || input.app?.decision === 'allow';
-      if (widens && !input.click) return fail('no_click');
-      if (widens && input.click && input.click.detail < 1) return fail('not_human');
+      const refused = widens ? clickRefusal(input.click) : null;
+      if (refused) return fail(refused);
       if (input.enabled && (status.screen_recording !== 'granted' || status.accessibility !== 'granted')) return fail('no_permission');
       if (input.enabled !== undefined) status.enabled = input.enabled;
       if (input.browser) status.browser = input.browser;

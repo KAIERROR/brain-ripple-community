@@ -395,7 +395,6 @@ impl Prefs {
     }
 }
 
-
 /// How long the Bridge trusts a settings file after it was signed. The app signs a fresh one every
 /// `BRIDGE_FILE_REFRESH`, so an old copy put back by another process stops counting within this window.
 pub const BRIDGE_FILE_MAX_AGE: Duration = Duration::from_secs(120);
