@@ -1,10 +1,9 @@
-import { readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { defineConfig } from '@playwright/test';
 
-import { filesOfPart, group } from '../../scripts/ci-part.mjs';
+import { filesIn, filesOfPart, group } from '../../scripts/ci-part.mjs';
 
 const port = process.env['WEB_PORT'] ?? '5184';
 const apiPort = process.env['API_PORT'] ?? '4311';
@@ -30,7 +29,7 @@ const part = process.env['E2E_PART'];
 function projectsOfPart() {
   const folder = new URL('./e2e/', import.meta.url);
   const glob = (file: string) => '**/' + file;
-  const specs = readdirSync(folder).filter(file => file.endsWith('.spec.ts') && !testIgnore.includes(glob(file)));
+  const specs = filesIn(folder, '.spec.ts').filter(file => !testIgnore.includes(glob(file)));
   const membership = specs.filter(file => membershipSpecs.includes(glob(file)));
   const groups = specs.filter(file => !membership.includes(file)).map(file => group(folder, [file]));
   const mine = filesOfPart([...groups, group(folder, membership)], part ?? '').map(glob);
@@ -47,7 +46,8 @@ const projects = [
 
 export default defineConfig({
   testDir: './e2e',
-  use: { baseURL: url, browserName: 'chromium' },
+  // E2E_SCREENSHOTS=1: the page as each test left it, in test-results/. CI keeps them, so a review can see the pages.
+  use: { baseURL: url, browserName: 'chromium', screenshot: process.env['E2E_SCREENSHOTS'] === '1' ? 'on' : 'off' },
   metadata: { webUrl: url, mockUrl: `http://localhost:${mockWebPort}/` },
   // Demo runs: every fixture person joins, and permissions are confirmed, before the first test (e2e/demo-setup.ts).
   // Fixture runs: no unexpected CSP violation (e2e/csp-guard.ts).
