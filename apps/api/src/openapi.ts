@@ -189,6 +189,7 @@ function chatPaths() {
     scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
   ];
   const limited = { 429: chatError('More than 20 posts in 10 seconds (channels and DMs combined)') };
+  const manyInvitations = { 429: chatError('more than 60 requests per minute from one network address (Retry-After)') };
   const peerLeft = { 409: chatError('Conflict; DM_PEER_LEFT when the other person has left the workspace (the DM is read-only)') };
   const fileIdParam = { name: 'fileId', in: 'path', required: true, schema: { type: 'string' } };
   return {
@@ -217,15 +218,15 @@ function chatPaths() {
         responses: { 200: ok(tierSettings), ...chatFailure } },
     },
     '/api/invitations': {
-      get: { summary: 'List visible pending invitations', responses: { 200: ok(invitationList), ...chatFailure } },
+      get: { summary: 'List visible pending invitations', responses: { 200: ok(invitationList), ...chatFailure, ...manyInvitations } },
       post: { summary: 'Create a copyable invitation link', requestBody: body(invitationCreate),
-        responses: { 201: ok(invitationCreated, 'Created'), ...chatFailure,
+        responses: { 201: ok(invitationCreated, 'Created'), ...chatFailure, ...manyInvitations,
           400: chatError('Bad request; INVITATION_CHANNEL_LEVEL with error.channel_ids when listed channels are above the invited tier (nothing is created)') } },
     },
     '/api/invitations/{id}': { delete: { summary: 'Cancel a pending invitation', parameters: [pathId],
-      responses: { 204: { description: 'Canceled' }, ...chatFailure } } },
+      responses: { 204: { description: 'Canceled' }, ...chatFailure, ...manyInvitations } } },
     '/api/invitations/{id}/accept': { post: { summary: 'Accept an invitation matching the verified session email', parameters: [pathId],
-      responses: { 200: ok(invitationAccepted), ...chatFailure } } },
+      responses: { 200: ok(invitationAccepted), ...chatFailure, ...manyInvitations } } },
     '/api/channels': {
       get: { summary: 'List readable channels', responses: { 200: ok(channelList), ...chatFailure } },
       post: { summary: 'Create channel (creator becomes owner)', requestBody: body(channelCreate),
