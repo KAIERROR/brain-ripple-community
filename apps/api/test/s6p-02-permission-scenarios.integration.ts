@@ -14,7 +14,9 @@ import { staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentDetail, groupRecord } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, claimResponse, eventsResponse } from '@brain-ripple/contracts/bridge';
 import { channelRecord } from '@brain-ripple/contracts/chat';
-import { kbDocDetail, kbSearchResult, kbSourceRecord, kbTree } from '@brain-ripple/contracts/kb';
+import {
+  kbDocDetail, kbDocSaved, kbRevisionList, kbSearchResult, kbSourceRecord, kbTrashList, kbTree,
+} from '@brain-ripple/contracts/kb';
 import { tierChangeList } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { syncKnowledgeOnce } from '../../bridge/src/kb-sync.ts';
@@ -438,7 +440,7 @@ void test('⑤ 刪檔同步後查不到：搜尋、讀取、問答、資料庫�
 });
 
 
-void test('① 薪資檔被排除：搜尋、讀取、問答都碰不到，連核心圈也一樣', async () => {
+void test('① 薪資檔被排除：AI 搜尋、讀取、問答都碰不到，連核心圈的 Agent 也一樣', async () => {
   write('人資/薪資/2026.md', '機密', '# 薪資表\n\n' + salary + '。');
   commit('s6p-02: add a fake payroll sheet');
   await syncOnce();
@@ -451,8 +453,10 @@ void test('① 薪資檔被排除：搜尋、讀取、問答都碰不到，連�
 
   await ok(call('alice', '/kb/exclude', { patterns: ['人資/薪資/*'] }, 'PUT'), 200);
   // At once, before any sync, also for the task that is already running.
-  assert.equal((await visible('alice', '98,317')).total, 0);
-  assert.equal(await readStatus('alice', id), 404);
+  // The list is about the AI: the person reads the document, marked, until the sync removes it.
+  assert.deepEqual((await search('alice', '98,317')).items.map((hit) => [hit.doc.id, hit.doc.ai_excluded]), [[id, true]]);
+  assert.equal(await readStatus('alice', id), 200);
+  assert.ok(!(await running.list()).includes('人資/薪資/2026.md'));
   assert.equal((await running.search('98,317')).total, 0);
   assert.equal((await running.read(id)).status, 404);
   await running.complete('收到。');
@@ -859,4 +863,111 @@ void test(' Agent 交給 Agent 的子任務延續原頻道的讀取範圍', asyn
   assert.equal((await child.search('週會')).total, 1, 'control');
   assert.equal((await child.read(quote)).status, 404);
   await child.complete('找不到資料。');
+});
+
+// ---- The exclusion list is about the AI; people keep their rights -------------------------------------------------
+
+void test('名稱符合「AI 不讀」規則的文件：AI 每條路都讀不到，人照原本權限看、改、搬、丟、刪', async () => {
+  // An editable source with Amy's own space and one for the whole company.
+  const source = 'kbs_s6p02_own_' + suffix;
+  const key = suffix + randomUUID().replaceAll('-', '').slice(0, 16);
+  const own = 'ksp_' + key, shared = 'ksp_' + [...key].reverse().join('');
+  const note = 'kbd_s6p02_note_' + suffix, index = 'kbd_s6p02_index_' + suffix;
+  const fake = 'd'.repeat(40);
+  await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by,
+      canonical, imported_at, imported_commit) values (${source}, ${tenantId}, '可編輯知識庫', 'example/kb-own', 'main',
+      ${ids.alice}, 60, ${ids.alice}, 'postgres', now(), ${fake})`.execute(admin);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup) values
+    (${own}, ${tenantId}, ${source}, '個人-amy', 'personal', ${ids.amy}, false),
+    (${shared}, ${tenantId}, ${source}, '共用', 'tenant', null, false)`.execute(admin);
+  for (const [id, path, title, body] of [
+    [note, '個人-amy/小組代號.md', '小組代號', '小組代號橘貓是 4,417 號，目錄見 [[個人-amy/目錄]]。'],
+    [index, '個人-amy/目錄.md', '目錄', '小組代號見 [[個人-amy/小組代號]]。'],
+  ] as const) {
+    await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
+      commit, rev) values (${id}, ${tenantId}, ${source}, ${own}, ${path}, ${title}, ${body}, 'internal', 'internal',
+      ${fake}, 1)`.execute(admin);
+  }
+  const objects = [{ type: 'kb_space' as const, id: own }, { type: 'kb_space' as const, id: shared },
+    { type: 'kb_doc' as const, id: note }, { type: 'kb_doc' as const, id: index }];
+  for (const object of objects) await sync.markPendingCommitted(tenantId, object);
+  assert.equal(await sync.flush(tenantId, objects), true);
+
+  const open = async (who: Who, id: string) => kbDocDetail.parse(await ok(call(who, '/kb/docs/' + id), 200));
+  const marked = async (who: Who) => kbTree.parse(await ok(call(who, '/kb/tree'), 200)).items
+    .flatMap((space) => space.docs).find((doc) => doc.id === note)?.ai_excluded;
+  const act = async (who: Who, path: string, body: object, status = 200, method = 'POST') =>
+    ok(call(who, '/kb/docs/' + note + path, { ...body, base_rev: (await open('amy', note)).rev }, method), status);
+  const question = '小組代號橘貓是幾號？';
+
+  // Control: the AI gets it on every path while the name matches nothing.
+  const running = await ask('amy', question);
+  assert.ok(running.payload.includes('4,417'), 'control: the excerpt');
+  assert.ok((await running.list()).includes('個人-amy/小組代號.md'), 'control: the list');
+  assert.equal((await running.search('4,417')).total, 1, 'control: the search');
+  assert.equal((await running.read(note)).status, 200, 'control: the read');
+  const linked = kbDocDetail.parse((await running.read(index)).json);
+  assert.deepEqual([linked.links.map((link) => link.doc_id), linked.backlinks.map((doc) => doc.id)], [[note], [note]]);
+  assert.equal((await open('amy', note)).ai_excluded, undefined);
+
+  // A fixed rule (*密碼*) matches the new name. No sync is involved: the document stays.
+  await act('amy', '/rename', { path: '個人-amy/密碼-小組代號.md' });
+  const aiSeesNothing = async (path: string) => {
+    assert.ok(!(await running.list()).includes(path), 'the AI list');
+    assert.equal((await running.search('4,417')).total, 0, 'the AI search');
+    assert.equal((await running.read(note)).status, 404, 'the AI read');
+  };
+  await aiSeesNothing('個人-amy/密碼-小組代號.md');
+  const beside = kbDocDetail.parse((await running.read(index)).json);
+  assert.deepEqual([beside.links.map((link) => link.doc_id), beside.backlinks], [[null], []], 'no link leads the AI there');
+  await running.complete('收到。');
+  const later = await ask('amy', question);
+  assert.ok(!later.payload.includes('4,417') && !later.payload.includes(note), 'no excerpt either');
+  await later.complete('找不到資料。');
+
+  // Amy still has it everywhere, marked; a colleague without the right still finds nothing.
+  assert.equal(await marked('amy'), true);
+  assert.deepEqual((await search('amy', '4,417')).items.map((hit) => [hit.doc.id, hit.doc.ai_excluded]), [[note, true]]);
+  assert.equal((await open('amy', note)).ai_excluded, true);
+  const page = await open('amy', index);
+  assert.deepEqual(page.links.map((link) => link.doc_id), [note]);
+  assert.deepEqual(page.backlinks.map((doc) => [doc.id, doc.ai_excluded]), [[note, true]]);
+  const versions = kbRevisionList.parse(await ok(call('amy', '/kb/docs/' + note + '/revisions'), 200)).items;
+  assert.equal(versions[0]?.origin, 'rename');
+  await ok(call('amy', '/kb/docs/' + note + '/revisions/' + String(versions[0]?.rev)), 200);
+  for (const who of ['carl', 'dan', 'alice'] as const) {
+    assert.equal(await readStatus(who, note), 404, who);
+    assert.equal((await search(who, '4,417')).total, 0, who);
+  }
+
+  // She edits it and renames it back (the AI reads it again), then moves it to the company's space under the matching name.
+  assert.equal(kbDocSaved.parse(await act('amy', '/body', { body: '小組代號橘貓改成 5,528 號。' }, 200, 'PUT')).changed, true);
+  await act('amy', '/rename', { path: '個人-amy/小組代號.md' });
+  assert.equal(await marked('amy'), undefined);
+  const again = await ask('amy', question);
+  assert.equal((await again.read(note)).status, 200, 'the name no longer matches');
+  await again.complete('收到。');
+  await act('amy', '/rename', { path: '個人-amy/密碼-小組代號.md' });
+  await act('amy', '/archive', { archived: true });
+  await act('amy', '/archive', { archived: false });
+  await act('amy', '/move', { space_id: shared });
+  assert.equal((await open('carl', note)).ai_excluded, true, 'a colleague reads the company space as before');
+  const colleague = await ask('carl', question);
+  assert.ok(!colleague.payload.includes('5,528') && !(await colleague.list()).some((path) => path.includes('密碼')));
+  assert.equal((await colleague.read(note)).status, 404);
+  await colleague.complete('找不到資料。');
+
+  // The trash: listed and marked for those who manage it, taken back, and deleted for good only by the core tier.
+  const trash = async (who: Who) => kbTrashList.parse(await ok(call(who, '/kb/trash'), 200)).items
+    .filter((item) => item.id === note).map((item) => [item.ai_excluded, item.rev] as const);
+  await act('amy', '/trash', {});
+  const [inTrash] = await trash('amy');
+  assert.ok(inTrash?.[0], 'in the trash, marked');
+  await ok(call('amy', '/kb/docs/' + note + '/untrash', { base_rev: inTrash[1] }), 200);
+  assert.equal(await readStatus('amy', note), 200);
+  await act('amy', '/trash', {});
+  await ok(call('amy', '/kb/docs/' + note, undefined, 'DELETE'), 403);
+  await ok(call('alice', '/kb/docs/' + note, undefined, 'DELETE'), 200);
+  assert.deepEqual(await trash('alice'), []);
+  assert.equal(await readStatus('amy', note), 404);
 });
