@@ -727,11 +727,21 @@ void test('a copy somebody edited since the last share is replaced only when the
     await restore(1, 8);
     assert.equal((await share('bob', doc.note, space.pub, 'internal')).status, 404);
     // Saving and 「仍要分享」 at the same moment: exactly one wins, and no version is lost.
+    const save = () => call('ivan', '/kb/docs/' + firstCopy + '/restore', { rev: 2, base_rev: 9 });
     const [edit, forced] = await Promise.all([
-      call('ivan', '/kb/docs/' + firstCopy + '/restore', { rev: 2, base_rev: 9 }),
+      save(),
       share('alice', doc.note, space.pub, 'internal', '', { expected_revision: 9, force: true }),
     ]);
-    assert.deepEqual([edit.status, forced.status].sort(), [200, 409], edit.text + forced.text);
+    if (edit.status === 200) assert.equal(forced.status, 409, forced.text);
+    else {
+      // A share closes the copy to everyone until its permissions are written again, so a save that lands in that
+      // moment is refused as "may not" or "not found" before its version is compared. Refused is what matters here;
+      // once the share has answered, the same save gets the version answer.
+      assert.equal(forced.status, 200, edit.text + forced.text);
+      assert.ok([403, 404, 409].includes(edit.status), edit.text);
+      const again = await save();
+      assert.equal(again.status, 409, again.text);
+    }
     assert.equal((await copyRow(firstCopy))?.rev, 10);
     assert.deepEqual((await revisions(firstCopy)).map((one) => one.rev), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     // Whoever won, leave the copy as last shared for the tests after this one.
