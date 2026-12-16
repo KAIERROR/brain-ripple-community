@@ -298,7 +298,7 @@ describe('an http server', () => {
       if (sent.method === 'notifications/initialized') cancel.abort();
       return sent.method === 'notifications/initialized';
     });
-    expect((await open([await remote(waits.url)], cancel.signal)).failed).toEqual([{ server_key: 'remote', reason: 'failed' }]);
+    expect((await open([await remote(waits.url)], cancel.signal, 5000)).failed).toEqual([{ server_key: 'remote', reason: 'failed' }]);
   }, 20_000);
 
   it('cannot have its output schema run in the Bridge', async () => {
@@ -533,8 +533,7 @@ describe('an http connection that broke off', () => {
     const run = await opened(server, undefined, 5000);
     await lose(server);
     server.state.refuse = () => true; // takes everything, answers nothing
-    const started = Date.now();
-    expect(await text(run)).toEqual(stopped);
-    expect(Date.now() - started).toBeLessThan(20_000); // the call itself may take 30 s
-  });
+    const waited = new Promise(resolve => { setTimeout(resolve, 15_000, 'still waiting'); }); // the call itself may take 30 s
+    expect(await Promise.race([text(run), waited])).toEqual(stopped);
+  }, 30_000);
 });
