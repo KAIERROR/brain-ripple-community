@@ -3,10 +3,10 @@ name: macOS
 on:
   # Also a pull request into another pull request's branch.
   pull_request:
-    paths: ['apps/desktop/vault-helper/**', '.github/workflows/macos.yml']
+    paths: ['apps/desktop/vault-helper/**', 'apps/desktop/src-tauri/**', '.github/workflows/macos.yml']
   push:
     branches: [main]
-    paths: ['apps/desktop/vault-helper/**', '.github/workflows/macos.yml']
+    paths: ['apps/desktop/vault-helper/**', 'apps/desktop/src-tauri/**', '.github/workflows/macos.yml']
 
 permissions:
   contents: read
@@ -24,3 +24,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: bash apps/desktop/vault-helper/test.sh
+
+  # The desktop app's Rust tests that only exist on macOS (sleep prevention, signature checks, starting child processes).
+  # Tests that need a real Keychain, screen or permission are marked as ignored and do not run here.
+  desktop-rust-macos:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install 1.100.0 --profile minimal && rustup default 1.100.0
+      - working-directory: apps/desktop/src-tauri
+        run: cargo test --locked
