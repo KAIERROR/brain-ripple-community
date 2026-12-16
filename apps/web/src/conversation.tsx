@@ -7,6 +7,7 @@ import { matchAgents, matchOwnStaff, mentionUse, ownStaffWritten } from './agent
 import type { Agent } from './agents-api.ts';
 import { ApiFailure, RateLimited } from './api.ts';
 import { RateLimitNotice, useRateLimit } from './rate-limit.tsx';
+import { withRemovalWords } from './removal-words.ts';
 import type { ChatApi, Page, Topic } from './chat-api.ts';
 import { AgentText } from './agent-text.tsx';
 import { channelDraftKey, draftStore, matchMembers, menuMembers, MessageBody, sendDraft, unreadDividerIndex, useDraft } from './mentions.tsx';
@@ -786,7 +787,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                       {controls.menu}
                     </div>
                     {controls.panel}
-                    {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentText text={line.body} me={me} />}
+                    {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentText text={withRemovalWords(line.body)} me={me} />}
                   </li>
                 ) : kind === 'dm' && isDeleted(line) ? (
                   <li key={line.id} className="message deleted" data-id={line.id}>

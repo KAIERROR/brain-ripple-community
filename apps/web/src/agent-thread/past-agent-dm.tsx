@@ -6,6 +6,7 @@ import { AgentText } from '../agent-text.tsx';
 import type { AgentsApi } from '../agents-api.ts';
 import { httpDmApi } from './dm-api.ts';
 import type { DmApi } from './dm-api.ts';
+import { shownFileName, shownStaffMessage } from '../removal-words.ts';
 import { pastAgentLabel, pastAgentNotice } from './past-agents.ts';
 
 const timeFormat = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -30,14 +31,17 @@ export function usePastAgents(api: AgentsApi, subscribe: Subscribe, loaded: bool
   return items;
 }
 
-export function PastAgentDm({ api, subscribe, past }: { api: AgentsApi; subscribe: Subscribe; past: DmPastAgent }) {
+export function PastAgentDm({ api, subscribe, past, resync = 0 }: {
+  api: AgentsApi; subscribe: Subscribe; past: DmPastAgent;
+  resync?: number;
+}) {
   const [dm] = useState<DmApi>(() => dmOf(api, subscribe));
   const [page, setPage] = useState<{ items: DmThreadMessage[]; has_more: boolean } | 'error' | undefined>();
   useEffect(() => {
     let active = true;
     dm.thread(past.agent_id).then(found => { if (active) setPage(found); }, () => { if (active) setPage('error'); });
     return () => { active = false; };
-  }, [dm, past.agent_id]);
+  }, [dm, past.agent_id, resync]);
   return (
     <section className="content agent-dm past-agent-dm">
       <header className="section-header"><h1>{'私訊：' + pastAgentLabel}</h1></header>
@@ -60,10 +64,10 @@ export function PastThread({ items, more }: { items: readonly DmThreadMessage[];
               <strong>{item.role === 'user' ? '我' : pastAgentLabel}</strong>
               <time dateTime={item.created_at}>{timeFormat.format(new Date(item.created_at))}</time>
             </div>
-            <AgentText text={item.body} />
+            <AgentText text={shownStaffMessage(item).body} />
             {item.attachments && item.attachments.length > 0 && (
               <ul className="dm-sent-files" aria-label="這則的附檔">
-                {item.attachments.map(file => <li key={file.id}>📎 {file.name}</li>)}
+                {item.attachments.map(file => <li key={file.id}>📎 {shownFileName(file)}</li>)}
               </ul>
             )}
           </li>

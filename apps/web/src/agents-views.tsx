@@ -46,6 +46,7 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { Route } from './route.ts';
 import type { AgentsState } from './use-agents.ts';
 import { isOpen } from './use-agents.ts';
+import { canOfferRemoval, RemovalEntry } from './work-removal.tsx';
 import { AgentModelSettings, fallbackProblem, ModelFallbackFields } from './agent-model-settings.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
 import { AgentAvatarSettings, AvatarPicker } from './agent-avatar/avatar-picker.tsx';
@@ -132,10 +133,11 @@ export function modelLabel(task: Pick<AgentTask, 'status' | 'executor' | 'hidden
 
 export const bridgeOfflineText = '等待中：你的電腦（Brain Bridge）離線，上線後會繼續。工作照常等待，不會取消。';
 
-export function TaskCard({ task, agentName, onCancel, busy, timeline }: {
+export function TaskCard({ task, agentName, onCancel, busy, timeline, agents }: {
   task: AgentTask; agentName: string; busy?: boolean;
   onCancel?: ((human: Promise<void>) => void) | undefined;
   timeline?: { api: TimelineApi; version: string; names: TimelineNames } | undefined;
+  agents?: Pick<AgentsState, 'api' | 'tier'>;
 }) {
   const executor = task.executor;
   const where = executor.runtime === 'bridge' ? '你的 Brain Bridge' : '雲端（示範用）';
@@ -167,6 +169,7 @@ export function TaskCard({ task, agentName, onCancel, busy, timeline }: {
         const human = pressedByHuman('stop', event);
         onCancel(human);
       }}>取消工作</button>}
+      {agents && canOfferRemoval(task) && <RemovalEntry target="output" id={task.id} what={task.handoff.task.title} agents={agents} />}
     </article>
   );
 }
@@ -284,7 +287,7 @@ export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState
   const asker = sorted.length > 0 && sorted.every(task => isAsker(task, me));
   const several = sorted.length > 1;
   const timelineApi = agents.api.taskTimeline ? (agents.api as TimelineApi) : undefined;
-  const version = sorted.map(task => task.id + ':' + task.status + ':' + task.updated_at).join(',');
+  const version = sorted.map(task => task.id + ':' + task.status + ':' + task.updated_at + (task.output_removed ? ':removed' : '')).join(',');
   const names: TimelineNames = {
     party: party => party.kind === 'user' ? (party.id === me ? '你' : '成員') : agentLabel(agents, party.id),
     status: status => taskStatusNames[status],
@@ -307,7 +310,7 @@ export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState
       {error && <p className="error" role="alert">{error}</p>}
       <div className="task-grid">
         {sorted.map(task => (
-          <TaskCard key={task.id} task={task} agentName={agentLabel(agents, task.agent_id)} busy={busy}
+          <TaskCard key={task.id} task={task} agentName={agentLabel(agents, task.agent_id)} busy={busy} agents={agents}
             onCancel={asker ? human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); } : undefined}
             timeline={timelineApi && handedOn(task) ? { api: timelineApi, version, names } : undefined} />
         ))}
@@ -547,7 +550,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
                 .map(raise => <RaiseCard key={raise.id} raise={raise} me={myId(agents)} dm={dm} />)}
               {/* Requests group their cards under the asker's message; older rows without request_id keep theirs here. */}
               {task && !message.request_id && message.role === 'staff' && message.approval_id === null && (
-                <TaskCard task={task} agentName={agentLabel(agents, task.agent_id)} busy={busy}
+                <TaskCard task={task} agentName={agentLabel(agents, task.agent_id)} busy={busy} agents={agents}
                   onCancel={human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); }} />
               )}
               {approval && (

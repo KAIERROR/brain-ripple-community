@@ -47,6 +47,23 @@ export const failureText = (problem: unknown) => problem instanceof ApiFailure ?
 /** What a failed call says about the screen: a request that is no longer open, or a tier that may have changed. */
 export const failureStatus = (problem: unknown) => problem instanceof ApiFailure ? problem.status : undefined;
 
+export function RemovalReasons({ reason, onPick }: {
+  reason: MessageRemovalReason | undefined; onPick: (reason: MessageRemovalReason) => void;
+}) {
+  return (
+    <fieldset>
+      <legend>原因（只記原因，不記原文）</legend>
+      {messageRemovalReason.options.map(option => (
+        <label key={option}>
+          <input type="radio" name="removal-reason" value={option} checked={reason === option}
+            onChange={() => { onPick(option); }} />
+          {messageRemovalReasonLabels[option]}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 /** The reason and the confirmation. Nothing is sent until 確認移除. */
 export function RemovalForm({ author, busy, error, onSubmit, onCancel }: {
   author: string; busy: boolean; error: string;
@@ -59,16 +76,7 @@ export function RemovalForm({ author, busy, error, onSubmit, onCancel }: {
       if (reason) onSubmit(reason);
     }} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onCancel(); } }}>
       <p>移除 {author} 的這則訊息？所有人都只會看到「已由核心圈移除」，原文不保留，也不能復原。工作區還有其他核心圈時，要另一位核心圈確認後才會移除。</p>
-      <fieldset>
-        <legend>原因（只記原因，不記原文）</legend>
-        {messageRemovalReason.options.map(option => (
-          <label key={option}>
-            <input type="radio" name="removal-reason" value={option} checked={reason === option}
-              onChange={() => { setReason(option); }} />
-            {messageRemovalReasonLabels[option]}
-          </label>
-        ))}
-      </fieldset>
+      <RemovalReasons reason={reason} onPick={setReason} />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="form-actions">
         <button type="submit" className="danger" disabled={!reason || busy}>確認移除</button>

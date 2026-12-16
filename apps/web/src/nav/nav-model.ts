@@ -29,7 +29,7 @@ export function sectionsOf(route: Route): Section[] {
     case 'agent-dm': return ['chat', 'agents'];
     case 'channel': case 'dm': case 'new-channel': case 'browse': case 'new-dm': case 'search': return ['chat'];
     case 'org-units': case 'org-unit': case 'new-org-unit': return ['chat'];
-    case 'work-items': case 'decisions': case 'decision': case 'graph': return ['work'];
+    case 'work-items': case 'decisions': case 'decision': case 'graph': case 'work-removal': return ['work'];
     case 'schedules': return ['schedules'];
     case 'kb': case 'kb-doc': return ['files'];
     case 'settings': case 'members': case 'invites': return ['settings'];
