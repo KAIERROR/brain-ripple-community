@@ -27,6 +27,7 @@ export const auditActions = [
   'bridge.desktop_key_mismatch',
   'computer_use.step_allowed', 'computer_use.grant_made', 'computer_use.grant_ended',
   'computer_use.step_voided',
+  'mcp.call_voided',
   'member.tier_changed', 'member.revoked', 'tenant.tiers_display_changed', 'tenant.admin_designee_changed',
   'member.tier_change_requested', 'member.tier_change_cooling', 'member.tier_change_confirmed',
   'member.tier_change_rejected', 'member.tier_change_withdrawn', 'member.tier_change_expired', 'member.tier_change_void',
