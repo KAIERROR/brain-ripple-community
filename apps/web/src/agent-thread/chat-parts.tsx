@@ -16,14 +16,17 @@ function Icon({ name }: { name: keyof typeof icons }) {
   return <svg className="chat-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{icons[name]}</svg>;
 }
 
-/** `heading`: what a screen reader hears when the name alone does not say this is a conversation. */
-export function ChatHeader({ agent, name, heading, job, badge, onSettings }: {
-  agent: AvatarAgent; name: string; heading?: string | undefined; job?: string | undefined; badge?: ReactNode;
+/**
+ * `heading`: what a screen reader hears when the name alone does not say this is a conversation. `animated`: the picture
+ * moves; only in the conversation with one Agent, never on the home page, where 我的幕僚 is.
+ */
+export function ChatHeader({ agent, name, heading, job, badge, animated = false, onSettings }: {
+  agent: AvatarAgent; name: string; heading?: string | undefined; job?: string | undefined; badge?: ReactNode; animated?: boolean;
   onSettings?: (() => void) | undefined;
 }) {
   return (
     <header className="chat-header">
-      <h1 aria-label={heading}><AgentAvatar agent={agent} size="md" animated /><span className="chat-name">{name}</span></h1>
+      <h1 aria-label={heading}><AgentAvatar agent={agent} size="md" animated={animated} /><span className="chat-name">{name}</span></h1>
       {job && <small className="agent-chip" title={job}>{job}</small>}
       {badge}
       {onSettings && (

@@ -326,7 +326,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
 
   return (
     <section className="content chat-view agent-dm" data-screen={screen}>
-      <ChatHeader agent={agent} name={agent.name} heading={'私訊：' + agent.name} job={job}
+      <ChatHeader animated agent={agent} name={agent.name} heading={'私訊：' + agent.name} job={job}
         badge={<DemoBadge runtime={agent.runtime} />} onSettings={onSettings} />
       <div className="chat-notes">
         {onlyAsk && (

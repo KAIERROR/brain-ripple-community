@@ -20,7 +20,10 @@ function open(task?: Partial<AgentTask>) {
   const tasks = new Map(task ? [['tsk_1', {
     id: 'tsk_1', agent_id: agent.id, origin_user_id: 'usr_alice', created_at: at, updated_at: at, request_id: 'req_1',
     status: 'running', progress: '', result: null, error: null, executor: { account: 'personal' },
-    handoff: { data_level: 'internal', action_level: 'A1', context: { message_ids: [], source_ids: [] } }, ...task,
+    handoff: {
+      data_level: 'internal', action_level: 'A1', context: { message_ids: [], source_ids: [] },
+      task: { title: '整理', instructions: '整理', expected_output: '' },
+    }, ...task,
   } as unknown as AgentTask]] : []);
   const agents = {
     agents: [agent], agentMap: new Map([[agent.id, agent]]), tasks, openTasks: [], staff, approvals: [], loaded: true, resync: 0,
