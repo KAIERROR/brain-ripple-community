@@ -390,6 +390,7 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_dispatch_auto_accepted_people', 'br_dispatch_cap_hit', 'br_dispatch_confirm_owner', 'br_dispatch_in_company',
       'br_dispatch_overdue', 'br_dispatch_party', 'br_dispatch_reads_level', 'br_dispatch_reclaim_withdraw',
       'br_dispatch_reclaimable', 'br_dispatch_rollup_cards', 'br_dispatch_rollup_reader',
+      'br_dispatch_task_due', 'br_dispatch_task_guard',
       'br_dispatch_withdraw_on_close', 'br_dm_file_sweep_tenants', 'br_dm_group_open', 'br_dm_pair_members',
       'br_dm_peer_present', 'br_dt_can_read', 'br_dt_can_write', 'br_dt_count_children', 'br_dt_visible',
       'br_end_computer_use_grants', 'br_first_core_admin', 'br_first_core_invitation_open',

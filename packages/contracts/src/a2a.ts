@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 import {
-  AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, HandoffId, MessageId, NotificationId, RequestId, RunId, SourceId,
-  StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
+  AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, DispatchCardId, HandoffId, MessageId, NotificationId, RequestId, RunId,
+  SourceId, StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
 } from './ids.ts';
 import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops } from './policy.ts';
 import { engineId } from './agents.ts';
@@ -36,6 +36,8 @@ export const handoffContext = z.strictObject({
 export const taskEntry = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('channel'), channel_id: ChannelId, topic: z.string().max(60), message_id: MessageId }),
   z.object({ kind: z.literal('agent_dm'), agent_id: AgentId }),
+  // Opened by the server for the Agent that holds this dispatch card, for the card's asker.
+  z.object({ kind: z.literal('dispatch'), card_id: DispatchCardId }),
 ]);
 
 export const handoff = z.object({

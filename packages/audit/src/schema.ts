@@ -76,7 +76,7 @@ export const auditActions = [
   'dispatch.created', 'dispatch.accepted', 'dispatch.returned', 'dispatch.redispatched', 'dispatch.transfer_requested',
   'dispatch.transfer_decided', 'dispatch.transfer_withdrawn', 'dispatch.submitted', 'dispatch.stopped', 'dispatch.cap_blocked',
   'dispatch.confirmed', 'dispatch.reviewed', 'dispatch.review_asked_origin', 'dispatch.auto_accepted', 'dispatch.self_completed',
-  'dispatch.archived', 'dispatch.rollup_noted',
+  'dispatch.archived', 'dispatch.rollup_noted', 'dispatch.task_refused',
   'task.taken_over', 'task.takeover_refused',
   'memory.created', 'memory.updated', 'memory.pinned', 'memory.unpinned', 'memory.deleted', 'memory.rejected',
   'memory.confirmed', 'memory.refused',
@@ -103,7 +103,7 @@ const webOrigin = z.string().max(300).regex(/^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5
 const currency = z.string().regex(/^[A-Z]{3}$/);
 const minorUnits = z.number().int().nonnegative().max(100_000_000_000);
 const memoryExternalCode = z.string()
-  .regex(/^(webhook|no_tool_record|drive|local|guest_channel|a2a|tool:[A-Za-z0-9_.-]{1,100})$/);
+  .regex(/^(webhook|no_tool_record|drive|local|guest_channel|a2a|dispatched|tool:[A-Za-z0-9_.-]{1,100})$/);
 // Chat audit records carry IDs and sizes only, never message text or topic names.
 const metadata = z.union([
   z.strictObject({ from: state, to: state }),
@@ -132,7 +132,9 @@ const metadata = z.union([
   z.strictObject({ status: state, return_code: z.enum(['no_access', 'no_time', 'unclear', 'not_mine', 'other']).optional(),
     approved: z.boolean().optional(), by_rule: z.literal(true).optional(), reclaimed: z.literal(true).optional(),
     transfer_withdrawn: z.boolean().optional(), stopped: z.literal(true).optional(), agent_id: objectId.optional(),
-    upstream: z.literal(true).optional() }),
+    upstream: z.literal(true).optional(),
+    // dispatch.task_refused: why no task was opened for agent_id, which holds the card.
+    refusal: z.enum(['asker_cannot_read', 'not_usable', 'not_assignable', 'over_ceiling', 'cloud_agent', 'ended', 'redo_limit']).optional() }),
   z.strictObject({ status: state, accepted: z.boolean().optional(), cleared: z.literal(true).optional(),
     agent_id: objectId.optional() }),
   z.strictObject({ refused: z.enum(['not_reviewer', 'card_changed', 'not_submitted', 'reason_required', 'not_found']) }),

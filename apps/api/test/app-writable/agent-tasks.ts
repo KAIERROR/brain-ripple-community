@@ -139,6 +139,14 @@ export default [
   {
     table: 'agent_tasks', columns: ['status'],
     readBy: {
+      br_dispatch_cap_hit: 'only names dispatch_cards.status (c.status <> needs_confirm); it counts a card\'s later ' +
+        'tasks whatever their status',
+      br_dispatch_task_due: 'names a dispatch card\'s unfinished tasks to stop, and whether the last one ended (the card ' +
+        'then gets another after a redo, or its asker a notice), to the card\'s own asker or the sweep; the asker can only ' +
+        'finish their own',
+      br_dispatch_task_guard: 'lets another task of a card be made once the last one ended and the work was sent ' +
+        'back (br_dispatch_task_next); an asker finishing their own task only gets their own card\'s next task, and the ' +
+        'fourth redo by an Agent still opens none',
       br_notify: 'through plain helper br_notify_party it reads agent_tasks only for origin_user_id (a task and ' +
         'a card\'s task: the asker); the status it names is dispatch_cards.status (through br_dispatch_party_of), not this column',
       br_task_wait_enter: 'counts an entry only for the asker (t.origin_user_id = br_user()) while the task is in ' +
@@ -192,6 +200,9 @@ export default [
   {
     table: 'agent_tasks', columns: ['updated_at'],
     readBy: {
+      br_dispatch_task_due: 'through br_dispatch_task_next, whether a cancelled or stopped task ended after the work ' +
+        'was sent back (then no other is opened); only the asker\'s own task, for their own card',
+      br_dispatch_task_guard: 'the same question (br_dispatch_task_next), before a card\'s task is made',
       br_attachment_sweep_tenants: retention('br_attachment_sweep_tenants'),
       br_purge_attachments: retention('br_purge_attachments'),
       br_remove_message: 'only names topic_read_positions.updated_at (moving read positions to the renamed topic), ' +
