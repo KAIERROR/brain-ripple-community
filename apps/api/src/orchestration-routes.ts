@@ -166,7 +166,7 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
       const routed = await staffConversationRequest(o, tx, session, {
         body: input.body, actionLevel: input.action_level, dataLevel: input.data_level, context: input.context, requestId,
       });
-      const tasks = await maskTasks(tx, session, o.access, routed.tasks.map(toTask));
+      const tasks = await maskTasks(tx, session, o.access, routed.tasks.map((row) => toTask(row, session)));
       // The asker's own message, read back as GET /staff/messages shows it.
       const message = (await maskStaffMessages(tx, session, o.access, [toStaffMessage(said)])).at(0);
       if (!message) throw new Error('Staff message is not readable by its owner');
@@ -190,7 +190,7 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
         ${state === 'open' ? sql`and t.status = any(${openStatuses}::text[])` : state === 'final' ? sql`and t.status <> all(${openStatuses}::text[])` : sql``}
         ${agentId ? sql`and t.agent_id = ${agentId}` : sql``}
         ${requestId ? sql`and t.request_id = ${requestId}` : sql``}
-      order by t.created_at desc, t.id desc limit ${limit}`.execute(tx)).rows.map(toTask)));
+      order by t.created_at desc, t.id desc limit ${limit}`.execute(tx)).rows.map((row) => toTask(row, session))));
     return c.json(taskList.parse({ items }));
   });
 
@@ -198,7 +198,7 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
     const session = c.get('session');
     const task = await o.run(session, async (tx) => {
       const row = await readTaskRow(tx, session, param(c.req.param('id')));
-      return row?.origin_user_id === session.userId ? (await maskTasks(tx, session, o.access, [toTask(row)]))[0] : undefined;
+      return row?.origin_user_id === session.userId ? (await maskTasks(tx, session, o.access, [toTask(row, session)]))[0] : undefined;
     });
     if (!task) throw new ApiError('NOT_FOUND');
     return c.json(task);
@@ -223,7 +223,7 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
       const stopped = await o.stopTasks(tx, session, [row, ...below], 'cancelled', '提問人取消了工作。');
       const cancelled = await readTaskRow(tx, session, taskId);
       if (!cancelled) throw new Error('Cancelled task is missing');
-      const [view] = await maskTasks(tx, session, o.access, [toTask(cancelled)]);
+      const [view] = await maskTasks(tx, session, o.access, [toTask(cancelled, session)]);
       return { task: view, ids: stopped };
     });
     o.cloud.abort(ids);

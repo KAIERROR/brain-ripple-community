@@ -197,6 +197,10 @@ export const taskRecord = z.object({
   hidden: z.literal(true).optional(),
   data_level: dataLevel.optional(),
   output_removed: z.boolean().optional(),
+  /** This task may control the asker's Mac: it runs there now, and the app's Computer Use switch was on during it, in this
+   *  run or an earlier one. It does not say that a step is happening. Only the original asker gets it; for anyone else the
+   *  field is absent, not false. */
+  computer_use_possible: z.boolean().optional(),
   taken_over_by: UserId.nullable().optional(),
   taken_over_from_user_id: UserId.nullable().optional(),
 });

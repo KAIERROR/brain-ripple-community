@@ -124,7 +124,7 @@ export interface TaskRow {
   created_at: Date; updated_at: Date; handoff: Handoff; request_id: string; kb_refs?: KbRef[]; kb_level?: DataLevel | null;
   output_removed_at?: Date | null;
   drive_touched?: boolean;
-  claimed_local?: boolean; local_touched?: boolean;
+  claimed_local?: boolean; local_touched?: boolean; computer_use_seen?: boolean;
   origin?: TaskOrigin;
   work_origin?: WorkOrigin;
   action_ceiling?: ActionLevel | null; message_id?: string | null; progress?: string | null; stream_seq?: number;
@@ -163,7 +163,8 @@ export const entryKindOf = (task: Pick<TaskRow, 'origin' | 'handoff'>): TaskEntr
 const taskColumns = sql`t.*, h.body as handoff`;
 const taskFrom = sql`agent_tasks t join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id`;
 
-export function toTask(row: TaskRow): AgentTask {
+/** The task as `viewer` reads it: only the person who asked is told that it may control their Mac. */
+export function toTask(row: TaskRow, viewer: Pick<DbSession, 'userId'>): AgentTask {
   return taskRecord.parse({
     id: row.id, tenant_id: row.tenant_id, request_id: row.request_id, handoff: row.handoff, agent_id: row.agent_id,
     status: row.status,
@@ -178,6 +179,8 @@ export function toTask(row: TaskRow): AgentTask {
     data_level: row.data_level,
     taken_over_by: row.taken_over_by ?? null, taken_over_from_user_id: row.taken_over_from_user_id ?? null,
     ...(row.output_removed_at && { output_removed: true }),
+    ...(row.origin_user_id === viewer.userId
+      && { computer_use_possible: row.status === 'running' && row.computer_use_seen === true }),
   });
 }
 

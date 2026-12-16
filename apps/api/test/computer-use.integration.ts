@@ -12,6 +12,7 @@ import { computerUseElsewhereText, desktopOnlyApproveText, desktopProofMessage }
 import type { DesktopProofFields } from '@brain-ripple/contracts/desktop';
 import { tierChangeList } from '@brain-ripple/contracts/members';
 import { withSession } from '../src/db.ts';
+import { readTaskRow, toTask } from '../src/orchestration.ts';
 import {
   admin, agent, api, audited, bridgeCall, call, card, claim, complete, completeOk, db, events, expectError, fixtures, people, personal,
   scope, send, task, tenantId, unique,
@@ -458,6 +459,55 @@ void test('the switch going on during a run counts; a run waiting for quota has 
   const done = await bridgeCall(here.token, '/tasks/' + id + '/complete', { ...completeOk, status: 'waiting_quota', text: '', summary: '' });
   assert.equal(done.status, 204, JSON.stringify(done.json));
   assert.equal(await seen(), false);
+});
+
+/** What `who` reads about the task, in the list and alone; undefined when they do not get the task at all. */
+async function read(who: Who, id: string) {
+  const { items } = (await call(who, '/tasks?limit=100')).json as { items: Record<string, unknown>[] };
+  const alone = await call(who, agentApiPaths.task(id).replace('/api', ''));
+  return { listed: items.find((item) => item.id === id), alone: alone.status === 200 ? alone.json as Record<string, unknown> : undefined };
+}
+async function possible(id: string) {
+  const { listed, alone } = await read('alice', id);
+  assert.ok(listed && alone);
+  assert.equal(listed.computer_use_possible, alone.computer_use_possible);
+  return alone.computer_use_possible;
+}
+
+void test('the person who asked reads that a running task may control their Mac, and only while it runs', async (t) => {
+  const here = await mac(t, 'alice', false);
+  const waiting = await send('alice', fixtures.alicesOwn.id, unique('操作 App'));
+  assert.equal(await possible(waiting.task.id), false, 'it has not started');
+  await claim(here.token, waiting.task.id);
+  t.after(() => call('alice', '/tasks/' + waiting.task.id + '/cancel', {}));
+  assert.equal(await possible(waiting.task.id), false, 'the switch is off');
+  await here.beat([waiting.task.id]);
+  assert.equal(await possible(waiting.task.id), true);
+  await complete(here.token, waiting.task.id, '好了');
+  assert.equal(await possible(waiting.task.id), false, 'it has ended');
+});
+
+void test('after an emergency stop the task is not said to control the Mac', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  assert.equal(await possible(id), true);
+  assert.equal((await call('alice', '/stop', { scope: 'mine' })).status, 200);
+  const seen = (await sql<{ computer_use_seen: boolean }>`select computer_use_seen from agent_tasks where id = ${id}`.execute(admin)).rows[0];
+  assert.equal(seen.computer_use_seen, true, 'the Mac has not said that the run ended');
+  assert.equal(await possible(id), false);
+});
+
+void test('nobody but the person who asked is told that a task may control a Mac', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  // Bob is an admin: he does not get the task, so not the field either.
+  assert.deepEqual(await read('bob', id), { listed: undefined, alone: undefined });
+  const alice = { tenantId, userId: people.alice.id };
+  const row = await withSession(db, alice, (tx) => readTaskRow(tx, alice, id));
+  assert.ok(row);
+  assert.equal(toTask(row, alice).computer_use_possible, true);
+  // Wherever the same task is shown to someone else, the field is absent, not false.
+  assert.equal('computer_use_possible' in toTask(row, { userId: people.bob.id }), false);
 });
 
 void test('a run whose draft was kept counts until its Mac says it ended', async (t) => {
