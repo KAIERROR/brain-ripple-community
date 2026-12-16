@@ -52,7 +52,7 @@ jobs:
       done_4: ${{ steps.run.outputs.done_4 }}
     env:
       # The runner makes this database and its roles anew for every run.
-      E2E_DATABASE: 127.0.0.1:54330/mutation_run
+      E2E_DATABASE: 127.0.0.1:15433/mutation_run
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -61,7 +61,8 @@ jobs:
           POSTGRES_USER: brain_ripple
           POSTGRES_PASSWORD: brain_ripple
         # Not 54329: the browser tests' API refuses the port of the development database.
-        ports: ['54330:5432']
+        # Below 32768: from there on Linux hands ports out to any program, and the one asked for may be taken.
+        ports: ['15433:5432']
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U brain_ripple -d brain_ripple"
           --health-interval 2s --health-timeout 3s --health-retries 30
@@ -97,6 +98,10 @@ jobs:
           echo "OPENFGA_TEST_TOKEN=$OPENFGA_TEST_TOKEN" >> "$GITHUB_ENV"
           for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8089/healthz && exit 0; sleep 1; done
           docker logs openfga; exit 1
+      # The libraries come from Ubuntu. Microsoft's source, also set up on the runner, can refuse a request and stop the job.
+      - name: Only Ubuntu's package sources
+        if: matrix.env == 'e2e'
+        run: grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --
       - name: Browser
         if: matrix.env == 'e2e'
         run: pnpm --filter @brain-ripple/web exec playwright install --with-deps chromium

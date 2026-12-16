@@ -470,7 +470,8 @@ void test('9: the thread is worked out again for B: B\'s tier cannot read 機密
   });
 
 void test('11: A approves while B takes over: one of them wins, and never both', async () => {
-  const { task: old } = await ask('approve-race-' + suffix);
+  // Her computer is online: offline, B may take the task over for that reason even after the approval.
+  const { task: old } = await ask('approve-race-' + suffix, true);
   const card = await pendingCard(old, 61);
   const line = await lineOf(old);
   const [approved, taken] = await Promise.all([
