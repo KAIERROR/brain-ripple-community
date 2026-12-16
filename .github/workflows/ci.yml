@@ -57,7 +57,7 @@ jobs:
     # Each machine has its own database and runs its own files (scripts/ci-part.mjs).
     strategy:
       fail-fast: false
-      matrix: { part: [1, 2] }
+      matrix: { part: [1, 2, 3] }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -127,7 +127,7 @@ jobs:
     # Each machine has its own database and runs its own files (scripts/ci-part.mjs).
     strategy:
       fail-fast: false
-      matrix: { part: [1, 2] }
+      matrix: { part: [1, 2, 3, 4] }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
