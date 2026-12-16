@@ -159,3 +159,19 @@ test('an Agent message removed by 核心圈 shows only the tombstone: not its te
     }
   }
 });
+
+test('an Agent whose message 核心圈 removed can still be paused and no other private Agent is listed', async () => {
+  const { fromChannel } = await import('./conversation.tsx');
+  const { pauseCandidatesOf } = await import('./channel-agent-settings.tsx');
+  const gone = fromChannel(messageRecord.parse({
+    id: 'msg_9', channel_id: 'chn_1', topic: 't', body: '', author_id: 'usr_bob', mentions: [], created_at: at, edited_at: null,
+    deleted_at: at, deleted_by: 'admin', kind: 'agent_message', agent_id: 'agt_fake_bob', agent_owner_id: 'usr_bob',
+    agent_kind: 'personal', agent_name: '小研', depth: 1,
+  }));
+  const options = [
+    { id: 'agt_fake_team', name: '測試助理', kind: 'team' }, { id: 'agt_fake_mine', name: '我的私人助理', kind: 'personal' },
+    { id: 'agt_fake_staff', name: '我的幕僚', kind: 'staff' },
+  ];
+  expect(pauseCandidatesOf([gone, gone], options)).toEqual([
+    { id: 'agt_fake_bob', name: '小研' }, { id: 'agt_fake_team', name: '測試助理' }]);
+});

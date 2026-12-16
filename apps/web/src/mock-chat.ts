@@ -16,6 +16,8 @@ import { containsAll, displayText, searchSnippet, searchTerms } from '@brain-rip
 import type { MessageSearchHit } from '@brain-ripple/contracts/search';
 
 import type { AgentChannelMessage, AgentMessageFields, ChannelMessage } from './agent-messages.tsx';
+import { guestBlocked } from './channel-agent-settings.tsx';
+import type { AgentPause } from './channel-agent-settings.tsx';
 
 const tenant = 'tnt_demo';
 let clock = Date.parse('2026-12-04T01:00:00Z');
@@ -47,6 +49,7 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
   const messages: Message[] = [];
   // Made-up agent_message rows, shown with the channel's own messages.
   const agentMessages: AgentChannelMessage[] = [];
+  const pauses: AgentPause[] = [];
   const channelRows = (): ChannelMessage[] => [...messages, ...agentMessages].sort((a, b) => a.id.localeCompare(b.id));
   const dms: Dm[] = [];
   const dmMessages: DmMessage[] = [];
@@ -117,7 +120,9 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     reads.set(product.id, messages[0]?.id ?? '');
     // Agents asking each other in 產品, which allows Agents to speak on their own. Made-up Agents and owners;
     // the locked reply carries only the server's fixed sentence, never an amount.
-    Object.assign(product, { agent_auto_speak: true });
+    // You own 產品 (on) and 工程, which has a guest, so the switch cannot turn on there.
+    Object.assign(product, { agent_auto_speak: true, my_role: 'owner' });
+    Object.assign(engineering, { agent_auto_speak: false, agent_auto_speak_blocked: true, my_role: 'owner' });
     const carol = members.find(member => member.name === 'Carol')?.id ?? me.id;
     const say = (author: string, body: string, fields: AgentMessageFields) => {
       const message: AgentChannelMessage = {
@@ -295,6 +300,31 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
         deleted_at: null, deleted_by: null, files: [], files_expired: 0, refs: [] };
       dmMessages.push(message);
       return Promise.resolve(message);
+    },
+    // Like the server: the owner turns 「允許 Agent 自動發言」 on or off and gets the channel record back; a channel with
+    // a guest answers 409 guest_present; pauses are kept per channel in memory.
+    channelAgentSettings: {
+      setAutoSpeak: (channelId, enabled) => attempt(() => {
+        const found = find(channelId);
+        if (found.my_role !== 'owner') throw new ApiFailure(403);
+        if (enabled && guestBlocked(found)) throw new ApiFailure(409, undefined, 'guest_present');
+        Object.assign(found, { agent_auto_speak: enabled });
+        return { ...found };
+      }),
+      pauses: channelId => attempt(() => { find(channelId); return pauses.filter(item => item.channel_id === channelId); }),
+      pause: (channelId, agentId) => attempt(() => {
+        if (find(channelId).my_role !== 'owner') throw new ApiFailure(403);
+        const added: AgentPause = { id: next('pau'), scope: 'channel', agent_id: agentId, channel_id: channelId, paused_by: me.id, paused_at: now() };
+        pauses.push(added);
+        return added;
+      }),
+      resume: pauseId => attempt(() => {
+        const index = pauses.findIndex(item => item.id === pauseId);
+        const found = pauses[index];
+        if (!found) throw new ApiFailure(404);
+        if (find(found.channel_id).my_role !== 'owner') throw new ApiFailure(403);
+        pauses.splice(index, 1);
+      }),
     },
     // FAKE: the server's defaults (ATTACHMENT_RETENTION_DAYS unset).
     attachmentRetention: () => Promise.resolve({ sent_days: attachmentRetentionDefaultDays, unsent_hours: attachmentUnsentHours }),
