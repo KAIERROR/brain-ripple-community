@@ -17,8 +17,8 @@ export async function excludePatterns(tx: DbTransaction, tenantId: string): Prom
 }
 
 /**
- * Drops the knowledge documents whose path is excluded from a readable id list (order kept). `tx` reads kb_docs
- * (app or knowledge role); `patterns` defaults to the tenant's list read in the same transaction.
+ * Keeps ids whose rows are visible in the caller's transaction and whose paths are not excluded (order kept).
+ * `tx` reads kb_docs as the app or knowledge role. `patterns` defaults to the tenant's list in that transaction.
  */
 export async function withoutExcludedDocs(tx: DbTransaction, tenantId: string, ids: readonly string[],
   patterns?: readonly string[]) {
@@ -26,8 +26,8 @@ export async function withoutExcludedDocs(tx: DbTransaction, tenantId: string, i
   const list = patterns ?? await excludePatterns(tx, tenantId);
   const rows = (await sql<{ id: string; path: string }>`select id, path from kb_docs
     where tenant_id = ${tenantId} and id = any(${[...ids]}::text[])`.execute(tx)).rows;
-  const excluded = new Set(rows.filter((row) => isAiExcluded(row.path, list)).map((row) => row.id));
-  return ids.filter((id) => !excluded.has(id));
+  const visible = new Set(rows.filter((row) => !isAiExcluded(row.path, list)).map((row) => row.id));
+  return ids.filter((id) => visible.has(id));
 }
 
 /**
