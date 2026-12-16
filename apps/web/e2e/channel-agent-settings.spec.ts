@@ -22,6 +22,12 @@ async function openPreview(page: Page) {
   await category(page, '對話');
 }
 
+async function say(page: Page, text: string) {
+  await page.getByRole('textbox', { name: '訊息', exact: true }).fill(text);
+  await page.getByRole('button', { name: '送出', exact: true }).click();
+  await expect(page.getByRole('list', { name: '訊息', exact: true }).getByText(text)).toBeVisible();
+}
+
 test('頻道設定：管理者開關 Agent 自動發言、暫停與恢復 Agent，有訪客的頻道不能開（假資料）', async ({ page }) => {
   test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '只在本機預覽的假資料提供。');
   await openPreview(page);
@@ -89,6 +95,7 @@ test('頻道設定：不是管理者只能看，沒有暫停或恢復的按鈕�
   await expect(autoSpeak(page)).toBeDisabled();
   await expect(panel(page).getByRole('combobox')).toHaveCount(0);
   await expect(panel(page).getByRole('button', { name: /暫停|恢復/ })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('channel-agent-settings-member.png') });
 });
 
 test('頻道設定：存好的值換主題後還在；之後頻道有訪客加入，畫面跟著關閉並鎖住（假資料）', async ({ page }) => {
@@ -111,10 +118,44 @@ test('頻道設定：存好的值換主題後還在；之後頻道有訪客加�
   await expect(page.getByText(notice)).toBeVisible();
 
   // The list changes after that save: the open panel and the notice follow it.
-  await page.getByRole('textbox', { name: '訊息', exact: true }).fill('[訪客加入]');
-  await page.getByRole('button', { name: '送出', exact: true }).click();
+  await say(page, '[訪客加入]');
   await expect(autoSpeak(page)).not.toBeChecked();
   await expect(autoSpeak(page)).toBeDisabled();
   await expect(panel(page)).toContainText('這個頻道有訪客或外部成員，不能開');
   await expect(page.getByText(notice)).toHaveCount(0);
+});
+
+test('頻道設定：按下開啟才被拒絕，因為有訪客剛加入：開關鎖住並說明原因（假資料）', async ({ page }) => {
+  test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '只在本機預覽的假資料提供。');
+  await openPreview(page);
+  await openSettings(page, '# 產品');
+  await autoSpeak(page).click();
+  await expect(autoSpeak(page)).not.toBeChecked();
+  await say(page, '[訪客加入未通知]');
+
+  // The screen does not know about the guest, so it still lets the owner try.
+  await expect(autoSpeak(page)).toBeEnabled();
+  await autoSpeak(page).click();
+  await panel(page).getByRole('button', { name: '開啟' }).click();
+  await expect(panel(page)).toContainText('這個頻道有訪客或外部成員，不能開');
+  await expect(panel(page).getByRole('alertdialog')).toHaveCount(0);
+  await expect(autoSpeak(page)).not.toBeChecked();
+  await expect(autoSpeak(page)).toBeDisabled();
+  await expect(page.getByText(notice)).toHaveCount(0);
+});
+
+test('頻道設定：存不起來就說明，開關留在原來的值，再按一次就好（假資料）', async ({ page }) => {
+  test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '只在本機預覽的假資料提供。');
+  await openPreview(page);
+  await openSettings(page, '# 產品');
+  await say(page, '[設定儲存失敗]');
+  await autoSpeak(page).click();
+  await expect(panel(page).getByRole('alert')).toHaveText('設定沒有存好，請再試一次');
+  await expect(autoSpeak(page)).toBeChecked();
+  await expect(page.getByText(notice)).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('channel-agent-settings-error.png') });
+
+  await autoSpeak(page).click();
+  await expect(autoSpeak(page)).not.toBeChecked();
+  await expect(panel(page).getByRole('alert')).toHaveCount(0);
 });

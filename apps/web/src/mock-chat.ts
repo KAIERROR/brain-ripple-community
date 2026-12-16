@@ -50,6 +50,7 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
   // Made-up agent_message rows, shown with the channel's own messages.
   const agentMessages: AgentChannelMessage[] = [];
   const pauses: AgentPause[] = [];
+  let nextSaveFails = false;
   const channelRows = (): ChannelMessage[] => [...messages, ...agentMessages].sort((a, b) => a.id.localeCompare(b.id));
   const dms: Dm[] = [];
   const dmMessages: DmMessage[] = [];
@@ -262,10 +263,12 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
       const found = find(channelId);
       const message = post(channelId, me.id, topic, body);
       emit({ type: 'message.created', message });
-      // FAKE: stands for somebody adding a guest, which turns the switch off without this person doing anything.
-      if (body.includes('[訪客加入]')) {
-        emit({ type: 'channel.joined', channel: changeAutoSpeak(found, { agent_auto_speak: false, agent_auto_speak_blocked: true }) });
-      }
+      // FAKE: stands for somebody adding a guest, which turns the switch off without this person doing anything. With
+      // 「未通知」 the screen has not heard of it yet, so turning the switch on is refused.
+      const guestJoined = { agent_auto_speak: false, agent_auto_speak_blocked: true };
+      if (body.includes('[訪客加入]')) emit({ type: 'channel.joined', channel: changeAutoSpeak(found, guestJoined) });
+      if (body.includes('[訪客加入未通知]')) changeAutoSpeak(found, guestJoined);
+      if (body.includes('[設定儲存失敗]')) nextSaveFails = true;
       return Promise.resolve(message);
     },
     editMessage: (messageId, body) => {
@@ -318,6 +321,7 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
       setAutoSpeak: (channelId, enabled) => attempt(() => {
         const found = find(channelId);
         if (found.my_role !== 'owner') throw new ApiFailure(403);
+        if (nextSaveFails) { nextSaveFails = false; throw new ApiFailure(500); }
         if (enabled && guestBlocked(found)) throw new ApiFailure(409, undefined, 'guest_present');
         return changeAutoSpeak(found, { agent_auto_speak: enabled });
       }),
