@@ -683,7 +683,8 @@ void test('an MCP grant needs its Mac paired with a matching key, not the Comput
   await macSet(sql`computer_use_enabled = false`);
   assert.equal(await letsThrough(), mcp, 'MCP is not Computer Use');
   for (const [what, wrong, right] of [['revoked', sql`revoked_at = now()`, sql`revoked_at = null`],
-    ['another key', sql`desktop_key_mismatch = true`, sql`desktop_key_mismatch = false`]] as const) {
+    ['another key', sql`desktop_key_mismatch = true`, sql`desktop_key_mismatch = false`],
+    ['another person\'s', sql`owner_id = ${people.bob.id}`, sql`owner_id = ${people.alice.id}`]] as const) {
     await macSet(wrong);
     assert.equal(await letsThrough(), null, what);
     await macSet(right);

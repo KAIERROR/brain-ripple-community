@@ -6,26 +6,30 @@ const contexts: BrowserContext[] = [];
 test.afterEach(async () => { await Promise.all(contexts.splice(0).map(context => context.close())); });
 
 /** FAKE DATA */
-const grant = (id: string, app: string) => ({
-  id, agent_id: 'agt_fake', agent_name: '測試助理（假資料）', app: { bundle_id: 'com.example.' + app, name: app },
+const shared = {
+  agent_id: 'agt_fake', agent_name: '測試助理（假資料）',
   conversation_start_id: 'msg_fake', created_at: '2026-12-11T00:00:00.000Z', expires_at: '2026-12-11T08:00:00.000Z',
-});
+};
+const grant = (id: string, app: string) => ({ ...shared, id, app: { bundle_id: 'com.example.' + app, name: app } });
 type FakeGrant = ReturnType<typeof grant>;
+const mcpGrant = (id: string, server_key: string, tool: string) => ({ ...shared, id, mcp: { server_key, tool } });
+type FakeMcpGrant = ReturnType<typeof mcpGrant>;
 
 /** A pretend server for GET /api/computer-use/grants and DELETE /api/computer-use/grants/:id. */
-function fakeServer(items: FakeGrant[], listStatus = 200) {
+function fakeServer(items: FakeGrant[], listStatus = 200, mcpItems?: FakeMcpGrant[]) {
   return async (page: Page) => {
     await page.route('**/api/computer-use/grants**', async (route: Route) => {
       const request = route.request();
       if (request.method() === 'GET') {
-        await route.fulfill(listStatus === 200 ? { json: { items } } : { status: listStatus, json: { error: { code: 'X' } } });
+        await route.fulfill(listStatus === 200 ? { json: { items, mcp_items: mcpItems } } : { status: listStatus, json: { error: { code: 'X' } } });
         return;
       }
       const id = decodeURIComponent(new URL(request.url()).pathname.split('/').pop() ?? '');
       await new Promise(done => setTimeout(done, 300));
-      const at = items.findIndex(item => item.id === id);
+      const list = mcpItems?.some(item => item.id === id) ? mcpItems : items;
+      const at = list.findIndex(item => item.id === id);
       if (at < 0) { await route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } }); return; }
-      items.splice(at, 1);
+      list.splice(at, 1);
       await route.fulfill({ status: 204 });
     });
   };
@@ -83,6 +87,19 @@ test('the list comes from the server; 收回 sends DELETE, reads the list again,
   expect(sent).toEqual(['GET /api/computer-use/grants', 'DELETE /api/computer-use/grants/cug_a', 'GET /api/computer-use/grants']);
   const calls = await page.evaluate(() => (window as unknown as { __desktopCalls: string[] }).__desktopCalls);
   expect(calls.filter(call => call.includes('grant'))).toEqual([]);
+});
+
+test('MCP tools of the same name are told apart by their code; 收回 takes back only that one', async ({ browser }) => {
+  const { sent, cu } = await open(browser, fakeServer([grant('cug_a', 'Safari')], 200,
+    [mcpGrant('cug_m1', '0a1b'.repeat(8), 'search_docs'), mcpGrant('cug_m2', '2c3d'.repeat(8), 'search_docs')]));
+  const list = cu.getByRole('list', { name: '這次對話都允許' });
+  await expect(list.getByRole('listitem').filter({ hasText: 'MCP 工具 search_docs' })).toHaveCount(2);
+  await cu.screenshot({ path: test.info().outputPath('grants-app-and-mcp.png') });
+  await list.getByRole('listitem').filter({ hasText: 'MCP 代號 2c3d2c3d。' }).getByRole('button', { name: '收回' }).click();
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expect(list).toContainText('測試助理（假資料） · Safari');
+  await expect(list).toContainText('MCP 代號 0a1b0a1b。');
+  expect(sent.filter(call => call.startsWith('DELETE'))).toEqual(['DELETE /api/computer-use/grants/cug_m2']);
 });
 
 test('empty list, a list that fails, a list the server does not have yet', async ({ browser }) => {
