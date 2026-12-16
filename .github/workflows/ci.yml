@@ -216,6 +216,8 @@ jobs:
       # The libraries come from Ubuntu. Microsoft's source, also set up on the runner, can refuse a request and stop the job.
       - name: Only Ubuntu's package sources
         run: grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --
+      # Temporary: one machine fails, to see that the summary check turns red.
+      - run: test '${{ matrix.runner }}' != fake
       - run: bash scripts/install-browser.sh
       - run: bash scripts/agents-e2e.sh
         env: { DEMO_BRIDGES: 'alice,bob', DEMO_RUNNER: '${{ matrix.runner }}' }
