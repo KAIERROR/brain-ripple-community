@@ -126,3 +126,4 @@ export function openFgaFromEnv(env: NodeJS.ProcessEnv, log: (message: string) =>
     onError: (operation) => { log('[authz] OpenFGA ' + operation + ' failed; failing closed'); },
   });
 }
+// Trial of the mutation check: the patches may only change files that this branch changes.
