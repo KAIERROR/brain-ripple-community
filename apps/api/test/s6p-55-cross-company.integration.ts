@@ -54,6 +54,7 @@ const coveredElsewhere: Record<string, string> = {
   'GET /api/kb/docs/:id/revisions/:rev': 's6p-02-permission-scenarios ④',
   'PUT /api/kb/docs/:id/body': 's6p-02-permission-scenarios ④',
   'POST /api/kb/docs/:id/restore': 's6p-02-permission-scenarios ④',
+  'GET /api/departed/:tenantId/export': 'departed-export (another workspace\'s id: the same 404)',
   'POST /api/kb/docs/:id/archive': 's6p-02-permission-scenarios ④',
   'POST /api/kb/docs/:id/trash': 's6p-02-permission-scenarios ④',
   'POST /api/kb/docs/:id/untrash': 's6p-02-permission-scenarios ④',

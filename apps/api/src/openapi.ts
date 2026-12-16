@@ -45,7 +45,7 @@ import {
   kbRevision, kbRevisionList,
   kbSearchResult, kbShareLevelSuggestion, kbShareConflict, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
   kbSourceCreate, kbSourceList, kbSourceRecord, kbSourceUpdate, kbSpaceList, kbSpaceRecord, kbSpaceUpdate,
-  kbSyncRun, kbSyncRunList, kbTree, kbUnansweredReport, aiExcludeSettings, aiExcludeUpdate,
+  kbSyncRun, kbSyncRunList, kbTree, kbUnansweredReport, kbFrozenPersonalSpaces, departedTenants, aiExcludeSettings, aiExcludeUpdate,
 } from '@brain-ripple/contracts/kb';
 import {
   driveLinkRequest, driveLinkStart, driveReadResult, driveSearchRequest, driveSearchResult, driveStatus,
@@ -545,6 +545,14 @@ function knowledgePaths() {
     ], responses: { 200: ok(kbSearchResult), ...errors } } },
     '/api/kb/unanswered': { get: { summary: 'Knowledge questions without a source, last 7 days, no asker (core only)',
       responses: { 200: ok(kbUnansweredReport), ...errors } } },
+    '/api/kb/frozen-personal-spaces': { get: { summary: 'Departed members\' frozen personal spaces: document counts and purge days only (core only)',
+      responses: { 200: ok(kbFrozenPersonalSpaces), ...errors } } },
+    '/api/departed': { get: { summary: 'Workspaces the caller left within the export grace: name and the end of the grace (sign-in only)',
+      responses: { 200: ok(departedTenants), ...failure } } },
+    '/api/departed/{tenantId}/export': { get: { summary: 'The caller\'s own personal documents as a zip, within the export grace; anything else 404; 5 per hour',
+      parameters: [{ name: 'tenantId', in: 'path', required: true, schema: string }],
+      responses: { 200: { description: 'One .md per document, folders kept', content: { 'application/zip': { schema: { type: 'string', format: 'binary' } } } },
+        ...failure, 429: error('More than 5 exports in an hour') } } },
     '/api/kb/exclude': {
       get: { summary: 'Files the AI never reads: defaults and admin additions (core only)', responses: { 200: ok(aiExcludeSettings), ...errors } },
       put: { summary: 'Replace the admin additions (core only, audited)', requestBody: body(aiExcludeUpdate),

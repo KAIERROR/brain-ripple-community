@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { ChannelId, OrgUnitId, UserId } from './ids.ts';
+import { ChannelId, OrgUnitId, TenantId, UserId } from './ids.ts';
 import { dataLevel } from './policy.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
@@ -300,6 +300,32 @@ export const kbUnansweredReport = z.strictObject({
   items: z.array(kbUnansweredItem).max(100),
 });
 export type KbUnansweredReport = z.infer<typeof kbUnansweredReport>;
+
+export const kbPersonalSpaceKeepDays = 30;
+export const personalSpaceExportGraceDays = 14;
+export const kbFrozenPersonalSpaces = z.strictObject({
+  items: z.array(z.strictObject({
+    owner_id: UserId,
+    doc_count: z.int().nonnegative(),
+    purge_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  })).max(500),
+});
+export type KbFrozenPersonalSpaces = z.infer<typeof kbFrozenPersonalSpaces>;
+
+export const departedApiPaths = {
+  list: '/api/departed', // GET → 200 departedTenants
+  export: (tenantId: string) => `/api/departed/${tenantId}/export`, // GET → 200 application/zip, one .md per document
+} as const;
+export const departedExportsPerHour = 5;
+export const departedTenants = z.strictObject({
+  items: z.array(z.strictObject({
+    tenant_id: TenantId,
+    name: z.string(),
+    /** End of the grace (ISO time); after it the export answers 404. */
+    export_until: z.iso.datetime({ offset: true }),
+  })).max(100),
+});
+export type DepartedTenants = z.infer<typeof departedTenants>;
 
 // ---- Bridge side (Bridge token, see bridge.ts for status codes) ------------
 // The sync user's Bridge claims a run, fetches the repo with local `gh`/git, and sends only files changed

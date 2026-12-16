@@ -33,7 +33,7 @@ import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { finalTaskStatuses } from '@brain-ripple/contracts/a2a';
 import { DriveFileId, driveReadResult, driveSearchRequest, driveSearchResult } from '@brain-ripple/contracts/drive';
-import { aiExcludeDefaults, aiExcludeSettings, aiExcludeUpdate } from '@brain-ripple/contracts/kb';
+import { aiExcludeDefaults, aiExcludeSettings, aiExcludeUpdate, kbFrozenPersonalSpaces } from '@brain-ripple/contracts/kb';
 import type { DriveService } from './drive.ts';
 import { driveExcludedBy, driveUnavailableResult } from './drive.ts';
 
@@ -407,6 +407,19 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit }: 
       return { since: window.since.toISOString(), until: window.until.toISOString(), ...totals, items };
     });
     return c.json(kbUnansweredReport.parse(report));
+  });
+
+  routes.get('/kb/frozen-personal-spaces', async (c) => {
+    const session = c.get('session');
+    const rows = await withSession(db, session, async (tx) => {
+      await sync.require(tx, session, 'manage_knowledge');
+      return (await sql<{ owner_id: string; doc_count: string; purge_on: string }>`select owner_id, doc_count::text,
+          to_char(purge_at at time zone 'Asia/Taipei', 'YYYY-MM-DD') as purge_on
+        from br_kb_frozen_personal_spaces()`.execute(tx)).rows;
+    });
+    return c.json(kbFrozenPersonalSpaces.parse({
+      items: rows.map((row) => ({ owner_id: row.owner_id, doc_count: Number(row.doc_count), purge_on: row.purge_on })),
+    }));
   });
 
   routes.get('/kb/exclude', async (c) => {
