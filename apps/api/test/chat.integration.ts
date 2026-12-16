@@ -376,7 +376,8 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
     where prosecdef and pronamespace = 'public'::regnamespace
     and proname not in ('br_core_tier_change_tenants', 'br_core_tier_tenure') order by proname`.execute(admin);
   assert.deepEqual(helpers.rows.map((row) => row.proname),
-    ['br_a2a_target', 'br_admin_add_channel_exception', 'br_admin_successor', 'br_agent_core_by_admin',
+    ['br_a2a_target', 'br_admin_add_channel_exception', 'br_admin_channel_rows_above_tier',
+      'br_admin_resolve_channel_row', 'br_admin_successor', 'br_agent_core_by_admin',
       'br_agent_positions', 'br_apply_first_core_invitation', 'br_apply_invitation', 'br_approval_data_level',
       'br_attachment_sweep_tenants', 'br_authz_agent', 'br_authz_agent_confirm', 'br_authz_agent_for_admin',
       'br_authz_agent_lock', 'br_authz_channel_members', 'br_authz_channel_members_for_admin', 'br_authz_data_table',
