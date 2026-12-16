@@ -288,7 +288,7 @@ void test('a run that may hold web search never reads a secret table; one that c
   await readsSecret(local, 'local run, switch on');
 });
 
-type Tenant = Awaited<ReturnType<typeof world.tenant>>;
+type Tenant = Awaited<ReturnType<typeof setup>>['t'];
 const columnsLock = sql`lock table data_table_columns in access exclusive mode`;
 const setLevel = (t: Tenant, id: string, level: string) =>
   sql`update data_tables set data_level = ${level} where tenant_id = ${t.tenantId} and id = ${id}`;
