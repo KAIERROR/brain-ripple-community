@@ -417,7 +417,8 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_takeover_link', 'br_takeover_notice', 'br_task_is_scheduled', 'br_task_wait_enter', 'br_tier',
       'br_tier_change_agent', 'br_tier_lowered_channels', 'br_transfer_workspace_admin', 'br_unit_add_ok',
       'br_unit_lead', 'br_unit_lead_of', 'br_unit_leads', 'br_unit_manager', 'br_unit_member', 'br_unit_open',
-      'br_unit_overseer', 'br_unit_remove_ok', 'br_unit_space', 'br_use_computer_use_grant', 'br_workspace_admin']);
+      'br_unit_overseer', 'br_unit_remove_ok', 'br_unit_space', 'br_use_computer_use_grant',
+      'br_use_mcp_grant', 'br_workspace_admin']);
   for (const row of helpers.rows) assert.deepEqual(row.proconfig, ['search_path=pg_catalog, public, pg_temp'], row.proname);
   await assert.rejects(withSystemTenant(db, tenantId, (tx) => sql`create temp table channels (id text)`.execute(tx)), { code: '42501' });
 });

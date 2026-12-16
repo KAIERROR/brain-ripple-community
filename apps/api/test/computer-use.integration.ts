@@ -11,6 +11,7 @@ import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { computerUseElsewhereText, desktopOnlyApproveText, desktopProofMessage } from '@brain-ripple/contracts/desktop';
 import type { DesktopProofFields } from '@brain-ripple/contracts/desktop';
 import { tierChangeList } from '@brain-ripple/contracts/members';
+import { mcpGrantFor } from '../src/computer-use.ts';
 import { withSession } from '../src/db.ts';
 import {
   admin, agent, api, audited, bridgeCall, call, card, claim, complete, completeOk, db, events, expectError, fixtures, people, personal,
@@ -579,13 +580,10 @@ void test('one live MCP grant per tool in a conversation', async (t) => {
   assert.ok(await beside(grant, await anotherCard(t, here), tool));
 });
 
-void test('the grants list shows App grants only; a new conversation ends MCP grants too', async (t) => {
+void test('a new conversation ends MCP grants too', async (t) => {
   const here = await mac(t, 'alice');
   const { grant } = await granted(t, here);
   const mcp = await beside(grant, await anotherCard(t, here), mcpTool());
-  const listed = (await grants()).map((item) => item.id);
-  assert.ok(listed.includes(grant));
-  assert.ok(!listed.includes(mcp));
   await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
   assert.deepEqual([await endReason(grant), await endReason(mcp)], ['new_conversation', 'new_conversation']);
 });
@@ -596,4 +594,109 @@ void test('an emergency stop ends MCP grants too', async (t) => {
   const mcp = await beside(grant, await anotherCard(t, here), mcpTool());
   assert.equal((await call('alice', '/stop', { scope: 'mine' })).status, 200);
   assert.deepEqual([await endReason(grant), await endReason(mcp)], ['emergency_stop', 'emergency_stop']);
+});
+
+
+/** A running task of Alice's on `on` whose conversation allows one MCP tool, and what lets a call through. */
+async function mcpGranted(t: TestContext, on: Mac) {
+  const running = await granted(t, on);
+  const target = mcpTool();
+  const tool = { server_key: target.server_key ?? '', tool: target.tool ?? '', schema_hash: target.schema_hash ?? '' };
+  const mcp = await beside(running.grant, await anotherCard(t, on), target);
+  const letsThrough = (asked: Partial<typeof tool> = {}, who: Who = 'alice', taskId = running.id) =>
+    withSession(db, { tenantId, userId: people[who].id }, (tx) => mcpGrantFor(tx, taskId, { ...tool, ...asked }));
+  assert.equal(await letsThrough(), mcp, 'the same tool in the same conversation goes through');
+  return { ...running, tool, mcp, letsThrough };
+}
+const grantLists = async (who: Who = 'alice') =>
+  computerUseGrantList.parse((await call(who, api(agentApiPaths.computerUseGrants))).json);
+
+void test('the grants list shows my MCP grants apart from the Apps, by server key and tool only', async (t) => {
+  const here = await mac(t, 'alice');
+  const { grant, mcp, tool } = await mcpGranted(t, here);
+  const lists = await grantLists();
+  assert.ok(lists.items.some((item) => item.id === grant));
+  assert.ok(!lists.items.some((item) => item.id === mcp), 'an older app reads items and knows Apps only');
+  assert.ok(!lists.mcp_items.some((item) => item.id === grant));
+  // Read from the raw answer, so a field the contract would drop shows too.
+  const raw = (await call('alice', api(agentApiPaths.computerUseGrants))).json as { mcp_items: { id: string; mcp: object }[] };
+  const shown = raw.mcp_items.find((item) => item.id === mcp);
+  assert.deepEqual(shown?.mcp, { server_key: tool.server_key, tool: tool.tool });
+  assert.deepEqual(Object.keys(shown).sort(),
+    ['agent_id', 'agent_name', 'conversation_start_id', 'created_at', 'expires_at', 'id', 'mcp']);
+});
+
+void test('an MCP grant taken back leaves the list and lets the next call through no more', async (t) => {
+  const here = await mac(t, 'alice');
+  const { grant, mcp, letsThrough } = await mcpGranted(t, here);
+  const path = api(agentApiPaths.computerUseGrant(mcp));
+  // Bob sees and takes back his own only.
+  assert.ok(!(await grantLists('bob')).mcp_items.some((item) => item.id === mcp));
+  await expectError(call('bob', path, undefined, 'DELETE'), 404);
+  assert.equal(await letsThrough(), mcp);
+
+  assert.equal((await call('alice', path, undefined, 'DELETE')).status, 204);
+  assert.equal(await letsThrough(), null);
+  const lists = await grantLists();
+  assert.ok(!lists.mcp_items.some((item) => item.id === mcp));
+  assert.ok(lists.items.some((item) => item.id === grant), 'the App grant beside it stays');
+  assert.deepEqual(records('computer_use.grant_ended', mcp), [{ end_reason: 'taken_back' }]);
+  await expectError(call('alice', path, undefined, 'DELETE'), 404);
+});
+
+void test('an MCP grant lets no other server, tool or schema through', async (t) => {
+  const here = await mac(t, 'alice');
+  const { letsThrough } = await mcpGranted(t, here);
+  const other = mcpTool('another_tool');
+  for (const [what, asked] of [['another server with a tool of the same name', { server_key: other.server_key ?? '' }],
+    ['another tool of the same server', { tool: other.tool ?? '' }],
+    ['the same tool after its schema changed', { schema_hash: other.schema_hash ?? '' }]] as const) {
+    assert.equal(await letsThrough(asked), null, what);
+  }
+});
+
+void test('an MCP grant counts only for its person, Agent, conversation and Mac, within its time', async (t) => {
+  const here = await mac(t, 'alice');
+  const second = await mac(t, 'alice');
+  const { mcp, letsThrough } = await mcpGranted(t, here);
+  const grantSet = (column: string, value: string) =>
+    sql`update computer_use_grants set ${sql.ref(column)} = ${value} where id = ${mcp}`.execute(admin);
+  // One column of the grant at a time is someone or something else's; put back, it counts again.
+  const past = new Date(Date.now() - 1000).toISOString();
+  for (const [what, column, value] of [['another person', 'user_id', people.bob.id], ['another Agent', 'agent_id', 'agt_other'],
+    ['a DM with another Agent', 'dm_agent_id', 'agt_other'], ['another conversation', 'conversation_start_id', 'dmm_other'],
+    ['another Mac', 'bridge_id', second.id], ['past its time', 'expires_at', past]] as const) {
+    const before = (await sql<{ value: string }>`select ${sql.ref(column)}::text as value from computer_use_grants where id = ${mcp}`
+      .execute(admin)).rows[0]?.value ?? '';
+    await grantSet(column, value);
+    assert.equal(await letsThrough(), null, what);
+    await grantSet(column, before);
+    assert.equal(await letsThrough(), mcp, what + ', put back');
+  }
+  assert.equal(await letsThrough({}, 'bob'), null, 'Bob asks about a task of Alice\'s');
+});
+
+void test('an MCP grant needs its Mac paired with a matching key, not the Computer Use switch', async (t) => {
+  const here = await mac(t, 'alice');
+  const { mcp, letsThrough } = await mcpGranted(t, here);
+  const macSet = (change: ReturnType<typeof sql>) => sql`update bridges set ${change} where id = ${here.id}`.execute(admin);
+  await macSet(sql`computer_use_enabled = false`);
+  assert.equal(await letsThrough(), mcp, 'MCP is not Computer Use');
+  for (const [what, wrong, right] of [['revoked', sql`revoked_at = now()`, sql`revoked_at = null`],
+    ['another key', sql`desktop_key_mismatch = true`, sql`desktop_key_mismatch = false`]] as const) {
+    await macSet(wrong);
+    assert.equal(await letsThrough(), null, what);
+    await macSet(right);
+    assert.equal(await letsThrough(), mcp, what + ', put back');
+  }
+  await macSet(sql`desktop_key = null`);
+  assert.equal(await letsThrough(), null, 'no desktop key');
+});
+
+void test('an App grant in the same conversation lets no MCP call through', async (t) => {
+  const here = await mac(t, 'alice');
+  const { grant, mcp, letsThrough } = await mcpGranted(t, here);
+  await sql`update computer_use_grants set ended_at = clock_timestamp(), end_reason = 'replaced' where id = ${mcp}`.execute(admin);
+  assert.equal(await endReason(grant), null);
+  assert.equal(await letsThrough(), null);
 });

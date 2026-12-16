@@ -78,6 +78,8 @@ export default [
         'br_user() and user_id; never reads "user"',
       br_use_computer_use_grant: 'only mentions id of tasks, bridges and grants and the word user in br_user() ' +
         'and user_id; never reads "user"',
+      br_use_mcp_grant: 'only mentions id of tasks, bridges and grants and the word user in br_user() and ' +
+        'user_id; never reads "user"',
       br_dispatch_rollup_reader: 'only mentions the word user (dispatcher_kind = \'user\', br_user()) and id ' +
         'of work items, cards and agents; never reads "user"',
       br_dispatch_reclaimable: 'only mentions the word user (assignee_kind = \'user\') and id of cards, agents ' +

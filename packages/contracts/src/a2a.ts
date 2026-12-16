@@ -375,7 +375,10 @@ export const computerUseGrant = z.object({
   created_at: timestamp,
   expires_at: timestamp,
 });
-export const computerUseGrantList = z.object({ items: computerUseGrant.array() });
+export const mcpGrant = computerUseGrant.omit({ app: true }).extend({
+  mcp: z.object({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().min(1).max(128) }),
+});
+export const computerUseGrantList = z.object({ items: computerUseGrant.array(), mcp_items: mcpGrant.array().default([]) });
 
 export const takeoverPath = (channelId: string, messageId: string) =>
   '/api/channels/' + encodeURIComponent(channelId) + '/messages/' + encodeURIComponent(messageId) + '/take-over';
