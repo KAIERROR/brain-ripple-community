@@ -331,6 +331,41 @@ export const stopResult = z.object({ stopped_task_ids: TaskId.array(), deadline_
 // the core tier does not get to see whose tasks they are. A read that fails is an error, never 0.
 export const stopCount = z.strictObject({ count: z.number().int().nonnegative() });
 
+export const agentPauseScope = z.enum(['owner', 'channel', 'tenant']);
+export const AgentPauseId = z.string().regex(/^aps_[A-Za-z0-9_-]{1,64}$/);
+export const agentPauseCreate = z.strictObject({
+  scope: agentPauseScope,
+  agent_id: InputAgentId.optional(),
+  channel_id: ChannelId.optional(),
+}).refine((input) => (input.scope === 'channel') === (input.channel_id !== undefined),
+  { message: 'channel_id is given for the channel scope only' });
+export const agentPauseCreated = z.strictObject({ id: AgentPauseId });
+// GET agentApiPaths.agentPauses?channel_id=: the channel owner reads that channel's pauses, oldest first.
+// agent_id null: every Agent in the channel. Owner and company pauses are not listed here.
+export const agentPauseListQuery = z.strictObject({ channel_id: ChannelId });
+export const agentPauseRecord = z.strictObject({
+  id: AgentPauseId,
+  scope: z.literal('channel'),
+  agent_id: AgentId.nullable(),
+  channel_id: ChannelId,
+  paused_by: UserId,
+  paused_at: timestamp,
+});
+export const agentPauseList = z.strictObject({ pauses: agentPauseRecord.array() });
+export type AgentPauseRecord = z.infer<typeof agentPauseRecord>;
+
+export const agentLimitStreakDays = 3;
+const usageCount = z.number().int().min(0);
+export const agentLimitsMe = z.strictObject({
+  agents: z.strictObject({ agent_id: AgentId, today: usageCount, limit: usageCount }).array(),
+  mine: z.strictObject({ today: usageCount, hour: usageCount }),
+  streak_days: usageCount,
+  reminder: z.boolean(),
+  /** Core only: the company pool's days in a row at a limit (company Agents count there, not to their creator). */
+  company: z.strictObject({ streak_days: usageCount, reminder: z.boolean() }).optional(),
+});
+export type AgentLimitsMe = z.infer<typeof agentLimitsMe>;
+
 export const DecisionCardId = z.string().regex(/^dcc_[A-Za-z0-9_-]{1,64}$/);
 export type DecisionCardId = z.infer<typeof DecisionCardId>;
 export const decisionCardOption = z.object({

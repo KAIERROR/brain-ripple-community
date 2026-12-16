@@ -9,6 +9,7 @@ import type { DataLevel } from '@brain-ripple/contracts/policy';
 import {
   decisionTransitions, graphListQuery, graphStatusPatch, workGraph, workItemTransitions,
 } from '@brain-ripple/contracts/work-graph';
+import { agentLimitRoutes } from './agent-limits.ts';
 import { AgentAccess, agentRoutes } from './agents.ts';
 import type { Audit } from './audit-port.ts';
 import { AuthzUnavailable, unavailableAuthz } from './authz.ts';
@@ -376,6 +377,8 @@ export function createApp(
   graph.route('/', refRoutes(db, { audit, sync, kb, searchLimiter: options.rateLimits?.search ?? defaultRateLimits().search,
     postLimiter: routeOptions.limiter }));
   graph.route('/', noticeRoutes(db, options.notice));
+  // Agent to Agent pauses and the caller's own usage.
+  graph.route('/', agentLimitRoutes(db, audit));
   graph.route('/', notificationRoutes(db));
   const schedules = (options.schedules ?? new ScheduleService(db, audit)).bind(orchestrator);
   graph.route('/', scheduleRoutes(schedules));

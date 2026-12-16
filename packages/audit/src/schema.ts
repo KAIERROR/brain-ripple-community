@@ -65,6 +65,9 @@ export const auditActions = [
   'task.secret_masked',
   'task.output_removed', 'task.attachment_removed',
   'staff_plan.created', 'staff_plan.fallback',
+  // Agent to Agent: a pause added or lifted (object = the pause; scope and ids only), and an Agent message the
+  // limits refused (object = the speaking task; ids and the refusal kind only, never the text or the topic).
+  'agent.paused', 'agent.unpaused', 'agent_message.refused',
   // 「請你接手」 cards and payment approvals: ids, the site's origin, the reason, amounts in minor units and the
   // currency. Never a card number, a security code, what the person typed or the Agent's note.
   'takeover.requested', 'takeover.decided', 'takeover.reopened',
@@ -335,6 +338,18 @@ const metadata = z.union([
     added_count: z.number().int().nonnegative().max(100),
     removed_count: z.number().int().nonnegative().max(100),
     patterns_sha256: sha256,
+  }),
+  // agent.paused / agent.unpaused (agent_id: one Agent, else every Agent in the scope).
+  z.strictObject({
+    pause_scope: z.enum(['owner', 'channel', 'tenant']),
+    agent_id: objectId.optional(),
+    channel_id: objectId.optional(),
+  }),
+  // agent_message.refused by a limit (daily, hourly, the same thread without a person in between).
+  z.strictObject({
+    channel_id: objectId,
+    agent_id: objectId,
+    error_kind: z.enum(['daily_limit', 'hourly_limit', 'thread_limit']),
   }),
   z.strictObject({
     source: z.enum(['bridge_events', 'bridge_complete', 'cloud']),
