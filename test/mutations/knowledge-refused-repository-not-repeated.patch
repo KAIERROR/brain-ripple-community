@@ -1,0 +1,15 @@
+# test: apps/bridge/test/send-again.test.ts
+# expect-red: the report for a repository that is not allowed goes again when it is refused
+diff --git a/apps/bridge/src/kb-sync.ts b/apps/bridge/src/kb-sync.ts
+index 728d0fc..d4b3805 100644
+--- a/apps/bridge/src/kb-sync.ts
++++ b/apps/bridge/src/kb-sync.ts
+@@ -97,7 +97,7 @@ export async function syncKnowledgeOnce(apiUrl: string, token: string, signal: A
+   const runId = job.run_id;
+   if (!fixture && !allowedRepos.has(repoKey(job.repo))) {
+     console.warn('[bridge] 拒絕同步不在 --kb-repo 清單的 repo：' + job.repo);
+-    const refused = await postAgain(kbBridgePaths.complete(runId), { status: 'failed', error_kind: 'not_found' });
++    const refused = await post(kbBridgePaths.complete(runId), { status: 'failed', error_kind: 'not_found' });
+     await refused.body?.cancel();
+     return true;
+   }

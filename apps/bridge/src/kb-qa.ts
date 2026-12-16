@@ -15,6 +15,7 @@ import type { z } from 'zod';
 import type { BridgeDriveTools, BridgeKbTools, BridgeRepoTools, RepoListing } from '@brain-ripple/bridge-mock/src/bridge.ts';
 
 import { vcsEnv } from './engine.ts';
+import { sendAgain } from './send-again.ts';
 
 export { kbDataBlock } from '@brain-ripple/contracts/kb';
 
@@ -46,18 +47,20 @@ function citationOf(doc: { id: string; path: string; title: string }, anchor: st
 
 async function post<T>(apiUrl: string, token: string, path: string, body: object,
   schema: z.ZodType<T>, signal: AbortSignal): Promise<T> {
-  const response = await fetch(new URL(path, apiUrl), {
+  const response = await sendAgain(() => fetch(new URL(path, apiUrl), {
     method: 'POST', redirect: 'error',
     headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
     body: JSON.stringify(body), signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
-  });
+  }), signal, 5);
   if (!response.ok) throw new Error('kb tool → HTTP ' + String(response.status));
   return schema.parse(await response.json());
 }
 
-/** Knowledge tools for one running task (the service checks the asker's permissions on every call). */
-export function kbQaTools(apiUrl: string, token: string, taskId: string,
-  signal: AbortSignal = new AbortController().signal): BridgeKbTools {
+/**
+ * Knowledge tools for one running task (the service checks the asker's permissions on every call). `signal`: the task's,
+ * so that stopping the task ends a call and its waits.
+ */
+export function kbQaTools(apiUrl: string, token: string, taskId: string, signal: AbortSignal): BridgeKbTools {
   const post_ = <T>(path: string, body: object, schema: z.ZodType<T>) =>
     post(apiUrl, token, path, body, schema, signal);
   return {
@@ -68,8 +71,7 @@ export function kbQaTools(apiUrl: string, token: string, taskId: string,
   };
 }
 
-export function driveQaTools(apiUrl: string, token: string, taskId: string,
-  signal: AbortSignal = new AbortController().signal): BridgeDriveTools {
+export function driveQaTools(apiUrl: string, token: string, taskId: string, signal: AbortSignal): BridgeDriveTools {
   return {
     search: (query, limit) => post(apiUrl, token, driveQaBridgePaths.search(taskId),
       driveSearchRequest.parse({ query, limit }), driveSearchResult, signal),
