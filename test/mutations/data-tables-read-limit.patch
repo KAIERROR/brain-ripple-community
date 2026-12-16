@@ -1,7 +1,7 @@
 # test: apps/api/test/rls-data-tables-api.integration.ts
 # expect-red: read limit: the list, one table and its rows share one limit per person, 429 past it; others and changes go on
 diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
-index f4b752e..97b66d2 100644
+index 7ddc937..f9904af 100644
 --- a/apps/api/src/tables.ts
 +++ b/apps/api/src/tables.ts
 @@ -492,7 +492,6 @@ export function tableRoutes(options: TableRouteOptions) {

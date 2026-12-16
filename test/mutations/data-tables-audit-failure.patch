@@ -1,7 +1,7 @@
 # test: apps/api/test/rls-data-tables-api.integration.ts
 # expect-red: audit store down: every table change answers 500 and changes nothing; with the store back the same change works
 diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
-index fe42d35..9470c91 100644
+index 7ddc937..8980e76 100644
 --- a/apps/api/src/tables.ts
 +++ b/apps/api/src/tables.ts
 @@ -216,7 +216,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {

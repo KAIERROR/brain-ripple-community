@@ -1,9 +1,9 @@
 mod awake;
 mod bridge;
 mod code_check;
-mod cua_host;
 mod computer_use;
 mod computer_use_app;
+mod cua_host;
 mod desktop_key;
 mod engine;
 mod folders;
@@ -13,6 +13,7 @@ mod macos;
 mod notch;
 #[cfg(target_os = "macos")]
 mod notch_panel;
+mod person;
 mod quit;
 mod runtime;
 mod server;
@@ -186,7 +187,6 @@ fn account_field(pick: fn(&libc::passwd) -> *mut libc::c_char) -> Option<PathBuf
 fn settings_path() -> PathBuf {
     config_dir().join("desktop-settings.json")
 }
-
 
 #[used]
 static BUILD_PROFILE: [u8; 34] = *if cfg!(debug_assertions) {
@@ -1629,7 +1629,7 @@ mod tests {
             assert!(desktop.login.lock().unwrap().is_none(), "bridge={bridge}");
             // No Bridge runs here: a path still remembered would answer bridge_offline.
             let add = serde_json::json!({ "path": "/Users/fake/a", "access": "read_only" });
-            let added = channel.add(add, Duration::from_secs(1));
+            let added = channel.add(add, Ok(()), Duration::from_secs(1));
             assert_eq!(added, Err("refused"), "bridge={bridge}");
             assert_eq!(desktop.link().url.as_deref(), Some(NEW));
             assert_eq!(desktop.bridge.server(), on(if bridge { NEW } else { OLD }));
