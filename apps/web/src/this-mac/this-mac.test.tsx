@@ -18,20 +18,35 @@ const failure = async (work: Promise<unknown>) => {
   return (problem as DesktopFailure).code;
 };
 
+const click = { detail: 1, x: 20, y: 10, rect: { left: 0, top: 0, width: 80, height: 24 } };
+
 describe('FAKE desktop (mock-desktop.ts)', () => {
   test('folder picks cycle through ordinary, synced, home and credentials; refused ones cannot be added', async () => {
     const desktop = createMockDesktop();
     const picks = [];
-    for (let round = 0; round < 4; round += 1) picks.push((await desktop.call('folder_pick', {})).picked);
+    for (let round = 0; round < 4; round += 1) picks.push((await desktop.call('folder_pick', { click })).picked);
     expect(picks.map(pick => pick?.refusal ?? null)).toEqual([null, null, 'home', 'credentials']);
     expect(picks[1]?.synced_cloud).toBe(true);
-    expect(await failure(desktop.call('folder_add', { path: picks[2]?.path ?? '', access: 'read', max_data_level: 'public', agents: 'staff' }))).toBe('refused');
+    expect(await failure(desktop.call('folder_add', { path: picks[2]?.path ?? '', access: 'read', max_data_level: 'public', agents: 'staff', click }))).toBe('refused');
 
-    const added = await desktop.call('folder_add', { path: picks[0]?.path ?? '', access: 'read_write', max_data_level: 'internal', agents: 'staff' });
+    const added = await desktop.call('folder_add', { path: picks[0]?.path ?? '', access: 'read_write', max_data_level: 'internal', agents: 'staff', click });
     expect(desktopCommands.folder_add.output.parse(added).access).toBe('read_write');
     expect((await desktop.call('folders_list', {})).items).toHaveLength(2);
     // The same folder again is already added.
-    expect((await desktop.call('folder_pick', {})).picked?.refusal).toBe('already_added');
+    expect((await desktop.call('folder_pick', { click })).picked?.refusal).toBe('already_added');
+  });
+
+  test('picking and adding a folder needs the person\'s click (K-5; FAKE here: detail ≥ 1)', async () => {
+    const desktop = createMockDesktop();
+    expect(await failure(desktop.call('folder_pick', {}))).toBe('no_click');
+    expect(await failure(desktop.call('folder_pick', { click: { ...click, detail: 0 } }))).toBe('not_human');
+    const picked = (await desktop.call('folder_pick', { click })).picked;
+    const add = { path: picked?.path ?? '', access: 'read' as const, max_data_level: 'public' as const, agents: 'staff' as const };
+    expect(await failure(desktop.call('folder_add', add))).toBe('no_click');
+    expect(await failure(desktop.call('folder_add', { ...add, click: { ...click, detail: 0 } }))).toBe('not_human');
+    expect((await desktop.call('folder_add', { ...add, click })).path).toBe(picked?.path);
+    // Removing a folder needs no click (3b2 (3)).
+    expect((await desktop.call('folder_revoke', { all: true, confirm: true })).revoked).toBe(2);
   });
 
   test('revoking a folder a task is using asks first, then stops the task', async () => {
@@ -45,7 +60,6 @@ describe('FAKE desktop (mock-desktop.ts)', () => {
 
   test('Computer Use stays off until both macOS permissions are on; fixed apps cannot be opened', async () => {
     const desktop = createMockDesktop();
-    const click = { detail: 1, x: 20, y: 10, rect: { left: 0, top: 0, width: 80, height: 24 } };
     expect(await failure(desktop.call('computer_use_set', { enabled: true, click }))).toBe('no_permission');
     await desktop.call('open_system_settings', { pane: 'accessibility' });
     expect(await failure(desktop.call('computer_use_set', { enabled: true }))).toBe('no_click');

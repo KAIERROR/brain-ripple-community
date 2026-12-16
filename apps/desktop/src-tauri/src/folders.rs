@@ -1,3 +1,5 @@
+use crate::{notch::DomClick, person};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -8,7 +10,7 @@ use std::{
     },
     time::Duration,
 };
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 pub const REPLY_PREFIX: &str = "BRIDGE_REPLY ";
@@ -150,10 +152,14 @@ impl Channel {
             .map(str::to_string);
     }
 
-    /// folder_add for the path folder_pick just returned, and only once: the pick is used up by this call whether
-    /// it matches or not. Anything else is refused here and never reaches the Bridge.
-    pub fn add(&self, input: Value, timeout: Duration) -> Result<Value, &'static str> {
+    pub fn add(
+        &self,
+        input: Value,
+        allowed: Result<(), &'static str>,
+        timeout: Duration,
+    ) -> Result<Value, &'static str> {
         let picked = self.pick().path.take();
+        allowed?;
         match (picked, input.get("path").and_then(Value::as_str)) {
             (Some(picked), Some(path)) if picked == path => {
                 self.request("folder_add", input, timeout)
@@ -267,10 +273,43 @@ pub async fn folders_list(app: AppHandle, input: Value) -> Result<Value, &'stati
     pass_on(app, "folders_list", input).await
 }
 
+/// Touch ID's sentences for a keyboard press (fixed here, nothing from the page or an Agent).
+const PICK_REASON: &str = "Brain Ripple：選擇要授權給 Agent 的資料夾";
+const ADD_REASON: &str = "Brain Ripple：授權資料夾給 Agent";
+
+/// folder_add's click goes no further than here: the Bridge gets the folder fields only (its folderAdd is strict).
+fn take_click(mut input: Value) -> (Value, Result<Option<DomClick>, &'static str>) {
+    let click = match input
+        .as_object_mut()
+        .and_then(|fields| fields.remove("click"))
+    {
+        None => Ok(None),
+        Some(click) => serde_json::from_value(click)
+            .map(Some)
+            .map_err(|_| "invalid"),
+    };
+    (input, click)
+}
+
 #[tauri::command]
-pub async fn folder_add(app: AppHandle, input: Value) -> Result<Value, &'static str> {
+pub async fn folder_add(
+    app: AppHandle,
+    window: WebviewWindow,
+    input: Value,
+) -> Result<Value, &'static str> {
     let channel = channel(&app);
-    tauri::async_runtime::spawn_blocking(move || channel.add(input, TIMEOUT))
+    let (input, click) = take_click(input);
+    let allowed = match click {
+        Ok(click) => {
+            person::settle(
+                person::approve_needs(&app, &window, click.as_ref()),
+                ADD_REASON,
+            )
+            .await
+        }
+        Err(code) => Err(code),
+    };
+    tauri::async_runtime::spawn_blocking(move || channel.add(input, allowed, TIMEOUT))
         .await
         .map_err(|_| "bridge_offline")?
 }
@@ -325,11 +364,26 @@ pub async fn folder_log(app: AppHandle, input: Value) -> Result<Value, &'static 
     pass_on(app, "folder_log", input).await
 }
 
-/// The native folder picker, then the Bridge's folder_check. Cancelled → `{"picked": null}`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PickInput {
+    #[serde(default)]
+    click: Option<DomClick>,
+}
+
 #[tauri::command]
-pub async fn folder_pick(app: AppHandle) -> Result<Value, &'static str> {
+pub async fn folder_pick(
+    app: AppHandle,
+    window: WebviewWindow,
+    input: PickInput,
+) -> Result<Value, &'static str> {
     let channel = channel(&app);
     let round = channel.forget_pick();
+    person::settle(
+        person::approve_needs(&app, &window, input.click.as_ref()),
+        PICK_REASON,
+    )
+    .await?;
     let picker = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
         picker
@@ -352,7 +406,9 @@ pub async fn folder_pick(app: AppHandle) -> Result<Value, &'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_reply_line, reply_result, widening, Channel, MAX_LINE, REPLY_PREFIX};
+    use super::{
+        parse_reply_line, reply_result, take_click, widening, Channel, MAX_LINE, REPLY_PREFIX,
+    };
     use serde_json::{json, Value};
     use std::{
         io::{self, Write},
@@ -553,17 +609,17 @@ mod tests {
         bridge_echoes(&channel, &recorder);
         pick(&channel, &picked("/Users/fake/專案", Value::Null));
         channel.forget_pick();
-        assert_eq!(channel.add(add(), wait), Err("refused"));
+        assert_eq!(channel.add(add(), Ok(()), wait), Err("refused"));
         // The picker was open during the switch: its late answer sets nothing.
         let round = channel.forget_pick();
         channel.forget_pick();
         channel.remember_pick(round, &picked("/Users/fake/專案", Value::Null));
-        assert_eq!(channel.add(add(), wait), Err("refused"));
+        assert_eq!(channel.add(add(), Ok(()), wait), Err("refused"));
         // The Bridge stopped and a new one started.
         pick(&channel, &picked("/Users/fake/專案", Value::Null));
         channel.detach();
         channel.attach(Box::new(recorder.clone()));
-        assert_eq!(channel.add(add(), wait), Err("refused"));
+        assert_eq!(channel.add(add(), Ok(()), wait), Err("refused"));
         assert!(recorder.lines().is_empty());
     }
 
@@ -574,19 +630,31 @@ mod tests {
         let wait = Duration::from_secs(5);
         let add = |path: &str| json!({ "path": path, "access": "read_write" });
         // Nothing picked yet: refused, and nothing reaches the Bridge.
-        assert_eq!(channel.add(add("/Users/fake/專案"), wait), Err("refused"));
+        assert_eq!(
+            channel.add(add("/Users/fake/專案"), Ok(()), wait),
+            Err("refused")
+        );
         // Another path than the one picked: refused, and the pick is used up.
         pick(&channel, &picked("/Users/fake/專案", Value::Null));
-        assert_eq!(channel.add(add("/Users/fake/other"), wait), Err("refused"));
-        assert_eq!(channel.add(add("/Users/fake/專案"), wait), Err("refused"));
+        assert_eq!(
+            channel.add(add("/Users/fake/other"), Ok(()), wait),
+            Err("refused")
+        );
+        assert_eq!(
+            channel.add(add("/Users/fake/專案"), Ok(()), wait),
+            Err("refused")
+        );
         assert!(recorder.lines().is_empty());
         // The path just picked: passed on once; the same call again is refused.
         pick(&channel, &picked("/Users/fake/專案", Value::Null));
         assert_eq!(
-            channel.add(add("/Users/fake/專案"), wait),
+            channel.add(add("/Users/fake/專案"), Ok(()), wait),
             Ok(add("/Users/fake/專案"))
         );
-        assert_eq!(channel.add(add("/Users/fake/專案"), wait), Err("refused"));
+        assert_eq!(
+            channel.add(add("/Users/fake/專案"), Ok(()), wait),
+            Err("refused")
+        );
         assert_eq!(recorder.lines().len(), 1);
         assert_eq!(recorder.lines()[0]["command"], "folder_add");
         // A refused pick, a cancelled picker or a failed check leaves nothing to add; a newer pick replaces an older.
@@ -597,12 +665,54 @@ mod tests {
         ] {
             pick(&channel, &picked("/Users/fake/專案", Value::Null));
             pick(&channel, &answer);
-            assert_eq!(channel.add(add("/Users/fake/專案"), wait), Err("refused"));
+            assert_eq!(
+                channel.add(add("/Users/fake/專案"), Ok(()), wait),
+                Err("refused")
+            );
         }
         pick(&channel, &picked("/Users/fake/a", Value::Null));
         pick(&channel, &picked("/Users/fake/b", Value::Null));
-        assert_eq!(channel.add(add("/Users/fake/a"), wait), Err("refused"));
+        assert_eq!(
+            channel.add(add("/Users/fake/a"), Ok(()), wait),
+            Err("refused")
+        );
         assert_eq!(recorder.lines().len(), 1);
+    }
+
+    #[test]
+    fn folder_add_only_after_the_person_click_and_the_bridge_never_sees_it() {
+        let (channel, recorder) = attached();
+        bridge_echoes(&channel, &recorder);
+        let wait = Duration::from_secs(5);
+        let path = "/Users/fake/專案";
+        let add = || json!({ "path": path, "access": "read" });
+        for refused in ["no_click", "not_mouse", "not_human", "computer_use_running"] {
+            pick(&channel, &picked(path, Value::Null));
+            assert_eq!(channel.add(add(), Err(refused), wait), Err(refused));
+            // The pick is used up: a passing click right after still has nothing to add.
+            assert_eq!(channel.add(add(), Ok(()), wait), Err("refused"));
+        }
+        assert!(recorder.lines().is_empty());
+        // The person's click on the path just picked: passed on, without the click.
+        let click = json!({ "detail": 1, "x": 5.0, "y": 5.0, "rect": { "left": 0.0, "top": 0.0, "width": 80.0, "height": 24.0 } });
+        let (input, taken) = take_click(json!({ "path": path, "access": "read", "click": click }));
+        assert_eq!(
+            taken.map(|click| click.map(|click| click.detail)),
+            Ok(Some(1))
+        );
+        assert_eq!(input, add());
+        pick(&channel, &picked(path, Value::Null));
+        assert_eq!(channel.add(input, Ok(()), wait), Ok(add()));
+        assert_eq!(recorder.lines().len(), 1);
+        assert_eq!(recorder.lines()[0]["input"], add());
+        // No click field: none taken; a click of the wrong shape is invalid.
+        assert_eq!(take_click(add()).1.map(|click| click.is_some()), Ok(false));
+        assert_eq!(
+            take_click(json!({ "path": path, "click": { "detail": 1 } }))
+                .1
+                .map(|_| ()),
+            Err("invalid")
+        );
     }
 
     /// A Bridge that lists one folder and echoes every other request.
