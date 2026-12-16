@@ -21,20 +21,29 @@ export interface UserMcpEntry { accepted: AcceptedMcpServer; launch: UserMcpLaun
 export const userMcpOpenTimeoutMs = 15_000;
 /** One message of a server, or one http answer. Past this the connection ends. */
 const maxMessageBytes = 8 * 1024 * 1024;
-/** After SIGTERM, before SIGKILL. */
+/** After SIGTERM, before SIGKILL; and the longest wait for a killed process to be gone. */
 const killGraceMs = 2000;
+
+/** The process groups that still run. A Bridge that exits (process.exit, an error nobody caught) has no time to wait. */
+const groups = new Set<number>();
+const killGroups = () => {
+  for (const pid of groups) {
+    try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ }
+  }
+};
 
 /** Ends the whole process group and waits until it is gone. */
 async function endGroup(pid: number) {
   const signal = (name: NodeJS.Signals | 0) => {
     try { return process.kill(-pid, name); } catch { return false; }
   };
-  if (!signal('SIGTERM')) return;
-  for (let waited = 0; waited < killGraceMs; waited += 50) {
-    await sleep(50);
-    if (!signal(0)) return;
+  for (const name of ['SIGTERM', 'SIGKILL'] as const) {
+    if (!signal(name)) return;
+    for (let waited = 0; waited < killGraceMs; waited += 50) {
+      await sleep(50);
+      if (!signal(0)) return;
+    }
   }
-  signal('SIGKILL');
 }
 
 /** MCP over a child's stdin and stdout. Not the SDK's StdioClientTransport: that one leaves the child's own children. */
@@ -57,6 +66,9 @@ class ChildTransport implements Transport {
       this.child.on('error', () => { reject(new UserMcpFailure('not_found')); });
     });
     this.spawned.catch(() => { /* start() passes it on */ });
+    if (this.child.pid === undefined) return;
+    if (!process.listeners('exit').includes(killGroups)) process.once('exit', killGroups);
+    groups.add(this.child.pid);
   }
 
   start() {
@@ -84,22 +96,24 @@ class ChildTransport implements Transport {
       this.child.stdin.destroy();
       this.child.stdout.destroy();
       this.onclose?.();
-      if (this.child.pid !== undefined) await endGroup(this.child.pid);
+      if (this.child.pid === undefined) return;
+      await endGroup(this.child.pid);
+      groups.delete(this.child.pid);
     })();
   }
 }
 
 /**
  * The SDK's http transport opens a lost stream again by itself; in between it would miss that the list changed. With no
- * tries left it only reports the loss, and here that ends the connection. A server may have no such stream (405), or
- * refuse it: that ends the connection only when `needsStream`.
+ * tries left it only reports the loss, and here that ends the connection. A server may have no such stream (405). One
+ * that does not open for any other reason ends the connection only when `needsStream`.
  */
 class HttpTransport extends StreamableHTTPClientTransport {
   private readonly needsStream: () => boolean;
 
   constructor(url: string, headers: Readonly<Record<string, string>>, needsStream: () => boolean) {
     super(new URL(url), {
-      requestInit: { headers }, fetch: limitedFetch, redirectPolicy: 'same-origin',
+      requestInit: { headers }, fetch: streamFetch, redirectPolicy: 'same-origin',
       reconnectionOptions: { maxRetries: 0, initialReconnectionDelay: 0, maxReconnectionDelay: 0, reconnectionDelayGrowFactor: 1 },
     });
     this.needsStream = needsStream;
@@ -109,8 +123,9 @@ class HttpTransport extends StreamableHTTPClientTransport {
     const report = this.onerror;
     this.onerror = error => {
       report?.(error);
-      const refused = error instanceof StreamableHTTPError && error.message.includes('Failed to open SSE stream');
-      if (error.message.startsWith('Maximum reconnection attempts') || (refused && this.needsStream())) void this.close();
+      const notOpened = error instanceof StreamNotOpened
+        || (error instanceof StreamableHTTPError && error.message.includes('Failed to open SSE stream'));
+      if (error.message.startsWith('Maximum reconnection attempts') || (notOpened && this.needsStream())) void this.close();
     };
     return super.start();
   }
@@ -131,13 +146,26 @@ const limitedFetch: typeof fetch = async (input, init) => {
   return new Response(body, response);
 };
 
-async function transportFor(launch: UserMcpLaunch, needsStream: () => boolean): Promise<Transport> {
+class StreamNotOpened extends Error {}
+/** The SDK asks for the stream with its only GET. A cut connection and an answer with no body say so here: the SDK's own
+ * error for the first is also that of a failed call, and the second gives none. */
+const streamFetch: typeof fetch = async (input, init) => {
+  if (init?.method !== 'GET') return limitedFetch(input, init);
+  const response = await limitedFetch(input, init).catch((error: unknown) => {
+    throw init.signal?.aborted ? error : new StreamNotOpened(); // aborted: this side closed it
+  });
+  if (response.ok && !response.body) throw new StreamNotOpened();
+  return response;
+};
+
+async function transportFor(launch: UserMcpLaunch, needsStream: () => boolean, limit: AbortSignal): Promise<Transport> {
   if (launch.transport === 'http') {
     return new HttpTransport(launch.url, launch.headers, needsStream);
   }
   const env = { ...engineEnv(), ...launch.env } as Record<string, string>;
   const program = await locateExecutable(launch.argv[0] ?? '', env['PATH']);
   if (program === null) throw new UserMcpFailure('not_found');
+  limit.throwIfAborted(); // closeUserMcps() waits only for what has started
   try {
     return new ChildTransport(program, launch.argv, env, launch.cwd);
   } catch {
@@ -149,19 +177,97 @@ async function transportFor(launch: UserMcpLaunch, needsStream: () => boolean): 
 const minKeyLength = 8;
 /** Headers that never hold a key. Any other one can. */
 const plainHeader = /^(?:accept|content-type|user-agent)$/i;
+/** A path (one with + or = is more likely base64). */
+const path = /^(?:(?:~|\.{1,2})?\/|[A-Za-z]:[\\/])[^+=]*$/;
+/** Words as in production, Asia/Taipei or db.example.com:5432: a setting. Taken out of a tool's schema, it would not work. */
+const plainWords = /^[A-Z]?[a-z]{0,19}(?:[-_./ ][A-Z]?[a-z]{0,19})*(?::\d{1,5})?$/;
+/** jdbc:postgresql://… too. */
+const url = /^(?:[A-Za-z][A-Za-z0-9+.-]*:){1,3}\/\/(?=\S+$)/;
 
-/** The keys the user gave this server, longest first. Of the environment, only what maskArgv takes for a key: a path stays. */
+/** What maskArgv took out of `word`: the text between what it left. */
+function maskedPart(word: string, masked: string) {
+  const parts: string[] = [];
+  let at = 0;
+  const left = masked.split(/\[secret(?::[0-9a-f]{12})?\]/);
+  for (const [index, kept] of left.entries()) {
+    const found = index > 0 && index === left.length - 1 ? word.lastIndexOf(kept) : word.indexOf(kept, at);
+    if (found < at) return [word];
+    if (index > 0) parts.push(word.slice(at, found));
+    at = found + kept.length;
+  }
+  return parts;
+}
+
+/**
+ * The keys in one value the user set. With a name that says so (`secret`), all of it and each part. With any other
+ * name too, unless it reads as a setting: a path, plain words, a URL (of which only the sign-in, the parameters and
+ * long codes count). A server may give back one part alone, such as the token in {"Authorization":"Bearer …"}.
+ */
+async function keysIn(value: string, secret: boolean): Promise<string[]> {
+  const text = value.trim();
+  if (text.length < minKeyLength) return [];
+  let json: unknown;
+  try { json = /^[[{]/.test(text) ? JSON.parse(text) : undefined; } catch { /* not JSON: read as text */ }
+  if (json !== undefined) return keysInJson(json, secret);
+  const after = text.replace(url, '');
+  if (after !== text) {
+    const [where = '', ...query] = after.split(/[?&#]/);
+    const codes = where.split('/').filter((part, index) => (index > 0 && part.length >= 16) || part.includes('='));
+    const user = /^([^:/]*)(?::[^/]*)?@/.exec(where)?.[1] ?? '';
+    const found = await Promise.all([user, ...codes, ...query].map(part => keysIn(part, secret)));
+    return [...(secret ? [text] : []), ...passwordsBeforeAt(after), ...found.flat()];
+  }
+  if (!secret && (path.test(text) || plainWords.test(text))) return [];
+  const [, name, rest = ''] = /^([\w.-]{1,64})=([^\s;,=][^\s;,]*)$/.exec(text) ?? [];
+  if (name !== undefined) {
+    return [...(secret ? [text] : []), ...await keysIn(rest, secret || await isSecretName(name))];
+  }
+  // The words of a header or of a DSN (host=… password=…).
+  const words = text.split(/[\s;,]+/).filter(word => word !== text);
+  const found = await Promise.all(words.map(part => keysIn(part, secret)));
+  return [text, ...passwordsBeforeAt(text), ...found.flat()];
+}
+/** user:password@host, also with a / or an @ in the password: it ends at the first @, the last one before a /, or the last. */
+function passwordsBeforeAt(text: string) {
+  const rest = /^[^\s:@/]*:(\S*@)/.exec(text)?.[1] ?? '';
+  return [rest.indexOf('@'), rest.split('/', 1).join().lastIndexOf('@'), rest.lastIndexOf('@')].map(end => rest.slice(0, Math.max(end, 0)));
+}
+async function keysInJson(value: unknown, secret: boolean): Promise<string[]> {
+  if (typeof value === 'string' || typeof value === 'number') return keysIn(String(value), secret);
+  if (typeof value !== 'object' || value === null) return [];
+  const found = await Promise.all(Object.entries(value).map(async ([name, item]) => keysInJson(item, secret || await isSecretName(name))));
+  return found.flat();
+}
+const isMasked = async (word: string) => (await maskArgv([word]))[0] !== word;
+const isSecretName = (name: string) => isMasked(name + '=x');
+/** All of a value with a key in it, also when the key alone is too short to look for: an error often quotes all of it. */
+const whole = (value: string) => [value, value.trim()];
+
+/** The keys the user gave this server, longest first, each also as it is written in a URL and in JSON text. */
 async function keysOf(launch: UserMcpLaunch) {
   const keys: string[] = [];
   if (launch.transport === 'http') {
-    for (const [name, value] of Object.entries(launch.headers)) if (!plainHeader.test(name)) keys.push(value, ...value.split(/\s+/));
+    keys.push(...await keysIn(launch.url, false));
+    for (const [name, value] of Object.entries(launch.headers)) {
+      if (!plainHeader.test(name)) keys.push(...whole(value), ...await keysIn(value, true));
+    }
   } else {
     for (const [name, value] of Object.entries(launch.env)) {
-      const word = name + '=' + value;
-      if ((await maskArgv([word]))[0] !== word) keys.push(value);
+      if (await isMasked(name + '=' + value)) keys.push(...whole(value));
+      keys.push(...await keysIn(value, await isSecretName(name)));
+    }
+    // An argument is a key when the user is shown it as one: its place says what it is, and most are names.
+    const masked = await maskArgv(launch.argv);
+    for (const [index, word] of launch.argv.entries()) {
+      for (const part of maskedPart(word, masked[index] ?? '')) keys.push(...await keysIn(part, true));
     }
   }
-  return keys.filter(key => key.length >= minKeyLength).sort((a, b) => b.length - a.length);
+  const written = keys.flatMap(key => {
+    const tried = (change: () => string) => { try { return change(); } catch { return key; } };
+    const plain = tried(() => decodeURIComponent(key.replaceAll('+', ' ')));
+    return [key, plain, tried(() => encodeURIComponent(key)), tried(() => encodeURIComponent(plain))].flatMap(text => [text, JSON.stringify(text).slice(1, -1)]);
+  });
+  return [...new Set(written)].filter(key => key.length >= minKeyLength).sort((a, b) => b.length - a.length);
 }
 
 /** What a server says never gives its own keys back: some quote them in an error or have a tool that prints them. */
@@ -180,7 +286,7 @@ class KeylessTransport implements Transport {
   start() {
     this.inner.onclose = () => this.onclose?.();
     this.inner.onerror = error => this.onerror?.(error);
-    this.inner.onmessage = (message, extra) => this.onmessage?.(this.without(message), extra);
+    this.inner.onmessage = (message, extra) => this.onmessage?.(this.without(message) as JSONRPCMessage, extra);
     return this.inner.start();
   }
 
@@ -188,10 +294,12 @@ class KeylessTransport implements Transport {
   close() { return this.inner.close(); }
   setProtocolVersion(version: string) { this.inner.setProtocolVersion?.(version); }
 
-  private without(message: JSONRPCMessage) {
-    if (!this.keys.length) return message;
-    return JSON.parse(JSON.stringify(message), (_name, value: unknown) =>
-      typeof value === 'string' ? this.keys.reduce((text, key) => text.replaceAll(key, '[secret]'), value) : value) as JSONRPCMessage;
+  /** In the names of fields too. */
+  private without(value: unknown): unknown {
+    if (typeof value === 'string') return this.keys.reduce((text, key) => text.replaceAll(key, '[secret]'), value);
+    if (Array.isArray(value)) return value.map(item => this.without(item));
+    if (typeof value !== 'object' || value === null) return value;
+    return Object.fromEntries(Object.entries(value).map(([name, item]) => [this.without(name), this.without(item)]));
   }
 }
 
@@ -205,11 +313,25 @@ const noOutputCheck: jsonSchemaValidator = {
 
 interface Open { server: UserMcpSession; close: () => Promise<void> }
 
+/** The Bridge stops: nothing opens any more. */
+const stopping = new AbortController();
+/** Of every run, and of a server that is still being opened. */
+const live = new Set<Open['close']>();
+/** For the Bridge's own stop, before it exits: closes every connection and returns when the servers' processes are gone. */
+export async function closeUserMcps() {
+  stopping.abort();
+  await Promise.all([...live].map(close => close()));
+}
+
 async function openOne(name: string, { accepted, launch }: UserMcpEntry, signal: AbortSignal, timeoutMs: number): Promise<Open> {
   const late = AbortSignal.timeout(timeoutMs);
-  const limit = AbortSignal.any([signal, late]);
+  const limit = AbortSignal.any([signal, late, stopping.signal]);
   let transport: Transport | undefined;
-  const close = async () => { await transport?.close(); };
+  const close = async () => {
+    await transport?.close();
+    live.delete(close);
+  };
+  live.add(close);
   // The SDK's connect() uses the signal for its first request only, not for the notice after it: that one ends with
   // the connection.
   const end = () => { void close(); };
@@ -218,7 +340,7 @@ async function openOne(name: string, { accepted, launch }: UserMcpEntry, signal:
     const keys = await keysOf(launch); // first: nothing may fail between the child's start and `transport`
     const client = new Client({ name: 'brain-ripple-bridge', version: '1' }, { jsonSchemaValidator: noOutputCheck });
     const tellsChanges = () => client.getServerCapabilities()?.tools?.listChanged === true;
-    transport = new KeylessTransport(await transportFor(launch, tellsChanges), keys);
+    transport = new KeylessTransport(await transportFor(launch, tellsChanges, limit), keys);
     limit.throwIfAborted();
     await client.connect(transport, { signal: limit });
     return { server: await UserMcpSession.open(name, client, accepted, limit), close };
