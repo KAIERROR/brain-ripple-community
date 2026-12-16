@@ -67,6 +67,7 @@ test('成員名單讀取遇到 503：其他清單照常顯示，私訊一連串�
   await context.close();
 });
 
+const sidebarLists = ['/api/unread', '/api/channels', '/api/dms', '/api/members'];
 async function busyOnce(page: Page, path: string) {
   let reads = 0;
   await page.route('**' + path, async route => {
@@ -78,20 +79,24 @@ async function busyOnce(page: Page, path: string) {
   return () => reads;
 }
 
-for (const { name, who, path, hash, shown } of [
-  { name: '成員頁', who: 'alice', path: '/api/members', hash: '#/members', shown: (page: Page) => page.getByRole('table', { name: '成員與職等' }).locator('tr[data-member]').first() },
-  { name: '邀請', who: 'gina', path: '/api/invitations', hash: '#/invites', shown: (page: Page) => page.getByRole('form', { name: '邀請成員' }) },
+for (const { name, link, who, path, shown } of [
+  { name: '成員頁', link: '成員', who: 'alice', path: '/api/members', shown: (page: Page) => page.getByRole('table', { name: '成員與職等' }).locator('tr[data-member]').first() },
+  { name: '邀請', link: '邀請', who: 'gina', path: '/api/invitations', shown: (page: Page) => page.getByRole('form', { name: '邀請成員' }) },
 ]) {
   test(`${name}的清單第一次回 503（權限同步中）：自動再讀一次，照常顯示，不出錯誤`, async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
+    const read = (wanted: string) => page.waitForResponse(response => new URL(response.url()).pathname === wanted
+      && response.request().method() === 'GET' && response.status() === 200);
     await page.goto('/?as=' + who);
+    const listed = Promise.all(sidebarLists.map(read));
     await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
     await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+    await listed;
+    await category(page, '設定');
     const reads = await busyOnce(page, path);
-    const answered = page.waitForResponse(response => new URL(response.url()).pathname === path
-      && response.request().method() === 'GET' && response.status() === 200);
-    await page.goto('/' + hash);
+    const answered = read(path);
+    await sidebar(page).getByRole('button', { name: link, exact: true }).click();
     await answered;
     await expect(shown(page)).toBeVisible();
     await expect(page.locator('.content').getByRole('alert')).toHaveCount(0);
