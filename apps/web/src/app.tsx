@@ -11,7 +11,7 @@ import {
 import type { StaffContext } from './agents-views.tsx';
 import type { ChatApi } from './chat-api.ts';
 import { httpChatApi } from './chat-api.ts';
-import { BrowseChannels, NewChannel, NewDm } from './chat-views.tsx';
+import { BrowseChannels, ChannelPeople, NewChannel, NewDm } from './chat-views.tsx';
 import { Conversation } from './conversation.tsx';
 import { useInbox } from './cards/use-inbox.ts';
 import { usePromotions } from './cards/use-promotions.ts';
@@ -166,6 +166,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   }
   const agentNames = new Map(agents.agents.map(agent => [agent.id, agent.name]));
   const { permissions } = agents;
+  const canInvite = (permissions?.invite.length ?? 0) > 0;
+  const canManageMembers = permissions?.manage_tiers ?? false;
   const canCreateTeam = permissions ? permissions.manage_team_agents
     : agents.isAdmin || chat.channels.some(channel => channel.my_role === 'owner');
   const [orgUnits_] = useState(() => orgUnitsApi);
@@ -224,7 +226,10 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     const channel = chat.channels.find(item => item.id === route.id);
     main = <Conversation api={api_} chat={chat} kind="channel" id={route.id} topic={route.topic} focus={route.focus}
       title={channel ? (channel.unit ? channel.name : '# ' + channel.name) : '頻道'} agentNames={agentNames}
-      headerExtra={channel?.unit ? <UnitChannelLinks unit={channel.unit} onNavigate={navigate} /> : undefined}
+      headerExtra={channel && <>
+        {channel.unit && <UnitChannelLinks unit={channel.unit} onNavigate={navigate} />}
+        <ChannelPeople count={channel.member_count} canInvite={canInvite} canManageMembers={canManageMembers} onNavigate={navigate} />
+      </>}
       closed={channel?.unit && channel.archived ? '這個' + (channel.unit.kind === 'project' ? '專案' : '部門') + '已封存，不能再發訊息。' : undefined}
       removal={agents.tier === 'core' && removalApi ? removalApi : undefined}
       onForbidden={() => { void agents.refresh(); }}
@@ -335,8 +340,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
                 unread={chat.unread} onNavigate={navigate} onPicked={() => { setColumnOpen(false); }}
                 staffAttention={agents.approvals.length} canCreateTeam={canCreateTeam} templateName={templateName}
                 staffAgent={agents.agents.find(agent => agent.kind === 'staff')}
-                canCreateChannel={permissions?.create_channel ?? true} canManageMembers={permissions?.manage_tiers ?? false}
-                canInvite={(permissions?.invite.length ?? 0) > 0}
+                canCreateChannel={permissions?.create_channel ?? true} canManageMembers={canManageMembers}
+                canInvite={canInvite}
                 canBrowsePublic={agents.tier !== 'guest'}
                 units={units} canCreateDepartment={isCore} canCreateProject={canCreateProject}
                 agentFolders={agentFolders} agentConversations={agentConversations}

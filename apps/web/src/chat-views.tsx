@@ -93,6 +93,16 @@ function useFreshLists(chat: ChatState) {
   useEffect(() => { void Promise.resolve().then(refresh); }, [refresh]);
 }
 
+/** Beside a channel's title: how many people are in it, and the way to invite a colleague (the page under 設定). */
+export function ChannelPeople({ count, canInvite, canManageMembers, onNavigate }: {
+  count: number; canInvite: boolean; canManageMembers: boolean; onNavigate: (route: Route) => void;
+}) {
+  return <>
+    <span className="channel-people">成員 {count} 人</span>
+    {canInvite && <button type="button" className="link" onClick={() => { onNavigate({ view: canManageMembers ? 'members' : 'invites' }); }}>邀同事</button>}
+  </>;
+}
+
 export function BrowseChannels({ api, chat, onNavigate }: ViewProps) {
   const { busy, error, run } = useAction(chat);
   useFreshLists(chat);

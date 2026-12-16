@@ -1,0 +1,15 @@
+# test: apps/web/src/chat.test.tsx
+# expect-red: a row of 訊息 has a picture, the name and what is unread: no time, no topic count
+diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
+index 2b57f43..2cfce97 100644
+--- a/apps/web/src/sidebar.tsx
++++ b/apps/web/src/sidebar.tsx
+@@ -68,7 +68,7 @@ function MessageRow({ name, title, picture, channel = false, archived = false, c
+       <button type="button" className="nav-item message-row" title={title} aria-current={current ? 'page' : undefined} onClick={onOpen}>
+         <span className={'message-picture' + (channel ? ' channel' : '')} aria-hidden="true">{picture}</span>
+         <span className="label">{channel && <span className="sr-only"># </span>}<span>{name}</span></span>
+-        {archived ? <small className="archived-badge">已封存</small> : <Badge entry={unread} />}
++        {archived ? <small className="archived-badge">已封存</small> : null}
+       </button>
+     </div>
+   );

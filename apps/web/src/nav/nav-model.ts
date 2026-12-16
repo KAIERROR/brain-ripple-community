@@ -24,25 +24,24 @@ const formerSix: readonly Category[] = ['home', 'agents', 'chat', 'work', 'sched
 export const formerDefaultUntil = Date.parse('2026-12-10T00:00:00+08:00');
 export const samePins = (a: readonly Category[], b: readonly Category[]) => a.length === b.length && a.every((key, index) => key === b[index]);
 
-/** Every section a route belongs to, the first being its usual home (「我的幕僚」 is in Agent and in 訊息). */
+/** Every section a route belongs to, the first being its usual home. A conversation with an Agent is in Agent only;
+ *  訊息 is between people. */
 export function sectionsOf(route: Route): Section[] {
   switch (route.view) {
     case 'home': return ['home'];
-    case 'staff': return ['agents', 'chat'];
-    case 'agent': case 'new-agent': case 'skills': return ['agents'];
-    case 'agent-dm': return ['chat', 'agents'];
+    case 'staff': case 'agent-dm': case 'agent': case 'new-agent': case 'skills': return ['agents'];
     case 'channel': case 'dm': case 'new-channel': case 'browse': case 'new-dm': case 'search': return ['chat'];
-    case 'org-units': case 'org-unit': case 'new-org-unit': return ['chat'];
     case 'work-items': case 'decisions': case 'decision': case 'graph': return ['work'];
     case 'schedules': return ['schedules'];
     case 'kb': case 'kb-doc': return ['files'];
-    case 'settings': case 'members': case 'invites': return ['settings'];
+    case 'settings': case 'members': case 'invites': case 'org-units': case 'org-unit': case 'new-org-unit': return ['settings'];
   }
 }
 
-/** Where a category opens the first time (later: the page last seen in it). */
+/** Where a category opens the first time (later: the page last seen in it). 訊息 opens on the search page, not on a
+ *  conversation: opening one marks it as read. */
 export const firstRoute: Record<Section, Route> = {
-  home: { view: 'home' }, agents: { view: 'staff' }, chat: { view: 'staff' }, work: { view: 'work-items' },
+  home: { view: 'home' }, agents: { view: 'staff' }, chat: { view: 'search', query: '' }, work: { view: 'work-items' },
   schedules: { view: 'schedules' }, files: { view: 'kb' }, settings: { view: 'settings' },
 };
 

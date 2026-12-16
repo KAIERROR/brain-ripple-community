@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, sidebar } from './nav.ts';
+import { category, openAgent, sidebar } from './nav.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { agentApiPaths, staffMessagePage, staffRequestResult, taskList, taskRecord } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail, agentList, agentRecord } from '@brain-ripple/contracts/agents';
@@ -725,8 +725,7 @@ test('(c) Agent 私訊送出中切走再切回：輸入框清空，只建立 1 �
   await alice.reload();
   const path = agentApiPaths.agentDm(agent.id);
   const posts = countPosts(alice, new RegExp('^' + path + '$'));
-  await category(alice, '訊息');
-  await sidebar(alice).getByRole('button', { name: agent.name + '（Agent）' }).click();
+  await openAgent(alice, agent.name);
   const input = alice.getByRole('textbox', { name: '給 Agent 的訊息' });
   const text = 'Agent 私訊送出中切走 ' + crypto.randomUUID().slice(0, 8);
   await holdPost(alice, path, 2_000);
@@ -734,8 +733,7 @@ test('(c) Agent 私訊送出中切走再切回：輸入框清空，只建立 1 �
   const answered = alice.waitForResponse(response => new URL(response.url()).pathname === path && response.request().method() === 'POST');
   await input.press('Enter');
   await sidebar(alice).getByRole('button', { name: '首頁', exact: true }).click();
-  await category(alice, '訊息');
-  await sidebar(alice).getByRole('button', { name: agent.name + '（Agent）' }).click();
+  await openAgent(alice, agent.name);
   await expect(input).toHaveText('');
   expect((await answered).status()).toBe(201);
   await input.press('Enter');
@@ -786,12 +784,11 @@ test('私訊 Agent：結果、工作入口、隔離與 A0 權限', async ({ brow
   expect((await carol.request.post(path, { data: { body: '看不到' } })).status()).toBe(404);
   await carol.reload();
   await expect(sidebar(carol).getByRole('button', { name: '首頁', exact: true })).toBeVisible();
-  await category(carol, '訊息');
-  await expect(sidebar(carol).getByRole('button', { name: agent.name + '（Agent）' })).toHaveCount(0);
+  await category(carol, 'Agent');
+  await expect(sidebar(carol).getByRole('button', { name: agent.name, exact: true })).toHaveCount(0);
 
   await alice.reload();
-  await category(alice, '訊息');
-  await sidebar(alice).getByRole('button', { name: agent.name + '（Agent）' }).click();
+  await openAgent(alice, agent.name);
   await alice.getByRole('textbox', { name: '給 Agent 的訊息' }).fill('這是私訊測試 [慢]');
   const response = alice.waitForResponse(result => new URL(result.url()).pathname === path && result.request().method() === 'POST');
   await alice.getByRole('button', { name: '送出', exact: true }).click();
@@ -803,8 +800,7 @@ test('私訊 Agent：結果、工作入口、隔離與 A0 權限', async ({ brow
   const taskId = created.task?.id ?? '';
   await sidebar(alice).getByRole('button', { name: '首頁', exact: true }).click();
   await expect(taskCard(alice, taskId)).toContainText('私訊', live);
-  await category(alice, '訊息');
-  await sidebar(alice).getByRole('button', { name: agent.name + '（Agent）' }).click();
+  await openAgent(alice, agent.name);
   const dm = alice.getByRole('list', { name: 'Agent 私訊' });
   // The saved reply, not the streamed text (.stream) shown while the run is still going: the history has the reply
   // only once the run completes, and the screen gets it from the same commit.
@@ -848,9 +844,9 @@ test('私訊 Agent：結果、工作入口、隔離與 A0 權限', async ({ brow
   const visiblePath = agentApiPaths.agentDm(visible.id);
   expect((await carol.request.get(visiblePath)).status()).toBe(200);
   await carol.reload();
-  await category(carol, '訊息');
-  await expect(sidebar(carol).getByRole('button', { name: visible.name + '（Agent）' })).toBeVisible(live);
-  await expect(sidebar(carol).getByRole('button', { name: agent.name + '（Agent）' })).toHaveCount(0);
+  await category(carol, 'Agent');
+  await expect(sidebar(carol).getByRole('button', { name: visible.name, exact: true })).toBeVisible(live);
+  await expect(sidebar(carol).getByRole('button', { name: agent.name, exact: true })).toHaveCount(0);
   expect((await carol.request.post(visiblePath, { data: { body: '代我發佈', action_level: 'A2' } })).status()).toBe(400);
   expect((await alice.request.patch('/api/agents/' + visible.id, { data: {
     excluded: [{ subject: 'user', user_id: carolId }],

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, signInHere } from './nav.ts';
+import { category, openAgent, signInHere } from './nav.ts';
 import type { Page } from '@playwright/test';
 
 // playwright.config.ts metadata: the main page (the only origin the sign-in fixture trusts) and the mock page.
@@ -10,8 +10,7 @@ async function openDm(page: Page, name: string) {
   await page.goto(configUrl('webUrl') + '/');
   await signInHere(page);
   await page.goto(configUrl('mockUrl'));
-  await category(page, '訊息');
-  await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: name + '（Agent）' }).click();
+  await openAgent(page, name);
   await expect(page.getByRole('heading', { name: '私訊：' + name })).toBeVisible();
   return page.getByRole('textbox', { name: '給 Agent 的訊息' });
 }
@@ -332,8 +331,7 @@ test('排入的指示：離開私訊再回來還在，完成後送出；自動�
   await expect(page.getByRole('list', { name: '排入的指示' })).toContainText('順便附上會議紀錄');
   await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '首頁' }).click();
   await expect(page.getByRole('heading', { name: '私訊：研究助理' })).toHaveCount(0);
-  await category(page, '訊息');
-  await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '研究助理（Agent）' }).click();
+  await openAgent(page, '研究助理');
   await expect(page.getByRole('list', { name: '排入的指示' })).toContainText('順便附上會議紀錄');
   await card.getByRole('button', { name: '核准這一次' }).click();
   await expect(thread(page).locator('.staff-user').last()).toHaveText(/順便附上會議紀錄/, slow);
@@ -389,7 +387,7 @@ test('已無法使用的 Agent：側欄收合的「已無法使用」打開唯�
   await page.goto(configUrl('webUrl') + '/');
   await signInHere(page);
   await page.goto(configUrl('mockUrl'));
-  await category(page, '訊息');
+  await category(page, 'Agent');
   const nav = page.getByRole('navigation', { name: '工作區' });
   const folded = nav.locator('details.past-agents');
   await expect(folded.locator('summary')).toHaveText('已無法使用（1）');
