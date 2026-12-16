@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: is opened again by the next call only
+diff --git a/apps/bridge/src/user-mcp.ts b/apps/bridge/src/user-mcp.ts
+index b6d6c7f..8540c61 100644
+--- a/apps/bridge/src/user-mcp.ts
++++ b/apps/bridge/src/user-mcp.ts
+@@ -150,6 +150,7 @@ export class UserMcpSession {
+   /** The connection in use is gone. */
+   private ended() {
+     this.state = this.state === 'open' && this.reopens < maxReopens && this.again?.broke() ? 'broken' : 'stopped';
++    if (this.state === 'broken') this.reopening = this.reopen().finally(() => { this.reopening = undefined; });
+   }
+ 
+   /** One try for every time the connection broke. Anything but the very same list ends this server for the run. */

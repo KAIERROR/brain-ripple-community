@@ -1,0 +1,17 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: is not used again when the list has one more tool
+# expect-red: is not used again when the list has another description
+# expect-red: is not used again when the list has another schema
+diff --git a/apps/bridge/src/user-mcp.ts b/apps/bridge/src/user-mcp.ts
+index b6d6c7f..acb7097 100644
+--- a/apps/bridge/src/user-mcp.ts
++++ b/apps/bridge/src/user-mcp.ts
+@@ -161,7 +161,7 @@ export class UserMcpSession {
+         client.setNotificationHandler(ToolListChangedNotificationSchema, () => { seen.ended = true; this.state = 'stopped'; });
+         client.onclose = () => { seen.ended = true; if (this.client === client) this.ended(); };
+         const { identity } = await toolTable(this.name, await listAll(client, signal), this.accepted.tools);
+-        if (seen.ended || identity !== this.identity) throw new UserMcpFailure('failed');
++        if (seen.ended) throw new UserMcpFailure('failed');
+         this.client = client;
+         this.state = 'open';
+       });
