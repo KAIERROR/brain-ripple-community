@@ -1,0 +1,128 @@
+name: Mutations
+
+# Runs the patches in test/mutations/ that a pull request adds or changes: each one removes a guard, and the test it
+# names must turn red (scripts/mutation-check.mjs). No cache of any kind here: something built from patched code must
+# never reach another run.
+on:
+  pull_request:
+    paths:
+      - 'test/mutations/**'
+      - .github/workflows/mutations.yml
+      - scripts/mutation-check.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutations-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+      groups: ${{ steps.plan.outputs.groups }}
+    steps:
+      # The merge of the pull request into its base: HEAD^1 is the base.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - id: plan
+        run: node scripts/mutation-check.mjs plan --base 'HEAD^1'
+
+  run:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    name: run ${{ matrix.group }} (${{ matrix.env }})
+    runs-on: ubuntu-24.04
+    # The plan prints about how long each group takes.
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.groups) }}
+    outputs:
+      # One per group: the jobs of a matrix share their outputs.
+      done_1: ${{ steps.run.outputs.done_1 }}
+      done_2: ${{ steps.run.outputs.done_2 }}
+      done_3: ${{ steps.run.outputs.done_3 }}
+      done_4: ${{ steps.run.outputs.done_4 }}
+    env:
+      # The runner makes this database and its roles anew for every run.
+      E2E_DATABASE: 127.0.0.1:54330/mutation_run
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: brain_ripple
+          POSTGRES_USER: brain_ripple
+          POSTGRES_PASSWORD: brain_ripple
+        # Not 54329: the browser tests' API refuses the port of the development database.
+        ports: ['54330:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U brain_ripple -d brain_ripple"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: npm install --global pnpm@12.18.0
+      - run: pnpm install --frozen-lockfile
+      - name: Embedding model
+        if: matrix.env == 'unit'
+        run: |
+          echo "BRAIN_RIPPLE_MODELS_DIR=$RUNNER_TEMP/models" >> "$GITHUB_ENV"
+          echo "BR_EMBED_INFERENCE=require" >> "$GITHUB_ENV"
+          BRAIN_RIPPLE_MODELS_DIR="$RUNNER_TEMP/models" node packages/embed/scripts/fetch-models.mjs multilingual-e5-small
+      - name: Start OpenFGA
+        if: matrix.env == 'integration'
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          OPENFGA_TEST_TOKEN: ci-local-openfga
+        run: |
+          image="$(sed -n 's/^  OPENFGA_IMAGE: //p' .github/workflows/ci.yml)"
+          docker exec -i "$POSTGRES_CONTAINER" psql -q -v ON_ERROR_STOP=1 -U brain_ripple -d brain_ripple < scripts/postgres/openfga.sql
+          network="$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' "$POSTGRES_CONTAINER")"
+          datastore=(-e OPENFGA_DATASTORE_ENGINE=postgres -e "OPENFGA_DATASTORE_URI=postgres://openfga:openfga@postgres:5432/openfga?sslmode=disable")
+          docker run --rm --network "$network" "${datastore[@]}" "$image" migrate
+          docker run -d --name openfga --network "$network" -p 127.0.0.1:8089:8080 "${datastore[@]}" \
+            -e OPENFGA_PLAYGROUND_ENABLED=false -e OPENFGA_METRICS_ENABLED=false \
+            -e OPENFGA_AUTHN_METHOD=preshared -e "OPENFGA_AUTHN_PRESHARED_KEYS=$OPENFGA_TEST_TOKEN" \
+            "$image" run
+          echo "OPENFGA_TEST_URL=http://127.0.0.1:8089" >> "$GITHUB_ENV"
+          echo "OPENFGA_TEST_TOKEN=$OPENFGA_TEST_TOKEN" >> "$GITHUB_ENV"
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8089/healthz && exit 0; sleep 1; done
+          docker logs openfga; exit 1
+      - name: Browser
+        if: matrix.env == 'e2e'
+        run: pnpm --filter @brain-ripple/web exec playwright install --with-deps chromium
+      - id: run
+        env:
+          GROUP: ${{ matrix.group }}
+          DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
+          DATABASE_MIGRATION_URL: postgresql://brain_ripple:brain_ripple@${{ env.E2E_DATABASE }}
+          WO6_TEST_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
+        run: node scripts/mutation-check.mjs run --base 'HEAD^1' --group "$GROUP"
+
+  # The one check to look at: red unless every patch of the plan ran and turned its test red.
+  mutations:
+    name: mutations
+    needs: [plan, run]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - env:
+          PLAN: ${{ needs.plan.result }}
+          RUN: ${{ needs.run.result }}
+          COUNT: ${{ needs.plan.outputs.count }}
+          DONE: ${{ needs.run.outputs.done_1 }},${{ needs.run.outputs.done_2 }},${{ needs.run.outputs.done_3 }},${{ needs.run.outputs.done_4 }}
+        run: node scripts/mutation-check.mjs summary
