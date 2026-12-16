@@ -23,7 +23,7 @@ async function signIn(page: Page) {
 
 /** The states in the middle of a test, for a review; CI keeps the files in test-results/. */
 const shot = (page: Page, testInfo: TestInfo, name: string) =>
-  page.screenshot({ path: testInfo.outputPath(name + '.png'), fullPage: true });
+  page.screenshot({ path: testInfo.outputPath(name + '.png'), fullPage: true, animations: 'disabled' });
 
 /** How many lines the text of an element takes: a squeezed title or button breaks after every character. */
 const lines = (target: Locator) => target.evaluate(element => {
@@ -38,7 +38,8 @@ async function atBothWidths(page: Page, testInfo: TestInfo, name: string) {
   const desktop = page.viewportSize() ?? { width: 1280, height: 720 };
   await expect.poll(() => lines(title), 'the title stays on one line').toBe(1);
   await shot(page, testInfo, name);
-  await page.setViewportSize({ width: 390, height: 844 });
+  // Taller than a phone, so the bar at the bottom does not cover the middle of a full-page picture.
+  await page.setViewportSize({ width: 390, height: 1300 });
   await expect.poll(() => lines(title), 'the title stays on one line on a phone').toBe(1);
   await shot(page, testInfo, name + '-phone');
   await page.setViewportSize(desktop);
@@ -161,10 +162,11 @@ test('a copy somebody edited: the question first; 「取消」 sends nothing mor
     expect(shares).toEqual([plain, plain, { ...plain, expected_revision: 6, force: true }]);
   });
 
-test('a document one may not share has no share button (no company_copies in the detail)', async ({ page }) => {
+test('a document one may not share has no share button (no company_copies in the detail)', async ({ page }, testInfo) => {
   await page.route('**' + kbApiPaths.doc(docId), route => json(route, detail(undefined)));
   await signIn(page);
   await page.goto('/#/kb-doc/' + docId);
   await expect(page.getByRole('heading', { name: '假資料週報' })).toBeVisible();
   await expect(page.getByRole('button', { name: '分享到公司' })).toHaveCount(0);
+  await atBothWidths(page, testInfo, 'no-share');
 });
