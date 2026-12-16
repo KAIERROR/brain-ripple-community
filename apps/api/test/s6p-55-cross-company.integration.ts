@@ -53,6 +53,7 @@ const coveredElsewhere: Record<string, string> = {
   'GET /api/kb/docs/:id/revisions/:rev': 's6p-02-permission-scenarios ④',
   'PUT /api/kb/docs/:id/body': 's6p-02-permission-scenarios ④',
   'POST /api/kb/docs/:id/restore': 's6p-02-permission-scenarios ④',
+  'GET /api/departed/:tenantId/export': 'departed-export (another workspace\'s id: the same 404)',
   'POST /api/kb/docs/:id/archive': 's6p-02-permission-scenarios ④',
   'POST /api/kb/docs/:id/trash': 's6p-02-permission-scenarios ④',
   'POST /api/kb/docs/:id/untrash': 's6p-02-permission-scenarios ④',
@@ -96,6 +97,14 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   const schedule = id(await ours.ok(ours.call('ann', '/schedules', { agent_id: agent.id, title: 'FAKE', instructions: 'FAKE',
     trigger: { kind: 'cron', cron: '0 9 * * 1', timezone: 'Asia/Taipei' } }), 201));
   const group = id(await ours.ok(ours.call('ann', '/groups', { name: 'g' + randomUUID().slice(0, 6) }), 201));
+  // a shared table of ours with two columns and two rows (one of each is deleted last).
+  const table = (await ours.ok(ours.call('ann', '/tables', { name: 'FAKE ' + randomUUID().slice(0, 6), data_level: 'internal',
+    scope: 'tenant', columns: [{ name: 'FAKE a', kind: 'text', position: 0 }, { name: 'FAKE b', kind: 'text', position: 1 }] }),
+  201)) as { id: string; columns: { id: string }[] };
+  const [keepColumn = '', dropColumn = ''] = table.columns.map((column) => column.id);
+  const tableRows = (await ours.ok(ours.call('ann', '/tables/' + table.id + '/rows',
+    { rows: [{ [keepColumn]: 'FAKE 1' }, { [keepColumn]: 'FAKE 2' }] }), 201)) as { items: { id: string }[] };
+  const [rowA = '', rowB = ''] = tableRows.items.map((row) => row.id);
   const unit = id(await ours.ok(ours.call('ann', '/org-units', { kind: 'project', name: 'FAKE ' + randomUUID().slice(0, 6),
     description: '', due_on: null, data_level: 'internal', member_ids: [], agent_ids: [] }), 201));
   const graph = async (resource: string, body: object) => id(await ours.ok(ours.call('ann', '/' + resource, body), 201));
@@ -329,6 +338,12 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('PATCH /api/memories/:id', [memory], { body: 'FAKE 改過的記憶', updated_at: ourNote.updated_at }),
     c('POST /api/memories/:id/confirm', [toConfirmNote.id], { updated_at: toConfirmNote.updated_at }),
     c('POST /api/kb/sources/:id/sync', [kbSource], {}), c('POST /api/kb/sources/:id/import', [kbSource], {}),
+    c('GET /api/tables/:id', [table.id]), c('PATCH /api/tables/:id', [table.id], { description: 'FAKE changed' }),
+    c('POST /api/tables/:id/columns', [table.id], { name: 'FAKE c', kind: 'text', position: 5 }),
+    c('PATCH /api/tables/:id/columns/:colId', [table.id, keepColumn], { name: 'FAKE a2' }),
+    c('POST /api/tables/:id/rows/query', [table.id], {}),
+    c('POST /api/tables/:id/rows', [table.id], { rows: [{ [keepColumn]: 'FAKE 3' }] }),
+    c('PATCH /api/tables/:id/rows/:rowId', [table.id, rowA], { cells: { [keepColumn]: 'FAKE 1b' }, version: 1 }),
     { route: 'GET /api/notifications', path: '/notifications?after=' + notification },
     // answering ends the card, so reopening it after answers 409 to our own person (not 404).
     c('POST /api/takeovers/:id', [takeover], { result: 'done' }),
@@ -360,6 +375,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('DELETE /api/attachments/:id', [attachment]), c('DELETE /api/skills/:id', [skill]),
     c('DELETE /api/schedules/:id', [schedule]), c('DELETE /api/bridges/:id', [bridgeId]),
     c('DELETE /api/agent-folders/:id', [folder]),
+    c('DELETE /api/tables/:id/columns/:colId', [table.id, dropColumn]), c('DELETE /api/tables/:id/rows/:rowId', [table.id, rowB]),
     c('DELETE /api/kb/docs/:id/shares/:userId', [personalDoc, ours.ids.amy]),
     c('DELETE /api/members/:id', [ours.ids.amy]),
   ];
