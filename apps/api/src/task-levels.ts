@@ -27,13 +27,15 @@ export function summaryLevel(task: { data_level: DataLevel; summary_level?: Data
 interface LevelRow {
   id: string; data_level: DataLevel; summary_level?: DataLevel | null; kb_level?: DataLevel | null; drive_touched?: boolean;
 }
-interface LevelRaiseAudit { audit: Audit; cause: 'kb' | 'drive'; actorId: string }
+/** What was read: the knowledge base, Google Drive or a shared table. */
+export type LevelRaiseCause = 'kb' | 'drive' | 'table';
+interface LevelRaiseAudit { audit: Audit; cause: LevelRaiseCause; actorId: string }
 
 /**
  * Raises a task's levels (never lowers them). `level`: from any source but the task's own thread (the knowledge base,
- * Drive, a claim's references and knowledge): data_level and summary_level both rise. `thread`: the thread's level
- * at a claim: data_level only. `kb` also raises kb_level by `level`; `drive` marks drive_touched. The caller holds the
- * task's row lock (a claim's skip-locked pick, or readTaskRow with lock); the row object is updated too.
+ * Drive, a shared table, a claim's references and knowledge): data_level and summary_level both rise. `thread`: the
+ * thread's level at a claim: data_level only. `kb` also raises kb_level by `level`; `drive` marks drive_touched. The
+ * caller holds the task's row lock (a claim's skip-locked pick, or readTaskRow with lock); the row object is updated too.
  */
 export async function raiseTaskLevel(tx: DbTransaction, session: DbSession, task: LevelRow, raise: {
   level?: DataLevel | undefined; thread?: DataLevel | null | undefined; kb?: boolean; drive?: boolean; readAudit?: LevelRaiseAudit;

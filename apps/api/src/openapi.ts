@@ -60,7 +60,8 @@ import {
 } from '@brain-ripple/contracts/sidebar';
 import {
   tableColumn, tableColumnCreate, tableColumnUpdate, tableCreate, tableDetail, tableList, tableRefusal, tableRow,
-  tableRowList, tableRowsCreate, tableRowsPage, tableRowsQuery, tableRowUpdate, tableStaleRowError, tableUpdate,
+  tableQaInsert, tableQaQuery, tableRowList, tableRowsCreate, tableRowsPage, tableRowsQuery, tableRowUpdate, tableStaleRowError,
+  tableUpdate,
 } from '@brain-ripple/contracts/tables';
 
 const json = (schema: object) => ({ 'application/json': { schema } });
@@ -701,7 +702,7 @@ function tablePaths() {
     content: json({ type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'retryable'],
       properties: { code: { type: 'string', enum: codes }, message: string, retryable: { type: 'boolean' } } } } }),
   });
-  const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row']).options;
+  const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row', 'needs_level', 'level_down']).options;
   const errors = {
     400: refusal('Invalid input: error.code is BAD_REQUEST, invalid_cells or invalid_filter',
       ['BAD_REQUEST', 'invalid_cells', 'invalid_filter']),
@@ -754,5 +755,32 @@ function tablePaths() {
             content: json(z.toJSONSchema(tableStaleRowError, { io: 'output' })) } } },
       delete: { summary: 'Delete a row', parameters: [pathId, rowId], responses: gone },
     },
+    ...tableBridgePaths(errors, ok, body, rowId),
+  };
+}
+
+/** The Agent tools, called by the Bridge running a task, as the task's asker (contracts tableQaBridgePaths). */
+function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?: string) => object,
+  body: (schema: z.ZodType) => object, rowId: object) {
+  const bridge = { security: [{ bridgeToken: [] }] };
+  const taskId = { name: 'taskId', in: 'path', required: true, schema: string };
+  const tableId = { name: 'tableId', in: 'path', required: true, schema: string };
+  const levels = { 403: { description: 'needs_level (writes need action level A2) or level_down (the task has read data above '
+    + 'this table\'s level); error.code says which' } };
+  return {
+    '/api/bridge/tasks/{taskId}/tables/list': { post: { ...bridge, parameters: [taskId], requestBody: body(z.strictObject({})),
+      summary: 'Tables the asker (and every member of the answer\'s channel) can read, at or below the task level',
+      responses: { 200: ok(tableList), ...errors } } },
+    '/api/bridge/tasks/{taskId}/tables/create': { post: { ...bridge, parameters: [taskId], requestBody: body(tableCreate),
+      summary: 'Create a table as the asker (A2), at least at the task level', responses: { 201: ok(tableDetail, 'Created'), ...errors, ...levels } } },
+    '/api/bridge/tasks/{taskId}/tables/{tableId}/query': { post: { ...bridge, parameters: [taskId, tableId],
+      requestBody: body(tableQaQuery), summary: 'Up to 50 rows; raises the task to the table level first',
+      responses: { 200: ok(tableRowsPage), ...errors } } },
+    '/api/bridge/tasks/{taskId}/tables/{tableId}/rows': { post: { ...bridge, parameters: [taskId, tableId],
+      requestBody: body(tableQaInsert), summary: 'Add 1 to 20 rows (A2, never into a table below the task level)',
+      responses: { 201: ok(tableRowList, 'Created'), ...errors, ...levels } } },
+    '/api/bridge/tasks/{taskId}/tables/{tableId}/rows/{rowId}': { post: { ...bridge, parameters: [taskId, tableId, rowId],
+      requestBody: body(tableRowUpdate), summary: 'Change cells at the version read (A2); stale_row raises the task first',
+      responses: { 200: ok(tableRow), ...errors, ...levels } } },
   };
 }

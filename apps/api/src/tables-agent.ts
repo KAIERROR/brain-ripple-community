@@ -1,0 +1,127 @@
+import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
+import { actionLevelRank, dataLevelRank } from '@brain-ripple/contracts/policy';
+import type { tableCreate, tableQaInsert, tableQaQuery, tableRowUpdate } from '@brain-ripple/contracts/tables';
+import { sql } from 'kysely';
+import type { z } from 'zod';
+import type { KbAudience } from './kb-answer.ts';
+import { withSession } from './db.ts';
+import type { DbSession } from './db.ts';
+import { ApiError } from './http.ts';
+import type { RateLimiter } from './rate-limit.ts';
+import { TableRefused, tableStore } from './tables.ts';
+import type { AgentWrite, TableRecord, TableRouteOptions } from './tables.ts';
+
+/** What the tools need of a claimed task (kb-routes claimedTask). */
+export interface TableTask {
+  taskId: string; tenantId: string; originUserId: string; agentId: string;
+  /** The task's current data level: what it has read so far. */
+  dataLevel: DataLevel;
+  actionCeiling: ActionLevel;
+  audience: KbAudience | null;
+  /** The channel the answer goes to, when there is one. */
+  channelId: string | null;
+}
+
+const rank = (level: string) => dataLevelRank[level as DataLevel];
+/** Members asked at once when checking a channel audience (each is one short read-only transaction). */
+const memberBatch = 8;
+
+export function tableTools(options: TableRouteOptions) {
+  const store = tableStore(options);
+  const { db, limiter, readLimiter } = options;
+  const asker = (task: TableTask): DbSession => ({ tenantId: task.tenantId, userId: task.originUserId });
+
+  /** The ids of these tables that the task's audience may read (all of them when the answer goes to the asker only). */
+  const inAudience = async (task: TableTask, tables: readonly Pick<TableRecord, 'id' | 'data_level'>[]) => {
+    const { audience } = task;
+    if (!audience) return new Set(tables.map((table) => table.id));
+    let keep = tables.filter((table) => rank(table.data_level) <= dataLevelRank[audience.maxLevel]).map((table) => table.id);
+    if (!task.channelId || keep.length === 0) return new Set(keep);
+    const members = await withSession(db, asker(task), async (tx) => (await sql<{ user_id: string }>`select user_id
+      from channel_members where tenant_id = ${task.tenantId} and channel_id = ${task.channelId} order by user_id`
+      .execute(tx)).rows.map((row) => row.user_id));
+    // Fail closed: a channel whose members the asker cannot list shares nothing.
+    if (members.length === 0) return new Set<string>();
+    for (let start = 0; start < members.length && keep.length > 0; start += memberBatch) {
+      const lists = await Promise.all(members.slice(start, start + memberBatch).map((userId) =>
+        withSession(db, { tenantId: task.tenantId, userId }, async (tx) => (await sql<{ id: string }>`select t.id
+          from data_tables t where t.tenant_id = ${task.tenantId} and t.id = any(${keep}::text[]) and not t.archived
+            and br_dt_can_read(t.tenant_id, t.id)`
+          .execute(tx)).rows.map((row) => row.id))));
+      for (const ids of lists) {
+        const readable = new Set(ids);
+        keep = keep.filter((id) => readable.has(id));
+      }
+    }
+    return new Set(keep);
+  };
+
+  /** The table for this task, or the same 404 as a table the asker cannot read. */
+  const audienceTable = async (task: TableTask, id: string) => {
+    const table = await store.readTable(asker(task), id);
+    if (!(await inAudience(task, [table])).has(id)) throw new ApiError('NOT_FOUND');
+    return table;
+  };
+
+  const needsA2 = (task: TableTask) => {
+    if (actionLevelRank[task.actionCeiling] < actionLevelRank.A2) throw new TableRefused('needs_level');
+  };
+  const writeFor = (task: TableTask): AgentWrite => ({
+    agentId: task.agentId, taskId: task.taskId,
+    check: (table) => {
+      if (rank(table.data_level) < dataLevelRank[task.dataLevel]) throw new TableRefused('level_down');
+    },
+  });
+
+  const take = (limit: RateLimiter, task: TableTask) => {
+    if (!limit.take(task.tenantId + ':' + task.originUserId)) throw new ApiError('RATE_LIMITED');
+  };
+
+  return {
+    /** Called before the body is read, like the asker's own requests. */
+    takeRead: (task: TableTask) => { take(readLimiter, task); },
+    takeWrite: (task: TableTask) => { take(limiter, task); },
+
+    async list(task: TableTask) {
+      const tables = (await store.listTables(asker(task)))
+        .filter((table) => rank(table.data_level) <= dataLevelRank[task.dataLevel]);
+      const shared = await inAudience(task, tables);
+      return tables.filter((table) => shared.has(table.id));
+    },
+
+    /** table_query: the caller raises the task to `level` before the rows leave the service. */
+    async query(task: TableTask, id: string, input: z.infer<typeof tableQaQuery>) {
+      const table = await audienceTable(task, id);
+      return { page: await store.queryRows(asker(task), id, input), level: table.data_level as DataLevel };
+    },
+
+    /** table_create (A2): at max(asked, the task's level), owned by the asker, created_by_agent the Agent. */
+    async create(task: TableTask, input: z.infer<typeof tableCreate>) {
+      needsA2(task);
+      const level = rank(input.data_level) < dataLevelRank[task.dataLevel] ? task.dataLevel : input.data_level;
+      return store.createTable(asker(task), { ...input, data_level: level }, { agentId: task.agentId, taskId: task.taskId });
+    },
+
+    /** table_insert (A2): up to 20 rows. */
+    async insert(task: TableTask, id: string, input: z.infer<typeof tableQaInsert>) {
+      needsA2(task);
+      await audienceTable(task, id);
+      return store.addRows(asker(task), id, input.rows, writeFor(task));
+    },
+
+    /** table_update (A2): at the version read. stale_row hands back the current row, so it raises the task first. */
+    async update(task: TableTask, id: string, rowId: string, input: z.infer<typeof tableRowUpdate>,
+      raise: (level: DataLevel) => Promise<void>) {
+      needsA2(task);
+      const table = await audienceTable(task, id);
+      try {
+        return await store.updateRow(asker(task), id, rowId, input, writeFor(task));
+      } catch (error) {
+        if (error instanceof TableRefused && error.row) await raise(table.data_level as DataLevel);
+        throw error;
+      }
+    },
+  };
+}
+
+export type TableTools = ReturnType<typeof tableTools>;

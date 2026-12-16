@@ -24,13 +24,20 @@ import type { AuthzSync } from './authz-sync.ts';
 import type { Orchestrator } from './orchestration.ts';
 import { ceilingOf, maxData, readTaskRow } from './orchestration.ts';
 import { mayHoldWebSearch } from './external-services.ts';
+import { idParam, parseBody, tableSummaryOf } from './tables.ts';
+import type { TableTools } from './tables-agent.ts';
 import { inAudience } from './kb-answer.ts';
 import { raiseTaskLevel } from './task-levels.ts';
+import type { LevelRaiseCause } from './task-levels.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { customExcludes, excludePatterns, filterSyncChanges } from './ai-exclude.ts';
 import type { KbAudience } from './kb-answer.ts';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
-import type { DataLevel } from '@brain-ripple/contracts/policy';
+import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
+import {
+  tableCreate, tableList, tableQaInsert, tableQaQuery, tableRowList, tableRowUpdate,
+} from '@brain-ripple/contracts/tables';
+import { DataRowId, DataTableId } from '@brain-ripple/contracts';
 import { finalTaskStatuses } from '@brain-ripple/contracts/a2a';
 import { DriveFileId, driveReadResult, driveSearchRequest, driveSearchResult } from '@brain-ripple/contracts/drive';
 import { aiExcludeDefaults, aiExcludeSettings, aiExcludeUpdate } from '@brain-ripple/contracts/kb';
@@ -447,7 +454,7 @@ const kbBridgeLimit = bodyLimit({ maxSize: 256 * 1024, onError: (c) => c.json(er
  *  The limits that cover a whole group run for it too, so they must skip it. */
 export const kbChangesRoute = '/api/bridge/kb/runs/:id/changes';
 export const kbBridgePaths = ['/api/bridge/kb/*', '/api/bridge/tasks/:taskId/kb/*', '/api/bridge/tasks/:taskId/drive/*',
-  '/api/bridge/tasks/:taskId/memories/*'];
+  '/api/bridge/tasks/:taskId/memories/*', '/api/bridge/tasks/:taskId/tables/*'];
 
 export function kbBridgeRoutes({ db, kb, tokenLookup }: {
   db: Db;
@@ -504,9 +511,11 @@ export function kbBridgeRoutes({ db, kb, tokenLookup }: {
 
 export const taskToolCallLimit = 24;
 
-export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }: {
+export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, tables }: {
   kb: KbService;
   orchestrator: Orchestrator;
+  /** The shared-table tools (undefined: not mounted). */
+  tables?: TableTools;
   drive?: DriveService;
   audit: Audit;
   tokenLookup: (token: string) => Promise<{ tenantId: string; userId: string; bridgeId: string } | null>;
@@ -526,6 +535,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
   interface ClaimedTask {
     tenantId: string; originUserId: string; agentId: string; audience: KbAudience | null; dataLevel: DataLevel;
     drive: 'ok' | 'channel' | 'tier';
+    /** For the table tools: their action check, audit and audience channel. */
+    taskId: string; actionCeiling: ActionLevel; channelId: string | null;
   }
 
   /** Shared guard: the task must exist, be claimed by this Bridge and still pass the asker's access checks. */
@@ -560,6 +571,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
         audience: searchable ? { docs: audience?.docs ?? null,
           maxLevel: audience && dataLevelRank[audience.maxLevel] < dataLevelRank.confidential ? audience.maxLevel : 'confidential' as const }
           : audience,
+        taskId: row.id, actionCeiling: ceilingOf(row), channelId: orchestrator.resultChannel(row) ?? null,
       };
     });
     if (!answer) throw new ApiError('FORBIDDEN');
@@ -570,9 +582,10 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
    * Whatever the runner reads raises the task's data level to the most sensitive document in the answer,
    * before the content leaves the service. The channel summary and task views follow that level, so a
    * confidential document read for a core-circle asker is never posted in full to a wider channel.
+   * `cause` goes into the audit record, which can never be corrected: each caller names what it read.
    */
   async function raiseLevel(c: { get: (key: 'bridge') => { session: DbSession; bridgeId: string } }, taskId: string,
-    levels: DataLevel[], driveTouched = false) {
+    levels: DataLevel[], cause: LevelRaiseCause) {
     if (!levels.length) return;
     const top = levels.reduce(maxData);
     const { session, bridgeId } = c.get('bridge');
@@ -581,8 +594,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
       if (!row?.claimed_by_bridge || row.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
       if (isFinal(row.status)) throw new ApiError('CONFLICT');
       const before = row.data_level;
-      await raiseTaskLevel(tx, session, row, { level: top, kb: true, drive: driveTouched,
-        readAudit: { audit, actorId: row.origin_user_id, cause: driveTouched ? 'drive' : 'kb' } });
+      await raiseTaskLevel(tx, session, row, { level: top, kb: true, drive: cause === 'drive',
+        readAudit: { audit, actorId: row.origin_user_id, cause } });
       if (row.data_level !== before) await orchestrator.notice(tx, session, 'task.updated', taskId, row.origin_user_id);
     });
   }
@@ -606,7 +619,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
       input.data.query, undefined, input.data.limit));
     const items = found.items.filter((hit) => inAudience(task.audience, hit.doc));
     const result = task.audience ? { items, total: items.length } : found;
-    await raiseLevel(c, c.req.param('taskId'), result.items.map(hit => hit.doc.data_level));
+    await raiseLevel(c, c.req.param('taskId'), result.items.map(hit => hit.doc.data_level), 'kb');
     return c.json(result);
   });
 
@@ -633,7 +646,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
           ? { ...link, doc_id: null, anchor: null } : link;
       }),
     } : parsed;
-    await raiseLevel(c, taskId, [detail.data_level, ...detail.backlinks.map(link => link.data_level)]);
+    await raiseLevel(c, taskId, [detail.data_level, ...detail.backlinks.map(link => link.data_level)], 'kb');
     return c.json(detail);
   });
 
@@ -647,7 +660,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
     const patterns = await orchestrator.run(session, (tx) => excludePatterns(tx, task.tenantId));
     const result = drive ? await drive.search(task.originUserId, input.data.query, input.data.limit,
       driveExcludedBy(patterns)) : driveUnavailableResult('not_linked');
-    if (result.status === 'ok' && result.items.length) await raiseLevel(c, taskId, ['confidential'], true);
+    if (result.status === 'ok' && result.items.length) await raiseLevel(c, taskId, ['confidential'], 'drive');
     return c.json(driveSearchResult.parse(result));
   });
 
@@ -663,7 +676,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
     const result = drive ? await drive.read(task.originUserId, fileId.data, driveExcludedBy(patterns))
       : driveUnavailableResult('not_linked');
     if (result.status === 'ok') {
-      await raiseLevel(c, taskId, ['confidential'], true);
+      await raiseLevel(c, taskId, ['confidential'], 'drive');
       await orchestrator.run(session, (tx) => audit.record(tx, {
         tenantId: task.tenantId, actorId: task.originUserId, action: 'drive.file_read', objectId: taskId,
         metadata: { drive_file_id: fileId.data },
@@ -671,6 +684,44 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
     }
     return c.json(driveReadResult.parse(result));
   });
+
+  // Shared tables (tables-agent.ts). Reads raise the task before rows leave; writes are A2 and never level down.
+  if (tables) {
+    const tableId = (c: { req: { param: (name: 'tableId') => string | undefined } }) => idParam(DataTableId, c.req.param('tableId'));
+    routes.post('/tasks/:taskId/tables/list', async (c) => {
+      const task = await claimedTask(c, c.req.param('taskId'));
+      tables.takeRead(task);
+      await readBody(c.req.raw);
+      return c.json(tableList.parse({ items: (await tables.list(task)).map(tableSummaryOf) }));
+    });
+    routes.post('/tasks/:taskId/tables/create', async (c) => {
+      const task = await claimedTask(c, c.req.param('taskId'));
+      tables.takeWrite(task);
+      return c.json(await tables.create(task, await parseBody(c.req.raw, tableCreate)), 201);
+    });
+    routes.post('/tasks/:taskId/tables/:tableId/query', async (c) => {
+      const taskId = c.req.param('taskId');
+      const task = await claimedTask(c, taskId);
+      tables.takeRead(task);
+      const { page, level } = await tables.query(task, tableId(c), await parseBody(c.req.raw, tableQaQuery));
+      await raiseLevel(c, taskId, [level], 'table');
+      return c.json(page);
+    });
+    routes.post('/tasks/:taskId/tables/:tableId/rows', async (c) => {
+      const task = await claimedTask(c, c.req.param('taskId'));
+      tables.takeWrite(task);
+      const items = await tables.insert(task, tableId(c), await parseBody(c.req.raw, tableQaInsert));
+      return c.json(tableRowList.parse({ items }), 201);
+    });
+    routes.post('/tasks/:taskId/tables/:tableId/rows/:rowId', async (c) => {
+      const taskId = c.req.param('taskId');
+      const task = await claimedTask(c, taskId);
+      tables.takeWrite(task);
+      const rowId = idParam(DataRowId, c.req.param('rowId'));
+      return c.json(await tables.update(task, tableId(c), rowId, await parseBody(c.req.raw, tableRowUpdate),
+        (level) => raiseLevel(c, taskId, [level], 'table')));
+    });
+  }
 
   return routes;
 }

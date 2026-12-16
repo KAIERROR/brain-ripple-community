@@ -53,6 +53,7 @@ import { promotionRoutes } from './promotions.ts';
 import { SkillRefused, skillRoutes } from './skills.ts';
 import { FolderRefused, sidebarRoutes } from './sidebar.ts';
 import { TableRefused, tableRoutes } from './tables.ts';
+import { tableTools } from './tables-agent.ts';
 import { routeStaffRequest, staffTargets } from './staff.ts';
 import { mayReadLevel, readableLevels, workClaimRoutes } from './work-claims.ts';
 
@@ -382,7 +383,7 @@ export function createApp(
     return row ? { tenantId: row.tenant_id, userId: row.owner_id, bridgeId: row.id } : null;
   } });
   app.route('/api/bridge/kb', kbBridge);
-  const kbQa = kbQaBridgeRoutes({ kb, orchestrator, audit, ...(options.drive && { drive: options.drive }), tokenLookup: async (token) => {
+  const kbQa = kbQaBridgeRoutes({ kb, orchestrator, audit, tables: tableTools({ db, audit, sync, limiter: routeOptions.limiter, readLimiter }), ...(options.drive && { drive: options.drive }), tokenLookup: async (token) => {
     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(
       ${bridgeTokenHash(routeOptions.tokenPepper, token)})`.execute(db)).rows.at(0);
     return row ? { tenantId: row.tenant_id, userId: row.owner_id, bridgeId: row.id } : null;
