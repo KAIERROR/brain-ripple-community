@@ -13,6 +13,10 @@ const edit = 'policies kb_edit_app (br_kb_can_edit) and kb_organize_app (br_kb_c
   'trigger kb_docs_organize_guard: changing it needs br_kb_can_edit on the old row';
 const organize = 'policy kb_organize_app (USING br_kb_can_manage, WITH CHECK br_kb_can_add(space_id, data_level)) and ' +
   'trigger kb_docs_organize_guard (edit right on the old row; folder, level and add right checked on the new row)';
+const exported = 'copies the value of the caller\'s own personal documents into the export zip, as data; ' +
+  'which documents it returns depends on the space\'s owner and member_departures only, never on this column';
+const frozen = 'a document moves into a personal space only by its owner (br_kb_can_add in the trigger), who is gone ' +
+  'when the space is frozen, and leaves one only through br_kb_can_edit, which says no for a frozen space';
 
 const moved = 'finds the one version the move itself wrote (this rev, origin move, the document\'s own title and text) ' +
   'to give it the new space; a version of other text is never matched, and the space passed br_kb_can_add in the trigger';
@@ -26,6 +30,7 @@ export default [
   {
     table: 'kb_docs', columns: ['body'],
     readBy: {
+      br_departed_export: exported,
       br_kb_share_to_company: shareSource,
       br_kb_move_revision_space: moved,
       br_kb_docs_organize_guard: 'compares NEW.body with OLD.body only to tell a text edit (needs the edit right) ' +
@@ -45,6 +50,7 @@ export default [
   {
     table: 'kb_docs', columns: ['title'],
     readBy: {
+      br_departed_export: exported,
       br_kb_share_to_company: shareSource,
       br_kb_move_revision_space: moved,
       br_kb_docs_organize_guard: 'compares NEW.title with OLD.title only to tell a text edit from leaving the archive ' +
@@ -86,6 +92,7 @@ export default [
   {
     table: 'kb_docs', columns: ['path'],
     readBy: {
+      br_departed_export: exported,
       br_kb_share_to_company: 'the file name of the caller\'s own original names the copy in the target ' +
         'space\'s folder; a taken name gets a number; no permission depends on it',
       br_kb_set_share_links: 'the copy\'s file name, to resolve links that name it; a link shows its target ' +
@@ -98,6 +105,11 @@ export default [
   {
     table: 'kb_docs', columns: ['space_id'],
     readBy: {
+      br_departed_export: 'finds the documents of the departed caller\'s own personal space; ' + frozen,
+      br_kb_due_personal_spaces: 'counts the documents of a frozen space that is due; ' + frozen,
+      br_kb_frozen_personal_spaces: 'counts the documents of each frozen space for the core tier; ' + frozen,
+      br_kb_personal_purge_tenants: 'lists workspaces with a due frozen space that still holds documents; ' + frozen,
+      br_kb_purge_personal_space: 'deletes the documents of one due frozen space; ' + frozen,
       br_kb_share_to_company: 'the original must be in the caller\'s own personal space (a document moves there ' +
         'only by its owner, br_kb_can_add), and the copy to update is the one now in the target space',
       br_authz_kb_doc: 'pushes the space to OpenFGA; the move marks the document pending first, so OpenFGA answers ' +
@@ -164,7 +176,10 @@ export default [
   },
   {
     table: 'kb_docs', columns: ['updated_at'],
-    readBy: { br_kb_share_to_company: 'only writes updated_at = now() on the copy; never reads it' },
+    readBy: {
+      br_departed_export: exported,
+      br_kb_share_to_company: 'only writes updated_at = now() on the copy; never reads it',
+    },
     why: edit,
   },
 ] satisfies AppWritable[];
