@@ -6,7 +6,7 @@ import { tierChangeConfirm } from './members.ts';
 import {
   asksEachTime, authorizedFolder, bridgeStdinIdentity, computerUseActive, computerUseSettingsFile, computerUseSettingsFileMessage,
   computerUseSettingsPayload, desktopKeyMismatchLine, desktopKeyRepair, desktopKeyRepairEvent, computerUseRequest, computerUseSet, computerUseUpdate, desktopConfirm, desktopKey, desktopProofFields,
-  desktopProofMessage, humanClickRefusal, touchIdConfirm, desktopCommands, desktopError, extensionToggle, folderAdd, folderLogEntry, folderRevoke,
+  desktopProofMessage, humanClickRefusal, touchIdConfirm, desktopCommands, desktopError, extensionToggle, folderAdd, folderAddInput, folderLogEntry, folderPickInput, folderRevoke,
   localMcpServer, workLimits,
 } from './desktop.ts';
 
@@ -52,6 +52,17 @@ describe('desktop settings contract', () => {
     const click = { detail: 1, x: 20, y: 10, rect: { left: 0, top: 0, width: 80, height: 24 } };
     expect(computerUseSet.parse({ enabled: true, click })).toEqual({ enabled: true, click });
     expect(computerUseSet.safeParse({ enabled: true, click, proof: 'x' }).success).toBe(false);
+  });
+
+  test('(K-5): picking and adding a folder carry the button\'s click to the app; the Bridge never takes one', () => {
+    const click = { detail: 1, x: 20, y: 10, rect: { left: 0, top: 0, width: 80, height: 24 } };
+    expect(folderPickInput.parse({ click })).toEqual({ click });
+    expect(folderPickInput.safeParse({ click, path: '/Users/me' }).success).toBe(false);
+    const add = { path: '/Users/me/Projects/app', access: 'read', max_data_level: 'public', agents: 'staff' };
+    expect(folderAddInput.parse({ ...add, click }).click).toEqual(click);
+    // The app takes the click off before it asks the Bridge, which refuses one.
+    expect(folderAdd.safeParse({ ...add, click }).success).toBe(false);
+    expect(desktopCommands.folder_add.input).toBe(folderAddInput);
   });
 
   test('the Bridge\'s settings copy: signed text, its own prefix, this Bridge only', () => {

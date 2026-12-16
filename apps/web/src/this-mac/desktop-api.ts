@@ -2,8 +2,16 @@ import { isTauri } from '@tauri-apps/api/core';
 import { desktopCommands, desktopError, humanClickRefusal } from '@brain-ripple/contracts/desktop';
 import type { DesktopCommand, DesktopInput, DesktopOutput } from '@brain-ripple/contracts/desktop';
 
+import type { MouseEvent } from 'react';
+
 import { desktopInvoke } from '../desktop-ipc.tsx';
 import { createMockDesktop } from './mock-desktop.ts';
+
+export type DomClick = NonNullable<DesktopInput<'computer_use_set'>['click']>;
+export const clickOf = (event: MouseEvent<HTMLElement>): DomClick => {
+  const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+  return { detail: event.detail, x: event.clientX, y: event.clientY, rect: { left, top, width, height } };
+};
 
 export interface DesktopApi {
   call<C extends DesktopCommand>(command: C, input: DesktopInput<C>): Promise<DesktopOutput<C>>;

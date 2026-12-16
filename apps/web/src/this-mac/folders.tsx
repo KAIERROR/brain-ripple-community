@@ -3,8 +3,8 @@ import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { useState } from 'react';
 
 import { useLoad } from '../hooks/use-resource.ts';
-import type { DesktopApi } from './desktop-api.ts';
-import { DesktopFailure } from './desktop-api.ts';
+import type { DesktopApi, DomClick } from './desktop-api.ts';
+import { clickOf, DesktopFailure } from './desktop-api.ts';
 
 type Folder = DesktopOutput<'folders_list'>['items'][number];
 type Picked = NonNullable<DesktopOutput<'folder_pick'>['picked']>;
@@ -94,8 +94,8 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
         </div>
       )}
       <div className="form-actions">
-        <button type="button" className="primary" onClick={() => { void run(async () => {
-          const result = await desktop.call('folder_pick', {});
+        <button type="button" className="primary" onClick={event => { const click = clickOf(event); void run(async () => {
+          const result = await desktop.call('folder_pick', { click });
           setPicked(result.picked ?? undefined);
         }); }}>加入資料夾…</button>
         {folders && folders.length > 1 && (
@@ -104,9 +104,9 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
         <button type="button" onClick={() => { void run(async () => { setLog({ folder: undefined, items: (await desktop.call('folder_log', { limit: 100 })).items }); }); }}>全部讀寫紀錄</button>
       </div>
       {picked && (
-        <AddFolder picked={picked} onCancel={() => { setPicked(undefined); }} onAdd={async input => {
+        <AddFolder picked={picked} onCancel={() => { setPicked(undefined); }} onAdd={async (input, click) => {
           await run(async () => {
-            await desktop.call('folder_add', { path: picked.path, ...input });
+            await desktop.call('folder_add', { path: picked.path, ...input, click });
             setPicked(undefined);
             setNotice('已授權。');
             await reload();
@@ -120,7 +120,7 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
 
 export function AddFolder({ picked, onAdd, onCancel }: {
   picked: Picked;
-  onAdd: (input: { access: Folder['access']; max_data_level: Level; agents: Folder['agents'] }) => Promise<void>;
+  onAdd: (input: { access: Folder['access']; max_data_level: Level; agents: Folder['agents'] }, click: DomClick) => Promise<void>;
   onCancel: () => void;
 }) {
   const [access, setAccess] = useState<Folder['access']>('read');
@@ -136,7 +136,7 @@ export function AddFolder({ picked, onAdd, onCancel }: {
     );
   }
   return (
-    <form className="entry-form" aria-label="授權這個資料夾" onSubmit={event => { event.preventDefault(); void onAdd({ access, max_data_level: level, agents }); }}>
+    <form className="entry-form" aria-label="授權這個資料夾" onSubmit={event => { event.preventDefault(); }}>
       <p><strong>{picked.path}</strong></p>
       {picked.synced_cloud && <p className="warning" role="note">這個資料夾在同步雲碟裡：Agent 寫進去的檔案會上傳到雲端。建議最高等級設成「內部」以下。</p>}
       <fieldset>
@@ -159,7 +159,7 @@ export function AddFolder({ picked, onAdd, onCancel }: {
         ))}
       </fieldset>
       <div className="form-actions">
-        <button className="primary" type="submit">授權</button>
+        <button className="primary" type="submit" onClick={event => { void onAdd({ access, max_data_level: level, agents }, clickOf(event)); }}>授權</button>
         <button type="button" onClick={onCancel}>取消</button>
       </div>
     </form>
