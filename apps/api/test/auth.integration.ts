@@ -459,7 +459,10 @@ void test('only a verified invitee can join; cancellation, expiry, guest channel
   assert.equal((await call(guest, '/channels/' + otherId)).status, 404);
   assert.equal((await call(core, '/members/' + user.user_id, 'DELETE')).status, 204);
   assert.equal((await call(guest, '/members')).status, 401);
-  assert.equal(await login(guestEmail), '');
+  const departedGuest = await login(guestEmail);
+  assert.ok(departedGuest, 'the grace period lets a departed guest sign in for export');
+  assert.equal((await call(departedGuest, '/channels/' + roomId)).status, 401);
+  assert.equal((await call(departedGuest, '/members')).status, 401);
   assert.equal(await service.checkTenant('tnt_belltech', user.user_id, 'read_public'), false);
   assert.equal(await service.canJoinPublic('tnt_belltech', user.user_id, roomId), false);
 

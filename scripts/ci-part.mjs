@@ -25,6 +25,9 @@ export function filesOfPart(groups, part) {
   return files;
 }
 
+/** The files with this ending in a folder and in the folders below it, so that none is left out in silence. */
+export const filesIn = (folder, ending) => readdirSync(folder, { recursive: true }).filter((file) => file.endsWith(ending));
+
 /** One group: these files of a folder. */
 export const group = (folder, files) => ({
   files, size: files.reduce((sum, file) => sum + statSync(new URL(file, folder)).size, 0),
@@ -33,7 +36,7 @@ export const group = (folder, files) => ({
 const tests = new URL('../apps/api/test/', import.meta.url);
 /** The API's integration test files of one part, from apps/api. */
 export const integrationPart = (part) => filesOfPart(
-  readdirSync(tests).filter((file) => file.endsWith('.integration.ts')).map((file) => group(tests, [file])), part,
+  filesIn(tests, '.integration.ts').map((file) => group(tests, [file])), part,
 ).map((file) => 'test/' + file);
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(integrationPart(process.argv[2] ?? '').join(' '));
