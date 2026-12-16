@@ -247,13 +247,16 @@ void test('what the asker may read is asked of the permission service, not only 
   assert.deepEqual(await f.said('boss', leadTask, note), ['denied', 'not_found'], 'no rollup yet: nothing is filed under it');
   const before = await f.total();
   // OpenFGA says outer; the database is put back to inner without telling it, so only the API's own questions are left.
-  await f.tier('boss', 'outer');
-  await sql`update member_tiers set tier = 'inner' where tenant_id = ${f.tenantId} and user_id = ${f.ids.boss}`.execute(admin);
-  assert.deepEqual(await f.said('boss', leadTask, request(user(f.ids.doer), high)), ['denied', 'not_allowed'], 'new work');
-  assert.deepEqual(await f.said('boss', leadTask, note), ['denied', 'parent_not_allowed'], 'a parent above them');
-  assert.deepEqual(await f.said('boss', workTask, on('dispatch_accept', await f.card(id))), ['denied', 'not_found'], 'a card above them');
-  assert.deepEqual(await f.updates('boss'), [], 'nor its news');
-  assert.equal(await f.total(), before);
+  // The background retry would read the database again in between and put OpenFGA back to inner.
+  await sync.withRetryPaused(async () => {
+    await f.tier('boss', 'outer');
+    await sql`update member_tiers set tier = 'inner' where tenant_id = ${f.tenantId} and user_id = ${f.ids.boss}`.execute(admin);
+    assert.deepEqual(await f.said('boss', leadTask, request(user(f.ids.doer), high)), ['denied', 'not_allowed'], 'new work');
+    assert.deepEqual(await f.said('boss', leadTask, note), ['denied', 'parent_not_allowed'], 'a parent above them');
+    assert.deepEqual(await f.said('boss', workTask, on('dispatch_accept', await f.card(id))), ['denied', 'not_found'], 'a card above them');
+    assert.deepEqual(await f.updates('boss'), [], 'nor its news');
+    assert.equal(await f.total(), before);
+  });
   await f.tier('boss', 'inner');
   assert.deepEqual((await f.updates('boss')).map((update) => update.card_id), [back]);
 });
