@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { autoSpeakOn } from './agent-messages.tsx';
 import { ApiFailure } from './api.ts';
 
 /** AgentPauseRecord: agent_id null pauses every Agent in the channel. The record has no name; the screen looks it up. */
@@ -7,6 +8,8 @@ export interface AgentPause { id: string; scope: 'channel'; agent_id: string | n
 export interface PauseCandidate { id: string; name: string }
 /** The part of the channel record this screen reads; only the owner's copy carries agent_auto_speak_blocked. */
 export interface AutoSpeakChannel { id: string; agent_auto_speak?: boolean | undefined; agent_auto_speak_blocked?: boolean | undefined }
+/** What a save changes in the channel list. */
+export interface AutoSpeakState { agent_auto_speak: boolean; agent_auto_speak_blocked?: boolean }
 
 export interface ChannelAgentSettingsApi {
   setAutoSpeak(channelId: string, enabled: boolean): Promise<AutoSpeakChannel>;
@@ -56,6 +59,22 @@ export function guestBlocked(channel: object | undefined) {
   return !!channel && 'agent_auto_speak_blocked' in channel && channel.agent_auto_speak_blocked === true;
 }
 
+/** What the panel shows for a channel: always the row in the channel list, so it follows every later change. */
+export function channelAgentState(channel: (Partial<AutoSpeakChannel> & { my_role?: string | null | undefined }) | undefined) {
+  return { enabled: autoSpeakOn(channel), owner: channel?.my_role === 'owner', blocked: guestBlocked(channel) };
+}
+
+export function afterSave(channel: AutoSpeakChannel): AutoSpeakState {
+  const { agent_auto_speak_blocked: blocked } = channel;
+  return { agent_auto_speak: channel.agent_auto_speak === true, ...(blocked !== undefined && { agent_auto_speak_blocked: blocked }) };
+}
+
+/** A guest came in before the save: the switch goes off and locks, and the panel says why. Anything else: try again. */
+export function afterFailedSave(problem: unknown): { change?: AutoSpeakState; error: string } {
+  if (isGuestPresent(problem)) return { change: { agent_auto_speak: false, agent_auto_speak_blocked: true }, error: '' };
+  return { error: saveFailedText };
+}
+
 export interface ChannelAgentSettingsProps {
   api: ChannelAgentSettingsApi;
   channelId: string;
@@ -63,15 +82,14 @@ export interface ChannelAgentSettingsProps {
   owner: boolean;
   blocked: boolean;
   candidates: readonly PauseCandidate[];
-  onAutoSpeak: (enabled: boolean) => void;
+  onSaved: (change: AutoSpeakState) => void;
   onClose: () => void;
 }
 
-export function ChannelAgentSettings({ api, channelId, enabled, owner, blocked, candidates, onAutoSpeak, onClose }: ChannelAgentSettingsProps) {
+export function ChannelAgentSettings({ api, channelId, enabled, owner, blocked, candidates, onSaved, onClose }: ChannelAgentSettingsProps) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [guest, setGuest] = useState(blocked);
   const [pauses, setPauses] = useState<AgentPause[] | 'loading' | 'failed'>('loading');
   const [reloads, setReloads] = useState(0);
   const [choice, setChoice] = useState('');
@@ -87,11 +105,12 @@ export function ChannelAgentSettings({ api, channelId, enabled, owner, blocked, 
     setError('');
     api.setAutoSpeak(channelId, next).then(channel => {
       setConfirming(false);
-      if (guestBlocked(channel)) setGuest(true);
-      onAutoSpeak(channel.agent_auto_speak === true);
+      onSaved(afterSave(channel));
     }, (problem: unknown) => {
       setConfirming(false);
-      if (isGuestPresent(problem)) { setGuest(true); onAutoSpeak(false); } else setError(saveFailedText);
+      const { change: guestJoined, error: text } = afterFailedSave(problem);
+      if (guestJoined) onSaved(guestJoined);
+      setError(text);
     }).finally(() => { setBusy(false); });
   };
   const change = (work: () => Promise<void>) => {
@@ -104,7 +123,7 @@ export function ChannelAgentSettings({ api, channelId, enabled, owner, blocked, 
   const pausable = list.some(item => item.agent_id === null) ? [] : candidates.filter(agent => !list.some(item => item.agent_id === agent.id));
 
   return (
-    <ChannelAgentSettingsView enabled={enabled} owner={owner} guest={guest} busy={busy} confirming={confirming} error={error}
+    <ChannelAgentSettingsView enabled={enabled} owner={owner} guest={blocked} busy={busy} confirming={confirming && !blocked} error={error}
       pauses={pauses} candidates={candidates} pausable={pausable} choice={pausable.some(agent => agent.id === choice) ? choice : pausable[0]?.id ?? ''}
       onToggle={() => { if (enabled) save(false); else setConfirming(true); }}
       onConfirm={() => { save(true); }} onCancel={() => { setConfirming(false); }} onChoose={setChoice}

@@ -17,7 +17,7 @@ import type { MessageSearchHit } from '@brain-ripple/contracts/search';
 
 import type { AgentChannelMessage, AgentMessageFields, ChannelMessage } from './agent-messages.tsx';
 import { guestBlocked } from './channel-agent-settings.tsx';
-import type { AgentPause } from './channel-agent-settings.tsx';
+import type { AgentPause, AutoSpeakState } from './channel-agent-settings.tsx';
 
 const tenant = 'tnt_demo';
 let clock = Date.parse('2026-12-04T01:00:00Z');
@@ -216,6 +216,13 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     return found;
   }
 
+  /** A new row each time, like a record read from the server: the screen must not see a change it was not told about. */
+  function changeAutoSpeak(found: Channel, change: AutoSpeakState) {
+    const changed: Channel = { ...found, ...change };
+    channels[channels.indexOf(found)] = changed;
+    return changed;
+  }
+
   return {
     members: () => Promise.resolve(members),
     channels: () => Promise.resolve([...channels]),
@@ -252,9 +259,13 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
       return Promise.resolve(page(channelRows().filter(item => item.channel_id === channelId && (!cursor.topic || item.topic === cursor.topic)), cursor));
     },
     sendMessage: (channelId, topic, body) => {
-      find(channelId);
+      const found = find(channelId);
       const message = post(channelId, me.id, topic, body);
       emit({ type: 'message.created', message });
+      // FAKE: stands for somebody adding a guest, which turns the switch off without this person doing anything.
+      if (body.includes('[訪客加入]')) {
+        emit({ type: 'channel.joined', channel: changeAutoSpeak(found, { agent_auto_speak: false, agent_auto_speak_blocked: true }) });
+      }
       return Promise.resolve(message);
     },
     editMessage: (messageId, body) => {
@@ -308,8 +319,7 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
         const found = find(channelId);
         if (found.my_role !== 'owner') throw new ApiFailure(403);
         if (enabled && guestBlocked(found)) throw new ApiFailure(409, undefined, 'guest_present');
-        Object.assign(found, { agent_auto_speak: enabled });
-        return { ...found };
+        return changeAutoSpeak(found, { agent_auto_speak: enabled });
       }),
       pauses: channelId => attempt(() => { find(channelId); return pauses.filter(item => item.channel_id === channelId); }),
       pause: (channelId, agentId) => attempt(() => {

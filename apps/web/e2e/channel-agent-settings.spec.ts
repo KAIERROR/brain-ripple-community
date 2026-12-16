@@ -15,18 +15,23 @@ async function openSettings(page: Page, channel: string) {
   await expect(panel(page)).toBeVisible();
 }
 
-test('頻道設定：管理者開關 Agent 自動發言、暫停與恢復 Agent，有訪客的頻道不能開（假資料）', async ({ page }) => {
-  test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '只在本機預覽的假資料提供。');
+async function openPreview(page: Page) {
   await page.goto(configUrl('webUrl') + '/');
   await signInHere(page);
   await page.goto(configUrl('mockUrl'));
   await category(page, '對話');
+}
+
+test('頻道設定：管理者開關 Agent 自動發言、暫停與恢復 Agent，有訪客的頻道不能開（假資料）', async ({ page }) => {
+  test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '只在本機預覽的假資料提供。');
+  await openPreview(page);
 
   // A channel with a guest: the switch is off and locked, and the screen says why.
   await openSettings(page, '# 工程');
   await expect(autoSpeak(page)).not.toBeChecked();
   await expect(autoSpeak(page)).toBeDisabled();
   await expect(panel(page)).toContainText('這個頻道有訪客或外部成員，不能開');
+  await page.screenshot({ path: test.info().outputPath('channel-agent-settings-guest.png') });
 
   // Turning it off takes one click; turning it on asks first, and 取消 leaves it off.
   await openSettings(page, '# 產品');
@@ -38,6 +43,7 @@ test('頻道設定：管理者開關 Agent 自動發言、暫停與恢復 Agent�
   const confirm = panel(page).getByRole('alertdialog', { name: '確認開啟' });
   await autoSpeak(page).click();
   await expect(confirm).toContainText('每個 Agent 每天最多 15 則');
+  await page.screenshot({ path: test.info().outputPath('channel-agent-settings-confirm.png') });
   await confirm.getByRole('button', { name: '取消' }).click();
   await expect(confirm).toHaveCount(0);
   await expect(autoSpeak(page)).not.toBeChecked();
@@ -69,4 +75,46 @@ test('頻道設定：管理者開關 Agent 自動發言、暫停與恢復 Agent�
   await expect(panel(page).getByRole('option')).toHaveCount(count);
   await panel(page).getByRole('button', { name: '關閉' }).click();
   await expect(panel(page)).toHaveCount(0);
+});
+
+test('頻道設定：不是管理者只能看，沒有暫停或恢復的按鈕（假資料）', async ({ page }) => {
+  test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '只在本機預覽的假資料提供。');
+  await openPreview(page);
+  // A channel this person is in without being its owner.
+  await page.evaluate(() => { window.location.hash = '#/channel/chn_mock_unit_sales'; });
+  await expect(page.getByRole('heading', { name: '業務部', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: '頻道設定', exact: true }).click();
+  await expect(panel(page)).toContainText('只有頻道管理者可以改這些設定。');
+  await expect(panel(page)).toContainText('目前沒有暫停的 Agent。');
+  await expect(autoSpeak(page)).toBeDisabled();
+  await expect(panel(page).getByRole('combobox')).toHaveCount(0);
+  await expect(panel(page).getByRole('button', { name: /暫停|恢復/ })).toHaveCount(0);
+});
+
+test('頻道設定：存好的值換主題後還在；之後頻道有訪客加入，畫面跟著關閉並鎖住（假資料）', async ({ page }) => {
+  test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '只在本機預覽的假資料提供。');
+  await openPreview(page);
+  await openSettings(page, '# 產品');
+  await expect(autoSpeak(page)).toBeChecked();
+  await autoSpeak(page).click();
+  await expect(autoSpeak(page)).not.toBeChecked();
+
+  // Another topic builds the view again, with the panel closed; the saved value is still there.
+  await page.getByRole('navigation', { name: '主題' }).getByRole('button', { name: /^歷史紀錄/ }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await page.getByRole('button', { name: '頻道設定', exact: true }).click();
+  await expect(autoSpeak(page)).not.toBeChecked();
+  await expect(page.getByText(notice)).toHaveCount(0);
+  await autoSpeak(page).click();
+  await panel(page).getByRole('button', { name: '開啟' }).click();
+  await expect(autoSpeak(page)).toBeChecked();
+  await expect(page.getByText(notice)).toBeVisible();
+
+  // The list changes after that save: the open panel and the notice follow it.
+  await page.getByRole('textbox', { name: '訊息', exact: true }).fill('[訪客加入]');
+  await page.getByRole('button', { name: '送出', exact: true }).click();
+  await expect(autoSpeak(page)).not.toBeChecked();
+  await expect(autoSpeak(page)).toBeDisabled();
+  await expect(panel(page)).toContainText('這個頻道有訪客或外部成員，不能開');
+  await expect(page.getByText(notice)).toHaveCount(0);
 });

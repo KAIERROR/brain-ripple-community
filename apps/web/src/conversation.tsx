@@ -30,9 +30,9 @@ import type { ChatState } from './use-chat.ts';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
-import { AgentMessageMeta, AgentMessageText, agentFields, autoSpeakNotice, autoSpeakOn, isAgentMessage } from './agent-messages.tsx';
+import { AgentMessageMeta, AgentMessageText, agentFields, autoSpeakNotice, isAgentMessage } from './agent-messages.tsx';
 import type { AgentMessageFields } from './agent-messages.tsx';
-import { ChannelAgentSettings, guestBlocked, pauseCandidatesOf } from './channel-agent-settings.tsx';
+import { ChannelAgentSettings, channelAgentState, pauseCandidatesOf } from './channel-agent-settings.tsx';
 import { ChannelThreadNotice } from './personal-ai-notice.tsx';
 import { deletedLabel, dmChangeLimit, dmDeleteQuestion, dmTooManyFiles, fileProblem, fileSize, isDeleted, isImage, rejectionText } from './dm-changes.ts';
 import { dmPersonMaxFiles } from '@brain-ripple/contracts/chat';
@@ -167,9 +167,8 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const [focusMissing, setFocusMissing] = useState(false);
   // 「回覆 → 原訊息」 pointed at a message that is not loaded (or was removed).
   const [replyMissing, setReplyMissing] = useState(false);
-  // 「頻道設定」 is open; the switch's saved value until the channel list is read again.
+  // The channel whose 「頻道設定」 is open.
   const [settingsFor, setSettingsFor] = useState<string>();
-  const [autoSpeakSaved, setAutoSpeakSaved] = useState<{ id: string; on: boolean }>();
   // Undefined until the server's list has been read once.
   const [listed, setListed] = useState<Topic[]>();
   const topics = listed ?? noTopics;
@@ -658,7 +657,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   // and the company Agents the reader can use.
   const channelRow = kind === 'channel' ? chat.channels.find(item => item.id === id) : undefined;
   const settingsApi = kind === 'channel' ? api.channelAgentSettings : undefined;
-  const autoSpeak = kind === 'channel' && (autoSpeakSaved?.id === id ? autoSpeakSaved.on : autoSpeakOn(channelRow));
+  const agentState = channelAgentState(channelRow);
   const pauseCandidates = pauseCandidatesOf(lines, agentOptions ?? [], agentNames);
 
   // 「回覆 → 原訊息」 scrolls to the message it answers when it is on screen.
@@ -788,7 +787,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
         {closed && <span className="archived-badge">已封存</span>}
         {headerExtra}
         {left && <span className="left-badge">已離開</span>}
-        {autoSpeak && <span className="auto-speak" role="note">{autoSpeakNotice}</span>}
+        {agentState.enabled && <span className="auto-speak" role="note">{autoSpeakNotice}</span>}
         {settingsApi && <button type="button" className="link channel-settings-open" aria-expanded={settingsFor === id}
           onClick={() => { setSettingsFor(settingsFor === id ? undefined : id); }}>頻道設定</button>}
         {chat.status !== 'open' && <span className="connection" role="status">
@@ -799,9 +798,8 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       {rereadProblem && <p className="error reread-failed" role="alert">{rereadProblem}{maybeStale}
         <button type="button" onClick={() => { setError(''); setTopicsProblem(''); clearReread(); setLoading(true); setReloads(count => count + 1); }}>重新載入</button></p>}
       {settingsApi && settingsFor === id && (
-        <ChannelAgentSettings key={id} api={settingsApi} channelId={id} enabled={autoSpeak} owner={channelRow?.my_role === 'owner'}
-          blocked={guestBlocked(channelRow)} candidates={pauseCandidates} onClose={() => { setSettingsFor(undefined); }}
-          onAutoSpeak={on => { setAutoSpeakSaved({ id, on }); }} />
+        <ChannelAgentSettings key={id} api={settingsApi} channelId={id} {...agentState} candidates={pauseCandidates}
+          onClose={() => { setSettingsFor(undefined); }} onSaved={change => { chat.changeChannel(id, change); }} />
       )}
       {replyMissing && <p className="muted" role="status">原訊息不在目前載入的範圍：可能已移除，或要往上捲動載入更早的訊息。</p>}
       {focusMissing && <p className="muted" role="status">找不到這則訊息：可能已刪除，或太早而沒有自動載入，請往上捲動載入更早的訊息。</p>}

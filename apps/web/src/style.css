@@ -695,7 +695,7 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .paused-agents li { display: flex; align-items: center; gap: 8px; }
 .confirm-auto-speak { background: var(--c-wait-soft); border-radius: 8px; padding: 10px; }
 @media (max-width: 640px) {
-  .channel-settings { position: fixed; inset: 0; z-index: 30; border-radius: 0; overflow-y: auto; align-content: start; }
+  .channel-settings { position: fixed; inset: 0; margin: 0; z-index: 30; border-radius: 0; overflow-y: auto; align-content: start; }
 }
 
 .approval-edit { display: grid; gap: 8px; margin-top: 8px; }

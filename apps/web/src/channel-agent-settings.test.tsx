@@ -3,8 +3,8 @@ import { expect, test } from 'vitest';
 
 import { ApiFailure } from './api.ts';
 import {
-  ChannelAgentSettingsView, allAgentsPausedText, confirmText, guestBlocked, guestPresentText, isGuestPresent, ownerOnlyText,
-  pausedName, pausesFailedText,
+  ChannelAgentSettingsView, afterFailedSave, afterSave, allAgentsPausedText, channelAgentState, confirmText, guestBlocked, guestPresentText,
+  isGuestPresent, ownerOnlyText, pausedName, pausesFailedText, saveFailedText,
 } from './channel-agent-settings.tsx';
 import type { AgentPause, ChannelAgentSettingsViewProps } from './channel-agent-settings.tsx';
 import { createMockChat } from './mock-chat.ts';
@@ -60,6 +60,35 @@ test('a channel with a guest cannot turn it on and says why; one already on can 
   expect(guestBlocked(undefined)).toBe(false);
 });
 
+test('only the owner of the channel counts as its owner, and the panel follows the row in the list', () => {
+  expect(channelAgentState({ my_role: 'owner', agent_auto_speak: true })).toEqual({ enabled: true, owner: true, blocked: false });
+  expect(channelAgentState({ my_role: 'member', agent_auto_speak: true })).toEqual({ enabled: true, owner: false, blocked: false });
+  expect(channelAgentState({ my_role: null })).toEqual({ enabled: false, owner: false, blocked: false });
+  expect(channelAgentState(undefined)).toEqual({ enabled: false, owner: false, blocked: false });
+  // Saved on, then the list says a guest came in and it is off.
+  const saved = { my_role: 'owner', ...afterSave({ id: 'chn_fake', agent_auto_speak: true }) };
+  expect(channelAgentState(saved).enabled).toBe(true);
+  expect(channelAgentState({ ...saved, agent_auto_speak: false, agent_auto_speak_blocked: true }))
+    .toEqual({ enabled: false, owner: true, blocked: true });
+  // An answer that says nothing about guests leaves what the list knows.
+  expect(afterSave({ id: 'chn_fake', agent_auto_speak: false })).toEqual({ agent_auto_speak: false });
+  expect(afterSave({ id: 'chn_fake', agent_auto_speak: false, agent_auto_speak_blocked: true }))
+    .toEqual({ agent_auto_speak: false, agent_auto_speak_blocked: true });
+});
+
+test('a save refused because a guest came in turns the switch off, locks it and says why; another failure says try again', () => {
+  const refused = afterFailedSave(new ApiFailure(409, undefined, 'guest_present'));
+  expect(refused).toEqual({ change: { agent_auto_speak: false, agent_auto_speak_blocked: true }, error: '' });
+  const { enabled, owner, blocked } = channelAgentState({ my_role: 'owner', agent_auto_speak: true, ...refused.change });
+  const shown = view({ enabled, owner, guest: blocked, error: refused.error });
+  expect(shown).toContain(guestPresentText);
+  expect(shown).toContain('已關');
+  expect(switchTag(shown)).toContain('disabled');
+  expect(shown).not.toContain(saveFailedText);
+  expect(afterFailedSave(new ApiFailure(500))).toEqual({ error: saveFailedText });
+  expect(afterFailedSave(new TypeError('offline'))).toEqual({ error: saveFailedText });
+});
+
 test('pause list: empty, loading, failed with retry, and the owner pauses or resumes', () => {
   expect(view({})).toContain('目前沒有暫停的 Agent。');
   expect(view({ pauses: 'loading' })).toContain('載入中');
@@ -93,6 +122,9 @@ test('mock follows the server rules: owner only, 409 guest_present, pauses per c
   await expect(settings.setAutoSpeak(engineering.id, true)).rejects.toSatisfy(isGuestPresent);
   expect(await settings.setAutoSpeak(engineering.id, false)).toMatchObject({ id: engineering.id, agent_auto_speak: false });
   expect(await settings.setAutoSpeak(product.id, false)).toMatchObject({ id: product.id, agent_auto_speak: false });
+  // The row read before the save stays as it was; a new read has the new value.
+  expect(product).toMatchObject({ agent_auto_speak: true });
+  expect((await api.channels()).find(channel => channel.id === product.id)).toMatchObject({ agent_auto_speak: false });
   expect(await settings.setAutoSpeak(product.id, true)).toMatchObject({ id: product.id, agent_auto_speak: true });
   const added = await settings.pause(product.id, 'agt_mock_bob_staff');
   expect(added).toMatchObject({ scope: 'channel', agent_id: 'agt_mock_bob_staff', channel_id: product.id, paused_by: 'usr_fake_me' });
@@ -100,8 +132,10 @@ test('mock follows the server rules: owner only, 409 guest_present, pauses per c
   expect(await settings.pauses(engineering.id)).toHaveLength(0);
   await settings.resume(added.id);
   expect(await settings.pauses(product.id)).toHaveLength(0);
-  const other = createMockChat({ id: 'usr_fake_me', name: '測試人 A' });
-  const notMine = (await other.channels()).find(channel => channel.name === '閒聊');
-  if (!notMine) throw new Error('mock has 閒聊');
-  await expect(other.channelAgentSettings?.setAutoSpeak(notMine.id, true)).rejects.toBeInstanceOf(ApiFailure);
+  // A channel you are in without being its owner.
+  const notMine = channels.find(channel => channel.name === '業務部');
+  if (!notMine) throw new Error('mock has 業務部');
+  expect(notMine.my_role).toBe('member');
+  await expect(settings.setAutoSpeak(notMine.id, true)).rejects.toMatchObject({ status: 403 });
+  await expect(settings.pause(notMine.id, 'agt_mock_bob_staff')).rejects.toMatchObject({ status: 403 });
 });
