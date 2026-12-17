@@ -1,4 +1,4 @@
-// S4 screens: members and tiers (核心圈 only), invitations, tier names and hiding, and accepting an
+// S4 screens: members and tiers (core tier only), invitations, tier names and hiding, and accepting an
 // invitation. The invitation list, copy-link and accept flows follow the interaction of an MIT-licensed
 // open-source app's invitations pages (rewritten for this app; see THIRD_PARTY_NOTICES.md). No email is sent.
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -13,6 +13,7 @@ import { HumanPressRefused, pressedByHuman } from './human-press.ts';
 import { SignInButtons } from './sign-in-buttons.tsx';
 import type { Invitation, MembersApi, MemberWithTier, Tier, TierChange, TierSettings } from './members-api.ts';
 import { adminOf, confirmAllowed, mayChangeMember, tierChoices, tierLabel, visibleTiers } from './members-api.ts';
+import { tierName } from './tier-names.ts';
 
 const dataNames = { public: '公開', internal: '內部', confidential: '機密', secret: '極機密' } as const;
 
@@ -25,7 +26,7 @@ export function assignablePositions(tier: Tier, shown: readonly Tier[]): Tier[] 
 export const leavingText = (who: '他' | '你') => `${who}的個人知識庫會立刻鎖住，其他人都看不到，管理員也不行；`
   + `${String(personalSpaceExportGraceDays + kbPersonalSpaceKeepDays)} 天後永久刪除。`;
 const askText = (tier: Tier) => tier === 'guest'
-  ? '只有開了「更外圈可提問」、把你列在名單上，或你在它所屬頻道的'
+  ? `只有開了「${tierName('guest')}可提問」、把你列在名單上，或你在它所屬頻道的`
   : '全公司的公司 Agent 都可以';
 
 /** What to show for a failed action. */
@@ -91,7 +92,7 @@ const changeStatusNames: Record<string, string> = {
   confirmed: '已確認', rejected: '已拒絕', withdrawn: '已撤回', expired: '已失效', void: '已作廢',
 };
 
-/** What a change does, in words: 「Alice 提議將公司 Agent「研究員」升為 內圈」. */
+/** What a change does, in words: 「Alice 提議將公司 Agent「研究員」升為 主管」. */
 export function changeSummary(change: TierChange, settings: TierSettings | undefined) {
   const to = change.kind === 'remove' ? null : change.to_tier;
   const action = change.kind === 'scope'
@@ -121,7 +122,7 @@ export function TierChangeList({ changes, me, settings, onConfirm, onReject, onW
             <div>
               <strong>{changeSummary(change, settings)}</strong>
               <span className="muted">
-                {` · 待另一位核心圈確認${change.expires_at ? `，${new Date(change.expires_at).toLocaleDateString('zh-TW')} 前未確認自動失效` : ''}`}
+                {` · 待另一位${tierLabel(settings, 'core')}確認${change.expires_at ? `，${new Date(change.expires_at).toLocaleDateString('zh-TW')} 前未確認自動失效` : ''}`}
               </span>
               {changeStatusNames[change.status] && <span className="muted"> · {changeStatusNames[change.status]}</span>}
               {change.status === 'pending_confirmation' && change.eligible_confirmers === 0 && (
@@ -168,7 +169,7 @@ export function TierChangePanel({ changes, me, settings, error, onAction }: {
 }
 
 
-/** What the admin is told before a core change: 「立即生效，會通知當事人和全體核心圈」. */
+/** What the admin is told before a core change: 「立即生效，會通知當事人和全體管理員」. */
 export function coreChangeText(member: Pick<MemberWithTier, 'name' | 'tier'>, to: Tier | null, settings: TierSettings | undefined) {
   const core = tierLabel(settings, 'core');
   const what = to === null ? `把 ${member.name} 移出工作區`
@@ -248,7 +249,7 @@ export function LeaveWorkspace({ api, me, settings, onLeft }: {
   return (
     <section aria-labelledby="leave-heading" className="content settings leave-workspace">
       <h2 id="leave-heading">工作區</h2>
-      <p>工作區管理員：{members === undefined ? (loadError ? '無法載入' : '載入中…')
+      <p>主要管理員：{members === undefined ? (loadError ? '無法載入' : '載入中…')
         : admin ? <strong>{admin.name}{mine && '（你）'}</strong> : '尚未指定'}</p>
       <h3>離開工作區</h3>
       <p className="muted">離開後你會立刻登出，失去所有頻道、Agent 和進行中工作的權限；之後要回來需要新的邀請。</p>
@@ -312,8 +313,8 @@ export function TierTable({ settings }: { settings: TierSettings | undefined }) 
       </tbody>
     </table>
     <p className="muted tier-table-note">
-      公司 Agent 依「職位」決定誰能用：職等在職位或更內圈的人可以交辦。頻道專屬 Agent 只給該頻道的成員用。
-      核心圈可以另外把人或群組加進「可提問」「可交辦」例外名單（給不出核准）；排除名單永遠優先。幕僚和個人 Agent 只有本人能用。
+      公司 Agent 依「職位」決定誰能用：職等和職位一樣或更高的人可以交辦。頻道專屬 Agent 只給該頻道的成員用。
+      {tierLabel(settings, 'core')}可以另外把人或群組加進「可提問」「可交辦」例外名單（給不出核准）；排除名單永遠優先。幕僚和個人 Agent 只有本人能用。
     </p>
     </>
   );
@@ -475,12 +476,12 @@ function TierSettingsForm({ api, settings, members, onSaved }: {
                 setLabels({ ...labels, [tier]: event.currentTarget.value });
               }} />
             </label>
-            <label className="check" title={tier === 'core' ? '核心圈不能隱藏' : used.has(tier) ? '這一圈還有成員，不能隱藏' : ''}>
+            <label className="check" title={tier === 'core' ? `${tierLabel(settings, 'core')}不能隱藏` : used.has(tier) ? '這一級還有成員，不能隱藏' : ''}>
               <input type="checkbox" checked={hidden.has(tier)} disabled={locked && !hidden.has(tier)} onChange={event => {
                 const next = new Set(hidden);
                 if (event.currentTarget.checked) next.add(tier); else next.delete(tier);
                 setHidden(next);
-              }} />隱藏{tier === 'core' ? '（核心圈不能隱藏）' : used.has(tier) ? '（還有成員，不能隱藏）' : ''}
+              }} />隱藏{tier === 'core' ? `（${tierLabel(settings, 'core')}不能隱藏）` : used.has(tier) ? '（還有成員，不能隱藏）' : ''}
             </label>
           </div>
         );

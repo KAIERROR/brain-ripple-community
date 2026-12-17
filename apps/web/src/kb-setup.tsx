@@ -5,6 +5,7 @@ import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { levelNames, spaceName } from './kb-api.ts';
 import { setupErrorText, setupMessages } from './kb-setup-api.ts';
 import type { Choice, KbSetupApi, KbSpace, KbSpaceInput, ProjectChoice } from './kb-setup-api.ts';
+import { tierName } from './tier-names.ts';
 
 export type SpaceKind = KbSpaceInput['kind'];
 /** '' = not chosen yet; 'document' = no extra level, each document keeps its own. */
@@ -86,8 +87,8 @@ export function outcomeText(input: KbSpaceInput, choices: SetupChoices, me: stri
   const name = (list: readonly Choice[], id: string) => list.find(choice => choice.id === id)?.name ?? '';
   if (input.kind === 'personal') {
     return input.owner_id === me
-      ? '設好後只有你讀得到，和文件裡寫明分享的人。其他核心圈也讀不到。'
-      : `設好後只有${name(choices.people, input.owner_id)}讀得到，和文件裡寫明分享的人。你和其他核心圈都讀不到，之後也只有本人能改這個設定。`;
+      ? `設好後只有你讀得到，和文件裡寫明分享的人。其他${tierName('core')}也讀不到。`
+      : `設好後只有${name(choices.people, input.owner_id)}讀得到，和文件裡寫明分享的人。你和其他${tierName('core')}都讀不到，之後也只有本人能改這個設定。`;
   }
   const who = input.kind === 'channel' ? `頻道「${name(choices.channels, input.channel_id)}」的成員`
     : input.kind === 'unit' ? `專案「${name(choices.projects, input.unit_id)}」的成員` : '全公司的人';

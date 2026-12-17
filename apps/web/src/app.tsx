@@ -57,6 +57,7 @@ import type { SidebarApi } from './nav/sidebar-api.ts';
 import { MoreList, NavClicks, Rail } from './nav/rail.tsx';
 import { myRunningCount, StopWork } from './stop-work.tsx';
 import { adminOf, tierLabel } from './members-api.ts';
+import { rememberTierNames } from './tier-names.ts';
 import type { DispatchApi } from './dispatch-api.ts';
 import { httpMessageRemovalApi } from './message-removal.tsx';
 import type { MessageRemovalApi } from './message-removal.tsx';
@@ -202,6 +203,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   const { refresh: refreshChat } = chat;
   const unitsChanged = useCallback(() => { reloadUnits(); void refreshChat(); }, [reloadUnits, refreshChat]);
   const [tierSettings, setTierSettings] = useState<TierSettings>();
+  rememberTierNames(tierSettings);
   useEffect(() => {
     let active = true;
     membersApi.settings().then(settings => { if (active) setTierSettings(settings); }, () => { /* default names */ });

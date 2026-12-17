@@ -40,6 +40,7 @@ import { offersTakeover } from './takeover.ts';
 import { TakeoverButton } from './takeover-button.tsx';
 import { dmPersonMaxFiles } from '@brain-ripple/contracts/chat';
 import { dmGroupLeftMessage, isGroupDm } from './dm-names.ts';
+import { tierName } from './tier-names.ts';
 
 export interface Line {
   id: string;
@@ -792,7 +793,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
     const author = name(line.author_id);
     return {
       menu: menuFor(line, open || removing === line.id ? []
-        : [{ label: '以核心圈身分移除', danger: true, onPick: () => { setRemovalError(''); setRemoving(line.id); } }]),
+        : [{ label: `以${tierName('core')}身分移除`, danger: true, onPick: () => { setRemovalError(''); setRemoving(line.id); } }]),
       panel: open ? <PendingRemoval removal={open} me={me} busy={removalBusy} onDecide={decision => { decideRemoval(open, decision); }} />
         : removing === line.id ? <RemovalForm author={author} busy={removalBusy} error={removalError}
           onSubmit={reason => { askRemoval(line.id, reason); }} onCancel={() => { setRemoving(undefined); }} /> : null,

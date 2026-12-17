@@ -8,6 +8,7 @@ import type { AdminSuccessor, Invitation, MemberDetail, Tier, TierChange, TierSe
 import type { z } from 'zod';
 
 import { ApiFailure, request } from './api.ts';
+import { tierName } from './tier-names.ts';
 
 export type MemberWithTier = z.infer<typeof memberWithTier>;
 export type InvitationCreateInput = z.input<typeof invitationCreate>;
@@ -15,7 +16,7 @@ export type InvitationCreated = z.infer<typeof invitationCreated>;
 export type { Invitation, MemberDetail, Tier, TierChange, TierSettings };
 
 const messages = {
-  400: '請檢查填寫的資料：不能改自己的職等，邀請更外圈要選頻道，到期日要在 30 天內。',
+  get 400() { return `請檢查填寫的資料：不能改自己的職等，邀請${tierName('guest')}要選頻道，到期日要在 30 天內。`; },
   403: '你沒有執行這項操作的權限。',
   404: '找不到這筆資料，可能已被撤銷或過期。',
   409: '目前狀態無法這樣變更（例如還有成員的圈，或邀請已不是待接受）。',

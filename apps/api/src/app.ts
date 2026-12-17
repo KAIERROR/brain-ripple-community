@@ -28,6 +28,7 @@ import type { openDb } from './db.ts';
 import { ExtractorRegistry, kbExtractor, urlExtractor } from './extractors.ts';
 import { KbAnswer } from './kb-answer.ts';
 import { ApiError, closeAfterTooLarge, errorBody, errorBodyOf, errors, readBody } from './http.ts';
+import { tierNames } from './tier-names.ts';
 import { graphViewRoutes } from './graph-view.ts';
 import { KbService } from './kb.ts';
 import type { DriveClient, DriveService } from './drive.ts';
@@ -294,14 +295,18 @@ export function createApp(
           if (!row || !await mayReadLevel(sync, tx, c.get('session'), row.data_level as DataLevel)) throw new ApiError('NOT_FOUND');
         }
         if (!(await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 3, false) as ok`.execute(tx)).rows[0].ok) {
-          throw new ApiError('FORBIDDEN', '外圈和訪客不能改工作資料的狀態。');
+          const { outer, guest } = await tierNames(tx, tenantId);
+          throw new ApiError('FORBIDDEN', `${outer}和${guest}不能改工作資料的狀態。`);
         }
         if (resource === 'goals' || resource === 'decisions') {
           const owner = resource === 'goals' ? 'owner_id' : 'decided_by';
           const mine = await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 4 or created_by = ${userId}
             or ${sql.ref(owner)} = ${userId}, false) as ok from ${sql.table(table)}
             where tenant_id = ${tenantId} and id = ${id}`.execute(tx);
-          if (!mine.rows[0]?.ok) throw new ApiError('FORBIDDEN', '只有建立人、擁有者或核心圈能改目標和決定的狀態。');
+          if (!mine.rows[0]?.ok) {
+            const { core } = await tierNames(tx, tenantId);
+            throw new ApiError('FORBIDDEN', `只有建立人、擁有者或${core}能改目標和決定的狀態。`);
+          }
         }
         const before = await tx.selectFrom(table).selectAll().where('tenant_id', '=', tenantId)
           .where('id', '=', id).forUpdate().executeTakeFirst();

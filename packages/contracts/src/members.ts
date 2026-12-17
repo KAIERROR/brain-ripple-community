@@ -30,6 +30,9 @@ export function repeatsTierName(labels: Readonly<Partial<Record<Tier, string>>>)
   return new Set(Object.values({ ...defaultTierLabels, ...labels })).size < tiers.length;
 }
 /** New people join as outer unless the invitation says otherwise. */
+/** What the sole workspace admin alone may do, told when the role reaches them; `core` is the core tier's name. */
+export const soleAdminDuty = (core: string) => `只有你能調整誰是${core}，也可以再把主要管理員交給其他${core}。`;
+
 export const defaultInviteTier: Tier = 'outer';
 
 /** True when `a` is the same tier as `b` or closer to the core. */

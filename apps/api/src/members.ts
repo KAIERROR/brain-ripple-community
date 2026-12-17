@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { sql } from 'kysely';
 import {
-  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberApiPaths, memberDetailList, memberTierList, memberWithTier, ownTierLabels, repeatsTierName, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, tierSettingsUpdate, tierUpdate,
+  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberApiPaths, memberDetailList, memberTierList, memberWithTier, ownTierLabels, repeatsTierName, soleAdminDuty, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeave, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import type { AboveTierResolve, AboveTierRow, Tier, TierChange } from '@brain-ripple/contracts/members';
@@ -17,6 +17,7 @@ import { withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import type { Orchestrator } from './orchestration.ts';
 import { ApiError, readBody } from './http.ts';
+import { tierNames } from './tier-names.ts';
 
 export async function lockMembership(tx: DbTransaction, tenantId: string) {
   await sql`select pg_advisory_xact_lock(hashtextextended(${'tenant-membership:' + tenantId}, 0))`.execute(tx);
@@ -331,13 +332,15 @@ export class TierChanges {
   }
 
   async requestAgentPromotion(tx: DbTransaction, session: DbSession, agentId: string, from: Tier | null, to: Tier) {
+    const { core } = await tierNames(tx, session.tenantId);
     return this.requestAgentChange(tx, session, agentId, { kind: 'promote', from, to },
-      (row) => `${row.requested_by_name} 申請把公司 Agent「${row.target_name}」的職位升高，需要另一位核心圈確認。請到成員頁查看。`);
+      (row) => `${row.requested_by_name} 申請把公司 Agent「${row.target_name}」的職位升高，需要另一位${core}確認。請到成員頁查看。`);
   }
 
   async requestAgentScope(tx: DbTransaction, session: DbSession, agentId: string, from: string, to: string | null) {
+    const { core } = await tierNames(tx, session.tenantId);
     return this.requestAgentChange(tx, session, agentId, { kind: 'scope', from, to },
-      (row) => `${row.requested_by_name} 申請放寬公司 Agent「${row.target_name}」的頻道範圍，需要另一位核心圈確認。請到成員頁查看。`);
+      (row) => `${row.requested_by_name} 申請放寬公司 Agent「${row.target_name}」的頻道範圍，需要另一位${core}確認。請到成員頁查看。`);
   }
 
   private async requestAgentChange(tx: DbTransaction, session: DbSession, agentId: string,
@@ -653,13 +656,13 @@ export class TierChanges {
     await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'workspace.admin_transferred',
       objectId: session.tenantId, metadata: { from_user_id: session.userId, to_user_id: to, reason } });
     const [from, next] = [await nameOf(tx, session.userId), await nameOf(tx, to)];
-    await this.notify(tx, session, [to], reason === 'leave'
-      ? `${from} 離開了工作區，你已接手成為工作區管理員：只有你能調整誰是核心圈，也可以再把管理員交給其他核心圈。`
-      : `${from} 把工作區管理員交給你，立即生效：只有你能調整誰是核心圈，也可以再把管理員交給其他核心圈。`);
+    await this.notify(tx, session, [to], (reason === 'leave'
+      ? `${from} 離開了工作區，你已接手成為主要管理員：`
+      : `${from} 把主要管理員交給你，立即生效：`) + soleAdminDuty((await tierNames(tx, session.tenantId)).core));
     const cores = (await coreMembers(tx)).map((core) => core.user_id).filter((id) => id !== to);
     await this.notify(tx, session, cores, reason === 'leave'
-      ? `${from} 離開了工作區，工作區管理員改由 ${next} 接手，立即生效。`
-      : `${from} 把工作區管理員交給 ${next}，立即生效。`);
+      ? `${from} 離開了工作區，主要管理員改由 ${next} 接手，立即生效。`
+      : `${from} 把主要管理員交給 ${next}，立即生效。`);
   }
 
   async leave(session: DbSession, expectedSuccessor?: string) {
