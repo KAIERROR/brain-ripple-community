@@ -65,8 +65,14 @@ export function useInbox(api: S5aApi, me: string, chat: Pick<ChatState, 'subscri
     }
   }), [subscribe, refreshTakeovers]);
 
+  // As in use-agents.ts: of two overlapping reads, the one asked for first does not replace the newer answer.
+  const asked = useRef(0);
+  const shown = useRef(0);
   const refresh = useCallback(async () => {
+    const turn = ++asked.current;
     const [cards, kept] = await Promise.allSettled([api.decisionCards(), api.keptApprovals()]);
+    if (turn < shown.current) return;
+    if (cards.status === 'fulfilled' && kept.status === 'fulfilled') shown.current = turn;
     setState(current => ({
       cards: cards.status === 'fulfilled' ? cards.value.filter(card => card.origin_user_id === me) : current.cards,
       kept: kept.status === 'fulfilled' ? kept.value.filter(item => item.status === 'kept' && item.origin_user_id === me) : current.kept,

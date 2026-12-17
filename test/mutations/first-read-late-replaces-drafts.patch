@@ -1,0 +1,14 @@
+# test: apps/web/e2e/first-connection.spec.ts
+# expect-red: 開頁時的第一次讀取晚回來
+diff --git a/apps/web/src/cards/use-inbox.ts b/apps/web/src/cards/use-inbox.ts
+index e568607..f1e8dfe 100644
+--- a/apps/web/src/cards/use-inbox.ts
++++ b/apps/web/src/cards/use-inbox.ts
+@@ -71,7 +71,6 @@ export function useInbox(api: S5aApi, me: string, chat: Pick<ChatState, 'subscri
+   const refresh = useCallback(async () => {
+     const turn = ++asked.current;
+     const [cards, kept] = await Promise.allSettled([api.decisionCards(), api.keptApprovals()]);
+-    if (turn < shown.current) return;
+     if (cards.status === 'fulfilled' && kept.status === 'fulfilled') shown.current = turn;
+     setState(current => ({
+       cards: cards.status === 'fulfilled' ? cards.value.filter(card => card.origin_user_id === me) : current.cards,

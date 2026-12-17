@@ -46,7 +46,12 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
     failRef.current(problem);
   }, []);
 
+  // Two reads overlap while the page opens (its own, and the one when the connection is there): an answer asked for
+  // earlier that comes later does not put back what the newer one replaced.
+  const asked = useRef(0);
+  const shown = useRef(0);
   const refresh = useCallback(async () => {
+    const turn = ++asked.current;
     const applyAgents = agentList.read();
     try {
       const [, list, open, pending, page] = await Promise.all([
@@ -57,6 +62,8 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
         }),
         api.agents(), api.tasks(), api.approvals(), api.staffMessages(),
       ]);
+      if (turn < shown.current) { applyAgents(); return; }
+      shown.current = turn;
       applyAgents(list.map(withShownName));
       setTasks(current => {
         // Keep finished tasks already on screen (their cards stay); replace the open set with the server's.
