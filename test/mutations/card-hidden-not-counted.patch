@@ -1,0 +1,16 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: under a name that looks like a key, lists the names inside and leaves out only the innermost values
+# expect-red: counts only what the Bridge left out, in its own place before the arguments, which the Agent cannot write
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 6228d39..c19c211 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -63,7 +63,7 @@ const secretName = /(?:token|secret|password|passwd|passphrase|pwd|credentials?|
+ /** What the card leaves out: how many values, and how many characters they had. Counted here, never read from the arguments. */
+ interface Hidden { values: number; characters: number }
+ const hide = (hidden: Hidden, value: string) => {
+-  hidden.values += 1;
++  hidden.values += 0;
+   hidden.characters += [...value].length;
+   return '[secret]';
+ };
