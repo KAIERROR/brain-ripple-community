@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { category, sidebar } from './nav.ts';
+import { asBridge } from './synced-read.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { agentApiPaths, staffMessagePage, staffRequestResult, taskList, taskRecord } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail, agentList, agentRecord } from '@brain-ripple/contracts/agents';
@@ -376,9 +377,9 @@ test('⑦ 取消父工作會取消子工作，其他工作保留直到逐筆取�
     };
     const claimedIds = [await claimOne(), await claimOne()];
     expect(claimedIds.sort()).toEqual(tasks.map(task => task.id).sort());
-    const event = await carol.request.post(bridgePaths.events(parent.id), {
+    const event = await asBridge(() => carol.request.post(bridgePaths.events(parent.id), {
       headers, data: { events: [{ type: 'handoff_request', to_agent_id: childAgent.id, title: '子工作', instructions: '測試', action_level: 'A0' }] },
-    });
+    }));
     expect(event.status()).toBe(200);
     const childId = eventsResponse.parse(await event.json()).results[0]?.task_id;
     if (!childId) throw new Error('預期父工作建立子工作');
@@ -432,9 +433,9 @@ test('⑦ 全部取消：同一則請求連同子工作全部結束，首頁依�
       claimed.push(claimResponse.parse(await claim.json()).task?.task_id);
     }
     expect(claimed.sort()).toEqual(tasks.map(task => task.id).sort());
-    const event = await carol.request.post(bridgePaths.events(parent.id), {
+    const event = await asBridge(() => carol.request.post(bridgePaths.events(parent.id), {
       headers, data: { events: [{ type: 'handoff_request', to_agent_id: child.id, title: '子工作', instructions: '測試', action_level: 'A0' }] },
-    });
+    }));
     expect(event.status()).toBe(200);
     const childId = eventsResponse.parse(await event.json()).results[0]?.task_id;
     if (!childId) throw new Error('預期父工作建立子工作');
