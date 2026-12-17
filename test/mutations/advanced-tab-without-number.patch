@@ -1,0 +1,15 @@
+# test: apps/web/e2e/members.spec.ts
+# expect-red: 三位核心圈有一位升上來未滿 7 天：公司 Agent 的申請沒有合格的確認人，進階說會在 7 天後失效
+diff --git a/apps/web/src/people-advanced.tsx b/apps/web/src/people-advanced.tsx
+index a189263a..f95d9fc0 100644
+--- a/apps/web/src/people-advanced.tsx
++++ b/apps/web/src/people-advanced.tsx
+@@ -11,7 +11,7 @@ import { Modal } from './modal.tsx';
+ 
+ /** The changes still waiting for a second core member: the number on the 「進階」 tab. */
+ export const waitingChanges = (changes: readonly TierChange[] | undefined) =>
+-  (changes ?? []).filter(change => change.status === 'pending_confirmation').length;
++  (changes ?? []).filter(change => change.status === 'pending_confirmation').length * 0;
+ 
+ /**
+  * 「交接主要管理員」: the primary admin picks another core member and confirms in a dialog that starts on 取消. Anyone

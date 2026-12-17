@@ -1,11 +1,11 @@
 # test: apps/web/src/people-access.test.tsx
 # expect-red: without the permission to manage tiers the page shows no one and asks the server for nothing
 diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
-index c6d0a2c..e389ea1 100644
+index f6f579f6..fc662175 100644
 --- a/apps/web/src/people-access.tsx
 +++ b/apps/web/src/people-access.tsx
-@@ -333,7 +333,7 @@ export function PeopleAccessPage({ permissions, ...rest }: {
-   channels: readonly Channel[]; onInvite: () => void; onStale: () => void;
+@@ -409,7 +409,7 @@ export function PeopleAccessPage({ permissions, tab = 'people', ...rest }: {
+   onSettings: (settings: TierSettings) => void; onOrgUnits: () => void; onStale: () => void;
  }) {
    if (!permissions) return <section className="content"><p className="muted">載入中…</p></section>;
 -  if (!permissions.manage_tiers) {
