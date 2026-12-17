@@ -1,0 +1,15 @@
+# test: apps/api/test/s5d-01e-takeover-stop.integration.ts
+# expect-red: an MCP approval made before its tool was accepted again is used on no path
+diff --git a/apps/api/src/mcp-accepted.ts b/apps/api/src/mcp-accepted.ts
+index 63583781..d50e2124 100644
+--- a/apps/api/src/mcp-accepted.ts
++++ b/apps/api/src/mcp-accepted.ts
+@@ -37,7 +37,7 @@ export const mcpCardHolds = (expiry: boolean) => sql<boolean>`(a.action not ilik
+     where ma.tenant_id = a.tenant_id and ma.user_id = a.origin_user_id and ma.server_key = a.mcp_server_key
+       and ma.tool = a.mcp_tool and ma.schema_hash = a.mcp_schema_hash and ma.enabled and ms.enabled
+       and ma.accepted_at <= a.created_at and ms.accepted_at <= a.created_at)
+-  ${expiry ? sql`and a.expires_at > clock_timestamp()` : sql``}))`;
++  ))`;
+ 
+ let index: Promise<McpRiskIndex> | undefined;
+ const riskTable = () => (index ??= riskIndex());
