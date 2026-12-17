@@ -1,0 +1,16 @@
+# test: apps/api/test/dispatch-text-removal.integration.ts
+# expect-red: the copy of accepted work goes with it, unless a person handed in last
+# expect-red: outputs removed before this was added are cleared by the migration, and a second run changes nothing
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 9b52038..25b3a9b 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -172,7 +172,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+     -- The copy made when the work was accepted (br_dispatch_archive, 104): of the last work handed in, so only when this
+     -- Agent handed that in.
+     v_accepted := ARRAY(SELECT r.card_id FROM dispatch_results r WHERE r.tenant_id = p_tenant AND r.card_id = ANY (v_cards)
+-      AND r.summary <> v_label AND (SELECT e.actor_kind = 'agent' AND e.actor_id = v_agent FROM dispatch_card_events e
++      AND false AND (SELECT e.actor_kind = 'agent' AND e.actor_id = v_agent FROM dispatch_card_events e
+         WHERE e.tenant_id = r.tenant_id AND e.card_id = r.card_id AND e.type IN ('submitted', 'self_completed')
+           AND e.note IS NOT NULL ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1));
+     -- br_dispatch_result_frozen lets exactly this statement through: change both together.

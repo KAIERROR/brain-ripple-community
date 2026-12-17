@@ -1,0 +1,18 @@
+# test: apps/api/test/dispatch-text-removal.integration.ts
+# expect-red: removing the output of the task that sent a card out clears its title, reason and expected output everywhere
+# expect-red: a card whose work is still running is cleared too, and the asker is told that it was sent already
+# expect-red: what a person wrote, what another Agent wrote and other cards stay
+# expect-red: outputs removed before this was added are cleared by the migration, and a second run changes nothing
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 9b52038..cc93eed 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -157,7 +157,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+           AND request_id = ANY (v_requests) AND starts_with(body, v_head);
+       GET DIAGNOSTICS v_count = ROW_COUNT; v_staff := v_staff + v_count;
+       UPDATE work_items SET title = v_label WHERE tenant_id = p_tenant AND id = v_card.work_item_id;
+-      UPDATE dispatch_cards SET reason = v_label, expected_output = v_label WHERE tenant_id = p_tenant AND id = v_card.id;
++      UPDATE dispatch_cards SET expected_output = v_label WHERE tenant_id = p_tenant AND id = v_card.id;
+       v_changed := v_changed + 1;
+     END LOOP;
+ 

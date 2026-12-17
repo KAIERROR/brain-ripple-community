@@ -1,0 +1,16 @@
+# test: apps/api/test/dispatch-text-removal.integration.ts
+# expect-red: notes an Agent wrote on cards go with its task: work handed in, sent back, returned, a transfer
+# expect-red: the copy of accepted work goes with it, unless a person handed in last
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 9b52038..837f0a2 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -25,7 +25,7 @@ CREATE FUNCTION br_find_task_copies(p_tenant text, p_task text) RETURNS jsonb
+   ), cards AS (
+     SELECT c.id, c.parent_task_id IS NOT DISTINCT FROM t.id AS sent_out
+       FROM t JOIN dispatch_cards c ON c.tenant_id = p_tenant AND c.origin_user_id = t.origin_user_id
+-      WHERE c.parent_task_id = t.id OR c.id = t.dispatch_card_id OR c.id IN (SELECT sent.card_id FROM sent)
++      WHERE c.parent_task_id = t.id OR c.id = t.dispatch_card_id
+         -- Then: every card the Agent wrote on for the same asker while the task ran. Too much rather than too little.
+         OR ((SELECT lost.ids FROM lost) AND EXISTS (SELECT FROM dispatch_card_events e WHERE e.tenant_id = p_tenant
+           AND e.card_id = c.id AND e.actor_kind = 'agent' AND e.actor_id = t.agent_id

@@ -1,0 +1,15 @@
+# test: apps/api/test/staff-plan-text-removal.integration.ts
+# expect-red: the title in a channel summary and the question kept for the knowledge base go with the plan
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 9b52038..c67f827 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -130,7 +130,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+         FROM changed c JOIN messages m ON m.tenant_id = p_tenant AND m.id = c.message_id;
+       v_messages := v_messages || v_more;
+       -- A question the knowledge base could not answer is kept as it was asked: here the Agent's words.
+-      DELETE FROM kb_unanswered_questions WHERE tenant_id = p_tenant AND task_id = v_child.id;
++      DELETE FROM kb_unanswered_questions WHERE tenant_id = p_tenant AND task_id = v_child.id AND false;
+       v_handed := v_handed || jsonb_build_object('id', v_child.id, 'open_and_sent', v_child.open_and_sent);
+     END LOOP;
+ 

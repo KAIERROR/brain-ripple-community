@@ -1,0 +1,17 @@
+# test: apps/api/test/staff-plan-text-removal.integration.ts
+# expect-red: removing a plan task's output clears the words of the plan and of the work it sent out, and keeps the row
+# expect-red: only work of the plan's own request is cleared, whatever task id its parts name
+# expect-red: a plan whose output was removed before this was added is cleared by the migration
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 9b52038..ffce9ca 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -113,7 +113,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+         WHERE k.tenant_id = p_tenant AND k.id IN (SELECT jsonb_array_elements_text(p_found->'tasks')) ORDER BY k.id
+     LOOP
+       UPDATE handoffs SET body = jsonb_set(jsonb_set(body, '{task,title}', to_jsonb(v_label)),
+-          CASE WHEN v_child.of_card THEN ARRAY['task', 'expected_output'] ELSE ARRAY['task', 'instructions'] END,
++          CASE WHEN v_child.of_card THEN ARRAY['task', 'expected_output'] ELSE ARRAY['task', 'expected_output'] END,
+           to_jsonb(v_label), false)
+         WHERE tenant_id = p_tenant AND id = v_child.handoff_id;
+       UPDATE staff_messages SET body = replace(body, '「' || v_child.title || '」', '「' || v_label || '」')

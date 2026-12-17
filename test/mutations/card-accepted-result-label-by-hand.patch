@@ -1,0 +1,17 @@
+# test: apps/api/test/dispatch-text-removal.integration.ts
+# expect-red: an accepted result changes for nobody but the removal, not even for the owner of the table
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 9b52038..40aa5b3 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -210,9 +210,7 @@ CREATE OR REPLACE FUNCTION br_dispatch_result_frozen() RETURNS trigger
+       GET DIAGNOSTICS v_stack = PG_CONTEXT;
+       IF NEW.summary = '已由管理員移除' AND OLD.summary <> NEW.summary
+           AND to_jsonb(NEW) - 'summary' = to_jsonb(OLD) - 'summary'
+-          AND split_part(v_stack, E'\n', 2) = 'SQL statement "UPDATE dispatch_results SET summary = v_label '
+-            || 'WHERE tenant_id = p_tenant AND card_id = ANY (v_accepted)"'
+-          AND starts_with(split_part(v_stack, E'\n', 3), 'PL/pgSQL function br_clear_task_copies(text,text,jsonb) line ') THEN
++ THEN
+         RETURN NEW;
+       END IF;
+     END IF;

@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-text-removal.integration.ts
+# expect-red: notes an Agent wrote on cards go with its task: work handed in, sent back, returned, a transfer
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 9b52038..f27eb72 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -167,7 +167,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+       AND actor_kind = 'agent' AND actor_id = v_agent AND note IS NOT NULL;
+     GET DIAGNOSTICS v_count = ROW_COUNT; v_changed := v_changed + v_count;
+     UPDATE dispatch_transfer_requests SET reason = v_label WHERE tenant_id = p_tenant AND card_id = ANY (v_cards)
+-      AND from_kind = 'agent' AND from_id = v_agent;
++      AND from_kind = 'agent' AND from_id = v_agent AND false;
+     GET DIAGNOSTICS v_count = ROW_COUNT; v_changed := v_changed + v_count;
+     -- The copy made when the work was accepted (br_dispatch_archive, 104): of the last work handed in, so only when this
+     -- Agent handed that in.

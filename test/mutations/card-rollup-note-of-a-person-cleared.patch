@@ -1,0 +1,25 @@
+# test: apps/api/test/dispatch-text-removal.integration.ts
+# expect-red: a note an Agent wrote on a parent work item goes with its task; one a person wrote over it stays
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 9b52038..f6cc69b 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -32,7 +32,7 @@ CREATE FUNCTION br_find_task_copies(p_tenant text, p_task text) RETURNS jsonb
+           AND e.occurred_at BETWEEN t.created_at AND t.ended))
+   ), rollups AS (
+     SELECT r.parent_work_item_id AS id
+-      FROM t JOIN dispatch_rollups r ON r.tenant_id = p_tenant AND r.note_by_kind = 'agent' AND r.note_by_id = t.agent_id
++      FROM t JOIN dispatch_rollups r ON r.tenant_id = p_tenant
+       WHERE (r.parent_work_item_id IN (SELECT sent.parent_id FROM sent)
+           OR ((SELECT lost.ids FROM lost) AND r.updated_at BETWEEN t.created_at AND t.ended))
+         AND EXISTS (SELECT FROM dispatch_cards c WHERE c.tenant_id = p_tenant AND c.parent_work_item_id = r.parent_work_item_id
+@@ -179,8 +179,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+     UPDATE dispatch_results SET summary = v_label WHERE tenant_id = p_tenant AND card_id = ANY (v_accepted);
+     GET DIAGNOSTICS v_count = ROW_COUNT; v_changed := v_changed + v_count;
+     UPDATE dispatch_rollups SET note = v_label WHERE tenant_id = p_tenant AND note IS NOT NULL
+-      AND parent_work_item_id IN (SELECT jsonb_array_elements_text(p_found->'rollups'))
+-      AND note_by_kind = 'agent' AND note_by_id = v_agent;
++      AND parent_work_item_id IN (SELECT jsonb_array_elements_text(p_found->'rollups'));
+     GET DIAGNOSTICS v_count = ROW_COUNT; v_changed := v_changed + v_count;
+ 
+     -- The plan: only its words. Never delete the row or change its request_id or status. They say that a task was sent out by

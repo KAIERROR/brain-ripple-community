@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-text-removal.integration.ts
+# expect-red: an accepted result changes for nobody but the removal, not even for the owner of the table
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 9b52038..33cd205 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -99,7 +99,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+     v_staff integer := 0; v_changed integer := 0; v_messages jsonb := '[]'::jsonb; v_more jsonb; v_handed jsonb := '[]'::jsonb;
+   BEGIN
+     SELECT k.agent_id INTO v_agent FROM agent_tasks k
+-      WHERE k.tenant_id = p_tenant AND k.id = p_task AND k.output_removed_at IS NOT NULL;
++      WHERE k.tenant_id = p_tenant AND k.id = p_task;
+     IF NOT FOUND THEN
+       RAISE EXCEPTION 'only the copies of a removed output are cleared' USING ERRCODE = '42501';
+     END IF;

@@ -1,0 +1,14 @@
+# test: apps/api/test/takeover.integration.ts
+# expect-red: a failed task whose output was removed is not taken over: refused and recorded, and the task stays as it was
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 9b52038..8df1f26 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -457,7 +457,6 @@ RETURNS TABLE (outcome text, task_id text, asker_id text, agent_id text, channel
+       WHERE t.tenant_id = br_tenant() AND t.id = v_id;
+     IF v.agent_kind = 'team' AND v.entry->>'kind' = 'channel' AND v.hop = 1 AND v.parent_task_id IS NULL
+         AND NOT v.claimed_local AND NOT v.local_touched AND v.taken_over_by IS NULL
+-        AND v.output_removed_at IS NULL -- a removed output stays removed: nobody does that work again from here
+         AND v.origin_user_id <> br_user() AND br_channel_role(br_tenant(), v.entry->>'channel_id') IS NOT NULL THEN
+       -- The first case that holds, in the order of the spec's table.
+       v_reason := CASE

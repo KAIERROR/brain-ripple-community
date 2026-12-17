@@ -1,0 +1,16 @@
+# test: apps/api/test/dispatch-text-removal.integration.ts
+# expect-red: removing the output of the task that sent a card out clears its title, reason and expected output everywhere
+# expect-red: a card whose work is still running is cleared too, and the asker is told that it was sent already
+diff --git a/apps/api/src/task-removal.ts b/apps/api/src/task-removal.ts
+index 613cb8c..21a944e 100644
+--- a/apps/api/src/task-removal.ts
++++ b/apps/api/src/task-removal.ts
+@@ -107,7 +107,7 @@ export function taskRemovalRoutes(db: Db, audit: Audit, { sync, orchestrator, li
+       }
+       await tell(tx, session, result.origin_user_id, outputRemovedNotice(reason)
+         + (result.memories ? taskRemovedMemoriesNotice : '')
+-        + (result.dispatched_cards ? taskRemovedCardsNotice : '') + (sentToOpen ? taskRemovedHandoffSentNotice : ''), taskId, result.handed_off.map((task) => task.id));
++        + (sentToOpen ? taskRemovedHandoffSentNotice : ''), taskId, result.handed_off.map((task) => task.id));
+       await tellRewrittenThreads(tx, session, [taskId, ...result.handed_off.map((task) => task.id)]
+         .map((id) => ({ id, origin_user_id: result.origin_user_id })));
+       return { at: result.removed_at, sentToOpen };
