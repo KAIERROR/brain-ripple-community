@@ -8,7 +8,7 @@ diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
            }}>{busy ? '停止中…' : '停我的'}<small>我所有執行中的工作</small></button>
            <button type="button" className="stop-choice danger outline" disabled={busy}
 -            onClick={() => { onAction({ type: 'ask-everyone' }); }}>停全公司<small>每個人的 Agent 工作都停</small></button>
-+            onClick={event => { onSend('tenant', pressedByHuman('stop', event)); }}>停全公司<small>每個人的 Agent 工作都停</small></button>
++            onClick={event => { onAction({ type: 'ask-everyone' }); onSend('tenant', pressedByHuman('stop', event)); }}>停全公司<small>每個人的 Agent 工作都停</small></button>
            <button type="button" disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>
          </div>
        )}
