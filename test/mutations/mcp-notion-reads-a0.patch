@@ -1,7 +1,7 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: an MCP call goes at the level the risk table gives it, never the one the Bridge says
 diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
-index 5ac9fa1f..46d2fafb 100644
+index 21e9f4e3..85850efe 100644
 --- a/apps/api/src/mcp-risk-table.ts
 +++ b/apps/api/src/mcp-risk-table.ts
 @@ -46,7 +46,7 @@ const notionWrites = [
@@ -13,8 +13,8 @@ index 5ac9fa1f..46d2fafb 100644
    server, tool, level, target: null, ...(notionUnmarkable.has(tool) ? { markable: false as const } : {}),
    note: (notionUnmarkable.has(tool) ? notionUnmarkable.get(tool) + ', which is personal data: stays A1 when measured and'
      + ' cannot be marked'
-@@ -64,7 +64,7 @@ const notionUnmarkable = new Map([
- ]);
+@@ -69,7 +69,7 @@ const notionUnmarkable = new Map([
+ const notionNameLists = new Set(['notion-get-teams', 'notion-get-groups']);
  
  export const mcpRiskTable: readonly McpRiskRule[] = notionServers.flatMap(server => [
 -  ...notionReads.map(tool => notionRow(server, tool, 'A1')),

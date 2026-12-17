@@ -1,7 +1,7 @@
 # test: apps/api/test/mcp-risk-table.integration.ts
 # expect-red: notion-get-users lists the workspace's people: A1 at both addresses, and it says it stays A1
 diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
-index 5ac9fa1f..ab463aa6 100644
+index 21e9f4e3..6f06786f 100644
 --- a/apps/api/src/mcp-risk-table.ts
 +++ b/apps/api/src/mcp-risk-table.ts
 @@ -46,8 +46,8 @@ const notionWrites = [
@@ -14,4 +14,4 @@ index 5ac9fa1f..ab463aa6 100644
 +  server, tool, level: tool === 'notion-get-users' ? 'A0' : level, target: null, ...(notionUnmarkable.has(tool) ? { markable: false as const } : {}),
    note: (notionUnmarkable.has(tool) ? notionUnmarkable.get(tool) + ', which is personal data: stays A1 when measured and'
      + ' cannot be marked'
-     : level === 'A1' ? 'Reads only; asks with a card until its person marks it, and goes to A0 by a row of its own once measured'
+     : notionNameLists.has(tool) ? 'Reads only, and lists names; asks with a card until its person marks it. If measuring'

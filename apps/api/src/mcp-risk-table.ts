@@ -50,6 +50,8 @@ const notionRow = (server: McpRiskServer, tool: string, level: 'A1' | 'A3'): Mcp
   server, tool, level, target: null, ...(notionUnmarkable.has(tool) ? { markable: false as const } : {}),
   note: (notionUnmarkable.has(tool) ? notionUnmarkable.get(tool) + ', which is personal data: stays A1 when measured and'
     + ' cannot be marked'
+    : notionNameLists.has(tool) ? 'Reads only, and lists names; asks with a card until its person marks it. If measuring'
+      + ' shows members\' names or emails in what it returns, it cannot be marked'
     : level === 'A1' ? 'Reads only; asks with a card until its person marks it, and goes to A0 by a row of its own once measured'
       : 'Writes to the Notion workspace, which others can see') + ', per Notion\'s public tool list; not measured yet.',
 });
@@ -60,8 +62,11 @@ const notionRow = (server: McpRiskServer, tool: string, level: 'A1' | 'A3'): Mcp
  */
 const notionUnmarkable = new Map([
   ['notion-search', 'Searches the workspace and can look up its people'],
+  ['notion-connector-search', 'Searches the sources connected to the workspace and can look up people there'],
   ['notion-get-users', 'Reads the workspace\'s members'],
 ]);
+/** Reads that list only names of teams or groups: markable until a measurement shows they return their members. */
+const notionNameLists = new Set(['notion-get-teams', 'notion-get-groups']);
 
 export const mcpRiskTable: readonly McpRiskRule[] = notionServers.flatMap(server => [
   ...notionReads.map(tool => notionRow(server, tool, 'A1')),

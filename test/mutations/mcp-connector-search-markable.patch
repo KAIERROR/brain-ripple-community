@@ -1,0 +1,14 @@
+# test: apps/api/test/mcp-risk-table.integration.ts
+# expect-red: notion-connector-search can look up people in connected sources: it cannot be marked; the team and group lists can
+diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
+index 21e9f4e3..dfe19c26 100644
+--- a/apps/api/src/mcp-risk-table.ts
++++ b/apps/api/src/mcp-risk-table.ts
+@@ -62,7 +62,6 @@ const notionRow = (server: McpRiskServer, tool: string, level: 'A1' | 'A3'): Mcp
+  */
+ const notionUnmarkable = new Map([
+   ['notion-search', 'Searches the workspace and can look up its people'],
+-  ['notion-connector-search', 'Searches the sources connected to the workspace and can look up people there'],
+   ['notion-get-users', 'Reads the workspace\'s members'],
+ ]);
+ /** Reads that list only names of teams or groups: markable until a measurement shows they return their members. */

@@ -46,7 +46,8 @@ void test('notion-get-users lists the workspace\'s people: A1 at both addresses,
     assert.match(rule.note, /personal data: stays A1 when measured and cannot be marked/);
   }
   assert.deepEqual(mcpRiskTable.filter(rule => rule.markable === false).map(rule => rule.tool),
-    ['notion-search', 'notion-get-users', 'notion-search', 'notion-get-users'], 'the people list and the search, at both addresses');
+    ['notion-search', 'notion-connector-search', 'notion-get-users', 'notion-search', 'notion-connector-search', 'notion-get-users'],
+    'the people list and the two searches, at both addresses');
   const index = await riskIndex();
   const server_key = await mcpServerKey('http', 'https://mcp.notion.com:443/mcp');
   assert.equal(mcpCanMark(index, { server_key, tool: 'notion-get-users' }), false);
@@ -69,6 +70,25 @@ void test('notion-search can look up people too: A1 at both addresses, it cannot
     assert.deepEqual(mcpRiskLevel(index, { server_key, tool: 'notion-search' }, true), { level: 'A1',
       rule: index.get(server_key + '\nnotion-search'), byMark: false }, target + ': marked, it stays A1');
     assert.equal(mcpCanMark(index, { server_key, tool: 'notion-fetch' }), true, target + ': control, another read');
+  }
+});
+
+void test('notion-connector-search can look up people in connected sources: it cannot be marked; the team and group lists can', async () => {
+  const index = await riskIndex();
+  for (const target of ['https://mcp.notion.com:443/mcp', 'https://mcp.notion.com:443/sse']) {
+    const server_key = await mcpServerKey(target.endsWith('/sse') ? 'sse' : 'http', target);
+    const rule = index.get(server_key + '\nnotion-connector-search');
+    assert.equal(rule?.level, 'A1', target);
+    assert.equal(rule?.markable, false, target);
+    assert.match(rule?.note ?? '', /look up people there, which is personal data: stays A1 when measured and cannot be marked/);
+    assert.equal(mcpCanMark(index, { server_key, tool: 'notion-connector-search' }), false, target);
+    assert.deepEqual(mcpRiskLevel(index, { server_key, tool: 'notion-connector-search' }, true), { level: 'A1', rule,
+      byMark: false }, target + ': marked, it stays A1');
+    for (const tool of ['notion-get-teams', 'notion-get-groups']) {
+      const names = index.get(server_key + '\n' + tool);
+      assert.equal(mcpCanMark(index, { server_key, tool }), true, target + ': ' + tool + ' lists names only');
+      assert.match(names?.note ?? '', /If measuring shows members' names or emails in what it returns, it cannot be marked/, tool);
+    }
   }
 });
 
