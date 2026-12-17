@@ -1,11 +1,11 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: while Computer Use may run, plain cards need a proof from any of the person
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index 82488b0..93b74bc 100644
+index 02a640fb..489f086a 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -1137,7 +1137,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
-             const asked = await o.actionRequest(tx, session, row, { ...event, match, ...(raw.mcp && { mcp: raw.mcp }),
+@@ -1150,7 +1150,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+               ...(raw.mcp && mcpLevel && { mcp: raw.mcp, level: mcpLevel.level, mcpByMark: mcpLevel.byMark, mcpOnce: mcpLevel.once }),
                ...(raw.computer_use && { bundle_id: raw.computer_use.app.bundle_id }) }, checks);
              out.push({ index, outcome: asked.outcome, ...('reason' in asked && { reason: asked.reason }),
 -              ...('approvalId' in asked && { approval_id: asked.approvalId }),

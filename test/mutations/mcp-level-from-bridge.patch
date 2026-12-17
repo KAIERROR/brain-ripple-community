@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: an MCP call goes at the level the risk table gives it, never the one the Bridge says
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 02a640fb..5023f489 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1147,7 +1147,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+               continue;
+             }
+             const asked = await o.actionRequest(tx, session, row, { ...event, match,
+-              ...(raw.mcp && mcpLevel && { mcp: raw.mcp, level: mcpLevel.level, mcpByMark: mcpLevel.byMark, mcpOnce: mcpLevel.once }),
++              ...(raw.mcp && mcpLevel && { mcp: raw.mcp, mcpByMark: mcpLevel.byMark, mcpOnce: mcpLevel.once }),
+               ...(raw.computer_use && { bundle_id: raw.computer_use.app.bundle_id }) }, checks);
+             out.push({ index, outcome: asked.outcome, ...('reason' in asked && { reason: asked.reason }),
+               ...('approvalId' in asked && { approval_id: asked.approvalId }),
