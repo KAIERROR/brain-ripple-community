@@ -1,0 +1,14 @@
+# test: apps/web/src/desktop-ipc.test.tsx
+# expect-red: tells the app that the person signed out
+diff --git a/apps/web/src/auth-shell.tsx b/apps/web/src/auth-shell.tsx
+index d9364d18..c6860fb0 100644
+--- a/apps/web/src/auth-shell.tsx
++++ b/apps/web/src/auth-shell.tsx
+@@ -45,7 +45,6 @@ export function expire(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
+ export function signedOut(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
+   drafts.clear();
+   forgetNav(store);
+-  desktopSignedOut();
+   return { user: undefined, error: '' };
+ }
+ 
