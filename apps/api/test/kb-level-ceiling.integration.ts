@@ -574,8 +574,8 @@ void test('the core tier is told how many are held, and the path only where they
 
 // ---- Share to the company --------------------------------------------------------------------------------------------
 
-const share = (who: Person, docId: string, where: Space) =>
-  call(who, '/kb/docs/' + docId + '/share-to-company', { space_id: where.id, data_level: 'internal' }, 'POST');
+const share = (who: Person, docId: string, where: { id: string }, more: object = {}) =>
+  call(who, '/kb/docs/' + docId + '/share-to-company', { space_id: where.id, data_level: 'internal', ...more }, 'POST');
 const docsIn = async (where: Space) => (await sql`select from kb_docs where tenant_id = ${tenantId}
   and space_id = ${where.id}`.execute(admin)).rows.length;
 
@@ -617,6 +617,96 @@ void test('a held company copy takes no new text from its original', async () =>
   assert.ok(!again.text.includes(copyId) && !again.text.includes(note.title));
   assert.deepEqual(await copy(), unchanged);
   assert.equal(await docsIn(company), 1, 'and no second copy');
+});
+
+void test('a held company copy that was changed there is not overwritten by a forced share, and nothing is told about it', async () => {
+  const sourceId = await source();
+  const owner = await person('core');
+  const [own, company] = [await space(sourceId, { owner }), await space(sourceId)];
+  const [note, other] = [await doc(own, 'internal'), await doc(own, 'internal')];
+  const copies: string[] = [];
+  for (const original of [note, other]) {
+    const first = await share(owner, original.id, company);
+    assert.equal(first.status, 201, first.text);
+    copies.push((JSON.parse(first.text) as { copy_id: string }).copy_id);
+  }
+  for (const id of copies) {
+    await sql`update kb_docs set body = '公司那份改過', rev = 2 where tenant_id = ${tenantId} and id = ${id}`.execute(admin);
+    await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at)
+      select tenant_id, id, rev, path, title, body, 'edit', ${boss.id}, now() from kb_docs
+      where tenant_id = ${tenantId} and id = ${id}`.execute(admin);
+  }
+  // Held under a lower ceiling, which was then raised without a save of the folder; the other copy was never marked.
+  await sql`update kb_spaces set max_level = 'public' where tenant_id = ${tenantId} and id = ${company.id}`.execute(admin);
+  await sql`update kb_docs set held = true where tenant_id = ${tenantId} and id = ${copies[0]}`.execute(admin);
+  await sql`update kb_spaces set max_level = null where tenant_id = ${tenantId} and id = ${company.id}`.execute(admin);
+  assert.deepEqual([await isHeld(copies[0]), await isHeld(copies[1])], [true, false]);
+  await settled(admin, tenantId);
+  const copy = async () => (await sql<{ title: string; body: string; rev: number; data_level: string }>`
+    select title, body, rev, data_level from kb_docs where tenant_id = ${tenantId} and id = ${copies[0]}`.execute(admin)).rows[0];
+  const unchanged = await copy();
+  const nowhere = await share(owner, note.id, { id: 'ksp_' + hex().slice(0, 24) });
+  assert.equal(nowhere.status, 403, nowhere.text);
+  for (const more of [{}, { expected_revision: 1 }, { expected_revision: 2, force: true }]) {
+    const answer = await share(owner, note.id, company, more);
+    assert.equal(answer.status, 403, answer.text);
+    assert.deepEqual(JSON.parse(answer.text), JSON.parse(nowhere.text), 'the answer for a folder that is not there');
+  }
+  assert.deepEqual(await copy(), unchanged);
+  assert.equal((await share(owner, other.id, company)).status, 409, 'control: the other one tells that it was changed');
+  assert.equal((await share(owner, other.id, company, { expected_revision: 2, force: true })).status, 200, 'control: and force writes it');
+});
+
+// The status alone: s5b2-01-share-company.integration.ts, '(098): a share stays within the ceiling of the space'.
+void test('a share above the ceiling of the folder it goes to leaves no copy there, and gets the fixed answer', async () => {
+  const sourceId = await source();
+  const owner = await person('core');
+  const [own, company] = [await space(sourceId, { owner }), await space(sourceId, { max: 'internal' })];
+  const note = await doc(own, 'internal');
+  const nowhere = await share(owner, note.id, { id: 'ksp_' + hex().slice(0, 24) }, { data_level: 'confidential' });
+  const above = await share(owner, note.id, company, { data_level: 'confidential' });
+  assert.deepEqual([above.status, nowhere.status], [403, 403], above.text);
+  assert.deepEqual(JSON.parse(above.text), JSON.parse(nowhere.text));
+  await assert.rejects(withSession(db, as(owner), (tx) => sql`select * from br_kb_share_to_company(${tenantId}, ${note.id},
+    ${company.id}, 'confidential', null::int, true)`.execute(tx)), { code: '42501' });
+  assert.equal(await docsIn(company), 0, 'not even a held copy');
+  const within = await share(owner, note.id, company);
+  assert.equal(within.status, 201, 'control: the ceiling itself is fine');
+  assert.equal(await isHeld((JSON.parse(within.text) as { copy_id: string }).copy_id), false, 'and what was shared is there to read');
+});
+
+// ---- The functions themselves ----------------------------------------------------------------------------------------
+
+void test('the database has one function that shares to the company, the one that asks for the expected version', async () => {
+  const rows = (await sql<{ takes: string }>`select oidvectortypes(p.proargtypes) as takes from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname = 'br_kb_share_to_company' order by 1`.execute(admin)).rows;
+  assert.deepEqual(rows.map((row) => row.takes), ['text, text, text, text, integer, boolean'],
+    'an older one beside it would share without asking whether the copy was changed');
+});
+
+// Who may run each function this migration makes or replaces, its owner aside. [] = only other functions and triggers.
+const mayRun: Record<string, string[]> = {
+  br_kb_space_level_limit: [], br_kb_space_ceiling: ['brain_ripple_app'], br_kb_above_limit: [],
+  br_kb_docs_hold: [], br_kb_docs_held_changed: [], br_kb_recheck_space: [], br_kb_owner_tier_changed: [],
+  br_kb_recheck_held: ['brain_ripple_knowledge'], br_kb_lock_owner_tier: ['brain_ripple_knowledge'],
+  br_kb_freeze_departed_personal_spaces: [], br_kb_unfreeze_returned_personal_spaces: [],
+  br_kb_can_read: ['brain_ripple_app', 'brain_ripple_knowledge'], br_kb_user_can_read: [], br_authz_kb_doc: ['brain_ripple_sync'],
+  br_kb_share_to_company: ['brain_ripple_app'], br_departed_export: ['brain_ripple_app'], br_departed_export_held: ['brain_ripple_app'],
+  br_kb_held_counts: ['brain_ripple_app'], br_kb_held_paths: ['brain_ripple_app'], br_kb_own_held: ['brain_ripple_app'],
+  br_kb_newly_held: ['brain_ripple_app'],
+};
+
+void test('each function of the migration may be run by the roles that need it, and never by everyone', async () => {
+  const migration = readFileSync(new URL('../migrations/166-kb-level-ceiling.sql', import.meta.url), 'utf8');
+  const made = [...migration.matchAll(/^CREATE (?:OR REPLACE )?FUNCTION (\w+)\(/gm)].map(([, name]) => name);
+  assert.deepEqual(made.toSorted(), Object.keys(mayRun).toSorted(), 'every function of the migration is on the list above');
+  const rows = (await sql<{ name: string; roles: string[] }>`select p.proname as name,
+      array(select case when acl.grantee = 0 then 'PUBLIC' else acl.grantee::regrole::text end
+        from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
+        where acl.privilege_type = 'EXECUTE' and acl.grantee <> p.proowner order by 1) as roles
+    from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any(${made}::text[])`.execute(admin)).rows;
+  assert.equal(rows.length, made.length, 'each of them is there once');
+  assert.deepEqual(Object.fromEntries(rows.map((row) => [row.name, row.roles])), mayRun);
 });
 
 // ---- The upgrade -----------------------------------------------------------------------------------------------------

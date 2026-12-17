@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: a held original is not shared to the company, and the answer does not tell that it is there
 diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
-index 1d81b27..c2731dd 100644
+index df4b08c..f55b126 100644
 --- a/apps/api/migrations/166-kb-level-ceiling.sql
 +++ b/apps/api/migrations/166-kb-level-ceiling.sql
-@@ -317,7 +317,7 @@
+@@ -324,7 +324,7 @@ CREATE OR REPLACE FUNCTION br_kb_share_to_company(p_tenant text, p_doc text, p_s
        JOIN kb_sources so ON so.tenant_id = d.tenant_id AND so.id = d.source_id
       WHERE d.tenant_id = p_tenant AND d.id = p_doc
         AND s.kind = 'personal' AND s.owner_id = v_user AND so.canonical = 'postgres'

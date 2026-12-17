@@ -1,0 +1,21 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: the database has one function that shares to the company, the one that asks for the expected version
+diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
+index df4b08c..d1d7165 100644
+--- a/apps/api/migrations/166-kb-level-ceiling.sql
++++ b/apps/api/migrations/166-kb-level-ceiling.sql
+@@ -438,6 +438,14 @@ CREATE OR REPLACE FUNCTION br_kb_share_to_company(p_tenant text, p_doc text, p_s
+   END $$;
+ REVOKE ALL ON FUNCTION br_kb_share_to_company(text, text, text, text, int, boolean) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_kb_share_to_company(text, text, text, text, int, boolean) TO brain_ripple_app;
++CREATE FUNCTION br_kb_share_to_company(p_tenant text, p_doc text, p_space text, p_level text)
++  RETURNS TABLE (copy_id text, copy_rev int, copy_level text, created boolean, changed boolean, copy_path text,
++    copy_source text, original_path text, original_body text)
++  LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
++  AS $$ SELECT s.copy_id, s.copy_rev, s.copy_level, s.created, s.changed, s.copy_path, s.copy_source, s.original_path,
++          s.original_body FROM br_kb_share_to_company(p_tenant, p_doc, p_space, p_level, NULL, false) s $$;
++REVOKE ALL ON FUNCTION br_kb_share_to_company(text, text, text, text) FROM PUBLIC;
++GRANT EXECUTE ON FUNCTION br_kb_share_to_company(text, text, text, text) TO brain_ripple_app;
+ 
+ -- 115's, without the held documents; how many there are is told beside it, and nothing else about them.
+ CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text)
