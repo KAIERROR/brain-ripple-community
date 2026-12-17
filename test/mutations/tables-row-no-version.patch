@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: a query names the columns and gives the id and version of each row
+diff --git a/apps/bridge/src/tables-qa.ts b/apps/bridge/src/tables-qa.ts
+index 567849a..25ded2c 100644
+--- a/apps/bridge/src/tables-qa.ts
++++ b/apps/bridge/src/tables-qa.ts
+@@ -109,7 +109,7 @@ export function tableQaTools(apiUrl: string, token: string, taskId: string, sign
+   };
+ }
+ 
+-const rowOf = ({ id, version, cells }: TableRow) => ({ id, version, cells });
++const rowOf = ({ id, cells }: TableRow) => ({ id, cells });
+ const columnsOf = (columns: TableDetail['columns']) => {
+   const all = columns.map(({ id, name, kind, required, options }) => ({ id, name, kind, required, ...(options && { choices: options.choices }) }));
+   // 30 columns of 50 choices would fill the answer: past half of it, each column shows its first ten.

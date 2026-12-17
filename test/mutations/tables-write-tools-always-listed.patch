@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: the server is there only with table tools; write tools only when the task has A2 or may be raised to it
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 4f990bf..1ac5c27 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -631,7 +631,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+       && { memory: memoryMcpServer(input.tools.memory, input.toolsUsed) }),
+     // The workspace's shared tables, as the task's asker.
+     ...(input.tools.tables && { tables: tableMcpServer(input.tools.tables, input.task.data_level,
+-      raise !== undefined || actionLevelRank[input.task.action_level] >= actionLevelRank.A2) }),
++      true) }),
+     ...(input.computerUse && { [cuaServerName]: input.computerUse.server() }),
+     ...(input.computerUse?.agentBrowser && {
+       [agentBrowserServer]: agentBrowserMcpServer(input.computerUse.agentBrowser, input.computerUse.blockedHosts),

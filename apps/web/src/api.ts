@@ -55,6 +55,17 @@ export async function errorCode(response: Response) {
   }
 }
 
+/** The server's own sentence of a failed response, only when it is one of `known`: other server text is never shown. */
+export async function knownSentence(response: Response, known: ReadonlySet<string>) {
+  try {
+    const body = await response.json() as { error?: { message?: unknown } };
+    const sentence = body.error?.message;
+    return typeof sentence === 'string' && known.has(sentence) ? sentence : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export class RateLimited extends ApiFailure {
   readonly retryAt: number;
   /** `read`: a read that was still limited after its retries (wording for reading, not sending). */

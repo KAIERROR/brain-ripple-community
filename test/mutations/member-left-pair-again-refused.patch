@@ -1,15 +1,15 @@
 # test: apps/web/src/desktop-settings.test.tsx
 # expect-red: straight on when all was deleted
 diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
-index 87d6280..e4c0c0a 100644
+index a657af2..8871b65 100644
 --- a/apps/web/src/desktop-settings.tsx
 +++ b/apps/web/src/desktop-settings.tsx
-@@ -56,7 +56,7 @@ export const alreadyPairedText = '這台 Mac 已經配對。要換帳號，請
- export const memberLeftKeptPairText = '你已離開這個工作空間，這台 Mac 還有本機工作資料沒刪掉。要重新配對，請先從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」（那裡會列出沒刪掉的資料），再回來這裡配對。';
+@@ -60,7 +60,7 @@ export const memberLeftKeptPairText = '你已離開這個工作空間，這台 M
+ export const tokenDamagedPairText = '這台 Mac 存的配對權杖壞了，沒有配對。請先從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再回來這裡配對。';
  
  export function pairingRefusal(phase: BuiltInBridge['phase']): string | undefined {
--  if (phase === 'not_paired' || phase === 'member_left') return undefined;
-+  if (phase === 'not_paired') return undefined;
+-  if (phase === 'not_paired' || phase === 'member_left' || phase === 'keychain_unreadable') return undefined;
++  if (phase === 'not_paired' || phase === 'keychain_unreadable') return undefined;
+   if (phase === 'token_damaged') return tokenDamagedPairText;
    return phase === 'member_left_data_kept' ? memberLeftKeptPairText : alreadyPairedText;
  }
- 
