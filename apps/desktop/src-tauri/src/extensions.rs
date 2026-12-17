@@ -366,7 +366,7 @@ pub async fn mcp_accept_tools(app: AppHandle, input: Value) -> Result<Value, &'s
 mod tests {
     use super::{
         asked, buttons, plain, question, says_yes, set, text_question, Change, OneAtATime,
-        Question, MAX_TOOLS, TIMEOUT,
+        Question, MAX_KEYS, MAX_TOOLS, TIMEOUT,
     };
     use crate::folders::{Channel, REPLY_PREFIX};
     use serde_json::{json, Value};
