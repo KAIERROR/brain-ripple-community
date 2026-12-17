@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 import type { Browser } from '@playwright/test';
+import { agentApiPaths } from '@brain-ripple/contracts/a2a';
+import { meView } from '@brain-ripple/contracts/auth';
 import { category, sidebar, signInHere } from './nav.ts';
+import { readSynced } from './synced-read.ts';
 
 async function signIn(browser: Browser, who: string) {
   const page = await (await browser.newContext()).newPage();
@@ -55,4 +58,28 @@ test('已封存的專案頻道：標題旁有人數，沒有「邀同事」', as
   await expect(page.getByText('這個專案已封存，不能再發訊息。')).toBeVisible();
   await expect(invite).toHaveCount(0);
   await page.context().close();
+});
+
+test('「邀同事」只給有邀請權的人：同一個公開頻道，內圈看得到，外圈只看到人數', async ({ browser }) => {
+  const name = '誰能邀 ' + Math.random().toString(36).slice(2, 8);
+  const alice = await signIn(browser, 'alice');
+  await sidebar(alice).getByRole('button', { name: '＋建立頻道' }).click();
+  await alice.getByLabel('名稱').fill(name);
+  await alice.getByRole('button', { name: '建立頻道', exact: true }).click();
+  await expect(alice.getByRole('heading', { name: '# ' + name })).toBeVisible();
+  const join = async (who: string) => {
+    const page = await signIn(browser, who);
+    const invites = meView.parse(await readSynced(page, agentApiPaths.me)).permissions?.invite;
+    await sidebar(page).getByRole('button', { name: '瀏覽公開頻道' }).click();
+    await page.getByRole('button', { name: '加入 ' + name }).click();
+    await expect(page.getByText(/^成員 \d+ 人$/)).toBeVisible();
+    return { page, invites, button: page.getByRole('button', { name: '邀同事' }) };
+  };
+  const bob = await join('bob');
+  expect(bob.invites).toContain('outer');
+  await expect(bob.button).toBeVisible();
+  const carol = await join('carol');
+  expect(carol.invites).toEqual([]);
+  await expect(carol.button).toHaveCount(0);
+  await Promise.all([alice, bob.page, carol.page].map(page => page.context().close()));
 });
