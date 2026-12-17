@@ -26,8 +26,11 @@ const step = (extra: Partial<Event<'action_request'>> = {}): Event<'action_reque
 });
 const notes = '7988408d7450371ae6708d6412e74bfd';
 const mcpCall = (extra: Partial<Event<'action_request'>> = {}): Event<'action_request'> => ({
-  type: 'action_request', level: 'A3', action: 'mcp.' + notes + '.search', detail: '{"query":"假資料"}', ...extra,
+  type: 'action_request', level: 'A3', action: 'mcp.' + notes + '.search', detail: '{"query":"假資料"}',
+  mcp: { server_key: notes, tool: 'search', schema_hash: 'a'.repeat(64), args_sha256: 'b'.repeat(64) }, ...extra,
 });
+/** Another action that needs a card. */
+const command = (detail: string): Event<'action_request'> => ({ type: 'action_request', level: 'A3', action: 'claude.Bash', detail });
 const shop = 'https://shop.example.test';
 const takeover: Event<'takeover_request'> = { type: 'takeover_request', reason: 'sign_in', site_origin: shop, note: '假資料：要登入' };
 const checkout: Event<'payment_request'> = {
@@ -342,15 +345,15 @@ void test('while a card waits no MCP call of its person goes on, and other actio
   const card = await handOver(here, mine);
   for (const taskId of [mine, other]) {
     assert.deepEqual(outcome(await one(here, taskId, mcpCall())), held, 'an approval kept for it changes nothing');
-    assert.deepEqual(outcome(await one(here, taskId, mcpCall({ level: 'A1' }))), held, 'whatever level it names');
-    assert.deepEqual(outcome(await one(here, taskId, mcpCall({ action: 'MCP.' + notes + '.search' }))), held, 'in any case');
-    assert.deepEqual(outcome(await one(here, taskId, mcpCall({ action: 'claude.mcp__notes__search' }))), held, 'under Claude\'s name');
+    assert.deepEqual(outcome(await one(here, taskId, mcpCall({ level: 'A1' }))), { outcome: 'denied' }, 'whatever level it names');
+    assert.deepEqual(outcome(await one(here, taskId, mcpCall({ action: 'MCP.' + notes + '.search' }))),
+      { outcome: 'denied', reason: 'mcp_unknown_tool' }, 'in any case');
   }
   assert.deepEqual((await sql<{ consumed_at: Date | null }>`select consumed_at from approvals where id = ${kept.id}`.execute(admin)).rows,
     [{ consumed_at: null }], 'not used up');
   const bobs = await mac(t, 'bob');
   await actionCard(bobs, await work(t, bobs), mcpCall());
-  await actionCard(here, await work(t, here), mcpCall({ action: 'claude.Bash', detail: 'echo mcp.' + notes + '.search' }));
+  await actionCard(here, await work(t, here), command('echo mcp.' + notes + '.search'));
   await done(here, card);
   await actionCard(here, other, mcpCall({ detail: '{"query":"假資料：接手之後"}' }));
 });
@@ -362,13 +365,13 @@ for (const when of ['before it opened', 'while it waited'] as const) {
     const other = await work(t, here);
     const plain = await work(t, here);
     const asked = await actionCard(here, other, mcpCall());
-    const command = await actionCard(here, plain, mcpCall({ action: 'claude.Bash', detail: 'echo 假資料' }));
+    const bash = await actionCard(here, plain, command('echo 假資料'));
     if (when === 'before it opened') await approveAction(here, asked);
     const card = await handOver(here, id);
     if (when === 'while it waited') await approveAction(here, asked);
-    await approveAction(here, command);
+    await approveAction(here, bash);
     const running = [id, other, plain];
-    assert.deepEqual((await here.beat(running)).approvals, [{ task_id: plain, decision: 'approve', approval_id: command.id }], 'only what is no MCP call');
+    assert.deepEqual((await here.beat(running)).approvals, [{ task_id: plain, decision: 'approve', approval_id: bash.id }], 'only what is no MCP call');
     assert.deepEqual(records('mcp.call_voided', asked.id), []);
     await done(here, card);
     assert.deepEqual((await here.beat(running)).approvals,
@@ -436,11 +439,11 @@ void test('a resubmitted MCP card approved before a takeover lets nothing throug
   assert.deepEqual(await named(late.id), []);
 
   // What is no MCP call keeps its approval.
-  const command = mcpCall({ action: 'claude.Bash', detail: 'echo 假資料' });
-  const plain = await resubmitted(command);
+  const echo = command('echo 假資料');
+  const plain = await resubmitted(echo);
   await done(here, await handOver(here, mine));
   assert.deepEqual(await named(plain.id), [plain.card]);
-  assert.equal((await one(here, plain.id, { ...command, approval_id: plain.card })).outcome, 'allowed');
+  assert.equal((await one(here, plain.id, { ...echo, approval_id: plain.card })).outcome, 'allowed');
 });
 
 void test('a rejected MCP call is told at once, also while a card waits', async (t) => {

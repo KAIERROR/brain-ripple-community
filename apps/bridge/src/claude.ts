@@ -22,13 +22,14 @@ import {
   readComputerUseSettings, recordCuaResult,
 } from './computer-use.ts';
 import type { ComputerUseHost, ComputerUseSettings, CuaContext } from './computer-use.ts';
-import { cuaProxyServer, type CuaTools } from './cua-socket.ts';
+import { decideUserMcp, openRunMcps, userMcpTakenOverText, type UserMcps, type UserMcpSetup } from './user-mcp-gate.ts';
+import { cuaCallTimeoutMs, cuaProxyServer, type CuaTools } from './cua-socket.ts';
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 import type { ClaudeInstall, Version } from './claude-exec.ts';
 import type { FallbackReason } from '@brain-ripple/contracts/bridge';
 import { cutForSending, cutText } from '@brain-ripple/contracts/text';
 import {
-  ActionRejected, agentInstructionsOf, compileTask, EngineFailure, engineEnv, fallbackFailure, timeLimitFailure, webSearchOn,
+  ActionRejected, agentInstructionsOf, approvalDetailMax, compileTask, EngineFailure, engineEnv, fallbackFailure, timeLimitFailure, webSearchOn,
 } from './engine.ts';
 import type { Account, LocalEngine } from './engine.ts';
 import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, inProtectedMetadata, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableFolders } from './folders.ts';
@@ -86,6 +87,7 @@ type Run = Parameters<LocalEngine['run']>[0] & {
   denied?: readonly string[] | undefined;
   local?: (LocalRun & { resume?: string | undefined }) | undefined;
   toolsUsed?: Set<string> | undefined;
+  userMcps?: UserMcps | undefined;
 };
 
 export interface ComputerUseRun extends CuaContext {
@@ -257,7 +259,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
   return true;
 }
 
-export const approvalDetailMax = 3900;
+export { approvalDetailMax };
 
 export function approvalDetail(toolInput: unknown, unsandboxed = false) {
   const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
@@ -278,6 +280,9 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (toolName.startsWith(cuaToolPrefix) || toolName.startsWith(agentBrowserToolPrefix)) return decideComputerUse(input, toolName, toolInput, onReject, toolUseId);
   if (toolName === 'mcp__task__request_level_raise') return { allow: true, reason: '' };
   if (toolName === 'mcp__task__request_decision') return { allow: true, reason: '' };
+  if (toolName.startsWith('mcp__')) {
+    return decideUserMcp(input.userMcps, input.task.local, toolName, toolInput, input.tools.requestAction, onReject);
+  }
   if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };
   if (toolName === 'WebSearch') return { allow: true, reason: '' };
   if (!externalTools.includes(toolName)) {
@@ -332,7 +337,7 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
     if (options.blockedPath) return { behavior: 'deny', message: 'This path is outside the task folder.' };
     const decision = await decideTool(input, toolName, toolInput, onReject, options.toolUseID);
     if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
-    return { behavior: 'deny', message: decision.reason, interrupt: decision.reason !== takenOverText };
+    return { behavior: 'deny', message: decision.reason, interrupt: decision.reason !== takenOverText && decision.reason !== userMcpTakenOverText };
   };
 }
 
@@ -550,6 +555,8 @@ export async function claudeOptions(input: Run, abortController: AbortController
     ...(input.computerUse?.agentBrowser && {
       [agentBrowserServer]: agentBrowserMcpServer(input.computerUse.agentBrowser, input.computerUse.blockedHosts),
     }),
+    ...(input.task.local === true && Object.fromEntries((input.userMcps?.servers ?? [])
+      .map(server => [server.name, server.sdkServer(cuaCallTimeoutMs)]))),
   };
   return {
     ...(input.executable && { pathToClaudeCodeExecutable: input.executable }),
@@ -680,6 +687,7 @@ export interface ClaudeEngineOptions {
     identity: BridgeStdinIdentity | undefined;
     agentBrowser?: AgentBrowser;
   };
+  userMcp?: UserMcpSetup;
   log?: (message: string) => void;
   detectTimeoutMs?: number;
 }
@@ -796,10 +804,15 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       const computerUse = await computerUseFor(input.task.local, options.computerUse);
       if (computerUse) computerUse.host.runs += 1;
       const unsubscribe = input.tools.onInstruction?.(body => { instructions.push(body); queue?.push(instructionPrompt(body)); });
+      let userMcps: UserMcps | undefined;
       try {
+        if (input.task.local === true && options.userMcp) {
+          userMcps = await openRunMcps(options.userMcp, signal);
+          for (const label of userMcps.notices) await input.tools.emit([{ type: 'step', label: cutText(label, 200) }]);
+        }
         for (;;) {
           const sdkOptions = await claudeOptions({
-            ...input, task, tools, executable, sandbox, allowedDomains: options.allowedDomains, toolsUsed, computerUse,
+            ...input, task, tools, executable, sandbox, allowedDomains: options.allowedDomains, toolsUsed, computerUse, userMcps,
             ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
             ...(local && { local: { ...local, resume } }),
           }, abortController, () => { approval.rejected = true; });
@@ -834,7 +847,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
                 answered = true;
                 for (const block of message.message.content) {
                   if (block.type === 'tool_use') {
-                    await input.tools.emit([{ type: 'step', label: stepNames[block.name] ?? '使用工具',
+                    await input.tools.emit([{ type: 'step', label: stepNames[block.name] ?? (/^mcp__u[0-9]/.test(block.name) ? '使用你帶入的 MCP 工具' : '使用工具'),
                       ...(block.name === 'WebSearch' && { external_service: 'web_search' as const }) }]);
                   }
                 }
@@ -881,6 +894,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
         signal.removeEventListener('abort', abort);
         clock.stop();
         if (computerUse) computerUseEnded(computerUse, input.task.task_id);
+        await userMcps?.close();
       }
       input.tools.signal.throwIfAborted();
       if (clock.signal.aborted) throw tooLong();

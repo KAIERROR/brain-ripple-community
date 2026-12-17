@@ -1,0 +1,16 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: a person speaking in the thread resets its round trips
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index edfd5c8..df56039 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -47,8 +47,7 @@ async function roundTripsSincePerson(tx: DbTransaction, session: DbSession, chan
+   const row = (await sql<{ n: string }>`select count(*) as n from messages m
+     where m.tenant_id = ${session.tenantId} and m.channel_id = ${channelId} and m.topic = ${topic}
+       and m.kind = 'agent_message' and m.expects_reply
+-      and m.seq > coalesce((select max(p.seq) from messages p where p.tenant_id = m.tenant_id
+-        and p.channel_id = m.channel_id and p.topic = m.topic and p.kind = 'user'), 0)`.execute(tx)).rows.at(0);
++     `.execute(tx)).rows.at(0);
+   return Number(row?.n ?? 0);
+ }
+ 
