@@ -12,6 +12,7 @@ import { desktopProofValid } from './desktop-proof.ts';
 import { ApiError, readBody } from './http.ts';
 import { riskTable } from './mcp-accepted.ts';
 import { mcpCanMark } from './mcp-risk-table.ts';
+import type { RateLimiter } from './rate-limit.ts';
 
 type Accept = Extract<McpChangeRequest, { op: 'accept' }>;
 type Mark = Extract<McpChangeRequest, { op: 'mark_readonly' }>;
@@ -127,7 +128,9 @@ async function applyMark(tx: DbTransaction, session: DbSession, audit: Audit, ma
  * those (kind mcp_change, answer the op, scope once) after the person's click, and the confirm applies what was kept,
  * once, within 5 minutes, after checking everything again. Only the person's session: a Bridge token never gets here.
  */
-export function mcpRoutes(db: ReturnType<typeof openDb>, audit: Audit) {
+export interface McpRouteOptions { limiter: RateLimiter }
+
+export function mcpRoutes(db: ReturnType<typeof openDb>, audit: Audit, { limiter }: McpRouteOptions) {
   const routes = new Hono<{ Variables: { session: DbSession } }>();
   const strip = (path: string) => path.replace(/^\/api/, '');
 
@@ -135,7 +138,12 @@ export function mcpRoutes(db: ReturnType<typeof openDb>, audit: Audit) {
     const input = mcpChangeRequest.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const session = c.get('session');
+    // Each ask keeps a row, so asking is limited per person like the other Agent writes.
+    if (!limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
     const record = await withSession(db, session, async (tx) => {
+      // What the person asked for before and let expire is not kept: its content goes when they ask again.
+      await sql`update mcp_changes set content = null where tenant_id = ${session.tenantId} and user_id = ${session.userId}
+        and content is not null and used_at is null and expires_at <= clock_timestamp()`.execute(tx);
       let stored: Stored;
       let serverName: string;
       if (input.data.op === 'accept') {

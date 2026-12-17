@@ -8,7 +8,10 @@ import type { McpChangeRequest } from '@brain-ripple/contracts/a2a';
 import { bridgePairResult } from '@brain-ripple/contracts/bridge';
 import { desktopProofMessage } from '@brain-ripple/contracts/desktop';
 import { mcpServerKey } from '@brain-ripple/contracts/mcp-identity';
-import { admin, api, audited, base, call, people, tenantId, unique } from './dm-world.ts';
+import { createApp } from '../src/app.ts';
+import { slidingWindowLimiter } from '../src/rate-limit.ts';
+import { access, admin, api, audited, base, call, db, orchestrator, people, recordingAudit, relaxed, resolveSession, run, tenantId,
+  unique } from './dm-world.ts';
 import type { Who } from './dm-world.ts';
 
 // Notion's hosted server as the risk table names it: notion-search is A0 there, notion-create-pages A3.
@@ -102,6 +105,22 @@ void test('only the person, with their session, on their own change; an expired 
     where tenant_id = ${tenantId} and id = ${asked.id}`.execute(admin);
   assert.equal((await confirm('frank', asked.id, { desktop_proof: own.prove(asked, 'accept') })).status, 409);
   assert.deepEqual((await rows('frank')).servers, []);
+
+  // Asking again clears what expired; the new ask keeps its own.
+  const again = await ask('frank', accept([read]));
+  const kept = async (id: string) => (await sql<{ content: unknown }>`select content from mcp_changes
+    where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows[0]?.content ?? null;
+  assert.equal(await kept(asked.id), null, 'an expired change does not keep what was asked');
+  assert.notEqual(await kept(again.id), null);
+});
+
+void test('asking for MCP changes is limited per person', async () => {
+  const tight = createApp(db, resolveSession, recordingAudit, { agentAccess: access, orchestrator, bridgeTokenPepper: 'test-pepper-' + run,
+    claimWaitMs: 500, attachmentRetentionDays: 365, rateLimits: { ...relaxed(), agent: slidingWindowLimiter(2, 60_000) } });
+  const askAs = async (who: Who) => (await tight.request(agentApiPaths.mcpChanges, { method: 'POST',
+    headers: { cookie: 'dm_user=' + people[who].id, 'content-type': 'application/json' }, body: JSON.stringify(accept([read])) })).status;
+  assert.deepEqual([await askAs('frank'), await askAs('frank'), await askAs('frank')], [201, 201, 429]);
+  assert.equal(await askAs('gina'), 201, 'one person asking a lot does not stop another');
 });
 
 void test('a target not in its normal form, with a key shape, or the Computer Use driver is refused', async () => {

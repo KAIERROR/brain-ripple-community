@@ -377,7 +377,7 @@ export function createApp(
     retentionDays: options.attachmentRetentionDays ?? attachmentRetentionDefaultDays }));
   graph.route('/', memoryRoutes({ memory, orchestrator, limiter: routeOptions.limiter }));
   graph.route('/', computerUseRoutes(db, audit));
-  graph.route('/', mcpRoutes(db, audit));
+  graph.route('/', mcpRoutes(db, audit, { limiter: options.rateLimits?.agent ?? defaultRateLimits().agent }));
   graph.route('/', decisionRoutes({ cards, orchestrator, limiter: routeOptions.limiter }));
   graph.route('/', dispatchRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, tasks: dispatchTasks }));
   graph.route('/', promotionRoutes(db, audit, { limiter: routeOptions.limiter, agents: access, sync }));
