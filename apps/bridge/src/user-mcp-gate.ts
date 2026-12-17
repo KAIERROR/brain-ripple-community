@@ -64,7 +64,7 @@ const secretName = /(?:token|secret|password|passwd|passphrase|pwd|credentials?|
 interface Hidden { values: number; characters: number }
 const hide = (hidden: Hidden, value: string) => {
   hidden.values += 1;
-  hidden.characters += [...value].length;
+  hidden.characters += Array.from(value).length;
   return '[secret]';
 };
 
