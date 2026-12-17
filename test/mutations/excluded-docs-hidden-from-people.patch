@@ -1,0 +1,18 @@
+# test: apps/api/test/s6p-02-permission-scenarios.integration.ts
+# expect-red: 名稱符合「AI 不讀」規則的文件：AI 每條路都讀不到，人照原本權限看、改、搬、丟、刪
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 143899b..e51e31f 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -304,9 +304,9 @@ export class KbService {
+   private async readableIds(session: DbSession, reader: KbReader): Promise<Set<string>> {
+     const allowed = await this.sync.authz.listReadableKbDocs(session.tenantId, session.userId);
+     if (allowed.length === 0) return new Set();
+-    const patterns = reader === 'ai' ? await this.patterns(session) : [];
++    const patterns = await this.patterns(session);
+     const ids = new Set(await withKb(this.db, session, async (tx) => {
+-      const kept = reader === 'ai' ? await withoutExcludedDocs(tx, session.tenantId, allowed, patterns) : allowed;
++      const kept = reader ? await withoutExcludedDocs(tx, session.tenantId, allowed, patterns) : allowed;
+       if (kept.length === 0) return [];
+       return (await sql<{ id: string }>`select id from kb_docs where tenant_id = ${session.tenantId}
+         and id = any(${kept}::text[]) and trashed_at is null`.execute(tx)).rows.map((row) => row.id);
