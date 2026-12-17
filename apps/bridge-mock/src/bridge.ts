@@ -108,9 +108,10 @@ export interface BridgeOptions {
   /** [慢] runs slowSteps steps, one every slowStepMs. Default 30 × 1000 ms. */
   slowSteps?: number;
   slowStepMs?: number;
-  kb?: (taskId: string) => BridgeKbTools | undefined;
+  /** kb and drive get the task's signal: it aborts when the task is stopped or the Bridge ends. */
+  kb?: (taskId: string, signal: AbortSignal) => BridgeKbTools | undefined;
   repo?: BridgeRepoTools;
-  drive?: (taskId: string) => BridgeDriveTools | undefined;
+  drive?: (taskId: string, signal: AbortSignal) => BridgeDriveTools | undefined;
   memory?: (taskId: string) => BridgeMemoryTools | undefined;
   log?: (line: string) => void;
   /**
@@ -469,9 +470,9 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     if (options.execute) {
       const ended: { error?: Error } = {};
       try {
-        const kb = options.kb?.(task.task_id);
+        const kb = options.kb?.(task.task_id, signal);
         const repo = scopedRepoTools(options.repo, task);
-        const drive = task.drive ? options.drive?.(task.task_id) : undefined;
+        const drive = task.drive ? options.drive?.(task.task_id, signal) : undefined;
         const memoryTools = task.memory?.tools ? options.memory?.(task.task_id) : undefined;
         const memory = memoryTools && taskMemory(task.task_id, memoryTools, abort, ended);
         const result = await options.execute(task, {
