@@ -289,7 +289,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
             say('等待中：你的 Brain Bridge 離線，上線後會自動執行。', task.id);
             return;
           }
-          update(task.id, { status: 'running' });
+          update(task.id, { status: 'running', ...(input.body.includes('[慢]') && { progress: '整理資料（假資料）' }) });
           if (input.body.includes('[A3]')) {
             const approval: Approval = {
               id: next('apr'), tenant_id: tenant, task_id: task.id, agent_id: target.id, origin_user_id: me.id,
