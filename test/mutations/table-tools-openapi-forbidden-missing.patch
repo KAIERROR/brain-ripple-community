@@ -1,10 +1,10 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: the API description names exactly the 403 and 409 codes that the table tools answer, and what a 409 left undone
 diff --git a/apps/api/src/openapi.ts b/apps/api/src/openapi.ts
-index aede00a..757436b 100644
+index d2ca4c3..964ff6f 100644
 --- a/apps/api/src/openapi.ts
 +++ b/apps/api/src/openapi.ts
-@@ -787,7 +787,7 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?:
+@@ -793,7 +793,7 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?:
    const moved = 'CONFLICT (the task has ended, or the table\'s level changed during the call) or another refusal as above; '
      + 'nothing was written; error.code says which';
    const written = {
