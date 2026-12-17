@@ -100,6 +100,9 @@ export const tableApiPaths = {
 } as const;
 
 export const tableList = z.object({ items: z.array(tableSummary) });
+export type TableList = z.infer<typeof tableList>;
+export type TableDetail = z.infer<typeof tableDetail>;
+export type TableRow = z.infer<typeof tableRow>;
 export const tableRowList = z.object({ items: z.array(tableRow) });
 
 export const tableRefusal = z.enum([
