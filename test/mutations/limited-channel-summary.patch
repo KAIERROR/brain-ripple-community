@@ -1,0 +1,14 @@
+# test: apps/api/test/private-channels.integration.ts
+# expect-red: the channel line of work that read a private channel says only where to look
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1023,7 +1023,7 @@
+     // shows no title or result here, whatever its level, since the channel's members are not those people.
+     // local_touched was refused above; Drive and knowledge reads raise summary_level, which `general` already reads.
+     const limited = task.limited_touched ?? false;
+-    const general = limited || dataLevelRank[summaryLevel(task)] >= dataLevelRank.confidential;
++    const general = dataLevelRank[summaryLevel(task)] >= dataLevelRank.confidential;
+     const status = outcomeWords[task.status] ?? '已結束';
+     const actor = byStaff ? asker + ' 的幕僚' : asker;
+     const body = (stage === 'dispatch' ? asker + ' 的幕僚已分派一項工作。' : subject + status + '。')

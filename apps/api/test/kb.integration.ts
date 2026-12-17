@@ -33,7 +33,7 @@ import type { DbSession } from '../src/db.ts';
 import { ExtractorRegistry, kbExtractor, urlExtractor } from '../src/extractors.ts';
 import { KbService, kbRetryMinutes } from '../src/kb.ts';
 import { taskToolCallLimit } from '../src/kb-routes.ts';
-import { kbEmptyAudienceNotice, Orchestrator, readTaskRow } from '../src/orchestration.ts';
+import { kbEmptyAudienceNotice, Orchestrator, readTaskRow, summaryOnCard } from '../src/orchestration.ts';
 import { KbAnswer, kbNoHitNotice, questionGrams, sections, citedNumbers, citationFooter, kbContextText, withFooter } from '../src/kb-answer.ts';
 import type { KbAudience } from '../src/kb-answer.ts';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
@@ -868,7 +868,7 @@ void test('an answer going back to a channel uses only knowledge every member th
   assert.ok(!daveView.includes(manual.doc.title), 'Dave never sees the internal manual title');
 });
 
-void test('a channel @ with its thread posts the answer; one that also read a 機密 document posts a general status only', async () => {
+void test('a channel @ in a private channel posts a general status only, also when it read a 機密 document', async () => {
   const agentId = await teamAgentForBob('bridge');
   const agent = agentDetail.parse((await call('bob', '/agents/' + agentId)).json);
   // The agent's home channel: private, Alice and Bob, 機密 (set below).
@@ -911,16 +911,19 @@ void test('a channel @ with its thread posts the answer; one that also read a �
     assert.ok(row);
     return { resultText, row };
   };
+  const general = 'bob 交辦的工作完成。' + summaryOnCard;
   const only = await runOnce('只有討論串 ' + run, 'none');
   assert.equal(only.row.summary_level, 'internal');
-  assert.ok((await summaries()).some((item) => item.via_agent_id === agentId && item.body.includes(only.resultText)),
-    '選 B: the answer is posted as before');
+  assert.equal(only.row.limited_touched, true, 'the thread is of a private channel');
+  const first = await summaries();
+  assert.ok(!first.some((item) => item.body.includes(only.resultText)), 'no detail of the answer from a private channel');
+  assert.ok(first.some((item) => item.body === general && item.via_agent_id === null), 'only where to look');
   const read = await runOnce('另讀機密文件 ' + run, 'live');
   assert.equal(read.row.data_level, 'confidential');
   assert.equal(read.row.summary_level, 'confidential', 'raiseLevel raised the summary level with the data level');
   const after = await summaries();
   assert.ok(!after.some((item) => item.body.includes(read.resultText)), 'no detail of the answer that read the roadmap');
-  assert.ok(after.some((item) => item.body === 'bob 交辦的工作完成。' && item.via_agent_id === null), 'a general status only');
+  assert.equal(after.filter((item) => item.body === general && item.via_agent_id === null).length, 2, 'a general status only');
   Object.assign(orchestrator, { knowledge: new KbAnswer(sync.authz) });
   try {
     const claimed = await runOnce('領取帶入機密 ' + run, 'claim');

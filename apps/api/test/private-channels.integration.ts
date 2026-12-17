@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { sql } from 'kysely';
 import { staffRequestResult, takeoverResult } from '@brain-ripple/contracts/a2a';
 import { admin, bot, orchestrator, request, sync, user, world } from './limited-knowledge-world.ts';
+import { summaryOnCard } from '../src/orchestration.ts';
 import type { World } from './limited-knowledge-world.ts';
 
 /**
@@ -228,4 +229,34 @@ void test('words the asker types in a direct message leave dispatching as it was
   await started(f, run);
   assert.equal(await f.marked(run), false);
   assert.deepEqual(await f.readers(await f.dispatch(run, user(f.ids.mate))), ['boss', 'mate']);
+});
+
+void test('the channel line of work that read a private channel says only where to look', async () => {
+  const f = await world(people);
+  const team = await f.agent('boss', 'team');
+  const result = '整理好了：甲乙丙三家供應商';
+  const lines = async (visibility: Visibility) => {
+    const room = await channel(f, visibility);
+    const { id } = await askedBy(f, await post(f, 'boss', room, mention(team) + '整理一下'));
+    await started(f, id);
+    // A later post, so that the result is a line of its own rather than the waiting line.
+    await post(f, 'lead', room, '另一則訊息');
+    const done = await f.bridgeCall('boss', '/tasks/' + id + '/complete',
+      { status: 'succeeded', text: result, summary: result, engine: 'claude', account: 'personal', model_used: 'sonnet' });
+    assert.equal(done.status, 204, done.text);
+    const { rows: details } = await sql<{ body: string }>`select body from agent_summary_details
+      where tenant_id = ${f.tenantId} and task_id = ${id}`.execute(admin);
+    const { rows: shown } = await sql<{ body: string }>`select body from messages
+      where tenant_id = ${f.tenantId} and channel_id = ${room} and kind = 'agent_summary' order by seq`.execute(admin);
+    return { marked: await f.marked(id), details: details.map((row) => row.body), shown: shown.map((row) => row.body) };
+  };
+  const hidden = await lines('private');
+  assert.equal(hidden.marked, true);
+  assert.deepEqual(hidden.details, [], 'no title or result for the channel');
+  assert.ok(hidden.shown.every((body) => !body.includes(result)));
+  assert.ok(hidden.shown.at(-1)?.endsWith(summaryOnCard), 'only where to look: ' + String(hidden.shown.at(-1)));
+  const open = await lines('public');
+  assert.equal(open.marked, false);
+  assert.ok(open.details.some((body) => body.includes(result)), 'control: the result of work from a public channel is posted');
+  assert.ok(open.shown.every((body) => !body.endsWith(summaryOnCard)));
 });

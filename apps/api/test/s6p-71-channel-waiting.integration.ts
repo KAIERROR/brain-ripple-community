@@ -106,7 +106,8 @@ before(async () => {
   const tenant = { type: 'tenant', id: tenantId } as const;
   await sync.markPendingCommitted(tenantId, tenant);
   assert.equal(await sync.flush(tenantId, [tenant]), true);
-  room = channelRecord.parse(await call('alice', '/channels', { name: 'room-' + suffix, visibility: 'private',
+  // Public: work that read a private channel posts only where to look, and these tests read its lines and answers.
+  room = channelRecord.parse(await call('alice', '/channels', { name: 'room-' + suffix, visibility: 'public',
     member_ids: [people.carol, people.gus, people.hank] })).id;
   const agent = async (who: Who, body: object) => agentDetail.parse(await call(who, '/agents', {
     system_prompt: '假資料。', runtime: 'bridge', model: { engine: 'claude', model: '' },

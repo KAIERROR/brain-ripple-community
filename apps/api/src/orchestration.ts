@@ -151,6 +151,8 @@ export function statusChannelOf(handoff: Handoff) {
 const outcomeWords: Partial<Record<TaskStatus, string>> = {
   succeeded: '完成', failed: '失敗', cancelled: '已取消', stopped: '已停止', blocked_policy: '因資料政策未執行',
 };
+/** The channel line of work that used what only some people may read: no title, no result, only where to look. */
+export const summaryOnCard = '請到卡片查看。';
 
 export type StatusWord = 'waiting' | 'running' | 'succeeded' | 'succeeded_below' | 'failed' | 'cancelled' | 'stopped'
   | 'blocked_policy' | 'ended' | 'taken_over';
@@ -993,8 +995,9 @@ export class Orchestrator {
   }
 
   /**
-   * Channel summary on the asker's behalf. Confidential and secret work shows a general status only, without
-   * title, result or agent. Other work stores a separate detail for readers who can use its Agent.
+   * Channel summary on the asker's behalf. Confidential and secret work, and work with the limited mark, shows a general
+   * status only, without title, result or agent; the limited one also says to look on the card.
+   * Other work stores a separate detail for readers who can use its Agent.
    */
   async localRefused(tx: DbTransaction, session: DbSession, taskId: string, reason: LocalRefusal) {
     await this.audit.record(tx, {
@@ -1015,10 +1018,16 @@ export class Orchestrator {
       .execute(tx)).rows.at(0)?.role;
     if (!member) return;
     const { asker, byStaff, subject } = await this.summaryActor(tx, session, task);
-    const general = dataLevelRank[summaryLevel(task)] >= dataLevelRank.confidential;
+    // limited_touched is the one mark of what only some people may read: a limited document, a private channel, a file
+    // sent to the Agent, and a note or card words written by a run with the mark, inherited by sub-tasks. Such work
+    // shows no title or result here, whatever its level, since the channel's members are not those people.
+    // local_touched was refused above; Drive and knowledge reads raise summary_level, which `general` already reads.
+    const limited = task.limited_touched ?? false;
+    const general = limited || dataLevelRank[summaryLevel(task)] >= dataLevelRank.confidential;
     const status = outcomeWords[task.status] ?? '已結束';
     const actor = byStaff ? asker + ' 的幕僚' : asker;
-    const body = stage === 'dispatch' ? asker + ' 的幕僚已分派一項工作。' : subject + status + '。';
+    const body = (stage === 'dispatch' ? asker + ' 的幕僚已分派一項工作。' : subject + status + '。')
+      + (limited ? summaryOnCard : '');
     let agentSummary;
     if (!general) {
       const agent = this.agentToken(task.agent_id);
