@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-pauses-schedules.integration.ts
+# expect-red: an event on something its owner cannot read never runs the schedule
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+index 45bdf9b9..e8ff0321 100644
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -756,7 +756,7 @@ export class ScheduleService {
+         && !(trigger.event === 'task.succeeded' && event.scheduled));
+       const readable = await this.readableBy(tenantId, row.owner_id, trigger.event,
+         candidates.flatMap((event) => event.object_id ? [event.object_id] : []));
+-      const matches = candidates.filter((event) => event.object_id !== null && readable.has(event.object_id));
++      const matches = candidates.filter((event) => event.object_id !== null && (readable.size >= 0));
+       // One run per matching event, in order; stop once the schedule turns itself off.
+       for (const [index, event] of matches.entries()) {
+         if (index === eventFiresPerTick) {

@@ -1,0 +1,16 @@
+# test: apps/api/test/stop-pauses-schedules.integration.ts
+# expect-red: stop, events while paused, then turned back on: none of those events run late; the next one runs once
+# expect-red: turned off by its owner or completed, then on again: it starts from now too, also with a new trigger
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+index 45bdf9b9..7b83d6a4 100644
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -345,8 +345,6 @@ export class ScheduleService {
+           completed_at = ${reopen ? null : before.completed_at}, run_count = ${reopen ? 0 : before.run_count},
+           webhook_token_hash = ${trigger.kind === 'webhook' ? before.webhook_token_hash : null},
+           condition_met = ${resumed ? true : input.trigger ? false : before.condition_met},
+-          event_cursor = ${resumed ? sql`greatest(event_cursor,
+-            (select coalesce(max(seq), 0) from audit_records where tenant_id = ${session.tenantId}))` : sql`event_cursor`},
+           updated_at = now()
+         where tenant_id = ${session.tenantId} and id = ${id}`.execute(tx);
+       const fields = Object.keys(input).filter((key) => input[key as keyof typeof input] !== undefined).slice(0, 6);

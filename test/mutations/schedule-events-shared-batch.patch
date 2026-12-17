@@ -1,0 +1,32 @@
+# test: apps/api/test/stop-pauses-schedules.integration.ts
+# expect-red: a schedule held back by that limit does not hold back anyone else's: each reads after its own cursor
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+index 45bdf9b9..d7db1e3b 100644
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -736,18 +736,21 @@ export class ScheduleService {
+       const trigger = row.trigger;
+       const source = eventSource[trigger.event];
+       // seq is per company and handed out under the company's audit lock until commit: nothing later commits below `top`.
+-      const { top, events } = await withSystemTenant(this.db, tenantId, async (tx) => {
++      const from = schedules.reduce((min, other) => BigInt(other.event_cursor) < BigInt(min) ? other.event_cursor : min,
++        row.event_cursor);
++      const { top, events: batch } = await withSystemTenant(this.db, tenantId, async (tx) => {
+         const top = (await sql<{ seq: string }>`select coalesce(max(seq), 0)::text as seq from audit_records
+           where tenant_id = ${tenantId}`.execute(tx)).rows.at(0)?.seq ?? '0';
+         const events = (await sql<{ seq: string; action: string; object_id: string | null; metadata: { to?: unknown };
+           scheduled: boolean }>`select a.seq, a.action, a.object_id, a.metadata,
+             exists (select from schedule_runs r where r.tenant_id = a.tenant_id and r.task_id = a.object_id) as scheduled
+-          from audit_records a where a.tenant_id = ${tenantId} and a.seq > ${row.event_cursor} and a.action = ${source.action}
+-            ${source.to ? sql`and a.metadata->>'to' = ${source.to}` : sql``}
+-            ${trigger.object_id ? sql`and a.object_id = ${trigger.object_id}` : sql``}
++          from audit_records a where a.tenant_id = ${tenantId} and a.seq > ${from}
++            and a.action in ('work_item.status_changed', 'decision.status_changed', 'task.status_changed')
+           order by a.seq limit ${this.eventBatch}`.execute(tx)).rows;
+         return { top, events };
+       });
++      const events = batch.filter((event) => BigInt(event.seq) > BigInt(row.event_cursor) && event.action === source.action
++        && (!trigger.object_id || trigger.object_id === event.object_id));
+       // A full batch may have more after it: stop at its end. Otherwise every event up to `top` has been read.
+       const lastRead = events.at(-1)?.seq;
+       let upTo = lastRead && events.length >= this.eventBatch ? lastRead
