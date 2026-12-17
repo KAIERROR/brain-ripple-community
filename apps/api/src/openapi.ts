@@ -61,7 +61,8 @@ import {
 } from '@brain-ripple/contracts/sidebar';
 import {
   tableColumn, tableColumnCreate, tableColumnUpdate, tableCreate, tableDetail, tableList, tableRefusal, tableRow,
-  tableRowList, tableRowsCreate, tableRowsPage, tableRowsQuery, tableRowUpdate, tableStaleRowError, tableUpdate,
+  tableQaInsert, tableQaPage, tableQaQuery, tableRowList, tableRowsCreate, tableRowsPage, tableRowsQuery, tableRowUpdate,
+  tableStaleRowError, tableUpdate,
 } from '@brain-ripple/contracts/tables';
 
 const json = (schema: object) => ({ 'application/json': { schema } });
@@ -731,7 +732,7 @@ function tablePaths() {
     content: json({ type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'retryable'],
       properties: { code: { type: 'string', enum: codes }, message: string, retryable: { type: 'boolean' } } } } }),
   });
-  const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row']).options;
+  const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row', 'needs_level', 'level_down']).options;
   const errors = {
     400: refusal('Invalid input: error.code is BAD_REQUEST, invalid_cells or invalid_filter',
       ['BAD_REQUEST', 'invalid_cells', 'invalid_filter']),
@@ -784,5 +785,52 @@ function tablePaths() {
             content: json(z.toJSONSchema(tableStaleRowError, { io: 'output' })) } } },
       delete: { summary: 'Delete a row', parameters: [pathId, rowId], responses: gone },
     },
+    ...tableBridgePaths(errors, ok, body, rowId),
+  };
+}
+
+/** The Agent tools, called by the Bridge running a task, as the task's asker (contracts tableQaBridgePaths). */
+function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?: string) => object,
+  body: (schema: z.ZodType) => object, rowId: object) {
+  const bridge = { security: [{ bridgeToken: [] }] };
+  const taskId = { name: 'taskId', in: 'path', required: true, schema: string };
+  const tableId = { name: 'tableId', in: 'path', required: true, schema: string };
+  // The task itself is checked on every call; these add what each tool can answer beyond the people's routes.
+  const ended = { 403: { description: 'FORBIDDEN: the asker may no longer use what this task has read, so the task has ended; or '
+    + 'the task only makes a plan, which uses no tools' },
+    409: { description: 'CONFLICT: the task has ended' } };
+  const read = { ...ended, 409: { description: 'CONFLICT: the task has ended, or the table\'s level kept changing during the call. '
+    + 'No row and no column comes back' } };
+  const lost = 'the asker may no longer use what this task has read, or the task only makes a plan';
+  const created = {
+    403: { description: 'FORBIDDEN (a level above the asker\'s tier, or ' + lost + ') or needs_level (writes need action level A2); '
+      + 'error.code says which' },
+    404: { description: 'A channel the asker is not in, or a level above what this task\'s answer may show (the same answer for both)' },
+    409: { description: 'CONFLICT (the task has ended) or another refusal as above; nothing was created; error.code says which' } };
+  const moved = 'CONFLICT (the task has ended, or the table\'s level changed during the call) or another refusal as above; '
+    + 'nothing was written; error.code says which';
+  const written = {
+    403: { description: 'FORBIDDEN (the asker can read this table but not write to it, or ' + lost + '), needs_level (writes need '
+      + 'action level A2) or level_down (the task has read data above this table\'s level); error.code says which' },
+    409: { description: moved } };
+  const changed = { ...written, 409: { description: moved + '. stale_row comes with the current row, and raises the task to the '
+    + 'table\'s level' } };
+  return {
+    '/api/bridge/tasks/{taskId}/tables/list': { post: { ...bridge, parameters: [taskId], requestBody: body(z.strictObject({})),
+      summary: 'Tables the asker (and every member of the answer\'s channel) can read, at or below the task level; only '
+        + 'company-wide tables when the answer goes to a public channel',
+      responses: { 200: ok(tableList), ...errors, ...ended } } },
+    '/api/bridge/tasks/{taskId}/tables/create': { post: { ...bridge, parameters: [taskId], requestBody: body(tableCreate),
+      summary: 'Create a table as the asker (A2), at least at the task level', responses: { 201: ok(tableDetail, 'Created'), ...errors, ...created } } },
+    '/api/bridge/tasks/{taskId}/tables/{tableId}/query': { post: { ...bridge, parameters: [taskId, tableId],
+      requestBody: body(tableQaQuery), summary: 'The columns and up to 50 rows; raises the task to the table level first',
+      responses: { 200: ok(tableQaPage), ...errors, ...read } } },
+    '/api/bridge/tasks/{taskId}/tables/{tableId}/rows': { post: { ...bridge, parameters: [taskId, tableId],
+      requestBody: body(tableQaInsert), summary: 'Add 1 to 20 rows (A2, never into a table below the task level)',
+      responses: { 201: ok(tableRowList, 'Created'), ...errors, ...written } } },
+    '/api/bridge/tasks/{taskId}/tables/{tableId}/rows/{rowId}': { post: { ...bridge, parameters: [taskId, tableId, rowId],
+      requestBody: body(tableRowUpdate), summary: 'Change cells at the version read (A2); raises the task to the table level '
+        + 'before the row comes back, also with stale_row',
+      responses: { 200: ok(tableRow), ...errors, ...changed } } },
   };
 }

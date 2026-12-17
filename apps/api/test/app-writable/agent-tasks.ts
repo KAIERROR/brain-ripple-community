@@ -250,7 +250,7 @@ export default [
   },
   {
     table: 'agent_tasks', columns: ['account', 'action_ceiling', 'computer_use_seen', 'drive_touched', 'kb_level',
-      'kb_refs', 'model_used', 'restart_hold', 'restart_hold_at', 'run_record_id',
+      'kb_read', 'kb_refs', 'model_used', 'restart_hold', 'restart_hold_at', 'run_record_id',
       'memory_saves', 'skill_id', 'stream_seq', 'summary_level', 'tool_calls'], readBy: {},
     why: asker + '; no definer mentions these columns (cross-check above); trigger agent_tasks_levels_only_rise keeps ' +
       'summary_level from going down. Open point for security: action_ceiling is CHECKed to A0–A3 only, and ' +
