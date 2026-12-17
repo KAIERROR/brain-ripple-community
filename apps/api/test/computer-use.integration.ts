@@ -488,6 +488,16 @@ void test('the person who asked reads that a running task may control their Mac,
   assert.equal(await possible(waiting.task.id), false, 'it has ended');
 });
 
+void test('a task that waits for an approval is not said to control the Mac', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  assert.equal(await possible(id), true);
+  const asked = await cardFor(here, id);
+  assert.equal(await possible(id), false, 'it waits for the answer');
+  await approve(here, asked);
+  assert.equal(await possible(id), true, 'it goes on');
+});
+
 void test('after an emergency stop the task is not said to control the Mac', async (t) => {
   const here = await mac(t, 'alice');
   const { id } = await work(t, here);

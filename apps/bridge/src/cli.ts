@@ -188,6 +188,8 @@ const kbSync = tokenFile || tokenStdin || values['kb-fixture']
 function stop() { knowledge.abort(); void bridge.stop(); }
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
+// A closed terminal window. `on`: the shell and the system may each send one, and a second must not cut the stop short.
+process.on('SIGHUP', stop);
 try {
   await bridge.done;
 } catch (error) {
