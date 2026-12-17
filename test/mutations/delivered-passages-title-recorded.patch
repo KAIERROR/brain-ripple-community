@@ -14,12 +14,12 @@ index 03a3be1..b5a3974 100644
    }
  }
 diff --git a/packages/audit/src/schema.ts b/packages/audit/src/schema.ts
-index 3f20e33..628acaa 100644
+index 377b438..7bc4d1f 100644
 --- a/packages/audit/src/schema.ts
 +++ b/packages/audit/src/schema.ts
-@@ -157,7 +157,7 @@ const metadata = z.union([
+@@ -162,7 +162,7 @@ const metadata = z.union([
    z.strictObject({ kind: z.enum(['dm_file', 'channel_file']), result: z.literal('not_accessible'), conversation_id: objectId }),
-   z.strictObject({ from: dataLevel, to: dataLevel, cause: z.enum(['kb', 'drive']) }),
+   z.strictObject({ from: dataLevel, to: dataLevel, cause: z.enum(['kb', 'drive', 'table']) }),
    // Passages handed over with a claim or as search results.
 -  z.strictObject({ data_level: dataLevel, via: z.enum(['claim', 'search']), task_id: objectId, agent_id: objectId }),
 +  z.strictObject({ data_level: dataLevel, via: z.enum(['claim', 'search']), task_id: objectId, agent_id: objectId, title: z.string().optional() }),

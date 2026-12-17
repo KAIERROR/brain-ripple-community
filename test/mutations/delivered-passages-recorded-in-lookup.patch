@@ -1,10 +1,10 @@
 # test: apps/api/test/dm-bridge.integration.ts
 # expect-red: a claim refused by chain_reach after the lookup leaves no record
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index cb02772..b6ed89f 100644
+index b49e490..04ced50 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -882,7 +882,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+@@ -949,7 +949,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
            where tenant_id = ${session.tenantId} and id = ${row.id} and restart_hold is not null`.execute(tx);
          if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');
          await dm.recordHandedOver(tx, session, row, handedOver);
@@ -13,7 +13,7 @@ index cb02772..b6ed89f 100644
        });
        if (task === 'retry') continue;
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
-index 0b2181e..6a3c026 100644
+index 0b83feb..e8ebf70 100644
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
 @@ -26,6 +26,7 @@ import {
@@ -24,10 +24,10 @@ index 0b2181e..6a3c026 100644
  import { agentIdMention, agentMentionPattern, agentRefs, redactAgents } from './agents.ts';
  import type { Audit } from './audit-port.ts';
  import { channelMessageSource, insertChannelMessage, lockChannels, notify } from './chat.ts';
-@@ -1477,6 +1478,8 @@ export class Orchestrator {
-       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
+@@ -1522,6 +1523,8 @@ export class Orchestrator {
      task.kb_refs = refs;
      task.kb_level = kbLevel;
+     task.kb_read = kbRead;
 +    const read = new Map(refs.map((ref) => [ref.doc_id, { id: ref.doc_id, data_level: ref.level }]));
 +    await recordPassagesDelivered(this.audit, tx, task, 'claim', [...read.values()]);
      const nothingShared = Boolean(question && audience?.docs?.size === 0);
