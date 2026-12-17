@@ -121,7 +121,7 @@ for (const { name, viewport, touch } of [
   { name: 'phone', viewport: { width: 390, height: 844 }, touch: true },
   { name: 'small phone', viewport: { width: 320, height: 700 }, touch: true },
 ]) {
-  test(`「更多」, ${name}: every row shows its note and pin button in full, side by side or one under the other`, async ({ page }) => {
+  test(`「更多」, ${name}: every row shows its note and pin button in full, apart from the next row`, async ({ page }) => {
     await openMock(page);
     await page.setViewportSize(viewport);
     await category(page, '更多');
@@ -141,6 +141,9 @@ for (const { name, viewport, touch } of [
       const outer = element.getBoundingClientRect();
       const found: string[] = [];
       for (const row of element.querySelectorAll('li')) {
+        const area = row.getBoundingClientRect();
+        const next = row.nextElementSibling;
+        if (next && parseFloat(getComputedStyle(next).borderTopWidth) < 1) found.push(`${row.innerText}: no line before the next row`);
         const buttons = [...row.querySelectorAll('button')];
         const boxes = buttons.map(button => button.getBoundingClientRect());
         buttons.forEach((button, index) => {
@@ -148,6 +151,7 @@ for (const { name, viewport, touch } of [
           if (!box) return;
           const what = button.getAttribute('aria-label') ?? button.innerText;
           if (box.left < outer.left - 0.5 || box.right > outer.right + 0.5) found.push(`${what}: outside the list`);
+          if (box.top < area.top - 0.5 || box.bottom > area.bottom + 0.5) found.push(`${what}: outside its row`);
           if (box.height < minimum - 0.5) found.push(`${what}: ${String(box.height)}px high`);
           for (const part of [button, ...button.querySelectorAll('.label, .more-note')]) {
             if (part.scrollWidth > part.clientWidth + 1 && part.clientWidth > 0) found.push(`${what}: text is cut off`);
