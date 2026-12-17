@@ -130,6 +130,7 @@ test('開頁時的第一次讀取晚回來：接上連線後讀到的新 Agent �
   const maker = await signedIn(browser, 'alice');
   const page = await maker.context().newPage();
   const held = await holdConnection(page);
+  const reads = apiReads(page);
   const gate: { open: () => void } = { open: () => undefined };
   const opened = new Promise<void>(resolve => { gate.open = resolve; });
   /** The first read of these two is answered by the server at once and reaches the page only when the gate opens. */
@@ -174,6 +175,8 @@ test('開頁時的第一次讀取晚回來：接上連線後讀到的新 Agent �
 
   gate.open();
   await expect.poll(() => agents.delivered && drafts.delivered, slow).toBe(true);
+  // The row is there already: look only after the page had the time to use the late answers.
+  await reads.settled();
   await drawn(page);
   await expect(row).toBeVisible();
   await category(page, '首頁');
