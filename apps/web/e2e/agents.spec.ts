@@ -269,7 +269,7 @@ test('停全公司要三次點擊：選單不預選它，問句帶件數，取�
   for (const leave of [
     () => alice.keyboard.press('Escape'),
     () => question.getByRole('button', { name: '取消' }).click(),
-    () => alice.getByRole('main').first().click({ position: { x: 5, y: 5 } }),
+    () => alice.getByRole('heading', { level: 1 }).click(),
     // 「取消」 has the keyboard, so an Enter pressed without reading cancels.
     () => alice.keyboard.press('Enter'),
   ]) {
