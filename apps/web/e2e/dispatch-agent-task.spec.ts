@@ -3,8 +3,9 @@ import type { Page } from '@playwright/test';
 import { agentApiPaths, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, bridgePaths, claimResponse, completeRequest, eventsRequest, eventsResponse } from '@brain-ripple/contracts/bridge';
-import { taskRemovalCreate, taskRemovedCardsNotice, taskRemovedLabel } from '@brain-ripple/contracts/dm';
-import { category, sidebar, signInHere } from './nav.ts';
+import { messageRemovedLabel } from '@brain-ripple/contracts/chat';
+import { taskRemovalCreate, taskRemovedCardsNotice } from '@brain-ripple/contracts/dm';
+import { category, openWork, sidebar, signInHere } from './nav.ts';
 import { asBridge } from './synced-read.ts';
 
 // Ended here and not in the test, so the screenshot at the end of the test still shows the open work.
@@ -101,8 +102,17 @@ test('核心圈移除派出卡片那件工作的成果後：「我在等」和�
     summary: '派出去了', engine: 'claude', account: 'personal', model_used: 'sonnet' }));
   expect(done.status(), await done.text()).toBe(204);
 
-  await page.reload();
-  await category(page, '首頁');
+  // The work this person waits for has its own page in the work column. It is opened at desktop width, where that column
+  // shows; the page then keeps its place when the window narrows.
+  const desktop = { width: 1280, height: 800 };
+  const openWaiting = async () => {
+    await page.setViewportSize(desktop);
+    await page.reload();
+    await openWork(page);
+    await sidebar(page).getByRole('button', { name: '我在等的' }).click();
+    await expect(page).toHaveURL(/#\/work-items\/waiting$/);
+  };
+  await openWaiting();
   const waiting = page.getByRole('region', { name: '我在等：Agent 工作' });
   const before = waiting.getByRole('article', { name: '工作：' + words.title, exact: true });
   await expect(before).toBeVisible();
@@ -121,13 +131,12 @@ test('核心圈移除派出卡片那件工作的成果後：「我在等」和�
   await core.close();
 
   const row = waiting.locator('article[data-task="' + work + '"]');
-  for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 1300 }]] as const) {
+  for (const [size, viewport] of [['desktop', desktop], ['phone', { width: 390, height: 1300 }]] as const) {
+    await openWaiting();
     await page.setViewportSize(viewport);
-    await page.reload();
-    await category(page, '首頁');
     const close = sidebar(page).getByRole('button', { name: '收起', exact: true });
     if (await close.isVisible()) await close.click();
-    await expect(row).toHaveAccessibleName('工作：' + taskRemovedLabel);
+    await expect(row).toHaveAccessibleName('工作：' + messageRemovedLabel);
     await row.scrollIntoViewIfNeeded();
     await expect(row).toBeInViewport();
     for (const text of Object.values(words)) await expect(page.locator('body')).not.toContainText(text);
