@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test, vi } from 'vitest';
-import type { AgentTask, Approval, TaskStatus } from '@brain-ripple/contracts/a2a';
+import type { AgentTask, Approval, DecisionCard, TaskStatus } from '@brain-ripple/contracts/a2a';
 import { dispatchCancel, dispatchCardRecord, dispatchReview } from '@brain-ripple/contracts/dispatch';
 import type { DispatchCardDetail } from '@brain-ripple/contracts/dispatch';
 import type { LevelRaise } from '@brain-ripple/contracts/dm';
@@ -12,7 +12,7 @@ import type { Reviews } from './dispatch-review-list.tsx';
 import { ReviewList } from './dispatch-review-list.tsx';
 import { handedIn, httpReviewsApi, reviewRequest } from './dispatch-reviews.ts';
 import { HomeBoard, WorkCard } from './home-board.tsx';
-import { requestColumn, waitingRaises, workInColumn } from './home-columns.ts';
+import { requestColumn, tasksWithCard, waitingRaises, workInColumn } from './home-columns.ts';
 import { createMockDispatch } from './mock-dispatch.ts';
 import type { S5aApi } from './s5a-api.ts';
 import type { AgentsState } from './use-agents.ts';
@@ -23,6 +23,11 @@ const task = (id: string, status: TaskStatus) => ({ id, status });
 const work = (id: string, status: WorkStatus, extra: Partial<WorkItem> = {}) => ({
   id, title: '工作 ' + id, description: '', status, owner_id: me, due_at: null, created_at: time, updated_at: time, ...extra,
 }) as WorkItem;
+const decision = (id: string, taskId: string, status: DecisionCard['status']): DecisionCard => ({
+  id, task_id: taskId, agent_id: 'agt_pm', origin_user_id: me, question: '要用哪一版？', options: [{ id: 'a', label: '第一版', detail: '' },
+    { id: 'b', label: '第二版', detail: '' }], recommended: null, risk: '', on_timeout: 'stay', status,
+  answer: status === 'answered' ? { option_id: 'a', note: '' } : null, answered_at: status === 'answered' ? time : null, due_at: time, created_at: time,
+});
 const raise = (id: string, taskId: string, extra: Partial<LevelRaise> = {}): LevelRaise => ({
   id, task_id: taskId, agent_id: 'agt_pm', origin_user_id: me, from_level: 'A1', to_level: 'A2', abilities: [], reason: '要發到頻道',
   status: 'pending', decided_at: null, created_at: time, ...extra,
@@ -43,6 +48,15 @@ describe('where a thing is listed', () => {
   test('a request stays together: one moving task keeps the whole request in 進行中', () => {
     expect(requestColumn([task('a', 'awaiting_approval'), task('b', 'running')], new Set(['a']))).toBe('doing');
     expect(requestColumn([task('a', 'awaiting_approval'), task('b', 'on_hold')], new Set(['a']))).toBe('waiting');
+  });
+
+  test('a decision card keeps its work out of the other columns only while it waits for an answer', () => {
+    const cards = [decision('dcc_1', 'a', 'pending'), decision('dcc_2', 'b', 'answered'), decision('dcc_3', 'c', 'expired'),
+      decision('dcc_4', 'd', 'stopped')];
+    const shown = tasksWithCard({ approvals: [{ task_id: 'e' }], kept: [{ task_id: 'f' }], cards, raises: [{ task_id: 'g' }] });
+    expect([...shown].sort()).toEqual(['a', 'e', 'f', 'g']);
+    // Answered, its work waits on something else again: listed there, not dropped.
+    expect(requestColumn([task('b', 'on_hold')], shown)).toBe('waiting');
   });
 
   test('only my unfinished work items, the last changed first', () => {
@@ -125,13 +139,15 @@ describe('the page', () => {
     handoff: { origin_user_id: me, hop: 1, parent_task_id: null, chain: [{ kind: 'user', id: me }], action_level: 'A1', data_level: 'internal',
       task: { title, instructions: '', expected_output: '' } },
   }) as unknown as AgentTask;
-  const render = (count: number, extra: { tasks?: AgentTask[]; approvals?: Approval[]; column?: 'needs-me' | 'doing' } = {}) => {
+  const render = (count: number, extra: {
+    tasks?: AgentTask[]; approvals?: Approval[]; cards?: DecisionCard[]; column?: 'needs-me' | 'doing';
+  } = {}) => {
     const tasks = extra.tasks ?? [full('t1', 'awaiting_approval', '要放寬的工作')];
     const agents = {
       agents: [], agentMap: new Map(), tasks: new Map(tasks.map(item => [item.id, item])), openTasks: tasks, approvals: extra.approvals ?? [], loaded: true,
       api: {}, resync: 0,
     } as unknown as AgentsState;
-    const inbox = { cards: [], kept: [], takeovers: [] } as unknown as Inbox;
+    const inbox = { cards: extra.cards ?? [], kept: [], takeovers: [] } as unknown as Inbox;
     return renderToStaticMarkup(<HomeBoard agents={agents} inbox={inbox} api={{} as S5aApi} user={{ id: me, name: 'Alice' }} members={new Map()}
       dm={{} as DmApi} raises={extra.tasks ? [] : [raise('r1', 't1')]} count={count} column={extra.column ?? 'doing'} onColumn={vi.fn()} onNavigate={vi.fn()}
       reviews={{ api: httpReviewsApi(me), cards: [], failed: false, reload: vi.fn(), answer: vi.fn() }} />).replaceAll('<!-- -->', '');
@@ -178,6 +194,18 @@ describe('the page', () => {
     expect(hidden).not.toContain('停止工作：寄週報');
     expect(hidden).toContain('取消工作');
     expect(render(1)).toContain('aria-label="停止工作：要放寬的工作"');
+  });
+
+  test('once its decision card is answered, the work that runs again is counted under 進行中, not said to be missing', () => {
+    const html = render(0, { tasks: [full('t5', 'running', '整理訪談')], cards: [decision('dcc_5', 't5', 'answered')] });
+    expect(html).toContain('進行中<span class="count">（1）</span>');
+    expect(html).toContain('>進行中 1</button>');
+    expect(html).not.toContain('目前沒有進行中的工作。');
+    expect(html).toContain('aria-label="工作：整理訪談"');
+    // While the card waits for me, the same work is only the card and is not counted again.
+    const asked = render(1, { tasks: [full('t5', 'awaiting_decision', '整理訪談')], cards: [decision('dcc_5', 't5', 'pending')] });
+    expect(asked).not.toContain('aria-label="工作：整理訪談"');
+    expect(asked).not.toContain('進行中<span class="count">');
   });
 
   test('a work item has its whole description and only the changes its state allows', () => {

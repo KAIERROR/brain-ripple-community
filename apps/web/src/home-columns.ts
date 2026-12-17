@@ -1,4 +1,4 @@
-import type { AgentTask, TaskStatus } from '@brain-ripple/contracts/a2a';
+import type { AgentTask, Approval, DecisionCard, TaskStatus } from '@brain-ripple/contracts/a2a';
 import type { LevelRaise } from '@brain-ripple/contracts/dm';
 import type { WorkItem, WorkStatus } from '@brain-ripple/contracts/work-graph';
 
@@ -16,6 +16,21 @@ export const homeColumns = [
 /** On a phone only one column is shown, so it has to be picked before the page can scroll to it. */
 export function jumpToColumn(key: HomeColumn) {
   requestAnimationFrame(() => { document.getElementById('home-' + key)?.scrollIntoView({ block: 'start' }); });
+}
+
+/**
+ * The tasks that 要你處理 shows as a card, so the other two columns neither list nor count them. A decision card counts
+ * only while it waits for an answer, as in needsMeCount: an answered, expired or stopped one stays on the page until
+ * the next reload, and its work is listed and counted where it is now.
+ */
+export function tasksWithCard(parts: {
+  approvals: readonly Pick<Approval, 'task_id'>[]; kept: readonly Pick<Approval, 'task_id'>[];
+  cards: readonly Pick<DecisionCard, 'task_id' | 'status'>[]; raises: readonly Pick<LevelRaise, 'task_id'>[];
+}): ReadonlySet<string> {
+  return new Set([
+    ...parts.approvals.map(card => card.task_id), ...parts.kept.map(card => card.task_id),
+    ...parts.cards.filter(card => card.status === 'pending').map(card => card.task_id), ...parts.raises.map(card => card.task_id),
+  ]);
 }
 
 const moving: readonly TaskStatus[] = ['queued', 'waiting_bridge', 'waiting_quota', 'running'];

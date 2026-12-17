@@ -19,7 +19,7 @@ import type { Inbox } from './cards/use-inbox.ts';
 import { WorkRow } from './cards/work-row.tsx';
 import type { DispatchApi } from './dispatch-api.ts';
 import type { Reviews } from './dispatch-review-list.tsx';
-import { homeColumns, jumpToColumn, requestColumn, workInColumn } from './home-columns.ts';
+import { homeColumns, jumpToColumn, requestColumn, tasksWithCard, workInColumn } from './home-columns.ts';
 import type { HomeColumn } from './home-columns.ts';
 import { conflictMessage, dateOnly, errorMessage, NeedsMe, workNames } from './home.tsx';
 import { useFocusRefetch } from './hooks/use-resource.ts';
@@ -137,10 +137,7 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
   const staffDay = useStaffToday(agents, user.id);
   const [showDay, setShowDay] = useState(false);
 
-  const withCard = new Set([
-    ...agents.approvals.map(card => card.task_id), ...inbox.kept.map(card => card.task_id), ...inbox.cards.map(card => card.task_id),
-    ...raises.map(card => card.task_id),
-  ]);
+  const withCard = tasksWithCard({ approvals: agents.approvals, kept: inbox.kept, cards: inbox.cards, raises });
   const requestsOpen = groupByRequest(agents.openTasks);
   const listOf = (key: 'doing' | 'waiting') => ({
     groups: requestsOpen.filter(group => requestColumn(group.tasks, withCard) === key), work: workInColumn(work ?? [], user.id, key),
