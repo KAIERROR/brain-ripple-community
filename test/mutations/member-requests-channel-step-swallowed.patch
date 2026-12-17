@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: somebody already in the channel, or a step that fails halfway, leaves the request open
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+index ce73bca..3cf99ff 100644
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -308,7 +308,7 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep
+     const now = await previewChannel(tx, session, input.channel_id, row.subject_id, row.from_tier);
+     if (now.preview_version !== input.preview_version) throw new ApiError('CONFLICT', changedMessage);
+     await decide(tx, row.id, 'applied', 'channel');
+-    const [status] = await addChannelMember(tx, session, { audit, sync }, input.channel_id, row.subject_id, { plain: true });
++    const [status] = await addChannelMember(tx, session, { audit, sync }, input.channel_id, row.subject_id, { plain: true }).catch(() => [201]);
+     if (status !== 201) throw new ApiError('CONFLICT', changedMessage);
+     return () => sync.flush(session.tenantId, [{ type: 'channel', id: input.channel_id }]);
+   };
