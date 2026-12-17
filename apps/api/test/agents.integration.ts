@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { after, before, test } from 'node:test';
@@ -9,7 +10,7 @@ import { WebSocket } from 'ws';
 import { audit } from '@brain-ripple/audit';
 import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import {
-  agentDetail, agentList, agentRecord, agentTemplateList, d1ReviewList, d1ReviewPaths, d1ReviewRecord, grantRefusalMessages, groupRecord,
+  agentAvatars, agentDetail, agentList, agentRecord, agentTemplateList, defaultAvatarFor, d1ReviewList, d1ReviewPaths, d1ReviewRecord, grantRefusalMessages, groupRecord,
 } from '@brain-ripple/contracts/agents';
 import { tierChangeApiPaths, tierChangeList, tierChangeRecord } from '@brain-ripple/contracts/members';
 import { meView } from '@brain-ripple/contracts/auth';
@@ -274,7 +275,7 @@ void test('team agents: core creates and manages; outer asks; a channel-only age
 void test('(migration 074): an Agent\'s look is set at creation, changed and reset to null by whoever may rename it, and audited like a name', async () => {
   const personalInput = { ...teamInput('chn_unused'), kind: 'personal', home_channel_id: undefined, position: undefined };
   // Without a look: null (the clients show defaultAvatarFor(id)).
-  const plain = agentDetail.parse((await call('bob', '/agents', personalInput)).json);
+  const plain = agentDetail.parse((await call('bob', '/agents', { ...personalInput, avatar: null })).json);
   assert.equal(plain.avatar, null);
   const created = await call('bob', '/agents', { ...personalInput, avatar: 'av03' });
   assert.equal(created.status, 201, created.text);
@@ -326,6 +327,115 @@ void test('(migration 074): an Agent\'s look is set at creation, changed and res
   assert.equal(agentDetail.parse((await call('dave', '/agents/' + team.id)).json).avatar, null);
   // Without readAvatar this one row would break every list that shows the agent; leave the tenant clean.
   await sql`update agents set avatar = null where id = ${team.id}`.execute(admin);
+});
+
+void test('(migration 148): an Agent\'s title is set at creation, changed and removed by whoever may rename it; only who may use the Agent reads it', async () => {
+  const personalInput = { ...teamInput('chn_unused'), kind: 'personal', home_channel_id: undefined, position: undefined };
+  const templates = agentTemplateList.parse((await call('bob', '/agent-templates')).json).items;
+  const [template] = templates;
+  assert.ok(template);
+  const create = async (who: 'bob' | 'dave', input: object) => {
+    const made = await call(who, '/agents', input);
+    assert.equal(made.status, 201, made.text);
+    return agentDetail.parse(made.json);
+  };
+  // Left out: none, or the template's name. Sent: as sent, spaces around it dropped. null: none, also from a template.
+  assert.equal((await create('bob', personalInput)).title, null);
+  assert.equal((await create('bob', { ...personalInput, template_id: template.id })).title, template.name);
+  assert.equal((await create('bob', { ...personalInput, template_id: template.id, title: null })).title, null);
+  assert.equal((await create('bob', { ...personalInput, template_id: template.id, title: ' 產品顧問 ' })).title, '產品顧問');
+  const mine = await create('bob', { ...personalInput, title: '私人助理' });
+  assert.equal((await listIds('bob')).find((item) => item.id === mine.id)?.title, '私人助理');
+  for (const title of ['長'.repeat(41), '', '   ', '前[後', '前]後', '前\n後', 1]) {
+    await expectError(call('bob', '/agents', { ...personalInput, title }), 400);
+    await expectError(call('bob', '/agents/' + mine.id, { title }, 'PATCH'), 400);
+  }
+  const changed = await call('bob', '/agents/' + mine.id, { title: '長'.repeat(40) }, 'PATCH');
+  assert.equal(changed.status, 200, changed.text);
+  assert.equal(agentRecord.parse(changed.json).title, '長'.repeat(40));
+  // Not sent: kept.
+  assert.equal(agentRecord.parse((await call('bob', '/agents/' + mine.id, { name: unique('改名') }, 'PATCH')).json).title, '長'.repeat(40));
+  assert.equal(agentRecord.parse((await call('bob', '/agents/' + mine.id, { title: null }, 'PATCH')).json).title, null);
+  await expectError(call('carol', '/agents/' + mine.id, { title: '別人改' }, 'PATCH'), 404, 'NOT_FOUND');
+
+  // A company agent only its home channel may use: core sets the title, Bob (may ask) is refused like a rename, and
+  // Carol, who cannot use it, finds the title in no answer.
+  const secretTitle = '職稱探針' + run;
+  const home = await channel('dave', 'private', ['bob']);
+  const team = await create('dave', teamInput(home.id, { channel_scope_id: home.id, title: secretTitle }));
+  assert.equal(team.title, secretTitle);
+  assert.equal(agentDetail.parse((await call('bob', '/agents/' + team.id)).json).title, secretTitle);
+  await expectError(call('bob', '/agents/' + team.id, { title: '被改' }, 'PATCH'), 403, 'FORBIDDEN');
+  assert.equal(agentDetail.parse((await call('dave', '/agents/' + team.id)).json).title, secretTitle, 'unchanged after the refusal');
+  for (const path of ['/agents', '/agents?kind=team', '/agents/' + team.id, '/me', '/members', '/org-units']) {
+    assert.ok(!(await call('carol', path)).text.includes(secretTitle), path);
+  }
+  const second = '第二個' + run;
+  assert.equal((await call('dave', '/agents/' + team.id, { title: second }, 'PATCH')).status, 200);
+
+  // The audit says the title changed, never the text.
+  assert.deepEqual(audited.findLast((input) => input.action === 'agent.updated' && input.objectId === team.id)?.metadata, { fields: ['title'] });
+  const log = JSON.stringify(audited);
+  assert.ok(!log.includes(secretTitle) && !log.includes(second));
+  const stored = await sql<{ found: boolean }>`select exists (select from audit_records where metadata::text like ${'%' + second + '%'}
+    or metadata::text like ${'%' + secretTitle + '%'}) as found`.execute(admin);
+  assert.equal(stored.rows[0]?.found, false);
+});
+
+void test('(migration 148): the database refuses a malformed title, and Agents made from a template before it keep the template\'s name', async () => {
+  const personalInput = { ...teamInput('chn_unused'), kind: 'personal', home_channel_id: undefined, position: undefined };
+  const templates = agentTemplateList.parse((await call('bob', '/agent-templates')).json).items;
+  const made = await Promise.all([undefined, ...templates.map((template) => template.id)].map(async (template_id) =>
+    agentDetail.parse((await call('bob', '/agents', { ...personalInput, template_id, title: null })).json)));
+  const ids = made.map((agent) => agent.id);
+  for (const title of ['', '長'.repeat(41), ' 前有空白', '有[括號', '換\n行']) {
+    await assert.rejects(sql`update agents set title = ${title} where id = ${ids[0]}`.execute(admin), /agents_title_check/, JSON.stringify(title));
+  }
+  // The upgrade's own UPDATE, on rows as they were before it (no title), rolled back.
+  const migration = await readFile(new URL('../migrations/148-agent-title.sql', import.meta.url), 'utf8');
+  const backfill = /UPDATE agents a SET title[^;]*;/.exec(migration)?.[0];
+  assert.ok(backfill, 'the backfill of migration 148');
+  let titles: (string | null)[] = [];
+  await assert.rejects(admin.transaction().execute(async (tx) => {
+    await sql.raw(backfill).execute(tx);
+    const rows = (await sql<{ id: string; title: string | null }>`select id, title from agents where id = any(${ids}::text[])`.execute(tx)).rows;
+    titles = ids.map((id) => rows.find((row) => row.id === id)?.title ?? null);
+    throw new Error('roll back');
+  }), /roll back/);
+  assert.deepEqual(titles, [null, ...templates.map((template) => template.name)]);
+});
+
+void test('a personal Agent made without a look gets one none of the person\'s own Agents show, then the least used; others\' Agents do not count', async () => {
+  const personalInput = { ...teamInput('chn_unused'), kind: 'personal', home_channel_id: undefined, position: undefined };
+  const make = async (who: 'bob' | 'carol' | 'dave', input: object) => {
+    const made = await call(who, '/agents', input);
+    assert.equal(made.status, 201, made.text);
+    return agentDetail.parse(made.json);
+  };
+  const looks: string[] = agentAvatars.filter((code) => code !== 'av01');
+  const [, , crowded] = looks;
+  assert.ok(crowded);
+  assert.deepEqual((await listIds('carol')).filter((item) => item.kind === 'personal'), [], 'Carol starts without one');
+  // Company Agents that Carol reads and Bob's own ones: neither counts as hers.
+  const home = await channel('dave', 'private', ['bob']);
+  for (let i = 0; i < 2; i += 1) {
+    await make('dave', teamInput(home.id, { avatar: crowded }));
+    await make('bob', { ...personalInput, avatar: crowded });
+  }
+  // One that stores none still shows its default, so that one is taken as well.
+  const plain = await make('carol', { ...personalInput, avatar: null });
+  assert.equal(plain.avatar, null);
+  const mine: string[] = [defaultAvatarFor(plain.id, 'personal')];
+  while (mine.length < looks.length) mine.push((await make('carol', personalInput)).avatar ?? 'none');
+  assert.deepEqual([...mine].sort(), [...looks].sort(), 'every look once, never the staff Agent\'s');
+  // All used once. One of them picked again by hand, as sent: the next one is another.
+  const [again] = looks;
+  assert.ok(again);
+  assert.equal((await make('carol', { ...personalInput, avatar: again })).avatar, again);
+  const next = (await make('carol', personalInput)).avatar;
+  assert.ok(next && next !== again && looks.includes(next), String(next));
+  // A company Agent made without one stores none, as before.
+  assert.equal((await make('dave', teamInput(home.id))).avatar, null);
 });
 
 void test('a channel-only agent with 「更外圈可提問」 stays with its channel members', async () => {
