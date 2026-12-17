@@ -1,11 +1,11 @@
 # test: apps/api/test/departed-export.integration.ts
-# expect-red: one part at a time per person: the next is refused until the first is sent or dropped
+# expect-red: an export whose audit record fails is not given: 500, no zip, nothing recorded; then it works
 diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
-index 32d1641..39befea 100644
+index 2c18e12..f6d0532 100644
 --- a/apps/api/src/departed.ts
 +++ b/apps/api/src/departed.ts
-@@ -156,7 +156,6 @@
-         [departedExportHeaders.total_doc_count]: String(info.total_doc_count),
+@@ -168,7 +168,6 @@
+         [departedExportHeaders.plan]: info.plan,
        });
      } catch (error) {
 -      release();

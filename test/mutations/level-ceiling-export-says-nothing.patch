@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: a document above their level is left out of the export, which says how many and nothing else about them
 diff --git a/apps/api/src/departed-parts.ts b/apps/api/src/departed-parts.ts
-index dc8bb77..209e6ad 100644
+index cc8f8ed..c4c2a76 100644
 --- a/apps/api/src/departed-parts.ts
 +++ b/apps/api/src/departed-parts.ts
-@@ -118,7 +118,6 @@
+@@ -125,7 +125,6 @@
    const zip = zipWriter();
    const about = exportInfoFile(info);
    zip.add({ name: about.name, data: Buffer.from(about.text, 'utf8'), modified: now });

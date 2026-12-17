@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { DepartedExportInfo } from '@brain-ripple/contracts/kb';
 import { zipWriter } from './zip.ts';
 
@@ -26,15 +27,22 @@ export function planExportParts(sizes: readonly number[], limits: ExportLimits):
 }
 
 /** One document of the whole export: its path and the UTF-8 size of its body, never the body. */
-export interface ExportIndexRow { path: string; bytes: number }
-export interface ExportPlan { parts: ExportPart[]; doc_count: number }
+export interface ExportIndexRow { id: string; path: string; bytes: number }
+/** The documents just listed, the name of each in the zip, the parts they are cut into, and the code of this outcome. */
+export interface ExportPlan { index: readonly ExportIndexRow[]; names: string[]; parts: ExportPart[]; code: string }
 
 /**
- * What one request works out from the documents it just listed (path, then id), before it reads any text. The list of
- * workspaces and every part start here.
+ * What one request works out from the documents it just listed, before it reads any text. The list of workspaces and
+ * every part start here. `code` stands for the part, the id and the name of every document, in order: parts with the
+ * same code together hold every document once, under one name. Sizes are not in it, so an edit that moves no document
+ * to another part keeps the code.
  */
 export function exportPlan(index: readonly ExportIndexRow[], limits: ExportLimits): ExportPlan {
-  return { parts: planExportParts(index.map((row) => row.bytes), limits), doc_count: index.length };
+  const parts = planExportParts(index.map((row) => row.bytes), limits);
+  const names = exportNames(index.map((row) => row.path));
+  const cut = parts.flatMap((part, at) => index.slice(part.from, part.from + part.doc_count)
+    .map((row, offset) => [at + 1, row.id, names[part.from + offset]]));
+  return { index, names, parts, code: createHash('sha256').update(JSON.stringify(cut)).digest('hex').slice(0, 16) };
 }
 
 /** A zip entry name from a stored document path: no leading slash, no empty, '.' or '..' parts, ending in .md. */
@@ -65,11 +73,12 @@ export function exportNames(paths: readonly string[]): string[] {
 
 /** The info file in each part. Not .md, so it never meets a document's name, and named by part for the same reason. */
 export function exportInfoFile(info: DepartedExportInfo): { name: string; text: string } {
-  const { part, part_count: parts, doc_count: docs, total_doc_count: total } = info;
+  const { part, part_count: parts, doc_count: docs, total_doc_count: total, plan } = info;
   return {
     name: `export-info-${String(part)}-of-${String(parts)}.txt`,
     text: `這是第 ${String(part)} 份，共 ${String(parts)} 份。\n這一份有 ${String(docs)} 篇文件，全部共 ${String(total)} 篇。\n`
-      + (parts > 1 ? '請把每一份都下載，才是完整的個人文件。\n' : ''),
+      + `這次匯出的代碼：${plan}\n`
+      + (parts > 1 ? '請把每一份都下載，而且每一份的代碼都一樣，才是完整的個人文件。\n' : ''),
   };
 }
 
@@ -97,24 +106,22 @@ export function exportMarkdown(doc: ExportDoc): Buffer {
 
 /**
  * Part `number` as a zip, or null when there is no such part. `read(from, count)` returns the documents from..from +
- * count - 1 of the same order as `index`; it is asked for a little at a time, so only the packed part stays in memory.
- * Documents that do not match the index stop the export: a part that misses one must never look complete.
+ * count - 1 of `plan.index`; it is asked for a little at a time, so only the packed part stays in memory.
+ * Documents that do not match the plan stop the export: a part that misses one must never look complete.
  * `held` is how many documents of the whole export are above the caller's level: every part says so, and nothing else
  * about them.
  */
-export async function buildExportPart({ index, held, number, limits, read, now }: {
-  index: readonly ExportIndexRow[];
+export async function buildExportPart({ plan, held, number, read, now }: {
+  plan: ExportPlan;
   held: number;
   number: number;
-  limits: ExportLimits;
   read: (from: number, count: number) => Promise<readonly ExportDoc[]>;
   now: Date;
 }): Promise<{ archive: Buffer; info: DepartedExportInfo } | null> {
-  const { parts, doc_count: total } = exportPlan(index, limits);
+  const { index, names, parts } = plan;
   const part = parts.at(number - 1);
   if (!part) return null;
-  const names = exportNames(index.map((row) => row.path));
-  const info = { part: number, part_count: parts.length, doc_count: part.doc_count, total_doc_count: total };
+  const info = { part: number, part_count: parts.length, doc_count: part.doc_count, total_doc_count: index.length, plan: plan.code };
   const zip = zipWriter();
   const about = exportInfoFile(info);
   zip.add({ name: about.name, data: Buffer.from(about.text, 'utf8'), modified: now });

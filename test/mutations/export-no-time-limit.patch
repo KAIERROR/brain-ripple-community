@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: the part is sent whole, and breaks off when it takes too long
 diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
-index 32d1641..ff83705 100644
+index 2c18e12..bc80918 100644
 --- a/apps/api/src/departed.ts
 +++ b/apps/api/src/departed.ts
-@@ -64,7 +64,7 @@
+@@ -66,7 +66,7 @@
    const end = () => { clearTimeout(timer); done(); };
    return new ReadableStream({
      start(controller) {

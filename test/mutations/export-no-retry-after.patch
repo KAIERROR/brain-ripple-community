@@ -1,14 +1,15 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: at most 60 parts an hour per person and workspace
 diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
-index 32d1641..afef59a 100644
+index 2c18e12..c6db5f1 100644
 --- a/apps/api/src/departed.ts
 +++ b/apps/api/src/departed.ts
-@@ -120,7 +120,6 @@
-     }
-     try {
-       if (!limiter.take(userId + ':' + tenantId)) {
--        c.header('Retry-After', String(hourSeconds));
-         throw new ApiError('RATE_LIMITED', '匯出太頻繁，請一小時後再試。');
-       }
-       const { archive, info } = await asUser(db, userId, async (tx) => {
+@@ -135,7 +135,7 @@
+         const slot = slots.enter(userId);
+         if (!slot) throw tooMany(c, busySeconds, '有另一份正在準備，請幾秒後再試。');
+         release = slot;
+-        if (!limiter.take(userId + ':' + tenantId)) throw tooMany(c, hourSeconds, '匯出太頻繁，請一小時後再試。');
++        if (!limiter.take(userId + ':' + tenantId)) throw new ApiError('RATE_LIMITED', '匯出太頻繁，請一小時後再試。');
+         // Before any text is read: a document held from here on is missing from the texts, and that stops the part.
+         const held = await exportHeld(tx, tenantId);
+         const part = await buildExportPart({

@@ -5,7 +5,7 @@ import { inflateRawSync } from 'node:zlib';
 import { departedApiPaths, departedExportInfo, departedExportPartBytes, departedExportPartDocs, departedExportPartsPerHour,
   personalSpaceExportGraceDays } from '@brain-ripple/contracts/kb';
 import type { ExportDoc, ExportPart } from '../src/departed-parts.ts';
-import { buildExportPart, exportInfoFile, exportNames, exportPartNumber, exportReadLimits, planExportParts } from '../src/departed-parts.ts';
+import { buildExportPart, exportInfoFile, exportNames, exportPartNumber, exportPlan, exportReadLimits, planExportParts } from '../src/departed-parts.ts';
 import { slotLimiter } from '../src/rate-limit.ts';
 import { zipWriter } from '../src/zip.ts';
 
@@ -71,14 +71,35 @@ void test('names stay apart over all parts, also when only the case differs', ()
 });
 
 void test('the info file says part n of N and the total, under a name of its own', () => {
-  const info = departedExportInfo.parse({ part: 2, part_count: 3, doc_count: 40, total_doc_count: 10_040 });
+  const info = departedExportInfo.parse({ part: 2, part_count: 3, doc_count: 40, total_doc_count: 10_040, plan: '0123456789abcdef' });
   const file = exportInfoFile(info);
   assert.equal(file.name, 'export-info-2-of-3.txt');
-  for (const words of ['第 2 份，共 3 份', '40 篇', '共 10040 篇', '每一份都下載']) assert.ok(file.text.includes(words), words);
+  for (const words of ['第 2 份，共 3 份', '40 篇', '共 10040 篇', '代碼：0123456789abcdef', '每一份都下載']) assert.ok(file.text.includes(words), words);
   assert.ok(!exportNames([file.name]).includes(file.name), 'a document never gets the info file\'s name');
   assert.equal(departedExportInfo.safeParse({ ...info, part: 4 }).success, false);
   assert.equal(departedApiPaths.export('acme'), '/api/departed/acme/export');
-  assert.equal(departedApiPaths.export('acme', 2), '/api/departed/acme/export?part=2');
+  assert.equal(departedExportInfo.safeParse({ ...info, plan: 'x' }).success, false);
+  assert.equal(departedApiPaths.export('acme', 1, info.plan), '/api/departed/acme/export?plan=0123456789abcdef');
+  assert.equal(departedApiPaths.export('acme', 2, info.plan), '/api/departed/acme/export?part=2&plan=0123456789abcdef');
+});
+
+void test('the code of a plan changes with the part, the id, the name or the order of a document, not with its size', () => {
+  const twoEach = { docs: 2, bytes: 100 };
+  const rows = ['a', 'b', 'c'].map((id) => ({ id, path: id + '.md', bytes: 10 }));
+  const code = (changed: typeof rows) => exportPlan(changed, twoEach).code;
+  const first = code(rows);
+  assert.match(first, /^[0-9a-f]{16}$/);
+  assert.equal(code(rows.map((row) => ({ ...row, bytes: row.bytes + 1 }))), first, 'an edit that moves no document');
+  assert.equal(code(rows.map((row) => ({ ...row, path: '/' + row.path }))), first, 'the same name in the zip');
+  const others = {
+    cut: rows.map((row) => (row.id === 'a' ? { ...row, bytes: 95 } : row)),
+    id: rows.map((row) => (row.id === 'c' ? { ...row, id: 'd' } : row)),
+    name: rows.map((row) => (row.id === 'c' ? { ...row, path: 'c2.md' } : row)),
+    order: rows.toReversed(),
+    fewer: rows.slice(0, 2),
+    none: [],
+  };
+  for (const [what, changed] of Object.entries(others)) assert.notEqual(code(changed), first, what);
 });
 
 void test('the hourly limit leaves room for a very large space, and one person builds one part at a time', () => {
@@ -125,13 +146,13 @@ const when = new Date('2026-12-13T00:00:00Z');
 /** A space held in memory; `asked` records what was read at once. */
 function space(docs: readonly { path: string; body: string }[]) {
   const asked: { count: number; bytes: number }[] = [];
-  const index = docs.map((doc) => ({ path: doc.path, bytes: Buffer.byteLength(doc.body) }));
+  const index = docs.map((doc, at) => ({ id: String(at), path: doc.path, bytes: Buffer.byteLength(doc.body) }));
   const read = (from: number, count: number): Promise<ExportDoc[]> => {
     const held = docs.slice(from, from + count);
     asked.push({ count, bytes: held.reduce((sum, doc) => sum + Buffer.byteLength(doc.body), 0) });
     return Promise.resolve(held.map((doc) => ({ ...doc, frontmatter: { title: 'FAKE' }, updated_at: when })));
   };
-  return { index, read, asked, now: when };
+  return { index, plan: exportPlan(index, limits), read, asked, now: when };
 }
 
 void test('all parts of 5001 documents hold every document once, each with its own text', async () => {
@@ -142,12 +163,12 @@ void test('all parts of 5001 documents hold every document once, each with its o
   const names = new Set<string>();
   const bodies: string[] = [];
   for (const number of [1, 2]) {
-    const part = await buildExportPart({ ...source, held: 0, number, limits });
+    const part = await buildExportPart({ ...source, held: 0, number });
     assert.ok(part);
-    assert.deepEqual(part.info, { part: number, part_count: 2, doc_count: number === 1 ? 5000 : 1, total_doc_count: 5001 });
+    assert.deepEqual(part.info, { part: number, part_count: 2, doc_count: number === 1 ? 5000 : 1, total_doc_count: 5001, plan: source.plan.code });
     const [about, ...files] = unzip(part.archive);
     assert.equal(about[0], `export-info-${String(number)}-of-2.txt`);
-    assert.ok(about[1].includes('共 5001 篇'));
+    assert.ok(about[1].includes('共 5001 篇') && about[1].includes('代碼：' + source.plan.code));
     for (const [name, text] of files) {
       assert.ok(!names.has(name), name);
       names.add(name);
@@ -156,7 +177,7 @@ void test('all parts of 5001 documents hold every document once, each with its o
   }
   assert.deepEqual(bodies, docs.map((doc) => doc.body));
   assert.ok(asked.every((each) => each.count <= exportReadLimits.docs), 'read a little at a time');
-  assert.equal(await buildExportPart({ ...source, held: 0, number: 3, limits }), null, 'no third part');
+  assert.equal(await buildExportPart({ ...source, held: 0, number: 3 }), null, 'no third part');
 });
 
 void test('the text is read at most 1 MB at once; a larger document is read on its own', async () => {
@@ -164,15 +185,15 @@ void test('the text is read at most 1 MB at once; a larger document is read on i
   const docs = [body, body, body, body, 'b'.repeat(exportReadLimits.bytes + 1), body].map((text, index) =>
     ({ path: String(index) + '.md', body: text }));
   const { asked, ...source } = space(docs);
-  const part = await buildExportPart({ ...source, held: 0, number: 1, limits });
+  const part = await buildExportPart({ ...source, held: 0, number: 1 });
   assert.equal(part?.info.doc_count, docs.length);
   assert.deepEqual(asked.map((each) => each.count), [3, 1, 1, 1]);
   assert.ok(asked.every((each) => each.bytes <= exportReadLimits.bytes || each.count === 1));
 });
 
 void test('an export that misses a document fails instead of looking complete', async () => {
-  const { index, read, now } = space([{ path: 'a.md', body: 'FAKE a' }, { path: 'b.md', body: 'FAKE b' }]);
-  const build = (changed: (docs: ExportDoc[]) => ExportDoc[]) => buildExportPart({ index, held: 0, number: 1, limits, now,
+  const { plan, read, now } = space([{ path: 'a.md', body: 'FAKE a' }, { path: 'b.md', body: 'FAKE b' }]);
+  const build = (changed: (docs: ExportDoc[]) => ExportDoc[]) => buildExportPart({ plan, held: 0, number: 1, now,
     read: async (from, count) => changed(await read(from, count)) });
   assert.equal((await build((docs) => docs))?.info.doc_count, 2);
   await assert.rejects(build((docs) => docs.slice(1)), /changed while reading/);
@@ -182,7 +203,7 @@ void test('an export that misses a document fails instead of looking complete', 
 
 void test('no documents: one part with the info file only; a part number is a plain positive whole number', async () => {
   const { asked, ...source } = space([]);
-  const part = await buildExportPart({ ...source, held: 0, number: 1, limits });
+  const part = await buildExportPart({ ...source, held: 0, number: 1 });
   assert.ok(part);
   assert.deepEqual(unzip(part.archive).map(([name]) => name), ['export-info-1-of-1.txt']);
   assert.equal(asked.length, 0);
@@ -196,7 +217,7 @@ void test('every part says how many documents are left out', async () => {
   const names = async (held: number) => {
     const all: string[][] = [];
     for (const number of [1, 2, 3]) {
-      const part = await buildExportPart({ ...source, held, number, limits: oneEach });
+      const part = await buildExportPart({ ...source, held, number, plan: exportPlan(source.index, oneEach) });
       assert.ok(part);
       assert.equal(part.info.total_doc_count, 3, 'a document left out is not counted');
       const files = unzip(part.archive);

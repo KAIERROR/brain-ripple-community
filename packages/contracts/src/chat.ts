@@ -393,6 +393,7 @@ export const chatApiError = z.strictObject({
       'RETURNED_BY_TARGET', 'NOT_ALLOWED_NOW',
       'NOT_SUBMITTED',
       'TAKEOVER_NOT_ALLOWED',
+      'EXPORT_CHANGED',
     ]),
     message: z.string(),
     retryable: z.boolean(),

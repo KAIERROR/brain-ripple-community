@@ -1,8 +1,9 @@
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import { sql } from 'kysely';
 import { TenantId } from '@brain-ripple/contracts';
-import { departedExportHeaders, departedExportPartBytes, departedExportPartDocs, departedExportPartsPerHour, departedExportsAtOnce,
-  departedTenants } from '@brain-ripple/contracts/kb';
+import { departedExportHeaders, departedExportLists, departedExportPartBytes, departedExportPartDocs, departedExportPartsPerHour,
+  departedExportsAtOnce, departedTenants } from '@brain-ripple/contracts/kb';
 import type { Audit } from './audit-port.ts';
 import type { DbTransaction, openDb } from './db.ts';
 import type { ExportDoc, ExportIndexRow } from './departed-parts.ts';
@@ -17,6 +18,9 @@ export type ResolveUser = (request: Request) => Promise<string | null>;
 
 const hourSeconds = 60 * 60;
 export const departedExportLimiter = (): RateLimiter => slidingWindowLimiter(departedExportPartsPerHour, hourSeconds * 1000);
+/** Every request lists all documents of the person before it can be refused or counted as a part: a limit of its own. */
+const listSeconds = departedExportLists.minutes * 60;
+const departedListLimiter = (): RateLimiter => slidingWindowLimiter(departedExportLists.requests, listSeconds * 1000);
 /** Retry-After when a part is being made already: soon, unlike the hourly limit. */
 const busySeconds = 5;
 /** How much of a part is handed to the connection at a time. */
@@ -33,8 +37,6 @@ function asUser<T>(db: Db, userId: string, run: (tx: DbTransaction) => Promise<T
   });
 }
 
-interface IndexRow extends ExportIndexRow { id: string }
-
 /** Any refusal of the database (42501) is the same 404. */
 async function orNotFound<T>(run: () => Promise<T>): Promise<T> {
   try {
@@ -47,7 +49,7 @@ async function orNotFound<T>(run: () => Promise<T>): Promise<T> {
 
 /** The caller's own documents in the order the parts are cut in, without their texts. */
 const exportIndex = (tx: DbTransaction, tenantId: string) => orNotFound(async () =>
-  (await sql<IndexRow>`select id, path, bytes from br_departed_export_index(${tenantId})`.execute(tx)).rows);
+  (await sql<ExportIndexRow>`select id, path, bytes from br_departed_export_index(${tenantId})`.execute(tx)).rows);
 
 /** How many documents of theirs are above their level: they are in no part, and only this number is told. */
 const exportHeld = (tx: DbTransaction, tenantId: string) => orNotFound(async () =>
@@ -79,9 +81,15 @@ export function sentBody(archive: Buffer, done: () => void, ms = sendMs): Readab
   }, { highWaterMark: 0 });
 }
 
+function tooMany(c: Context, seconds: number, message: string): ApiError {
+  c.header('Retry-After', String(seconds));
+  return new ApiError('RATE_LIMITED', message);
+}
+const tooManyLists = (c: Context) => tooMany(c, listSeconds, `查詢太頻繁，請 ${String(departedExportLists.minutes)} 分鐘後再試。`);
+
 export function departedRoutes({ db, audit, resolveUser, limiter = departedExportLimiter(),
-  slots = slotLimiter(departedExportsAtOnce) }: {
-  db: Db; audit: Audit; resolveUser: ResolveUser; limiter?: RateLimiter; slots?: SlotLimiter;
+  listLimiter = departedListLimiter(), slots = slotLimiter(departedExportsAtOnce) }: {
+  db: Db; audit: Audit; resolveUser: ResolveUser; limiter?: RateLimiter; listLimiter?: RateLimiter; slots?: SlotLimiter;
 }) {
   const routes = new Hono();
   const signedIn = async (request: Request) => {
@@ -92,6 +100,7 @@ export function departedRoutes({ db, audit, resolveUser, limiter = departedExpor
 
   routes.get('/', async (c) => {
     const userId = await signedIn(c.req.raw);
+    if (!listLimiter.take('list:' + userId)) throw tooManyLists(c);
     const items = await asUser(db, userId, async (tx) => {
       const left = (await sql<{ tenant_id: string; name: string; export_until: Date }>`
         select tenant_id, name, export_until from br_departed_tenants() limit 100`.execute(tx)).rows;
@@ -99,7 +108,7 @@ export function departedRoutes({ db, audit, resolveUser, limiter = departedExpor
       for (const { tenant_id, name, export_until } of left) {
         const plan = exportPlan(await exportIndex(tx, tenant_id), limits);
         listed.push({ tenant_id, name, export_until: export_until.toISOString(),
-          part_count: plan.parts.length, doc_count: plan.doc_count });
+          part_count: plan.parts.length, doc_count: plan.index.length, plan: plan.code });
       }
       return listed;
     });
@@ -113,22 +122,24 @@ export function departedRoutes({ db, audit, resolveUser, limiter = departedExpor
     if (c.req.raw.method !== 'GET') throw new ApiError('NOT_FOUND');
     const number = exportPartNumber(c.req.query('part'));
     if (!TenantId.safeParse(tenantId).success || number === null) throw new ApiError('NOT_FOUND');
-    const release = slots.enter(userId);
-    if (!release) {
-      c.header('Retry-After', String(busySeconds));
-      throw new ApiError('RATE_LIMITED', '有另一份正在準備，請幾秒後再試。');
-    }
+    if (!listLimiter.take('part:' + userId)) throw tooManyLists(c);
+    const asked = c.req.query('plan');
+    let release: () => void = () => undefined;
     try {
-      if (!limiter.take(userId + ':' + tenantId)) {
-        c.header('Retry-After', String(hourSeconds));
-        throw new ApiError('RATE_LIMITED', '匯出太頻繁，請一小時後再試。');
-      }
       const { archive, info } = await asUser(db, userId, async (tx) => {
+        // The order matters: who may export (404), the plan (409), the part (404), and only then what counts as a part.
         const index = await exportIndex(tx, tenantId);
+        const plan = exportPlan(index, limits);
+        if (asked === undefined ? number > 1 : asked !== plan.code) throw new ApiError('EXPORT_CHANGED');
+        if (number > plan.parts.length) throw new ApiError('NOT_FOUND');
+        const slot = slots.enter(userId);
+        if (!slot) throw tooMany(c, busySeconds, '有另一份正在準備，請幾秒後再試。');
+        release = slot;
+        if (!limiter.take(userId + ':' + tenantId)) throw tooMany(c, hourSeconds, '匯出太頻繁，請一小時後再試。');
         // Before any text is read: a document held from here on is missing from the texts, and that stops the part.
         const held = await exportHeld(tx, tenantId);
         const part = await buildExportPart({
-          index, held, number, limits, now: new Date(),
+          plan, held, number, now: new Date(),
           // br-allow-summary-details: kb_docs bodies of the caller's own personal space, sent back only to that caller
           read: async (from, count) => (await sql<ExportDoc>`select path, body, frontmatter, updated_at
             from br_departed_export(${tenantId}, ${index.slice(from, from + count).map((row) => row.id)}::text[])`.execute(tx)).rows,
@@ -154,6 +165,7 @@ export function departedRoutes({ db, audit, resolveUser, limiter = departedExpor
         [departedExportHeaders.part_count]: String(info.part_count),
         [departedExportHeaders.doc_count]: String(info.doc_count),
         [departedExportHeaders.total_doc_count]: String(info.total_doc_count),
+        [departedExportHeaders.plan]: info.plan,
       });
     } catch (error) {
       release();

@@ -489,6 +489,7 @@ function knowledgePaths() {
   const errors = { ...failure, 403: error('Core tier required'), 503: error('Authorization temporarily unavailable') };
   const ok = (schema: z.ZodType) => ({ description: 'OK', content: json(z.toJSONSchema(schema, { io: 'output' })) });
   const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
+  const chatError = (description: string) => ({ description, content: json({ $ref: '#/components/schemas/ChatError' }) });
   const source = scalarQuery('source_id', string);
   const bridge = { security: [{ bridgeToken: [] }] };
   return {
@@ -548,13 +549,16 @@ function knowledgePaths() {
       responses: { 200: ok(kbUnansweredReport), ...errors } } },
     '/api/kb/frozen-personal-spaces': { get: { summary: 'Departed members\' frozen personal spaces: document counts and purge days only (core only)',
       responses: { 200: ok(kbFrozenPersonalSpaces), ...errors } } },
-    '/api/departed': { get: { summary: 'Workspaces the caller left within the export grace: name, the end of the grace, how many parts the export has (sign-in only)',
-      responses: { 200: ok(departedTenants), ...failure } } },
+    '/api/departed': { get: { summary: 'Workspaces the caller left within the export grace: name, the end of the grace, how many parts the export has and their plan (sign-in only)',
+      responses: { 200: ok(departedTenants), ...failure, 429: chatError('Asked for too often; retry after the Retry-After seconds') } } },
     '/api/departed/{tenantId}/export': { get: { summary: 'The caller\'s own personal documents as a zip, in parts, within the export grace; anything else 404; 60 parts per hour',
       parameters: [{ name: 'tenantId', in: 'path', required: true, schema: string },
-        scalarQuery('part', { type: 'integer', minimum: 1, default: 1 })],
+        scalarQuery('part', { type: 'integer', minimum: 1, default: 1 }),
+        { ...scalarQuery('plan', { type: 'string', pattern: '^[0-9a-f]{16}$' }),
+          description: 'The plan of the list, of the x-export-plan header or of the info file. Only part 1 may be asked for without it' }],
       responses: { 200: { description: 'One .md per document, folders kept, and an info file that says which part this is', content: { 'application/zip': { schema: { type: 'string', format: 'binary' } } } },
-        ...failure, 429: error('More than 60 parts in an hour, or another part is being made; retry after the Retry-After seconds') } } },
+        ...failure, 409: chatError('EXPORT_CHANGED: the documents changed, or plan is missing for a part after the first; start again from part 1'),
+        429: chatError('Too many parts or requests in an hour, or another part is being made; retry after the Retry-After seconds') } } },
     '/api/kb/exclude': {
       get: { summary: 'Files the AI never reads: defaults and admin additions (core only)', responses: { 200: ok(aiExcludeSettings), ...errors } },
       put: { summary: 'Replace the admin additions (core only, audited)', requestBody: body(aiExcludeUpdate),

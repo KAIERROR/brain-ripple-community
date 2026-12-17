@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export-parts.integration.ts
 # expect-red: every part says how many documents are left out
 diff --git a/apps/api/src/departed-parts.ts b/apps/api/src/departed-parts.ts
-index dc8bb77..3b38ffe 100644
+index cc8f8ed..8643050 100644
 --- a/apps/api/src/departed-parts.ts
 +++ b/apps/api/src/departed-parts.ts
-@@ -118,7 +118,7 @@
+@@ -125,7 +125,7 @@
    const zip = zipWriter();
    const about = exportInfoFile(info);
    zip.add({ name: about.name, data: Buffer.from(about.text, 'utf8'), modified: now });

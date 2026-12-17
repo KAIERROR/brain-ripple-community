@@ -6,7 +6,7 @@ import { inflateRawSync } from 'node:zlib';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { chatApiError } from '@brain-ripple/contracts/chat';
-import { departedApiPaths, departedExportHeaders, departedExportPartBytes, departedExportPartDocs, departedExportPartsPerHour,
+import { departedApiPaths, departedExportHeaders, departedExportLists, departedExportPartBytes, departedExportPartDocs, departedExportPartsPerHour,
   departedTenants, personalSpaceExportGraceDays } from '@brain-ripple/contracts/kb';
 import { createApp } from '../src/app.ts';
 import type { AuditInput } from '../src/audit-port.ts';
@@ -18,7 +18,7 @@ import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
 import { sentBody } from '../src/departed.ts';
 import type { ExportDoc } from '../src/departed-parts.ts';
-import { buildExportPart } from '../src/departed-parts.ts';
+import { buildExportPart, exportPlan } from '../src/departed-parts.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { joinAsFixture } from './fixture-member.ts';
 
@@ -51,6 +51,11 @@ const people = {
   olga: { id: 'usr_kbdep_olga_' + run, tier: 'inner' },
   pete: { id: 'usr_kbdep_pete_' + run, tier: 'inner' },
   quin: { id: 'usr_kbdep_quin_' + run, tier: 'inner' },
+  rosa: { id: 'usr_kbdep_rosa_' + run, tier: 'inner' },
+  sara: { id: 'usr_kbdep_sara_' + run, tier: 'inner' },
+  tina: { id: 'usr_kbdep_tina_' + run, tier: 'inner' },
+  uma: { id: 'usr_kbdep_uma_' + run, tier: 'inner' },
+  vera: { id: 'usr_kbdep_vera_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -157,6 +162,21 @@ const list = async (who: Who) => {
   const response = await call(who, departedApiPaths.list);
   assert.equal(response.status, 200, response.bytes.toString());
   return departedTenants.parse(JSON.parse(response.bytes.toString())).items;
+};
+
+const numbered = (who: Who, n: number | '') => `kbd_kbdep_${who}_${run}_${String(n)}`;
+/** `count` small documents in the space of `who`, named by number: 1.md, 2.md, ... */
+const fill = (who: Who, count: number) => sql`insert into kb_docs
+    (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
+  select ${numbered(who, '')}::text || n, ${tenantId}, ${sourceId}, ${spaces[who]}, ${`personal-${who}-${run}/`}::text || n || '.md',
+      'FAKE ' || n, 'FAKE 內容 ' || n, 'internal', 'internal', ${commit}
+    from generate_series(1, ${count}::int) n`.execute(admin);
+/** One part, with the plan the caller has. */
+const getPart = (who: Who, part: number, plan?: string) => call(who, departedApiPaths.export(tenantId, part, plan));
+const codeOf = (response: { bytes: Buffer }) => chatApiError.parse(JSON.parse(response.bytes.toString())).error.code;
+const planOf = async (who: Who) => {
+  const [item] = await list(who);
+  return item.plan;
 };
 
 /** The info file of an export in one part. */
@@ -345,20 +365,19 @@ void test('at most 60 parts an hour per person and workspace', async () => {
 
 void test('5001 documents export in two parts, none missing or twice, and each part checks the grace again', async () => {
   const folder = 'personal-ivan-' + run;
-  await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
-    select 'kbd_kbdep_ivan_' || ${run} || '_' || n, ${tenantId}, ${sourceId}, ${spaces.ivan}, ${folder} || '/' || n || '.md',
-        'FAKE ' || n, 'FAKE 內容 ' || n, 'internal', 'internal', ${commit}
-      from generate_series(1, ${departedExportPartDocs + 1}::int) n`.execute(admin);
+  await fill('ivan', departedExportPartDocs + 1);
   await remove('ivan');
   const [item] = await list('ivan');
   assert.deepEqual([item.part_count, item.doc_count], [2, departedExportPartDocs + 1]);
 
   const path = departedApiPaths.export(tenantId);
+  // The first part may be asked for without the plan; its header gives it for the others.
   const first = await call('ivan', path + '?part=1');
-  const second = await call('ivan', path + '?part=2');
+  assert.equal(first.headers.get(departedExportHeaders.plan), item.plan);
+  const second = await getPart('ivan', 2, item.plan);
   assert.deepEqual([first.status, second.status], [200, 200]);
   const header = (response: typeof first) => Object.values(departedExportHeaders).map((name) => response.headers.get(name));
-  assert.deepEqual([header(first), header(second)], [['1', '2', '5000', '5001'], ['2', '2', '1', '5001']]);
+  assert.deepEqual([header(first), header(second)], [['1', '2', '5000', '5001', item.plan], ['2', '2', '1', '5001', item.plan]]);
   assert.match(second.headers.get('content-disposition') ?? '', /personal-documents-2-of-2\.zip/);
   assert.equal(second.headers.get('content-length'), String(second.bytes.length));
   const names = [first, second].flatMap((response) => [...unzip(response.bytes).keys()]).filter((name) => name.endsWith('.md'));
@@ -370,10 +389,103 @@ void test('5001 documents export in two parts, none missing or twice, and each p
     { doc_count: 5000, bytes: first.bytes.length, part: 1, part_count: 2 }, { doc_count: 1, bytes: second.bytes.length, part: 2, part_count: 2 }]);
 
   for (const part of ['0', '3', '-1', '1.5', 'x', '']) {
-    assert.equal((await call('ivan', path + '?part=' + part)).status, 404, 'no part ' + part);
+    assert.equal((await call('ivan', path + '?part=' + part + '&plan=' + item.plan)).status, 404, 'no part ' + part);
   }
   await leftAgo('ivan', String(personalSpaceExportGraceDays) + ' days 1 minute');
   assert.equal((await call('ivan', path + '?part=2')).status, 404, 'the grace ran out between two parts');
+});
+
+void test('a document held between two parts: the next part is refused with 409, and a new start has every document left', async () => {
+  const count = 2 * departedExportPartDocs + 1;
+  await fill('rosa', count);
+  await remove('rosa');
+  const plan = await planOf('rosa');
+  const first = await getPart('rosa', 1);
+  assert.deepEqual([first.status, first.headers.get(departedExportHeaders.plan)], [200, plan]);
+
+  const middle = departedExportPartDocs;
+  await raise(numbered('rosa', middle));
+  for (const [part, asked] of [[2, plan], [3, plan], [1, plan], [2, undefined]] as const) {
+    const refused = await getPart('rosa', part, asked);
+    assert.deepEqual([refused.status, refused.type?.split(';')[0]], [409, 'application/json'], `part ${String(part)}`);
+    assert.deepEqual(JSON.parse(refused.bytes.toString()),
+      { error: { code: 'EXPORT_CHANGED', message: '文件有變動，請從第 1 份重新下載', retryable: false } });
+  }
+  assert.equal((await exportAudits('rosa')).length, 1, 'a refused part is no export');
+
+  const again = await planOf('rosa');
+  assert.notEqual(again, plan);
+  const parts = [await getPart('rosa', 1, again), await getPart('rosa', 2, again)];
+  assert.deepEqual(parts.map((part) => part.status), [200, 200]);
+  const names = parts.flatMap((part) => [...unzip(part.bytes).keys()]).filter((name) => name.endsWith('.md'));
+  assert.deepEqual(names.sort(), Array.from({ length: count }, (_, index) => index + 1).filter((n) => n !== middle)
+    .map((n) => `personal-rosa-${run}/${String(n)}.md`).sort());
+});
+
+void test('5001 documents become 5000: the second part is 409, not 404, until the new plan is used', async () => {
+  await fill('sara', departedExportPartDocs + 1);
+  await remove('sara');
+  const plan = await planOf('sara');
+  assert.equal((await getPart('sara', 1, plan)).status, 200);
+  await raise(numbered('sara', 1));
+  const gone = await getPart('sara', 2, plan);
+  assert.deepEqual([gone.status, codeOf(gone)], [409, 'EXPORT_CHANGED']);
+  assert.equal((await getPart('sara', 2, await planOf('sara'))).status, 404, 'with the new plan there is no second part');
+});
+
+void test('an edit that moves no document to another part keeps the plan, and the second part is given', async () => {
+  await fill('tina', departedExportPartDocs + 1);
+  await remove('tina');
+  const plan = await planOf('tina');
+  assert.equal((await getPart('tina', 1, plan)).status, 200);
+  await sql`update kb_docs set body = body || ' 加幾個字' where tenant_id = ${tenantId} and id = ${numbered('tina', 1)}`.execute(admin);
+  assert.equal(await planOf('tina'), plan);
+  const second = await getPart('tina', 2, plan);
+  assert.deepEqual([second.status, second.headers.get(departedExportHeaders.plan)], [200, plan]);
+});
+
+void test('a renamed document changes the plan: 409 for every part, and refused parts are not counted', async () => {
+  await fill('uma', 2);
+  await remove('uma');
+  const plan = await planOf('uma');
+  await sql`update kb_docs set path = ${`personal-uma-${run}/renamed.md`} where tenant_id = ${tenantId} and id = ${numbered('uma', 2)}`
+    .execute(admin);
+  for (let index = 0; index <= departedExportPartsPerHour; index += 1) {
+    const refused = await getPart('uma', 1 + index % 2, plan);
+    assert.deepEqual([refused.status, codeOf(refused)], [409, 'EXPORT_CHANGED']);
+  }
+  assert.deepEqual(await exportAudits('uma'), []);
+  const response = await getPart('uma', 1, await planOf('uma'));
+  assert.equal(response.status, 200, 'more refusals than parts in an hour, and still a part');
+  assert.ok(unzip(response.bytes).has(`personal-uma-${run}/renamed.md`));
+});
+
+void test('someone who may not export gets the same 404 with a wrong plan or none', async () => {
+  const wrong = '0'.repeat(16);
+  const usual = await call('carol', departedApiPaths.export(tenantId));
+  assert.equal(usual.status, 404);
+  for (const answer of [
+    await getPart('carol', 1, wrong), await getPart('carol', 2, wrong), await getPart('carol', 2),
+    await call('bob', departedApiPaths.export('tnt_kbdep_other_' + run, 2, wrong)),
+  ]) {
+    assert.equal(answer.status, 404);
+    assert.equal(answer.bytes.toString(), usual.bytes.toString());
+  }
+});
+
+void test('at most 150 requests in 10 minutes list the documents of one person, also refused ones; the list has its own', async () => {
+  assert.deepEqual(departedExportLists, { requests: 150, minutes: 10 });
+  await fill('vera', 1);
+  await remove('vera');
+  const answers: number[] = [];
+  for (let index = 0; index < departedExportLists.requests; index += 1) answers.push((await getPart('vera', 2)).status);
+  assert.deepEqual([...new Set(answers)], [409]);
+  const refused = await getPart('vera', 1);
+  assert.deepEqual([refused.status, codeOf(refused), refused.headers.get('retry-after')], [429, 'RATE_LIMITED', '600']);
+  for (let index = 0; index < departedExportLists.requests; index += 1) assert.equal((await list('vera')).length, 1);
+  const listed = await call('vera', departedApiPaths.list);
+  assert.deepEqual([listed.status, listed.headers.get('retry-after')], [429, '600']);
+  assert.deepEqual(await exportAudits('vera'), []);
 });
 
 void test('the database leaves out a document outside the personal space of the caller', async () => {
@@ -401,7 +513,7 @@ void test('one part at a time per person: the next is refused until the first is
   const again = await get();
   assert.equal(again.status, 200, 'dropped: free again');
   await again.arrayBuffer();
-  assert.equal((await call('bob', path + '?part=9')).status, 404);
+  assert.equal((await getPart('bob', 9, await planOf('bob'))).status, 404);
   const head = await app.request(path, { method: 'HEAD', headers: { cookie: 'kbdep_user=' + people.bob.id } });
   assert.equal(head.status, 404, 'HEAD makes no part');
   assert.equal((await call('bob', path)).status, 200, 'sent, refused and HEAD: free again');
@@ -428,7 +540,7 @@ void test('a document held after the list was made stops the part; the next try 
     const index = await exportIndex(tx);
     assert.deepEqual(index.map((row) => row.path), [folder + '/a.md', folder + '/b.md']);
     await raise(last);
-    return buildExportPart({ index, held: 0, number: 1, limits: exportLimits, now: new Date(),
+    return buildExportPart({ plan: exportPlan(index, exportLimits), held: 0, number: 1, now: new Date(),
       read: (from, count) => exportDocs(tx, index.slice(from, from + count).map((row) => row.id)) });
   }), /changed while reading/);
 

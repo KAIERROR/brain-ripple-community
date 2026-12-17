@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: an export whose audit record fails is not given: 500, no zip, nothing recorded; then it works
 diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
-index 32d1641..058ca40 100644
+index 2c18e12..b794e29 100644
 --- a/apps/api/src/departed.ts
 +++ b/apps/api/src/departed.ts
-@@ -137,10 +137,12 @@
+@@ -148,10 +148,12 @@
          // The audit row needs the workspace, and names the session's own person (103), who stays set: from here on the
          // transaction runs nothing but the audit write.
          await sql`select set_config('app.tenant_id', ${tenantId}, true)`.execute(tx);

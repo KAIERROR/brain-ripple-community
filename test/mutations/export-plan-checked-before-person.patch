@@ -1,0 +1,17 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: someone who may not export gets the same 404 with a wrong plan or none
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 2c18e12..6ddee91 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -128,7 +128,9 @@
+     try {
+       const { archive, info } = await asUser(db, userId, async (tx) => {
+         // The order matters: who may export (404), the plan (409), the part (404), and only then what counts as a part.
+-        const index = await exportIndex(tx, tenantId);
++        const index = await exportIndex(tx, tenantId).catch((error: unknown) => {
++          throw asked !== undefined || number > 1 ? new ApiError('EXPORT_CHANGED') : error;
++        });
+         const plan = exportPlan(index, limits);
+         if (asked === undefined ? number > 1 : asked !== plan.code) throw new ApiError('EXPORT_CHANGED');
+         if (number > plan.parts.length) throw new ApiError('NOT_FOUND');

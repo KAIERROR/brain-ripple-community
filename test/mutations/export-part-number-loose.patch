@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export-parts.integration.ts
 # expect-red: no documents: one part with the info file only; a part number is a plain positive whole number
 diff --git a/apps/api/src/departed-parts.ts b/apps/api/src/departed-parts.ts
-index dc8bb77..273ea1b 100644
+index cc8f8ed..d02dde7 100644
 --- a/apps/api/src/departed-parts.ts
 +++ b/apps/api/src/departed-parts.ts
-@@ -85,7 +85,7 @@
+@@ -94,7 +94,7 @@
  /** The part number of ?part=: 1 without it, null for anything but a plain positive whole number (the same 404). */
  export function exportPartNumber(query: string | undefined): number | null {
    if (query === undefined) return 1;

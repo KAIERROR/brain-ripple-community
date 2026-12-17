@@ -307,31 +307,46 @@ export type KbFrozenPersonalSpaces = z.infer<typeof kbFrozenPersonalSpaces>;
 /**
  * The export comes in parts (?part=1 to part_count, 1 without it), cut at departedExportPartDocs documents or
  * departedExportPartBytes of text, whichever comes first; one larger document is a part of its own. Who may export is
- * checked again for every part. A part that does not exist, like everything else that is refused: the same 404. Too
- * many requests: 429 with Retry-After.
+ * checked again for every part; everyone else gets the same 404, whatever else they send.
+ *
+ * `plan` is the code of one way to cut the documents into parts: the list, every part's header and its info file give it.
+ * All parts with one code together hold every document once. Part 1 may be asked for without it, every other part needs
+ * it. When it is missing or is not the code of now: 409 EXPORT_CHANGED, and the download starts again from part 1. A
+ * part that does not exist: 404. Too many requests: 429 with Retry-After.
  */
 export const departedApiPaths = {
   list: '/api/departed', // GET → 200 departedTenants
-  // GET → 200 application/zip: one .md per document and an info file (part n of N, total documents)
-  export: (tenantId: string, part = 1) => `/api/departed/${tenantId}/export` + (part === 1 ? '' : `?part=${String(part)}`),
+  // GET → 200 application/zip: one .md per document and an info file (part n of N, total documents, plan)
+  export: (tenantId: string, part = 1, plan?: string) => {
+    const query = new URLSearchParams({ ...(part === 1 ? {} : { part: String(part) }), ...(plan === undefined ? {} : { plan }) }).toString();
+    return `/api/departed/${tenantId}/export` + (query && '?' + query);
+  },
 } as const;
 export const departedExportPartDocs = 5000;
 /** UTF-8 bytes of the documents' text in one part, before zipping. */
 export const departedExportPartBytes = 50 * 1024 * 1024;
 /** Parts one person may fetch from one workspace in an hour: many times what a large space needs within the grace. */
 export const departedExportPartsPerHour = 60;
+/**
+ * Every request lists the caller's documents first, also one that is refused: so many requests per person in so many
+ * minutes, for parts and for the list of workspaces each. Trying a busy server again every 5 seconds stays within it.
+ */
+export const departedExportLists = { requests: 150, minutes: 10 } as const;
 /** Parts being built at once: one per person, and this many for the whole API process (memory). */
 export const departedExportsAtOnce = 2;
 /** The response headers of one part, and the same numbers in its info file. */
 export const departedExportHeaders = {
   part: 'x-export-part', part_count: 'x-export-part-count', doc_count: 'x-export-doc-count', total_doc_count: 'x-export-total-doc-count',
+  plan: 'x-export-plan',
 } as const;
+const departedExportPlan = z.string().regex(/^[0-9a-f]{16}$/);
 export const departedExportInfo = z.strictObject({
   part: z.int().positive(),
   part_count: z.int().positive(),
   /** Documents in this part, and in all parts together. */
   doc_count: z.int().nonnegative(),
   total_doc_count: z.int().nonnegative(),
+  plan: departedExportPlan,
 }).refine((info) => info.part <= info.part_count && info.doc_count <= info.total_doc_count);
 export type DepartedExportInfo = z.infer<typeof departedExportInfo>;
 export const departedTenants = z.strictObject({
@@ -343,6 +358,8 @@ export const departedTenants = z.strictObject({
     /** How many parts the export has, and documents in all of them, so the page can offer each part. */
     part_count: z.int().positive(),
     doc_count: z.int().nonnegative(),
+    /** The code to ask for the parts with. */
+    plan: departedExportPlan,
   })).max(100),
 });
 export type DepartedTenants = z.infer<typeof departedTenants>;
