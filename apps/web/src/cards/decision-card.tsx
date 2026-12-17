@@ -82,7 +82,7 @@ export function DecisionCardView({ card, agentName, me, onAnswer, onCancelTask, 
       {card.speech_draft && card.origin_user_id === me && (
         <div className="speech-draft">
           <strong>發言草稿</strong>
-          <p className="question">{card.speech_draft}</p>
+          <p>{card.speech_draft}</p>
         </div>
       )}
       <fieldset disabled={!canAnswer || busy}>
