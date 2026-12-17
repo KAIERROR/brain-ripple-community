@@ -87,15 +87,15 @@ export const kbSyncRun = z.object({
 export const kbSyncRunList = z.object({ items: kbSyncRun.array() });
 
 export const kbSpaceKind = z.enum(['tenant', 'channel', 'personal', 'unit']);
-const spaceCeiling = { max_level: dataLevel.nullable().optional() };
+const spaceOptions = { max_level: dataLevel.nullable().optional(), expect_awaiting: z.boolean().optional() };
 export const kbSpaceUpdate = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('tenant'), classification: dataLevel.nullable().default(null), ...spaceCeiling }),
+  z.strictObject({ kind: z.literal('tenant'), classification: dataLevel.nullable().default(null), ...spaceOptions }),
   z.strictObject({ kind: z.literal('channel'), channel_id: ChannelId, classification: dataLevel.nullable().default(null),
-    ...spaceCeiling }),
+    ...spaceOptions }),
   z.strictObject({ kind: z.literal('personal'), owner_id: UserId, classification: dataLevel.nullable().default(null),
-    ...spaceCeiling }),
+    ...spaceOptions }),
   z.strictObject({ kind: z.literal('unit'), unit_id: OrgUnitId, classification: dataLevel.nullable().default(null),
-    ...spaceCeiling }),
+    ...spaceOptions }),
 ]);
 export const kbSpaceRecord = z.object({
   source_id: KbSourceId,
@@ -107,7 +107,11 @@ export const kbSpaceRecord = z.object({
   classification: dataLevel.nullable(),
   max_level: dataLevel.nullable().optional(),
   awaiting_setup: z.boolean().optional(),
+  doc_count: z.int().nonnegative().optional(),
+  looks_personal: z.boolean().optional(),
+  suggested_owner_id: UserId.nullable().optional(),
 });
+export type KbSpace = z.infer<typeof kbSpaceRecord>;
 export const kbSpaceList = z.object({ items: kbSpaceRecord.array() });
 
 // ---- Reading (everyone; only documents the caller may read) ----------------
@@ -123,6 +127,8 @@ export const kbDocSummary = z.object({
   commit: gitCommit,
   updated_at: timestamp,
   awaiting_setup: z.boolean().optional(),
+  /** The AI never reads this document (aiExcludeSettings). Set for people only; nothing about their rights changes. */
+  ai_excluded: z.boolean().optional(),
 });
 export type KbDocSummary = z.infer<typeof kbDocSummary>;
 export const kbOutLink = z.object({
@@ -234,7 +240,6 @@ export type KbShareSpaceList = z.infer<typeof kbShareSpaceList>;
 export const kbTreeQuery = z.strictObject({ source_id: KbSourceId.optional() });
 /** Spaces with no readable document are left out. Archived documents are left out. */
 export const kbTree = z.object({
-  /** awaiting_setup: see kbSpaceRecord (only core members read such a space's documents, so only they see it true). */
   items: z.object({ source_id: KbSourceId, space: kbFolder, awaiting_setup: z.boolean().optional(),
     docs: kbDocSummary.array() }).array(),
 });

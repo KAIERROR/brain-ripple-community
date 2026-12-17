@@ -4,6 +4,7 @@ import {
   messageRecord, topicList, unreadEntry, unreadSummary,
 } from '@brain-ripple/contracts/chat';
 import type { Channel, Dm, DmMessage, Member, Message, UnreadEntry } from '@brain-ripple/contracts/chat';
+import { takeoverPath, takeoverRequest, takeoverResult } from '@brain-ripple/contracts/a2a';
 import type { AttachmentRetention } from '@brain-ripple/contracts/attachments';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
@@ -19,6 +20,7 @@ import type { DmChangesApi } from './dm-changes.ts';
 import { httpPromotions } from './promotions-api.ts';
 import type { PromotionsApi } from './promotions-api.ts';
 import { connectRealtime } from './realtime.ts';
+import type { ChannelAgentSettingsApi } from './channel-agent-settings.tsx';
 
 export type Topic = ReturnType<typeof topicList.parse>['items'][number];
 export interface Page<Item> { items: Item[]; has_more: boolean }
@@ -59,6 +61,10 @@ export interface ChatApi {
   promotions?: PromotionsApi | undefined;
   channelFiles?: ChannelFilesApi | undefined;
   attachmentRetention?: (() => Promise<AttachmentRetention>) | undefined;
+  // 「允許 Agent 自動發言」 and the channel's paused Agents. Only the made-up data has it; without it a channel has no
+  // 「頻道設定」.
+  channelAgentSettings?: ChannelAgentSettingsApi | undefined;
+  takeOver?: ((channelId: string, messageId: string) => Promise<{ id: string }>) | undefined;
 }
 
 // Unreadable conversations answer 404 by design, so say so without revealing that they exist.
@@ -125,6 +131,9 @@ export const httpChatApi: ChatApi = {
   async searchMessages(params) {
     return messageSearchResult.parse(await request('/api/search/messages?' + params.toString(), undefined, undefined,
       { ...chatMessages, 400: '請確認搜尋條件。', 429: '搜尋太頻繁了，請稍等一下。' }));
+  },
+  async takeOver(channelId, messageId) {
+    return takeoverResult.parse(await send(takeoverPath(channelId, messageId), takeoverRequest.parse({}))).task;
   },
   dmChanges: httpDmChanges,
   promotions: httpPromotions,

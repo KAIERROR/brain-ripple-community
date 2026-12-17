@@ -1,0 +1,15 @@
+# test: apps/api/test/approval-card-ends.integration.ts
+# expect-red: the Mac that asked hears no, and asks again, once the approver was removed
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 440e023..85dad20 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -710,7 +710,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
+           action: step.kind === 'computer_use' ? 'computer_use.step_voided' : 'mcp.call_voided',
+           objectId: step.id, metadata: { task_id: step.task_id } });
+       }
+-      for (const step of decided.filter((row) => row.refused && !row.voided)) {
++      for (const step of decided.filter((row) => row.refused && row.voided)) {
+         await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId,
+           action: 'approval.delivery_refused', objectId: step.id, metadata: { task_id: step.task_id } });
+       }

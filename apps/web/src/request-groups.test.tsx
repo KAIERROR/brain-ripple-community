@@ -87,14 +87,14 @@ test('a request card group shows 全部取消 only to the asker and only while s
   const someoneElse = open.map(item => ({ ...item, handoff: { ...item.handoff, chain: [{ kind: 'user' as const, id: 'usr_bob' }] } }));
   const notMine = renderToStaticMarkup(<RequestTasks agents={state(known)} requestId="req_1" tasks={someoneElse} />);
   expect(notMine).not.toContain('全部取消');
-  expect(notMine).not.toContain('取消工作');
+  expect(notMine).not.toContain('>停止</button>');
   const finished = renderToStaticMarkup(<RequestTasks agents={state(known)} requestId="req_1"
     tasks={open.map(item => ({ ...item, status: 'succeeded' as const }))} />);
   expect(finished).toContain('都已結束');
   expect(finished).not.toContain('全部取消');
   const single = renderToStaticMarkup(<RequestTasks agents={state(known)} requestId="req_9" tasks={[task('t9', 'agt_a', { request: 'req_9' })]} />);
   expect(single).not.toContain('全部取消');
-  expect(single).toContain('取消工作');
+  expect(single).toContain('>停止</button>');
 });
 
 test('home 「Agent 工作」 shows one group per request', () => {

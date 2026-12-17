@@ -1,0 +1,18 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: the member list every page reads has no email, departments or channels, for core too
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index a9b663b..f03501b 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -675,9 +675,8 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
+   const routes = new Hono<{ Variables: { session: DbSession } }>();
+   routes.get('/members', async (c) => {
+     const session = c.get('session');
+-    const items = await withSession(db, session, async (tx) =>
+-      readMembers(tx, session, await sync.check(tx, session, 'manage_tiers')));
+-    return c.json(memberTierList.parse({ items }));
++    return c.json(await withSession(db, session, async (tx) => await sync.check(tx, session, 'manage_tiers')
++      ? readMemberDetails(tx, session) : memberTierList.parse({ items: await readMembers(tx, session, false) })));
+   });
+ 
+   routes.get(memberApiPaths.memberDetails.replace(/^\/api/, ''), async (c) => {

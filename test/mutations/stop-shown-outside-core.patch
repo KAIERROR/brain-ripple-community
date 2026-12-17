@@ -1,0 +1,13 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: 「停止」 shows for the core tier in every step, and never for anyone else
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -83,7 +83,6 @@
+ };
+ 
+ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger }: StopWorkViewProps) {
+-  if (!isCore) return null;
+   const busy = state.step === 'stopping';
+   const everyone = state.step === 'confirm' || (state.step === 'stopping' && state.scope === 'tenant');
+   const menu = state.step === 'menu' || (state.step === 'stopping' && state.scope === 'mine');

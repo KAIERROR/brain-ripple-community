@@ -17,11 +17,11 @@ private let home = "https://login.example.test/home"
 private let password = "Fake-pw-\"0001\"&密"
 private let itemID = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
 
+// Made once: the same item is the same bytes each time it is read.
+private let login = try? JSONEncoder().encode(VaultLoginItem(origins: ["https://login.example.test"], username: "someone", password: password,
+                                                             totp: .init(secret: "JBSWY3DPEHPK3PXP")))
 private struct Items: VaultItemSource {
-    func load(_ id: UUID) -> Data? {
-        id == itemID ? try? JSONEncoder().encode(VaultLoginItem(origins: ["https://login.example.test"], username: "someone", password: password,
-                                                                totp: .init(secret: "JBSWY3DPEHPK3PXP"))) : nil
-    }
+    func load(_ id: UUID) -> Data? { id == itemID ? login : nil }
 }
 
 /// A browser of the test's own: answers what a method's entry says, and records everything sent.

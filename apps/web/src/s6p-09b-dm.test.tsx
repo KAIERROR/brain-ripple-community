@@ -111,7 +111,7 @@ test('the DM composer offers files only when the API supports them; the real API
   const { changes, dm } = await setup();
   const props = { kind: 'dm' as const, draftKey: 'dm:test', members: [], defaultTopic: '一般', onSend: vi.fn() };
   expect(renderToStaticMarkup(<Composer {...props} />)).not.toContain('附加檔案');
-  const html = renderToStaticMarkup(<Composer {...props} files={{ upload: file => changes.upload(dm.id, file), discard: fileId => changes.discard(dm.id, fileId) }} />);
+  const html = renderToStaticMarkup(<Composer {...props} files={{ seenBy: 'other', upload: file => changes.upload(dm.id, file), discard: fileId => changes.discard(dm.id, fileId) }} />);
   expect(html).toContain('aria-label="附加檔案"');
   expect(html).toContain('accept=".txt,.md,.markdown,.pdf,.png,.jpg,.jpeg,.gif,.webp"');
   const { httpChatApi } = await import('./chat-api.ts');
@@ -121,7 +121,7 @@ test('the DM composer offers files only when the API supports them; the real API
 test(' a DM never lists a 幕僚 in its @ menu, even my own', () => {
   const time = '2026-12-11T01:00:00.000Z';
   const agent = (id: string, name: string, kind: Agent['kind']): Agent => ({
-    id, tenant_id: 'tnt_x', kind, name, avatar: null, owner_id: me.id, runtime: 'bridge', model: { engine: 'claude', model: '' },
+    id, tenant_id: 'tnt_x', kind, name, avatar: null, title: null, owner_id: me.id, runtime: 'bridge', model: { engine: 'claude', model: '' },
     scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: name, skills: [], examples: [] },
     home_channel_id: null, status: 'idle', template_id: null, created_at: time, updated_at: time, my_use: 'approve',
   });
@@ -151,7 +151,7 @@ async function channelView(closed?: string) {
   const chat: ChatState = {
     me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], unread: new Map(), status: 'open',
     resync: 0, error: '', setError: vi.fn(), fail: vi.fn(), subscribe: () => () => undefined, refresh: vi.fn(),
-    markRead: vi.fn(), addChannel: vi.fn(), addDm: vi.fn(),
+    markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
   const html = renderToStaticMarkup(<Conversation api={api} chat={chat} kind="channel" id={channel.id} title={channel.name}
     onTopic={vi.fn()} closed={closed} headerExtra={<a href="#/org-unit/unit_demo">專案頁</a>} />);
@@ -181,7 +181,7 @@ test('(S5b1-F1) without closed the channel is as before: no 已封存, and the m
 test(' the channel composer passes my own 幕僚 to the notice; the same text in a DM shows none', () => {
   const time = '2026-12-11T01:00:00.000Z';
   const agent = (id: string, name: string, kind: Agent['kind']): Agent => ({
-    id, tenant_id: 'tnt_x', kind, name, avatar: null, owner_id: me.id, runtime: 'bridge', model: { engine: 'claude', model: '' },
+    id, tenant_id: 'tnt_x', kind, name, avatar: null, title: null, owner_id: me.id, runtime: 'bridge', model: { engine: 'claude', model: '' },
     scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: name, skills: [], examples: [] },
     home_channel_id: null, status: 'idle', template_id: null, created_at: time, updated_at: time, my_use: 'approve',
   });
@@ -205,7 +205,7 @@ function dmView(dm: Dm, here: readonly string[]) {
   const chat: ChatState = {
     me: me.id, members, memberMap: new Map(members.map(member => [member.id, member])), channels: [], dms: [dm],
     unread: new Map(), status: 'open', resync: 0, error: '', setError: vi.fn(), fail: vi.fn(),
-    subscribe: () => () => undefined, refresh: vi.fn(), markRead: vi.fn(), addChannel: vi.fn(), addDm: vi.fn(),
+    subscribe: () => () => undefined, refresh: vi.fn(), markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
   return renderToStaticMarkup(<Conversation api={api} chat={chat} kind="dm" id={dm.id} title="私訊" onTopic={vi.fn()} />);
 }

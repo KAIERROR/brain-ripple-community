@@ -100,7 +100,7 @@ const toAttachment = ({ removed_at: removed, ...row }: AttachmentRow): Attachmen
 // ---- History (多輪上下文) ------------------------------------------------------------------------------------
 
 /** `limited`: something in the turn's whole task tree read a document not open to the whole company. */
-interface Turn { level: DataLevel; kbLevel: DataLevel | null; drive: boolean; limited: boolean; user: string; agent: string | null }
+interface Turn { level: DataLevel; kbLevel: DataLevel | null; kbRead: boolean; drive: boolean; limited: boolean; user: string; agent: string | null }
 type TurnRow = TaskRow & { message_seq: string; tree_limited: boolean };
 
 const turnLevel = (task: TaskRow): DataLevel =>
@@ -185,7 +185,8 @@ export class AgentDm {
       const agent = task.status === 'succeeded' ? task.result : null;
       used += user.length + (agent?.length ?? 0);
       if (used > dmHistoryChars) break;
-      kept.unshift({ level, kbLevel: task.kb_level ?? null, drive: task.drive_touched ?? false, limited: task.tree_limited, user, agent });
+      kept.unshift({ level, kbLevel: task.kb_level ?? null, kbRead: task.kb_read ?? false, drive: task.drive_touched ?? false,
+        limited: task.tree_limited, user, agent });
     }
     return kept;
   }
@@ -228,7 +229,8 @@ export class AgentDm {
       context: background.context, parentTaskId: null, runtime: found.row.runtime, requestId,
       entry: { kind: 'agent_dm', agent_id: agentId }, workOrigin: 'agent_dm',
       // What earlier turns read (knowledge, Drive) counts for this task too: a demotion fails it (taskAccess).
-      inherit: { kbLevel, driveTouched: turns.some((turn) => turn.drive), limitedTouched: turns.some((turn) => turn.limited) },
+      inherit: { kbLevel, kbRead: turns.some((turn) => turn.kbRead), driveTouched: turns.some((turn) => turn.drive),
+        limitedTouched: turns.some((turn) => turn.limited) },
     });
     const said = await this.o.staffSay(tx, session, 'user', task.handoff.task.instructions,
       { request_id: requestId, task_id: task.id, agent_id: agentId }, { contextStart: input.conversation === 'new' });
@@ -581,7 +583,7 @@ export class AgentDm {
     }
     const updated = await readTaskRow(tx, session, task.id);
     if (!updated) throw new Error('Instructed task is not readable');
-    const [view] = await maskTasks(tx, session, this.o.access, [toTask(updated)]);
+    const [view] = await maskTasks(tx, session, this.o.access, [toTask(updated, session)]);
     return instructionResult.parse({ id, delivery, task: view });
   }
 
@@ -652,7 +654,7 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, withDenial
     const input = readDmSend(await readBody(c.req.raw));
     const { message, task, view } = await o.run(session, async (tx) => {
       const sent = await dm.send(tx, session, agentId, input);
-      const [masked] = await maskTasks(tx, session, o.access, [toTask(sent.task)]);
+      const [masked] = await maskTasks(tx, session, o.access, [toTask(sent.task, session)]);
       return { ...sent, view: masked };
     });
     if (task.runtime === 'cloud' && task.status === 'queued') o.cloud.start(session, task.id);

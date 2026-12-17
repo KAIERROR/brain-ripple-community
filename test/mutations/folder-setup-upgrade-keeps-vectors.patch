@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: the upgrade removes the stored vectors of folders that wait, and only theirs
+diff --git a/apps/api/migrations/142-kb-awaiting-setup-lock.sql b/apps/api/migrations/142-kb-awaiting-setup-lock.sql
+index cb4a19a..ddf6a92 100644
+--- a/apps/api/migrations/142-kb-awaiting-setup-lock.sql
++++ b/apps/api/migrations/142-kb-awaiting-setup-lock.sql
+@@ -133,9 +133,6 @@ INSERT INTO authz_sync (tenant_id, object_type, object_id)
+ -- ---- The search index --------------------------------------------------------------------------------------------
+ -- The text of a waiting folder is not indexed. What was indexed before this file goes; the API indexes the folder once
+ -- it is set up.
+-DELETE FROM kb_chunks c USING kb_docs d, kb_spaces s
+-  WHERE d.tenant_id = c.tenant_id AND d.id = c.doc_id AND s.tenant_id = d.tenant_id AND s.id = d.space_id
+-    AND s.awaiting_setup;
+ 
+ -- ---- What the core tier sees to set it up --------------------------------------------------------------------------
+ -- The waiting folders of one source with how many documents each holds. Never a title or a path.

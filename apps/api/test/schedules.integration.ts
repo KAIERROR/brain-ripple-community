@@ -433,6 +433,7 @@ void test('event triggers fire once per matching event; a schedule\'s own task n
     { action: 'dm_file.downloaded', metadata: { conversation_id: 'dm_fixture', via: 'web' } },
     { action: 'channel_file.downloaded', metadata: { conversation_id: 'chn_fixture', data_level: 'internal', via: 'web' } },
     { action: 'kb.doc_opened', metadata: { data_level: 'internal', via: 'web' } },
+    { action: 'kb.passages_delivered', metadata: { data_level: 'internal', via: 'claim', task_id: 'tsk_fixture', agent_id: 'agt_fixture' } },
     { action: 'access.denied', metadata: { kind: 'kb_doc', result: 'not_accessible' } },
     { action: 'task.level_raised', metadata: { from: 'internal', to: 'confidential', cause: 'kb' } },
   ];

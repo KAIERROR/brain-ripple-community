@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: tenant pause: core only
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index edfd5c8..ba62c59 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -96,7 +96,6 @@ export function agentLimitRoutes(db: Db, audit: Audit) {
+         if (agent.owner_id !== session.userId) throw new ApiError('FORBIDDEN');
+       }
+       if (input.scope === 'channel' && input.channel_id) await requireChannelOwner(tx, session, input.channel_id);
+-      if (input.scope === 'tenant' && !await isCore(tx)) throw new ApiError('FORBIDDEN');
+       const id = 'aps_' + randomUUID();
+       let inserted: { id: string } | undefined;
+       try {

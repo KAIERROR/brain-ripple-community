@@ -129,7 +129,7 @@ export function RemovalResult({ removal, topic, describe, onRemoveSummaries, onC
     <section className="removal-result" role="status" aria-label="移除結果">
       <p><strong>訊息已移除。</strong>所有人現在只看到「已由核心圈移除」。</p>
       {sent > 0 && (
-        <p className="warn">有 {sent} 項 Agent 工作已經把這則訊息送給執行端，內容收不回來；工作沒有停止，提問人會收到通知。需要時請用緊急停止。</p>
+        <p className="warn">有 {sent} 項 Agent 工作已經把這則訊息送給執行端，內容收不回來；工作沒有停止，提問人會收到通知。需要時請用「停止」。</p>
       )}
       {removal.topic_to_check === true && <TopicCheck channelId={removal.channel_id} topic={topic} />}
       {left.length > 0 && (
