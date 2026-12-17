@@ -33,7 +33,8 @@ export async function questionAtBothWidths(page: Page, question: Locator, testIn
   const desktop = page.viewportSize() ?? { width: 1280, height: 720 };
   for (const [size, file] of [[desktop, name], [{ width: 390, height: 1300 }, name + '-phone']] as const) {
     await page.setViewportSize(size);
-    await question.scrollIntoViewIfNeeded();
+    // To the middle: scrolled to an edge, a part of a pixel stays outside and the question never counts as fully in view.
+    await question.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
     await expect(question).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: testInfo.outputPath(file + '.png') });
   }
