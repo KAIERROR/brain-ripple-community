@@ -176,7 +176,7 @@ const sourceStatus: Record<KbSource['status'], string> = {
 const errorKinds = { auth: 'GitHub 登入失效', not_found: '找不到 repo 或分支', network: '網路問題', too_large: '檔案太大', other: '其他錯誤',
   import_incomplete: '有檔案超過 1 MiB 或是捷徑（symlink），匯入沒有完成，仍以 GitHub 為準；檔名寫在同步那台電腦的 Bridge 紀錄',
   import_empty: '分支裡沒有可匯入的 Markdown 檔（沒有 .md，或全在「不給 AI 用」清單裡），匯入沒有完成，仍以 GitHub 為準',
-  workspace_full: '工作區的空間已滿，這次的內容都沒有存進來。請先刪除不需要的附檔，或把不需要的文件丟進垃圾桶再永久刪除，再同步一次；也可以聯絡管理員' } as const;
+  workspace_full: '工作區的空間已滿，這次的內容都沒有存進來。請先刪除不需要的附檔，或聯絡管理員，再同步一次' } as const;
 
 export function SourcesPanel({ api, sources, onChanged }: { api: KbApi; sources: KbSource[]; onChanged: () => void }) {
   const [runs, setRuns] = useState<Record<string, KbSyncRun[]>>({});
