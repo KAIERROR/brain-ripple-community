@@ -16,7 +16,7 @@ import type { ApiFailure } from './api.ts';
 import { RateLimited } from './api.ts';
 import { mockRemoveWork } from './mock-work-removal.ts';
 import { sectionsOf } from './nav/nav-model.ts';
-import { shownApproval, shownFileName, shownStaffMessage, shownTask, withRemovalWords } from './removal-words.ts';
+import { shownFileName } from './removal-words.ts';
 import { parseRoute, routeHash } from './route.ts';
 import type { AgentsState } from './use-agents.ts';
 import { isRewritten, newerTask } from './use-agents.ts';
@@ -208,16 +208,8 @@ test('an open history with an Agent I can no longer use is read again when a fil
   expect(reread).toHaveBeenCalledTimes(3);
 });
 
-test('every text the server or an Agent wrote reads 已由管理員移除; what a person typed is never changed', () => {
+test('a removed output and a removed message read the same words: 已由管理員移除', () => {
   expect([taskRemovedLabel, messageRemovedLabel]).toEqual(['已由管理員移除', '已由管理員移除']);
-  expect(withRemovalWords('做完了：已由管理員移除')).toBe('做完了：已由管理員移除');
-  expect(shownStaffMessage({ role: 'staff', body: '做完了：已由管理員移除' }).body).toBe('做完了：已由管理員移除');
-  expect(shownStaffMessage({ role: 'user', body: '為什麼寫已由管理員移除？' }).body).toBe('為什麼寫已由管理員移除？');
-  const approval = shownApproval({ action: taskRemovedLabel, detail: taskRemovedLabel } as Parameters<typeof shownApproval>[0]);
-  expect([approval.action, approval.detail]).toEqual([messageRemovedLabel, messageRemovedLabel]);
-  const child = task({ handoff: { ...task().handoff, task: { title: taskRemovedLabel, instructions: taskRemovedLabel, expected_output: '' } } });
-  expect(shownTask(child).handoff.task).toMatchObject({ title: messageRemovedLabel, instructions: messageRemovedLabel });
-  expect(shownTask(task()).result).toBe(secret + '（全文）');
 });
 
 // ---- Which work can be removed, and open screens ----

@@ -83,7 +83,6 @@ test('頻道裡的 Agent 摘要含有被移除的成果：讀作「已由管理�
   const shown = page.locator(`[data-id="${summary}"]`);
   await expect(shown).toContainText('的幕僚', { timeout: 10_000 });
   await expect(shown).toContainText('做完了：已由管理員移除');
-  await expect(shown).not.toContainText('已由管理員移除');
   await expect(page.locator(`[data-id="${typed}"]`)).toContainText('為什麼寫已由管理員移除？');
   await context.close();
 });
