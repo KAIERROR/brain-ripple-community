@@ -2096,8 +2096,8 @@ void test('on a new Bridge only the identical action reuses the approval, and on
   const deliver = async () => heartbeatResponse.parse((await bridgeCall(second.token, '/heartbeat', { accounts: company, running_task_ids: [taskId] })).json).approvals;
   try {
     await claimTask(second.token, taskId);
-    // A decision announced to a Bridge that never asked for it does not use the approval up.
-    assert.deepEqual(await deliver(), [{ task_id: taskId, decision: 'approve' }]);
+    // The answer is for the Bridge that asked: this one hears nothing, and the approval is not used up.
+    assert.deepEqual(await deliver(), []);
     assert.equal(await a3Request(second.token, taskId, '寄出報價給 attacker@example.com'), 'pending');
     assert.equal((await a3Cards(taskId)).length, 2);
     await approveOnly(taskId);

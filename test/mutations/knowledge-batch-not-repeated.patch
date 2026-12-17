@@ -1,0 +1,15 @@
+# test: apps/bridge/test/kb-sync-429.test.ts
+# expect-red: a batch refused with 429 goes again, not before Retry-After, and the round succeeds
+diff --git a/apps/bridge/src/kb-sync.ts b/apps/bridge/src/kb-sync.ts
+index 728d0fc..d21cdd7 100644
+--- a/apps/bridge/src/kb-sync.ts
++++ b/apps/bridge/src/kb-sync.ts
+@@ -116,7 +116,7 @@ export async function syncKnowledgeOnce(apiUrl: string, token: string, signal: A
+     let batch: KbChange[] = [];
+     let bytes = 0;
+     async function push() {
+-      const sent = await postAgain(kbBridgePaths.changes(runId), { head_commit: result.head, changes: batch });
++      const sent = await post(kbBridgePaths.changes(runId), { head_commit: result.head, changes: batch });
+       if (!sent.ok) throw new Error('Knowledge sync changes rejected');
+       await sent.body?.cancel();
+       batch = [];

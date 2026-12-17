@@ -115,6 +115,31 @@ test('A4 核准卡嵌在對話裡：打「好」不算核准，用鍵盤按核�
   await expect(page.getByRole('list', { name: '排入的指示' })).toHaveCount(0);
 });
 
+test('填登入資料的核准卡：項目名稱、填入什麼、網站各自一行，由右往左寫的名稱不會弄亂旁邊的字；寬和窄螢幕都看得完整', async ({ page }, info) => {
+  const input = await openDm(page, '研究助理');
+  await input.fill('[填登入] 登入採購網站');
+  await input.press('Enter');
+  const card = page.getByRole('region', { name: '核准卡：填入登入資料' });
+  await expect(card).toBeVisible(slow);
+  await expect(card.locator('.detail bdi')).toHaveText(['חנות (假資料) 2', '密碼', 'https://shop.example.test']);
+  await expect(card).not.toContainText('fill_login');
+  for (const [name, width] of [['wide', 1280], ['narrow', 390]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await card.scrollIntoViewIfNeeded();
+    const detail = card.locator('.detail');
+    await expect(detail).toBeVisible();
+    expect(await detail.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    // One row under the other, so the site is never on the line of the name.
+    const tops = await detail.locator('bdi').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
+    // More than a few pixels: a name in another script can sit a little higher on the same line.
+    expect((tops[1] ?? 0) - (tops[0] ?? 0)).toBeGreaterThan(10);
+    expect((tops[2] ?? 0) - (tops[1] ?? 0)).toBeGreaterThan(10);
+    await page.screenshot({ path: info.outputPath(`login-fill-card-${name}.png`) });
+  }
+  await card.getByRole('button', { name: '核准這一次' }).click();
+  await expect(page.getByRole('status', { name: '核准卡：填入登入資料' })).toContainText('已同意');
+});
+
 test('A4 在很忙的電腦上：送出後移到核准鈕，輸入框不會把焦點搶回去，Enter 就是核准', async ({ page }) => {
   await page.addInitScript(() => {
     const draw = window.requestAnimationFrame.bind(window);
@@ -142,6 +167,12 @@ test('核准卡的保留草稿：工作暫停、內容留著，畫面說明可�
   await input.fill('[A3] 寄週報');
   await input.press('Enter');
   const card = page.getByRole('region', { name: '核准卡：對外寄出郵件（假資料）' });
+  await expect(card).toBeVisible(slow);
+  for (const [name, width] of [['wide', 1280], ['narrow', 390]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await card.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`approval-card-${name}.png`) });
+  }
   await card.getByRole('button', { name: '保留草稿' }).click({ timeout: 15_000 });
   await expect(page.getByRole('status', { name: '核准卡：對外寄出郵件（假資料）' })).toContainText('已保留草稿');
   await expect(thread(page).locator('.turn').last()).toContainText('已保留草稿：工作暫停，內容留著', slow);

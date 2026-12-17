@@ -303,7 +303,21 @@ export class AgentMemory {
     const own = agents.length === 0 || (await sql<{ own: boolean }>`select coalesce(bool_and(br_owns_agent(${session.tenantId},
       a)), false) as own from unnest(${agents}::text[]) a`.execute(tx)).rows.some((row) => row.own);
     if (!own) codes.add('a2a');
+    if (await this.dispatchedByAgent(tx, session, task)) codes.add('dispatched');
     return [...codes].slice(0, 16);
+  }
+
+  /**
+   * The task is for a dispatch card an Agent sent out: its words are that Agent's and may carry what it read outside. True
+   * when the card cannot be read. A card a person sent out is that person's own words.
+   */
+  private async dispatchedByAgent(tx: DbTransaction, session: DbSession, task: TaskRow) {
+    const entry = task.handoff.entry;
+    const cardId = task.dispatch_card_id ?? (entry?.kind === 'dispatch' ? entry.card_id : null);
+    if (cardId === null) return false;
+    const { rows } = await sql<{ by_person: boolean }>`select dispatcher_kind = 'user' and parent_task_id is null as by_person
+      from dispatch_cards where tenant_id = ${session.tenantId} and id = ${cardId}`.execute(tx);
+    return rows.at(0)?.by_person !== true;
   }
 
   private async refuseTask(tx: DbTransaction, session: DbSession, task: TaskRow, reason: MemoryRefusal) {
