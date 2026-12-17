@@ -90,6 +90,9 @@ export const auditActions = [
   // shared tables (object = the table): its shape and level, column ids and kinds, never a name or a cell.
   'table.created', 'table.renamed', 'table.level_changed', 'table.archived',
   'table.column_added', 'table.column_updated', 'table.column_removed',
+  // an Agent's rows into a table (count only) and its change of one row (the row id); people's cell edits are not
+  // audited one by one. The agent and the task are named on these and on an Agent's table.created.
+  'table.rows_added', 'table.row_updated',
   'task.taken_over', 'task.takeover_refused',
   'memory.created', 'memory.updated', 'memory.pinned', 'memory.unpinned', 'memory.deleted', 'memory.rejected',
   'memory.confirmed', 'memory.refused',
@@ -162,6 +165,8 @@ const metadata = z.union([
   z.strictObject({ data_level: dataLevel, via: z.enum(['bridge', 'agent']), task_id: objectId, agent_id: objectId }),
   z.strictObject({ conversation_id: objectId, data_level: dataLevel.optional(), via: z.literal('web') }),
   z.strictObject({ kind: z.enum(['attachment', 'kb_doc']), result: z.literal('not_accessible') }),
+  // A task's level rises: with a shared table here, with the knowledge base or Drive below.
+  z.strictObject({ from: dataLevel, to: dataLevel, cause: z.literal('table') }),
   z.strictObject({ kind: z.enum(['dm_file', 'channel_file']), result: z.literal('not_accessible'), conversation_id: objectId }),
   z.strictObject({ from: dataLevel, to: dataLevel, cause: z.enum(['kb', 'drive']) }),
   // Passages handed over with a claim or as search results.
@@ -222,7 +227,11 @@ const metadata = z.union([
   z.strictObject({
     scope: z.enum(['personal', 'channel', 'tenant']), channel_id: objectId.nullable(),
     data_level: z.enum(['public', 'internal', 'confidential', 'secret']), columns: z.number().int().min(0).max(30),
+    agent_id: objectId.optional(), task_id: objectId.optional(),
   }),
+  // table.rows_added and table.row_updated by an Agent.
+  z.strictObject({ rows: z.number().int().min(1).max(50), agent_id: objectId, task_id: objectId }),
+  z.strictObject({ row_id: objectId, agent_id: objectId, task_id: objectId }),
   // table.column_added, table.column_updated (which fields changed), table.column_removed.
   z.strictObject({
     column_id: objectId,
