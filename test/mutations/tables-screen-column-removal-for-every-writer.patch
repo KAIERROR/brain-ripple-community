@@ -1,7 +1,7 @@
 # test: apps/web/src/data-tables-views.test.tsx
 # expect-red: level, archive and column removal show only to someone who manages the table
 diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
-index 547b8e9d..c4bd172f 100644
+index 5c97991c..2d87f096 100644
 --- a/apps/web/src/data-tables-forms.tsx
 +++ b/apps/web/src/data-tables-forms.tsx
 @@ -191,11 +191,11 @@ export function ColumnForm({ column, busy, message, onSave, onRemove, onCancel }

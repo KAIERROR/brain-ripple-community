@@ -1,10 +1,10 @@
 # test: apps/web/e2e/data-tables.spec.ts
 # expect-red: a double press on 封存資料表 archives nothing: it asks again in red, 取消 keeps the table, only a later press archives it
 diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
-index 547b8e9d..01cc4026 100644
+index 5c97991c..ef090d32 100644
 --- a/apps/web/src/data-tables-forms.tsx
 +++ b/apps/web/src/data-tables-forms.tsx
-@@ -244,7 +244,7 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
+@@ -247,7 +247,7 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
            if (second.tooSoon(event)) return;
            onSave({ archived: true });
          }}>{confirming ? '確定封存，封存後不能復原' : '封存資料表'}</button>
