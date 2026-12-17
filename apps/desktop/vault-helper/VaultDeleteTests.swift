@@ -160,6 +160,11 @@ private struct VaultDeleteTests {
         check(!me.tidy() && keychain.data == damaged, "behind an index that cannot be read nothing is tidied away")
         check(!me.delete(damaged.keys.first { $0 != key }.flatMap { UUID(uuidString: $0.account) }!) && keychain.data == damaged, "nor deleted")
         keychain.data = calm
+        _ = me.save("Third")
+        keychain.data[key] = nil
+        let lostIndex = keychain.data
+        check(lostIndex.count > 1 && !me.tidy() && keychain.data == lostIndex, "when the whole index is lost no password is tidied away")
+        keychain.data = calm
         keychain.finding = errSecInteractionNotAllowed
         check(!me.tidy() && !me.delete(id) && keychain.data == calm, "a locked Keychain is not an empty one")
     }
