@@ -164,6 +164,9 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   if (routeChannel && (context.channelId !== routeChannel || context.topic !== routeTopic)) {
     setContext({ channelId: routeChannel, topic: routeTopic });
   }
+  // The Agent whose page was opened from its conversation's settings button, while that page is on screen.
+  const [settingsOf, setSettingsOf] = useState<string>();
+  if (settingsOf !== undefined && !(route.view === 'agent' && route.id === settingsOf)) setSettingsOf(undefined);
   const agentNames = new Map(agents.agents.map(agent => [agent.id, agent.name]));
   const { permissions } = agents;
   const canCreateTeam = permissions ? permissions.manage_team_agents
@@ -248,14 +251,14 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   } else if (route.view === 'staff') {
     main = <StaffChat agents={agents} channels={chat.channels} context={context} subscribe={chat.subscribe} onOpen={navigate} />;
   } else if (route.view === 'agent') {
-    main = <AgentPage key={route.id} agents={agents} id={route.id}
+    main = <AgentPage key={route.id} agents={agents} id={route.id} me={user.id} toMemory={settingsOf === route.id}
       onDirect={agent => { navigate({ view: 'agent-dm', id: agent.id }); }} />;
   } else if (route.view === 'agent-dm') {
     const agent = agents.agentMap.get(route.id);
     const past = agent ? undefined : pastAgents.find(item => item.agent_id === route.id);
     main = agent && agent.kind !== 'staff'
       ? <AgentDm key={agent.id} agents={agents} agent={agent} job={agentSubtitle(agent, templateName)} channels={chat.channels} me={user.id}
-        subscribe={chat.subscribe} onSettings={() => { navigate({ view: 'agent', id: agent.id }); }} />
+        subscribe={chat.subscribe} onSettings={() => { setSettingsOf(agent.id); navigate({ view: 'agent', id: agent.id }); }} />
       : past ? <PastAgentDm key={past.agent_id} api={agentsApi_} subscribe={chat.subscribe} past={past} />
       : <section className="content"><p>{agents.loaded ? '找不到這個 Agent，或你沒有權限。' : '載入中…'}</p></section>;
   } else if (route.view === 'new-agent') {

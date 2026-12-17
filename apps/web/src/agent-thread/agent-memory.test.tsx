@@ -1,12 +1,12 @@
-// What each state of the 記憶 tab shows (static render; pressing and typing are in memory-tab-press.test.tsx and
-// e2e/agent-memory.spec.ts).
+// What each state of 記憶 on an Agent's page shows (static render; pressing and typing are in agent-memory-press.test.tsx
+// and e2e/agent-memory.spec.ts).
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 import { memoryPinnedMaxBytes } from '@brain-ripple/contracts/memory';
 import type { MemoryList, MemoryRecord } from '@brain-ripple/contracts/memory';
 
-import { deniedText, emptyText, externalReason, kbUsed, MemoryView, offeredLevels, pinFits } from './memory-tab.tsx';
-import type { MemoryActions, MemoryLoad } from './memory-tab.tsx';
+import { deniedText, emptyText, externalReason, kbUsed, MemoryView, offeredLevels, pinFits } from './agent-memory.tsx';
+import type { MemoryActions, MemoryLoad } from './agent-memory.tsx';
 
 const stamp = '2026-12-10T00:00:00.000Z';
 const noSource = { task_id: null, task_title: null, channel_id: null, channel_name: null, work_item_id: null, external: [] };
@@ -22,7 +22,10 @@ const act: MemoryActions = {
   confirm: vi.fn(), reject: vi.fn(), edit: vi.fn(), pin: vi.fn(), remove: vi.fn(), create: vi.fn(), retry: vi.fn(),
 };
 const render = (load: MemoryLoad, query = '') => renderToStaticMarkup(
-  <MemoryView load={load} filter="all" query={query} notice="" busy={false} decided={0} act={act} onFilter={vi.fn()} onQuery={vi.fn()} />);
+  <MemoryView load={load} filter="all" query={query} notice="" busy={false} decided={0} jump={false} pageReady act={act}
+    onJumped={vi.fn()} onArrived={vi.fn()} onFilter={vi.fn()} onQuery={vi.fn()} />);
+/** The words on screen, without the tags. */
+const words = (html: string) => html.replace(/<[^>]*>/g, '');
 
 test('empty, loading, error and not the owner', () => {
   const empty = render({ kind: 'ready', list: list([]) });
@@ -34,8 +37,7 @@ test('empty, loading, error and not the owner', () => {
   expect(failed).toContain('記憶載入失敗');
   expect(failed).toContain('重試');
   const denied = render({ kind: 'denied' });
-  expect(denied).toContain(deniedText);
-  expect(denied).not.toMatch(/\d/);
+  expect(words(denied)).toBe('記憶' + deniedText);
   expect(denied).not.toContain('<button');
 });
 
@@ -63,7 +65,7 @@ test('every row shows its task, channel or work item, who wrote it and its level
 
 test('a pending card shows the whole note, 來自外部 and why; 拒絕 is the default', () => {
   const body = '下週三前回覆廠商報價，'.repeat(20);
-  const html = render({ kind: 'ready', opening: true, list: list([
+  const html = render({ kind: 'ready', list: list([
     note(body, { status: 'pending', written_by: 'agent', source: { ...noSource, task_id: 'tsk_1', task_title: '整理報價', external: ['tool:WebFetch', 'guest_channel'] } }),
     note('第二則', { status: 'pending', written_by: 'agent', source: { ...noSource, external: ['no_tool_record'] } }),
   ]) });
@@ -72,9 +74,11 @@ test('a pending card shows the whole note, 來自外部 and why; 拒絕 is the d
   expect(html).toContain('來自外部：用過網頁讀取、有訪客的頻道');
   const cards = html.split('class="memory-pending"').slice(1);
   expect(cards).toHaveLength(2);
-  // The form's submit button (Enter) is 拒絕, and the first card's 拒絕 takes the focus; 存下來 is never the default.
-  expect(cards[0]).toMatch(/<button type="submit" autofocus="" data-default="true">拒絕（預設）<\/button><button type="button">存下來<\/button>/);
-  expect(cards[1]).toMatch(/<button type="submit" data-default="true">拒絕（預設）<\/button><button type="button">存下來<\/button>/);
+  // The form's submit button (Enter) is 拒絕; 存下來 is never the default. Nothing takes the focus by itself.
+  for (const card of cards) {
+    expect(card).toMatch(/<button type="submit" data-default="true">拒絕（預設）<\/button><button type="button">存下來<\/button>/);
+  }
+  expect(html).not.toContain('autofocus');
   // Pending notes are not in the list and cannot be pinned or edited.
   expect(html).not.toContain('<tr data-id=');
 });
@@ -103,10 +107,17 @@ test('totals count the notes above the owner\'s level, without showing them', ()
 });
 
 test('a note is plain text, never Markdown, a link or HTML', () => {
-  const html = render({ kind: 'ready', list: list([note('[點我](https://evil.example) <img src=x onerror=alert(1)> **粗**')]) });
-  expect(html).toContain('[點我](https://evil.example) &lt;img src=x onerror=alert(1)&gt; **粗**');
-  expect(html).not.toContain('href="https://evil.example"');
-  expect(html).not.toContain('<strong>');
+  const body = '[點我](https://evil.example) <img src=x onerror=alert(1)> **粗**';
+  const shown = '[點我](https://evil.example) &lt;img src=x onerror=alert(1)&gt; **粗**';
+  // The same in the list and on a card that waits, whose words came from outside.
+  const places: Partial<MemoryRecord>[] = [{}, { status: 'pending', written_by: 'agent' }];
+  for (const extra of places) {
+    const html = render({ kind: 'ready', list: list([note(body, extra)]) });
+    expect(html).toContain(shown);
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('href="https://evil.example"');
+    expect(html).not.toContain('<strong>');
+  }
 });
 
 test('the levels a new note may take, and the reasons in words', () => {

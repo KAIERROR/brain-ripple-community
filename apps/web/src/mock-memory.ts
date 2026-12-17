@@ -1,4 +1,4 @@
-// FAKE DATA. In-memory stand-in for the owner memory routes (packages/contracts memory.ts), so the 記憶 tab can be previewed
+// FAKE DATA. In-memory stand-in for the owner memory routes (packages/contracts memory.ts), so an Agent's 記憶 can be previewed
 // with VITE_CHAT_MOCK=1 and tested without a server. It follows the contract and its limits (500 characters, 64 notes,
 // 8 KB pinned, the secret rule, updated_at), but it is not the server and enforces nothing for real.
 //
@@ -66,7 +66,7 @@ function seed(agentId: string, name: string): MemoryRecord[] {
   ];
 }
 
-/** `agentOf`: the mock workspace's Agents (created ones included), looked up when the tab opens. */
+/** `agentOf`: the mock workspace's Agents (created ones included), looked up when the list is read. */
 export function createMockMemory(me: { id: string }, agentOf: (agentId: string) => MockMemoryAgent | undefined,
   options: MockMemoryOptions = {}): MemoryApi {
   const ceiling = options.maxDataLevel ?? 'confidential';

@@ -1,9 +1,9 @@
-# test: apps/web/src/agent-thread/memory-tab.test.tsx
+# test: apps/web/src/agent-thread/agent-memory.test.tsx
 # expect-red: 設為必帶 is off when the note would not fit in what is left of 8 KB
-diff --git a/apps/web/src/agent-thread/memory-tab.tsx b/apps/web/src/agent-thread/memory-tab.tsx
---- a/apps/web/src/agent-thread/memory-tab.tsx
-+++ b/apps/web/src/agent-thread/memory-tab.tsx
-@@ -150,7 +150,7 @@
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -153,7 +153,7 @@
              <button type="button" onClick={() => { setAsking(true); }}>刪除</button>
              {note.pinned
                ? <button type="button" onClick={() => { act.pin(note, false); }}>取消必帶</button>

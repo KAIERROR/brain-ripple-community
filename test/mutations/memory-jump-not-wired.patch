@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/agent-page-unread.test.tsx
+# expect-red: the settings button leads to the first waiting note; a later visit by a link does not
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -251,7 +251,7 @@
+   } else if (route.view === 'staff') {
+     main = <StaffChat agents={agents} channels={chat.channels} context={context} subscribe={chat.subscribe} onOpen={navigate} />;
+   } else if (route.view === 'agent') {
+-    main = <AgentPage key={route.id} agents={agents} id={route.id} me={user.id} toMemory={settingsOf === route.id}
++    main = <AgentPage key={route.id} agents={agents} id={route.id} me={user.id}
+       onDirect={agent => { navigate({ view: 'agent-dm', id: agent.id }); }} />;
+   } else if (route.view === 'agent-dm') {
+     const agent = agents.agentMap.get(route.id);

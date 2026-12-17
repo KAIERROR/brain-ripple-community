@@ -57,7 +57,7 @@ export interface AgentsApi {
   // Only the fake API pushes its own events; the real ones arrive on the chat WebSocket.
   listen?(onEvent: (event: ServerEvent) => void): () => void;
   dm?: DmApi;
-  /** The 記憶 tab's calls: the mock workspace brings its own (mock-memory.ts), otherwise the real routes are used. */
+  /** The calls for an Agent's 記憶: the mock workspace brings its own (mock-memory.ts), otherwise the real routes are used. */
   memory?: MemoryApi;
 }
 

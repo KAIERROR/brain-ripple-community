@@ -1,6 +1,6 @@
-// While 記憶 covers the conversation, a reply is not on screen, so it stays unread on the server and in the Agent list
-// until 對話 is back. The real App on the mock workspace (FAKE data); only the sign-in shell and the message editor,
-// which needs a real browser, are replaced.
+// From a conversation to its Agent's page and back: a reply that comes meanwhile stays unread, and the settings button
+// leads to the notes that wait. The real App on the mock workspace (FAKE data); only the sign-in shell and the message
+// editor, which needs a real browser, are replaced.
 import { act } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -14,7 +14,7 @@ import { createMockWorkspace } from '../mock-workspace.ts';
 import { createMockAgentFolders } from '../nav/agent-folders-api.ts';
 import { createMockSidebar } from '../nav/sidebar-api.ts';
 import { button, installFakeDom, press } from './fake-dom.ts';
-import type { FakeElement } from './fake-dom.ts';
+import type { FakeElement, FakeNode } from './fake-dom.ts';
 
 const me = { id: 'usr_alice', name: 'Alice' };
 vi.mock('../composer/rich-input.tsx', () => ({ RichInput: () => null }));
@@ -77,9 +77,9 @@ async function openApp() {
     return found;
   };
   const badge = (name: string) => row(name).all(node => node.getAttribute('class') === 'avatar-badge').map(node => node.textContent).join();
-  const tabs = () => {
-    const found = box.all(node => node.getAttribute('aria-label') === 'Agent 分頁')[0];
-    if (!found) throw new Error('私訊沒有分頁：' + box.textContent);
+  const labelled = (label: string) => {
+    const found = box.all(node => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === label)[0];
+    if (!found) throw new Error(`找不到「${label}」：${box.textContent}`);
     return found;
   };
   const open = async (target: FakeElement) => { act(() => { press(target); }); await answered(); };
@@ -88,11 +88,21 @@ async function openApp() {
   await open(agentList);
   await open(row('研究助理'));
   return {
-    read, row, badge, open,
+    badge,
     reads: (name: string) => read.mock.calls.filter(([id]) => id === idOf(name)).length,
-    memory: () => open(button(tabs(), '記憶 2')),
-    chat: () => open(button(tabs(), '對話')),
-    heading: () => box.all(node => node.tagName === 'H1').map(node => node.textContent).join(),
+    settings: () => open(labelled('Agent 設定，2 則記憶待確認')),
+    /** The 私訊 button of the Agent's page. */
+    chat: () => open(button(box, '私訊')),
+    /** Straight to an Agent's page, as from a link. */
+    link: async (name: string) => {
+      act(() => {
+        window.location.hash = '#/agent/' + idOf(name);
+        (window as unknown as FakeNode).send('hashchange');
+      });
+      await answered();
+    },
+    cards: () => box.all(node => node.getAttribute('aria-label') === '待確認的記憶').length,
+    firstReject: () => button(box, '拒絕（預設）'),
     /** Work given to the Agent; its answer comes as the server's news. */
     reply: async (name: string) => {
       const before = (await list.api.list()).find(item => item.agent_id === idOf(name))?.last_message?.id;
@@ -108,51 +118,30 @@ async function openApp() {
   };
 }
 
-test('a reply while 記憶 is open is not marked read, and the list shows it as unread', async () => {
+test('a reply while the Agent\'s page is open is not marked read, until its conversation is open again', async () => {
   const app = await openApp();
-  // On 對話 a reply is read as it comes.
+  // In the conversation a reply is read as it comes.
   expect(app.reads('研究助理')).toBe(1);
   await app.reply('研究助理');
   expect(app.reads('研究助理')).toBe(2);
   expect(app.badge('研究助理')).toBe('');
-  await app.memory();
-  expect(app.reads('研究助理')).toBe(2);
+  await app.settings();
+  expect(app.cards()).toBe(2);
   await app.reply('研究助理');
   expect(app.reads('研究助理')).toBe(2);
   expect(app.badge('研究助理')).toBe('1');
-  expect(app.row('研究助理').getAttribute('aria-current')).toBe('page');
-});
-
-test('back on 對話 the reply is marked read and its number goes', async () => {
-  const app = await openApp();
-  await app.memory();
-  await app.reply('研究助理');
-  expect(app.badge('研究助理')).toBe('1');
-  const before = app.reads('研究助理');
   await app.chat();
-  expect(app.reads('研究助理')).toBe(before + 1);
+  expect(app.reads('研究助理')).toBe(3);
   expect(app.badge('研究助理')).toBe('');
-  // Nothing is left over: the next reply is read as it comes again.
-  await app.reply('研究助理');
-  expect(app.reads('研究助理')).toBe(before + 2);
 });
 
-test('from 記憶 straight to another Agent: that conversation is read as always, and so is the first one again', async () => {
+test('the settings button leads to the first waiting note; a later visit by a link does not', async () => {
   const app = await openApp();
-  await app.memory();
-  expect(app.badge('週報助理')).toBe('2');
-  await app.open(app.row('週報助理'));
-  expect(app.heading()).toContain('私訊：週報助理');
-  expect(app.reads('週報助理')).toBe(1);
-  expect(app.badge('週報助理')).toBe('');
-  await app.reply('週報助理');
-  expect(app.reads('週報助理')).toBe(2);
-  // 研究助理 answered meanwhile: unread, until its conversation is opened again (on 對話).
-  const before = app.reads('研究助理');
-  await app.reply('研究助理');
-  expect(app.reads('研究助理')).toBe(before);
-  expect(app.badge('研究助理')).toBe('1');
-  await app.open(app.row('研究助理'));
-  expect(app.reads('研究助理')).toBe(before + 1);
-  expect(app.badge('研究助理')).toBe('');
+  await app.settings();
+  expect(app.cards()).toBe(2);
+  expect(page.activeElement === app.firstReject()).toBe(true);
+  await app.chat();
+  await app.link('研究助理');
+  expect(app.cards()).toBe(2);
+  expect(page.activeElement === app.firstReject()).toBe(false);
 });

@@ -1,9 +1,9 @@
-# test: apps/web/src/agent-thread/memory-tab-press.test.tsx
+# test: apps/web/src/agent-thread/agent-memory-press.test.tsx
 # expect-red: after a choice the focus is on a heading, never on the next card's button
-diff --git a/apps/web/src/agent-thread/memory-tab.tsx b/apps/web/src/agent-thread/memory-tab.tsx
---- a/apps/web/src/agent-thread/memory-tab.tsx
-+++ b/apps/web/src/agent-thread/memory-tab.tsx
-@@ -355,7 +355,6 @@
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -402,7 +402,6 @@
      choosing.current = true;
      setDeciding(true);
      await change(run, decidedText);

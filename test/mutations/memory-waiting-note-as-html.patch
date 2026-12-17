@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/agent-memory.test.tsx
+# expect-red: a note is plain text, never Markdown, a link or HTML
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -102,7 +102,7 @@
+   // The form's own button is 拒絕, it takes the focus after a jump here, and Enter submits it.
+   return (
+     <form className="memory-pending" aria-label="待確認的記憶" onSubmit={event => { event.preventDefault(); act.reject(note); }}>
+-      <p className="memory-body">{note.body}</p>
++      <p className="memory-body" dangerouslySetInnerHTML={{ __html: note.body }} />
+       <p className="memory-external">來自外部：{note.source.external.map(externalReason).join('、') || '未知'}</p>
+       <p className="muted">來源：<Source note={note} /></p>
+       <div className="memory-pending-choices">

@@ -1,11 +1,11 @@
-# test: apps/web/src/agent-thread/memory-tab-press.test.tsx
-# expect-red: 拒絕 only rejects, 存下來 only confirms, and Enter on opening is 拒絕
-diff --git a/apps/web/src/agent-thread/memory-tab.tsx b/apps/web/src/agent-thread/memory-tab.tsx
---- a/apps/web/src/agent-thread/memory-tab.tsx
-+++ b/apps/web/src/agent-thread/memory-tab.tsx
-@@ -98,13 +98,13 @@
- function PendingCard({ note, first, busy, act }: { note: MemoryRecord; first: boolean; busy: boolean; act: MemoryActions }) {
-   // The form's own button is 拒絕, it takes the focus when the tab opens, and Enter submits it.
+# test: apps/web/src/agent-thread/agent-memory-press.test.tsx
+# expect-red: 拒絕 only rejects, 存下來 only confirms, and Enter after a jump is 拒絕
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -101,13 +101,13 @@
+ }) {
+   // The form's own button is 拒絕, it takes the focus after a jump here, and Enter submits it.
    return (
 -    <form className="memory-pending" aria-label="待確認的記憶" onSubmit={event => { event.preventDefault(); act.reject(note); }}>
 +    <form className="memory-pending" aria-label="待確認的記憶" onSubmit={event => { event.preventDefault(); act.confirm(note); }}>
@@ -13,10 +13,10 @@ diff --git a/apps/web/src/agent-thread/memory-tab.tsx b/apps/web/src/agent-threa
        <p className="memory-external">來自外部：{note.source.external.map(externalReason).join('、') || '未知'}</p>
        <p className="muted">來源：<Source note={note} /></p>
        <div className="memory-pending-choices">
--        <button type="submit" autoFocus={first} disabled={busy} data-default="true">拒絕（預設）</button>
+-        <button type="submit" ref={rejectRef} disabled={busy} data-default="true">拒絕（預設）</button>
 -        <button type="button" disabled={busy} onClick={() => { act.confirm(note); }}>存下來</button>
 +        <button type="button" disabled={busy} onClick={() => { act.reject(note); }}>拒絕（預設）</button>
-+        <button type="submit" autoFocus={first} disabled={busy} data-default="true">存下來</button>
++        <button type="submit" ref={rejectRef} disabled={busy} data-default="true">存下來</button>
        </div>
      </form>
    );

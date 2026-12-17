@@ -36,8 +36,6 @@ export interface SidebarProps {
   templateName?: ((id: string) => string | undefined) | undefined;
   agentFolders?: AgentFolders | undefined;
   agentConversations?: Conversations | undefined;
-  /** The open Agent conversation that its 記憶 tab covers: its replies stay unread. */
-  coveredDm?: string | undefined;
   canCreateTeam?: boolean;
   canCreateChannel?: boolean;
   canBrowsePublic?: boolean;
@@ -72,7 +70,7 @@ const jumpTo = (id: string) => {
 
 export function Sidebar({
   route, section, me, channels, dms, members, unread, myAgents = [], companyAgents, pastAgents = [], staffAttention = 0,
-  staffAgent, templateName, agentFolders, agentConversations, coveredDm, canCreateTeam = false, canCreateChannel = true, canBrowsePublic = true,
+  staffAgent, templateName, agentFolders, agentConversations, canCreateTeam = false, canCreateChannel = true, canBrowsePublic = true,
   canManageMembers = false, canInvite = false, units, canCreateDepartment = false, canCreateProject = false, onNavigate, onPicked,
 }: SidebarProps) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
@@ -107,7 +105,7 @@ export function Sidebar({
   } else if (shown === 'agents') {
     body = <>
       <AgentList route={route} staff={staffAgent} staffAttention={staffAttention} myAgents={myAgents} companyAgents={companyAgents}
-        templateName={templateName} canCreateTeam={canCreateTeam} folders={agentFolders} conversations={agentConversations} coveredDm={coveredDm}
+        templateName={templateName} canCreateTeam={canCreateTeam} folders={agentFolders} conversations={agentConversations}
         onOpen={target => { go(target); }} />
       <section data-section="skills">{item({ view: 'skills' }, '我的技能庫')}</section>
     </>;

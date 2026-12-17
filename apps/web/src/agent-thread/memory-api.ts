@@ -1,4 +1,4 @@
-// The 記憶 tab's server calls: an interface the mock workspace also fills (mock-memory.ts), the http version, and the
+// The server calls for an Agent's 記憶: an interface the mock workspace also fills (mock-memory.ts), the http version, and the
 // sentences a failure shows. A 400 shows only a memoryRefusalMessages sentence; anything else the server puts in a 400
 // reads as the general one, so no piece of a note and no server text reaches the page.
 import {

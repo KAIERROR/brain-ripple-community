@@ -1,14 +1,14 @@
-# test: apps/web/src/agent-thread/memory-tab-press.test.tsx
+# test: apps/web/src/agent-thread/agent-memory-press.test.tsx
 # expect-red: a pending note that arrives later does not take the focus
-diff --git a/apps/web/src/agent-thread/memory-tab.tsx b/apps/web/src/agent-thread/memory-tab.tsx
---- a/apps/web/src/agent-thread/memory-tab.tsx
-+++ b/apps/web/src/agent-thread/memory-tab.tsx
-@@ -232,7 +232,7 @@
-         <section className="memory-pending-list" aria-label="待你確認">
-           <h2 ref={pendingHeading} tabIndex={-1}>待你確認（{String(pending.length)}）</h2>
-           {pending.map((note, index) => (
--            <PendingCard key={note.id} note={note} first={load.opening === true && index === 0} busy={busy} act={act} />
-+            <PendingCard key={note.id} note={note} first={index === 0} busy={busy} act={act} />
-           ))}
-         </section>
-       )}
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -106,7 +106,7 @@
+       <p className="memory-external">來自外部：{note.source.external.map(externalReason).join('、') || '未知'}</p>
+       <p className="muted">來源：<Source note={note} /></p>
+       <div className="memory-pending-choices">
+-        <button type="submit" ref={rejectRef} disabled={busy} data-default="true">拒絕（預設）</button>
++        <button type="submit" ref={rejectRef} autoFocus disabled={busy} data-default="true">拒絕（預設）</button>
+         <button type="button" disabled={busy} onClick={() => { act.confirm(note); }}>存下來</button>
+       </div>
+     </form>

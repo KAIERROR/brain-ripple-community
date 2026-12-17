@@ -1,10 +1,10 @@
-# test: apps/web/src/agent-thread/memory-tab-press.test.tsx
+# test: apps/web/src/agent-thread/agent-memory-press.test.tsx
 # expect-red: no longer the owner when it reads again: the owner sentence, no list and no number
-diff --git a/apps/web/src/agent-thread/memory-tab.tsx b/apps/web/src/agent-thread/memory-tab.tsx
---- a/apps/web/src/agent-thread/memory-tab.tsx
-+++ b/apps/web/src/agent-thread/memory-tab.tsx
-@@ -308,7 +308,7 @@
-       if (mine !== asked.current) return 'replaced';
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -354,7 +354,7 @@
+       if (late()) return 'replaced';
        if (problem instanceof ApiFailure && problem.status === 401) onUnauthorized(problem);
        // Not the owner (or a 幕僚 Agent): one sentence, no numbers.
 -      const kind = problem instanceof ApiFailure && problem.status === 404 ? 'denied' : 'error';

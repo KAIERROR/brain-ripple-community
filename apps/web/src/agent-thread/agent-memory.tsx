@@ -1,13 +1,13 @@
-// The Agent conversation's 記憶 tab: the owner's list, search, edit, delete, 必帶, adding a note, the 待你確認 notes an Agent
-// saved after using something outside, and where each note came from. Read once when the tab opens and again after each
+// The 記憶 part of an Agent's page: the owner's list, search, edit, delete, 必帶, adding a note, the 待你確認 notes an Agent
+// saved after using something outside, and where each note came from. Read once when the page opens and again after each
 // change; no realtime.
-// - A pending card's default (Enter; the focus when the tab opens) is 拒絕; 存下來 needs its own press. The cards do not
+// - A pending card's default (Enter; the focus after a jump here) is 拒絕; 存下來 needs its own press. The cards do not
 //   follow the search or the filter, and one choice is sent at a time: no press reaches a note nobody has seen.
-// - Someone who is not the owner sees one sentence and no numbers.
+// - The page shows this to the owner only (agents-views.tsx). Anyone the server refuses sees one sentence, no numbers.
 // - A note is plain text: never Markdown, links or HTML.
 // - The search words go to the API only: never into the address, history or anything else.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReactNode, SyntheticEvent } from 'react';
+import type { ReactNode, Ref, SyntheticEvent } from 'react';
 import { memoryAgentMax, memoryBodyMax, memoryPinnedMaxBytes } from '@brain-ripple/contracts/memory';
 import type { MemoryList, MemoryRecord } from '@brain-ripple/contracts/memory';
 import { dataLevel, dataLevelRank } from '@brain-ripple/contracts/policy';
@@ -30,7 +30,10 @@ export const deniedText = '只有這個 Agent 的主人看得到它的記憶。'
 export const emptyText = '還沒有記憶。Agent 在對話裡學到的事會出現在這裡，你也可以自己新增。';
 const conflictText = memoryMessages[409];
 export const decidedText = '這則已經處理過了。';
-/** How long the pending cards stay off after the list is read again: the second press of a double press lands here. */
+/**
+ * How long nothing can be chosen after the list is read again, and after a jump to the cards: the second press of a double
+ * press lands on a card then.
+ */
 const pressGapMs = 500;
 
 export const noteBytes = (text: string) => new TextEncoder().encode(text).length;
@@ -63,8 +66,6 @@ export type MemoryLoad = { kind: 'loading' } | { kind: 'error' } | { kind: 'deni
   list: MemoryList;
   /** What the search found; left out when nothing is searched. */
   found?: readonly MemoryRecord[];
-  /** The first list since the tab opened: the only time a card takes the focus by itself. */
-  opening?: boolean;
 };
 export type MemoryFilter = 'all' | 'pinned' | 'searchable';
 
@@ -95,15 +96,17 @@ function Source({ note }: { note: MemoryRecord }) {
   return <span className="memory-source">{parts.flatMap((part, index) => index === 0 ? [part] : [<span key={'dot' + String(index)} aria-hidden="true">・</span>, part])}</span>;
 }
 
-function PendingCard({ note, first, busy, act }: { note: MemoryRecord; first: boolean; busy: boolean; act: MemoryActions }) {
-  // The form's own button is 拒絕, it takes the focus when the tab opens, and Enter submits it.
+function PendingCard({ note, rejectRef, busy, act }: {
+  note: MemoryRecord; rejectRef: Ref<HTMLButtonElement> | undefined; busy: boolean; act: MemoryActions;
+}) {
+  // The form's own button is 拒絕, it takes the focus after a jump here, and Enter submits it.
   return (
     <form className="memory-pending" aria-label="待確認的記憶" onSubmit={event => { event.preventDefault(); act.reject(note); }}>
       <p className="memory-body">{note.body}</p>
       <p className="memory-external">來自外部：{note.source.external.map(externalReason).join('、') || '未知'}</p>
       <p className="muted">來源：<Source note={note} /></p>
       <div className="memory-pending-choices">
-        <button type="submit" autoFocus={first} disabled={busy} data-default="true">拒絕（預設）</button>
+        <button type="submit" ref={rejectRef} disabled={busy} data-default="true">拒絕（預設）</button>
         <button type="button" disabled={busy} onClick={() => { act.confirm(note); }}>存下來</button>
       </div>
     </form>
@@ -135,7 +138,7 @@ function Row({ note, list, act }: { note: MemoryRecord; list: MemoryList; act: M
           </form>
           : note.body}
       </td>
-      <td>{note.pinned ? '必帶' : '可搜尋'}</td>
+      <td className="memory-kind">{note.pinned ? '必帶' : '可搜尋'}</td>
       <td><Source note={note} /></td>
       <td>{levelWords[note.data_level]}</td>
       <td className="memory-actions">
@@ -188,16 +191,31 @@ function AddForm({ max, act, onClose }: { max: DataLevel; act: MemoryActions; on
   );
 }
 
-/** Everything the tab shows for one load state; no requests of its own (MemoryTab makes them). */
-export function MemoryView({ load, filter, query, notice, busy, decided, act, onFilter, onQuery }: {
+/** What anyone but the owner gets instead of the notes. */
+export function MemoryDenied() {
+  return <p className="notice memory-denied" role="note">{deniedText}</p>;
+}
+
+/** Everything 記憶 shows for one load state; no requests of its own (AgentMemory makes them). */
+export function MemoryView({ load, filter, query, notice, busy, decided, jump, pageReady, act, onJumped, onArrived, onFilter, onQuery }: {
   load: MemoryLoad; filter: MemoryFilter; query: string; notice: string; act: MemoryActions;
   /** A pending note's choice is being sent, or the list is being read: the pending cards are off. */
   busy: boolean;
   /** Goes up after each choice on a pending note: the focus then moves to a heading. */
   decided: number;
+  /** The owner asked to be taken to the waiting notes. Otherwise the page and the focus stay where they are. */
+  jump: boolean;
+  /** The page above is complete: a jump before that would end up in the wrong place. */
+  pageReady: boolean;
+  /** The jump is over: the owner is there, nothing waits, or they went on by themselves first. */
+  onJumped: () => void;
+  /** The jump brought the owner to the first waiting note. */
+  onArrived: () => void;
   onFilter: (filter: MemoryFilter) => void; onQuery: (query: string) => void;
 }) {
   const [adding, setAdding] = useState(false);
+  const block = useRef<HTMLElement>(null);
+  const firstReject = useRef<HTMLButtonElement>(null);
   const pendingHeading = useRef<HTMLHeadingElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -208,67 +226,87 @@ export function MemoryView({ load, filter, query, notice, busy, decided, act, on
     if (at && at !== document.body && !pendingHeading.current?.parentElement?.contains(at)) return;
     (pendingHeading.current ?? listHeading.current)?.focus();
   }, [decided]);
-  if (load.kind === 'denied') return <p className="notice memory-denied" role="note">{deniedText}</p>;
-  if (load.kind === 'error') {
-    return <div className="memory-error" role="alert"><p>記憶載入失敗</p><button type="button" onClick={act.retry}>重試</button></div>;
-  }
-  if (load.kind === 'loading') {
-    return (
+  const settled = load.kind === 'ready' && !busy && pageReady;
+  useEffect(() => {
+    if (!jump || !settled) return;
+    onJumped();
+    if (!firstReject.current) return;
+    block.current?.scrollIntoView();
+    firstReject.current.focus({ preventScroll: true });
+    onArrived();
+  }, [jump, onArrived, onJumped, settled]);
+  // Scrolling, pressing or typing before that: the owner stays where they went.
+  useEffect(() => {
+    if (!jump) return undefined;
+    const moves = ['wheel', 'touchmove', 'pointerdown', 'keydown'];
+    for (const move of moves) document.addEventListener(move, onJumped, true);
+    return () => { for (const move of moves) document.removeEventListener(move, onJumped, true); };
+  }, [jump, onJumped]);
+  let body: ReactNode;
+  if (load.kind === 'denied') {
+    body = <MemoryDenied />;
+  } else if (load.kind === 'error') {
+    body = <div className="memory-error" role="alert"><p>記憶載入失敗</p><button type="button" onClick={act.retry}>重試</button></div>;
+  } else if (load.kind === 'loading') {
+    body = (
       <table className="memory-table loading" aria-busy="true" aria-label="記憶載入中">
         <tbody>{[0, 1, 2].map(row => <tr key={row} className="skeleton"><td colSpan={5}>&nbsp;</td></tr>)}</tbody>
       </table>
     );
-  }
-  const { list } = load;
-  const pending = list.items.filter(note => note.status === 'pending');
-  const active = (load.found ?? list.items).filter(note => note.status === 'active'
-    && (filter === 'all' || (filter === 'pinned') === note.pinned));
-  const empty = list.total === 0 && list.hidden_above_level === 0 && !query;
-  const addButton = <button type="button" onClick={() => { setAdding(true); }} disabled={adding}>＋新增</button>;
-  return (
-    <div className="memory-tab">
-      {notice && <p className="muted" role="status">{notice}</p>}
-      {pending.length > 0 && (
-        <section className="memory-pending-list" aria-label="待你確認">
-          <h2 ref={pendingHeading} tabIndex={-1}>待你確認（{String(pending.length)}）</h2>
-          {pending.map((note, index) => (
-            <PendingCard key={note.id} note={note} first={load.opening === true && index === 0} busy={busy} act={act} />
-          ))}
-        </section>
-      )}
-      <h2 ref={listHeading} tabIndex={-1} className="memory-list-heading">記憶清單</h2>
-      {empty && !adding
-        ? <div className="empty memory-empty"><p>{emptyText}</p>{addButton}</div>
-        : <>
-          <div className="memory-tools">
-            <div role="group" aria-label="篩選記憶">
-              {([['all', '全部'], ['pinned', '必帶'], ['searchable', '可搜尋']] as const).map(([value, label]) => (
-                <button key={value} type="button" aria-pressed={filter === value} onClick={() => { onFilter(value); }}>{label}</button>
-              ))}
+  } else {
+    const { list } = load;
+    const pending = list.items.filter(note => note.status === 'pending');
+    const active = (load.found ?? list.items).filter(note => note.status === 'active'
+      && (filter === 'all' || (filter === 'pinned') === note.pinned));
+    const empty = list.total === 0 && list.hidden_above_level === 0 && !query;
+    const addButton = <button type="button" onClick={() => { setAdding(true); }} disabled={adding}>＋新增</button>;
+    body = (
+      <>
+        {notice && <p className="muted" role="status">{notice}</p>}
+        {pending.length > 0 && (
+          <section className="memory-pending-list" aria-label="待你確認">
+            <h3 ref={pendingHeading} tabIndex={-1}>待你確認（{String(pending.length)}）</h3>
+            {pending.map((note, index) => (
+              <PendingCard key={note.id} note={note} rejectRef={index === 0 ? firstReject : undefined} busy={busy} act={act} />
+            ))}
+          </section>
+        )}
+        <h3 ref={listHeading} tabIndex={-1} className="memory-list-heading">記憶清單</h3>
+        {empty && !adding
+          ? <div className="empty memory-empty"><p>{emptyText}</p>{addButton}</div>
+          : <>
+            <div className="memory-tools">
+              <div role="group" aria-label="篩選記憶">
+                {([['all', '全部'], ['pinned', '必帶'], ['searchable', '可搜尋']] as const).map(([value, label]) => (
+                  <button key={value} type="button" aria-pressed={filter === value} onClick={() => { onFilter(value); }}>{label}</button>
+                ))}
+              </div>
+              <input type="search" aria-label="搜尋記憶" placeholder="搜尋記憶…" value={query} autoComplete="off"
+                onChange={event => { onQuery(event.currentTarget.value); }} />
+              {addButton}
             </div>
-            <input type="search" aria-label="搜尋記憶" placeholder="搜尋記憶…" value={query} autoComplete="off"
-              onChange={event => { onQuery(event.currentTarget.value); }} />
-            {addButton}
-          </div>
-          {adding && <AddForm max={list.max_data_level} act={act} onClose={() => { setAdding(false); }} />}
-          {active.length > 0
-            ? <table className="memory-table" aria-label="記憶">
-              <thead><tr><th>內容</th><th>類型</th><th>來源</th><th>等級</th><th><span className="sr-only">動作</span></th></tr></thead>
-              <tbody>{active.map(note => <Row key={note.id + note.updated_at} note={note} list={list} act={act} />)}</tbody>
-            </table>
-            : <p className="muted">{query ? '沒有符合的記憶。' : '這裡還沒有記憶。'}</p>}
-        </>}
-      <p className="muted memory-totals">
-        必帶 {kbUsed(list.pinned_bytes)} KB／{String(memoryPinnedMaxBytes / 1024)} KB ・ 共 {String(list.total + list.hidden_above_level)}／{String(memoryAgentMax)} 則
-        {list.hidden_above_level > 0 && ` ・ ${String(list.hidden_above_level)} 則等級高於你目前的權限，未顯示`}
-      </p>
-    </div>
-  );
+            {adding && <AddForm max={list.max_data_level} act={act} onClose={() => { setAdding(false); }} />}
+            {active.length > 0
+              ? <table className="memory-table" aria-label="記憶">
+                <thead><tr><th>內容</th><th>類型</th><th>來源</th><th>等級</th><th><span className="sr-only">動作</span></th></tr></thead>
+                <tbody>{active.map(note => <Row key={note.id + note.updated_at} note={note} list={list} act={act} />)}</tbody>
+              </table>
+              : <p className="muted">{query ? '沒有符合的記憶。' : '這裡還沒有記憶。'}</p>}
+          </>}
+        <p className="muted memory-totals">
+          必帶 {kbUsed(list.pinned_bytes)} KB／{String(memoryPinnedMaxBytes / 1024)} KB ・ 共 {String(list.total + list.hidden_above_level)}／{String(memoryAgentMax)} 則
+          {list.hidden_above_level > 0 && ` ・ ${String(list.hidden_above_level)} 則等級高於你目前的權限，未顯示`}
+        </p>
+      </>
+    );
+  }
+  return <section ref={block} className="agent-memory" aria-label="記憶"><h2>記憶</h2>{body}</section>;
 }
 
-/** The tab: reads the list, runs each change, then reads again. `onPending`: the count beside the tab's button. */
-export function MemoryTab({ agentId, api, onPending, onUnauthorized }: {
-  agentId: string; api: MemoryApi; onPending: (count: number) => void; onUnauthorized: (problem: ApiFailure) => void;
+/** Reads the list, runs each change, then reads again. `onPending`: how many notes wait, for the top of the page. */
+export function AgentMemory({ agentId, api, jump, pageReady, onJumped, onPending, onUnauthorized }: {
+  agentId: string; api: MemoryApi; jump: boolean; pageReady: boolean; onJumped: () => void;
+  onPending: (count: number) => void; onUnauthorized: (problem: ApiFailure) => void;
 }) {
   const [load, setLoad] = useState<MemoryLoad>({ kind: 'loading' });
   const [filter, setFilter] = useState<MemoryFilter>('all');
@@ -279,33 +317,41 @@ export function MemoryTab({ agentId, api, onPending, onUnauthorized }: {
   const [decided, setDecided] = useState(0);
   const asked = useRef(0);
   const whole = useRef<MemoryRecord[] | null>(null);
-  const opened = useRef(false);
   const choosing = useRef(false);
+  const arrivedAt = useRef(0);
+  const onArrived = useCallback(() => { arrivedAt.current = Date.now(); }, []);
+  // False once the page is closed or the Agent is someone else's: nothing is asked then, and no late answer counts.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => { shown.current = false; onPending(0); };
+  }, [onPending]);
 
   /**
-   * Reads the list and, with search words, what they find; says what the tab shows now. The server's search leaves out
+   * Reads the list and, with search words, what they find; says what is on screen now. The server's search leaves out
    * the pending notes that do not match, so those come from the whole list. `typing`: only the words changed, so the
    * last whole list stays (one request for each pause in typing: the server counts reads too).
    */
   const read = useCallback(async (q: string, typing = false): Promise<MemoryLoad['kind'] | 'replaced'> => {
+    if (!shown.current) return 'replaced';
     asked.current += 1;
     const mine = asked.current;
+    const late = () => mine !== asked.current || !shown.current;
     setReading(count => count + 1);
     try {
       const kept = q && typing ? whole.current : null;
       const [answer, found] = await Promise.all([
         kept ? undefined : api.list(agentId, { q: '' }), q ? api.list(agentId, { q }) : undefined,
       ]);
-      if (mine !== asked.current) return 'replaced';
+      if (late()) return 'replaced';
       const list = answer ?? (found && kept && { ...found, items: kept });
       if (!list) return 'replaced';
       whole.current = list.items;
-      setLoad({ kind: 'ready', list, opening: !opened.current, ...(found && { found: found.items }) });
-      opened.current = true;
+      setLoad({ kind: 'ready', list, ...(found && { found: found.items }) });
       onPending(list.items.filter(note => note.status === 'pending').length);
       return 'ready';
     } catch (problem) {
-      if (mine !== asked.current) return 'replaced';
+      if (late()) return 'replaced';
       if (problem instanceof ApiFailure && problem.status === 401) onUnauthorized(problem);
       // Not the owner (or a 幕僚 Agent): one sentence, no numbers.
       const kind = problem instanceof ApiFailure && problem.status === 404 ? 'denied' : 'error';
@@ -348,10 +394,11 @@ export function MemoryTab({ agentId, api, onPending, onUnauthorized }: {
     }
   }
 
-  /** 存下來 or 拒絕 on a pending note: one at a time, until the list is read again and the press gap is over. */
+  /** 存下來 or 拒絕 on a pending note: one at a time, until the list is read again, and never within the press gap. */
   async function choose(run: () => Promise<unknown>) {
     // A ref, not the state behind the disabled buttons: two presses can come before the next render.
     if (choosing.current) return;
+    if (Date.now() - arrivedAt.current < pressGapMs) return;
     choosing.current = true;
     setDeciding(true);
     await change(run, decidedText);
@@ -371,5 +418,6 @@ export function MemoryTab({ agentId, api, onPending, onUnauthorized }: {
     retry: () => { setLoad({ kind: 'loading' }); void read(query.trim()); },
   };
   return <MemoryView load={load} filter={filter} query={query} notice={notice} act={act}
-    busy={deciding || reading > 0} decided={decided} onFilter={setFilter} onQuery={setQuery} />;
+    busy={deciding || reading > 0} decided={decided} jump={jump} pageReady={pageReady}
+    onJumped={onJumped} onArrived={onArrived} onFilter={setFilter} onQuery={setQuery} />;
 }

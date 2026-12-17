@@ -1,16 +1,16 @@
-// What pressing, typing and Enter do in the 記憶 tab, on a fake DOM (fake-dom.ts); the same flow in a real browser is
-// e2e/agent-memory.spec.ts. FAKE data from mock-memory.ts, whose search also leaves out the pending notes that do not
-// match, as the server's does.
-import { act } from 'react';
+// What pressing, typing, Enter and a jump do in 記憶 on an Agent's page, on a fake DOM (fake-dom.ts); the same flow in a
+// real browser is e2e/agent-memory.spec.ts. FAKE data from mock-memory.ts, whose search also leaves out the pending notes
+// that do not match, as the server's does.
+import { act, useCallback, useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
 
 import { ApiFailure } from '../api.ts';
 import { createMockMemory } from '../mock-memory.ts';
-import { button, enter, installFakeDom, press, typeIn } from './fake-dom.ts';
-import type { FakeElement } from './fake-dom.ts';
+import { AgentMemory, deniedText } from './agent-memory.tsx';
+import { button, enter, FakeElement, installFakeDom, press, typeIn } from './fake-dom.ts';
 import type { MemoryApi } from './memory-api.ts';
 import { memoryMessages } from './memory-api.ts';
-import { deniedText, MemoryTab } from './memory-tab.tsx';
 
 const page = installFakeDom();
 const { createRoot } = await import('react-dom/client');
@@ -20,16 +20,31 @@ const friday = '客戶偏好週五下午開會（假資料）';
 const agentId = 'agt_1';
 let box: FakeElement;
 let close = () => { /* set by open */ };
+let scrolled: MockInstance<() => void>;
 
-beforeEach(() => { vi.useFakeTimers(); });
-afterEach(() => { act(() => { close(); }); vi.useRealTimers(); });
+beforeEach(() => {
+  vi.useFakeTimers();
+  scrolled = vi.spyOn(FakeElement.prototype, 'scrollIntoView');
+});
+afterEach(() => { act(() => { close(); }); scrolled.mockRestore(); vi.useRealTimers(); });
 
 /** Lets requests answer and timers up to `ms` run. */
 const wait = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-/** Past the pause after a press (and the search's own). */
+/** Past the pause after a press or a jump (and the search's own). */
 const settle = () => wait(1000);
 
-async function open(change: (api: MemoryApi) => Partial<MemoryApi> = () => ({})) {
+/** The part of the Agent's page that keeps the jump. */
+function Page({ api, jumpFirst, ready, onPending }: {
+  api: MemoryApi; jumpFirst: boolean; ready: boolean; onPending: (count: number) => void;
+}) {
+  const [jump, setJump] = useState(jumpFirst);
+  const onJumped = useCallback(() => { setJump(false); }, []);
+  return <AgentMemory agentId={agentId} api={api} jump={jump} pageReady={ready} onJumped={onJumped} onPending={onPending} onUnauthorized={noReport} />;
+}
+const noReport = () => { /* nobody is signed out here */ };
+
+/** `jump`: the owner came for the waiting notes. `ready`: the page above is complete. */
+async function open(change: (api: MemoryApi) => Partial<MemoryApi> = () => ({}), { jump = false, ready = true } = {}) {
   const agent = { id: agentId, name: '研究助理', kind: 'personal', owner_id: 'usr_me' };
   const real = createMockMemory({ id: 'usr_me' }, () => agent);
   const api = { ...real, ...change(real) };
@@ -39,9 +54,12 @@ async function open(change: (api: MemoryApi) => Partial<MemoryApi> = () => ({}))
   page.body.appendChild(box);
   const root = createRoot(box as unknown as Element);
   close = () => { root.unmount(); };
-  act(() => { root.render(<MemoryTab agentId={agentId} api={api} onPending={onPending} onUnauthorized={vi.fn()} />); });
-  await wait();
-  return { agent, api, calls, onPending };
+  const show = async (now: boolean) => {
+    act(() => { root.render(<Page api={api} jumpFirst={jump} ready={now} onPending={onPending} />); });
+    await wait();
+  };
+  await show(ready);
+  return { agent, api, calls, onPending, pageComplete: () => show(true) };
 }
 const cards = () => box.all(node => node.tagName === 'FORM' && node.getAttribute('aria-label') === '待確認的記憶');
 const cardTexts = () => cards().map(card => card.all(node => node.getAttribute('class') === 'memory-body')[0]?.textContent);
@@ -53,14 +71,89 @@ const search = () => {
 const said = () => box.all(node => node.getAttribute('role') === 'status').map(node => node.textContent);
 const pressIn = (text: string, nth = 0) => { act(() => { press(button(box, text, nth)); }); };
 const heading = (text: string) => {
-  expect(page.activeElement.tagName).toBe('H2');
+  expect(page.activeElement.tagName).toBe('H3');
   expect(page.activeElement.textContent).toBe(text);
 };
 
-test('拒絕 only rejects, 存下來 only confirms, and Enter on opening is 拒絕', async () => {
-  const { calls } = await open();
+/** Only the list without its waiting notes, until `arrive`. */
+function nothingWaits() {
+  let waiting = false;
+  return {
+    arrive: () => { waiting = true; },
+    change: (real: MemoryApi): Partial<MemoryApi> => ({
+      list: async (id, query) => {
+        const list = await real.list(id, query);
+        return waiting ? list : { ...list, items: list.items.filter(note => note.status === 'active'), pending_count: 0 };
+      },
+    }),
+  };
+}
+
+test('opened any other way, the page and the focus stay where they are', async () => {
+  await open();
   expect(cardTexts()).toEqual([quote, friday]);
-  expect(page.activeElement).toBe(button(box, '拒絕（預設）'));
+  await settle();
+  expect(scrolled).not.toHaveBeenCalled();
+  expect(page.activeElement).toBe(page.body);
+});
+
+test('a jump waits for the page above, then goes to 記憶 with the focus on the first 拒絕', async () => {
+  const { pageComplete } = await open(undefined, { jump: true, ready: false });
+  expect(cardTexts()).toEqual([quote, friday]);
+  expect(scrolled).not.toHaveBeenCalled();
+  expect(page.activeElement).toBe(page.body);
+  await pageComplete();
+  expect(scrolled).toHaveBeenCalledTimes(1);
+  expect(scrolled.mock.contexts[0] === box.firstChild).toBe(true);
+  expect(page.activeElement === button(box, '拒絕（預設）')).toBe(true);
+});
+
+test('whoever scrolls, presses or types before the notes are there stays where they went', async () => {
+  for (const move of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+    const { pageComplete } = await open(undefined, { jump: true, ready: false });
+    act(() => { page.body.send(move); });
+    await pageComplete();
+    expect([move, scrolled.mock.calls.length, page.activeElement.tagName]).toEqual([move, 0, 'BODY']);
+    act(() => { close(); });
+    close = () => { /* closed */ };
+  }
+});
+
+test('a jump with nothing waiting moves nothing, then or later', async () => {
+  const { arrive, change } = nothingWaits();
+  await open(change, { jump: true });
+  expect(cards()).toHaveLength(0);
+  arrive();
+  act(() => { typeIn(search(), '試用回饋'); });
+  await settle();
+  act(() => { typeIn(search(), ''); });
+  await settle();
+  pressIn('取消必帶');
+  await settle();
+  expect(cardTexts()).toEqual([quote, friday]);
+  expect(scrolled).not.toHaveBeenCalled();
+  expect(page.activeElement.textContent).not.toBe('拒絕（預設）');
+});
+
+test('a press just after the jump chooses nothing: it was the second one of a double press', async () => {
+  const { calls } = await open(undefined, { jump: true });
+  pressIn('存下來');
+  act(() => { button(box, '拒絕（預設）').focus(); enter(page); });
+  await wait(400);
+  pressIn('存下來');
+  await settle();
+  expect(calls.confirm).not.toHaveBeenCalled();
+  expect(calls.reject).not.toHaveBeenCalled();
+  pressIn('存下來');
+  await settle();
+  expect(calls.confirm).toHaveBeenCalledTimes(1);
+});
+
+test('拒絕 only rejects, 存下來 only confirms, and Enter after a jump is 拒絕', async () => {
+  const { calls } = await open(undefined, { jump: true });
+  expect(cardTexts()).toEqual([quote, friday]);
+  expect(page.activeElement === button(box, '拒絕（預設）')).toBe(true);
+  await settle();
   act(() => { enter(page); });
   await settle();
   expect(calls.reject).toHaveBeenCalledTimes(1);
@@ -104,7 +197,7 @@ test('a pending note that arrives later does not take the focus', async () => {
       const list = await real.list(id, query);
       return arrived ? { ...list, items: [...list.items].reverse() } : { ...list, items: list.items.filter(note => note.body !== friday) };
     },
-  }));
+  }), { jump: true });
   expect(cardTexts()).toEqual([quote]);
   arrived = true;
   for (const words of ['試用回饋', '']) {
@@ -190,7 +283,8 @@ test('the pending cards are also off while a search reads the list', async () =>
 });
 
 test('after a choice the focus is on a heading, never on the next card\'s button', async () => {
-  const { calls } = await open();
+  const { calls } = await open(undefined, { jump: true });
+  await settle();
   act(() => { enter(page); });
   await settle();
   heading('待你確認（1）');
@@ -232,7 +326,7 @@ test('no longer the owner when it reads again: the owner sentence, no list and n
   agent.owner_id = 'usr_other';
   pressIn('存下來');
   await settle();
-  expect(box.textContent).toBe(deniedText);
+  expect(box.textContent).toBe('記憶' + deniedText);
   expect(onPending).toHaveBeenLastCalledWith(0);
 });
 

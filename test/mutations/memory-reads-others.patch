@@ -1,13 +1,14 @@
-# test: apps/web/src/agent-thread/agent-dm.test.tsx
-# expect-red: not my Agent: the conversation never asks for its notes, and 記憶 is one sentence
-diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
---- a/apps/web/src/agent-thread/agent-dm.tsx
-+++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -89,7 +89,6 @@
-   const countNotes = useCallback((count: number) => { if (periodNow.current === period) setPendingNotes(count); }, [period]);
-   useEffect(() => {
-     periodNow.current = period;
--    if (!ownsMemory) return;
-     memory.list(agent.id).then(found => { countNotes(found.pending_count); }, () => { /* the tab says why */ });
-     return () => { setPendingNotes(0); };
-   }, [agent.id, countNotes, memory, ownsMemory, period]);
+# test: apps/web/src/agent-thread/agent-page-memory.test.tsx
+# expect-red: someone else's Agent's page says only its owner sees the notes, and asks for none
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -697,7 +697,7 @@
+       {mine.length === 0 ? <p className="muted">目前沒有。</p>
+         : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} />)}</div>}
+       {/* Only the owner's page asks for the notes; when the Agent changes owner, the list goes at once. */}
+-      {agent.kind !== 'staff' && (agent.owner_id === me
++      {agent.kind !== 'staff' && (me !== ''
+         ? <AgentMemory agentId={id} api={memory} jump={jump} pageReady={detail !== undefined || missing}
+           onJumped={onJumped} onPending={setWaitingNotes} onUnauthorized={agents.report} />
+         : <section className="agent-memory" aria-label="記憶"><h2>記憶</h2><MemoryDenied /></section>)}

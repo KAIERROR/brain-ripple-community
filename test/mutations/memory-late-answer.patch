@@ -1,16 +1,14 @@
-# test: apps/web/src/agent-thread/agent-dm.test.tsx
-# expect-red: my list answers after the Agent went to someone else: back to me with a failed read, no old number
-# expect-red: the 404 from before comes after the Agent is mine again: the number stays with the list
-# expect-red: 存下來 is still being sent when the Agent changes hands: the read after it changes no number
-diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
---- a/apps/web/src/agent-thread/agent-dm.tsx
-+++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -86,7 +86,7 @@
-   const period = useMemo(() => ({ agentId: agent.id, mine: ownsMemory }), [agent.id, ownsMemory]);
-   const periodNow = useRef<typeof period>(undefined);
-   // The same function through one period: the tab reads again when it changes.
--  const countNotes = useCallback((count: number) => { if (periodNow.current === period) setPendingNotes(count); }, [period]);
-+  const countNotes = useCallback((count: number) => { setPendingNotes(count); }, [period]);
-   useEffect(() => {
-     periodNow.current = period;
-     if (!ownsMemory) return;
+# test: apps/web/src/agent-thread/agent-page-memory.test.tsx
+# expect-red: a list that comes after the Agent went to someone else puts no number on its page
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -336,7 +336,7 @@
+     if (!shown.current) return 'replaced';
+     asked.current += 1;
+     const mine = asked.current;
+-    const late = () => mine !== asked.current || !shown.current;
++    const late = () => mine !== asked.current;
+     setReading(count => count + 1);
+     try {
+       const kept = q && typing ? whole.current : null;

@@ -1,5 +1,6 @@
-// The 記憶 tab on the real server: the owner's notes, the ones waiting after outside content, and what someone who is not
-// the owner sees. The spec is Mina's Brain Bridge (a paired token), never a real engine; no other spec pairs hers.
+// 記憶 on an Agent's page, on the real server: the owner's notes, the ones waiting after outside content and the number on
+// the conversation's settings button, and what someone who is not the owner sees. The spec is Mina's Brain Bridge (a
+// paired token), never a real engine; no other spec pairs hers.
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import type { z } from 'zod';
@@ -10,7 +11,7 @@ import { bridgePairResult, bridgePaths, claimResponse, completeRequest } from '@
 import type { bridgeTask } from '@brain-ripple/contracts/bridge';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, dmSendResult } from '@brain-ripple/contracts/dm';
-import { memoryApiPaths, memoryBridgeSaveResult, memoryList } from '@brain-ripple/contracts/memory';
+import { memoryApiPaths, memoryBridgeSaveResult, memoryList, memoryTaskSaveMax } from '@brain-ripple/contracts/memory';
 import type { MemoryBridgeSave } from '@brain-ripple/contracts/memory';
 import { category, sidebar, signInHere } from './nav.ts';
 
@@ -37,18 +38,45 @@ async function personalAgent(page: Page, name: string) {
   return agentDetail.parse(await created.json());
 }
 
-async function openMemoryTab(page: Page, agent: { name: string }, tab: RegExp | string = '記憶') {
+async function openConversation(page: Page, agent: { name: string }) {
   await page.reload();
-  await category(page, '對話');
+  await category(page, '訊息');
   await sidebar(page).getByRole('button', { name: agent.name + '（Agent）' }).click();
-  await tabs(page).getByRole('button', { name: tab }).click();
+  await expect(page.getByRole('heading', { name: '私訊：' + agent.name })).toBeVisible();
 }
-const tabs = (page: Page) => page.getByRole('navigation', { name: 'Agent 分頁' });
+/** The settings button of the open conversation. */
+const settings = (page: Page) => page.locator('.chat-header').getByRole('button', { name: /^Agent 設定/ });
+/** What it is called when `count` notes wait. */
+const settingsName = (count: number) => count > 0 ? `Agent 設定，${String(count)} 則記憶待確認` : 'Agent 設定';
+/** From the open conversation to the Agent's page, once the button says how many notes wait. */
+async function openSettings(page: Page, count: number) {
+  await expect(settings(page)).toHaveAccessibleName(settingsName(count));
+  await settings(page).click();
+  await expect(page.getByRole('region', { name: '記憶', exact: true })).toBeVisible();
+}
+/** The line at the top of the Agent's page that leads to the waiting notes. */
+const waitingLine = (page: Page) => page.locator('.facts').getByRole('button', { name: /則待你確認$/ });
+/** The number is on the button: inside its 40 by 40 pixels, with every digit in the number's own box. */
+async function numberFits(page: Page, text: string) {
+  const number = settings(page).locator('.settings-count');
+  await expect(number).toHaveText(text);
+  const [button, inside] = await Promise.all([settings(page).boundingBox(), number.boundingBox()]);
+  if (!button || !inside) throw new Error('預期設定按鈕和數字都在畫面上');
+  expect(button.width).toBe(40);
+  expect(inside.height).toBe(16);
+  expect(inside.x).toBeGreaterThanOrEqual(button.x);
+  expect(inside.x + inside.width).toBeLessThanOrEqual(button.x + button.width);
+  expect(inside.y).toBeGreaterThanOrEqual(button.y);
+  expect(await number.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+}
+/** A press within half a second of arriving at the cards chooses nothing (the second one of a double press). */
+const pastTheGap = (page: Page) => page.waitForTimeout(600);
+const phone = { width: 390, height: 844 };
 const listed = (agentId: string) => (url: URL) => url.pathname === memoryApiPaths.list(agentId);
 
 /** On a phone-wide window: nothing scrolls sideways, and each of these buttons can be seen and pressed. */
 async function fitsPhone(page: Page, buttons: Locator[]) {
-  await expect.poll(() => page.evaluate(() => [document.documentElement, document.querySelector('.memory-tab')]
+  await expect.poll(() => page.evaluate(() => [document.documentElement, document.querySelector('.agent-memory')]
     .map(element => element ? element.scrollWidth - element.clientWidth : Number.NaN)
     .every(extra => extra <= 1))).toBe(true);
   for (const button of buttons) {
@@ -123,23 +151,55 @@ test('outside notes are rejected by default; a kept and pinned one goes with the
     expect((await bridge.save(first.id, { body: own, tools_used: [] })).status).toBe('active');
     await bridge.done(first.id);
 
-    // The tab's button counts the notes waiting for the owner.
-    await openMemoryTab(mina, agent, '記憶 2');
-    await expect(tabs(mina).getByRole('button', { name: '記憶 2' })).toHaveAttribute('aria-current', 'page');
+    // The conversation's settings button counts the notes waiting for the owner, on a wide window and on a phone.
+    const wide = mina.viewportSize() ?? { width: 1280, height: 720 };
     const waiting = mina.getByRole('region', { name: '待你確認' });
+    const defaultReject = waiting.getByRole('button', { name: '拒絕（預設）' }).first();
+    await openConversation(mina, agent);
+    await numberFits(mina, '2');
+    await mina.screenshot({ path: test.info().outputPath('1-header-one-digit.png') });
+    await mina.setViewportSize(phone);
+    await numberFits(mina, '2');
+    await mina.screenshot({ path: test.info().outputPath('1-header-one-digit-mobile.png') });
+
+    // It leads straight to the first waiting note, with the focus on 拒絕: here on a phone, then on a wide window.
+    await openSettings(mina, 2);
+    await expect(defaultReject).toBeFocused();
+    await expect(waiting.getByRole('heading')).toBeInViewport({ ratio: 1 });
+    await mina.screenshot({ path: test.info().outputPath('2-arrived-mobile.png') });
+    await mina.goBack();
+    await mina.setViewportSize(wide);
+    await openSettings(mina, 2);
+    await expect(defaultReject).toBeFocused();
+    await expect(waiting.getByRole('heading')).toBeInViewport({ ratio: 1 });
+    await mina.screenshot({ path: test.info().outputPath('2-arrived.png') });
+
+    // Any other way in stays at the top, where one line says the same number and leads there when pressed.
+    await mina.goto('/#/agent/' + agent.id);
+    await mina.reload();
+    const title = mina.getByRole('heading', { level: 1, name: agent.name });
+    await expect(waitingLine(mina)).toHaveText('2 則待你確認');
+    await expect(title).toBeInViewport({ ratio: 1 });
+    await expect(defaultReject).not.toBeFocused();
+    await mina.screenshot({ path: test.info().outputPath('3-page-top-waiting.png') });
+    await waitingLine(mina).click();
+    await expect(defaultReject).toBeFocused();
+    await expect(waiting.getByRole('heading')).toBeInViewport({ ratio: 1 });
+    await pastTheGap(mina);
+
     await expect(waiting.getByRole('heading')).toHaveText('待你確認（2）');
     const cards = waiting.getByRole('form', { name: '待確認的記憶' });
     await expect(cards).toHaveCount(2);
     await expect(cards.first()).toContainText('來自外部：用過網頁讀取');
     await expect(cards.first()).toContainText('Agent 存的');
-    // The first card's 拒絕 has the focus, so Enter throws the note away; 存下來 needs its own press.
+    // The first card's 拒絕 still has the focus, so Enter throws the note away; 存下來 needs its own press.
     const firstBody = await cards.first().locator('.memory-body').textContent();
     const kept = firstBody === outside1 ? outside2 : outside1;
     await expect(cards.first().getByRole('button', { name: '拒絕（預設）' })).toBeFocused();
-    await mina.screenshot({ path: test.info().outputPath('1-pending-default-reject.png'), fullPage: true });
+    await mina.screenshot({ path: test.info().outputPath('4-pending-default-reject.png'), fullPage: true });
     await mina.keyboard.press('Enter');
     await expect(waiting.getByRole('heading')).toHaveText('待你確認（1）');
-    await expect(tabs(mina).getByRole('button', { name: '記憶 1' })).toBeVisible();
+    await expect(waitingLine(mina)).toHaveText('1 則待你確認');
     await expect(mina.getByText(firstBody ?? '', { exact: true })).toHaveCount(0);
     // The focus goes to the heading, not to the next card's 拒絕: one more Enter throws nothing away.
     await expect(waiting.getByRole('heading')).toBeFocused();
@@ -165,16 +225,18 @@ test('outside notes are rejected by default; a kept and pinned one goes with the
     await expect(cards.first()).toContainText(kept);
 
     // The waiting card on a phone: 拒絕 first, then 存下來.
-    const wide = mina.viewportSize();
-    await mina.setViewportSize({ width: 390, height: 844 });
+    await mina.setViewportSize(phone);
     await expect(cards.first().getByRole('button')).toHaveText(['拒絕（預設）', '存下來']);
     await fitsPhone(mina, await cards.first().getByRole('button').all());
-    await mina.screenshot({ path: test.info().outputPath('1b-pending-mobile.png'), fullPage: true });
-    if (wide) await mina.setViewportSize(wide);
+    await mina.screenshot({ path: test.info().outputPath('4-pending-mobile.png'), fullPage: true });
+    await mina.setViewportSize(wide);
 
     await cards.first().getByRole('button', { name: '存下來' }).click();
     await expect(waiting).toHaveCount(0);
-    await expect(tabs(mina).getByRole('button', { name: '記憶', exact: true })).toBeVisible();
+    // Nothing waits: the line at the top is gone.
+    await expect(waitingLine(mina)).toHaveCount(0);
+    await title.scrollIntoViewIfNeeded();
+    await mina.screenshot({ path: test.info().outputPath('3-page-top-nothing-waits.png') });
 
     const table = mina.getByRole('table', { name: '記憶' });
     const row = (text: string) => table.getByRole('row').filter({ hasText: text });
@@ -197,7 +259,7 @@ test('outside notes are rejected by default; a kept and pinned one goes with the
     await expect(editor.getByRole('button', { name: '儲存' })).toBeDisabled();
     await editor.getByRole('button', { name: '取消' }).click();
 
-    // Changed elsewhere while the editor is open: 409, the tab reads again and says so; the other change stays.
+    // Changed elsewhere while the editor is open: 409, the list is read again and says so; the other change stays.
     await row(own).getByRole('button', { name: '改' }).click();
     const now = memoryList.parse(await (await mina.request.get(memoryApiPaths.list(agent.id))).json());
     const ownNote = now.items.find(note => note.body === own);
@@ -208,7 +270,7 @@ test('outside notes are rejected by default; a kept and pinned one goes with the
     } })).status()).toBe(200);
     await editor.getByLabel('記憶內容').fill(`報價單用美元 ${tag}`);
     await editor.getByRole('button', { name: '儲存' }).click();
-    await expect(mina.locator('.memory-tab').getByRole('status')).toHaveText('這一則剛被變更，已重新載入。');
+    await expect(mina.locator('.agent-memory').getByRole('status')).toHaveText('這一則剛被變更，已重新載入。');
     await expect(row(elsewhere)).toHaveCount(1);
     await expect(mina.getByText(`報價單用美元 ${tag}`)).toHaveCount(0);
 
@@ -233,29 +295,33 @@ test('outside notes are rejected by default; a kept and pinned one goes with the
     await asking.getByRole('button', { name: '確定刪除' }).click();
     await expect(row(elsewhere)).toHaveCount(0);
     await expect(mina.locator('.memory-totals')).toContainText('共 1／64 則');
-    await mina.screenshot({ path: test.info().outputPath('2-list-pinned.png'), fullPage: true });
+    // The words in the type column stay on one line.
+    const kinds = mina.locator('td.memory-kind');
+    expect(await kinds.evaluateAll(found => found.map(cell => getComputedStyle(cell).whiteSpace))).toEqual(['nowrap']);
+    await mina.screenshot({ path: test.info().outputPath('5-list-pinned.png'), fullPage: true });
 
     // A phone-wide window: each note is a card of its own.
-    await mina.setViewportSize({ width: 390, height: 844 });
+    await mina.setViewportSize(phone);
     await expect(row(kept)).toBeVisible();
     await expect(row(kept).getByRole('button')).toHaveText(['改', '刪除', '取消必帶']);
     await fitsPhone(mina, [...await row(kept).getByRole('button').all(), mina.getByRole('button', { name: '＋新增' })]);
-    await mina.screenshot({ path: test.info().outputPath('3-mobile.png'), fullPage: true });
+    await mina.screenshot({ path: test.info().outputPath('5-list-mobile.png'), fullPage: true });
   } finally {
     await bridge.revoke();
   }
 });
 
-test('memory tab states: empty, adding, loading, failed and retried', async ({ browser }) => {
+test('the states of 記憶: empty, adding, loading, failed and retried', async ({ browser }) => {
   const mina = await signIn(browser, 'mina');
   const tag = crypto.randomUUID().slice(0, 6);
   const agent = await personalAgent(mina, '空白助理 ' + tag);
 
   // Empty: one sentence and ＋新增.
-  await openMemoryTab(mina, agent);
+  await openConversation(mina, agent);
+  await openSettings(mina, 0);
   const empty = mina.locator('.memory-empty');
   await expect(empty).toContainText('還沒有記憶。');
-  await mina.screenshot({ path: test.info().outputPath('4-empty.png'), fullPage: true });
+  await mina.screenshot({ path: test.info().outputPath('6-empty.png'), fullPage: true });
   await empty.getByRole('button', { name: '＋新增' }).click();
   const adding = mina.getByRole('form', { name: '新增記憶' });
   // Up to the owner's own ceiling only (Mina, inner: 機密).
@@ -270,18 +336,18 @@ test('memory tab states: empty, adding, loading, failed and retried', async ({ b
   let release = () => { /* set below */ };
   const held = new Promise<void>(resolve => { release = resolve; });
   await mina.route(listed(agent.id), async route => { await held; await route.continue(); });
-  await tabs(mina).getByRole('button', { name: '對話' }).click();
-  await tabs(mina).getByRole('button', { name: '記憶' }).click();
+  await mina.goBack();
+  await openSettings(mina, 0);
   await expect(mina.getByRole('table', { name: '記憶載入中' })).toHaveAttribute('aria-busy', 'true');
-  await mina.screenshot({ path: test.info().outputPath('5-loading.png'), fullPage: true });
+  await mina.screenshot({ path: test.info().outputPath('6-loading.png'), fullPage: true });
   release();
   await expect(mina.getByRole('table', { name: '記憶' })).toBeVisible();
   await mina.unrouteAll();
 
   // Failed: one line and 重試; nothing of the server's text.
   await mina.route(listed(agent.id), route => route.fulfill({ status: 500, json: { error: 'internal' } }));
-  await tabs(mina).getByRole('button', { name: '對話' }).click();
-  await tabs(mina).getByRole('button', { name: '記憶' }).click();
+  await mina.goBack();
+  await openSettings(mina, 0);
   const failed = mina.getByRole('alert').filter({ hasText: '記憶載入失敗' });
   await expect(failed).toBeVisible();
   await mina.screenshot({ path: test.info().outputPath('6-error.png'), fullPage: true });
@@ -290,7 +356,37 @@ test('memory tab states: empty, adding, loading, failed and retried', async ({ b
   await expect(mina.getByRole('table', { name: '記憶' }).getByRole('row').filter({ hasText: body })).toBeVisible();
 });
 
-test('someone else\'s Agent: the memory tab is one sentence, with no number', async ({ browser }) => {
+test('a two-digit number fits on the settings button', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const mina = await signIn(browser, 'mina');
+  const tag = crypto.randomUUID().slice(0, 6);
+  const agent = await personalAgent(mina, '採購助理 ' + tag);
+  const bridge = await minaBridge(mina, tag);
+  try {
+    // One piece of work may save this many notes, so ten take two.
+    for (const round of [1, 2]) {
+      const work = await bridge.run(agent.id, `第 ${String(round)} 次整理廠商 ${tag}`);
+      for (let nth = 1; nth <= memoryTaskSaveMax; nth += 1) {
+        const body = `第 ${String(round)} 次的廠商 ${String(nth)} ${tag}`;
+        expect((await bridge.save(work.id, { body, tools_used: ['WebFetch'] })).status).toBe('pending');
+      }
+      await bridge.done(work.id);
+    }
+    const count = 2 * memoryTaskSaveMax;
+    await openConversation(mina, agent);
+    await numberFits(mina, String(count));
+    await mina.screenshot({ path: test.info().outputPath('1-header-two-digits.png') });
+    await mina.setViewportSize(phone);
+    await numberFits(mina, String(count));
+    await mina.screenshot({ path: test.info().outputPath('1-header-two-digits-mobile.png') });
+    await openSettings(mina, count);
+    await expect(waitingLine(mina)).toHaveText(`${String(count)} 則待你確認`);
+  } finally {
+    await bridge.revoke();
+  }
+});
+
+test('someone else\'s Agent: its page says one sentence, with no number, and its notes are not asked for', async ({ browser }) => {
   const [alice, mina] = await Promise.all([signIn(browser, 'alice'), signIn(browser, 'mina')]);
   const tag = crypto.randomUUID().slice(0, 6);
   const minaId = meView.parse(await (await mina.request.get(agentApiPaths.me)).json()).user_id;
@@ -307,21 +403,20 @@ test('someone else\'s Agent: the memory tab is one sentence, with no number', as
   expect(created.status(), await created.text()).toBe(201);
   const team = agentDetail.parse(await created.json());
 
-  // The owner reads it (empty); Mina is told no, the same way as for an Agent that does not exist.
+  // The owner reads it (empty); for Mina nothing is even asked.
   expect(memoryList.parse(await (await alice.request.get(memoryApiPaths.list(team.id))).json()).total).toBe(0);
   const asked: string[] = [];
   mina.on('request', request => { if (new URL(request.url()).pathname === memoryApiPaths.list(team.id)) asked.push(request.url()); });
-  await mina.reload();
-  await category(mina, '對話');
-  await sidebar(mina).getByRole('button', { name: team.name + '（Agent）' }).click();
-  await expect(mina.getByRole('heading', { name: '私訊：' + team.name })).toBeVisible();
-  // The DM does not count someone else's notes for the button: only the tab asks, and is told no.
+  await openConversation(mina, team);
+  await openSettings(mina, 0);
+  const block = mina.getByRole('region', { name: '記憶', exact: true });
+  await expect(block.getByRole('note')).toHaveText('只有這個 Agent 的主人看得到它的記憶。');
+  await expect(block.getByRole('button')).toHaveCount(0);
+  await expect(waitingLine(mina)).toHaveCount(0);
+  await expect(mina.locator('.memory-totals, .memory-table, .settings-count')).toHaveCount(0);
+  await block.scrollIntoViewIfNeeded();
+  await mina.screenshot({ path: test.info().outputPath('7-not-the-owner.png') });
+  // The server would say no, and it was never asked: not by the conversation, not by the page.
+  expect((await mina.request.get(memoryApiPaths.list(team.id))).status()).toBe(404);
   expect(asked).toEqual([]);
-  await tabs(mina).getByRole('button', { name: '記憶', exact: true }).click();
-  const denied = mina.getByRole('note').filter({ hasText: '只有這個 Agent 的主人看得到它的記憶。' });
-  await expect(denied).toBeVisible();
-  expect(asked.length).toBeGreaterThan(0);
-  await expect(mina.locator('.memory-tab, .memory-totals, .memory-table')).toHaveCount(0);
-  await expect(tabs(mina).getByRole('button', { name: '記憶', exact: true })).toBeVisible();
-  await mina.screenshot({ path: test.info().outputPath('7-denied.png'), fullPage: true });
 });
