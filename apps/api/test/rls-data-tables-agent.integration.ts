@@ -9,6 +9,7 @@ import { audit } from '@brain-ripple/audit';
 import { tableDetail, tableList, tableQaPage, tableRow, tableRowList, tableRowsPage } from '@brain-ripple/contracts/tables';
 import type { DbTransaction } from '../src/db.ts';
 import { setExternalService } from '../src/external-services.ts';
+import { openApi } from '../src/openapi.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import type { RateLimiter } from '../src/rate-limit.ts';
 import { startWorld } from './s6p-08-world.ts';
@@ -973,4 +974,96 @@ void test('migration 167 marks every old task that has a knowledge level, in eve
   });
   // Run by a role that row security limits, it stops; it never marks some workspaces and leaves out the others.
   await assert.rejects(filled('the app', () => Promise.resolve()), { code: '42501' });
+});
+
+void test('the API description names exactly the 403 and 409 codes that the table tools answer, and what a 409 left undone', async () => {
+  const t = await world.tenant({ ann: 'core', amy: 'inner' });
+  const bridge = await t.bridge('amy');
+  /** A table with one row. Amy may write to her own; Ann's is open to the whole workspace, and Amy may only read it. */
+  const table = async (who: 'ann' | 'amy', level: string, scope: 'tenant' | 'personal') => {
+    const { id, columns } = tableDetail.parse(await t.ok(t.call(who, '/tables', { name: 'FAKE ' + who + ' ' + level, data_level: level,
+      scope, columns: [{ name: 'FAKE note', kind: 'text', position: 0 }] }), 201));
+    const note = columns[0]?.id ?? '';
+    const row = tableRowList.parse(await t.ok(t.call(who, '/tables/' + id + '/rows', { rows: [{ [note]: 'FAKE 1' }] }), 201)).items[0];
+    assert.ok(row);
+    return { id, note, row };
+  };
+  const anns = await table('ann', 'internal', 'tenant');
+  const mine = await table('amy', 'internal', 'personal');
+  const closed = await table('amy', 'confidential', 'personal');
+  const claim = async (level: 'A1' | 'A2') => {
+    const id = (await t.askDm('amy', (await t.personal('amy')).id, 'FAKE 整理表格', { action_level: 'A1' })).task?.id ?? '';
+    await t.until(async () => (await bridge.claim())?.task_id === id, 'claim');
+    // FAKE: the level the task starts at, so that what is below and above it is fixed here.
+    await sql`update agent_tasks set data_level = 'internal' where tenant_id = ${t.tenantId} and id = ${id}`.execute(world.admin);
+    if (level === 'A2') {
+      const asked = await bridge.events(id, [{ type: 'level_raise_request', to_level: 'A2', reason: 'FAKE 要寫表格' }]);
+      assert.equal(asked.results[0]?.outcome, 'pending', asked.text);
+      const raise = (await sql<{ id: string }>`select id from level_raises where tenant_id = ${t.tenantId} and task_id = ${id}`
+        .execute(world.admin)).rows[0]?.id ?? '';
+      await t.ok(t.call('amy', '/level-raises/' + raise, { decision: 'approve' }), 200);
+    }
+    const tool = (path: string, body: object = {}) => bridge.send('/tasks/' + id + '/tables' + path, body);
+    return { id, tool };
+  };
+  type Target = typeof mine;
+  type Tool = 'list' | 'query' | 'create' | 'insert' | 'update';
+  const tools: Record<Tool, { path: string; call: (target: Target, level?: string) => [string, object] }> = {
+    list: { path: '/list', call: () => ['/list', {}] },
+    query: { path: '/{tableId}/query', call: ({ id }) => ['/' + id + '/query', {}] },
+    create: { path: '/create', call: (_, level = 'internal') =>
+      ['/create', { name: 'FAKE 代理的新表', data_level: level, scope: 'tenant', columns: [] }] },
+    insert: { path: '/{tableId}/rows', call: ({ id, note }) => ['/' + id + '/rows', { rows: [{ [note]: 'FAKE 2' }] }] },
+    update: { path: '/{tableId}/rows/{rowId}', call: ({ id, note, row }) =>
+      ['/' + id + '/rows/' + row.id, { cells: { [note]: 'FAKE 2' }, version: row.version }] },
+  };
+  const names = Object.keys(tools) as Tool[];
+
+  /** The codes that real calls got, as "tool status code". Whatever the refusal, no table, row or record is added or changed. */
+  const answered = new Set<string>();
+  const refused = async (tool: Awaited<ReturnType<typeof claim>>['tool'], name: Tool, status: 403 | 409, code: string,
+    target: Target = mine, level?: string) => {
+    const before = await stored(t.tenantId);
+    const [path, body] = tools[name].call(target, level);
+    const answer = await tool(path, body);
+    assert.deepEqual([answer.status, refusal(answer.json)], [status, code], name + ': ' + answer.text);
+    assert.deepEqual(await stored(t.tenantId), before, name + ' ' + code + ': nothing written');
+    answered.add([name, status, code].join(' '));
+  };
+
+  const reader = await claim('A1');
+  for (const name of ['create', 'insert', 'update'] as const) await refused(reader.tool, name, 403, 'needs_level');
+  assert.equal((await reader.tool('/' + closed.id + '/query')).status, 200);
+  await t.setTier('amy', 'outer');
+  await refused(reader.tool, 'list', 403, 'FORBIDDEN');
+  await t.setTier('amy', 'inner');
+
+  const writer = await claim('A2');
+  await refused(writer.tool, 'create', 403, 'FORBIDDEN', mine, 'secret');
+  for (const name of ['insert', 'update'] as const) await refused(writer.tool, name, 403, 'FORBIDDEN', anns);
+  // Amy's own change makes the version that the Agent holds an old one.
+  await t.ok(t.call('amy', '/tables/' + closed.id + '/rows/' + closed.row.id, { cells: { [closed.note]: 'FAKE 3' },
+    version: closed.row.version }, 'PATCH'), 200);
+  await refused(writer.tool, 'update', 409, 'stale_row', closed);
+  assert.equal((await t.taskRow(writer.id)).data_level, 'confidential', 'stale_row raised the task to the level of the table');
+  for (const name of ['insert', 'update'] as const) await refused(writer.tool, name, 403, 'level_down');
+  await t.setTier('amy', 'outer');
+  await refused(writer.tool, 'query', 403, 'FORBIDDEN');
+  assert.equal((await t.taskRow(writer.id)).status, 'failed', 'that answer also ended the task');
+  for (const name of names) await refused(writer.tool, name, 409, 'CONFLICT');
+
+  const paths = openApi().paths as Partial<Record<string, { post?: { responses: Partial<Record<string, { description: string }>> } }>>;
+  const described = (name: Tool, status: 403 | 409) =>
+    paths['/api/bridge/tasks/{taskId}/tables' + tools[name].path]?.post?.responses[status]?.description ?? '';
+  const documented = names.flatMap((name) => ([403, 409] as const).flatMap((status) =>
+    [...new Set(described(name, status).match(/\b(?:FORBIDDEN|CONFLICT|needs_level|level_down|stale_row)\b/g))]
+      .map((code) => [name, status, code].join(' '))));
+  assert.deepEqual(documented.sort(), [...answered].sort());
+
+  // What a 409 left undone is said per tool: a read has nothing to write, and only a query holds back rows and columns.
+  for (const name of ['list', 'query'] as const) assert.doesNotMatch(described(name, 409), /nothing was/, name);
+  assert.match(described('query', 409), /No row and no column comes back/);
+  assert.match(described('create', 409), /nothing was created/);
+  for (const name of ['insert', 'update'] as const) assert.match(described(name, 409), /nothing was written/, name);
+  assert.match(described('update', 409), /stale_row comes with the current row, and raises the task to the table's level/);
 });
