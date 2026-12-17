@@ -264,7 +264,7 @@ export const eventsResponse = z.object({
       'not_usable']).optional(),
     // The card of every 'pending' action or payment (absent from an older service: the step is then not done).
     approval_id: ApprovalId.optional(),
-    // Computer Use only: part of what the person's desktop signs.
+    // Computer Use and the person's own MCP tools. For Computer Use, part of what the person's desktop signs.
     issued_at: timestamp.optional(),
     // the 「請你接手」 card of a 'pending' takeover_request (poll takeoverPaths.bridgeState with it).
     takeover_id: TakeoverId.optional(),
