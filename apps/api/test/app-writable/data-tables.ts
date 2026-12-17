@@ -8,6 +8,9 @@ const tableWhy = 'policy data_tables_update (USING tenant_id = br_tenant() AND b
   'guest, and a company table only by its owner or core; WITH CHECK tenant_id = br_tenant() AND br_dt_visible): the ' +
   'table stays in the company and within the writer\'s reach; trigger data_tables_stamp: only core lowers the data level, ' +
   'and a new level must stay visible to the writer';
+// trigger data_tables_manage (162), for the two columns below that other writers cannot change back.
+const manageWhy = '; trigger data_tables_manage: only its creator, an owner of its channel or a core member who can see ' +
+  'the table changes it (br_dt_can_manage)';
 // policy data_table_columns_write / data_table_rows_write (FOR ALL, USING and WITH CHECK tenant_id = br_tenant() AND
 // br_dt_can_write(tenant_id, table_id)).
 const childWhy = (table: string) => `policy ${table}_write (FOR ALL, USING and WITH CHECK tenant_id = br_tenant() AND ` +
@@ -19,11 +22,13 @@ export default [
     readBy: {
       br_authz_data_table: 'returns nothing for an archived table, so the permission sync removes its tuples; the API ' +
         'archiving a table it may write only takes access away',
-      br_dt_can_read: 'an archived table is unreadable (NOT t.archived), so its columns and rows hide with it; only a ' +
-        'writer archives, and nobody restores (policy data_tables_update needs ' +
+      br_dt_can_read: 'an archived table is unreadable (NOT t.archived), so its columns and rows hide with it; only who ' +
+        'may manage the table archives it (trigger data_tables_manage), and nobody restores (policy data_tables_update needs ' +
         'br_dt_can_write, which is false for an archived table)',
+      br_dt_limit_tables: 'counts unarchived tables of the company (NOT archived) to refuse the 201st; archiving ' +
+        'only frees room, and the app role cannot restore an archived table (br_dt_can_write needs it unarchived)',
     },
-    why: tableWhy + '; trigger data_tables_authz_update marks the table for a permission sync when it changes',
+    why: tableWhy + manageWhy + '; trigger data_tables_authz_update marks the table for a permission sync when it changes',
   },
   {
     table: 'data_tables', columns: ['data_level'],
@@ -33,7 +38,7 @@ export default [
       br_dt_can_read: 'passes t.data_level to br_dt_visible: the caller\'s tier must reach it, so raising the level only ' +
         'hides the table from more people; lowering it is for core only (trigger data_tables_stamp)',
     },
-    why: tableWhy + '; CHECK data_level IN the four levels; trigger data_tables_authz_update marks a permission sync',
+    why: tableWhy + manageWhy + '; CHECK data_level IN the four levels; trigger data_tables_authz_update marks a permission sync',
   },
   {
     table: 'data_table_rows', columns: ['cells'],

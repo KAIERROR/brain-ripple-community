@@ -20,8 +20,9 @@ import { conversationPreview } from '../src/agent-conversations.ts';
 import { hiddenAgentMention } from '../src/agents.ts';
 import type { AuditInput } from '../src/audit-port.ts';
 import { dmHistoryChars, dmHistoryTurns, dmSkillRefusal } from '../src/dm.ts';
-import { withSystemTenant } from '../src/db.ts';
+import { withSession, withSystemTenant } from '../src/db.ts';
 import { localKey } from '../src/local-scope.ts';
+import { readTaskRow } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import {
   db, admin, tenantId, run, people, type Who, access, agent, audited, recordingAudit, relaxed, resolveSession, orchestrator,
@@ -559,6 +560,31 @@ void test('attachments: whitelist and size limit; text inline, PDF by id for the
     { headers: { authorization: 'Bearer ' + bridge.token } });
   assert.equal(after.status, 404, 'not after the task ended');
   await after.body?.cancel();
+  await bridge.retire();
+});
+
+void test('the Bridge that holds a task gets its attachment until the task is a 幕僚 plan: then 404, nothing recorded as read', async () => {
+  const agentId = fixtures.carolsOwn.id;
+  const bytes = new TextEncoder().encode('%PDF-1.4\n%plan-' + run + '\n');
+  const pdf = attachmentRecord.parse((await upload('carol', agentId, '攤位.pdf', 'application/pdf', bytes)).json);
+  const bridge = await rawBridge('carol');
+  const sent = await send('carol', agentId, '看一下附檔', { attachment_ids: [pdf.id] });
+  await claim(bridge.token, sent.task.id);
+  const download = async () => {
+    const response = await fetch('http://' + base + '/api/bridge/tasks/' + sent.task.id + '/attachments/' + pdf.id,
+      { headers: { authorization: 'Bearer ' + bridge.token } });
+    return { status: response.status, bytes: new Uint8Array(await response.arrayBuffer()) };
+  };
+  const reads = () => audited.filter((entry) => entry.objectId === pdf.id && entry.action === 'attachment.downloaded').length;
+  assert.deepEqual(await download(), { status: 200, bytes });
+  const before = reads();
+  await sql`update agent_tasks set origin = 'staff_plan' where tenant_id = ${tenantId} and id = ${sent.task.id}`.execute(admin);
+  const refused = await download();
+  assert.equal(refused.status, 404);
+  assert.ok(!new TextDecoder().decode(refused.bytes).includes('%PDF'));
+  assert.equal(reads(), before, 'a refused call is not a read');
+  await sql`update agent_tasks set origin = 'person' where tenant_id = ${tenantId} and id = ${sent.task.id}`.execute(admin);
+  await complete(bridge.token, sent.task.id, '看完了');
   await bridge.retire();
 });
 
@@ -1156,6 +1182,31 @@ void test('26: a channel @, a schedule run and a handoff child cannot ask to rai
     await sql`update handoffs set parent_task_id = ${parent.id}, body = jsonb_set(body, '{parent_task_id}', to_jsonb(${parent.id}::text))
       where tenant_id = ${tenantId} and id = (select handoff_id from agent_tasks where id = ${child.id})`.execute(admin);
     await tried('child', child.id);
+  } finally {
+    await bridge.retire();
+  }
+});
+
+void test('a direct message keeps the documents its asker may read; the same task in a public channel is limited', async () => {
+  const bridge = await rawBridge('carol');
+  try {
+    const room = await call('alice', '/channels', { name: unique('room'), visibility: 'public', member_ids: [] });
+    assert.equal(room.status, 201, JSON.stringify(room.json));
+    const channelId = channelRecord.parse(room.json).id;
+    const sent = await send('carol', fixtures.team.id, '[dm documents] ' + run);
+    const session = { tenantId, userId: people.carol.id };
+    await withSession(db, session, async (tx) => {
+      const row = await readTaskRow(tx, session, sent.task.id);
+      assert.ok(row);
+      assert.equal(await orchestrator.publicAudience(tx, session, row), null, 'only the asker reads the answer');
+      assert.equal((await orchestrator.kbAudience(tx, session, row))?.docs ?? null, null, 'no list of documents to keep to');
+      const entry = { kind: 'channel' as const, channel_id: channelId, topic: 'general', message_id: 'msg_' + randomUUID() };
+      const inChannel = { ...row, handoff: { ...row.handoff, entry } };
+      assert.ok((await orchestrator.publicAudience(tx, session, inChannel))?.docs instanceof Set, 'the whole company reads the answer');
+      assert.ok((await orchestrator.kbAudience(tx, session, inChannel))?.docs instanceof Set);
+    });
+    await claim(bridge.token, sent.task.id);
+    await complete(bridge.token, sent.task.id, '好');
   } finally {
     await bridge.retire();
   }

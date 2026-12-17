@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-api.integration.ts
+# expect-red: channel tables: an ordinary member does not archive, change the level or remove a column, by the API or by SQL
+diff --git a/apps/api/migrations/162-data-tables-manage.sql b/apps/api/migrations/162-data-tables-manage.sql
+index 43b3aaf..f9a2e83 100644
+--- a/apps/api/migrations/162-data-tables-manage.sql
++++ b/apps/api/migrations/162-data-tables-manage.sql
+@@ -8,7 +8,7 @@ CREATE FUNCTION br_dt_can_manage(p_tenant text, p_table text) RETURNS boolean
+   AS $$ SELECT EXISTS (SELECT FROM data_tables t
+     WHERE t.tenant_id = p_tenant AND t.id = p_table AND br_dt_can_write(p_tenant, p_table)
+       AND (t.owner_id = br_user() OR br_tier() = 'core'
+-        OR (t.scope = 'channel' AND br_channel_role(t.tenant_id, t.channel_id) = 'owner'))) $$;
++        OR (t.scope = 'channel' AND br_channel_role(t.tenant_id, t.channel_id) IS NOT NULL))) $$;
+ REVOKE ALL ON FUNCTION br_dt_can_manage(text, text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_dt_can_manage(text, text) TO brain_ripple_app;
+ 

@@ -24,7 +24,7 @@ test(' 別人把我拉進三人群組：打開後標題和左欄都先寫 3 人�
   const group = dmRecord.parse(await opened.json());
 
   await alice.page.reload();
-  await category(alice.page, '對話');
+  await category(alice.page, '訊息');
   const others = '（3 人）(Bob、Carol|Carol、Bob)';
   await sidebar(alice.page).getByRole('button', { name: new RegExp('^' + others) }).click();
   await expect(alice.page).toHaveURL(new RegExp('#/dm/' + group.id));

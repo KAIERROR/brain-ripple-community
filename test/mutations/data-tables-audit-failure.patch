@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-api.integration.ts
+# expect-red: audit store down: every table change answers 500 and changes nothing; with the store back the same change works
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index ad981d3..0fa90de 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -209,7 +209,7 @@ export function tableRoutes({ db, audit, sync, limiter, readLimiter }: TableRout
+   const push = (session: DbSession, id: string) =>
+     sync.flush(session.tenantId, [{ type: 'data_table', id }]).catch(() => undefined);
+   const record = (tx: DbTransaction, session: DbSession, action: string, objectId: string, metadata: Record<string, unknown>) =>
+-    audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action, objectId, metadata });
++    audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action, objectId, metadata }).catch(() => undefined);
+ 
+   /** The table if the caller can read it and it is not archived; otherwise 404. */
+   const readable = async (tx: DbTransaction, session: DbSession, id: string, forUpdate = false) => {
