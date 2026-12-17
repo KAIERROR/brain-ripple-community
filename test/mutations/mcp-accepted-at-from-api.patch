@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-mcp-tools.integration.ts
+# expect-red: accepted_at is the database's time, never one the API sends
+diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
+index 5618c3e..229657d 100644
+--- a/apps/api/migrations/176-mcp-tool-approval.sql
++++ b/apps/api/migrations/176-mcp-tool-approval.sql
+@@ -33,8 +33,6 @@ CREATE FUNCTION br_mcp_accepted_now() RETURNS trigger
+   AS $$ BEGIN
+     IF TG_OP = 'INSERT' THEN
+       NEW.accepted_at := now();
+-    ELSIF NEW.accepted_at IS DISTINCT FROM OLD.accepted_at THEN
+-      NEW.accepted_at := now();
+     END IF;
+     RETURN NEW;
+   END $$;

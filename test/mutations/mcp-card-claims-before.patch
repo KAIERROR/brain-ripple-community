@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-mcp-tools.integration.ts
+# expect-red: only the migration marks a card as made before the identity
+diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
+index 5618c3e..2aa2ecd 100644
+--- a/apps/api/migrations/176-mcp-tool-approval.sql
++++ b/apps/api/migrations/176-mcp-tool-approval.sql
+@@ -176,7 +176,6 @@ ALTER TABLE approvals ADD CONSTRAINT approvals_mcp_identity CHECK (action NOT IL
+ CREATE FUNCTION br_approval_mcp_new() RETURNS trigger
+   LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    NEW.mcp_before_identity := false;
+     RETURN NEW;
+   END $$;
+ REVOKE ALL ON FUNCTION br_approval_mcp_new() FROM PUBLIC;

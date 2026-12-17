@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-mcp-tools.integration.ts
+# expect-red: a mark taken back stays taken back
+diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
+index 5618c3e..8fc7320 100644
+--- a/apps/api/migrations/176-mcp-tool-approval.sql
++++ b/apps/api/migrations/176-mcp-tool-approval.sql
+@@ -68,7 +68,7 @@ CREATE FUNCTION br_mcp_mark_guard() RETURNS trigger
+       NEW.revoked_at := NULL;
+       RETURN NEW;
+     END IF;
+-    IF OLD.revoked_at IS NOT NULL THEN
++    IF false THEN
+       RAISE EXCEPTION 'an MCP mark taken back stays taken back' USING ERRCODE = '23514';
+     END IF;
+     IF NEW.revoked_at IS NOT NULL THEN

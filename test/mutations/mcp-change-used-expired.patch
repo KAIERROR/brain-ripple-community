@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-mcp-tools.integration.ts
+# expect-red: a change is used once, before it expires
+diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
+index fafe4e8..753cd00 100644
+--- a/apps/api/migrations/176-mcp-tool-approval.sql
++++ b/apps/api/migrations/176-mcp-tool-approval.sql
+@@ -114,7 +114,7 @@ CREATE FUNCTION br_mcp_change_guard() RETURNS trigger
+     END IF;
+     IF NEW.used_at IS DISTINCT FROM OLD.used_at THEN
+       -- A used change has no content (CHECK), so this is once too.
+-      IF OLD.content IS NULL OR clock_timestamp() >= OLD.expires_at THEN
++      IF OLD.content IS NULL THEN
+         RAISE EXCEPTION 'an MCP change is used once, before it expires' USING ERRCODE = '23514';
+       END IF;
+       NEW.used_at := clock_timestamp();

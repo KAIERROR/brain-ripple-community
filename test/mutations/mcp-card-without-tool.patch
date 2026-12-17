@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-mcp-tools.integration.ts
+# expect-red: an MCP card names the tool it is for
+diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
+index 5618c3e..0306178 100644
+--- a/apps/api/migrations/176-mcp-tool-approval.sql
++++ b/apps/api/migrations/176-mcp-tool-approval.sql
+@@ -171,7 +171,7 @@ UPDATE approvals SET mcp_before_identity = true WHERE action ILIKE 'mcp.%';
+ UPDATE approvals SET status = 'stopped'
+   WHERE action ILIKE 'mcp.%' AND (status IN ('pending', 'kept') OR (status = 'approved' AND consumed_at IS NULL));
+ ALTER TABLE approvals ADD CONSTRAINT approvals_mcp_identity CHECK (action NOT ILIKE 'mcp.%' OR mcp_before_identity
+-  OR (mcp_server_key IS NOT NULL AND mcp_tool IS NOT NULL AND mcp_schema_hash IS NOT NULL AND mcp_args_sha256 IS NOT NULL));
++  OR mcp_server_key IS NOT NULL);
+ -- The app may insert any column of approvals, so only this migration ever marks a card as made before the identity.
+ CREATE FUNCTION br_approval_mcp_new() RETURNS trigger
+   LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp
