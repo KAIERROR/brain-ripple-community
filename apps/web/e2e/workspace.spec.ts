@@ -85,9 +85,8 @@ test('換到別的頁面照常多一步：按上一頁回到上一頁，不是�
   await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
   const home = await page.evaluate(() => location.hash);
   const steps = await page.evaluate(() => history.length);
-  await fromMore(page, '工作');
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/work-items');
-  const work = '#/work-items';
+  await fromMore(page, '排程');
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/schedules');
   // One more step, not the same one with another address.
   expect(await page.evaluate(() => history.length)).toBe(steps + 1);
 
@@ -95,7 +94,7 @@ test('換到別的頁面照常多一步：按上一頁回到上一頁，不是�
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(home);
   await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
   await page.goForward();
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe(work);
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/schedules');
 });
 
 test('群組私訊的網址直接打開：標題列出其他人和人數，重新整理後一樣', async ({ page }) => {

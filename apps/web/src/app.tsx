@@ -40,7 +40,7 @@ import type { KbApi } from './kb-api.ts';
 import { httpKbApi } from './kb-api.ts';
 import { KnowledgeDoc, KnowledgePage } from './kb-views.tsx';
 import type { Category, Section } from './nav/nav-model.ts';
-import { countClick, firstRoute, sectionsOf } from './nav/nav-model.ts';
+import { countClick, firstRoute, railSection, sectionsOf } from './nav/nav-model.ts';
 import { httpSidebarApi, usePins } from './nav/sidebar-api.ts';
 import { useWorkCount } from './nav/use-work-count.ts';
 import { httpAgentConversationsApi, useAgentConversations } from './nav/agent-conversations-api.ts';
@@ -219,7 +219,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     setColumnOpen(false);
     navigate({ view });
   };
-  // Counts on the rail: each thing counts in one category only (design「圖示上的數字」).
+  // Counts on the rail: each thing counts in one category only (design「圖示上的數字」). Who has not pinned 工作 sees
+  // the number of work items on the home page.
   const { dm, raises } = useRaises(agents, chat.subscribe);
   const myRaises = waitingRaises(raises, agents.openTasks, user.id);
   const reviews = useReviews(user.id, dispatch === undefined);
@@ -227,7 +228,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   const [homeColumn, setHomeColumn] = useState<HomeColumn>('needs-me');
   const showHomeColumn = (column: HomeColumn) => { setHomeColumn(column); jumpToColumn(column); };
   const chatCount = [...chat.unread.values()].reduce((sum, entry) => sum + (entry.scope === 'dm' ? entry.unread_count : entry.mention_count), 0);
-  const counts = { agents: waitingOnMe, chat: chatCount, work: useWorkCount(s5a.graph, section) };
+  const counts = { agents: waitingOnMe, chat: chatCount, work: useWorkCount(pins.includes('work') ? s5a.graph : undefined, section) };
   const running = myRunningCount(agents.openTasksRead, agents.openTasks);
   const quotaOut = agents.openTasks.some(task => task.status === 'waiting_quota');
   useEffect(() => { document.title = waitingOnMe > 0 ? `(${String(waitingOnMe)}) Brain Ripple` : 'Brain Ripple'; }, [waitingOnMe]);
@@ -325,7 +326,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
       <div className="workspace">
         <nav aria-label="工作區" className={'nav-shell' + (columnOpen ? ' column-open' : '')}
           onKeyDown={event => { if (event.key === 'Escape') { setColumnOpen(false); setMoreOpen(false); } }}>
-          <Rail pins={pins} section={section} moreOpen={moreOpen} counts={counts}
+          <Rail pins={pins} section={railSection(section, route.view, pins)} moreOpen={moreOpen} counts={counts}
             running={running} quotaOut={quotaOut} userName={user.name} signingOut={signingOut}
             stop={<StopWork agents={agents} />}
             onCategory={openCategory} onHome={() => { openSection('home'); navigate({ view: 'home' }); }}

@@ -200,8 +200,7 @@ test.describe('mock page', () => {
 
   test('決策紀錄：預設只列現行版本，可切換歷史；詳情寫出取代了哪一筆、被哪一筆取代，看不到的不寫名稱', async ({ page }) => {
     await openMock(page);
-    await fromMore(page, '工作');
-    await sidebar(page).getByRole('button', { name: '決策紀錄' }).click();
+    await fromMore(page, '決策紀錄');
     const current = page.getByRole('list', { name: '現行決策' });
     await expect(current.getByRole('listitem')).toHaveCount(2);
     await expect(current).not.toContainText('個人 AI 帳號只到內部');
@@ -272,8 +271,7 @@ test.describe('real API', () => {
       data: { title, context: '首頁測試的背景', decision: '首頁測試的內容', decided_by: aliceId },
     });
     expect(decision.status()).toBe(201);
-    await fromMore(alice, '工作');
-    await sidebar(alice).getByRole('button', { name: '決策紀錄' }).click();
+    await fromMore(alice, '決策紀錄');
     await expect(alice.getByRole('heading', { name: '決策紀錄', level: 1 })).toBeVisible();
     await expect(alice.getByRole('list', { name: '現行決策' })).toContainText(title, slow);
     await expect(alice.getByText('決策紀錄還沒開放')).toHaveCount(0);
