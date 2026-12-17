@@ -79,7 +79,7 @@ export function failure(problem: unknown) {
     ? problem.message : '目前無法完成，請稍後再試。';
 }
 
-function useRun(agents: AgentsState) {
+export function useRun(agents: Pick<AgentsState, 'report'>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function run(action: () => Promise<void>) {
@@ -142,6 +142,10 @@ export function modelLabel(task: Pick<AgentTask, 'status' | 'executor' | 'hidden
 
 export const bridgeOfflineText = '等待中：你的電腦（Brain Bridge）離線，上線後會繼續。工作照常等待，不會取消。';
 
+/** Said of running work that may control the asker's computer. The record tells that it may, not that it does. */
+export const computerText = '可以操作你的電腦';
+export const mayUseComputer = (task: AgentTask) => isOpen(task) && task.computer_use_possible === true;
+
 /**
  * One task on one line, with 停止 on it while it runs; opening it shows where it came from, the model, the level and the
  * full result. The step it is on, a failure, a wait and text that was left out show without opening anything.
@@ -182,6 +186,7 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline, age
         const human = pressedByHuman('stop', event);
         onCancel(human);
       }}>停止</button>}
+      {mayUseComputer(task) && <p className="task-computer">{computerText}</p>}
       {reason && <p className="task-reason" role="status">{reason}</p>}
       <TakeoverNote task={task} />
       {task.summary && <AgentText text={task.summary} className="task-summary" />}
@@ -358,9 +363,9 @@ export function SummaryView({ agents, summary }: { agents: AgentsState; summary:
   );
 }
 
-// ---- Home: 「Agent 工作」 -----------------------------------------------------
+// ---- 「我在等的」 -----------------------------------------------------
 
-function useRaises(agents: AgentsState, subscribe: (onEvent: (event: ServerEvent) => void) => () => void) {
+export function useRaises(agents: AgentsState, subscribe: (onEvent: (event: ServerEvent) => void) => () => void) {
   const { resync } = agents;
   const [dm] = useState<DmApi>(() => agents.api.dm ?? httpDmApi(agents.api, subscribe));
   const [raises, setRaises] = useState<ReadonlyMap<string, LevelRaise[]>>(() => new Map());
