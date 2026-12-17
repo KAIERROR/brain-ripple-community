@@ -1,0 +1,15 @@
+# test: apps/api/test/s6p-02-permission-scenarios.integration.ts
+# expect-red: 名稱符合「AI 不讀」規則的文件：AI 每條路都讀不到，人照原本權限看、改、搬、丟、刪
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index e2ee4c6..00d4d83 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -626,7 +626,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
+     const task = await claimedTask(c, c.req.param('taskId'));
+     const input = kbQaSearchRequest.safeParse(await readBody(c.req.raw));
+     if (!input.success) throw new ApiError('BAD_REQUEST');
+-    const found = kbSearchResult.parse(await kb.search({ tenantId: task.tenantId, userId: task.originUserId }, 'ai',
++    const found = kbSearchResult.parse(await kb.search({ tenantId: task.tenantId, userId: task.originUserId }, 'person',
+       input.data.query, undefined, input.data.limit));
+     const items = found.items.filter((hit) => inAudience(task.audience, hit.doc));
+     const result = task.audience ? { items, total: items.length } : found;

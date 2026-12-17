@@ -97,6 +97,27 @@ test('回答超過私訊上限：提示裡的「工作」打開完整結果，�
   await expect(result).toContainText('第 8,001 字以後的結尾（假資料）。');
 });
 
+test('別的 Agent 的工作有進度時，這個對話停在我看的地方，不會自己捲到底', async ({ page }) => {
+  const input = await openDm(page, '研究助理');
+  await input.fill('[很長] 給我很長的答案');
+  await input.press('Enter');
+  // The answer moves the list to its end by itself.
+  await expect.poll(() => thread(page).evaluate(element => element.scrollTop), slow).toBeGreaterThan(1000);
+  // The mock's other Agent works on [慢] 整理本月會議紀錄, one step a second, from the moment the page opens.
+  const lowest = await thread(page).evaluate(async element => {
+    element.scrollTop = 0;
+    let top = 0;
+    element.addEventListener('scroll', () => { top = Math.max(top, element.scrollTop); });
+    await new Promise(resolve => { setTimeout(resolve, 2500); });
+    return top;
+  });
+  expect(lowest).toBe(0);
+  // It is still at work, so there were steps while the list was watched.
+  await category(page, '首頁');
+  await expect(page.getByRole('region', { name: /我在等/ }).getByRole('article', { name: '工作：[慢] 整理本月會議紀錄' }))
+    .toContainText(/目前進度：慢工作 \d+\/30/);
+});
+
 test('A4 核准卡嵌在對話裡：打「好」不算核准，用鍵盤按核准才繼續；排入的話在完成後送出', async ({ page }) => {
   const input = await openDm(page, '研究助理');
   await input.fill('[A3] 寄驗收摘要給客戶');
