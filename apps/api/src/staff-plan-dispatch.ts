@@ -170,6 +170,8 @@ export async function confirmStaffPlan(o: Orchestrator, tx: DbTransaction, sessi
   wanted: ActionLevel | undefined) {
   const plan = await lockOwnPlan(tx, session, planId);
   if (plan.status !== 'proposed' || plan.expired || !plan.level || !plan.plan_task_id) throw new ApiError('CONFLICT');
+  // Its words were removed with the plan task's output: there is nothing left to send out.
+  if ((await readTaskRow(tx, session, plan.plan_task_id))?.output_removed_at) throw new ApiError('CONFLICT');
   if (wanted && above(wanted, plan.level)) throw new ApiError('BAD_REQUEST', '確認的等級不能比卡上的高。');
   const confirmedLevel = wanted ?? plan.level;
   const items = plan.items ?? [];

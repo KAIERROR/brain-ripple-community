@@ -3,7 +3,7 @@ import { sql } from 'kysely';
 import { messageRemovalReasonLabels } from '@brain-ripple/contracts/chat';
 import type { MessageRemovalReason } from '@brain-ripple/contracts/chat';
 import {
-  taskRemovalCreate, taskRemovalRecord, taskRemovedAttachmentSentNotice, taskRemovedHandoffSentNotice,
+  taskRemovalCreate, taskRemovalRecord, taskRemovedAttachmentSentNotice, taskRemovedCardsNotice, taskRemovedHandoffSentNotice,
 } from '@brain-ripple/contracts/dm';
 import { tellRewrittenThreads } from './agent-conversations.ts';
 import type { Audit } from './audit-port.ts';
@@ -34,8 +34,11 @@ interface OutputRemoved {
   memories: number;
   /** The channel 幕僚 summaries that changed. */
   channel_messages: { message_id: string; channel_id: string }[];
-  /** The tasks its Agent handed work to; open_and_sent: a runner still works on the removed instructions. */
+  /** The tasks its Agent handed work to, also by a dispatch card or a 幕僚 plan; open_and_sent: a runner still works on the
+   *  removed instructions. */
   handed_off: { id: string; open_and_sent: boolean }[];
+  /** The dispatch cards it had sent out (a count only). */
+  dispatched_cards: number;
 }
 interface AttachmentRemoved {
   outcome: Outcome; task_id: string; owner_id: string; origin_user_id: string; status: string; sent: boolean;
@@ -62,7 +65,7 @@ export function taskRemovalRoutes(db: Db, audit: Audit, { sync, orchestrator, li
     if (!body.success) throw new ApiError('BAD_REQUEST');
     return body.data.reason;
   };
-  // Core only: OpenFGA (manage_tiers is core) and, underneath, the functions of migration 132 (br_is_admin).
+  // Core only: OpenFGA (manage_tiers is core) and, underneath, the functions of migrations 132 and 169 (br_is_admin).
   const requireCore = (tx: DbTransaction, session: DbSession) => sync.require(tx, session, 'manage_tiers');
 
   /** A 幕僚 notice to one person, as that person (staff_messages belong to their owner). */
@@ -103,7 +106,8 @@ export function taskRemovalRoutes(db: Db, audit: Audit, { sync, orchestrator, li
           kind: 'message.edited', message_id: message.message_id });
       }
       await tell(tx, session, result.origin_user_id, outputRemovedNotice(reason)
-        + (result.memories ? taskRemovedMemoriesNotice : '') + (sentToOpen ? taskRemovedHandoffSentNotice : ''), taskId, result.handed_off.map((task) => task.id));
+        + (result.memories ? taskRemovedMemoriesNotice : '')
+        + (result.dispatched_cards ? taskRemovedCardsNotice : '') + (sentToOpen ? taskRemovedHandoffSentNotice : ''), taskId, result.handed_off.map((task) => task.id));
       await tellRewrittenThreads(tx, session, [taskId, ...result.handed_off.map((task) => task.id)]
         .map((id) => ({ id, origin_user_id: result.origin_user_id })));
       return { at: result.removed_at, sentToOpen };
