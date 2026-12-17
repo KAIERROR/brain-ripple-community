@@ -875,8 +875,8 @@ void test('a move under a new file name takes a name a link can hold and keeps i
     assert.ok(await sync.flush(tenantId, objects));
     const was = await stored();
 
-    // A name a [[link]] cannot hold, or a new folder with one: 400, nothing written or recorded.
-    for (const path of ['別處/舊#名.md', '別處/舊|名.md', '別處/[草稿] 舊名.md', '別處/C#/舊名.md']) {
+    // A new name a [[link]] cannot hold, or a new name in a new folder with one: 400, nothing written or recorded.
+    for (const path of ['別處/舊#名.md', '別處/舊|名.md', '別處/[草稿] 舊名.md', '別處/C#/新名.md']) {
       const refused = await move(path);
       assert.equal(refused.status, 400, path + ' ' + JSON.stringify(refused.json));
       assert.match(JSON.stringify(refused.json), /符號/, path);
@@ -896,6 +896,12 @@ void test('a move under a new file name takes a name a link can hold and keeps i
       ['別處/新名.md', to, '新名', '[[新名]]\n'.repeat(900), 2, 2]);
     assert.deepEqual((await recorded()).map((row) => [row.action, row.metadata.rev, row.metadata.updated_doc_count]),
       [['kb.doc_moved', 2, 0]]);
+
+    // The same name into a folder with such a symbol: no link is written, so it moves as a move always did.
+    const kept = await move('別處/C#/新名.md');
+    assert.equal(kept.status, 200, JSON.stringify(kept.json));
+    assert.deepEqual(kept.json, { rev: 3, changed: true });
+    assert.equal((await stored()).doc.path, '別處/C#/新名.md');
   } finally {
     await sql`delete from kb_docs where tenant_id = ${tenantId} and source_id = ${ownSource}`.execute(admin);
     await sql`delete from kb_sources where tenant_id = ${tenantId} and id = ${ownSource}`.execute(admin);
