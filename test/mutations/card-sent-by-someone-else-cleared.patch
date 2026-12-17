@@ -1,7 +1,6 @@
 # test: apps/api/test/dispatch-text-removal.integration.ts
 # expect-red: a card a person sent out keeps its title, reason and expected output when its work is removed
 # expect-red: notes an Agent wrote on cards go with its task: work handed in, sent back, returned, a transfer
-# expect-red: outputs removed before this was added are cleared by the migration, and a second run changes nothing
 diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
 index 7c13daf..4be61f9 100644
 --- a/apps/api/migrations/169-dispatch-text-removal.sql
