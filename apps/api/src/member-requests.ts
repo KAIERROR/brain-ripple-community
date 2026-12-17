@@ -185,6 +185,10 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep 
    */
   const openForReview = async (tx: DbTransaction, session: DbSession, id: string) => {
     await lockMembership(tx, session.tenantId);
+    if (await viewer(tx) !== 'reviewer') throw new ApiError('FORBIDDEN');
+    // A request another core member just applied is closed (409) before the permission service is asked: that
+    // tier change may still be on its way there, and asking now would answer 503 instead.
+    if ((await oneReview(tx, session, id)).status !== 'open') return null;
     await requireReviewer(tx, session);
     await changes.voidStaleRequests(tx, session.tenantId);
     const row = await oneReview(tx, session, id);

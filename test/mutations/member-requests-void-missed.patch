@@ -1,12 +1,12 @@
 # test: apps/api/test/member-requests.integration.ts
 # expect-red: a subject whose tier changed ends the request, also when that was missed at first
 diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
-index ce73bca..a471603 100644
+index 19818a6..25a3354 100644
 --- a/apps/api/src/member-requests.ts
 +++ b/apps/api/src/member-requests.ts
-@@ -186,7 +186,6 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep
-   const openForReview = async (tx: DbTransaction, session: DbSession, id: string) => {
-     await lockMembership(tx, session.tenantId);
+@@ -190,7 +190,6 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep
+     // tier change may still be on its way there, and asking now would answer 503 instead.
+     if ((await oneReview(tx, session, id)).status !== 'open') return null;
      await requireReviewer(tx, session);
 -    await changes.voidStaleRequests(tx, session.tenantId);
      const row = await oneReview(tx, session, id);
