@@ -873,7 +873,7 @@ void test('a folder given to a person who is demoted meanwhile holds what the ne
   });
   const second = await saving?.result;
   assert.equal(second?.status, 200, second?.text);
-  assert.equal((JSON.parse(second?.text ?? '{}') as { held_count?: number }).held_count, 1);
+  assert.equal((JSON.parse(second.text) as { held_count?: number }).held_count, 1);
   assert.equal(await isHeld(two.note.id), true, 'the demotion first');
   assert.deepEqual(await heldAudits(two.note.id), [{ actor_id: alice.id, metadata: { space_id: two.where.id, data_level: 'secret' } }]);
 });
