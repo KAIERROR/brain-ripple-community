@@ -35,6 +35,9 @@ export const auditActions = [
   // Requests to raise a tier: ids, the tier asked for and how it ended. Never a comment's text, nor the channel.
   'member_request.created', 'member_request.applied', 'member_request.declined', 'member_request.withdrawn',
   'member_request.expired', 'member_request.void', 'member_request.comment_removed',
+  // Requests to see a channel or a personal document: ids and the kind only, never which channel or document.
+  'access_request.created', 'access_request.granted', 'access_request.declined', 'access_request.withdrawn',
+  'access_request.expired', 'access_request.void',
   'invitation.created', 'invitation.canceled', 'invitation.accepted',
   'invitation.first_core_created',
   'workspace.admin_transferred', 'member.left',
@@ -103,6 +106,7 @@ export const auditActions = [
 ] as const;
 
 export const auditSystemActions = [
+  'access_request.expired',
   'agent.position_change_expired',
   'agent.position_change_void',
   'decision_card.timed_out',
@@ -179,7 +183,7 @@ const metadata = z.union([
   z.strictObject({ conversation_id: objectId, shared_count: z.number().int().nonnegative(),
     skipped_count: z.number().int().nonnegative() }),
   z.strictObject({ user_id: objectId, removed_count: z.number().int().positive(),
-    removed_via: z.enum(['sync', 'mention']).array().min(1).max(2) }),
+    removed_via: z.enum(['sync', 'mention', 'request']).array().min(1).max(3) }),
   z.strictObject({ member_count: z.number().int().nonnegative() }),
   z.strictObject({ grant_count: z.number().int().nonnegative().nullable(), excluded_count: z.number().int().nonnegative().nullable().optional(),
     guest_ask_before: z.boolean().optional(), guest_ask_after: z.boolean().optional() }),
@@ -188,6 +192,8 @@ const metadata = z.union([
   z.strictObject({ reason: z.enum(['inviter_demoted', 'inviter_removed', 'inviter_lost_right', 'bell_tech']) }),
   z.strictObject({ target_id: objectId, kind: z.enum(['downgrade', 'remove', 'promote', 'scope']), to_tier: tier.nullable() }),
   z.strictObject({ member_id: objectId, requester_id: objectId, to_tier: tier, outcome: z.enum(['tier', 'channel']).optional() }),
+  // A request to see a channel or a personal document: never which one, so the audit log does not show a personal document exists.
+  z.strictObject({ kind: z.enum(['channel', 'doc']), requester_id: objectId }),
   z.strictObject({ comment_id: objectId, author_id: objectId }),
   z.strictObject({ position_before: tier.nullable(), position_after: tier, sole_core: z.literal(true).optional() }),
   z.strictObject({ agent_id: objectId, review_kind: z.enum(['approve_grant', 'channel_grant', 'role_grant', 'widened']),

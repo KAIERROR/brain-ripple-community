@@ -43,7 +43,7 @@ const tablesByCopy = {
   // and fails once the removal clears it: then move it to cleared. None today.
   left: [] as string[],
   agentWrites: ['agent_tasks', 'approvals', 'decision_cards', 'level_raises', 'run_records', 'staff_plans', 'takeovers', 'task_events'],
-  none: ['account', 'agent_ask_groups', 'agent_auto_pauses', 'agent_exclusions', 'agent_folder_items',
+  none: ['access_requests', 'account', 'agent_ask_groups', 'agent_auto_pauses', 'agent_exclusions', 'agent_folder_items',
     'agent_folders', 'agent_grants', 'agent_limit_hits', 'agent_message_targets', 'agent_read_positions',
     'agent_skills', 'agent_usage_counters', 'agents', 'attachments', 'audit_daily_digests', 'audit_records',
     'authz_sync', 'bridges', 'channel_files', 'channel_members', 'channels', 'computer_use_grants',

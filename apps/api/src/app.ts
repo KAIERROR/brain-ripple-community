@@ -18,6 +18,7 @@ import { AuthzSync } from './authz-sync.ts';
 import { databaseDenialAudit } from './access-denial-audit.ts';
 import type { PendingWaitOptions } from './authz-sync.ts';
 import { chatRoutes, defaultRateLimits } from './chat.ts';
+import { accessRequestRoutes } from './access-requests.ts';
 import { memberRequestRoutes } from './member-requests.ts';
 import type { MemberRequestKeep } from './member-requests.ts';
 import { messageRemovalRoutes } from './message-removal.ts';
@@ -354,6 +355,7 @@ export function createApp(
   kb.onUnresolvedShares ??= (tenantId, items) => tierChanges.notifyUnresolvedShares(tenantId, items);
   graph.route('/', memberRoutes(db, audit, sync, tierChanges));
   graph.route('/', memberRequestRoutes(db, audit, { sync, changes: tierChanges, keep: options.memberRequestKeep }));
+  graph.route('/', accessRequestRoutes(db, audit, { sync, changes: tierChanges }));
   const readLimiter = options.rateLimits?.read ?? defaultRateLimits().read;
   const withDenialAudit = databaseDenialAudit(db, audit);
   graph.route('/', orgUnitRoutes(db, audit, sync));
