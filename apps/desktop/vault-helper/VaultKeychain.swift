@@ -7,6 +7,11 @@ struct VaultKeychain {
     let accessGroup: String
     let userID: UUID
     let workspaceID: UUID
+    /// The Keychain calls below, replaced in tests, which never reach the real one.
+    var find: (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus = SecItemCopyMatching
+    var remove: (CFDictionary) -> OSStatus = SecItemDelete
+    var add: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }
+    var update: (CFDictionary, CFDictionary) -> OSStatus = SecItemUpdate
 
     func itemQuery(_ itemID: UUID) -> [String: Any] {
         [
@@ -28,7 +33,7 @@ struct VaultKeychain {
 
     /// Returns only the macOS status. Call this inside the signed helper after local user authorization.
     func store(_ item: Data, id: UUID) -> OSStatus {
-        store(item, id: id, add: { SecItemAdd($0, nil) }, update: SecItemUpdate)
+        store(item, id: id, add: add, update: update)
     }
 
     /// `store` with the Keychain calls passed in, so tests (and mutations of the access-group
@@ -61,8 +66,75 @@ extension VaultKeychain: VaultItemSource {
     /// With the status, for `VaultIndex.save`: "not there" and "could not be read" are different answers.
     func read(_ id: UUID) -> (status: OSStatus, data: Data?) {
         guard let query = readQuery(id) else { return (errSecParam, nil) }
+        // Being wiped, or nobody can say: closed, also when an earlier wipe stopped halfway.
+        guard leaving() == errSecItemNotFound else { return (errSecNotAvailable, nil) }
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = find(query as CFDictionary, &result)
         return (status, status == errSecSuccess ? result as? Data : nil)
+    }
+}
+
+/// Taking items away. Looking asks for a status or for numbers only, so it never opens a password.
+extension VaultKeychain {
+    func look(_ id: UUID) -> OSStatus { status(itemQuery(id)) }
+
+    func delete(_ id: UUID) -> OSStatus { delete(itemQuery(id)) }
+
+    /// The numbers of all items here, the index too. Nil when they cannot be read, which is not "none".
+    func numbers() -> [UUID]? { accounts(everything).map { $0.compactMap(UUID.init) } }
+
+    /// Everything this person has in this workspace: the items and the index.
+    func deleteAll() -> OSStatus { delete(everything) }
+    func lookAll() -> OSStatus { status(everything) }
+
+    /// The mark of a wipe that has not ended. It is in the Keychain and not in a file: only programs signed for this
+    /// group can write it, so no other program can have a vault wiped. It holds the two numbers and nothing else.
+    func markLeaving() -> OSStatus {
+        guard !accessGroup.isEmpty else { return errSecParam }
+        let status = add(mark.merging(writeAttributes(Data([1]))) { _, replacement in replacement } as CFDictionary)
+        return status == errSecDuplicateItem ? errSecSuccess : status
+    }
+    func leaving() -> OSStatus { status(mark) }
+    func unmarkLeaving() -> OSStatus { delete(mark) }
+
+    /// The vaults whose wipe has not ended, whoever is signed in now. Nil when that cannot be read.
+    func unfinished() -> [VaultKeychain]? {
+        var marks = mark
+        marks[kSecAttrAccount as String] = nil
+        return accounts(marks)?.compactMap { account in
+            let ids = account.split(separator: ".").compactMap { UUID(uuidString: String($0)) }
+            return ids.count == 2 ? VaultKeychain(accessGroup: accessGroup, userID: ids[1], workspaceID: ids[0], find: find, remove: remove, add: add, update: update) : nil
+        }
+    }
+
+    private var everything: [String: Any] {
+        var query = itemQuery(VaultIndex.number)
+        query[kSecAttrAccount as String] = nil
+        return query
+    }
+
+    private var mark: [String: Any] {
+        itemQuery(VaultIndex.number).merging([
+            kSecAttrService as String: "ai.belld.brain-ripple.vault.leaving",
+            kSecAttrAccount as String: "\(workspaceID.uuidString).\(userID.uuidString)",
+        ]) { _, replacement in replacement }
+    }
+
+    private func status(_ query: [String: Any]) -> OSStatus {
+        accessGroup.isEmpty ? errSecParam : find(query as CFDictionary, nil)
+    }
+
+    private func delete(_ query: [String: Any]) -> OSStatus {
+        accessGroup.isEmpty ? errSecParam : remove(query as CFDictionary)
+    }
+
+    private func accounts(_ query: [String: Any]) -> [String]? {
+        guard !accessGroup.isEmpty else { return nil }
+        var result: CFTypeRef?
+        let all = query.merging([kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]) { _, replacement in replacement }
+        let status = find(all as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let found = result as? [[String: Any]] else { return nil }
+        return found.compactMap { $0[kSecAttrAccount as String] as? String }
     }
 }

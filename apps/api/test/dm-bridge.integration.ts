@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { sql } from 'kysely';
 import {
-  bridgeNotMemberError, bridgePaths, claimResponse, eventsResponse, heartbeatRequest, heartbeatResponse,
+  bridgeNotMemberError, bridgePairResult, bridgePaths, claimResponse, eventsResponse, heartbeatRequest, heartbeatResponse,
 } from '@brain-ripple/contracts/bridge';
 import { dmApiPaths, instructionResult } from '@brain-ripple/contracts/dm';
 import { scheduleRecord, scheduleRun } from '@brain-ripple/contracts/schedules';
 import { withSession } from '../src/db.ts';
 import { localKey } from '../src/local-scope.ts';
-import { readTaskRow } from '../src/orchestration.ts';
+import { readTaskRow, toTask } from '../src/orchestration.ts';
 import {
   db, admin, tenantId, run, people, audited, orchestrator, api, call, bridgeCall, expectError, waitUntil, agent,
   base, send, task, settle, personal, both, rawBridge, claim, events, heartbeat, completeOk, complete, mockBridge,
@@ -97,6 +97,32 @@ void test('Codex cannot take a 補充指示 mid-run: the run stops and starts ag
   assert.ok(thread.items.some((item) => item.body.includes('Codex 不能在執行中接收補充指示')));
   await complete(bridge.token, sent.task.id, '含時程');
   await bridge.retire();
+});
+
+void test('in a DM the asker reads that their running task may control their Mac; nobody else gets the field', async (t) => {
+  // A Mac with the desktop app: it paired with a key, and its Computer Use switch is on.
+  const paired = await call('carol', '/bridges', { device_name: '測試筆電 ' + run, desktop_key: randomBytes(32).toString('base64url') });
+  assert.equal(paired.status, 201, JSON.stringify(paired.json));
+  const { bridge, token } = bridgePairResult.parse(paired.json);
+  t.after(() => call('carol', '/bridges/' + bridge.id, undefined, 'DELETE'));
+  const beat = await bridgeCall(token, '/heartbeat', { accounts: personal, running_task_ids: [], computer_use_enabled: true });
+  assert.equal(beat.status, 200, JSON.stringify(beat.json));
+
+  const sent = await send('carol', fixtures.carolsOwn.id, '整理備忘錄');
+  t.after(() => call('carol', api(dmApiPaths.stop(sent.task.id)), {}));
+  assert.equal(sent.task.computer_use_possible, false, 'the answer to the message: it has not started');
+  await claim(token, sent.task.id);
+  assert.equal((await task('carol', sent.task.id)).computer_use_possible, true);
+  const added = await call('carol', api(dmApiPaths.instructions(sent.task.id)), { body: '也列出日期' });
+  assert.equal(added.status, 202, JSON.stringify(added.json));
+  assert.equal(instructionResult.parse(added.json).task.computer_use_possible, true, 'the answer to a follow-up');
+
+  // Bob is an admin: the task of someone else's DM is not his to read, and shown to him it would not have the field.
+  await expectError(call('bob', '/tasks/' + sent.task.id), 404);
+  const carol = { tenantId, userId: people.carol.id };
+  const row = await withSession(db, carol, (tx) => readTaskRow(tx, carol, sent.task.id));
+  assert.ok(row);
+  assert.equal('computer_use_possible' in toTask(row, { userId: people.bob.id }), false);
 });
 
 

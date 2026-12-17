@@ -1,0 +1,11 @@
+# test: apps/api/test/decisions.integration.ts
+# expect-red: a held Agent speech draft is a private card
+diff --git a/apps/api/migrations/128-channel-agent-auto-speak.sql b/apps/api/migrations/128-channel-agent-auto-speak.sql
+index 34916d3..0915f52 100644
+--- a/apps/api/migrations/128-channel-agent-auto-speak.sql
++++ b/apps/api/migrations/128-channel-agent-auto-speak.sql
+@@ -123,3 +123,4 @@ CREATE POLICY decision_card_speech_owner ON decision_cards AS RESTRICTIVE TO bra
+     JOIN agents a ON a.tenant_id = k.tenant_id AND a.id = k.agent_id
+     WHERE k.tenant_id = decision_cards.tenant_id AND k.id = decision_cards.task_id
+       AND k.origin_user_id = br_user() AND k.agent_id = decision_cards.agent_id AND a.owner_id = br_user())));
++GRANT UPDATE (speech_draft) ON decision_cards TO brain_ripple_app;

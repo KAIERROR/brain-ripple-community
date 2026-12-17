@@ -39,8 +39,8 @@ export function PastAgentDm({ api, subscribe, past }: { api: AgentsApi; subscrib
     return () => { active = false; };
   }, [dm, past.agent_id]);
   return (
-    <section className="content agent-dm past-agent-dm">
-      <header className="section-header"><h1>{'私訊：' + pastAgentLabel}</h1></header>
+    <section className="content chat-view agent-dm past-agent-dm">
+      <header className="chat-header"><h1>{'私訊：' + pastAgentLabel}</h1></header>
       <p className="notice" role="note">{pastAgentNotice}</p>
       {page === undefined && <p className="muted" role="status">載入中…</p>}
       {page === 'error' && <p className="error" role="alert">找不到這段紀錄，或你沒有權限。</p>}
