@@ -1010,6 +1010,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, onSend, onMenu
           ))}
         </ul>
       )}
+      <FilesAudience kind={kind} files={pending} />
       <div className="composer-input">
         {files && (
           <label className="attach-button" title="附加檔案（文字、Markdown、PDF、圖片，每個最多 10 MB，一次最多 5 個）">
@@ -1041,6 +1042,12 @@ interface PendingFile {
   status: 'uploading' | 'ready' | 'rejected';
   record?: DmFile | undefined;
   reason?: string | undefined;
+}
+
+/** Said once a file is picked, before it is sent: who will see it. Refused files are not sent, so they need no word. */
+export function FilesAudience({ kind, files }: { kind: 'channel' | 'dm'; files: readonly Pick<PendingFile, 'status'>[] }) {
+  if (!files.some(file => file.status !== 'rejected')) return null;
+  return <p className="files-audience" role="note">送出後，{kind === 'channel' ? '頻道裡的人都' : '對方'}看得到這些檔案。</p>;
 }
 
 export function FilesExpiredNote({ count }: { count: number | undefined }) {

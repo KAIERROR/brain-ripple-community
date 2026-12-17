@@ -4,7 +4,7 @@ import { channelFilePaths, dmFileRefusalMessage } from '@brain-ripple/contracts/
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
 import { httpChannelFiles } from './channel-files.ts';
-import { Composer } from './conversation.tsx';
+import { Composer, FilesAudience } from './conversation.tsx';
 import { createMockChat } from './mock-chat.ts';
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -59,6 +59,19 @@ test('the channel composer offers files only when the API supports them; the rea
   expect(html).toContain('aria-label="附加檔案"');
   const { httpChatApi } = await import('./chat-api.ts');
   expect(httpChatApi.channelFiles).toBe(httpChannelFiles);
+});
+
+test('before files are sent, the composer says who will see them; refused files are not sent, so nothing is said', () => {
+  const said = (kind: 'channel' | 'dm', ...status: ('uploading' | 'ready' | 'rejected')[]) =>
+    renderToStaticMarkup(<FilesAudience kind={kind} files={status.map(item => ({ status: item }))} />);
+  for (const status of ['uploading', 'ready'] as const) {
+    expect(said('channel', status, 'rejected')).toContain('送出後，頻道裡的人都看得到這些檔案。');
+    expect(said('dm', status, 'rejected')).toContain('送出後，對方看得到這些檔案。');
+  }
+  for (const kind of ['channel', 'dm'] as const) {
+    expect(said(kind)).toBe('');
+    expect(said(kind, 'rejected')).toBe('');
+  }
 });
 
 test('httpChannelFiles calls the contract paths', async () => {

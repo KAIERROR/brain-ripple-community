@@ -663,6 +663,7 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 .attach-button { position: relative; display: inline-flex; align-items: center; padding: 0 10px; border: 1px solid currentColor; border-radius: 7px; cursor: pointer; opacity: .85; }
 .attach-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .change-limit { margin: 0; font-size: .78rem; opacity: .75; }
+.files-audience { margin: 0; font-size: .82rem; color: var(--c-text-2); }
 .files-expired { margin: .2rem 0 0; font-size: .78rem; opacity: .75; }
 .task-context-deleted { font-size: .84rem; font-style: italic; opacity: .75; }
 .fallback-models ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }

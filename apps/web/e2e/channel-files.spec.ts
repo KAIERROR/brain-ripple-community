@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { shownAtBothWidths } from './composer-pictures.ts';
 import { category, sidebar } from './nav.ts';
 
 
@@ -26,7 +27,7 @@ const live = { timeout: 5000 };
 // FAKE files: a 1×1 PNG, an SVG and a Markdown note.
 const fixture = (name: string) => decodeURIComponent(new URL('./fixtures/s5t-files/' + name, import.meta.url).pathname);
 
-test('頻道附檔：上傳、被拒說原因、只送附檔、對方即時看到預覽並下載，回覆也能附檔', async ({ browser }) => {
+test('頻道附檔：上傳、被拒說原因、只送附檔、對方即時看到預覽並下載，回覆也能附檔', async ({ browser }, testInfo) => {
   const suffix = Math.random().toString(36).slice(2, 8);
   const channelName = '附檔 ' + suffix;
   const [alice, bob] = await Promise.all(['alice', 'bob'].map(who => signIn(browser, who)));
@@ -42,16 +43,22 @@ test('頻道附檔：上傳、被拒說原因、只送附檔、對方即時看�
   await expect(bob.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
 
   // Alice picks a picture and an SVG: the picture uploads, the SVG is refused with the reason and can be removed.
+  // Once there is a file to send, the composer says who will see it.
+  const audience = alice.getByRole('note').filter({ hasText: '看得到這些檔案' });
+  await expect(audience).toHaveCount(0);
   await alice.getByLabel('附加檔案').setInputFiles([fixture('截圖.png'), fixture('logo.svg')]);
   const picked = pending(alice);
   await expect(picked.locator('li.ready')).toContainText('截圖.png');
   await expect(picked.locator('li.rejected')).toContainText('只能附文字、Markdown、PDF 或圖片。');
   await picked.getByRole('button', { name: '移除 logo.svg' }).click();
   await expect(picked.getByRole('listitem')).toHaveCount(1);
+  await expect(audience).toHaveText('送出後，頻道裡的人都看得到這些檔案。');
+  await shownAtBothWidths(alice, audience, testInfo, 'channel-file-audience');
 
   // Files only: no text needed.
   await alice.getByRole('button', { name: '送出' }).click();
   await expect(pending(alice).locator('li.ready')).toHaveCount(0);
+  await expect(audience).toHaveCount(0);
   const sent = message(bob, '截圖.png');
   await expect(sent).toBeVisible(live);
   await expect(sent.getByRole('img', { name: '截圖.png' })).toBeVisible();
