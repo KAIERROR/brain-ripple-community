@@ -11,18 +11,19 @@ import { Sidebar } from './sidebar.tsx';
 import type { SidebarProps } from './sidebar.tsx';
 
 const past = { agent_id: 'agt_gone', last_message_at: '2026-11-20T03:01:00.000Z' };
-const sidebar = (overrides: Partial<SidebarProps> = {}) => renderToStaticMarkup(<Sidebar route={{ view: 'home' }} section="chat"
+const sidebar = (overrides: Partial<SidebarProps> = {}) => renderToStaticMarkup(<Sidebar route={{ view: 'home' }} section="agents"
   me="usr_alice" channels={[]} dms={[]} members={new Map()} unread={new Map()} companyAgents={[{ id: 'agt_ok', name: '研究助理' }]}
   onNavigate={vi.fn()} {...overrides} />);
 
-test('側欄：已無法使用的 Agent 收在 Agent 私訊最下面，只寫 @Agent 和最後聊天日期；沒有就不出現', () => {
+test('側欄：已無法使用的 Agent 收在 Agent 清單最下面，只寫 @Agent 和最後聊天日期；沒有就不出現', () => {
   const html = sidebar({ pastAgents: [past] });
   expect(html).toContain('<details class="past-agents" data-section="past-agents">');
   expect(html).toContain('已無法使用（1）');
   expect(html).toContain(pastAgentEntry(past));
   expect(pastAgentEntry(past)).toBe('@Agent · 11/20');
-  // Below the usable Agents, inside the Agent DM section.
-  expect(html.indexOf('研究助理（Agent）')).toBeLessThan(html.indexOf('已無法使用'));
+  // Below the usable Agents, and not in 訊息: that column is people only.
+  expect(html.indexOf('研究助理')).toBeLessThan(html.indexOf('已無法使用'));
+  expect(sidebar({ section: 'chat', pastAgents: [past] })).not.toContain('已無法使用');
   expect(html).not.toContain('past-agents" data-section="past-agents" open');
   expect(sidebar()).not.toContain('已無法使用');
 });
