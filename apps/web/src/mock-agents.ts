@@ -373,6 +373,8 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       }
       return Promise.resolve({ stopped_task_ids: stopped, deadline_at: new Date(Date.now() + 10000).toISOString() });
     },
+    stopCount: () => options.role === 'member' ? Promise.reject(new ApiFailure(403))
+      : Promise.resolve(tasks.filter(task => !finalTaskStatuses.includes(task.status)).length),
     // Like GET /api/bridges: revoked Bridges stay in the list (the settings page shows them as 已撤銷).
     bridges: () => Promise.resolve([...bridges]),
     pairBridge: deviceName => {
