@@ -1473,7 +1473,11 @@ export class Orchestrator {
     return new Set(rows.map((row) => row.id));
   }
 
-  /** The given documents the whole company reads: in a company-wide folder that is set up. Any other id is left out. */
+  /**
+   * The given documents the whole company reads: in a company-wide folder that is set up. Any other id is left out.
+   * The kb_docs read rule already hides a folder that is not set up; `not s.awaiting_setup` is a second guard that holds
+   * on its own, also where that rule lets every document through.
+   */
   private async openDocs(tx: DbTransaction, session: DbSession, ids: readonly string[]) {
     await sql`set local role brain_ripple_knowledge`.execute(tx);
     const rows = (await sql<{ id: string }>`select d.id from kb_docs d

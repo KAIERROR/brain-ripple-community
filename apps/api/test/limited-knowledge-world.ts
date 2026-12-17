@@ -14,7 +14,7 @@ import { DriveService, fixtureDriveClient, fixtureDriveToken } from '../src/driv
 import type { FixtureDriveFile } from '../src/drive.ts';
 import { ExtractorRegistry, kbExtractor, urlExtractor } from '../src/extractors.ts';
 import { KbAnswer } from '../src/kb-answer.ts';
-import { KbService } from '../src/kb.ts';
+import { KbService, withKbSync } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { bridgeTokenHash } from '../src/orchestration-routes.ts';
 import { settled, TestAuthzSync } from './fga-test.ts';
@@ -198,6 +198,9 @@ export async function world(names: string[]) {
         ${'req_' + id.slice(4)}, ${options.queued ? null : bridge.id}, 'agent_dm')`.execute(admin);
     return id;
   };
+  /** Whether one of the documents is limited, asked in the sync writer's transaction: its read rule lets every document through. */
+  const limitedForWriter = (docIds: string[]) =>
+    withKbSync(db, tenantId, (tx) => orchestrator.limitedDocs(tx, { tenantId, userId: ids.boss }, docIds));
   const taskRow = async (id: string) => (await sql<Task>`select * from agent_tasks where tenant_id = ${tenantId} and id = ${id}`
     .execute(admin)).rows[0];
   const marked = async (id: string) => (await taskRow(id)).limited_touched;
@@ -320,7 +323,7 @@ export async function world(names: string[]) {
     await sql`update agent_tasks set status = 'running', claimed_by_bridge = ${(await bridgeOf(who)).id} where id = ${work}`.execute(admin);
     return work;
   };
-  return { tenantId, ids, agent, item, sourceId, doc, reads, task, taskRow, marked, bridgeCall, open, send, said, heartbeat, claim, finish,
+  return { tenantId, ids, agent, item, sourceId, doc, reads, task, limitedForWriter, taskRow, marked, bridgeCall, open, send, said, heartbeat, claim, finish,
     call, card, marks, titleOf, dispatch, place, heldBefore, markCard, step, on, as, readers, without, start };
 }
 export type World = Awaited<ReturnType<typeof world>>;
