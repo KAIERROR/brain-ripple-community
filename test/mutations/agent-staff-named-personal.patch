@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-messages.test.tsx
+# expect-red: labels say whose Agent spoke: 公司 Agent, 小安的個人 Agent, 小安的幕僚
+diff --git a/apps/web/src/agent-messages.tsx b/apps/web/src/agent-messages.tsx
+index 41a3fa7..cd8f08f 100644
+--- a/apps/web/src/agent-messages.tsx
++++ b/apps/web/src/agent-messages.tsx
+@@ -53,7 +53,6 @@ export function lockedSentence(category: LockedCategory) {
+ /** Whose Agent spoke: 「公司 Agent」, 「小安 的個人 Agent」 or 「小安 的幕僚」. The owner is the server's stamp. */
+ export function agentRoleLabel(kind: AgentMessageKind | undefined, ownerName: string) {
+   if (kind === 'team') return '公司 Agent';
+-  if (kind === 'staff') return `${ownerName} 的幕僚`;
+   if (kind === 'personal') return `${ownerName} 的個人 Agent`;
+   return `${ownerName} 的 Agent`;
+ }

@@ -58,6 +58,10 @@ test('Agent 派工給另一個 Agent：首頁「我在等」看得到新開的�
   const waiting = page.getByRole('region', { name: '我在等：Agent 工作' });
   const source = (name: string) => waiting.getByRole('article', { name: '工作：' + name, exact: true })
     .locator('dl > div').filter({ hasText: '來源' }).getByRole('definition');
+  // Where the work came from is inside the line: open both.
+  for (const name of [title, task.handoff.task.title]) {
+    await waiting.getByRole('article', { name: '工作：' + name, exact: true }).locator('.work-row > summary').click();
+  }
   await expect(source(title)).toHaveText('派工');
   await expect(source(task.handoff.task.title)).toHaveText('幕僚');
   const card = waiting.getByRole('article', { name: '工作：' + title, exact: true });

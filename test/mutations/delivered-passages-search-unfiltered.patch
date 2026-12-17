@@ -1,0 +1,15 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: a document the channel audience filters out of a search has no record
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index ffc06f3..fc22aca 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -634,7 +634,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
+       input.data.query, undefined, input.data.limit));
+     const items = found.items.filter((hit) => inAudience(task.audience, hit.doc));
+     const result = task.audience ? { items, total: items.length } : found;
+-    await raiseLevel(c, c.req.param('taskId'), result.items.map(hit => hit.doc.data_level), false, result.items.map(hit => hit.doc));
++    await raiseLevel(c, c.req.param('taskId'), result.items.map(hit => hit.doc.data_level), false, found.items.map(hit => hit.doc));
+     return c.json(result);
+   });
+ 

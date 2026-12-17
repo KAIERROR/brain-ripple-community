@@ -498,7 +498,9 @@ test('限流：讀取訊息遇到 429 依 Retry-After 自動重讀，畫面照�
     if (reads === 1) await route.fulfill({ status: 429, headers: { 'Retry-After': '1' }, body: '' });
     else await route.continue();
   });
-  // A fresh load of the same channel: the first read gets 429, so the only way to see the message is the retry.
+  // A fresh load of the same channel: the first read gets 429. Without a realtime connection, which reads again, the
+  // only way to see the message is the retry.
+  await grace.routeWebSocket('**/api/realtime', () => undefined);
   await grace.reload();
   await expect(messages(grace).getByText(text)).toBeVisible(limitWait);
   expect(reads).toBe(2);

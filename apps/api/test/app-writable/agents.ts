@@ -125,7 +125,7 @@ export default [
   },
   {
     table: 'agents', columns: ['avatar', 'capability', 'fallback_models', 'model', 'reasoning_effort', 'scope',
-      'system_prompt'], readBy: {},
+      'system_prompt', 'title'], readBy: {},
     why: update + '; no definer mentions these columns (cross-check above)',
   },
 ] satisfies AppWritable[];

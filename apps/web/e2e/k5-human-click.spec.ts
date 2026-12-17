@@ -141,7 +141,7 @@ test('只用鍵盤：改用 Touch ID，提示是固定的一句、不含 Agent �
   expect(prompts.map(call => call.args)).toEqual([{ action: 'approve', subject: '' }, { action: 'approve', subject: '' }]);
 });
 
-test('首頁的決定卡和核准卡、幕僚裡的核准卡、緊急停止：不認這次點擊就不送', async ({ page }) => {
+test('首頁的決定卡和核准卡、幕僚裡的核准卡、停止：不認這次點擊就不送', async ({ page }) => {
   await openMock(page);
   const needsMe = page.getByRole('region', { name: /^要我處理/ });
 
@@ -184,15 +184,15 @@ test('首頁的決定卡和核准卡、幕僚裡的核准卡、緊急停止：�
   await expect(page.getByRole('alert').filter({ hasText: '這個點擊不是真人操作，已拒絕。' })).toBeVisible();
   await expect(staffCard).toContainText('待決定');
 
-  // Emergency stop: the first press only asks; the confirm button is the one that sends.
-  await page.getByRole('button', { name: '緊急停止', exact: true }).click();
-  await page.getByRole('alertdialog', { name: '確認緊急停止' }).getByRole('button', { name: '確定停止' }).click();
+  // 「停止」: the first press only opens the menu; 停我的 is the one that sends.
+  await page.getByRole('button', { name: '停止 Agent 工作' }).click();
+  await page.getByRole('dialog', { name: '要停哪些 Agent 工作？' }).getByRole('button', { name: /^停我的/ }).click();
   await expect(page.getByRole('alert').filter({ hasText: '這個點擊不是真人操作，已拒絕。' }).first()).toBeVisible();
   await expect(staffCard).toContainText('待決定');
   await setClick(page, 'ok');
-  await page.getByRole('button', { name: '緊急停止', exact: true }).click();
-  await page.getByRole('alertdialog', { name: '確認緊急停止' }).getByRole('button', { name: '確定停止' }).click();
-  await expect(page.getByRole('status').filter({ hasText: /^已停止 \d+ 個工作$/ })).toBeVisible();
+  await page.getByRole('button', { name: '停止 Agent 工作' }).click();
+  await page.getByRole('dialog', { name: '要停哪些 Agent 工作？' }).getByRole('button', { name: /^停我的/ }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^已停止 \d+ 件$/ })).toBeVisible();
   expect((await calls(page, 'confirm_human_click')).slice(-2).map(call => call.args['action'])).toEqual(['stop', 'stop']);
 });
 
@@ -321,7 +321,7 @@ test('成員頁：升為核心圈、移除成員、交出管理員，不認這�
   expect(await actions()).toHaveLength(6);
 });
 
-test('幕僚交辦的工作卡：取消工作和全部取消，不認這次點擊就不送', async ({ page }) => {
+test('幕僚交辦的工作卡：停止和全部取消，不認這次點擊就不送', async ({ page }) => {
   await openMock(page);
   await category(page, 'Agent');
   await page.getByRole('button', { name: /^我的幕僚/ }).click();
@@ -339,11 +339,11 @@ test('幕僚交辦的工作卡：取消工作和全部取消，不認這次點�
 
   // One task card: refused, both tasks stay open; confirmed, that one is cancelled.
   await setClick(page, 'not_human');
-  await group.getByRole('button', { name: '取消工作' }).first().click();
+  await group.getByRole('button', { name: /^停止工作/ }).first().click();
   await expect(refused).toHaveText('這個點擊不是真人操作，已拒絕。');
   await expect(group).toContainText('2 項還沒結束');
   await setClick(page, 'ok');
-  await group.getByRole('button', { name: '取消工作' }).first().click();
+  await group.getByRole('button', { name: /^停止工作/ }).first().click();
   await expect(group).toContainText('1 項還沒結束');
 
   // 全部取消: refused, the other task stays open; confirmed, the request ends.
