@@ -101,7 +101,7 @@ export function ChannelPeople({ chat, count, canInvite, canManageMembers, onNavi
   useFreshLists(chat);
   return <>
     <span className="channel-people">成員 {count} 人</span>
-    {canInvite && <button type="button" className="link" onClick={() => { onNavigate({ view: canManageMembers ? 'members' : 'invites' }); }}>邀同事</button>}
+    {canInvite && <button type="button" className="link" onClick={() => { onNavigate({ view: canManageMembers ? 'people' : 'invites' }); }}>邀同事</button>}
   </>;
 }
 
