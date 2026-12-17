@@ -73,6 +73,7 @@ private struct VaultWindowTests {
         window()
         shown()
         form()
+        narrow()
         shortcuts()
         if failures > 0 { print("✖ \(failures) check(s) failed"); exit(1) }
     }
@@ -150,6 +151,40 @@ private struct VaultWindowTests {
         desk.owner.delete(desk.owner.lines[0].itemID)
         desk.press("delete")
         check(!desk.words.contains("Work") && desk.words.contains("還沒有登入項目。"), "the button deletes")
+    }
+
+    /// At the smallest size a person can give the window, everything is still inside it and no words are cut off.
+    static func narrow() {
+        let desk = Desk()
+        func fits(_ state: String) {
+            desk.window.setContentSize(desk.window.contentMinSize)
+            let scroll = desk.window.contentView as! NSScrollView
+            scroll.layoutSubtreeIfNeeded()
+            let paper = scroll.documentView!
+            let drawn = paper.all.filter { $0 is NSTextField || $0 is VaultButton || $0 is VaultSecretView }
+            let labels = drawn.compactMap { $0 as? NSTextField }.filter { !$0.isEditable }
+            check(scroll.frame.width == desk.window.contentMinSize.width && paper.frame.width <= scroll.frame.width && !labels.isEmpty, "narrow, \(state): the window is at its smallest")
+            for view in drawn {
+                let place = view.convert(view.bounds, to: paper)
+                check(place.minX >= 0 && place.maxX <= paper.bounds.maxX && place.width > 0, "narrow, \(state): inside the window: \((view as? NSControl)?.stringValue ?? "a shown login")")
+            }
+            for label in labels {
+                let needed = label.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: label.bounds.width, height: CGFloat.greatestFiniteMagnitude)).height
+                check(label.bounds.height + 0.5 >= needed, "narrow, \(state): not cut off: \(label.stringValue)")
+            }
+        }
+        fits("the list")
+        desk.press("view")
+        check(desk.clear.count == 2, "narrow: a login is shown")
+        fits("a shown login")
+        desk.press("add")
+        fits("a new login")
+        desk.press("cancel")
+        desk.press("change")
+        desk.field("網站")?.stringValue = "http://login.example.test"
+        desk.press("save")
+        check(desk.words.contains(VaultOwner.Say.badSite.rawValue), "narrow: the longest message is there")
+        fits("a message over the form")
     }
 
     static func shortcuts() {
