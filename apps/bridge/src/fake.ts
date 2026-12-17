@@ -15,6 +15,28 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, re
   signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason as Error); }, { once: true });
 });
 
+/** Sends one card and stays until it is accepted, refused, or 30 seconds bring nothing; every step through the run's own tools. */
+async function sendCard(dispatch: NonNullable<Parameters<LocalEngine['run']>[0]['dispatch']>, to: string, redo: boolean) {
+  const said: string[] = [];
+  if (dispatch.sent().length === 0) {
+    const sent = await dispatch.request({ to, title: '假引擎派工', reason: '假引擎劇本 [派工]。', expected_output: '假引擎成果。' });
+    said.push('派出 ' + ('refused' in sent ? sent.refused : sent.card.status));
+    if ('refused' in sent) return said.join('、');
+  }
+  while (await dispatch.wait(30_000) === 'news') {
+    const all = dispatch.sent();
+    dispatch.seen();
+    for (const { card, news } of all) {
+      if (news !== 'review_needed') { if (news) said.push(news); continue; }
+      const again = redo && card.redo_count === 0;
+      said.push((again ? '退回修改 ' : '驗收 ') + (await dispatch.onSent(card.card_id, again
+        ? { type: 'dispatch_review', decision: 'redo', note: '假引擎劇本 [重做]：請再改一次。' } : { type: 'dispatch_review', decision: 'accept' }) ?? 'ok'));
+    }
+    if (said.at(-1)?.startsWith('驗收')) break;
+  }
+  return said.join('、');
+}
+
 export function fakeEngines(specs: readonly string[] = ['claude:personal:sonnet', 'codex:personal:gpt-5.6-sol'], slow = { steps: 30, ms: 1000 }): LocalEngine[] {
   const accounts = parseAccounts(specs);
   return accounts.flatMap(account => {
@@ -24,7 +46,8 @@ export function fakeEngines(specs: readonly string[] = ['claude:personal:sonnet'
       id,
       detect: () => Promise.resolve(account),
       covers: () => true,
-      async run({ model, task, tools, saved }) {
+      takesCards: id === 'claude',
+      async run({ model, task, tools, saved, dispatch }) {
         const script = parseScript(task.prompt);
         const instructions: string[] = [];
         const unsubscribe = tools.onInstruction?.(body => { instructions.push(body); });
@@ -45,6 +68,21 @@ export function fakeEngines(specs: readonly string[] = ['claude:personal:sonnet'
             });
             notes.push(answer ? `決定卡：${answer.outcome}，選項 ${answer.option_id ?? '無'}。` : '決定卡沒有建立。');
           }
+          if (dispatch?.has.card) {
+            const said: string[] = [];
+            const step = async (name: string, next: Parameters<typeof dispatch.step>[0]) => {
+              said.push(name + ' ' + (await dispatch.step(next) ?? 'ok'));
+            };
+            if (task.context.some(item => item.ref.startsWith('dispatch_card:') && item.text.includes('[退回]'))) {
+              await step('退回', { type: 'dispatch_return', return_code: 'unclear', reason: '假引擎劇本 [退回]：要做什麼不清楚。' });
+            } else {
+              await step('接受', { type: 'dispatch_accept' });
+              await step('交件', { type: 'dispatch_submit', summary: '假引擎交件：已完成。' });
+            }
+            notes.push('派工卡：' + said.join('、') + '。');
+          }
+          const sendTo = /\[派工\s+(agt_[A-Za-z0-9_-]+)\]/.exec(task.prompt)?.[1];
+          if (sendTo) notes.push('派工：' + (dispatch ? await sendCard(dispatch, sendTo, task.prompt.includes('[重做]')) : '沒有派工工具') + '。');
           if (script.approvalA3) {
             const approved = await tools.requestAction({
               type: 'action_request', level: 'A3', action: 'fake.external_action', detail: '假引擎劇本 [A3]：需要核准的外部動作。',

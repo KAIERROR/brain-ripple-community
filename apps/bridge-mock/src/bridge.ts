@@ -19,6 +19,7 @@ type CompleteRequest = z.infer<typeof completeRequest>;
 type ApprovalEntry = z.infer<typeof heartbeatResponse>['approvals'][number];
 type RaiseDecision = NonNullable<z.infer<typeof heartbeatResponse>['level_raises']>[number];
 type DecisionDelivery = NonNullable<z.infer<typeof heartbeatResponse>['decisions']>[number];
+type DispatchUpdate = NonNullable<z.infer<typeof heartbeatResponse>['dispatch_updates']>[number];
 export type DecisionCardAsk = Omit<Extract<BridgeEvent, { type: 'decision_request' }>, 'type'>;
 export interface DecisionAnswer { option_id: string | null; note: string; outcome: DecisionDelivery['outcome'] }
 export type EventsResponse = z.infer<typeof eventsResponse>;
@@ -39,6 +40,7 @@ export type BridgeExecution = (task: BridgeTask, tools: {
   /** 補充指示 for this running task, in order; ones that arrived before the listener are given to it first.
    *  Returns the unsubscribe. The service only sends them for Agent DM tasks. */
   onInstruction?: (listener: (body: string) => void) => () => void;
+  onDispatchUpdate?: (listener: (update: DispatchUpdate) => void) => () => void;
   /** Agent DM tasks only: bytes of one of this task's attachments (PDF, images; text arrives inline). */
   attachment?: (attachmentId: string) => Promise<Uint8Array>;
   /** Asks the asker to choose (decision card) and waits for the answer; null when the service refused the card.
@@ -223,6 +225,8 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     /** 補充指示 that arrived before a listener; the listener gets them first. */
     instructions: string[];
     listener?: (body: string) => void;
+    updates: DispatchUpdate[];
+    updated?: (update: DispatchUpdate) => void;
     decision?: (answer: DecisionDelivery) => void;
     kept?: boolean;
   }
@@ -335,6 +339,11 @@ export function startBridge(options: BridgeOptions): RunningBridge {
       const task = running.get(task_id);
       if (task?.listener) task.listener(text);
       else task?.instructions.push(text);
+    }
+    for (const update of answer.dispatch_updates ?? []) {
+      const task = running.get(update.task_id);
+      if (task?.updated) task.updated(update);
+      else task?.updates.push(update);
     }
   }
   const heartbeatLoop = (async () => {
@@ -463,6 +472,13 @@ export function startBridge(options: BridgeOptions): RunningBridge {
       for (const body of entry.instructions.splice(0)) listener(body);
       return () => { if (entry.listener === listener) delete entry.listener; };
     };
+    const onDispatchUpdate = (listener: (update: DispatchUpdate) => void) => {
+      const entry = running.get(task.task_id);
+      if (!entry) return noop;
+      entry.updated = listener;
+      for (const update of entry.updates.splice(0)) listener(update);
+      return () => { if (entry.updated === listener) delete entry.updated; };
+    };
     if (options.execute) {
       const ended: { error?: Error } = {};
       try {
@@ -495,6 +511,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
           ...(memory && { memory }),
           ...dm,
           onInstruction,
+          onDispatchUpdate,
           requestDecision: decide,
         });
         if (ended.error !== undefined) throw ended.error;
@@ -741,7 +758,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
 
   function launch(task: BridgeTask) {
     const abort = new AbortController();
-    running.set(task.task_id, { abort, instructions: [] });
+    running.set(task.task_id, { abort, instructions: [], updates: [] });
     options.onRunning?.(running.size);
     log(`${task.task_id}: claimed (${task.action_level}, ${task.data_level})`);
     void runTask(task, abort)

@@ -27,6 +27,7 @@ import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 import type { ClaudeInstall, Version } from './claude-exec.ts';
 import type { FallbackReason } from '@brain-ripple/contracts/bridge';
 import { cutForSending, cutText } from '@brain-ripple/contracts/text';
+import { cardToolNames, dispatchMcpServer, dispatchServerName } from './dispatch-tools.ts';
 import {
   ActionRejected, agentInstructionsOf, compileTask, EngineFailure, engineEnv, fallbackFailure, timeLimitFailure, webSearchOn,
 } from './engine.ts';
@@ -278,6 +279,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (toolName.startsWith(cuaToolPrefix) || toolName.startsWith(agentBrowserToolPrefix)) return decideComputerUse(input, toolName, toolInput, onReject, toolUseId);
   if (toolName === 'mcp__task__request_level_raise') return { allow: true, reason: '' };
   if (toolName === 'mcp__task__request_decision') return { allow: true, reason: '' };
+  if (input.dispatch && cardToolNames(input.dispatch).has(toolName)) return { allow: true, reason: '' };
   if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };
   if (toolName === 'WebSearch') return { allow: true, reason: '' };
   if (!externalTools.includes(toolName)) {
@@ -544,6 +546,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
   const servers = {
     ...((input.tools.kb ?? input.tools.drive) && { kb: kbMcpServer(input.tools.kb, input.tools.drive) }),
     ...((raise ?? decide) && { task: taskMcpServer(raise, decide) }),
+    ...(input.dispatch && { [dispatchServerName]: dispatchMcpServer(input.dispatch) }),
     ...(input.tools.memory && input.task.memory?.tools === true
       && { memory: memoryMcpServer(input.tools.memory, input.toolsUsed) }),
     ...(input.computerUse && { [cuaServerName]: input.computerUse.server() }),
@@ -730,6 +733,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
   return {
     id: 'claude',
     covers: () => true,
+    takesCards: true,
     async detect() {
       const path = await located();
       if (!path) return null;
@@ -777,6 +781,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
           return level;
         }) }),
       };
+      const dispatch = input.dispatch && { ...input.dispatch, wait: waiting(input.dispatch.wait) };
       const executable = install?.status === 'ok' ? install.path : await located();
       if (!executable) throw new EngineFailure(install?.status === 'outdated' ? 'unsupported' : 'missing', 'Claude Code not usable');
       if (!(await trusted(executable))) throw new EngineFailure('missing', 'Claude Code is not signed by Anthropic');
@@ -799,7 +804,8 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       try {
         for (;;) {
           const sdkOptions = await claudeOptions({
-            ...input, task, tools, executable, sandbox, allowedDomains: options.allowedDomains, toolsUsed, computerUse,
+            ...input, ...(dispatch && { dispatch }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
+            toolsUsed, computerUse,
             ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
             ...(local && { local: { ...local, resume } }),
           }, abortController, () => { approval.rejected = true; });
