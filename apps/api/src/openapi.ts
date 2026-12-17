@@ -194,7 +194,7 @@ function chatPaths() {
   ];
   const limited = { 429: chatError('More than 20 posts in 10 seconds (channels and DMs combined)') };
   const uploadLimited = {
-    422: chatError('UPLOAD_LIMIT_MEMBER: the uploader reached their 24-hour limit; UPLOAD_LIMIT_WORKSPACE: the workspace has no room left. Task, DM and channel files count together; no usage is returned'),
+    422: chatError('UPLOAD_LIMIT_MEMBER: the uploader reached their 24-hour limit; UPLOAD_LIMIT_WORKSPACE: the workspace has no room left. Task, DM and channel files and document versions count together; no usage is returned'),
     429: chatError('More than 20 uploads in 60 seconds (task, DM and channel files combined)'),
   };
   const peerLeft = { 409: chatError('Conflict; DM_PEER_LEFT when the other person has left the workspace (the DM is read-only)') };
@@ -495,6 +495,10 @@ function orchestrationPaths() {
 
 function knowledgePaths() {
   const errors = { ...failure, 403: error('Core tier required'), 503: error('Authorization temporarily unavailable') };
+  const documentLimited = {
+    422: error('UPLOAD_LIMIT_MEMBER or UPLOAD_LIMIT_WORKSPACE: no room for another version, nothing was stored (no usage is returned)'),
+    429: error('More than 30 document changes in 60 seconds (save, restore, archive, trash, move, rename and share combined)'),
+  };
   const ok = (schema: z.ZodType) => ({ description: 'OK', content: json(z.toJSONSchema(schema, { io: 'output' })) });
   const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
   const source = scalarQuery('source_id', string);
@@ -525,7 +529,7 @@ function knowledgePaths() {
       responses: { 200: ok(kbDocDetail), ...errors } } },
     '/api/kb/docs/{id}/share-to-company': { post: { summary: 'Share a document of your personal space to a company space',
       parameters: [pathId], requestBody: body(kbShareToCompanyRequest),
-      responses: { 200: ok(kbShareToCompanyResult), 201: ok(kbShareToCompanyResult), ...errors,
+      responses: { 200: ok(kbShareToCompanyResult), 201: ok(kbShareToCompanyResult), ...errors, ...documentLimited,
         409: { ...ok(kbShareConflict), description: 'The company copy was edited since it was last shared; nothing was written' } } } },
     '/api/kb/docs/{id}/share-to-company/suggest-level': { post: { summary: 'Suggest a level before sharing',
       parameters: [pathId], responses: { 200: ok(kbShareLevelSuggestion), ...errors } } },
@@ -537,19 +541,19 @@ function knowledgePaths() {
       parameters: [pathId, { name: 'rev', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
       responses: { 200: ok(kbRevision), ...errors } } },
     '/api/kb/docs/{id}/body': { put: { summary: 'Save a document from the editor (409 when someone saved since base_rev)',
-      parameters: [pathId], requestBody: body(kbDocSave), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocSave), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/restore': { post: { summary: 'Restore an older version as a new version (history stays)',
-      parameters: [pathId], requestBody: body(kbDocRestore), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocRestore), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/archive': { post: { summary: 'Archive (edit right) or leave the archive (manage right)',
-      parameters: [pathId], requestBody: body(kbDocArchive), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocArchive), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/trash': { post: { summary: 'Move to the trash (edit right); it then opens as 404',
-      parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/untrash': { post: { summary: 'Take out of the trash (manage right)',
-      parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/move': { post: { summary: 'Move to another space of the same source (edit right here, add right there)',
-      parameters: [pathId], requestBody: body(kbDocMove), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocMove), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/rename': { post: { summary: 'Rename inside the space; links in documents the caller may edit follow',
-      parameters: [pathId], requestBody: body(kbDocRename), responses: { 200: ok(kbDocRenamed), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocRename), responses: { 200: ok(kbDocRenamed), ...errors, ...documentLimited } } },
     '/api/kb/trash': { get: { summary: 'Trashed documents the caller may manage, newest first',
       parameters: [source], responses: { 200: ok(kbTrashList), ...errors } } },
     '/api/kb/search': { get: { summary: 'Search readable documents', parameters: [

@@ -43,7 +43,7 @@ const people = {
 type Who = keyof typeof people;
 
 const sync = new AuthzSync(db, memoryAuthz());
-const relaxed = () => Object.fromEntries(['post', 'create', 'member', 'read', 'agent'].map((bucket) =>
+const relaxed = () => Object.fromEntries(['post', 'document', 'create', 'member', 'read', 'agent'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const cookieUser = (request: Request) => {
   const userId = /(?:^|;\s*)kbdep_user=([^;]+)/.exec(request.headers.get('cookie') ?? '')?.[1];

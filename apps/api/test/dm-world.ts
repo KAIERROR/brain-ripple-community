@@ -66,7 +66,7 @@ export const recordingAudit = { async record(tx: Parameters<typeof audit.record>
   await audit.record(tx, input);
   audited.push(input);
 } };
-export const relaxed = () => Object.fromEntries(['post', 'upload', 'create', 'member', 'read', 'agent'].map((bucket) =>
+export const relaxed = () => Object.fromEntries(['post', 'upload', 'document', 'create', 'member', 'read', 'agent'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 export const resolveSession = (request: Request): Promise<DbSession | null> => {
   const userId = /(?:^|;\s*)dm_user=([^;]+)/.exec(request.headers.get('cookie') ?? '')?.[1];

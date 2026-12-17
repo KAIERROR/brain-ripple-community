@@ -91,7 +91,7 @@ export async function startWorld(label: string, options: {
     const userId = /(?:^|;\s*)s6p08=([^;]+)/.exec(request.headers.get('cookie') ?? '')?.[1];
     return Promise.resolve((userId ? sessions.get(userId) : undefined) ?? null);
   };
-  const relaxed = Object.fromEntries(['post', 'create', 'member', 'read', 'agent'].map((bucket) =>
+  const relaxed = Object.fromEntries(['post', 'document', 'create', 'member', 'read', 'agent'].map((bucket) =>
     [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
   const app = createApp(db, resolveSession, audit, { authzSync: sync, agentAccess: access, orchestrator, tierChanges,
     rateLimits: options.productionLimits ? undefined : relaxed, bridgeTokenPepper: 'test-pepper-' + run, claimWaitMs: 300 });

@@ -33,13 +33,14 @@ import { checkRefs, withRefs, writeRefs } from './refs.ts';
 import type { RateLimiter } from './rate-limit.ts';
 
 type Db = ReturnType<typeof openDb>;
-export type RateBucket = 'post' | 'upload' | 'create' | 'member' | 'read' | 'agent' | 'search';
+export type RateBucket = 'post' | 'upload' | 'document' | 'create' | 'member' | 'read' | 'agent' | 'search';
 export interface ChatOptions { rateLimits?: Partial<Record<RateBucket, RateLimiter>> }
 
 export function defaultRateLimits(): Record<RateBucket, RateLimiter> {
   return {
     post: slidingWindowLimiter(20, 10_000),
     upload: slidingWindowLimiter(20, 60_000),
+    document: slidingWindowLimiter(30, 60_000),
     create: slidingWindowLimiter(10, 60_000),
     member: slidingWindowLimiter(30, 60_000),
     read: slidingWindowLimiter(120, 60_000),

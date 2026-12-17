@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { kbApiPaths, kbChange, kbChangesRequest, kbPath, kbSearchQuery, kbSpaceUpdate } from './kb.ts';
+import { kbApiPaths, kbChange, kbChangesRequest, kbCompleteRequest, kbPath, kbSearchQuery, kbSpaceUpdate, kbSyncErrorKind } from './kb.ts';
 
 test('kb paths stay inside the vault and are Markdown', () => {
   for (const ok of ['README.md', '產品/路線圖.md', 'a/b/c.MD', '.obsidian-free/x.md']) expect(kbPath.safeParse(ok).success, ok).toBe(true);
@@ -15,6 +15,15 @@ test('changes carry a commit and at most 200 files; renames name both paths', ()
   expect(kbChange.safeParse({ op: 'rename', path: 'b.md', content: '' }).success).toBe(false);
   const many = Array.from({ length: 201 }, (_, i) => ({ op: 'delete', path: `${String(i)}.md` }));
   expect(kbChangesRequest.safeParse({ head_commit: head, changes: many }).success).toBe(false);
+});
+
+test('a Bridge reports its own failures only; the ones the server finds are the server\'s to say', () => {
+  const failed = (kind: string) => kbCompleteRequest.safeParse({ status: 'failed', error_kind: kind }).success;
+  for (const kind of ['auth', 'not_found', 'network', 'too_large', 'other']) expect(failed(kind), kind).toBe(true);
+  for (const kind of ['import_incomplete', 'import_empty', 'workspace_full']) {
+    expect(kbSyncErrorKind.safeParse(kind).success, kind).toBe(true);
+    expect(failed(kind), kind).toBe(false);
+  }
 });
 
 test('space settings and search defaults', () => {

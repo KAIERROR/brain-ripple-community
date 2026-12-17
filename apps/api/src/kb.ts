@@ -6,6 +6,7 @@ import type { KbChange, KbRevisionSummary, KbSource } from '@brain-ripple/contra
 import { isAiExcluded, kbMaxFileBytes, kbSourceRecord, kbUtf8Bytes } from '@brain-ripple/contracts/kb';
 import { dataLevelRank, type DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
+import { uploadLimitOf } from './attachment-limits.ts';
 import { ApiError } from './http.ts';
 import { markdownLinkSpans, markdownLinkTargets, wikiLinkSpans, wikiLinks } from './kb-parse.ts';
 import type { KbSpace as PortKbSpace } from './authz.ts';
@@ -1448,16 +1449,16 @@ export class KbService {
 
   async complete(session: DbSession, bridgeId: string, runId: string,
     status: 'succeeded' | 'failed', headCommit: string | null, errorKind: string | null, skipped = 0) {
-    const done = await withKbSync(this.db, session.tenantId, async (tx) => {
+    const finish = (full: boolean) => withKbSync(this.db, session.tenantId, async (tx) => {
       const run = await this.activeRun(tx, session, bridgeId, runId);
       if (!run || (status === 'succeeded' && (!headCommit || run.head_commit !== headCommit))) return null;
-      let outcome = status, kind = errorKind;
+      let outcome = full ? 'failed' as const : status, kind = full ? 'workspace_full' : errorKind;
       let pending: { type: 'kb_space' | 'kb_doc'; id: string }[] = [];
       let unresolved: KbUnresolvedShares[] = [];
-      const changes = status === 'succeeded' ? (await sql<{ changes: KbChange[] }>`select changes from kb_sync_batches
+      const changes = outcome === 'succeeded' ? (await sql<{ changes: KbChange[] }>`select changes from kb_sync_batches
           where tenant_id = ${session.tenantId} and run_id = ${runId}
           order by received_at, digest`.execute(tx)).rows.flatMap((row) => row.changes) : [];
-      if (status === 'succeeded' && run.trigger === 'import') {
+      if (outcome === 'succeeded' && run.trigger === 'import') {
         if (skipped > 0) [outcome, kind] = ['failed', 'import_incomplete'];
         else if (!changes.some((change) => change.op !== 'delete')) [outcome, kind] = ['failed', 'import_empty'];
       }
@@ -1491,6 +1492,15 @@ export class KbService {
         skipped = ${skipped}, finished_at = now() where tenant_id = ${session.tenantId} and id = ${runId}`.execute(tx);
       return { sourceId: run.source_id, outcome, pending, unresolved };
     });
+    let done: Awaited<ReturnType<typeof finish>>;
+    try {
+      done = await finish(false);
+    } catch (problem) {
+      if (uploadLimitOf(problem) !== 'UPLOAD_LIMIT_WORKSPACE') throw problem;
+      // The workspace has no room (migration 165) and the whole sync was undone: no document or version of it stays.
+      // Record why, so that the source shows it.
+      done = await finish(true);
+    }
     if (!done) return false;
     await this.pushSettings(session.tenantId, done.pending);
     await this.refreshSourceStatus(session.tenantId, [done.sourceId]);
