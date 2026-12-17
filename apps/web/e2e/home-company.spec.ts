@@ -30,12 +30,19 @@ test('管理員：新資料夾合成一張卡，算進首頁數字，按下去�
     await expect(waiting).toContainText('公司');
     await expect(waiting).toContainText('你發的邀請・連結到');
     await expect(waiting.getByRole('button', { name: '複製連結' })).toBeVisible();
+    // Other tests leave approval and draft cards above it: a window tall enough for both cards, each wholly in view.
+    await alice.setViewportSize({ width: 1280, height: 1600 });
+    await card.scrollIntoViewIfNeeded();
+    await expect(card).toBeInViewport({ ratio: 1 });
+    await expect(waiting).toBeInViewport({ ratio: 1 });
     await picture(alice, 'home-company-admin-wide');
     await phone(alice, '要你處理');
-    await expect(card).toBeVisible();
+    await card.scrollIntoViewIfNeeded();
+    await expect(card).toBeInViewport({ ratio: 1 });
     await picture(alice, 'home-company-admin-narrow');
     await phone(alice, '等待中');
-    await expect(waiting).toBeVisible();
+    await waiting.scrollIntoViewIfNeeded();
+    await expect(waiting).toBeInViewport({ ratio: 1 });
     await picture(alice, 'home-company-admin-invites-narrow');
 
     await alice.setViewportSize({ width: 1280, height: 900 });

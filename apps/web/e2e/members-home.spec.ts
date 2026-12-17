@@ -31,6 +31,8 @@ test('主管：沒有新資料夾的卡，只看到自己發的邀請；同事�
 
     await home(carol);
     await expect(column(carol, '進行中')).toBeVisible();
+    // Only once every column has read: before that, no card and no 可以認領的工作 prove nothing.
+    await expect(carol.getByText('正在讀取…')).toHaveCount(0);
     await expect(carol.getByRole('article', { name: /^(公司：|還沒加入：)/ })).toHaveCount(0);
     await expect(carol.getByText(/可以認領的工作/)).toHaveCount(0);
     expect(carolAsked).toEqual([]);
