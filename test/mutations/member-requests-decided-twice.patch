@@ -14,10 +14,14 @@ index 17fd16d..9dc7aa2 100644
    END $$;
  
 diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
-index ce73bca..c804b1d 100644
+index 19818a6..23da2e6 100644
 --- a/apps/api/src/member-requests.ts
 +++ b/apps/api/src/member-requests.ts
-@@ -188,7 +188,7 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep
+@@ -188,11 +188,10 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep
+     if (await viewer(tx) !== 'reviewer') throw new ApiError('FORBIDDEN');
+     // A request another core member just applied is closed (409) before the permission service is asked: that
+     // tier change may still be on its way there, and asking now would answer 503 instead.
+-    if ((await oneReview(tx, session, id)).status !== 'open') return null;
      await requireReviewer(tx, session);
      await changes.voidStaleRequests(tx, session.tenantId);
      const row = await oneReview(tx, session, id);
