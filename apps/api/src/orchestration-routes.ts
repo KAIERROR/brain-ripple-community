@@ -45,6 +45,7 @@ import type { AgentDm } from './dm.ts';
 import type { DecisionCards } from './decisions.ts';
 import type { DispatchBridge, DispatchChecks } from './dispatch-bridge.ts';
 import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
+import type { DispatchTasks } from './dispatch-tasks.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { externalServices } from './external-services.ts';
 import { agentInstructions } from './skills.ts';
@@ -93,6 +94,8 @@ export interface OrchestrationRouteOptions {
   dm: AgentDm;
   cards: DecisionCards;
   dispatch: DispatchBridge;
+  /** Opens and stops the tasks of the Agents that hold dispatch cards, after a change committed. */
+  dispatchTasks: DispatchTasks;
   memory: AgentMemory;
   audit: Audit;
   limiter: RateLimiter;
@@ -116,7 +119,7 @@ export function bridgeTokenHash(pepper: string, token: string) {
 
 // ---- Session routes -------------------------------------------------------------------
 
-export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepper }: OrchestrationRouteOptions) {
+export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, limiter, tokenPepper }: OrchestrationRouteOptions) {
   const routes = new Hono<{ Variables: { session: DbSession } }>();
   const takeSlot = (session: DbSession) => {
     if (!limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
@@ -227,6 +230,7 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
       return { task: view, ids: stopped };
     });
     o.cloud.abort(ids);
+    await dispatchTasks.settleStopped(session.tenantId, [session.userId]);
     return c.json(task);
   });
 
@@ -424,7 +428,7 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
     const deadlineAt = new Date(Date.now() + emergencyStopDeadlineMs).toISOString();
     const session = c.get('session');
     const { scope } = await parse(c.req.raw, stopRequest);
-    const stopped = await o.run(session, async (tx) => {
+    const { ids: stopped, askers } = await o.run(session, async (tx) => {
       const core = (await sql<{ core: boolean }>`select br_is_admin() as core`.execute(tx)).rows.at(0)?.core === true;
       if (!core) throw new ApiError('FORBIDDEN');
       const rows = (await sql<{ task_id: string; origin_user_id: string; agent_id: string }>`select * from ${
@@ -451,9 +455,10 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
         tenantId: session.tenantId, actorId: session.userId, action: 'agent.emergency_stop',
         metadata: { scope, task_count: ids.length },
       });
-      return ids;
+      return { ids, askers: rows.map((row) => row.origin_user_id) };
     });
     o.cloud.abort(stopped);
+    await dispatchTasks.settleStopped(session.tenantId, askers);
     return c.json(stopResult.parse({
       stopped_task_ids: stopped, deadline_at: deadlineAt,
     }));
@@ -566,7 +571,7 @@ async function lockActiveBridge(tx: DbTransaction, { session, bridgeId }: Bridge
 
 const bridgeLimit = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: (c) => c.json(errorBody('PAYLOAD_TOO_LARGE'), 413) });
 
-export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, audit, tokenPepper, claimWaitMs = 25_000,
+export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dispatchTasks, audit, tokenPepper, claimWaitMs = 25_000,
   attachmentRetentionDays = null }: OrchestrationRouteOptions) {
   const routes = new Hono<{ Variables: { bridge: BridgeSession } }>();
   const requestToken = (c: { req: { header: (name: string) => string | undefined } }) =>
@@ -1114,6 +1119,10 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
     });
     if (results === false) throw new ApiError('FORBIDDEN');
     for (const id of cloudStarts) o.cloud.start(session, id);
+    // Cards the Agent sent out, sent on, gave back or stopped in this batch.
+    for (const id of new Set(results.flatMap((result) => 'card_id' in result && result.card_id ? [result.card_id] : []))) {
+      await dispatchTasks.settle(session, id);
+    }
     return c.json(eventsResponse.parse({ results }));
   });
 
@@ -1162,12 +1171,14 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
     const taskId = param(c.req.param('id'));
     const token = requestToken(c);
     const { value: input, counts } = o.maskEngineOutput(await parse(c.req.raw, completeRequest), { bridgeToken: token });
+    const of: { card?: string | null } = {};
     let cloudStarts: string[] = [];
     const completed = await o.streams.serial(taskId, async () => {
       const rest = o.streams.finish(o.streams.tail(taskId), (text) => o.maskEngineOutput(text, { bridgeToken: token }));
       for (const [rule, count] of Object.entries(rest.counts) as [keyof typeof counts, number][]) counts[rule] = (counts[rule] ?? 0) + count;
       const done = await o.run(session, async (tx) => {
         let row = await claimed(tx, bridge, taskId);
+        of.card = row.dispatch_card_id;
         if (!isFinal(row.status) && await expireTaskTakeovers(o, audit, tx, session, taskId)) {
           row = await claimed(tx, bridge, taskId);
         }
@@ -1228,6 +1239,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
       o.streams.commit(taskId, '');
       return done;
     });
+    // Its card may have been sent back meanwhile, or is left without anyone on it.
+    if (of.card) await dispatchTasks.settle(session, of.card);
     if (completed === false) throw new ApiError('FORBIDDEN');
     for (const id of cloudStarts) o.cloud.start(session, id);
     return c.body(null, 204);

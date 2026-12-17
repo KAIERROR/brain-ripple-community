@@ -19,6 +19,7 @@ import type { AuthzSync } from './authz-sync.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { asUser, withSession } from './db.ts';
 import { notifyDispatchEvent } from './dispatch-notify.ts';
+import type { DispatchTasks } from './dispatch-tasks.ts';
 import { ApiError, readBody } from './http.ts';
 import type { Orchestrator } from './orchestration.ts';
 import type { RateLimiter } from './rate-limit.ts';
@@ -105,6 +106,12 @@ export async function loadCard(tx: DbTransaction, session: DbSession, id: string
   return (await sql<CardRow>`select ${cardColumns} from dispatch_cards c
       join work_items w on w.tenant_id = c.tenant_id and w.id = c.work_item_id
     where c.tenant_id = ${session.tenantId} and c.id = ${id} ${lock ? sql`for update of c` : sql``}`.execute(tx)).rows.at(0);
+}
+
+/** Has a run that used local files written on this card? Then what is on it stays with the asker. */
+export async function hasLocalWords(tx: DbTransaction, session: DbSession, cardId: string) {
+  return (await sql<{ ok: boolean }>`select exists (select from dispatch_card_events e
+    where e.tenant_id = ${session.tenantId} and e.card_id = ${cardId} and e.from_local) as ok`.execute(tx)).rows[0].ok;
 }
 
 async function readCard(tx: DbTransaction, session: DbSession, sync: AuthzSync, id: string, lock: boolean) {
@@ -349,7 +356,7 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
     submit, redispatch, review, askOrigin, writeNote };
 }
 
-export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limiter: RateLimiter }) {
+export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limiter: RateLimiter; tasks: DispatchTasks }) {
   const routes = new Hono<{ Variables: { session: DbSession } }>();
   const { sync, limiter } = deps;
   const cards = dispatchCards(audit, deps);
@@ -363,21 +370,24 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
 
   /**
    * One write on one card: lock it, compare the version, run the change, answer the card as it is now. `counted`: the
-   * route already took this request from the rate limit.
+   * route already took this request from the rate limit. Once committed, the card's Agent gets its task or loses it, for the
+   * card's asker; a failure there leaves the change standing and the sweep tries again.
    */
-  const write = <B extends { expected_version?: number }>(
+  const write = async <B extends { expected_version?: number }>(
     c: Context<{ Variables: { session: DbSession } }>, body: B,
     change: (tx: DbTransaction, session: DbSession, card: CardRow, body: B) => Promise<void>, counted = false,
   ) => {
     const session = c.get('session');
     if (!counted && !limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
     const id = cardId(c.req.param('id'));
-    return guarded(() => withSession(db, session, async (tx) => {
+    const { record, asker } = await guarded(() => withSession(db, session, async (tx) => {
       const card = await readCard(tx, session, sync, id, true);
       if (body.expected_version !== undefined && body.expected_version !== card.version) throw new ApiError('CARD_CHANGED');
       await change(tx, session, card, body);
-      return respond(tx, session, id);
+      return { record: await respond(tx, session, id), asker: card.origin_user_id };
     }));
+    await deps.tasks.settle({ tenantId: session.tenantId, userId: asker }, id);
+    return record;
   };
 
   const isExecutor = (session: DbSession, card: CardRow) => card.assignee_kind === 'user' && card.assignee_id === session.userId;
