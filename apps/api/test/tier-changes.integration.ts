@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit, verifyAudit } from '@brain-ripple/audit';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import {
-  aboveTierRow, aboveTierRowList, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, workspaceAdminResult, workspaceApiPaths,
+  aboveTierRow, aboveTierRowList, defaultTierLabels, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, workspaceAdminResult, workspaceApiPaths,
   workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
@@ -152,6 +153,47 @@ void test('the first core member is the one admin; everyone sees who it is, only
   assert.equal((await f.call('guest', '/tier-settings', 'PUT', { admin_user_id: 'x'.repeat(65) })).status, 400);
   assert.equal((await f.call('guest', '/tier-settings', 'PUT', { admin_user_id: 'x'.repeat(64) })).status, 403);
   assert.equal(await adminOf(f), f.ids.alice);
+});
+
+void test('a workspace keeps only the tier names it chose; the others follow the defaults', async () => {
+  const f = await fixture({ alice: 'core', bob: 'inner' });
+  const stored = async () => (await sql<{ labels: unknown }>`select tier_labels as labels from tenant_settings
+    where tenant_id = ${f.tenantId}`.execute(admin)).rows[0]?.labels;
+  const shown = async () => tierSettings.parse((await f.call('bob', '/tier-settings')).body).tier_labels;
+  const save = async (tier_labels: Partial<Record<Tier, string>>) => {
+    const saved = await f.call('alice', '/tier-settings', 'PUT', { tier_labels });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(tierSettings.parse(saved.body).tier_labels, await shown());
+  };
+  assert.deepEqual(await shown(), defaultTierLabels);
+  // The settings form sends all four names.
+  await save({ ...defaultTierLabels, inner: 'Leads' });
+  assert.deepEqual(await stored(), { inner: 'Leads' });
+  assert.deepEqual(await shown(), { ...defaultTierLabels, inner: 'Leads' });
+  await save({ guest: 'Partners' });
+  assert.deepEqual(await stored(), { inner: 'Leads', guest: 'Partners' });
+  await save({ inner: defaultTierLabels.inner });
+  assert.deepEqual(await stored(), { guest: 'Partners' });
+});
+
+void test('the migration drops stored names that were the old defaults and keeps every other name', async () => {
+  const old = { core: '核心圈', inner: '內圈', outer: '外圈', guest: '更外圈' };
+  const migration = readFileSync(new URL('../migrations/173-tier-label-defaults.sql', import.meta.url), 'utf8');
+  for (const [before, after] of [
+    [old, {}],
+    [{ ...old, inner: 'Leads' }, { inner: 'Leads' }],
+    // The old default of another tier is this workspace's own choice here.
+    [{ ...old, guest: '外圈' }, { guest: '外圈' }],
+    [{ outer: 'Crew' }, { outer: 'Crew' }],
+    [{}, {}],
+  ]) {
+    const f = await fixture({ alice: 'core' });
+    await sql`update tenant_settings set tier_labels = ${JSON.stringify(before)}::jsonb where tenant_id = ${f.tenantId}`.execute(admin);
+    await sql.raw(migration).execute(admin);
+    assert.deepEqual((await sql<{ labels: unknown }>`select tier_labels as labels from tenant_settings
+      where tenant_id = ${f.tenantId}`.execute(admin)).rows[0]?.labels, after);
+    assert.deepEqual(tierSettings.parse((await f.call('alice', '/tier-settings')).body).tier_labels, { ...defaultTierLabels, ...after });
+  }
 });
 
 void test('after the migration every workspace with a core member has exactly one admin, who is core', async () => {

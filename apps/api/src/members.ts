@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { sql } from 'kysely';
 import {
-  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
+  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberTierList, memberWithTier, ownTierLabels, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeave, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import type { AboveTierResolve, AboveTierRow, Tier, TierChange } from '@brain-ripple/contracts/members';
@@ -22,11 +22,17 @@ export async function lockMembership(tx: DbTransaction, tenantId: string) {
   await sql`select pg_advisory_xact_lock(hashtextextended(${'tenant-membership:' + tenantId}, 0))`.execute(tx);
 }
 
+/** What the workspace stored: only the tier names it chose itself. */
+async function storedSettings(tx: DbTransaction, tenantId: string) {
+  return (await sql<{ tier_labels: Partial<Record<Tier, string>>; hidden_tiers: Tier[] }>`
+    select tier_labels, hidden_tiers from tenant_settings where tenant_id = ${tenantId}`.execute(tx)).rows.at(0)
+    ?? { tier_labels: {}, hidden_tiers: [] };
+}
+
 async function settingsFor(tx: DbTransaction, tenantId: string) {
-  const saved = (await sql<{ tier_labels: Partial<Record<Tier, string>>; hidden_tiers: Tier[] }>`
-    select tier_labels, hidden_tiers from tenant_settings where tenant_id = ${tenantId}`.execute(tx)).rows.at(0);
+  const stored = await storedSettings(tx, tenantId);
   return tierSettings.parse({
-    tier_labels: { ...defaultTierLabels, ...saved?.tier_labels }, hidden_tiers: saved?.hidden_tiers ?? [],
+    tier_labels: { ...defaultTierLabels, ...stored.tier_labels }, hidden_tiers: stored.hidden_tiers,
     admin_user_id: await workspaceAdmin(tx),
   });
 }
@@ -734,8 +740,8 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
     return c.json(await withSession(db, session, async (tx) => {
       await lockMembership(tx, tenantId);
       await sync.require(tx, session, 'manage_tiers');
-      const before = await settingsFor(tx, tenantId);
-      const tier_labels = { ...before.tier_labels, ...input.data.tier_labels };
+      const before = await storedSettings(tx, tenantId);
+      const tier_labels = ownTierLabels({ ...before.tier_labels, ...input.data.tier_labels });
       const hidden_tiers = [...new Set(input.data.hidden_tiers ?? before.hidden_tiers)];
       if (input.data.admin_user_id !== undefined) throw new ApiError('BAD_REQUEST');
       if ((await sql`select 1 from member_tiers where tenant_id = ${tenantId}
@@ -748,7 +754,7 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
         on conflict (tenant_id) do update set tier_labels = excluded.tier_labels,
           hidden_tiers = excluded.hidden_tiers, updated_at = now()`.execute(tx);
       await audit.record(tx, { tenantId, actorId: userId, action: 'tenant.tiers_display_changed', objectId: tenantId });
-      return tierSettings.parse({ tier_labels, hidden_tiers, admin_user_id: await workspaceAdmin(tx) });
+      return settingsFor(tx, tenantId);
     }));
   });
   return routes;

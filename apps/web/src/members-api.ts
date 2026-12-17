@@ -1,5 +1,6 @@
 import {
-  invitationAccepted, invitationCreate, invitationCreated, invitationList, memberApiPaths, memberTierList,
+  defaultTierLabels, invitationAccepted, invitationCreate, invitationCreated, invitationList, memberApiPaths,
+  memberTierList,
   memberWithTier, tierChangeApiPaths, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
@@ -104,7 +105,7 @@ export function visibleTiers(settings: TierSettings | undefined): Tier[] {
   return all.filter(tier => !settings?.hidden_tiers.includes(tier));
 }
 export function tierLabel(settings: TierSettings | undefined, tier: Tier) {
-  return settings?.tier_labels[tier] ?? ({ core: '核心圈', inner: '內圈', outer: '外圈', guest: '更外圈' } as const)[tier];
+  return settings?.tier_labels[tier] ?? defaultTierLabels[tier];
 }
 
 

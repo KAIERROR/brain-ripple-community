@@ -1,0 +1,15 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: a workspace keeps only the tier names it chose; the others follow the defaults
+# Saving one name stores all of them, so the others no longer follow the defaults.
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -741,7 +741,7 @@
+       await lockMembership(tx, tenantId);
+       await sync.require(tx, session, 'manage_tiers');
+       const before = await storedSettings(tx, tenantId);
+-      const tier_labels = ownTierLabels({ ...before.tier_labels, ...input.data.tier_labels });
++      const tier_labels = { ...defaultTierLabels, ...before.tier_labels, ...input.data.tier_labels };
+       const hidden_tiers = [...new Set(input.data.hidden_tiers ?? before.hidden_tiers)];
+       if (input.data.admin_user_id !== undefined) throw new ApiError('BAD_REQUEST');
+       if ((await sql`select 1 from member_tiers where tenant_id = ${tenantId}

@@ -7,13 +7,22 @@ import { dataLevel, type DataLevel } from './policy.ts';
 const timestamp = z.iso.datetime({ offset: true });
 
 // Innermost first. A higher tier includes everything a lower tier may do.
-// core  = 核心圈, inner = 內圈, outer = 外圈, guest = 更外圈（外包、實習、來賓）
+// core  = 管理員, inner = 主管, outer = 同事, guest = 外部人員（外包、實習、來賓）
 export const tier = z.enum(['core', 'inner', 'outer', 'guest']);
 export type Tier = z.infer<typeof tier>;
 export const tiers: readonly Tier[] = tier.options;
 export const defaultTierLabels: Readonly<Record<Tier, string>> = {
-  core: '核心圈', inner: '內圈', outer: '外圈', guest: '更外圈',
+  core: '管理員', inner: '主管', outer: '同事', guest: '外部人員',
 };
+/** The names a workspace chose itself: the only ones stored, so the others follow the defaults. */
+export function ownTierLabels(labels: Readonly<Partial<Record<Tier, string>>>): Partial<Record<Tier, string>> {
+  const own: Partial<Record<Tier, string>> = {};
+  for (const name of tiers) {
+    const label = labels[name];
+    if (label !== undefined && label !== defaultTierLabels[name]) own[name] = label;
+  }
+  return own;
+}
 /** New people join as outer unless the invitation says otherwise. */
 export const defaultInviteTier: Tier = 'outer';
 
