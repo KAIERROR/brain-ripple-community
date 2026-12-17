@@ -1672,7 +1672,7 @@ void test('finishing questions without a source under load never deadlocks the p
 });
 
 
-void test('a default-excluded file is never synced; an admin pattern hides a document at once and the next sync deletes it', async () => {
+void test('a default-excluded file is never synced; an admin pattern keeps a document from the AI at once and the next sync deletes it', async () => {
   mkdirSync(join(vault, '人資/薪資'), { recursive: true });
   writeFileSync(join(vault, '內部/伺服器密碼.md'), '---\nclassification: 內部\n---\n\n# 假的密碼頁\n\n鯨魚密語 假資料');
   writeFileSync(join(vault, '人資/薪資/2026.md'), '---\nclassification: 內部\n---\n\n# 假薪資表\n\n薪資測試表 假資料');
@@ -1721,12 +1721,13 @@ void test('a default-excluded file is never synced; an admin pattern hides a doc
     { pattern_count: 1, added_count: 1, removed_count: 0, patterns_sha256: undefined });
   assert.ok(!JSON.stringify(record).includes('薪資'), 'the audit keeps counts and a hash, not the patterns');
 
-  // At once, before any sync: missing from search (and its count), read, the tree and claim-time answers,
-  // exactly like a document that does not exist, even for the core tier.
-  assert.equal((await search('alice', '薪資測試表')).total, 0);
-  assert.deepEqual(await call('alice', '/kb/docs/' + docId), await call('alice', '/kb/docs/kbd_nosuchdoc' + run));
+  // At once, before any sync: gone from everything the AI reads. The person keeps reading the stored copy, marked, until
+  // the sync removes it.
+  const found = await search('alice', '薪資測試表');
+  assert.deepEqual(found.items.map((hit) => [hit.doc.id, hit.doc.ai_excluded]), [[docId, true]]);
+  assert.equal(kbDocDetail.parse((await call('alice', '/kb/docs/' + docId)).json).ai_excluded, true);
   const tree = kbTree.parse((await call('alice', '/kb/tree')).json);
-  assert.ok(!tree.items.some((space) => space.docs.some((doc) => doc.id === docId)));
+  assert.deepEqual(tree.items.flatMap((space) => space.docs).filter((doc) => doc.ai_excluded).map((doc) => doc.id), [docId]);
   const kbAnswer = new KbAnswer(sync.authz, { maxDocs: 3 });
   const hits = await withSession(db, session, (tx) => kbAnswer.retrieve(tx, session, '假薪資表 薪資測試表'));
   assert.ok(!hits.some((hit) => hit.ref.doc_id === docId), 'not a claim-time source either');

@@ -1,0 +1,15 @@
+# test: apps/api/test/s6p-02-permission-scenarios.integration.ts
+# expect-red: 名稱符合「AI 不讀」規則的文件：AI 每條路都讀不到，人照原本權限看、改、搬、丟、刪
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index e2ee4c6..240d443 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -638,7 +638,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
+     const taskId = c.req.param('taskId');
+     const task = await claimedTask(c, taskId);
+     await readBody(c.req.raw);
+-    const doc = await kb.detail({ tenantId: task.tenantId, userId: task.originUserId }, 'ai', c.req.param('docId'), async (tx, opened) => {
++    const doc = await kb.detail({ tenantId: task.tenantId, userId: task.originUserId }, 'person', c.req.param('docId'), async (tx, opened) => {
+       if (!inAudience(task.audience, opened)) throw new ApiError('NOT_FOUND');
+       await audit.record(tx, {
+         tenantId: task.tenantId, actorId: task.originUserId, action: 'kb.doc_opened', objectId: opened.id,

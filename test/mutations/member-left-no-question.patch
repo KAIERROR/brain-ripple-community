@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-home.test.tsx
+# expect-red: the page asks with the kept folders instead of disconnecting
+diff --git a/apps/web/src/desktop-home.tsx b/apps/web/src/desktop-home.tsx
+index 047222a..3039ee3 100644
+--- a/apps/web/src/desktop-home.tsx
++++ b/apps/web/src/desktop-home.tsx
+@@ -99,7 +99,7 @@ export interface KeptQuestion { end: TokenEnd; kept: string[] }
+ 
+ export async function startTokenEnd(bridge: BuiltInBridge | undefined, next: TokenEnd, currentUrl: string | null | undefined,
+   end: (next: TokenEnd) => void, show: (question: KeptQuestion) => void) {
+-  if (!asksBeforeTokenEnd(bridge, next, currentUrl)) { end(next); return; }
++  { end(next); return; }
+   const kept = await invoke('bridge_kept').then(value => z.array(z.string()).safeParse(value).data ?? [], () => []);
+   show({ end: next, kept });
+ }

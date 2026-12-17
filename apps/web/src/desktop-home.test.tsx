@@ -2,8 +2,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => true }));
+const { invoke } = await import('@tauri-apps/api/core');
 
-const { BridgePairing, desktopHomeAt, pickSurface, ServerForm, serverConnection } = await import('./desktop-home.tsx');
+const {
+  asksBeforeTokenEnd, BridgePairing, desktopHomeAt, KeptDataQuestion, keptQuestionText, pickSurface, ServerForm, serverConnection,
+  startTokenEnd,
+} =
+  await import('./desktop-home.tsx');
 
 const render = (phase: 'none' | 'checking' | 'unreachable' | 'connected', url: string | null = 'https://brain.bell-tech.com') =>
   renderToStaticMarkup(<ServerForm connection={serverConnection.parse({ url, host: url && new URL(url).host, phase })}
@@ -37,6 +42,57 @@ test('unpairing is on the app\'s own page, only when paired', () => {
   const html = renderToStaticMarkup(<BridgePairing bridge={{ phase: 'running', running: 1 }} error="" onDisconnect={vi.fn()} />);
   expect(html).toContain('中斷配對');
   expect(html).toContain('先在這裡中斷');
+});
+
+test('after leaving with data kept, a disconnect or a server change asks first; otherwise it goes on', () => {
+  const kept = { phase: 'member_left_data_kept', running: 0 } as const;
+  const url = 'https://brain.bell-tech.com';
+  expect(asksBeforeTokenEnd(kept, { action: 'disconnect' }, url)).toBe(true);
+  expect(asksBeforeTokenEnd(kept, { action: 'server', url: 'https://other.bell-tech.com' }, url)).toBe(true);
+  expect(asksBeforeTokenEnd(kept, { action: 'server', url: 'https://other.bell-tech.com' }, null)).toBe(true);
+  // The same address keeps the token: nothing to ask.
+  expect(asksBeforeTokenEnd(kept, { action: 'server', url: ` ${url} ` }, url)).toBe(false);
+  for (const phase of ['running', 'member_left', 'not_paired', 'stopped'] as const) {
+    expect(asksBeforeTokenEnd({ phase, running: 0 }, { action: 'disconnect' }, url), phase).toBe(false);
+    expect(asksBeforeTokenEnd({ phase, running: 0 }, { action: 'server', url: 'https://other.bell-tech.com' }, url), phase).toBe(false);
+  }
+  expect(asksBeforeTokenEnd(undefined, { action: 'disconnect' }, url)).toBe(false);
+});
+
+test('the page asks with the kept folders instead of disconnecting; with nothing kept it goes straight on', async () => {
+  const kept = { phase: 'member_left_data_kept', running: 0 } as const;
+  vi.mocked(invoke).mockReset().mockResolvedValue(['/Users/fake/kept']);
+  const end = vi.fn();
+  const show = vi.fn();
+  await startTokenEnd(kept, { action: 'disconnect' }, null, end, show);
+  expect(end).not.toHaveBeenCalled();
+  expect(invoke).toHaveBeenCalledWith('bridge_kept');
+  expect(show).toHaveBeenCalledWith({ end: { action: 'disconnect' }, kept: ['/Users/fake/kept'] });
+  // A broken answer still asks, with the place unknown.
+  vi.mocked(invoke).mockReset().mockResolvedValue([7]);
+  await startTokenEnd(kept, { action: 'server', url: 'https://other.bell-tech.com' }, null, end, show);
+  expect(end).not.toHaveBeenCalled();
+  expect(show).toHaveBeenLastCalledWith({ end: { action: 'server', url: 'https://other.bell-tech.com' }, kept: [] });
+  vi.mocked(invoke).mockReset();
+  await startTokenEnd({ phase: 'member_left', running: 0 }, { action: 'disconnect' }, null, end, show);
+  expect(end).toHaveBeenCalledWith({ action: 'disconnect' });
+  expect(invoke).not.toHaveBeenCalled();
+  expect(show).toHaveBeenCalledTimes(2);
+});
+
+test('the question says the deletion will not be retried and lists the kept folders', () => {
+  const html = renderToStaticMarkup(<KeptDataQuestion end={{ action: 'disconnect' }}
+    kept={['/Users/fake/.claude/projects/a', '/Users/fake/tmp/b']} onConfirm={vi.fn()} onCancel={vi.fn()} />);
+  expect(html).toContain(keptQuestionText);
+  expect(html).toContain('不會再自動刪除');
+  expect(html).toContain('/Users/fake/.claude/projects/a');
+  expect(html).toContain('/Users/fake/tmp/b');
+  expect(html).toContain('仍要中斷配對');
+  expect(html).toContain('取消');
+  const server = renderToStaticMarkup(<KeptDataQuestion end={{ action: 'server', url: 'https://other.bell-tech.com' }}
+    kept={[]} onConfirm={vi.fn()} onCancel={vi.fn()} />);
+  expect(server).toContain('仍要變更伺服器');
+  expect(server).toContain('（位置不明）');
 });
 
 test('the app\'s own page: tauri://localhost, or the tauri dev Vite; never the server\'s page or a browser', () => {
