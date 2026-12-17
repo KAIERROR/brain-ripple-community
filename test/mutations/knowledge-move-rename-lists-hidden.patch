@@ -1,0 +1,26 @@
+# test: apps/api/test/s5k-02-kb-import.integration.ts
+# expect-red: 2.3: a move under a new file name points the links at it like a rename; hidden ones are not named or counted
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index f580e51..6962db5 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -882,6 +882,10 @@ export class KbService {
+     const renamed = splitPath(path).name !== splitPath(doc.path).name;
+     if (renamed && !linkableName(doc.path, path)) return { status: 'bad_name' };
+     const linkers = renamed ? await withSession(this.db, session, (tx) => this.linkersOf(tx, session.tenantId, docId, readable)) : [];
++    const linking = renamed ? await withKbSync(this.db, session.tenantId, async (tx) => (await sql<{ id: string; path: string }>`
++      select d.id, d.path from kb_docs d where d.tenant_id = ${session.tenantId} and d.id <> ${docId}
++        and exists (select from kb_links l where l.tenant_id = d.tenant_id and l.from_doc_id = d.id and l.to_doc_id = ${docId})`
++      .execute(tx)).rows.filter((row) => !linkers.some((linker) => linker.id === row.id)) : [];
+     const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
+     let result: Awaited<ReturnType<KbService['moveDoc']>>;
+     try {
+@@ -916,7 +920,7 @@ export class KbService {
+         const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
+           ...(relinked ? { updated: relinked.updated } : {}) };
+         await record(tx, change); // last: it holds the tenant's audit lock until the commit
+-        return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: relinked.not_updated } : {}) };
++        return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: [...relinked.not_updated, ...linking.map((row) => ({ doc_id: row.id, path: row.path }))] } : {}) };
+       }));
+     } catch (error) {
+       // The same source's paths are unique (readable or not, 2.3): one fixed answer, from the constraint itself.

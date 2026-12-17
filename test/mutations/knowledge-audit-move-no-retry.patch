@@ -2,22 +2,22 @@
 # expect-red: after one deadlock the action is tried again: one change, one record
 # expect-red: a second deadlock answers 503 and leaves nothing behind
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index c3d2068..703b500 100644
+index f580e51..3f915bc 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -813,7 +813,7 @@ export class KbService {
+@@ -885,7 +885,7 @@ export class KbService {
      const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
      let result: Awaited<ReturnType<KbService['moveDoc']>>;
      try {
 -      result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
 +      result = await withSession(this.db, session, async (tx) => {
-         const row = (await sql<{ rev: number; title: string; body: string }>`select d.rev, d.title, d.body
-           from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId} for update of d`.execute(tx)).rows.at(0);
+         const rows = await this.lockForRelink(tx, session.tenantId, docId, linkers);
+         const row = rows.find((locked) => locked.id === docId);
          if (!row) return { status: 'forbidden' as const };
-@@ -833,7 +833,7 @@ export class KbService {
-         const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId };
+@@ -917,7 +917,7 @@ export class KbService {
+           ...(relinked ? { updated: relinked.updated } : {}) };
          await record(tx, change); // last: it holds the tenant's audit lock until the commit
-         return { status: 'saved' as const, changed: true, ...change };
+         return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: relinked.not_updated } : {}) };
 -      }));
 +      });
      } catch (error) {

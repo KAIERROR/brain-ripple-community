@@ -1,24 +1,25 @@
 # test: apps/api/test/kb-organize-audit.integration.ts
 # expect-red: a record that cannot be written undoes the change; the same request then goes through
 # expect-red: the change and its record are one transaction, the record last
+# expect-red: a move under a new name points the link at it in its own transaction, before the record; a failed one leaves the link
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index c3d2068..e3e71ce 100644
+index f580e51..6b95857 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -831,7 +831,6 @@ export class KbService {
-         if (written !== 1n) throw new Error('kb move: the locked row changed');
-         await this.sync.markPending(tx, session.tenantId, [{ type: 'kb_doc', id: docId }]);
-         const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId };
+@@ -915,7 +915,6 @@ export class KbService {
+           ? await this.relinkLinkers(tx, session, { linkers, rows, from: doc.path, to: path, origin: 'move', operationId }) : null;
+         const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
+           ...(relinked ? { updated: relinked.updated } : {}) };
 -        await record(tx, change); // last: it holds the tenant's audit lock until the commit
-         return { status: 'saved' as const, changed: true, ...change };
+         return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: relinked.not_updated } : {}) };
        }));
      } catch (error) {
-@@ -840,6 +839,8 @@ export class KbService {
+@@ -924,6 +923,8 @@ export class KbService {
        throw error;
      }
      if (result.status !== 'saved') return result;
-+    const { status: _status, changed: _changed, ...change } = result;
++    const { status: _status, changed: _changed, not_updated: _notUpdated, ...change } = result;
 +    await withSession(this.db, session, (tx) => record(tx, { ...change, operation_id: operationId }));
-     try { await this.relinkDoc(session.tenantId, docId); } catch {
-       this.log('[kb] rebuilding the links after a move failed; the next read of this document rebuilds them');
-     }
+     for (const changed of [docId, ...(result.updated ?? [])]) {
+       try { await this.relinkDoc(session.tenantId, changed); } catch {
+         this.log('[kb] rebuilding the links after a move failed; the next read of this document rebuilds them');
