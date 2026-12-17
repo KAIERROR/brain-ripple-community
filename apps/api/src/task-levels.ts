@@ -26,27 +26,31 @@ export function summaryLevel(task: { data_level: DataLevel; summary_level?: Data
 
 interface LevelRow {
   id: string; data_level: DataLevel; summary_level?: DataLevel | null; kb_level?: DataLevel | null; drive_touched?: boolean;
+  limited_touched?: boolean;
 }
 interface LevelRaiseAudit { audit: Audit; cause: 'kb' | 'drive'; actorId: string }
 
 /**
  * Raises a task's levels (never lowers them). `level`: from any source but the task's own thread (the knowledge base,
  * Drive, a claim's references and knowledge): data_level and summary_level both rise. `thread`: the thread's level
- * at a claim: data_level only. `kb` also raises kb_level by `level`; `drive` marks drive_touched. The caller holds the
- * task's row lock (a claim's skip-locked pick, or readTaskRow with lock); the row object is updated too.
+ * at a claim: data_level only. `kb` also raises kb_level by `level`; `drive` marks drive_touched; `limited` marks
+ * limited_touched, also when no level changes. The caller holds the task's row lock (a claim's skip-locked pick, or
+ * readTaskRow with lock); the row object is updated too.
  */
 export async function raiseTaskLevel(tx: DbTransaction, session: DbSession, task: LevelRow, raise: {
-  level?: DataLevel | undefined; thread?: DataLevel | null | undefined; kb?: boolean; drive?: boolean; readAudit?: LevelRaiseAudit;
+  level?: DataLevel | undefined; thread?: DataLevel | null | undefined; kb?: boolean; drive?: boolean; limited?: boolean;
+  readAudit?: LevelRaiseAudit;
 }) {
   const other = raise.level ?? 'public';
   const data = higher(higher(task.data_level, other), raise.thread ?? 'public');
   const summary = task.summary_level ? higher(task.summary_level, other) : null;
   const kbLevel = raise.kb && raise.level ? (task.kb_level ? higher(task.kb_level, raise.level) : raise.level) : task.kb_level ?? null;
   const drive = (task.drive_touched ?? false) || (raise.drive ?? false);
+  const limited = (task.limited_touched ?? false) || (raise.limited ?? false);
   if (data === task.data_level && summary === (task.summary_level ?? null) && kbLevel === (task.kb_level ?? null)
-    && drive === (task.drive_touched ?? false)) return;
+    && drive === (task.drive_touched ?? false) && limited === (task.limited_touched ?? false)) return;
   await sql`update agent_tasks set data_level = ${data}, summary_level = ${summary}, kb_level = ${kbLevel},
-      drive_touched = drive_touched or ${drive}
+      drive_touched = drive_touched or ${drive}, limited_touched = limited_touched or ${limited}
     where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
   if (raise.readAudit && data !== task.data_level) {
     await raise.readAudit.audit.record(tx, {
@@ -58,4 +62,5 @@ export async function raiseTaskLevel(tx: DbTransaction, session: DbSession, task
   task.summary_level = summary;
   task.kb_level = kbLevel;
   task.drive_touched = drive;
+  task.limited_touched = limited;
 }

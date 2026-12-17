@@ -20,7 +20,7 @@ import type { Audit } from './audit-port.ts';
 import { AuthzUnavailable } from './authz.ts';
 import { withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
-import { cardLevel, hasLocalWords, loadCard } from './dispatch-routes.ts';
+import { cardLevel, cardWords, loadCard } from './dispatch-routes.ts';
 import type { CardRow, DispatchDeps } from './dispatch-routes.ts';
 import { ceilingOf, readTaskRow } from './orchestration.ts';
 import type { TaskRow } from './orchestration.ts';
@@ -228,6 +228,7 @@ export class DispatchTasks {
     // The answers were about the level read before the locks.
     if (!card || !found || level === undefined || cardLevel(card) !== level) throw new AuthzUnavailable();
     const parent = card.parent_task_id === null ? undefined : await readTaskRow(tx, asker, card.parent_task_id);
+    const words = await cardWords(tx, asker, card.id);
     await orchestrator.createHandoff(tx, asker, {
       chain: [{ kind: 'user', id: asker.userId }, { kind: 'agent', id: agentId }], hop: 1, toAgentId: agentId,
       actionLevel: dispatchLevel(card, parent), actionLevelChosen: parent?.action_level_chosen ?? false, dataLevel: level,
@@ -236,9 +237,9 @@ export class DispatchTasks {
       entry: { kind: 'dispatch', card_id: card.id }, dispatchCardId: card.id, parentTaskId: null,
       runtime: found.row.runtime, requestId: requestOf(card.id, agentId, card.redo_count), guarded: true,
       workOrigin: cardWorkOrigin(card, parent),
-      // A schedule's work stays a schedule's, and words that came out of a run with local files stay the asker's.
-      origin: parent?.origin, inherit: { kbLevel: null, driveTouched: false, localTouched: (parent?.local_touched ?? false)
-        || await hasLocalWords(tx, asker, card.id) },
+      // A schedule's work stays a schedule's, and words from local files or limited documents stay the asker's.
+      origin: parent?.origin, inherit: { kbLevel: null, driveTouched: false, localTouched: (parent?.local_touched ?? false) || words.local,
+        limitedTouched: (parent?.limited_touched ?? false) || words.limited },
     });
   }
 

@@ -824,8 +824,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         const { found, context: allowedContext } = access;
         const threadAgentId = row.thread_level ? row.agent_id : undefined;
         const audience = allowedContext.source_ids.length > 0 ? await o.channelAudience(tx, session, row) : null;
+        const sourceDocs: string[] = [];
         const compiled = await o.compilePrompt(tx, session, row,
-          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience), threadAgentId);
+          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience, sourceDocs), threadAgentId);
         const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
         const levels = o.contextLevels(summaryLevel(row), access, Boolean(row.thread_level));
         const other = maxData(levels.other, knowledge.level);
@@ -873,6 +874,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         const fromKb = dataLevelRank[knowledge.level]
           > dataLevelRank[maxData(maxData(row.data_level, levels.other), levels.thread ?? 'public')];
         await raiseTaskLevel(tx, session, row, { level: other, thread: levels.thread,
+          limited: await o.limitedDocs(tx, session, sourceDocs),
           ...(fromKb && { readAudit: { audit, actorId: row.origin_user_id, cause: 'kb' as const } }) });
         await o.setStatus(tx, session, row, 'running', { claimed_by_bridge: bridgeId, lease: true });
         await sql`update agent_tasks set claimed_local = ${localFields.local}, local_touched = local_touched or ${localFields.local},

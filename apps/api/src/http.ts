@@ -27,6 +27,7 @@ export const errors = {
   TRANSFER_CAP: [409, '這張卡已經轉交 3 次，不能再轉交。'],
   HANDLED_BEFORE: [409, '這張卡經手過這個對象，不能再交回去。'],
   TARGET_CANNOT_READ: [422, '這個對象不能接這張卡。'],
+  CARD_WORDS_LIMITED: [422, '卡片內容用到對方看不到的文件。'],
   REASON_REQUIRED: [422, '請寫下原因。'],
   RETURNED_BY_TARGET: [409, '這個對象退回過這張卡，請改派別人。'],
   NOT_ALLOWED_NOW: [409, '這張卡現在不能做這個動作。'],

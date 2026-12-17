@@ -231,7 +231,8 @@ export const dispatchRefusal = z.enum([
   'invalid', 'not_found', 'not_allowed', 'not_allowed_now', 'card_changed', 'target_cannot_read', 'handled_before', 'returned_by_target',
   'transfer_pending', 'transfer_cap', 'not_submitted', 'reason_required',
   // The parent work item is not one the asker may change or the Agent may read; the run used local files: it opens no
-  // work, and the other side is not the asker's own (K-2); the task has read above the card's level, so its words may
+  // work, and the other side is not the asker's own (K-2), also for what a run wrote that read documents not open to the
+  // whole company; the task has read above the card's level, so its words may
   // not go on the card; over a cap, and the asker already has maxDispatchUnconfirmed cards to confirm.
   'parent_not_allowed', 'local_only', 'level_above_card', 'too_many_waiting',
 ]);

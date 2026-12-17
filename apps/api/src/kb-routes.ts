@@ -593,20 +593,23 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
   /**
    * Whatever the runner reads raises the task's data level to the most sensitive document in the answer,
    * before the content leaves the service. The channel summary and task views follow that level, so a
-   * confidential document read for a core-circle asker is never posted in full to a wider channel.
+   * confidential document read for a core-circle asker is never posted in full to a wider channel. `docs` are the
+   * documents the answer names: one not open to the whole company marks the task (limited_touched), and so does Drive.
    */
   async function raiseLevel(c: { get: (key: 'bridge') => { session: DbSession; bridgeId: string } }, taskId: string,
-    levels: DataLevel[], driveTouched = false) {
-    if (!levels.length) return;
-    const top = levels.reduce(maxData);
+    read: { levels?: DataLevel[]; docs?: string[]; drive?: boolean }) {
+    const { levels = [], docs = [], drive = false } = read;
+    if (!levels.length && !docs.length) return;
     const { session, bridgeId } = c.get('bridge');
     await orchestrator.run(session, async (tx) => {
       const row = await readTaskRow(tx, session, taskId, true);
       if (!row?.claimed_by_bridge || row.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
       if (isFinal(row.status)) throw new ApiError('CONFLICT');
       const before = row.data_level;
-      await raiseTaskLevel(tx, session, row, { level: top, kb: true, drive: driveTouched,
-        readAudit: { audit, actorId: row.origin_user_id, cause: driveTouched ? 'drive' : 'kb' } });
+      await raiseTaskLevel(tx, session, row, {
+        ...(levels.length > 0 && { level: levels.reduce(maxData), kb: true }), drive,
+        limited: drive || await orchestrator.limitedDocs(tx, session, docs),
+        readAudit: { audit, actorId: row.origin_user_id, cause: drive ? 'drive' : 'kb' } });
       if (row.data_level !== before) await orchestrator.notice(tx, session, 'task.updated', taskId, row.origin_user_id);
     });
   }
@@ -619,6 +622,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
     const tree = { items: all.items.map((space) => ({ ...space, docs: space.docs.filter((doc) => inAudience(task.audience, doc)
       && dataLevelRank[doc.data_level] <= dataLevelRank[task.dataLevel]) }))
       .filter((space) => space.docs.length > 0) };
+    // Titles are content too: naming a document marks the task. A list does not raise its level.
+    await raiseLevel(c, taskId, { docs: tree.items.flatMap((space) => space.docs.map((doc) => doc.id)) });
     return c.json(tree);
   });
 
@@ -630,7 +635,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
       input.data.query, undefined, input.data.limit));
     const items = found.items.filter((hit) => inAudience(task.audience, hit.doc));
     const result = task.audience ? { items, total: items.length } : found;
-    await raiseLevel(c, c.req.param('taskId'), result.items.map(hit => hit.doc.data_level));
+    await raiseLevel(c, c.req.param('taskId'), { levels: result.items.map((hit) => hit.doc.data_level),
+      docs: result.items.map((hit) => hit.doc.id) });
     return c.json(result);
   });
 
@@ -657,7 +663,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
           ? { ...link, doc_id: null, anchor: null } : link;
       }),
     } : parsed;
-    await raiseLevel(c, taskId, [detail.data_level, ...detail.backlinks.map(link => link.data_level)]);
+    const read = [detail, ...detail.backlinks];
+    await raiseLevel(c, taskId, { levels: read.map((item) => item.data_level), docs: read.map((item) => item.id) });
     return c.json(detail);
   });
 
@@ -671,7 +678,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
     const patterns = await orchestrator.run(session, (tx) => excludePatterns(tx, task.tenantId));
     const result = drive ? await drive.search(task.originUserId, input.data.query, input.data.limit,
       driveExcludedBy(patterns)) : driveUnavailableResult('not_linked');
-    if (result.status === 'ok' && result.items.length) await raiseLevel(c, taskId, ['confidential'], true);
+    if (result.status === 'ok' && result.items.length) await raiseLevel(c, taskId, { levels: ['confidential'], drive: true });
     return c.json(driveSearchResult.parse(result));
   });
 
@@ -687,7 +694,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
     const result = drive ? await drive.read(task.originUserId, fileId.data, driveExcludedBy(patterns))
       : driveUnavailableResult('not_linked');
     if (result.status === 'ok') {
-      await raiseLevel(c, taskId, ['confidential'], true);
+      await raiseLevel(c, taskId, { levels: ['confidential'], drive: true });
       await orchestrator.run(session, (tx) => audit.record(tx, {
         tenantId: task.tenantId, actorId: task.originUserId, action: 'drive.file_read', objectId: taskId,
         metadata: { drive_file_id: fileId.data },
