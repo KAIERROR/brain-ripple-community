@@ -434,8 +434,6 @@ it('the Bridge: only the desktop app\'s has these servers, and it stops and forg
   // cli.ts starts a whole Bridge when it is loaded, so its text is read; what it calls is tested above.
   const cli = await readFile(new URL('../src/cli.ts', import.meta.url), 'utf8');
   expect(cli).toContain('const extensions = stdin?.desktop ? userExtensions(');
-  expect(cli.match(/userMcp:/g)).toHaveLength(1);
-  expect(cli).toContain('...(extensions && { userMcp: extensions.setup })');
   expect(cli).toContain(': extensions ? extensions.run(command, input, localKeyNow) : Promise.resolve({ ok: false, error: \'unsupported\' })');
   expect(cli).toContain('void extensions?.retryKeys()');
   expect(cli).toContain("'你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace");
@@ -443,4 +441,9 @@ it('the Bridge: only the desktop app\'s has these servers, and it stops and forg
   expect(cli).toMatch(/await Promise\.all\(\[extensions\?\.stop\(\), commands\.leave\(\)\]\);\n\s*try \{\n\s*await \(extensions \? extensions\.forget\(key, \(\) => forgetScope\(key\)\)/);
   const last = cli.slice(cli.lastIndexOf('await bridge.done;'));
   expect(last).toMatch(/await closeUserMcps\(\);\n(?: *\/\/.*\n)* *await extensions\?\.stop\(\);/);
+});
+
+it('the Bridge: these settings are kept only, and no run is given the servers', async () => {
+  const cli = await readFile(new URL('../src/cli.ts', import.meta.url), 'utf8');
+  expect(cli).not.toMatch(/\buserMcp\b|\bextensions\??\.setup\b/);
 });

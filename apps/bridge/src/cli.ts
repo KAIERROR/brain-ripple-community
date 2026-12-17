@@ -118,7 +118,6 @@ const engines = fake === undefined ? [claudeEngine('claude', undefined, {
     report: line => { if (desktop) process.stdout.write(line); },
   },
   allowedDomains: values['allow-domain'] ?? [],
-  ...(extensions && { userMcp: extensions.setup }),
   ...detect,
 }), ...codex]
   : fakeEngines(fake.trim() ? fake.split(/\s+/) : undefined);
