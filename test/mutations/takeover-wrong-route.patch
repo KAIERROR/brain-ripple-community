@@ -1,0 +1,15 @@
+# test: apps/web/src/take-over-work.test.tsx
+# expect-red: the real API: the press goes to the take-over route with an empty body, and a 409 keeps its code
+diff --git a/apps/web/src/chat-api.ts b/apps/web/src/chat-api.ts
+index cd1a927..4bbb15d 100644
+--- a/apps/web/src/chat-api.ts
++++ b/apps/web/src/chat-api.ts
+@@ -129,7 +129,7 @@ export const httpChatApi: ChatApi = {
+       { ...chatMessages, 400: '請確認搜尋條件。', 429: '搜尋太頻繁了，請稍等一下。' }));
+   },
+   async takeOver(channelId, messageId) {
+-    return takeoverResult.parse(await send(takeoverPath(channelId, messageId), takeoverRequest.parse({}))).task;
++    return takeoverResult.parse(await send(takeoverPath(messageId, channelId), takeoverRequest.parse({}))).task;
+   },
+   dmChanges: httpDmChanges,
+   promotions: httpPromotions,

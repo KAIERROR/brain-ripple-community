@@ -18,14 +18,21 @@ export async function signInHere(page: Page) {
   await expect(rail(page)).toBeVisible();
 }
 
-/** Click a rail category: 首頁, Agent, 對話, 工作, 排程, 檔案, 更多 or 設定 (a count may follow the name). */
+/** A button's whole name; a count may follow it. */
+export const named = (label: string) => new RegExp('^' + label + '(\\s*（|$)');
+
+/** Click a rail button: 首頁, Agent, 訊息, 更多 or 設定, or a category this person has pinned. */
 export async function category(page: Page, label: string) {
-  await rail(page).getByRole('button', { name: new RegExp('^' + label + '(\\s*（|$)') }).click();
+  await rail(page).getByRole('button', { name: named(label) }).click();
 }
 
+export const moreList = (page: Page) => page.getByRole('list', { name: '更多項目' });
+
+/** Open 「更多」 (unless it is open: a second click closes it) and click a row: 工作, 排程, 知識庫, 技能庫 or 決策紀錄. They are
+ *  there whether pinned or not. */
 export async function fromMore(page: Page, label: string) {
-  await category(page, '更多');
-  await page.getByRole('list', { name: '全部大類' }).getByRole('button', { name: label, exact: true }).click();
+  if (!await moreList(page).isVisible()) await category(page, '更多');
+  await moreList(page).getByRole('button', { name: named(label) }).click();
 }
 
 /** Pictures of a question at both widths. The phone is taller than a real one, so the bar at the bottom covers nothing. */

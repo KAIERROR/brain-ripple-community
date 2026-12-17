@@ -87,15 +87,15 @@ export const kbSyncRun = z.object({
 export const kbSyncRunList = z.object({ items: kbSyncRun.array() });
 
 export const kbSpaceKind = z.enum(['tenant', 'channel', 'personal', 'unit']);
-const spaceCeiling = { max_level: dataLevel.nullable().optional() };
+const spaceOptions = { max_level: dataLevel.nullable().optional(), expect_awaiting: z.boolean().optional() };
 export const kbSpaceUpdate = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('tenant'), classification: dataLevel.nullable().default(null), ...spaceCeiling }),
+  z.strictObject({ kind: z.literal('tenant'), classification: dataLevel.nullable().default(null), ...spaceOptions }),
   z.strictObject({ kind: z.literal('channel'), channel_id: ChannelId, classification: dataLevel.nullable().default(null),
-    ...spaceCeiling }),
+    ...spaceOptions }),
   z.strictObject({ kind: z.literal('personal'), owner_id: UserId, classification: dataLevel.nullable().default(null),
-    ...spaceCeiling }),
+    ...spaceOptions }),
   z.strictObject({ kind: z.literal('unit'), unit_id: OrgUnitId, classification: dataLevel.nullable().default(null),
-    ...spaceCeiling }),
+    ...spaceOptions }),
 ]);
 export const kbSpaceRecord = z.object({
   source_id: KbSourceId,
@@ -107,7 +107,11 @@ export const kbSpaceRecord = z.object({
   classification: dataLevel.nullable(),
   max_level: dataLevel.nullable().optional(),
   awaiting_setup: z.boolean().optional(),
+  doc_count: z.int().nonnegative().optional(),
+  looks_personal: z.boolean().optional(),
+  suggested_owner_id: UserId.nullable().optional(),
 });
+export type KbSpace = z.infer<typeof kbSpaceRecord>;
 export const kbSpaceList = z.object({ items: kbSpaceRecord.array() });
 
 // ---- Reading (everyone; only documents the caller may read) ----------------
@@ -123,6 +127,8 @@ export const kbDocSummary = z.object({
   commit: gitCommit,
   updated_at: timestamp,
   awaiting_setup: z.boolean().optional(),
+  /** The AI never reads this document (aiExcludeSettings). Set for people only; nothing about their rights changes. */
+  ai_excluded: z.boolean().optional(),
 });
 export type KbDocSummary = z.infer<typeof kbDocSummary>;
 export const kbOutLink = z.object({
@@ -204,7 +210,15 @@ export type KbDocSave = z.infer<typeof kbDocSave>;
 export type KbRevisionSummary = z.infer<typeof kbRevisionSummary>;
 export type KbRevision = z.infer<typeof kbRevision>;
 
-export const kbShareToCompanyRequest = z.strictObject({ space_id: KbSpaceId, data_level: dataLevel });
+export const kbShareToCompanyRequest = z.strictObject({
+  space_id: KbSpaceId, data_level: dataLevel,
+  expected_revision: z.int().min(1).optional(),
+  force: z.boolean().optional(),
+}).refine((input) => !input.force || input.expected_revision !== undefined, { message: 'force needs expected_revision' });
+export const kbShareConflict = z.object({
+  error: z.object({ code: z.literal('CONFLICT'), message: z.string(), retryable: z.boolean() }),
+  copy: z.strictObject({ revision: z.int().min(1), modified_at: timestamp }),
+});
 /** The company copy: created on the first share to a space; a later share adds a version. changed: false when the
  *  text was already the same and the level did not go up; data_level is always the copy's level now. */
 export const kbShareToCompanyResult = z.object({
@@ -216,11 +230,16 @@ export const kbShareToCompanyResult = z.object({
 export const kbShareLevelSuggestion = z.object({
   level: dataLevel, by: z.enum(['ai', 'default']), reason: z.enum(['confidential', 'excluded', 'no_ai']).optional(),
 });
+export const kbShareSpaceList = z.object({
+  items: z.object({
+    space_id: KbSpaceId, space: kbFolder, kind: z.enum(['tenant', 'channel']), levels: dataLevel.array().min(1),
+  }).array(),
+});
+export type KbShareSpaceList = z.infer<typeof kbShareSpaceList>;
 
 export const kbTreeQuery = z.strictObject({ source_id: KbSourceId.optional() });
 /** Spaces with no readable document are left out. Archived documents are left out. */
 export const kbTree = z.object({
-  /** awaiting_setup: see kbSpaceRecord (only core members read such a space's documents, so only they see it true). */
   items: z.object({ source_id: KbSourceId, space: kbFolder, awaiting_setup: z.boolean().optional(),
     docs: kbDocSummary.array() }).array(),
 });
@@ -253,6 +272,9 @@ export const kbApiPaths = {
   sourceSpace: (id: string, folder: string) => `/api/kb/sources/${id}/spaces/${folder === '' ? '%2F' : encodeURIComponent(folder)}`,
   tree: '/api/kb/tree', // GET kbTreeQuery → kbTree
   doc: (id: string) => `/api/kb/docs/${id}`, // GET → kbDocDetail; 404 when missing or not readable
+  shareToCompany: (id: string) => `/api/kb/docs/${id}/share-to-company`,
+  shareSuggestLevel: (id: string) => `/api/kb/docs/${id}/share-to-company/suggest-level`,
+  shareSpaces: (id: string) => `/api/kb/docs/${id}/share-to-company/spaces`,
   docRevisions: (id: string) => `/api/kb/docs/${id}/revisions`,
   // GET → kbRevision (one version's title and body, for the two-column compare); 404 likewise or no such version.
   docRevision: (id: string, rev: number) => `/api/kb/docs/${id}/revisions/${String(rev)}`,

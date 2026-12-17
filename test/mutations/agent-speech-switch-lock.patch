@@ -1,0 +1,16 @@
+# test: apps/api/test/rls-agent-messages.integration.ts
+# expect-red: a guest joining while the owner turns the switch on
+diff --git a/apps/api/migrations/128-channel-agent-auto-speak.sql b/apps/api/migrations/128-channel-agent-auto-speak.sql
+index 34916d3..c9971d7 100644
+--- a/apps/api/migrations/128-channel-agent-auto-speak.sql
++++ b/apps/api/migrations/128-channel-agent-auto-speak.sql
+@@ -12,8 +12,7 @@ BEGIN
+     RETURN 'forbidden';
+   END IF;
+   SELECT c.agent_auto_speak INTO v_enabled FROM channels c
+-    WHERE c.tenant_id = v_tenant AND c.id = p_channel
+-    FOR NO KEY UPDATE;
++    WHERE c.tenant_id = v_tenant AND c.id = p_channel;
+   IF NOT FOUND OR br_channel_role(v_tenant, p_channel) IS DISTINCT FROM 'owner' THEN
+     RETURN 'forbidden';
+   END IF;

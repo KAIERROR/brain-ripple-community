@@ -1,0 +1,15 @@
+# test: apps/api/test/decisions.integration.ts
+# expect-red: a held Agent speech draft is a private card
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+index 4e5a65b..31e1f14 100644
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -106,7 +106,7 @@ export class DecisionCards {
+       select question, requested_by_bridge, speech_draft from decision_cards
+       where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'pending'`.execute(tx)).rows.at(0);
+     if (open) {
+-      return open.question === card.question && open.speech_draft === speechDraft
++      return open.question === card.question
+         && open.requested_by_bridge === task.claimed_by_bridge && task.status === 'awaiting_decision'
+         ? { outcome: 'pending' as const } : deny;
+     }

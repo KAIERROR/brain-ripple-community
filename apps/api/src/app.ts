@@ -38,6 +38,7 @@ import { memberRoutes } from './members.ts';
 import { orgUnitRoutes } from './org-unit-routes.ts';
 import { DispatchBridge } from './dispatch-bridge.ts';
 import { dispatchRoutes } from './dispatch-routes.ts';
+import { DispatchTasks } from './dispatch-tasks.ts';
 import { openApi } from './openapi.ts';
 import { searchRoutes } from './search.ts';
 import { refRoutes } from './refs.ts';
@@ -53,6 +54,7 @@ import { computerUseRoutes } from './computer-use.ts';
 import { DecisionCards, decisionRoutes } from './decisions.ts';
 import { promotionRoutes } from './promotions.ts';
 import { SkillRefused, skillRoutes } from './skills.ts';
+import { BridgeTokenGate } from './source-limit.ts';
 import { FolderRefused, sidebarRoutes } from './sidebar.ts';
 import { TableRefused, tableRoutes } from './tables.ts';
 import { routeStaffRequest, staffTargets } from './staff.ts';
@@ -115,11 +117,13 @@ export function createApp(
   const dm = new AgentDm(orchestrator, audit);
   const memory = new AgentMemory(orchestrator, audit);
   const cards = new DecisionCards(orchestrator, audit);
+  const dispatchTasks = new DispatchTasks(db, audit, { sync, access, orchestrator });
   const routeOptions = {
-    orchestrator, dm, cards, memory, dispatch: new DispatchBridge(audit, { sync, access, orchestrator }), audit,
+    orchestrator, dm, cards, memory, dispatch: new DispatchBridge(audit, { sync, access, orchestrator }), dispatchTasks, audit,
     limiter: options.rateLimits?.post ?? defaultRateLimits().post,
     tokenPepper: options.bridgeTokenPepper ?? randomBytes(32).toString('hex'), claimWaitMs: options.claimWaitMs,
     attachmentRetentionDays: options.attachmentRetentionDays ?? null,
+    bridgeGate: new BridgeTokenGate(options.rateLimits?.badToken ?? defaultRateLimits().badToken),
   };
   const app = new Hono<{ Variables: { session: Session } }>();
   app.use('*', closeAfterTooLarge);
@@ -366,10 +370,10 @@ export function createApp(
   graph.route('/', memoryRoutes({ memory, orchestrator, limiter: routeOptions.limiter }));
   graph.route('/', computerUseRoutes(db, audit));
   graph.route('/', decisionRoutes({ cards, orchestrator, limiter: routeOptions.limiter }));
-  graph.route('/', dispatchRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter }));
+  graph.route('/', dispatchRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, tasks: dispatchTasks }));
   graph.route('/', promotionRoutes(db, audit, { limiter: routeOptions.limiter, agents: access, sync }));
   graph.route('/', workClaimRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, publicRow: publicGraphRow }));
-  graph.route('/', kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit }));
+  graph.route('/', kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, orchestrator }));
   graph.route('/', tableRoutes({ db, audit, sync, limiter: routeOptions.limiter, readLimiter }));
   graph.route('/', refRoutes(db, { audit, sync, kb, searchLimiter: options.rateLimits?.search ?? defaultRateLimits().search,
     postLimiter: routeOptions.limiter }));
@@ -378,7 +382,7 @@ export function createApp(
   const schedules = (options.schedules ?? new ScheduleService(db, audit)).bind(orchestrator);
   graph.route('/', scheduleRoutes(schedules));
   app.route('/api/departed', departedRoutes({ db, audit, resolveUser: options.resolveUser ?? (() => Promise.resolve(null)) }));
-  app.route('/api/hooks', webhookRoutes(schedules));
+  app.route('/api/hooks', webhookRoutes(schedules, options.rateLimits?.webhook ?? defaultRateLimits().webhook));
   app.route('/api/bridge', bridgeRoutes(routeOptions));
   const kbBridge = kbBridgeRoutes({ db, kb, tokenLookup: async (token) => {
     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(

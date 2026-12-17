@@ -1,0 +1,17 @@
+# test: apps/api/test/s5b1-02l-bridge-dispatch.integration.ts
+# expect-red: cancelling the task tells the person doing each card once, and not the asker who cancelled it
+# expect-red: an emergency stop of one's own work tells the person doing each card once
+# expect-red: an emergency stop of the workspace tells every person doing a card once, the asker too, but not who pressed it
+diff --git a/apps/api/src/dispatch-stop.ts b/apps/api/src/dispatch-stop.ts
+index 4570b58..e92418c 100644
+--- a/apps/api/src/dispatch-stop.ts
++++ b/apps/api/src/dispatch-stop.ts
+@@ -32,8 +32,6 @@ export async function stopDispatched(tx: DbTransaction, session: DbSession, staf
+         const eventId = 'dce_' + randomUUID();
+         await sql`insert into dispatch_card_events (id, tenant_id, card_id, type, actor_kind, actor_id, note)
+           values (${eventId}, ${tenantId}, ${row.id}, 'stopped', 'user', ${asker}, '派出這張卡的工作已停止。')`.execute(tx);
+-        await notifyDispatchEvent(tx, { tenantId, userId: asker }, staff, row.id,
+-          { eventId, type: 'stopped', actor: { kind: 'user', id: pressedBy }, before: row });
+       }
+       stopped.push(...rows);
+     });

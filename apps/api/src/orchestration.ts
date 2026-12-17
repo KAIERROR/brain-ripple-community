@@ -124,7 +124,7 @@ export interface TaskRow {
   created_at: Date; updated_at: Date; handoff: Handoff; request_id: string; kb_refs?: KbRef[]; kb_level?: DataLevel | null;
   output_removed_at?: Date | null;
   drive_touched?: boolean;
-  claimed_local?: boolean; local_touched?: boolean;
+  claimed_local?: boolean; local_touched?: boolean; computer_use_seen?: boolean;
   origin?: TaskOrigin;
   work_origin?: WorkOrigin;
   action_ceiling?: ActionLevel | null; message_id?: string | null; progress?: string | null; stream_seq?: number;
@@ -133,6 +133,8 @@ export interface TaskRow {
   action_level_chosen?: boolean;
   summary_level?: DataLevel | null; thread_level?: DataLevel | null; context_note?: ContextNote | null;
   taken_over_by?: string | null; taken_over_from_user_id?: string | null;
+  /** The dispatch card this task was opened for (dispatch-tasks.ts); never set on its sub-tasks. */
+  dispatch_card_id?: string | null;
 }
 
 export function statusChannelOf(handoff: Handoff) {
@@ -163,7 +165,8 @@ export const entryKindOf = (task: Pick<TaskRow, 'origin' | 'handoff'>): TaskEntr
 const taskColumns = sql`t.*, h.body as handoff`;
 const taskFrom = sql`agent_tasks t join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id`;
 
-export function toTask(row: TaskRow): AgentTask {
+/** The task as `viewer` reads it: only the person who asked is told that it may control their Mac. */
+export function toTask(row: TaskRow, viewer: Pick<DbSession, 'userId'>): AgentTask {
   return taskRecord.parse({
     id: row.id, tenant_id: row.tenant_id, request_id: row.request_id, handoff: row.handoff, agent_id: row.agent_id,
     status: row.status,
@@ -178,6 +181,8 @@ export function toTask(row: TaskRow): AgentTask {
     data_level: row.data_level,
     taken_over_by: row.taken_over_by ?? null, taken_over_from_user_id: row.taken_over_from_user_id ?? null,
     ...(row.output_removed_at && { output_removed: true }),
+    ...(row.origin_user_id === viewer.userId
+      && { computer_use_possible: row.status === 'running' && row.computer_use_seen === true }),
   });
 }
 
@@ -529,7 +534,8 @@ export class Orchestrator {
     return { context: { ...thread, source_ids: [] }, note: null };
   }
 
-  async assembleContext(tx: DbTransaction, session: DbSession, context: Context, until?: Date, threadAgentId?: string) {
+  async assembleContext(tx: DbTransaction, session: DbSession, context: Context, until?: Date, threadAgentId?: string,
+    audience?: KbAudience | null) {
     const { context: kept } = await this.resolveContext(tx, session, context);
     const items: { ref: string; text: string }[] = [];
     interface Row {
@@ -573,7 +579,7 @@ export class Orchestrator {
       const rows = (await sql<{ id: string; kind: string; uri: string; title: string }>`select id, kind, uri, title from sources
         where tenant_id = ${session.tenantId} and id = any(${kept.source_ids}::text[])`.execute(tx)).rows;
       for (const row of rows) {
-        const extracted = await this.extractors?.extract(tx, session, row);
+        const extracted = await this.extractors?.extract(tx, session, row, audience);
         const text = extracted ? extracted.text : row.title + '\n' + row.kind + ' ' + row.uri;
         items.push({ ref: 'source:' + row.id, text: asData('source', row.id, text) });
       }
@@ -680,7 +686,7 @@ export class Orchestrator {
     const cards = final ? (await sql<DecisionCardEnd>`update decision_cards set status = 'stopped'
         where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'pending'
         returning id as decision_card_id, origin_user_id`.execute(tx)).rows : [];
-    const dispatched = to === 'cancelled' || to === 'stopped' ? await stopDispatched(tx, session.tenantId, [task]) : [];
+    const dispatched = to === 'cancelled' || to === 'stopped' ? await stopDispatched(tx, session, this, [task]) : [];
     const takeovers = final ? (await sql<TakeoverEnd>`select * from br_stop_takeovers(
       ${[task.id]}::text[], false)`.execute(tx)).rows : [];
     await sql`select br_refresh_agent_status(${task.agent_id})`.execute(tx);
@@ -1288,6 +1294,8 @@ export class Orchestrator {
     actionLevelChosen?: boolean;
     guarded?: boolean;
     statusLater?: boolean;
+    /** The dispatch card the task is for (dispatch-tasks.ts only; a trigger checks it). */
+    dispatchCardId?: string;
   }) {
     const refusal = input.guarded ? null : await this.chainRefusal(tx, session, {
       chain: input.chain, dataLevel: input.dataLevel, actionLevel: input.actionLevel,
@@ -1310,14 +1318,14 @@ export class Orchestrator {
     if (waitChannel) await lockChannels(tx, session, [waitChannel]);
     await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
         summary_level, thread_level, context_note, kb_level, drive_touched, local_touched, origin, work_origin, action_level_chosen,
-        error_kind, error_message)
+        error_kind, error_message, dispatch_card_id)
       values (${taskId}, ${session.tenantId}, ${handoffId}, ${input.toAgentId}, ${session.userId}, ${status},
         ${input.runtime}, ${input.dataLevel}, ${input.requestId}, ${input.summaryLevel ?? null}, ${input.threadLevel ?? null},
         ${input.contextNote ?? null}, ${input.inherit?.kbLevel ?? null},
         ${input.inherit?.driveTouched ?? false}, ${input.inherit?.localTouched ?? false}, ${input.origin ?? 'person'},
         ${input.workOrigin}, ${input.actionLevelChosen ?? false},
         ${refusal ? 'permission' : null},
-        ${refusal ? chainRefusalMessages[refusal.reason] : null})`.execute(tx);
+        ${refusal ? chainRefusalMessages[refusal.reason] : null}, ${input.dispatchCardId ?? null})`.execute(tx);
     await sql`select br_refresh_agent_status(${input.toAgentId})`.execute(tx);
     await this.waitEntered(tx, session, { id: taskId, origin_user_id: session.userId }, status);
     if (refusal) await this.refuseChain(tx, session, refusal, input.parentTaskId ? 'handoff' : 'assign');
@@ -1342,13 +1350,24 @@ export class Orchestrator {
 
   async compilePrompt(tx: DbTransaction, session: DbSession, task: TaskRow, context: { ref: string; text: string }[],
     threadAgentId?: string) {
+    // What a dispatch card says was written by whoever dispatched, often an Agent: data for the Agent and those it hands
+    // work to. The task's instructions are the server's own sentence.
+    const root = await this.rootTask(tx, session, task);
+    const card = root?.dispatch_card_id ? await this.dispatchCard(tx, session, root.dispatch_card_id) : undefined;
+    if (card) {
+      context = [{ ref: 'dispatch_card:' + card.id, text: asData('dispatch_card', card.id, '版本 ' + String(card.version)
+        + (card.due_at ? '／期限 ' + card.due_at.toISOString() : '') + '\n派工原因：' + card.reason
+        + '\n預期產出：' + card.expected_output
+        + (card.redo_note === null ? '' : '\n已退回修改 ' + String(card.redo_count) + ' 次，最近一次的原因：' + card.redo_note)) },
+      ...context].slice(0, 100);
+    }
     // The 幕僚's dispatch (no parent task) carries the asker's own request; anything later came from an agent.
     if (!task.handoff.parent_task_id) {
       const words = threadAgentId ? await this.access.redactThreadText(tx, session, task.handoff.task.instructions, threadAgentId)
         : task.handoff.task.instructions;
       return { prompt: words + '\n\n' + dataNotice, context };
     }
-    const askerWords = await this.askerWords(tx, session, task) ?? '（原始指示無法讀取）';
+    const askerWords = root?.handoff.task.instructions ?? '（原始指示無法讀取）';
     const fromAgent = asData('agent', task.handoff.parent_task_id,
       task.handoff.task.title + '\n' + task.handoff.task.instructions);
     return {
@@ -1359,11 +1378,28 @@ export class Orchestrator {
 
   /** The original asker's request behind a task (an agent-to-agent handoff walks up to it), or null. */
   async askerWords(tx: DbTransaction, session: DbSession, task: TaskRow) {
+    return (await this.rootTask(tx, session, task))?.handoff.task.instructions ?? null;
+  }
+
+  /** The dispatch card of a task, its text as it is now (the asker's, under row security). */
+  private async dispatchCard(tx: DbTransaction, session: DbSession, cardId: string) {
+    return (await sql<{ id: string; version: number; title: string; reason: string; expected_output: string; due_at: Date | null;
+      redo_count: number; redo_note: string | null }>`
+      select c.id, c.version, w.title, c.reason, c.expected_output, c.due_at, c.redo_count,
+        (select e.note from dispatch_card_events e where e.tenant_id = c.tenant_id and e.card_id = c.id and e.type = 'redo'
+          order by e.occurred_at desc, e.id desc limit 1) as redo_note
+      from dispatch_cards c
+        join work_items w on w.tenant_id = c.tenant_id and w.id = c.work_item_id
+      where c.tenant_id = ${session.tenantId} and c.id = ${cardId}`.execute(tx)).rows.at(0);
+  }
+
+  /** The task a chain of handoffs started with (itself when nothing handed it over); undefined when it cannot be read. */
+  private async rootTask(tx: DbTransaction, session: DbSession, task: TaskRow) {
     let root: TaskRow | undefined = task;
     for (let guard = 0; root?.handoff.parent_task_id && guard <= maxHops; guard += 1) {
       root = await readTaskRow(tx, session, root.handoff.parent_task_id);
     }
-    return root && !root.handoff.parent_task_id ? root.handoff.task.instructions : null;
+    return root && !root.handoff.parent_task_id ? root : undefined;
   }
 
   async githubSources(tx: DbTransaction, session: DbSession, sourceIds: string[]) {
@@ -1391,6 +1427,21 @@ export class Orchestrator {
     return direct?.channel_id ?? task.handoff.context.channel_id ?? undefined;
   }
 
+  /** The given documents that sit in a space of the whole company, not of one person, channel or unit. */
+  private async companyDocs(tx: DbTransaction, session: DbSession, ids: Set<string>) {
+    // Only the knowledge role reads kb_spaces; its kb_docs policy still applies the signed-in user's access.
+    await sql`set local role brain_ripple_knowledge`.execute(tx);
+    const rows = (await sql<{ id: string }>`select d.id from kb_docs d
+      join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+      where d.tenant_id = ${session.tenantId} and d.id = any(${[...ids]}::text[]) and s.kind = 'tenant'`.execute(tx)).rows;
+    await sql`set local role none`.execute(tx);
+    return new Set(rows.map((row) => row.id));
+  }
+
+  /**
+   * The documents an answer may use, for every path that reads or names one. In a private channel: what all its
+   * members may read. In a public channel, which the whole company reads: also only company-wide documents.
+   */
   async kbAudience(tx: DbTransaction, session: DbSession, task: TaskRow): Promise<KbAudience | null> {
     const ceiling = await this.chainCeiling(tx, session, task.handoff.chain);
     const channelId = this.resultChannel(task);
@@ -1416,6 +1467,7 @@ export class Orchestrator {
         for (const ids of lists) docs = docs ? new Set(ids.filter((id) => docs?.has(id))) : new Set(ids);
         if (docs?.size === 0) break;
       }
+      if (docs?.size && channel.visibility !== 'private') docs = await this.companyDocs(tx, session, docs);
     }
     const audience = { docs: docs ?? new Set<string>(), maxLevel };
     if (this.audiences.size >= 500) this.audiences.clear();
@@ -1423,8 +1475,26 @@ export class Orchestrator {
     return audience;
   }
 
+  /** kbAudience for a result the whole company can read; null in a private channel and where only the asker reads it. */
+  async publicAudience(tx: DbTransaction, session: DbSession, task: TaskRow): Promise<KbAudience | null> {
+    const channelId = this.resultChannel(task);
+    if (!channelId) return null;
+    const channel = (await sql<{ visibility: string }>`select visibility from channels
+      where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);
+    if (channel?.visibility === 'private') return null;
+    try {
+      return await this.kbAudience(tx, session, task);
+    } catch (error) {
+      if (!(error instanceof AuthzUnavailable)) throw error;
+      return { docs: new Set(), maxLevel: 'public' }; // fail closed, as in knowledgeContext
+    }
+  }
+
   async knowledgeContext(tx: DbTransaction, session: DbSession, task: TaskRow, room: number) {
-    const question = this.knowledge && room > 0 ? await this.askerWords(tx, session, task) : null;
+    const root = this.knowledge && room > 0 ? await this.rootTask(tx, session, task) : undefined;
+    const card = root?.dispatch_card_id ? await this.dispatchCard(tx, session, root.dispatch_card_id) : undefined;
+    // A dispatch card's task is looked up by what the card asks for, not by the server's fixed sentence.
+    const question = card ? cutText(card.title + '\n' + card.expected_output, 2000) : root?.handoff.task.instructions ?? null;
     let audience: KbAudience | null = null;
     try {
       if (question) audience = await this.kbAudience(tx, session, task);
@@ -1691,7 +1761,8 @@ export class Orchestrator {
     const kept = status === 'succeeded';
     const cited = kept && task.kb_refs?.length ? citedNumbers(result.text + '\n' + result.summary) : new Set<number>();
     const sources = cited.size > 0 && this.knowledge
-      ? await this.knowledge.stillReadable(tx, session, (task.kb_refs ?? []).filter((ref) => cited.has(ref.n)))
+      ? await this.knowledge.stillReadable(tx, session, (task.kb_refs ?? []).filter((ref) => cited.has(ref.n)),
+        await this.publicAudience(tx, session, task))
       : [];
     const footer = citationFooter(sources);
     const text = withFooter(result.text, footer, 20000);
@@ -1738,9 +1809,9 @@ export class Orchestrator {
       metadata: { has_source: outcome.hasSource, citation_count: Math.min(outcome.citationCount, 1000) },
     });
     if (outcome.hasSource) return;
-    // A scheduled or Webhook-fired task is nobody asking, and a <data> block is someone else's content:
+    // A scheduled, Webhook-fired or dispatched task is nobody asking, and a <data> block is someone else's content:
     // counted on the audit chain, its text not kept for the admin list.
-    if (/<data[\s>]/i.test(raw) || await this.fromSchedule(tx, task)) return;
+    if (/<data[\s>]/i.test(raw) || task.dispatch_card_id || await this.fromSchedule(tx, task)) return;
     await sql`insert into kb_unanswered_questions (tenant_id, task_id, asker_id, question, question_sha256)
       values (${session.tenantId}, ${task.id}, ${task.origin_user_id}, ${question}, ${questionSha256(question)})
       on conflict do nothing`.execute(tx);
