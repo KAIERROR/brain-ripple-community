@@ -451,6 +451,8 @@ export class AgentDm {
     if (task.status !== 'running' || task.handoff.parent_task_id || !raiseEntryKinds.has(entry) || !task.claimed_by_bridge) {
       return deny;
     }
+    // Started at A0, the limit of the task that sent the card out.
+    if (entry === 'dispatch' && task.handoff.action_level === 'A0') return deny;
     if (actionLevelRank[event.to_level] > actionLevelRank[dmMaxRaise] || actionLevelRank[event.to_level] <= actionLevelRank[from]) return deny;
     const found = await this.o.access.confirmedLevelOf(tx, session, task.agent_id);
     if (!found || !useAllows(found.level, event.to_level)) return deny;

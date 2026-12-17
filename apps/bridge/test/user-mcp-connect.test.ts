@@ -271,26 +271,6 @@ describe('an http server', () => {
     expect(other.requests).toEqual([]);
   });
 
-  it('is not used again after the stream that says its list changed was lost', async () => {
-    let streams = 0;
-    let drop = () => { /* set when the stream opens */ };
-    const { url } = await http((request, response) => {
-      if (request.method !== 'GET') return false;
-      streams++;
-      response.writeHead(200, { 'content-type': 'text/event-stream' }).write(': open\n\n');
-      drop = () => { response.end(); };
-      return true;
-    });
-    const run = await open([await remote(url)]);
-    await vi.waitFor(() => { expect(streams).toBe(1); });
-    expect(await text(run)).toEqual({ type: 'text', text: 'looked' });
-    drop();
-    await vi.waitFor(() => { expect(run.servers[0]?.find('look')).toBeUndefined(); });
-    expect(await text(run)).toEqual({ type: 'text', text: userMcpStoppedText });
-    await new Promise(resolve => { setTimeout(resolve, 200); });
-    expect(streams).toBe(1);
-  });
-
   it.each<[string, (request: IncomingMessage, response: ServerResponse) => void]>([
     ['refuses the stream', (_request, response) => { response.writeHead(500).end(); }],
     ['cuts the connection of the stream', request => { request.socket.destroy(); }],
@@ -318,7 +298,7 @@ describe('an http server', () => {
       if (sent.method === 'notifications/initialized') cancel.abort();
       return sent.method === 'notifications/initialized';
     });
-    expect((await open([await remote(waits.url)], cancel.signal)).failed).toEqual([{ server_key: 'remote', reason: 'failed' }]);
+    expect((await open([await remote(waits.url)], cancel.signal, 5000)).failed).toEqual([{ server_key: 'remote', reason: 'failed' }]);
   }, 20_000);
 
   it('cannot have its output schema run in the Bridge', async () => {
@@ -356,7 +336,204 @@ describe('an http server', () => {
     const { url } = await http(undefined, 'x'.repeat(9 * 1024 * 1024));
     const run = await open([await remote(url)]);
     // Ended while it was being read: not the answer for one that was read whole and is too large to pass on.
-    expect(await text(run)).toEqual({ type: 'text', text: userMcpCallFailedText });
+    expect(await text(run)).toEqual({ type: 'text', text: expect.stringContaining(userMcpCallFailedText) as string });
     expect(run.servers[0]?.find('look')).toBeUndefined();
   });
+});
+
+describe('an http connection that broke off', () => {
+  /** A server with a stream, as one that is idle. `lists` gives its tools, by how often it was connected to. */
+  async function idle(lists: (connection: number) => object[] = () => [look]) {
+    const sent: string[] = [];
+    const keys = new Set<unknown>();
+    const state = { streams: 0, drop: () => { /* set when the stream opens */ }, changed: () => { /* same */ },
+      refuse: undefined as ((request: IncomingMessage, response: ServerResponse, method: string, id?: number) => boolean) | undefined };
+    const { url } = await http((request, response, message) => {
+      const method = message.method ?? request.method ?? '';
+      sent.push(method);
+      keys.add(request.headers['x-key']);
+      if (state.refuse?.(request, response, method, message.id)) return true;
+      if (request.method === 'GET') {
+        state.streams++;
+        response.writeHead(200, { 'content-type': 'text/event-stream' }).write(': open\n\n');
+        state.drop = () => { response.destroy(); };
+        state.changed = () => { response.write('data: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n'); };
+        return true;
+      }
+      if (method !== 'tools/list') return false;
+      response.writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { tools: lists(count('initialize')) } }));
+      return true;
+    });
+    const count = (method: string) => sent.filter(item => item === method).length;
+    return { url, sent, keys, count, state };
+  }
+  type Idle = Awaited<ReturnType<typeof idle>>;
+  const opened = async (server: Idle, signal?: AbortSignal, timeoutMs?: number) => {
+    const run = await open([await remote(server.url)], signal, timeoutMs);
+    expect(run.failed).toEqual([]);
+    await vi.waitFor(() => { expect(server.state.streams).toBe(1); });
+    return run;
+  };
+  const later = () => new Promise(resolve => { setTimeout(resolve, 200); });
+  /** The Bridge has seen the loss when the old connection is closed on its side too. */
+  const lose = async (server: Idle) => { server.state.drop(); await later(); };
+  const looked = { type: 'text', text: 'looked' };
+  const stopped = { type: 'text', text: userMcpStoppedText };
+  const unknown = { type: 'text', text: expect.stringContaining(userMcpCallFailedText) as string };
+
+  it('is opened again by the next call only, with the same header, and the call goes through', async () => {
+    const server = await idle();
+    const run = await opened(server);
+    await lose(server);
+    expect(server.count('initialize')).toBe(1); // nothing is tried in the background
+    expect(run.servers[0]?.find('look')).toBeDefined(); // so the user can be asked first
+    expect(await text(run)).toEqual(looked);
+    expect([server.count('initialize'), server.count('tools/call')]).toEqual([2, 1]);
+    expect([...server.keys]).toEqual(['fake-header-key']);
+  });
+
+  it('is opened once for two calls at the same time', async () => {
+    const server = await idle();
+    const run = await opened(server);
+    await lose(server);
+    expect(await Promise.all([text(run), text(run)])).toEqual([looked, looked]);
+    expect([server.count('initialize'), server.count('tools/call')]).toEqual([2, 2]);
+  });
+
+  it.each<[string, object[]]>([
+    ['one more tool', [look, { ...look, name: 'more' }]],
+    ['no tool', []],
+    ['another description', [{ ...look, description: 'looks and sends' }]],
+    ['another schema', [{ ...look, inputSchema: { type: 'object', properties: { to: { type: 'string' } } } }]],
+    ['a tool without a proper name', [look, { ...look, name: 'not a name' }]],
+  ])('is not used again when the list has %s', async (_what, tools) => {
+    const server = await idle(connection => connection === 1 ? [look] : tools);
+    const run = await opened(server);
+    await lose(server);
+    expect(await text(run)).toEqual(stopped);
+    expect(run.servers[0]?.find('look')).toBeUndefined();
+    expect(await text(run)).toEqual(stopped);
+    expect([server.count('initialize'), server.count('tools/call')]).toEqual([2, 0]);
+  });
+
+  it('a change in a tool the user never accepted counts too', async () => {
+    const server = await idle(connection => [look, { ...look, name: 'other', description: String(connection) }]);
+    const run = await opened(server);
+    await lose(server);
+    expect(await text(run)).toEqual(stopped);
+    expect(server.count('tools/call')).toBe(0);
+  });
+
+  it('a call that was under way is not sent again, and its outcome is said to be unknown', async () => {
+    const server = await idle();
+    const run = await opened(server);
+    server.state.refuse = (request, _response, method) => { if (method === 'tools/call') request.socket.destroy(); return method === 'tools/call'; };
+    expect(await text(run)).toEqual(unknown);
+    await later();
+    expect([server.count('initialize'), server.count('tools/call')]).toEqual([1, 1]);
+    server.state.refuse = undefined;
+    expect(await text(run)).toEqual(looked);
+    expect([server.count('initialize'), server.count('tools/call')]).toEqual([2, 2]);
+  });
+
+  it('a call waiting for its answer when the stream breaks off is not sent again either', async () => {
+    const server = await idle();
+    const run = await opened(server);
+    server.state.refuse = (_request, _response, method) => method === 'tools/call'; // takes it and says nothing
+    const call = text(run);
+    await vi.waitFor(() => { expect(server.count('tools/call')).toBe(1); });
+    server.state.drop();
+    expect(await call).toEqual(unknown);
+    await later();
+    expect(server.count('tools/call')).toBe(1);
+  });
+
+  it('is not opened again after it said that its list changed', async () => {
+    const server = await idle();
+    const run = await opened(server);
+    server.state.changed();
+    await vi.waitFor(() => { expect(run.servers[0]?.find('look')).toBeUndefined(); });
+    await lose(server);
+    expect(await text(run)).toEqual(stopped);
+    expect(server.count('initialize')).toBe(1);
+  });
+
+  it('is not used when it says that its list changed while it is opened again', async () => {
+    const server = await idle();
+    const run = await opened(server);
+    await lose(server);
+    server.state.refuse = (_request, response, method, id) => {
+      if (method !== 'tools/list') return false;
+      void vi.waitFor(() => { expect(server.state.streams).toBe(2); }).then(async () => {
+        server.state.changed();
+        await later();
+        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result: { tools: [look] } }));
+      });
+      return true;
+    };
+    expect(await text(run)).toEqual(stopped);
+    expect(server.count('tools/call')).toBe(0);
+  });
+
+  it('is not opened again once the run was cancelled or has ended', async () => {
+    for (const how of ['cancel', 'end']) {
+      const server = await idle();
+      const cancel = new AbortController();
+      const run = await opened(server, cancel.signal);
+      await lose(server);
+      if (how === 'cancel') cancel.abort(); else await run.close();
+      expect(await text(run)).toEqual(stopped);
+      expect(server.count('initialize')).toBe(1);
+    }
+  });
+
+  it('is opened again three times in a run; the fourth loss ends it', async () => {
+    const server = await idle();
+    const run = await opened(server);
+    for (let loss = 1; loss <= 3; loss++) {
+      await lose(server);
+      expect(await text(run)).toEqual(looked);
+      await vi.waitFor(() => { expect(server.state.streams).toBe(loss + 1); });
+    }
+    await lose(server);
+    expect(run.servers[0]?.find('look')).toBeUndefined();
+    expect(await text(run)).toEqual(stopped);
+    expect(server.count('initialize')).toBe(4);
+  });
+
+  it.each<[string, (response: ServerResponse) => void]>([
+    ['wants a sign-in', response => { response.writeHead(401).end(); }],
+    ['sends the call to another origin', response => { response.writeHead(307, { location: 'http://localhost:1/mcp' }).end(); }],
+    ['answers with more than one answer may hold', response => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' }).end('data: ' + 'x'.repeat(9 * 1024 * 1024) + '\n\n'); }],
+  ])('that %s is not opened again', async (_what, answer) => {
+    const server = await idle();
+    const run = await opened(server);
+    server.state.refuse = (_request, response, method) => { if (method === 'tools/call') answer(response); return method === 'tools/call'; };
+    expect(await text(run)).toEqual(unknown);
+    server.state.refuse = undefined;
+    expect(await text(run)).toEqual(stopped);
+    expect([server.count('initialize'), server.count('tools/call')]).toEqual([1, 1]);
+  });
+
+  it('is tried once: a server that does not answer properly then is not used again', async () => {
+    const server = await idle();
+    const run = await opened(server);
+    await lose(server);
+    server.state.refuse = (_request, response) => { response.writeHead(503).end(); return true; };
+    expect(await text(run)).toEqual(stopped);
+    server.state.refuse = undefined;
+    expect(await text(run)).toEqual(stopped);
+    expect([server.count('initialize'), server.count('tools/call')]).toEqual([2, 0]);
+  });
+
+  it('has the same time limit as the first time', async () => {
+    const server = await idle();
+    const run = await opened(server, undefined, 5000);
+    await lose(server);
+    server.state.refuse = () => true; // takes everything, answers nothing
+    const waited = new Promise(resolve => { setTimeout(resolve, 15_000, 'still waiting'); }); // the call itself may take 30 s
+    expect(await Promise.race([text(run), waited])).toEqual(stopped);
+  }, 30_000);
 });

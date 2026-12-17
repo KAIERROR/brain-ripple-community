@@ -14,7 +14,8 @@ describe('memory audit records', () => {
     const records = [
       { action: 'memory.created', metadata: { agent_id: agentId, task_id: null, status: 'active', external: [], written_by: 'owner' } },
       { action: 'memory.created', metadata: { agent_id: agentId, task_id: taskId, status: 'pending', written_by: 'agent',
-        external: ['webhook', 'no_tool_record', 'tool:WebFetch', 'tool:mcp__kb__kb_search', 'drive', 'local', 'guest_channel', 'a2a'] } },
+        external: ['webhook', 'no_tool_record', 'tool:WebFetch', 'tool:mcp__kb__kb_search', 'drive', 'local', 'guest_channel', 'a2a',
+          'dispatched'] } },
       ...['memory.updated', 'memory.pinned', 'memory.unpinned', 'memory.deleted', 'memory.rejected', 'memory.confirmed']
         .map((action) => ({ action, metadata: { agent_id: agentId } })),
       { action: 'memory.refused', metadata: { agent_id: agentId, reason: 'pinned_full', task_id: null } },
