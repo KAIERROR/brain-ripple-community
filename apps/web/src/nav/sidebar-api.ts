@@ -5,12 +5,12 @@ import type { NavCategory, SidebarPrefs } from '@brain-ripple/contracts/sidebar'
 import { ApiFailure, request } from '../api.ts';
 import type { Category, NavStore } from './nav-model.ts';
 import {
-  cleanPins, defaultPins, dropLocalPins, formerDefaultUntil, isFormerDefault, localPins, readPins, samePins, savePins,
+  defaultPins, dropLocalPins, formerDefaultUntil, localPins, pinsToSave, railPins, readPins, samePins, savePins,
 } from './nav-model.ts';
 
 export interface SidebarApi {
   prefs(): Promise<SidebarPrefs>;
-  /** Replaces the whole list. `onlyIfUnsaved`: the one-time move; 409 when a list is already saved. */
+  /** Replaces the whole list (pinsToSave). `onlyIfUnsaved`: the one-time move; 409 when a list is already saved. */
   savePins(pinned: readonly Category[], onlyIfUnsaved?: boolean): Promise<SidebarPrefs>;
 }
 
@@ -50,9 +50,8 @@ export interface SyncedPins {
 }
 
 function serverPins(prefs: SidebarPrefs): { pins: Category[]; own: boolean } {
-  const pins = cleanPins(prefs.pinned);
-  const own = prefs.updated_at !== null && !(Date.parse(prefs.updated_at) < formerDefaultUntil && isFormerDefault(pins));
-  return { pins: own ? pins : [...defaultPins], own };
+  const own = prefs.updated_at === null ? undefined : railPins(prefs.pinned, Date.parse(prefs.updated_at) < formerDefaultUntil);
+  return { pins: own ?? [...defaultPins], own: own !== undefined };
 }
 
 /** Reads the server's pins, doing the one-time move of this browser's pins first when the server has none. */
@@ -66,9 +65,9 @@ export async function syncPins(api: SidebarApi, store?: NavStore): Promise<Synce
     return { pins, source: 'server', hadSaved: own };
   }
   try {
-    const moved = await api.savePins(local, true);
+    const moved = await api.savePins(pinsToSave(local), true);
     dropLocalPins(store);
-    return { pins: cleanPins(moved.pinned), source: 'server', hadSaved: false };
+    return { pins: serverPins(moved).pins, source: 'server', hadSaved: false };
   } catch (problem) {
     if (!(problem instanceof ApiFailure && problem.status === 409)) return { pins: local, source: 'local' };
   }
@@ -87,7 +86,8 @@ export async function syncPins(api: SidebarApi, store?: NavStore): Promise<Synce
 export function pinSaver(api: SidebarApi) {
   let last: Promise<unknown> = Promise.resolve();
   return (pinned: readonly Category[]): Promise<SidebarPrefs> => {
-    const saved = last.then(() => api.savePins(pinned), () => api.savePins(pinned));
+    const list = pinsToSave(pinned);
+    const saved = last.then(() => api.savePins(list), () => api.savePins(list));
     last = saved.catch(() => undefined);
     return saved;
   };
@@ -166,7 +166,7 @@ export class PinsController {
 
   private async send(next: Category[], at: number) {
     try {
-      const saved = cleanPins((await this.save(next)).pinned);
+      const saved = serverPins(await this.save(next)).pins;
       this.confirmed = saved;
       if (this.changes === at) this.set({ pins: saved });
     } catch (failure) {

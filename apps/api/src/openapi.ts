@@ -25,7 +25,7 @@ import {
 } from '@brain-ripple/contracts/refs';
 import {
   agentApiPaths, approvalDecision, approvalList, approvalRecord, computerUseGrantList, decisionCardAnswer, decisionCardList, decisionCardRecord,
-  staffMessagePage, staffRequest, staffRequestResult, stopRequest, stopResult,
+  staffMessagePage, staffRequest, staffRequestResult, stopCount, stopRequest, stopResult,
   taskList, taskListQuery, taskRecord, taskTimeline,
 } from '@brain-ripple/contracts/a2a';
 import { decisionApiPaths, decisionDetail, decisionListQuery, decisionViewPage } from '@brain-ripple/contracts/decisions';
@@ -43,7 +43,7 @@ import {
   kbChangesRequest, kbChangesResponse, kbClaimResponse, kbCompleteRequest, kbDocArchive, kbDocDetail, kbDocMove, kbDocRestore, kbDocSave,
   kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbTrashList,
   kbRevision, kbRevisionList,
-  kbSearchResult, kbShareLevelSuggestion, kbShareToCompanyRequest, kbShareToCompanyResult,
+  kbSearchResult, kbShareLevelSuggestion, kbShareConflict, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
   kbSourceCreate, kbSourceList, kbSourceRecord, kbSourceUpdate, kbSpaceList, kbSpaceRecord, kbSpaceUpdate,
   kbSyncRun, kbSyncRunList, kbTree, kbUnansweredReport, kbFrozenPersonalSpaces, departedTenants, aiExcludeSettings, aiExcludeUpdate,
 } from '@brain-ripple/contracts/kb';
@@ -437,6 +437,8 @@ function orchestrationPaths() {
       responses: { 200: ok(decisionDetail), ...failure } } },
     '/api/stop': { post: { summary: 'Emergency stop (core tier only): mine, or tenant; everything stops within 10 s',
       requestBody: body(stopRequest), responses: { 200: ok(stopResult), ...failure } } },
+    [agentApiPaths.stopCount]: { get: { summary: 'How many tasks a tenant-wide stop would stop now (core tier only)',
+      responses: { 200: ok(stopCount), ...failure } } },
     '/api/bridges': {
       get: { summary: 'My paired Bridges', responses: { 200: ok(bridgeList), ...failure } },
       post: { summary: 'Pair a Bridge; the token is returned once', requestBody: body(bridgePair),
@@ -521,9 +523,12 @@ function knowledgePaths() {
       responses: { 200: ok(kbDocDetail), ...errors } } },
     '/api/kb/docs/{id}/share-to-company': { post: { summary: 'Share a document of your personal space to a company space',
       parameters: [pathId], requestBody: body(kbShareToCompanyRequest),
-      responses: { 200: ok(kbShareToCompanyResult), 201: ok(kbShareToCompanyResult), ...errors } } },
+      responses: { 200: ok(kbShareToCompanyResult), 201: ok(kbShareToCompanyResult), ...errors,
+        409: { ...ok(kbShareConflict), description: 'The company copy was edited since it was last shared; nothing was written' } } } },
     '/api/kb/docs/{id}/share-to-company/suggest-level': { post: { summary: 'Suggest a level before sharing',
       parameters: [pathId], responses: { 200: ok(kbShareLevelSuggestion), ...errors } } },
+    '/api/kb/docs/{id}/share-to-company/spaces': { get: { summary: 'Company spaces and levels you may share to',
+      parameters: [pathId], responses: { 200: ok(kbShareSpaceList), ...errors } } },
     '/api/kb/docs/{id}/revisions': { get: { summary: 'Versions of a permitted document, newest first',
       parameters: [pathId], responses: { 200: ok(kbRevisionList), ...errors } } },
     '/api/kb/docs/{id}/revisions/{rev}': { get: { summary: 'One version of a permitted document, with its text',

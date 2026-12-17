@@ -1,0 +1,15 @@
+# test: apps/bridge/test/send-again.test.ts
+# expect-red: stopping the task while its question waits ends the wait; the question is not sent again
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index f38df42..03eb7a1 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -467,7 +467,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+     if (options.execute) {
+       const ended: { error?: Error } = {};
+       try {
+-        const kb = options.kb?.(task.task_id, signal);
++        const kb = options.kb?.(task.task_id, new AbortController().signal);
+         const repo = scopedRepoTools(options.repo, task);
+         const drive = task.drive ? options.drive?.(task.task_id, signal) : undefined;
+         const memoryTools = task.memory?.tools ? options.memory?.(task.task_id) : undefined;

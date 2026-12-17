@@ -84,6 +84,10 @@ export default [
         'and user_id; never reads "user"',
       br_dispatch_rollup_reader: 'only mentions the word user (dispatcher_kind = \'user\', br_user()) and id ' +
         'of work items, cards and agents; never reads "user"',
+      br_dispatch_task_due: 'only mentions the word user (actor_kind = \'user\') and id of cards and tasks; ' +
+        'never reads "user"',
+      br_dispatch_task_guard: 'only mentions the word user (actor_kind = \'user\' in br_dispatch_task_next) and id ' +
+        'of cards and tasks; never reads "user"',
       br_dispatch_reclaimable: 'only mentions the word user (assignee_kind = \'user\') and id of cards, agents ' +
         'and work items; never reads "user"',
       br_notify: 'the same words through br_dispatch_party_of, plus "member"."userId" for the recipient; never ' +

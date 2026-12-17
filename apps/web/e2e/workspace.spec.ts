@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { workItemRecord } from '@brain-ripple/contracts/work-graph';
 import { dmOpen, dmRecord, memberList } from '@brain-ripple/contracts/chat';
+import { fromMore } from './nav.ts';
 
 test('模擬登入、建立並完成工作項、決定提案、登出', async ({ page }) => {
   const suffix = String(Date.now());
@@ -82,7 +83,7 @@ test('換到別的頁面照常多一步：按上一頁回到上一頁，不是�
   await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
   const home = await page.evaluate(() => location.hash);
   const steps = await page.evaluate(() => history.length);
-  await page.getByRole('group', { name: '大類' }).getByRole('button', { name: '工作' }).click();
+  await fromMore(page, '工作');
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/work-items');
   const work = '#/work-items';
   // One more step, not the same one with another address.
