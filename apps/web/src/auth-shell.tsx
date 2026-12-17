@@ -168,6 +168,8 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
 
   const apply = useCallback((next: { user: undefined; error: string }) => {
     setUser(next.user);
+    // The session is over: without this the sign-in page takes the person for one who has not joined a workspace.
+    setSignedIn(false);
     setError(next.error);
     setSignOutWarning(false);
   }, []);
