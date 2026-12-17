@@ -435,7 +435,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
         scope === 'tenant' ? sql`br_stop_tenant()` : sql`br_stop_mine()`}`.execute(tx)).rows;
       const ids = rows.map((row) => row.task_id);
       const cards = await o.stopCards(tx, ids, scope === 'tenant');
-      const dispatched = await stopDispatched(tx, session.tenantId, rows.map((row) => ({ id: row.task_id, origin_user_id: row.origin_user_id })));
+      const dispatched = await stopDispatched(tx, session, o, rows.map((row) => ({ id: row.task_id, origin_user_id: row.origin_user_id })));
       const agentIds = [...new Set(rows.map((row) => row.agent_id))].sort();
       for (const agentId of agentIds) await sql`select br_refresh_agent_status(${agentId})`.execute(tx);
       const grants = await endGrants(tx, 'emergency_stop', { everyone: scope === 'tenant' });

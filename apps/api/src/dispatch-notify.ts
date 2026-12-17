@@ -15,7 +15,7 @@ export interface DispatchNotice {
   /** The card event's id: the occurrence, so a second event of the same kind on the card notifies again. */
   eventId: string;
   type: DispatchEventType;
-  /** Who acted: a person (the session's user) or the Agent whose rule decided. */
+  /** Who acted: a person (the session's user, or who pressed stop on the work above) or the Agent whose rule decided. */
   actor: { kind: 'user' | 'agent'; id: string };
   /** The card before the change: its executor (a transfer's requester and original executor) and its status. */
   before: { assignee_kind: 'user' | 'agent'; assignee_id: string; status: DispatchStatus };

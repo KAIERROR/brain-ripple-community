@@ -16,6 +16,7 @@ import { memoryAuthz } from '../src/authz.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
+import { notificationSentence } from '../src/notifications.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { takeoverApprovalWaitSetting } from '../src/server-options.ts';
@@ -763,6 +764,13 @@ async function assertStoppedByBob(id: string) {
   const records = await audits('dispatch.stopped', id);
   assert.deepEqual(records.map((item) => [item.actor_id, item.metadata]), [[people.bob, { status: 'pending', upstream: true }]]);
 }
+/** Who was told that the card stopped, each time, with the staff message they got. */
+async function toldStopped(id: string) {
+  const rows = (await sql<{ recipient_id: string; body: string | null }>`select n.recipient_id, s.body from notifications n
+      left join staff_messages s on s.tenant_id = n.tenant_id and s.owner_id = n.recipient_id and s.notification_id = n.id
+    where n.tenant_id = ${tenantId} and n.object_id = ${id} and n.kind = 'dispatch.stopped'`.execute(admin)).rows;
+  return rows.map((item) => [Object.entries(people).find(([, userId]) => userId === item.recipient_id)?.[0], item.body]);
+}
 
 void test('an approval waiting over the hour, taken over: the card A\'s task dispatched stops, with an audit record',
   async () => {
@@ -783,10 +791,23 @@ void test('A left the workspace, taken over: the card her task dispatched stops 
     await takeOver('bob', line);
     assert.deepEqual((await audits('task.taken_over', old)).map((item) => (item.metadata as { reason: string }).reason), ['asker_left']);
     await assertStoppedByBob(card);
+    assert.deepEqual(await toldStopped(card), [['dave', notificationSentence('dispatch.stopped')]]);
   } finally {
     await admin.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId: people.carol,
       role: 'member', createdAt: new Date() }).execute();
   }
+});
+
+void test('taken over: each person doing a card that stopped is told once, A too, but not B who took the work over', async () => {
+  const { task: old } = await ask('dispatched-told-' + suffix);
+  const [daves, own, bobs] = [await dispatchFrom(old, 'dave'), await dispatchFrom(old, 'carol'), await dispatchFrom(old, 'bob')];
+  await pendingCard(old, 61);
+  await takeOver('bob', await lineOf(old));
+  for (const card of [daves, own, bobs]) await assertStoppedByBob(card);
+  const sentence = notificationSentence('dispatch.stopped');
+  assert.deepEqual(await toldStopped(daves), [['dave', sentence]]);
+  assert.deepEqual(await toldStopped(own), [['carol', sentence]]);
+  assert.deepEqual(await toldStopped(bobs), []);
 });
 
 void test('a card a sub-task dispatched stops with A\'s task', async () => {
@@ -833,6 +854,7 @@ void test('self card: A left the workspace, taken over: the card A gave herself 
   try {
     await takeOver('bob', line);
     await assertStoppedByBob(card);
+    assert.deepEqual(await toldStopped(card), [], 'nobody there to tell');
   } finally {
     await admin.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId: people.carol,
       role: 'member', createdAt: new Date() }).execute();
