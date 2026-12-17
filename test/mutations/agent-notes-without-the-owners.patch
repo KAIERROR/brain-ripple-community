@@ -1,0 +1,17 @@
+# test: apps/api/test/s6p-138-memory.integration.ts
+# expect-red: MM-2, M-2: a channel task reads only that channel's notes and the owner's; nothing above its level
+# expect-red: work with a channel and a work item reads only that channel's notes and the owner's; without a channel, the item's
+# expect-red: a channel mention that carries a work item reads only that channel's notes and the owner's
+diff --git a/apps/api/src/memory-routes.ts b/apps/api/src/memory-routes.ts
+--- a/apps/api/src/memory-routes.ts
++++ b/apps/api/src/memory-routes.ts
+@@ -279,8 +279,7 @@
+   private scoped(task: TaskRow) {
+     const { channelId, workItemId, limited } = this.scope(task);
+     if (!limited) return sql``;
+-    return sql`and (m.written_by = 'owner'
+-      or ${channelId ? sql`m.source_channel_id = ${channelId}` : sql`m.source_work_item_id = ${workItemId}`})`;
++    return sql`and (${channelId ? sql`m.source_channel_id = ${channelId}` : sql`m.source_work_item_id = ${workItemId}`})`;
+   }
+   private taskLevel(task: TaskRow) {
+     return maxData(task.data_level, task.kb_level ?? 'public');
