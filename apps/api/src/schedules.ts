@@ -18,6 +18,8 @@ import { AuthzUnavailable } from './authz.ts';
 import { sharedSyncDb, withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
+import type { RateLimiter } from './rate-limit.ts';
+import { limitBySource } from './source-limit.ts';
 import { asData, readTaskRow } from './orchestration.ts';
 import type { Orchestrator } from './orchestration.ts';
 import type { Scheduler } from './scheduler.ts';
@@ -839,8 +841,9 @@ export function scheduleRoutes(service: ScheduleService) {
 }
 
 /** Mounted at /api/hooks without a session. Any failure to match answers 401 with the same body. */
-export function webhookRoutes(service: ScheduleService) {
+export function webhookRoutes(service: ScheduleService, limiter: RateLimiter) {
   const routes = new Hono();
+  routes.use('*', limitBySource(limiter));
   routes.use('*', bodyLimit({ maxSize: webhookBodyLimit, onError: (c) => c.json(errorBody('PAYLOAD_TOO_LARGE'), 413) }));
   routes.post('/schedules/:id', async (c) => {
     const header = c.req.header('authorization') ?? '';
