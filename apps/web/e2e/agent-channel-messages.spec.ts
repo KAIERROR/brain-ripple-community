@@ -22,7 +22,7 @@ test('頻道裡的 Agent 訊息：誰的 Agent、等幾個回覆、鎖住的不�
   await page.goto(configUrl('webUrl') + '/');
   await signInHere(page);
   await page.goto(configUrl('mockUrl'));
-  await category(page, '對話');
+  await category(page, '訊息');
 
   // Only the channel that turned it on says so.
   await sidebar(page).getByText('# 工程', { exact: true }).click();
