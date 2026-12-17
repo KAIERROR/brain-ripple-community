@@ -237,7 +237,7 @@ export class DispatchTasks {
       runtime: found.row.runtime, requestId: requestOf(card.id, agentId, card.redo_count), guarded: true,
       workOrigin: cardWorkOrigin(card, parent),
       // A schedule's work stays a schedule's, and words that came out of a run with local files stay the asker's.
-      origin: parent?.origin, inherit: { kbLevel: null, driveTouched: false, localTouched: (parent?.local_touched ?? false)
+      origin: parent?.origin, inherit: { kbLevel: null, kbRead: false, driveTouched: false, localTouched: (parent?.local_touched ?? false)
         || await hasLocalWords(tx, asker, card.id) },
     });
   }
