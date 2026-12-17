@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: a new table is personal and at the task level unless the model asks otherwise
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 4f990bf..51a41ef 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -506,7 +506,7 @@ export function tableToolHandlers(tables: NonNullable<Run['tools']['tables']>, t
+     create: gated(async (input: z.infer<typeof tableCreateTool>) => {
+       // Positions follow the order given. The level is at least the task's: the service raises a lower one itself.
+       const parsed = tableCreate.safeParse({
+-        ...input, scope: input.scope ?? 'personal', data_level: input.data_level ?? taskLevel,
++        ...input, scope: input.scope ?? 'personal', data_level: input.data_level ?? 'public',
+         columns: input.columns.map(({ choices, ...column }, position) => ({ ...column, position,
+           ...((choices ?? column.kind === 'select') && { options: { choices: choices ?? [] } }) })),
+       });

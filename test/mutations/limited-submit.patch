@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-cards.integration.ts
+# expect-red: a limited run submits its result only among the asker's own
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index 0b5b27d..9f72576 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -188,7 +188,7 @@ export class DispatchBridge {
+     if (type === 'dispatch_submit') {
+       const input = parsed(dispatchSubmit, fields);
+       const summary = await words(input.summary, 4000);
+-      return prepared(true, input, (tx, card, actor) => this.cards.submit(tx, session, card, actor, summary));
++      return prepared(false, input, (tx, card, actor) => this.cards.submit(tx, session, card, actor, summary));
+     }
+     if (type === 'dispatch_redispatch') {
+       const input = parsed(dispatchRedispatch, fields);
