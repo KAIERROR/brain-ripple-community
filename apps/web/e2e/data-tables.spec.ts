@@ -448,3 +448,115 @@ test('a double press on 封存資料表 archives nothing: it asks again in red, 
   await expect(page.getByRole('button', { name: new RegExp(name) })).toHaveCount(0);
   expect(await kept()).toBe(404);
 });
+
+/** Holds Enter down on `button` well past the half second in which a press does not count: the key repeats, as a held key does. */
+async function holdEnter(page: Page, button: Locator) {
+  await button.focus();
+  await page.keyboard.down('Enter');
+  for (let repeat = 0; repeat < 8; repeat += 1) {
+    await page.waitForTimeout(150);
+    await page.keyboard.down('Enter');
+  }
+  await page.keyboard.up('Enter');
+}
+
+test('holding Enter down on a delete or archive button, or on its Cancel, deletes and archives nothing', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const { page, name, seeded } = await ownTable(browser, 'ivan', '按住不放');
+  const changes: string[] = [];
+  page.on('request', request => {
+    if (request.method() === 'DELETE' || request.method() === 'PATCH') changes.push(`${request.method()} ${request.url()}`);
+  });
+  const kept = async () => (await page.request.get(tableApiPaths.table(seeded.id))).status();
+
+  const removeRow = page.getByRole('button', { name: '刪除第 1 列', exact: true });
+  const confirmRow = page.getByRole('button', { name: '確定刪除第 1 列，不能復原', exact: true });
+  await holdEnter(page, removeRow);
+  await expect(confirmRow).toBeFocused();
+  await holdEnter(page, page.getByRole('button', { name: '取消刪除第 1 列', exact: true }));
+  await expect(removeRow).toBeFocused();
+  await expect(confirmRow).toHaveCount(0);
+
+  await page.getByRole('button', { name: '客戶的欄位設定' }).click();
+  const removeColumn = page.getByRole('button', { name: '刪除欄位', exact: true });
+  const confirmColumn = page.getByRole('button', { name: '確定刪除欄位與內容，不能復原', exact: true });
+  await holdEnter(page, removeColumn);
+  await expect(confirmColumn).toBeFocused();
+  await holdEnter(page, page.getByRole('button', { name: '取消刪除欄位', exact: true }));
+  await expect(removeColumn).toBeFocused();
+  await expect(confirmColumn).toHaveCount(0);
+
+  await page.getByRole('button', { name: '資料表設定' }).click();
+  const archive = page.getByRole('button', { name: '封存資料表', exact: true });
+  const confirmArchive = page.getByRole('button', { name: '確定封存，封存後不能復原', exact: true });
+  await holdEnter(page, archive);
+  await expect(confirmArchive).toBeFocused();
+  await holdEnter(page, page.getByRole('button', { name: '取消封存資料表', exact: true }));
+  await expect(archive).toBeFocused();
+  await expect(confirmArchive).toHaveCount(0);
+
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: /^客戶/ })).toHaveCount(1);
+  expect(await stored(page, seeded)).toBe('範例客戶');
+  expect(await kept()).toBe(200);
+  expect(changes).toEqual([]);
+});
+
+test('a double press on Back to all tables keeps unsaved text: it asks first, Stay keeps the text, only a later press leaves', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const { page, name, seeded, rowPath } = await ownTable(browser, 'gina', '連點返回');
+  await page.route(rowPath, route => route.abort());
+  await typeInCell(page, '連點也不丟的字');
+  await page.getByRole('textbox', { name: '客戶' }).press('Enter');
+  await expect(unsaved(page)).toContainText('連點也不丟的字');
+  const back = page.getByRole('button', { name: '← 所有資料表', exact: true });
+  const leaveNow = question(page).getByRole('button', { name: '有修改還沒存到，確定離開', exact: true });
+
+  await back.dblclick();
+  await expect(question(page)).toBeVisible();
+  await expect(leaveNow).toHaveClass(/\bdanger\b/);
+  // The second half of a double press that lands on the question answers nothing.
+  await leaveNow.dispatchEvent('click', { detail: 2 });
+  await expect(question(page)).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  await expect(unsaved(page)).toContainText('連點也不丟的字');
+
+  await question(page).getByRole('button', { name: '留下', exact: true }).click();
+  await expect(question(page)).toHaveCount(0);
+  await expect(back).toBeVisible();
+  await expect(unsaved(page)).toContainText('連點也不丟的字');
+
+  await back.click();
+  await expect(question(page)).toBeVisible();
+  // A press in the first half second of the question does not count.
+  await page.waitForTimeout(700);
+  await leaveNow.click();
+  await expect(page.getByRole('heading', { level: 1, name: '資料表', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name })).toHaveCount(0);
+  expect(await stored(page, seeded)).toBe('範例客戶');
+});
+
+test('saving the settings sends no level that was not chosen, also after the table was read again with a higher one', async ({ browser }) => {
+  test.setTimeout(60_000);
+  // Core may lower a level, so a level sent back by mistake would be taken.
+  const { page, name, seeded } = await ownTable(browser, 'alice', '等級不變');
+  const settings = page.getByRole('form', { name: '資料表設定' });
+  await page.getByRole('button', { name: '資料表設定' }).click();
+  await expect(settings.getByLabel('資料等級')).toHaveValue('internal');
+
+  // Raised elsewhere while the form is open; the page then reads the table again.
+  const raised = await page.request.patch(tableApiPaths.table(seeded.id), { data: { data_level: 'confidential' } });
+  expect(raised.status(), await raised.text()).toBe(200);
+  await page.getByRole('button', { name: '重新整理', exact: true }).click();
+  await expect(page.locator('.data-table-title .kb-level')).toHaveText('機密');
+  await expect(settings).toBeVisible();
+
+  await settings.getByLabel('說明').fill('只改了說明');
+  const sent = page.waitForRequest(request => request.method() === 'PATCH' && request.url().endsWith(tableApiPaths.table(seeded.id)));
+  await settings.getByRole('button', { name: '儲存設定' }).click();
+  expect((await sent).postDataJSON()).toEqual({ name, description: '只改了說明' });
+  await expect(settings).toHaveCount(0);
+  await expect(page.locator('.data-table-title .kb-level')).toHaveText('機密');
+  const level = tableDetail.parse(await (await page.request.get(tableApiPaths.table(seeded.id))).json()).data_level;
+  expect(level).toBe('confidential');
+});

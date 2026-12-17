@@ -10,7 +10,7 @@ import type {
 import { errorMessage } from './home.tsx';
 import { levelNames } from './kb-api.ts';
 import { imeComposing } from './mentions.tsx';
-import { pressedTooSoon } from './stop-work.tsx';
+import { ignoreHeldEnter, pressedTooSoon } from './stop-work.tsx';
 
 export interface Named { id: string; name: string }
 const maxChoices = 50;
@@ -40,12 +40,14 @@ export function Notice({ text }: { text: string }) {
 }
 
 /** A delete or an archive asks again on the button that was pressed. The second half of a double press, or a press before the question has
- * settled, must not answer it: the same rule as 「確定停全公司」. Call `asked` when the question opens. */
+ * settled, must not answer it: the same rule as 「確定停全公司」. Call `asked` when the question opens. `held` goes on the button and on its
+ * 取消 as `onKeyDown`: the repeats of a held Enter answer nothing either, also after the half second. */
 export function useSecondPress() {
   const shownAt = useRef(Infinity);
   return {
     asked: () => { shownAt.current = performance.now(); },
     tooSoon: (press: { detail: number; timeStamp: number }) => pressedTooSoon(press, shownAt.current),
+    held: ignoreHeldEnter,
   };
 }
 
@@ -190,12 +192,12 @@ export function ColumnForm({ column, busy, message, onSave, onRemove, onCancel }
       <button type="submit" className="primary" disabled={busy}>儲存欄位</button>
       <button type="button" onClick={onCancel}>取消</button>
       {column && onRemove && <>
-        <button type="button" className={confirming ? 'danger' : undefined} disabled={busy} onClick={event => {
+        <button type="button" className={confirming ? 'danger' : undefined} disabled={busy} onKeyDown={second.held} onClick={event => {
           if (!confirming) { second.asked(); setConfirming(true); return; }
           if (second.tooSoon(event)) return;
           onRemove();
         }}>{confirming ? '確定刪除欄位與內容，不能復原' : '刪除欄位'}</button>
-        {confirming && <button type="button" aria-label="取消刪除欄位" onClick={event => {
+        {confirming && <button type="button" aria-label="取消刪除欄位" onKeyDown={second.held} onClick={event => {
           backToDelete(event);
           setConfirming(false);
         }}>取消</button>}
@@ -216,29 +218,32 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
 }) {
   const [confirming, setConfirming] = useState(false);
   const second = useSecondPress();
+  // The level and its choices as the form opened. The table may be read again while the form is open, after someone raised its
+  // level: an untouched choice still shows the older level then, and saving the name must not send that one back.
+  const [opened] = useState(() => ({ level: table.data_level, levels: levelChoices(viewer, table.data_level) }));
   return <form className="data-table-form" aria-label="資料表設定" onSubmit={event => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const name = formText(form, 'name');
     const level = formText(form, 'level') as DataLevel | '';
-    if (name) onSave({ name, description: formText(form, 'description'), ...(level && level !== table.data_level && { data_level: level }) });
+    if (name) onSave({ name, description: formText(form, 'description'), ...(level && level !== opened.level && { data_level: level }) });
   }}>
     <h2>資料表設定</h2>
     <label>名稱<input name="name" maxLength={60} required defaultValue={table.name} /></label>
     <label>說明<textarea name="description" maxLength={2000} rows={2} defaultValue={table.description} /></label>
-    {manage ? <LevelSelect levels={levelChoices(viewer, table.data_level)} value={table.data_level} />
+    {manage ? <LevelSelect levels={opened.levels} value={opened.level} />
       : <small>只有建立者、頻道擁有者和核心圈可以改資料等級或封存。</small>}
     <Notice text={message} />
     <div className="data-table-actions">
       <button type="submit" className="primary" disabled={busy}>儲存設定</button>
       <button type="button" onClick={onCancel}>取消</button>
       {manage && <>
-        <button type="button" className={confirming ? 'danger' : undefined} disabled={busy} onClick={event => {
+        <button type="button" className={confirming ? 'danger' : undefined} disabled={busy} onKeyDown={second.held} onClick={event => {
           if (!confirming) { second.asked(); setConfirming(true); return; }
           if (second.tooSoon(event)) return;
           onSave({ archived: true });
         }}>{confirming ? '確定封存，封存後不能復原' : '封存資料表'}</button>
-        {confirming && <button type="button" aria-label="取消封存資料表" onClick={event => {
+        {confirming && <button type="button" aria-label="取消封存資料表" onKeyDown={second.held} onClick={event => {
           backToDelete(event);
           setConfirming(false);
         }}>取消</button>}

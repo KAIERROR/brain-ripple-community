@@ -3,7 +3,7 @@ import { tableColumnKind, tableRefusal, tableRefusalMessages, tableRowFilter } f
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { onUnauthorized } from './api.ts';
-import { accessOf, canCreate, filterOps, httpDataTablesApi, levelChoices, makeFilter, StaleRow } from './data-tables-api.ts';
+import { accessOf, canCreate, filterOps, httpDataTablesApi, levelChoices, makeFilter, readsOnly, StaleRow } from './data-tables-api.ts';
 import type { Cell } from './data-tables-api.ts';
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -68,6 +68,14 @@ test('a guest gets no write control, on any table', () => {
 test('no control shows before the server has said who this is', () => {
   expect(canCreate({ userId: 'usr_a' })).toBe(false);
   expect(accessOf(place('personal'), { userId: 'usr_a' }, [])).toEqual(none);
+});
+
+test('the read-only line waits until the server has said who this is, and never shows to someone who may change the table', () => {
+  for (const scope of ['personal', 'channel', 'tenant'] as const) expect(readsOnly(place(scope), { userId: 'usr_a' }), scope).toBe(false);
+  expect(readsOnly(place('personal'), { userId: 'usr_a', tier: 'inner' })).toBe(false);
+  expect(readsOnly(place('tenant'), { userId: 'usr_b', tier: 'core' })).toBe(false);
+  expect(readsOnly(place('tenant'), { userId: 'usr_b', tier: 'inner' })).toBe(true);
+  expect(readsOnly(place('channel'), { userId: 'usr_b', tier: 'guest' })).toBe(true);
 });
 
 test('a company table changes only for its creator and the core tier', () => {

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { ApiFailure } from './api.ts';
-import { accessOf, canCreate, filterOps, makeFilter, StaleRow } from './data-tables-api.ts';
+import { accessOf, canCreate, filterOps, makeFilter, readsOnly, StaleRow } from './data-tables-api.ts';
 import type {
   Cell, Column, DataTablesApi, Row, RowFilter, RowsPage, RowsQuery, TableChannel, TableDetail, TableSummary, Viewer,
 } from './data-tables-api.ts';
@@ -113,14 +113,14 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
             </td>;
           })}
           {write && <td><span className="data-table-row-actions">
-            <button type="button" className={removing === row.id ? 'danger' : undefined} disabled={busy} onClick={event => {
+            <button type="button" className={removing === row.id ? 'danger' : undefined} disabled={busy} onKeyDown={second.held} onClick={event => {
               if (removing !== row.id) { second.asked(); setRemoving(row.id); return; }
               if (second.tooSoon(event)) return;
               setRemoving(undefined);
               on.remove(row);
             }} aria-label={removing === row.id ? `確定刪除第 ${at} 列，不能復原` : `刪除第 ${at} 列`}>
               {removing === row.id ? '確定刪除，不能復原' : '刪除'}</button>
-            {removing === row.id && <button type="button" aria-label={`取消刪除第 ${at} 列`} onClick={event => {
+            {removing === row.id && <button type="button" aria-label={`取消刪除第 ${at} 列`} onKeyDown={second.held} onClick={event => {
               backToDelete(event);
               setRemoving(undefined);
             }}>取消</button>}
@@ -182,6 +182,7 @@ function TableView({ api, id, viewer, channels, people, leave, onBack }: {
   const [typedCell, setTypedCell] = useState(false);
   const [typedForm, setTypedForm] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const leavingPress = useSecondPress();
   const [save] = useState(() => cellSaver(api, id));
   const { busy, message, setMessage, run } = useAction();
 
@@ -233,13 +234,23 @@ function TableView({ api, id, viewer, channels, people, leave, onBack }: {
   const unsaved = <UnsavedEdits drafts={drafts} columns={table?.columns ?? []} people={people}
     onRetry={draft => { saveCell({ row: draft.row, column: draft.column }, draft.value, draft.version); }}
     onDrop={draft => { setDrafts(current => current.filter(item => item !== draft)); }} />;
+  // 「← 所有資料表」 with unsaved text asks the same question as another page does. It opens above the button, so the second half of a
+  // double press, a press in its first half second or a held Enter does not answer it.
   const back = <>
-    {asked && <div className="confirm" role="alertdialog" aria-label="確認離開資料表">
-      <button type="button" className="danger" onClick={go}>{leaveText}</button>
-      <button type="button" autoFocus onClick={leave.stay}>留下</button>
+    {(asked || (pending && leaving)) && <div className="confirm" role="alertdialog" aria-label="確認離開資料表">
+      <button type="button" className="danger" onKeyDown={leavingPress.held} onClick={event => {
+        if (asked) go();
+        else if (!leavingPress.tooSoon(event)) onBack();
+      }}>{leaveText}</button>
+      <button type="button" autoFocus onKeyDown={leavingPress.held} onClick={() => {
+        setLeaving(false);
+        if (asked) leave.stay();
+      }}>留下</button>
     </div>}
-    <button type="button" onClick={() => { if (pending && !leaving) setLeaving(true); else onBack(); }}>
-      {pending && leaving ? leaveText : '← 所有資料表'}</button>
+    <button type="button" onClick={() => {
+      if (!pending) onBack();
+      else if (!leaving) { leavingPress.asked(); setLeaving(true); }
+    }}>← 所有資料表</button>
   </>;
   if (!table || !page) {
     return <section className="content data-tables">{back}{problem ? <Notice text={problem} /> : <p>載入中…</p>}{unsaved}</section>;
@@ -300,7 +311,7 @@ function TableView({ api, id, viewer, channels, people, leave, onBack }: {
       <div className="data-table-title"><h1>{table.name}</h1>
         <span className={`kb-level ${table.data_level}`}>{levelNames[table.data_level]}</span></div>
       {table.description && <p>{table.description}</p>}
-      {!access.write && <p className="data-table-read-note">你只能看，不能改。</p>}
+      {readsOnly(table, viewer) && <p className="data-table-read-note">你只能看，不能改。</p>}
     </div></div>
     <Filters columns={table.columns} people={people} filters={rowView.filters} onChange={filters => { show({ filters }); }} />
     <div className="data-table-actions">

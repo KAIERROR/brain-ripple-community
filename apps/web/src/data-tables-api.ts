@@ -132,6 +132,9 @@ export const canManage = (table: Place, viewer: Viewer, channels: readonly Table
   canWrite(table, viewer) && (table.owner_id === viewer.userId || viewer.tier === 'core'
     || (table.scope === 'channel' && channels.some(channel => channel.id === table.channel_id && channel.my_role === 'owner')));
 
+/** The line 「你只能看，不能改。」: only once the server has said who this is, and that person may not change the table. */
+export const readsOnly = (table: Place, viewer: Viewer) => viewer.tier !== undefined && !canWrite(table, viewer);
+
 /** Which controls a table page shows. The server checks every change again. */
 export const accessOf = (table: Place, viewer: Viewer, channels: readonly TableChannel[]) =>
   ({ write: canWrite(table, viewer), manage: canManage(table, viewer, channels) });

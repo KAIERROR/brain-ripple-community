@@ -88,7 +88,7 @@ export interface StopWorkViewProps {
 }
 
 /** An Enter key that is still held down from opening a panel must not press a button in it. */
-const ignoreHeldEnter = (event: KeyboardEvent) => {
+export const ignoreHeldEnter = (event: KeyboardEvent) => {
   if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
 };
 
