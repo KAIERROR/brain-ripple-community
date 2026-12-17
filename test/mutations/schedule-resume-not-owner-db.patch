@@ -1,15 +1,22 @@
 # test: apps/api/test/stop-pauses-schedules.integration.ts
 # expect-red: the database alone: nobody but the owner turns a paused schedule back on
-diff --git a/apps/api/migrations/111-schedule-owner-only.sql b/apps/api/migrations/111-schedule-owner-only.sql
---- a/apps/api/migrations/111-schedule-owner-only.sql
-+++ b/apps/api/migrations/111-schedule-owner-only.sql
-@@ -6,8 +6,7 @@
-   IF public.br_user() IS NULL OR public.br_user() = OLD.owner_id THEN
-     RETURN NEW;
-   END IF;
--  IF NOT OLD.enabled OR NEW.enabled OR NEW.disabled_reason IS DISTINCT FROM 'by_person'
--      OR (to_jsonb(NEW) - ARRAY['enabled', 'disabled_reason', 'updated_at'])
+diff --git a/apps/api/migrations/179-stop-pauses-schedules.sql b/apps/api/migrations/179-stop-pauses-schedules.sql
+--- a/apps/api/migrations/179-stop-pauses-schedules.sql
++++ b/apps/api/migrations/179-stop-pauses-schedules.sql
+@@ -41,3 +41,16 @@
+ 
+ REVOKE ALL ON FUNCTION br_stop_schedules(boolean), br_stop_schedules_apply(text[]) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_stop_schedules(boolean) TO brain_ripple_app;
++CREATE OR REPLACE FUNCTION br_schedule_update_guard() RETURNS trigger
++LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp
++AS $$
++BEGIN
++  IF public.br_user() IS NULL OR public.br_user() = OLD.owner_id THEN
++    RETURN NEW;
++  END IF;
 +  IF (to_jsonb(NEW) - ARRAY['enabled', 'disabled_reason', 'updated_at'])
-         IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['enabled', 'disabled_reason', 'updated_at']) THEN
-     RAISE EXCEPTION 'only a schedule''s owner changes it; others may only turn it off' USING ERRCODE = '42501';
-   END IF;
++        IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['enabled', 'disabled_reason', 'updated_at']) THEN
++    RAISE EXCEPTION 'only a schedule''s owner changes it; others may only turn it off' USING ERRCODE = '42501';
++  END IF;
++  RETURN NEW;
++END $$;

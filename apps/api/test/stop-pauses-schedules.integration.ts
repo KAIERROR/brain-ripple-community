@@ -396,6 +396,17 @@ void test('the database alone: nobody but the owner turns a paused schedule back
       .execute(tx));
   await assert.rejects(resume(f.ids.alice), { code: '42501' });
   assert.deepEqual(await f.row(bobs.id), paused);
+  // The empty person id that lets the pausing step past the owner rule holds only while that step runs: right after
+  // it, in the same transaction, the caller is still themself and the owner rule still refuses them.
+  const later = await f.schedule('bob', bobTeam.id);
+  await assert.rejects(withSession(db, { tenantId: f.tenantId, userId: f.ids.alice }, async (tx) => {
+    const stopped = (await sql<{ schedule_id: string }>`select schedule_id from br_stop_schedules(true)`.execute(tx)).rows;
+    assert.deepEqual(stopped.map((row) => row.schedule_id), [later.id]);
+    assert.equal((await sql<{ who: string | null }>`select br_user() as who`.execute(tx)).rows[0]?.who, f.ids.alice);
+    await sql`update schedules set enabled = true, disabled_reason = null where tenant_id = ${f.tenantId} and id = ${later.id}`
+      .execute(tx);
+  }), { code: '42501' });
+  assert.equal((await f.row(later.id)).enabled, true);
   // The same statement from the owner goes through: the refusal above is the owner rule, not a missing grant.
   await resume(f.ids.bob);
   assert.equal((await f.row(bobs.id)).enabled, true);

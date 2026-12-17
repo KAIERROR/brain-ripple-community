@@ -53,6 +53,16 @@ export default [
     why: schedule,
   },
   {
+    table: 'schedules', columns: ['disabled_reason'],
+    readBy: { br_stop_schedules_apply: stopApply + '. Only writes it (emergency_stop), never reads it' },
+    why: schedule + '. (111): anyone but the owner may only set by_person while turning it off',
+  },
+  {
+    table: 'schedules', columns: ['updated_at'],
+    readBy: { br_stop_schedules_apply: stopApply + '. Only writes now(), never reads it' },
+    why: schedule,
+  },
+  {
     table: 'schedules', columns: ['action_level', 'completion', 'condition_checked_at', 'condition_met',
       'consecutive_failures', 'data_level', 'event_cursor', 'instructions', 'run_count', 'title'], readBy: {},
     why: schedule + '; no definer mentions these columns (cross-check above). the identity columns (id, ' +
@@ -62,16 +72,6 @@ export default [
       'system) change these columns; anyone else with schedule_access may only turn the schedule off (enabled false, ' +
       'disabled_reason by_person). Policy schedule_insert_company keeps company equal to the Agent being a team Agent, ' +
       'and schedule_run_insert_executor keeps a signed-in run\'s executor the schedule\'s owner',
-  },
-  {
-    table: 'schedules', columns: ['disabled_reason'],
-    readBy: { br_stop_schedules_apply: stopApply + '. Only writes it (emergency_stop), never reads it' },
-    why: schedule + '. (111): anyone but the owner may only set by_person while turning it off',
-  },
-  {
-    table: 'schedules', columns: ['updated_at'],
-    readBy: { br_stop_schedules_apply: stopApply + '. Only writes now(), never reads it' },
-    why: schedule,
   },
   {
     table: 'schedule_runs', columns: ['digested', 'finished_at', 'folded', 'needs_person_notified', 'notified',
