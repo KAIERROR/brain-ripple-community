@@ -7,6 +7,7 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { bridgeList, bridgePairResult, bridgePaths, claimResponse, eventsResponse } from '@brain-ripple/contracts/bridge';
 import { channelCreate, channelRecord, messagePage } from '@brain-ripple/contracts/chat';
 import { serverEvent } from '@brain-ripple/contracts/realtime';
+import { asBridge } from './synced-read.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -242,7 +243,8 @@ test('停止：三個執行中的工作在十秒內停止', async ({ browser }) 
   await alice.getByRole('button', { name: '停止 Agent 工作' }).click();
   const started = Date.now();
   await alice.getByRole('button', { name: /^停我的/ }).click();
-  await expect(alice.getByText('已停止 3 件', { exact: true })).toBeVisible(live);
+  // The schedules this stop pauses are said after the count (alice may have some from other tests).
+  await expect(alice.getByRole('status').filter({ hasText: /^已停止 3 件(，|$)/ })).toBeVisible(live);
   await Promise.all(tasks.map(task => expect(taskCard(alice, task.id).first()).toHaveClass(/status-stopped/, live)));
   expect(Date.now() - started).toBeLessThan(10_000);
 });
@@ -425,9 +427,9 @@ test('⑦ 取消父工作會取消子工作，其他工作保留直到逐筆取�
     };
     const claimedIds = [await claimOne(), await claimOne()];
     expect(claimedIds.sort()).toEqual(tasks.map(task => task.id).sort());
-    const event = await carol.request.post(bridgePaths.events(parent.id), {
+    const event = await asBridge(() => carol.request.post(bridgePaths.events(parent.id), {
       headers, data: { events: [{ type: 'handoff_request', to_agent_id: childAgent.id, title: '子工作', instructions: '測試', action_level: 'A0' }] },
-    });
+    }));
     expect(event.status()).toBe(200);
     const childId = eventsResponse.parse(await event.json()).results[0]?.task_id;
     if (!childId) throw new Error('預期父工作建立子工作');
@@ -481,9 +483,9 @@ test('⑦ 全部取消：同一則請求連同子工作全部結束，首頁依�
       claimed.push(claimResponse.parse(await claim.json()).task?.task_id);
     }
     expect(claimed.sort()).toEqual(tasks.map(task => task.id).sort());
-    const event = await carol.request.post(bridgePaths.events(parent.id), {
+    const event = await asBridge(() => carol.request.post(bridgePaths.events(parent.id), {
       headers, data: { events: [{ type: 'handoff_request', to_agent_id: child.id, title: '子工作', instructions: '測試', action_level: 'A0' }] },
-    });
+    }));
     expect(event.status()).toBe(200);
     const childId = eventsResponse.parse(await event.json()).results[0]?.task_id;
     if (!childId) throw new Error('預期父工作建立子工作');

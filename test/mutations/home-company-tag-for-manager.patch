@@ -1,0 +1,14 @@
+# test: apps/web/src/home-company.test.tsx
+# expect-red: each invitation I sent waits with its link; the company tag only for an admin
+diff --git a/apps/web/src/home-company.tsx b/apps/web/src/home-company.tsx
+--- a/apps/web/src/home-company.tsx
++++ b/apps/web/src/home-company.tsx
+@@ -145,7 +145,7 @@ export function CompanyInvitations({ company, core }: { company: CompanyCards; c
+   return <>
+     {(company.invitations ?? []).map(item => (
+       <article key={item.id} className="task-card company-card" aria-label={'還沒加入：' + item.email}>
+-        {core && <p className="company-tag"><span className="badge">公司</span> 人員</p>}
++        {<p className="company-tag"><span className="badge">公司</span> 人員</p>}
+         <h3><bdi>{item.email}</bdi> 還沒加入</h3>
+         <p className="muted">你發的邀請・連結到 {dateOnly.format(new Date(item.expires_at))} 有效</p>
+         <div className="actions"><CopyLink link={inviteLink(item.id)} /></div>
