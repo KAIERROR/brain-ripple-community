@@ -7,7 +7,9 @@ import type { z } from 'zod';
 import { ApiFailure, request } from './api.ts';
 
 export type { KbSpace };
-export type KbSpaceInput = z.output<typeof kbSpaceUpdate>;
+type WithoutFolder<T> = T extends unknown ? Omit<T, 'folder'> : never;
+/** What the form picks; setSpace adds the folder. */
+export type KbSpaceInput = WithoutFolder<z.output<typeof kbSpaceUpdate>>;
 /** A channel, project or member to pick: only what the list shows. */
 export interface Choice { id: string; name: string }
 /** A project, with its own level: a folder bound to it cannot be set above that. `taken`: it already has its one folder. */
@@ -40,8 +42,8 @@ export const httpKbSetupApi: KbSetupApi = {
     return kbSpaceList.parse(await request(kbApiPaths.sourceSpaces(encodeURIComponent(sourceId)))).items;
   },
   async setSpace(sourceId, folder, input) {
-    return kbSpaceRecord.parse(await request(kbApiPaths.sourceSpace(encodeURIComponent(sourceId), folder),
-      kbSpaceUpdate.parse(input), 'PUT', input.kind === 'unit' ? projectSetupMessages : setupMessages));
+    return kbSpaceRecord.parse(await request(kbApiPaths.sourceSpaces(encodeURIComponent(sourceId)),
+      kbSpaceUpdate.parse({ ...input, folder }), 'PUT', input.kind === 'unit' ? projectSetupMessages : setupMessages));
   },
   async projects() {
     return orgUnitList.parse(await request(orgUnitRoutes.list)).items
