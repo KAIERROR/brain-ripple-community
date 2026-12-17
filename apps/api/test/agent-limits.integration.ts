@@ -406,15 +406,16 @@ void test('/me: the caller\'s own Agents and numbers only, today in Asia/Taipei'
   const limit = a2aAgentDailyLimit;
   assert.deepEqual(await me(f, 'b'), {
     agents: [{ agent_id: f.agents.b, today: 7, limit }, { agent_id: f.agents.b2, today: 0, limit }].sort(byId),
-    mine: { today: 9, hour: 2 }, streak_days: 1, reminder: false,
+    mine: { today: 9, hour: 2 }, streak_days: 1, reminder: false, my_pauses: [],
   });
   // A, the admin, still sees only A's: the team Agent A owns, not B's.
   assert.deepEqual(await me(f, 'a'), {
     agents: [{ agent_id: f.agents.a, today: 1, limit }, { agent_id: f.agents.team, today: 4, limit }].sort(byId),
-    mine: { today: 1, hour: 1 }, streak_days: 0, reminder: false, company: { streak_days: 0, reminder: false },
+    mine: { today: 1, hour: 1 }, streak_days: 0, reminder: false, my_pauses: [],
+    company: { streak_days: 0, reminder: false },
   });
   assert.deepEqual(await me(f, 'c'), { agents: [{ agent_id: f.agents.c, today: 0, limit }], mine: { today: 0, hour: 0 },
-    streak_days: 0, reminder: false });
+    streak_days: 0, reminder: false, my_pauses: [] });
   // Read only: GET writes nothing.
   assert.equal((await f.audits('agent_message.refused')).length, 0);
 });
@@ -516,6 +517,32 @@ void test('owner pause: one\'s own Agents (all, or one); not another person\'s; 
   ]);
   assert.deepEqual((await f.audits('agent.unpaused')).map((row) => [row.actor_id, row.object_id]), [[f.ids.b, all]]);
 });
+
+void test('/me my_pauses: the caller\'s own owner pauses only, still there on the next read, lifted by their id',
+  async () => {
+    const f = await fixture();
+    const post = (who: Person, body: object) => f.call(who, 'POST', agentApiPaths.agentPauses, body);
+    const one = created(await post('b', { scope: 'owner', agent_id: f.agents.b }));
+    const all = created(await post('b', { scope: 'owner' }));
+    const mineOfA = created(await post('a', { scope: 'owner', agent_id: f.agents.a }));
+    // Pauses of another kind that A made or that hold B's Agents: never in anyone's my_pauses.
+    created(await post('a', { scope: 'channel', channel_id: f.ch.ab }));
+    created(await post('a', { scope: 'channel', channel_id: f.ch.ab, agent_id: f.agents.b }));
+    created(await post('a', { scope: 'tenant' }));
+    const shown = async (who: Person) => ((await me(f, who)).my_pauses ?? []).map((row) => [row.id, row.agent_id]);
+    assert.deepEqual(await shown('b'), [[one, f.agents.b], [all, null]]);
+    assert.deepEqual(await shown('a'), [[mineOfA, f.agents.a]], 'core and the channel owner: still only their own');
+    assert.deepEqual(await shown('c'), []);
+    assert.deepEqual(await shown('b'), [[one, f.agents.b], [all, null]], 'the same after a reload');
+    const at = (await me(f, 'b')).my_pauses?.at(0)?.paused_at ?? '';
+    assert.ok(Math.abs(Date.now() - Date.parse(at)) < 10 * 60_000, at);
+    // The ids are enough to resume.
+    for (const [id] of await shown('b')) {
+      assert.equal((await f.call('b', 'DELETE', agentApiPaths.agentPause(String(id)))).status, 204);
+    }
+    assert.deepEqual(await shown('b'), []);
+    assert.deepEqual(await shown('a'), [[mineOfA, f.agents.a]]);
+  });
 
 void test('channel pause: the channel owner only, in that channel only; the Agent\'s owner cannot lift it', async () => {
   const f = await fixture();

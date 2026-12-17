@@ -27,6 +27,8 @@ if (!useDemo) process.env['CSP_REPORT_FILE'] = cspReports;
 const membershipSpecs = ['members', 's5t-04b', 's6p-06', 's6p-20b', 's6p-24', 's6p-58', 's6p-145'].map((name) => `**/${name}.spec.ts`);
 // These create invitations and count the home page, so nothing else may change them meanwhile.
 membershipSpecs.push('**/home-company.spec.ts', '**/members-home.spec.ts');
+// This one invites and removes people too.
+membershipSpecs.push('**/people-access.spec.ts');
 const testIgnore = [...(useDemo ? ['**/agent-thread.spec.ts', '**/this-mac.spec.ts', '**/k5-human-click.spec.ts'] : ['**/agents.spec.ts']), ...(live ? [] : ['**/live-s4a.spec.ts', '**/live-s4b.spec.ts'])];
 
 // CI: this machine's share of the specs (E2E_PART=1/2, scripts/ci-part.mjs). Not --shard: `main` is a dependency of

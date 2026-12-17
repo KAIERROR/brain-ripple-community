@@ -65,6 +65,7 @@ export function lastRunWords(run: ScheduleRun | null): { text: string; tone: 'qu
 
 const disabledWords: Record<NonNullable<Schedule['disabled_reason']>, string> = {
   by_person: '已關閉', completed: '已達完成條件，自動停用', owner_lost_access: '設定的人已經沒有權限，自動停用',
+  emergency_stop: '按停止時暫停，要設定的人按恢復',
 };
 export function scheduleStateWords(schedule: Pick<Schedule, 'enabled' | 'disabled_reason' | 'completed_at'>) {
   if (schedule.enabled) return '開啟中';

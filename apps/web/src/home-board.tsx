@@ -115,7 +115,7 @@ function Column({ column, count, loading, empty, children, footer }: {
   );
 }
 
-export function HomeBoard({ agents, inbox, api, user, members, requests, dispatch, dm, raises, reviews, company, count, column, onColumn, onNavigate }: {
+export function HomeBoard({ agents, inbox, api, user, members, requests, dispatch, dm, raises, reviews, company, count, column, onColumn, onNavigate, notices }: {
   agents: AgentsState;
   inbox: Inbox;
   api: S5aApi;
@@ -135,6 +135,8 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
   column: HomeColumn;
   onColumn: (column: HomeColumn) => void;
   onNavigate: (route: Route) => void;
+  /** Reminders that belong to the signed-in person, shown above the columns (the Agent limit reminder). */
+  notices?: ReactNode;
 }) {
   const bridges = useBridges(agents.api);
   const { work, failed, reload, busy, problem, change } = useWork();
@@ -179,6 +181,7 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" strokeWidth="2.2"
           strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
+      {notices}
       <nav className="tabs board-tabs" aria-label="首頁的三欄">
         {homeColumns.map(item => (
           <button key={item.key} type="button" aria-current={column === item.key ? 'true' : undefined}
