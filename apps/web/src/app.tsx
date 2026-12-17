@@ -22,6 +22,7 @@ import { Home, MyAgentsStatus, needsMeCount } from './home.tsx';
 import { HomeBoard } from './home-board.tsx';
 import { jumpToColumn, waitingRaises } from './home-columns.ts';
 import type { HomeColumn } from './home-columns.ts';
+import { useCompanyCards } from './home-company.tsx';
 import { useReviews } from './dispatch-review-list.tsx';
 import { useNow } from './cards/use-now.ts';
 import { httpS5aApi, S5aContext } from './s5a-api.ts';
@@ -246,7 +247,9 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   const { dm, raises } = useRaises(agents, chat.subscribe);
   const myRaises = waitingRaises(raises, agents.openTasks, user.id);
   const reviews = useReviews(user.id, dispatch === undefined);
-  const waitingOnMe = needsMeCount(agents, inbox, requests, useNow(), myRaises.length + reviews.cards.length);
+  const company = useCompanyCards({ kb: kbApi, members: membersApi, me: user.id, tier: agents.tier,
+    canInvite: (permissions?.invite.length ?? 0) > 0 });
+  const waitingOnMe = needsMeCount(agents, inbox, requests, useNow(), myRaises.length + reviews.cards.length + company.needsMe);
   const [homeColumn, setHomeColumn] = useState<HomeColumn>('needs-me');
   const showHomeColumn = (column: HomeColumn) => { setHomeColumn(column); jumpToColumn(column); };
   const chatCount = [...chat.unread.values()].reduce((sum, entry) => sum + (entry.scope === 'dm' ? entry.unread_count : entry.mention_count), 0);
@@ -352,7 +355,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     main = <section className="content"><p>載入中…</p></section>;
   } else {
     main = <HomeBoard agents={agents} inbox={inbox} api={s5a} user={user} members={chat.memberMap} requests={requests} dispatch={dispatch}
-      dm={dm} raises={myRaises} reviews={reviews} count={waitingOnMe} column={homeColumn} onColumn={setHomeColumn} onNavigate={navigate}
+      dm={dm} raises={myRaises} reviews={reviews} company={company} count={waitingOnMe} column={homeColumn} onColumn={setHomeColumn} onNavigate={navigate}
       notices={agents.api.a2a && <AgentLimitNotices api={agents.api.a2a} />} />;
   }
 

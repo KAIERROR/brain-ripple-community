@@ -1,5 +1,6 @@
 import type { AgentTask, Approval, DecisionCard, TaskStatus } from '@brain-ripple/contracts/a2a';
 import type { LevelRaise } from '@brain-ripple/contracts/dm';
+import type { Tier } from '@brain-ripple/contracts/members';
 import type { WorkItem, WorkStatus } from '@brain-ripple/contracts/work-graph';
 
 import { canDecideRaise } from './agent-thread/thread-model.ts';
@@ -53,6 +54,13 @@ const workColumns: Readonly<Record<WorkStatus, 'doing' | 'waiting' | undefined>>
 export function workInColumn(work: readonly WorkItem[], me: string, column: 'doing' | 'waiting') {
   return work.filter(item => item.owner_id === me && workColumns[item.status] === column)
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+}
+
+/** How much open work to point at under 進行中. Only core and inner members may claim work (the server refuses
+ *  the others), so nobody else is told about it. */
+export function claimableCount(tier: Tier | undefined, work: readonly Pick<WorkItem, 'status'>[] | undefined) {
+  if (tier !== 'core' && tier !== 'inner') return 0;
+  return work?.filter(item => item.status === 'open').length ?? 0;
 }
 
 /** Raised limits that I have to answer, of work that is not over yet. */
