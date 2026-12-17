@@ -806,6 +806,13 @@ void test('(455) 兩道檢查各自擋得住：只靠資料庫規則、只靠權
 });
 
 void test('(466) 貼回公開頻道的答案最高只用到內部，私人頻道可以更高', async () => {
+  write('公告/影印機.md', '內部', '# 影印機校正\n\n影印機每天清晨校正 6,254 張。');
+  write('公告/編制.md', '機密', '# 年度編制\n\n年度編制上限 4,821 席。');
+  commit('kb test: an internal and a confidential company-wide note');
+  await syncOnce();
+  const copier = await requireDoc('公告/影印機.md');
+  const headcount = await requireDoc('公告/編制.md');
+  assert.equal(await readStatus('amy', headcount), 200, 'control: amy reads the confidential company-wide note herself');
   const floor = await requireDoc('業務/底價.md');
   const quote = await requireDoc('業務/報價.md');
   const high = await anotherAgent('inner');
@@ -814,11 +821,14 @@ void test('(466) 貼回公開頻道的答案最高只用到內部，私人頻道
   const inPublic = await askInChannel('amy', open, high, askFloor);
   assert.ok(!inPublic.payload.includes('9,317') && !inPublic.payload.includes(floor));
   assert.equal((await inPublic.read(floor)).status, 404);
-  assert.equal((await inPublic.read(quote)).status, 200, 'control: internal is still used in a public channel');
+  assert.equal((await inPublic.read(headcount)).status, 404, 'confidential stays out, also when it is company-wide');
+  assert.equal((await inPublic.read(copier)).status, 200, 'control: internal is still used in a public channel');
+  assert.equal((await inPublic.read(quote)).status, 404, 'a document of one channel stays out of a public channel');
   await inPublic.complete('收到。');
   const closed = await askInChannel('amy', await privateChannel(['amy']), high, askFloor);
   assert.ok(closed.payload.includes('9,317'), 'control: the same Agent and members in a private channel');
   assert.equal((await closed.read(floor)).status, 200);
+  assert.equal((await closed.read(headcount)).status, 200);
   await closed.complete('收到。');
 });
 

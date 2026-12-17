@@ -82,8 +82,9 @@ test('四圈看同一份知識庫：搜尋筆數只算讀得到的，外圈和�
   const alice = await signIn(browser, 'alice');
   const { bridgeId, sourceId, tag, word } = await seed(alice, false);
   try {
+    // Until the folders are set up nobody finds a document, not even the core tier.
     await search(await signIn(browser, 'bob'), word, 0);
-    await search(alice, word, 3);
+    await search(await signIn(browser, 'alice'), word, 0);
     await openFolders(alice, sourceId);
     const expected: [Who, number][] = [['alice', 3], ['bob', 3], ['carol', 2], ['dave', 1]];
     for (const [who, count] of expected) {
@@ -110,16 +111,25 @@ test('來源的常駐清單：等核心圈設定的資料夾、分享名稱對�
   const alice = await signIn(browser, 'alice');
   // FAKE: a share name that matches nobody in the workspace.
   const stray = { path: '內部/分享.md', content: "---\nclassification: 內部\nshare:\n  - 'user:nobody@example.invalid'\n---\n\n# 分享測試\n" };
-  const { bridgeId, tag } = await seed(alice, false, [stray]);
-  try {
+  const { bridgeId, sourceId, tag } = await seed(alice, false, [stray]);
+  const openKnowledge = async () => {
     await fromMore(alice, '知識庫');
     await alice.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
+  };
+  try {
+    await openKnowledge();
     const item = alice.getByRole('region', { name: '來源' }).locator('li').filter({ hasText: 'belltech/e2e-vault-' + tag });
     const findings = item.locator('.kb-sync-findings');
     await expect(findings).toContainText('最近一次同步：發現 3 個新資料夾');
     await expect(findings.getByRole('note')).toContainText('3 個資料夾等核心圈設定：');
     const shares = findings.locator('details');
+    // The list of shares names documents: it leaves out those of a folder that waits.
+    await expect(shares).toHaveCount(0);
+    await openFolders(alice, sourceId);
+    await alice.reload();
+    await openKnowledge();
     await expect(shares.locator('summary')).toHaveText('1 份文件有分享名稱對不到（沒有分享給這些名稱）');
+    await expect(findings.getByRole('note')).toHaveCount(0);
     await shares.locator('summary').click();
     await expect(shares.getByRole('listitem')).toContainText(['內部/分享.md：']);
     await expect(shares.getByRole('listitem')).toContainText(['nobody@example.invalid']);

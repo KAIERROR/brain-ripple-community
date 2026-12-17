@@ -1,0 +1,15 @@
+# test: packages/contracts/src/contracts.test.ts
+# expect-red: channel setting accepts a boolean only
+diff --git a/packages/contracts/src/chat.ts b/packages/contracts/src/chat.ts
+index 3e40bd1..8582cd8 100644
+--- a/packages/contracts/src/chat.ts
++++ b/packages/contracts/src/chat.ts
+@@ -58,7 +58,7 @@ export const channelCreate = z.strictObject({
+   // The creator is always added as owner; extra members are optional.
+   member_ids: UserId.array().max(200).default([]),
+ });
+-export const channelAgentAutoSpeakUpdate = z.strictObject({ enabled: z.boolean() });
++export const channelAgentAutoSpeakUpdate = z.object({ enabled: z.boolean() });
+ 
+ export const channelRecord = z.object({
+   id: ChannelId,

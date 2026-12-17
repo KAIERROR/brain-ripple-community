@@ -109,6 +109,8 @@ export default [
       br_kb_due_personal_spaces: 'counts the documents of a frozen space that is due; ' + frozen,
       br_kb_frozen_personal_spaces: 'counts the documents of each frozen space for the core tier; ' + frozen,
       br_kb_personal_purge_tenants: 'lists workspaces with a due frozen space that still holds documents; ' + frozen,
+      br_kb_setup_folders: 'counts the documents of each folder that waits for its setup, for the core tier; ' +
+        'a new space_id never names a waiting folder (br_kb_can_add)',
       br_kb_purge_personal_space: 'deletes the documents of one due frozen space; ' + frozen,
       br_kb_share_to_company: 'the original must be in the caller\'s own personal space (a document moves there ' +
         'only by its owner, br_kb_can_add), and the copy to update is the one now in the target space',
