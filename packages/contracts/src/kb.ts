@@ -323,7 +323,7 @@ export const departedApiPaths = {
   },
 } as const;
 export const departedExportPartDocs = 5000;
-/** UTF-8 bytes of the documents' text in one part, before zipping. */
+/** UTF-8 bytes of the documents' titles and texts in one part, before zipping. */
 export const departedExportPartBytes = 50 * 1024 * 1024;
 /** Parts one person may fetch from one workspace in an hour: many times what a large space needs within the grace. */
 export const departedExportPartsPerHour = 60;

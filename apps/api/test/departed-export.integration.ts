@@ -63,6 +63,7 @@ const people = {
   zoe: { id: 'usr_kbdep_zoe_' + run, tier: 'inner' },
   abel: { id: 'usr_kbdep_abel_' + run, tier: 'inner' },
   cleo: { id: 'usr_kbdep_cleo_' + run, tier: 'inner' },
+  dora: { id: 'usr_kbdep_dora_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -507,6 +508,15 @@ void test('the database leaves out a document outside the personal space of the 
       from br_departed_export(${tenantId}, ${[own, carols, companyDoc]}::text[])`.execute(tx)).rows;
   });
   assert.deepEqual(rows.map((row) => row.path), ['personal-judy-' + run + '/mine.md']);
+});
+
+void test('the database measures the title and the text of each document in bytes, before any text is read', async () => {
+  const texts = { 'long-title.md': ['FAKE 長標題'.repeat(1000), 'x'], 'text.md': ['FAKE', '內文'.repeat(500)] } as const;
+  for (const [path, [title, body]] of Object.entries(texts)) await personal('dora', path, title, body);
+  await remove('dora');
+  const index = await asDeparted('dora', exportIndex);
+  assert.deepEqual(index.map((row) => [row.path, row.bytes]), Object.entries(texts).map(([path, [title, body]]) =>
+    [`personal-dora-${run}/${path}`, Buffer.byteLength(title) + Buffer.byteLength(body)]));
 });
 
 void test('one part at a time per person: the next is refused until the first is sent or dropped', async () => {

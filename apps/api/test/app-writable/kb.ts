@@ -57,6 +57,8 @@ export default [
     table: 'kb_docs', columns: ['title'],
     readBy: {
       br_departed_export: exported,
+      br_departed_export_index: 'returns the size of the caller\'s own personal documents, to plan the parts of the ' +
+        'export; which documents it lists never depends on this column',
       br_kb_share_to_company: shareSource,
       br_kb_move_revision_space: moved,
       br_kb_docs_organize_guard: 'compares NEW.title with OLD.title only to tell a text edit from leaving the archive ' +

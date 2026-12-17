@@ -1,7 +1,7 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: a member still in the workspace gets 404, and the database refuses them
 diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
-index 7fda012..7f5f2a5 100644
+index aed994f..c88c988 100644
 --- a/apps/api/migrations/172-kb-departed-export-parts.sql
 +++ b/apps/api/migrations/172-kb-departed-export-parts.sql
 @@ -8,11 +8,7 @@

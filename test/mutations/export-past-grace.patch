@@ -1,7 +1,7 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: past the grace the export answers 404 and the list drops the workspace
 diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
-index 7fda012..9202b1d 100644
+index aed994f..01248a2 100644
 --- a/apps/api/migrations/172-kb-departed-export-parts.sql
 +++ b/apps/api/migrations/172-kb-departed-export-parts.sql
 @@ -11,7 +11,7 @@

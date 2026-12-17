@@ -1,12 +1,12 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: a folder that is not set up stays out of the export, even when it carries the member's name
 diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
-index 7fda012..f0d8ec9 100644
+index aed994f..246094e 100644
 --- a/apps/api/migrations/172-kb-departed-export-parts.sql
 +++ b/apps/api/migrations/172-kb-departed-export-parts.sql
 @@ -28,8 +28,7 @@
      RETURN QUERY
-       SELECT doc.id, doc.path, octet_length(doc.body)
+       SELECT doc.id, doc.path, octet_length(doc.title) + octet_length(doc.body)
          FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
 -        WHERE doc.tenant_id = p_tenant AND s.kind = 'personal' AND s.owner_id = br_user()
 -          AND NOT s.awaiting_setup

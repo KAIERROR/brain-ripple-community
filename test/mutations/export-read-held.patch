@@ -1,7 +1,7 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: the database gives no held document, also when asked for it by id
 diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
-index 7fda012..ada567f 100644
+index aed994f..e2224a7 100644
 --- a/apps/api/migrations/172-kb-departed-export-parts.sql
 +++ b/apps/api/migrations/172-kb-departed-export-parts.sql
 @@ -49,7 +49,6 @@

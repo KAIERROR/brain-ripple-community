@@ -19,14 +19,14 @@ CREATE FUNCTION br_departed_export_check(p_tenant text) RETURNS void
 REVOKE ALL ON FUNCTION br_departed_export_check(text) FROM PUBLIC;
 
 -- Every document of the caller's own personal folder, in the order the parts are cut in: where it is and how large its
--- text is, never the text. No limit on purpose: the API plans the parts. A held document and a folder that is not set up
+-- title and text are, never the text: the API plans the parts from it. A held document and a folder that is not set up
 -- are left out, here and below; br_departed_export_held says how many are held.
 CREATE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE (id text, path text, bytes int)
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
   AS $$ BEGIN
     PERFORM br_departed_export_check(p_tenant);
     RETURN QUERY
-      SELECT doc.id, doc.path, octet_length(doc.body)
+      SELECT doc.id, doc.path, octet_length(doc.title) + octet_length(doc.body)
         FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
         WHERE doc.tenant_id = p_tenant AND s.kind = 'personal' AND s.owner_id = br_user()
           AND NOT s.awaiting_setup

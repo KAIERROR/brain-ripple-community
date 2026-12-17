@@ -1,7 +1,7 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: the database leaves out a document outside the personal space of the caller
 diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
-index 7fda012..361fcea 100644
+index aed994f..a97b417 100644
 --- a/apps/api/migrations/172-kb-departed-export-parts.sql
 +++ b/apps/api/migrations/172-kb-departed-export-parts.sql
 @@ -47,7 +47,7 @@
