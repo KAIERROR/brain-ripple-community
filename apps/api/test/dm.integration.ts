@@ -224,14 +224,15 @@ void test('an ask-only asker cannot raise; an A1 DM task asks for A3 with a card
   const sent = await send('alice', fixtures.alicesOwn.id, '[A3] 寄出週報');
   assert.equal(sent.task.action_ceiling, 'A1');
   await claim(own.token, sent.task.id);
-  assert.deepEqual(await events(own.token, sent.task.id, [{ type: 'action_request', level: 'A3', action: 'mail.send', detail: '週報' }]),
-    [{ index: 0, outcome: 'pending' }]);
+  const raised = await events(own.token, sent.task.id, [{ type: 'action_request', level: 'A3', action: 'mail.send', detail: '週報' }]);
   const approval = await waitUntil(async () => {
     const list = (await call('alice', '/approvals?status=pending')).json as { items: { id: string; task_id: string }[] };
     return list.items.find((item) => item.task_id === sent.task.id);
   }, 5000, 'A3 card');
+  assert.deepEqual(raised, [{ index: 0, outcome: 'pending', approval_id: approval.id }]);
   assert.equal((await call('alice', '/approvals/' + approval.id, { decision: 'approve' })).status, 200);
-  assert.deepEqual((await heartbeat(own.token, [sent.task.id])).approvals, [{ task_id: sent.task.id, decision: 'approve' }]);
+  assert.deepEqual((await heartbeat(own.token, [sent.task.id])).approvals,
+    [{ task_id: sent.task.id, decision: 'approve', approval_id: approval.id }]);
   await complete(own.token, sent.task.id, '寄出了');
   await own.retire();
 });
@@ -1137,12 +1138,12 @@ void test('27: a direct request at A3 still waits for an approval card before ea
   try {
     const asked = await askStaff04c('alice', fixtures.alicesOwn, '[04c A3] 寄出週報 ' + run, { action_level: 'A3' });
     assert.equal((await claim(bridge.token, asked.id)).action_level, 'A3');
-    assert.deepEqual(await events(bridge.token, asked.id, [{ type: 'action_request', level: 'A3', action: 'mail.send', detail: '週報' }]),
-      [{ index: 0, outcome: 'pending' }]);
+    const answered = await events(bridge.token, asked.id, [{ type: 'action_request', level: 'A3', action: 'mail.send', detail: '週報' }]);
     const approval = await waitUntil(async () => {
       const list = (await call('alice', '/approvals?status=pending')).json as { items: { id: string; task_id: string }[] };
       return list.items.find((item) => item.task_id === asked.id);
     }, 5000, 'A3 card');
+    assert.deepEqual(answered, [{ index: 0, outcome: 'pending', approval_id: approval.id }]);
     assert.equal((await call('alice', '/approvals/' + approval.id, { decision: 'reject' })).status, 200);
   } finally {
     await bridge.retire();

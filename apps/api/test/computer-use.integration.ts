@@ -391,7 +391,6 @@ void test('while Computer Use may run, plain cards need a proof from any of the 
   const { id } = await work(t, here);
   const ask = { type: 'action_request', level: 'A3', action: 'mail.send', detail: '寄信' } as const;
   const first = await one(here, id, ask);
-  assert.deepEqual(first, { index: 0, outcome: 'pending' }, 'a plain card\'s answer is as before');
   const open = async () => {
     const list = (await call('alice', '/approvals?status=pending')).json as { items: Approval[] };
     const found = list.items.find((item) => item.task_id === id);
@@ -399,6 +398,7 @@ void test('while Computer Use may run, plain cards need a proof from any of the 
     return found;
   };
   const plain = await open();
+  assert.deepEqual(first, { index: 0, outcome: 'pending', approval_id: plain.id }, 'a plain card has its id, and no time to sign');
   const fields = { kind: 'approval', id: plain.id, answer: 'approve', issued_at: plain.created_at } as const;
   await expectError(decide(plain.id, {}), 400, desktopOnlyApproveText);
   await expectError(decide(plain.id, { scope: 'conversation_app', desktop_proof: here.prove({ ...fields, scope: 'conversation_app' }) }), 400);
@@ -406,7 +406,7 @@ void test('while Computer Use may run, plain cards need a proof from any of the 
   await expectError(decide(plain.id, {}), 400, desktopOnlyApproveText);
   await expectError(decide(plain.id, { desktop_proof: here.prove({ ...fields, user_id: people.bob.id }) }), 400, desktopOnlyApproveText);
   assert.equal((await decide(plain.id, { desktop_proof: other.prove(fields) })).status, 200);
-  assert.deepEqual((await here.beat([id], {})).approvals, [{ task_id: id, decision: 'approve' }]);
+  assert.deepEqual((await here.beat([id], {})).approvals, [{ task_id: id, decision: 'approve', approval_id: plain.id }]);
 
   // The run ends, Computer Use off: the web approves as before.
   await complete(here.token, id, '好');

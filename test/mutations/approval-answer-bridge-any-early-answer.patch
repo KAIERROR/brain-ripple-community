@@ -1,0 +1,15 @@
+# test: apps/bridge-mock/test/approval-match.test.ts
+# expect-red: after a lost reply, the late yes to one action never lets the next one through
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 6a5ad3f..3188f76 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -747,7 +747,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+         usedApprovalIds.add(approvalId);
+         resolve(entry);
+       };
+-      const early = task.early.get(approvalId);
++      const early = task.early.get(approvalId) ?? [...task.early.values()][0];
+       if (early) { answered(early); return; }
+       task.waiting.set(approvalId, answered);
+       signal.addEventListener('abort', abort, { once: true });
