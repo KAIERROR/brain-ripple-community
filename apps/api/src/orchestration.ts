@@ -1515,13 +1515,12 @@ export class Orchestrator {
     // Only up: a re-claim never lowers what the task (or its parent) has already read.
     const readNow = refs.length ? maxKbLevel(refs) : null;
     const kbLevel = readNow && task.kb_level ? maxData(task.kb_level, readNow) : readNow ?? task.kb_level ?? null;
-    const kbRead = (task.kb_read ?? false) || readNow !== null;
+    task.kb_read = (task.kb_read ?? false) || readNow !== null;
     await sql`update agent_tasks set kb_refs = ${JSON.stringify(refs)}::jsonb, kb_level = ${kbLevel},
-        kb_read = kb_read or ${kbRead}
+        kb_read = kb_read or ${task.kb_read}
       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
     task.kb_refs = refs;
     task.kb_level = kbLevel;
-    task.kb_read = kbRead;
     const nothingShared = Boolean(question && audience?.docs?.size === 0);
     return {
       items: found.map((hit) => ({ ref: 'kb:' + hit.ref.doc_id, text: asData('kb', hit.ref.doc_id, kbContextText(hit)) })),

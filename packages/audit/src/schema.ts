@@ -159,8 +159,10 @@ const metadata = z.union([
   z.strictObject({ data_level: dataLevel, via: z.enum(['bridge', 'agent']), task_id: objectId, agent_id: objectId }),
   z.strictObject({ conversation_id: objectId, data_level: dataLevel.optional(), via: z.literal('web') }),
   z.strictObject({ kind: z.enum(['attachment', 'kb_doc']), result: z.literal('not_accessible') }),
+  // A task's level rises: with a shared table here, with the knowledge base or Drive below.
+  z.strictObject({ from: dataLevel, to: dataLevel, cause: z.literal('table') }),
   z.strictObject({ kind: z.enum(['dm_file', 'channel_file']), result: z.literal('not_accessible'), conversation_id: objectId }),
-  z.strictObject({ from: dataLevel, to: dataLevel, cause: z.enum(['kb', 'drive', 'table']) }),
+  z.strictObject({ from: dataLevel, to: dataLevel, cause: z.enum(['kb', 'drive']) }),
   // Passages handed over with a claim or as search results.
   z.strictObject({ data_level: dataLevel, via: z.enum(['claim', 'search']), task_id: objectId, agent_id: objectId }),
   z.strictObject({ conversation_id: objectId, shared_count: z.number().int().nonnegative(),
