@@ -5,7 +5,7 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { tableApiPaths, tableCreate, tableDetail, tableRowList, tableRowsPage } from '@brain-ripple/contracts/tables';
 import type { tableScope } from '@brain-ripple/contracts/tables';
-import type { Browser, BrowserContext, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page, TestInfo } from '@playwright/test';
 import type { z } from 'zod';
 import { category, fromMore, moreList, named, rail, sidebar, signInHere } from './nav.ts';
 
@@ -14,19 +14,39 @@ test.afterEach(async () => {
   await Promise.all(contexts.splice(0).map(context => context.close()));
 });
 
+const desktop = { width: 1280, height: 800 };
 const phone = { width: 390, height: 844 };
 const unique = (name: string) => `${name} ${crypto.randomUUID().slice(0, 8)}`;
 const cell = (page: Page, row: number, column: string) => page.getByRole('button', { name: `編輯第 ${String(row)} 列${column}`, exact: true });
 const unsaved = (page: Page) => page.getByRole('region', { name: '還沒存到的修改' });
 const question = (page: Page) => page.getByRole('alertdialog', { name: '確認離開資料表' });
 
-async function signedIn(browser: Browser, who: string, viewport = { width: 1280, height: 800 }) {
+async function signedIn(browser: Browser, who: string, viewport = desktop) {
   const context = await browser.newContext({ viewport });
   contexts.push(context);
   const page = await context.newPage();
   await page.goto('/?as=' + who);
   await signInHere(page);
   return page;
+}
+
+/** One picture at a desktop width and one at a phone's width, each only after `text` is readable on the screen in `shown`. */
+async function pictures(page: Page, info: TestInfo, name: string, shown: Locator, text: string | RegExp) {
+  const before = page.viewportSize();
+  for (const [width, viewport] of [['wide', desktop], ['narrow', phone]] as const) {
+    await page.setViewportSize(viewport);
+    if (viewport === phone) {
+      // The column that 「更多」 opened lies over the page at this width.
+      const close = page.locator('.column-close');
+      if (await close.isVisible()) await close.click();
+      await expect(page.locator('.second-column')).toBeHidden();
+    }
+    await expect(shown).toHaveText(text);
+    await shown.scrollIntoViewIfNeeded();
+    await expect(shown).toBeInViewport();
+    await page.screenshot({ path: info.outputPath(`tables-${name}-${width}.png`) });
+  }
+  if (before) await page.setViewportSize(before);
 }
 
 async function openTable(page: Page, name: string) {
@@ -79,7 +99,7 @@ test('preview: pin the category, edit a cell, filter, sort, add and remove colum
   await fromMore(page, '資料表');
   await expect(page.getByRole('heading', { level: 1, name: '資料表', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /我的待辦/ })).toBeVisible();
-  await page.screenshot({ path: info.outputPath('tables-list.png') });
+  await pictures(page, info, 'list', page.getByRole('button', { name: /我的待辦/ }), /我的待辦/);
 
   await page.getByRole('button', { name: /我的待辦/ }).click();
   const table = page.getByRole('table', { name: '我的待辦' });
@@ -98,10 +118,7 @@ test('preview: pin the category, edit a cell, filter, sort, add and remove colum
   await expect(cell(page, 1, '項目')).toHaveText('更新交接紀錄');
   await table.getByRole('button', { name: /^截止日 ↑/ }).click();
   await expect(cell(page, 1, '項目')).toHaveText('核對範例資料');
-  await page.screenshot({ path: info.outputPath('tables-grid.png') });
-  await page.setViewportSize(phone);
-  await page.screenshot({ path: info.outputPath('tables-grid-390.png') });
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await pictures(page, info, 'grid', cell(page, 1, '項目'), '核對範例資料');
 
   await addColumn(page, '備註');
   await table.getByRole('button', { name: '備註的欄位設定' }).click();
@@ -135,12 +152,12 @@ test('a company table: its creator fills and archives it, an inner member and a 
   await judy.getByRole('button', { name: '儲存這一列' }).click();
   await expect(cell(judy, 1, '金額')).toHaveText('1200.5');
 
-  for (const [who, viewport] of [['bob', { width: 1280, height: 800 }], ['dave', phone]] as const) {
+  for (const [who, kind, viewport] of [['bob', 'member', desktop], ['dave', 'guest', phone]] as const) {
     const reader = await signedIn(browser, who, viewport);
     await openTable(reader, name);
     await expect(reader.getByRole('cell', { name: '範例客戶' })).toBeVisible();
     await expect(reader.getByRole('button', { name: /編輯第|刪除|新增一列|新增欄位|資料表設定|的欄位設定/ })).toHaveCount(0);
-    await reader.screenshot({ path: info.outputPath(`tables-read-only-${who}.png`) });
+    await pictures(reader, info, `read-only-${kind}`, reader.getByRole('cell', { name: '範例客戶' }), /範例客戶/);
     await reader.getByRole('button', { name: '← 所有資料表' }).click();
     await expect(reader.getByRole('button', { name: new RegExp(name) })).toBeVisible();
     // An inner member may make a table of their own; a guest may not make any.
@@ -173,7 +190,7 @@ test('someone else changed the row first: the page shows their value and keeps w
   await expect(unsaved(page)).toContainText('晚一步');
   await expect(cell(page, 1, '客戶')).toHaveText('別處改的');
   expect(await stored(page, seeded)).toBe('別處改的');
-  await page.screenshot({ path: info.outputPath('tables-stale-row.png') });
+  await pictures(page, info, 'stale-row', unsaved(page), /這一列剛被別人改過，已換成最新內容。.*晚一步/);
 
   await unsaved(page).getByRole('button', { name: '用我填的再存一次：客戶' }).click();
   await expect(unsaved(page)).toHaveCount(0);
@@ -195,7 +212,7 @@ test('a save that never reached the server keeps the typed text until it is save
   await expect(unsaved(page)).toContainText('斷線時打的字');
   await expect(unsaved(page).getByRole('alert')).toHaveText(/目前無法讀取或儲存資料/);
   await expect(cell(page, 1, '客戶')).toHaveText('範例客戶');
-  await page.screenshot({ path: info.outputPath('tables-offline-390.png') });
+  await pictures(page, info, 'offline', unsaved(page), /目前無法讀取或儲存資料.*斷線時打的字/);
 
   await page.unroute(rowPath);
   await unsaved(page).getByRole('button', { name: '用我填的再存一次：客戶' }).click();
@@ -228,7 +245,7 @@ test('a channel table: every member edits cells, only the channel owner sees lev
   await erin.reload();
   await openTable(erin, name);
   await expect(erin.getByRole('row').getByText('由 Heidi 的 Agent 寫入')).toBeVisible();
-  await erin.screenshot({ path: info.outputPath('tables-agent-label.png') });
+  await pictures(erin, info, 'agent-label', erin.getByRole('row').getByText('由 Heidi 的 Agent 寫入'), '由 Heidi 的 Agent 寫入');
   await expect(cell(erin, 1, '客戶')).toBeVisible();
   await erin.getByRole('button', { name: '客戶的欄位設定' }).click();
   await expect(erin.getByRole('button', { name: '儲存欄位' })).toBeVisible();
@@ -275,7 +292,7 @@ test('leaving with an unsaved edit asks first: staying keeps the text, leaving d
   const column = page.locator('.second-column');
   await expect(column).toBeHidden();
   await expect(page).toHaveURL(/#\/tables$/);
-  await page.screenshot({ path: info.outputPath('tables-leave-390.png') });
+  await pictures(page, info, 'leave', question(page), /有修改還沒存到，確定離開/);
   await question(page).getByRole('button', { name: '留下' }).click();
   await expect(question(page)).toHaveCount(0);
   await expect(unsaved(page)).toContainText('還沒存到的字');
@@ -347,7 +364,7 @@ test('deleting a row asks twice and says that it cannot be undone', async ({ bro
   const confirm = page.getByRole('button', { name: '確定刪除第 1 列，不能復原', exact: true });
   await expect(confirm).toBeVisible();
   await expect(confirm).toHaveText('確定刪除，不能復原');
-  await page.screenshot({ path: info.outputPath('tables-delete-row.png') });
+  await pictures(page, info, 'delete-row', confirm, '確定刪除，不能復原');
   await confirm.click();
   await expect(page.getByText('還沒有資料列。')).toBeVisible();
   expect(await stored(page, seeded)).toBeUndefined();
