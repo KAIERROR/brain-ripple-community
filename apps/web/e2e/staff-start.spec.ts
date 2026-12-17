@@ -12,7 +12,7 @@ import { category, sidebar, signInHere } from './nav.ts';
 const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(name + '.png') });
 const cards = (page: Page) => page.getByRole('list', { name: '上手步驟' });
 const composer = (page: Page) => page.getByRole('textbox', { name: '給幕僚的訊息' });
-const longHint = '跟我的幕僚說要做什麼…（接上 AI 後開始回答）';
+const notYet = '先接上 AI，我的幕僚才能回答';
 
 /** FAKE: which Bridges Alice has, that nobody else is in the workspace, and no invitations. The rest is the server's. */
 async function newcomer(page: Page) {
@@ -43,7 +43,7 @@ async function fits(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const small = await page.locator('.start-cards button:visible').evaluateAll(found => found.filter(element => {
     const box = element.getBoundingClientRect();
-    return box.height < 40 || box.left < 0 || box.right > window.innerWidth;
+    return box.height < 40 || box.height > 56 || box.left < 0 || box.right > window.innerWidth;
   }).map(element => element.textContent));
   expect(small).toEqual([]);
   const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
@@ -59,7 +59,7 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     const now = cards(page).locator('[aria-current="step"]');
     await expect(now).toContainText('第 1 步，共 2 步');
     await expect(now).toContainText('費用算在你的帳上');
-    await expect(page.locator(`[data-placeholder="${longHint}"]`)).toBeVisible();
+    await expect(page.locator(`[data-placeholder="${notYet}"]`)).toBeVisible();
     await fits(page);
     await shot(page, `1-start-${size}`);
 
@@ -84,7 +84,7 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
     await expect(now).toContainText('要找同事一起用嗎？');
     await expect(cards(page)).toContainText('已完成');
-    await expect(page.locator(`[data-placeholder="${longHint}"]`)).toHaveCount(0);
+    await expect(page.locator(`[data-placeholder="${notYet}"]`)).toHaveCount(0);
     await shot(page, `3-invite-${size}`);
     await now.getByRole('button', { name: '跳過', exact: true }).click();
     await expect(cards(page)).toHaveCount(0);

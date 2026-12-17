@@ -583,7 +583,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
         <PersonalAiNotice level={requestLevel(data || autoData, channelId, joined)} runtime={fixedAgent?.runtime} />
         <div className="composer-box">
           <RichInput draftKey={draftKey} ariaLabel={fixedId ? '給 Agent 的訊息' : '給幕僚的訊息'} maxLength={8000}
-            placeholder={fixedAgent ? `對「${fixedAgent.name}」說…` : `跟${staffName}說要做什麼…${facts && !['loading', 'failed', 'connected'].includes(link.state) ? '（接上 AI 後開始回答）' : ''}`}
+            placeholder={fixedAgent ? `對「${fixedAgent.name}」說…` : facts && !['loading', 'failed', 'connected'].includes(link.state) ? `先接上 AI，${staffName}才能回答` : `跟${staffName}說要做什麼…`}
             refuseKeys
             candidates={candidates} menuLabel="可以交辦的 Agent" onEnter={submit} />
           <RateLimitNotice limited={limit.limited} busy={busy} onRetry={submit} />
