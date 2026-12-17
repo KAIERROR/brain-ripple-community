@@ -29,7 +29,7 @@ export const attachmentLimitMaxMib = 1024 * 1024;
 /** The refusal per limit, the same on the server and in the web app. Neither says how much is used. */
 export const attachmentLimitMessages = {
   UPLOAD_LIMIT_MEMBER: '你在 24 小時內上傳的檔案和存的文件已達上限，請稍後再上傳。刪除檔案不會恢復這個額度。',
-  UPLOAD_LIMIT_WORKSPACE: '工作區的空間不足，這個檔案沒有上傳。請先刪除不需要的檔案，或聯絡管理員。',
+  UPLOAD_LIMIT_WORKSPACE: '工作區的空間不足，這個檔案沒有上傳。請先刪除不需要的檔案，或把不需要的文件丟進垃圾桶再永久刪除，也可以聯絡管理員。',
 } as const;
 
 export const attachmentTypes = [

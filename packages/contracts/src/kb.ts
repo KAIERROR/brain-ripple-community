@@ -184,7 +184,7 @@ export const kbDocRestore = z.strictObject({ rev: z.int().min(1), base_rev: z.in
  *  says how much is used. */
 export const kbLimitMessages = {
   UPLOAD_LIMIT_MEMBER: '你在 24 小時內存的文件和上傳的檔案已達上限，這次沒有存。畫面上的內容不受影響，請稍後再試。',
-  UPLOAD_LIMIT_WORKSPACE: '工作區的空間已滿，這次沒有存。畫面上的內容不受影響，請先刪除不需要的附檔，或聯絡管理員。',
+  UPLOAD_LIMIT_WORKSPACE: '工作區的空間已滿，這次沒有存。畫面上的內容不受影響，請先刪除不需要的附檔，或把不需要的文件丟進垃圾桶再永久刪除，也可以聯絡管理員。',
 } as const;
 /** changed: false when the text was already the same (no new version). */
 export const kbDocSaved = z.object({ rev: z.int().min(0), changed: z.boolean() });

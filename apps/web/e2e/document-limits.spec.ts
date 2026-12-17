@@ -147,7 +147,7 @@ test('a refused share says why, and the chosen space and level stay until it goe
 });
 
 test('a sync or an import without room says so on 「來源」, and the documents already there stay', async ({ page }, testInfo) => {
-  const full = '工作區的空間已滿，這次的內容都沒有存進來。請先刪除不需要的附檔，或聯絡管理員，再同步一次';
+  const full = '工作區的空間已滿，這次的內容都沒有存進來。請先刪除不需要的附檔，或把不需要的文件丟進垃圾桶再永久刪除，再同步一次；也可以聯絡管理員';
   await open(page);
   const me = meView.parse(await (await page.request.get('/api/me')).json());
   const source = (id: string, name: string, more: Partial<KbSource>) => ({
