@@ -730,6 +730,18 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .agent-tag.locked { background: var(--c-wait-soft); color: var(--c-wait-text); }
 .agent-message .locked-reply { color: var(--c-text-2); }
 .auto-speak { font-size: .8rem; border-radius: 6px; padding: 3px 8px; background: var(--c-chip); color: var(--c-chip-text); }
+/* 頻道設定 under the channel's top; a whole page on a phone. */
+.channel-settings { border: 1px solid var(--c-line-strong); border-radius: 10px; background: var(--c-surface); padding: 12px 14px; margin-bottom: 10px; display: grid; gap: 8px; }
+.channel-settings-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.channel-settings h2 { font-size: 1rem; }
+.channel-settings h3 { font-size: .9rem; margin-top: 6px; }
+.switch-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.paused-agents { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.paused-agents li { display: flex; align-items: center; gap: 8px; }
+.confirm-auto-speak { background: var(--c-wait-soft); border-radius: 8px; padding: 10px; }
+@media (max-width: 640px) {
+  .channel-settings { position: fixed; inset: 0; margin: 0; z-index: 30; border-radius: 0; overflow-y: auto; align-content: start; }
+}
 
 .approval-edit { display: grid; gap: 8px; margin-top: 8px; }
 .approval-edit label { display: grid; gap: 4px; }
