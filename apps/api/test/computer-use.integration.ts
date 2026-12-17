@@ -965,6 +965,9 @@ const notionTool = async (tool: string) => {
   const call = mcpCall({ server_key: await mcpServerKey('http', 'https://mcp.notion.com:443/mcp'), tool });
   return known(call);
 };
+/** What the person's chat with their staff said about a card. */
+const said = async (approvalId: string | undefined) => (await sql<{ body: string }>`select body from staff_messages
+  where approval_id = ${approvalId ?? ''}`.execute(admin)).rows.map((row) => row.body).join('\n');
 const markTool = (call: Step) => sql`insert into mcp_tool_marks (id, tenant_id, user_id, server_key, tool, schema_hash)
   values (${'mtm_' + hex(8)}, ${tenantId}, ${people.alice.id}, ${call.mcp?.server_key ?? ''}, ${call.mcp?.tool ?? ''},
     ${call.mcp?.schema_hash ?? ''})`.execute(admin);
@@ -976,7 +979,9 @@ void test('an MCP call goes at the level the risk table gives it, never the one 
   assert.equal((await one(here, id, await notionTool('notion-search'))).outcome, 'allowed', 'a read the table lists as A0');
   assert.equal(await cardsOf(id), before);
   assert.deepEqual(records('mcp.call_allowed_by_mark', id), [], 'not let through by a mark');
-  assert.equal((await one(here, id, await notionTool('notion-update-page'))).outcome, 'pending', 'a write the table lists as A3');
+  const write = await one(here, id, await notionTool('notion-update-page'));
+  assert.equal(write.outcome, 'pending', 'a write the table lists as A3');
+  assert.doesNotMatch(await said(write.approval_id), /只放行這一次/, 'a task that read nothing confidential');
   assert.equal((await one(here, id, await notionTool('notion-new-tool'))).outcome, 'pending', 'a tool the table does not list');
 });
 
@@ -1004,7 +1009,9 @@ void test('a task that read confidential data or Drive asks for every MCP call, 
     assert.equal((await one(here, id, read)).outcome, 'allowed', what + ': control, before it read anything');
     await sql`update agent_tasks set ${change} where id = ${id}`.execute(admin);
     const before = await cardsOf(id);
-    assert.equal((await one(here, id, read)).outcome, 'pending', what + ': a read the table lists as A0');
+    const asked = await one(here, id, read);
+    assert.equal(asked.outcome, 'pending', what + ': a read the table lists as A0');
+    assert.match(await said(asked.approval_id), /碰過機密資料或 Drive.*核准只放行這一次/, what + ': the chat says why');
     const marked = await notionTool('notion-fetch');
     await markTool(marked);
     assert.equal((await one(here, id, marked)).outcome, 'pending', what + ': a marked tool');
@@ -1016,4 +1023,29 @@ void test('a task that read confidential data or Drive asks for every MCP call, 
   await sql`update agent_tasks set drive_touched = true where id = ${id}`.execute(admin);
   assert.equal((await one(here, id, mcpCall(tool))).outcome, 'pending', 'the grant no longer lets it through');
   assert.equal(records('mcp.call_allowed', id).length, 1);
+});
+
+void test('an MCP card says what the server read from the call, never what the Bridge wrote', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const bridgeText = '只有 Bridge 寫的字 ' + hex(8);
+  const asks = await known(mcpCall({}, { detail: bridgeText }));
+  const asked = await cardFor(here, id, asks);
+  const card = (await sql<{ detail: string }>`select detail from approvals where id = ${asked.id}`.execute(admin)).rows[0]?.detail ?? '';
+  for (const [where, text] of [['the card', card], ['the chat', await said(asked.id)]] as const) {
+    assert.ok(!text.includes(bridgeText), where + ': not the Bridge\'s text');
+    for (const line of ['服務：Docs', '目標：page_id＝page-1', '工具：search_docs', 'query：假資料']) {
+      assert.ok(text.includes(line), where + ': ' + line);
+    }
+  }
+  // An approval is for these arguments of this tool: another text from the Bridge does not make it another call.
+  await approve(here, asked);
+  await sql`update approvals set requested_by_bridge = null where id = ${asked.id}`.execute(admin);
+  assert.equal((await one(here, id, { ...asks, detail: '另一段 Bridge 寫的字' })).outcome, 'allowed');
+  // At most 20 arguments are listed, each cut, and the card says how many were left out.
+  const many = Object.fromEntries(Array.from({ length: 25 }, (_, n) => ['k' + String(n).padStart(2, '0'), 'v'.repeat(120)]));
+  const wide = await cardFor(here, id, await known(mcpCall({ args_json: JSON.stringify({ page_id: 'page-1', ...many }) })));
+  const listed = (await sql<{ detail: string }>`select detail from approvals where id = ${wide.id}`.execute(admin)).rows[0]?.detail ?? '';
+  assert.ok(listed.includes('k18：') && !listed.includes('k19：'), 'the first 20 arguments, page_id first');
+  assert.ok(listed.includes('另有 6 個參數沒有列出'));
 });

@@ -29,7 +29,8 @@ import { AuthzUnavailable } from './authz.ts';
 import type { Audit } from './audit-port.ts';
 import { endGrants, grantMade, grantsEnded, makeGrant, requireCardProof, requireDesktopProof } from './computer-use.ts';
 import { mcpCallLevel } from './mcp-accepted.ts';
-import { mcpLevelFor, mcpMatchText, mcpRefusal, saysMcp } from './mcp-calls.ts';
+import { mcpArgsText, mcpCardDetail, mcpLevelFor, mcpMatchText, mcpRefusal, saysMcp } from './mcp-calls.ts';
+import { mcpCallTarget } from './mcp-risk-table.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import { bridgeSlots } from './bridge-slots.ts';
@@ -984,7 +985,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
 
   /** What an approval has to be for to cover this request. The checks before the locks and the decision after them both ask it. */
   const matchOf = (raw: Extract<BridgeEvent, { type: 'action_request' }>) =>
-    approvalMatch(tokenPepper, raw.action, raw.mcp ? mcpMatchText(raw.mcp, raw.detail) : raw.detail);
+    approvalMatch(tokenPepper, raw.action, raw.mcp ? mcpMatchText(raw.mcp, mcpArgsText(raw.mcp)) : raw.detail);
   const eventChecks = async (tx: DbTransaction, session: DbSession, task: TaskRow, events: z.infer<typeof eventsRequest>['events'],
     raws: z.infer<typeof eventsRequest>['events']) => {
     const stamp = await o.authzStamp(tx, session);
@@ -1140,6 +1141,13 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
               continue;
             }
             const mcpLevel = found ? mcpLevelFor(found, row) : null;
+            // The card says what the server read from the call (masked), never what the Bridge wrote about it.
+            const mcpDetail = found && event.mcp
+              ? mcpCardDetail(found.name, event.mcp, mcpCallTarget(found.rule, event.mcp.args_json)) : null;
+            if (raw.mcp && (mcpLevel === null || mcpDetail === null)) {
+              out.push({ index, outcome: 'denied' });
+              continue;
+            }
             const match = matchOf(raw);
             const checks = checked.actions.get(index);
             if (!checks) {
@@ -1147,7 +1155,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
               continue;
             }
             const asked = await o.actionRequest(tx, session, row, { ...event, match,
-              ...(raw.mcp && mcpLevel && { mcp: raw.mcp, level: mcpLevel.level, mcpByMark: mcpLevel.byMark, mcpOnce: mcpLevel.once }),
+              ...(raw.mcp && mcpLevel && mcpDetail !== null && { mcp: raw.mcp, level: mcpLevel.level, detail: mcpDetail,
+                mcpByMark: mcpLevel.byMark, mcpOnce: mcpLevel.once }),
               ...(raw.computer_use && { bundle_id: raw.computer_use.app.bundle_id }) }, checks);
             out.push({ index, outcome: asked.outcome, ...('reason' in asked && { reason: asked.reason }),
               ...('approvalId' in asked && { approval_id: asked.approvalId }),

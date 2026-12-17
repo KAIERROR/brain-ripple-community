@@ -363,7 +363,8 @@ void test('while a card waits no MCP call of its person goes on, and other actio
   await actionCard(bobs, await work(t, bobs), mcpCall());
   await actionCard(here, await work(t, here), command('echo mcp.' + notes + '.search'));
   await done(here, card);
-  await actionCard(here, other, mcpCall({ detail: '{"query":"假資料：接手之後"}' }));
+  await actionCard(here, other, mcpCall({ mcp: { server_key: notes, tool: 'search', schema_hash: 'a'.repeat(64), args_sha256: 'c'.repeat(64),
+    args_json: '{"query":"假資料：接手之後","page_id":"page-1"}' } }));
 });
 
 for (const when of ['before it opened', 'while it waited'] as const) {

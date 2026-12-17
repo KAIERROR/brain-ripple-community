@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { BridgeEvent, McpCall } from '@brain-ripple/contracts/bridge';
 import { mcpAction } from '@brain-ripple/contracts/mcp-identity';
 import { dataLevelRank, type ActionLevel, type DataLevel } from '@brain-ripple/contracts/policy';
+import { cutText } from '@brain-ripple/contracts/text';
 import type { Audit } from './audit-port.ts';
 import { mcpGrantFor } from './computer-use.ts';
 import type { DbSession, DbTransaction } from './db.ts';
@@ -52,6 +53,37 @@ export async function auditAllowedByMark(tx: DbTransaction, session: DbSession, 
     tenantId: session.tenantId, actorId: session.userId, action: 'mcp.call_allowed_by_mark', objectId: taskId,
     metadata: { server_key: call.server_key, tool: call.tool, via: 'mark' },
   });
+}
+
+const argsListed = 20;
+const argShown = 200;
+
+/**
+ * A call's arguments as its card lists them: the tool, then each top-level name and its value, cut, at most 20.
+ * Written by the server from the arguments alone; nothing the Bridge wrote about the call is ever part of it.
+ */
+export function mcpArgsText(call: McpCall) {
+  let args: unknown = null;
+  try {
+    args = JSON.parse(call.args_json);
+  } catch {
+    // shown as no arguments; such a call has no target and is refused before any card (mcpCallLevel)
+  }
+  const entries = typeof args === 'object' && args !== null && !Array.isArray(args) ? Object.entries(args) : [];
+  const lines = entries.slice(0, argsListed).map(([name, value]) =>
+    cutText(name, 100) + '：' + cutText(typeof value === 'string' ? value : JSON.stringify(value), argShown));
+  if (entries.length > argsListed) lines.push('另有 ' + String(entries.length - argsListed) + ' 個參數沒有列出');
+  return ['工具：' + call.tool, '參數：', ...lines].join('\n');
+}
+
+/**
+ * The text of an MCP call's card and chat message, by the server: the server's name the person gave it (and the start
+ * of its key), what the call acts on, and its arguments. `call` and `target` as masked; a target masking hid is said so.
+ */
+export function mcpCardDetail(serverName: string, call: McpCall, target: readonly { field: string; value: string }[] | null) {
+  return ['服務：' + cutText(serverName, 100) + '（' + call.server_key.slice(0, 8) + '）',
+    '目標：' + (target ? target.map((each) => each.field + '＝' + cutText(each.value, argShown)).join('、') : '（已遮蔽）'),
+    mcpArgsText(call)].join('\n');
 }
 
 /**
