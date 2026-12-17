@@ -1,0 +1,14 @@
+# test: apps/api/test/chat.integration.ts
+# expect-red: only the signed-in channel owner
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 9cfb4c2..4cb4f44 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -469,7 +469,6 @@ export function chatRoutes(db: Db, audit: Audit, {
+ 
+   // This route uses the web session router. Bearer credentials are reserved for separate Bridge routes.
+   chat.patch('/channels/:id/agent-auto-speak', async (c) => {
+-    if (/^Bearer\s/i.test(c.req.header('authorization') ?? '')) throw new ApiError('UNAUTHORIZED');
+     const session = c.get('session');
+     takeSlot('member', session);
+     const channelId = param(c.req.param('id'));
