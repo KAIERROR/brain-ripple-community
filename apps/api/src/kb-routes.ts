@@ -26,6 +26,8 @@ import type { Orchestrator } from './orchestration.ts';
 import { ceilingOf, maxData, readTaskRow } from './orchestration.ts';
 import { mayHoldWebSearch } from './external-services.ts';
 import { inAudience } from './kb-answer.ts';
+import { recordPassagesDelivered } from './kb-delivery-audit.ts';
+import type { DeliveredDoc } from './kb-delivery-audit.ts';
 import { raiseTaskLevel } from './task-levels.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { customExcludes, excludePatterns, filterSyncChanges } from './ai-exclude.ts';
@@ -616,7 +618,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
    * confidential document read for a core-circle asker is never posted in full to a wider channel.
    */
   async function raiseLevel(c: { get: (key: 'bridge') => { session: DbSession; bridgeId: string } }, taskId: string,
-    levels: DataLevel[], driveTouched = false) {
+    levels: DataLevel[], driveTouched = false, passagesOf: DeliveredDoc[] = []) {
     if (!levels.length) return;
     const top = levels.reduce(maxData);
     const { session, bridgeId } = c.get('bridge');
@@ -628,6 +630,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
       await raiseTaskLevel(tx, session, row, { level: top, kb: true, drive: driveTouched,
         readAudit: { audit, actorId: row.origin_user_id, cause: driveTouched ? 'drive' : 'kb' } });
       if (row.data_level !== before) await orchestrator.notice(tx, session, 'task.updated', taskId, row.origin_user_id);
+      // Search results only; a whole document and Drive content have their own records.
+      await recordPassagesDelivered(audit, tx, row, 'search', passagesOf);
     });
   }
 
@@ -650,7 +654,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
       input.data.query, undefined, input.data.limit));
     const items = found.items.filter((hit) => inAudience(task.audience, hit.doc));
     const result = task.audience ? { items, total: items.length } : found;
-    await raiseLevel(c, c.req.param('taskId'), result.items.map(hit => hit.doc.data_level));
+    await raiseLevel(c, c.req.param('taskId'), result.items.map(hit => hit.doc.data_level), false, result.items.map(hit => hit.doc));
     return c.json(result);
   });
 

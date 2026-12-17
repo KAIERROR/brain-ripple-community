@@ -470,20 +470,30 @@ void test('12: audit records hold ids and codes only; no request or AI text in a
 });
 
 void test('13: 25 requests in 10 seconds still get 429 past 20, and a refused one makes no plan', async () => {
-  const limited = await startWorld('staff-ai-limits', { productionLimits: true, orchestration: { staffAiPlan: true } });
+  const realNow = Date.now;
+  let heldAt = realNow();
+  let limited: Awaited<ReturnType<typeof startWorld>>;
+  Date.now = () => heldAt;
+  try {
+    limited = await startWorld('staff-ai-limits', { productionLimits: true, orchestration: { staffAiPlan: true } });
+  } finally {
+    Date.now = realNow;
+  }
   try {
     const t = await limited.tenant({ kai: 'core' });
     await t.company('kai', { position: 'outer', runtime: 'cloud',
       extra: { name: '行銷 Agent', capability: { summary: '活動企劃', skills: ['活動企劃'], examples: [] } } });
     const bridge = await t.bridge('kai');
     assert.equal((await bridge.send('/heartbeat', { accounts, running_task_ids: [], features: ['staff_plan_v1'] })).status, 200);
+    // The database's clock still runs: the Bridge stays online through all 25 (it counts as offline 10 s after its last word).
+    await sql`update bridges set last_seen_at = now() + interval '1 hour' where tenant_id = ${t.tenantId}`.execute(limited.admin);
+    heldAt += 60_000; // The set-up's own requests have left the window.
     const statuses: number[] = [];
     for (let index = 0; index < 25; index += 1) {
       statuses.push((await t.call('kai', '/staff/requests', { body: ask + ' #' + String(index) })).status);
     }
     const accepted = statuses.filter((status) => status === 201).length;
-    assert.ok(statuses.filter((status) => status === 429).length >= 5, statuses.join(','));
-    assert.equal(accepted + statuses.filter((status) => status === 429).length, 25, statuses.join(','));
+    assert.deepEqual(statuses, [...Array<number>(20).fill(201), ...Array<number>(5).fill(429)], statuses.join(','));
     assert.equal(await t.count(sql`select count(*) as n from agent_tasks where tenant_id = ${t.tenantId} and origin = 'staff_plan'`),
       accepted);
     assert.equal(await t.count(sql`select count(*) as n from staff_plans where tenant_id = ${t.tenantId}`), accepted);
