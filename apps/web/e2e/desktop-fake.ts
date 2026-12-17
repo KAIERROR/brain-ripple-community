@@ -16,11 +16,36 @@ export async function desktopApp(browser: Browser, contexts: BrowserContext[], f
   return page;
 }
 
-export interface Fake { phase?: string; refuse?: string; login?: string }
+export async function desktopHome(browser: Browser, contexts: BrowserContext[], fake: Fake) {
+  const context = await browser.newContext();
+  contexts.push(context);
+  await context.addInitScript(fakeApp, fake);
+  const page = await context.newPage();
+  let swapped = 0;
+  await page.route('**/assets/*.js', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/(["'`])tauri:\1/g, () => { swapped += 1; return '"http:"'; });
+    await route.fulfill({ response, body });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Brain Ripple', exact: true, level: 1 })).toBeVisible();
+  expect(swapped, 'the one tauri: check in desktopHomeAt').toBe(1);
+  return page;
+}
+
+/** The commands the page sent to the app, in order. */
+export const desktopCalls = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __desktopCalls: { command: string; args: unknown }[] }).__desktopCalls);
+
+export interface Fake { phase?: string; refuse?: string; login?: string; server?: string; kept?: string[] }
 
 /** window.isTauri and __TAURI_INTERNALS__.invoke, what @tauri-apps/api calls; every call is kept in __desktopCalls. */
 export function fakeApp(fake: Fake) {
   const calls: { command: string; args: unknown }[] = [];
+  let phase = fake.phase ?? 'not_paired';
+  let server = fake.server;
+  const connection = () => Promise.resolve(server
+    ? { url: server, host: new URL(server).host, phase: 'connected' } : { url: null, host: null, phase: 'none' });
   Object.assign(window, {
     isTauri: true,
     __desktopCalls: calls,
@@ -29,7 +54,17 @@ export function fakeApp(fake: Fake) {
       invoke: (command: string, args: unknown) => {
         calls.push({ command, args });
         if (command === 'desktop_protocol') return Promise.resolve(3);
-        if (command === 'bridge_status') return Promise.resolve({ phase: fake.phase ?? 'not_paired', running: 0 });
+        if (command === 'bridge_status') return Promise.resolve({ phase, running: 0 });
+        // Only for the app's own page (desktopHome): the server's page may not call these (server.rs REMOTE_COMMANDS).
+        if (command === 'server_connection' && server) return connection();
+        if (command === 'bridge_kept' && fake.kept) return Promise.resolve(fake.kept);
+        // Both delete the token, so the Mac is not paired afterwards (lib.rs).
+        if (command === 'bridge_disconnect') { phase = 'not_paired'; return Promise.resolve(null); }
+        if (command === 'set_server_url') {
+          server = (args as { url: string }).url;
+          phase = 'not_paired';
+          return connection();
+        }
         // Tauri rejects with the command's Err value, a plain string (bridge.rs, lib.rs).
         // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
         if (command === 'bridge_connect') return fake.refuse ? Promise.reject(fake.refuse) : Promise.resolve(null);

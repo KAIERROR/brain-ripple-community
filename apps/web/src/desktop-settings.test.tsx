@@ -12,7 +12,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   isTauri: () => inApp }));
 
 const {
-  alreadyPairedText, bridgeStatus, builtInBridgeText, BuiltInBridgeRefused, connectBuiltInBridge, desktopSettings,
+  alreadyPairedText, memberLeftKeptPairText, bridgeStatus, builtInBridgeText, BuiltInBridgeRefused, connectBuiltInBridge, desktopSettings,
   DesktopBehaviorForm, DesktopBehaviorSettings, KeepAwakeSuggestionView, leftBehindText, pairThisComputer,
 } = await import('./desktop-settings.tsx');
 const { DesktopMismatch, resetDesktopReady } = await import('./desktop-ipc.tsx');
@@ -124,6 +124,20 @@ test('a Mac that is already paired: says how to unpair, and creates no device on
     expect(api.pairBridge).not.toHaveBeenCalled();
     expect(invoke).not.toHaveBeenCalledWith('bridge_connect', expect.anything());
   }
+});
+
+test('after leaving, pairing again: straight on when all was deleted, else says where to disconnect', async () => {
+  const api = pairingApi();
+  desktop('member_left', () => Promise.resolve(null));
+  expect(await pairThisComputer(api, 'Mac')).toEqual({ device: 'Mac' });
+  expect(invoke).toHaveBeenCalledWith('bridge_connect', { token: 'brb_secret' });
+  const kept = pairingApi();
+  desktop('member_left_data_kept', () => Promise.reject(new Error('must not be called')));
+  const refused = pairThisComputer(kept, 'Mac');
+  await expect(refused).rejects.toThrow(memberLeftKeptPairText);
+  expect(kept.pairBridge).not.toHaveBeenCalled();
+  expect(memberLeftKeptPairText).toContain('中斷配對');
+  expect(memberLeftKeptPairText).not.toContain('已經配對');
 });
 
 test('the desktop app refuses the token: its words are shown and the new device is revoked', async () => {
