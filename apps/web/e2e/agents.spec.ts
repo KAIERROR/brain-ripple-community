@@ -285,6 +285,9 @@ test('停全公司要三次點擊：選單不預選它，問句帶件數，取�
 
   await stop.click();
   await menu.getByRole('button', { name: /^停全公司/ }).click();
+  await expect(question).toBeVisible();
+  // A press in the first half second of the question does not count.
+  await alice.waitForTimeout(700);
   await question.getByRole('button', { name: '確定停全公司' }).click();
   await expect(alice.getByRole('status').filter({ hasText: /^已停止 [1-9]\d* 件$/ })).toBeVisible(live);
   await expect(taskCard(alice, task.id).first()).toHaveClass(/status-stopped/, live);
