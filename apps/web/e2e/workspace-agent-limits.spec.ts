@@ -140,7 +140,8 @@ test('my 幕僚 page shows the use but no switch; someone else\'s Agent page has
   for (const [size, viewport] of sizes) {
     await page.setViewportSize(viewport);
     await page.goto('/#/agent/' + staff.id);
-    await expect(page.locator('.agent-page h1')).toContainText(staff.name);
+    // The page shows one's own 幕僚 as 「我的幕僚」, whatever its stored name (agent-name.ts).
+    await expect(page.locator('.agent-page h1')).toContainText('我的幕僚');
     await expect(section(page).getByText(/^今天 \d+／30 則/)).toBeVisible();
     await uncover(page, size);
     await section(page).click({ trial: true });
