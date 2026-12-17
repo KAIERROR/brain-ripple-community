@@ -1,12 +1,12 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: a mark taken back, or one of another format, does not lower the level
 diff --git a/apps/api/src/mcp-accepted.ts b/apps/api/src/mcp-accepted.ts
-index b86d95d..62c9b8a 100644
+index f40d0b40..0be2c210 100644
 --- a/apps/api/src/mcp-accepted.ts
 +++ b/apps/api/src/mcp-accepted.ts
 @@ -14,7 +14,7 @@ export async function acceptedMcpTool(tx: DbTransaction, session: DbSession, cal
-   const row = (await sql<{ transport: McpTransport; target_norm: string; marked: boolean }>`
-     select s.transport, s.target_norm, exists (select from mcp_tool_marks m
+   const row = (await sql<{ transport: McpTransport; target_norm: string; name: string; marked: boolean }>`
+     select s.transport, s.target_norm, s.name, exists (select from mcp_tool_marks m
          where m.tenant_id = t.tenant_id and m.user_id = t.user_id and m.server_key = t.server_key and m.tool = t.tool
 -          and m.schema_hash = t.schema_hash and m.revoked_at is null) as marked
 +          and m.revoked_at is null) as marked

@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a task that read confidential data or Drive asks for every MCP call, and no grant lets one through
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index c3dc36a5..551a6de2 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1736,7 +1736,6 @@ export class Orchestrator {
+     await this.notice(tx, session, 'approval.requested', approvalId);
+     await this.staffSay(tx, session, 'staff', this.agentToken(task.agent_id)
+       + ' 要執行需要你核准的動作（A3）：' + request.action + '\n' + request.detail
+-      + (request.mcpOnce ? '\n這個工作碰過機密資料或 Drive，所以每一次呼叫都要核准，核准只放行這一次。' : '')
+       + (request.fresh?.note ? '\nAgent 的說法：' + cutText(request.fresh.note, 1000) : ''),
+       { task_id: task.id, approval_id: approvalId, ...this.dmOf(task) });
+     return { outcome: 'pending' as const, approvalId, ...((step ?? request.mcp) && { issued_at: card.created_at.toISOString() }) };

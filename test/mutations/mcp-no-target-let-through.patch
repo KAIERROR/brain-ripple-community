@@ -1,7 +1,7 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: a call that does not say what it acts on is refused, also of a tool marked read only
 diff --git a/apps/api/src/mcp-accepted.ts b/apps/api/src/mcp-accepted.ts
-index 2459e2c..6fdebd9 100644
+index f40d0b40..644f2dbd 100644
 --- a/apps/api/src/mcp-accepted.ts
 +++ b/apps/api/src/mcp-accepted.ts
 @@ -38,6 +38,5 @@ export async function mcpCallLevel(tx: DbTransaction, session: DbSession, call:
@@ -9,5 +9,5 @@ index 2459e2c..6fdebd9 100644
    if (risk.level === 'deny') return { refused: { outcome: 'denied' as const, reason: 'mcp_fixed_deny' as const } };
    const target = mcpCallTarget(risk.rule, call.args_json);
 -  if (!target) return { refused: { outcome: 'denied' as const, reason: 'mcp_no_target' as const } };
-   return { level: risk.level, byMark: risk.byMark, rule: risk.rule, target };
+   return { level: risk.level, byMark: risk.byMark, rule: risk.rule, target, name: accepted.name };
  }

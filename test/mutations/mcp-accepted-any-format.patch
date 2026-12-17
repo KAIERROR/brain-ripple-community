@@ -1,7 +1,7 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: only a tool its person accepted, turned on and in the same format, may ask at all
 diff --git a/apps/api/src/mcp-accepted.ts b/apps/api/src/mcp-accepted.ts
-index b86d95d..4822f1a 100644
+index f40d0b40..12e04f87 100644
 --- a/apps/api/src/mcp-accepted.ts
 +++ b/apps/api/src/mcp-accepted.ts
 @@ -18,7 +18,7 @@ export async function acceptedMcpTool(tx: DbTransaction, session: DbSession, cal
@@ -12,4 +12,4 @@ index b86d95d..4822f1a 100644
 +        and t.tool = ${call.tool} and t.enabled and s.enabled`
      .execute(tx)).rows.at(0);
    if (!row || mcpReservedTarget(row.transport, row.target_norm)) return null;
-   return { marked: row.marked };
+   return { marked: row.marked, name: row.name };
