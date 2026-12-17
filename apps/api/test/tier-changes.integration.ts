@@ -5,7 +5,7 @@ import { sql } from 'kysely';
 import { audit, verifyAudit } from '@brain-ripple/audit';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import {
-  memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, workspaceAdminResult, workspaceApiPaths,
+  aboveTierRow, aboveTierRowList, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, workspaceAdminResult, workspaceApiPaths,
   workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
@@ -1145,6 +1145,147 @@ void test('(10): the database alone: no exception row from another core member, 
     assert.deepEqual([await unitRole(f, dept.id, 'gina'), await readsMessages(f, 'gina', dept.channel)], [undefined, false]);
     assert.equal(await readsMessages(f, 'ivy', dept.channel), true, 'control: the lead is in the unit');
   });
+
+
+const sweepPath = workspaceApiPaths.aboveTierRows.replace(/^\/api/, '');
+const resolvePath = workspaceApiPaths.aboveTierResolve.replace(/^\/api/, '');
+const resolveRow = (f: Fixture, who: string, channel: string, person: string, action: 'remove' | 'keep') =>
+  f.call(who, resolvePath, 'POST', { channel_id: channel, member_id: f.ids[person], action });
+/** A plain row of `person` in `channel`, written by the table owner as rows from before 117 were. */
+async function oldRow(f: Fixture, channel: string, person: string, exception = false) {
+  await sql`insert into channel_members (tenant_id, channel_id, user_id, role, exception)
+    values (${f.tenantId}, ${channel}, ${f.ids[person]}, 'member', ${exception})`.execute(admin);
+}
+/** Puts `person` in a unit and its channel straight, as rows from before 117. */
+async function oldUnitRow(f: Fixture, unit: { id: string; channel: string }, person: string) {
+  await sql`insert into org_unit_members (tenant_id, unit_id, member_kind, member_id, role, added_by)
+    values (${f.tenantId}, ${unit.id}, 'user', ${f.ids[person]}, 'member', ${f.ids.alice})`.execute(admin);
+  await oldRow(f, unit.channel, person);
+}
+async function ownersOf(f: Fixture, channel: string) {
+  return (await sql<{ user_id: string }>`select user_id from channel_members where tenant_id = ${f.tenantId}
+    and channel_id = ${channel} and role = 'owner' order by user_id`.execute(admin)).rows.map((row) => row.user_id);
+}
+async function sweepRecords(f: Fixture) {
+  return (await sql<{ action: string; object_id: string; metadata: unknown }>`select action, object_id, metadata
+    from audit_records where tenant_id = ${f.tenantId} and metadata->>'reason' = 'tier_sweep'
+    order by action, object_id`.execute(admin)).rows;
+}
+
+void test('the workspace admin lists who is still above their tier, the name only of a channel the admin reads; others 403, '
+  + 'another company sees none', async () => {
+  const f = await fixture({ alice: 'core', gina: 'core', carol: 'inner', ivy: 'inner', bob: 'outer', otto: 'outer', gus: 'guest' });
+  assert.equal(await adminOf(f), f.ids.alice);
+  const theirs = await channelOf(f, 'carol', 'confidential', ['bob']);
+  const mine = await channelOf(f, 'alice', 'confidential', ['bob']);
+  const fits = await channelOf(f, 'carol', 'internal', ['bob']);
+  await oldRow(f, theirs, 'otto', true);
+  const dept = await unitOf(f, 'alice', 'internal', { lead_user_id: f.ids.ivy });
+  await oldUnitRow(f, dept, 'gus');
+  const listed = await f.call('alice', sweepPath);
+  assert.equal(listed.status, 200, JSON.stringify(listed.body));
+  const person = (name: string, extra: object = {}) => ({ id: f.ids[name], name, ...extra });
+  const deptName = await readsMessages(f, 'alice', dept.channel) ? (await sql<{ name: string }>`select name from channels
+    where tenant_id = ${f.tenantId} and id = ${dept.channel}`.execute(admin)).rows[0].name : null;
+  const deptOwners = await ownersOf(f, dept.channel);
+  assert.deepEqual(aboveTierRowList.parse(listed.body).items, [
+    { channel_id: theirs, channel_name: null, in_unit: false, data_level: 'confidential',
+      member: person('bob', { tier: 'outer', role: 'member' }), owners: [person('carol')] },
+    { channel_id: mine, channel_name: 'S6p-159 confidential', in_unit: false, data_level: 'confidential',
+      member: person('bob', { tier: 'outer', role: 'member' }), owners: [person('alice')] },
+    { channel_id: dept.channel, channel_name: deptName, in_unit: true, data_level: 'internal',
+      member: person('gus', { tier: 'guest', role: 'member' }),
+      owners: deptOwners.map((id) => ({ id, name: Object.keys(f.ids).find((name) => f.ids[name] === id) })) },
+  ].sort((a, b) => (a.channel_id < b.channel_id ? -1 : 1)));
+  assert.ok(!JSON.stringify(listed.body).includes(fits), 'a row whose tier reads the channel is not listed');
+  // Anyone but the workspace admin: 403, another core member and a channel owner too.
+  for (const who of ['gina', 'carol']) assert.equal((await f.call(who, sweepPath)).status, 403, who);
+  // Another company's admin sees none of ours, and cannot decide one.
+  const other = await fixture({ alice: 'core' });
+  const theirsSeen = await other.call('alice', sweepPath);
+  assert.deepEqual([theirsSeen.status, theirsSeen.body], [200, { items: [] }]);
+  const cross = await other.call('alice', resolvePath, 'POST', { channel_id: theirs, member_id: f.ids.bob, action: 'remove' });
+  assert.equal(cross.status, 404, JSON.stringify(cross.body));
+  assert.deepEqual(await rowOf(f, theirs, 'bob'), { role: 'member', exception: false });
+});
+
+void test('remove and keep, each audited with reason tier_sweep; the owners, else the admin, told; an exception row is not '
+  + 'decided again', async () => {
+  const f = await fixture({ alice: 'core', carol: 'inner', ivy: 'inner', bob: 'outer', gus: 'guest' });
+  const theirs = await channelOf(f, 'carol', 'confidential', ['bob']);
+  const solo = await channelOf(f, 'bob', 'confidential');
+  await sql`update channels set name = 'only owner' where tenant_id = ${f.tenantId} and id = ${solo}`.execute(admin);
+  const kept = await channelOf(f, 'carol', 'internal', ['gus']);
+  const dept = await unitOf(f, 'alice', 'internal', { lead_user_id: f.ids.ivy });
+  await oldUnitRow(f, dept, 'gus');
+  const project = await unitOf(f, 'alice', 'internal', { kind: 'project', lead_user_id: f.ids.ivy });
+  await oldUnitRow(f, project, 'gus');
+  // Taken out: the row goes, the person stops reading; the other owner hears it with the name.
+  const removed = await resolveRow(f, 'alice', theirs, 'bob', 'remove');
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  assert.equal(aboveTierRow.parse(removed.body).member.id, f.ids.bob);
+  assert.deepEqual([await rowOf(f, theirs, 'bob'), await reads(f, 'bob', [theirs])], [undefined, [false]]);
+  assert.deepEqual(await notices(f, ['carol', 'bob'], '管理員清查後已讓這位成員退出頻道「S6p-159 confidential」'), [1, 0]);
+  assert.equal((await resolveRow(f, 'alice', theirs, 'bob', 'remove')).status, 404, 'gone: nothing to decide');
+  // Its only owner taken out: the workspace admin hears it, without the name of a channel the admin does not read.
+  assert.deepEqual(await readsMessages(f, 'alice', solo), false);
+  assert.equal((await resolveRow(f, 'alice', solo, 'bob', 'remove')).status, 200);
+  assert.deepEqual(await notices(f, ['alice'], '一個你沒加入的頻道'), [1]);
+  assert.deepEqual(await notices(f, ['alice'], 'only owner'), [0]);
+  // Kept: an exception row, no longer listed, and not decided again either way.
+  const keep = await resolveRow(f, 'alice', kept, 'gus', 'keep');
+  assert.equal(keep.status, 200, JSON.stringify(keep.body));
+  assert.deepEqual(await rowOf(f, kept, 'gus'), { role: 'member', exception: true });
+  assert.deepEqual(await reads(f, 'gus', [kept]), [true]);
+  for (const action of ['keep', 'remove'] as const) {
+    assert.equal((await resolveRow(f, 'alice', kept, 'gus', action)).status, 404, action + ' on an exception row');
+  }
+  assert.deepEqual(await rowOf(f, kept, 'gus'), { role: 'member', exception: true });
+  // A unit's channel, both ways: out of the channel, still in the unit; or kept as an exception.
+  assert.equal((await resolveRow(f, 'alice', dept.channel, 'gus', 'remove')).status, 200);
+  assert.deepEqual([await rowOf(f, dept.channel, 'gus'), await unitRole(f, dept.id, 'gus')], [undefined, 'member']);
+  assert.equal((await resolveRow(f, 'alice', project.channel, 'gus', 'keep')).status, 200);
+  assert.deepEqual(await rowOf(f, project.channel, 'gus'), { role: 'member', exception: true });
+  const listed = await f.call('alice', sweepPath);
+  assert.deepEqual([listed.status, listed.body], [200, { items: [] }]);
+  assert.deepEqual(await sweepRecords(f), [
+    ...[[dept.channel, 'gus'], [solo, 'bob'], [theirs, 'bob']].map(([id, who]) => ({ action: 'channel.member_removed', object_id: id,
+      metadata: { conversation_id: id, member_id: f.ids[who], reason: 'tier_sweep' } })),
+    ...[[kept, 'gus'], [project.channel, 'gus']].map(([id, who]) => ({ action: 'channel.member_added', object_id: id,
+      metadata: { conversation_id: id, member_id: f.ids[who], exception: true, reason: 'tier_sweep' } })),
+  ].sort((a, b) => (a.action === b.action ? (a.object_id < b.object_id ? -1 : 1) : a.action < b.action ? -1 : 1)));
+  await f.auditActions();
+});
+
+void test('a row is checked again when decided: a member raised since, or a caller who is not the admin, changes nothing',
+  async () => {
+    const f = await fixture({ alice: 'core', gina: 'core', bob: 'outer' });
+    const mine = await channelOf(f, 'alice', 'confidential', ['bob']);
+    const secret = await channelOf(f, 'alice', 'secret', ['bob']);
+    const before = aboveTierRowList.parse((await f.call('alice', sweepPath)).body).items;
+    assert.equal(before.filter((row) => row.member.id === f.ids.bob).length, 2);
+    assert.equal((await f.call('alice', tierPath(f.ids.bob), 'PUT', { tier: 'inner' })).status, 200);
+    const late = await resolveRow(f, 'alice', mine, 'bob', 'remove');
+    assert.equal(late.status, 404, JSON.stringify(late.body));
+    assert.deepEqual(await rowOf(f, mine, 'bob'), { role: 'member', exception: false });
+    assert.equal((await resolveRow(f, 'gina', secret, 'bob', 'remove')).status, 403, 'another core member');
+    assert.deepEqual(await rowOf(f, secret, 'bob'), { role: 'member', exception: false });
+    assert.equal((await resolveRow(f, 'alice', secret, 'bob', 'remove')).status, 200, 'control: still above inner');
+    assert.deepEqual(await sweepRecords(f), [{ action: 'channel.member_removed', object_id: secret,
+      metadata: { conversation_id: secret, member_id: f.ids.bob, reason: 'tier_sweep' } }]);
+  });
+
+void test('the database alone: another core member lists and decides nothing', async () => {
+  const f = await fixture({ alice: 'core', gina: 'core', bob: 'outer' });
+  const theirs = await channelOf(f, 'gina', 'confidential', ['bob']);
+  const asUserDo = (who: string, query: ReturnType<typeof sql>) => withSession(db, { tenantId: f.tenantId, userId: f.ids[who] },
+    async (tx) => (await query.execute(tx)).rows.length);
+  const list = sql`select * from br_admin_channel_rows_above_tier()`;
+  const decide = sql`select * from br_admin_resolve_channel_row(${theirs}, ${f.ids.bob}, false)`;
+  assert.deepEqual([await asUserDo('gina', list), await asUserDo('gina', decide)], [0, 0]);
+  assert.deepEqual(await rowOf(f, theirs, 'bob'), { role: 'member', exception: false });
+  assert.equal(await asUserDo('alice', list), 1, 'control: the workspace admin');
+});
 
 void test('the inviter check answers only the invitee, verified, in the company of the invitation', async () => {
   const f = await fixture({ alice: 'core', bob: 'inner' });

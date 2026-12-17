@@ -1,0 +1,15 @@
+# test: apps/api/test/chat.integration.ts
+# expect-red: a guest joining turns it off
+diff --git a/apps/api/migrations/128-channel-agent-auto-speak.sql b/apps/api/migrations/128-channel-agent-auto-speak.sql
+index 34916d3..21f64cd 100644
+--- a/apps/api/migrations/128-channel-agent-auto-speak.sql
++++ b/apps/api/migrations/128-channel-agent-auto-speak.sql
+@@ -18,7 +18,7 @@ BEGIN
+     RETURN 'forbidden';
+   END IF;
+   -- Check after locking the row shared with the guest-join trigger.
+-  IF p_enabled AND br_channel_has_guest(p_channel) IS DISTINCT FROM false THEN
++  IF false THEN
+     RETURN 'guest_present';
+   END IF;
+   IF v_enabled = p_enabled THEN

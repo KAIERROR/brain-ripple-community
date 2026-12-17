@@ -130,6 +130,8 @@ struct VaultFiller {
               let now = page.element(tabID: request.tabID, fieldRef: request.fieldRef) else { return .fieldGone }
         guard allowed.contains(where: { $0.admits(frameURL: current) }) else { return .originMismatch }
         guard request.field.accepts(now) else { return .fieldMismatch }
+        // The person may have deleted or changed the item in the meantime: no old password goes in.
+        guard items.load(request.itemID) == data else { return .notFound }
         return page.insert(text, tabID: request.tabID, fieldRef: request.fieldRef, frameURL: current, field: request.field)
             ? .filled : .fillFailed
     }

@@ -9,6 +9,7 @@ import { FolderSetup } from './kb-setup.tsx';
 import type { FolderSetupContext } from './kb-setup.tsx';
 import type { Route } from './route.ts';
 import { unansweredNotice } from './kb-unanswered.tsx';
+import { ShareToCompany } from './kb-share.tsx';
 
 const errorText = (problem: unknown) => problem instanceof Error ? problem.message : '服務暫時無法處理請求，請稍後再試。';
 const dateTime = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short' });
@@ -397,6 +398,8 @@ export function KnowledgeDoc({ api, id, anchor, onOpen }: {
           {!doc.editable && <span className="muted"> · 唯讀</span>}
         </p>
       </header>
+      {doc.company_copies && <ShareToCompany api={api} doc={doc} onOpen={onOpen}
+        onShared={() => { setReload(current => current + 1); }} />}
       <div className="kb-doc-layout">
         <Markdown body={doc.body} links={links} anchors={anchors} onOpen={onOpen} />
         <aside className="kb-side">

@@ -58,6 +58,7 @@ export const channelCreate = z.strictObject({
   // The creator is always added as owner; extra members are optional.
   member_ids: UserId.array().max(200).default([]),
 });
+export const channelAgentAutoSpeakUpdate = z.strictObject({ enabled: z.boolean() });
 
 export const channelRecord = z.object({
   id: ChannelId,
@@ -66,6 +67,9 @@ export const channelRecord = z.object({
   description: z.string(),
   visibility: channelVisibility,
   data_level: dataLevel,
+  agent_auto_speak: z.boolean().optional(),
+  // Only owners need to know why they cannot enable the setting.
+  agent_auto_speak_blocked: z.boolean().optional(),
   archived: z.boolean(),
   created_by: UserId,
   created_at: timestamp,
@@ -156,14 +160,16 @@ export const messageRecord = z.object({
     expected: z.number().int().min(1).max(5), replied: z.number().int().min(0).max(5), deadline_at: timestamp,
   }).optional(),
   origin: z.enum(['staff', 'direct']).optional(),
+  offers_takeover: z.literal(true).optional(),
   deleted_at: timestamp.nullable().default(null),
   deleted_by: z.enum(['author', 'admin']).nullable().default(null),
   files: messageFile.array().max(messageMaxFiles).default([]),
   refs: messageRef.array().max(refMaxPerMessage).default([]),
 }).refine((message) => (message.deleted_at === null) === (message.deleted_by === null)
   && (message.deleted_at === null || (message.body === '' && message.mentions.length === 0 && message.origin === undefined
+    && message.offers_takeover === undefined
     && message.files.length === 0 && message.refs.length === 0)),
-{ message: 'a tombstone has deleted_at and deleted_by, no text, no mentions, no origin, no files and no refs' });
+{ message: 'a tombstone has deleted_at and deleted_by, no text, no mentions, no origin, no takeover, no files and no refs' });
 export type Message = z.infer<typeof messageRecord>;
 
 // Cursor pagination by message id. Results are ordered oldest → newest.
@@ -387,6 +393,7 @@ export const chatApiError = z.strictObject({
       'PAYLOAD_TOO_LARGE', 'RATE_LIMITED', 'INTERNAL', 'UNAVAILABLE',
       'SUCCESSOR_CHANGED',
       'DM_PEER_LEFT',
+      'guest_present',
       'INVITATION_CHANNEL_LEVEL',
       'NAME_TAKEN', 'UNIT_ARCHIVED', 'LAST_LEAD', 'UNIT_CHANNEL', 'UNIT_NOT_PROJECT', 'NOT_COMPANY_AGENT',
       'CARD_CHANGED', 'TRANSFER_PENDING', 'TRANSFER_CAP', 'HANDLED_BEFORE', 'TARGET_CANNOT_READ', 'REASON_REQUIRED',

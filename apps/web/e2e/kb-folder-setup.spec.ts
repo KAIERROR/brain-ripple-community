@@ -58,7 +58,7 @@ async function withFacts(page: Page, sourceId: string, personal: Record<string, 
 }
 
 async function openFolders(page: Page, tag: string) {
-  await fromMore(page, '檔案');
+  await fromMore(page, '知識庫');
   await sidebar(page).getByRole('button', { name: '知識庫', exact: true }).click();
   return page.getByRole('region', { name: '來源' }).locator('li').filter({ hasText: 'belltech/e2e-setup-' + tag })
     .getByRole('region', { name: '等設定的資料夾' });
@@ -102,7 +102,7 @@ test('核心圈在來源設定新資料夾：看不到檔名，設好就解鎖�
     expect((await spaces()).find(space => space.folder === '營運')).toMatchObject({ kind: 'tenant', classification: 'internal', awaiting_setup: false });
 
     const bob = await signIn(browser, 'bob');
-    await fromMore(bob, '檔案');
+    await fromMore(bob, '知識庫');
     await sidebar(bob).getByRole('button', { name: '知識庫', exact: true }).click();
     await expect(bob.getByRole('link', { name: '薪資明細 ' + tag, exact: true })).toHaveCount(1);
     await expect(bob.getByRole('region', { name: '來源' })).toHaveCount(0);

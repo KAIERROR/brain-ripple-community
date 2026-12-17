@@ -1,0 +1,16 @@
+# test: apps/bridge/test/send-again.test.ts
+# expect-red: stopping the Bridge while a completion waits ends the round; nothing more is sent
+# expect-red: stopping the task while its question waits ends the wait; the question is not sent again
+diff --git a/apps/bridge/src/send-again.ts b/apps/bridge/src/send-again.ts
+index 8fea68f..db86ed7 100644
+--- a/apps/bridge/src/send-again.ts
++++ b/apps/bridge/src/send-again.ts
+@@ -11,7 +11,7 @@ export async function sendAgain(send: () => Promise<Response>, signal: AbortSign
+   for (let again = 0; sent.status === 429 && sent.headers.has('retry-after') && again < times; again += 1) {
+     await sent.body?.cancel();
+     const asked = Number(sent.headers.get('retry-after')) * 1000 || 0;
+-    await delay(Math.min(5000, Math.max(1000 * 2 ** again, asked)), undefined, { signal });
++    await delay(Math.min(5000, Math.max(1000 * 2 ** again, asked)));
+     sent = await send();
+   }
+   return sent;

@@ -295,6 +295,7 @@ export const kbRetryMinutes = { network: 5, other: 15 } as const;
 export interface KbShareResult {
   copy_id: string; rev: number; created: boolean; changed: boolean; space_id: string; data_level: DataLevel;
 }
+export interface KbShareConflict { status: 'conflict'; revision: number; modified_at: Date }
 export interface KbUnresolvedShares { doc_id: string; path: string; names: string[]; owner_id: string | null; new: boolean }
 
 export class KbService {
@@ -480,6 +481,7 @@ export class KbService {
     if (!readable.has(docId)) return null;
     const editable = (await withSession(this.db, session, (tx) => sql<{ ok: boolean }>`
       select br_kb_can_edit(${session.tenantId}, ${docId}) as ok`.execute(tx))).rows[0].ok;
+    const shareable = await this.ownPersonalDoc(session, docId) !== undefined;
     const state = (await withKb(this.db, session, (tx) => sql<{ rev: number; links_rev: number }>`
       select rev, links_rev from kb_docs where tenant_id = ${session.tenantId} and id = ${docId}`.execute(tx))).rows.at(0);
     if (!state) return null;
@@ -531,11 +533,13 @@ export class KbService {
         web_url: webUrl(row.repo, row.branch) + '/' + encodePath(row.path),
         obsidian_url: 'obsidian://open?vault=' + encodeURIComponent(row.repo.split('/')[1])
           + '&file=' + encodeURIComponent(row.path.replace(/\.md$/i, '')),
-        company_copies: copyRows.filter((copy) => readable.has(copy.id)).map((copy) => ({
-          doc_id: copy.id, space_id: copy.space_id, space: copy.space_folder,
-          // An archived copy takes no update (157), so there is nothing to remind about.
-          outdated: !copy.archived && (copy.origin_revision_id === null || copy.origin_revision_id < copy.rev),
-        })),
+        ...(shareable ? {
+          company_copies: copyRows.filter((copy) => readable.has(copy.id)).map((copy) => ({
+            doc_id: copy.id, space_id: copy.space_id, space: copy.space_folder,
+            // An archived copy takes no update (157), so there is nothing to remind about.
+            outdated: !copy.archived && (copy.origin_revision_id === null || copy.origin_revision_id < copy.rev),
+          })),
+        } : {}),
         rev: row.rev,
         editable,
       };
@@ -556,20 +560,26 @@ export class KbService {
         and sp.owner_id = ${session.userId} and so.canonical = 'postgres'`.execute(tx))).rows.at(0);
   }
 
-  async shareToCompany(session: DbSession, docId: string, input: { space_id: string; data_level: DataLevel },
+  async shareToCompany(session: DbSession, docId: string,
+    input: { space_id: string; data_level: DataLevel; expected_revision?: number; force?: boolean },
     record: (tx: DbTransaction, copy: KbShareResult) => Promise<void>):
-    Promise<{ status: 'not_found' } | { status: 'forbidden' } | ({ status: 'shared' } & KbShareResult)> {
+    Promise<{ status: 'not_found' } | { status: 'forbidden' } | KbShareConflict | ({ status: 'shared' } & KbShareResult)> {
     const own = await this.ownPersonalDoc(session, docId);
     if (!own) return { status: 'not_found' };
-    let copy: KbShareResult;
+    let copy: KbShareResult | KbShareConflict;
     let changedSource: string | null = null;
     try {
       copy = await withSession(this.db, session, async (tx) => {
         const row = (await sql<{ copy_id: string; copy_rev: number; copy_level: DataLevel; created: boolean;
-          changed: boolean; copy_path: string; copy_source: string; original_path: string; original_body: string }>`
-          select * from br_kb_share_to_company(${session.tenantId}, ${docId}, ${input.space_id},
-            ${input.data_level})`.execute(tx)).rows[0];
+          changed: boolean; copy_path: string; copy_source: string; original_path: string; original_body: string;
+          conflict: boolean; modified_at: Date | null }>`
+          select * from br_kb_share_to_company(${session.tenantId}, ${docId}, ${input.space_id}, ${input.data_level},
+            ${input.expected_revision ?? null}::int, ${input.force ?? false}::boolean)`.execute(tx)).rows[0];
         if (isAiExcluded(row.original_path, await excludePatterns(tx, session.tenantId))) throw new ExcludedOriginal();
+        if (row.conflict) {
+          if (!row.modified_at) throw new Error('the company copy has no version row for its current version');
+          return { status: 'conflict' as const, revision: row.copy_rev, modified_at: row.modified_at };
+        }
         if (row.changed) {
           changedSource = row.copy_source;
           const links = linkRows(parseDoc(row.copy_path, '---\n---\n' + row.original_body).links);
@@ -588,9 +598,30 @@ export class KbService {
       if (code === '42501') return { status: 'forbidden' };
       throw problem;
     }
+    if ('status' in copy) return copy;
     if (copy.changed) await this.pushSettings(session.tenantId, [{ type: 'kb_doc', id: copy.copy_id }]);
     await this.queueVectors(session.tenantId, changedSource);
     return { status: 'shared', ...copy };
+  }
+
+  async shareSpaces(session: DbSession, docId: string):
+    Promise<{ items: { space_id: string; space: string; kind: 'tenant' | 'channel'; levels: DataLevel[] }[] } | undefined> {
+    if (!(await this.ownPersonalDoc(session, docId))) return undefined;
+    const candidates = (await withKb(this.db, session, (tx) => sql<{ id: string; folder: string; kind: string }>`
+      select id, folder, kind from kb_spaces where tenant_id = ${session.tenantId} and kind <> 'personal'
+      order by folder, id`.execute(tx))).rows;
+    if (candidates.length === 0) return { items: [] };
+    const allowed = (await withSession(this.db, session, (tx) => sql<{ id: string; level: DataLevel }>`
+      select s.id, l.level from unnest(${candidates.map((one) => one.id)}::text[]) as s(id)
+      cross join unnest(array['public', 'internal', 'confidential', 'secret']) with ordinality as l(level, rank)
+      where br_kb_can_share_to(s.id, l.level) order by s.id, l.rank`.execute(tx))).rows;
+    const levels = new Map<string, DataLevel[]>();
+    for (const row of allowed) levels.set(row.id, [...(levels.get(row.id) ?? []), row.level]);
+    return { items: candidates.flatMap((space) => {
+      const accepted = levels.get(space.id);
+      return accepted && (space.kind === 'tenant' || space.kind === 'channel')
+        ? [{ space_id: space.id, space: space.folder, kind: space.kind, levels: accepted }] : [];
+    }) };
   }
 
   async suggestShareLevel(session: DbSession, docId: string):

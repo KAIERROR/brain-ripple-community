@@ -38,6 +38,7 @@ import { memberRoutes } from './members.ts';
 import { orgUnitRoutes } from './org-unit-routes.ts';
 import { DispatchBridge } from './dispatch-bridge.ts';
 import { dispatchRoutes } from './dispatch-routes.ts';
+import { DispatchTasks } from './dispatch-tasks.ts';
 import { openApi } from './openapi.ts';
 import { searchRoutes } from './search.ts';
 import { refRoutes } from './refs.ts';
@@ -115,8 +116,9 @@ export function createApp(
   const dm = new AgentDm(orchestrator, audit);
   const memory = new AgentMemory(orchestrator, audit);
   const cards = new DecisionCards(orchestrator, audit);
+  const dispatchTasks = new DispatchTasks(db, audit, { sync, access, orchestrator });
   const routeOptions = {
-    orchestrator, dm, cards, memory, dispatch: new DispatchBridge(audit, { sync, access, orchestrator }), audit,
+    orchestrator, dm, cards, memory, dispatch: new DispatchBridge(audit, { sync, access, orchestrator }), dispatchTasks, audit,
     limiter: options.rateLimits?.post ?? defaultRateLimits().post,
     tokenPepper: options.bridgeTokenPepper ?? randomBytes(32).toString('hex'), claimWaitMs: options.claimWaitMs,
     attachmentRetentionDays: options.attachmentRetentionDays ?? null,
@@ -366,7 +368,7 @@ export function createApp(
   graph.route('/', memoryRoutes({ memory, orchestrator, limiter: routeOptions.limiter }));
   graph.route('/', computerUseRoutes(db, audit));
   graph.route('/', decisionRoutes({ cards, orchestrator, limiter: routeOptions.limiter }));
-  graph.route('/', dispatchRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter }));
+  graph.route('/', dispatchRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, tasks: dispatchTasks }));
   graph.route('/', promotionRoutes(db, audit, { limiter: routeOptions.limiter, agents: access, sync }));
   graph.route('/', workClaimRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, publicRow: publicGraphRow }));
   graph.route('/', kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, orchestrator }));

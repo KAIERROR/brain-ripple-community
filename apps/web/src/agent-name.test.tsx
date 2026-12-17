@@ -30,7 +30,7 @@ test('home and the 幕僚 conversation (heading and messages) say 我的幕僚, 
     loaded: true, remember: vi.fn(), report: vi.fn(), addStaff: vi.fn(), settle: vi.fn(), reloadAgents: vi.fn(), api,
   } as unknown as AgentsState;
   const chat = renderToStaticMarkup(<StaffChat agents={state} channels={[]} context={{}} subscribe={() => () => undefined} />);
-  expect(chat).toContain('<h1>我的幕僚</h1>');
+  expect(chat).toMatch(/<h1><span class="agent-avatar[^>]*>.*?<\/span><span class="chat-name">我的幕僚<\/span><\/h1>/);
   expect(chat).toContain('<strong>我的幕僚</strong>');
   expect(chat).not.toMatch(old);
   const home = renderToStaticMarkup(<MyAgentsStatus agents={state} me="usr_alice" onNavigate={vi.fn()} />);

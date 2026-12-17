@@ -1,0 +1,15 @@
+# test: apps/api/test/approval-card-ends.integration.ts
+# expect-red: the Mac that asked gets its approval from a heartbeat, not by asking again
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index f948bfe..ab269df 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1478,7 +1478,7 @@ export class Orchestrator {
+     return (await sql<{ id: string }>`select id from approvals
+       where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'approved' and consumed_at is null
+         and action = ${cutText(same.action, 200)} and match_hmac = ${same.match}
+-        and resubmitted_from is null and requested_by_bridge is distinct from ${task.claimed_by_bridge}
++        and resubmitted_from is null
+       order by expires_at desc, id limit 1`.execute(tx)).rows.at(0)?.id;
+   }
+ 
