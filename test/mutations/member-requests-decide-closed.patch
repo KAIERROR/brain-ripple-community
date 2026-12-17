@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: the database decides only a request that is still open
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..9dc7aa2 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -146,7 +146,7 @@ CREATE FUNCTION br_decide_member_change(p_request text, p_status text, p_outcome
+       RAISE EXCEPTION 'only core members decide a member change' USING ERRCODE = '42501';
+     END IF;
+     UPDATE member_change_requests r SET status = p_status, outcome = p_outcome, decided_by = br_user(), decided_at = now()
+-      WHERE r.tenant_id = br_tenant() AND r.id = p_request AND r.status = 'open';
++      WHERE r.tenant_id = br_tenant() AND r.id = p_request;
+     RETURN FOUND;
+   END $$;
+ 

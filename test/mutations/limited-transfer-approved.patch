@@ -1,0 +1,14 @@
+# test: apps/api/test/limited-knowledge-cards.integration.ts
+# expect-red: a person cannot approve a transfer that shows limited words to somebody else
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index b5dd6b3..2c756ee 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -232,7 +232,6 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
+    * False when the request is not there for `session` to approve (row security hid it): nothing moved.
+    */
+   const approve = async (tx: DbTransaction, session: DbSession, card: CardRow, request: TransferRow, by: 'user' | 'agent_rule') => {
+-    await passOn(tx, session, card, party(request.to_kind, request.to_id));
+     const decided = await sql`update dispatch_transfer_requests set status = 'approved', decided_by_kind = ${by}
+       where tenant_id = ${card.tenant_id} and id = ${request.id} and status = 'pending'`.execute(tx);
+     if (decided.numAffectedRows !== 1n) return false;

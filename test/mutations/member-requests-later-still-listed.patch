@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: deciding later hides the request from my own open list only
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+index ce73bca..d6d4d45 100644
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -120,7 +120,7 @@ async function readReviews(tx: DbTransaction, session: DbSession, openDays: numb
+       and z.until > now()
+     where r.tenant_id = ${session.tenantId}
+       ${id ? sql`and r.id = ${id}` : sql``}
+-      ${state === 'open' ? sql`and r.status = 'open' and z.until is null` : state ? sql`and r.status <> 'open'` : sql``}
++      ${state === 'open' ? sql`and r.status = 'open'` : state ? sql`and r.status <> 'open'` : sql``}
+       ${before ? sql`and (r.created_at, r.id) < (select b.created_at, b.id from member_change_requests b
+         where b.tenant_id = ${session.tenantId} and b.id = ${before})` : sql``}
+     order by r.created_at desc, r.id desc limit ${pageSize + 1}`.execute(tx)).rows;

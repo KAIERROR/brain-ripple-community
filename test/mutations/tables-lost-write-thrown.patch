@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: a write whose answer never came is sent once and reported as unsure
+diff --git a/apps/bridge/src/tables-qa.ts b/apps/bridge/src/tables-qa.ts
+index 567849a..162e49c 100644
+--- a/apps/bridge/src/tables-qa.ts
++++ b/apps/bridge/src/tables-qa.ts
+@@ -90,7 +90,7 @@ export function tableQaTools(apiUrl: string, token: string, taskId: string, sign
+         answer = await send();
+       } catch (error) {
+         // A 4xx was refused before anything was written; every other failure of a write may have come after it.
+-        if (!write || signal.aborted || (error instanceof HttpError && error.status < 500)) throw error;
++        if (write || signal.aborted || (error instanceof HttpError && error.status < 500)) throw error;
+         return { outcome: 'unsure' };
+       }
+       const wait = waits[attempt];

@@ -1,15 +1,15 @@
 # test: apps/api/test/dm-bridge.integration.ts
 # expect-red: reading a whole document stays one kb.doc_opened
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index a79bd0b..abccefb 100644
+index 1484928..74d3bd5 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -706,7 +706,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
-           ? { ...link, doc_id: null, anchor: null } : link;
+@@ -714,7 +714,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
        }),
      } : parsed;
--    await raiseLevel(c, taskId, [detail.data_level, ...detail.backlinks.map(link => link.data_level)], 'kb');
-+    await raiseLevel(c, taskId, [detail.data_level, ...detail.backlinks.map(link => link.data_level)], 'kb', [detail]);
+     const read = [detail, ...detail.backlinks];
+-    await raiseLevel(c, taskId, read.map((item) => item.data_level), 'kb', [], read.map((item) => item.id));
++    await raiseLevel(c, taskId, read.map((item) => item.data_level), 'kb', [detail], read.map((item) => item.id));
      return c.json(detail);
    });
  
