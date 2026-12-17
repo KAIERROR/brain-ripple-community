@@ -1,11 +1,12 @@
 # test: apps/web/src/stop-work.test.tsx
 # expect-red: 停全公司 in the menu sends nothing: it only asks
 diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+index bdf78ae..9502478 100644
 --- a/apps/web/src/stop-work.tsx
 +++ b/apps/web/src/stop-work.tsx
-@@ -100,7 +100,7 @@
+@@ -110,7 +110,7 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
              onSend('mine', human);
-           }}>{busy ? '停止中…' : '停我的'}<small>我所有執行中的工作</small></button>
+           }}>{busy ? '停止中…' : '停我的'}<small>我所有執行中的工作，也暫停我和我 Agent 的排程</small></button>
            <button type="button" className="stop-choice danger outline" disabled={busy}
 -            onClick={() => { onAction({ type: 'ask-everyone' }); }}>停全公司<small>每個人的 Agent 工作都停</small></button>
 +            onClick={event => { onAction({ type: 'ask-everyone' }); onSend('tenant', pressedByHuman('stop', event)); }}>停全公司<small>每個人的 Agent 工作都停</small></button>

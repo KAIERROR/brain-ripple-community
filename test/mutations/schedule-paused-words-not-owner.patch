@@ -1,0 +1,15 @@
+# test: apps/web/src/s5a-screens.test.tsx
+# expect-red: a schedule 「停止」 paused tells its owner to turn it back on, and anyone else who can
+diff --git a/apps/web/src/schedules-views.tsx b/apps/web/src/schedules-views.tsx
+index 563222f..ac4d09f 100644
+--- a/apps/web/src/schedules-views.tsx
++++ b/apps/web/src/schedules-views.tsx
+@@ -71,7 +71,7 @@ const disabledWords: Record<NonNullable<Schedule['disabled_reason']>, string> =
+ export function scheduleStateWords(schedule: Pick<Schedule, 'enabled' | 'disabled_reason' | 'completed_at'>, mine: boolean) {
+   if (schedule.enabled) return '開啟中';
+   if (schedule.completed_at) return disabledWords.completed;
+-  if (schedule.disabled_reason === 'emergency_stop' && mine) return '按停止時暫停，需要你按恢復';
++  if (schedule.disabled_reason === 'emergency_stop') return '按停止時暫停，需要你按恢復';
+   return disabledWords[schedule.disabled_reason ?? 'by_person'];
+ }
+ 
