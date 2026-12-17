@@ -259,7 +259,7 @@ test('停全公司要三次點擊：選單不預選它，問句帶件數，取�
   alice.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/stop') sent += 1; });
   const stop = alice.getByRole('button', { name: '停止 Agent 工作' });
   const menu = alice.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
-  const question = alice.getByRole('alertdialog', { name: /^確定停止全公司 \d+ 件執行中的工作？$/ });
+  const question = alice.getByRole('alertdialog', { name: /^確定停止全公司約 \d+ 件執行中的工作？$/ });
 
   await stop.click();
   await expect(menu.getByRole('button', { name: /^停我的/ })).toBeFocused();

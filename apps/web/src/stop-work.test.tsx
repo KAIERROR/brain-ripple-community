@@ -93,7 +93,7 @@ describe('the panels', () => {
   });
 
   test('the question says how many, from the server', () => {
-    expect(html({ step: 'confirm', count: 4 })).toContain('確定停止全公司 4 件執行中的工作？');
+    expect(html({ step: 'confirm', count: 4 })).toContain('確定停止全公司約 4 件執行中的工作？');
     expect(everyoneQuestion(0).title).toContain('0 件');
   });
 
