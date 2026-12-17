@@ -6,6 +6,7 @@ import { bridgePairResult, bridgePaths, claimResponse, completeRequest, eventsRe
 import { dmApiPaths, dmSendResult } from '@brain-ripple/contracts/dm';
 import { driveQaBridgePaths, driveReadResult } from '@brain-ripple/contracts/drive';
 import { category } from './nav.ts';
+import { asBridge } from './synced-read.ts';
 
 const erinFile = 'fixtureDriveErinNotes0001';
 
@@ -36,7 +37,7 @@ test('執行中讀了 Drive、等級升到機密的工作：工作卡改標「�
   const agent = agentDetail.parse(await created.json());
   const paired = bridgePairResult.parse(await (await erin.request.post(bridgePaths.pair, { data: { device_name: 'e2e 等級 ' + tag } })).json());
   const bearer = { authorization: 'Bearer ' + paired.token };
-  const bridge = (path: string, data: object) => erin.request.post(path, { headers: bearer, data });
+  const bridge = (path: string, data: object) => asBridge(() => erin.request.post(path, { headers: bearer, data }));
   try {
     expect((await bridge(bridgePaths.heartbeat, { accounts: [{ engine: 'claude', account: 'personal', models: [] }],
       running_task_ids: [] })).status()).toBe(200);
