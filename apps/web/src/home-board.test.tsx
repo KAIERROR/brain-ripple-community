@@ -23,10 +23,10 @@ const task = (id: string, status: TaskStatus) => ({ id, status });
 const work = (id: string, status: WorkStatus, extra: Partial<WorkItem> = {}) => ({
   id, title: '工作 ' + id, description: '', status, owner_id: me, due_at: null, created_at: time, updated_at: time, ...extra,
 }) as WorkItem;
-const raise = (id: string, taskId: string, extra: Partial<LevelRaise> = {}) => ({
+const raise = (id: string, taskId: string, extra: Partial<LevelRaise> = {}): LevelRaise => ({
   id, task_id: taskId, agent_id: 'agt_pm', origin_user_id: me, from_level: 'A1', to_level: 'A2', abilities: [], reason: '要發到頻道',
   status: 'pending', decided_at: null, created_at: time, ...extra,
-}) as LevelRaise;
+});
 
 describe('where a thing is listed', () => {
   test('moving requests are 進行中; one that waits for me is only its card; without a card it is never dropped', () => {
@@ -132,7 +132,7 @@ describe('the page', () => {
       api: {}, resync: 0,
     } as unknown as AgentsState;
     const inbox = { cards: [], kept: [], takeovers: [] } as unknown as Inbox;
-    return renderToStaticMarkup(<HomeBoard agents={agents} inbox={inbox} api={{} as S5aApi} user={{ id: me, name: 'Alice' } as never} members={new Map()}
+    return renderToStaticMarkup(<HomeBoard agents={agents} inbox={inbox} api={{} as S5aApi} user={{ id: me, name: 'Alice' }} members={new Map()}
       dm={{} as DmApi} raises={extra.tasks ? [] : [raise('r1', 't1')]} count={count} column={extra.column ?? 'doing'} onColumn={vi.fn()} onNavigate={vi.fn()}
       reviews={{ api: httpReviewsApi(me), cards: [], failed: false, reload: vi.fn(), answer: vi.fn() }} />).replaceAll('<!-- -->', '');
   };
