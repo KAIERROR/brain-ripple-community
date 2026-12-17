@@ -664,6 +664,8 @@ export function createMockS5aLists(me: { id: string; name: string }, ownAgentIds
     testRun(scheduleId: string): Promise<ScheduleRun> {
       const hit = findSchedule(scheduleId);
       if (!hit) return Promise.reject(new ApiFailure(404));
+      // Like the server: no test run of a schedule 「停止」 paused until its owner turns it back on.
+      if (!hit.found.enabled && hit.found.disabled_reason === 'emergency_stop') return Promise.reject(new ApiFailure(409, undefined, 'CONFLICT'));
       const run: ScheduleRun = {
         id: next('run'), schedule_id: scheduleId, task_id: null, test: true, status: 'queued', location: 'owner_bridge', folded: 0, started_at: now(), finished_at: null,
       };

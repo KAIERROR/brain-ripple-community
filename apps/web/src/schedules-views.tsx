@@ -14,6 +14,7 @@ import type { Tier } from '@brain-ripple/contracts/members';
 import type { ActionLevel } from '@brain-ripple/contracts/policy';
 
 import { actionPromise } from './agent-thread/thread-model.ts';
+import { ApiFailure } from './api.ts';
 import { when } from './cards/card-rules.ts';
 import { errorMessage } from './home.tsx';
 import { useLoad } from './hooks/use-resource.ts';
@@ -75,6 +76,25 @@ export function scheduleStateWords(schedule: Pick<Schedule, 'enabled' | 'disable
   return disabledWords[schedule.disabled_reason ?? 'by_person'];
 }
 
+/** The server refuses (409 CONFLICT) a test run of a schedule 「停止」 paused. Its row already says so, so say to press 恢復
+ *  instead of 「refresh」, which would not help; every other refusal keeps its own words. */
+export function testRunFailure(problem: unknown, schedule: Pick<Schedule, 'enabled' | 'disabled_reason'>): unknown {
+  return problem instanceof ApiFailure && problem.status === 409 && problem.code === 'CONFLICT'
+    && !schedule.enabled && schedule.disabled_reason === 'emergency_stop'
+    ? new ApiFailure(409, { 409: '這個排程在按「停止」時暫停了，請先按「恢復」再試跑。' }, problem.code, problem.body)
+    : problem;
+}
+
+/** Turning a schedule 「停止」 paused back on: what happens next (asked before it is sent). Event and condition schedules
+ *  then take every event that waited while paused, the stop's own changes too; the others go on from their next time. */
+export function resumeWords(trigger: Schedule['trigger']): string {
+  return trigger.kind === 'event' || trigger.kind === 'condition'
+    ? '恢復後，暫停期間累積的事件會一次處理，每個符合的事件各跑一次，也包括按停止本身造成的變更。'
+    : '恢復後，這個排程照原本的設定繼續執行。';
+}
+const pausedByStop = (schedule: Pick<Schedule, 'enabled' | 'disabled_reason'>) =>
+  !schedule.enabled && schedule.disabled_reason === 'emergency_stop';
+
 // ---- The webhook token, once ------------------------------------------------------------------------
 
 export interface RevealedToken { scheduleId: string; title: string; token: string; url: string }
@@ -110,6 +130,10 @@ function TokenBox({ revealed, onDismiss }: { revealed: RevealedToken; onDismiss:
   );
 }
 
+const confirmLabel = { delete: '確認刪除', rotate: '確認重新產生權杖', resume: '確認恢復排程' } as const;
+const confirmWords = { delete: '刪除後這個排程不會再執行。', rotate: '重新產生後，舊的權杖立刻失效，用舊權杖的呼叫都會被拒絕。' } as const;
+const confirmButton = { delete: '確定刪除', rotate: '確定重新產生', resume: '確定恢復' } as const;
+
 // ---- Rows --------------------------------------------------------------------------------------------
 
 function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDeleted, onToken }: {
@@ -120,7 +144,7 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
-  const [confirm, setConfirm] = useState<'delete' | 'rotate'>();
+  const [confirm, setConfirm] = useState<'delete' | 'rotate' | 'resume'>();
   const run = (action: () => Promise<void>) => {
     setBusy(true);
     setError('');
@@ -136,14 +160,16 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
         {mine && (
           <button type="button" className="switch" aria-pressed={schedule.enabled} disabled={busy}
             aria-label={(schedule.enabled ? '關閉排程：' : '開啟排程：') + schedule.title}
-            onClick={() => { run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: !schedule.enabled })); }); }}>
+            onClick={() => {
+              if (pausedByStop(schedule)) setConfirm('resume');
+              else run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: !schedule.enabled })); });
+            }}>
             {schedule.enabled ? '開' : '關'}
           </button>
         )}
         {/* Only the owner turns a paused schedule back on; the server refuses anyone else, so no one else gets the button. */}
         {mine && !schedule.enabled && schedule.disabled_reason === 'emergency_stop' && (
-          <button type="button" disabled={busy} aria-label={'恢復排程：' + schedule.title}
-            onClick={() => { run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: true })); }); }}>
+          <button type="button" disabled={busy} aria-label={'恢復排程：' + schedule.title} onClick={() => { setConfirm('resume'); }}>
             恢復
           </button>
         )}
@@ -166,7 +192,7 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
         <div className="form-actions">
           <button type="button" disabled={busy} onClick={() => {
             run(async () => {
-              const started = await api.testRun(schedule.id);
+              const started = await api.testRun(schedule.id).catch((problem: unknown) => { throw testRunFailure(problem, schedule); });
               onChanged({ ...schedule, last_run: started });
               setNote('已送出試跑。試跑和正式執行一樣要通過權限檢查，結果會出現在「上次結果」。');
             });
@@ -181,17 +207,18 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
         </div>
       )}
       {confirm && (
-        <div className="confirm" role="group" aria-label={confirm === 'delete' ? '確認刪除' : '確認重新產生權杖'}>
-          <p>{confirm === 'delete' ? '刪除後這個排程不會再執行。' : '重新產生後，舊的權杖立刻失效，用舊權杖的呼叫都會被拒絕。'}</p>
+        <div className="confirm" role="group" aria-label={confirmLabel[confirm]}>
+          <p>{confirm === 'resume' ? resumeWords(schedule.trigger) : confirmWords[confirm]}</p>
           <button type="button" className="danger" disabled={busy} onClick={() => {
             const kind = confirm;
             setConfirm(undefined);
             run(async () => {
               if (kind === 'delete') { await api.deleteSchedule(schedule.id); onDeleted(); return; }
+              if (kind === 'resume') { onChanged(await api.updateSchedule(schedule.id, { enabled: true })); return; }
               onToken(await api.rotateWebhookToken(schedule.id));
               onChanged({ ...schedule, has_webhook_token: true });
             });
-          }}>{confirm === 'delete' ? '確定刪除' : '確定重新產生'}</button>
+          }}>{confirmButton[confirm]}</button>
           <button type="button" onClick={() => { setConfirm(undefined); }}>取消</button>
         </div>
       )}

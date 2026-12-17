@@ -199,7 +199,7 @@ test.describe('mock page', () => {
     await expect(box).toHaveCount(0);
   });
 
-  test('排程頁：按停止時暫停的排程寫明要誰按恢復，只有本人有恢復按鈕，按了就開啟', async ({ page }) => {
+  test('排程頁：按停止時暫停的排程寫明要誰按恢復，只有本人有恢復按鈕；暫停時試跑說先按恢復，恢復前先問，確定後才開啟、能試跑', async ({ page }) => {
     await openMock(page);
     await fromMore(page, '排程');
     const mine = page.getByRole('article', { name: '排程：每月一號對帳（假資料，按停止時暫停）' });
@@ -209,9 +209,25 @@ test.describe('mock page', () => {
     await expect(theirs.getByRole('button', { name: /^恢復排程/ })).toHaveCount(0);
     await expect(theirs.getByRole('button', { name: /^開啟排程/ })).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath('schedules-paused-by-stop.png') });
+    await mine.getByRole('button', { name: '立即試跑' }).click();
+    await expect(mine.getByRole('alert')).toHaveText('這個排程在按「停止」時暫停了，請先按「恢復」再試跑。');
+    await expect(mine).not.toContainText('重新整理');
+    // Turning it back on asks first, from 恢復 and from the switch alike; 取消 leaves it paused.
+    const ask = mine.getByRole('group', { name: '確認恢復排程' });
     await mine.getByRole('button', { name: '恢復排程：每月一號對帳（假資料，按停止時暫停）' }).click();
+    await expect(ask).toContainText('恢復後，這個排程照原本的設定繼續執行。');
+    await ask.getByRole('button', { name: '取消' }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(mine).toContainText('按停止時暫停，需要你按恢復');
+    await mine.getByRole('button', { name: '開啟排程：每月一號對帳（假資料，按停止時暫停）' }).click();
+    await expect(ask).toContainText('恢復後，這個排程照原本的設定繼續執行。');
+    await expect(mine).toContainText('按停止時暫停，需要你按恢復');
+    await ask.getByRole('button', { name: '確定恢復' }).click();
     await expect(mine).toContainText('開啟中');
     await expect(mine.getByRole('button', { name: /^恢復排程/ })).toHaveCount(0);
+    await mine.getByRole('button', { name: '立即試跑' }).click();
+    await expect(mine.getByRole('status')).toContainText('已送出試跑');
+    await expect(mine.getByRole('alert')).toHaveCount(0);
   });
 
   test('新增排程：動作上限選 A1 或 A2，當下寫出每次執行都用它、不會再問；選回 A0 就收掉', async ({ page }) => {

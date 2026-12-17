@@ -1,0 +1,15 @@
+# test: apps/web/src/s5a-screens.test.tsx
+# expect-red: turning a paused schedule back on says that event and condition schedules take what waited, stop included
+diff --git a/apps/web/src/schedules-views.tsx b/apps/web/src/schedules-views.tsx
+index 94a1606e..4f3605b9 100644
+--- a/apps/web/src/schedules-views.tsx
++++ b/apps/web/src/schedules-views.tsx
+@@ -88,7 +88,7 @@ export function testRunFailure(problem: unknown, schedule: Pick<Schedule, 'enabl
+ /** Turning a schedule 「停止」 paused back on: what happens next (asked before it is sent). Event and condition schedules
+  *  then take every event that waited while paused, the stop's own changes too; the others go on from their next time. */
+ export function resumeWords(trigger: Schedule['trigger']): string {
+-  return trigger.kind === 'event' || trigger.kind === 'condition'
++  return trigger.kind === 'webhook'
+     ? '恢復後，暫停期間累積的事件會一次處理，每個符合的事件各跑一次，也包括按停止本身造成的變更。'
+     : '恢復後，這個排程照原本的設定繼續執行。';
+ }
