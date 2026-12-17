@@ -46,6 +46,20 @@ export function signedOut(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
   return { user: undefined, error: '' };
 }
 
+/** The two ways a session ends on the page. Once the person has signed out, a request that was still on its way and is
+ *  answered 401 changes nothing: they asked to leave, so the page must not say the session expired. */
+export function sessionEnds(drafts: Pick<Drafts, 'clear'>, apply: (next: { user: undefined; error: string }) => void,
+  store?: NavStore) {
+  let left = false;
+  return {
+    expired: () => { if (!left) apply(expire(drafts, store)); },
+    signedOut: () => {
+      left = true;
+      apply(signedOut(drafts, store));
+    },
+  };
+}
+
 export function signInHere(provider?: SignInProvider) {
   const { pathname, search, hash } = window.location;
   // A refused sign-in came back with ?error=…: the next one must not carry that along.
@@ -174,13 +188,14 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
     setSignOutWarning(false);
   }, []);
   // No forgetPage() here: an expired session keeps the address, so signing in again comes back to the same page.
-  const onUnauthorized = useCallback(() => { apply(expire(drafts)); }, [apply, drafts]);
+  const [ends] = useState(() => sessionEnds(drafts, apply));
+  const onUnauthorized = ends.expired;
   // Registered only while someone is signed in, so the sign-in and invitation pages never react to a 401.
   useEffect(() => user ? handleUnauthorized(onUnauthorized) : undefined, [user, onUnauthorized]);
   const ended = useCallback(() => {
-    apply(signedOut(drafts));
+    ends.signedOut();
     forgetPage();
-  }, [apply, drafts]);
+  }, [ends]);
   const leave = useCallback(() => signOut().then(ended, (problem: unknown) => {
     if (signOutFailed(problem, drafts) === 'expired') onUnauthorized();
     else setSignOutWarning(true);

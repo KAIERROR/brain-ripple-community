@@ -5,7 +5,8 @@ import { expect, test, vi } from 'vitest';
 import { httpAgentsApi } from './agents-api.ts';
 import { ApiFailure, onUnauthorized } from './api.ts';
 import {
-  AuthShell, expire, expiredText, SignInPage, signedOut, SignOutFailed, signOutFailed, signOutFailedText, withoutWorkspaceText,
+  AuthShell, expire, expiredText, sessionEnds, SignInPage, signedOut, SignOutFailed, signOutFailed, signOutFailedText,
+  withoutWorkspaceText,
 } from './auth-shell.tsx';
 import { readFolded } from './agent-list.tsx';
 import { draftStore } from './mentions.tsx';
@@ -55,6 +56,18 @@ test('signing out clears the drafts and shows the sign-in page without a message
   expect(signedOut(drafts)).toEqual({ user: undefined, error: '' });
   expect(drafts.clear).toHaveBeenCalledOnce();
   expect(renderToStaticMarkup(<SignInPage error="" busy={false} onSignIn={vi.fn()} />)).not.toContain('role="alert"');
+});
+
+test('a request answered 401 after the person signed out does not say the session expired', () => {
+  const apply = vi.fn();
+  const ends = sessionEnds({ clear: vi.fn() }, apply, navStore());
+  ends.signedOut();
+  ends.expired();
+  expect(apply.mock.calls).toEqual([[{ user: undefined, error: '' }]]);
+  // Without a sign-out the reason is still given.
+  const other = vi.fn();
+  sessionEnds({ clear: vi.fn() }, other, navStore()).expired();
+  expect(other.mock.calls).toEqual([[{ user: undefined, error: expiredText }]]);
 });
 
 test('a 401 and a sign-out also forget the sidebar pins and click counts, so the next person does not see them', () => {
