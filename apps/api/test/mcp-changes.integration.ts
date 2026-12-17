@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { sql } from 'kysely';
@@ -53,6 +53,31 @@ const rows = async (who: Who) => ({
   marks: (await sql<{ id: string; tool: string; schema_hash: string; revoked_at: Date | null }>`select id, tool, schema_hash, revoked_at
     from mcp_tool_marks where tenant_id = ${tenantId} and user_id = ${people[who].id} order by created_at`.execute(admin)).rows,
 });
+
+/** A live MCP grant of Alice's on this tool, for an answered card of a finished task of an Agent of hers. */
+async function grantOn(serverKey: string, tool: { tool: string; schema_hash: string }) {
+  const [agentId, handoff, task, card, id] = ['agt_', 'hnd_', 'tsk_', 'apr_', 'cug_'].map((prefix) => prefix + randomUUID());
+  const alice = people.alice.id;
+  await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability)
+    values (${agentId}, ${tenantId}, 'personal', 'Fixture', ${alice}, 'test', 'bridge',
+      ${JSON.stringify({ engine: 'claude', model: '' })}, ${JSON.stringify({ space_ids: [], channel_ids: [], tools: [] })},
+      ${JSON.stringify({ summary: 'Fixture', skills: [], examples: [] })})`.execute(admin);
+  await sql`insert into handoffs (id, tenant_id, origin_user_id, to_agent_id, hop, body)
+    values (${handoff}, ${tenantId}, ${alice}, ${agentId}, 1, '{}'::jsonb)`.execute(admin);
+  await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level,
+      request_id, origin, finished_at)
+    values (${task}, ${tenantId}, ${handoff}, ${agentId}, ${alice}, 'succeeded', 'bridge', 'public', ${'req_' + randomUUID()},
+      'person', now())`.execute(admin);
+  await sql`insert into approvals (id, tenant_id, task_id, agent_id, origin_user_id, action, detail, status)
+    values (${card}, ${tenantId}, ${task}, ${agentId}, ${alice}, 'fixture.action', 'Fixture approval', 'stopped')`.execute(admin);
+  await sql`insert into computer_use_grants (id, tenant_id, user_id, agent_id, dm_agent_id, conversation_start_id, server_key,
+      tool, schema_hash, bridge_id, approval_id, created_at, expires_at)
+    values (${id}, ${tenantId}, ${alice}, ${agentId}, ${agentId}, ${'start_' + randomUUID()}, ${serverKey}, ${tool.tool},
+      ${tool.schema_hash}, 'brg_fixture', ${card}, clock_timestamp(), clock_timestamp() + interval '24 hours')`.execute(admin);
+  return id;
+}
+const grantEnd = async (id: string) => (await sql<{ end_reason: string | null }>`select end_reason from computer_use_grants
+  where id = ${id}`.execute(admin)).rows[0]?.end_reason ?? 'missing';
 
 void test('an accept is kept as asked and applied only with a proof over its id and time, once', async (t) => {
   const own = await mac(t, 'erin');
@@ -174,7 +199,7 @@ void test('only an accepted tool the table puts at A0 or A1 is marked, checked a
   assert.equal((await rows('bob')).marks.length, 1);
 });
 
-void test('accepting again is exactly the new list; a changed hash or a tool left out loses its mark', async (t) => {
+void test('accepting again is exactly the new list; a changed hash or a tool left out loses its mark and grants', async (t) => {
   const own = await mac(t, 'alice');
   const ok = async (change: McpChangeRequest, answer: string) => {
     const asked = await ask('alice', change);
@@ -184,13 +209,15 @@ void test('accepting again is exactly the new list; a changed hash or a tool lef
   };
   const first = await ok(accept([read, write]), 'accept');
   await ok({ op: 'mark_readonly', server_key: first.server_key, ...read }, 'mark_readonly');
+  const grants = [await grantOn(first.server_key, read), await grantOn(first.server_key, write)];
   const before = await rows('alice');
 
-  // The same list again changes nothing: no new accepted_at, the mark stays.
+  // The same list again changes nothing: no new accepted_at, the mark and the grants stay.
   await ok(accept([read, write]), 'accept');
   const same = await rows('alice');
   assert.deepEqual(same.tools, before.tools);
   assert.equal(same.marks[0].revoked_at, null);
+  assert.deepEqual(await Promise.all(grants.map(grantEnd)), [null, null], 'control: the grants are still live');
 
   // notion-search gets another format hash (its mark is taken back), notion-create-pages is left out (turned off).
   const changed = { ...read, schema_hash: hash('d') };
@@ -206,6 +233,12 @@ void test('accepting again is exactly the new list; a changed hash or a tool lef
     && (entry.metadata as { reason?: string }).reason === 'schema_changed'));
   assert.ok(audited.some((entry) => entry.action === 'mcp.server_accepted' && entry.objectId === second.id
     && (entry.metadata as { turned_off?: number }).turned_off === 1));
+  // Both tools' grants end with them: the one with another format hash and the one left out.
+  assert.deepEqual(await Promise.all(grants.map(grantEnd)), ['taken_back', 'taken_back'], 'their grants are taken back');
+  for (const grant of grants) {
+    assert.ok(audited.some((entry) => entry.action === 'computer_use.grant_ended' && entry.objectId === grant
+      && (entry.metadata as { end_reason?: string }).end_reason === 'taken_back'), grant);
+  }
 
   // Accepted again, the turned-off tool is on with a new accepted_at: no card made before can be used on it.
   await ok(accept([changed, write]), 'accept');

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { sql } from 'kysely';
@@ -960,17 +960,23 @@ void test('a live grant lets its own tool through without a card, and each call 
   assert.equal(records('mcp.call_allowed', id).length, 2);
 });
 
-/** A tool of Notion's hosted server, as the shipped risk table lists it, accepted by Alice. */
+/**
+ * A tool of Notion's hosted server, as the shipped risk table lists it, accepted by Alice. One format hash per tool for
+ * the whole file: the tool is accepted once (acceptMcpTool keeps the first), so a second call of the same tool must
+ * come with the same hash, or it is a tool she never accepted.
+ */
 const notionTool = async (tool: string) => {
-  const call = mcpCall({ server_key: await mcpServerKey('http', 'https://mcp.notion.com:443/mcp'), tool });
+  const call = mcpCall({ server_key: await mcpServerKey('http', 'https://mcp.notion.com:443/mcp'), tool,
+    schema_hash: createHash('sha256').update('notion\n' + tool).digest('hex') });
   return known(call);
 };
 /** What the person's chat with their staff said about a card. */
 const said = async (approvalId: string | undefined) => (await sql<{ body: string }>`select body from staff_messages
   where approval_id = ${approvalId ?? ''}`.execute(admin)).rows.map((row) => row.body).join('\n');
+/** Alice's mark on the tool; already marked (one live mark per tool, across the tests of this file), it stays as it is. */
 const markTool = (call: Step) => sql`insert into mcp_tool_marks (id, tenant_id, user_id, server_key, tool, schema_hash)
   values (${'mtm_' + hex(8)}, ${tenantId}, ${people.alice.id}, ${call.mcp?.server_key ?? ''}, ${call.mcp?.tool ?? ''},
-    ${call.mcp?.schema_hash ?? ''})`.execute(admin);
+    ${call.mcp?.schema_hash ?? ''}) on conflict do nothing`.execute(admin);
 
 void test('an MCP call goes at the level the risk table gives it, never the one the Bridge says', async (t) => {
   const here = await mac(t, 'alice');

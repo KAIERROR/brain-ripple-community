@@ -1,5 +1,5 @@
 # test: apps/api/test/mcp-changes.integration.ts
-# expect-red: accepting again is exactly the new list; a changed hash or a tool left out loses its mark
+# expect-red: accepting again is exactly the new list; a changed hash or a tool left out loses its mark and grants
 diff --git a/apps/api/src/mcp-routes.ts b/apps/api/src/mcp-routes.ts
 index eee52c75..9a042b6d 100644
 --- a/apps/api/src/mcp-routes.ts
