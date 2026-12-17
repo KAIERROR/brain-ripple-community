@@ -4,10 +4,11 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { sql } from 'kysely';
 import {
-  defaultTierLabels, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
+  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberApiPaths, memberDetailList, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeave, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
-import type { Tier, TierChange } from '@brain-ripple/contracts/members';
+import type { AboveTierResolve, AboveTierRow, Tier, TierChange } from '@brain-ripple/contracts/members';
+import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
 import type { Audit } from './audit-port.ts';
 import { requireDesktopProof } from './computer-use.ts';
@@ -71,6 +72,28 @@ async function readMembers(tx: DbTransaction, session: DbSession, includeTier: b
   return rows.map((row) => memberWithTier.parse({
     ...row, joined_at: row.joined_at?.toISOString(), is_admin: row.id === admin,
   }));
+}
+
+/** For manage_tiers only: the caller checks. Channels come through the reader's own RLS, so one they may not see is left out. */
+async function readMemberDetails(tx: DbTransaction, { tenantId }: DbSession) {
+  const rows = (await sql<{ id: string; name: string; image: string | null; tier: Tier; joined_at: Date; email: string;
+    departments: { id: string; name: string }[]; channels: { id: string; name: string }[] | null }>`
+    select u.id, u.name, u.image, t.tier, m."createdAt" as joined_at, u.email,
+      (select coalesce(json_agg(json_build_object('id', d.id, 'name', d.name) order by d.name, d.id), '[]'::json)
+        from org_unit_members p join org_units d on d.tenant_id = p.tenant_id and d.id = p.unit_id
+        where p.tenant_id = t.tenant_id and p.member_kind = 'user' and p.member_id = u.id
+          and d.kind = 'department' and not d.archived) as departments,
+      case when t.tier = 'guest' then
+        (select coalesce(json_agg(json_build_object('id', c.id, 'name', c.name) order by c.name, c.id), '[]'::json)
+          from channel_members p join channels c on c.tenant_id = p.tenant_id and c.id = p.channel_id
+          where p.tenant_id = t.tenant_id and p.user_id = u.id and not c.archived) end as channels
+    from "member" m join "user" u on u.id = m."userId"
+    join member_tiers t on t.tenant_id = m."organizationId" and t.user_id = u.id
+    where m."organizationId" = ${tenantId} order by u.name, u.id`.execute(tx)).rows;
+  const admin = await workspaceAdmin(tx);
+  return memberDetailList.parse({ items: rows.map((row) => ({
+    ...row, joined_at: row.joined_at.toISOString(), is_admin: row.id === admin, channels: row.channels ?? undefined,
+  })) });
 }
 
 type Db = ReturnType<typeof openDb>;
@@ -161,6 +184,25 @@ async function nameOf(tx: DbTransaction, userId: string) {
   return (await sql<{ name: string }>`select name from "user" where id = ${userId}`.execute(tx)).rows.at(0)?.name ?? '';
 }
 
+async function namesOf(tx: DbTransaction, userIds: readonly string[]) {
+  const rows = (await sql<{ id: string; name: string }>`select id, name from "user"
+    where id = any(${[...new Set(userIds)]}::text[])`.execute(tx)).rows;
+  return new Map(rows.map((row) => [row.id, row.name]));
+}
+
+interface SweepRow {
+  channel_id: string; channel_name: string | null; in_unit: boolean; data_level: DataLevel; member_id: string;
+  member_tier: Tier; member_role: 'owner' | 'member'; owner_ids: string[];
+}
+
+function sweepView(row: SweepRow, names: ReadonlyMap<string, string>): AboveTierRow {
+  return aboveTierRow.parse({
+    channel_id: row.channel_id, channel_name: row.channel_name, in_unit: row.in_unit, data_level: row.data_level,
+    member: { id: row.member_id, name: names.get(row.member_id) ?? '', tier: row.member_tier, role: row.member_role },
+    owners: row.owner_ids.map((id) => ({ id, name: names.get(id) ?? '' })),
+  });
+}
+
 async function tierLabel(tx: DbTransaction, tenantId: string, tier: Tier) {
   return (await settingsFor(tx, tenantId)).tier_labels[tier];
 }
@@ -204,6 +246,54 @@ export class TierChanges {
     }
   }
 
+  async aboveTierRows(session: DbSession) {
+    return withSession(this.db, session, async (tx) => {
+      await requireWorkspaceAdmin(tx);
+      const rows = (await sql<SweepRow>`select channel_id, channel_name, in_unit, data_level, member_id, member_tier,
+        member_role, owner_ids from br_admin_channel_rows_above_tier()`.execute(tx)).rows;
+      const names = await namesOf(tx, rows.flatMap((row) => [row.member_id, ...row.owner_ids]));
+      return aboveTierRowList.parse({ items: rows.map((row) => sweepView(row, names)) });
+    });
+  }
+
+  async resolveAboveTier(session: DbSession, input: AboveTierResolve) {
+    const { tenantId, userId } = session;
+    const { channel_id: channel, member_id: target } = input;
+    const keep = input.action === 'keep';
+    const result = await withSession(this.db, session, async (tx) => {
+      await lockMembership(tx, tenantId);
+      await requireWorkspaceAdmin(tx);
+      const row = (await sql<SweepRow & { notice_name: string }>`select channel_id, channel_name, in_unit, data_level, member_id,
+        member_tier, member_role, owner_ids, notice_name from br_admin_resolve_channel_row(${channel}, ${target}, ${keep})`
+        .execute(tx)).rows.at(0);
+      if (!row) throw new ApiError('NOT_FOUND');
+      const names = await namesOf(tx, [row.member_id, ...row.owner_ids]);
+      if (keep) {
+        await this.audit.record(tx, { tenantId, actorId: userId, action: 'channel.member_added', objectId: channel,
+          metadata: { conversation_id: channel, member_id: target, exception: true, reason: 'tier_sweep' } });
+        return { view: sweepView(row, names), work: undefined };
+      }
+      await this.audit.record(tx, { tenantId, actorId: userId, action: 'channel.member_removed', objectId: channel,
+        metadata: { conversation_id: channel, member_id: target, reason: 'tier_sweep' } });
+      await notify(tx, { tenant_id: tenantId, scope: 'channel', conversation_id: channel, kind: 'channel.member_removed', user_id: target });
+      const others = row.owner_ids.filter((id) => id !== target);
+      const admin = await workspaceAdmin(tx);
+      // The admin hears the name only of a channel they read (155 (1)); the owners read theirs.
+      const [recipients, name] = others.length > 0 ? [others, row.notice_name]
+        : [admin && admin !== target ? [admin] : [], row.channel_name];
+      if (recipients.length > 0) {
+        await this.notify(tx, session, recipients, `${names.get(target) ?? ''} 的職等讀不到這個頻道，管理員清查後已讓這位成員退出`
+          + (name === null ? '一個你沒加入的頻道。' : `頻道「${name}」。`)
+          + (row.in_unit ? '這位成員仍在部門或專案裡。' : '要讓這位成員留下，請管理員用「例外加入」加回來。'));
+      }
+      const objects: AuthzObject[] = [{ type: 'channel', id: channel }];
+      await this.sync.markPending(tx, tenantId, objects);
+      return { view: sweepView(row, names), work: { objects, taskIds: [] } };
+    });
+    await this.publish(tenantId, result.work);
+    return result.view;
+  }
+
   async list(session: DbSession) {
     return withSession(this.db, session, async (tx) => {
       await this.sync.require(tx, session, 'manage_tiers');
@@ -236,12 +326,12 @@ export class TierChanges {
 
   async requestAgentPromotion(tx: DbTransaction, session: DbSession, agentId: string, from: Tier | null, to: Tier) {
     return this.requestAgentChange(tx, session, agentId, { kind: 'promote', from, to },
-      (row) => `${row.requested_by_name} 申請把公司 Agent「${row.target_name}」的職位升高，需要另一位核心圈確認。請到成員頁查看。`);
+      (row) => `${row.requested_by_name} 申請把公司 Agent「${row.target_name}」的職位升高，需要另一位核心圈確認。請到「人員與權限」的「進階」查看。`);
   }
 
   async requestAgentScope(tx: DbTransaction, session: DbSession, agentId: string, from: string, to: string | null) {
     return this.requestAgentChange(tx, session, agentId, { kind: 'scope', from, to },
-      (row) => `${row.requested_by_name} 申請放寬公司 Agent「${row.target_name}」的頻道範圍，需要另一位核心圈確認。請到成員頁查看。`);
+      (row) => `${row.requested_by_name} 申請放寬公司 Agent「${row.target_name}」的頻道範圍，需要另一位核心圈確認。請到「人員與權限」的「進階」查看。`);
   }
 
   private async requestAgentChange(tx: DbTransaction, session: DbSession, agentId: string,
@@ -306,6 +396,13 @@ export class TierChanges {
     await this.notify(tx, session, cores.map((core) => core.user_id).filter((id) => id !== session.userId), text);
   }
 
+  /** Every core member, for a caller who may not read who they are (br_core_tier_tenure answers core and the system). */
+  async notifyCores(tx: DbTransaction, session: DbSession, text: string) {
+    await asUser(tx, '');
+    const cores = await coreMemberIds(tx);
+    await this.notify(tx, session, cores, text);
+  }
+
   async notifyUnresolvedShares(tenantId: string,
     items: readonly { doc_id: string; path: string; names: readonly string[]; owner_id: string | null }[]) {
     const text = (list: typeof items) => '知識庫同步：下列文件開頭 share 寫的名稱對不到工作區裡的人、群組或頻道，'
@@ -352,6 +449,32 @@ export class TierChanges {
     }
   }
 
+  /**
+   * PUT /members/:id/tier and an applied member request both come here, so neither can skip a check: manage_tiers, the
+   * last core member, the workspace admin for core, a hidden tier. The caller publishes `work` after the commit.
+   */
+  async changeTier(tx: DbTransaction, session: DbSession, target: string, to: Tier) {
+    const before = await memberForChange(tx, session, target, this.sync);
+    await assertTierVisible(tx, session.tenantId, to);
+    const core = before.tier === 'core' || to === 'core';
+    if (core) await requireWorkspaceAdmin(tx);
+    const work = before.tier === to ? undefined
+      : core ? await this.changeCore(tx, session, target, before.tier, to)
+        : await this.applyMember(tx, session, target, before.tier, to);
+    return { member: (await readMembers(tx, session, true, target))[0], work };
+  }
+
+  /** Closes the open member requests whose facts changed, and records each one closed in this transaction once. */
+  async voidStaleRequests(tx: DbTransaction, tenantId: string) {
+    await sql`select br_void_stale_member_changes()`.execute(tx);
+    const rows = (await sql<{ id: string; subject_id: string; requested_by: string; to_tier: Tier }>`select id, subject_id,
+      requested_by, to_tier from br_voided_member_changes()`.execute(tx)).rows;
+    for (const row of rows) {
+      await this.audit.record(tx, { tenantId, actorId: null, action: 'member_request.void', objectId: row.id,
+        metadata: { member_id: row.subject_id, requester_id: row.requested_by, to_tier: row.to_tier } });
+    }
+  }
+
   async applyMember(tx: DbTransaction, session: DbSession, target: string, before: Tier, to: Tier | null,
     options: { succession?: boolean } = {}): Promise<Revocation> {
     const { tenantId, userId } = session;
@@ -391,6 +514,7 @@ export class TierChanges {
       await this.auditInviterCancellations(tx, tenantId, userId, target, 'inviter_demoted');
       await this.leaveChannelsAboveTier(tx, session, target, leaving);
     }
+    await this.voidStaleRequests(tx, tenantId);
     await this.sync.markPending(tx, tenantId, objects);
     if (to !== null && before !== 'core') return { objects, taskIds: [] };
     if (before === 'core') {
@@ -561,6 +685,7 @@ export class TierChanges {
       if (await deleteDriveGrant(tx, userId)) {
         await this.audit.record(tx, { tenantId, actorId: userId, action: 'drive.unlinked', objectId: userId });
       }
+      await this.voidStaleRequests(tx, tenantId);
       await this.sync.markPending(tx, tenantId, objects);
       for (const row of await activeChanges(tx, tenantId)) {
         if (row.requested_by === userId) await this.resolve(tx, tenantId, row, 'void', null);
@@ -590,22 +715,21 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
     return c.json(memberTierList.parse({ items }));
   });
 
+  routes.get(memberApiPaths.memberDetails.replace(/^\/api/, ''), async (c) => {
+    const session = c.get('session');
+    c.header('cache-control', 'no-store');
+    return c.json(await withSession(db, session, async (tx) => {
+      await sync.require(tx, session, 'manage_tiers');
+      return readMemberDetails(tx, session);
+    }));
+  });
+
   routes.put('/members/:id/tier', async (c) => {
     const input = tierUpdate.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const session = c.get('session');
     const target = c.req.param('id');
-    const to = input.data.tier;
-    const result = await withSession(db, session, async (tx) => {
-      const before = await memberForChange(tx, session, target, sync);
-      await assertTierVisible(tx, session.tenantId, to);
-      const core = before.tier === 'core' || to === 'core';
-      if (core) await requireWorkspaceAdmin(tx);
-      const work = before.tier === to ? undefined
-        : core ? await changes.changeCore(tx, session, target, before.tier, to)
-          : await changes.applyMember(tx, session, target, before.tier, to);
-      return { member: (await readMembers(tx, session, true, target))[0], work };
-    });
+    const result = await withSession(db, session, (tx) => changes.changeTier(tx, session, target, input.data.tier));
     await changes.publish(session.tenantId, result.work);
     return c.json(result.member);
   });
@@ -633,6 +757,13 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
     if (!input.success) throw new ApiError('BAD_REQUEST');
     await changes.leave(c.get('session'), input.data.expected_successor_id);
     return c.body(null, 204);
+  });
+
+  routes.get(workspaceApiPaths.aboveTierRows.replace(/^\/api/, ''), async (c) => c.json(await changes.aboveTierRows(c.get('session'))));
+  routes.post(workspaceApiPaths.aboveTierResolve.replace(/^\/api/, ''), async (c) => {
+    const input = aboveTierResolve.safeParse(await readBody(c.req.raw));
+    if (!input.success) throw new ApiError('BAD_REQUEST');
+    return c.json(await changes.resolveAboveTier(c.get('session'), input.data));
   });
 
   routes.get('/tier-changes', async (c) => c.json(await changes.list(c.get('session'))));

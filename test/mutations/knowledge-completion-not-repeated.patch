@@ -1,0 +1,15 @@
+# test: apps/bridge/test/send-again.test.ts
+# expect-red: a completion refused twice goes again and the round succeeds; no failure is reported
+diff --git a/apps/bridge/src/kb-sync.ts b/apps/bridge/src/kb-sync.ts
+index 728d0fc..eee882f 100644
+--- a/apps/bridge/src/kb-sync.ts
++++ b/apps/bridge/src/kb-sync.ts
+@@ -130,7 +130,7 @@ export async function syncKnowledgeOnce(apiUrl: string, token: string, signal: A
+     }
+     await push();
+     const missing = job.import ? result.skipped.length + result.linked.length : result.skipped.length;
+-    const done = await postAgain(kbBridgePaths.complete(runId), {
++    const done = await post(kbBridgePaths.complete(runId), {
+       status: 'succeeded', head_commit: result.head, skipped_too_large: missing,
+     });
+     if (job.import && result.skipped.length > 0) {

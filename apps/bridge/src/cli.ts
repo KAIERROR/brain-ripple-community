@@ -16,10 +16,13 @@ import { runGh, untrustedGh } from './github.ts';
 import { helperLink } from './helper-link.ts';
 import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
 import { ForgetIncomplete, forgetScope, localScopeOf, readRunLimits } from './local-scope.ts';
-import { fakeEngines } from './fake.ts';
+import { fakeEngines, fakeStaffPlan } from './fake.ts';
+import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-plan.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
 import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
 import { memoryQaTools } from './memory-qa.ts';
+import { tableQaTools } from './tables-qa.ts';
+import { closeUserMcps } from './user-mcp-connect.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -93,6 +96,7 @@ const cuaDriver = stdin?.desktop && stdin.cua ? cuaConnection(stdin.cua) : undef
 const agentBrowser = cuaDriver && stdin?.cua?.agent_browser ? new AgentBrowser(helperLink(stdin.cua.agent_browser)) : undefined;
 const cuHost = new ComputerUseHost();
 const settingsFile = values['computer-use-settings'];
+const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(values['api-key-profile']) : undefined;
 const trustedOnly = values['trusted-executables'];
 const codexBin = values['codex-bin'];
 const codexCdhash = values['codex-cdhash'];
@@ -102,7 +106,7 @@ const codex = trustedOnly
   : [codexEngine(codexBin ?? 'codex', detect)];
 const engines = fake === undefined ? [claudeEngine('claude', undefined, {
   requireSignature: trustedOnly,
-  ...(claudeAuth === 'api-key' && { apiKey: keychainStore(values['api-key-profile']) }),
+  ...(apiKey && { apiKey }),
   computerUse: {
     cua: cuaDriver, settingsFile, host: cuHost, identity: stdin?.desktop, agentBrowser,
     blockedHosts: [...new Set([api.hostname, web.hostname, ...(values['block-host'] ?? [])].map(host => host.toLowerCase()))],
@@ -114,6 +118,8 @@ const engines = fake === undefined ? [claudeEngine('claude', undefined, {
 }), ...codex]
   : fakeEngines(fake.trim() ? fake.split(/\s+/) : undefined);
 const accounts = (await Promise.all(engines.map(engine => engine.detect()))).filter(account => account !== null);
+const staffPlan = fake === undefined ? claudeStaffPlan('claude', undefined, { requireSignature: trustedOnly, ...(apiKey && { apiKey }), ...detect }) : fakeStaffPlan();
+const features = bridgeFeatures(accounts, staffPlan);
 if (!accounts.length) console.warn('目前沒有可用的本機 AI（Claude Code 或 Codex）。登入後重啟 Bridge。');
 else console.log('[bridge] 可用的本機 AI：' + accounts.map(account => account.engine + '（' + (account.account === 'company' ? '公司' : '個人') + '）').join('、'));
 // dev:demo starts the runner with the API; keep trying to pair for up to a minute while the API comes up.
@@ -137,17 +143,19 @@ const order = new Map(Object.entries(config).map(([id, entries]) =>
   [id, [...new Set(entries.filter(entry => entry !== 'company_api'))]]));
 const forgot: { kept: string[] } = { kept: [] };
 const bridge = startBridge({
-  apiUrl: api.origin, token, accounts,
+  apiUrl: api.origin, token, accounts, features,
   // local_workspace says only that an engine account is set up here, not that the command sandbox works.
   deviceCapabilities: fake === undefined && accounts.length > 0 ? ['local_workspace'] : [],
   execute: executeWithEngines(engines, order, {
     scopeOf: localScopeOf,
     limits: () => readRunLimits(values['limits-file'], line => { console.warn(line); }),
     scopedConfig: values['scoped-claude-config'],
-  }, { github: trustedOnly ? untrustedGh : runGh }),
-  kb: taskId => kbQaTools(api.origin, token, taskId),
-  drive: taskId => driveQaTools(api.origin, token, taskId),
+  }, { github: trustedOnly ? untrustedGh : runGh, staffPlan: staffPlanExecution(engines, staffPlan) }),
+  kb: (taskId, signal) => kbQaTools(api.origin, token, taskId, signal),
+  drive: (taskId, signal) => driveQaTools(api.origin, token, taskId, signal),
   memory: taskId => memoryQaTools(api.origin, token, taskId),
+  // Shared tables, read and written as the task's asker; the service decides every rule.
+  tables: (taskId, signal) => tableQaTools(api.origin, token, taskId, signal),
   ...(values['repo-fixture'] ? { repo: fixtureRepoTools(values['repo-fixture']) } : !trustedOnly && { repo: ghRepoTools() }),
   log: message => { console.log('[bridge]', message); },
   onRunning: status,
@@ -192,13 +200,15 @@ const kbSync = tokenFile || tokenStdin || values['kb-fixture']
 function stop() { knowledge.abort(); void bridge.stop(); }
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
+// A closed terminal window. `on`: the shell and the system may each send one, and a second must not cut the stop short.
+process.on('SIGHUP', stop);
 try {
   await bridge.done;
 } catch (error) {
   if (memberLeftKey(error) !== undefined) {
     const kept = forgot.kept.length > 0;
     if (desktop) {
-      process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running: 0, member_left: true, ...(kept && { data_kept: true }) }) + '\n');
+      process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running: 0, member_left: true, ...(kept && { data_kept: true, kept: forgot.kept }) }) + '\n');
     }
     console.error(kept
       ? '你已不是這個工作空間的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次；也可以自己刪除這些資料夾：\n'
@@ -210,6 +220,7 @@ try {
     process.exitCode = 1;
   }
 } finally {
+  await closeUserMcps();
   knowledge.abort();
   await kbSync;
   // The desktop app keeps stdin open for folder commands; an open stdin would keep this ended Bridge running.

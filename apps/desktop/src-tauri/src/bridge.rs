@@ -38,13 +38,35 @@ pub fn parse_status_line(line: &str) -> Option<usize> {
         .and_then(|running| usize::try_from(running).ok())
 }
 
-pub fn member_left_line(line: &str) -> Option<bool> {
+pub fn member_left_line(line: &str) -> Option<Vec<String>> {
     let value = line
         .strip_prefix("BRIDGE_STATUS ")
         .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())?;
-    (value["member_left"] == serde_json::Value::Bool(true))
-        .then(|| value["data_kept"] == serde_json::Value::Bool(true))
+    if value["member_left"] != serde_json::Value::Bool(true) {
+        return None;
+    }
+    if value["data_kept"] != serde_json::Value::Bool(true) {
+        return Some(Vec::new());
+    }
+    let kept: Vec<String> = value["kept"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .filter(|path| !path.is_empty())
+        .take(KEPT_SHOWN)
+        .map(|path| path.chars().take(KEPT_PATH_CHARS).collect())
+        .collect();
+    Some(if kept.is_empty() {
+        vec![KEPT_UNKNOWN.to_owned()]
+    } else {
+        kept
+    })
 }
+
+const KEPT_SHOWN: usize = 20;
+const KEPT_PATH_CHARS: usize = 1024;
+pub const KEPT_UNKNOWN: &str = "（位置不明）";
 
 /// Restart delays: 1 s, 2 s, 4 s … up to a minute.
 pub fn backoff(attempt: u32) -> Duration {
@@ -107,6 +129,30 @@ fn find_node() -> Option<PathBuf> {
 /// The keychain could not be read (locked, access refused, `security` missing): not the same as "no token".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unreadable;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenProblem {
+    /// Locked keychain or refused access: reading again later can work.
+    Unreadable,
+    /// A value without the token's shape: unlocking does not help, only clearing it and pairing again.
+    Damaged,
+}
+
+impl TokenProblem {
+    /// What the menu bar and the pages say, and when to read again (`None`: only after a restart).
+    fn phase(self) -> (Phase, Option<Duration>) {
+        match self {
+            Self::Unreadable => (Phase::KeychainUnreadable, Some(Duration::from_secs(30))),
+            Self::Damaged => (Phase::TokenDamaged, None),
+        }
+    }
+}
+
+impl From<Unreadable> for TokenProblem {
+    fn from(_: Unreadable) -> Self {
+        Self::Unreadable
+    }
+}
 
 /// `security find-generic-password` exits with 44 (errSecItemNotFound) when there is no such item.
 const NOT_FOUND: i32 = 44;
@@ -222,23 +268,36 @@ fn keychain_read(code: Option<i32>, token: String) -> Result<Option<String>, Unr
     }
 }
 
-pub fn read_token(store: &dyn TokenStore) -> Result<Option<String>, Unreadable> {
+pub fn read_token(store: &dyn TokenStore) -> Result<Option<String>, TokenProblem> {
     match store.load()? {
         Some(token) if valid_token(&token) => Ok(Some(token)),
-        Some(_) => Err(Unreadable),
+        Some(_) => Err(TokenProblem::Damaged),
         None => Ok(None),
     }
 }
 
-pub fn may_pair(existing: Result<Option<String>, Unreadable>) -> Result<(), &'static str> {
+pub fn may_pair(
+    existing: Result<Option<String>, TokenProblem>,
+    phase: Phase,
+) -> Result<(), &'static str> {
     match existing {
         Ok(None) => Ok(()),
+        Ok(Some(_)) if phase == Phase::MemberLeftDataKept => Err(MEMBER_LEFT_KEPT_PAIR),
         Ok(Some(_)) => Err(
             "這台 Mac 已經配對。要換帳號，請先從選單「Brain Ripple → 伺服器與桌面設定…」中斷配對。",
         ),
-        Err(Unreadable) => Err("讀不到鑰匙圈，沒有配對。請確認鑰匙圈已解鎖，再試一次。"),
+        Err(TokenProblem::Unreadable) => {
+            Err("讀不到鑰匙圈，沒有配對。請確認鑰匙圈已解鎖，再試一次。")
+        }
+        Err(TokenProblem::Damaged) => Err(TOKEN_DAMAGED_PAIR),
     }
 }
+
+/// Same words as desktop-settings.tsx tokenDamagedPairText.
+pub const TOKEN_DAMAGED_PAIR: &str = "這台 Mac 存的配對權杖壞了，沒有配對。請先從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再回來這裡配對。";
+
+/// Same words as desktop-settings.tsx memberLeftKeptPairText.
+pub const MEMBER_LEFT_KEPT_PAIR: &str = "你已離開這個工作空間，這台 Mac 還有本機工作資料沒刪掉。要重新配對，請先從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」（那裡會列出沒刪掉的資料），再回來這裡配對。";
 
 /// Only a token of the right shape is stored (it goes into the `security -i` line), and saving counts only when the
 /// same token reads back.
@@ -263,6 +322,8 @@ pub fn delete_token(store: &dyn TokenStore) -> bool {
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
     NotPaired,
+    KeychainUnreadable,
+    TokenDamaged,
     NoNode,
     Starting,
     Running,
@@ -434,6 +495,7 @@ pub struct ComputerUseLaunch {
 
 struct Inner {
     status: BridgeStatus,
+    kept: Vec<String>,
     child: Option<spawn::Process>,
     stopping: bool,
     wake: bool,
@@ -462,6 +524,7 @@ impl Supervisor {
                     phase: Phase::Starting,
                     running: 0,
                 },
+                kept: Vec::new(),
                 child: None,
                 stopping: false,
                 wake: false,
@@ -501,6 +564,15 @@ impl Supervisor {
 
     pub fn status(&self) -> BridgeStatus {
         self.lock().status
+    }
+
+    pub fn kept(&self) -> Vec<String> {
+        let inner = self.lock();
+        if inner.status.phase == Phase::MemberLeftDataKept {
+            inner.kept.clone()
+        } else {
+            Vec::new()
+        }
     }
 
     fn set(&self, phase: Phase, running: Option<usize>) {
@@ -612,11 +684,12 @@ impl Supervisor {
                     }
                     continue;
                 }
-                // Locked keychain: try again later; pairing is refused meanwhile (may_pair).
-                Err(Unreadable) => {
+                // Pairing is refused meanwhile (may_pair). Only a locked keychain is worth another try on a timer.
+                Err(problem) => {
                     drop(credentials);
-                    self.set(Phase::NotPaired, Some(0));
-                    if !self.wait(Some(Duration::from_secs(30))) {
+                    let (phase, retry) = problem.phase();
+                    self.set(phase, Some(0));
+                    if !self.wait(retry) {
                         break;
                     }
                     continue;
@@ -704,7 +777,7 @@ impl Supervisor {
             self.lock().child = Some(child);
             drop(credentials);
             self.set(Phase::Running, Some(0));
-            let mut left: Option<bool> = None;
+            let mut left: Option<Vec<String>> = None;
             if let Some(stdout) = stdout {
                 for line in BufReader::new(stdout).lines() {
                     let Ok(line) = line else { break };
@@ -732,7 +805,8 @@ impl Supervisor {
             if self.lock().stopping {
                 break;
             }
-            if let Some(kept) = left {
+            if let Some(paths) = left {
+                let kept = !paths.is_empty();
                 let credentials = self
                     .credentials
                     .lock()
@@ -749,6 +823,7 @@ impl Supervisor {
                 } else {
                     Phase::MemberLeft
                 };
+                self.lock().kept = paths;
                 self.set(phase, Some(0));
                 if !self.wait(None) {
                     break;
@@ -843,11 +918,15 @@ mod tests {
         keychain_read, may_pair, member_left_line, node_flags, node_major, node_run,
         parse_status_line, plain_path, read_token, save_token, script_is_pinned, start_bridge,
         valid_token, BridgeStatus, ComputerUseLaunch, Entry, Keychain, NodeBinary, NodeRun, Phase,
-        Supervisor, TokenStore, Unreadable, ENGINE_ENV, NOT_FOUND,
+        Supervisor, TokenProblem, TokenStore, Unreadable, ENGINE_ENV, KEPT_SHOWN, KEPT_UNKNOWN,
+        MEMBER_LEFT_KEPT_PAIR, NOT_FOUND, TOKEN_DAMAGED_PAIR,
     };
     use std::{
         path::{Path, PathBuf},
-        sync::{Arc, Mutex},
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc, Mutex,
+        },
         time::{Duration, Instant},
     };
 
@@ -856,7 +935,7 @@ mod tests {
     struct MemoryStore {
         value: Mutex<Option<String>>,
         keeps: bool,
-        locked: bool,
+        locked: AtomicBool,
     }
 
     impl MemoryStore {
@@ -864,7 +943,7 @@ mod tests {
             Self {
                 value: Mutex::new(value.map(str::to_string)),
                 keeps,
-                locked: false,
+                locked: AtomicBool::new(false),
             }
         }
         fn value(&self) -> Option<String> {
@@ -874,7 +953,7 @@ mod tests {
 
     impl TokenStore for MemoryStore {
         fn load(&self) -> Result<Option<String>, Unreadable> {
-            if self.locked {
+            if self.locked.load(Ordering::SeqCst) {
                 Err(Unreadable)
             } else {
                 Ok(self.value())
@@ -943,7 +1022,7 @@ mod tests {
         assert!(save_token(&store, "short").is_err());
         assert_eq!(store.value(), None);
         let store = MemoryStore::new(Some("not a token"), true);
-        assert_eq!(read_token(&store), Err(Unreadable));
+        assert_eq!(read_token(&store), Err(TokenProblem::Damaged));
     }
 
     #[test]
@@ -1102,7 +1181,7 @@ esac
             program: dir.join("no-such-program"),
             keychain: None,
         };
-        assert_eq!(read_token(&missing), Err(Unreadable));
+        assert_eq!(read_token(&missing), Err(TokenProblem::Unreadable));
         assert!(save_token(&missing, &token).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1313,22 +1392,103 @@ esac
         let store = MemoryStore {
             value: Mutex::new(Some("a".repeat(43))),
             keeps: true,
-            locked: true,
+            locked: AtomicBool::new(true),
         };
-        assert_eq!(read_token(&store), Err(Unreadable));
-        assert!(may_pair(read_token(&store)).is_err());
+        assert_eq!(read_token(&store), Err(TokenProblem::Unreadable));
+        assert!(may_pair(read_token(&store), Phase::KeychainUnreadable).is_err());
         assert!(!delete_token(&store));
         assert!(save_token(&store, &"b".repeat(43)).is_err());
     }
 
     #[test]
+    fn the_supervisor_tells_no_token_a_locked_keychain_and_a_damaged_token_apart() {
+        use std::sync::mpsc;
+
+        let dir = scratch("token-phases");
+        let first_phase = |store: Arc<MemoryStore>, clear: bool| {
+            let (tx, rx) = mpsc::channel();
+            let supervisor = Supervisor::new(
+                Arc::new(move |status: BridgeStatus| {
+                    let _ = tx.send(status.phase);
+                }),
+                store.clone(),
+                Arc::new(|_| {}),
+            );
+            let entry = Entry {
+                script: dir.join("bridge.mjs"),
+                strip_types: false,
+                node: NodeBinary::Bundled(dir.join("no-node")),
+                codex: None,
+                runtime: None,
+            };
+            let launch = ComputerUseLaunch {
+                driver: None,
+                cua_dir: None,
+                settings: dir.join("settings.json"),
+                identity: Arc::new(|| panic!("no Bridge starts without a token")),
+                unpaired: Arc::new(|| panic!("no Bridge runs, so nobody left")),
+            };
+            let worker = supervisor.clone();
+            let worker =
+                std::thread::spawn(move || worker.run_with_script_pin(entry, launch, false, ""));
+            let mut phases = vec![rx.recv_timeout(Duration::from_secs(5)).unwrap()];
+            if clear {
+                assert!(delete_token(store.as_ref()));
+                supervisor.restart();
+                phases.push(rx.recv_timeout(Duration::from_secs(5)).unwrap());
+            }
+            supervisor.shutdown();
+            worker.join().unwrap();
+            phases
+        };
+        let locked = MemoryStore::new(Some(&"a".repeat(43)), true);
+        locked.locked.store(true, Ordering::SeqCst);
+        assert_eq!(
+            first_phase(Arc::new(MemoryStore::new(None, true)), false),
+            [Phase::NotPaired]
+        );
+        assert_eq!(
+            first_phase(Arc::new(locked), false),
+            [Phase::KeychainUnreadable]
+        );
+        assert_eq!(
+            first_phase(Arc::new(MemoryStore::new(Some("not a token"), true)), true),
+            [Phase::TokenDamaged, Phase::NotPaired]
+        );
+        // Only a locked keychain is read again on a timer; a damaged token waits until it is cleared.
+        assert!(TokenProblem::Unreadable.phase().1.is_some());
+        assert_eq!(TokenProblem::Damaged.phase().1, None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn pairing_never_replaces_a_pairing() {
-        assert_eq!(may_pair(Ok(None)), Ok(()), "first pairing");
+        assert_eq!(
+            may_pair(Ok(None), Phase::NotPaired),
+            Ok(()),
+            "first pairing"
+        );
         assert!(
-            may_pair(Ok(Some("brb_x".into()))).is_err(),
+            may_pair(Ok(Some("brb_x".into())), Phase::Running).is_err(),
             "a paired Mac moved to another account"
         );
-        assert!(may_pair(Err(Unreadable)).is_err(), "keychain locked");
+        assert!(
+            may_pair(Err(TokenProblem::Unreadable), Phase::KeychainUnreadable)
+                .is_err_and(|words| words.contains("解鎖")),
+            "keychain locked"
+        );
+        assert_eq!(
+            may_pair(Err(TokenProblem::Damaged), Phase::TokenDamaged),
+            Err(TOKEN_DAMAGED_PAIR)
+        );
+        assert!(TOKEN_DAMAGED_PAIR.contains("清除權杖") && !TOKEN_DAMAGED_PAIR.contains("解鎖"));
+        assert_eq!(may_pair(Ok(None), Phase::MemberLeft), Ok(()));
+        // Data kept, the token stays for the retry: still refused, but the words say where to disconnect.
+        assert_eq!(
+            may_pair(Ok(Some("brb_x".into())), Phase::MemberLeftDataKept),
+            Err(MEMBER_LEFT_KEPT_PAIR)
+        );
+        assert!(MEMBER_LEFT_KEPT_PAIR.contains("中斷配對"));
     }
 
     #[test]
@@ -1348,9 +1508,23 @@ esac
         assert_eq!(parse_status_line("BRIDGE_STATUS nope"), None);
         let left = "BRIDGE_STATUS {\"running\":0,\"member_left\":true}";
         assert_eq!(parse_status_line(left), Some(0));
-        assert_eq!(member_left_line(left), Some(false));
+        assert_eq!(member_left_line(left), Some(vec![]));
         let kept = "BRIDGE_STATUS {\"running\":0,\"member_left\":true,\"data_kept\":true}";
-        assert_eq!(member_left_line(kept), Some(true));
+        assert_eq!(member_left_line(kept), Some(vec![KEPT_UNKNOWN.to_owned()]));
+        let listed = r#"BRIDGE_STATUS {"running":0,"member_left":true,"data_kept":true,"kept":["/Users/fake/a",7,"","/Users/fake/b"]}"#;
+        assert_eq!(
+            member_left_line(listed),
+            Some(vec!["/Users/fake/a".to_owned(), "/Users/fake/b".to_owned()])
+        );
+        let many: Vec<String> = (0..30).map(|n| format!("/Users/fake/{n}")).collect();
+        let long = serde_json::json!({ "running": 0, "member_left": true, "data_kept": true, "kept": many });
+        assert_eq!(
+            member_left_line(&format!("BRIDGE_STATUS {long}")).map(|paths| paths.len()),
+            Some(KEPT_SHOWN)
+        );
+        // A list without data_kept is not "kept".
+        let unkept = r#"BRIDGE_STATUS {"running":0,"member_left":true,"kept":["/Users/fake/a"]}"#;
+        assert_eq!(member_left_line(unkept), Some(vec![]));
         assert_eq!(member_left_line("BRIDGE_STATUS {\"running\":0}"), None);
         assert_eq!(
             member_left_line("BRIDGE_STATUS {\"running\":0,\"member_left\":false}"),
@@ -1662,11 +1836,12 @@ esac
         name: &str,
         data_kept: bool,
         repaired: Option<&str>,
+        locked: bool,
     ) -> (Vec<Phase>, usize, Option<String>) {
         let dir = scratch(name);
         let node = dir.join("node");
         let status = if data_kept {
-            r#"{"running":0,"member_left":true,"data_kept":true}"#
+            r#"{"running":0,"member_left":true,"data_kept":true,"kept":["/Users/fake/kept"]}"#
         } else {
             r#"{"running":0,"member_left":true}"#
         };
@@ -1675,7 +1850,7 @@ esac
             &format!(
                 "#!/bin/sh\necho start >> '{0}/launches'\nread token\n{1}echo 'BRIDGE_STATUS {status}'\nexit 3\n",
                 dir.display(),
-                if repaired.is_some() {
+                if repaired.is_some() || locked {
                     format!("while [ ! -f '{}/go' ]; do sleep 0.05; done\n", dir.display())
                 } else {
                     String::new()
@@ -1708,9 +1883,9 @@ esac
             };
             std::thread::spawn(move || supervisor.run(entry, launch))
         };
-        if let Some(token) = repaired {
-            // The person pairs again while the old Bridge is still running: the new token is saved, then the old
-            // Bridge reports member_left.
+        if repaired.is_some() || locked {
+            // The person pairs again (or the keychain locks) while the old Bridge is still running: the new token is
+            // saved, then the old Bridge reports member_left.
             let started = Instant::now();
             while lines(&dir.join("launches")).is_empty() {
                 assert!(
@@ -1719,7 +1894,12 @@ esac
                 );
                 std::thread::sleep(Duration::from_millis(20));
             }
-            assert!(save_token(store.as_ref(), token).is_ok());
+            if let Some(token) = repaired {
+                assert!(save_token(store.as_ref(), token).is_ok());
+            }
+            if locked {
+                store.locked.store(true, Ordering::SeqCst);
+            }
             std::fs::write(dir.join("go"), "").unwrap();
         }
         let left = |phase: &Phase| matches!(phase, Phase::MemberLeft | Phase::MemberLeftDataKept);
@@ -1736,8 +1916,15 @@ esac
         std::thread::sleep(backoff(0) + backoff(1) + Duration::from_millis(500));
         let launches = lines(&dir.join("launches")).len();
         let token = store.value();
+        let kept: &[&str] = if data_kept {
+            &["/Users/fake/kept"]
+        } else {
+            &[]
+        };
+        assert_eq!(supervisor.kept(), kept, "kept folders");
         supervisor.shutdown();
         runner.join().unwrap();
+        assert!(supervisor.kept().is_empty(), "kept folders after the stop");
         let phases = phases.lock().unwrap().clone();
         let expected: &[bool] = if token.is_none() { &[true] } else { &[] };
         assert_eq!(*unpaired.lock().unwrap(), expected, "desktop pairing");
@@ -1747,7 +1934,7 @@ esac
 
     #[test]
     fn after_the_member_left_the_bridge_is_not_restarted_and_its_token_is_deleted() {
-        let (phases, launches, token) = run_until_member_left("left", false, None);
+        let (phases, launches, token) = run_until_member_left("left", false, None, false);
         assert_eq!(launches, 1, "started again after leaving: {phases:?}");
         assert_eq!(
             token, None,
@@ -1767,7 +1954,7 @@ esac
 
     #[test]
     fn when_some_data_was_kept_the_token_stays_for_the_retry_and_there_is_still_no_restart() {
-        let (phases, launches, token) = run_until_member_left("left-kept", true, None);
+        let (phases, launches, token) = run_until_member_left("left-kept", true, None, false);
         assert_eq!(launches, 1, "started again after leaving: {phases:?}");
         assert_eq!(
             token,
@@ -1787,9 +1974,85 @@ esac
     }
 
     #[test]
+    fn member_left_with_an_unreadable_keychain_deletes_no_token() {
+        let (phases, launches, token) = run_until_member_left("left-locked", false, None, true);
+        assert_eq!(launches, 1, "{phases:?}");
+        assert_eq!(
+            token,
+            Some("t".repeat(43)),
+            "an unreadable keychain must keep its token"
+        );
+        assert!(phases.contains(&Phase::MemberLeft), "{phases:?}");
+    }
+
+    #[test]
+    fn set_server_moves_the_next_bridge_to_the_new_api_and_web() {
+        let dir = scratch("set-server");
+        let node = dir.join("node");
+        script(
+            &node,
+            &format!(
+                "#!/bin/sh\necho \"$*\" >> '{}/launches'\nread token\nexec sleep 30\n",
+                dir.display()
+            ),
+        );
+        let store = Arc::new(MemoryStore::new(Some(&"t".repeat(43)), true));
+        let supervisor = Supervisor::new(Arc::new(|_| {}), store, Arc::new(|_| {}));
+        supervisor.set_server(
+            Some("https://old.example.test".into()),
+            Some("https://old-web.example.test".into()),
+        );
+        let entry = Entry {
+            script: "/app/bridge/bridge.mjs".into(),
+            strip_types: false,
+            node: NodeBinary::Bundled(node.clone()),
+            codex: None,
+            runtime: Some(dir.join("runtime")),
+        };
+        let runner = {
+            let supervisor = supervisor.clone();
+            std::thread::spawn(move || supervisor.run(entry, launch()))
+        };
+        let launched = |count: usize| {
+            let started = Instant::now();
+            loop {
+                let seen = lines(&dir.join("launches"));
+                if seen.len() >= count {
+                    return seen;
+                }
+                assert!(
+                    started.elapsed() < Duration::from_secs(20),
+                    "launch {count} never came: {seen:?}"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let first = launched(1);
+        assert!(
+            first[0].contains("--api https://old.example.test --web https://old-web.example.test"),
+            "{first:?}"
+        );
+        supervisor.set_server(
+            Some("https://new.example.test".into()),
+            Some("https://new-web.example.test".into()),
+        );
+        supervisor.restart();
+        let second = launched(2);
+        supervisor.shutdown();
+        runner.join().unwrap();
+        assert!(
+            second[1].contains("--api https://new.example.test --web https://new-web.example.test"),
+            "{second:?}"
+        );
+        assert!(!second[1].contains("old"), "{second:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn member_left_deletes_only_the_token_that_bridge_was_given() {
         let fresh = "n".repeat(43);
-        let (phases, launches, token) = run_until_member_left("left-repaired", false, Some(&fresh));
+        let (phases, launches, token) =
+            run_until_member_left("left-repaired", false, Some(&fresh), false);
         assert_eq!(launches, 1, "{phases:?}");
         assert_eq!(
             token,

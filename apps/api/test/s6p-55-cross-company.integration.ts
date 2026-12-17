@@ -48,11 +48,13 @@ const coveredElsewhere: Record<string, string> = {
   'POST /api/invitations/:id/accept': 's6p-55-signin',
   'GET /api/kb/docs/:id': 's6p-02-permission-scenarios ④',
   'POST /api/kb/docs/:id/share-to-company': 's5b2-01-share-company (another company: 404)',
+  'GET /api/kb/docs/:id/share-to-company/spaces': 's5b2-01-share-company (list, another company: 404)',
   'POST /api/kb/docs/:id/share-to-company/suggest-level': 's5b2-01-share-company (another company: 404)',
   'GET /api/kb/docs/:id/revisions': 's6p-02-permission-scenarios ④',
   'GET /api/kb/docs/:id/revisions/:rev': 's6p-02-permission-scenarios ④',
   'PUT /api/kb/docs/:id/body': 's6p-02-permission-scenarios ④',
   'POST /api/kb/docs/:id/restore': 's6p-02-permission-scenarios ④',
+  'GET /api/departed/:tenantId/export': 'departed-export (another workspace\'s id: the same 404)',
   'POST /api/kb/docs/:id/archive': 's6p-02-permission-scenarios ④',
   'POST /api/kb/docs/:id/trash': 's6p-02-permission-scenarios ④',
   'POST /api/kb/docs/:id/untrash': 's6p-02-permission-scenarios ④',
@@ -61,10 +63,10 @@ const coveredElsewhere: Record<string, string> = {
   'DELETE /api/kb/docs/:id': 's6p-02-permission-scenarios ④',
 };
 
-interface Case { route: string; path: string; body?: object; who?: 'ann' | 'amy' }
+interface Case { route: string; path: string; body?: object; who?: 'ann' | 'amy' | 'ina' }
 
 void test('another company\'s core admin gets 404 for every id of ours', async () => {
-  const ours = await world.tenant({ ann: 'core', amy: 'core' });
+  const ours = await world.tenant({ ann: 'core', amy: 'core', ina: 'inner', otto: 'outer' });
   const theirs = await world.tenant({ ben: 'core' });
 
   // ---- our company's things ----
@@ -96,6 +98,14 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   const schedule = id(await ours.ok(ours.call('ann', '/schedules', { agent_id: agent.id, title: 'FAKE', instructions: 'FAKE',
     trigger: { kind: 'cron', cron: '0 9 * * 1', timezone: 'Asia/Taipei' } }), 201));
   const group = id(await ours.ok(ours.call('ann', '/groups', { name: 'g' + randomUUID().slice(0, 6) }), 201));
+  // a shared table of ours with two columns and two rows (one of each is deleted last).
+  const table = (await ours.ok(ours.call('ann', '/tables', { name: 'FAKE ' + randomUUID().slice(0, 6), data_level: 'internal',
+    scope: 'tenant', columns: [{ name: 'FAKE a', kind: 'text', position: 0 }, { name: 'FAKE b', kind: 'text', position: 1 }] }),
+  201)) as { id: string; columns: { id: string }[] };
+  const [keepColumn = '', dropColumn = ''] = table.columns.map((column) => column.id);
+  const tableRows = (await ours.ok(ours.call('ann', '/tables/' + table.id + '/rows',
+    { rows: [{ [keepColumn]: 'FAKE 1' }, { [keepColumn]: 'FAKE 2' }] }), 201)) as { items: { id: string }[] };
+  const [rowA = '', rowB = ''] = tableRows.items.map((row) => row.id);
   const unit = id(await ours.ok(ours.call('ann', '/org-units', { kind: 'project', name: 'FAKE ' + randomUUID().slice(0, 6),
     description: '', due_on: null, data_level: 'internal', member_ids: [], agent_ids: [] }), 201));
   const graph = async (resource: string, body: object) => id(await ours.ok(ours.call('ann', '/' + resource, body), 201));
@@ -172,7 +182,16 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   await sql`update kb_sync_runs set status = 'running', bridge_id = ${bridgeId}, lease_until = now() + interval '5 minutes'
     where tenant_id = ${ours.tenantId} and id = ${syncRun}`.execute(world.admin);
 
+  const plan = 'spl_' + hex().slice(0, 24);
+  await sql`insert into staff_plans (id, tenant_id, owner_id, request_id, status, input, candidate_ids, items, level, expires_at)
+    values (${plan}, ${ours.tenantId}, ${ours.ids.ann}, ${'req_' + hex().slice(0, 24)}, 'proposed',
+      ${JSON.stringify({ action_level: null, data_level: null, context: {}, channel: false })}::jsonb, ${[agent.id]},
+      ${JSON.stringify([{ agent_id: agent.id, instructions: 'FAKE', level: 'A2' }])}::jsonb, 'A2', now() + interval '1 day')`
+    .execute(world.admin);
+
   const folder = id(await ours.ok(ours.call('ann', '/agent-folders', { name: 'FAKE ours' }), 201));
+  // a pause of Ann's own Agents (owner scope, so nothing else in this test is paused). Only Ann may lift it.
+  const pause = id(await ours.ok(ours.call('ann', '/agent-pauses', { scope: 'owner' }), 201));
   await ours.ok(ours.call('ann', '/agent-folders/agents/' + agent.id, { folder_id: folder }, 'PUT'), 200);
   const filed = async () => (await ours.call('ann', '/agent-folders')).text.includes(agent.id);
   assert.equal((await theirs.call('ben', '/agent-folders/agents/' + agent.id, undefined, 'DELETE')).status, 204);
@@ -190,6 +209,14 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   }
   const [toConfirm = '', toReject = '', toWithdraw = ''] = waiting;
   for (const value of waiting) assert.ok(value, 'every change is waiting');
+
+  // Three requests to raise somebody's tier, one for each way of ending one.
+  const askTier = async (subject: string, to: string) =>
+    id(await ours.ok(ours.call('ina', '/member-requests', { subject_id: subject, to_tier: to }), 201));
+  const askApply = await askTier(ours.ids.otto, 'inner');
+  const askDecline = await askTier(ours.ids.ann, 'inner');
+  const askWithdraw = await askTier(ours.ids.ina, 'core');
+  const askComment = id(await ours.ok(ours.call('ina', '/member-requests/' + askDecline + '/comments', { body: 'FAKE ours' }), 201));
 
   const ourNote = await ours.ok(ours.call('ann', '/agents/' + agent.id + '/memories', { body: 'FAKE 我們的記憶' }), 201) as
     { id: string; updated_at: string };
@@ -253,7 +280,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     values (${'drl_' + hex().slice(0, 24)}, ${ours.tenantId}, ${rolledUp})`.execute(world.admin);
 
   // ---- every route that takes an id (writes that destroy come last, for the owner's control below) ----
-  const c = (route: string, params: string[], body?: object, who?: 'ann' | 'amy'): Case => {
+  const c = (route: string, params: string[], body?: object, who?: 'ann' | 'amy' | 'ina'): Case => {
     const [, template = ''] = route.split(' ');
     let next = 0;
     const path = template.replace('/api', '').replace(/:\w+/g, () => params[next++] ?? 'missing');
@@ -266,6 +293,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/channels/:id/messages', [room.id], { topic: 't', body: 'FAKE' }),
     c('POST /api/channels/:id/members', [room.id], { user_id: ours.ids.amy }),
     c('POST /api/channels/:id/read', [room.id], { last_read_message_id: message }),
+    c('PATCH /api/channels/:id/agent-auto-speak', [room.id], { enabled: false }),
     c('PATCH /api/messages/:id', [message], { body: 'FAKE changed' }, 'amy'),
     c('POST /api/messages/:id/removal', [message], { reason: 'personal_data' }),
     c('POST /api/message-removals/:id/decision', [removal], { decision: 'reject' }, 'amy'),
@@ -303,6 +331,14 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/tier-changes/:id/confirm', [toConfirm], {}, 'amy'),
     c('POST /api/tier-changes/:id/reject', [toReject], {}, 'amy'),
     c('POST /api/tier-changes/:id/withdraw', [toWithdraw], {}),
+    c('GET /api/member-requests/:id', [askDecline]),
+    c('POST /api/member-requests/:id/comments', [askDecline], { body: 'FAKE' }),
+    c('DELETE /api/member-requests/:id/comments/:commentId', [askDecline, askComment]),
+    c('GET /api/member-requests/:id/channels/:channelId/preview', [askApply, room.id]),
+    c('POST /api/member-requests/:id/later', [askDecline], {}),
+    c('POST /api/member-requests/:id/apply', [askApply], { choice: 'tier', expected_tier: 'outer', to_tier: 'inner' }),
+    c('POST /api/member-requests/:id/decline', [askDecline], {}),
+    c('POST /api/member-requests/:id/withdraw', [askWithdraw], {}, 'ina'),
     c('GET /api/org-units/:id', [unit]), c('PATCH /api/org-units/:id', [unit], { name: 'FAKE changed' }),
     c('POST /api/org-units/:id/members', [unit], { member_kind: 'user', member_id: ours.ids.amy, role: 'member' }),
     c('DELETE /api/org-units/:id/members/:kind/:memberId', [unit, 'user', ours.ids.amy]),
@@ -311,7 +347,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('PUT /api/members/:id/tier', [ours.ids.amy], { tier: 'inner' }),
     c('POST /api/authz/d1-review/:id', [review], { decision: 'confirm' }),
     c('POST /api/authz/d1-review/groups/:key', ['outer_ask:outer'], { decision: 'confirm' }),
-    c('PUT /api/kb/sources/:id/spaces/:folder', [kbSource, 'FAKE'], { kind: 'tenant' }),
+    c('PUT /api/kb/sources/:id/spaces', [kbSource], { kind: 'tenant', folder: 'FAKE' }),
     c('GET /api/goals/:id', [goal]), c('PATCH /api/goals/:id/status', [goal], { status: 'active' }),
     c('GET /api/spaces/:id', [space]), c('PATCH /api/spaces/:id/status', [space], { status: 'archived' }),
     c('GET /api/work-items/:id', [workItem]), c('PATCH /api/work-items/:id/status', [workItem], { status: 'in_progress' }),
@@ -328,6 +364,12 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('PATCH /api/memories/:id', [memory], { body: 'FAKE 改過的記憶', updated_at: ourNote.updated_at }),
     c('POST /api/memories/:id/confirm', [toConfirmNote.id], { updated_at: toConfirmNote.updated_at }),
     c('POST /api/kb/sources/:id/sync', [kbSource], {}), c('POST /api/kb/sources/:id/import', [kbSource], {}),
+    c('GET /api/tables/:id', [table.id]), c('PATCH /api/tables/:id', [table.id], { description: 'FAKE changed' }),
+    c('POST /api/tables/:id/columns', [table.id], { name: 'FAKE c', kind: 'text', position: 5 }),
+    c('PATCH /api/tables/:id/columns/:colId', [table.id, keepColumn], { name: 'FAKE a2' }),
+    c('POST /api/tables/:id/rows/query', [table.id], {}),
+    c('POST /api/tables/:id/rows', [table.id], { rows: [{ [keepColumn]: 'FAKE 3' }] }),
+    c('PATCH /api/tables/:id/rows/:rowId', [table.id, rowA], { cells: { [keepColumn]: 'FAKE 1b' }, version: 1 }),
     { route: 'GET /api/notifications', path: '/notifications?after=' + notification },
     // answering ends the card, so reopening it after answers 409 to our own person (not 404).
     c('POST /api/takeovers/:id', [takeover], { result: 'done' }),
@@ -345,6 +387,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('PUT /api/work-items/:id/rollup/note', [rolledUp], { expected_version: 1, note: 'FAKE' }),
     c('POST /api/dispatch-cards/:id/reclaim', [dispatched], dispatchedAt),
     c('POST /api/dispatch-cards/:id/transfer-requests/:rid/withdraw', [transferred, transfer], transferredAt),
+    c('GET /api/staff/plans/:id', [plan]), c('POST /api/staff/plans/:id/confirm', [plan], {}),
     // Destroying writes.
     c('POST /api/memories/:id/reject', [toRejectNote.id], {}),
     c('DELETE /api/memories/:id', [memory]),
@@ -353,12 +396,15 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/dispatch-cards/:id/transfer-requests/:rid/decide', [transferred, transfer], { ...transferredAt, approve: false }),
     c('POST /api/dispatch-cards/:id/cancel', [dispatched], { ...dispatchedAt, reason: 'FAKE' }),
     c('POST /api/tasks/:id/cancel', [working], {}),
+    c('POST /api/staff/plans/:id/cancel', [plan], {}),
     c('POST /api/tasks/:id/output-removal', [working], { reason: 'personal_data' }),
     c('POST /api/attachments/:id/removal', [pdf], { reason: 'personal_data' }),
     c('DELETE /api/dms/:id/files/:fileId', [dm.id, dmFile]), c('DELETE /api/channels/:id/files/:fileId', [room.id, roomFile]), c('DELETE /api/dm-messages/:id', [dmMessage]),
     c('DELETE /api/attachments/:id', [attachment]), c('DELETE /api/skills/:id', [skill]),
     c('DELETE /api/schedules/:id', [schedule]), c('DELETE /api/bridges/:id', [bridgeId]),
     c('DELETE /api/agent-folders/:id', [folder]),
+    c('DELETE /api/tables/:id/columns/:colId', [table.id, dropColumn]), c('DELETE /api/tables/:id/rows/:rowId', [table.id, rowB]),
+    c('DELETE /api/agent-pauses/:id', [pause]),
     c('DELETE /api/kb/docs/:id/shares/:userId', [personalDoc, ours.ids.amy]),
     c('DELETE /api/members/:id', [ours.ids.amy]),
   ];
@@ -387,6 +433,15 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/bridge/tasks/:taskId/drive/files/:fileId', [working, 'FAKEfileId'], {}),
     c('POST /api/bridge/tasks/:taskId/memories/save', [working], { body: 'FAKE 任務存的', tools_used: [] }),
     c('POST /api/bridge/tasks/:taskId/memories/search', [working], { query: 'FAKE' }),
+    // the shared-table tools. Writes need A2, so they are left out of our own control below
+    // (rls-data-tables-agent.integration.ts drives them).
+    c('POST /api/bridge/tasks/:taskId/tables/list', [working], {}),
+    c('POST /api/bridge/tasks/:taskId/tables/:tableId/query', [working, table.id], {}),
+    c('POST /api/bridge/tasks/:taskId/tables/create', [working],
+      { name: 'FAKE agent', data_level: 'internal', scope: 'personal', columns: [] }),
+    c('POST /api/bridge/tasks/:taskId/tables/:tableId/rows', [working, table.id], { rows: [{ [keepColumn]: 'FAKE' }] }),
+    c('POST /api/bridge/tasks/:taskId/tables/:tableId/rows/:rowId', [working, table.id, rowA],
+      { cells: { [keepColumn]: 'FAKE' }, version: 1 }),
     c('POST /api/bridge/tasks/:id/complete', [working],
       { status: 'failed', text: 'FAKE', summary: 'FAKE', engine: 'claude', account: 'personal', model_used: 'sonnet', error_kind: 'other' }),
   ];
@@ -411,7 +466,9 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   // Control: our own Bridge gets through on the same requests (the completion last: it ends the run).
   const empty: string[] = [];
   // Not the document route: its document id is made up. The refusal above is the run lookup it shares with kb/list.
-  for (const item of [...bridgeCases.filter((one) => !one.route.includes(':docId')), ...runCases(syncRun).slice(0, 1)]) {
+  const controlled = bridgeCases.filter((one) => !one.route.includes(':docId') && !one.route.includes('/tables/create')
+    && !one.route.includes('/rows'));
+  for (const item of [...controlled, ...runCases(syncRun).slice(0, 1)]) {
     const answer = await asBridge(bridge.token, item);
     if (answer.status >= 400) empty.push(item.route + ' → ' + String(answer.status) + ' ' + answer.text.slice(0, 120));
   }

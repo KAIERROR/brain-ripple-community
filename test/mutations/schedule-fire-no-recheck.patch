@@ -1,0 +1,13 @@
+# test: apps/api/test/stop-pauses-schedules.integration.ts
+# expect-red: a firing that waited for its schedule row reads it again
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -551,7 +551,6 @@
+             completed_at, disabled_reason from schedules where tenant_id = ${tenantId} and id = ${row.id} for update`
+           .execute(tx)).rows.at(0);
+         if (!locked) throw new TurnedOff();
+-        if (trigger !== 'test' && (!locked.enabled || locked.completed_at)) throw new TurnedOff();
+         if (trigger === 'test' && !locked.enabled && locked.disabled_reason === 'emergency_stop') throw pausedByStop();
+         if (trigger !== 'test') {
+           const pending = await this.pendingRunIn(tx, tenantId, row, slot);

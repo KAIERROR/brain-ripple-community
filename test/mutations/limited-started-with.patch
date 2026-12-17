@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-reads.integration.ts
+# expect-red: a limited document put into a run when it starts marks the run
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 9093307..20904a5 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1580,7 +1580,7 @@ export class Orchestrator {
+     const readNow = refs.length ? maxKbLevel(refs) : null;
+     const kbLevel = readNow && task.kb_level ? maxData(task.kb_level, readNow) : readNow ?? task.kb_level ?? null;
+     task.kb_read = (task.kb_read ?? false) || readNow !== null;
+-    const limited = await this.limitedDocs(tx, session, refs.map((ref) => ref.doc_id));
++    const limited = false;
+     await sql`update agent_tasks set kb_refs = ${JSON.stringify(refs)}::jsonb, kb_level = ${kbLevel},
+         kb_read = kb_read or ${task.kb_read}, limited_touched = limited_touched or ${limited}
+       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);

@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-api.integration.ts
+# expect-red: channel tables: the creator, a channel owner and a core member archive, change the level and remove a column
+diff --git a/apps/api/migrations/162-data-tables-manage.sql b/apps/api/migrations/162-data-tables-manage.sql
+index 43b3aaf..3f0324d 100644
+--- a/apps/api/migrations/162-data-tables-manage.sql
++++ b/apps/api/migrations/162-data-tables-manage.sql
+@@ -7,7 +7,7 @@ CREATE FUNCTION br_dt_can_manage(p_tenant text, p_table text) RETURNS boolean
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ SELECT EXISTS (SELECT FROM data_tables t
+     WHERE t.tenant_id = p_tenant AND t.id = p_table AND br_dt_can_write(p_tenant, p_table)
+-      AND (t.owner_id = br_user() OR br_tier() = 'core'
++      AND (t.owner_id = br_user()
+         OR (t.scope = 'channel' AND br_channel_role(t.tenant_id, t.channel_id) = 'owner'))) $$;
+ REVOKE ALL ON FUNCTION br_dt_can_manage(text, text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_dt_can_manage(text, text) TO brain_ripple_app;

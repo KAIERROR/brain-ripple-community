@@ -22,16 +22,22 @@ export default [
   {
     table: 'channels', columns: ['archived'],
     readBy: {
+      br_kb_can_share_to: 'no share into an archived channel (it only narrows: the tier, member and level rules ' +
+        'still apply, so restoring a channel gives its members back only what they had before)',
       br_kb_resolve_share: 'resolves a "#name" share entry only to a channel that is NOT c.archived; the caller of the ' +
         'share is core (kb sync), and an owner archiving a channel only removes it from matching',
-      br_kb_share_to_company: 'does not read channels.archived; the word is kb_docs.archived (false) of the new ' +
-        'copy. It reads only channels.data_level, as the highest level the copy may have',
+      br_kb_share_to_company: 'only locks the channel row (FOR SHARE); the archived it reads is ' +
+        'kb_docs.archived of the copy. Whether the channel is archived is decided by br_kb_can_share_to, listed here',
     },
     why: channelWhy,
   },
   {
     table: 'channels', columns: ['name'],
     readBy: {
+      br_admin_channel_rows_above_tier: 'shows the name to the workspace admin only when they read the channel ' +
+        '(br_can_read_channel), else null; a label in a list, nothing is decided by it',
+      br_admin_resolve_channel_row: 'returns the name as notice_name, which the API puts only in the notice to ' +
+        'the channel\'s other owners, who read it, and never returns to the admin; nothing is decided by it',
       br_kb_resolve_share: 'matches a "#name" share entry by lower(c.name), only when exactly one channel has it; the ' +
         'caller of the share is core (kb sync). Unit channels share their unit name: a department name is unique in the ' +
         'company, a project name is not (then the entry matches nothing)',

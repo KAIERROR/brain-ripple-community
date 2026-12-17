@@ -1,0 +1,15 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: title is set at creation, changed and removed by whoever may rename it; only who may use the Agent reads it
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index f059661..fe1bea1 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -168,7 +168,7 @@ export class AgentAccess {
+     const items: Agent[] = [];
+     for (const row of rows) {
+       const level = this.localLevel(row, session, tier) ?? team.get(row.id) ?? null;
+-      if (level) items.push(toAgent(row, level));
++      if (level || row.kind === 'team') items.push(toAgent(row, level ?? 'ask'));
+     }
+     return items;
+   }

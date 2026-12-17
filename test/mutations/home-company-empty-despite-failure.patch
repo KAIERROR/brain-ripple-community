@@ -1,0 +1,14 @@
+# test: apps/web/src/home-board.test.tsx
+# expect-red: the company's cards: new folders under 要你處理, my invitations counted under 等待中; a failed read is not 「nothing」
+diff --git a/apps/web/src/home.tsx b/apps/web/src/home.tsx
+--- a/apps/web/src/home.tsx
++++ b/apps/web/src/home.tsx
+@@ -151,7 +151,7 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
+         <h2 id="home-needs-me">要你處理{count > 0 && <span className="count">（{count}）</span>}</h2>
+       </header>
+       {ended && <p className="muted" role="status">{ended}</p>}
+-      {!dispatch && count === 0 && inbox.cards.length === 0 && inbox.takeovers.length === 0 && !reviews.failed && !company?.failed && <p className="muted">目前沒有要你處理的事。</p>}
++      {!dispatch && count === 0 && inbox.cards.length === 0 && inbox.takeovers.length === 0 && !reviews.failed && <p className="muted">目前沒有要你處理的事。</p>}
+       <div className="card-list">
+         {inbox.takeovers.map(card => (
+           <TakeoverCardView key={card.id} card={card}

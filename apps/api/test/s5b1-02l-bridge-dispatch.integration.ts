@@ -10,6 +10,7 @@ import { createApp } from '../src/app.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { openDb, withSession } from '../src/db.ts';
+import { notificationSentence } from '../src/notifications.ts';
 import { bridgeTokenHash } from '../src/orchestration-routes.ts';
 import { TestAuthzSync } from './fga-test.ts';
 
@@ -151,6 +152,13 @@ async function fixture(names: string[], tiers: Record<string, Tier> = {}) {
   const audits = async (action: string, objectId?: string) => (await sql<{ metadata: Record<string, unknown> }>`select metadata from audit_records
     where tenant_id = ${tenantId} and action = ${action} and (${objectId ?? null}::text is null or object_id = ${objectId ?? null})
     order by seq`.execute(admin)).rows.map((row) => row.metadata);
+  /** Who was told `kind` about card `id`, each time: [name, category, delivery, staff message], by name. */
+  const told = async (id: string, kind: 'dispatch.stopped' | 'dispatch.submitted') => (await sql<{ recipient_id: string; category: string;
+    delivery: string; body: string | null }>`select n.recipient_id, n.category, n.delivery, s.body from notifications n
+      left join staff_messages s on s.tenant_id = n.tenant_id and s.owner_id = n.recipient_id and s.notification_id = n.id
+    where n.tenant_id = ${tenantId} and n.object_id = ${id} and n.kind = ${kind}`.execute(admin)).rows
+    .map((row) => [names.find((name) => ids[name] === row.recipient_id), row.category, row.delivery, row.body])
+    .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
   const as = (name: string, work: Parameters<typeof withSession>[2]) => withSession(db, { tenantId, userId: ids[name] }, work);
   /** A person's route, as `who`. */
   const call = async (who: string, path: string, body: object) => {
@@ -165,7 +173,7 @@ async function fixture(names: string[], tiers: Record<string, Tier> = {}) {
     assert.ok(result.card_id);
     return result.card_id;
   };
-  return { tenantId, ids, tier, position, agent, item, task, send, said, updates, card, total, audits, as, call, dispatch, bridgeCall };
+  return { tenantId, ids, tier, position, agent, item, task, send, said, updates, card, total, audits, told, as, call, dispatch, bridgeCall };
 }
 
 const request = (to: { kind: string; id: string }, extra: object = {}) =>
@@ -247,13 +255,16 @@ void test('what the asker may read is asked of the permission service, not only 
   assert.deepEqual(await f.said('boss', leadTask, note), ['denied', 'not_found'], 'no rollup yet: nothing is filed under it');
   const before = await f.total();
   // OpenFGA says outer; the database is put back to inner without telling it, so only the API's own questions are left.
-  await f.tier('boss', 'outer');
-  await sql`update member_tiers set tier = 'inner' where tenant_id = ${f.tenantId} and user_id = ${f.ids.boss}`.execute(admin);
-  assert.deepEqual(await f.said('boss', leadTask, request(user(f.ids.doer), high)), ['denied', 'not_allowed'], 'new work');
-  assert.deepEqual(await f.said('boss', leadTask, note), ['denied', 'parent_not_allowed'], 'a parent above them');
-  assert.deepEqual(await f.said('boss', workTask, on('dispatch_accept', await f.card(id))), ['denied', 'not_found'], 'a card above them');
-  assert.deepEqual(await f.updates('boss'), [], 'nor its news');
-  assert.equal(await f.total(), before);
+  // The background retry would read the database again in between and put OpenFGA back to inner.
+  await sync.withRetryPaused(async () => {
+    await f.tier('boss', 'outer');
+    await sql`update member_tiers set tier = 'inner' where tenant_id = ${f.tenantId} and user_id = ${f.ids.boss}`.execute(admin);
+    assert.deepEqual(await f.said('boss', leadTask, request(user(f.ids.doer), high)), ['denied', 'not_allowed'], 'new work');
+    assert.deepEqual(await f.said('boss', leadTask, note), ['denied', 'parent_not_allowed'], 'a parent above them');
+    assert.deepEqual(await f.said('boss', workTask, on('dispatch_accept', await f.card(id))), ['denied', 'not_found'], 'a card above them');
+    assert.deepEqual(await f.updates('boss'), [], 'nor its news');
+    assert.equal(await f.total(), before);
+  });
   await f.tier('boss', 'inner');
   assert.deepEqual((await f.updates('boss')).map((update) => update.card_id), [back]);
 });
@@ -582,7 +593,7 @@ const unfinishedCards = async (f: Awaited<ReturnType<typeof fixture>>, task: str
   return [[waiting, 'pending'], [begun, 'in_progress'], [handedIn, 'submitted']] as const;
 };
 /** Each is stopped, in the asker's name, with one event and one audit record, and has no deadline left. */
-const allStopped = async (f: Awaited<ReturnType<typeof fixture>>, cards: Awaited<ReturnType<typeof unfinishedCards>>) => {
+const allStopped = async (f: Awaited<ReturnType<typeof fixture>>, cards: readonly (readonly [string, string])[]) => {
   for (const [id, was] of cards) {
     const card = await f.card(id);
     assert.deepEqual([card.status, card.submitted_at, card.auto_accept_at], ['stopped', null, null], was);
@@ -608,6 +619,89 @@ void test('an emergency stop goes through when an Agent gave the asker a card, a
   const stopped = await f.call('chief', '/stop', { scope: 'tenant' });
   assert.equal(stopped.status, 200, stopped.text);
   await allStopped(f, cards);
+});
+
+/** One stop notice for `name`: at once, the fixed sentence only, with no word of the card or of why it stopped. */
+const stopNotice = (name: string) => [name, 'done', 'now', notificationSentence('dispatch.stopped')];
+
+void test('cancelling the task tells the person doing each card once, and not the asker who cancelled it', async () => {
+  const f = await fixture(['boss', 'doer']);
+  const task = await f.task(await f.agent('boss'), 'boss');
+  const [theirs, own] = [await f.dispatch('boss', task, user(f.ids.doer)), await f.dispatch('boss', task, user(f.ids.boss))];
+  const cancelled = await f.call('boss', '/tasks/' + task + '/cancel', {});
+  assert.equal(cancelled.status, 200, cancelled.text);
+  await allStopped(f, [[theirs, 'pending'], [own, 'pending']]);
+  assert.deepEqual(await f.told(theirs, 'dispatch.stopped'), [stopNotice('doer')]);
+  assert.deepEqual(await f.told(own, 'dispatch.stopped'), [], 'the asker stopped it themself');
+});
+
+void test('an emergency stop of one\'s own work tells the person doing each card once', async () => {
+  const f = await fixture(['boss', 'doer'], { boss: 'core' });
+  const task = await f.task(await f.agent('boss'), 'boss');
+  const [theirs, own] = [await f.dispatch('boss', task, user(f.ids.doer)), await f.dispatch('boss', task, user(f.ids.boss))];
+  const stopped = await f.call('boss', '/stop', { scope: 'mine' });
+  assert.equal(stopped.status, 200, stopped.text);
+  await allStopped(f, [[theirs, 'pending'], [own, 'pending']]);
+  assert.deepEqual(await f.told(theirs, 'dispatch.stopped'), [stopNotice('doer')]);
+  assert.deepEqual(await f.told(own, 'dispatch.stopped'), [], 'the asker stopped it themself');
+});
+
+void test('an emergency stop of the workspace tells every person doing a card once, the asker too, but not who pressed it', async () => {
+  const f = await fixture(['boss', 'chief', 'doer', 'peer'], { chief: 'core' });
+  const task = await f.task(await f.agent('boss'), 'boss');
+  const cards = { doer: await f.dispatch('boss', task, user(f.ids.doer)), boss: await f.dispatch('boss', task, user(f.ids.boss)),
+    chief: await f.dispatch('boss', task, user(f.ids.chief)) };
+  const another = await f.dispatch('peer', await f.task(await f.agent('peer'), 'peer'), user(f.ids.doer));
+  const stopped = await f.call('chief', '/stop', { scope: 'tenant' });
+  assert.equal(stopped.status, 200, stopped.text);
+  await allStopped(f, Object.values(cards).map((id) => [id, 'pending'] as const));
+  assert.equal((await f.card(another)).status, 'stopped');
+  assert.deepEqual(await f.told(cards.doer, 'dispatch.stopped'), [stopNotice('doer')]);
+  assert.deepEqual(await f.told(cards.boss, 'dispatch.stopped'), [stopNotice('boss')], 'the asker did not press it');
+  assert.deepEqual(await f.told(cards.chief, 'dispatch.stopped'), [], 'who pressed it knows');
+  assert.deepEqual(await f.told(another, 'dispatch.stopped'), [stopNotice('doer')], 'each asker\'s cards');
+});
+
+void test('a stop goes through and tells no Agent, nobody who can no longer read the card, and nobody before the asker confirmed it', async () => {
+  const f = await fixture(['boss', 'doer', 'late', 'lowered']);
+  const task = await f.task(await f.agent('boss'), 'boss');
+  const [byAgent, unread, read] = [await f.dispatch('boss', task, bot(await f.agent('boss'))),
+    await f.dispatch('boss', task, user(f.ids.lowered)), await f.dispatch('boss', task, user(f.ids.doer))];
+  const [capped] = await f.send('boss', task, request(user(f.ids.late)));
+  assert.equal(capped.outcome, 'needs_confirm', capped.reason);
+  const waiting = capped.card_id ?? '';
+  await f.tier('lowered', 'guest');
+  const cancelled = await f.call('boss', '/tasks/' + task + '/cancel', {});
+  assert.equal(cancelled.status, 200, cancelled.text);
+  await allStopped(f, [[byAgent, 'pending'], [unread, 'pending'], [read, 'pending'], [waiting, 'needs_confirm']]);
+  for (const id of [byAgent, unread, waiting]) assert.deepEqual(await f.told(id, 'dispatch.stopped'), []);
+  assert.deepEqual(await f.told(read, 'dispatch.stopped'), [stopNotice('doer')], 'the others are told all the same');
+});
+
+void test('an Agent that leaves its review to the asker tells the asker once, at once, and the 72 hours run on', async () => {
+  const f = await fixture(['boss', 'doer']);
+  const lead = await f.agent('boss');
+  const task = await f.task(lead, 'boss');
+  const id = await f.dispatch('boss', task, user(f.ids.doer));
+  for (const [step, body] of [['accept', {}], ['submit', { summary: '好了' }]] as const) {
+    const answer = await f.call('doer', '/dispatch-cards/' + id + '/' + step, { expected_version: (await f.card(id)).version, ...body });
+    assert.equal(answer.status, 200, answer.text);
+  }
+  const submitted = await f.card(id);
+  assert.deepEqual([submitted.reviewer_kind, submitted.reviewer_id], ['agent', lead]);
+  assert.ok(submitted.auto_accept_at, 'the 72 hours run');
+  assert.deepEqual(await f.told(id, 'dispatch.submitted'), [], 'the Agent reviews: no person to tell');
+  const handOver = on('dispatch_review', submitted, { decision: 'ask_origin' });
+  assert.deepEqual(await f.said('boss', task, handOver), ['allowed', undefined]);
+  const once = [['boss', 'needs_person', 'now', notificationSentence('dispatch.submitted')]];
+  assert.deepEqual(await f.told(id, 'dispatch.submitted'), once);
+  // The same request again, and a new one at the card's version now: neither hands it over a second time.
+  for (const again of [handOver, on('dispatch_review', await f.card(id), { decision: 'ask_origin' })]) {
+    assert.equal((await f.said('boss', task, again))[0], 'denied');
+  }
+  assert.deepEqual(await f.told(id, 'dispatch.submitted'), once);
+  const left = await f.card(id);
+  assert.deepEqual([left.reviewer_kind, left.reviewer_id, left.auto_accept_at], ['user', f.ids.boss, submitted.auto_accept_at]);
 });
 
 void test('an update of a task that ended is not given to the Agent\'s other task, nor marked as told', async () => {

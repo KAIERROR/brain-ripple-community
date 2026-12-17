@@ -166,7 +166,7 @@ export function isApprovalWord(text: string) {
 // 「停止」, work still waiting is 「取消」. An emergency stop by anyone else never reads 「你停止」.
 export function stoppedLine(status: TaskStatus, stoppedHere: boolean, started: boolean) {
   if (stoppedHere) return started ? '你停止了這項工作。' : '你取消了這項工作。';
-  return status === 'cancelled' ? '這項工作已取消。' : '這項工作已被緊急停止。';
+  return status === 'cancelled' ? '這項工作已取消。' : '這項工作已被停止。';
 }
 
 export function mergeRaises(state: ReadonlyMap<string, LevelRaise[]>, rows: readonly LevelRaise[]): ReadonlyMap<string, LevelRaise[]> {

@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-speech-authz.integration.ts
+# expect-red: denies guests, public work items and paused Agents
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+index 0cfafa2..1b712cd 100644
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -27,7 +27,7 @@ const audienceMention = /@\[?(?:(?:所有人|頻道|全體|大家|此頻道)|(?:
+ export function checkA2aSpeech({ channel, chain, taskLevel, workItemLevel, body }: SpeechInput): SpeechDecision {
+   if (channel.guests || workItemLevel === 'public') return { outcome: 'denied', reason: 'guest_present' };
+   if (!channel.enabled && chain !== 'human_requested') return { outcome: 'denied', reason: 'auto_speak_off' };
+-  if (channel.paused) return { outcome: 'denied', reason: 'agent_paused' };
++  if (false) return { outcome: 'denied', reason: 'agent_paused' };
+ 
+   let level = dataLevelRank[taskLevel] > dataLevelRank[channel.level] ? taskLevel : channel.level;
+   if (workItemLevel && dataLevelRank[workItemLevel] > dataLevelRank[level]) level = workItemLevel;

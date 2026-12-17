@@ -1,0 +1,15 @@
+# test: apps/web/e2e/agent-chat-layout.spec.ts
+# expect-red: what is sent did not change: the same fields and defaults, and a limit only when the person lowered it
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 16da32e..b8dc6fd 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -85,7 +85,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     draftStore.set(queueKey, next.length > 0 ? JSON.stringify(next) : '');
+   }, [queueKey]);
+   const [files, setFiles] = useState<PendingFile[]>([]);
+-  const [action, setAction] = useState<ActionLevel | ''>('');
++  const [action, setAction] = useState<ActionLevel | ''>('A0');
+   const [data, setData] = useState<DataLevel | ''>('');
+   const [channelId, setChannelId] = useState('');
+   const [fresh, setFresh] = useState(false);

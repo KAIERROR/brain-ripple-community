@@ -1,0 +1,15 @@
+# test: apps/web/e2e/agent-thread.spec.ts
+# expect-red: 別的 Agent 的工作有進度時，這個對話停在我看的地方
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 36f9575..4dbb106 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -126,7 +126,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   const current = asked.length > 0 ? tasks.get(asked[asked.length - 1]?.task_id ?? '') : undefined;
+   // `live` holds the work of every Agent: only a new message or this turn's own progress moves the list to its end.
+   const progress = current && live.get(current.id);
+-  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [shown.length, progress]);
++  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [shown.length, live]);
+   const screen = screenFor(current?.status, shown.length > 0);
+   const busy = busyScreens.has(screen);
+ 

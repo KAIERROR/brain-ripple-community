@@ -2,12 +2,18 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
+import { takeoverPath } from '@brain-ripple/contracts/a2a';
+import { kbApiPaths } from '@brain-ripple/contracts/kb';
+
 import { httpAgentsApi } from './agents-api.ts';
 import { ApiFailure, onUnauthorized } from './api.ts';
 import {
-  AuthShell, expire, expiredText, SignInPage, signedOut, SignOutFailed, signOutFailed, signOutFailedText, withoutWorkspaceText,
+  AuthShell, expire, expiredText, sessionEnds, SignInPage, signedOut, SignOutFailed, signOutFailed, signOutFailedText,
+  withoutWorkspaceText,
 } from './auth-shell.tsx';
 import { readFolded } from './agent-list.tsx';
+import { httpChatApi } from './chat-api.ts';
+import { httpKbSetupApi } from './kb-setup-api.ts';
 import { draftStore } from './mentions.tsx';
 import { foldedKey } from './nav/nav-model.ts';
 
@@ -50,11 +56,66 @@ test('a session that expired while reading the notices (「看全部」) leaves 
   }
 });
 
+test('a session that expired while taking over a colleague\'s work leaves the workspace, not the take-over refusal', async () => {
+  draftStore.claim('usr_alice');
+  draftStore.set('dm:agt_x', '還沒送出的草稿');
+  const fetched = vi.fn<typeof fetch>(() => Promise.resolve(new Response('{}', { status: 401 })));
+  vi.stubGlobal('fetch', fetched);
+  let state: ReturnType<typeof expire> | undefined;
+  const off = onUnauthorized(() => { state = expire(draftStore); });
+  try {
+    const problem = await (httpChatApi.takeOver?.('chn_x', 'msg_x') ?? Promise.resolve()).then(() => undefined, (error: unknown) => error);
+    expect(fetched).toHaveBeenCalledOnce();
+    expect(fetched.mock.calls[0]?.[0]).toBe(takeoverPath('chn_x', 'msg_x'));
+    expect(fetched.mock.calls[0]?.[1]?.method).toBe('POST');
+    expect((problem as ApiFailure).message).toBe(expiredText);
+    expect(state).toEqual({ user: undefined, error: expiredText });
+    expect(draftStore.get('dm:agt_x')).toBe('');
+  } finally {
+    off();
+    vi.unstubAllGlobals();
+  }
+});
+
+test('a session that expired while setting a knowledge folder leaves the workspace, not the folder\'s own message', async () => {
+  draftStore.claim('usr_alice');
+  draftStore.set('dm:agt_x', '還沒送出的草稿');
+  const fetched = vi.fn<typeof fetch>(() => Promise.resolve(new Response('{}', { status: 401 })));
+  vi.stubGlobal('fetch', fetched);
+  let state: ReturnType<typeof expire> | undefined;
+  const off = onUnauthorized(() => { state = expire(draftStore); });
+  try {
+    const problem = await httpKbSetupApi.setSpace('kbs_x', '公開', {
+      kind: 'tenant', classification: null, expect_awaiting: true }).then(() => undefined, (error: unknown) => error);
+    expect(fetched).toHaveBeenCalledOnce();
+    expect(fetched.mock.calls[0]?.[0]).toBe(kbApiPaths.sourceSpaces('kbs_x'));
+    expect(fetched.mock.calls[0]?.[1]?.method).toBe('PUT');
+    expect((problem as ApiFailure).message).toBe(expiredText);
+    expect(state).toEqual({ user: undefined, error: expiredText });
+    expect(draftStore.get('dm:agt_x')).toBe('');
+  } finally {
+    off();
+    vi.unstubAllGlobals();
+  }
+});
+
 test('signing out clears the drafts and shows the sign-in page without a message', () => {
   const drafts = { clear: vi.fn() };
   expect(signedOut(drafts)).toEqual({ user: undefined, error: '' });
   expect(drafts.clear).toHaveBeenCalledOnce();
   expect(renderToStaticMarkup(<SignInPage error="" busy={false} onSignIn={vi.fn()} />)).not.toContain('role="alert"');
+});
+
+test('a request answered 401 after the person signed out does not say the session expired', () => {
+  const apply = vi.fn();
+  const ends = sessionEnds({ clear: vi.fn() }, apply, navStore());
+  ends.signedOut();
+  ends.expired();
+  expect(apply.mock.calls).toEqual([[{ user: undefined, error: '' }]]);
+  // Without a sign-out the reason is still given.
+  const other = vi.fn();
+  sessionEnds({ clear: vi.fn() }, other, navStore()).expired();
+  expect(other.mock.calls).toEqual([[{ user: undefined, error: expiredText }]]);
 });
 
 test('a 401 and a sign-out also forget the sidebar pins and click counts, so the next person does not see them', () => {

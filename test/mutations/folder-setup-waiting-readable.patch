@@ -1,0 +1,17 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a waiting folder is there for nobody, by any way in; once set it opens as it was set
+# expect-red: a share name that matches nobody in a waiting folder is told to nobody, not even to the folder's owner
+diff --git a/apps/api/migrations/142-kb-awaiting-setup-lock.sql b/apps/api/migrations/142-kb-awaiting-setup-lock.sql
+index cb4a19a..98edfb5 100644
+--- a/apps/api/migrations/142-kb-awaiting-setup-lock.sql
++++ b/apps/api/migrations/142-kb-awaiting-setup-lock.sql
+@@ -12,8 +12,7 @@ CREATE OR REPLACE FUNCTION br_kb_can_read(p_tenant text, p_doc text) RETURNS boo
+                   AND p_tenant = br_tenant()),
+          d AS (SELECT d.id, d.data_level, s.kind, s.channel_id, s.owner_id, s.unit_id FROM kb_docs d
+                  JOIN kb_spaces s ON s.tenant_id = d.tenant_id AND s.id = d.space_id
+-                WHERE d.tenant_id = p_tenant AND d.id = p_doc AND s.frozen_at IS NULL
+-                  AND NOT s.awaiting_setup)
++                WHERE d.tenant_id = p_tenant AND d.id = p_doc AND s.frozen_at IS NULL)
+     SELECT coalesce((SELECT
+       ((d.kind = 'personal' AND d.owner_id = br_user())
+       OR ((

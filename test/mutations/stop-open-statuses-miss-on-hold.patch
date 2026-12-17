@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-count.integration.ts
+# expect-red: the count is the number of tasks a tenant-wide stop then stops, in every status and for every asker
+diff --git a/apps/api/migrations/164-open-task-count.sql b/apps/api/migrations/164-open-task-count.sql
+index b349b06..ead0c13 100644
+--- a/apps/api/migrations/164-open-task-count.sql
++++ b/apps/api/migrations/164-open-task-count.sql
+@@ -2,7 +2,7 @@
+ -- br_count_open_tasks counts.
+ CREATE FUNCTION br_open_task_statuses() RETURNS text[]
+   LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp
+-  AS $$ SELECT ARRAY['queued', 'waiting_bridge', 'waiting_quota', 'running', 'awaiting_approval', 'awaiting_decision', 'on_hold'] $$;
++  AS $$ SELECT ARRAY['queued', 'waiting_bridge', 'waiting_quota', 'running', 'awaiting_approval', 'awaiting_decision'] $$;
+ REVOKE ALL ON FUNCTION br_open_task_statuses() FROM PUBLIC;
+ 
+ -- As in 034, with the statuses from above.

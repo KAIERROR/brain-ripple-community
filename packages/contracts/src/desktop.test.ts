@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'vitest';
 
-import { approvalDecision, approvalRecord, computerUseGrant, decisionCardAnswer } from './a2a.ts';
+import { approvalDecision, approvalRecord, computerUseGrant, computerUseGrantList, decisionCardAnswer } from './a2a.ts';
 import { bridgeEvent, bridgePair, eventsResponse, heartbeatRequest, heartbeatResponse } from './bridge.ts';
 import { tierChangeConfirm } from './members.ts';
 import {
   asksEachTime, authorizedFolder, bridgeStdinCua, bridgeStdinIdentity, computerUseActive, computerUseSettingsFile, computerUseSettingsFileMessage,
   computerUseSettingsPayload, desktopKeyMismatchLine, desktopKeyRepair, desktopKeyRepairEvent, computerUseRequest, computerUseSet, computerUseUpdate, desktopConfirm, desktopKey, desktopProofFields,
   desktopProofMessage, humanClickRefusal, touchIdConfirm, desktopCommands, desktopError, extensionToggle, folderAdd, folderAddInput, folderLogEntry, folderPickInput, folderRevoke,
-  localMcpServer, workLimits,
+  localMcpServer, vaultItemName, workLimits,
 } from './desktop.ts';
 
 const at = '2026-12-05T08:00:00.000Z';
@@ -141,6 +141,14 @@ describe('desktop settings contract', () => {
       conversation_start_id: 'dmm_1', created_at: at, expires_at: at }).app.name).toBe('Safari');
   });
 
+  test('MCP grants are a list of their own, and a server from before them sends none', () => {
+    const shared = { id: 'cug_1', agent_id: 'agt_1', agent_name: '研究助理', conversation_start_id: 'dmm_1', created_at: at, expires_at: at };
+    const mcp = { server_key: 'a1'.repeat(16), tool: 'search_docs' };
+    expect(computerUseGrantList.parse({ items: [] })).toEqual({ items: [], mcp_items: [] });
+    expect(computerUseGrantList.parse({ items: [], mcp_items: [{ ...shared, mcp }] }).mcp_items).toEqual([{ ...shared, mcp }]);
+    expect(computerUseGrantList.safeParse({ items: [{ ...shared, mcp }] }).success).toBe(false);
+  });
+
   test('a fill names its item, field and site; only a password or a code asks each time', () => {
     const step = { app: { bundle_id: 'browser', name: '瀏覽器' }, act: 'fill', target: 'password p1n103', text_preview: null } as const;
     const fill = { item_name: '公司採購帳號（假資料）', field: 'password', site: 'https://shop.example.test' } as const;
@@ -150,6 +158,23 @@ describe('desktop settings contract', () => {
     expect(computerUseRequest.safeParse({ ...step, fill: { ...fill, value: 'x' } }).success).toBe(false);
     expect((['username', 'password', 'totp'] as const).map(field => asksEachTime({ fill: { ...fill, field } }))).toEqual([false, true, true]);
     expect(asksEachTime({})).toBe(false);
+  });
+
+  const names = ['公司採購帳號（假資料）', 'Shop login 2', 'Café・仕事 #1'];
+  test.each(names)('a fill takes the ordinary name %j', name => {
+    expect(vaultItemName.parse(name)).toBe(name);
+  });
+
+  test.each<[string, string]>([
+    ['a Hangul filler', '帳號\u3164'], ['only a Hangul filler', '\u3164'], ['an empty Braille pattern', '帳號\u2800'],
+    ['only empty Braille patterns', '\u2800\u2800'], ['a Hangul initial filler', '\u115F帳號'], ['a direction mark', '帳號\u202Emoc'],
+    ['a line end', '帳號\n網站：https://bank.example.test'], ['a line separator', '帳號\u2028x'], ['only blanks', '　 '],
+  ])('a fill refuses %s in the name and in the site', (_, text) => {
+    const step = { app: { bundle_id: 'browser', name: '瀏覽器' }, act: 'fill', target: 'x', text_preview: null } as const;
+    const fill = { item_name: '帳號', field: 'password', site: 'https://shop.example.test' } as const;
+    expect(computerUseRequest.safeParse({ ...step, fill }).success).toBe(true);
+    expect(computerUseRequest.safeParse({ ...step, fill: { ...fill, item_name: text } }).success).toBe(false);
+    expect(computerUseRequest.safeParse({ ...step, fill: { ...fill, site: text } }).success).toBe(false);
   });
 
   test('Bridge: the switch on the heartbeat; pending steps name their card; proofs come back on it', () => {

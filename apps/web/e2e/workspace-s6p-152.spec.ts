@@ -41,6 +41,8 @@ test(' Carol 登入後，頻道 @ 選單只有她自己的幕僚，沒有 Alice 
   }) });
   expect(helper.status(), await helper.text()).toBe(201);
   await page.goto('/?as=carol#/channel/' + channel.id);
+  // Only the part after # changes, so the page keeps the Agents it read at sign-in, before the one above existed.
+  await page.reload();
   const input = page.getByRole('textbox', { name: '訊息', exact: true });
   await input.fill('@幕僚');
   const option = page.getByRole('option', { name: /^我的幕僚\s*可交辦$/ });
@@ -52,6 +54,16 @@ test(' Carol 登入後，頻道 @ 選單只有她自己的幕僚，沒有 Alice 
   const notice = page.locator('.composer .channel-thread');
   await expect(notice).toHaveText('交給在 Brain Bridge 上執行的 Agent 時，將送到你的個人 AI 帳號：這個主題最近的訊息（含這一則，最多 20 則）會交給你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。');
   await page.screenshot({ path: test.info().outputPath('s6p-196-staff-mention-notice.png') });
+  // On a phone the whole sentence wraps inside the window and can be read above the bar at the bottom.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await notice.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  expect(await notice.evaluate(element => element.scrollWidth - element.clientWidth), 'the sentence is cut off').toBeLessThanOrEqual(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 'the page is wider than the window').toBeLessThanOrEqual(0);
+  const [sentence, bar] = [await notice.boundingBox(), await page.locator('.rail').boundingBox()];
+  if (!sentence || !bar) throw new Error('the sentence and the bar are on the page');
+  expect(sentence.y + sentence.height, 'the bar covers the sentence').toBeLessThanOrEqual(bar.y);
+  await page.screenshot({ path: test.info().outputPath('staff-mention-notice-phone.png') });
   await input.fill('沒有提到幕僚');
   await expect(notice).toHaveCount(0);
 });

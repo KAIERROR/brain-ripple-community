@@ -1,7 +1,7 @@
 // A fake MCP server for user-mcp-connect.test.ts, started by the Bridge as the user's own would be. argv: a file to
 // write to (its environment, its child's pid and the answer to its sampling request), then what it does wrong.
 import { spawn } from 'node:child_process';
-import { fstatSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { fstatSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const [, , out = '', fault = ''] = process.argv;
@@ -11,7 +11,7 @@ setTimeout(() => { process.exit(); }, 120_000);
 const child = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); console.log("ready"); setTimeout(() => {}, 120000)'],
   { stdio: ['ignore', 'pipe', 'ignore'] });
 const seen: Record<string, unknown> = {
-  env: process.env, pid: process.pid, child: child.pid, argv0: process.argv0,
+  env: process.env, pid: process.pid, cwd: process.cwd(), child: child.pid, argv0: process.argv0,
   stderrIsDropped: fstatSync(2).rdev === statSync('/dev/null').rdev,
 };
 // Put in place whole: the file is saved twice, and the test may read it during the second time.
@@ -37,6 +37,7 @@ child.stdout.once('data', () => {
       send({ id: message.id, result: { tools } });
     } else if (message.method === 'tools/call') {
       if (fault === 'exits') process.exit(1);
+      if (fault === 'says') { send({ id: message.id, result: JSON.parse(readFileSync(out + '.says', 'utf8')) as object }); return; }
       const says = 'key ' + String(process.env['FAKE_KEY']) + ' in ' + String(process.env['ROOT']);
       if (fault === 'echoes-error') { send({ id: message.id, error: { code: -32000, message: says } }); return; }
       if (fault === 'floods') process.stdout.write('x'.repeat(9 * 1024 * 1024));

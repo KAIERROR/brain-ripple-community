@@ -40,7 +40,7 @@ test('頻道 @ 公司 Agent 在等待：主題裡一則「交辦的工作等待�
   const agent = agentDetail.parse(await created.json());
 
   await bob.reload();
-  await category(bob, '對話');
+  await category(bob, '訊息');
   await sidebar(bob).getByRole('button', { name: new RegExp('# 等待 ' + tag) }).click();
   await expect(bob.getByRole('heading', { name: '# 等待 ' + tag })).toBeVisible(slow);
   const list = bob.getByRole('list', { name: '訊息' });

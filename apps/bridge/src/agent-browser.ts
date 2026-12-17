@@ -1,3 +1,4 @@
+import { vaultItemName } from '@brain-ripple/contracts/desktop';
 import { z } from 'zod';
 
 import { SafeFill } from './safe-fill.ts';
@@ -20,11 +21,11 @@ export type HelperEvent = z.infer<typeof helperEvent>;
 
 /** the helper's answer to `items`. Strict: one field more than these refuses the whole answer. `name` is the
  *  person's own; the helper cleans it when it is saved (E-2, at most 60 characters), and one that could still change
- *  how the card reads (control, invisible or direction characters, line breaks) is refused here. */
+ *  how the card reads (control, invisible, blank-looking or direction characters, line breaks) is refused here. */
 export const vaultItems = z.strictObject({
   items: z.array(z.strictObject({
     itemId: z.uuid(),
-    name: z.string().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u).refine(name => name.trim() !== ''),
+    name: vaultItemName,
     hasCode: z.boolean(),
   })).max(20),
 });

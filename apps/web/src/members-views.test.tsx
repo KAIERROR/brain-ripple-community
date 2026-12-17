@@ -1,11 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
+import { kbPersonalSpaceKeepDays, personalSpaceExportGraceDays } from '@brain-ripple/contracts/kb';
 import { invitationRecord, tierChangeRecord } from '@brain-ripple/contracts/members';
 
 import { adminOf, confirmAllowed, httpMembersApi } from './members-api.ts';
 import type { MemberWithTier, TierChange } from './members-api.ts';
-import { AdminHandover, changeSummary, coreChangeText, InvitationRows, TierChangeList } from './members-views.tsx';
+import { changeSummary, coreChangeText, InvitationRows, leavingText, TierChangeList } from './members-views.tsx';
 
 const change = (extra: Partial<TierChange> = {}): TierChange => tierChangeRecord.parse({
   id: 'tch_1', kind: 'promote', subject: 'agent', target_id: 'agt_research', target_name: '研究員', from_tier: 'outer',
@@ -69,19 +70,6 @@ test('the core-change confirmation says it applies at once and who hears of it',
   expect(coreChangeText({ name: 'Bob', tier: 'core' }, null, undefined)).toBe('把 Bob 移出工作區？立即生效，會通知當事人和全體核心圈。');
 });
 
-test('「把管理員交給…」 lists other core members only', () => {
-  const html = renderToStaticMarkup(<AdminHandover me="a" settings={undefined} busy={false} onHandOver={nothing}
-    members={[person('a', 'core', { is_admin: true }), person('b', 'core'), person('c', 'inner'), person('d', 'outer')]} />);
-  expect(html).toContain('把管理員交給…');
-  expect(html).toContain('<option value="b">b</option>');
-  expect(html).not.toContain('value="a"');
-  expect(html).not.toContain('value="c"');
-  const alone = renderToStaticMarkup(<AdminHandover me="a" settings={undefined} busy={false} onHandOver={nothing}
-    members={[person('a', 'core', { is_admin: true }), person('c', 'inner')]} />);
-  expect(alone).toContain('目前沒有其他核心圈可以接手');
-  expect(alone).not.toContain('<select');
-});
-
 test('the client hands the admin over and leaves; a 409 on leaving reads 「要離開只能解散工作空間」', async () => {
   const calls: string[] = [];
   const answers = [new Response(JSON.stringify({ admin_user_id: 'usr_bob' }), { status: 200 }), new Response(null, { status: 409 })];
@@ -111,4 +99,12 @@ test('an invitation its inviter can no longer make says 已失效, with no link 
   expect(row('expired')).not.toContain('到期');
   for (const status of ['pending', 'expired']) expect(row(status)).toContain('撤銷');
   vi.unstubAllGlobals();
+});
+
+test('leaving and being removed say the same about the personal knowledge base: locked now, deleted after both periods', () => {
+  const days = String(personalSpaceExportGraceDays + kbPersonalSpaceKeepDays);
+  expect(leavingText('你')).toBe(`你的個人知識庫會立刻鎖住，其他人都看不到，管理員也不行；${days} 天後永久刪除。`);
+  expect(leavingText('他')).toBe(leavingText('你').replace('你', '他'));
+  // There is no page to export from after leaving, so the question must not promise one.
+  expect(leavingText('你')).not.toContain('匯出');
 });

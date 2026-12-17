@@ -1,0 +1,14 @@
+# test: apps/api/test/approval-card-ends.integration.ts
+# expect-red: an approval is not used on another Mac once its approver is in a lower tier
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index f948bfe..937a109 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1588,7 +1588,6 @@ export class Orchestrator {
+         and not ${voidedByTakeover}
+       for update`.execute(tx)).rows.at(0);
+     if (!card?.decided_by || approver?.approvalId !== card.id || approver.decidedBy !== card.decided_by) return false;
+-    if (!approver.still) return false;
+     const used = (await sql`update approvals set consumed_at = now(), delivered_at = coalesce(delivered_at, now())
+       where tenant_id = ${session.tenantId} and id = ${card.id} and consumed_at is null returning id`.execute(tx)).rows.length;
+     return used === 1;

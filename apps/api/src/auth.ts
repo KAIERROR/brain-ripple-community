@@ -30,7 +30,9 @@ import type { Audit, AuditInput } from './audit-port.ts';
 import { sql } from 'kysely';
 import { assertTierVisible, lockMembership, notifyCoreChange, requireWorkspaceAdmin, workspaceAdmin } from './members.ts';
 import { withSession, withSystemTenant } from './db.ts';
+import { defaultRateLimits } from './chat.ts';
 import { ApiError, closeAfterTooLarge, errorBody, errorBodyOf, errors, readBody } from './http.ts';
+import { limitBySource } from './source-limit.ts';
 import type { DbTransaction, openDb } from './db.ts';
 import {
   appNavigation, browserNavigation, clearPendingCookie, confirmPage, confirmToken, confirmed, desktopCallback, desktopLoginPaths,
@@ -69,7 +71,8 @@ async function maySignIn(database: Db, email: string) {
   const result = await sql`select 1 from "member" m join "user" u on u.id = m."userId"
     where m."organizationId" = ${bellTech} and lower(u.email) = ${email}
     union all select 1 from "invitation" i where i."organizationId" = ${bellTech}
-      and lower(i.email) = ${email} and i.status = 'pending' and i."expiresAt" > now() limit 1`.execute(database);
+      and lower(i.email) = ${email} and i.status = 'pending' and i."expiresAt" > now()
+    union all select 1 where br_departed_may_sign_in(${email}) limit 1`.execute(database);
   return result.rows.length > 0;
 }
 
@@ -253,6 +256,12 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
       .where('organizationId', '=', tenantId).executeTakeFirst();
     return member ? { tenantId, userId: data.user.id } : null;
   };
+  const resolveUser = async (request: Request): Promise<string | null> => {
+    const data = await auth.api.getSession({ headers: request.headers, query: { disableRefresh: true } });
+    return data?.user.emailVerified ? data.user.id : null;
+  };
+
+  app.use('/api/invitations/*', limitBySource(options.rateLimits?.invitation ?? defaultRateLimits().invitation));
 
   if (options.notice?.gate !== false) app.use('/api/*', noticeGate(db, resolveSession, options.notice));
 
@@ -277,7 +286,8 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
           loggedInUser = userId;
           if (!existing && !fixture) {
             if (!await maySignIn(tx, email)) throw new ApiError('FORBIDDEN');
-            return false; // Verified invitee can accept, but has no workspace access yet.
+            // No workspace access: a verified invitee can accept, a departed member can export (/api/departed).
+            return false;
           }
           await sql`select set_config('app.user_id', ${userId}, true)`.execute(tx);
           if (!existing) {
@@ -623,6 +633,8 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
     return c.body(null, 204);
   });
 
-  app.route('/', createApp(db, resolveSession, audit, { ...options, authzSync: sync, agentAccess, orchestrator, kb, drive }));
+  app.route('/', createApp(db, resolveSession, audit, {
+    ...options, authzSync: sync, agentAccess, orchestrator, kb, drive, resolveUser,
+  }));
   return { app, resolveSession, trustedOrigins, agentAccess, authzSync: sync, orchestrator, kb, drive };
 }
