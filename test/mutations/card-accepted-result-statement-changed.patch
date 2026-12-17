@@ -1,0 +1,16 @@
+# test: apps/api/test/dispatch-text-removal.integration.ts
+# expect-red: the copy of accepted work goes with it, unless a person handed in last
+# expect-red: outputs removed before this was added are cleared by the migration, and a second run changes nothing
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 7c13daf..d74e263 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -212,7 +212,7 @@ CREATE OR REPLACE FUNCTION br_dispatch_result_frozen() RETURNS trigger
+       GET DIAGNOSTICS v_stack = PG_CONTEXT;
+       IF NEW.summary = '已由管理員移除' AND OLD.summary <> NEW.summary
+           AND to_jsonb(NEW) - 'summary' = to_jsonb(OLD) - 'summary'
+-          AND split_part(v_stack, E'\n', 2) = 'SQL statement "UPDATE dispatch_results SET summary = v_label '
++          AND split_part(v_stack, E'\n', 2) = 'SQL statement "UPDATE dispatch_results SET summary = v_text '
+             || 'WHERE tenant_id = p_tenant AND card_id = ANY (v_accepted)"'
+           AND starts_with(split_part(v_stack, E'\n', 3), 'PL/pgSQL function br_clear_task_copies(text,text,jsonb) line ') THEN
+         RETURN NEW;
