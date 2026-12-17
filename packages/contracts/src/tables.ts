@@ -112,6 +112,9 @@ export const tableRefusal = z.enum([
   'stale_row', // 409: someone changed the row since that version; the body carries the current row
   'invalid_cells', // 400: unknown column, wrong type for the column, a required cell left empty, or another company's person
   'invalid_filter', // 400: a filter or sort names a column the table does not have, or an op the column kind does not take
+  // Agent tools only (403, the text is for the model):
+  'needs_level', // the task's action limit is below A2; the model asks the asker with request_level_raise
+  'level_down', // the table's level is below the task's current level: what the task read must not go into it
 ]);
 export type TableRefusal = z.infer<typeof tableRefusal>;
 export const tableRefusalMessages: Record<TableRefusal, string> = {
@@ -124,9 +127,26 @@ export const tableRefusalMessages: Record<TableRefusal, string> = {
   stale_row: '這一列剛被別人改過，已換成最新內容。',
   invalid_cells: '有格子的內容不符合欄位型別或必填。',
   invalid_filter: '篩選或排序的欄位不在這張表裡，或這種欄位不能這樣比。',
+  needs_level: '寫入資料表需要 A2 動作權限，這個工作目前不夠。請用 request_level_raise 請提問人放寬到 A2，核准後再寫。',
+  level_down: '這個工作已經讀過等級較高的資料，不能寫進等級較低的表。請改寫進等級不低於工作目前等級的表，或請提問人自己處理。',
 };
 /** 409 stale_row body: the usual error plus the row as it is now. */
 export const tableStaleRowError = z.object({
   error: z.object({ code: z.literal('stale_row'), message: z.string(), retryable: z.literal(false) }),
   row: tableRow,
 });
+
+/** The Agent tools. The Bridge that claimed the task calls them; the server acts as the task's asker. */
+export const tableQaBridgePaths = {
+  list: (taskId: string) => `/api/bridge/tasks/${taskId}/tables/list`, // POST {} → 200 tableList
+  create: (taskId: string) => `/api/bridge/tasks/${taskId}/tables/create`, // POST tableCreate → 201 tableDetail
+  query: (taskId: string, tableId: string) => `/api/bridge/tasks/${taskId}/tables/${tableId}/query`, // POST tableQaQuery → 200 tableQaPage
+  insert: (taskId: string, tableId: string) => `/api/bridge/tasks/${taskId}/tables/${tableId}/rows`, // POST tableQaInsert → 201 tableRowList
+  update: (taskId: string, tableId: string, rowId: string) =>
+    `/api/bridge/tasks/${taskId}/tables/${tableId}/rows/${rowId}`, // POST tableRowUpdate → 200 tableRow, 409 tableStaleRowError
+} as const;
+export const tableQaQuery = tableRowsQuery.extend({ limit: z.int().min(1).max(50).default(20) });
+/** table_query: the rows with the table's columns (ids, kinds, options), all read at the level the task was raised to. */
+export const tableQaPage = tableRowsPage.extend({ columns: z.array(tableColumn).max(tableMaxColumns) });
+export type TableQaPage = z.infer<typeof tableQaPage>;
+export const tableQaInsert = z.strictObject({ rows: z.array(tableCells).min(1).max(20) });

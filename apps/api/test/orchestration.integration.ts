@@ -2049,9 +2049,9 @@ async function a3Task() {
   return asked.task.id;
 }
 const a3Cards = async (taskId: string) => approvalList.parse((await call('dave', '/approvals')).json).items.filter((item) => item.task_id === taskId);
-async function a3Request(token: string, taskId: string, detail: string, action = 'email.send') {
+async function a3Request(token: string, taskId: string, detail: string, action = 'email.send', extra: object = {}) {
   const answer = eventsResponse.parse((await bridgeCall(token, '/tasks/' + taskId + '/events', {
-    events: [{ type: 'action_request', level: 'A3', action, detail }] })).json);
+    events: [{ type: 'action_request', level: 'A3', action, detail, ...extra }] })).json);
   return answer.results[0]?.outcome;
 }
 /** Approves the one waiting card and returns its id. */
@@ -2119,10 +2119,16 @@ for (const takenOver of [false, true]) {
     ? 'meet a takeover in between: the email goes through once, the MCP call asks again' : 'go through once each'), async () => {
     const [email, lookup] = [await a3Task(), await a3Task()];
     const sendEmail = (token: string) => a3Request(token, email, '寄出報價給 client@example.com');
-    const callTool = (token: string) => a3Request(token, lookup, '{"query":"假資料"}', 'mcp.notes.search');
+    const mcp = { server_key: 'c'.repeat(32), tool: 'search', schema_hash: 'a'.repeat(64), args_sha256: 'b'.repeat(64) };
+    const callTool = (token: string) => a3Request(token, lookup, '{"query":"假資料"}', 'mcp.' + mcp.server_key + '.' + mcp.tool, { mcp });
+    /** MCP calls come from local work only. */
+    const claimLookup = async (token: string) => {
+      await claimTask(token, lookup);
+      await sql`update agent_tasks set claimed_local = true where id = ${lookup}`.execute(admin);
+    };
     const first = await rawBridge('dave', company);
     await claimTask(first.token, email);
-    await claimTask(first.token, lookup);
+    await claimLookup(first.token);
     assert.deepEqual([await sendEmail(first.token), await callTool(first.token)], ['pending', 'pending']);
     await revokeBridge('dave', first.bridge.id);
     await approveOnly(email);
@@ -2130,7 +2136,9 @@ for (const takenOver of [false, true]) {
     const page = await a3Task();
     const second = await rawBridge('dave', company);
     try {
-      for (const taskId of [email, lookup, page]) await claimTask(second.token, taskId);
+      await claimTask(second.token, email);
+      await claimLookup(second.token);
+      await claimTask(second.token, page);
       if (takenOver) {
         const asked = await bridgeCall(second.token, '/tasks/' + page + '/events', { events: [
           { type: 'takeover_request', reason: 'sign_in', site_origin: 'https://shop.example.test', note: '假資料：要登入' }] });

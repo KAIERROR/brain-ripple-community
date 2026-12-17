@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: go on without one that cannot be used, and the asker is told by its name
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 2ec92df..3823807 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -51,7 +51,7 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal): Pro
+   const nameOf = (key: string) => '「' + (names.get(key) ?? key.slice(0, 8)) + '」';
+   return { ...run, names, notices: [
+     ...(unread ? ['讀不到你的 MCP 設定，這次沒有用到任何一台'] : []),
+-    ...left.map(({ server_key, reason }) => 'MCP ' + nameOf(server_key) + '這次沒有用到：' + whyNot[reason]),
++    ...left.slice(left.length).map(({ server_key, reason }) => 'MCP ' + nameOf(server_key) + '這次沒有用到：' + whyNot[reason]),
+     ...run.servers.filter(server => server.changes.added.length + server.changes.changed.length > 0)
+       .map(server => 'MCP ' + nameOf(server.accepted.server_key) + '的工具變了：新的和改過的要你確認後才會用'),
+   ] };
