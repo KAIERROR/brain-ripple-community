@@ -165,7 +165,7 @@ test('內圈只能邀外圈和更外圈；外圈看不到成員頁，直接開�
 });
 
 test('人員與權限：沒登入只看到登入鈕；管理員直接開網址看得到名單；不能管人員的人選單沒有這一頁，開網址也沒有權限', async ({ browser }) => {
-  const search = (page: Page) => page.getByRole('searchbox', { name: '搜尋姓名或邀請的 Email' });
+  const search = (page: Page) => page.getByRole('searchbox', { name: '搜尋姓名或 Email' });
   const signedOut = await browser.newContext();
   contexts.push(signedOut);
   const visitor = await signedOut.newPage();

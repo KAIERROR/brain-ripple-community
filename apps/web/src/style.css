@@ -882,6 +882,7 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .people-dialog-actions { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
 .people-dialog-actions .danger-link { margin-left: auto; color: var(--c-danger-text); }
 .people-dialog .tier-chips { display: flex; flex-wrap: wrap; }
+.tier-chips + .tier-chips { margin-top: 14px; }
 .tier-chips legend { margin-bottom: 8px; color: var(--c-text-2); }
 .tier-chip { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--c-control); border-radius: 999px; }
 .tier-chip input { margin: 0; }

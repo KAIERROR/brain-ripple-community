@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
+import { channelRecord } from '@brain-ripple/contracts/chat';
 import { invitationCreated, memberApiPaths, memberTierList } from '@brain-ripple/contracts/members';
+import { orgUnitRoutes, orgUnitCreate } from '@brain-ripple/contracts/org-units';
 
 import { category, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
@@ -21,16 +23,17 @@ async function signIn(browser: Browser, who: string) {
 
 const suffix = () => Math.random().toString(36).slice(2, 10);
 
-async function invite(alice: Page, id: string) {
-  const response = await alice.request.post(memberApiPaths.invitations, { data: { email: `invitee-${id}@example.test`, tier: 'outer' } });
+async function invite(alice: Page, id: string, guestOf?: string) {
+  const response = await alice.request.post(memberApiPaths.invitations, { data: { email: `invitee-${id}@example.test`,
+    ...(guestOf ? { tier: 'guest', channel_ids: [guestOf] } : { tier: 'outer' }) } });
   expect(response.status()).toBe(201);
   return invitationCreated.parse(await response.json());
 }
 
-/** A fresh member in 外圈, so the fixture people keep their tiers for the other tests. */
-async function join(browser: Browser, alice: Page) {
+/** A fresh member in 外圈, or a guest of one channel, so the fixture people keep their tiers for the other tests. */
+async function join(browser: Browser, alice: Page, guestOf?: string) {
   const id = suffix();
-  const { invite_url } = await invite(alice, id);
+  const { invite_url } = await invite(alice, id, guestOf);
   const context = await browser.newContext();
   contexts.push(context);
   const page = await context.newPage();
@@ -50,7 +53,7 @@ async function openPeople(page: Page) {
   await expect(page.getByRole('region', { name: /^公司的人 \d+$/ })).toBeVisible();
 }
 
-const search = (page: Page) => page.getByRole('searchbox', { name: '搜尋姓名或邀請的 Email' });
+const search = (page: Page) => page.getByRole('searchbox', { name: '搜尋姓名或 Email' });
 
 async function tierOf(page: Page, name: string) {
   return memberTierList.parse(await readSynced(page, memberApiPaths.members)).items.find(member => member.name === name)?.tier;
@@ -179,4 +182,53 @@ test('還沒加入的人：用 Email 找得到，窄畫面用篩選視窗，撤�
   await waiting.getByRole('button', { name: '撤銷' }).click();
   await expect(waiting).toHaveCount(0);
   await expect(alice.getByText('找不到符合的人。')).toBeVisible();
+});
+
+test('部門、Email 和外部人員可以進的頻道：部門篩選和 Email 搜尋找得到人，平常不顯示 Email；寬窄都看得完整', async ({ browser }, testInfo) => {
+  test.setTimeout(90_000); // Two people join.
+  const alice = await signIn(browser, 'alice');
+  const tag = suffix();
+  const response = await alice.request.post('/api/channels', { data: { name: '合作 ' + tag, visibility: 'public', data_level: 'public', member_ids: [] } });
+  expect(response.status()).toBe(201);
+  const colleague = await join(browser, alice);
+  const guest = await join(browser, alice, channelRecord.parse(await response.json()).id);
+  const id = memberTierList.parse(await readSynced(alice, memberApiPaths.members)).items.find(member => member.name === colleague)?.id;
+  if (!id) throw new Error('the colleague did not join');
+  const department = '部門 ' + tag;
+  expect((await alice.request.post(orgUnitRoutes.list, { data: orgUnitCreate.parse({ kind: 'department', name: department, member_ids: [id] }) })).status())
+    .toBe(201);
+
+  await alice.setViewportSize({ width: 1440, height: 900 });
+  await alice.reload();
+  await openPeople(alice);
+  const outside = alice.getByRole('region', { name: /^外部人員/ });
+  await expect(outside).toContainText('這裡只列你看得到的頻道');
+  await expect(outside.getByRole('listitem').filter({ hasText: guest })).toContainText(`可以進：# 合作 ${tag}`);
+  await expect(alice.locator('.people-group:not(.waiting)').filter({ hasText: '@example.test' })).toHaveCount(0);
+
+  await alice.getByRole('combobox', { name: '部門' }).selectOption({ label: '部門：' + department });
+  const company = alice.getByRole('region', { name: /^公司的人/ });
+  await expect(company.locator('[data-member]').filter({ hasText: colleague })).toContainText(department);
+  await expect(outside).toHaveCount(0);
+  await expect(alice.getByRole('region', { name: /^還沒加入/ })).toHaveCount(0);
+  await picture(alice, testInfo, 'people-department');
+  await alice.getByRole('combobox', { name: '部門' }).selectOption({ label: '部門：全部' });
+
+  const email = guest.replace('Invitee ', 'invitee-') + '@example.test';
+  await search(alice).fill(email);
+  await expect(alice.getByRole('region', { name: '外部人員 1', exact: true })).toContainText(email);
+  await expect(company).toHaveCount(0);
+
+  await phone(alice);
+  await search(alice).fill('');
+  await alice.getByRole('button', { name: '篩選', exact: true }).click();
+  const filter = alice.getByRole('dialog', { name: '篩選' });
+  await filter.getByRole('radio', { name: department, exact: true }).check();
+  await picture(alice, testInfo, 'people-department-phone');
+  await filter.getByRole('button', { name: '看結果' }).click();
+  await expect(company).toContainText(colleague);
+  await alice.getByRole('button', { name: '拿掉篩選：' + department }).click();
+  await expect(outside).toContainText(guest);
+  await outside.scrollIntoViewIfNeeded();
+  await picture(alice, testInfo, 'people-outside-phone');
 });

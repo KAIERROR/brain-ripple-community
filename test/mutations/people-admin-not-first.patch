@@ -1,15 +1,15 @@
 # test: apps/web/src/people-access.test.tsx
 # expect-red: three groups: the admin first, then core members, the others as the server sent them; outside people apart
 diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
-index c6d0a2c..3711fb1 100644
+index 91cc14e..780e5af 100644
 --- a/apps/web/src/people-access.tsx
 +++ b/apps/web/src/people-access.tsx
-@@ -22,7 +22,7 @@ export interface PeopleFilter { query: string; tier: Tier | undefined }
- export function peopleGroups(members: readonly MemberWithTier[], invitations: readonly Invitation[], { query, tier }: PeopleFilter) {
-   const wanted = query.trim().toLocaleLowerCase();
-   const shown = (text: string, has: Tier | undefined) => text.toLocaleLowerCase().includes(wanted) && (tier === undefined || has === tier);
--  const rank = (member: MemberWithTier) => member.is_admin === true ? 0 : member.tier === 'core' ? 1 : 2;
-+  const rank = (member: MemberWithTier) => member.tier === 'core' ? 1 : 2;
-   const people = members.filter(member => shown(member.name, member.tier));
+@@ -31,7 +31,7 @@ export function peopleGroups(members: readonly MemberDetail[], invitations: read
+   const shown = (texts: readonly string[], has: Tier, departments: readonly { id: string }[]) =>
+     texts.some(text => text.toLocaleLowerCase().includes(wanted)) && (tier === undefined || has === tier)
+     && (department === undefined || departments.some(unit => unit.id === department));
+-  const rank = (member: MemberDetail) => member.is_admin === true ? 0 : member.tier === 'core' ? 1 : 2;
++  const rank = (member: MemberDetail) => member.tier === 'core' ? 1 : 2;
+   const people = members.filter(member => shown([member.name, member.email], member.tier, member.departments));
    return {
      company: people.filter(member => member.tier !== 'guest').sort((a, b) => rank(a) - rank(b)),

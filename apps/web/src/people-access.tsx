@@ -1,4 +1,4 @@
-// Settings, people and access: everyone in the workspace in three groups, with a search and a tier filter. A tier is
+// Settings, people and access: everyone in the workspace in three groups, with a search and two filters. A tier is
 // changed, or a member removed, in a dialog that first says what it does. Only for people who manage tiers.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -10,28 +10,51 @@ import { ApiFailure } from './api.ts';
 import { pressedByHuman } from './human-press.ts';
 import { levelNames } from './kb-api.ts';
 import { adminOf, mayChangeMember, tierChoices, tierLabel, visibleTiers } from './members-api.ts';
-import type { Invitation, MembersApi, MemberWithTier, Tier, TierSettings } from './members-api.ts';
+import type { Invitation, MemberDetail, MembersApi, MemberWithTier, Tier, TierSettings } from './members-api.ts';
 import { actionProblem, InvitationRows, leavingText, removalText, useRereadOnReturn } from './members-views.tsx';
 
 /** A longer group starts with this many people; 「全部顯示」 shows the rest. */
 export const firstPeople = 20;
 
-export interface PeopleFilter { query: string; tier: Tier | undefined }
+export interface PeopleFilter { query: string; tier: Tier | undefined; department: string | undefined }
+const everyone: PeopleFilter = { query: '', tier: undefined, department: undefined };
 
-/** The three groups, filtered: the admin first, then the other core members, each in the server's order. */
-export function peopleGroups(members: readonly MemberWithTier[], invitations: readonly Invitation[], { query, tier }: PeopleFilter) {
+/** The departments that have someone in them, by name. */
+export function departmentsOf(members: readonly MemberDetail[]) {
+  return [...new Map(members.flatMap(member => member.departments).map(unit => [unit.id, unit])).values()]
+    .sort((a, b) => a.name.localeCompare(b.name, 'zh-TW'));
+}
+
+/** The three groups, filtered: the admin first, then the other core members, each in the server's order. An invitation has no department yet. */
+export function peopleGroups(members: readonly MemberDetail[], invitations: readonly Invitation[], { query, tier, department }: PeopleFilter) {
   const wanted = query.trim().toLocaleLowerCase();
-  const shown = (text: string, has: Tier | undefined) => text.toLocaleLowerCase().includes(wanted) && (tier === undefined || has === tier);
-  const rank = (member: MemberWithTier) => member.is_admin === true ? 0 : member.tier === 'core' ? 1 : 2;
-  const people = members.filter(member => shown(member.name, member.tier));
+  const shown = (texts: readonly string[], has: Tier, departments: readonly { id: string }[]) =>
+    texts.some(text => text.toLocaleLowerCase().includes(wanted)) && (tier === undefined || has === tier)
+    && (department === undefined || departments.some(unit => unit.id === department));
+  const rank = (member: MemberDetail) => member.is_admin === true ? 0 : member.tier === 'core' ? 1 : 2;
+  const people = members.filter(member => shown([member.name, member.email], member.tier, member.departments));
   return {
     company: people.filter(member => member.tier !== 'guest').sort((a, b) => rank(a) - rank(b)),
     outside: people.filter(member => member.tier === 'guest'),
-    waiting: invitations.filter(item => shown(item.email, item.tier)),
+    waiting: invitations.filter(item => shown([item.email], item.tier, [])),
   };
 }
 
 const topLevel = (tier: Tier) => levelNames[tierCapabilities[tier].max_data_level];
+
+/**
+ * The small line under a name: departments, a guest's channels, the email a search may have found them by, and since when.
+ * The server leaves out channels the reader may not see, so an empty list never says that there are none.
+ */
+export function memberLine(member: MemberDetail, searching: boolean) {
+  const channels = member.tier === 'guest' ? member.channels : undefined;
+  return [
+    member.departments.map(unit => unit.name).join('、'),
+    channels && (channels.length > 0 ? '可以進：' + channels.map(channel => '# ' + channel.name).join('、') : '沒有加入你看得到的頻道'),
+    searching && member.email,
+    new Date(member.joined_at).toLocaleDateString('zh-TW') + ' 加入',
+  ].filter(Boolean).join(' · ');
+}
 
 /** What a person in this tier can see and do, in one line. */
 export function tierMeans(tier: Tier, settings: TierSettings | undefined) {
@@ -78,7 +101,7 @@ function Modal({ label, locked = false, onClose, children }: {
 
 /** The tier of one member: pick, read what it does, confirm. Nothing is sent before that. */
 export function TierDialog({ member, isAdmin, adminName, settings, busy, error, onSave, onRemove, onClose }: {
-  member: MemberWithTier; isAdmin: boolean; adminName: string | undefined; settings: TierSettings | undefined;
+  member: MemberDetail; isAdmin: boolean; adminName: string | undefined; settings: TierSettings | undefined;
   busy: boolean; error: string;
   /** `human`: send only after it resolves. */
   onSave: (to: Tier, human: Promise<void>) => void; onRemove: (human: Promise<void>) => void; onClose: () => void;
@@ -92,6 +115,7 @@ export function TierDialog({ member, isAdmin, adminName, settings, busy, error, 
     return (
       <Modal key="remove" label={`移除 ${member.name}`} locked={busy} onClose={onClose}>
         <h2>移除 {member.name}</h2>
+        <p className="muted">{member.email}</p>
         <p>{removalText(member, settings)}</p>
         <p>{leavingText('他')}</p>
         {problem}
@@ -107,6 +131,7 @@ export function TierDialog({ member, isAdmin, adminName, settings, busy, error, 
   return (
     <Modal key="tier" label={`${member.name} 的身分`} locked={busy} onClose={onClose}>
       <h2>{member.name} 的身分</h2>
+      <p className="muted">{member.email}</p>
       <fieldset disabled={busy}>
         <legend className="sr-only">選一個身分</legend>
         {[...new Set([...visibleTiers(settings), ...choices])].map(tier => {
@@ -134,23 +159,36 @@ export function TierDialog({ member, isAdmin, adminName, settings, busy, error, 
   );
 }
 
-function FilterDialog({ tier, settings, onTier, onClose }: {
-  tier: Tier | undefined; settings: TierSettings | undefined; onTier: (tier: Tier | undefined) => void; onClose: () => void;
+function FilterDialog({ filter, departments, settings, onFilter, onClose }: {
+  filter: PeopleFilter; departments: ReturnType<typeof departmentsOf>; settings: TierSettings | undefined;
+  onFilter: (filter: PeopleFilter) => void; onClose: () => void;
 }) {
   return (
     <Modal label="篩選" onClose={onClose}>
       <h2>篩選</h2>
+      {departments.length > 0 && (
+        <fieldset className="tier-chips">
+          <legend>部門</legend>
+          {[undefined, ...departments].map(item => (
+            <label key={item?.id ?? 'all'} className="tier-chip">
+              <input type="radio" name="department-filter" checked={filter.department === item?.id}
+                onChange={() => { onFilter({ ...filter, department: item?.id }); }} />
+              {item?.name ?? '全部'}
+            </label>
+          ))}
+        </fieldset>
+      )}
       <fieldset className="tier-chips">
         <legend>身分</legend>
         {[undefined, ...visibleTiers(settings)].map(item => (
           <label key={item ?? 'all'} className="tier-chip">
-            <input type="radio" name="tier-filter" checked={tier === item} onChange={() => { onTier(item); }} />
+            <input type="radio" name="tier-filter" checked={filter.tier === item} onChange={() => { onFilter({ ...filter, tier: item }); }} />
             {item ? tierLabel(settings, item) : '全部'}
           </label>
         ))}
       </fieldset>
       <div className="people-dialog-actions">
-        <button type="button" onClick={() => { onTier(undefined); }}>清除</button>
+        <button type="button" onClick={() => { onFilter({ ...everyone, query: filter.query }); }}>清除</button>
         <button type="button" className="primary" onClick={onClose}>看結果</button>
       </div>
     </Modal>
@@ -158,9 +196,9 @@ function FilterDialog({ tier, settings, onTier, onClose }: {
 }
 
 /** One group of members. 「全部顯示」 only when nothing is filtered: a search shows everyone it finds. */
-export function PeopleGroup({ id, title, note, people, me, isAdmin, settings, filtered, onEdit }: {
-  id: string; title: string; note: string; people: readonly MemberWithTier[]; me: string; isAdmin: boolean;
-  settings: TierSettings | undefined; filtered: boolean; onEdit: (member: MemberWithTier) => void;
+export function PeopleGroup({ id, title, note, people, me, isAdmin, settings, filtered, searching, onEdit }: {
+  id: string; title: string; note: string; people: readonly MemberDetail[]; me: string; isAdmin: boolean;
+  settings: TierSettings | undefined; filtered: boolean; searching: boolean; onEdit: (member: MemberDetail) => void;
 }) {
   const [all, setAll] = useState(false);
   if (people.length === 0) return null;
@@ -170,14 +208,14 @@ export function PeopleGroup({ id, title, note, people, me, isAdmin, settings, fi
       <header><h2 id={'people-' + id}>{title} {people.length}</h2><span className="muted">{note}</span></header>
       <ul>
         {shown.map(member => {
-          const label = member.tier ? tierLabel(settings, member.tier) : '';
+          const label = tierLabel(settings, member.tier);
           return (
             <li key={member.id} data-member={member.id}>
               <span className="avatar" aria-hidden="true">{[...member.name][0] ?? ''}</span>
               <div>
                 <strong>{member.name}</strong>{member.id === me && '（你）'}
-                {member.is_admin === true && <span className="admin-badge">主要管理員</span>}
-                {member.joined_at && <small>{new Date(member.joined_at).toLocaleDateString('zh-TW')} 加入</small>}
+                {member.is_admin && <span className="admin-badge">主要管理員</span>}
+                <small>{memberLine(member, searching)}</small>
               </div>
               {mayChangeMember(member, me, isAdmin)
                 ? <button type="button" className="tier-button" aria-haspopup="dialog" aria-label={`${member.name} 的身分：${label}`}
@@ -199,10 +237,10 @@ function People({ api, me, permissions, settings, channels, onInvite, onStale }:
   api: MembersApi; me: string; permissions: MyPermissions; settings: TierSettings | undefined;
   channels: readonly Channel[]; onInvite: () => void; onStale: () => void;
 }) {
-  const [members, setMembers] = useState<MemberWithTier[]>();
+  const [members, setMembers] = useState<MemberDetail[]>();
   const [invitations, setInvitations] = useState<Invitation[]>();
   const [problems, setProblems] = useState({ members: '', invitations: '' });
-  const [filter, setFilter] = useState<PeopleFilter>({ query: '', tier: undefined });
+  const [filter, setFilter] = useState(everyone);
   const [filtering, setFiltering] = useState(false);
   const [editing, setEditing] = useState<string>();
   const [canceling, setCanceling] = useState<string>();
@@ -216,7 +254,7 @@ function People({ api, me, permissions, settings, channels, onInvite, onStale }:
     const read = reads.current += 1;
     const newest = () => read === reads.current;
     await Promise.all([
-      api.members().then(items => {
+      api.details().then(items => {
         if (!newest()) return;
         setMembers(items);
         setProblems(current => ({ ...current, members: '' }));
@@ -255,20 +293,33 @@ function People({ api, me, permissions, settings, channels, onInvite, onStale }:
   const admin = adminOf(members);
   const isAdmin = members ? admin?.id === me : permissions.workspace_admin === true;
   const member = members?.find(item => item.id === editing);
-  const groups = peopleGroups(members ?? [], invitations ?? [], filter);
-  const filtered = filter.query.trim() !== '' || filter.tier !== undefined;
+  const departments = departmentsOf(members ?? []);
+  // A department nobody is in any more filters nothing.
+  const department = departments.find(item => item.id === filter.department);
+  const groups = peopleGroups(members ?? [], invitations ?? [], { ...filter, department: department?.id });
+  const searching = filter.query.trim() !== '';
+  const picked = (filter.tier ? 1 : 0) + (department ? 1 : 0);
+  const filtered = searching || picked > 0;
   const nobody = groups.company.length + groups.outside.length + groups.waiting.length === 0;
-  const clear = () => { setFilter({ query: '', tier: undefined }); };
-  const edit = (picked: MemberWithTier) => { setError(''); setDone(''); setEditing(picked.id); };
-  const group = { me, isAdmin, settings, filtered, onEdit: edit };
+  const clear = () => { setFilter(everyone); };
+  const edit = (person: MemberDetail) => { setError(''); setDone(''); setEditing(person.id); };
+  const group = { me, isAdmin, settings, filtered, searching, onEdit: edit };
 
   return (
     <section className="content people-page">
       <header className="section-header"><h1>人員與權限</h1>
         {permissions.invite.length > 0 && <button type="button" className="primary" onClick={onInvite}>＋ 邀請同事</button>}</header>
       <div className="people-search">
-        <input type="search" aria-label="搜尋姓名或邀請的 Email" placeholder="搜尋姓名或邀請的 Email" value={filter.query}
+        <input type="search" aria-label="搜尋姓名或 Email" placeholder="搜尋姓名或 Email" value={filter.query}
           onChange={event => { setFilter({ ...filter, query: event.currentTarget.value }); }} />
+        {departments.length > 0 && (
+          <select aria-label="部門" value={department?.id ?? ''} onChange={event => {
+            setFilter({ ...filter, department: event.currentTarget.value || undefined });
+          }}>
+            <option value="">部門：全部</option>
+            {departments.map(item => <option key={item.id} value={item.id}>部門：{item.name}</option>)}
+          </select>
+        )}
         <select aria-label="身分" value={filter.tier ?? ''} onChange={event => {
           setFilter({ ...filter, tier: visibleTiers(settings).find(tier => tier === event.currentTarget.value) });
         }}>
@@ -276,12 +327,14 @@ function People({ api, me, permissions, settings, channels, onInvite, onStale }:
           {visibleTiers(settings).map(tier => <option key={tier} value={tier}>身分：{tierLabel(settings, tier)}</option>)}
         </select>
         <button type="button" className="people-filter" aria-haspopup="dialog" onClick={() => { setFiltering(true); }}>
-          篩選{filter.tier && <span className="badge">1</span>}</button>
+          篩選{picked > 0 && <span className="badge">{picked}</span>}</button>
       </div>
-      {filter.tier && (
+      {picked > 0 && (
         <div className="people-filters">
-          <button type="button" aria-label={`拿掉篩選：${tierLabel(settings, filter.tier)}`}
-            onClick={() => { setFilter({ ...filter, tier: undefined }); }}>身分：{tierLabel(settings, filter.tier)} ✕</button>
+          {department && <button type="button" aria-label={`拿掉篩選：${department.name}`}
+            onClick={() => { setFilter({ ...filter, department: undefined }); }}>部門：{department.name} ✕</button>}
+          {filter.tier && <button type="button" aria-label={`拿掉篩選：${tierLabel(settings, filter.tier)}`}
+            onClick={() => { setFilter({ ...filter, tier: undefined }); }}>身分：{tierLabel(settings, filter.tier)} ✕</button>}
           <button type="button" onClick={clear}>全部清除</button>
         </div>
       )}
@@ -291,7 +344,7 @@ function People({ api, me, permissions, settings, channels, onInvite, onStale }:
         onClick={() => { void reload(); }}>再試一次</button></p>}
       {members === undefined ? !problems.members && <p className="muted">載入中…</p> : <>
         <PeopleGroup key="company" id="company" title="公司的人" note="管理員排最前面" people={groups.company} {...group} />
-        <PeopleGroup key="outside" id="outside" title="外部人員" note={`只看得到被加入的頻道和「${topLevel('guest')}」資料`} people={groups.outside} {...group} />
+        <PeopleGroup key="outside" id="outside" title="外部人員" note={`只看得到被加入的頻道和「${topLevel('guest')}」資料。這裡只列你看得到的頻道`} people={groups.outside} {...group} />
       </>}
       {problems.invitations && <p className="error" role="alert">沒有載入還沒接受的邀請：{problems.invitations}</p>}
       {groups.waiting.length > 0 && (
@@ -304,7 +357,7 @@ function People({ api, me, permissions, settings, channels, onInvite, onStale }:
         </section>
       )}
       {filtered && nobody && members && <p className="placeholder">找不到符合的人。 <button type="button" className="link" onClick={clear}>全部清除</button></p>}
-      {filtering && <FilterDialog tier={filter.tier} settings={settings} onTier={tier => { setFilter({ ...filter, tier }); }}
+      {filtering && <FilterDialog filter={{ ...filter, department: department?.id }} departments={departments} settings={settings} onFilter={setFilter}
         onClose={() => { setFiltering(false); }} />}
       {member && (
         <TierDialog key={member.id} member={member} isAdmin={isAdmin} adminName={admin?.name} settings={settings} busy={busy} error={error}
