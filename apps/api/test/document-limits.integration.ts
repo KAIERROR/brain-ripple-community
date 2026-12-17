@@ -380,18 +380,20 @@ void test('document versions and uploaded files share one daily amount of a memb
 });
 
 // Every other change that stores a version: what comes before it, the request, and the size of the version.
-const otherChanges: { name: string; first?: string; action: string; body: object; size: number }[] = [
+// `limits`: the ones that refuse it, when not both.
+const otherChanges: { name: string; first?: string; action: string; body: object; size: number;
+  limits?: readonly LimitCode[] }[] = [
   { name: 'restore', action: 'restore', body: { rev: 2 }, size: 100 },
   { name: 'archive', action: 'archive', body: { archived: true }, size: 120 },
   { name: 'leave the archive', first: 'archive', action: 'archive', body: { archived: false }, size: 120 },
-  { name: 'trash', action: 'trash', body: {}, size: 120 },
+  { name: 'trash', action: 'trash', body: {}, size: 120, limits: ['UPLOAD_LIMIT_MEMBER'] },
   { name: 'leave the trash', first: 'trash', action: 'untrash', body: {}, size: 120 },
   { name: 'move', action: 'move', body: { space_id: spaces.alice, path: 'p-alice/moved-01.md' }, size: 120 },
   { name: 'rename', action: 'rename', body: { path: 'p-alice/named-01.md' }, size: 120 },
 ];
-for (const { name, first, action, body, size } of otherChanges) {
+for (const { name, first, action, body, size, limits } of otherChanges) {
   void test('every change that stores a version counts in full and is undone without room: ' + name, async () => {
-    for (const code of limitCodes) {
+    for (const code of limits ?? limitCodes) {
       await clearAll();
       await setLimits(plenty, plenty);
       const doc = await newDoc('alice');

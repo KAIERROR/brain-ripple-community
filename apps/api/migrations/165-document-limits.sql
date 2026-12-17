@@ -4,6 +4,9 @@
 -- copy shared with the company) counts toward that person's 24 hours and the workspace total. One from a sync or an
 -- import has no author and counts toward the total only, whoever started it. Deleting a document gives its size back
 -- to the total, never to the 24 hours. Nothing here removes an old version to make room.
+--
+-- A full workspace still lets a document go to the trash: deleting it for good, which makes room, starts there. That
+-- version counts like any other, and the person's 24 hours can still refuse it.
 
 -- Bytes of the text a version keeps. The database works it out, so no caller can leave it out or set it.
 ALTER TABLE kb_revisions ADD COLUMN size integer NOT NULL
@@ -44,6 +47,14 @@ CREATE FUNCTION br_document_limit() RETURNS trigger
     INSERT INTO attachment_uploads (tenant_id, owner_id, bytes) VALUES (NEW.tenant_id, NEW.author_id, NEW.size);
     DELETE FROM attachment_uploads u WHERE u.tenant_id = NEW.tenant_id AND u.uploaded_at <= now() - interval '25 hours';
     v_refused := br_attachment_refusal(NEW.tenant_id, NEW.author_id, 0);
+    -- The trash only, only for a document that is not in it yet, and only with the text the document has now. The
+    -- version is written before the document changes, so kb_docs still has the state before the trash.
+    IF v_refused = 'workspace' AND NEW.origin = 'trash' AND EXISTS (SELECT FROM kb_docs d
+        WHERE d.tenant_id = NEW.tenant_id AND d.id = NEW.doc_id
+          AND d.trashed_at IS NULL
+          AND d.path = NEW.path AND d.title = NEW.title AND d.body = NEW.body) THEN
+      v_refused := NULL;
+    END IF;
     IF v_refused = 'member' THEN RAISE EXCEPTION 'member upload limit reached' USING ERRCODE = 'BR001';
     ELSIF v_refused = 'workspace' THEN RAISE EXCEPTION 'workspace attachment limit reached' USING ERRCODE = 'BR002'; END IF;
     RETURN NULL;
