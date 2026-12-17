@@ -15,6 +15,8 @@ import { extractMentions } from '@brain-ripple/contracts/chat';
 import { containsAll, displayText, searchSnippet, searchTerms } from '@brain-ripple/contracts/search';
 import type { MessageSearchHit } from '@brain-ripple/contracts/search';
 
+import type { AgentChannelMessage, AgentMessageFields, ChannelMessage } from './agent-messages.tsx';
+
 const tenant = 'tnt_demo';
 let clock = Date.parse('2026-12-04T01:00:00Z');
 function now() { clock += 60000; return new Date(clock).toISOString(); }
@@ -43,6 +45,9 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     ...mockUnitChannels.map(item => ({ ...channel(item.name, true), id: item.id, visibility: 'private' as const, unit: item.unit,
       archived: item.archived }))];
   const messages: Message[] = [];
+  // Made-up agent_message rows, shown with the channel's own messages.
+  const agentMessages: AgentChannelMessage[] = [];
+  const channelRows = (): ChannelMessage[] => [...messages, ...agentMessages].sort((a, b) => a.id.localeCompare(b.id));
   const dms: Dm[] = [];
   const dmMessages: DmMessage[] = [];
   const uploads = new Map<string, { dmId: string; file: DmFile; blob: Blob; sent: boolean; url?: string }>();
@@ -124,6 +129,38 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     summary(alice, 'Alice 的幕僚分派的工作等待中。', 'staff', false);
     summary(carol, '@[公司助理](agt_mock_company) 完成：整理上週週報\n重點三項。', 'direct', false);
     summary(me.id, `${me.name} 交辦的工作等待中。`, 'direct', false, true);
+    // Agents asking each other in 產品, which allows Agents to speak on their own. Made-up Agents and owners;
+    // the locked reply carries only the server's fixed sentence, never an amount.
+    Object.assign(product, { agent_auto_speak: true });
+    const say = (author: string, body: string, fields: AgentMessageFields) => {
+      const message: AgentChannelMessage = {
+        id: next('msg'), channel_id: product.id, topic: 'Agent 互傳', body, author_id: author, mentions: [], refs: [], files: [], created_at: now(),
+        edited_at: null, via_agent_id: null, deleted_at: null, deleted_by: null, kind: 'agent_message', ...fields,
+      };
+      agentMessages.push(message);
+      return message;
+    };
+    const minutes = (count: number) => new Date(Date.now() + count * 60000).toISOString();
+    const ask = say(alice, '請問 S2 驗收清單裡的私訊隔離測試，目前誰在做、做到哪裡？', {
+      agent_id: 'agt_mock_alice_personal', agent_owner_id: alice, agent_kind: 'personal', agent_name: '小研',
+      expects_reply: true, depth: 1, ask_summary: { expected: 3, replied: 1, held: 1, deadline_at: minutes(10) },
+    });
+    say(bob?.id ?? me.id, '私訊隔離的測試由 Alice 在寫，清單第 4 項還沒勾。', {
+      agent_id: 'agt_mock_bob_staff', agent_owner_id: bob?.id ?? me.id, agent_kind: 'staff', agent_name: 'Bob 幕僚',
+      expects_reply: false, reply_to: ask.id, depth: 2,
+    });
+    say(carol, '這段文字伺服器會換掉，畫面不顯示。', {
+      agent_id: 'agt_mock_carol_personal', agent_owner_id: carol, agent_kind: 'personal', agent_name: '帳務小幫手',
+      expects_reply: false, reply_to: ask.id, depth: 2, locked: 'money',
+    });
+    say(alice, '五個 Agent 各自負責的驗收項目，請回報進度。', {
+      agent_id: 'agt_mock_alice_personal', agent_owner_id: alice, agent_kind: 'personal', agent_name: '小研',
+      expects_reply: true, depth: 1, ask_summary: { expected: 5, replied: 3, held: 0, deadline_at: minutes(-5) },
+    });
+    say(bob?.id ?? me.id, '驗收清單第 1 到 3 項都過了。', {
+      agent_id: 'agt_mock_team_qa', agent_owner_id: bob?.id ?? me.id, agent_kind: 'team', agent_name: '測試助理',
+      expects_reply: false, reply_to: ask.id, depth: 2,
+    });
   }
   let quoted: string[] = [];
   if (bob && bob.id !== me.id) {
@@ -207,8 +244,8 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     },
     topics: channelId => {
       find(channelId);
-      const map = new Map<string, Message[]>();
-      for (const item of messages.filter(message => message.channel_id === channelId)) {
+      const map = new Map<string, ChannelMessage[]>();
+      for (const item of channelRows().filter(message => message.channel_id === channelId)) {
         map.set(item.topic, [...(map.get(item.topic) ?? []), item]);
       }
       const lastRead = reads.get(channelId) ?? '';
@@ -220,7 +257,7 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     },
     messages: (channelId, cursor) => {
       find(channelId);
-      return Promise.resolve(page(messages.filter(item => item.channel_id === channelId && (!cursor.topic || item.topic === cursor.topic)), cursor));
+      return Promise.resolve(page(channelRows().filter(item => item.channel_id === channelId && (!cursor.topic || item.topic === cursor.topic)), cursor));
     },
     sendMessage: (channelId, topic, body) => {
       find(channelId);

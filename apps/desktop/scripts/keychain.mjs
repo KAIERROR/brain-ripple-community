@@ -32,6 +32,10 @@ export function keychainCommands(keychain, password, p12, p12Password, ca = inte
   ];
 }
 
+/** Apple's intermediate is in the keychain already: a .p12 exported with its chain brings it along (a real one does). */
+const alreadyThere = (args, ca, error) => args[0] === 'import' && args[1] === ca && error?.status === 1
+  && String(error.stderr ?? '').includes('already exists in the keychain');
+
 /** /var/… and /private/var/… are the same folder on macOS; the search list may show either. */
 export const samePath = (a, b) => a.replace(/^\/private(?=\/(var|tmp)\/)/, '') === b.replace(/^\/private(?=\/(var|tmp)\/)/, '');
 
@@ -137,6 +141,8 @@ export function openTempKeychain(
   const path = join(folder, 'build.keychain-db');
   let created = false;
   let listed = false;
+  // The security command that runs now, by its name only (create-keychain, import, …), for the error below.
+  let step = '';
   const close = () => {
     if (listed) {
       listed = false;
@@ -163,10 +169,16 @@ export function openTempKeychain(
     writeFileSync(p12, Buffer.from(certificate, 'base64'), { mode: 0o600 });
     const password = randomBytes(24).toString('hex');
     for (const args of keychainCommands(path, password, p12, p12Password, ca.path)) {
-      run(args);
+      step = args[0];
+      try {
+        run(args);
+      } catch (error) {
+        if (!alreadyThere(args, ca.path, error)) throw error;
+      }
       if (args[0] === 'create-keychain') created = true;
     }
     rmSync(p12, { force: true });
+    step = 'list-keychains';
     // A temporary keychain of an earlier build whose file is gone may still be listed: it is left out.
     const before = parseKeychainList(String(run(['list-keychains', '-d', 'user']) ?? '')).filter(
       (entry) => !(entry.includes('/' + prefix) && !exists(entry)),
@@ -177,7 +189,7 @@ export function openTempKeychain(
     close();
     // Only which step failed: the caught error's message holds the command line, with passwords, so it is not kept.
     // eslint-disable-next-line preserve-caught-error
-    throw new Error('temporary keychain: ' + (error instanceof Error && 'status' in error ? 'security exited ' + String(error.status) : 'failed'));
+    throw new Error('temporary keychain: ' + (error instanceof Error && 'status' in error ? 'security ' + step + ' exited ' + String(error.status) : 'failed'));
   }
   return { path, close };
 }

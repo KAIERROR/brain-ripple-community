@@ -1,0 +1,15 @@
+# test: apps/api/test/s6p-02-permission-scenarios.integration.ts
+# expect-red: 名稱符合「AI 不讀」規則的文件：AI 每條路都讀不到，人照原本權限看、改、搬、丟、刪
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 143899b..1327566 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -320,7 +320,7 @@ export class KbService {
+ 
+   /** What marks a document 「AI 不讀」 for this reader; the AI gets neither the document nor the mark. */
+   private async marks(session: DbSession, reader: KbReader) {
+-    return reader === 'person' ? this.patterns(session) : [];
++    return reader === 'ai' ? this.patterns(session) : [];
+   }
+ 
+   async listSources(session: DbSession): Promise<KbSource[]> {
