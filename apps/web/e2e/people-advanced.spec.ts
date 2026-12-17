@@ -70,10 +70,20 @@ test('進階：身分權限表、身分名稱、部門與專案、交接主要�
   await expect(pick).toBeVisible();
   await expect(pick).toHaveValue('outer');
   await expect(table.getByRole('columnheader', { name: '外圈', exact: true })).toBeVisible();
+  // The picked column stays inside its card (a row heading that never wraps pushed it out).
+  const card = alice.locator('section.people-card').filter({ has: table });
+  const inside = async (tier: string) => {
+    const column = await table.getByRole('columnheader', { name: tier, exact: true }).boundingBox();
+    const edge = await card.boundingBox();
+    if (!column || !edge) throw new Error('the table or its card is not laid out');
+    expect(column.x + column.width, tier + ' goes past the card').toBeLessThanOrEqual(edge.x + edge.width);
+  };
+  await inside('外圈');
   await expect(table.getByRole('columnheader', { name: '內圈', exact: true })).toBeHidden();
   await expect(table.getByRole('columnheader', { name: '核心圈', exact: true })).toBeHidden();
   await pick.selectOption({ label: '核心圈' });
   await expect(table.getByRole('columnheader', { name: '核心圈', exact: true })).toBeVisible();
+  await inside('核心圈');
   await expect(table.getByRole('columnheader', { name: '外圈', exact: true })).toBeHidden();
   await expect(table.getByRole('row', { name: /^調整別人的職等/ }).locator('td:visible')).toHaveText(['✓']);
   await picture(alice, testInfo, 'people-advanced-phone');

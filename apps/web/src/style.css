@@ -1048,6 +1048,7 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
   .tier-pick { display: grid; gap: 6px; margin-top: 10px; }
   .tier-pick select { min-height: 44px; }
   .tier-table .tier-other { display: none; }
+  .tier-table th[scope="row"] { white-space: normal; }
   .admin-handover .row { display: grid; }
   .admin-handover select, .tier-settings input:not([type="checkbox"]) { width: 100%; }
   .people-page .section-header { display: grid; }

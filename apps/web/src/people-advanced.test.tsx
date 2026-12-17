@@ -14,7 +14,7 @@ const person = (id: string, tier: MemberWithTier['tier'], extra: Partial<MemberW
   ({ id, name: id.toUpperCase(), image: null, tier, joined_at: '2026-12-01T00:00:00Z', ...extra });
 const change = (extra: Partial<TierChange> = {}): TierChange => tierChangeRecord.parse({
   id: 'tch_1', kind: 'promote', subject: 'agent', target_id: 'agt_pm', target_name: '產品經理', from_tier: 'outer',
-  to_tier: 'inner', requested_by: 'b', requested_by_name: 'B', status: 'pending_confirmation',
+  to_tier: 'inner', requested_by: 'usr_b', requested_by_name: 'B', status: 'pending_confirmation',
   created_at: '2026-12-05T00:00:00Z', expires_at: '2026-12-12T00:00:00Z', ...extra,
 });
 const handover = (me: string, members: MemberWithTier[]) => renderToStaticMarkup(<AdminHandover members={members} me={me}
@@ -26,7 +26,7 @@ test('交接主要管理員: the primary admin picks another core member; anyone
   expect(mine).toContain('交接主要管理員');
   expect(mine).toContain('現在是你（A）。交接後你仍是核心圈，但不能再升降核心圈。');
   expect(mine).toContain('接手的人（只列核心圈）');
-  expect(mine).toContain('<option value="">選擇核心圈</option><option value="b">B</option></select>');
+  expect(mine).toContain('<option value="" selected="">選擇核心圈</option><option value="b">B</option></select>');
   expect(mine).toContain('交給他…');
 
   const other = handover('b', team);
