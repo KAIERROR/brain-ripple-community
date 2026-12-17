@@ -158,6 +158,10 @@ export function useChat(api: ChatApi, me: string, onUnauthorized: () => void) {
           case 'channel.joined':
             channelList.change(current => upsert(current, event.channel));
             break;
+          case 'channel.agent_auto_speak_changed':
+            channelList.change(current => current.map(channel => channel.id === event.channel_id
+              ? { ...channel, agent_auto_speak: event.enabled } : channel));
+            break;
           case 'channel.left':
             channelList.change(current => current.filter(channel => channel.id !== event.channel_id));
             break;

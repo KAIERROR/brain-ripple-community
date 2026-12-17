@@ -140,7 +140,7 @@ test('只用鍵盤：改用 Touch ID，提示是固定的一句、不含 Agent �
   expect(prompts.map(call => call.args)).toEqual([{ action: 'approve', subject: '' }, { action: 'approve', subject: '' }]);
 });
 
-test('首頁的決定卡和核准卡、幕僚裡的核准卡、緊急停止：不認這次點擊就不送', async ({ page }) => {
+test('首頁的決定卡和核准卡、幕僚裡的核准卡、停止：不認這次點擊就不送', async ({ page }) => {
   await openMock(page);
   const needsMe = page.getByRole('region', { name: /^要你處理/ });
 
@@ -183,15 +183,15 @@ test('首頁的決定卡和核准卡、幕僚裡的核准卡、緊急停止：�
   await expect(page.getByRole('alert').filter({ hasText: '這個點擊不是真人操作，已拒絕。' })).toBeVisible();
   await expect(staffCard).toContainText('待決定');
 
-  // Emergency stop: the first press only asks; the confirm button is the one that sends.
-  await page.getByRole('button', { name: '緊急停止', exact: true }).click();
-  await page.getByRole('alertdialog', { name: '確認緊急停止' }).getByRole('button', { name: '確定停止' }).click();
+  // 「停止」: the first press only opens the menu; 停我的 is the one that sends.
+  await page.getByRole('button', { name: '停止 Agent 工作' }).click();
+  await page.getByRole('dialog', { name: '要停哪些 Agent 工作？' }).getByRole('button', { name: /^停我的/ }).click();
   await expect(page.getByRole('alert').filter({ hasText: '這個點擊不是真人操作，已拒絕。' }).first()).toBeVisible();
   await expect(staffCard).toContainText('待決定');
   await setClick(page, 'ok');
-  await page.getByRole('button', { name: '緊急停止', exact: true }).click();
-  await page.getByRole('alertdialog', { name: '確認緊急停止' }).getByRole('button', { name: '確定停止' }).click();
-  await expect(page.getByRole('status').filter({ hasText: /^已停止 \d+ 個工作$/ })).toBeVisible();
+  await page.getByRole('button', { name: '停止 Agent 工作' }).click();
+  await page.getByRole('dialog', { name: '要停哪些 Agent 工作？' }).getByRole('button', { name: /^停我的/ }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^已停止 \d+ 件$/ })).toBeVisible();
   expect((await calls(page, 'confirm_human_click')).slice(-2).map(call => call.args['action'])).toEqual(['stop', 'stop']);
 });
 

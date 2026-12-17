@@ -1,10 +1,10 @@
 # test: apps/web/src/task-rows.test.tsx
 # expect-red: a failure, a refusal and every wait say why without opening the line
 diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
-index 5d7fd4f..4461d6c 100644
+index c5923cf..9cfb045 100644
 --- a/apps/web/src/agents-views.tsx
 +++ b/apps/web/src/agents-views.tsx
-@@ -167,13 +167,13 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
+@@ -169,13 +169,13 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
          {personalAi && <p className="notice personal-ai" role="note">{personalAi}</p>}
          <FullResult task={task} shown={task.summary} />
          <TaskSteps task={task} />
@@ -16,6 +16,6 @@ index 5d7fd4f..4461d6c 100644
          onCancel(human);
        }}>停止</button>}
 -      {reason && <p className="task-reason" role="status">{reason}</p>}
+       <TakeoverNote task={task} />
        {task.summary && <AgentText text={task.summary} className="task-summary" />}
        {task.context_deleted && <p className="task-context-deleted" role="note">{dmDeletedLabels.taskContext}</p>}
-       {task.context_note && <p className="task-context-note" role="note">{task.context_note}</p>}

@@ -20,8 +20,9 @@ import { conversationPreview } from '../src/agent-conversations.ts';
 import { hiddenAgentMention } from '../src/agents.ts';
 import type { AuditInput } from '../src/audit-port.ts';
 import { dmHistoryChars, dmHistoryTurns, dmSkillRefusal } from '../src/dm.ts';
-import { withSystemTenant } from '../src/db.ts';
+import { withSession, withSystemTenant } from '../src/db.ts';
 import { localKey } from '../src/local-scope.ts';
+import { readTaskRow } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import {
   db, admin, tenantId, run, people, type Who, access, agent, audited, recordingAudit, relaxed, resolveSession, orchestrator,
@@ -224,14 +225,15 @@ void test('an ask-only asker cannot raise; an A1 DM task asks for A3 with a card
   const sent = await send('alice', fixtures.alicesOwn.id, '[A3] 寄出週報');
   assert.equal(sent.task.action_ceiling, 'A1');
   await claim(own.token, sent.task.id);
-  assert.deepEqual(await events(own.token, sent.task.id, [{ type: 'action_request', level: 'A3', action: 'mail.send', detail: '週報' }]),
-    [{ index: 0, outcome: 'pending' }]);
+  const raised = await events(own.token, sent.task.id, [{ type: 'action_request', level: 'A3', action: 'mail.send', detail: '週報' }]);
   const approval = await waitUntil(async () => {
     const list = (await call('alice', '/approvals?status=pending')).json as { items: { id: string; task_id: string }[] };
     return list.items.find((item) => item.task_id === sent.task.id);
   }, 5000, 'A3 card');
+  assert.deepEqual(raised, [{ index: 0, outcome: 'pending', approval_id: approval.id }]);
   assert.equal((await call('alice', '/approvals/' + approval.id, { decision: 'approve' })).status, 200);
-  assert.deepEqual((await heartbeat(own.token, [sent.task.id])).approvals, [{ task_id: sent.task.id, decision: 'approve' }]);
+  assert.deepEqual((await heartbeat(own.token, [sent.task.id])).approvals,
+    [{ task_id: sent.task.id, decision: 'approve', approval_id: approval.id }]);
   await complete(own.token, sent.task.id, '寄出了');
   await own.retire();
 });
@@ -1137,12 +1139,12 @@ void test('27: a direct request at A3 still waits for an approval card before ea
   try {
     const asked = await askStaff04c('alice', fixtures.alicesOwn, '[04c A3] 寄出週報 ' + run, { action_level: 'A3' });
     assert.equal((await claim(bridge.token, asked.id)).action_level, 'A3');
-    assert.deepEqual(await events(bridge.token, asked.id, [{ type: 'action_request', level: 'A3', action: 'mail.send', detail: '週報' }]),
-      [{ index: 0, outcome: 'pending' }]);
+    const answered = await events(bridge.token, asked.id, [{ type: 'action_request', level: 'A3', action: 'mail.send', detail: '週報' }]);
     const approval = await waitUntil(async () => {
       const list = (await call('alice', '/approvals?status=pending')).json as { items: { id: string; task_id: string }[] };
       return list.items.find((item) => item.task_id === asked.id);
     }, 5000, 'A3 card');
+    assert.deepEqual(answered, [{ index: 0, outcome: 'pending', approval_id: approval.id }]);
     assert.equal((await call('alice', '/approvals/' + approval.id, { decision: 'reject' })).status, 200);
   } finally {
     await bridge.retire();
@@ -1181,6 +1183,31 @@ void test('26: a channel @, a schedule run and a handoff child cannot ask to rai
     await sql`update handoffs set parent_task_id = ${parent.id}, body = jsonb_set(body, '{parent_task_id}', to_jsonb(${parent.id}::text))
       where tenant_id = ${tenantId} and id = (select handoff_id from agent_tasks where id = ${child.id})`.execute(admin);
     await tried('child', child.id);
+  } finally {
+    await bridge.retire();
+  }
+});
+
+void test('a direct message keeps the documents its asker may read; the same task in a public channel is limited', async () => {
+  const bridge = await rawBridge('carol');
+  try {
+    const room = await call('alice', '/channels', { name: unique('room'), visibility: 'public', member_ids: [] });
+    assert.equal(room.status, 201, JSON.stringify(room.json));
+    const channelId = channelRecord.parse(room.json).id;
+    const sent = await send('carol', fixtures.team.id, '[dm documents] ' + run);
+    const session = { tenantId, userId: people.carol.id };
+    await withSession(db, session, async (tx) => {
+      const row = await readTaskRow(tx, session, sent.task.id);
+      assert.ok(row);
+      assert.equal(await orchestrator.publicAudience(tx, session, row), null, 'only the asker reads the answer');
+      assert.equal((await orchestrator.kbAudience(tx, session, row))?.docs ?? null, null, 'no list of documents to keep to');
+      const entry = { kind: 'channel' as const, channel_id: channelId, topic: 'general', message_id: 'msg_' + randomUUID() };
+      const inChannel = { ...row, handoff: { ...row.handoff, entry } };
+      assert.ok((await orchestrator.publicAudience(tx, session, inChannel))?.docs instanceof Set, 'the whole company reads the answer');
+      assert.ok((await orchestrator.kbAudience(tx, session, inChannel))?.docs instanceof Set);
+    });
+    await claim(bridge.token, sent.task.id);
+    await complete(bridge.token, sent.task.id, '好');
   } finally {
     await bridge.retire();
   }

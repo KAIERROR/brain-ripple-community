@@ -1,10 +1,10 @@
 # test: apps/web/src/task-rows.test.tsx
 # expect-red: the step of a running task (under its title, never an empty one), the summary of a finished one and text that was left out show without opening the line
 diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
-index 5d7fd4f..db64ffb 100644
+index c5923cf..189bddb 100644
 --- a/apps/web/src/agents-views.tsx
 +++ b/apps/web/src/agents-views.tsx
-@@ -167,6 +167,7 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
+@@ -169,6 +169,7 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
          {personalAi && <p className="notice personal-ai" role="note">{personalAi}</p>}
          <FullResult task={task} shown={task.summary} />
          <TaskSteps task={task} />
@@ -12,8 +12,8 @@ index 5d7fd4f..db64ffb 100644
          {timeline && <TaskTimelinePanel api={timeline.api} taskId={task.id} version={timeline.version} names={timeline.names} />}
        </WorkRow>
        {onCancel && isOpen(task) && <button className="task-stop" aria-label={'停止工作：' + task.handoff.task.title} disabled={busy} onClick={event => {
-@@ -176,7 +177,6 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
-       {reason && <p className="task-reason" role="status">{reason}</p>}
+@@ -179,7 +180,6 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
+       <TakeoverNote task={task} />
        {task.summary && <AgentText text={task.summary} className="task-summary" />}
        {task.context_deleted && <p className="task-context-deleted" role="note">{dmDeletedLabels.taskContext}</p>}
 -      {task.context_note && <p className="task-context-note" role="note">{task.context_note}</p>}

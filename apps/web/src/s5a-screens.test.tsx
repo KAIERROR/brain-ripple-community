@@ -46,7 +46,7 @@ const approval = (extra: Partial<Approval> = {}): Approval => ({
   expires_at: iso(now + hour), ...extra,
 });
 const agent = (id: string, kind: Agent['kind'], owner: string, extra: Partial<Agent> = {}): Agent => ({
-  id, tenant_id: 'tnt_x', kind, name: id, avatar: null, owner_id: owner, runtime: 'bridge', model: { engine: 'claude', model: '' },
+  id, tenant_id: 'tnt_x', kind, name: id, avatar: null, title: null, owner_id: owner, runtime: 'bridge', model: { engine: 'claude', model: '' },
   scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: id, skills: [], examples: [] },
   home_channel_id: null, status: 'idle', template_id: null, created_at: iso(now), updated_at: iso(now), my_use: 'approve', ...extra,
 });
@@ -91,6 +91,17 @@ describe('decision card states', () => {
     const other = renderToStaticMarkup(<DecisionCardView card={card()} agentName="研究助理" me="usr_bob" onAnswer={noop} now={now} />);
     expect(other).toContain('<fieldset disabled=""');
     expect(other).toContain('只有提問的人可以回答');
+  });
+
+  test('a held channel message shows its draft to the asker only; a card without one has no draft block', () => {
+    const held = card({ speech_draft: '假草稿：下週二交付。' });
+    const html = (who: string, shown: DecisionCard) => renderToStaticMarkup(
+      <DecisionCardView card={shown} agentName="研究助理" me={who} onAnswer={noop} now={now} />);
+    expect(html(me, held)).toContain('發言草稿');
+    expect(html(me, held)).toContain('假草稿：下週二交付。');
+    expect(html('usr_bob', held)).not.toContain('發言草稿');
+    expect(html('usr_bob', held)).not.toContain('假草稿');
+    expect(html(me, card())).not.toContain('發言草稿');
   });
 
   test('an expired card that stays offers only cancelling the task', () => {

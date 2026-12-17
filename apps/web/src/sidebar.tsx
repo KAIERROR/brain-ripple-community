@@ -35,7 +35,6 @@ export interface SidebarProps {
   /** Approval cards waiting on 「我的幕僚」. */
   staffAttention?: number;
   staffAgent?: AgentEntry | undefined;
-  templateName?: ((id: string) => string | undefined) | undefined;
   agentFolders?: AgentFolders | undefined;
   agentConversations?: Conversations | undefined;
   canCreateTeam?: boolean;
@@ -64,7 +63,7 @@ function Badge({ entry }: { entry: UnreadEntry | undefined }) {
 
 export function Sidebar({
   route, section, me, channels, dms, members, unread, myAgents = [], companyAgents, pastAgents = [], staffAttention = 0,
-  staffAgent, templateName, agentFolders, agentConversations, canCreateTeam = false, canCreateChannel = true, canBrowsePublic = true,
+  staffAgent, agentFolders, agentConversations, canCreateTeam = false, canCreateChannel = true, canBrowsePublic = true,
   canManageMembers = false, canInvite = false, units, canCreateDepartment = false, canCreateProject = false, onNavigate, onHomeColumn, onPicked,
 }: SidebarProps) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
@@ -99,7 +98,7 @@ export function Sidebar({
   } else if (shown === 'agents') {
     body = <>
       <AgentList route={route} staff={staffAgent} staffAttention={staffAttention} myAgents={myAgents} companyAgents={companyAgents}
-        templateName={templateName} canCreateTeam={canCreateTeam} folders={agentFolders} conversations={agentConversations}
+        canCreateTeam={canCreateTeam} folders={agentFolders} conversations={agentConversations}
         onOpen={target => { go(target); }} />
       <section data-section="skills">{item({ view: 'skills' }, '我的技能庫')}</section>
     </>;

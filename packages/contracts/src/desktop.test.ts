@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { approvalDecision, approvalRecord, computerUseGrant, decisionCardAnswer } from './a2a.ts';
+import { approvalDecision, approvalRecord, computerUseGrant, computerUseGrantList, decisionCardAnswer } from './a2a.ts';
 import { bridgeEvent, bridgePair, eventsResponse, heartbeatRequest, heartbeatResponse } from './bridge.ts';
 import { tierChangeConfirm } from './members.ts';
 import {
@@ -128,6 +128,14 @@ describe('desktop settings contract', () => {
     expect(approvalRecord.parse({ ...card, kind: 'computer_use', computer_use: step, bridge_id: 'brg_1' }).bridge_id).toBe('brg_1');
     expect(computerUseGrant.parse({ id: 'cug_1', agent_id: 'agt_1', agent_name: '研究助理', app: step.app,
       conversation_start_id: 'dmm_1', created_at: at, expires_at: at }).app.name).toBe('Safari');
+  });
+
+  test('MCP grants are a list of their own, and a server from before them sends none', () => {
+    const shared = { id: 'cug_1', agent_id: 'agt_1', agent_name: '研究助理', conversation_start_id: 'dmm_1', created_at: at, expires_at: at };
+    const mcp = { server_key: 'a1'.repeat(16), tool: 'search_docs' };
+    expect(computerUseGrantList.parse({ items: [] })).toEqual({ items: [], mcp_items: [] });
+    expect(computerUseGrantList.parse({ items: [], mcp_items: [{ ...shared, mcp }] }).mcp_items).toEqual([{ ...shared, mcp }]);
+    expect(computerUseGrantList.safeParse({ items: [{ ...shared, mcp }] }).success).toBe(false);
   });
 
   test('a fill names its item, field and site; only a password or a code asks each time', () => {

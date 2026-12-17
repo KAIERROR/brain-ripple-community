@@ -16,6 +16,7 @@ import { memoryAuthz } from '../src/authz.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
+import { notificationSentence } from '../src/notifications.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { takeoverApprovalWaitSetting } from '../src/server-options.ts';
@@ -733,8 +734,8 @@ void test('taking over cancels a sub-task without editing a status line by anoth
 /** Text only the card and its parties hold: never in an audit record. */
 const cardText = '只有派工雙方看得到的私訊內容-' + suffix;
 
-/** `taskId` runs on carol's Bridge and dispatches work to `to` through the Bridge route; the card's id. */
-async function dispatchFrom(taskId: string, to: Who) {
+/** `taskId` runs on carol's Bridge and dispatches work to `to`, a person or an Agent, through the Bridge route; the card's id. */
+async function dispatchFrom(taskId: string, to: Who | { kind: 'agent'; id: string }) {
   await sql`update agent_tasks set status = 'running', claimed_by_bridge = (select id from bridges
       where tenant_id = ${tenantId} and owner_id = ${people.carol}) where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin);
   // The cards sent so far are a day old: the cap is three automatic ones an hour. Their guard keeps created_at.
@@ -743,7 +744,7 @@ async function dispatchFrom(taskId: string, to: Who) {
     await sql`update dispatch_cards set created_at = created_at - interval '1 day' where tenant_id = ${tenantId}`.execute(tx);
   });
   const response = await bridge('/tasks/' + taskId + '/events', { events: [{ type: 'dispatch_request',
-    to: { kind: 'user', id: people[to] }, title: cardText, reason: cardText, expected_output: cardText }] });
+    to: typeof to === 'string' ? { kind: 'user', id: people[to] } : to, title: cardText, reason: cardText, expected_output: cardText }] });
   assert.equal(response.status, 200, await response.clone().text());
   const [sent] = (await response.json() as { results: { outcome: string; card_id?: string }[] }).results;
   assert.equal(sent.outcome, 'created', JSON.stringify(sent));
@@ -762,6 +763,13 @@ async function assertStoppedByBob(id: string) {
     and type = 'stopped'`.execute(admin)).rows.length, 1);
   const records = await audits('dispatch.stopped', id);
   assert.deepEqual(records.map((item) => [item.actor_id, item.metadata]), [[people.bob, { status: 'pending', upstream: true }]]);
+}
+/** Who was told that the card stopped, each time, with the staff message they got. */
+async function toldStopped(id: string) {
+  const rows = (await sql<{ recipient_id: string; body: string | null }>`select n.recipient_id, s.body from notifications n
+      left join staff_messages s on s.tenant_id = n.tenant_id and s.owner_id = n.recipient_id and s.notification_id = n.id
+    where n.tenant_id = ${tenantId} and n.object_id = ${id} and n.kind = 'dispatch.stopped'`.execute(admin)).rows;
+  return rows.map((item) => [Object.entries(people).find(([, userId]) => userId === item.recipient_id)?.[0], item.body]);
 }
 
 void test('an approval waiting over the hour, taken over: the card A\'s task dispatched stops, with an audit record',
@@ -783,10 +791,23 @@ void test('A left the workspace, taken over: the card her task dispatched stops 
     await takeOver('bob', line);
     assert.deepEqual((await audits('task.taken_over', old)).map((item) => (item.metadata as { reason: string }).reason), ['asker_left']);
     await assertStoppedByBob(card);
+    assert.deepEqual(await toldStopped(card), [['dave', notificationSentence('dispatch.stopped')]]);
   } finally {
     await admin.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId: people.carol,
       role: 'member', createdAt: new Date() }).execute();
   }
+});
+
+void test('taken over: each person doing a card that stopped is told once, A too, but not B who took the work over', async () => {
+  const { task: old } = await ask('dispatched-told-' + suffix);
+  const [daves, own, bobs] = [await dispatchFrom(old, 'dave'), await dispatchFrom(old, 'carol'), await dispatchFrom(old, 'bob')];
+  await pendingCard(old, 61);
+  await takeOver('bob', await lineOf(old));
+  for (const card of [daves, own, bobs]) await assertStoppedByBob(card);
+  const sentence = notificationSentence('dispatch.stopped');
+  assert.deepEqual(await toldStopped(daves), [['dave', sentence]]);
+  assert.deepEqual(await toldStopped(own), [['carol', sentence]]);
+  assert.deepEqual(await toldStopped(bobs), []);
 });
 
 void test('a card a sub-task dispatched stops with A\'s task', async () => {
@@ -833,6 +854,51 @@ void test('self card: A left the workspace, taken over: the card A gave herself 
   try {
     await takeOver('bob', line);
     await assertStoppedByBob(card);
+    assert.deepEqual(await toldStopped(card), [], 'nobody there to tell');
+  } finally {
+    await admin.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId: people.carol,
+      role: 'member', createdAt: new Date() }).execute();
+  }
+});
+
+/** A's task sends a card to another Agent, whose own task for it is open; both ids. */
+async function dispatchToAgent(old: string) {
+  const worker = agentDetail.parse(await call('alice', '/agents', {
+    kind: 'team', name: '接卡助理 ' + randomUUID().slice(0, 8), home_channel_id: room, position: 'outer',
+    system_prompt: '假資料。', runtime: 'bridge', model: { engine: 'claude', model: '' },
+    scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: '整理', skills: [], examples: [] },
+  })).id;
+  const card = await dispatchFrom(old, { kind: 'agent', id: worker });
+  const tasks = (await sql<{ id: string }>`select id from agent_tasks where tenant_id = ${tenantId}
+    and dispatch_card_id = ${card}`.execute(admin)).rows;
+  assert.equal(tasks.length, 1, 'the card opened one task');
+  const work = tasks[0]?.id ?? '';
+  const opened = await row(work);
+  assert.deepEqual([opened.agent_id, opened.origin_user_id], [worker, people.carol]);
+  assert.ok(['queued', 'waiting_bridge'].includes(opened.status), opened.status);
+  return { card, work };
+}
+
+// Nothing here runs the sweep: what is stopped, the take-over itself stopped.
+void test('a card given to an Agent: its task stops with the take-over, not at the next sweep', async () => {
+  const { task: old } = await ask('dispatched-agent-' + suffix);
+  const { card, work } = await dispatchToAgent(old);
+  await pendingCard(old, 61);
+  const taken = await takeOver('bob', await lineOf(old));
+  await assertStoppedByBob(card);
+  assert.equal((await row(work)).status, 'cancelled');
+  assert.equal((await row(taken.id)).status, 'waiting_bridge', 'the new task goes on');
+});
+
+void test('a card given to an Agent: its task stops too when A left the workspace', async () => {
+  const { task: old } = await ask('dispatched-agent-left-' + suffix);
+  const { card, work } = await dispatchToAgent(old);
+  const line = await lineOf(old);
+  await sql`delete from "member" where "organizationId" = ${tenantId} and "userId" = ${people.carol}`.execute(admin);
+  try {
+    await takeOver('bob', line);
+    await assertStoppedByBob(card);
+    assert.equal((await row(work)).status, 'cancelled');
   } finally {
     await admin.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId: people.carol,
       role: 'member', createdAt: new Date() }).execute();
@@ -895,6 +961,86 @@ async function raceWithSubTaskFirst(name: string, other: (old: string) => Promis
 void test('鎖順序：a sub-task id before its task, A cancels while B takes over: no 40P01',
   () => raceWithSubTaskFirst('sub-first-cancel',
     (old) => Promise.resolve(send('carol', 'POST', '/tasks/' + old + '/cancel', {})), 409));
+
+const readers = ['bob', 'gus', 'carol'] as const;
+const summaryFor = async (who: Who, topic: string) => {
+  const found = (await thread(who, topic)).filter((item) => item.kind === 'agent_summary');
+  assert.equal(found.length, 1, who + ' reads one line about the work');
+  assert.ok(found[0]);
+  return found[0];
+};
+async function offers(topic: string, expected: true | undefined, what: string) {
+  for (const who of readers) {
+    const line = await summaryFor(who, topic);
+    assert.equal(line.offers_takeover, expected, what + ' for ' + who + ': ' + line.body);
+    if (expected === undefined) assert.ok(!('offers_takeover' in line), what + ': no field at all');
+  }
+}
+/** Carol's Bridge claims the oldest task first, so nothing an earlier test left open may wait in front. */
+async function nothingOpen() {
+  const stopped = await send('alice', 'POST', '/stop', { scope: 'tenant' });
+  assert.equal(stopped.status, 200, await stopped.clone().text());
+}
+async function finish(taskId: string, status: 'failed' | 'succeeded') {
+  await claim(taskId);
+  const response = await bridge('/tasks/' + taskId + '/complete', { status, text: result, summary: '',
+    engine: 'claude', account: 'company', model_used: 'sonnet' });
+  assert.equal(response.status, 204, await response.clone().text());
+  await offline();
+}
+
+void test('the server marks waiting, failed and cancelled lines for every reader alike, and no other line', async () => {
+  await nothingOpen();
+  const name = (what: string) => 'offers-' + what + '-' + suffix;
+  const direct = await ask(name('direct'), true);
+  await finish(direct.task, 'failed');
+  await offers(name('direct'), true, '失敗 without waiting');
+  const detail = (await summaryFor('bob', name('direct'))).body;
+  assert.ok(detail.startsWith(mention(helper.name, helper.id) + ' 失敗：'), 'bob reads the detail: ' + detail);
+  assert.equal((await summaryFor('gus', name('direct'))).body, 'carol 交辦的工作失敗。');
+
+  const done = await ask(name('done'), true);
+  await finish(done.task, 'succeeded');
+  await offers(name('done'), undefined, '完成');
+
+  const waiting = await ask(name('waiting'));
+  await offers(name('waiting'), true, '等待中');
+
+  const cancelled = await ask(name('cancelled'));
+  await call('carol', '/tasks/' + cancelled.task + '/cancel', {}, 200);
+  assert.equal((await summaryFor('gus', name('cancelled'))).body, 'carol 交辦的工作已取消。');
+  await offers(name('cancelled'), true, '已取消');
+
+  await nothingOpen();
+  assert.equal((await summaryFor('gus', name('waiting'))).body, 'carol 交辦的工作已停止。');
+  await offers(name('waiting'), undefined, '已停止');
+
+  const removed = await send('alice', 'POST', '/messages/' + (await lineOf(cancelled.task)) + '/removal', { reason: 'credential' });
+  assert.equal(removed.status, 201, await removed.clone().text());
+  for (const who of readers) {
+    assert.deepEqual((await thread(who, name('cancelled'))).filter((item) => item.offers_takeover), [], 'removed, for ' + who);
+  }
+  assert.equal((await row(waiting.task)).status, 'stopped');
+});
+
+void test('waited, failed, then taken over: everyone reads 已由 … 接手, and nobody is offered it again', async () => {
+  await nothingOpen();
+  const topic = 'offers-taken-' + suffix;
+  const { task: old } = await ask(topic);
+  await beat();
+  await finish(old, 'failed');
+  await offers(topic, true, '失敗 after waiting');
+  // Nobody took it over yet: who may use the Agent still reads how it failed.
+  assert.ok((await summaryFor('bob', topic)).body.startsWith(mention(helper.name, helper.id) + ' 失敗：'));
+  assert.equal((await summaryFor('gus', topic)).body, 'carol 交辦的工作失敗。');
+
+  await takeOver('bob', await lineOf(old));
+  for (const who of readers) {
+    const line = (await thread(who, topic)).find((item) => item.author_id === people.carol && item.kind === 'agent_summary');
+    assert.equal(line?.body, 'carol 交辦的工作已由 bob 接手。', who);
+    assert.equal(line.offers_takeover, undefined, who);
+  }
+});
 
 // Last in the file: the emergency stop ends every open task of this company.
 void test('鎖順序：a sub-task id before its task, emergency stop while B takes over: no 40P01',

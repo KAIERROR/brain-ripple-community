@@ -57,6 +57,11 @@ test('a failure, a refusal and every wait say why without opening the line', () 
   expect(card({ status: 'awaiting_approval' }).closed).toContain('等待你核准 A3 動作。');
 });
 
+test('work that was taken over says so without opening the line, on the new task and on the old one', () => {
+  expect(card({ taken_over_from_user_id: 'usr_gone' }).closed).toContain('接手自 同事');
+  expect(card({ status: 'cancelled', taken_over_by: 'usr_gone' }).closed).toContain('同事 接手了你交辦的工作。');
+});
+
 test('the step of a running task (under its title, never an empty one), the summary of a finished one and text that was left out show without opening the line', () => {
   const step = card({ progress: '正在讀第 3 份' }).closed;
   expect(step).toContain('正在讀第 3 份');

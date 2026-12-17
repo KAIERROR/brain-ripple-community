@@ -182,6 +182,13 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   await sql`update kb_sync_runs set status = 'running', bridge_id = ${bridgeId}, lease_until = now() + interval '5 minutes'
     where tenant_id = ${ours.tenantId} and id = ${syncRun}`.execute(world.admin);
 
+  const plan = 'spl_' + hex().slice(0, 24);
+  await sql`insert into staff_plans (id, tenant_id, owner_id, request_id, status, input, candidate_ids, items, level, expires_at)
+    values (${plan}, ${ours.tenantId}, ${ours.ids.ann}, ${'req_' + hex().slice(0, 24)}, 'proposed',
+      ${JSON.stringify({ action_level: null, data_level: null, context: {}, channel: false })}::jsonb, ${[agent.id]},
+      ${JSON.stringify([{ agent_id: agent.id, instructions: 'FAKE', level: 'A2' }])}::jsonb, 'A2', now() + interval '1 day')`
+    .execute(world.admin);
+
   const folder = id(await ours.ok(ours.call('ann', '/agent-folders', { name: 'FAKE ours' }), 201));
   await ours.ok(ours.call('ann', '/agent-folders/agents/' + agent.id, { folder_id: folder }, 'PUT'), 200);
   const filed = async () => (await ours.call('ann', '/agent-folders')).text.includes(agent.id);
@@ -276,6 +283,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/channels/:id/messages', [room.id], { topic: 't', body: 'FAKE' }),
     c('POST /api/channels/:id/members', [room.id], { user_id: ours.ids.amy }),
     c('POST /api/channels/:id/read', [room.id], { last_read_message_id: message }),
+    c('PATCH /api/channels/:id/agent-auto-speak', [room.id], { enabled: false }),
     c('PATCH /api/messages/:id', [message], { body: 'FAKE changed' }, 'amy'),
     c('POST /api/messages/:id/removal', [message], { reason: 'personal_data' }),
     c('POST /api/message-removals/:id/decision', [removal], { decision: 'reject' }, 'amy'),
@@ -361,6 +369,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('PUT /api/work-items/:id/rollup/note', [rolledUp], { expected_version: 1, note: 'FAKE' }),
     c('POST /api/dispatch-cards/:id/reclaim', [dispatched], dispatchedAt),
     c('POST /api/dispatch-cards/:id/transfer-requests/:rid/withdraw', [transferred, transfer], transferredAt),
+    c('GET /api/staff/plans/:id', [plan]), c('POST /api/staff/plans/:id/confirm', [plan], {}),
     // Destroying writes.
     c('POST /api/memories/:id/reject', [toRejectNote.id], {}),
     c('DELETE /api/memories/:id', [memory]),
@@ -369,6 +378,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/dispatch-cards/:id/transfer-requests/:rid/decide', [transferred, transfer], { ...transferredAt, approve: false }),
     c('POST /api/dispatch-cards/:id/cancel', [dispatched], { ...dispatchedAt, reason: 'FAKE' }),
     c('POST /api/tasks/:id/cancel', [working], {}),
+    c('POST /api/staff/plans/:id/cancel', [plan], {}),
     c('POST /api/tasks/:id/output-removal', [working], { reason: 'personal_data' }),
     c('POST /api/attachments/:id/removal', [pdf], { reason: 'personal_data' }),
     c('DELETE /api/dms/:id/files/:fileId', [dm.id, dmFile]), c('DELETE /api/channels/:id/files/:fileId', [room.id, roomFile]), c('DELETE /api/dm-messages/:id', [dmMessage]),

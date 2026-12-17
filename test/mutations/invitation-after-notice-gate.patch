@@ -1,0 +1,17 @@
+# test: apps/api/test/open-route-limits.integration.ts
+# expect-red: invitations: 60 a minute per source, refused before the session or the join notice is looked up
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 1b24828..f6723df 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -261,9 +261,9 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+     return data?.user.emailVerified ? data.user.id : null;
+   };
+ 
+-  app.use('/api/invitations/*', limitBySource(options.rateLimits?.invitation ?? defaultRateLimits().invitation));
+ 
+   if (options.notice?.gate !== false) app.use('/api/*', noticeGate(db, resolveSession, options.notice));
++  app.use('/api/invitations/*', limitBySource(options.rateLimits?.invitation ?? defaultRateLimits().invitation));
+ 
+   // Better Auth inside one transaction with the membership binding and the audit (below, and the desktop routes).
+   const authFlow = async (request: Request, desktopUser?: string): Promise<Response> => {

@@ -6,16 +6,15 @@ import { agentMentionIds, agentToken, matchAgents, safeLink } from './agent-ment
 import { AgentText } from './agent-text.tsx';
 import type { Agent, AgentTask, Approval, Bridge } from './agents-api.ts';
 import {
-  ApprovalCard, approvalButtons, BridgeItem, bridgeOfflineText, EmergencyStopView, modelLabel, nextStop, SystemPromptField, sortBridges, systemPromptNotice, TaskCard,
+  ApprovalCard, approvalButtons, BridgeItem, bridgeOfflineText, modelLabel, SystemPromptField, sortBridges, systemPromptNotice, TaskCard,
 } from './agents-views.tsx';
-import type { StopState } from './agents-views.tsx';
 import { createMockAgents } from './mock-agents.ts';
 import { parseRoute, routeHash } from './route.ts';
 import { Sidebar } from './sidebar.tsx';
 
 const time = '2026-12-04T01:00:00.000Z';
 const agent = (id: string, name: string, kind: Agent['kind'], extra: Partial<Agent> = {}): Agent => ({
-  id, tenant_id: 'tnt_x', kind, name, avatar: null, owner_id: 'usr_alice', runtime: 'bridge', model: { engine: 'claude', model: '' },
+  id, tenant_id: 'tnt_x', kind, name, avatar: null, title: null, owner_id: 'usr_alice', runtime: 'bridge', model: { engine: 'claude', model: '' },
   scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: name, skills: [], examples: [] },
   home_channel_id: null, status: 'idle', template_id: null, created_at: time, updated_at: time, my_use: 'approve', ...extra,
 });
@@ -89,30 +88,6 @@ test('approval card buttons (the asker only): a pending, unexpired card that I m
     busy={false} onDecide={vi.fn()} onCancel={cancel} />);
   expect(hiddenForBob).not.toContain('取消工作');
   expect(hiddenForBob).toContain('只有原始提問人可以決定');
-});
-
-test('emergency stop asks first and only calls the API on 確定停止', () => {
-  let state: StopState = { step: 'idle' };
-  state = nextStop(state, { type: 'confirm', human: Promise.resolve() });
-  expect(state).toEqual({ step: 'idle' });
-  state = nextStop(state, { type: 'ask', scope: 'mine' });
-  expect(state).toEqual({ step: 'confirm', scope: 'mine' });
-  expect(nextStop(state, { type: 'cancel' })).toEqual({ step: 'idle' });
-  state = nextStop(state, { type: 'confirm', human: Promise.resolve() });
-  expect(state).toEqual({ step: 'stopping', scope: 'mine' });
-  expect(nextStop(state, { type: 'cancel' })).toBe(state);
-  expect(nextStop(state, { type: 'stopped', count: 3 })).toEqual({ step: 'done', count: 3 });
-  for (const shown of [{ step: 'idle' }, { step: 'confirm', scope: 'mine' }, { step: 'done', count: 1 }] as const) {
-    expect(renderToStaticMarkup(<EmergencyStopView state={shown} isAdmin={false} dispatch={vi.fn()} />)).toBe('');
-  }
-  const idle = renderToStaticMarkup(<EmergencyStopView state={{ step: 'idle' }} isAdmin dispatch={vi.fn()} />);
-  expect(idle).toContain('緊急停止');
-  expect(idle).toContain('停止<wbr/>全公司');
-  expect(idle).not.toContain('確定停止');
-  const admin = renderToStaticMarkup(<EmergencyStopView state={{ step: 'confirm', scope: 'tenant' }} isAdmin dispatch={vi.fn()} />);
-  expect(admin).toContain('確定停止全公司所有執行中的 Agent 工作？');
-  expect(renderToStaticMarkup(<EmergencyStopView state={{ step: 'done', count: 5 }} isAdmin dispatch={vi.fn()} />))
-    .toContain('已停止 5 個工作');
 });
 
 test('agent output is plain text; only allow-listed https links are clickable', () => {

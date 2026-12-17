@@ -36,7 +36,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
   const stepMs = options.stepMs ?? 600;
   const stamp = now();
   const agent = (kind: Agent['kind'], name: string, summary: string, extra: Partial<AgentDetail> = {}): AgentDetail => ({
-    id: next('agt'), tenant_id: tenant, kind, name, avatar: null, owner_id: me.id, runtime: 'bridge',
+    id: next('agt'), tenant_id: tenant, kind, name, avatar: null, title: null, owner_id: me.id, runtime: 'bridge',
     model: { engine: 'claude', model: '' }, scope: { space_ids: [], channel_ids: [], tools: [] },
     capability: { summary, skills: [], examples: [] }, home_channel_id: null, status: 'idle', template_id: null,
     created_at: stamp, updated_at: stamp, my_use: 'approve', system_prompt: '（假資料）', grants: null, ...extra,
@@ -220,6 +220,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
         runtime: input.runtime, model: input.model, home_channel_id: input.home_channel_id ?? null,
         capability: { summary: input.capability.summary, skills: input.capability.skills ?? [], examples: input.capability.examples ?? [] },
         template_id: input.template_id ?? null, system_prompt: input.system_prompt, avatar: input.avatar ?? null,
+        title: input.title === undefined ? templates.find(item => item.id === input.template_id)?.name ?? null : input.title,
       });
       agents.push(created);
       return Promise.resolve(created);
@@ -228,6 +229,12 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       const found = agents.find(item => item.id === agentId);
       if (!found) return Promise.reject(new ApiFailure(404));
       found.avatar = avatar;
+      return Promise.resolve(found);
+    },
+    updateTitle: (agentId, title) => {
+      const found = agents.find(item => item.id === agentId);
+      if (!found) return Promise.reject(new ApiFailure(404));
+      found.title = title;
       return Promise.resolve(found);
     },
     templates: () => Promise.resolve(templates),
@@ -377,6 +384,8 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       }
       return Promise.resolve({ stopped_task_ids: stopped, deadline_at: new Date(Date.now() + 10000).toISOString() });
     },
+    stopCount: () => options.role === 'member' ? Promise.reject(new ApiFailure(403))
+      : Promise.resolve(tasks.filter(task => !finalTaskStatuses.includes(task.status)).length),
     // Like GET /api/bridges: revoked Bridges stay in the list (the settings page shows them as 已撤銷).
     bridges: () => Promise.resolve([...bridges]),
     pairBridge: deviceName => {

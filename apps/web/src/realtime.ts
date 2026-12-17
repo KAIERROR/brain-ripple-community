@@ -32,7 +32,6 @@ export function connectRealtime(options: RealtimeOptions): () => void {
   };
   let socket: SocketLike | undefined;
   let attempt = 0;
-  let connectedBefore = false;
   let stopped = false;
   let retry: unknown;
   let watchdog: unknown;
@@ -71,8 +70,9 @@ export function connectRealtime(options: RealtimeOptions): () => void {
       if (event.type === 'hello') {
         attempt = 0;
         options.onStatus('open');
-        if (connectedBefore) options.onResync();
-        connectedBefore = true;
+        // The server sends events from here on. Whatever happened since the page's own read (the first one too) came
+        // as no event: read again.
+        options.onResync();
       }
       options.onEvent(event);
     };
@@ -86,8 +86,6 @@ export function connectRealtime(options: RealtimeOptions): () => void {
         return;
       }
       options.onStatus('offline');
-      // A reconnect always resyncs, even when the old socket never said hello.
-      connectedBefore = true;
       retry = timers.set(open, backoffMs(attempt));
       attempt += 1;
     };

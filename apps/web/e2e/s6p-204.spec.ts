@@ -24,6 +24,8 @@ test('Agent 欄分組只用鍵盤：新增、改名、移入、移出、刪除�
   await signInHere(page);
   const tag = crypto.randomUUID().slice(0, 6);
   const kitName = 'Kit ' + tag;
+  // A person's first read of the folders sorts the Agents they have by then, so do that read before adding one.
+  expect((await page.request.get('/api/agent-folders')).ok()).toBe(true);
   await createAgent(page, kitName);
   await page.reload();
   await category(page, 'Agent');

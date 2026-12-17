@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionUser } from '@brain-ripple/contracts/auth';
 
 import { AuthShell } from './auth-shell.tsx';
@@ -7,7 +7,7 @@ import { agentSubtitle } from './agent-list.tsx';
 import type { AgentsApi } from './agents-api.ts';
 import { httpAgentsApi } from './agents-api.ts';
 import {
-  AgentPage, AgentWork, BridgeSettings, EmergencyStop, NewAgent, StaffChat, useRaises,
+  AgentPage, AgentWork, BridgeSettings, NewAgent, StaffChat, useRaises,
 } from './agents-views.tsx';
 import type { StaffContext } from './agents-views.tsx';
 import type { ChatApi } from './chat-api.ts';
@@ -33,7 +33,6 @@ import { SearchView } from './search.tsx';
 import { dmTitle } from './dm-names.ts';
 import { Sidebar } from './sidebar.tsx';
 import { useAgents } from './use-agents.ts';
-import { useTemplateNames } from './use-template-names.ts';
 import type { MembersApi, TierSettings } from './members-api.ts';
 import { httpMembersApi } from './members-api.ts';
 import { InvitePage, LeaveWorkspace, MembersPage } from './members-views.tsx';
@@ -50,6 +49,7 @@ import { httpAgentFoldersApi, useAgentFolders } from './nav/agent-folders-api.ts
 import type { AgentFoldersApi } from './nav/agent-folders-api.ts';
 import type { SidebarApi } from './nav/sidebar-api.ts';
 import { MoreList, NavClicks, Rail } from './nav/rail.tsx';
+import { myRunningCount, StopWork } from './stop-work.tsx';
 import { tierLabel } from './members-api.ts';
 import type { DispatchApi } from './dispatch-api.ts';
 import { httpMessageRemovalApi } from './message-removal.tsx';
@@ -57,6 +57,7 @@ import type { MessageRemovalApi } from './message-removal.tsx';
 import { AgentDm } from './agent-thread/agent-dm.tsx';
 import { PastAgentDm, usePastAgents } from './agent-thread/past-agent-dm.tsx';
 import { useChat } from './use-chat.ts';
+import { WorkspaceNamesContext } from './takeover-note.tsx';
 import { GraphPage } from './graph-view.tsx';
 import { httpNoticeApi, JoinNoticeGate, NoticeSettings } from './join-notice.tsx';
 import { AttachmentRetentionSettings } from './attachment-retention.tsx';
@@ -151,7 +152,10 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   const [agentsApi_] = useState(() => agentsApi);
   const chat = useChat(api_, user.id, onUnauthorized);
   const agents = useAgents(agentsApi_, chat);
-  const templateName = useTemplateNames(agentsApi_);
+  const workspaceNames = useMemo(() => ({
+    member: (id: string) => id === user.id ? user.name : chat.memberMap.get(id)?.name,
+    channel: (id: string) => chat.channels.find(channel => channel.id === id)?.name,
+  }), [user, chat.memberMap, chat.channels]);
   const { refresh: refreshAgentsNow } = agents;
   const refreshAgents = useCallback(() => { void refreshAgentsNow(); }, [refreshAgentsNow]);
   const pastAgents = usePastAgents(agentsApi_, chat.subscribe, agents.loaded, agents.agents.map(agent => agent.id));
@@ -224,7 +228,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   const showHomeColumn = (column: HomeColumn) => { setHomeColumn(column); jumpToColumn(column); };
   const chatCount = [...chat.unread.values()].reduce((sum, entry) => sum + (entry.scope === 'dm' ? entry.unread_count : entry.mention_count), 0);
   const counts = { agents: waitingOnMe, chat: chatCount, work: useWorkCount(s5a.graph, section) };
-  const running = agents.openTasks.filter(task => task.status === 'running').length;
+  const running = myRunningCount(agents.openTasksRead, agents.openTasks);
   const quotaOut = agents.openTasks.some(task => task.status === 'waiting_quota');
   useEffect(() => { document.title = waitingOnMe > 0 ? `(${String(waitingOnMe)}) Brain Ripple` : 'Brain Ripple'; }, [waitingOnMe]);
 
@@ -263,7 +267,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     const agent = agents.agentMap.get(route.id);
     const past = agent ? undefined : pastAgents.find(item => item.agent_id === route.id);
     main = agent && agent.kind !== 'staff'
-      ? <AgentDm key={agent.id} agents={agents} agent={agent} job={agentSubtitle(agent, templateName)} channels={chat.channels} me={user.id}
+      ? <AgentDm key={agent.id} agents={agents} agent={agent} job={agentSubtitle(agent)} channels={chat.channels} me={user.id}
         subscribe={chat.subscribe} onSettings={() => { navigate({ view: 'agent', id: agent.id }); }} />
       : past ? <PastAgentDm key={past.agent_id} api={agentsApi_} subscribe={chat.subscribe} past={past} />
       : <section className="content"><p>{agents.loaded ? '找不到這個 Agent，或你沒有權限。' : '載入中…'}</p></section>;
@@ -317,12 +321,13 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
 
   return (
     <S5aContext value={s5aContext}>
+      <WorkspaceNamesContext value={workspaceNames}>
       <div className="workspace">
         <nav aria-label="工作區" className={'nav-shell' + (columnOpen ? ' column-open' : '')}
           onKeyDown={event => { if (event.key === 'Escape') { setColumnOpen(false); setMoreOpen(false); } }}>
           <Rail pins={pins} section={section} moreOpen={moreOpen} counts={counts}
             running={running} quotaOut={quotaOut} userName={user.name} signingOut={signingOut}
-            emergency={<EmergencyStop agents={agents} />}
+            stop={<StopWork agents={agents} />}
             onCategory={openCategory} onHome={() => { openSection('home'); navigate({ view: 'home' }); }}
             onMore={() => { setMoreOpen(open => !open); setColumnOpen(true); }}
             onSettings={() => { openSection('settings'); }}
@@ -337,7 +342,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
                 onPage={openPage} problem={pinProblem} />
               : <Sidebar route={route} section={section} me={user.id} channels={chat.channels} dms={chat.dms} members={chat.memberMap}
                 unread={chat.unread} onNavigate={navigate} onHomeColumn={showHomeColumn} onPicked={() => { setColumnOpen(false); }}
-                staffAttention={agents.approvals.length} canCreateTeam={canCreateTeam} templateName={templateName}
+                staffAttention={agents.approvals.length} canCreateTeam={canCreateTeam}
                 staffAgent={agents.agents.find(agent => agent.kind === 'staff')}
                 canCreateChannel={permissions?.create_channel ?? true} canManageMembers={permissions?.manage_tiers ?? false}
                 canInvite={(permissions?.invite.length ?? 0) > 0}
@@ -354,6 +359,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
           {main}
         </div>
       </div>
+      </WorkspaceNamesContext>
     </S5aContext>
   );
 }
