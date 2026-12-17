@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
 import { category, sidebar } from './nav.ts';
-import { asBridge } from './synced-read.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { agentApiPaths, staffMessagePage, staffRequestResult, taskList, taskRecord } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail, agentList, agentRecord } from '@brain-ripple/contracts/agents';
@@ -8,6 +7,7 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { bridgeList, bridgePairResult, bridgePaths, claimResponse, eventsResponse } from '@brain-ripple/contracts/bridge';
 import { channelCreate, channelRecord, messagePage } from '@brain-ripple/contracts/chat';
 import { serverEvent } from '@brain-ripple/contracts/realtime';
+import { asBridge } from './synced-read.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
