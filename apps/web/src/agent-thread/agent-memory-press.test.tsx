@@ -179,6 +179,25 @@ test('拒絕 only rejects, 存下來 only confirms, and Enter after a jump is �
   expect(box.textContent).not.toContain(quote);
 });
 
+test('holding Enter chooses nothing on a waiting card; letting go and pressing it again does', async () => {
+  const { calls } = await open(undefined, { jump: true });
+  await settle();
+  const enterOn = async (text: string, repeat: boolean) => {
+    act(() => { button(box, text).focus(); enter(page, { repeat }); });
+    await settle();
+  };
+  await enterOn('拒絕（預設）', true);
+  await enterOn('存下來', true);
+  expect(calls.reject).not.toHaveBeenCalled();
+  expect(calls.confirm).not.toHaveBeenCalled();
+  expect(cardTexts()).toEqual([quote, friday]);
+  await enterOn('存下來', false);
+  expect(calls.confirm).toHaveBeenCalledTimes(1);
+  await enterOn('拒絕（預設）', false);
+  expect(calls.reject).toHaveBeenCalledTimes(1);
+  expect(cards()).toHaveLength(0);
+});
+
 test('search, clear, Enter: nothing is rejected and the focus stays in the search box', async () => {
   const { calls, onPending } = await open();
   for (const words of ['試用回饋', '']) {

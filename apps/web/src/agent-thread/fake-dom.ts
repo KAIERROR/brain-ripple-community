@@ -6,6 +6,7 @@ interface FakeEvent {
   type: string; bubbles: boolean; cancelable: boolean; defaultPrevented: boolean; cancelBubble: boolean;
   target: FakeNode; currentTarget: FakeNode | null; timeStamp: number; eventPhase: number;
   preventDefault: () => void; stopPropagation: () => void;
+  key?: string; repeat?: boolean;
 }
 type Listener = (event: FakeEvent) => void;
 
@@ -58,13 +59,14 @@ export class FakeNode {
     if (at >= 0) this.listeners.splice(at, 1);
   }
   /** Sends an event down and up the tree; false when something called preventDefault. */
-  send(type: string): boolean {
+  send(type: string, keys: { key?: string; repeat?: boolean } = {}): boolean {
     const path: FakeNode[] = [this];
     for (let node = this.parentNode; node; node = node.parentNode) path.push(node);
     const event: FakeEvent = {
       type, bubbles: true, cancelable: true, defaultPrevented: false, cancelBubble: false, target: this, currentTarget: null,
       timeStamp: Date.now(), eventPhase: 0,
       preventDefault() { event.defaultPrevented = true; }, stopPropagation() { event.cancelBubble = true; },
+      ...keys,
     };
     const visit = (nodes: FakeNode[], capture: boolean) => {
       for (const node of nodes) {
@@ -176,9 +178,13 @@ export function press(target: FakeElement) {
   }
 }
 
-/** Enter where the focus is: presses a button; in a form's field, presses the form's submit button. */
-export function enter(page: FakeDocument) {
+/**
+ * Enter where the focus is: presses a button; in a form's field, presses the form's submit button. Nothing when the
+ * keydown is refused. `repeat`: the key is held down.
+ */
+export function enter(page: FakeDocument, { repeat = false } = {}) {
   const at = page.activeElement;
+  if (!at.send('keydown', { key: 'Enter', repeat })) return;
   if (at.tagName === 'BUTTON') { press(at); return; }
   if (at.tagName !== 'INPUT') return;
   for (let node = at.parentNode; node; node = node.parentNode) {

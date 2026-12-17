@@ -25,6 +25,7 @@ const toolWords: Readonly<Record<string, string>> = {
 const externalWords: Readonly<Record<string, string>> = {
   webhook: '由 webhook 觸發的工作', no_tool_record: '沒有工具使用紀錄', drive: '雲端硬碟', local: '本機檔案或指令',
   guest_channel: '有訪客的頻道', a2a: '別人的 Agent',
+  dispatched: 'Agent 派出的工作',
 };
 export const deniedText = '只有這個 Agent 的主人看得到它的記憶。';
 export const emptyText = '還沒有記憶。Agent 在對話裡學到的事會出現在這裡，你也可以自己新增。';
@@ -35,6 +36,8 @@ export const decidedText = '這則已經處理過了。';
  * press lands on a card then.
  */
 const pressGapMs = 500;
+/** On the button a jump went to, until the focus leaves it: style.css draws the focus ring there after a mouse press too. */
+const arrivedMark = 'data-arrived';
 
 export const noteBytes = (text: string) => new TextEncoder().encode(text).length;
 const kb = (value: number) => (value / 1024).toFixed(1);
@@ -105,7 +108,10 @@ function PendingCard({ note, rejectRef, busy, act }: {
       <p className="memory-body">{note.body}</p>
       <p className="memory-external">來自外部：{note.source.external.map(externalReason).join('、') || '未知'}</p>
       <p className="muted">來源：<Source note={note} /></p>
-      <div className="memory-pending-choices">
+      <div className="memory-pending-choices"
+        // An Enter that is held down repeats: only a new press of it chooses.
+        onKeyDown={event => { if (event.key === 'Enter' && event.repeat) event.preventDefault(); }}
+        onBlur={event => { event.target.removeAttribute(arrivedMark); }}>
         <button type="submit" ref={rejectRef} disabled={busy} data-default="true">拒絕（預設）</button>
         <button type="button" disabled={busy} onClick={() => { act.confirm(note); }}>存下來</button>
       </div>
@@ -220,6 +226,7 @@ export function MemoryView({ load, filter, query, notice, busy, decided, jump, p
   const listHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (decided === 0) return;
+    firstReject.current?.removeAttribute(arrivedMark); // a button that was off loses the focus without a blur
     // The pressed button is gone or off. Not to the next card's button: one more Enter would throw away a note nobody
     // has read. And not when the owner is already somewhere else, such as the search box.
     const at = document.activeElement;
@@ -232,6 +239,7 @@ export function MemoryView({ load, filter, query, notice, busy, decided, jump, p
     onJumped();
     if (!firstReject.current) return;
     block.current?.scrollIntoView();
+    firstReject.current.setAttribute(arrivedMark, 'true');
     firstReject.current.focus({ preventScroll: true });
     onArrived();
   }, [jump, onArrived, onJumped, settled]);

@@ -3,7 +3,7 @@
 diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
 --- a/apps/web/src/agent-thread/agent-memory.tsx
 +++ b/apps/web/src/agent-thread/agent-memory.tsx
-@@ -101,13 +101,13 @@
+@@ -104,7 +104,7 @@ function PendingCard({ note, rejectRef, busy, act }: {
  }) {
    // The form's own button is 拒絕, it takes the focus after a jump here, and Enter submits it.
    return (
@@ -12,7 +12,10 @@ diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thr
        <p className="memory-body">{note.body}</p>
        <p className="memory-external">來自外部：{note.source.external.map(externalReason).join('、') || '未知'}</p>
        <p className="muted">來源：<Source note={note} /></p>
-       <div className="memory-pending-choices">
+@@ -112,8 +112,8 @@ function PendingCard({ note, rejectRef, busy, act }: {
+         // An Enter that is held down repeats: only a new press of it chooses.
+         onKeyDown={event => { if (event.key === 'Enter' && event.repeat) event.preventDefault(); }}
+         onBlur={event => { event.target.removeAttribute(arrivedMark); }}>
 -        <button type="submit" ref={rejectRef} disabled={busy} data-default="true">拒絕（預設）</button>
 -        <button type="button" disabled={busy} onClick={() => { act.confirm(note); }}>存下來</button>
 +        <button type="button" disabled={busy} onClick={() => { act.reject(note); }}>拒絕（預設）</button>

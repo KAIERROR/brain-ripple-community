@@ -3,11 +3,11 @@
 diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
 --- a/apps/web/src/agent-thread/agent-memory.tsx
 +++ b/apps/web/src/agent-thread/agent-memory.tsx
-@@ -229,7 +229,6 @@
+@@ -236,7 +236,6 @@ export function MemoryView({ load, filter, query, notice, busy, decided, jump, p
    const settled = load.kind === 'ready' && !busy && pageReady;
    useEffect(() => {
      if (!jump || !settled) return;
 -    onJumped();
      if (!firstReject.current) return;
      block.current?.scrollIntoView();
-     firstReject.current.focus({ preventScroll: true });
+     firstReject.current.setAttribute(arrivedMark, 'true');

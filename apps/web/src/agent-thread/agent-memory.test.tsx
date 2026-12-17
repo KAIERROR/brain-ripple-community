@@ -2,7 +2,7 @@
 // and e2e/agent-memory.spec.ts).
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
-import { memoryPinnedMaxBytes } from '@brain-ripple/contracts/memory';
+import { memoryExternalCode, memoryPinnedMaxBytes } from '@brain-ripple/contracts/memory';
 import type { MemoryList, MemoryRecord } from '@brain-ripple/contracts/memory';
 
 import { deniedText, emptyText, externalReason, kbUsed, MemoryView, offeredLevels, pinFits } from './agent-memory.tsx';
@@ -126,6 +126,15 @@ test('the levels a new note may take, and the reasons in words', () => {
   expect(externalReason('tool:mcp__x__y')).toBe('用過工具 mcp__x__y');
   expect(externalReason('webhook')).toBe('由 webhook 觸發的工作');
   expect(externalReason('a2a')).toBe('別人的 Agent');
+});
+
+test('every fixed code of the contract for why a note waits has words of its own', () => {
+  const codes = memoryExternalCode.options[0].options;
+  expect(codes.length).toBeGreaterThan(0);
+  for (const code of codes) {
+    expect(externalReason(code)).not.toBe(code);
+    expect(externalReason(code)).toMatch(/\p{Script=Han}/u);
+  }
 });
 
 test('a pinned note never reads as 0.0 KB', () => {

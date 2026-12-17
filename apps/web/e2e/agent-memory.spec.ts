@@ -71,6 +71,11 @@ async function numberFits(page: Page, text: string) {
 }
 /** A press within half a second of arriving at the cards chooses nothing (the second one of a double press). */
 const pastTheGap = (page: Page) => page.waitForTimeout(600);
+/** The ring that shows where the focus is, as after Tab. */
+const ringAround = async (button: Locator) => {
+  await expect(button).toHaveCSS('outline-style', 'solid');
+  await expect(button).toHaveCSS('outline-width', '3px');
+};
 const phone = { width: 390, height: 844 };
 const listed = (agentId: string) => (url: URL) => url.pathname === memoryApiPaths.list(agentId);
 
@@ -173,15 +178,18 @@ test('outside notes are rejected by default; a kept and pinned one goes with the
     await numberFits(mina, '2');
     await mina.screenshot({ path: test.info().outputPath('1-header-one-digit-mobile.png') });
 
-    // It leads straight to the first waiting note, with the focus on 拒絕: here on a phone, then on a wide window.
+    // It leads straight to the first waiting note, with the focus on 拒絕: here on a phone, then on a wide window. The
+    // ring shows it although the mouse was used, because Enter would throw the note away.
     await openSettings(mina, 2);
     await expect(defaultReject).toBeFocused();
+    await ringAround(defaultReject);
     await expect(waiting.getByRole('heading')).toBeInViewport({ ratio: 1 });
     await mina.screenshot({ path: test.info().outputPath('2-arrived-mobile.png') });
     await mina.goBack();
     await mina.setViewportSize(wide);
     await openSettings(mina, 2);
     await expect(defaultReject).toBeFocused();
+    await ringAround(defaultReject);
     await expect(waiting.getByRole('heading')).toBeInViewport({ ratio: 1 });
     await mina.screenshot({ path: test.info().outputPath('2-arrived.png') });
 
@@ -195,8 +203,23 @@ test('outside notes are rejected by default; a kept and pinned one goes with the
     await mina.screenshot({ path: test.info().outputPath('3-page-top-waiting.png') });
     await waitingLine(mina).click();
     await expect(defaultReject).toBeFocused();
+    await ringAround(defaultReject);
     await expect(waiting.getByRole('heading')).toBeInViewport({ ratio: 1 });
     await pastTheGap(mina);
+    // The ring goes with the focus.
+    await mina.keyboard.press('Tab');
+    await expect(waiting.getByRole('button', { name: '存下來' }).first()).toBeFocused();
+    await expect(defaultReject).toHaveCSS('outline-style', 'none');
+
+    // The same line with Enter, and the key is held: its repeats reach 拒絕 and throw nothing away.
+    await waitingLine(mina).focus();
+    await mina.keyboard.down('Enter');
+    await expect(defaultReject).toBeFocused();
+    await pastTheGap(mina);
+    for (let repeat = 0; repeat < 3; repeat += 1) await mina.keyboard.down('Enter');
+    await mina.keyboard.up('Enter');
+    await pastTheGap(mina);
+    await expect(defaultReject).toBeFocused();
 
     await expect(waiting.getByRole('heading')).toHaveText('待你確認（2）');
     const cards = waiting.getByRole('form', { name: '待確認的記憶' });

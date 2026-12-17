@@ -3,10 +3,10 @@
 diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
 --- a/apps/web/src/agent-thread/agent-memory.tsx
 +++ b/apps/web/src/agent-thread/agent-memory.tsx
-@@ -106,7 +106,7 @@
-       <p className="memory-external">來自外部：{note.source.external.map(externalReason).join('、') || '未知'}</p>
-       <p className="muted">來源：<Source note={note} /></p>
-       <div className="memory-pending-choices">
+@@ -112,7 +112,7 @@ function PendingCard({ note, rejectRef, busy, act }: {
+         // An Enter that is held down repeats: only a new press of it chooses.
+         onKeyDown={event => { if (event.key === 'Enter' && event.repeat) event.preventDefault(); }}
+         onBlur={event => { event.target.removeAttribute(arrivedMark); }}>
 -        <button type="submit" ref={rejectRef} disabled={busy} data-default="true">拒絕（預設）</button>
 +        <button type="submit" ref={rejectRef} autoFocus disabled={busy} data-default="true">拒絕（預設）</button>
          <button type="button" disabled={busy} onClick={() => { act.confirm(note); }}>存下來</button>

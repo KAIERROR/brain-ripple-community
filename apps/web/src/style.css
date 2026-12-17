@@ -548,7 +548,7 @@ button:where(:hover:not(:disabled)) { background: var(--c-hover); }
 button:disabled, select:disabled, input:disabled, textarea:disabled { background: var(--c-off); border-color: var(--c-line); color: var(--c-text-off); opacity: 1; cursor: not-allowed; }
 button.link:disabled, .nav-item:disabled, .topics button:disabled { background: transparent; }
 [aria-invalid="true"] { border-color: var(--c-danger-line); }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible, summary:focus-visible, .rich-input:focus-visible { outline: 3px solid var(--c-focus); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible, summary:focus-visible, .rich-input:focus-visible, .memory-pending [data-arrived]:focus { outline: 3px solid var(--c-focus); outline-offset: 2px; }
 .badge { background: var(--c-badge); color: var(--c-on-badge); }
 .mention-badge { background: var(--c-wait); color: var(--c-on-wait); }
 .message code, .kb-body code { background: var(--c-inset); border: 1px solid var(--c-line); border-radius: 4px; padding: 0 4px; font-family: ui-monospace, monospace; }
