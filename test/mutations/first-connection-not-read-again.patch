@@ -1,0 +1,24 @@
+# test: apps/web/e2e/first-connection.spec.ts
+# expect-red: 清單讀完、即時連線還沒接上時有人請我同意
+diff --git a/apps/web/src/realtime.ts b/apps/web/src/realtime.ts
+index 3d388ed..f081ed1 100644
+--- a/apps/web/src/realtime.ts
++++ b/apps/web/src/realtime.ts
+@@ -32,6 +32,7 @@ export function connectRealtime(options: RealtimeOptions): () => void {
+   };
+   let socket: SocketLike | undefined;
+   let attempt = 0;
++  let connectedBefore = false;
+   let stopped = false;
+   let retry: unknown;
+   let watchdog: unknown;
+@@ -72,7 +73,8 @@ export function connectRealtime(options: RealtimeOptions): () => void {
+         options.onStatus('open');
+         // The server sends events from here on. Whatever happened since the page's own read (the first one too) came
+         // as no event: read again.
+-        options.onResync();
++        if (connectedBefore) options.onResync();
++        connectedBefore = true;
+       }
+       options.onEvent(event);
+     };

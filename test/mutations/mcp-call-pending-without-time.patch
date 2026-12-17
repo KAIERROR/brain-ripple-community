@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: an MCP call opens a card of its own, and its answer reaches the Mac under that card
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index a1b304f..7a5689c 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1537,7 +1537,7 @@ export class Orchestrator {
+       + ' 要執行需要你核准的動作（A3）：' + request.action + '\n' + request.detail
+       + (request.fresh?.note ? '\nAgent 的說法：' + cutText(request.fresh.note, 1000) : ''),
+       { task_id: task.id, approval_id: approvalId, ...this.dmOf(task) });
+-    return { outcome: 'pending' as const, approvalId, ...((step ?? request.mcp) && { issued_at: card.created_at.toISOString() }) };
++    return { outcome: 'pending' as const, approvalId, ...(step && { issued_at: card.created_at.toISOString() }) };
+   }
+ 
+   private async useApproval(tx: DbTransaction, session: DbSession, task: TaskRow, approvalId: string, action: string, match: string,

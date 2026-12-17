@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/approval-match.test.ts
+# expect-red: an answer that comes before the reply is kept for its own card
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 6a5ad3f..b971393 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -724,7 +724,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+     if (usedApprovalIds.has(id)) return; // a repeat
+     const answer = task.waiting.get(id);
+     if (answer) answer(entry);
+-    else task.early.set(id, entry);
+   }
+ 
+   /** The answer to this one card. A card without an id (an older service) or used before is a no. */
