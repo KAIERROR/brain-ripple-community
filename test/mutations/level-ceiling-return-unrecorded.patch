@@ -1,4 +1,4 @@
-# test: apps/api/test/kb-held-return.integration.ts
+# test: apps/api/test/auth-held-return.integration.ts
 # expect-red: who comes back by an invitation into a lower tier: what that tier does not read is held and recorded as their doing
 diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
 index 7b61527..e579ce8 100644
