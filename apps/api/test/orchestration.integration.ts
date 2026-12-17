@@ -2803,7 +2803,7 @@ void test('taking over the work of a colleague whose Bridge is gone stops the Ag
     assert.deepEqual((await underCard()).map((item) => item.status), ['cancelled'], 'the Agent task under the card');
     assert.deepEqual(await cardStatus(), ['stopped']);
     assert.equal(await taskStatus('dave', asked), 'cancelled');
-    assert.equal(mine.origin_user_id, people.bob.id);
+    assert.equal(mine.handoff.origin_user_id, people.bob.id);
     assert.ok(['queued', 'waiting_bridge'].includes(await taskStatus('bob', taken)), 'the new work goes on');
   } finally {
     // Already final (409) unless the test stopped early; cancelling a task ends what its cards started.
