@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-count.integration.ts
+# expect-red: outside the core tier the count is refused, by the route and by the database
+diff --git a/apps/api/migrations/164-open-task-count.sql b/apps/api/migrations/164-open-task-count.sql
+index b349b06..c961992 100644
+--- a/apps/api/migrations/164-open-task-count.sql
++++ b/apps/api/migrations/164-open-task-count.sql
+@@ -28,7 +28,6 @@ CREATE FUNCTION br_count_open_tasks() RETURNS int
+   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$
+   BEGIN
+-    IF NOT br_is_admin() THEN RAISE EXCEPTION 'core tier required' USING ERRCODE = '42501'; END IF;
+     RETURN (SELECT count(*) FROM agent_tasks t WHERE t.tenant_id = br_tenant() AND t.status = ANY (br_open_task_statuses()));
+   END $$;
+ REVOKE ALL ON FUNCTION br_count_open_tasks() FROM PUBLIC;

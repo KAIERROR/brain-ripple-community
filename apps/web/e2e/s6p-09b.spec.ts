@@ -12,7 +12,7 @@ async function openBobDm(page: Page) {
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await expect(sidebar(page)).toBeVisible();
   await page.goto(configUrl('mockUrl'));
-  await category(page, '對話');
+  await category(page, '訊息');
   await sidebar(page).locator('[data-section="dms"]').getByText('Bob', { exact: true }).click();
   await expect(messages(page).getByText('報價單放這裡（假資料），你看一下。')).toBeVisible();
 }

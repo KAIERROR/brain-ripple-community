@@ -64,7 +64,7 @@ async function seed(alice: Page, open = true, extra: { path: string; content: st
 }
 
 async function search(page: Page, word: string, expected: number) {
-  await fromMore(page, '檔案');
+  await fromMore(page, '知識庫');
   await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
   await page.getByRole('searchbox', { name: '搜尋文字' }).fill(word);
   await page.getByRole('button', { name: '搜尋', exact: true }).click();
@@ -93,7 +93,7 @@ test('四圈看同一份知識庫：搜尋筆數只算讀得到的，外圈和�
     await alice.getByRole('searchbox', { name: '搜尋文字' }).fill('');
     await expect(alice.getByRole('region', { name: '來源' })).toContainText('belltech/e2e-vault-' + tag);
     const carol = await signIn(browser, 'carol');
-    await fromMore(carol, '檔案');
+    await fromMore(carol, '知識庫');
     await carol.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
     await expect(carol.getByRole('link', { name: '公司公告 ' + tag, exact: true })).toBeVisible();
     await expect(carol.getByRole('link', { name: '操作手冊 ' + tag, exact: true })).toBeVisible();
@@ -110,7 +110,7 @@ test('來源的常駐清單：等核心圈設定的資料夾、分享名稱對�
   const stray = { path: '內部/分享.md', content: "---\nclassification: 內部\nshare:\n  - 'user:nobody@example.invalid'\n---\n\n# 分享測試\n" };
   const { bridgeId, tag } = await seed(alice, false, [stray]);
   try {
-    await fromMore(alice, '檔案');
+    await fromMore(alice, '知識庫');
     await alice.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
     const item = alice.getByRole('region', { name: '來源' }).locator('li').filter({ hasText: 'belltech/e2e-vault-' + tag });
     const findings = item.locator('.kb-sync-findings');
