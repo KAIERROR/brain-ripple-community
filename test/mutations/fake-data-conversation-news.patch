@@ -1,0 +1,15 @@
+# test: apps/web/src/mock-app.test.ts
+# expect-red: the mock chat's connection also carries the news of the Agent conversation list
+diff --git a/apps/web/src/mock-app.ts b/apps/web/src/mock-app.ts
+index 56fdfd8..bec1cad 100644
+--- a/apps/web/src/mock-app.ts
++++ b/apps/web/src/mock-app.ts
+@@ -33,7 +33,7 @@ export function mockAppProps() {
+     return found;
+   };
+   return {
+-    chatApi: (user: User) => conversations(user).live(createMockChat(user)),
++    chatApi: (user: User) => createMockChat(user),
+     dispatchApi: createMockDispatch,
+     agentsApi: (user: User) => workspace(user).agents,
+     s5aApi: (user: User) => workspace(user).s5a,

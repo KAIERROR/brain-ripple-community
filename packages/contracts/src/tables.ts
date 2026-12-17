@@ -1,10 +1,14 @@
 import { z } from 'zod';
-import { AgentId, ChannelId, DataColumnId, DataRowId, DataTableId, UserId } from './ids.ts';
+import { ChannelId, DataColumnId, DataRowId, DataTableId, UserId } from './ids.ts';
 import { dataLevel } from './policy.ts';
 
 const tableName = z.string().trim().min(1).max(60);
 const description = z.string().max(2_000);
 const timestamp = z.iso.datetime({ offset: true });
+
+export const tableMaxPerTenant = 200;
+export const tableMaxColumns = 30;
+export const tableMaxRows = 5_000;
 
 export const tableScope = z.enum(['personal', 'channel', 'tenant']);
 export const tableColumnKind = z.enum(['text', 'number', 'date', 'checkbox', 'select', 'person', 'url']);
@@ -28,7 +32,7 @@ const tableCreateFields = {
   name: tableName,
   description: description.optional(),
   data_level: dataLevel,
-  columns: z.array(tableColumnCreate).max(30),
+  columns: z.array(tableColumnCreate).max(tableMaxColumns),
 };
 
 export const tableCreate = z.discriminatedUnion('scope', [
@@ -37,12 +41,14 @@ export const tableCreate = z.discriminatedUnion('scope', [
 ]);
 
 export const tableUpdate = z.strictObject({
-  name: tableName, description, data_level: dataLevel, archived: z.boolean(),
+  name: tableName, description, data_level: dataLevel, archived: z.literal(true), // nobody restores an archived table
 }).partial();
 
 export const tableSummary = z.object({
   id: DataTableId, name: tableName, description, data_level: dataLevel, scope: tableScope,
-  channel_id: ChannelId.nullable(), owner_id: UserId, created_by_agent: AgentId.nullable(),
+  channel_id: ChannelId.nullable(), owner_id: UserId,
+  // True when an agent made the table for owner_id; later edits do not change it. Which agent is in the audit, not here.
+  by_agent: z.boolean(),
   archived: z.boolean(), created_at: timestamp, updated_at: timestamp,
   column_count: z.int().nonnegative(), row_count: z.int().nonnegative(),
 });
@@ -52,10 +58,15 @@ export const tableColumn = z.object({
 export const tableDetail = tableSummary.extend({ columns: z.array(tableColumn) });
 
 export const tableCellValue = z.union([z.string().max(2_000), z.number(), z.boolean(), z.null()]);
-export const tableCells = z.record(DataColumnId, tableCellValue);
+// At most one cell per column. The refine is the limit; maxProperties (JSON Schema, so the OpenAPI shows it too) tells scripts/contract-input-limits.test.mjs it is there.
+export const tableCells = z.record(DataColumnId, tableCellValue)
+  .refine((cells) => Object.keys(cells).length <= tableMaxColumns, { message: 'at most one cell per column' })
+  .meta({ maxProperties: tableMaxColumns });
 export const tableRow = z.object({
   id: DataRowId, cells: tableCells, version: z.int().positive(),
   created_by: UserId, updated_by: UserId, created_at: timestamp, updated_at: timestamp,
+  // True when an agent made the last change for updated_by. For display only; which agent is in the audit, not here.
+  by_agent: z.boolean(),
 });
 export const tableRowsCreate = z.strictObject({ rows: z.array(tableCells).min(1).max(50) });
 export const tableRowUpdate = z.strictObject({ cells: tableCells, version: z.int().positive() });
@@ -76,4 +87,46 @@ export const tableRowsQuery = z.strictObject({
 });
 export const tableRowsPage = z.object({
   items: z.array(tableRow), next_cursor: z.string().nullable(), total: z.int().nonnegative(),
+});
+
+export const tableApiPaths = {
+  tables: '/api/tables',
+  table: (id: string) => `/api/tables/${encodeURIComponent(id)}`,
+  columns: (id: string) => `/api/tables/${encodeURIComponent(id)}/columns`,
+  column: (id: string, columnId: string) => `/api/tables/${encodeURIComponent(id)}/columns/${encodeURIComponent(columnId)}`,
+  query: (id: string) => `/api/tables/${encodeURIComponent(id)}/rows/query`,
+  rows: (id: string) => `/api/tables/${encodeURIComponent(id)}/rows`,
+  row: (id: string, rowId: string) => `/api/tables/${encodeURIComponent(id)}/rows/${encodeURIComponent(rowId)}`,
+} as const;
+
+export const tableList = z.object({ items: z.array(tableSummary) });
+export const tableRowList = z.object({ items: z.array(tableRow) });
+
+export const tableRefusal = z.enum([
+  'name_taken', // 409: an unarchived table with this name already sits in the same place at the same level (case-insensitive)
+  'column_name_taken', // 409: the table already has a column with this name (case-insensitive)
+  'too_many_tables', // 409: tableMaxPerTenant unarchived tables in the workspace
+  'table_columns_full', // 409: tableMaxColumns columns
+  'table_full', // 409: tableMaxRows rows
+  'column_not_empty', // 409: the kind of a column only changes while no row has a value in it
+  'stale_row', // 409: someone changed the row since that version; the body carries the current row
+  'invalid_cells', // 400: unknown column, wrong type for the column, a required cell left empty, or another company's person
+  'invalid_filter', // 400: a filter or sort names a column the table does not have, or an op the column kind does not take
+]);
+export type TableRefusal = z.infer<typeof tableRefusal>;
+export const tableRefusalMessages: Record<TableRefusal, string> = {
+  name_taken: '這裡已經有同名的資料表。',
+  column_name_taken: '這張表已經有同名的欄位。',
+  too_many_tables: `工作區最多 ${String(tableMaxPerTenant)} 張資料表，請先封存不用的。`,
+  table_columns_full: `每張表最多 ${String(tableMaxColumns)} 欄。`,
+  table_full: `每張表最多 ${String(tableMaxRows)} 列。`,
+  column_not_empty: '欄位裡已經有資料，清空後才能改型別。',
+  stale_row: '這一列剛被別人改過，已換成最新內容。',
+  invalid_cells: '有格子的內容不符合欄位型別或必填。',
+  invalid_filter: '篩選或排序的欄位不在這張表裡，或這種欄位不能這樣比。',
+};
+/** 409 stale_row body: the usual error plus the row as it is now. */
+export const tableStaleRowError = z.object({
+  error: z.object({ code: z.literal('stale_row'), message: z.string(), retryable: z.literal(false) }),
+  row: tableRow,
 });

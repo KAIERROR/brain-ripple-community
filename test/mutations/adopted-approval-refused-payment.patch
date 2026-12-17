@@ -1,0 +1,15 @@
+# test: apps/api/test/wo-71a-takeover-payment.integration.ts
+# expect-red: verify refuses a card not approved yet, and an expired one
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 8d340ff..9bd8114 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -680,7 +680,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
+           -- Answering the Bridge that asked uses an approval up.
+           consumed_at = case when a.status = 'approved'
+             -- a payment card is used by POST payments/verify (submit), never by its delivery.
+-            and (a.action <> ${paymentAction} or ${refused}) then now() else a.consumed_at end
++            and a.action <> ${paymentAction} then now() else a.consumed_at end
+         from agent_tasks t where a.tenant_id = ${session.tenantId} and t.tenant_id = a.tenant_id and t.id = a.task_id
+           and t.claimed_by_bridge = ${bridgeId} and a.delivered_at is null
+           -- Only the Mac that asked hears the answer; any other one asks again. A kept draft ends the run wherever it is.

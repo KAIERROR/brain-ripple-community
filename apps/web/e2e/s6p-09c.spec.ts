@@ -25,7 +25,7 @@ const live = { timeout: 5000 };
 test('私訊（真 API）：編輯、刪除、附檔，對方即時看到；設定頁顯示附檔保存期限', async ({ browser }) => {
   const suffix = Math.random().toString(36).slice(2, 8);
   const [heidi, grace] = await Promise.all([signIn(browser, 'heidi'), signIn(browser, 'grace')]);
-  for (const page of [heidi, grace]) await category(page, '對話');
+  for (const page of [heidi, grace]) await category(page, '訊息');
 
   // Heidi opens the DM and says something; Grace opens it too.
   await sidebar(heidi).getByRole('button', { name: '＋新私訊' }).click();

@@ -50,7 +50,7 @@ test('Agent 私訊：之前的工作一件也沒載入，仍照伺服器標「�
       : route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'not found', retryable: false } } });
   });
   await ivan.reload();
-  await category(ivan, '對話');
+  await category(ivan, '訊息');
   await ivan.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: agent.name + '（Agent）' }).click();
   const form = ivan.getByRole('form', { name: '私訊 Agent' });
   const notice = form.getByRole('note').filter({ hasText: '將送到你的個人 AI 帳號' });
@@ -77,6 +77,7 @@ test('Agent 私訊：之前的工作一件也沒載入，仍照伺服器標「�
   await expect(form.getByRole('button', { name: '送出', exact: true })).toBeVisible();
   await expect(notice).toBeVisible();
   // 「＋ 新對話」 carries nothing before it: 內部 again, no notice.
+  await form.getByRole('button', { name: '加入內容' }).click();
   await form.getByRole('button', { name: '＋ 新對話' }).click();
   await expect(form).toContainText('自動判斷：資料等級最高到「內部」');
   await expect(notice).toHaveCount(0);

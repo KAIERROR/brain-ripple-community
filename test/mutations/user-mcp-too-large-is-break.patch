@@ -1,0 +1,17 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: that answers with more than one answer may hold is not opened again
+diff --git a/apps/bridge/src/user-mcp-connect.ts b/apps/bridge/src/user-mcp-connect.ts
+index af4b2a2..0ee3706 100644
+--- a/apps/bridge/src/user-mcp-connect.ts
++++ b/apps/bridge/src/user-mcp-connect.ts
+@@ -128,8 +128,8 @@ class HttpTransport extends StreamableHTTPClientTransport {
+       report?.(error);
+       const notOpened = error instanceof StreamNotOpened
+         || (error instanceof StreamableHTTPError && error.message.includes('Failed to open SSE stream'));
+-      if (error.message.endsWith(tooLargeText) || (notOpened && this.needsStream())) this.end(false);
+-      else if (error.message.startsWith('Maximum reconnection attempts')) this.end(true);
++      if ((notOpened && this.needsStream())) this.end(false);
++      else if (error.message.startsWith('SSE stream disconnected')) this.end(true);
+     };
+     return super.start();
+   }

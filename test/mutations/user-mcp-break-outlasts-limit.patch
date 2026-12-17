@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: has the same time limit as the first time
+diff --git a/apps/bridge/src/user-mcp-connect.ts b/apps/bridge/src/user-mcp-connect.ts
+index af4b2a2..e0d3d11 100644
+--- a/apps/bridge/src/user-mcp-connect.ts
++++ b/apps/bridge/src/user-mcp-connect.ts
+@@ -361,7 +361,7 @@ async function openOne(name: string, { accepted, launch }: UserMcpEntry, signal:
+   const end = () => { void close(); };
+   /** Connects, and reads with the new connection, in the time one opening has. A failure closes this server for good. */
+   const connect = async <T>(read: (client: Client, limit: AbortSignal) => Promise<T>): Promise<T> => {
+-    const late = AbortSignal.timeout(timeoutMs);
++    const late = AbortSignal.timeout(inner ? 3_600_000 : timeoutMs);
+     const limit = AbortSignal.any([signal, late, stopping.signal, closed.signal]);
+     // The SDK's connect() uses the signal for its first request only, not for the notice after it: that one ends with
+     // the connection.
