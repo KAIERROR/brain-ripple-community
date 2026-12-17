@@ -5,7 +5,7 @@ import { RippleMark } from '../brand/brain-ripple-logo.tsx';
 import type { Route } from '../route.ts';
 import type { KnownCount } from '../stop-work.tsx';
 import type { Category, ClickCounts, Section } from './nav-model.ts';
-import { canPin, categories, categoryLabel, clearClicks, fixedPins, movePin, readClicks, togglePin } from './nav-model.ts';
+import { canPin, categories, categoryLabel, clearClicks, moreCategories, movePin, readClicks, togglePin } from './nav-model.ts';
 
 const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 const pinShape = 'M9 4h6M10 4v6l-3 4h10l-3-4V4M12 14v6';
@@ -75,11 +75,11 @@ export function Rail({
   onRunStatus, onSignOut,
 }: RailProps) {
   const [account, setAccount] = useState(false);
-  const countOf = (shown: readonly Category[]) => categories.filter(item => !shown.includes(item.key))
-    .reduce((sum, item) => sum + (counts[item.key] ?? 0), 0);
+  const countOf = (keys: readonly Category[]) => keys.reduce((sum, key) => sum + (counts[key] ?? 0), 0);
+  const listed = moreCategories(pins);
   // The phone's bottom bar has the fixed ones only, so there 「更多」 also stands for the pinned ones.
-  const behindMore = countOf(pins);
-  const behindMoreOnPhone = countOf(fixedPins);
+  const behindMore = countOf(listed.filter(key => !pins.includes(key)));
+  const behindMoreOnPhone = countOf(listed);
   const offRail = section !== 'settings' && !pins.includes(section);
   const pinnedOpen = section !== 'settings' && canPin(section) && !offRail;
   return (
@@ -159,7 +159,10 @@ export function MoreList({ pins, section, view, counts, onOpen, onPage, onPins, 
   problem?: string | undefined;
 }) {
   const pinned = pins.filter(canPin);
-  const rows = [...pinned, ...categories.map(item => item.key).filter(key => canPin(key) && !pinned.includes(key))];
+  // 工作 unpinned by mistake can be pinned again until the list closes, and the keyboard focus keeps its place.
+  const [workRow, setWorkRow] = useState(false);
+  if (!workRow && pinned.includes('work')) setWorkRow(true);
+  const rows = moreCategories(pins, workRow);
   const page = morePages.find(item => item.views.some(each => each === view));
   return (
     <div className="sidebar-nav more-list">

@@ -862,8 +862,14 @@ const threadAdmin = () => {
   return admin;
 };
 const threadFgaUrl = process.env.OPENFGA_TEST_URL;
-const threadSync = new TestAuthzSync(db, threadFgaUrl ? openFgaAuthz({ apiUrl: threadFgaUrl, ...fgaTestOptions }) : memoryAuthz(),
-  () => undefined);
+/** These tests use OpenFGA without the server's withTimeout, so a failed write ends as a bare 500: name the call and why. */
+const reportFga = (operation: string, error: unknown) => {
+  const message = (value: unknown) => (value instanceof Error ? value.message : String(value)).slice(0, 300);
+  const cause = error instanceof Error && error.cause !== undefined ? ' <- ' + message(error.cause) : '';
+  console.error('[openfga] ' + operation + ': ' + message(error) + cause);
+};
+const threadSync = new TestAuthzSync(db,
+  threadFgaUrl ? openFgaAuthz({ apiUrl: threadFgaUrl, ...fgaTestOptions, onError: reportFga }) : memoryAuthz(), () => undefined);
 const threadOrchestrator = new Orchestrator(db, audit, new AgentAccess(threadSync), { log: () => undefined });
 
 
