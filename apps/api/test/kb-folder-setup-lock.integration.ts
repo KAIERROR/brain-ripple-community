@@ -10,8 +10,9 @@ import type { Tier } from '@brain-ripple/contracts/members';
 import { AgentAccess } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
-import { memoryAuthz } from '../src/authz.ts';
+import { AuthzUnavailable, memoryAuthz } from '../src/authz.ts';
 import { openDb, withSession } from '../src/db.ts';
+import type { DbTransaction } from '../src/db.ts';
 import { KbService, withKb } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { TestAuthzSync } from './fga-test.ts';
@@ -222,6 +223,99 @@ void test('of two who set one folder at the same time one is told; nothing they 
   assert.deepEqual(answers.map((answer) => answer.status).sort(), [200, 409]);
   assert.equal((await spaceRow(target)).kind, answers[0].status === 200 ? 'tenant' : 'personal');
   assert.equal((await auditsOf(target)).length, 1);
+});
+
+/** Sends alice's setting while `change` to the members is under way: the request is let in with the members as they were,
+ *  and by the time it writes the change is committed. */
+async function setupDuring(target: Folder, change: (tx: DbTransaction) => Promise<unknown>) {
+  const sent = await admin.transaction().execute(async (tx) => {
+    // The lock that every tier change and removal takes (lockMembership).
+    await sql`select pg_advisory_xact_lock(hashtextextended(${'tenant-membership:' + tenantId}, 0))`.execute(tx);
+    await change(tx);
+    const pid = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows[0].pid;
+    const answer = setup('alice', target, { kind: 'tenant', expect_awaiting: true });
+    let waited = false;
+    for (let i = 0; i < 250 && !waited; i++) {
+      waited = (await sql`select from pg_stat_activity where ${pid}::int = any(pg_blocking_pids(pid))`.execute(admin)).rows.length > 0;
+      if (!waited) await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return { answer, waited };
+  });
+  return { ...await sent.answer, waited: sent.waited };
+}
+const nothingSet = async (target: Folder, why: string) => {
+  assert.deepEqual(await spaceRow(target), { kind: 'tenant', owner_id: null, awaiting_setup: true }, why);
+  assert.equal((await sql<{ data_level: string }>`select data_level from kb_docs where tenant_id = ${tenantId}
+    and id = ${target.docId}`.execute(admin)).rows[0].data_level, 'secret', why);
+  assert.deepEqual([await auditsOf(target), await told(target)], [[], []], why);
+};
+
+void test('who is moved to another tier or removed while the request is on its way sets nothing', async () => {
+  const alice = people.alice.id;
+  const tier = (tx: DbTransaction, to: Tier) =>
+    sql`update member_tiers set tier = ${to} where tenant_id = ${tenantId} and user_id = ${alice}`.execute(tx);
+  const changes: Record<string, (tx: DbTransaction) => Promise<unknown>> = {
+    'moved to the inner tier': (tx) => tier(tx, 'inner'),
+    removed: async (tx) => {
+      await sql`delete from member_tiers where tenant_id = ${tenantId} and user_id = ${alice}`.execute(tx);
+      await sql`delete from "member" where "organizationId" = ${tenantId} and "userId" = ${alice}`.execute(tx);
+    },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const target = await folderWith('途中異動 ' + name + '-' + run);
+    try {
+      const answer = await setupDuring(target, change);
+      assert.equal(answer.status, 403, name + ' ' + answer.text);
+      assert.ok(answer.waited, name + ': the request waits for the change');
+      await nothingSet(target, name);
+    } finally {
+      await admin.transaction().execute(async (tx) => {
+        await sql`insert into "member" (id, "organizationId", "userId", role, "createdAt")
+          select ${randomUUID()}, ${tenantId}, ${alice}, 'member', now()
+          where not exists (select from "member" where "organizationId" = ${tenantId} and "userId" = ${alice})`.execute(tx);
+        await tier(tx, 'core');
+      });
+    }
+    // The same request from a core member who stays one goes through.
+    const again = await setup('alice', target, { kind: 'tenant', expect_awaiting: true });
+    assert.equal(again.status, 200, name + ' ' + again.text);
+  }
+});
+
+void test('a permission that is being changed is not taken from before the change when the setting is written', async () => {
+  const target = await folderWith('權限異動-' + run);
+  const tenant = { type: 'tenant', id: tenantId } as const;
+  await sync.withRetryPaused(async () => {
+    await sync.markPendingCommitted(tenantId, tenant);
+    // Straight to the service: the route asks the same question first.
+    await assert.rejects(kb.updateSpace(as('alice'), sourceId, target.folder,
+      { kind: 'tenant', channel_id: null, owner_id: null, classification: null }, { record: () => Promise.resolve() }), AuthzUnavailable);
+  });
+  await nothingSet(target, 'pending');
+  assert.equal(await sync.flush(tenantId, [tenant]), true);
+});
+
+void test('the setting is written as the person who makes it, not as the sync', async () => {
+  const target = await folderWith('誰寫的-' + run);
+  const name = 'kblock_writer_' + run;
+  await sql.raw(`create function ${name}() returns trigger language plpgsql as $$ begin
+      if new.id = '${target.spaceId}' and (br_user() is distinct from '${people.alice.id}' or br_kb_writer()) then
+        raise exception 'not written as the person';
+      end if;
+      return new;
+    end $$`).execute(admin);
+  try {
+    await sql.raw(`create trigger ${name} before update on kb_spaces for each row execute function ${name}()`).execute(admin);
+    const set = await setup('alice', target, { kind: 'tenant', classification: 'confidential' });
+    assert.equal(set.status, 200, set.text);
+  } finally {
+    await sql.raw(`drop function ${name}() cascade`).execute(admin);
+  }
+  assert.equal((await spaceRow(target)).awaiting_setup, false);
+  assert.deepEqual(await auditsOf(target), [{ kind: 'tenant', classification: 'confidential', first_setup: true, looks_personal: false }]);
+  // What follows from it reaches the documents: the folder's level is the least they have.
+  assert.equal((await sql<{ data_level: string }>`select data_level from kb_docs where id = ${target.docId}`.execute(admin)).rows[0].data_level,
+    'confidential');
 });
 
 void test('only the admin opens a folder that looks personal to others, whatever the request says', async () => {

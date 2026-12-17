@@ -14,7 +14,7 @@ import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { withSession } from './db.ts';
 import { excludePatterns, withoutExcludedDocs } from './ai-exclude.ts';
 import { type FolderMember, folderOwner } from './kb-folder-owner.ts';
-import { isWorkspaceAdmin } from './members.ts';
+import { isWorkspaceAdmin, lockMembership } from './members.ts';
 
 /** Space settings row (kb_spaces): kind, binding and the optional classification floor. */
 export interface KbSpaceSetting {
@@ -72,14 +72,20 @@ export function withKbSync<T>(db: Db, tenantId: string, operation: (tx: DbTransa
   });
 }
 
-/** A part of withKbSync's transaction that runs as the person in the API's own role (members, audit, notices), then
- *  goes back to the sync writer. The person never gets the writer's rights: kb_sync is off meanwhile. */
-async function asPerson<T>(tx: DbTransaction, userId: string, operation: () => Promise<T>) {
+/** A part of withKb's transaction in the API's own role (members, permissions, audit, notices); still the same person. */
+async function asApp<T>(tx: DbTransaction, operation: () => Promise<T>) {
   await sql`set local role none`.execute(tx);
-  await sql`select set_config('app.user_id', ${userId}, true), set_config('app.kb_sync', '', true)`.execute(tx);
   const result = await operation();
-  await sql`select set_config('app.user_id', '', true), set_config('app.kb_sync', 'on', true)`.execute(tx);
   await sql`set local role brain_ripple_knowledge`.execute(tx);
+  return result;
+}
+
+/** A part of withKb's transaction as the sync writer, for what follows from a person's setting in rows that only the
+ *  writer may change. The setting itself is written as the person. */
+async function asKbWriter<T>(tx: DbTransaction, userId: string, operation: () => Promise<T>) {
+  await sql`select set_config('app.user_id', '', true), set_config('app.kb_sync', 'on', true)`.execute(tx);
+  const result = await operation();
+  await sql`select set_config('app.user_id', ${userId}, true), set_config('app.kb_sync', '', true)`.execute(tx);
   return result;
 }
 
@@ -1146,9 +1152,10 @@ export class KbService {
     Promise<{ space_id: string; max_level: DataLevel | null } | 'level_above_space' | 'already_set_up' | null> {
     let applied: SavedSpace | null;
     try {
-      applied = await withKbSync(this.db, session.tenantId, async (tx) => {
+      applied = await withKb(this.db, session, async (tx) => {
+        await this.requireCoreNow(tx, session);
         const saved = await this.saveSpace(tx, session, sourceId, folder, input, options.expectAwaiting === true);
-        if (saved) await asPerson(tx, session.userId, () => options.record(tx, saved));
+        if (saved) await asApp(tx, () => options.record(tx, saved));
         return saved;
       });
     } catch (error) {
@@ -1171,6 +1178,15 @@ export class KbService {
     return { space_id: applied.spaceId, max_level: applied.maxLevel };
   }
 
+  /** Asked in the transaction that writes, whatever was answered when the request came in: the tier and the permission
+   *  the person has now. The lock is the one every tier change and removal takes, so the answer holds until commit. */
+  private async requireCoreNow(tx: DbTransaction, session: DbSession) {
+    await lockMembership(tx, session.tenantId);
+    const core = (await sql<{ ok: boolean }>`select br_kb_is_core(br_user()) as ok`.execute(tx)).rows.at(0)?.ok;
+    if (core !== true) throw new ApiError('FORBIDDEN');
+    await asApp(tx, () => this.sync.require(tx, session, 'manage_knowledge'));
+  }
+
   private async saveSpace(tx: DbTransaction, session: DbSession, sourceId: string, folder: string,
     input: KbSpaceSetting, expectAwaiting: boolean): Promise<SavedSpace | null> {
     const space = (await sql<{ id: string; kind: string; owner_id: string | null; max_level: DataLevel | null;
@@ -1183,7 +1199,7 @@ export class KbService {
     // A folder that looks like one person's notes: a core member may only hand it to the person it looks like, and not
     // when that is themselves (they could read it, then open it to all). Anything else is the workspace admin's. Asked
     // here, with the members as they are now: what the request or an older page says is no way around it.
-    const looksPersonal = space.awaiting_setup && await asPerson(tx, session.userId, async () => {
+    const looksPersonal = space.awaiting_setup && await asApp(tx, async () => {
       const { looksPersonal, ownerId } = folderOwner(folder, await membersForFolders(tx, session.tenantId));
       if (!looksPersonal) return false;
       const toItsOwner = input.kind === 'personal' && ownerId !== null && input.owner_id === ownerId;
@@ -1202,15 +1218,17 @@ export class KbService {
       where tenant_id = ${session.tenantId} and id = ${space.id}`.execute(tx);
     // The space classification raises (or resets) every document's effective level: the higher of the
     // frontmatter declaration and the space setting.
-    await sql`update kb_docs set data_level = (array['public','internal','confidential','secret'])[
-        greatest(array_position(array['public','internal','confidential','secret'], declared_level),
-          coalesce(array_position(array['public','internal','confidential','secret'],
-            ${input.classification ?? null}::text), 0))], updated_at = now()
-      where tenant_id = ${session.tenantId} and space_id = ${space.id}`.execute(tx);
-    const docs = (await sql<{ id: string; data_level: DataLevel }>`select id, data_level from kb_docs
-      where tenant_id = ${session.tenantId} and space_id = ${space.id}`.execute(tx)).rows;
-    // A ceiling below a document already there (archived and trashed ones too: this runs as the sync writer, which
-    // sees every row) or below the space's own floor is refused, and the transaction keeps the old setting.
+    const docs = await asKbWriter(tx, session.userId, async () => {
+      await sql`update kb_docs set data_level = (array['public','internal','confidential','secret'])[
+          greatest(array_position(array['public','internal','confidential','secret'], declared_level),
+            coalesce(array_position(array['public','internal','confidential','secret'],
+              ${input.classification ?? null}::text), 0))], updated_at = now()
+        where tenant_id = ${session.tenantId} and space_id = ${space.id}`.execute(tx);
+      return (await sql<{ id: string; data_level: DataLevel }>`select id, data_level from kb_docs
+        where tenant_id = ${session.tenantId} and space_id = ${space.id}`.execute(tx)).rows;
+    });
+    // A ceiling below a document already there (archived and trashed ones too: the writer sees
+    // every row) or below the space's own floor is refused, and the transaction keeps the old setting.
     if (maxLevel !== null && [input.classification ?? 'public', ...docs.map((doc) => doc.data_level)]
       .some((level) => dataLevelRank[level] > dataLevelRank[maxLevel])) throw new CeilingBelowDocs();
     return { spaceId: space.id, maxLevel, docIds: docs.map((doc) => doc.id), firstSetup: space.awaiting_setup, looksPersonal };
