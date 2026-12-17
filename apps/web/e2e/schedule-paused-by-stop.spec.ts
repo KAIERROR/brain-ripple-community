@@ -32,6 +32,9 @@ test('a schedule paused by a stop says why on its card, and stays off', async ({
   const state = card.getByText('按停止時暫停，要設定的人按恢復');
   for (const [name, width] of [['wide', 1280], ['phone', 390]] as const) {
     await page.setViewportSize({ width, height: 844 });
+    // On a phone the side column opens over the page; picking the page in it closes it, as a person would.
+    const all = page.getByRole('button', { name: '全部排程', exact: true });
+    if (name === 'phone' && await all.isVisible()) await all.click();
     await state.scrollIntoViewIfNeeded();
     // Visible is not enough: the menu or the bottom bar may lie over the card.
     await expect.poll(() => state.evaluate(element => {
