@@ -1,15 +1,15 @@
 # test: apps/api/test/stop-plans-order.integration.ts
 # expect-red: cloud work is told to end before the plans are tried again, and a held plan does not hold the stop
 diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
-index ce26318..fb2dd37 100644
+index 908667b..cea75fe 100644
 --- a/apps/api/src/emergency-stop.ts
 +++ b/apps/api/src/emergency-stop.ts
-@@ -18,7 +18,7 @@ interface Stopped { tasks: StoppedTask[]; plans: CancelledPlan[] }
-  * The most each of the two statements of cancelThenStop may take, waiting for locks included: together at most one
-  * second. statement_timeout, not lock_timeout, which counts every lock on its own.
-  */
--const statementMs = 500;
-+const statementMs = 0;
- /** How often the plans are tried again after the stop itself is stored. */
- const followUps = 3;
- 
+@@ -48,7 +48,7 @@ async function cancelPlans(tx: DbTransaction, session: DbSession, scope: StopSco
+ async function cancelThenStop(tx: DbTransaction, session: DbSession, scope: StopScope, limitMs: number): Promise<Stopped> {
+   const end = performance.now() + limitMs;
+   // Never 0, which is no limit.
+-  const left = () => String(Math.max(1, Math.floor(Math.min(statementMs, end - performance.now()))));
++  const left = () => '0';
+   const usual = (await sql<{ value: string }>`select current_setting('statement_timeout') as value`.execute(tx)).rows.at(0)?.value ?? '0';
+   await statementTimeout(tx, left());
+   const plans = await cancelPlans(tx, session, scope);

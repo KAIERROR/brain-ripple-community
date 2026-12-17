@@ -1,15 +1,15 @@
 # test: apps/api/test/stop-cancels-plans.integration.ts
 # expect-red: a company stop cancels the open plan of another person, who is told
 diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
-index ce26318..8e3408c 100644
+index 908667b..f6d9429 100644
 --- a/apps/api/src/emergency-stop.ts
 +++ b/apps/api/src/emergency-stop.ts
-@@ -46,7 +46,7 @@ async function cancelPlans(tx: DbTransaction, session: DbSession, scope: StopSco
- async function cancelThenStop(tx: DbTransaction, session: DbSession, scope: StopScope): Promise<Stopped> {
+@@ -51,7 +51,7 @@ async function cancelThenStop(tx: DbTransaction, session: DbSession, scope: Stop
+   const left = () => String(Math.max(1, Math.floor(Math.min(statementMs, end - performance.now()))));
    const usual = (await sql<{ value: string }>`select current_setting('statement_timeout') as value`.execute(tx)).rows.at(0)?.value ?? '0';
-   await statementTimeout(tx, String(statementMs));
+   await statementTimeout(tx, left());
 -  const plans = await cancelPlans(tx, session, scope);
 +  const plans = await cancelPlans(tx, session, 'mine');
+   await statementTimeout(tx, left());
    const tasks = await stopTasks(tx, scope);
    await statementTimeout(tx, usual);
-   return { tasks, plans };
