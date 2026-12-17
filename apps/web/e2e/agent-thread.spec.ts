@@ -375,8 +375,7 @@ test('移除成果和附檔：連結只有種類和編號，選原因確認後�
     await form.getByRole('radio', { name: '個人資料' }).check();
     await confirm.click();
     await expect(page.getByRole('heading', { name: kind + '已移除' })).toBeFocused();
-    await category(page, '訊息');
-    await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '研究助理（Agent）' }).click();
+    await openAgent(page, '研究助理');
   };
   await files.getByRole('link', { name: '移除：機密-報價.md' }).click();
   await remove('附檔');
