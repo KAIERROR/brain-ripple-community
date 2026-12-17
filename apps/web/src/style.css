@@ -456,6 +456,11 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .kb-setup-form fieldset legend { padding: 0; margin-bottom: 4px; }
 .kb-setup-form label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .kb-setup-form select { max-width: 100%; }
+@media (max-width: 740px) {
+  .kb-source-list { grid-template-columns: minmax(0, 1fr); }
+  .kb-source-list > li { flex-wrap: wrap; }
+  .kb-source-list > li > div { flex: 1 1 100%; min-width: 0; }
+}
 @media (max-width: 900px) { .kb-doc-layout { grid-template-columns: 1fr; } }
 
 .notch-bar { width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0;
