@@ -130,7 +130,7 @@ void test('a session renewed after the sweep picked it stays', async () => {
   assert.deepEqual(await alive([renewed.id]), [renewed.id]);
   const left = (await sql<{ later: boolean }>`select "expiresAt" > now() as later from "session" where id = ${renewed.id}`
     .execute(admin)).rows[0];
-  assert.equal(left?.later, true);
+  assert.equal(left.later, true);
 });
 
 void test('the sweep logs only the count, never the IP address, browser, user or session', async () => {

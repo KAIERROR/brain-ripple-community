@@ -42,6 +42,8 @@ export class SessionRetention {
       } catch (error) {
         const code = errorCode(error);
         this.log('[sessions] expired session cleanup failed (' + code + ')');
+        // pg-boss stores the error; keep it to a code so no row or text lands in pgboss.job (no `cause` on purpose).
+        // eslint-disable-next-line preserve-caught-error
         throw new Error('expired session cleanup failed (' + code + ')');
       }
     });
