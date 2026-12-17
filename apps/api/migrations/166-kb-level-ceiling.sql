@@ -41,7 +41,9 @@ CREATE OR REPLACE FUNCTION br_kb_space_ceiling(p_tenant text, p_space text) RETU
 CREATE FUNCTION br_kb_above_limit(p_tenant text, p_space text, p_level text) RETURNS boolean
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
   AS $$ SELECT coalesce(br_kb_level_rank(p_level) > br_kb_level_rank(br_kb_space_level_limit(p_tenant, p_space)), true) $$;
-REVOKE ALL ON FUNCTION br_kb_space_level_limit(text, text), br_kb_above_limit(text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION br_kb_space_level_limit(text, text), br_kb_space_ceiling(text, text),
+  br_kb_above_limit(text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION br_kb_space_ceiling(text, text) TO brain_ripple_app;
 
 -- ---- Documents already above a ceiling when this runs ----------------------------------------------------------------
 -- Before the triggers below exist. The spaces of people who have left are skipped: they have no tier any more, so every
@@ -202,6 +204,7 @@ CREATE OR REPLACE FUNCTION br_kb_unfreeze_returned_personal_spaces() RETURNS tri
     END IF;
     RETURN OLD;
   END $$;
+REVOKE ALL ON FUNCTION br_kb_freeze_departed_personal_spaces(), br_kb_unfreeze_returned_personal_spaces() FROM PUBLIC;
 
 -- ---- Nobody reads a held document ------------------------------------------------------------------------------------
 -- The read rules, word for word 142's plus "the document is not held"; the API and the database must answer alike. The
@@ -271,12 +274,16 @@ CREATE OR REPLACE FUNCTION br_authz_kb_doc(p_doc text) RETURNS jsonb
               AND NOT EXISTS (SELECT FROM kb_spaces s WHERE s.tenant_id = d.tenant_id AND s.id = d.space_id
                 AND s.awaiting_setup)), '[]'::jsonb))
         FROM kb_docs d WHERE d.tenant_id = br_tenant() AND d.id = p_doc AND NOT d.held $$;
+REVOKE ALL ON FUNCTION br_kb_can_read(text, text), br_kb_user_can_read(text, text, text), br_authz_kb_doc(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION br_kb_can_read(text, text) TO brain_ripple_app, brain_ripple_knowledge;
+GRANT EXECUTE ON FUNCTION br_authz_kb_doc(text) TO brain_ripple_sync;
 
--- 157's, with two changes: a held original is not a document of the caller's space, and a held copy is out of use, so
--- a new share never puts text into it. Both answers are the ones these cases already had.
-CREATE OR REPLACE FUNCTION br_kb_share_to_company(p_tenant text, p_doc text, p_space text, p_level text)
+-- 158's, with two changes: a held original is not a document of the caller's space, and a held copy is out of use, so
+-- a new share never puts text into it, forced or not. Both answers are the ones these cases already had.
+CREATE OR REPLACE FUNCTION br_kb_share_to_company(p_tenant text, p_doc text, p_space text, p_level text,
+    p_expected int DEFAULT NULL, p_force boolean DEFAULT false)
   RETURNS TABLE (copy_id text, copy_rev int, copy_level text, created boolean, changed boolean, copy_path text,
-    copy_source text, original_path text, original_body text)
+    copy_source text, original_path text, original_body text, conflict boolean, modified_at timestamptz)
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
   AS $$
   DECLARE
@@ -285,7 +292,6 @@ CREATE OR REPLACE FUNCTION br_kb_share_to_company(p_tenant text, p_doc text, p_s
     v_src record;
     v_dst record;
     v_channel text;
-    v_channel_level text;
     v_level text;
     v_decl text := p_level;
     v_copy record;
@@ -294,6 +300,7 @@ CREATE OR REPLACE FUNCTION br_kb_share_to_company(p_tenant text, p_doc text, p_s
     v_stem text;
     v_path text;
     v_n int := 1;
+    v_shared_rev int;
   BEGIN
     IF v_user IS NULL OR br_tenant() IS NULL OR p_tenant IS DISTINCT FROM br_tenant() THEN
       RAISE EXCEPTION 'not the caller''s workspace' USING ERRCODE = 'insufficient_privilege';
@@ -322,35 +329,25 @@ CREATE OR REPLACE FUNCTION br_kb_share_to_company(p_tenant text, p_doc text, p_s
     IF NOT FOUND THEN
       RAISE EXCEPTION 'not a document of your personal space' USING ERRCODE = 'no_data_found';
     END IF;
-    SELECT t.tier INTO v_tier FROM member_tiers t WHERE t.tenant_id = p_tenant AND t.user_id = v_user;
-    IF coalesce(br_kb_tier_rank(v_tier), 0) < 1 THEN
-      RAISE EXCEPTION 'this tier does not share to the company' USING ERRCODE = 'insufficient_privilege';
-    END IF;
-    -- Where to.
+    -- (2) Where to: the facts the copy is written with. Who may share here, and at what level, is (3)'s question.
     -- The space and its channel were locked in (0): a reclassification in another transaction is held until it
     -- commits, so a new copy is never made at the old floor or above a lowered channel level.
     SELECT s.id, s.source_id, s.folder, s.kind, s.channel_id, coalesce(s.classification, 'public') AS floor,
            so.imported_commit INTO v_dst
       FROM kb_spaces s
       JOIN kb_sources so ON so.tenant_id = s.tenant_id AND so.id = s.source_id
-     WHERE s.tenant_id = p_tenant AND s.id = p_space AND s.kind IN ('tenant', 'channel')
-       AND NOT s.awaiting_setup AND so.canonical = 'postgres';
+     WHERE s.tenant_id = p_tenant AND s.id = p_space;
     IF FOUND AND v_dst.channel_id IS DISTINCT FROM v_channel THEN
       RAISE EXCEPTION 'the space moved to another channel; try again' USING ERRCODE = 'serialization_failure';
     END IF;
-    IF NOT FOUND OR NOT br_kb_can_see_space(p_tenant, p_space) THEN
+    IF NOT FOUND THEN
       RAISE EXCEPTION 'not a company space you may add to' USING ERRCODE = 'insufficient_privilege';
     END IF;
-    IF v_dst.kind = 'channel' THEN
-      SELECT c.data_level INTO v_channel_level FROM channels c WHERE c.tenant_id = p_tenant AND c.id = v_channel;
-    END IF;
-    IF v_dst.kind = 'channel' AND NOT EXISTS (SELECT FROM channel_members m WHERE m.tenant_id = p_tenant
-         AND m.channel_id = v_dst.channel_id AND m.user_id = v_user) THEN
-      RAISE EXCEPTION 'not a member of the channel' USING ERRCODE = 'insufficient_privilege';
-    END IF;
     -- (3) The copy's level: at least the space's floor and the level the copy this original already has in this
-    -- space; at most the caller's tier and the channel's level. The copy row itself is locked (FOR UPDATE): another
-    -- transaction that raises it (a space reclassification) is held until it commits, so a lower level is never written.
+    -- space. br_kb_can_share_to then says whether this person may share here at that level, the one rule the list
+    -- uses too; it reads their tier, the space and the channel again, now that the locks are held. The copy row itself
+    -- is locked (FOR UPDATE): another transaction that raises it (a space reclassification) is held until it commits,
+    -- so a lower level is never written.
     v_level := CASE WHEN br_kb_tier_rank(br_kb_level_tier(p_level)) >= br_kb_tier_rank(br_kb_level_tier(v_dst.floor))
                     THEN p_level ELSE v_dst.floor END;
     SELECT d.id, d.rev, d.path, d.title, d.body, d.data_level, d.declared_level,
@@ -367,15 +364,8 @@ CREATE OR REPLACE FUNCTION br_kb_share_to_company(p_tenant text, p_doc text, p_s
         v_decl := v_copy.declared_level;
       END IF;
     END IF;
-    IF br_kb_tier_rank(br_kb_level_tier(v_level)) > br_kb_tier_rank(v_tier) THEN
-      RAISE EXCEPTION 'level above your tier' USING ERRCODE = 'insufficient_privilege';
-    END IF;
-    IF v_dst.kind = 'channel'
-       AND br_kb_tier_rank(br_kb_level_tier(v_level)) > br_kb_tier_rank(br_kb_level_tier(v_channel_level)) THEN
-      RAISE EXCEPTION 'level above the channel' USING ERRCODE = 'insufficient_privilege';
-    END IF;
-    IF br_kb_level_rank(v_level) > br_kb_level_rank(br_kb_space_ceiling(p_tenant, p_space)) THEN
-      RAISE EXCEPTION 'level above the space' USING ERRCODE = 'insufficient_privilege';
+    IF NOT br_kb_can_share_to(p_space, v_level) THEN
+      RAISE EXCEPTION 'not a company space you may add to at this level' USING ERRCODE = 'insufficient_privilege';
     END IF;
     -- (4) A second share to the same space updates the copy it made before.
     IF FOUND THEN
@@ -386,12 +376,21 @@ CREATE OR REPLACE FUNCTION br_kb_share_to_company(p_tenant text, p_doc text, p_s
            WHERE tenant_id = p_tenant AND id = v_copy.id;
           PERFORM br_authz_mark_pending(p_tenant, 'kb_doc', v_copy.id);
           RETURN QUERY SELECT v_copy.id, v_copy.rev, v_level, false, true, v_copy.path, v_dst.source_id,
-            v_src.path, v_src.body;
+            v_src.path, v_src.body, false, NULL::timestamptz;
           RETURN;
         END IF;
         UPDATE kb_docs SET origin_revision_id = v_src.rev WHERE tenant_id = p_tenant AND id = v_copy.id;
         RETURN QUERY SELECT v_copy.id, v_copy.rev, v_copy.data_level, false, false, v_copy.path, v_dst.source_id,
-          v_src.path, v_src.body;
+          v_src.path, v_src.body, false, NULL::timestamptz;
+        RETURN;
+      END IF;
+      SELECT max(r.rev) INTO v_shared_rev FROM kb_revisions r
+       WHERE r.tenant_id = p_tenant AND r.doc_id = v_copy.id AND r.origin = 'share';
+      IF (p_expected IS NOT NULL AND p_expected <> v_copy.rev)
+         OR (v_copy.rev IS DISTINCT FROM v_shared_rev AND NOT (coalesce(p_force, false) AND p_expected IS NOT NULL)) THEN
+        RETURN QUERY SELECT v_copy.id, v_copy.rev, v_copy.data_level, false, false, v_copy.path, v_dst.source_id,
+          v_src.path, v_src.body, true, (SELECT r.authored_at FROM kb_revisions r
+            WHERE r.tenant_id = p_tenant AND r.doc_id = v_copy.id AND r.rev = v_copy.rev);
         RETURN;
       END IF;
       UPDATE kb_docs SET title = v_src.title, body = v_src.body, headings = v_src.headings, declared_level = v_decl,
@@ -404,7 +403,7 @@ CREATE OR REPLACE FUNCTION br_kb_share_to_company(p_tenant text, p_doc text, p_s
       DELETE FROM kb_chunks WHERE tenant_id = p_tenant AND doc_id = v_copy.id;
       PERFORM br_authz_mark_pending(p_tenant, 'kb_doc', v_copy.id);
       RETURN QUERY SELECT v_copy.id, v_copy.rev + 1, v_level, false, true, v_copy.path, v_dst.source_id,
-        v_src.path, v_src.body;
+        v_src.path, v_src.body, false, NULL::timestamptz;
       RETURN;
     END IF;
     -- A new copy in the space's folder, under the original's file name; a taken name gets ' (2)', ' (3)', ...
@@ -435,8 +434,10 @@ CREATE OR REPLACE FUNCTION br_kb_share_to_company(p_tenant text, p_doc text, p_s
         ON CONFLICT DO NOTHING;
     END IF;
     PERFORM br_authz_mark_pending(p_tenant, 'kb_doc', v_id);
-    RETURN QUERY SELECT v_id, 1, v_level, true, true, v_path, v_dst.source_id, v_src.path, v_src.body;
+    RETURN QUERY SELECT v_id, 1, v_level, true, true, v_path, v_dst.source_id, v_src.path, v_src.body, false, NULL::timestamptz;
   END $$;
+REVOKE ALL ON FUNCTION br_kb_share_to_company(text, text, text, text, int, boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION br_kb_share_to_company(text, text, text, text, int, boolean) TO brain_ripple_app;
 
 -- 115's, without the held documents; how many there are is told beside it, and nothing else about them.
 CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text)
@@ -459,6 +460,8 @@ CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text)
         ORDER BY doc.path
         LIMIT 5000;
   END $$;
+REVOKE ALL ON FUNCTION br_departed_export(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION br_departed_export(text) TO brain_ripple_app;
 
 CREATE FUNCTION br_departed_export_held(p_tenant text) RETURNS int
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp

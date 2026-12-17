@@ -206,7 +206,7 @@ function sidebar(overrides: Partial<SidebarProps> = {}) {
     companyAgents={[]} onNavigate={vi.fn()} {...overrides} />);
 }
 
-test('the 對話 column lists 幕僚, channels, people and agents; unread and mentions are counted', () => {
+test('the 訊息 column lists 幕僚, channels, people and agents; unread and mentions are counted', () => {
   const html = sidebar({ section: 'chat' });
   const order = [...html.matchAll(/data-section="([a-z-]+)"/g)].map(match => match[1]);
   expect(order).toEqual(['staff', 'channels', 'dms', 'agent-dms']);

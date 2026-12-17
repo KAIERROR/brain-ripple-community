@@ -1,0 +1,15 @@
+# test: apps/bridge/test/send-again.test.ts
+# expect-red: a failure report that is refused goes again
+diff --git a/apps/bridge/src/kb-sync.ts b/apps/bridge/src/kb-sync.ts
+index 728d0fc..fd2522c 100644
+--- a/apps/bridge/src/kb-sync.ts
++++ b/apps/bridge/src/kb-sync.ts
+@@ -143,7 +143,7 @@ export async function syncKnowledgeOnce(apiUrl: string, token: string, signal: A
+     if (!done.ok) throw new Error('Knowledge sync completion rejected');
+   } catch {
+     if (!signal.aborted) {
+-      const failed = await postAgain(kbBridgePaths.complete(runId), { status: 'failed', error_kind: 'other' });
++      const failed = await post(kbBridgePaths.complete(runId), { status: 'failed', error_kind: 'other' });
+       await failed.body?.cancel();
+     }
+     throw new Error('Knowledge sync did not finish');
