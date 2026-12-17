@@ -1,0 +1,15 @@
+# test: apps/api/test/attended-requests.integration.ts
+# expect-red: work with an unknown origin, or any origin not on the list, is refused although a person started it
+diff --git a/apps/api/src/attended.ts b/apps/api/src/attended.ts
+index 9fd1a4a..371ff13 100644
+--- a/apps/api/src/attended.ts
++++ b/apps/api/src/attended.ts
+@@ -8,7 +8,7 @@ import type { TaskRow } from './orchestration.ts';
+  * additions included, is refused. Not here: `schedule` and `webhook` (nobody is watching), `handoff` and `a2a` (the
+  * instructions are another Agent's, even when every Agent on the chain is the person's own).
+  */
+-const attendedOrigins: readonly WorkOrigin[] = ['agent_dm', 'channel', 'work_item', 'staff'];
++const attendedOrigins: readonly WorkOrigin[] = ['agent_dm', 'channel', 'work_item', 'staff', 'unknown'];
+ 
+ /** The task was opened for a dispatch card. Its row and its handoff both say so; either one is enough. */
+ const forDispatchCard = (task: Pick<TaskRow, 'dispatch_card_id' | 'handoff'>) =>

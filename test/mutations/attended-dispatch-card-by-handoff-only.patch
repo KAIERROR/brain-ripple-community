@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-agent-task.integration.ts
+# expect-red: a card's task is still refused when only its row or only its handoff names the card
+diff --git a/apps/api/src/attended.ts b/apps/api/src/attended.ts
+index 9fd1a4a..a542b15 100644
+--- a/apps/api/src/attended.ts
++++ b/apps/api/src/attended.ts
+@@ -12,7 +12,7 @@ const attendedOrigins: readonly WorkOrigin[] = ['agent_dm', 'channel', 'work_ite
+ 
+ /** The task was opened for a dispatch card. Its row and its handoff both say so; either one is enough. */
+ const forDispatchCard = (task: Pick<TaskRow, 'dispatch_card_id' | 'handoff'>) =>
+-  task.dispatch_card_id !== null || task.handoff.entry?.kind === 'dispatch';
++  task.handoff.entry?.kind === 'dispatch';
+ 
+ /**
+  * True only when a person started the run and gave this very task to the Agent. Both are needed: a handoff keeps its

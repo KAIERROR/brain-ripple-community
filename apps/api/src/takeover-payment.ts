@@ -6,6 +6,7 @@ import type {
   PaymentRequest, TakeoverCard, paymentRefusal, paymentVerifyRequest, takeoverRequestEvent, takeoverResolve,
 } from '@brain-ripple/contracts/takeover-payment';
 import type { z } from 'zod';
+import { attended } from './attended.ts';
 import type { Audit } from './audit-port.ts';
 import { requireDesktopProof } from './computer-use.ts';
 import type { DbSession, DbTransaction } from './db.ts';
@@ -202,7 +203,7 @@ export async function verifyPayment(o: Orchestrator, audit: Audit, tx: DbTransac
   // Only the claiming Bridge of the card's task asks about it; anything else is the same 404 as a missing card.
   if (!card || task?.id !== card.task_id || task.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
   if (card.consumed_at !== null) return { ok: false, reason: 'used' };
-  if (task.origin !== 'person') return { ok: false, reason: 'unattended' };
+  if (!attended(task)) return { ok: false, reason: 'unattended' };
   if (card.status !== 'approved' || card.merchant_origin === null || card.requested_by_bridge !== bridgeId
     || task.status !== 'running') {
     return { ok: false, reason: 'not_approved' };

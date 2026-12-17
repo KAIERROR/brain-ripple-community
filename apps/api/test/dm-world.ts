@@ -167,7 +167,7 @@ export async function waitUntil<T>(read: () => Promise<T | undefined> | T | unde
 
 export const card = { summary: '測試用', skills: [], examples: [] };
 export const scope = { space_ids: [], channel_ids: [], tools: [] };
-/** A personal agent, or a company agent with these grants. `inner`: the promotion Bob (the other core) confirms. */
+/** A personal agent, or a company agent with these grants. `inner`: the other core member (Bob, or Alice for Bob's) confirms the promotion. */
 export async function agent(who: Who, kind: 'personal' | 'team', grants: object[] = [], position?: 'inner') {
   let home: string | undefined;
   if (kind === 'team') {
@@ -186,9 +186,10 @@ export async function agent(who: Who, kind: 'personal' | 'team', grants: object[
     await settled(admin, tenantId);
     return created;
   }
-  const change = tierChangeList.parse((await call('bob', '/tier-changes')).json).items.find((item) => item.target_id === created.id);
+  const other = who === 'bob' ? 'alice' : 'bob';
+  const change = tierChangeList.parse((await call(other, '/tier-changes')).json).items.find((item) => item.target_id === created.id);
   assert.ok(change, 'promotion request for ' + created.id);
-  const confirmed = await call('bob', '/tier-changes/' + change.id + '/confirm', {});
+  const confirmed = await call(other, '/tier-changes/' + change.id + '/confirm', {});
   assert.equal(confirmed.status, 200, JSON.stringify(confirmed.json));
   await settled(admin, tenantId);
   return created;
