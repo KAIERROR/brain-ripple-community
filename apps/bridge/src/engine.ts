@@ -67,6 +67,8 @@ export const fallbackFailure = (reason: FallbackReason, message: string, retryAt
 
 const fallbackOf = (problem: unknown) => problem instanceof EngineFailure ? problem.fallback : undefined;
 
+export const approvalDetailMax = 3900;
+
 export const tooLongText = '這件工作超過時間上限被停下，請拆小一點再試。';
 export const timeLimitFailure = (minutes: number) =>
   new EngineFailure('other', 'Claude run exceeded ' + String(minutes) + ' minutes', undefined, null, tooLongText);

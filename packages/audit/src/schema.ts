@@ -28,6 +28,7 @@ export const auditActions = [
   'computer_use.step_allowed', 'computer_use.grant_made', 'computer_use.grant_ended',
   'computer_use.step_voided',
   'mcp.call_voided',
+  'mcp.call_allowed',
   'member.tier_changed', 'member.revoked', 'tenant.tiers_display_changed', 'tenant.admin_designee_changed',
   'member.tier_change_requested', 'member.tier_change_cooling', 'member.tier_change_confirmed',
   'member.tier_change_rejected', 'member.tier_change_withdrawn', 'member.tier_change_expired', 'member.tier_change_void',
@@ -92,6 +93,9 @@ export const auditActions = [
   // shared tables (object = the table): its shape and level, column ids and kinds, never a name or a cell.
   'table.created', 'table.renamed', 'table.level_changed', 'table.archived',
   'table.column_added', 'table.column_updated', 'table.column_removed',
+  // an Agent's rows into a table (count only) and its change of one row (the row id); people's cell edits are not
+  // audited one by one. The agent and the task are named on these and on an Agent's table.created.
+  'table.rows_added', 'table.row_updated',
   'task.taken_over', 'task.takeover_refused',
   'memory.created', 'memory.updated', 'memory.pinned', 'memory.unpinned', 'memory.deleted', 'memory.rejected',
   'memory.confirmed', 'memory.refused',
@@ -131,6 +135,8 @@ const metadata = z.union([
   z.strictObject({ act: z.enum(['read', 'click', 'type', 'key', 'scroll', 'navigate', 'launch', 'fill']), bundle_id: z.string().min(1).max(255),
     via: z.literal('grant'), grant_id: objectId }),
   z.strictObject({ approval_id: objectId, bundle_id: z.string().min(1).max(255) }),
+  z.strictObject({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+    grant_id: objectId }),
   z.strictObject({ end_reason: z.enum(['taken_back', 'replaced', 'expired', 'new_conversation', 'new_pairing', 'bridge_revoked',
     'switch_off', 'key_mismatch', 'emergency_stop']) }),
   z.strictObject({ stage: z.enum(['callback', 'sign_in', 'desktop_redeem']) }),
@@ -164,6 +170,8 @@ const metadata = z.union([
   z.strictObject({ data_level: dataLevel, via: z.enum(['bridge', 'agent']), task_id: objectId, agent_id: objectId }),
   z.strictObject({ conversation_id: objectId, data_level: dataLevel.optional(), via: z.literal('web') }),
   z.strictObject({ kind: z.enum(['attachment', 'kb_doc']), result: z.literal('not_accessible') }),
+  // A task's level rises: with a shared table here, with the knowledge base or Drive below.
+  z.strictObject({ from: dataLevel, to: dataLevel, cause: z.literal('table') }),
   z.strictObject({ kind: z.enum(['dm_file', 'channel_file']), result: z.literal('not_accessible'), conversation_id: objectId }),
   z.strictObject({ from: dataLevel, to: dataLevel, cause: z.enum(['kb', 'drive']) }),
   // Passages handed over with a claim or as search results.
@@ -226,7 +234,11 @@ const metadata = z.union([
   z.strictObject({
     scope: z.enum(['personal', 'channel', 'tenant']), channel_id: objectId.nullable(),
     data_level: z.enum(['public', 'internal', 'confidential', 'secret']), columns: z.number().int().min(0).max(30),
+    agent_id: objectId.optional(), task_id: objectId.optional(),
   }),
+  // table.rows_added and table.row_updated by an Agent.
+  z.strictObject({ rows: z.number().int().min(1).max(50), agent_id: objectId, task_id: objectId }),
+  z.strictObject({ row_id: objectId, agent_id: objectId, task_id: objectId }),
   // table.column_added, table.column_updated (which fields changed), table.column_removed.
   z.strictObject({
     column_id: objectId,
