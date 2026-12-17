@@ -261,6 +261,22 @@ export function rewriteLinksTo(body: string, oldPath: string, newPath: string, m
 }
 
 const unlinkable = /[[\]|#]/;
+const splitPath = (path: string) => ({ dir: path.slice(0, path.lastIndexOf('/') + 1), name: path.slice(path.lastIndexOf('/') + 1) });
+/** Links are about to be written with the new name: folders the document already sits in may keep theirs. */
+function linkableName(from: string, to: string) {
+  const [next, was] = [splitPath(to), splitPath(from)];
+  return !unlinkable.test(next.name) && (next.dir === was.dir || !unlinkable.test(next.dir));
+}
+/** A document's text under a new path: the title follows the text or the name, unless the frontmatter set it. */
+function renamedText(row: { path: string; title: string; body: string }, path: string, body: string) {
+  const text = parseDoc(path, '---\n---\n' + body);
+  const fromText = parseDoc(row.path, '---\n---\n' + row.body).title === row.title;
+  return { ...text, title: fromText ? text.title : row.title };
+}
+/** A readable document that links to the one being renamed or moved, and whether the caller may edit it. */
+interface KbLinker { id: string; path: string; can_edit: boolean }
+interface KbLockedDoc { id: string; path: string; rev: number; title: string; body: string }
+type KbNotUpdated = { doc_id: string; path: string }[];
 
 // ---- Rows -------------------------------------------------------------------------------------
 export interface KbRow {
@@ -810,12 +826,14 @@ export class KbService {
   }
 
   async moveDoc(session: DbSession, docId: string, input: { base_rev: number; space_id: string; path?: string },
-    record: RecordChange<{ rev: number; from_space_id: string; from_level: DataLevel; to_level: DataLevel; operation_id: string }>):
-    Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'bad_request' }
-      | { status: 'conflict'; reason: 'stale' | 'level_above_space' | 'path_taken'; rev: number }
+    record: RecordChange<{ rev: number; from_space_id: string; from_level: DataLevel; to_level: DataLevel; operation_id: string;
+      updated?: readonly string[] }>):
+    Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'bad_request' } | { status: 'bad_name' }
+      | { status: 'too_large' } | { status: 'conflict'; reason: 'stale' | 'level_above_space' | 'path_taken'; rev: number }
       | { status: 'saved' | 'unconfirmed'; rev: number; changed: boolean; from_space_id: string; from_level: DataLevel;
-        to_level: DataLevel; operation_id: string | null }> {
-    if (!(await this.readableIds(session, 'person')).has(docId)) return { status: 'not_found' };
+        to_level: DataLevel; operation_id: string | null; updated?: string[]; not_updated?: KbNotUpdated }> {
+    const readable = await this.readableIds(session, 'person');
+    if (!readable.has(docId)) return { status: 'not_found' };
     // The target space is readable when the caller could read a document there (br_kb_can_see_space, 084: the
     // personal owner, a channel or project member, or anyone in the workspace for a tenant-wide one, cleared for its floor).
     // Anything else is the same 404 as a space that does not exist. kb_spaces is read through the knowledge role.
@@ -859,29 +877,46 @@ export class KbService {
       return { status: 'saved', rev, changed: false, from_space_id: doc.space_id, from_level: doc.data_level,
         to_level: doc.data_level, operation_id: null };
     }
+    // A new file name is a rename as well: the same rules for its name and for the links that point at it (renameDoc).
+    // The same name keeps every link resolvable (they resolve by file name), so nothing else is written.
+    const renamed = splitPath(path).name !== splitPath(doc.path).name;
+    if (renamed && !linkableName(doc.path, path)) return { status: 'bad_name' };
+    const linkers = renamed ? await withSession(this.db, session, (tx) => this.linkersOf(tx, session.tenantId, docId, readable)) : [];
     const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
     let result: Awaited<ReturnType<KbService['moveDoc']>>;
     try {
       result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
-        const row = (await sql<{ rev: number; title: string; body: string }>`select d.rev, d.title, d.body
-          from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId} for update of d`.execute(tx)).rows.at(0);
+        const rows = await this.lockForRelink(tx, session.tenantId, docId, linkers);
+        const row = rows.find((locked) => locked.id === docId);
         if (!row) return { status: 'forbidden' as const };
         if (row.rev !== input.base_rev) return { status: 'conflict' as const, reason: 'stale' as const, rev: row.rev };
         const rev = row.rev + 1;
+        // Under a new name the document's own links to itself follow it in the same version, as in a rename.
+        let text: ReturnType<typeof renamedText> | null = null;
+        if (renamed) {
+          const own = rewriteLinksTo(row.body, doc.path, path, kbMaxFileBytes);
+          if (own.body === null) return { status: 'too_large' as const };
+          text = renamedText(row, path, own.body);
+        }
         // The version goes first: a moved document is pending, so the version policy (edit right) would refuse it after.
         // The database gives this version the new space when the row below moves (098 br_kb_move_revision_space).
         await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at,
             operation_id)
-          values (${session.tenantId}, ${docId}, ${rev}, ${path}, ${row.title}, ${row.body}, 'move', ${session.userId},
-            now(), ${operationId})`.execute(tx);
-        const written = (await sql`update kb_docs set space_id = ${space.id}, path = ${path}, data_level = ${level},
+          values (${session.tenantId}, ${docId}, ${rev}, ${path}, ${text?.title ?? row.title}, ${text?.body ?? row.body}, 'move',
+            ${session.userId}, now(), ${operationId})`.execute(tx);
+        const newText = text ? sql`title = ${text.title}, body = ${text.body}, headings = ${JSON.stringify(text.headings)}::jsonb,`
+          : sql.raw('');
+        const written = (await sql`update kb_docs set space_id = ${space.id}, path = ${path}, data_level = ${level}, ${newText}
             rev = ${rev}, updated_at = now()
           where tenant_id = ${session.tenantId} and id = ${docId} and rev = ${input.base_rev}`.execute(tx)).numAffectedRows;
         if (written !== 1n) throw new Error('kb move: the locked row changed');
         await this.sync.markPending(tx, session.tenantId, [{ type: 'kb_doc', id: docId }]);
-        const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId };
+        const relinked = renamed
+          ? await this.relinkLinkers(tx, session, { linkers, rows, from: doc.path, to: path, origin: 'move', operationId }) : null;
+        const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
+          ...(relinked ? { updated: relinked.updated } : {}) };
         await record(tx, change); // last: it holds the tenant's audit lock until the commit
-        return { status: 'saved' as const, changed: true, ...change };
+        return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: relinked.not_updated } : {}) };
       }));
     } catch (error) {
       // The same source's paths are unique (readable or not, 2.3): one fixed answer, from the constraint itself.
@@ -889,8 +924,16 @@ export class KbService {
       throw error;
     }
     if (result.status !== 'saved') return result;
-    try { await this.relinkDoc(session.tenantId, docId); } catch {
-      this.log('[kb] rebuilding the links after a move failed; the next read of this document rebuilds them');
+    for (const changed of [docId, ...(result.updated ?? [])]) {
+      try { await this.relinkDoc(session.tenantId, changed); } catch {
+        this.log('[kb] rebuilding the links after a move failed; the next read of this document rebuilds them');
+      }
+    }
+    if (renamed) {
+      // As after a rename: links nobody rewrote stop resolving here, links naming the new file may start to.
+      try { await this.resolveFileKeys(session.tenantId, doc.source_id, [fileKey(doc.path), fileKey(path)]); } catch {
+        this.log('[kb] re-resolving the links after a move failed; the next edit or sync of those documents fixes them');
+      }
     }
     if (this.onSynced) {
       try { await this.onSynced(session.tenantId, doc.source_id); } catch {
@@ -917,14 +960,7 @@ export class KbService {
           d.path, d.rev, br_kb_can_edit(d.tenant_id, d.id) as can_edit
         from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId}`.execute(tx)).rows.at(0);
       if (!doc) return null;
-      // Documents linking here, as the caller sees them: only readable ones are considered at all.
-      const from = (await sql<{ id: string; path: string; can_edit: boolean }>`select d.id, d.path,
-          br_kb_can_edit(d.tenant_id, d.id) as can_edit
-        from kb_docs d where d.tenant_id = ${session.tenantId} and d.id <> ${docId}
-          and exists (select from kb_links l where l.tenant_id = d.tenant_id and l.from_doc_id = d.id
-            and l.to_doc_id = ${docId})
-        order by d.id`.execute(tx)).rows.filter((row) => readable.has(row.id));
-      return { doc, from };
+      return { doc, from: await this.linkersOf(tx, session.tenantId, docId, readable) };
     });
     if (!found) return { status: 'not_found' };
     const { doc } = found;
@@ -935,60 +971,24 @@ export class KbService {
       return { status: 'saved', rev: doc.rev, changed: false, from_path: doc.path, operation_id: null, updated: [],
         not_updated: [] };
     }
-    // Links are about to be written with this name: folders the document already sits in may keep theirs.
-    const split = (path: string) => ({ dir: path.slice(0, path.lastIndexOf('/') + 1), name: path.slice(path.lastIndexOf('/') + 1) });
-    const [to, was] = [split(input.path), split(doc.path)];
-    if (unlinkable.test(to.name) || (to.dir !== was.dir && unlinkable.test(to.dir))) return { status: 'bad_name' };
-    const editable = found.from.filter((row) => row.can_edit).map((row) => row.id);
-    const notUpdated = found.from.filter((row) => !row.can_edit).map((row) => ({ doc_id: row.id, path: row.path }));
+    if (!linkableName(doc.path, input.path)) return { status: 'bad_name' };
     const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
     let result: Awaited<ReturnType<KbService['renameDoc']>>;
     try {
       result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
-        // Every row this rename writes, locked in id order. FOR UPDATE takes the update policies too, so a linking
-        // document that stopped being editable since the check above is not returned and is listed as not updated.
-        const rows = (await sql<{ id: string; path: string; rev: number; title: string; body: string }>`
-          select d.id, d.path, d.rev, d.title, d.body from kb_docs d
-          where d.tenant_id = ${session.tenantId} and d.id = any(${[docId, ...editable]}::text[])
-          order by d.id for update of d`.execute(tx)).rows;
+        const rows = await this.lockForRelink(tx, session.tenantId, docId, found.from);
         const self = rows.find((row) => row.id === docId);
         if (!self) return { status: 'forbidden' as const };
         if (self.rev !== input.base_rev) return { status: 'conflict' as const, reason: 'stale' as const, rev: self.rev };
-        const write = async (row: typeof self, path: string, body: string) => {
-          const text = parseDoc(path, '---\n---\n' + body);
-          const fromText = parseDoc(row.path, '---\n---\n' + row.body).title === row.title;
-          const parsed = { ...text, title: fromText ? text.title : row.title };
-          const rev = row.rev + 1;
-          await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at,
-              operation_id)
-            values (${session.tenantId}, ${row.id}, ${rev}, ${path}, ${parsed.title}, ${parsed.body}, 'rename',
-              ${session.userId}, now(), ${operationId})`.execute(tx);
-          const written = (await sql`update kb_docs set path = ${path}, title = ${parsed.title}, body = ${parsed.body},
-              headings = ${JSON.stringify(parsed.headings)}::jsonb, rev = ${rev}, updated_at = now()
-            where tenant_id = ${session.tenantId} and id = ${row.id} and rev = ${row.rev}`.execute(tx)).numAffectedRows;
-          if (written !== 1n) throw new Error('kb rename: the locked row changed');
-          return rev;
-        };
         // The renamed document's own links to itself follow the new name in the same version.
         const own = rewriteLinksTo(self.body, doc.path, input.path, kbMaxFileBytes);
         if (own.body === null) return { status: 'too_large' as const };
-        const rev = await write(self, input.path, own.body);
-        const updated: string[] = [];
-        const skipped = new Set(editable);
-        for (const row of rows) {
-          if (row.id === docId) continue;
-          const next = rewriteLinksTo(row.body, doc.path, input.path, kbMaxFileBytes);
-          if (next.body === null) continue; // stays in skipped: listed in not_updated
-          skipped.delete(row.id);
-          if (next.count === 0) continue;
-          await write(row, row.path, next.body);
-          updated.push(row.id);
-        }
-        const lost = found.from.filter((row) => skipped.has(row.id)).map((row) => ({ doc_id: row.id, path: row.path }));
+        const rev = await this.writeRenamed(tx, session, self, input.path, own.body, 'rename', operationId);
+        const { updated, not_updated } = await this.relinkLinkers(tx, session,
+          { linkers: found.from, rows, from: doc.path, to: input.path, origin: 'rename', operationId });
         const change = { rev, from_path: doc.path, operation_id: operationId, updated };
         await record(tx, change); // last: it holds the tenant's audit lock until the commit
-        return { status: 'saved' as const, changed: true, ...change,
-          not_updated: [...notUpdated, ...lost].sort((a, b) => a.doc_id.localeCompare(b.doc_id)) };
+        return { status: 'saved' as const, changed: true, ...change, not_updated };
       }));
     } catch (error) {
       // The same source's paths are unique (readable or not): one fixed answer, from the constraint itself.
@@ -1012,6 +1012,66 @@ export class KbService {
       }
     }
     return result;
+  }
+
+  /** Documents linking to this one, as the caller sees them: only readable ones are considered at all (rename, move). */
+  private async linkersOf(tx: DbTransaction, tenantId: string, docId: string, readable: Set<string>): Promise<KbLinker[]> {
+    return (await sql<KbLinker>`select d.id, d.path, br_kb_can_edit(d.tenant_id, d.id) as can_edit
+      from kb_docs d where d.tenant_id = ${tenantId} and d.id <> ${docId}
+        and exists (select from kb_links l where l.tenant_id = d.tenant_id and l.from_doc_id = d.id
+          and l.to_doc_id = ${docId})
+      order by d.id`.execute(tx)).rows.filter((row) => readable.has(row.id));
+  }
+
+  /**
+   * The document and the linking ones the caller may edit, locked in id order. FOR UPDATE takes the update policies too,
+   * so a linking document that stopped being editable since the check is not returned and is listed as not updated.
+   */
+  private async lockForRelink(tx: DbTransaction, tenantId: string, docId: string, linkers: KbLinker[]): Promise<KbLockedDoc[]> {
+    const ids = [docId, ...linkers.filter((row) => row.can_edit).map((row) => row.id)];
+    return (await sql<KbLockedDoc>`select d.id, d.path, d.rev, d.title, d.body from kb_docs d
+      where d.tenant_id = ${tenantId} and d.id = any(${ids}::text[])
+      order by d.id for update of d`.execute(tx)).rows;
+  }
+
+  /** A locked document's next version under `path` with `body`, signed by the caller as part of one operation. */
+  private async writeRenamed(tx: DbTransaction, session: DbSession, row: KbLockedDoc, path: string, body: string,
+    origin: 'rename' | 'move', operationId: string) {
+    const parsed = renamedText(row, path, body);
+    const rev = row.rev + 1;
+    await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at,
+        operation_id)
+      values (${session.tenantId}, ${row.id}, ${rev}, ${path}, ${parsed.title}, ${parsed.body}, ${origin},
+        ${session.userId}, now(), ${operationId})`.execute(tx);
+    const written = (await sql`update kb_docs set path = ${path}, title = ${parsed.title}, body = ${parsed.body},
+        headings = ${JSON.stringify(parsed.headings)}::jsonb, rev = ${rev}, updated_at = now()
+      where tenant_id = ${session.tenantId} and id = ${row.id} and rev = ${row.rev}`.execute(tx)).numAffectedRows;
+    if (written !== 1n) throw new Error(`kb ${origin}: the locked row changed`);
+    return rev;
+  }
+
+  /**
+   * Points the links of the locked, editable linking documents at the new path, in the caller's transaction (rename,
+   * move). Readable ones the caller may not edit, and any whose text would pass 1 MiB, stay as they were and are listed.
+   * Documents the caller cannot read were never in `linkers`: they are not written, listed or counted.
+   */
+  private async relinkLinkers(tx: DbTransaction, session: DbSession, input: { linkers: KbLinker[]; rows: KbLockedDoc[];
+    from: string; to: string; origin: 'rename' | 'move'; operationId: string }): Promise<{ updated: string[]; not_updated: KbNotUpdated }> {
+    const editable = new Set(input.linkers.filter((row) => row.can_edit).map((row) => row.id));
+    const fits = new Set<string>();
+    const updated: string[] = [];
+    for (const row of input.rows) {
+      if (!editable.has(row.id)) continue;
+      const next = rewriteLinksTo(row.body, input.from, input.to, kbMaxFileBytes);
+      if (next.body === null) continue; // listed in not_updated
+      fits.add(row.id);
+      if (next.count === 0) continue;
+      await this.writeRenamed(tx, session, row, row.path, next.body, input.origin, input.operationId);
+      updated.push(row.id);
+    }
+    const not_updated = input.linkers.filter((row) => !fits.has(row.id)).map((row) => ({ doc_id: row.id, path: row.path }))
+      .sort((a, b) => a.doc_id.localeCompare(b.doc_id));
+    return { updated, not_updated };
   }
 
   /** Re-resolve every link of a source written to one of these file keys, as the sync resolves them (unique name). */
