@@ -1209,8 +1209,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
     if (results === false) throw new ApiError('FORBIDDEN');
     for (const id of cloudStarts) o.cloud.start(session, id);
     // Cards the Agent sent out, sent on, gave back or stopped in this batch.
+    const retries = dispatchTasks.retries();
     for (const id of new Set(results.flatMap((result) => 'card_id' in result && result.card_id ? [result.card_id] : []))) {
-      await dispatchTasks.settle(session, id);
+      await dispatchTasks.settle(session, id, retries);
     }
     return c.json(eventsResponse.parse({ results }));
   });
