@@ -423,29 +423,43 @@ test('a double press on 刪除欄位 deletes no column: it asks again in red, �
 });
 
 test('a double press on 封存資料表 archives nothing: it asks again in red, 取消 keeps the table, only a later press archives it', async ({ browser }) => {
+  test.setTimeout(60_000);
   const { page, name, seeded } = await ownTable(browser, 'gina', '封存一張');
   const archive = page.getByRole('button', { name: '封存資料表', exact: true });
   const confirm = page.getByRole('button', { name: '確定封存，封存後不能復原', exact: true });
   const cancel = page.getByRole('button', { name: '取消封存資料表', exact: true });
-  const kept = async () => (await page.request.get(tableApiPaths.table(seeded.id))).status();
+  const quick = { timeout: 5_000 };
+  const kept = async () => (await page.request.get(tableApiPaths.table(seeded.id), quick)).status();
+  // Every archive request the page sends, so a double press that archives fails here at once, not on a button that is gone.
+  const archives: string[] = [];
+  page.on('request', request => {
+    if (request.method() === 'PATCH' && request.url().endsWith(tableApiPaths.table(seeded.id)) && request.postData()?.includes('"archived":true')) {
+      archives.push(request.url());
+    }
+  });
   await page.getByRole('button', { name: '資料表設定' }).click();
-  await archive.dblclick();
-  await expect(confirm).toHaveClass(/\bdanger\b/);
-  await expect(cancel).toHaveText('取消');
-  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  await archive.dblclick(quick);
+  // A request from the second press would have gone out by now.
+  await page.waitForTimeout(1_000);
+  expect(archives, 'a double press sent an archive request').toHaveLength(0);
+  expect(await kept()).toBe(200);
+  await expect(confirm).toHaveClass(/\bdanger\b/, quick);
+  await expect(cancel).toHaveText('取消', quick);
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible(quick);
+
+  await cancel.click(quick);
+  await expect(archive).toBeFocused(quick);
+  await expect(confirm).toHaveCount(0, quick);
+  expect(archives).toHaveLength(0);
   expect(await kept()).toBe(200);
 
-  await cancel.click();
-  await expect(archive).toBeFocused();
-  await expect(confirm).toHaveCount(0);
-  expect(await kept()).toBe(200);
-
-  await archive.click();
+  await archive.click(quick);
   // A press in the first half second of the question does not count.
   await page.waitForTimeout(700);
-  await confirm.click();
-  await expect(page.getByRole('heading', { level: 1, name: '資料表', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: new RegExp(name) })).toHaveCount(0);
+  await confirm.click(quick);
+  await expect(page.getByRole('heading', { level: 1, name: '資料表', exact: true })).toBeVisible(quick);
+  await expect(page.getByRole('button', { name: new RegExp(name) })).toHaveCount(0, quick);
+  expect(archives).toHaveLength(1);
   expect(await kept()).toBe(404);
 });
 
