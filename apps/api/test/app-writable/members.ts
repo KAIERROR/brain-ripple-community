@@ -12,6 +12,9 @@ export default [
   {
     table: 'member_tiers', columns: ['tier'],
     readBy: {
+      br_admin_channel_rows_above_tier: 'lists, for the workspace admin only and in their own company, the ' +
+        'channel members whose tier does not read the channel level; a tier only changes through tier_change, and the ' +
+        'list by itself changes nothing (br_admin_resolve_channel_row checks the row again and the API audits it)',
       br_admin_successor: 'orders candidates core, inner, outer; tiers are only set by tier_change (core rows by the ' +
         'workspace admin) and the caller\'s own row is excluded',
       br_apply_first_core_invitation: 'writes tier = core on the caller\'s row, only for the marked invitation ' +
