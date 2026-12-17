@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-count.integration.ts
+# expect-red: the count is the number of tasks a tenant-wide stop then stops, in every status and for every asker
+diff --git a/apps/api/migrations/164-open-task-count.sql b/apps/api/migrations/164-open-task-count.sql
+index b349b06..eb1775d 100644
+--- a/apps/api/migrations/164-open-task-count.sql
++++ b/apps/api/migrations/164-open-task-count.sql
+@@ -29,7 +29,7 @@ CREATE FUNCTION br_count_open_tasks() RETURNS int
+   AS $$
+   BEGIN
+     IF NOT br_is_admin() THEN RAISE EXCEPTION 'core tier required' USING ERRCODE = '42501'; END IF;
+-    RETURN (SELECT count(*) FROM agent_tasks t WHERE t.tenant_id = br_tenant() AND t.status = ANY (br_open_task_statuses()));
++    RETURN (SELECT count(*) FROM agent_tasks t WHERE t.status = ANY (br_open_task_statuses()));
+   END $$;
+ REVOKE ALL ON FUNCTION br_count_open_tasks() FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_count_open_tasks() TO brain_ripple_app;

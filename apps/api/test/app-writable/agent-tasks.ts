@@ -159,6 +159,8 @@ export default [
         'marking her own task ended only lets her point it at her own summary in its channel',
       br_set_task_status_message: 'only names "status" in its own error text (unknown status word); it takes the ' +
         'status word as a parameter and does not read this column',
+      br_count_open_tasks: 'counts the company\'s open tasks and answers a core member with one number; an asker ' +
+        'marking their own task finished only lowers that number, and br_stop_tenant would not stop the task either',
       br_make_computer_use_grant: 'only names status of approvals (p.status = approved); never reads ' +
         'agent_tasks.status',
       br_stop_approvals: 'stops pending approvals of finished tasks the caller asked or owns the agent of (or all, for ' +
