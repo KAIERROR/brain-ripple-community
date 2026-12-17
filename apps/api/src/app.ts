@@ -17,6 +17,8 @@ import { AuthzSync } from './authz-sync.ts';
 import { databaseDenialAudit } from './access-denial-audit.ts';
 import type { PendingWaitOptions } from './authz-sync.ts';
 import { chatRoutes, defaultRateLimits } from './chat.ts';
+import { memberRequestRoutes } from './member-requests.ts';
+import type { MemberRequestKeep } from './member-requests.ts';
 import { messageRemovalRoutes } from './message-removal.ts';
 import { taskRemovalRoutes } from './task-removal.ts';
 import type { ChatOptions } from './chat.ts';
@@ -94,6 +96,8 @@ export interface AppOptions extends ChatOptions {
   orchestrator?: Orchestrator; orchestration?: OrchestrationOptions; bridgeTokenPepper?: string; claimWaitMs?: number;
   serverSecrets?: readonly string[];
   attachmentRetentionDays?: number | null;
+  /** How long member requests stay open and stay readable after they end; default 90 and 30 days. */
+  memberRequestKeep?: MemberRequestKeep;
   kb?: KbService;
   drive?: DriveService;
   /** Drive client for createAuthenticated (dev/CI: the fixture client); default googleapis when Google is set up. */
@@ -347,6 +351,7 @@ export function createApp(
   const tierChanges = options.tierChanges ?? new TierChanges(db, audit, sync, orchestrator);
   kb.onUnresolvedShares ??= (tenantId, items) => tierChanges.notifyUnresolvedShares(tenantId, items);
   graph.route('/', memberRoutes(db, audit, sync, tierChanges));
+  graph.route('/', memberRequestRoutes(db, audit, { sync, changes: tierChanges, keep: options.memberRequestKeep }));
   const readLimiter = options.rateLimits?.read ?? defaultRateLimits().read;
   const withDenialAudit = databaseDenialAudit(db, audit);
   graph.route('/', orgUnitRoutes(db, audit, sync));

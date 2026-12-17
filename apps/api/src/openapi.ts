@@ -15,6 +15,10 @@ import {
   memberDetailList, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceLeave,
 } from '@brain-ripple/contracts/members';
+import {
+  memberRequestApply, memberRequestChannelPreview, memberRequestComment, memberRequestCommentCreate, memberRequestCreate,
+  memberRequestDetail, memberRequestList, memberRequestOwn, memberRequestReview, memberRequestSnooze,
+} from '@brain-ripple/contracts/member-requests';
 import { joinNoticeAccept, joinNoticeView, meView } from '@brain-ripple/contracts/auth';
 import {
   dispatchCardRecord, dispatchResult, dispatchReview, dispatchRollup, rollupNoteUpdate,
@@ -196,6 +200,9 @@ function chatPaths() {
   const limited = { 429: chatError('More than 20 posts in 10 seconds (channels and DMs combined)') };
   const manyInvitations = { 429: chatError('more than 60 requests per minute from one network address (Retry-After)') };
   const peerLeft = { 409: chatError('Conflict; DM_PEER_LEFT when the other person has left the workspace (the DM is read-only)') };
+  const requestLimit = { 429: chatError('More than 20 member request changes in a minute') };
+  const commentIdParam = { name: 'commentId', in: 'path', required: true, schema: { type: 'string' } };
+  const requestChannelParam = { name: 'channelId', in: 'path', required: true, schema: { type: 'string' } };
   const fileIdParam = { name: 'fileId', in: 'path', required: true, schema: { type: 'string' } };
   return {
     '/api/members': { get: { summary: 'List tenant members', responses: { 200: ok(memberTierList), ...chatFailure } } },
@@ -205,6 +212,30 @@ function chatPaths() {
       parameters: [pathId], responses: { 204: { description: 'Revoked' }, ...chatFailure } } },
     '/api/members/{id}/tier': { put: { summary: 'Change a member tier (core only; into or out of core by the workspace admin only, at once)',
       parameters: [pathId], requestBody: body(tierUpdate), responses: { 200: ok(memberWithTier), ...chatFailure } } },
+    '/api/member-requests': {
+      get: { summary: 'List requests to raise a tier, newest first, 50 a page (core: all of them; anyone else: their own, without tiers or emails; guests: 404)',
+        parameters: [scalarQuery('before', string), scalarQuery('state', { type: 'string', enum: ['open', 'closed'] })],
+        responses: { 200: ok(memberRequestList), ...chatFailure } },
+      post: { summary: 'Ask to raise a tier (outer for themselves; inner for themselves or somebody else; it grants nothing)',
+        requestBody: body(memberRequestCreate), responses: { 201: ok(memberRequestOwn, 'Asked'), ...chatFailure, ...requestLimit } },
+    },
+    '/api/member-requests/{id}': { get: { summary: 'One request with its comments (core, or the person who asked)',
+      parameters: [pathId], responses: { 200: ok(memberRequestDetail), ...chatFailure } } },
+    '/api/member-requests/{id}/comments': { post: { summary: 'Comment on an open request (core, or the person who asked; both read all of them)',
+      parameters: [pathId], requestBody: body(memberRequestCommentCreate),
+      responses: { 201: ok(memberRequestComment, 'Added'), ...chatFailure, ...requestLimit } } },
+    '/api/member-requests/{id}/comments/{commentId}': { delete: { summary: 'Remove a comment (its author or core; also on a closed request)',
+      parameters: [pathId, commentIdParam], responses: { 204: { description: 'Removed' }, ...chatFailure, ...requestLimit } } },
+    '/api/member-requests/{id}/channels/{channelId}/preview': { get: { summary: 'What the person would see in this channel (core, for a channel they own)',
+      parameters: [pathId, requestChannelParam], responses: { 200: ok(memberRequestChannelPreview), ...chatFailure } } },
+    '/api/member-requests/{id}/apply': { post: { summary: 'Change the tier, or add the person to one channel instead (core; 409 when anything changed since it was shown)',
+      parameters: [pathId], requestBody: body(memberRequestApply), responses: { 200: ok(memberRequestReview), ...chatFailure, ...requestLimit } } },
+    '/api/member-requests/{id}/decline': { post: { summary: 'Decline (core)', parameters: [pathId],
+      responses: { 200: ok(memberRequestReview), ...chatFailure, ...requestLimit } } },
+    '/api/member-requests/{id}/withdraw': { post: { summary: 'Withdraw (the person who asked)', parameters: [pathId],
+      responses: { 200: ok(memberRequestOwn), ...chatFailure, ...requestLimit } } },
+    '/api/member-requests/{id}/later': { post: { summary: 'Leave it out of the caller\'s open list for 24 hours (core)', parameters: [pathId],
+      responses: { 200: ok(memberRequestSnooze), ...chatFailure, ...requestLimit } } },
     '/api/workspace/admin': { post: { summary: 'Hand the workspace admin over to another core member (the admin only; at once)',
       requestBody: body(workspaceAdminTransfer), responses: { 200: ok(workspaceAdminResult), ...chatFailure } } },
     '/api/workspace/above-tier-rows': { get: { summary: 'List people still in a channel their tier does not read (the one-time sweep; the workspace admin only; the name only of a channel the admin reads)',
