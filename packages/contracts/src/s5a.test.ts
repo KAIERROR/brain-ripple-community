@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { approvalDecision, approvalRecord, decisionCardRequest, staffRequestResult, taskRecord, taskStatus } from './a2a.ts';
+import { agentLimitsMe, approvalDecision, approvalRecord, decisionCardRequest, staffRequestResult, taskRecord, taskStatus } from './a2a.ts';
 import { agentPositionUpdate, agentRecord, mentionModeFor } from './agents.ts';
 import { bridgeEvent, bridgeTask, completeRequest, heartbeatResponse } from './bridge.ts';
 import { decisionDetail, decisionListQuery } from './decisions.ts';
@@ -291,6 +291,18 @@ describe('schedules', () => {
     expect(scheduleRecord.parse({ ...record, last_run: { ...record.last_run, status: 'waiting_owner', location: null } }).last_run?.status).toBe('waiting_owner');
     expect(webhookTokenResult.safeParse({ token: 'short', url: 'x' }).success).toBe(false);
     expect(scheduleApiPaths.hook('sch_1')).toBe('/api/hooks/schedules/sch_1');
+  });
+});
+
+describe('my Agents\' limits', () => {
+  const limits = { agents: [], mine: { today: 21, hour: 2 }, streak_days: 0, reminder: false };
+  const pause = { id: 'aps_1', agent_id: null, paused_at: at };
+  test('my_pauses says which Agent and since when, never who paused it or in which channel; older servers leave it out', () => {
+    expect(agentLimitsMe.parse(limits).my_pauses).toBeUndefined();
+    expect(agentLimitsMe.parse({ ...limits, my_pauses: [pause] }).my_pauses).toEqual([pause]);
+    for (const more of [{ paused_by: 'usr_b' }, { channel_id: 'chn_1' }, { scope: 'tenant' }]) {
+      expect(agentLimitsMe.safeParse({ ...limits, my_pauses: [{ ...pause, ...more }] }).success).toBe(false);
+    }
   });
 });
 

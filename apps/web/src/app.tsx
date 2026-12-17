@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionUser } from '@brain-ripple/contracts/auth';
 
+import { AgentLimitNotices } from './agent-a2a-settings.tsx';
 import { AuthShell } from './auth-shell.tsx';
 import type { AuthSession } from './auth-shell.tsx';
 import { agentSubtitle } from './agent-list.tsx';
@@ -348,7 +349,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     main = <section className="content"><p>載入中…</p></section>;
   } else {
     main = <HomeBoard agents={agents} inbox={inbox} api={s5a} user={user} members={chat.memberMap} requests={requests} dispatch={dispatch}
-      dm={dm} raises={myRaises} reviews={reviews} count={waitingOnMe} column={homeColumn} onColumn={setHomeColumn} onNavigate={navigate} />;
+      dm={dm} raises={myRaises} reviews={reviews} count={waitingOnMe} column={homeColumn} onColumn={setHomeColumn} onNavigate={navigate}
+      notices={agents.api.a2a && <AgentLimitNotices api={agents.api.a2a} />} />;
   }
 
   return (

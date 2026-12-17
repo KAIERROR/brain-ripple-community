@@ -1,11 +1,11 @@
 # test: apps/api/test/agent-limits.integration.ts
 # expect-red: of the company pool remind core only
 diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
-index edfd5c8..4a5119f 100644
+index 197e713..5483ea0 100644
 --- a/apps/api/src/agent-limits.ts
 +++ b/apps/api/src/agent-limits.ts
-@@ -203,7 +203,7 @@ async function readLimits(tx: DbTransaction, session: DbSession): Promise<AgentL
-       and owner_id = ${userId}`.execute(tx)).rows.at(0);
+@@ -207,7 +207,7 @@ async function readLimits(tx: DbTransaction, session: DbSession): Promise<AgentL
+     order by paused_at, id`.execute(tx)).rows;
    const today = await limitToday(tx);
    const streak = streakDays(await limitDays(tx, tenantId, userId), today);
 -  const company = await isCore(tx) ? streakDays(await limitDays(tx, tenantId, '@company'), today) : null;
