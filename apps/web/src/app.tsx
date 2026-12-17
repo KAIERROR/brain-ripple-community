@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionUser } from '@brain-ripple/contracts/auth';
 
+import { AgentLimitNotices } from './agent-a2a-settings.tsx';
 import { AuthShell } from './auth-shell.tsx';
 import type { AuthSession } from './auth-shell.tsx';
 import { agentSubtitle } from './agent-list.tsx';
@@ -37,6 +38,7 @@ import { WorkRemovalPage } from './work-removal.tsx';
 import type { MembersApi, TierSettings } from './members-api.ts';
 import { httpMembersApi } from './members-api.ts';
 import { InvitePage, LeaveWorkspace, MembersPage } from './members-views.tsx';
+import { PeopleAccessPage } from './people-access.tsx';
 import type { KbApi } from './kb-api.ts';
 import { httpKbApi } from './kb-api.ts';
 import { httpKbSetupApi } from './kb-setup-api.ts';
@@ -346,6 +348,9 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   } else if (route.view === 'members') {
     main = <MembersPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
       channels={chat.channels} onSettings={setTierSettings} onStale={refreshAgents} />;
+  } else if (route.view === 'people') {
+    main = <PeopleAccessPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
+      channels={chat.channels} onInvite={() => { navigate({ view: 'invites' }); }} onStale={refreshAgents} />;
   } else if (route.view === 'invites') {
     main = <InvitePage api={membersApi} permissions={permissions} settings={tierSettings} channels={chat.channels}
       onStale={refreshAgents} />;
@@ -377,7 +382,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     main = <section className="content"><p>載入中…</p></section>;
   } else {
     main = <HomeBoard agents={agents} inbox={inbox} api={s5a} user={user} members={chat.memberMap} requests={requests} dispatch={dispatch}
-      dm={dm} raises={myRaises} reviews={reviews} count={waitingOnMe} column={homeColumn} onColumn={setHomeColumn} onNavigate={navigate} />;
+      dm={dm} raises={myRaises} reviews={reviews} count={waitingOnMe} column={homeColumn} onColumn={setHomeColumn} onNavigate={navigate}
+      notices={agents.api.a2a && <AgentLimitNotices api={agents.api.a2a} />} />;
   }
 
   return (

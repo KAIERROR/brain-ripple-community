@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-limits-settings.test.tsx
+# expect-red: a pause of one Agent shows on that Agent’s page only; a server without my_pauses gets neither state nor button
+diff --git a/apps/web/src/agent-a2a-settings.tsx b/apps/web/src/agent-a2a-settings.tsx
+index 0d31ed1..38f393b 100644
+--- a/apps/web/src/agent-a2a-settings.tsx
++++ b/apps/web/src/agent-a2a-settings.tsx
+@@ -120,7 +120,7 @@ Pick<AgentA2aSettingsViewProps, 'agentId' | 'busy' | 'onPauseAll' | 'onResume'>
+       {all ? (
+         <p className="a2a-paused" role="status">已暫停你所有 Agent，它們不會在頻道裡自己發言或回別人的 Agent。
+           <button type="button" disabled={busy} onClick={() => { onResume(all.id); }}>全部恢復</button></p>
+-      ) : pauses && <button type="button" disabled={busy} onClick={onPauseAll}>{pauseAllLabel}</button>}
++      ) : <button type="button" disabled={busy} onClick={onPauseAll}>{pauseAllLabel}</button>}
+     </>
+   );
+ }

@@ -38,7 +38,7 @@ export function sectionsOf(route: Route): Section[] {
     case 'schedules': return ['schedules'];
     case 'kb': case 'kb-doc': return ['files'];
     case 'tables': return ['tables'];
-    case 'settings': case 'members': case 'invites': return ['settings'];
+    case 'settings': case 'members': case 'people': case 'invites': return ['settings'];
   }
 }
 
