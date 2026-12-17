@@ -1,0 +1,21 @@
+# test: apps/web/src/home-board.test.tsx
+# expect-red: work that may control my computer is said above the columns, with its 停止, whichever one a phone shows
+diff --git a/apps/web/src/home-board.tsx b/apps/web/src/home-board.tsx
+--- a/apps/web/src/home-board.tsx
++++ b/apps/web/src/home-board.tsx
+@@ -172,7 +172,6 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
+         <h1>首頁</h1>
+         {count > 0 && <p className="muted">要你處理 {count} 件，做完就清空。</p>}
+       </header>
+-      <ComputerStrip agents={agents} />
+       <button type="button" className="home-ask" onClick={() => { onNavigate({ view: 'staff' }); }}>
+         {staff && <AgentAvatar agent={staff} size="md" />}
+         <span>跟我的幕僚說要做什麼…</span>
+@@ -195,6 +194,7 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
+         <Column column={doing} count={counts.doing} loading={loading} empty={failed ? undefined : '目前沒有進行中的工作。'}
+           footer={claimable > 0 && <a href={routeHash({ view: 'work-items', list: 'claimable' })}>可以認領的工作 {claimable} 件</a>}>
+           <BridgeHint bridges={bridges} />
++          <ComputerStrip agents={agents} />
+           {cards(lists.doing)}
+         </Column>
+         <Column column={waiting} count={counts.waiting} loading={loading}

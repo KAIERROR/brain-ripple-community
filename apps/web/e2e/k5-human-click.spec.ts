@@ -143,7 +143,7 @@ test('只用鍵盤：改用 Touch ID，提示是固定的一句、不含 Agent �
 
 test('首頁的決定卡和核准卡、幕僚裡的核准卡、停止：不認這次點擊就不送', async ({ page }) => {
   await openMock(page);
-  const needsMe = page.getByRole('region', { name: /^要我處理/ });
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
 
   const decision = needsMe.getByRole('article', { name: '決定卡：報告要用哪個版本？' });
   await expect(decision).toBeVisible(slow);
@@ -219,7 +219,7 @@ test('成員頁：公司 Agent 變更的確認和拒絕，不認這次點擊就�
 
 test('保留的草稿：取消工作不認這次點擊就不送', async ({ page }) => {
   await openMock(page);
-  const needsMe = page.getByRole('region', { name: /^要我處理/ });
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
   const name = '對外寄出郵件（假資料）';
   const card = needsMe.getByRole('article', { name: '核准卡：' + name });
   await expect(card).toBeVisible(slow);
@@ -240,7 +240,7 @@ test('保留的草稿：取消工作不認這次點擊就不送', async ({ page 
 test('核准卡編輯：打開編輯不問桌面 App；送出編輯後版本就是核准，不認這次點擊就不送', async ({ page }) => {
   test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '核准卡編輯目前只在本機預覽的假資料提供。');
   await openMock(page);
-  const needsMe = page.getByRole('region', { name: /^要我處理/ });
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
   const name = '對外寄出郵件（假資料）';
   const card = needsMe.getByRole('article', { name: '核准卡：' + name });
   await expect(card).toBeVisible(slow);
@@ -319,6 +319,46 @@ test('成員頁：升為核心圈、移除成員、交出管理員，不認這�
   await expect(alice).toContainText('管理員');
   await expect(meRow).not.toContainText('管理員');
   expect(await actions()).toHaveLength(6);
+});
+
+test('人員與權限：改身分、移除成員，不認這次點擊就不送', async ({ page }) => {
+  await openMock(page);
+  await page.goto(configUrl('mockUrl') + '/#/people');
+  const open = page.getByRole('button', { name: 'Carol 的身分：外圈' });
+  await expect(open).toBeVisible(slow);
+  const dialog = page.getByRole('dialog', { name: 'Carol 的身分' });
+  const carol = page.locator('li[data-member="usr_mock_carol"]');
+  const actions = async () => (await calls(page, 'confirm_human_click')).map(call => call.args['action']);
+
+  // Carol to inner: refused, the dialog stays and says why; she stays outer.
+  await setClick(page, 'not_human');
+  await open.click();
+  await dialog.getByRole('radio', { name: /^內圈/ }).check();
+  await dialog.getByRole('button', { name: '確定改成內圈' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('這個點擊不是真人操作，已拒絕。');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(open).toBeVisible();
+
+  // Remove Carol: refused, she stays on the list.
+  await open.click();
+  await dialog.getByRole('button', { name: '移除 Carol…' }).click();
+  const remove = page.getByRole('dialog', { name: '移除 Carol' });
+  await remove.getByRole('button', { name: '確定移除' }).click();
+  await expect(remove.getByRole('alert')).toHaveText('這個點擊不是真人操作，已拒絕。');
+  await remove.getByRole('button', { name: '返回' }).click();
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(carol).toHaveCount(1);
+  expect(await actions()).toEqual(['approve', 'approve']);
+
+  // Taken as a person's own: the (fake) server changes her.
+  await setClick(page, 'ok');
+  await open.click();
+  await dialog.getByRole('radio', { name: /^內圈/ }).check();
+  await dialog.getByRole('button', { name: '確定改成內圈' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(carol.getByRole('button', { name: 'Carol 的身分：內圈' })).toBeVisible();
 });
 
 test('幕僚交辦的工作卡：停止和全部取消，不認這次點擊就不送', async ({ page }) => {

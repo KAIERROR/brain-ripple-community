@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/agent-page-memory.test.tsx
+# expect-red: the Agent goes to someone else while its page is open: the notes and their number go, and nothing more is asked
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -324,7 +324,7 @@
+   const shown = useRef(false);
+   useEffect(() => {
+     shown.current = true;
+-    return () => { shown.current = false; onPending(0); };
++    return () => { shown.current = false; };
+   }, [onPending]);
+ 
+   /**

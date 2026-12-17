@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, sidebar } from './nav.ts';
+import { category, named, sidebar } from './nav.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { agentApiPaths, staffMessagePage, staffRequestResult, taskList, taskRecord } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail, agentList, agentRecord } from '@brain-ripple/contracts/agents';
@@ -7,6 +7,7 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { bridgeList, bridgePairResult, bridgePaths, claimResponse, eventsResponse } from '@brain-ripple/contracts/bridge';
 import { channelCreate, channelRecord, messagePage } from '@brain-ripple/contracts/chat';
 import { serverEvent } from '@brain-ripple/contracts/realtime';
+import { asBridge } from './synced-read.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -300,7 +301,7 @@ test('Carol 自己的 Bridge 離線時，首頁顯示等待中', async ({ browse
   const agent = await createAgent(carol, '離線-' + crypto.randomUUID().slice(0, 8));
   await carol.reload();
   const task = await ask(carol, agent, '整理待辦');
-  await sidebar(carol).getByRole('button', { name: '首頁', exact: true }).click();
+  await sidebar(carol).getByRole('button', { name: named('首頁') }).click();
   await expect(taskCard(carol, task.id)).toContainText('等待中：你的電腦（Brain Bridge）離線', live);
 });
 
@@ -425,9 +426,9 @@ test('⑦ 取消父工作會取消子工作，其他工作保留直到逐筆取�
     };
     const claimedIds = [await claimOne(), await claimOne()];
     expect(claimedIds.sort()).toEqual(tasks.map(task => task.id).sort());
-    const event = await carol.request.post(bridgePaths.events(parent.id), {
+    const event = await asBridge(() => carol.request.post(bridgePaths.events(parent.id), {
       headers, data: { events: [{ type: 'handoff_request', to_agent_id: childAgent.id, title: '子工作', instructions: '測試', action_level: 'A0' }] },
-    });
+    }));
     expect(event.status()).toBe(200);
     const childId = eventsResponse.parse(await event.json()).results[0]?.task_id;
     if (!childId) throw new Error('預期父工作建立子工作');
@@ -481,17 +482,17 @@ test('⑦ 全部取消：同一則請求連同子工作全部結束，首頁依�
       claimed.push(claimResponse.parse(await claim.json()).task?.task_id);
     }
     expect(claimed.sort()).toEqual(tasks.map(task => task.id).sort());
-    const event = await carol.request.post(bridgePaths.events(parent.id), {
+    const event = await asBridge(() => carol.request.post(bridgePaths.events(parent.id), {
       headers, data: { events: [{ type: 'handoff_request', to_agent_id: child.id, title: '子工作', instructions: '測試', action_level: 'A0' }] },
-    });
+    }));
     expect(event.status()).toBe(200);
     const childId = eventsResponse.parse(await event.json()).results[0]?.task_id;
     if (!childId) throw new Error('預期父工作建立子工作');
     const allIds = [...tasks.map(task => task.id), childId];
 
     // Home groups the three open tasks of this request together.
-    await sidebar(carol).getByRole('button', { name: '首頁', exact: true }).click();
-    const homeGroup = carol.getByRole('region', { name: 'Agent 工作' }).locator('[data-request="' + requestId + '"]');
+    await sidebar(carol).getByRole('button', { name: named('首頁') }).click();
+    const homeGroup = carol.getByRole('region', { name: /^進行中/ }).locator('[data-request="' + requestId + '"]');
     await expect(homeGroup.locator('[data-task]')).toHaveCount(3, live);
     await expect(homeGroup).toContainText('同一則請求 · 3 項工作');
 
@@ -514,7 +515,7 @@ test('⑦ 全部取消：同一則請求連同子工作全部結束，首頁依�
     const summaryLines = await summaryOn(carol, requestId, 3);
     await expect(summaryLines).toHaveCount(3, live);
     await expect(summaryLines.filter({ hasText: '已取消' })).toHaveCount(3);
-    await sidebar(carol).getByRole('button', { name: '首頁', exact: true }).click();
+    await sidebar(carol).getByRole('button', { name: named('首頁') }).click();
     await expect(carol.locator('[data-request="' + requestId + '"]')).toHaveCount(0);
   } finally {
     await carol.request.delete(bridgePaths.pair + '/' + paired.bridge.id);
@@ -703,7 +704,7 @@ test('(b) 頻道送出中切到首頁再切回：輸入框清空，只有 1 則�
   await holdPost(alice, path, 2_000);
   await input.fill(text);
   await input.press('Enter');
-  await sidebar(alice).getByRole('button', { name: '首頁', exact: true }).click();
+  await sidebar(alice).getByRole('button', { name: named('首頁') }).click();
   await expect(input).toHaveCount(0);
   await alice.evaluate(hash => { window.location.hash = hash; }, '#/channel/' + channel.id);
   await expect(alice.getByRole('heading', { name: '# ' + channel.name })).toBeVisible();
@@ -738,7 +739,7 @@ test('(c) Agent 私訊送出中切走再切回：輸入框清空，只建立 1 �
   await input.fill(text);
   const answered = alice.waitForResponse(response => new URL(response.url()).pathname === path && response.request().method() === 'POST');
   await input.press('Enter');
-  await sidebar(alice).getByRole('button', { name: '首頁', exact: true }).click();
+  await sidebar(alice).getByRole('button', { name: named('首頁') }).click();
   await category(alice, '訊息');
   await sidebar(alice).getByRole('button', { name: agent.name + '（Agent）' }).click();
   await expect(input).toHaveText('');
@@ -790,7 +791,7 @@ test('私訊 Agent：結果、工作入口、隔離與 A0 權限', async ({ brow
   expect((await carol.request.get(path)).status()).toBe(404);
   expect((await carol.request.post(path, { data: { body: '看不到' } })).status()).toBe(404);
   await carol.reload();
-  await expect(sidebar(carol).getByRole('button', { name: '首頁', exact: true })).toBeVisible();
+  await expect(sidebar(carol).getByRole('button', { name: named('首頁') })).toBeVisible();
   await category(carol, '訊息');
   await expect(sidebar(carol).getByRole('button', { name: agent.name + '（Agent）' })).toHaveCount(0);
 
@@ -806,7 +807,7 @@ test('私訊 Agent：結果、工作入口、隔離與 A0 權限', async ({ brow
   expect(created.task?.handoff.entry).toEqual({ kind: 'agent_dm', agent_id: agent.id });
   expect(created.task?.handoff.hop).toBe(1);
   const taskId = created.task?.id ?? '';
-  await sidebar(alice).getByRole('button', { name: '首頁', exact: true }).click();
+  await sidebar(alice).getByRole('button', { name: named('首頁') }).click();
   await expect(taskCard(alice, taskId)).toContainText('私訊', live);
   await category(alice, '訊息');
   await sidebar(alice).getByRole('button', { name: agent.name + '（Agent）' }).click();
