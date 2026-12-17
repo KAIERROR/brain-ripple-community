@@ -1,0 +1,15 @@
+# test: apps/web/e2e/people-access.spec.ts
+# expect-red: 改身分：先說明影響，取消不會送出，確認才改；寬窄都看得完整
+diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
+index c6d0a2c..7e06e2f 100644
+--- a/apps/web/src/people-access.tsx
++++ b/apps/web/src/people-access.tsx
+@@ -121,7 +121,7 @@ export function TierDialog({ member, isAdmin, adminName, settings, busy, error,
+           );
+         })}
+       </fieldset>
+-      <div aria-live="polite">{changed && <p className="tier-effect">{tierEffect(member, picked, settings)}</p>}</div>
++      <div aria-live="polite">{changed && busy && <p className="tier-effect">{tierEffect(member, picked, settings)}</p>}</div>
+       {problem}
+       <div className="people-dialog-actions">
+         <button type="button" className="primary" disabled={busy || !changed} onClick={event => {

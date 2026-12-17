@@ -1,9 +1,10 @@
 # test: apps/web/src/stop-work.test.tsx
 # expect-red: the menu gives the keyboard to 停我的, the question gives it to 取消
 diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+index bdf78ae..c6f4115 100644
 --- a/apps/web/src/stop-work.tsx
 +++ b/apps/web/src/stop-work.tsx
-@@ -95,11 +95,11 @@
+@@ -105,11 +105,11 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
        {menu && (
          <div key="menu" className="stop-panel" role="dialog" aria-labelledby="stop-panel-title" onKeyDown={ignoreHeldEnter}>
            <strong id="stop-panel-title">要停哪些 Agent 工作？</strong>
@@ -11,7 +12,7 @@ diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
 +          <button type="button" className="stop-choice danger" disabled={busy} onClick={event => {
              const human = pressedByHuman('stop', event);
              onSend('mine', human);
-           }}>{busy ? '停止中…' : '停我的'}<small>我所有執行中的工作</small></button>
+           }}>{busy ? '停止中…' : '停我的'}<small>我所有執行中的工作，也暫停我和我 Agent 的排程</small></button>
 -          <button type="button" className="stop-choice danger outline" disabled={busy}
 +          <button type="button" className="stop-choice danger outline" autoFocus disabled={busy}
              onClick={() => { onAction({ type: 'ask-everyone' }); }}>停全公司<small>每個人的 Agent 工作都停</small></button>

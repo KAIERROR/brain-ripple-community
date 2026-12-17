@@ -10,6 +10,7 @@ import { channelRecord, chatApiError } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, instructionResult } from '@brain-ripple/contracts/dm';
 import { kbSearchResult } from '@brain-ripple/contracts/kb';
 import { scheduleRecord, scheduleRun } from '@brain-ripple/contracts/schedules';
+import { tableDetail, tableQaPage } from '@brain-ripple/contracts/tables';
 import { createApp } from '../src/app.ts';
 import type { AuditInput } from '../src/audit-port.ts';
 import { withSession, withSystemTenant } from '../src/db.ts';
@@ -667,6 +668,65 @@ void test('no record has a title, a passage or the search words', async (t) => {
     for (const secret of [words, '假標題', '假資料內文']) assert.ok(!record.includes(secret), secret + ' in ' + record);
   }
   await complete(bridge.token, sent.task.id, '好');
+  await bridge.retire();
+});
+
+void test('whether the knowledge base was read goes on from any turn a message carries, and not into a 「＋ 新對話」', async () => {
+  const words = rareWords();
+  const doc = await kbDoc(words, 'internal');
+  const made = await call('alice', '/tables', { name: unique('共用表'), data_level: 'internal', scope: 'tenant',
+    columns: [{ name: '備註', kind: 'text', position: 0 }] });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const table = tableDetail.parse(made.json);
+  const row = await call('alice', '/tables/' + table.id + '/rows', { rows: [{ [table.columns[0]?.id ?? '']: '假資料' }] });
+  assert.equal(row.status, 201, JSON.stringify(row.json));
+  const own = await agent('frank', 'personal');
+  const bridge = await rawBridge('frank');
+  const say = async (body: string, extra: object = {}) => (await send('frank', own.id, body, extra)).task.id;
+  const marks = async (id: string) => (await sql<{ kb_level: string | null; kb_read: boolean }>`select kb_level, kb_read
+    from agent_tasks where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows.at(0);
+  // Not run: the question still counts as a turn.
+  const cancel = async (id: string) => { assert.equal((await call('frank', '/tasks/' + id + '/cancel', {})).status, 200); };
+  const readTable = async (id: string) => {
+    const page = await bridgeCall(bridge.token, '/tasks/' + id + '/tables/' + table.id + '/query', {});
+    assert.equal(page.status, 200, JSON.stringify(page.json));
+    assert.equal(tableQaPage.parse(page.json).items.length, 1);
+  };
+  const nothing = { kb_level: null, kb_read: false };
+  const tableOnly = { kb_level: 'internal', kb_read: false };
+  const knowledge = { kb_level: 'internal', kb_read: true };
+
+  const first = await say('整理共用表', { conversation: 'new' });
+  await claim(bridge.token, first);
+  await readTable(first);
+  await complete(bridge.token, first, '整理好了');
+  const second = await say('再找資料');
+  assert.deepEqual(await marks(second), tableOnly, 'after a turn that read a shared table only');
+
+  // The third message is sent while the second turn runs, before that turn reads the knowledge base.
+  await claim(bridge.token, second);
+  const third = await say('順便列重點');
+  assert.deepEqual(await searchKb(bridge.token, second, words), [doc.id]);
+  assert.deepEqual([await marks(second), await marks(third)], [knowledge, tableOnly]);
+  await complete(bridge.token, second, '找到了');
+  await cancel(third);
+  const fourth = await say('接著說明');
+  assert.deepEqual(await marks(fourth), knowledge, 'the turn that read it is not the latest one');
+  await cancel(fourth);
+
+  // A message below the level of those turns carries none of them.
+  const low = await say('換個公開的問題', { advanced: { data_level: 'public' } });
+  assert.deepEqual(await marks(low), nothing, 'below the level of the turns');
+  await cancel(low);
+
+  const fresh = await say('重新開始', { conversation: 'new' });
+  assert.deepEqual(await marks(fresh), nothing, '「＋ 新對話」');
+  await claim(bridge.token, fresh);
+  await readTable(fresh);
+  await complete(bridge.token, fresh, '好');
+  const next = await say('接著聊');
+  assert.deepEqual(await marks(next), tableOnly, 'the new conversation goes on from its own turns only');
+  await cancel(next);
   await bridge.retire();
 });
 

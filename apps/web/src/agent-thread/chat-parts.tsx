@@ -20,18 +20,22 @@ function Icon({ name }: { name: keyof typeof icons }) {
  * `heading`: what a screen reader hears when the name alone does not say this is a conversation. `animated`: the picture
  * moves; only in the conversation with one Agent, never on the home page, where 我的幕僚 is.
  */
-export function ChatHeader({ agent, name, heading, job, badge, animated = false, onSettings }: {
+export function ChatHeader({ agent, name, heading, job, badge, animated = false, waiting = 0, onSettings }: {
   agent: AvatarAgent; name: string; heading?: string | undefined; job?: string | undefined; badge?: ReactNode; animated?: boolean;
+  /** How many of the Agent's notes wait for its owner, on the settings button. */
+  waiting?: number;
   onSettings?: (() => void) | undefined;
 }) {
+  const settings = waiting > 0 ? `Agent 設定，${String(waiting)} 則記憶待確認` : 'Agent 設定';
   return (
     <header className="chat-header">
       <h1 aria-label={heading}><AgentAvatar agent={agent} size="md" animated={animated} /><span className="chat-name">{name}</span></h1>
       {job && <small className="agent-chip" title={job}>{job}</small>}
       {badge}
       {onSettings && (
-        <button type="button" className="icon-button chat-settings" aria-label="Agent 設定" title="Agent 設定" onClick={onSettings}>
+        <button type="button" className="icon-button chat-settings" aria-label={settings} title={settings} onClick={onSettings}>
           <Icon name="settings" />
+          {waiting > 0 && <span className="settings-count" aria-hidden="true">{waiting}</span>}
         </button>
       )}
     </header>

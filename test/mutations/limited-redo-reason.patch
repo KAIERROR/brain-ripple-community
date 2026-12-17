@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-cards.integration.ts
+# expect-red: a limited run writes why work must be done again only among the asker's own
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index 0b5b27d..95927d9 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -203,7 +203,7 @@ export class DispatchBridge {
+     if (decision === 'redo' && !note?.trim()) throw new Refused('reason_required');
+     const input = parsed(dispatchReview, { expected_version, accept: decision === 'accept', ...(decision === 'redo' && { note }) });
+     const why = input.note === undefined ? undefined : await words(input.note, 1000);
+-    return prepared(why !== undefined, input, (tx, card, actor) =>
++    return prepared(false, input, (tx, card, actor) =>
+       this.cards.review(tx, session, card, actor, { accept: input.accept, note: why }));
+   }
+ 

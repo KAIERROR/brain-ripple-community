@@ -77,7 +77,7 @@ function apiReads(page: Page) {
 const drawn = (page: Page) => page.evaluate(() => new Promise<void>(resolve => {
   requestAnimationFrame(() => { requestAnimationFrame(() => { resolve(); }); });
 }));
-const needsMe = (page: Page) => page.getByRole('region', { name: /^要我處理/ });
+const needsMe = (page: Page) => page.getByRole('region', { name: /^要你處理/ });
 
 async function personalAgent(page: Page, name: string) {
   const created = await page.request.post('/api/agents', { data: agentCreate.parse({
@@ -239,8 +239,8 @@ test('開頁時的第一次讀取晚回來：接上連線後讀到的新 Agent �
   const draft = needsMe(page).getByRole('article', { name: '保留的草稿：' + kept.action, exact: true });
   await expect(draft.first()).toBeVisible(slow);
   const drafted = await draft.count();
-  await category(page, '訊息');
-  const row = sidebar(page).getByRole('button', { name: agent.name + '（Agent）' });
+  await category(page, 'Agent');
+  const row = sidebar(page).getByRole('button', { name: agent.name, exact: true });
   await expect(row).toBeVisible(slow);
 
   gate.open();

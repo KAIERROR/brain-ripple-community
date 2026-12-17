@@ -10,8 +10,9 @@ import type { Tier } from '@brain-ripple/contracts/members';
 import { AgentAccess } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
-import { memoryAuthz } from '../src/authz.ts';
+import { AuthzUnavailable, memoryAuthz } from '../src/authz.ts';
 import { openDb, withSession } from '../src/db.ts';
+import type { DbTransaction } from '../src/db.ts';
 import { KbService, withKb } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { TestAuthzSync } from './fga-test.ts';
@@ -22,8 +23,23 @@ if (!url || !adminUrl) throw new Error('Set the local migrated fixture database 
 const db = openDb(url);
 const admin = openDb(adminUrl);
 const fgaUrl = process.env.OPENFGA_TEST_URL;
-const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz(),
-  () => undefined);
+
+// A permission call that fails is answered like a denial, so a red test needs to show which of the two it was. The client
+// keeps only the text of a network error, not its code, and that text can hold an address: print nothing but these words.
+const knownReasons = ['ECONNRESET', 'ECONNREFUSED', 'ECONNABORTED', 'EPIPE', 'ETIMEDOUT', 'EADDRNOTAVAIL', 'EMFILE', 'ENOTFOUND',
+  'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'socket hang up', 'stream has been aborted', 'timed out', 'timeout'];
+
+function printAuthzFailure(operation: string, error: unknown) {
+  const layers = [error, error instanceof Error ? error.cause : undefined].filter((layer) => layer instanceof Error);
+  const status = layers.map((layer) => 'statusCode' in layer ? layer.statusCode : undefined).find((value) => typeof value === 'number');
+  const reason = knownReasons.find((known) => layers.some((layer) => layer.message.includes(known))) ?? 'no known code';
+  console.log('authz call failed: ' + operation + ', ' + layers.map((layer) => layer.name).join(' < ') + ', '
+    + (status === undefined ? reason : 'HTTP ' + String(status)));
+}
+
+const sync = new TestAuthzSync(db, fgaUrl
+  ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN, onError: printAuthzFailure })
+  : memoryAuthz(), () => undefined);
 
 const run = randomUUID().slice(0, 8);
 const tenantId = 'tnt_kblock_' + run;
@@ -114,7 +130,7 @@ async function folderWith(folder: string, waiting = true): Promise<Folder> {
   return made;
 }
 const setup = (who: Who, target: Folder, setting: object) =>
-  call(who, '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(target.folder), setting);
+  call(who, '/kb/sources/' + sourceId + '/spaces', { ...setting, folder: target.folder });
 
 /** Every way to the document that answers `who`, by name; [] = it is not there for them at all. */
 async function waysIn(who: Who, target: Folder) {
@@ -222,6 +238,187 @@ void test('of two who set one folder at the same time one is told; nothing they 
   assert.deepEqual(answers.map((answer) => answer.status).sort(), [200, 409]);
   assert.equal((await spaceRow(target)).kind, answers[0].status === 200 ? 'tenant' : 'personal');
   assert.equal((await auditsOf(target)).length, 1);
+});
+
+/** Runs `request` while `change` to the members is under way: it is let in with the members as they were, and by the time
+ *  it writes the change is committed. */
+async function during<T>(change: (tx: DbTransaction) => Promise<unknown>, request: () => Promise<T>) {
+  const sent = await admin.transaction().execute(async (tx) => {
+    // The lock that every tier change and removal takes (lockMembership).
+    await sql`select pg_advisory_xact_lock(hashtextextended(${'tenant-membership:' + tenantId}, 0))`.execute(tx);
+    await change(tx);
+    const pid = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows[0].pid;
+    const answer = request();
+    let waited = false;
+    for (let i = 0; i < 250 && !waited; i++) {
+      waited = (await sql`select from pg_stat_activity where ${pid}::int = any(pg_blocking_pids(pid))`.execute(admin)).rows.length > 0;
+      if (!waited) await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return { answer, waited };
+  });
+  return { answer: await sent.answer, waited: sent.waited };
+}
+const tierOf = (who: Who, to: Tier) => (tx: DbTransaction) =>
+  sql`update member_tiers set tier = ${to} where tenant_id = ${tenantId} and user_id = ${people[who].id}`.execute(tx);
+const removal = (who: Who) => async (tx: DbTransaction) => {
+  await sql`delete from member_tiers where tenant_id = ${tenantId} and user_id = ${people[who].id}`.execute(tx);
+  await sql`delete from "member" where "organizationId" = ${tenantId} and "userId" = ${people[who].id}`.execute(tx);
+};
+const backToCore = (who: Who) => admin.transaction().execute(async (tx) => {
+  await sql`insert into "member" (id, "organizationId", "userId", role, "createdAt")
+    select ${randomUUID()}, ${tenantId}, ${people[who].id}, 'member', now()
+    where not exists (select from "member" where "organizationId" = ${tenantId} and "userId" = ${people[who].id})`.execute(tx);
+  await tierOf(who, 'core')(tx);
+});
+const nothingSet = async (target: Folder, why: string) => {
+  assert.deepEqual(await spaceRow(target), { kind: 'tenant', owner_id: null, awaiting_setup: true }, why);
+  assert.equal((await sql<{ data_level: string }>`select data_level from kb_docs where tenant_id = ${tenantId}
+    and id = ${target.docId}`.execute(admin)).rows[0].data_level, 'secret', why);
+  assert.deepEqual([await auditsOf(target), await told(target)], [[], []], why);
+};
+
+void test('who is moved to another tier or removed while the request is on its way sets nothing', async () => {
+  const changes = { 'moved to the inner tier': tierOf('alice', 'inner'), removed: removal('alice') };
+  for (const [name, change] of Object.entries(changes)) {
+    const target = await folderWith('途中異動 ' + name + '-' + run);
+    try {
+      const { answer, waited } = await during(change, () => setup('alice', target, { kind: 'tenant', expect_awaiting: true }));
+      assert.equal(answer.status, 403, name + ' ' + answer.text);
+      assert.ok(waited, name + ': the request waits for the change');
+      await nothingSet(target, name);
+    } finally {
+      await backToCore('alice');
+    }
+    // The same request from a core member who stays one goes through.
+    const again = await setup('alice', target, { kind: 'tenant', expect_awaiting: true });
+    assert.equal(again.status, 200, name + ' ' + again.text);
+  }
+});
+
+void test('a permission that is being changed is not taken from before the change when the setting is written', async () => {
+  const target = await folderWith('權限異動-' + run);
+  const tenant = { type: 'tenant', id: tenantId } as const;
+  await sync.withRetryPaused(async () => {
+    await sync.markPendingCommitted(tenantId, tenant);
+    // Straight to the service: the route asks the same question first.
+    await assert.rejects(kb.updateSpace(as('alice'), sourceId, target.folder,
+      { kind: 'tenant', channel_id: null, owner_id: null, classification: null }, { record: () => Promise.resolve() }), AuthzUnavailable);
+  });
+  await nothingSet(target, 'pending');
+  assert.equal(await sync.flush(tenantId, [tenant]), true);
+});
+
+void test('the setting is written as the person who makes it, not as the sync', async () => {
+  const target = await folderWith('誰寫的-' + run);
+  const name = 'kblock_writer_' + run;
+  await sql.raw(`create function ${name}() returns trigger language plpgsql as $$ begin
+      if new.id = '${target.spaceId}' and (br_user() is distinct from '${people.alice.id}' or br_kb_writer()) then
+        raise exception 'not written as the person';
+      end if;
+      return new;
+    end $$`).execute(admin);
+  try {
+    await sql.raw(`create trigger ${name} before update on kb_spaces for each row execute function ${name}()`).execute(admin);
+    const set = await setup('alice', target, { kind: 'tenant', classification: 'confidential' });
+    assert.equal(set.status, 200, set.text);
+  } finally {
+    await sql.raw(`drop function ${name}() cascade`).execute(admin);
+  }
+  assert.equal((await spaceRow(target)).awaiting_setup, false);
+  assert.deepEqual(await auditsOf(target), [{ kind: 'tenant', classification: 'confidential', first_setup: true, looks_personal: false }]);
+  // What follows from it reaches the documents: the folder's level is the least they have.
+  assert.equal((await sql<{ data_level: string }>`select data_level from kb_docs where id = ${target.docId}`.execute(admin)).rows[0].data_level,
+    'confidential');
+});
+
+/** A source of its own whose one file the Bridge of `bringer` has sent; `finish` is what it sends last. */
+async function broughtBy(bringer: Who, trigger: 'import' | 'schedule', askedBy: Who | null) {
+  const hex = randomUUID().replaceAll('-', '').slice(0, 16);
+  const vault = 'kbs_kbimp_' + hex, bridge = 'brg_kbimp_' + hex, commit = 'd'.repeat(40);
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
+      values (${vault}, ${tenantId}, 'FAKE import', ${'example/fake-import-' + hex}, 'main', ${people[bringer].id}, 60, ${people.boss.id})`.execute(tx);
+    await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status, requested_by)
+      values (${'kbr_kbimp_' + hex}, ${tenantId}, ${vault}, ${trigger}, 'queued', ${askedBy && people[askedBy].id})`.execute(tx);
+  });
+  const job = await kb.claim(as(bringer), bridge);
+  assert.equal(job?.source_id, vault);
+  assert.equal(await kb.applyChanges(as(bringer), bridge, job.run_id, commit,
+    [{ op: 'upsert', path: '匯入-' + hex + '/一頁.md', content: '# 一頁\n\n內容\n' }]), 1);
+  const state = async () => (await sql<{ status: string; error: string | null; canonical: string; docs: number; spaces: number }>`
+    select r.status, r.error_kind as error, s.canonical,
+      (select count(*)::int from kb_docs d where d.tenant_id = s.tenant_id and d.source_id = s.id) as docs,
+      (select count(*)::int from kb_spaces p where p.tenant_id = s.tenant_id and p.source_id = s.id) as spaces
+    from kb_sources s join kb_sync_runs r on r.tenant_id = s.tenant_id and r.source_id = s.id
+    where s.tenant_id = ${tenantId} and s.id = ${vault}`.execute(admin)).rows[0];
+  return { state, finish: () => kb.complete(as(bringer), bridge, job.run_id, 'succeeded', commit, null),
+    giveUp: () => kb.complete(as(bringer), bridge, job.run_id, 'failed', null, 'other') };
+}
+const notImported = { status: 'failed', error: 'other', canonical: 'github', docs: 0, spaces: 0 };
+const imported = { status: 'succeeded', error: null, canonical: 'postgres', docs: 1, spaces: 1 };
+const tenantObject = { type: 'tenant', id: tenantId } as const;
+
+void test('an import writes nothing and ends as failed when who brings it or who asked for it is moved or removed on the way', async () => {
+  for (const [name, bringer, askedBy] of [['who brings it', 'alice', 'boss'], ['who asked for it', 'boss', 'alice']] as const) {
+    for (const [how, change] of [['moved to the inner tier', tierOf('alice', 'inner')], ['removed', removal('alice')]] as const) {
+      const brought = await broughtBy(bringer, 'import', askedBy);
+      try {
+        const { answer, waited } = await during(change, brought.finish);
+        assert.equal(answer, true, name + ' ' + how);
+        assert.ok(waited, name + ' ' + how + ': the import waits for the change');
+        assert.deepEqual(await brought.state(), notImported, name + ' ' + how);
+      } finally {
+        await backToCore('alice');
+        assert.equal(await sync.flush(tenantId, [tenantObject]), true);
+      }
+    }
+  }
+  // Moved before the last request: a Bridge that gives up can still say so, and the run does not stay open.
+  const stopped = await broughtBy('alice', 'import', 'boss');
+  try {
+    await admin.transaction().execute(tierOf('alice', 'inner'));
+    assert.equal(await stopped.giveUp(), true);
+    assert.deepEqual(await stopped.state(), notImported);
+  } finally {
+    await backToCore('alice');
+    assert.equal(await sync.flush(tenantId, [tenantObject]), true);
+  }
+  // Two who stay core members: the same import goes through.
+  const kept = await broughtBy('alice', 'import', 'boss');
+  assert.equal(await kept.finish(), true);
+  assert.deepEqual(await kept.state(), imported);
+});
+
+void test('an import changes nothing while the permission cannot be told, and goes through when sent again', async () => {
+  const brought = await broughtBy('alice', 'import', 'alice');
+  await sync.withRetryPaused(async () => {
+    await sync.markPendingCommitted(tenantId, tenantObject);
+    await assert.rejects(brought.finish(), AuthzUnavailable);
+  });
+  assert.deepEqual(await brought.state(), { status: 'running', error: null, canonical: 'github', docs: 0, spaces: 0 });
+  assert.equal(await sync.flush(tenantId, [tenantObject]), true);
+  assert.equal(await brought.finish(), true);
+  assert.deepEqual(await brought.state(), imported);
+});
+
+void test('a scheduled sync from GitHub waits for no member change and asks for no permission, as before', async () => {
+  const brought = await broughtBy('alice', 'schedule', null);
+  await sync.withRetryPaused(async () => {
+    await sync.markPendingCommitted(tenantId, tenantObject);
+    await admin.transaction().execute(async (tx) => {
+      await sql`select pg_advisory_xact_lock(hashtextextended(${'tenant-membership:' + tenantId}, 0))`.execute(tx);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<'waited'>((resolve) => { timer = setTimeout(() => { resolve('waited'); }, 5000); });
+      const finished = brought.finish();
+      try {
+        assert.equal(await Promise.race([finished, late]), true);
+      } finally {
+        clearTimeout(timer);
+      }
+    });
+  });
+  assert.equal(await sync.flush(tenantId, [tenantObject]), true);
+  assert.deepEqual(await brought.state(), { ...imported, canonical: 'github' });
 });
 
 void test('only the admin opens a folder that looks personal to others, whatever the request says', async () => {

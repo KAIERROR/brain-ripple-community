@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: when either person leaves, the request ends and its comments go
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..dd08877 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -303,7 +303,7 @@ CREATE OR REPLACE FUNCTION br_remove_member_rows(p_user text) RETURNS TABLE (obj
+     -- being written then finds its request closed.
+     PERFORM br_void_stale_member_changes();
+     DELETE FROM member_change_comments c USING member_change_requests r WHERE c.tenant_id = br_tenant()
+-      AND r.tenant_id = c.tenant_id AND r.id = c.request_id AND p_user IN (r.subject_id, r.requested_by);
++      AND r.tenant_id = c.tenant_id AND r.id = c.request_id AND p_user = r.requested_by;
+     DELETE FROM member_change_snoozes WHERE tenant_id = br_tenant() AND user_id = p_user;
+     RETURN QUERY SELECT 'tenant'::text, br_tenant();
+   END $$;

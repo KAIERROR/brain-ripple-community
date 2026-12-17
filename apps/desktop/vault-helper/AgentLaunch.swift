@@ -118,7 +118,7 @@ struct AgentLaunch {
     }
 
     /// A folder of this user alone, and not a link to somewhere else.
-    private static func own(_ folder: URL) -> Bool {
+    static func own(_ folder: URL) -> Bool {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         var info = stat()
         return lstat(folder.path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR && info.st_uid == getuid() && chmod(folder.path, 0o700) == 0

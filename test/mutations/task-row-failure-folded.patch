@@ -1,10 +1,10 @@
 # test: apps/web/src/task-rows.test.tsx
 # expect-red: a failure, a refusal and every wait say why without opening the line
 diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
-index c5923cf..9cfb045 100644
+index c91e618..a2b5244 100644
 --- a/apps/web/src/agents-views.tsx
 +++ b/apps/web/src/agents-views.tsx
-@@ -169,13 +169,13 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
+@@ -175,6 +175,7 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
          {personalAi && <p className="notice personal-ai" role="note">{personalAi}</p>}
          <FullResult task={task} shown={task.summary} />
          <TaskSteps task={task} />
@@ -12,9 +12,10 @@ index c5923cf..9cfb045 100644
          {timeline && <TaskTimelinePanel api={timeline.api} taskId={task.id} version={timeline.version} names={timeline.names} />}
        </WorkRow>
        {onCancel && isOpen(task) && <button className="task-stop" aria-label={'停止工作：' + task.handoff.task.title} disabled={busy} onClick={event => {
-         const human = pressedByHuman('stop', event);
+@@ -182,7 +183,6 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
          onCancel(human);
        }}>停止</button>}
+       {mayUseComputer(task) && <p className="task-computer">{computerText}</p>}
 -      {reason && <p className="task-reason" role="status">{reason}</p>}
        <TakeoverNote task={task} />
        {task.summary && <AgentText text={task.summary} className="task-summary" />}

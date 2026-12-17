@@ -326,12 +326,12 @@ export class TierChanges {
 
   async requestAgentPromotion(tx: DbTransaction, session: DbSession, agentId: string, from: Tier | null, to: Tier) {
     return this.requestAgentChange(tx, session, agentId, { kind: 'promote', from, to },
-      (row) => `${row.requested_by_name} 申請把公司 Agent「${row.target_name}」的職位升高，需要另一位核心圈確認。請到成員頁查看。`);
+      (row) => `${row.requested_by_name} 申請把公司 Agent「${row.target_name}」的職位升高，需要另一位核心圈確認。請到「人員與權限」的「進階」查看。`);
   }
 
   async requestAgentScope(tx: DbTransaction, session: DbSession, agentId: string, from: string, to: string | null) {
     return this.requestAgentChange(tx, session, agentId, { kind: 'scope', from, to },
-      (row) => `${row.requested_by_name} 申請放寬公司 Agent「${row.target_name}」的頻道範圍，需要另一位核心圈確認。請到成員頁查看。`);
+      (row) => `${row.requested_by_name} 申請放寬公司 Agent「${row.target_name}」的頻道範圍，需要另一位核心圈確認。請到「人員與權限」的「進階」查看。`);
   }
 
   private async requestAgentChange(tx: DbTransaction, session: DbSession, agentId: string,
@@ -396,6 +396,13 @@ export class TierChanges {
     await this.notify(tx, session, cores.map((core) => core.user_id).filter((id) => id !== session.userId), text);
   }
 
+  /** Every core member, for a caller who may not read who they are (br_core_tier_tenure answers core and the system). */
+  async notifyCores(tx: DbTransaction, session: DbSession, text: string) {
+    await asUser(tx, '');
+    const cores = await coreMemberIds(tx);
+    await this.notify(tx, session, cores, text);
+  }
+
   async notifyUnresolvedShares(tenantId: string,
     items: readonly { doc_id: string; path: string; names: readonly string[]; owner_id: string | null }[]) {
     const text = (list: typeof items) => '知識庫同步：下列文件開頭 share 寫的名稱對不到工作區裡的人、群組或頻道，'
@@ -442,6 +449,32 @@ export class TierChanges {
     }
   }
 
+  /**
+   * PUT /members/:id/tier and an applied member request both come here, so neither can skip a check: manage_tiers, the
+   * last core member, the workspace admin for core, a hidden tier. The caller publishes `work` after the commit.
+   */
+  async changeTier(tx: DbTransaction, session: DbSession, target: string, to: Tier) {
+    const before = await memberForChange(tx, session, target, this.sync);
+    await assertTierVisible(tx, session.tenantId, to);
+    const core = before.tier === 'core' || to === 'core';
+    if (core) await requireWorkspaceAdmin(tx);
+    const work = before.tier === to ? undefined
+      : core ? await this.changeCore(tx, session, target, before.tier, to)
+        : await this.applyMember(tx, session, target, before.tier, to);
+    return { member: (await readMembers(tx, session, true, target))[0], work };
+  }
+
+  /** Closes the open member requests whose facts changed, and records each one closed in this transaction once. */
+  async voidStaleRequests(tx: DbTransaction, tenantId: string) {
+    await sql`select br_void_stale_member_changes()`.execute(tx);
+    const rows = (await sql<{ id: string; subject_id: string; requested_by: string; to_tier: Tier }>`select id, subject_id,
+      requested_by, to_tier from br_voided_member_changes()`.execute(tx)).rows;
+    for (const row of rows) {
+      await this.audit.record(tx, { tenantId, actorId: null, action: 'member_request.void', objectId: row.id,
+        metadata: { member_id: row.subject_id, requester_id: row.requested_by, to_tier: row.to_tier } });
+    }
+  }
+
   async applyMember(tx: DbTransaction, session: DbSession, target: string, before: Tier, to: Tier | null,
     options: { succession?: boolean } = {}): Promise<Revocation> {
     const { tenantId, userId } = session;
@@ -481,6 +514,7 @@ export class TierChanges {
       await this.auditInviterCancellations(tx, tenantId, userId, target, 'inviter_demoted');
       await this.leaveChannelsAboveTier(tx, session, target, leaving);
     }
+    await this.voidStaleRequests(tx, tenantId);
     await this.sync.markPending(tx, tenantId, objects);
     if (to !== null && before !== 'core') return { objects, taskIds: [] };
     if (before === 'core') {
@@ -651,6 +685,7 @@ export class TierChanges {
       if (await deleteDriveGrant(tx, userId)) {
         await this.audit.record(tx, { tenantId, actorId: userId, action: 'drive.unlinked', objectId: userId });
       }
+      await this.voidStaleRequests(tx, tenantId);
       await this.sync.markPending(tx, tenantId, objects);
       for (const row of await activeChanges(tx, tenantId)) {
         if (row.requested_by === userId) await this.resolve(tx, tenantId, row, 'void', null);
@@ -694,17 +729,7 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const session = c.get('session');
     const target = c.req.param('id');
-    const to = input.data.tier;
-    const result = await withSession(db, session, async (tx) => {
-      const before = await memberForChange(tx, session, target, sync);
-      await assertTierVisible(tx, session.tenantId, to);
-      const core = before.tier === 'core' || to === 'core';
-      if (core) await requireWorkspaceAdmin(tx);
-      const work = before.tier === to ? undefined
-        : core ? await changes.changeCore(tx, session, target, before.tier, to)
-          : await changes.applyMember(tx, session, target, before.tier, to);
-      return { member: (await readMembers(tx, session, true, target))[0], work };
-    });
+    const result = await withSession(db, session, (tx) => changes.changeTier(tx, session, target, input.data.tier));
     await changes.publish(session.tenantId, result.work);
     return c.json(result.member);
   });

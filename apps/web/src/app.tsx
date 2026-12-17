@@ -1,42 +1,52 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionUser } from '@brain-ripple/contracts/auth';
 
+import { AgentLimitNotices } from './agent-a2a-settings.tsx';
 import { AuthShell } from './auth-shell.tsx';
 import type { AuthSession } from './auth-shell.tsx';
 import { agentSubtitle } from './agent-list.tsx';
 import type { AgentsApi } from './agents-api.ts';
 import { httpAgentsApi } from './agents-api.ts';
 import {
-  AgentPage, AgentWork, BridgeSettings, NewAgent, StaffChat,
+  AgentPage, AgentWork, BridgeSettings, NewAgent, StaffChat, useRaises,
 } from './agents-views.tsx';
 import type { StaffContext } from './agents-views.tsx';
 import type { ChatApi } from './chat-api.ts';
 import { httpChatApi } from './chat-api.ts';
-import { BrowseChannels, NewChannel, NewDm } from './chat-views.tsx';
+import { BrowseChannels, ChannelPeople, NewChannel, NewDm } from './chat-views.tsx';
 import { Conversation } from './conversation.tsx';
 import { useInbox } from './cards/use-inbox.ts';
 import { usePromotions } from './cards/use-promotions.ts';
 import { DecisionPage, DecisionsPage } from './decisions-views.tsx';
-import { Home, MyAgentsStatus, NeedsMe, needsMeCount } from './home.tsx';
-import { StaffTodayCard } from './staff-today.tsx';
+import { Home, MyAgentsStatus, needsMeCount } from './home.tsx';
+import { HomeBoard } from './home-board.tsx';
+import { jumpToColumn, waitingRaises } from './home-columns.ts';
+import type { HomeColumn } from './home-columns.ts';
+import { useCompanyCards } from './home-company.tsx';
+import { useReviews } from './dispatch-review-list.tsx';
+import { useNow } from './cards/use-now.ts';
 import { httpS5aApi, S5aContext } from './s5a-api.ts';
 import type { S5aApi } from './s5a-api.ts';
 import { SchedulesPage } from './schedules-views.tsx';
 import { SkillsPage } from './skills-views.tsx';
-import { parseRoute, routeHash } from './route.ts';
+import { movedAddress, parseRoute, routeHash } from './route.ts';
 import type { Route } from './route.ts';
 import { SearchView } from './search.tsx';
 import { dmTitle } from './dm-names.ts';
 import { Sidebar } from './sidebar.tsx';
 import { useAgents } from './use-agents.ts';
+import { WorkRemovalPage } from './work-removal.tsx';
 import type { MembersApi, TierSettings } from './members-api.ts';
 import { httpMembersApi } from './members-api.ts';
-import { InvitePage, LeaveWorkspace, MembersPage } from './members-views.tsx';
+import { InvitePage, LeaveWorkspace } from './members-views.tsx';
+import { PeopleAccessPage } from './people-access.tsx';
 import type { KbApi } from './kb-api.ts';
 import { httpKbApi } from './kb-api.ts';
+import { httpKbSetupApi } from './kb-setup-api.ts';
+import type { KbSetupApi } from './kb-setup-api.ts';
 import { KnowledgeDoc, KnowledgePage } from './kb-views.tsx';
 import type { Category, Section } from './nav/nav-model.ts';
-import { countClick, firstRoute, sectionsOf } from './nav/nav-model.ts';
+import { countClick, firstRoute, railSection, sectionsOf } from './nav/nav-model.ts';
 import { httpSidebarApi, usePins } from './nav/sidebar-api.ts';
 import { useWorkCount } from './nav/use-work-count.ts';
 import { httpAgentConversationsApi, useAgentConversations } from './nav/agent-conversations-api.ts';
@@ -46,7 +56,7 @@ import type { AgentFoldersApi } from './nav/agent-folders-api.ts';
 import type { SidebarApi } from './nav/sidebar-api.ts';
 import { MoreList, NavClicks, Rail } from './nav/rail.tsx';
 import { myRunningCount, StopWork } from './stop-work.tsx';
-import { tierLabel } from './members-api.ts';
+import { adminOf, tierLabel } from './members-api.ts';
 import type { DispatchApi } from './dispatch-api.ts';
 import { httpMessageRemovalApi } from './message-removal.tsx';
 import type { MessageRemovalApi } from './message-removal.tsx';
@@ -55,6 +65,8 @@ import { PastAgentDm, usePastAgents } from './agent-thread/past-agent-dm.tsx';
 import { useChat } from './use-chat.ts';
 import { WorkspaceNamesContext } from './takeover-note.tsx';
 import { GraphPage } from './graph-view.tsx';
+import { PageHint } from './page-hint.tsx';
+import { useStaffFirst } from './staff-start.tsx';
 import { httpNoticeApi, JoinNoticeGate, NoticeSettings } from './join-notice.tsx';
 import { AttachmentRetentionSettings } from './attachment-retention.tsx';
 import type { NoticeApi } from './join-notice.tsx';
@@ -63,13 +75,14 @@ import { httpOrgUnitsApi } from './org-units-api.ts';
 import { OrgUnitList, OrgUnitPage, UnitChannelLinks, useOrgUnits } from './org-units.tsx';
 import { OrgUnitCreate } from './org-unit-create.tsx';
 
-export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi }: {
+export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, kbSetupApi = httpKbSetupApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi }: {
   chatApi?: (user: SessionUser) => ChatApi;
   agentsApi?: (user: SessionUser) => AgentsApi;
   s5aApi?: (user: SessionUser) => S5aApi;
   /** A factory (mock preview) or a fixed API (the HTTP client). */
   membersApi?: MembersApi | ((user: SessionUser) => MembersApi);
   kbApi?: KbApi;
+  kbSetupApi?: KbSetupApi;
   noticeApi?: NoticeApi;
   removalApi?: MessageRemovalApi | null;
   sidebarApi?: (user: SessionUser) => SidebarApi;
@@ -92,6 +105,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
           s5aApi={s5aApi ? s5aApi(user) : httpS5aApi}
           membersApi={members(user)}
           kbApi={kbApi}
+          kbSetupApi={kbSetupApi}
           removalApi={removalApi}
           noticeApi={noticeApi}
           sidebarApi={sidebarApi ? sidebarApi(user) : httpSidebarApi}
@@ -110,7 +124,10 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
 function useHashRoute() {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
   useEffect(() => {
-    const update = () => { setRoute(parseRoute(window.location.hash)); };
+    // An old address shows the new one in the address bar too, without a step back to it.
+    const moved = () => { if (movedAddress(window.location.hash)) window.location.replace(routeHash(parseRoute(window.location.hash))); };
+    const update = () => { moved(); setRoute(parseRoute(window.location.hash)); };
+    moved();
     window.addEventListener('hashchange', update);
     return () => { window.removeEventListener('hashchange', update); };
   }, []);
@@ -125,13 +142,14 @@ function useHashRoute() {
   return [route, navigate] as const;
 }
 
-function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, onUnauthorized, onSignedOut, signOut }: {
+function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, onUnauthorized, onSignedOut, signOut }: {
   user: SessionUser;
   api: ChatApi;
   agentsApi: AgentsApi;
   s5aApi: S5aApi;
   membersApi: MembersApi;
   kbApi: KbApi;
+  kbSetupApi: KbSetupApi;
   noticeApi: NoticeApi;
   removalApi: MessageRemovalApi | null;
   sidebarApi: SidebarApi;
@@ -152,6 +170,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     member: (id: string) => id === user.id ? user.name : chat.memberMap.get(id)?.name,
     channel: (id: string) => chat.channels.find(channel => channel.id === id)?.name,
   }), [user, chat.memberMap, chat.channels]);
+  const [membersApi_] = useState(() => membersApi);
+  const loadAdmin = useCallback(async () => adminOf(await membersApi_.members()), [membersApi_]);
   const { refresh: refreshAgentsNow } = agents;
   const refreshAgents = useCallback(() => { void refreshAgentsNow(); }, [refreshAgentsNow]);
   const pastAgents = usePastAgents(agentsApi_, chat.subscribe, agents.loaded, agents.agents.map(agent => agent.id));
@@ -168,8 +188,13 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   if (routeChannel && (context.channelId !== routeChannel || context.topic !== routeTopic)) {
     setContext({ channelId: routeChannel, topic: routeTopic });
   }
+  // The Agent whose page was opened from its conversation's settings button, while that page is on screen.
+  const [settingsOf, setSettingsOf] = useState<string>();
+  if (settingsOf !== undefined && !(route.view === 'agent' && route.id === settingsOf)) setSettingsOf(undefined);
   const agentNames = new Map(agents.agents.map(agent => [agent.id, agent.name]));
   const { permissions } = agents;
+  const canInvite = (permissions?.invite.length ?? 0) > 0;
+  const canManageMembers = permissions?.manage_tiers ?? false;
   const canCreateTeam = permissions ? permissions.manage_team_agents
     : agents.isAdmin || chat.channels.some(channel => channel.my_role === 'owner');
   const [orgUnits_] = useState(() => orgUnitsApi);
@@ -187,6 +212,10 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     membersApi.settings().then(settings => { if (active) setTierSettings(settings); }, () => { /* default names */ });
     return () => { active = false; };
   }, [membersApi]);
+
+  const invitations = useCallback(() => membersApi.invitations(), [membersApi]);
+  const openStaff = useCallback(() => { navigate({ view: 'staff' }, true); }, [navigate]);
+  const deciding = useStaffFirst(agentsApi_, user.id, openStaff);
 
   const [picked, setPicked] = useState<Section>();
   const sections = sectionsOf(route);
@@ -215,10 +244,18 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     setColumnOpen(false);
     navigate({ view });
   };
-  // Counts on the rail: each thing counts in one category only (design「圖示上的數字」).
-  const waitingOnMe = needsMeCount(agents, inbox, requests);
+  // Counts on the rail: each thing counts in one category only (design「圖示上的數字」). Who has not pinned 工作 sees
+  // the number of work items on the home page.
+  const { dm, raises } = useRaises(agents, chat.subscribe);
+  const myRaises = waitingRaises(raises, agents.openTasks, user.id);
+  const reviews = useReviews(user.id, dispatch === undefined);
+  const company = useCompanyCards({ kb: kbApi, members: membersApi, me: user.id, tier: agents.tier,
+    canInvite: (permissions?.invite.length ?? 0) > 0 });
+  const waitingOnMe = needsMeCount(agents, inbox, requests, useNow(), myRaises.length + reviews.cards.length + company.needsMe);
+  const [homeColumn, setHomeColumn] = useState<HomeColumn>('needs-me');
+  const showHomeColumn = (column: HomeColumn) => { setHomeColumn(column); jumpToColumn(column); };
   const chatCount = [...chat.unread.values()].reduce((sum, entry) => sum + (entry.scope === 'dm' ? entry.unread_count : entry.mention_count), 0);
-  const counts = { agents: waitingOnMe, chat: chatCount, work: useWorkCount(s5a.graph, section) };
+  const counts = { home: waitingOnMe, chat: chatCount, work: useWorkCount(pins.includes('work') ? s5a.graph : undefined, section) };
   const running = myRunningCount(agents.openTasksRead, agents.openTasks);
   const quotaOut = agents.openTasks.some(task => task.status === 'waiting_quota');
   useEffect(() => { document.title = waitingOnMe > 0 ? `(${String(waitingOnMe)}) Brain Ripple` : 'Brain Ripple'; }, [waitingOnMe]);
@@ -228,7 +265,11 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     const channel = chat.channels.find(item => item.id === route.id);
     main = <Conversation api={api_} chat={chat} kind="channel" id={route.id} topic={route.topic} focus={route.focus}
       title={channel ? (channel.unit ? channel.name : '# ' + channel.name) : '頻道'} agentNames={agentNames}
-      headerExtra={channel?.unit ? <UnitChannelLinks unit={channel.unit} onNavigate={navigate} /> : undefined}
+      headerExtra={channel && <>
+        {channel.unit && <UnitChannelLinks unit={channel.unit} onNavigate={navigate} />}
+        <ChannelPeople key={channel.id} chat={chat} count={channel.member_count} canInvite={canInvite && !channel.archived}
+          canManageMembers={canManageMembers} onNavigate={navigate} />
+      </>}
       closed={channel?.unit && channel.archived ? '這個' + (channel.unit.kind === 'project' ? '專案' : '部門') + '已封存，不能再發訊息。' : undefined}
       removal={agents.tier === 'core' && removalApi ? removalApi : undefined}
       onForbidden={() => { void agents.refresh(); }}
@@ -250,17 +291,19 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   } else if (route.view === 'new-dm') {
     main = <NewDm api={api_} chat={chat} onNavigate={navigate} />;
   } else if (route.view === 'staff') {
-    main = <StaffChat agents={agents} channels={chat.channels} context={context} subscribe={chat.subscribe} onOpen={navigate} />;
+    main = <StaffChat agents={agents} channels={chat.channels} context={context} subscribe={chat.subscribe} onOpen={navigate}
+      facts={{ me: user.id, canInvite: (permissions?.invite.length ?? 0) > 0, invitations,
+        alone: chat.members.length > 0 ? chat.members.length === 1 : undefined }} />;
   } else if (route.view === 'agent') {
-    main = <AgentPage key={route.id} agents={agents} id={route.id}
+    main = <AgentPage key={route.id} agents={agents} id={route.id} me={user.id} toMemory={settingsOf === route.id}
       onDirect={agent => { navigate({ view: 'agent-dm', id: agent.id }); }} />;
   } else if (route.view === 'agent-dm') {
     const agent = agents.agentMap.get(route.id);
     const past = agent ? undefined : pastAgents.find(item => item.agent_id === route.id);
     main = agent && agent.kind !== 'staff'
       ? <AgentDm key={agent.id} agents={agents} agent={agent} job={agentSubtitle(agent)} channels={chat.channels} me={user.id}
-        subscribe={chat.subscribe} onSettings={() => { navigate({ view: 'agent', id: agent.id }); }} />
-      : past ? <PastAgentDm key={past.agent_id} api={agentsApi_} subscribe={chat.subscribe} past={past} />
+        subscribe={chat.subscribe} onSettings={() => { setSettingsOf(agent.id); navigate({ view: 'agent', id: agent.id }); }} />
+      : past ? <PastAgentDm key={past.agent_id} agents={agents} subscribe={chat.subscribe} past={past} />
       : <section className="content"><p>{agents.loaded ? '找不到這個 Agent，或你沒有權限。' : '載入中…'}</p></section>;
   } else if (route.view === 'new-agent') {
     main = <NewAgent key={route.kind} agents={agents} kind={route.kind} channels={chat.channels} members={chat.members}
@@ -275,21 +318,28 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
       canCreateProject={canCreateProject} people={people} companyAgents={companyAgentPeople} onNavigate={navigate}
       onCreated={unitsChanged} />;
   } else if (route.view === 'kb') {
-    main = <KnowledgePage api={kbApi} onOpen={navigate} />;
+    main = <KnowledgePage api={kbApi} onOpen={navigate} setup={{
+      api: kbSetupApi, me: user.id, people: chat.members, loadAdmin,
+      channels: chat.channels.filter(channel => !channel.archived),
+    }} />;
   } else if (route.view === 'kb-doc') {
     main = <KnowledgeDoc key={route.id} api={kbApi} id={route.id} {...(route.anchor && { anchor: route.anchor })} onOpen={navigate} />;
-  } else if (route.view === 'members') {
-    main = <MembersPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
-      channels={chat.channels} onSettings={setTierSettings} onStale={refreshAgents} />;
+  } else if (route.view === 'people') {
+    main = <PeopleAccessPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
+      channels={chat.channels} {...(route.tab && { tab: route.tab })}
+      onTab={tab => { navigate(tab === 'advanced' ? { view: 'people', tab } : { view: 'people' }); }}
+      onInvite={() => { navigate({ view: 'invites' }); }} onSettings={setTierSettings}
+      onOrgUnits={() => { navigate({ view: 'org-units' }); }} onStale={refreshAgents} />;
   } else if (route.view === 'invites') {
     main = <InvitePage api={membersApi} permissions={permissions} settings={tierSettings} channels={chat.channels}
       onStale={refreshAgents} />;
   } else if (route.view === 'settings') {
-    main = <><BridgeSettings agents={agents} /><NoticeSettings api={noticeApi} />
+    main = <><BridgeSettings agents={agents} /><MyAgentsStatus agents={agents} me={user.id} onNavigate={navigate} /><NoticeSettings api={noticeApi} />
       {api.attachmentRetention && <AttachmentRetentionSettings load={api.attachmentRetention} />}
       <LeaveWorkspace api={membersApi} me={user.id} settings={tierSettings} onLeft={onSignedOut} /><NavClicks /></>;
   } else if (route.view === 'work-items') {
     main = route.list === 'waiting' ? <AgentWork agents={agents} subscribe={chat.subscribe} />
+      : route.list === 'all' ? <Home key="all" user={user} members={chat.memberMap} onUnauthorized={onUnauthorized} />
       : <Home key={route.list ?? 'mine'} only={route.list ?? 'mine'} user={user} members={chat.memberMap}
         onUnauthorized={onUnauthorized} />;
   } else if (route.view === 'decisions') {
@@ -300,19 +350,19 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   } else if (route.view === 'decision') {
     main = <DecisionPage key={route.id} api={s5a} id={route.id} onOpen={navigate}
       memberName={id => id === user.id ? user.name : chat.memberMap.get(id)?.name ?? '成員'} />;
+  } else if (route.view === 'work-removal') {
+    main = <WorkRemovalPage key={route.target + ':' + route.id} target={route.target} id={route.id} tier={agents.tier} loaded={agents.loaded}
+      remove={agents.api.removeWork} onForbidden={() => { void agents.refresh(); }} onHome={() => { navigate({ view: 'home' }); }} />;
   } else if (route.view === 'skills') {
     main = <SkillsPage api={s5a} agents={agents.agents} me={user.id} />;
   } else if (route.view === 'schedules') {
     main = <SchedulesPage api={s5a} agents={agents.agents} me={user.id} tier={agents.tier} />;
+  } else if (deciding) {
+    main = <section className="content"><p>載入中…</p></section>;
   } else {
-    main = <>
-      <NeedsMe agents={agents} inbox={inbox} api={s5a} me={user.id} dispatch={dispatch}
-        meName={user.name} members={chat.memberMap} requests={requests} />
-      <StaffTodayCard agents={agents} me={user.id} onNavigate={navigate} />
-      <AgentWork agents={agents} subscribe={chat.subscribe} />
-      <MyAgentsStatus agents={agents} me={user.id} onNavigate={navigate} />
-      <Home user={user} members={chat.memberMap} onUnauthorized={onUnauthorized} />
-    </>;
+    main = <HomeBoard agents={agents} inbox={inbox} api={s5a} user={user} members={chat.memberMap} requests={requests} dispatch={dispatch}
+      dm={dm} raises={myRaises} reviews={reviews} company={company} count={waitingOnMe} column={homeColumn} onColumn={setHomeColumn} onNavigate={navigate}
+      notices={agents.api.a2a && <AgentLimitNotices api={agents.api.a2a} />} />;
   }
 
   return (
@@ -321,13 +371,13 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
       <div className="workspace">
         <nav aria-label="工作區" className={'nav-shell' + (columnOpen ? ' column-open' : '')}
           onKeyDown={event => { if (event.key === 'Escape') { setColumnOpen(false); setMoreOpen(false); } }}>
-          <Rail pins={pins} section={section} moreOpen={moreOpen} counts={counts}
+          <Rail pins={pins} section={railSection(section, route.view, pins)} moreOpen={moreOpen} counts={counts}
             running={running} quotaOut={quotaOut} userName={user.name} signingOut={signingOut}
             stop={<StopWork agents={agents} />}
             onCategory={openCategory} onHome={() => { openSection('home'); navigate({ view: 'home' }); }}
             onMore={() => { setMoreOpen(open => !open); setColumnOpen(true); }}
             onSettings={() => { openSection('settings'); }}
-            onRunStatus={() => { openSection('home'); navigate({ view: 'home' }); requestAnimationFrame(() => { document.getElementById('home-waiting')?.scrollIntoView(); }); }}
+            onRunStatus={() => { openSection('home'); navigate({ view: 'home' }); showHomeColumn('doing'); }}
             onSignOut={() => {
               setSigningOut(true);
               void signOut().finally(() => { setSigningOut(false); });
@@ -337,11 +387,11 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
               ? <MoreList pins={pins} section={section} view={route.view} counts={counts} onPins={changePins} onOpen={openCategory}
                 onPage={openPage} problem={pinProblem} />
               : <Sidebar route={route} section={section} me={user.id} channels={chat.channels} dms={chat.dms} members={chat.memberMap}
-                unread={chat.unread} onNavigate={navigate} onPicked={() => { setColumnOpen(false); }}
+                unread={chat.unread} onNavigate={navigate} onHomeColumn={showHomeColumn} onPicked={() => { setColumnOpen(false); }}
                 staffAttention={agents.approvals.length} canCreateTeam={canCreateTeam}
                 staffAgent={agents.agents.find(agent => agent.kind === 'staff')}
-                canCreateChannel={permissions?.create_channel ?? true} canManageMembers={permissions?.manage_tiers ?? false}
-                canInvite={(permissions?.invite.length ?? 0) > 0}
+                canCreateChannel={permissions?.create_channel ?? true} canManageMembers={canManageMembers}
+                canInvite={canInvite}
                 canBrowsePublic={agents.tier !== 'guest'}
                 units={units} canCreateDepartment={isCore} canCreateProject={canCreateProject}
                 agentFolders={agentFolders} agentConversations={agentConversations}
@@ -352,6 +402,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
         </nav>
         <div className="main">
           {chat.error && <p className="error banner" role="alert">{chat.error}</p>}
+          {/* The 幕僚 conversation has its own first steps. */}
+          {section !== 'settings' && route.view !== 'staff' && <PageHint key={section} me={user.id} page={section} />}
           {main}
         </div>
       </div>

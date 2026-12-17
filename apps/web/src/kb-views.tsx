@@ -5,6 +5,8 @@ import type {
   KbApi, KbDocDetail, KbDocSummary, KbRevision, KbRevisionSummary, KbSearchResult, KbSource, KbSyncRun, KbTree,
 } from './kb-api.ts';
 import { levelNames, spaceName } from './kb-api.ts';
+import { FolderSetup } from './kb-setup.tsx';
+import type { FolderSetupContext } from './kb-setup.tsx';
 import type { Route } from './route.ts';
 import { unansweredNotice } from './kb-unanswered.tsx';
 import { ShareToCompany } from './kb-share.tsx';
@@ -182,7 +184,10 @@ const errorKinds = { auth: 'GitHub 登入失效', not_found: '找不到 repo 或
   import_incomplete: '有檔案超過 1 MiB 或是捷徑（symlink），匯入沒有完成，仍以 GitHub 為準；檔名寫在同步那台電腦的 Bridge 紀錄',
   import_empty: '分支裡沒有可匯入的 Markdown 檔（沒有 .md，或全在「不給 AI 用」清單裡），匯入沒有完成，仍以 GitHub 為準' } as const;
 
-export function SourcesPanel({ api, sources, onChanged }: { api: KbApi; sources: KbSource[]; onChanged: () => void }) {
+export function SourcesPanel({ api, sources, onChanged, setup }: {
+  api: KbApi; sources: KbSource[]; onChanged: () => void;
+  setup?: FolderSetupContext | undefined;
+}) {
   const [runs, setRuns] = useState<Record<string, KbSyncRun[]>>({});
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState('');
@@ -217,6 +222,7 @@ export function SourcesPanel({ api, sources, onChanged }: { api: KbApi; sources:
                   )}
                   {last && <p className="muted">最近一次：新增或更新 {last.upserted}、刪除 {last.deleted}、改名 {last.renamed}</p>}
                   <SyncFindings source={source} run={last} />
+                  {setup && <FolderSetup sourceId={source.id} waiting={source.awaiting_setup_folders ?? []} context={setup} onChanged={onChanged} />}
                 </div>
                 <button type="button" className="outline" disabled={busy === source.id
                   || ['queued', 'syncing', 'waiting_bridge'].includes(source.status)} onClick={() => {
@@ -261,7 +267,9 @@ export function SyncFindings({ source, run }: {
   );
 }
 
-export function KnowledgePage({ api, onOpen }: { api: KbApi; onOpen: (route: Route) => void }) {
+export function KnowledgePage({ api, onOpen, setup }: {
+  api: KbApi; onOpen: (route: Route) => void; setup?: FolderSetupContext;
+}) {
   const [tree, setTree] = useState<KbTree>();
   const [sources, setSources] = useState<KbSource[] | null>(null);
   const [query, setQuery] = useState('');
@@ -300,7 +308,7 @@ export function KnowledgePage({ api, onOpen }: { api: KbApi; onOpen: (route: Rou
       )}</p>}
       {searched ? <SearchResults result={searched.result} query={searched.query} onOpen={onOpen} />
         : tree ? <KbTreeView tree={tree} onOpen={onOpen} /> : !error && <p className="muted">載入中…</p>}
-      {sources && <SourcesPanel api={api} sources={sources} onChanged={() => { setVersion(current => current + 1); }} />}
+      {sources && <SourcesPanel api={api} sources={sources} setup={setup} onChanged={() => { setVersion(current => current + 1); }} />}
     </section>
   );
 }

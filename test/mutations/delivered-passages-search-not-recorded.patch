@@ -1,12 +1,12 @@
 # test: apps/api/test/dm-bridge.integration.ts
 # expect-red: a search records each document it returns, and the same search again records them again
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index ffc06f3..e5ebd37 100644
+index 1484928..d2b29aa 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -611,7 +611,6 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
-         readAudit: { audit, actorId: row.origin_user_id, cause: driveTouched ? 'drive' : 'kb' } });
-       if (row.data_level !== before) await orchestrator.notice(tx, session, 'task.updated', taskId, row.origin_user_id);
+@@ -651,7 +651,6 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+       if (levels.length) await raiseLocked(tx, session, row, levels.reduce(maxData), cause, limited);
+       else await raiseTaskLevel(tx, session, row, { limited });
        // Search results only; a whole document and Drive content have their own records.
 -      await recordPassagesDelivered(audit, tx, row, 'search', passagesOf);
      });

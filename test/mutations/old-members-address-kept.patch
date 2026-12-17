@@ -1,0 +1,15 @@
+# test: apps/web/src/people-advanced.test.tsx
+# expect-red: the old #/members opens 人員與權限; #/people/advanced is the 進階 tab and back
+diff --git a/apps/web/src/route.ts b/apps/web/src/route.ts
+index fea14314..387968ac 100644
+--- a/apps/web/src/route.ts
++++ b/apps/web/src/route.ts
+@@ -27,7 +27,7 @@ const simple = new Set([
+ ]);
+ 
+ /** The old 「成員」 page (#/members): its parts are in 人員與權限 now, so the old address opens that page. */
+-export const movedAddress = (hash: string) => /^#\/?members(\/|$)/.test(hash);
++export const movedAddress = (hash: string) => hash === '#/members/x';
+ 
+ export function parseRoute(hash: string): Route {
+   const parts = hash.replace(/^#\/?/, '').split('/').map(part => {

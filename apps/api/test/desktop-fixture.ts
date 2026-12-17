@@ -44,6 +44,7 @@ const identities = {
   ivan: { sub: 'fixture-ivan', email: 'ivan@example.test', name: 'Ivan' },
   judy: { sub: 'fixture-judy', email: 'judy@example.test', name: 'Judy' },
   lena: { sub: 'fixture-lena', email: 'lena@example.test', name: 'Lena' },
+  mina: { sub: 'fixture-mina', email: 'mina@example.test', name: 'Mina' },
   nora: { sub: 'fixture-nora', email: 'nora@example.test', name: 'Nora' },
   mallory: { sub: 'fixture-mallory', email: 'mallory@example.test', name: 'Mallory' },
 } as const;
@@ -55,7 +56,7 @@ function identityFor(value: string | null | undefined): Identity {
   return identities[identityKey(value)];
 }
 // Everyone e2e/join.setup.ts joins before the first spec (the same list, checked by scripts/test-files-collected.test.mjs).
-const joinedFirst = ['default', 'alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'grace', 'heidi', 'gina', 'ivan', 'judy', 'lena'];
+const joinedFirst = ['default', 'alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'grace', 'heidi', 'gina', 'ivan', 'judy', 'lena', 'mina'];
 const joinLater = ['nora'];
 const allowedEmails = new Set([...joinedFirst, ...joinLater].map(key => identities[key as IdentityKey].email));
 function knownIdentity(value: string | null | undefined): IdentityKey | undefined {

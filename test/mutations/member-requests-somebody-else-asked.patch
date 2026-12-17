@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: somebody else's request about the same person changes nothing for mine
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..68f689b 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -96,7 +96,7 @@ CREATE FUNCTION br_request_member_change(p_id text, p_subject text, p_to text) R
+     SELECT t.tier INTO v_from FROM member_tiers t JOIN "member" m ON m."organizationId" = t.tenant_id AND m."userId" = t.user_id
+       WHERE t.tenant_id = br_tenant() AND t.user_id = p_subject;
+     IF v_from IS NULL THEN RETURN 'missing'; END IF;
+-    IF EXISTS (SELECT FROM member_change_requests r WHERE r.tenant_id = br_tenant() AND r.requested_by = br_user()
++    IF EXISTS (SELECT FROM member_change_requests r WHERE r.tenant_id = br_tenant()
+         AND r.subject_id = p_subject AND r.status = 'open') THEN RETURN 'duplicate'; END IF;
+     IF (SELECT count(*) FILTER (WHERE r.status = 'open') >= 10
+           OR count(*) FILTER (WHERE r.created_at > now() - interval '24 hours') >= 10

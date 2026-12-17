@@ -1,0 +1,16 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: a subject whose tier changed ends the request, also when that was missed at first
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+index ce73bca..f4590bc 100644
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -188,7 +188,8 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep
+     await requireReviewer(tx, session);
+     await changes.voidStaleRequests(tx, session.tenantId);
+     const row = await oneReview(tx, session, id);
+-    return row.status === 'open' && !row.overdue ? row : null;
++    if (row.status !== 'open' || row.overdue) throw new ApiError('CONFLICT', closedMessage);
++    return row;
+   };
+   const decide = async (tx: DbTransaction, id: string, status: 'applied' | 'declined', outcome: 'tier' | 'channel' | null) => {
+     const done = (await sql<{ ok: boolean }>`select br_decide_member_change(${id}, ${status}, ${outcome}) as ok`.execute(tx)).rows.at(0)?.ok;

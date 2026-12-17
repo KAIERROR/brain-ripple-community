@@ -1,0 +1,15 @@
+# test: apps/web/e2e/k5-human-click.spec.ts
+# expect-red: 人員與權限的進階：交接主要管理員，不認這次點擊就不送
+diff --git a/apps/web/src/people-advanced.tsx b/apps/web/src/people-advanced.tsx
+index a189263a..09ac3d6b 100644
+--- a/apps/web/src/people-advanced.tsx
++++ b/apps/web/src/people-advanced.tsx
+@@ -65,7 +65,7 @@ export function AdminHandover({ members, me, settings, busy, error, onPeople, on
+               setAsking(false);
+               onHandOver(target, human);
+             }}>確定交接</button>
+-            <button type="button" className="outline" data-first onClick={() => { setAsking(false); }}>取消</button>
++            <button type="button" className="outline" onClick={() => { setAsking(false); }}>取消</button>
+           </div>
+         </Modal>
+       )}

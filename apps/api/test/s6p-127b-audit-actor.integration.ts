@@ -75,7 +75,7 @@ void test('the system list in the database is auditSystemActions, and reads stay
   const listed = (await sql<{ actions: string[] }>`select br_audit_system_actions() as actions`.execute(admin)).rows
     .flatMap((row) => row.actions);
   assert.deepEqual(listed.sort(), [...auditSystemActions].sort(),
-    'br_audit_system_actions() (migration 103) and auditSystemActions (packages/audit) must list the same actions');
+    'br_audit_system_actions() (its latest migration) and auditSystemActions (packages/audit) must list the same actions');
   await as(alice, a, (tx) => record(tx, a, alice, 'space.created'));
   const seen = async (who: string, tenant: string) => (await as(who, tenant, (tx) => sql<{ tenant_id: string }>`
     select tenant_id from audit_records`.execute(tx))).rows.map((row) => row.tenant_id);

@@ -1,0 +1,15 @@
+# test: apps/web/src/task-rows.test.tsx
+# expect-red: work that may control my computer says so beside its 停止; not marked, or over, it says nothing about it
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index c91e618..9bca7db 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -140,7 +140,7 @@ export const bridgeOfflineText = '等待中：你的電腦（Brain Bridge）離
+ 
+ /** Said of running work that may control the asker's computer. The record tells that it may, not that it does. */
+ export const computerText = '可以操作你的電腦';
+-export const mayUseComputer = (task: AgentTask) => isOpen(task) && task.computer_use_possible === true;
++export const mayUseComputer = (task: AgentTask) => isOpen(task);
+ 
+ /**
+  * One task on one line, with 停止 on it while it runs; opening it shows where it came from, the model, the level and the

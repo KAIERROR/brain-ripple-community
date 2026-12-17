@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: an import writes nothing and ends as failed when who brings it or who asked for it is moved or removed on the way
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 848294c..67fa2dc 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1419,7 +1419,7 @@ export class KbService {
+    *  permission service. Throws when the permission cannot be told. */
+   private async mayImport(tx: DbTransaction, session: DbSession, requestedBy: string | null) {
+     if (requestedBy === null) return false;
+-    const core = (await sql<{ ok: boolean }>`select br_kb_is_core(${session.userId}) and br_kb_is_core(${requestedBy}) as ok`
++    const core = (await sql<{ ok: boolean }>`select br_kb_is_core(${session.userId}) as ok`
+       .execute(tx)).rows.at(0)?.ok;
+     if (core !== true) return false;
+     const people = new Set([session.userId, requestedBy]);

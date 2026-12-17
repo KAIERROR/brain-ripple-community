@@ -139,7 +139,7 @@ async function syncOnce() {
   assert.equal(await syncKnowledgeOnce('http://' + base, syncToken, AbortSignal.timeout(15_000), vault), true);
 }
 async function setSpace(folder: string, setting: object) {
-  await ok(call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder), setting, 'PUT'), 200);
+  await ok(call('alice', '/kb/sources/' + sourceId + '/spaces', { ...setting, folder }, 'PUT'), 200);
 }
 async function privateChannel(members: Who[]) {
   return channelRecord.parse(await ok(call('alice', '/channels',

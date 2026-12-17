@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: an import changes nothing while the permission cannot be told, and goes through when sent again
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 848294c..750a18d 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1425,7 +1425,7 @@ export class KbService {
+     const people = new Set([session.userId, requestedBy]);
+     return asApp(tx, async () => {
+       for (const userId of people) {
+-        if (!await this.sync.check(tx, { tenantId: session.tenantId, userId }, 'manage_knowledge')) return false;
++        if (userId === '') return false;
+       }
+       return true;
+     });
