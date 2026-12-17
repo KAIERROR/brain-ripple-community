@@ -14,7 +14,7 @@ import { Sidebar } from './sidebar.tsx';
 
 const time = '2026-12-04T01:00:00.000Z';
 const agent = (id: string, name: string, kind: Agent['kind'], extra: Partial<Agent> = {}): Agent => ({
-  id, tenant_id: 'tnt_x', kind, name, avatar: null, owner_id: 'usr_alice', runtime: 'bridge', model: { engine: 'claude', model: '' },
+  id, tenant_id: 'tnt_x', kind, name, avatar: null, title: null, owner_id: 'usr_alice', runtime: 'bridge', model: { engine: 'claude', model: '' },
   scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: name, skills: [], examples: [] },
   home_channel_id: null, status: 'idle', template_id: null, created_at: time, updated_at: time, my_use: 'approve', ...extra,
 });
