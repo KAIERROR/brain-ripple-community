@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { sql } from 'kysely';
 import {
-  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
+  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberApiPaths, memberDetailList, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeave, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import type { AboveTierResolve, AboveTierRow, Tier, TierChange } from '@brain-ripple/contracts/members';
@@ -72,6 +72,28 @@ async function readMembers(tx: DbTransaction, session: DbSession, includeTier: b
   return rows.map((row) => memberWithTier.parse({
     ...row, joined_at: row.joined_at?.toISOString(), is_admin: row.id === admin,
   }));
+}
+
+/** For manage_tiers only: the caller checks. Channels come through the reader's own RLS, so one they may not see is left out. */
+async function readMemberDetails(tx: DbTransaction, { tenantId }: DbSession) {
+  const rows = (await sql<{ id: string; name: string; image: string | null; tier: Tier; joined_at: Date; email: string;
+    departments: { id: string; name: string }[]; channels: { id: string; name: string }[] | null }>`
+    select u.id, u.name, u.image, t.tier, m."createdAt" as joined_at, u.email,
+      (select coalesce(json_agg(json_build_object('id', d.id, 'name', d.name) order by d.name, d.id), '[]'::json)
+        from org_unit_members p join org_units d on d.tenant_id = p.tenant_id and d.id = p.unit_id
+        where p.tenant_id = t.tenant_id and p.member_kind = 'user' and p.member_id = u.id
+          and d.kind = 'department' and not d.archived) as departments,
+      case when t.tier = 'guest' then
+        (select coalesce(json_agg(json_build_object('id', c.id, 'name', c.name) order by c.name, c.id), '[]'::json)
+          from channel_members p join channels c on c.tenant_id = p.tenant_id and c.id = p.channel_id
+          where p.tenant_id = t.tenant_id and p.user_id = u.id and not c.archived) end as channels
+    from "member" m join "user" u on u.id = m."userId"
+    join member_tiers t on t.tenant_id = m."organizationId" and t.user_id = u.id
+    where m."organizationId" = ${tenantId} order by u.name, u.id`.execute(tx)).rows;
+  const admin = await workspaceAdmin(tx);
+  return memberDetailList.parse({ items: rows.map((row) => ({
+    ...row, joined_at: row.joined_at.toISOString(), is_admin: row.id === admin, channels: row.channels ?? undefined,
+  })) });
 }
 
 type Db = ReturnType<typeof openDb>;
@@ -656,6 +678,14 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
     const items = await withSession(db, session, async (tx) =>
       readMembers(tx, session, await sync.check(tx, session, 'manage_tiers')));
     return c.json(memberTierList.parse({ items }));
+  });
+
+  routes.get(memberApiPaths.memberDetails.replace(/^\/api/, ''), async (c) => {
+    const session = c.get('session');
+    return c.json(await withSession(db, session, async (tx) => {
+      await sync.require(tx, session, 'manage_tiers');
+      return readMemberDetails(tx, session);
+    }));
   });
 
   routes.put('/members/:id/tier', async (c) => {
