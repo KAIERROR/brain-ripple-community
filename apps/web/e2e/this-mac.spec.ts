@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { desktopOnlyText, folderRefusalText } from '@brain-ripple/contracts/desktop';
 
+import { sidebar } from './nav.ts';
+
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -165,8 +167,15 @@ test.describe('mock page', () => {
     await limits.screenshot({ path: test.info().outputPath('s6p-38a-work-limits.png') });
     const page = limits.page();
     const wide = page.viewportSize() ?? { width: 1280, height: 720 };
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(note).toBeVisible();
+    // Taller than a real phone, so the bars at the top and the bottom cover nothing of the form.
+    await page.setViewportSize({ width: 390, height: 1300 });
+    await sidebar(page).getByRole('button', { name: '收起', exact: true }).click();
+    await note.scrollIntoViewIfNeeded();
+    // Visible is not enough: the menu may lie over the sentence.
+    await expect.poll(() => note.evaluate(element => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })).toBe(true);
     // The whole sentence and the form fit the width of a phone.
     for (const part of [note, limits]) {
       expect(await part.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
