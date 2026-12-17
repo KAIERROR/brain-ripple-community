@@ -462,8 +462,8 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const fileUrl = dmChanges ? (fileId: string) => dmChanges.fileUrl(id, fileId)
     : channelFiles && ((fileId: string) => channelFiles.fileUrl(id, fileId));
   const composerFiles: ComposerFiles | undefined = dmChanges
-    ? { upload: file => dmChanges.upload(id, file), discard: fileId => dmChanges.discard(id, fileId) }
-    : channelFiles && { upload: file => channelFiles.upload(id, file), discard: fileId => channelFiles.discard(id, fileId) };
+    ? { seenBy: dmRow && !isGroupDm(dmRow) ? 'other' : 'group', upload: file => dmChanges.upload(id, file), discard: fileId => dmChanges.discard(id, fileId) }
+    : channelFiles && { seenBy: isPrivate ? 'private' : 'public', upload: file => channelFiles.upload(id, file), discard: fileId => channelFiles.discard(id, fileId) };
   const [deleting, setDeleting] = useState<string>();
   const [picked, setPicked] = useState<ReadonlySet<string>>();
   const [promoting, setPromoting] = useState(false);
@@ -1095,6 +1095,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, onSend, onMenu
           ))}
         </ul>
       )}
+      {files && <FilesAudience seenBy={files.seenBy} files={pending} />}
       <div className="composer-input">
         {files && (
           <label className="attach-button" title="附加檔案（文字、Markdown、PDF、圖片，每個最多 10 MB，一次最多 5 個）">
@@ -1115,7 +1116,20 @@ export function Composer({ kind, draftKey, members, defaultTopic, onSend, onMenu
   );
 }
 
+/**
+ * Who can open the files of a sent message. A public channel can be read without joining it. While a channel or a direct
+ * message is not in the list yet, the wider one is said.
+ */
+const filesSeenBy = {
+  public: '看得到這個公開頻道的人都看得到這些檔案，包括還沒加入的同事',
+  private: '頻道裡的人都看得到這些檔案',
+  group: '群組裡的人都看得到這些檔案',
+  other: '對方看得到這些檔案',
+};
+type FilesSeenBy = keyof typeof filesSeenBy;
+
 export interface ComposerFiles {
+  seenBy: FilesSeenBy;
   upload(file: File): Promise<DmFileUpload>;
   discard(fileId: string): Promise<void>;
 }
@@ -1126,6 +1140,12 @@ interface PendingFile {
   status: 'uploading' | 'ready' | 'rejected';
   record?: DmFile | undefined;
   reason?: string | undefined;
+}
+
+/** Said once a file is picked, before it is sent: who will see it. Refused files are not sent, so they need no word. */
+export function FilesAudience({ seenBy, files }: { seenBy: FilesSeenBy; files: readonly Pick<PendingFile, 'status'>[] }) {
+  if (!files.some(file => file.status !== 'rejected')) return null;
+  return <p className="files-audience" role="note">送出後，{filesSeenBy[seenBy]}。</p>;
 }
 
 export function FilesExpiredNote({ count }: { count: number | undefined }) {
