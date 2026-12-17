@@ -22,7 +22,7 @@ import { createMockS5aLists } from './mock-s5a.ts';
 import { parseRoute, routeHash } from './route.ts';
 import { skillRefusalText } from './s5a-api.ts';
 import type { DecisionView } from './s5a-api.ts';
-import { cronFor, cronWords, lastRunWords, schedulableAgents, tokenOnce } from './schedules-views.tsx';
+import { cronFor, cronWords, lastRunWords, schedulableAgents, scheduleStateWords, tokenOnce } from './schedules-views.tsx';
 import { initialInstall, installableAgents, skillMarkdown, skillPreview } from './skills-views.tsx';
 
 const me = 'usr_alice';
@@ -286,6 +286,14 @@ describe('skills: the install picker offers only my own agents', () => {
 
   test('ticked at first: installed ones among those offered', () => {
     expect(initialInstall({ installed_agent_ids: ['agt_mine', 'agt_team', 'agt_gone'] }, installableAgents(agents, me))).toEqual(['agt_mine']);
+  });
+
+  test('a schedule 「停止」 paused tells its owner to turn it back on, and anyone else who can', () => {
+    const paused = { enabled: false, disabled_reason: 'emergency_stop', completed_at: null } as const;
+    expect(scheduleStateWords(paused, true)).toBe('按停止時暫停，需要你按恢復');
+    expect(scheduleStateWords(paused, false)).toBe('按停止時暫停，要設定的人按恢復');
+    expect(scheduleStateWords({ ...paused, disabled_reason: 'by_person' }, true)).toBe('已關閉');
+    expect(scheduleStateWords({ ...paused, enabled: true, disabled_reason: null }, true)).toBe('開啟中');
   });
 
   test('schedules: my own agents; company agents only for the core tier and not ask-only', () => {

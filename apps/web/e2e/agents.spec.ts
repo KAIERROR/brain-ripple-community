@@ -242,7 +242,8 @@ test('停止：三個執行中的工作在十秒內停止', async ({ browser }) 
   await alice.getByRole('button', { name: '停止 Agent 工作' }).click();
   const started = Date.now();
   await alice.getByRole('button', { name: /^停我的/ }).click();
-  await expect(alice.getByText('已停止 3 件', { exact: true })).toBeVisible(live);
+  // The schedules this stop pauses are said after the count (alice may have some from other tests).
+  await expect(alice.getByRole('status').filter({ hasText: /^已停止 3 件(，|$)/ })).toBeVisible(live);
   await Promise.all(tasks.map(task => expect(taskCard(alice, task.id).first()).toHaveClass(/status-stopped/, live)));
   expect(Date.now() - started).toBeLessThan(10_000);
 });

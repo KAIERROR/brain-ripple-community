@@ -65,10 +65,13 @@ export function lastRunWords(run: ScheduleRun | null): { text: string; tone: 'qu
 
 const disabledWords: Record<NonNullable<Schedule['disabled_reason']>, string> = {
   by_person: '已關閉', completed: '已達完成條件，自動停用', owner_lost_access: '設定的人已經沒有權限，自動停用',
+  emergency_stop: '按停止時暫停，要設定的人按恢復',
 };
-export function scheduleStateWords(schedule: Pick<Schedule, 'enabled' | 'disabled_reason' | 'completed_at'>) {
+/** A schedule 「停止」 paused stays off until its owner turns it back on; the owner is told it is theirs to do. */
+export function scheduleStateWords(schedule: Pick<Schedule, 'enabled' | 'disabled_reason' | 'completed_at'>, mine: boolean) {
   if (schedule.enabled) return '開啟中';
   if (schedule.completed_at) return disabledWords.completed;
+  if (schedule.disabled_reason === 'emergency_stop' && mine) return '按停止時暫停，需要你按恢復';
   return disabledWords[schedule.disabled_reason ?? 'by_person'];
 }
 
@@ -137,6 +140,13 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
             {schedule.enabled ? '開' : '關'}
           </button>
         )}
+        {/* Only the owner turns a paused schedule back on; the server refuses anyone else, so no one else gets the button. */}
+        {mine && !schedule.enabled && schedule.disabled_reason === 'emergency_stop' && (
+          <button type="button" disabled={busy} aria-label={'恢復排程：' + schedule.title}
+            onClick={() => { run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: true })); }); }}>
+            恢復
+          </button>
+        )}
         {!mine && canStop && schedule.enabled && (
           <button type="button" disabled={busy} aria-label={'停用排程：' + schedule.title}
             onClick={() => { run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: false })); setNote('已停用。只有設定的人可以再打開。'); }); }}>
@@ -147,7 +157,7 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
       <dl className="facts">
         <div><dt>交給</dt><dd>{agentName}</dd></div>
         <div><dt>什麼時候</dt><dd>{triggerWords(schedule.trigger)}</dd></div>
-        <div><dt>狀態</dt><dd>{scheduleStateWords(schedule)}</dd></div>
+        <div><dt>狀態</dt><dd>{scheduleStateWords(schedule, mine)}</dd></div>
         <div><dt>下次執行</dt><dd>{schedule.enabled && schedule.next_run_at ? when(schedule.next_run_at) : webhook && schedule.enabled ? '收到 Webhook 時' : '—'}</dd></div>
         <div><dt>上次結果</dt><dd className={'run-' + last.tone}>{last.text}</dd></div>
         {webhook && <div><dt>權杖</dt><dd>{schedule.has_webhook_token ? '已設定（只在產生時顯示過一次，不會再顯示）' : '還沒有權杖'}</dd></div>}

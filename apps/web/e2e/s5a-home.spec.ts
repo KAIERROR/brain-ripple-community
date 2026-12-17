@@ -201,6 +201,21 @@ test.describe('mock page', () => {
     await expect(box).toHaveCount(0);
   });
 
+  test('排程頁：按停止時暫停的排程寫明要誰按恢復，只有本人有恢復按鈕，按了就開啟', async ({ page }) => {
+    await openMock(page);
+    await fromMore(page, '排程');
+    const mine = page.getByRole('article', { name: '排程：每月一號對帳（假資料，按停止時暫停）' });
+    const theirs = page.getByRole('article', { name: '排程：每週五寄出週報（假資料，別人設定的、按停止時暫停）' });
+    await expect(mine).toContainText('按停止時暫停，需要你按恢復');
+    await expect(theirs).toContainText('按停止時暫停，要設定的人按恢復');
+    await expect(theirs.getByRole('button', { name: /^恢復排程/ })).toHaveCount(0);
+    await expect(theirs.getByRole('button', { name: /^開啟排程/ })).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath('schedules-paused-by-stop.png') });
+    await mine.getByRole('button', { name: '恢復排程：每月一號對帳（假資料，按停止時暫停）' }).click();
+    await expect(mine).toContainText('開啟中');
+    await expect(mine.getByRole('button', { name: /^恢復排程/ })).toHaveCount(0);
+  });
+
   test('新增排程：動作上限選 A1 或 A2，當下寫出每次執行都用它、不會再問；選回 A0 就收掉', async ({ page }) => {
     await openMock(page);
     await fromMore(page, '排程');

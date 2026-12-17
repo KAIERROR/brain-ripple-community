@@ -21,17 +21,17 @@ export type StopState =
   | { step: 'menu' }
   | { step: 'confirm'; count: KnownCount }
   | { step: 'stopping'; scope: StopScope; count: KnownCount }
-  | { step: 'done'; count: number }
+  | { step: 'done'; count: number; pausedSchedules?: number | undefined }
   | { step: 'error'; message: string };
 
 export type StopAction =
   | { type: 'toggle' } | { type: 'close' } | { type: 'ask-everyone' } | { type: 'counted'; count: KnownCount }
-  | { type: 'send'; scope: StopScope } | { type: 'stopped'; count: number } | { type: 'failed'; message: string };
+  | { type: 'send'; scope: StopScope } | { type: 'stopped'; count: number; pausedSchedules?: number | undefined } | { type: 'failed'; message: string };
 
 /** My own work: 「停止」, 「停我的」. Everyone's: one more press, on the question that says how many. */
 export function nextStop(state: StopState, action: StopAction): StopState {
   switch (action.type) {
-    case 'stopped': return { step: 'done', count: action.count };
+    case 'stopped': return { step: 'done', count: action.count, pausedSchedules: action.pausedSchedules };
     case 'failed': return { step: 'error', message: action.message };
     case 'counted': return state.step === 'confirm' ? { step: 'confirm', count: action.count } : state;
     case 'ask-everyone': return state.step === 'menu' ? { step: 'confirm', count: 'loading' } : state;
@@ -56,6 +56,16 @@ export function everyoneQuestion(count: KnownCount): { title: string; note: stri
     title: `確定停止全公司約 ${String(count)} 件執行中的工作？`,
     note: '這是剛才的件數，停完會顯示實際停了幾件。',
   };
+}
+
+/** What a stop paused besides work: the schedules it turned off stay off until each one's owner turns it back on. */
+export const schedulesPausedNote = '也會暫停相關排程，要各自的主人按恢復。';
+
+/** The result, with the server's numbers. A server that does not say how many schedules it paused gets no schedule words. */
+export function stoppedWords(count: number, pausedSchedules?: number): string {
+  const tasks = `已停止 ${String(count)} 件`;
+  if (pausedSchedules === undefined || pausedSchedules === 0) return tasks;
+  return `${tasks}，也暫停了 ${String(pausedSchedules)} 個排程，要各自的主人按恢復。`;
 }
 
 /** How long the question must be there before a press on it counts. */
@@ -98,7 +108,7 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
           <button type="button" className="stop-choice danger" autoFocus disabled={busy} onClick={event => {
             const human = pressedByHuman('stop', event);
             onSend('mine', human);
-          }}>{busy ? '停止中…' : '停我的'}<small>我所有執行中的工作</small></button>
+          }}>{busy ? '停止中…' : '停我的'}<small>我所有執行中的工作，也會暫停相關排程</small></button>
           <button type="button" className="stop-choice danger outline" disabled={busy}
             onClick={() => { onAction({ type: 'ask-everyone' }); }}>停全公司<small>每個人的 Agent 工作都停</small></button>
           <button type="button" disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>
@@ -108,7 +118,7 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
         <div key="confirm" className="stop-panel everyone" role="alertdialog" aria-labelledby="stop-panel-title" aria-describedby="stop-panel-note"
           onKeyDown={ignoreHeldEnter}>
           <strong id="stop-panel-title">{question.title}</strong>
-          <p id="stop-panel-note">包含同事的工作，停掉後要重新交辦。<br />{question.note}</p>
+          <p id="stop-panel-note">包含同事的工作，停掉後要重新交辦。{schedulesPausedNote}<br />{question.note}</p>
           <button type="button" className="stop-choice danger outline" disabled={busy} onClick={event => {
             if (tooSoon(event)) return;
             const human = pressedByHuman('stop', event);
@@ -117,7 +127,7 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
           <button type="button" autoFocus disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>
         </div>
       )}
-      {state.step === 'done' && <p className="stop-panel" role="status">已停止 {state.count} 件</p>}
+      {state.step === 'done' && <p className="stop-panel" role="status">{stoppedWords(state.count, state.pausedSchedules)}</p>}
       {state.step === 'error' && <p className="stop-panel" role="alert">{state.message}</p>}
     </>
   );
@@ -177,7 +187,7 @@ export function StopWork({ agents }: { agents: AgentsState }) {
     if (next === state) return;
     setState(next);
     human.then(() => api.stop(scope)).then(result => {
-      setState(current => nextStop(current, { type: 'stopped', count: result.stopped_task_ids.length }));
+      setState(current => nextStop(current, { type: 'stopped', count: result.stopped_task_ids.length, pausedSchedules: result.paused_schedule_count }));
       void refresh();
     }, (problem: unknown) => {
       setState(current => nextStop(current, { type: 'failed', message: failure(problem) }));

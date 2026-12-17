@@ -343,7 +343,12 @@ export const approvalDecision = z.strictObject({
 // tenant: every task in the tenant (admins only).
 // All matching tasks reach `stopped` within emergencyStopDeadlineMs; pending approvals become `stopped`.
 export const stopRequest = z.strictObject({ scope: z.enum(['mine', 'tenant']) });
-export const stopResult = z.object({ stopped_task_ids: TaskId.array(), deadline_at: timestamp });
+export const stopResult = z.object({
+  stopped_task_ids: TaskId.array(),
+  deadline_at: timestamp,
+  /** Schedules this stop turned off (disabled_reason emergency_stop); each stays off until its owner turns it on. */
+  paused_schedule_count: z.number().int().nonnegative().optional(),
+});
 // How many tasks a `tenant` stop would stop right now, for the person about to confirm it. A number and nothing else:
 // the core tier does not get to see whose tasks they are. A read that fails is an error, never 0.
 export const stopCount = z.strictObject({ count: z.number().int().nonnegative() });

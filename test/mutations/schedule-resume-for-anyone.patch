@@ -1,0 +1,15 @@
+# test: apps/web/e2e/s5a-home.spec.ts
+# expect-red: 排程頁：按停止時暫停的排程寫明要誰按恢復，只有本人有恢復按鈕，按了就開啟
+diff --git a/apps/web/src/schedules-views.tsx b/apps/web/src/schedules-views.tsx
+index 563222f..115e84d 100644
+--- a/apps/web/src/schedules-views.tsx
++++ b/apps/web/src/schedules-views.tsx
+@@ -141,7 +141,7 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
+           </button>
+         )}
+         {/* Only the owner turns a paused schedule back on; the server refuses anyone else, so no one else gets the button. */}
+-        {mine && !schedule.enabled && schedule.disabled_reason === 'emergency_stop' && (
++        {!schedule.enabled && schedule.disabled_reason === 'emergency_stop' && (
+           <button type="button" disabled={busy} aria-label={'恢復排程：' + schedule.title}
+             onClick={() => { run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: true })); }); }}>
+             恢復
