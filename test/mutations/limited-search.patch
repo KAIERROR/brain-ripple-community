@@ -1,0 +1,16 @@
+# test: apps/api/test/limited-knowledge-reads.integration.ts
+# expect-red: a search that finds a limited document marks the run
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 0843a13..47e21ab 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -635,8 +635,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
+       input.data.query, undefined, input.data.limit));
+     const items = found.items.filter((hit) => inAudience(task.audience, hit.doc));
+     const result = task.audience ? { items, total: items.length } : found;
+-    await raiseLevel(c, c.req.param('taskId'), { levels: result.items.map((hit) => hit.doc.data_level),
+-      docs: result.items.map((hit) => hit.doc.id) });
++    await raiseLevel(c, c.req.param('taskId'), { levels: result.items.map((hit) => hit.doc.data_level) });
+     return c.json(result);
+   });
+ 

@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-reads.integration.ts
+# expect-red: a run that hands work on gives its mark to the new run
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index f200588..d54ac26 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1787,7 +1787,7 @@ export class Orchestrator {
+       context, parentTaskId: parent.id, runtime: found.row.runtime, requestId: parent.request_id, entry: parent.handoff.entry,
+       origin: parent.origin ?? 'person', workOrigin: ownChain ? 'handoff' : 'a2a',
+       inherit: { kbLevel: parent.kb_level ?? null, driveTouched: parent.drive_touched ?? false,
+-        localTouched: parent.local_touched ?? false, limitedTouched: parent.limited_touched ?? false },
++        localTouched: parent.local_touched ?? false },
+     });
+     return { outcome: 'allowed' as const, task, placement };
+   }

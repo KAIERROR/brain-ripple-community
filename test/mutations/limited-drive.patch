@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-reads.integration.ts
+# expect-red: a run that finds or reads a file in Drive is marked
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 0843a13..ce2d09d 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -608,7 +608,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
+       const before = row.data_level;
+       await raiseTaskLevel(tx, session, row, {
+         ...(levels.length > 0 && { level: levels.reduce(maxData), kb: true }), drive,
+-        limited: drive || await orchestrator.limitedDocs(tx, session, docs),
++        limited: await orchestrator.limitedDocs(tx, session, docs),
+         readAudit: { audit, actorId: row.origin_user_id, cause: drive ? 'drive' : 'kb' } });
+       if (row.data_level !== before) await orchestrator.notice(tx, session, 'task.updated', taskId, row.origin_user_id);
+     });
