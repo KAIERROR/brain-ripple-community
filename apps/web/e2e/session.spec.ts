@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, Page, Request } from '@playwright/test';
 import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
@@ -53,19 +53,30 @@ test('工作階段失效後只按「工作」：1 秒內回到登入頁，草稿
   const work = moreList(page).getByRole('button', { name: named('工作') });
   await expect(work).toBeVisible();
 
-  const unauthorized = page.waitForResponse(response => response.status() === 401);
   // The session ends on the server (as if it expired); the page still holds the old cookie.
   const ended = await page.request.post('/api/auth/sign-out', { headers: { origin: new URL(page.url()).origin }, data: {} });
   expect(ended.status()).toBe(200);
+  // Work asked for from now on must not come back: the page may not draw any of it.
+  const askedAfter = new Set<Request>();
+  const workServed: string[] = [];
+  page.on('request', request => { askedAfter.add(request); });
+  page.on('response', response => {
+    if (askedAfter.has(response.request()) && new URL(response.url()).pathname.startsWith('/api/work-items') && response.ok()) {
+      workServed.push(response.url());
+    }
+  });
 
   // Whichever comes first; the other one settles quietly (no force, no longer wait).
   await Promise.race([
     work.click().catch(() => undefined),
     signInButton(page).waitFor().catch(() => undefined),
   ]);
-  await unauthorized;
-  await expect(signInButton(page)).toBeVisible({ timeout: 1000 });
+  // The page learns it either from a request answered 401 or from the live connection, which closes without any HTTP
+  // answer: wait for what the person sees, not for one of the two.
   await expect(page.getByRole('alert')).toHaveText('登入已失效，請重新登入。');
+  await expect(signInButton(page)).toBeVisible({ timeout: 1000 });
+  await expect(page.getByRole('button', { name: '新增工作項' })).toHaveCount(0);
+  expect(workServed).toEqual([]);
   await expect(rail(page)).toHaveCount(0);
   await expectPlainSignIn(page);
   await expect(page.getByText(draft)).toHaveCount(0);
