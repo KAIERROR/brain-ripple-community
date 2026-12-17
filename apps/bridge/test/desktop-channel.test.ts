@@ -242,7 +242,10 @@ describe('serveDesktop', () => {
       }
       return { ok: true, output: name };
     });
-    await serveDesktop(lines, value);
+    const served = serveDesktop(lines, value).then(() => true);
+    const finished = await Promise.race([served, new Promise<false>(resolve => { setTimeout(() => { resolve(false); }, 2_000); })]);
+    if (!finished) opened();
+    expect(finished, 'the other commands waited for the server being opened').toBe(true);
     const done = commands.slice(1, 5).map(id => ({ id, ok: true, output: id }));
     expect(replies()).toEqual([...done, { id: 'extensions_forget', ok: false, error: 'invalid' }]);
     opened();
