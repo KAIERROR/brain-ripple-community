@@ -5,7 +5,7 @@ import { DriveSettings } from './drive-settings.tsx';
 import { ThisMacSettings } from './this-mac/this-mac.tsx';
 import { KbUnansweredSettings } from './kb-unanswered.tsx';
 import { AiExcludeSettingsSection } from './ai-exclude-settings.tsx';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { hiddenAgentId } from '@brain-ripple/contracts/a2a';
 import type { TaskStatus, taskErrorKind } from '@brain-ripple/contracts/a2a';
 import type { AgentAvatar as AvatarCode, AgentKind, FallbackModel, ReasoningEffort, UseGrant } from '@brain-ripple/contracts/agents';
@@ -43,7 +43,10 @@ import type { StaffSummary } from './request-groups.ts';
 import { DigestView, NoticeView } from './notices.tsx';
 import { httpDmApi } from './agent-thread/dm-api.ts';
 import type { DmApi } from './agent-thread/dm-api.ts';
+import { AgentMemory, MemoryDenied } from './agent-thread/agent-memory.tsx';
 import { ChatHeader, ComposerChip, ComposerMenu, LevelsMenu, SendButton } from './agent-thread/chat-parts.tsx';
+import { httpMemoryApi } from './agent-thread/memory-api.ts';
+import type { MemoryApi } from './agent-thread/memory-api.ts';
 import { RaiseCard } from './agent-thread/raise-card.tsx';
 import { mergeRaises } from './agent-thread/thread-model.ts';
 import type { LevelRaise } from '@brain-ripple/contracts/dm';
@@ -666,14 +669,20 @@ export function AgentSettings({ agent, detail, canEdit, api, onModelSave, onAvat
   );
 }
 
-export function AgentPage({ agents, id, onDirect }: {
-  agents: AgentsState; id: string;
+export function AgentPage({ agents, id, me, toMemory = false, onDirect }: {
+  agents: AgentsState; id: string; me: string;
+  /** Came from the conversation's settings button: go straight to the notes that wait, when there are any. */
+  toMemory?: boolean;
   onDirect: (agent: Agent) => void;
 }) {
   const agent = agents.agentMap.get(id);
   const [detail, setDetail] = useState<AgentDetail>();
   const [missing, setMissing] = useState(false);
   const { api } = agents;
+  const [memory] = useState<MemoryApi>(() => api.memory ?? httpMemoryApi);
+  const [waitingNotes, setWaitingNotes] = useState(0);
+  const [jump, setJump] = useState(toMemory && agent?.owner_id === me);
+  const onJumped = useCallback(() => { setJump(false); }, []);
   useEffect(() => {
     let active = true;
     api.agent(id).then(found => { if (active) setDetail(found); }, () => { if (active) setMissing(true); });
@@ -698,7 +707,10 @@ export function AgentPage({ agents, id, onDirect }: {
         <div><dt>執行方式</dt><dd>{agent.runtime === 'bridge' ? '提問人的 Brain Bridge' : '雲端（示範用：回覆是固定的假內容）'}</dd></div>
         {agent.capability.skills.length > 0 && <div><dt>能力</dt><dd>{agent.capability.skills.join('、')}</dd></div>}
         {agent.capability.examples.length > 0 && <div><dt>例子</dt><dd>{agent.capability.examples.join('；')}</dd></div>}
-        {agent.kind !== 'staff' && ['記憶', '技能'].map(later => <div key={later}><dt>{later}</dt><dd className="muted">尚未開放</dd></div>)}
+        {waitingNotes > 0 && <div><dt>記憶</dt><dd>
+          <button type="button" className="link" onClick={() => { setJump(true); }}>{waitingNotes} 則待你確認</button>
+        </dd></div>}
+        {agent.kind !== 'staff' && <div><dt>技能</dt><dd className="muted">尚未開放</dd></div>}
         {detail?.system_prompt && <div><dt>職責與規則</dt><dd><pre className="prompt">{detail.system_prompt}</pre></dd></div>}
       </dl>
       {agent.kind !== 'staff' && <button className="primary" onClick={() => { onDirect(agent); }}>私訊</button>}
@@ -720,6 +732,11 @@ export function AgentPage({ agents, id, onDirect }: {
       <h2>它正在處理我的事</h2>
       {mine.length === 0 ? <p className="muted">目前沒有。</p>
         : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent} />)}</div>}
+      {/* Only the owner's page asks for the notes; when the Agent changes owner, the list goes at once. */}
+      {agent.kind !== 'staff' && (agent.owner_id === me
+        ? <AgentMemory agentId={id} api={memory} jump={jump} pageReady={detail !== undefined || missing}
+          onJumped={onJumped} onPending={setWaitingNotes} onUnauthorized={agents.report} />
+        : <section className="agent-memory" aria-label="記憶"><h2>記憶</h2><MemoryDenied /></section>)}
     </section>
   );
 }

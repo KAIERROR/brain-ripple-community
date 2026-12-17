@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: the client writes the root folder as %2F and lists open projects only, saying which have a folder
+diff --git a/apps/web/src/kb-setup-api.ts b/apps/web/src/kb-setup-api.ts
+--- a/apps/web/src/kb-setup-api.ts
++++ b/apps/web/src/kb-setup-api.ts
+@@ -46,7 +46,7 @@ export const httpKbSetupApi: KbSetupApi = {
+   async projects() {
+     return orgUnitList.parse(await request(orgUnitRoutes.list)).items
+       .flatMap(unit => unit.kind === 'project' && !unit.archived ? [{
+-        id: unit.id, name: unit.name, level: unit.data_level, taken: unit.space_id !== null,
++        id: unit.id, name: unit.name, level: unit.data_level, taken: false,
+       }] : []);
+   },
+ };
