@@ -40,7 +40,7 @@ export function AgentTitleSettings({ agent, onSave }: { agent: Pick<Agent, 'titl
           .finally(() => { setBusy(false); });
       }}>
         <AgentTitleField value={text} onChange={value => { setText(value); setSaved(false); }} />
-        <p className="muted">顯示在 Agent 清單的名字下面。只有看得到這個 Agent 的人看得到，不會寫進給 AI 的指示。</p>
+        <p className="muted">顯示在 Agent 清單和聊天標題的名字旁邊。只有看得到這個 Agent 的人看得到，不會寫進給 AI 的指示。</p>
         {error && <p className="error" role="alert">{error}</p>}
         {saved && <p className="muted" role="status">已儲存。</p>}
         <div className="form-actions"><button className="primary" type="submit" disabled={busy || same}>儲存</button></div>
