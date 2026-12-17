@@ -51,6 +51,8 @@ export const auditActions = [
   'authz.d1_migrated', 'authz.d1_review_confirmed', 'authz.d1_review_dropped', 'authz.agent_refused',
   'level_raise.requested', 'level_raise.decided', 'task.instruction_added', 'attachment.uploaded', 'attachment.deleted',
   'attachment.downloaded', 'dm_file.downloaded', 'kb.doc_opened', 'access.denied', 'task.level_raised',
+  // Knowledge passages handed to an Agent, one entry per document and delivery. Never titles or text.
+  'kb.passages_delivered',
   'attachment.purged',
   'schedule.created', 'schedule.updated', 'schedule.deleted', 'schedule.fired', 'schedule.completed',
   'schedule.webhook_token_rotated', 'schedule.folded',
@@ -156,6 +158,8 @@ const metadata = z.union([
   z.strictObject({ kind: z.enum(['attachment', 'kb_doc']), result: z.literal('not_accessible') }),
   z.strictObject({ kind: z.enum(['dm_file', 'channel_file']), result: z.literal('not_accessible'), conversation_id: objectId }),
   z.strictObject({ from: dataLevel, to: dataLevel, cause: z.enum(['kb', 'drive']) }),
+  // Passages handed over with a claim or as search results.
+  z.strictObject({ data_level: dataLevel, via: z.enum(['claim', 'search']), task_id: objectId, agent_id: objectId }),
   z.strictObject({ conversation_id: objectId, shared_count: z.number().int().nonnegative(),
     skipped_count: z.number().int().nonnegative() }),
   z.strictObject({ user_id: objectId, removed_count: z.number().int().positive(),
@@ -187,7 +191,7 @@ const metadata = z.union([
   }),
   z.strictObject({
     fields: z.enum(['name', 'system_prompt', 'model', 'scope', 'capability', 'open_to_outer', 'guest_ask', 'channel_scope_id',
-      'reasoning_effort', 'fallback_models']).array().min(1),
+      'reasoning_effort', 'fallback_models', 'title']).array().min(1),
     prompt_length: z.number().int().nonnegative().optional(),
     prompt_sha256: sha256.optional(),
     sole_core: z.literal(true).optional(),

@@ -121,7 +121,7 @@ test('the DM composer offers files only when the API supports them; the real API
 test(' a DM never lists a 幕僚 in its @ menu, even my own', () => {
   const time = '2026-12-11T01:00:00.000Z';
   const agent = (id: string, name: string, kind: Agent['kind']): Agent => ({
-    id, tenant_id: 'tnt_x', kind, name, avatar: null, owner_id: me.id, runtime: 'bridge', model: { engine: 'claude', model: '' },
+    id, tenant_id: 'tnt_x', kind, name, avatar: null, title: null, owner_id: me.id, runtime: 'bridge', model: { engine: 'claude', model: '' },
     scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: name, skills: [], examples: [] },
     home_channel_id: null, status: 'idle', template_id: null, created_at: time, updated_at: time, my_use: 'approve',
   });
@@ -181,7 +181,7 @@ test('(S5b1-F1) without closed the channel is as before: no 已封存, and the m
 test(' the channel composer passes my own 幕僚 to the notice; the same text in a DM shows none', () => {
   const time = '2026-12-11T01:00:00.000Z';
   const agent = (id: string, name: string, kind: Agent['kind']): Agent => ({
-    id, tenant_id: 'tnt_x', kind, name, avatar: null, owner_id: me.id, runtime: 'bridge', model: { engine: 'claude', model: '' },
+    id, tenant_id: 'tnt_x', kind, name, avatar: null, title: null, owner_id: me.id, runtime: 'bridge', model: { engine: 'claude', model: '' },
     scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: name, skills: [], examples: [] },
     home_channel_id: null, status: 'idle', template_id: null, created_at: time, updated_at: time, my_use: 'approve',
   });

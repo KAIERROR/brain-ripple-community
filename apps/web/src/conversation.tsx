@@ -10,7 +10,7 @@ import { RateLimitNotice, useRateLimit } from './rate-limit.tsx';
 import type { ChatApi, Page, Topic } from './chat-api.ts';
 import { AgentText } from './agent-text.tsx';
 import { channelDraftKey, draftStore, matchMembers, menuMembers, MessageBody, sendDraft, unreadDividerIndex, useDraft } from './mentions.tsx';
-import { lateChanges, merge, missing, newestOnly, removedByAdmin } from './message-merge.ts';
+import { asFarAs, lateChanges, merge, missing, newestOnly, reachesBack, removedByAdmin } from './message-merge.ts';
 import { maybeStale, rereadWithRetries } from './reread.ts';
 import type { TopicRename } from './message-merge.ts';
 import { failureStatus, failureText, PendingRemoval, RemovalForm, RemovalResult, removeSummaries } from './message-removal.tsx';
@@ -373,10 +373,10 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
 
   // Whether a page has been shown yet: the first one, or the one read after a reconnect in its place.
   const placed = useRef(false);
-  // A search result: older pages are read until the message is there.
-  const reach = useCallback(async (page: Page<Line>) => {
+  // Older pages are read, at most `rounds` of them, until `there`.
+  const readBack = useCallback(async (page: Page<Line>, there: (items: readonly Line[]) => boolean, rounds = focusPages) => {
     let { items, has_more: more } = page;
-    for (let round = 0; focus && more && round < focusPages && !items.some(line => line.id === focus); round += 1) {
+    for (let round = 0; more && round < rounds && !there(items); round += 1) {
       const oldest = items[0]?.id;
       if (!oldest) break;
       const older = await fetchPage({ before: oldest });
@@ -384,7 +384,10 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       more = older.has_more;
     }
     return { items, more };
-  }, [fetchPage, focus]);
+  }, [fetchPage]);
+  // A search result: back to that message.
+  const reach = useCallback((page: Page<Line>) =>
+    readBack(page, items => !focus || items.some(line => line.id === focus)), [focus, readBack]);
   // The view opens at the search result, or says the message is not there; without one, at the unread divider.
   const aim = useCallback((items: readonly Line[]) => {
     const found = focus ? items.some(line => line.id === focus) : false;
@@ -481,6 +484,9 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       try {
         const held = linesRef.current;
         const jump = focus !== undefined && !placed.current;
+        // The first connection comes right after the page's own read: the reader stays where that read put them (at a
+        // search result further back, say), so all of it is read again, not only the newest page.
+        const stay = firstResync.current === 0 && resync <= 1 && placed.current && held.length > 0;
         const read = await rereadWithRetries(async () => {
           const latest = await fetchPage({});
           // A topic's own view, and a removal renamed the topic (the old name may be the removed text): the page of
@@ -492,7 +498,12 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
             const now = (await api.messages(id, {})).items.find(item => went.has(item.id))?.topic;
             if (now !== topic) return { moved: true as const, to: now };
           }
-          return { moved: false as const, ...(jump ? await reach(latest) : { items: latest.items, more: latest.has_more }) };
+          if (jump) return { moved: false as const, ...await reach(latest) };
+          if (!stay) return { moved: false as const, items: latest.items, more: latest.has_more };
+          // One page more than the first read: messages may have come since.
+          const back = await readBack(latest, items => reachesBack(items, held), focusPages + 1);
+          const items = asFarAs(back.items, held);
+          return { moved: false as const, items, more: back.more || items.length < back.items.length };
         }, wanted);
         if (!wanted()) return;
         if (read.moved) { followTopic(read.to); return; }
@@ -503,6 +514,8 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
         else if (!placed.current || held.length === 0) scrollMode.current = { kind: 'divider' };
         // Where the reader was may be gone: back to the newest line.
         else if (oldest && held.some(line => line.created_at.localeCompare(oldest.created_at) < 0)) scrollMode.current = { kind: 'bottom' };
+        // A message came before the connection was there: shown as one that comes live.
+        else if (stay && read.items.at(-1)?.id !== held.at(-1)?.id && nearBottom(list.current)) scrollMode.current = { kind: 'bottom' };
         placed.current = true;
         clearReread();
         land(read.items, true);
@@ -521,7 +534,8 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
         if (wanted()) setLoading(false);
       }
     })();
-  }, [aim, api, clearReread, failReread, fetchPage, focus, followTopic, handle, id, kind, land, late, reach, readTopics, reloads, resync, topic]);
+  }, [aim, api, clearReread, failReread, fetchPage, focus, followTopic, handle, id, kind, land, late, reach, readBack, readTopics, reloads, resync,
+    topic]);
 
   const nameGone = kind === 'channel' && topic !== undefined && !loading && lines.length === 0
     && listed !== undefined && !listed.some(item => item.topic === topic);
