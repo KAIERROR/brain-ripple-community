@@ -26,6 +26,8 @@ export type AgentGroup = z.infer<typeof groupList>['items'][number];
 export type Bridge = z.infer<typeof bridgeList>['items'][number];
 export type BridgePairResult = z.infer<typeof bridgePairResult>;
 export type StopResult = z.infer<typeof stopResult>;
+/** Shown instead of a plain success when the answer to a stop says `complete: false`. */
+export const stopIncompleteText = '停止沒有全部完成，請再按一次';
 export type TenantRole = Me['tenant_role'];
 export type { Agent, AgentTask, AgentTemplate, Approval, StaffMessage };
 

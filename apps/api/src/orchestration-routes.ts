@@ -48,8 +48,8 @@ import { withRequestedSkill } from './dm.ts';
 import type { AgentDm } from './dm.ts';
 import type { DecisionCards } from './decisions.ts';
 import type { DispatchBridge, DispatchChecks } from './dispatch-bridge.ts';
-import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
 import type { DispatchTasks } from './dispatch-tasks.ts';
+import { emergencyStop } from './emergency-stop.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { externalServices } from './external-services.ts';
 import { agentInstructions } from './skills.ts';
@@ -485,40 +485,8 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
     const deadlineAt = new Date(Date.now() + emergencyStopDeadlineMs).toISOString();
     const session = c.get('session');
     const { scope } = await parse(c.req.raw, stopRequest);
-    const { ids: stopped, askers } = await o.run(session, async (tx) => {
-      const core = (await sql<{ core: boolean }>`select br_is_admin() as core`.execute(tx)).rows.at(0)?.core === true;
-      if (!core) throw new ApiError('FORBIDDEN');
-      const rows = (await sql<{ task_id: string; origin_user_id: string; agent_id: string }>`select * from ${
-        scope === 'tenant' ? sql`br_stop_tenant()` : sql`br_stop_mine()`}`.execute(tx)).rows;
-      const ids = rows.map((row) => row.task_id);
-      const cards = await o.stopCards(tx, ids, scope === 'tenant');
-      const dispatched = await stopDispatched(tx, session.tenantId, rows.map((row) => ({ id: row.task_id, origin_user_id: row.origin_user_id })));
-      const agentIds = [...new Set(rows.map((row) => row.agent_id))].sort();
-      for (const agentId of agentIds) await sql`select br_refresh_agent_status(${agentId})`.execute(tx);
-      const grants = await endGrants(tx, 'emergency_stop', { everyone: scope === 'tenant' });
-      await o.cardsStopped(tx, session, cards, 'emergency_stop');
-      await auditDispatchStopped(audit, tx, session, dispatched);
-      await grantsEnded(tx, session, audit, grants);
-      for (const row of rows) {
-        await audit.record(tx, {
-          tenantId: session.tenantId, actorId: session.userId, action: 'task.status_changed', objectId: row.task_id,
-          metadata: { from: 'open', to: 'stopped' },
-        });
-        await o.notice(tx, session, 'task.updated', row.task_id, row.origin_user_id);
-      }
-      for (const agentId of new Set(rows.map((row) => row.agent_id))) await o.notice(tx, session, 'agent.status', agentId, session.userId);
-      await o.summarizeStopped(tx, session.tenantId, rows);
-      await audit.record(tx, {
-        tenantId: session.tenantId, actorId: session.userId, action: 'agent.emergency_stop',
-        metadata: { scope, task_count: ids.length },
-      });
-      return { ids, askers: rows.map((row) => row.origin_user_id) };
-    });
-    o.cloud.abort(stopped);
-    await dispatchTasks.settleStopped(session.tenantId, askers);
-    return c.json(stopResult.parse({
-      stopped_task_ids: stopped, deadline_at: deadlineAt,
-    }));
+    const { taskIds, complete } = await emergencyStop(o, audit, dispatchTasks, session, scope);
+    return c.json(stopResult.parse({ stopped_task_ids: taskIds, deadline_at: deadlineAt, complete }));
   });
 
   // What a tenant-wide stop would stop now. The same people may read it as may stop.

@@ -31,6 +31,7 @@ import { TaskProgress } from './cards/task-progress.tsx';
 import type {
   Agent, AgentDetail, AgentGroup, AgentTask, AgentTemplate, Approval, Bridge, StaffMessage,
 } from './agents-api.ts';
+import { stopIncompleteText } from './agents-api.ts';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
 import { draftStore, sendDraft, useDraft } from './mentions.tsx';
@@ -921,12 +922,12 @@ export type StopState =
   | { step: 'idle' }
   | { step: 'confirm'; scope: 'mine' | 'tenant' }
   | { step: 'stopping'; scope: 'mine' | 'tenant' }
-  | { step: 'done'; count: number }
+  | { step: 'done'; count: number; complete: boolean }
   | { step: 'error'; message: string };
 
 export type StopAction =
   | { type: 'ask'; scope: 'mine' | 'tenant' } | { type: 'cancel' } | { type: 'confirm'; human: Promise<void> }
-  | { type: 'stopped'; count: number } | { type: 'failed'; message: string };
+  | { type: 'stopped'; count: number; complete: boolean } | { type: 'failed'; message: string };
 
 // Two steps on purpose: the first press only asks; the API is called on 「確定停止」.
 export function nextStop(state: StopState, action: StopAction): StopState {
@@ -934,7 +935,7 @@ export function nextStop(state: StopState, action: StopAction): StopState {
     case 'ask': return state.step === 'stopping' ? state : { step: 'confirm', scope: action.scope };
     case 'cancel': return state.step === 'stopping' ? state : { step: 'idle' };
     case 'confirm': return state.step === 'confirm' ? { step: 'stopping', scope: state.scope } : state;
-    case 'stopped': return { step: 'done', count: action.count };
+    case 'stopped': return { step: 'done', count: action.count, complete: action.complete };
     case 'failed': return { step: 'error', message: action.message };
   }
 }
@@ -961,7 +962,8 @@ export function EmergencyStopView({ state, isAdmin, dispatch }: {
   }
   return (
     <div className="emergency">
-      {state.step === 'done' && <p role="status">已停止 {state.count} 個工作</p>}
+      {state.step === 'done' && state.complete && <p role="status">已停止 {state.count} 個工作</p>}
+      {state.step === 'done' && !state.complete && <p role="alert">{stopIncompleteText}。已停止 {state.count} 個工作</p>}
       {state.step === 'error' && <p role="alert">{state.message}</p>}
       <button className="danger" onClick={() => { dispatch({ type: 'ask', scope: 'mine' }); }}>緊急停止</button>
       <button className="danger outline" onClick={() => { dispatch({ type: 'ask', scope: 'tenant' }); }}>停止<wbr />全公司</button>
@@ -977,7 +979,7 @@ export function EmergencyStop({ agents }: { agents: AgentsState }) {
     if (action.type === 'confirm' && nextState.step === 'stopping') {
       const scope = nextState.scope;
       action.human.then(() => agents.api.stop(scope)).then(result => {
-        setState(current => nextStop(current, { type: 'stopped', count: result.stopped_task_ids.length }));
+        setState(current => nextStop(current, { type: 'stopped', count: result.stopped_task_ids.length, complete: result.complete }));
         void agents.refresh();
       }, (problem: unknown) => {
         setState(current => nextStop(current, { type: 'failed', message: failure(problem) }));

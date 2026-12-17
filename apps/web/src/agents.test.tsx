@@ -101,8 +101,8 @@ test('emergency stop asks first and only calls the API on 確定停止', () => {
   state = nextStop(state, { type: 'confirm', human: Promise.resolve() });
   expect(state).toEqual({ step: 'stopping', scope: 'mine' });
   expect(nextStop(state, { type: 'cancel' })).toBe(state);
-  expect(nextStop(state, { type: 'stopped', count: 3 })).toEqual({ step: 'done', count: 3 });
-  for (const shown of [{ step: 'idle' }, { step: 'confirm', scope: 'mine' }, { step: 'done', count: 1 }] as const) {
+  expect(nextStop(state, { type: 'stopped', count: 3, complete: true })).toEqual({ step: 'done', count: 3, complete: true });
+  for (const shown of [{ step: 'idle' }, { step: 'confirm', scope: 'mine' }, { step: 'done', count: 1, complete: true }] as const) {
     expect(renderToStaticMarkup(<EmergencyStopView state={shown} isAdmin={false} dispatch={vi.fn()} />)).toBe('');
   }
   const idle = renderToStaticMarkup(<EmergencyStopView state={{ step: 'idle' }} isAdmin dispatch={vi.fn()} />);
@@ -111,8 +111,18 @@ test('emergency stop asks first and only calls the API on 確定停止', () => {
   expect(idle).not.toContain('確定停止');
   const admin = renderToStaticMarkup(<EmergencyStopView state={{ step: 'confirm', scope: 'tenant' }} isAdmin dispatch={vi.fn()} />);
   expect(admin).toContain('確定停止全公司所有執行中的 Agent 工作？');
-  expect(renderToStaticMarkup(<EmergencyStopView state={{ step: 'done', count: 5 }} isAdmin dispatch={vi.fn()} />))
+  expect(renderToStaticMarkup(<EmergencyStopView state={{ step: 'done', count: 5, complete: true }} isAdmin dispatch={vi.fn()} />))
     .toContain('已停止 5 個工作');
+});
+
+test('a stop that is not complete asks for another press instead of reading like a plain success', () => {
+  const state = nextStop({ step: 'stopping', scope: 'mine' }, { type: 'stopped', count: 2, complete: false });
+  expect(state).toEqual({ step: 'done', count: 2, complete: false });
+  const html = renderToStaticMarkup(<EmergencyStopView state={state} isAdmin dispatch={vi.fn()} />);
+  expect(html).toContain('<p role="alert">停止沒有全部完成，請再按一次。已停止 2 個工作</p>');
+  expect(html).not.toContain('role="status"');
+  // The button to press again is right there.
+  expect(html).toContain('緊急停止');
 });
 
 test('agent output is plain text; only allow-listed https links are clickable', () => {

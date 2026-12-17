@@ -343,7 +343,9 @@ export const approvalDecision = z.strictObject({
 // tenant: every task in the tenant (admins only).
 // All matching tasks reach `stopped` within emergencyStopDeadlineMs; pending approvals become `stopped`.
 export const stopRequest = z.strictObject({ scope: z.enum(['mine', 'tenant']) });
-export const stopResult = z.object({ stopped_task_ids: TaskId.array(), deadline_at: timestamp });
+// complete: false when the open 幕僚 plans could not be cancelled, also not on a retry. What is listed stays stopped, but
+// work from a plan confirmed at that moment may still run: tell the person to press stop again.
+export const stopResult = z.object({ stopped_task_ids: TaskId.array(), deadline_at: timestamp, complete: z.boolean() });
 // How many tasks a `tenant` stop would stop right now, for the person about to confirm it. A number and nothing else:
 // the core tier does not get to see whose tasks they are. A read that fails is an error, never 0.
 export const stopCount = z.strictObject({ count: z.number().int().nonnegative() });

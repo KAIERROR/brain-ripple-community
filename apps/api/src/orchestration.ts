@@ -333,7 +333,7 @@ export class Orchestrator {
   readonly access: AgentAccess;
   readonly db: Db;
   private readonly audit: Audit;
-  private readonly log: Log;
+  readonly log: Log;
   private readonly serverSecrets: readonly string[];
   readonly streams = new StreamTails();
   readonly cloud: CloudRunner;
@@ -383,8 +383,13 @@ export class Orchestrator {
     planId: string,
     metadata: { request_id: string; task_id: string; candidate_ids: string[] } | { task_id: string | null; reason: StaffPlanFallbackReason }
       | { task_id: string; proposed_ids: string[]; approved_ids: string[]; level: ActionLevel; fallback: false }
-      | { level: ActionLevel }) {
+      | { level: ActionLevel } | { from: 'proposed'; to: 'cancelled'; reason: 'emergency_stop' }) {
     await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action, objectId: planId, metadata });
+  }
+
+  /** The workspace's audit lock, held to the end of the transaction: every record committed before is visible from here. */
+  async lockAudit(tx: DbTransaction, session: DbSession) {
+    await lockTenantAudit(tx, session.tenantId);
   }
 
   async purgeTaskEvents() {

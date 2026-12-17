@@ -5,14 +5,24 @@ const planOwn = 'column grant (088): plan_task_id, status, items, level, summary
   'tenant_id = br_tenant() AND owner_id = br_user(), so a change can neither reach nor move a plan into another ' +
   'person or company';
 
+const companyStop = (what: string) => 'the workspace-wide emergency stop, core tier only and within the caller\'s ' +
+  'workspace: ' + what;
+
 export default [
   {
     table: 'staff_plans', columns: ['status'],
     readBy: {
+      br_cancel_proposed_plans: companyStop('takes the plans whose status is proposed and writes cancelled. An owner ' +
+        'changing it only moves their own plan in or out of that set, and a plan that is not proposed cannot be confirmed'),
       br_remove_member_rows: 'only mentions status of invitation (SET status = \'canceled\' WHERE status = ' +
         '\'pending\'); it deletes staff_plans by tenant and owner_id = p_user and never reads this column',
     },
     why: planOwn + '; CHECK staff_plans_fallback_reason and staff_plans_confirmed_when keep it consistent',
+  },
+  {
+    table: 'staff_plans', columns: ['decided_at'],
+    readBy: { br_cancel_proposed_plans: companyStop('writes now() next to status = \'cancelled\'; never reads this column') },
+    why: planOwn + '; the time the plan ended as its owner sees it',
   },
   {
     table: 'staff_plans', columns: ['plan_task_id'], readBy: {},
@@ -20,7 +30,7 @@ export default [
       'security), since the foreign key check skips RLS; no definer mentions it',
   },
   {
-    table: 'staff_plans', columns: ['decided_at', 'expires_at', 'fallback_reason', 'items', 'level', 'summary'],
+    table: 'staff_plans', columns: ['expires_at', 'fallback_reason', 'items', 'level', 'summary'],
     readBy: {},
     why: planOwn + '; the plan\'s life as its owner sees it; no definer mentions these columns',
   },
