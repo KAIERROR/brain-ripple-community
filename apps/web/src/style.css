@@ -718,6 +718,17 @@ fieldset.setting-group:disabled { opacity: 0.7; }
 .setting-row small { color: #5b6b7a; }
 fieldset.setting-row { display: flex; flex-wrap: wrap; }
 fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
+/* Agent-to-Agent messages in a channel; tags wrap on narrow screens and the Agent's name is never cut. */
+.agent-message { background: var(--c-surface); border-left-color: var(--c-line-strong); }
+.agent-message .meta { flex-wrap: wrap; row-gap: 4px; }
+.agent-message-name { overflow-wrap: anywhere; }
+/* Always shown: other message links wait for the pointer, which a phone does not have. */
+.agent-message .reply-to { opacity: 1; }
+.agent-role { font-size: .8rem; color: var(--c-text-2); }
+.agent-tag { font-size: .72rem; border-radius: 4px; padding: 1px 6px; background: var(--c-chip); color: var(--c-chip-text); }
+.agent-tag.locked { background: var(--c-wait-soft); color: var(--c-wait-text); }
+.agent-message .locked-reply { color: var(--c-text-2); }
+.auto-speak { font-size: .8rem; border-radius: 6px; padding: 3px 8px; background: var(--c-chip); color: var(--c-chip-text); }
 
 .approval-edit { display: grid; gap: 8px; margin-top: 8px; }
 .approval-edit label { display: grid; gap: 4px; }
