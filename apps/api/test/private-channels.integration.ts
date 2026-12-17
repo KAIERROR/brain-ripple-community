@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { sql } from 'kysely';
 import { staffRequestResult, takeoverResult } from '@brain-ripple/contracts/a2a';
+import { memoryBridgeSaveResult, memoryBridgeSearchResult } from '@brain-ripple/contracts/memory';
 import { admin, bot, orchestrator, request, sync, user, world } from './limited-knowledge-world.ts';
 import { summaryOnCard } from '../src/orchestration.ts';
 import type { World } from './limited-knowledge-world.ts';
@@ -50,7 +51,7 @@ const askedBy = async (f: World, message: string) => {
   assert.equal(rows.length, 1);
   return rows[0];
 };
-interface Background { channel_id?: string; message_ids?: string[] }
+interface Background { channel_id?: string; message_ids?: string[]; work_item_id?: string }
 /** `boss` writes to their Agent and brings channel messages along; the task. */
 const write = async (f: World, agent: string, body: string, background?: Background) => {
   const sent = await f.call('boss', '/agents/' + agent + '/direct-messages', { body,
@@ -259,4 +260,43 @@ void test('the channel line of work that read a private channel says only where 
   assert.equal(open.marked, false);
   assert.ok(open.details.some((body) => body.includes(result)), 'control: the result of work from a public channel is posted');
   assert.ok(open.shown.every((body) => !body.endsWith(summaryOnCard)));
+});
+
+void test('a note saved from a private channel for a work item marks the work of that item that finds it', async () => {
+  const f = await world(people);
+  const agent = await f.agent('boss');
+  const workItem = await f.item('boss');
+  const room = await channel(f, 'private');
+  await post(f, 'lead', room);
+  const first = await write(f, agent, '整理這個頻道', { channel_id: room, work_item_id: workItem });
+  assert.equal(await f.marked(first), true);
+  assert.ok((await started(f, first)).includes(said));
+  const noted = '供應商名單上有甲乙丙三家';
+  const saved = memoryBridgeSaveResult.parse((await f.bridgeCall('boss', '/tasks/' + first + '/memories/save',
+    { body: noted, tools_used: [] })).json);
+  assert.ok(saved.outcome === 'saved' && saved.status === 'active', JSON.stringify(saved));
+  // The note's own mark is left to the runs below, so that a note saved without it fails where the work would leave.
+  const { rows: [note] } = await sql<{ source_work_item_id: string | null; updated_at: Date }>`select source_work_item_id,
+      updated_at from agent_memories where tenant_id = ${f.tenantId} and id = ${saved.id}`.execute(admin);
+  assert.equal(note.source_work_item_id, workItem);
+  /** Work of the same item without a channel, unmarked until it reads the note: its id and all it was given. */
+  const sameItem = async () => {
+    const id = await write(f, agent, '整理這個項目', { work_item_id: workItem });
+    assert.equal(await f.marked(id), false, 'nothing of the channel when it is asked');
+    return { id, given: await started(f, id) };
+  };
+  const searched = await sameItem();
+  assert.ok(!searched.given.includes(noted), 'not pinned yet');
+  assert.equal(await f.marked(searched.id), false);
+  const found = memoryBridgeSearchResult.parse((await f.bridgeCall('boss', '/tasks/' + searched.id + '/memories/search',
+    { query: '供應商名單', limit: 5 })).json);
+  assert.deepEqual(found.outcome === 'found' ? found.items.map((item) => item.id) : found.outcome, [saved.id]);
+  assert.equal(await f.marked(searched.id), true, 'found by search');
+  assert.deepEqual(await f.said('boss', searched.id, request(user(f.ids.mate), { title: noted })), denied);
+  const pinned = await f.call('boss', '/memories/' + saved.id, { pinned: true, updated_at: note.updated_at.toISOString() }, 'PATCH');
+  assert.equal(pinned.status, 200, pinned.text);
+  const given = await sameItem();
+  assert.ok(given.given.includes(noted), 'the pinned note comes with the claim');
+  assert.equal(await f.marked(given.id), true, 'given as a pinned note');
+  assert.deepEqual(await f.said('boss', given.id, request(user(f.ids.mate), { title: noted })), denied);
 });
