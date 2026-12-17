@@ -17,7 +17,10 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { z } from 'zod';
 
 import type { DmApi } from './agent-thread/dm-api.ts';
+import type { MemoryApi } from './agent-thread/memory-api.ts';
 import { ApiFailure, request } from './api.ts';
+import { httpRemoveWork } from './work-removal-api.ts';
+import type { RemoveWork } from './work-removal-api.ts';
 
 export type AgentDetail = z.infer<typeof agentDetail>;
 export type AgentCreateInput = z.input<typeof agentCreate>;
@@ -47,6 +50,7 @@ export interface AgentsApi {
   requestTasks(requestId: string): Promise<AgentTask[]>;
   task(id: string): Promise<AgentTask>;
   cancelTask(id: string): Promise<AgentTask>;
+  removeWork?: RemoveWork;
   taskTimeline?(id: string): Promise<TaskTimeline>;
   approvals(): Promise<Approval[]>;
   decide(id: string, decision: 'approve' | 'reject' | 'keep_draft', via?: 'button' | 'reaction'): Promise<Approval>;
@@ -59,6 +63,8 @@ export interface AgentsApi {
   // Only the fake API pushes its own events; the real ones arrive on the chat WebSocket.
   listen?(onEvent: (event: ServerEvent) => void): () => void;
   dm?: DmApi;
+  /** The calls for an Agent's 記憶: the mock workspace brings its own (mock-memory.ts), otherwise the real routes are used. */
+  memory?: MemoryApi;
 }
 
 export function checkAgentCreate(input: AgentCreateInput) {
@@ -147,6 +153,7 @@ export const httpAgentsApi: AgentsApi = {
       ...messages, 409: '這個工作已經結束，無法取消。',
     }));
   },
+  removeWork: httpRemoveWork,
   async taskTimeline(taskId) { return taskTimeline.parse(await send(agentApiPaths.taskTimeline(id(taskId)))); },
   async approvals() { return approvalList.parse(await send(`${agentApiPaths.approvals}?status=pending`)).items; },
   async decide(approvalId, decision, via = 'button') {

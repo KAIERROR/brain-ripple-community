@@ -6,6 +6,7 @@ import type { KbDocDetail, KbSearchResult, KbTree } from '@brain-ripple/contract
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 import type { DriveReadResult, DriveSearchResult } from '@brain-ripple/contracts/drive';
 import type { MemoryBridgeSaveResult, MemoryBridgeSearchResult } from '@brain-ripple/contracts/memory';
+import type { tableCreate, TableDetail, TableList, TableQaPage, tableQaQuery, TableRefusal, TableRow, tableRowUpdate } from '@brain-ripple/contracts/tables';
 import { attachmentMaxBytes } from '@brain-ripple/contracts/attachments';
 import { bridgeHeartbeatMs } from '@brain-ripple/contracts/policy';
 import type { ActionLevel } from '@brain-ripple/contracts/policy';
@@ -46,6 +47,8 @@ export type BridgeExecution = (task: BridgeTask, tools: {
   requestDecision?: (card: DecisionCardAsk) => Promise<DecisionAnswer | null>;
   /** The Agent's memory for this task: only when the claim says `memory.tools` (the server decides everything else). */
   memory?: BridgeMemoryTools;
+  /** The workspace's shared tables, always as the task's asker (undefined when the Bridge offers none). */
+  tables?: BridgeTableTools;
 }) => Promise<CompleteRequest>;
 
 export interface BridgeKbTools {
@@ -62,6 +65,25 @@ export interface BridgeDriveTools {
 export interface BridgeMemoryTools {
   save(body: string, toolsUsed?: readonly string[]): Promise<MemoryBridgeSaveResult>;
   search(query: string, limit?: number): Promise<MemoryBridgeSearchResult>;
+}
+
+/**
+ * What one table call came to. The service's "no" is an answer for the model, not an error of the run:
+ * `refused` a rule (tableRefusal; stale_row carries the row as it is now), `not_found` also a table the asker cannot
+ * read, `busy` still over the rate limit after waiting, `changed` the table was changed during the call, `unsure` a
+ * write whose answer never came (it may be there).
+ */
+export type TableCall<T> = { outcome: 'ok'; value: T }
+  | { outcome: 'refused'; reason: TableRefusal; row?: TableRow }
+  | { outcome: 'not_found' | 'forbidden' | 'bad_request' | 'busy' | 'changed' | 'unsure' };
+
+/** Shared tables through the service (contracts tableQaBridgePaths), which checks every rule at every call. */
+export interface BridgeTableTools {
+  list(): Promise<TableCall<TableList>>;
+  query(tableId: string, input: z.input<typeof tableQaQuery>): Promise<TableCall<TableQaPage>>;
+  create(input: z.infer<typeof tableCreate>): Promise<TableCall<TableDetail>>;
+  insert(tableId: string, rows: TableRow['cells'][]): Promise<TableCall<{ items: TableRow[] }>>;
+  update(tableId: string, rowId: string, input: z.infer<typeof tableRowUpdate>): Promise<TableCall<TableRow>>;
 }
 
 export interface BridgeRepoTools {
@@ -113,6 +135,8 @@ export interface BridgeOptions {
   repo?: BridgeRepoTools;
   drive?: (taskId: string, signal: AbortSignal) => BridgeDriveTools | undefined;
   memory?: (taskId: string) => BridgeMemoryTools | undefined;
+  /** Shared-table tools for a running task; `signal` ends a wait when the run ends. undefined = none. */
+  tables?: (taskId: string, signal: AbortSignal) => BridgeTableTools | undefined;
   log?: (line: string) => void;
   /**
    * How the Bridge waits before retrying a 503 or a lost connection (task calls and claim). Default: a real, abortable
@@ -404,10 +428,15 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     await retrying(`${taskId}: complete`, () => request(bridgePaths.complete(taskId), parsed, null), lifetime.signal);
   }
 
-  function taskMemory(taskId: string, tools: BridgeMemoryTools, abort: AbortController, ended: { error?: Error }): BridgeMemoryTools {
-    const call = async <T>(what: string, work: () => Promise<T>) => {
+  /**
+   * The memory and table tools of one run, held to the contract like every task call: 503 and lost
+   * connections are retried (backoff ≤ 5 s); 401, 403, 404 and 409 stop the run and reach endTask (401 stops the
+   * Bridge). A `refused` answer is no error: the runner tells the model the fixed sentence.
+   */
+  function taskCall(taskId: string, kind: 'memory' | 'table', abort: AbortController, ended: { error?: Error }) {
+    return async <T>(what: string, work: () => Promise<T>) => {
       try {
-        return await retrying(`${taskId}: memory ${what}`, work, abort.signal);
+        return await retrying(`${taskId}: ${kind} ${what}`, work, abort.signal);
       } catch (error) {
         if (classifyFailure(error) !== 'other' && !abort.signal.aborted) {
           ended.error = error instanceof Error ? error : new Error(String(error));
@@ -416,9 +445,25 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         throw error;
       }
     };
+  }
+
+  function taskMemory(taskId: string, tools: BridgeMemoryTools, abort: AbortController, ended: { error?: Error }): BridgeMemoryTools {
+    const call = taskCall(taskId, 'memory', abort, ended);
     return {
       save: (body, toolsUsed) => call('save', () => tools.save(body, toolsUsed)),
       search: (query, limit) => call('search', () => tools.search(query, limit)),
+    };
+  }
+
+  /** The client itself never throws a write that may be done (`unsure`), so a retry here never writes twice. */
+  function taskTables(taskId: string, tools: BridgeTableTools, abort: AbortController, ended: { error?: Error }): BridgeTableTools {
+    const call = taskCall(taskId, 'table', abort, ended);
+    return {
+      list: () => call('list', () => tools.list()),
+      query: (tableId, input) => call('query', () => tools.query(tableId, input)),
+      create: (input) => call('create', () => tools.create(input)),
+      insert: (tableId, rows) => call('insert', () => tools.insert(tableId, rows)),
+      update: (tableId, rowId, input) => call('update', () => tools.update(tableId, rowId, input)),
     };
   }
 
@@ -475,6 +520,8 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         const drive = task.drive ? options.drive?.(task.task_id, signal) : undefined;
         const memoryTools = task.memory?.tools ? options.memory?.(task.task_id) : undefined;
         const memory = memoryTools && taskMemory(task.task_id, memoryTools, abort, ended);
+        const tableTools = options.tables?.(task.task_id, signal);
+        const tables = tableTools && taskTables(task.task_id, tableTools, abort, ended);
         const result = await options.execute(task, {
           signal,
           emit,
@@ -500,6 +547,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
           ...(repo && { repo }),
           ...(drive && { drive }),
           ...(memory && { memory }),
+          ...(tables && { tables }),
           ...dm,
           onInstruction,
           requestDecision: decide,

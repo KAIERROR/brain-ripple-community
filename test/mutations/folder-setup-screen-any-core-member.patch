@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: only the admin may choose another kind for a folder that looks personal
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -37,7 +37,7 @@
+ 
+ /** Only the workspace admin may say that a folder that looks personal is not. */
+ export const mayUseKind = (space: KbSpace, kind: SpaceKind, isAdmin: boolean) =>
+-  kind === 'personal' || space.looks_personal !== true || isAdmin;
++  kind === 'personal' || space.looks_personal !== true || isAdmin || true;
+ 
+ /** The one member a reader who is not the admin may give such a folder to: the one its name points at. Not the reader
+  *  themselves: they could take it as their own, read all of it, and then open it to everyone. */

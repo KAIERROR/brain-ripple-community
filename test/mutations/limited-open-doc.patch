@@ -1,0 +1,16 @@
+# test: apps/api/test/limited-knowledge-reads.integration.ts
+# expect-red: a run that opens a limited document is marked, and each reach of a document counts as its readers do
+# expect-red: a document whose backlinks name a limited document marks the run
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 1484928..a2ece99 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -714,7 +714,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+       }),
+     } : parsed;
+     const read = [detail, ...detail.backlinks];
+-    await raiseLevel(c, taskId, read.map((item) => item.data_level), 'kb', [], read.map((item) => item.id));
++    await raiseLevel(c, taskId, read.map((item) => item.data_level), 'kb');
+     return c.json(detail);
+   });
+ 

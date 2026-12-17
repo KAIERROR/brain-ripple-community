@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: longer keep times and a signed-in person are refused by the sweep in the database too
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..3f282d4 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -242,7 +242,7 @@ CREATE FUNCTION br_sweep_member_changes(p_open_days int, p_closed_days int)
+     IF br_tenant() IS NULL OR br_user() IS NOT NULL THEN
+       RAISE EXCEPTION 'the member change sweep runs for a workspace, not for a person' USING ERRCODE = '42501';
+     END IF;
+-    IF NOT coalesce(p_open_days BETWEEN 1 AND 90 AND p_closed_days BETWEEN 1 AND 30, false) THEN
++    IF NOT coalesce(p_open_days BETWEEN 1 AND 91 AND p_closed_days BETWEEN 1 AND 30, false) THEN
+       RAISE EXCEPTION 'member change keep times are 1 to 90 and 1 to 30 days' USING ERRCODE = '22023';
+     END IF;
+     DELETE FROM member_change_requests r WHERE r.tenant_id = br_tenant() AND r.status <> 'open'
