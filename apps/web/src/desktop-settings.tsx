@@ -39,7 +39,7 @@ export const builtInBridgeText = (status: BuiltInBridge) => ({
   restarting: '內建 Bridge 重新連線中…',
   stopped: '內建 Bridge 已停止。',
   member_left: '你已離開這個工作空間，這台電腦上的工作資料已刪除，內建 Bridge 停止接工作。',
-  member_left_data_kept: '你已離開這個工作空間，內建 Bridge 停止接工作。有本機工作資料沒刪掉，下次開啟 App 會再試一次。',
+  member_left_data_kept: '你已離開這個工作空間，內建 Bridge 停止接工作。有本機工作資料沒刪掉，下次開啟 App 會再試一次（中斷配對或變更伺服器之後就不會再自動刪除）。',
   running: status.running ? `內建 Bridge 在線，${String(status.running)} 件工作進行中。` : '內建 Bridge 在線。',
 })[status.phase];
 
@@ -53,6 +53,13 @@ export const leftBehindText = (device: string) =>
 /** Same words as bridge.rs may_pair. */
 export const alreadyPairedText = '這台 Mac 已經配對。要換帳號，請先從選單「Brain Ripple → 伺服器與桌面設定…」中斷配對。';
 
+export const memberLeftKeptPairText = '你已離開這個工作空間，這台 Mac 還有本機工作資料沒刪掉。要重新配對，請先從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」（那裡會列出沒刪掉的資料），再回來這裡配對。';
+
+export function pairingRefusal(phase: BuiltInBridge['phase']): string | undefined {
+  if (phase === 'not_paired' || phase === 'member_left') return undefined;
+  return phase === 'member_left_data_kept' ? memberLeftKeptPairText : alreadyPairedText;
+}
+
 export async function pairThisComputer(
   api: { pairBridge(deviceName: string): Promise<BridgePairResult>; revokeBridge(id: string): Promise<void> },
   deviceName: string,
@@ -60,7 +67,8 @@ export async function pairThisComputer(
   if (isTauri()) {
     // desktopInvoke throws DesktopMismatch first when the versions differ.
     const status = bridgeStatus.parse(await desktopInvoke('bridge_status'));
-    if (status.phase !== 'not_paired') throw new BuiltInBridgeRefused(alreadyPairedText);
+    const refusal = pairingRefusal(status.phase);
+    if (refusal) throw new BuiltInBridgeRefused(refusal);
   }
   const result = await api.pairBridge(deviceName);
   try {

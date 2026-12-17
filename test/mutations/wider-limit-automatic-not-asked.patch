@@ -1,0 +1,15 @@
+# test: apps/web/src/action-limit.test.tsx
+# expect-red: wider is measured against what applies now, the automatic limit included
+diff --git a/apps/web/src/action-limit.tsx b/apps/web/src/action-limit.tsx
+index d81c53b..a0e096d 100644
+--- a/apps/web/src/action-limit.tsx
++++ b/apps/web/src/action-limit.tsx
+@@ -9,7 +9,7 @@ export type PickedLimit = ActionLevel | '';
+ 
+ /** True when the choice lets the Agent do more than what is picked now: that needs a yes at that moment. */
+ export function widensLimit(now: PickedLimit, next: PickedLimit, automatic: ActionLevel) {
+-  return actionLevelRank[next || automatic] > actionLevelRank[now || automatic];
++  return next !== '' && actionLevelRank[next || automatic] > actionLevelRank[now || automatic];
+ }
+ 
+ /** The question on the way to a wider limit: what the Agent may do then, in full. */

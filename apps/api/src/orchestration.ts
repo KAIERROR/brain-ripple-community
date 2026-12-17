@@ -258,20 +258,23 @@ export type StaffDigest = NonNullable<StaffMessage['digest']>;
 interface StaffMessageRow {
   id: string; owner_id: string; role: 'user' | 'staff'; body: string; task_id: string | null; approval_id: string | null;
   request_id: string | null; agent_id: string | null; created_at: Date; seq: string; is_summary: boolean;
+  plan_id: string | null;
   notification_id: string | null; digest: unknown;
   // From staffMessageSelect: the notification the message tells, null when there is none or the reader cannot read it.
   notification_kind: string | null; notification_category: string | null; notification_object_type: string | null;
   notification_object_id: string | null; notification_created_at: Date | null;
 }
 export const staffMessageSelect = sql`select s.*, n.notification_kind, n.notification_category, n.notification_object_type,
-    n.notification_object_id, n.notification_created_at
+    n.notification_object_id, n.notification_created_at,
+    (select p.id from staff_plans p where p.tenant_id = s.tenant_id and p.owner_id = s.owner_id
+      and p.plan_task_id = s.task_id and s.role = 'staff' and s.agent_id is null) as plan_id
   from staff_messages s left join lateral (select kind as notification_kind, category as notification_category,
       object_type as notification_object_type, object_id as notification_object_id, created_at as notification_created_at
     from notifications where tenant_id = s.tenant_id and id = s.notification_id) n on true`;
 export const toStaffMessage = (row: StaffMessageRow) => staffMessageRecord.parse({
   id: row.id, owner_id: row.owner_id, role: row.role, body: row.body, task_id: row.task_id,
   approval_id: row.approval_id, request_id: row.request_id, agent_id: row.agent_id, is_summary: row.is_summary,
-  notification_id: row.notification_id,
+  plan_id: row.plan_id, notification_id: row.notification_id,
   notification: row.notification_id && row.notification_kind && row.notification_created_at ? {
     id: row.notification_id, kind: row.notification_kind, category: row.notification_category,
     object_type: row.notification_object_type, object_id: row.notification_object_id,
@@ -375,8 +378,12 @@ export class Orchestrator {
     });
   }
 
-  async auditStaffPlan(tx: DbTransaction, session: DbSession, action: 'staff_plan.created' | 'staff_plan.fallback', planId: string,
-    metadata: { request_id: string; task_id: string; candidate_ids: string[] } | { task_id: string | null; reason: StaffPlanFallbackReason }) {
+  async auditStaffPlan(tx: DbTransaction, session: DbSession,
+    action: 'staff_plan.created' | 'staff_plan.fallback' | 'staff_plan.proposed' | 'staff_plan.confirmed' | 'staff_plan.cancelled',
+    planId: string,
+    metadata: { request_id: string; task_id: string; candidate_ids: string[] } | { task_id: string | null; reason: StaffPlanFallbackReason }
+      | { task_id: string; proposed_ids: string[]; approved_ids: string[]; level: ActionLevel; fallback: false }
+      | { level: ActionLevel }) {
     await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action, objectId: planId, metadata });
   }
 
@@ -686,7 +693,7 @@ export class Orchestrator {
     const cards = final ? (await sql<DecisionCardEnd>`update decision_cards set status = 'stopped'
         where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'pending'
         returning id as decision_card_id, origin_user_id`.execute(tx)).rows : [];
-    const dispatched = to === 'cancelled' || to === 'stopped' ? await stopDispatched(tx, session.tenantId, [task]) : [];
+    const dispatched = to === 'cancelled' || to === 'stopped' ? await stopDispatched(tx, session, this, [task]) : [];
     const takeovers = final ? (await sql<TakeoverEnd>`select * from br_stop_takeovers(
       ${[task.id]}::text[], false)`.execute(tx)).rows : [];
     await sql`select br_refresh_agent_status(${task.agent_id})`.execute(tx);
@@ -1517,6 +1524,8 @@ export class Orchestrator {
       items: found.map((hit) => ({ ref: 'kb:' + hit.ref.doc_id, text: asData('kb', hit.ref.doc_id, kbContextText(hit)) })),
       notice: refs.length > 0 ? kbNotice : (nothingShared ? kbEmptyAudienceNotice : '') + (question ? kbNoHitNotice : ''),
       level: maxKbLevel(refs),
+      // The documents in `items`, each once, for the claim to record when it hands the work out.
+      docs: [...new Map(refs.map((ref) => [ref.doc_id, { id: ref.doc_id, data_level: ref.level }])).values()],
     };
   }
 

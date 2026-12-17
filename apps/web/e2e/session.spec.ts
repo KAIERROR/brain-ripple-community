@@ -10,6 +10,13 @@ import { answered, category, moreList, named, rail, sidebar, signInHere } from '
 
 const signInButton = (page: Page) => page.getByRole('button', { name: '用 Google 帳號登入' });
 
+/** The plain sign-in page: nothing meant for an account that is signed in but has not joined a workspace. */
+async function expectPlainSignIn(page: Page) {
+  await expect(signInButton(page)).toBeVisible();
+  await expect(page.getByText('這個帳號還沒加入')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '登出' })).toHaveCount(0);
+}
+
 async function signIn(browser: Browser, who: string) {
   const context = await browser.newContext();
   const page = await context.newPage();
@@ -60,8 +67,30 @@ test('工作階段失效後只按「工作」：1 秒內回到登入頁，草稿
   await expect(signInButton(page)).toBeVisible({ timeout: 1000 });
   await expect(page.getByRole('alert')).toHaveText('登入已失效，請重新登入。');
   await expect(rail(page)).toHaveCount(0);
+  await expectPlainSignIn(page);
   await expect(page.getByText(draft)).toHaveCount(0);
   expect(await page.evaluate(() => [localStorage.getItem('br-nav-pins'), localStorage.getItem('br-nav-clicks')])).toEqual([null, null]);
+  await page.context().close();
+});
+
+test('a member who signs out sees the plain sign-in page', async ({ browser }, testInfo) => {
+  const page = await signIn(browser, who);
+  await rail(page).getByRole('button', { name: /^帳號：/ }).click();
+  const [left] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/sign-out'),
+    rail(page).getByRole('button', { name: '登出' }).click(),
+  ]);
+  expect(left.status()).toBe(200);
+  await expect(rail(page)).toHaveCount(0);
+  await expectPlainSignIn(page);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('signed-out.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectPlainSignIn(page);
+  await page.screenshot({ path: testInfo.outputPath('signed-out-phone.png') });
+  // The page looks the same when it is opened again.
+  await page.reload();
+  await expectPlainSignIn(page);
   await page.context().close();
 });
 
@@ -186,5 +215,29 @@ test('登入後打開 Agent 的對話，標題列看得到它的職務；登出�
   await expect(header).toHaveCount(0);
   await expect(box).toHaveCount(0);
   await expect(page.getByText(name)).toHaveCount(0);
+  await page.context().close();
+});
+
+test('換人登入：核心圈的人登入後有「停止」，登出再由外圈的人在同一個視窗登入，按鈕和停止的問題都不在', async ({ browser }) => {
+  const page = await signIn(browser, 'alice');
+  const stop = page.getByRole('button', { name: '停止 Agent 工作' });
+  await expect(stop).toBeVisible();
+  await stop.click();
+  await page.getByRole('dialog', { name: '要停哪些 Agent 工作？' }).getByRole('button', { name: /^停全公司/ }).click();
+  const question = page.getByRole('alertdialog', { name: /^確定停止全公司/ });
+  // Only the question: nothing here presses 「確定停全公司」, so no work of the other tests stops.
+  await expect(question).toBeVisible();
+
+  await rail(page).getByRole('button', { name: /^帳號：/ }).click();
+  await rail(page).getByRole('button', { name: '登出' }).click();
+  await expect(signInButton(page)).toBeVisible();
+  await expect(question).toHaveCount(0);
+  await expect(stop).toHaveCount(0);
+
+  await page.goto('/?as=carol');
+  await signInHere(page);
+  await expect(page.getByRole('button', { name: '設定', exact: true })).toBeVisible();
+  await expect(stop).toHaveCount(0);
+  await expect(question).toHaveCount(0);
   await page.context().close();
 });

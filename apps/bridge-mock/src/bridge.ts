@@ -509,7 +509,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         if (!signal.aborted) throw error;
         const base = { engine: 'mock' as const, account: task.allowed_accounts[0] ?? 'personal', model_used: '' };
         await complete(task.task_id, kept() ? onHold(base) : {
-          status: 'stopped', text: '工作已停止（取消或緊急停止）。', summary: '', ...base,
+          status: 'stopped', text: '工作已停止（取消或停止）。', summary: '', ...base,
         });
       }
       return;
@@ -611,7 +611,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
       await finish('succeeded', text);
     } catch (error) {
       if (error instanceof Stopped || signal.aborted) {
-        const ended = kept() ? complete(task.task_id, onHold(base)) : finish('stopped', '工作已停止（取消或緊急停止）。');
+        const ended = kept() ? complete(task.task_id, onHold(base)) : finish('stopped', '工作已停止（取消或停止）。');
         await ended.catch((cause: unknown) => {
           if (classifyFailure(cause) === 'task_final') return; // already stopped on the service: fine
           if (failFatal(cause)) return;
@@ -644,7 +644,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
       }
     } catch (error) {
       if (!(error instanceof Stopped || signal.aborted)) throw error;
-      await complete(task.task_id, { status: 'stopped', text: '工作已停止（取消或緊急停止）。', summary: '', ...base }).catch((cause: unknown) => {
+      await complete(task.task_id, { status: 'stopped', text: '工作已停止（取消或停止）。', summary: '', ...base }).catch((cause: unknown) => {
         if (classifyFailure(cause) === 'task_final' || failFatal(cause)) return;
         log(`${task.task_id}: could not report stop: ${(cause as Error).message}`);
       });
