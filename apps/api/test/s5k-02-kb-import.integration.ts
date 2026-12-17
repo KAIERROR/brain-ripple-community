@@ -1439,6 +1439,12 @@ void test('2.3: a move under a new file name points the links at it like a renam
     }
     const start = (await detail('alice', notice)).rev ?? 0;
     const before = { handbook: await row(handbook), roadmap: await row(roadmap), mine: await row(mine), hidden: await row(hidden) };
+    // The read-only, Bob's own and the hidden one, each checked against what it held before.
+    const eachOther = async (check: (name: keyof typeof before, id: string) => Promise<void>) => {
+      for (const [name, id] of [['roadmap', roadmap], ['mine', mine], ['hidden', hidden]] as const) {
+        await check(name, id);
+      }
+    };
     const auditedBefore = audited.length;
 
     // The same file name in another space and back: exactly the answer and the writes a move always had.
@@ -1449,10 +1455,10 @@ void test('2.3: a move under a new file name points the links at it like a renam
       assert.equal((await detail('alice', notice)).path, path);
       assert.deepEqual(await row(handbook), before.handbook, 'handbook');
       assert.ok((await linksTo(handbook)).some((link) => link.to_doc_id === notice), 'handbook still links here');
-      for (const [name, id] of [['roadmap', roadmap], ['mine', mine], ['hidden', hidden]] as const) {
+      await eachOther(async (name, id) => {
         assert.deepEqual(await row(id), before[name], name);
         assert.ok((await linksTo(id)).some((link) => link.to_doc_id === notice), name + ' still links here');
-      }
+      });
     }
 
     const moved = await move('alice', notice, { base_rev: start + 2, space_id: internalSpace, path: '內部/告示.md' });
@@ -1469,10 +1475,10 @@ void test('2.3: a move under a new file name points the links at it like a renam
     assert.deepEqual((await linksTo(handbook)).filter((link) => link.to_doc_id === notice).map((link) => link.raw),
       ['告示#第一段', '../公開/告示.md#x']);
     // Read-only (archived) is listed and unchanged; Bob's own and the hidden one are unchanged and never mentioned.
-    for (const [name, id] of [['roadmap', roadmap], ['mine', mine], ['hidden', hidden]] as const) {
+    await eachOther(async (name, id) => {
       assert.deepEqual(await row(id), before[name], name);
       assert.ok(!(await linksTo(id)).some((link) => link.to_doc_id === notice), name + ' links no longer resolve here');
-    }
+    });
     assert.ok(!JSON.stringify(moved.json).includes(mine) && !JSON.stringify(moved.json).includes(hidden));
 
     // One operation: the moved document's version and the rewritten one, both a move signed by Alice.
