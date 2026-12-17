@@ -25,6 +25,7 @@ import { matchAgents, mentionUse } from './agent-mentions.ts';
 import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
 import { staffJob, staffName } from './agent-name.ts';
 import { AgentText } from './agent-text.tsx';
+import { TakeoverNote } from './takeover-note.tsx';
 import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, stepNow } from './cards/card-rules.ts';
 import { TaskSteps } from './cards/task-progress.tsx';
 import { WorkRow } from './cards/work-row.tsx';
@@ -175,6 +176,7 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
         onCancel(human);
       }}>停止</button>}
       {reason && <p className="task-reason" role="status">{reason}</p>}
+      <TakeoverNote task={task} />
       {task.summary && <AgentText text={task.summary} className="task-summary" />}
       {task.context_deleted && <p className="task-context-deleted" role="note">{dmDeletedLabels.taskContext}</p>}
       {task.context_note && <p className="task-context-note" role="note">{task.context_note}</p>}

@@ -79,6 +79,12 @@ export function DecisionCardView({ card, agentName, me, onAnswer, onCancelTask, 
         <small>{agentName} · 截止 <time dateTime={card.due_at}>{when(card.due_at)}</time>（{timeLeft(card.due_at, now)}）</small>
       </header>
       <AgentText text={card.question} className="question" />
+      {card.speech_draft && card.origin_user_id === me && (
+        <div className="speech-draft">
+          <strong>發言草稿</strong>
+          <p>{card.speech_draft}</p>
+        </div>
+      )}
       <fieldset disabled={!canAnswer || busy}>
         <legend>選項</legend>
         {card.options.map(option => (
