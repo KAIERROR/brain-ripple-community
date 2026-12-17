@@ -10,8 +10,11 @@ import { dmApiPaths, levelRaiseList } from '@brain-ripple/contracts/dm';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { computerUseElsewhereText, desktopOnlyApproveText, desktopProofMessage } from '@brain-ripple/contracts/desktop';
 import type { DesktopProofFields } from '@brain-ripple/contracts/desktop';
+import { mcpServerKey } from '@brain-ripple/contracts/mcp-identity';
 import { tierChangeList } from '@brain-ripple/contracts/members';
 import { mcpGrantFor } from '../src/computer-use.ts';
+import { mcpCallLevel } from '../src/mcp-accepted.ts';
+import { riskIndex } from '../src/mcp-risk-table.ts';
 import { withSession } from '../src/db.ts';
 import { readTaskRow, toTask } from '../src/orchestration.ts';
 import {
@@ -19,6 +22,7 @@ import {
   scope, send, task, tenantId, unique,
 } from './dm-world.ts';
 import type { Who } from './dm-world.ts';
+import { acceptMcpTool } from './mcp-accepted-world.ts';
 
 type Step = Extract<BridgeEvent, { type: 'action_request' }>;
 const notes = { bundle_id: 'com.example.notes', name: '備忘錄' };
@@ -666,6 +670,7 @@ async function mcpGranted(t: TestContext, on: Mac) {
   const letsThrough = (asked: Partial<typeof tool> = {}, who: Who = 'alice', taskId = running.id) =>
     withSession(db, { tenantId, userId: people[who].id }, (tx) => mcpGrantFor(tx, taskId, { ...tool, ...asked }));
   assert.equal(await letsThrough(), mcp, 'the same tool in the same conversation goes through');
+  await acceptMcpTool(admin, { tenantId, userId: people.alice.id }, tool);
   return { ...running, tool, mcp, letsThrough };
 }
 const grantLists = async (who: Who = 'alice') =>
@@ -771,6 +776,11 @@ const mcpCall = (same: Partial<McpBlock> = {}, extra: Partial<Step> = {}): Step 
   return { type: 'action_request', level: 'A3', action: 'mcp.' + mcp.server_key + '.' + mcp.tool,
     detail: '{"server":"假資料","tool":"search_docs","args":{"query":"假資料"}}', mcp, ...extra };
 };
+/** The call, its tool accepted by `who` first: only an accepted tool may ask at all. */
+const known = async (call: Step, who: Who = 'alice') => {
+  if (call.mcp) await acceptMcpTool(admin, { tenantId, userId: people[who].id }, call.mcp);
+  return call;
+};
 const cardsOf = async (taskId: string) =>
   Number((await sql<{ n: string }>`select count(*) as n from approvals where task_id = ${taskId}`.execute(admin)).rows[0]?.n);
 const answered = ({ outcome, reason }: { outcome: string; reason?: string | undefined }) => ({ outcome, reason });
@@ -778,7 +788,7 @@ const answered = ({ outcome, reason }: { outcome: string; reason?: string | unde
 void test('an MCP call opens a card of its own, and its answer reaches the Mac under that card\'s id', async (t) => {
   const here = await mac(t, 'alice');
   const { id } = await work(t, here);
-  const asked = await cardFor(here, id, mcpCall());
+  const asked = await cardFor(here, id, await known(mcpCall()));
   await approve(here, asked);
   assert.deepEqual((await here.beat([id])).approvals, [{ task_id: id, decision: 'approve', approval_id: asked.id }]);
   // What is kept of the request does not tell its arguments.
@@ -810,6 +820,53 @@ void test('what looks like an MCP call without its exact identity is refused wit
   assert.equal(await cardsOf(id), 0);
 });
 
+void test('only a tool its person accepted, turned on and in the same format, may ask at all', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const unknown = { outcome: 'denied', reason: 'mcp_unknown_tool' };
+  const tool = () => ({ server_key: hex(16), tool: 'search_docs', schema_hash: hex(32) });
+  const mine = tool();
+  const accepted = await known(mcpCall(mine));
+  const [offServer, offTool, reserved] = [tool(), tool(), tool()];
+  for (const each of [offServer, offTool, reserved]) await known(mcpCall(each));
+  await sql`update mcp_servers set enabled = false where server_key = ${offServer.server_key}`.execute(admin);
+  await sql`update mcp_tools_accepted set enabled = false where server_key = ${offTool.server_key}`.execute(admin);
+  await sql`update mcp_servers set transport = 'stdio', target_norm = ${JSON.stringify(['/opt/bin/cua-driver', 'mcp'])}
+    where server_key = ${reserved.server_key}`.execute(admin);
+  for (const [what, event] of [
+    ['never accepted', mcpCall()], ['accepted by someone else', await known(mcpCall(), 'bob')],
+    ['in another format', mcpCall({ ...mine, schema_hash: hex(32) })], ['another tool of the server', mcpCall({ ...mine, tool: 'fetch' })],
+    ['its server turned off', mcpCall(offServer)], ['the tool turned off', mcpCall(offTool)],
+    ['a server kept for Computer Use', mcpCall(reserved)],
+  ] satisfies [string, Step][]) {
+    assert.deepEqual(answered(await one(here, id, event)), unknown, what);
+  }
+  assert.equal(await cardsOf(id), 0);
+  assert.equal((await one(here, id, accepted)).outcome, 'pending', 'the accepted tool asks');
+});
+
+void test('a tool the risk table denies is refused, marked or not; one not in it stays A3 with a mark', async () => {
+  const server = { transport: 'http' as const, target: 'https://mcp.example.test:443/mcp' };
+  const table = riskIndex([{ server, tool: 'drop_all', level: 'deny', target: null, note: 'test row' },
+    { server, tool: 'read_page', level: 'A0', target: null, note: 'test row' }]);
+  const serverKey = await mcpServerKey('http', server.target);
+  const alice = { tenantId, userId: people.alice.id };
+  const levelOf = async (name: string) => {
+    const call = { server_key: serverKey, tool: name, schema_hash: hex(32), args_sha256: hex(32) };
+    await acceptMcpTool(admin, alice, call);
+    await sql`insert into mcp_tool_marks (id, tenant_id, user_id, server_key, tool, schema_hash)
+      values (${'mtm_' + hex(8)}, ${tenantId}, ${alice.userId}, ${serverKey}, ${name}, ${call.schema_hash})`.execute(admin);
+    await sql`update mcp_tools_accepted set schema_hash = ${call.schema_hash}
+      where user_id = ${alice.userId} and server_key = ${serverKey} and tool = ${name}`.execute(admin);
+    return withSession(db, alice, (tx) => mcpCallLevel(tx, alice, call, table));
+  };
+  assert.deepEqual(await levelOf('drop_all'), { refused: { outcome: 'denied', reason: 'mcp_fixed_deny' } });
+  assert.deepEqual(pick(await levelOf('read_page')), { level: 'A0', byMark: true });
+  assert.deepEqual(pick(await levelOf('write_page')), { level: 'A3', byMark: false });
+});
+const pick = (found: Awaited<ReturnType<typeof mcpCallLevel>>) =>
+  'level' in found ? { level: found.level, byMark: found.byMark } : found;
+
 void test('an MCP call of a task that is not local is refused without a card, also with a grant', async (t) => {
   const here = await mac(t, 'alice');
   const { id, tool } = await mcpGranted(t, here);
@@ -823,9 +880,9 @@ void test('an MCP call of a task that is not local is refused without a card, al
 
 void test('an approval kept for an MCP call counts for the same arguments and the same tool only', async (t) => {
   const here = await mac(t, 'alice');
-  const asks = mcpCall();
+  const asks = await known(mcpCall());
   for (const [what, change] of [['other arguments under the same text', { args_sha256: hex(32) }],
-    ['the tool changed', { schema_hash: hex(32) }], ['exactly the same call', {}]] as const) {
+    ['exactly the same call', {}]] as const) {
     const { id } = await work(t, here);
     const asked = await cardFor(here, id, asks);
     await approve(here, asked);
@@ -843,7 +900,8 @@ void test('a live grant lets its own tool through without a card, and each call 
   assert.equal(await cardsOf(id), before);
   const entry = { server_key: tool.server_key, tool: tool.tool, grant_id: mcp };
   assert.deepEqual(records('mcp.call_allowed', id), [entry, entry]);
-  // The server changed the tool since: the grant is not for this one.
-  assert.equal((await one(here, id, mcpCall({ ...tool, schema_hash: hex(32) }))).outcome, 'pending');
+  // The server changed the tool since: the grant is not for this one, and the tool is not the one accepted.
+  assert.deepEqual(answered(await one(here, id, mcpCall({ ...tool, schema_hash: hex(32) }))),
+    { outcome: 'denied', reason: 'mcp_unknown_tool' });
   assert.equal(records('mcp.call_allowed', id).length, 2);
 });

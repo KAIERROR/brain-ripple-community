@@ -28,6 +28,7 @@ import { readFallbackModels } from './agents.ts';
 import { AuthzUnavailable } from './authz.ts';
 import type { Audit } from './audit-port.ts';
 import { endGrants, grantMade, grantsEnded, makeGrant, requireCardProof, requireDesktopProof } from './computer-use.ts';
+import { mcpCallLevel } from './mcp-accepted.ts';
 import { mcpMatchText, mcpRefusal, saysMcp } from './mcp-calls.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
@@ -1128,6 +1129,12 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
             const refused = saysMcp(raw) ? mcpRefusal(raw, row) : null;
             if (refused) {
               out.push({ index, ...refused });
+              continue;
+            }
+            // Only a tool the person accepted, and never one the risk table denies. The call still asks at A3.
+            const unknown = raw.mcp && (await mcpCallLevel(tx, session, raw.mcp)).refused;
+            if (unknown) {
+              out.push({ index, ...unknown });
               continue;
             }
             const match = matchOf(raw);

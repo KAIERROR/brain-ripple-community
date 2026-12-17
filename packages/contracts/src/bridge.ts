@@ -268,7 +268,8 @@ export const eventsResponse = z.object({
     issued_at: timestamp.optional(),
     // the 「請你接手」 card of a 'pending' takeover_request (poll takeoverPaths.bridgeState with it).
     takeover_id: TakeoverId.optional(),
-    reason: z.enum(['cap_exceeded', 'unattended', 'takeover_waiting', 'mcp_unknown_tool', ...dispatchRefusal.options]).optional(),
+    reason: z.enum(['cap_exceeded', 'unattended', 'takeover_waiting', 'mcp_unknown_tool', 'mcp_fixed_deny',
+      ...dispatchRefusal.options]).optional(),
   }).array(),
 });
 

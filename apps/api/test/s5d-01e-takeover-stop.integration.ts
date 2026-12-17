@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
-import { test } from 'node:test';
+import { before, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { sql } from 'kysely';
 import { bridgePairResult, heartbeatResponse } from '@brain-ripple/contracts/bridge';
@@ -18,6 +18,7 @@ import {
   tenantId, unique,
 } from './dm-world.ts';
 import type { Who } from './dm-world.ts';
+import { acceptMcpTool } from './mcp-accepted-world.ts';
 
 type Event<T extends BridgeEvent['type']> = Extract<BridgeEvent, { type: T }>;
 const step = (extra: Partial<Event<'action_request'>> = {}): Event<'action_request'> => ({
@@ -28,6 +29,12 @@ const notes = '7988408d7450371ae6708d6412e74bfd';
 const mcpCall = (extra: Partial<Event<'action_request'>> = {}): Event<'action_request'> => ({
   type: 'action_request', level: 'A3', action: 'mcp.' + notes + '.search', detail: '{"query":"假資料"}',
   mcp: { server_key: notes, tool: 'search', schema_hash: 'a'.repeat(64), args_sha256: 'b'.repeat(64) }, ...extra,
+});
+// The tool is one each person here accepted: an unknown one is refused before any of this.
+before(async () => {
+  for (const who of ['alice', 'bob'] as const) {
+    await acceptMcpTool(admin, { tenantId, userId: people[who].id }, { server_key: notes, tool: 'search', schema_hash: 'a'.repeat(64) });
+  }
 });
 /** Another action that needs a card. */
 const command = (detail: string): Event<'action_request'> => ({ type: 'action_request', level: 'A3', action: 'claude.Bash', detail });

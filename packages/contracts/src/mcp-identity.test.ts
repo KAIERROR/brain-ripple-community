@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { bridgeEvent } from './bridge.ts';
 import {
-  canonicalJson, compareMcpTools, isMcpToolName, maskArgv, mcpAction, mcpArgsHash, mcpSchemaHash, mcpServerKey, mcpTargetIsClean, mcpTargetNorm, mcpTools,
+  canonicalJson, compareMcpTools, isMcpToolName, maskArgv, mcpAction, mcpArgsHash, mcpReservedTarget, mcpSchemaHash, mcpServerKey, mcpTargetIsClean,
+  mcpTargetNorm, mcpTools,
 } from './mcp-identity.ts';
 
 // A fake value, put together here so that secret scanners do not take it for a real token.
@@ -681,5 +682,22 @@ describe('one call of a tool', () => {
       { tool: 't'.repeat(129) }, { schema_hash: 'b'.repeat(63) }, { args_sha256: undefined }, { read_only: true }]) {
       expect(asks(extra), JSON.stringify(extra)).toBe(false);
     }
+  });
+});
+
+describe('mcpReservedTarget', () => {
+  it('keeps any stdio command named cua-driver for Computer Use, in any folder or case', () => {
+    for (const argv of [['cua-driver'], ['/Applications/Brain Ripple.app/Contents/MacOS/cua-driver', 'mcp'],
+      ['CUA-Driver'], ['C:\\tools\\cua-driver.exe'], ['./cua-driver', '--socket', '/tmp/x']]) {
+      expect(mcpReservedTarget('stdio', JSON.stringify(argv)), JSON.stringify(argv)).toBe(true);
+    }
+  });
+
+  it('leaves other commands, another program starting it, web servers and what is not an argv', () => {
+    for (const target of [JSON.stringify(['cua-driver-notes']), JSON.stringify(['npx', 'cua-driver']),
+      JSON.stringify(['sh', '-c', 'cua-driver']), JSON.stringify([]), '"cua-driver"', 'not json']) {
+      expect(mcpReservedTarget('stdio', target), target).toBe(false);
+    }
+    expect(mcpReservedTarget('http', 'https://cua-driver.example.test:443/mcp')).toBe(false);
   });
 });
