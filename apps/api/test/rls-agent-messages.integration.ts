@@ -563,8 +563,11 @@ void test('a guest joining while the owner turns the switch on: the owner waits,
   await joined;
   const enable = f.as('a', async (tx) => (await sql<{ outcome: string }>`select
     br_set_channel_agent_auto_speak(${f.ch.low}, true) as outcome`.execute(tx)).rows[0]?.outcome);
-  await lockWaitOf('br_set_channel_agent_auto_speak');
-  release();
+  try {
+    await lockWaitOf('br_set_channel_agent_auto_speak');
+  } finally {
+    release();
+  }
   await join;
   assert.equal(await enable, 'guest_present');
   assert.equal(await switchOf(), false);
