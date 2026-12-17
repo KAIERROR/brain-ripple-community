@@ -655,7 +655,6 @@ void test('an approved payment is refused, and not used up, once the task is one
   await plan('fallback');
   assert.deepEqual(await bridge.verify(approval), { ok: true });
 });
-});
 
 void test('the answer is the same in the session of someone who cannot see the plan', async () => {
   const { t, mailer } = await company();
