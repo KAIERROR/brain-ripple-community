@@ -1,7 +1,7 @@
 import {
   defaultTierLabels, invitationAccepted, invitationCreate, invitationCreated, invitationList, memberApiPaths,
   memberTierList,
-  memberWithTier, tierChangeApiPaths, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
+  memberWithTier, tierChangeApiPaths, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import type { AdminSuccessor, Invitation, Tier, TierChange, TierSettings } from '@brain-ripple/contracts/members';
@@ -22,6 +22,8 @@ const messages = {
 };
 const coreMessages = { ...messages, 403: '沒有完成：你可能已經不是管理員，或對象是管理員。畫面已更新為目前的狀態。' };
 const coreSend = (path: string, body?: object, method?: string) => request(path, body, method, coreMessages);
+// The form sends nothing else the API answers 400 to.
+const settingsMessages = { ...messages, 400: tierNameTaken };
 const leaveMessages = { ...messages, 409: workspaceLeaveRefusal };
 const send = (path: string, body?: object, method?: string) => request(path, body, method, messages);
 const id = (value: string) => encodeURIComponent(value);
@@ -66,7 +68,7 @@ export const httpMembersApi: MembersApi = {
   async remove(userId) { await sendChange(memberApiPaths.member(id(userId)), undefined, 'DELETE', coreBusy); },
   async settings() { return tierSettings.parse(await send(memberApiPaths.tierSettings)); },
   async saveSettings(input) {
-    return tierSettings.parse(await send(memberApiPaths.tierSettings, tierSettingsUpdate.parse(input), 'PUT'));
+    return tierSettings.parse(await request(memberApiPaths.tierSettings, tierSettingsUpdate.parse(input), 'PUT', settingsMessages));
   },
   async invitations() { return invitationList.parse(await send(memberApiPaths.invitations)).items; },
   async invite(input) { return invitationCreated.parse(await send(memberApiPaths.invitations, invitationCreate.parse(input))); },

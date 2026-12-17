@@ -1,14 +1,14 @@
 # test: apps/api/test/tier-changes.integration.ts
 # expect-red: the migration drops stored names that were the old defaults and keeps every other name
-# The migration also drops names the workspace chose.
 diff --git a/apps/api/migrations/173-tier-label-defaults.sql b/apps/api/migrations/173-tier-label-defaults.sql
+index 60dcde9..eb69a90 100644
 --- a/apps/api/migrations/173-tier-label-defaults.sql
 +++ b/apps/api/migrations/173-tier-label-defaults.sql
-@@ -3,6 +3,5 @@
- -- Display only: the tiers and what each may do are unchanged.
- UPDATE tenant_settings SET tier_labels = (
-   SELECT COALESCE(jsonb_object_agg(l.key, l.value), '{}'::jsonb) FROM jsonb_each(tier_labels) l
--    WHERE (l.key, l.value) NOT IN (('core', '"核心圈"'::jsonb), ('inner', '"內圈"'::jsonb),
--      ('outer', '"外圈"'::jsonb), ('guest', '"更外圈"'::jsonb)))
-+    WHERE false)
+@@ -7,6 +7,5 @@ WITH names (tier, was, now) AS (VALUES ('core', '核心圈', '管理員'), ('inn
+   ('outer', '外圈', '同事'), ('guest', '更外圈', '外部人員'))
+ UPDATE tenant_settings s SET tier_labels = (
+   SELECT COALESCE(jsonb_object_agg(n.tier, COALESCE(s.tier_labels->>n.tier, n.was)), '{}'::jsonb) FROM names n
+-    WHERE COALESCE(s.tier_labels->>n.tier, n.was) <> n.was
+-      OR EXISTS (SELECT FROM names o WHERE o.tier <> n.tier AND s.tier_labels->>o.tier = n.now))
++    WHERE EXISTS (SELECT FROM names o WHERE o.tier <> n.tier AND s.tier_labels->>o.tier = n.now))
    WHERE tier_labels <> '{}'::jsonb;

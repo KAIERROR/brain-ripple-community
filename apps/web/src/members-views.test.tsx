@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
 import { kbPersonalSpaceKeepDays, personalSpaceExportGraceDays } from '@brain-ripple/contracts/kb';
-import { invitationRecord, tierChangeRecord } from '@brain-ripple/contracts/members';
+import { invitationRecord, tierChangeRecord, tierNameTaken } from '@brain-ripple/contracts/members';
 
 import { adminOf, confirmAllowed, httpMembersApi } from './members-api.ts';
 import type { MemberWithTier, TierChange } from './members-api.ts';
@@ -120,4 +120,13 @@ test('leaving and being removed say the same about the personal knowledge base: 
   expect(leavingText('他')).toBe(leavingText('你').replace('你', '他'));
   // There is no page to export from after leaving, so the question must not promise one.
   expect(leavingText('你')).not.toContain('匯出');
+});
+
+test('saving a tier name that another tier carries says that each name can be used once', async () => {
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response(null, { status: 400 })));
+  try {
+    await expect(httpMembersApi.saveSettings({ tier_labels: { inner: 'Same', outer: 'Same' } })).rejects.toThrow(tierNameTaken);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

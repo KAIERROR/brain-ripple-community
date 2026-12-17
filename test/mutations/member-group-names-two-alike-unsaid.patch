@@ -1,0 +1,15 @@
+# test: apps/web/src/members-views.test.tsx
+# expect-red: saving a tier name that another tier carries says that each name can be used once
+diff --git a/apps/web/src/members-api.ts b/apps/web/src/members-api.ts
+index 4e14016..c9fcd4a 100644
+--- a/apps/web/src/members-api.ts
++++ b/apps/web/src/members-api.ts
+@@ -23,7 +23,7 @@ const messages = {
+ const coreMessages = { ...messages, 403: '沒有完成：你可能已經不是管理員，或對象是管理員。畫面已更新為目前的狀態。' };
+ const coreSend = (path: string, body?: object, method?: string) => request(path, body, method, coreMessages);
+ // The form sends nothing else the API answers 400 to.
+-const settingsMessages = { ...messages, 400: tierNameTaken };
++const settingsMessages = messages;
+ const leaveMessages = { ...messages, 409: workspaceLeaveRefusal };
+ const send = (path: string, body?: object, method?: string) => request(path, body, method, messages);
+ const id = (value: string) => encodeURIComponent(value);

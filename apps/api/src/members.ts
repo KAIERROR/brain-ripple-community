@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { sql } from 'kysely';
 import {
-  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberTierList, memberWithTier, ownTierLabels, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
+  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberTierList, memberWithTier, ownTierLabels, repeatsTierName, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeave, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import type { AboveTierResolve, AboveTierRow, Tier, TierChange } from '@brain-ripple/contracts/members';
@@ -742,6 +742,7 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
       await sync.require(tx, session, 'manage_tiers');
       const before = await storedSettings(tx, tenantId);
       const tier_labels = ownTierLabels({ ...before.tier_labels, ...input.data.tier_labels });
+      if (input.data.tier_labels && repeatsTierName(tier_labels)) throw new ApiError('BAD_REQUEST', tierNameTaken);
       const hidden_tiers = [...new Set(input.data.hidden_tiers ?? before.hidden_tiers)];
       if (input.data.admin_user_id !== undefined) throw new ApiError('BAD_REQUEST');
       if ((await sql`select 1 from member_tiers where tenant_id = ${tenantId}

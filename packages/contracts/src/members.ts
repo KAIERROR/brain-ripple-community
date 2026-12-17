@@ -23,6 +23,12 @@ export function ownTierLabels(labels: Readonly<Partial<Record<Tier, string>>>): 
   }
   return own;
 }
+/** Shown when two tiers would carry the same name. */
+export const tierNameTaken = '每個名稱只能用一次，請換一個不同的名稱。';
+/** Whether two tiers would carry the same name, the defaults counted in. */
+export function repeatsTierName(labels: Readonly<Partial<Record<Tier, string>>>): boolean {
+  return new Set(Object.values({ ...defaultTierLabels, ...labels })).size < tiers.length;
+}
 /** New people join as outer unless the invitation says otherwise. */
 export const defaultInviteTier: Tier = 'outer';
 
@@ -132,6 +138,7 @@ export const tierChangeApiPaths = {
 
 // ---- Tier display settings (tenant_settings) -------------------------------
 // GET /api/tier-settings (everyone) → tierSettings; PUT (manage_tiers only) tierSettingsUpdate → tierSettings.
+// Names that would leave two tiers with the same one: 400 tierNameTaken.
 // hidden_tiers: tiers this workspace does not use; the UI leaves them out of pickers. Hiding never changes
 // anyone's permissions, and a tier that still has members cannot be hidden (409 CONFLICT). core cannot be hidden.
 export const tierSettings = z.object({

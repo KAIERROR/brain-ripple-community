@@ -1,4 +1,4 @@
-import { defaultTierLabels, invitationList, tierSettings, workspaceLeaveRefusal } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, invitationList, repeatsTierName, tierNameTaken, tierSettings, workspaceLeaveRefusal } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 
 import { ApiFailure } from './api.ts';
@@ -64,6 +64,7 @@ export function createMockMembers(me: { id: string; name: string }): MembersApi 
     settings: () => kept({ ...settings, admin_user_id: admin }),
     saveSettings: (input): Promise<TierSettings> => {
       if (input.admin_user_id !== undefined) throw new ApiFailure(400);
+      if (repeatsTierName({ ...settings.tier_labels, ...input.tier_labels })) throw new ApiFailure(400, { 400: tierNameTaken });
       settings = tierSettings.parse({
         tier_labels: { ...settings.tier_labels, ...input.tier_labels },
         hidden_tiers: input.hidden_tiers ?? settings.hidden_tiers,

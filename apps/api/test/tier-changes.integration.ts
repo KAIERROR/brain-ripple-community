@@ -6,7 +6,7 @@ import { sql } from 'kysely';
 import { audit, verifyAudit } from '@brain-ripple/audit';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import {
-  aboveTierRow, aboveTierRowList, defaultTierLabels, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, workspaceAdminResult, workspaceApiPaths,
+  aboveTierRow, aboveTierRowList, defaultTierLabels, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, workspaceAdminResult, workspaceApiPaths,
   workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
@@ -176,6 +176,27 @@ void test('a workspace keeps only the tier names it chose; the others follow the
   assert.deepEqual(await stored(), { guest: 'Partners' });
 });
 
+void test('two tiers cannot carry the same name', async () => {
+  const f = await fixture({ alice: 'core' });
+  const shown = async () => tierSettings.parse((await f.call('alice', '/tier-settings')).body).tier_labels;
+  const save = (body: object) => f.call('alice', '/tier-settings', 'PUT', body);
+  assert.equal((await save({ tier_labels: { outer: 'Crew' } })).status, 200);
+  for (const tier_labels of [{ inner: 'Crew' }, { inner: ' Crew ' }, { outer: defaultTierLabels.core },
+    { inner: 'Same', guest: 'Same' }]) {
+    const refused = await save({ tier_labels });
+    assert.equal(refused.status, 400, JSON.stringify(tier_labels));
+    assert.equal((refused.body as { error: { message: string } }).error.message, tierNameTaken);
+  }
+  assert.deepEqual(await shown(), { ...defaultTierLabels, outer: 'Crew' });
+  // Names may change places, and a name given up is free again.
+  assert.equal((await save({ tier_labels: { core: defaultTierLabels.inner, inner: defaultTierLabels.core } })).status, 200);
+  assert.equal((await save({ tier_labels: { outer: 'Team', guest: 'Crew' } })).status, 200);
+  // A workspace that has two alike from before may still change which tiers it hides.
+  await sql`update tenant_settings set tier_labels = ${JSON.stringify({ outer: 'Same', guest: 'Same' })}::jsonb
+    where tenant_id = ${f.tenantId}`.execute(admin);
+  assert.equal((await save({ hidden_tiers: ['guest'] })).status, 200);
+});
+
 void test('the migration drops stored names that were the old defaults and keeps every other name', async () => {
   const old = { core: '核心圈', inner: '內圈', outer: '外圈', guest: '更外圈' };
   const migration = readFileSync(new URL('../migrations/173-tier-label-defaults.sql', import.meta.url), 'utf8');
@@ -185,6 +206,11 @@ void test('the migration drops stored names that were the old defaults and keeps
     // The old default of another tier is this workspace's own choice here.
     [{ ...old, guest: '外圈' }, { guest: '外圈' }],
     [{ outer: 'Crew' }, { outer: 'Crew' }],
+    // Another tier already carries the new default: the one it belongs to keeps the name people have been reading.
+    [{ ...old, outer: defaultTierLabels.core }, { core: old.core, outer: defaultTierLabels.core }],
+    [{ guest: defaultTierLabels.inner }, { inner: old.inner, guest: defaultTierLabels.inner }],
+    // Not when the workspace named that one too.
+    [{ ...old, core: 'Owners', outer: defaultTierLabels.core }, { core: 'Owners', outer: defaultTierLabels.core }],
     [{}, {}],
   ]) {
     const f = await fixture({ alice: 'core' });
