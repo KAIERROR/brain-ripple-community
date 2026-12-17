@@ -337,7 +337,7 @@ export const departedApiPaths = {
   list: '/api/departed', // GET → 200 departedTenants
   // GET → 200 application/zip: one .md per document and an info file (part n of N, total documents, plan)
   export: (tenantId: string, part = 1, plan?: string) => {
-    const query = new URLSearchParams({ ...(part === 1 ? {} : { part: String(part) }), ...(plan === undefined ? {} : { plan }) }).toString();
+    const query = [...(part === 1 ? [] : ['part=' + String(part)]), ...(plan === undefined ? [] : ['plan=' + encodeURIComponent(plan)])].join('&');
     return `/api/departed/${tenantId}/export` + (query && '?' + query);
   },
 } as const;
