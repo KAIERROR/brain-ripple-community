@@ -42,6 +42,9 @@
 .data-table-agent { padding-inline-start: .75rem; }
 .data-table-read-only .data-table-agent { padding-inline-start: 0; }
 .data-table-row-actions { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+/* Wide enough for 「確定刪除，不能復原」 and 取消 from the start: when the question opens the column does not take space from the others,
+ * so 刪除 turns red where it was pressed and the second half of a double press lands on it, not on 取消. */
+.data-table-scroll .data-table-row-actions-column { width: 17rem; }
 /* 上一頁, the page and 下一頁 stay on one line, also on a phone. */
 .data-table-pager { display: flex; gap: 10px; align-items: center; white-space: nowrap; }
 .content.data-tables > .confirm { margin-bottom: 12px; }

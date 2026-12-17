@@ -371,8 +371,11 @@ test('a double press on 刪除 deletes no row: it asks again in red, 取消 keep
   const confirm = page.getByRole('button', { name: '確定刪除第 1 列，不能復原', exact: true });
   const cancel = page.getByRole('button', { name: '取消刪除第 1 列', exact: true });
   // The question opens on the button that was pressed, so the second half of the double press lands on it.
+  const pressedAt = (await remove.boundingBox())?.x;
   await remove.dblclick();
   await expect(confirm).toHaveText('確定刪除，不能復原');
+  // The row's column was already wide enough: the red button starts where 刪除 did, so 取消 is not under the pointer.
+  expect((await confirm.boundingBox())?.x).toBe(pressedAt);
   await expect(confirm).toHaveClass(/\bdanger\b/);
   await expect(cancel).toHaveText('取消');
   await pictures(page, info, 'delete-row', page.getByRole('cell').filter({ has: confirm }), /確定刪除，不能復原\s*取消/);

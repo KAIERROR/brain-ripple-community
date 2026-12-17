@@ -4,12 +4,12 @@ diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views
 index 4683a45..fb47960 100644
 --- a/apps/web/src/data-tables-views.tsx
 +++ b/apps/web/src/data-tables-views.tsx
-@@ -83,7 +83,7 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
+@@ -88,7 +88,7 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
          return <th key={column.id} scope="col" aria-sort={order ? order === 'asc' ? 'ascending' : 'descending' : 'none'}>
            <span className="data-table-col-heading"><button type="button" onClick={() => { on.sort(column); }}>
              {column.name}{order ? order === 'asc' ? ' ↑' : ' ↓' : ''}</button>
 -          {write && <button type="button" aria-label={`${column.name}的欄位設定`} onClick={() => { on.settings(column); }}>⋯</button>}</span>
 +          {<button type="button" aria-label={`${column.name}的欄位設定`} onClick={() => { on.settings(column); }}>⋯</button>}</span>
          </th>;
-       })}{write && <th scope="col">列動作</th>}</tr></thead>
+       })}{write && <th scope="col" className="data-table-row-actions-column">列動作</th>}</tr></thead>
        <tbody>{rows.map((row, index) => {

@@ -90,7 +90,7 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
             {column.name}{order ? order === 'asc' ? ' ↑' : ' ↓' : ''}</button>
           {write && <button type="button" aria-label={`${column.name}的欄位設定`} onClick={() => { on.settings(column); }}>⋯</button>}</span>
         </th>;
-      })}{write && <th scope="col">列動作</th>}</tr></thead>
+      })}{write && <th scope="col" className="data-table-row-actions-column">列動作</th>}</tr></thead>
       <tbody>{rows.map((row, index) => {
         const at = String(firstRow + index + 1);
         const agent = row.by_agent ? `由 ${personName(people, row.updated_by)} 的 Agent 寫入` : undefined;
