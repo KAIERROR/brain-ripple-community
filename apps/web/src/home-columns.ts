@@ -42,5 +42,5 @@ export function workInColumn(work: readonly WorkItem[], me: string, column: 'doi
 
 /** Raised limits that I have to answer, of work that is not over yet. */
 export function waitingRaises(raises: ReadonlyMap<string, readonly LevelRaise[]>, open: readonly Pick<AgentTask, 'id'>[], me: string) {
-  return open.flatMap(task => raises.get(task.id) ?? []).filter(raise => raise.status === 'pending' && canDecideRaise(raise, me));
+  return open.flatMap(task => raises.get(task.id) ?? []).filter(raise => canDecideRaise(raise, me));
 }
