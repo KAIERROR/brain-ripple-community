@@ -225,7 +225,7 @@ test('A7 進階選項收起，只影響這一則；只能調低', async ({ page 
   const advanced = page.locator('details.dm-advanced');
   await expect(advanced).not.toHaveAttribute('open');
   await advanced.locator('summary').click();
-  const level = page.getByLabel('動作上限');
+  const level = page.getByRole('combobox', { name: '動作上限' });
   await expect(level.locator('option')).toHaveText(['自動（A1 讀與草稿）', 'A0 只回答', 'A1 讀與草稿']);
   await expect(page.getByLabel('資料等級').locator('option')).toHaveText(['自動（內部）', '公開', '內部']);
   // A lower limit applies at once; going back up asks first, and the old limit stays until the yes.
