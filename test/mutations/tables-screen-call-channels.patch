@@ -1,15 +1,15 @@
 # test: apps/web/e2e/data-tables.spec.ts
 # expect-red: a channel table: every member edits cells, only the channel owner sees level, archive and column removal
 diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
-index da974cc..f4d34c2 100644
+index 12a5b164..dcd10675 100644
 --- a/apps/web/src/app.tsx
 +++ b/apps/web/src/app.tsx
-@@ -296,7 +296,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
+@@ -356,7 +356,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
      main = <KnowledgeDoc key={route.id} api={kbApi} id={route.id} {...(route.anchor && { anchor: route.anchor })} onOpen={navigate} />;
    } else if (route.view === 'tables') {
      main = <DataTablesPage api={tables} viewer={{ userId: user.id, name: user.name, tier: agents.tier }}
 -      channels={chat.channels.filter(channel => channel.my_role)} members={chat.members}
 +      channels={[]} members={chat.members}
        leave={{ ...leave, stay: () => { leave.stay(); setColumnOpen(false); } }} />;
-   } else if (route.view === 'members') {
-     main = <MembersPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
+   } else if (route.view === 'people') {
+     main = <PeopleAccessPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}

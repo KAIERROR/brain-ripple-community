@@ -1,10 +1,10 @@
 # test: apps/web/e2e/data-tables.spec.ts
 # expect-red: a company table: its creator fills and archives it, an inner member and a guest only read it
 diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
-index da974cc..5b2ec37 100644
+index 12a5b164..5285a352 100644
 --- a/apps/web/src/app.tsx
 +++ b/apps/web/src/app.tsx
-@@ -295,7 +295,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
+@@ -355,7 +355,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
    } else if (route.view === 'kb-doc') {
      main = <KnowledgeDoc key={route.id} api={kbApi} id={route.id} {...(route.anchor && { anchor: route.anchor })} onOpen={navigate} />;
    } else if (route.view === 'tables') {
@@ -12,4 +12,4 @@ index da974cc..5b2ec37 100644
 +    main = <DataTablesPage api={tables} viewer={{ userId: user.id, name: user.name, tier: 'core' }}
        channels={chat.channels.filter(channel => channel.my_role)} members={chat.members}
        leave={{ ...leave, stay: () => { leave.stay(); setColumnOpen(false); } }} />;
-   } else if (route.view === 'members') {
+   } else if (route.view === 'people') {

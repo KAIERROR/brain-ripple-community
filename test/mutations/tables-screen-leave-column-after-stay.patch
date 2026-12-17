@@ -1,15 +1,15 @@
 # test: apps/web/e2e/data-tables.spec.ts
 # expect-red: leaving with an unsaved edit asks first: staying keeps the text, leaving drops it
 diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
-index da974cc..d4f287a 100644
+index 12a5b164..72d1d840 100644
 --- a/apps/web/src/app.tsx
 +++ b/apps/web/src/app.tsx
-@@ -297,7 +297,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
+@@ -357,7 +357,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
    } else if (route.view === 'tables') {
      main = <DataTablesPage api={tables} viewer={{ userId: user.id, name: user.name, tier: agents.tier }}
        channels={chat.channels.filter(channel => channel.my_role)} members={chat.members}
 -      leave={{ ...leave, stay: () => { leave.stay(); setColumnOpen(false); } }} />;
 +      leave={{ ...leave, stay: () => { leave.stay(); } }} />;
-   } else if (route.view === 'members') {
-     main = <MembersPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
-       channels={chat.channels} onSettings={setTierSettings} onStale={refreshAgents} />;
+   } else if (route.view === 'people') {
+     main = <PeopleAccessPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
+       channels={chat.channels} {...(route.tab && { tab: route.tab })}

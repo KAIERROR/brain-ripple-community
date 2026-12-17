@@ -1,16 +1,16 @@
 # test: apps/web/e2e/data-tables.spec.ts
 # expect-red: Back while a cell is open asks first, and what was typed is still there
 diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
-index da974cc..adcc603 100644
+index 12a5b164..88f85ac4 100644
 --- a/apps/web/src/app.tsx
 +++ b/apps/web/src/app.tsx
-@@ -124,8 +124,7 @@ function useHashRoute() {
-     const update = () => {
+@@ -144,8 +144,7 @@ function useHashRoute() {
+       moved();
        const next = parseRoute(window.location.hash);
        // Back, or a link: the address has changed already, so it returns to the page that still shows.
 -      if (wait(next)) window.history.replaceState(null, '', routeHash({ view: 'tables' }));
 -      else setRoute(next);
 +      if (!wait(next)) setRoute(next);
      };
+     moved();
      window.addEventListener('hashchange', update);
-     return () => { window.removeEventListener('hashchange', update); };
