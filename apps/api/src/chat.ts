@@ -33,7 +33,7 @@ import type { RateLimiter } from './rate-limit.ts';
 import { lineOffersTakeover } from './takeover-lines.ts';
 
 type Db = ReturnType<typeof openDb>;
-export type RateBucket = 'post' | 'create' | 'member' | 'read' | 'agent' | 'search';
+export type RateBucket = 'post' | 'create' | 'member' | 'read' | 'agent' | 'search' | 'webhook' | 'invitation' | 'badToken';
 export interface ChatOptions { rateLimits?: Partial<Record<RateBucket, RateLimiter>> }
 
 export function defaultRateLimits(): Record<RateBucket, RateLimiter> {
@@ -44,6 +44,9 @@ export function defaultRateLimits(): Record<RateBucket, RateLimiter> {
     read: slidingWindowLimiter(120, 60_000),
     agent: slidingWindowLimiter(30, 60_000),
     search: slidingWindowLimiter(60, 60_000),
+    webhook: slidingWindowLimiter(60, 60_000),
+    invitation: slidingWindowLimiter(60, 60_000),
+    badToken: slidingWindowLimiter(30, 60_000),
   };
 }
 
@@ -58,6 +61,7 @@ export type RealtimeKind =
   | 'read.changed'
   | 'staff_message.created' | 'task.updated' | 'approval.requested' | 'approval.decided' | 'agent.status'
   | 'task.stream' | 'level_raise.requested' | 'level_raise.decided' | 'decision_card.requested' | 'decision_card.decided'
+  | 'staff_plan.updated'
   | 'promotion.requested' | 'promotion.decided'
   | 'agent_conversation.changed';
 export interface RealtimeNotice {
