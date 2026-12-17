@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
@@ -137,6 +138,7 @@ test('寬窄螢幕：停止的選單和確認框不被蓋住，取消和停我�
     await page.context().close();
   }
 });
+
 test('快速點兩下停全公司不送出停止：問句留著，等一下再按才算', async ({ browser }) => {
   for (const width of [1280, 740, 390, 320]) {
     const alice = await signIn(browser, 'alice', { width, height: 800 });
@@ -146,6 +148,8 @@ test('快速點兩下停全公司不送出停止：問句留著，等一下再�
       sent += 1;
       await route.fulfill({ json: { stopped_task_ids: [], deadline_at: new Date().toISOString() } });
     });
+    // The number never arrives, so the question keeps its size while the test presses.
+    await alice.route(`**${agentApiPaths.stopCount}`, () => undefined);
     await alice.evaluate(() => {
       document.addEventListener('click', event => {
         const name = event.target instanceof Element ? event.target.closest('button')?.textContent : '';
@@ -154,11 +158,24 @@ test('快速點兩下停全公司不送出停止：問句留著，等一下再�
     });
     const menu = alice.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
     const question = alice.getByRole('alertdialog', { name: /^確定停止全公司/ });
+    const stop = alice.getByRole('button', { name: '停止 Agent 工作' });
+    const everyone = menu.getByRole('button', { name: /^停全公司/ });
+    const confirm = question.getByRole('button', { name: '確定停全公司' });
+
+    // A place that belongs to both buttons, one after the other.
+    await stop.click();
+    const first = await everyone.boundingBox();
+    await everyone.click();
+    const second = await confirm.boundingBox();
+    if (!first || !second) throw new Error('a button is not on the screen');
+    await question.getByRole('button', { name: '取消' }).click();
+    const [top, bottom] = [Math.max(first.y, second.y), Math.min(first.y + first.height, second.y + second.height)];
+    expect(bottom - top, `${String(width)} wide: the two buttons overlap`).toBeGreaterThan(4);
+    const [x, y] = [first.x + first.width / 2, (top + bottom) / 2];
+
     for (const clickCount of [2, 1]) {
-      await alice.getByRole('button', { name: '停止 Agent 工作' }).click();
-      const box = await menu.getByRole('button', { name: /^停全公司/ }).boundingBox();
-      if (!box) throw new Error('停全公司 is not on the screen');
-      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      await stop.click();
+      await expect(everyone).toBeVisible();
       // A double click, then two quick single clicks at the same place.
       if (clickCount === 2) await alice.mouse.dblclick(x, y);
       else { await alice.mouse.click(x, y); await alice.mouse.click(x, y); }
@@ -169,10 +186,9 @@ test('快速點兩下停全公司不送出停止：問句留著，等一下再�
       if (clickCount === 2) await question.getByRole('button', { name: '取消' }).click();
     }
     await alice.waitForTimeout(700);
-    await question.getByRole('button', { name: '確定停全公司' }).click();
+    await confirm.click();
     await expect(alice.getByRole('status').filter({ hasText: '已停止 0 件' })).toBeVisible();
     expect(sent).toBe(1);
     await alice.context().close();
   }
 });
-
