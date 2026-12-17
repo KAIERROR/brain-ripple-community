@@ -1,0 +1,15 @@
+# test: apps/web/src/message-removal.test.tsx
+# expect-red: an Agent whose message 核心圈 removed can still be paused and no other private Agent is listed
+diff --git a/apps/web/src/channel-agent-settings.tsx b/apps/web/src/channel-agent-settings.tsx
+index 97f072b..e99193f 100644
+--- a/apps/web/src/channel-agent-settings.tsx
++++ b/apps/web/src/channel-agent-settings.tsx
+@@ -29,7 +29,7 @@ export function pauseCandidatesOf(
+     }
+   }
+   for (const { id, name, kind } of agentOptions) {
+-    if (kind === 'team' && !found.has(id)) found.set(id, { id, name });
++    if (!found.has(id)) found.set(id, { id, name });
+   }
+   return [...found.values()];
+ }
