@@ -36,6 +36,7 @@ export interface AgentsApi {
   createAgent(input: AgentCreateInput): Promise<Agent>;
   updateModelSettings?(id: string, patch: { reasoning_effort: ReasoningEffort | null; fallback_models: FallbackModel[] }): Promise<AgentDetail>;
   updateAvatar?(id: string, avatar: AgentAvatar): Promise<AgentDetail>;
+  updateTitle?(id: string, title: string | null): Promise<AgentDetail>;
   templates(): Promise<AgentTemplate[]>;
   groups(): Promise<AgentGroup[]>;
   staffMessages(before?: string, agentId?: string): Promise<{ items: StaffMessage[]; has_more: boolean }>;
@@ -103,6 +104,11 @@ export const httpAgentsApi: AgentsApi = {
   async updateAvatar(agentId, avatar) {
     return agentDetail.parse(await request(`/api/agents/${id(agentId)}`, agentUpdate.parse({ avatar }), 'PATCH', {
       ...messages, 403: '只有這個 Agent 的建立者（公司 Agent 是核心圈）可以修改。',
+    }));
+  },
+  async updateTitle(agentId, title) {
+    return agentDetail.parse(await request(`/api/agents/${id(agentId)}`, agentUpdate.parse({ title }), 'PATCH', {
+      ...messages, 400: '職稱最多 40 個字，不能有「[」「]」或換行。', 403: '只有這個 Agent 的建立者（公司 Agent 是核心圈）可以修改。',
     }));
   },
   async templates() { return agentTemplateList.parse(await send('/api/agent-templates')).items; },

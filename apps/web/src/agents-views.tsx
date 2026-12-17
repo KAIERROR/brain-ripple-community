@@ -49,6 +49,7 @@ import { isOpen } from './use-agents.ts';
 import { AgentModelSettings, fallbackProblem, ModelFallbackFields } from './agent-model-settings.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
 import { AgentAvatarSettings, AvatarPicker } from './agent-avatar/avatar-picker.tsx';
+import { AgentTitleField, AgentTitleSettings, titleProblem, titleValue } from './agent-title.tsx';
 import { TaskTimelinePanel } from './task-timeline.tsx';
 import type { TimelineApi, TimelineNames } from './task-timeline.tsx';
 
@@ -604,10 +605,11 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
 
 // ---- Agent page -----------------------------------------------------------
 
-export function AgentSettings({ agent, detail, canEdit, api, onModelSave, onAvatarSave }: {
+export function AgentSettings({ agent, detail, canEdit, api, onModelSave, onAvatarSave, onTitleSave }: {
   agent: Agent; detail: AgentDetail | undefined; canEdit: boolean; api: AgentsState['api'];
   onModelSave: Parameters<typeof AgentModelSettings>[0]['onSave'];
   onAvatarSave: (avatar: AvatarCode) => Promise<void>;
+  onTitleSave: (title: string | null) => Promise<void>;
 }) {
   if (agent.kind === 'staff') return null;
   return (
@@ -615,6 +617,7 @@ export function AgentSettings({ agent, detail, canEdit, api, onModelSave, onAvat
       {detail && <AgentModelSettings key={`model-${detail.id}`} agent={detail}
         canEdit={!!api.updateModelSettings && canEdit} onSave={onModelSave} />}
       {canEdit && api.updateAvatar && <AgentAvatarSettings key={`avatar-${agent.id}`} agent={agent} onSave={onAvatarSave} />}
+      {canEdit && api.updateTitle && <AgentTitleSettings key={`title-${agent.id}`} agent={agent} onSave={onTitleSave} />}
     </>
   );
 }
@@ -662,6 +665,12 @@ export function AgentPage({ agents, id, onDirect }: {
           setDetail(saved);
           // The list too, so the sidebar, the DM and the messages show the new picture at once.
           agents.addAgent({ ...agent, avatar: saved.avatar });
+        }}
+        onTitleSave={async title => {
+          if (!api.updateTitle) return;
+          const saved = await api.updateTitle(id, title);
+          setDetail(saved);
+          agents.addAgent({ ...agent, title: saved.title });
         }} />
       <h2>它正在處理我的事</h2>
       {mine.length === 0 ? <p className="muted">目前沒有。</p>
@@ -710,6 +719,7 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
   const [groups, setGroups] = useState<AgentGroup[]>([]);
   const [groupError, setGroupError] = useState(false);
   const [name, setName] = useState('');
+  const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
   const [summary, setSummary] = useState('');
   const [skills, setSkills] = useState('');
@@ -749,6 +759,7 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
     const template = templates.find(item => item.id === id);
     if (!template) return;
     setName(template.name);
+    setTitle(template.name);
     setPrompt(template.system_prompt);
     setSummary(template.capability.summary);
     setSkills(template.capability.skills.join('、'));
@@ -780,8 +791,10 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
       <form className="entry-form" aria-label={team ? '建立公司 Agent' : '建立我的 Agent'} onSubmit={event => {
         event.preventDefault();
         void run(async () => {
+          const problem = titleProblem(title);
+          if (problem) throw new ApiFailure(400, { 400: problem });
           const created = await agents.api.createAgent({
-            kind, name, system_prompt: prompt, runtime, model: { engine, model },
+            kind, name, title: titleValue(title), system_prompt: prompt, runtime, model: { engine, model },
             reasoning_effort: effort, fallback_models: fallbacks,
             scope: { space_ids: [], channel_ids: scopeChannels, tools: [] },
             capability: { summary, skills: skills.split(/[、,，]/).map(item => item.trim()).filter(Boolean).slice(0, 20), examples: [] },
@@ -802,6 +815,7 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
           </label>
         )}
         <label>名稱<input required maxLength={60} value={name} onChange={event => { setName(event.currentTarget.value); }} /></label>
+        <AgentTitleField value={title} onChange={setTitle} />
         <AvatarPicker value={avatar} onChange={setAvatar} />
         <SystemPromptField value={prompt} onChange={setPrompt} />
         <fieldset className="choices">

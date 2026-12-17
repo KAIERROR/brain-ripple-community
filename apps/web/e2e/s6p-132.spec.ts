@@ -43,6 +43,7 @@ test('Agent 欄：幕僚釘在最上面；搜尋、篩選、依名稱排序；�
   await expect(staff).toContainText('替你分派、追進度');
   // Its job, from the 產品經理 template, which also brings that role's picture when none was picked.
   await expect(row(amyName).locator('.agent-chip')).toHaveText('產品經理');
+  await expect(row(beaName).locator('.agent-chip')).toHaveCount(0);
   await expect(row(amyName).locator('.agent-avatar')).toHaveAttribute('data-avatar', 'av05');
   await page.screenshot({ path: test.info().outputPath('s6p-132-agent-column.png') });
 
