@@ -11,5 +11,5 @@ index da0e595..d6878e9 100644
 -export const mcpCall = z.strictObject({
 +export const mcpCall = z.object({
    server_key: z.string().regex(/^[0-9a-f]{32}$/),
-   tool: z.string().regex(/^(?!.*__)[A-Za-z0-9_.-]{1,128}$/),
+   tool: z.string().regex(/^(?!.*__)[A-Za-z0-9_.-]{1,128}$/).max(128),
    schema_hash: z.string().regex(/^[0-9a-f]{64}$/),

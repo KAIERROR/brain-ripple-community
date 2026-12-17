@@ -1,15 +1,15 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: an MCP call opens a card of its own, and its answer reaches the Mac under that card
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index 380f881..0eb15f6 100644
+index 82488b0..abe2358 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -715,7 +715,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
+@@ -809,7 +809,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
            ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, reason: 'takeover' }
            : row.refused ? { task_id: row.task_id, decision: 'reject', approval_id: row.id }
-           : ({ task_id: row.task_id, decision: words[row.status],
--          ...(row.named && { approval_id: row.id }),
-+          ...(row.kind === 'computer_use' && { approval_id: row.id }),
-           ...(row.kind === 'computer_use' && { ...(row.scope && { scope: row.scope }),
-             ...(row.desktop_proof && { desktop_proof: row.desktop_proof }) }) })),
+           : { task_id: row.task_id, decision: words[row.status],
+-            ...(row.status !== 'kept' && { approval_id: row.id }),
++            ...(row.kind === 'computer_use' && { approval_id: row.id }),
+             ...(row.kind === 'computer_use' && { ...(row.scope && { scope: row.scope }),
+               ...(row.desktop_proof && { desktop_proof: row.desktop_proof }) }) }),
          ...(levelRaises.length > 0 && { level_raises: levelRaises }),

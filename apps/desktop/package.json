@@ -15,6 +15,7 @@
     "test": "pnpm --workspace-root exec vitest run --project scripts apps/desktop/scripts",
     "fetch:node": "node scripts/fetch-node.mjs",
     "fetch:codex": "node scripts/fetch-codex.mjs",
+    "build:vault-helper": "node scripts/vault-helper.mjs",
     "build:tcc-self-test": "node scripts/build-tcc-self-test.mjs"
   },
   "devDependencies": {
