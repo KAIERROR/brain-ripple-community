@@ -22,8 +22,13 @@ const rollup = 'policy dispatch_rollup_change (USING and WITH CHECK tenant_id = 
   'a dispatcher of one of its child cards writes the note, as themselves (an Agent through its owner or the asker); ' +
   'version and updated_at come from the stored row and the server clock; no definer reads the note';
 const capCount = 'br_dispatch_cap_hit counts the asker\'s own automatic cards (auto AND status <> needs_confirm) of today ' +
-  '(Asia/Taipei), this hour and per assignee; it answers only for the session\'s own user (p_origin = br_user()), so a ' +
+  '(Asia/Taipei), this hour and per assignee, and the task of each Agent they were sent on to; it answers only for the session\'s own user (p_origin = br_user()), so a ' +
   'change can only lower the caller\'s own count';
+
+const cardTask = 'br_dispatch_task_guard lets a card\'s task be made only for the Agent that holds the card, for its ' +
+  'asker, while it is pending or was sent back (br_dispatch_task_next); it can only refuse, and sets the task\'s own created_at';
+const cardDue = 'br_dispatch_task_due names the Agent to open a task for, the tasks to stop and what to tell, to the card\'s own ' +
+  'asker (br_user()) or the company\'s sweep; dispatch-tasks.ts asks the permission service before it opens one';
 
 const reclaimable = 'br_dispatch_reclaimable answers only the card\'s own asker (origin_user_id = br_user(), ' +
   'anyone else gets false), and a yes only lets that asker take the card back to returned';
@@ -39,6 +44,7 @@ export default [
       br_dispatch_party: 'who is a party: anyone in handler_ids (or the owner of an Agent in it). Trigger dispatch_cards_guard ' +
         'ignores what the app writes: it keeps the stored list and appends the new executor only on an approved transfer ' +
         'or a new dispatch of a returned card, so nobody adds themselves to read a card',
+      br_dispatch_cap_hit: capCount + '. The first handler is the executor the card was made for; the guard keeps it',
       br_notify: notifyParty + 'who may notify and be notified about a card; the guard keeps the stored list, so nobody ' +
         'adds themselves to be notified',
       br_notify_system: notifyParty + 'who gets an overdue reminder; the guard keeps the stored list as above',
@@ -68,6 +74,8 @@ export default [
       br_dispatch_reclaim_withdraw: 'acts only when br_dispatch_reclaimable holds for the caller (the asker) and ' +
         'the card is transfer_pending, which only its executor sets (trigger dispatch_cards_mover_guard); it then only ' +
         'withdraws that card\'s pending request',
+      br_dispatch_task_guard: cardTask,
+      br_dispatch_task_due: cardDue + '. The guard allows only the transitions of dispatchTransitions',
       br_notify: notifyParty + 'the same needs_confirm rule as br_dispatch_party',
       br_notify_system: notifyParty + 'the same needs_confirm rule as br_dispatch_party; an automatic ' +
         'acceptance is told only about a done card with accepted_by_kind auto, which only the job writes',
@@ -117,7 +125,8 @@ export default [
   {
     table: 'dispatch_cards', columns: ['assignee_kind'],
     readBy: {
-      br_dispatch_cap_hit: capCount + '. The guard changes the executor only on an approved transfer or a new dispatch',
+      br_dispatch_task_guard: cardTask,
+      br_dispatch_task_due: cardDue + '. The guard changes the executor only on an approved transfer or a new dispatch',
       br_dispatch_overdue: overdue + 'the executor is reminded only when a person (assignee_kind = \'user\') and still in ' +
         'handler_ids; the guard changes the executor only on an approved transfer or a new dispatch, same company',
       br_dispatch_auto_accepted_people: acceptedPeople + 'the executor only when a person; the guard changes the executor ' +
@@ -131,7 +140,8 @@ export default [
   {
     table: 'dispatch_cards', columns: ['assignee_id'],
     readBy: {
-      br_dispatch_cap_hit: capCount + '. The guard changes the executor only on an approved transfer or a new dispatch',
+      br_dispatch_task_guard: cardTask,
+      br_dispatch_task_due: cardDue + '. The guard changes the executor only on an approved transfer or a new dispatch',
       br_dispatch_overdue: overdue + 'the executor named here is reminded only while \'user:\' || assignee_id is in ' +
         'handler_ids, a member, and reads the level; the guard changes the executor only on an approved transfer or a new ' +
         'dispatch, same company, never a previous handler',
@@ -167,9 +177,22 @@ export default [
   },
   ...(['updated_at', 'version'] as const).map((column) => ({
     table: 'dispatch_cards', columns: [column],
-    readBy: { br_dispatch_auto_accept: autoAccept + '; it writes ' + column + ' from the locked row and the clock, never trusts it' },
+    readBy: {
+      br_dispatch_auto_accept: autoAccept + '; it writes ' + column + ' from the locked row and the clock, never trusts it',
+      ...(column === 'updated_at' && { br_dispatch_task_due: cardDue + '. It only orders the cards, newest change first',
+        br_dispatch_task_guard: cardTask + '; br_dispatch_task_next names only agent_tasks.updated_at, not this column' }),
+    },
     why: card + ': version and updated_at are set by the trigger from the stored row and the server clock',
   })),
+  {
+    table: 'dispatch_cards', columns: ['redo_count'],
+    readBy: {
+      br_dispatch_task_due: cardDue + '. Through br_dispatch_task_next: from the fourth time an Agent sends the work back no ' +
+        'task is opened, and the asker is told',
+      br_dispatch_task_guard: cardTask + '. Through br_dispatch_task_next, the same limit',
+    },
+    why: review + ': redo_count is OLD + 1 on a redo with a reason event, kept otherwise (a CHECK keeps it at least 0)',
+  },
   {
     table: 'dispatch_rollups', columns: ['note'],
     readBy: {
@@ -177,11 +200,6 @@ export default [
         'empty rollup and never reads dispatch_rollups.note',
     },
     why: rollup,
-  },
-  {
-    table: 'dispatch_cards', columns: ['redo_count'], readBy: {},
-    why: review + ': redo_count is OLD + 1 on a redo with a reason event, kept otherwise (a CHECK keeps it at least 0); ' +
-      'no definer reads it',
   },
   {
     table: 'dispatch_cards',

@@ -79,7 +79,10 @@ export const auditActions = [
   'dispatch.created', 'dispatch.accepted', 'dispatch.returned', 'dispatch.redispatched', 'dispatch.transfer_requested',
   'dispatch.transfer_decided', 'dispatch.transfer_withdrawn', 'dispatch.submitted', 'dispatch.stopped', 'dispatch.cap_blocked',
   'dispatch.confirmed', 'dispatch.reviewed', 'dispatch.review_asked_origin', 'dispatch.auto_accepted', 'dispatch.self_completed',
-  'dispatch.archived', 'dispatch.rollup_noted',
+  'dispatch.archived', 'dispatch.rollup_noted', 'dispatch.task_refused',
+  // shared tables (object = the table): its shape and level, column ids and kinds, never a name or a cell.
+  'table.created', 'table.renamed', 'table.level_changed', 'table.archived',
+  'table.column_added', 'table.column_updated', 'table.column_removed',
   'task.taken_over', 'task.takeover_refused',
   'memory.created', 'memory.updated', 'memory.pinned', 'memory.unpinned', 'memory.deleted', 'memory.rejected',
   'memory.confirmed', 'memory.refused',
@@ -106,7 +109,7 @@ const webOrigin = z.string().max(300).regex(/^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5
 const currency = z.string().regex(/^[A-Z]{3}$/);
 const minorUnits = z.number().int().nonnegative().max(100_000_000_000);
 const memoryExternalCode = z.string()
-  .regex(/^(webhook|no_tool_record|drive|local|guest_channel|a2a|tool:[A-Za-z0-9_.-]{1,100})$/);
+  .regex(/^(webhook|no_tool_record|drive|local|guest_channel|a2a|dispatched|tool:[A-Za-z0-9_.-]{1,100})$/);
 // Chat audit records carry IDs and sizes only, never message text or topic names.
 const metadata = z.union([
   z.strictObject({ from: state, to: state }),
@@ -135,7 +138,9 @@ const metadata = z.union([
   z.strictObject({ status: state, return_code: z.enum(['no_access', 'no_time', 'unclear', 'not_mine', 'other']).optional(),
     approved: z.boolean().optional(), by_rule: z.literal(true).optional(), reclaimed: z.literal(true).optional(),
     transfer_withdrawn: z.boolean().optional(), stopped: z.literal(true).optional(), agent_id: objectId.optional(),
-    upstream: z.literal(true).optional() }),
+    upstream: z.literal(true).optional(),
+    // dispatch.task_refused: why no task was opened for agent_id, which holds the card.
+    refusal: z.enum(['asker_cannot_read', 'not_usable', 'not_assignable', 'over_ceiling', 'cloud_agent', 'ended', 'redo_limit']).optional() }),
   z.strictObject({ status: state, accepted: z.boolean().optional(), cleared: z.literal(true).optional(),
     agent_id: objectId.optional() }),
   z.strictObject({ refused: z.enum(['not_reviewer', 'card_changed', 'not_submitted', 'reason_required', 'not_found']) }),
@@ -201,6 +206,17 @@ const metadata = z.union([
     model: z.string().regex(/^$|^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/),
   }),
   z.strictObject({}),
+  // table.created (level_changed uses from/to above; renamed and archived carry nothing).
+  z.strictObject({
+    scope: z.enum(['personal', 'channel', 'tenant']), channel_id: objectId.nullable(),
+    data_level: z.enum(['public', 'internal', 'confidential', 'secret']), columns: z.number().int().min(0).max(30),
+  }),
+  // table.column_added, table.column_updated (which fields changed), table.column_removed.
+  z.strictObject({
+    column_id: objectId,
+    kind: z.enum(['text', 'number', 'date', 'checkbox', 'select', 'person', 'url']).optional(),
+    fields: z.array(z.enum(['kind', 'name', 'options', 'position', 'required'])).max(5).optional(),
+  }),
   z.strictObject({ repo: kbRepo, sync_user_id: objectId.optional() }),
   z.strictObject({ fields: z.array(state).max(6) }),
   z.strictObject({ outcome: state }),

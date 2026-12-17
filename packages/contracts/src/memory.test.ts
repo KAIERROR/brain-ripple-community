@@ -30,6 +30,7 @@ describe('memoryToolCode (預審必修 2)', () => {
     }
     expect(memoryExternalCode.safeParse('tool:Web\nFetch').success).toBe(false);
     expect(memoryExternalCode.safeParse('tool:other').success).toBe(true);
+    expect(memoryExternalCode.safeParse('dispatched').success).toBe(true);
   });
 });
 
