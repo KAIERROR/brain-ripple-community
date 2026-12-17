@@ -128,6 +128,9 @@ test('清單讀完、即時連線還沒接上時有人請我同意：連線一�
 test('開頁時的第一次讀取晚回來：接上連線後讀到的新 Agent 和保留的草稿都還在，不會被舊的答案蓋掉', async ({ browser }) => {
   test.slow();
   const maker = await signedIn(browser, 'alice');
+  // The draft is this Agent's, which the old answer knows too. A task of an Agent that is not in the list makes the
+  // page read that list again, and this would hide an old answer that was used.
+  const worker = await personalAgent(maker, '草稿-' + crypto.randomUUID().slice(0, 8));
   const page = await maker.context().newPage();
   const held = await holdConnection(page);
   const reads = apiReads(page);
@@ -155,7 +158,7 @@ test('開頁時的第一次讀取晚回來：接上連線後讀到的新 Agent �
 
   const agent = await personalAgent(maker, '晚到-' + crypto.randomUUID().slice(0, 8));
   const asked = staffRequestResult.parse(await (await maker.request.post('/api/staff/requests', {
-    data: { body: '@[' + agent.name + '](' + agent.id + ') 寄出報價 [A3]', action_level: 'A3' },
+    data: { body: '@[' + worker.name + '](' + worker.id + ') 寄出報價 [A3]', action_level: 'A3' },
   })).json());
   const pending = async () => approvalList.parse(await (await maker.request.get('/api/approvals?status=pending')).json()).items
     .find(item => item.task_id === asked.task?.id);
