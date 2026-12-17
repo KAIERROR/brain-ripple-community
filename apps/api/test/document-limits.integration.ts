@@ -496,6 +496,78 @@ void test('deleting a document or a company copy gives its room back to the work
   await saved('bob', await newDoc('bob'), 100);
 });
 
+void test('in a full workspace a document still goes to the trash, and deleting it for good makes room again', async () => {
+  const [large, small] = [await newDoc('alice'), await newDoc('alice')];
+  await saved('alice', large, 100);
+  await saved('alice', small, 50);
+  await setLimits(plenty, 150);
+  const trashed = await change('alice', large, 'POST', 'trash', {});
+  assert.deepEqual(trashed, { status: 200, json: { rev: 3, changed: true } });
+  // The version counts like any other, so the workspace is over its total now and still takes nothing else.
+  assert.deepEqual(await usage('alice'), { day: 250, workspace: 250 });
+  assert.deepEqual(await save('alice', small, 40), refusal('UPLOAD_LIMIT_WORKSPACE'));
+  const gone = await call('alice', 'DELETE', '/kb/docs/' + large.id);
+  assert.equal(gone.status, 200, JSON.stringify(gone.json));
+  assert.deepEqual(await usage('alice'), { day: 250, workspace: 50 });
+  await saved('alice', small, 100);
+  assert.deepEqual(await usage('alice'), { day: 350, workspace: 150 });
+});
+
+void test('in a full workspace a document does not leave the trash, and no other change is let through like the trash', async () => {
+  const [kept, stored, trashed] = [await newDoc('alice'), await newDoc('alice'), await newDoc('alice')];
+  for (const doc of [kept, stored, trashed]) await saved('alice', doc, 100);
+  assert.equal((await change('alice', stored, 'POST', 'archive', { archived: true })).status, 200);
+  assert.equal((await change('alice', trashed, 'POST', 'trash', {})).status, 200);
+  await setLimits(plenty, (await usage('alice')).workspace);
+  const intact = await contents();
+  const others: [string, Doc, string, object][] = [
+    ['leave the trash', trashed, 'untrash', {}],
+    ['archive', kept, 'archive', { archived: true }],
+    ['leave the archive', stored, 'archive', { archived: false }],
+    ['rename', kept, 'rename', { path: 'p-alice/named-02.md' }],
+    ['move', kept, 'move', { space_id: spaces.alice, path: 'p-alice/moved-02.md' }],
+  ];
+  for (const [name, doc, action, body] of others) {
+    assert.deepEqual(await change('alice', doc, 'POST', action, body), refusal('UPLOAD_LIMIT_WORKSPACE'), name);
+  }
+  assert.deepEqual(await contents(), intact);
+});
+
+void test('the trash does not pass the daily limit of the person, in a full workspace or not', async () => {
+  const doc = await newDoc('alice');
+  await saved('alice', doc, 100);
+  const intact = await contents();
+  for (const workspace of [plenty, 100]) {
+    await setLimits(199, workspace);
+    assert.deepEqual(await change('alice', doc, 'POST', 'trash', {}), refusal('UPLOAD_LIMIT_MEMBER'));
+  }
+  assert.deepEqual(await contents(), intact);
+  assert.deepEqual(await usage('alice'), { day: 100, workspace: 100 });
+});
+
+void test('in a full workspace the database takes a trash version only of a document as it is, and only outside the trash', async () => {
+  const body = 'The text as it is.';
+  const doc = await newDoc('alice', body);
+  const version = (rev: number, changed: { path?: string; title?: string; body?: string } = {}) => {
+    const { path, title, body: text } = { path: doc.path, title: doc.title, body, ...changed };
+    return sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at)
+      values (${tenantId}, ${doc.id}, ${rev}, ${path}, ${title}, ${text}, 'trash', ${sessions.alice.userId}, now())`;
+  };
+  await setLimits(plenty, 1);
+  const intact = await contents();
+  // With the API's database role, without the API.
+  for (const changed of [{ body: 'Another text.' }, { title: 'another' }, { path: 'p-alice/another.md' }]) {
+    await assert.rejects(withSession(db, sessions.alice, (tx) => version(2, changed).execute(tx)), { code: 'BR002' },
+      'another ' + Object.keys(changed).join());
+  }
+  assert.deepEqual(await contents(), intact);
+  await withSession(db, sessions.alice, (tx) => version(2).execute(tx));
+  // The API's role may not write this one at all, so the owner does.
+  await sql`update kb_docs set trashed_at = now(), trashed_by = ${sessions.alice.userId} where id = ${doc.id}`.execute(admin);
+  await assert.rejects(withSession(db, sessions.alice, (tx) => version(3).execute(tx)), { code: '42501' });
+  await assert.rejects(version(3).execute(admin), { code: 'BR002' });
+});
+
 void test('of two saves at the same time that fit only one by one, the second is refused', async () => {
   // One person, two documents.
   const [one, two] = [await newDoc('alice'), await newDoc('alice')];
