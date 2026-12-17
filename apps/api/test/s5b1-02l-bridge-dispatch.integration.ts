@@ -678,6 +678,32 @@ void test('a stop goes through and tells no Agent, nobody who can no longer read
   assert.deepEqual(await f.told(read, 'dispatch.stopped'), [stopNotice('doer')], 'the others are told all the same');
 });
 
+void test('an Agent that leaves its review to the asker tells the asker once, at once, and the 72 hours run on', async () => {
+  const f = await fixture(['boss', 'doer']);
+  const lead = await f.agent('boss');
+  const task = await f.task(lead, 'boss');
+  const id = await f.dispatch('boss', task, user(f.ids.doer));
+  for (const [step, body] of [['accept', {}], ['submit', { summary: '好了' }]] as const) {
+    const answer = await f.call('doer', '/dispatch-cards/' + id + '/' + step, { expected_version: (await f.card(id)).version, ...body });
+    assert.equal(answer.status, 200, answer.text);
+  }
+  const submitted = await f.card(id);
+  assert.deepEqual([submitted.reviewer_kind, submitted.reviewer_id], ['agent', lead]);
+  assert.ok(submitted.auto_accept_at, 'the 72 hours run');
+  assert.deepEqual(await f.told(id, 'dispatch.submitted'), [], 'the Agent reviews: no person to tell');
+  const handOver = on('dispatch_review', submitted, { decision: 'ask_origin' });
+  assert.deepEqual(await f.said('boss', task, handOver), ['allowed', undefined]);
+  const once = [['boss', 'needs_person', 'now', notificationSentence('dispatch.submitted')]];
+  assert.deepEqual(await f.told(id, 'dispatch.submitted'), once);
+  // The same request again, and a new one at the card's version now: neither hands it over a second time.
+  for (const again of [handOver, on('dispatch_review', await f.card(id), { decision: 'ask_origin' })]) {
+    assert.equal((await f.said('boss', task, again))[0], 'denied');
+  }
+  assert.deepEqual(await f.told(id, 'dispatch.submitted'), once);
+  const left = await f.card(id);
+  assert.deepEqual([left.reviewer_kind, left.reviewer_id, left.auto_accept_at], ['user', f.ids.boss, submitted.auto_accept_at]);
+});
+
 void test('an update of a task that ended is not given to the Agent\'s other task, nor marked as told', async () => {
   const f = await fixture(['boss', 'doer']);
   const [lead, worker] = [await f.agent('boss'), await f.agent('boss')];
