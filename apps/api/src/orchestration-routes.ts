@@ -28,6 +28,7 @@ import { readFallbackModels } from './agents.ts';
 import { AuthzUnavailable } from './authz.ts';
 import type { Audit } from './audit-port.ts';
 import { endGrants, grantMade, grantsEnded, makeGrant, requireCardProof, requireDesktopProof } from './computer-use.ts';
+import { mcpMatchText, mcpRefusal, saysMcp } from './mcp-calls.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import { bridgeSlots } from './bridge-slots.ts';
@@ -63,7 +64,7 @@ import {
   bindPayment, bridgeTakeover, expireTakeovers, expireTaskTakeovers, paymentChecks, readTakeovers, reopenTakeover,
   requestTakeover, resolveTakeover, toTakeover, verifyPayment,
 } from './takeover-payment.ts';
-import { heldByTakeover, isMcpAction, lockTakeovers, takeoverStops, takeoverWaiting, voidedByTakeover } from './takeover-waiting.ts';
+import { heldByTakeover, lockTakeovers, takeoverStops, takeoverWaiting, voidedByTakeover } from './takeover-waiting.ts';
 
 const iso = (value: Date | string | null) => value === null ? null : new Date(value).toISOString();
 const isFinal = (status: string) => (finalTaskStatuses as readonly string[]).includes(status);
@@ -299,7 +300,9 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
     const session = c.get('session');
     takeSlot(session);
     await parse(c.req.raw, takeoverRequest);
-    const task = await takeOver(o, audit, session, param(c.req.param('channelId')), param(c.req.param('messageId')));
+    const { task, askerId } = await takeOver(o, audit, session, param(c.req.param('channelId')), param(c.req.param('messageId')));
+    // The stopped cards are the old asker's, not those of the person who took over.
+    await dispatchTasks.settleStopped(session.tenantId, [askerId]);
     return c.json({ task } satisfies TakeoverResult, 201);
   });
 
@@ -793,18 +796,24 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           action: step.kind === 'computer_use' ? 'computer_use.step_voided' : 'mcp.call_voided',
           objectId: step.id, metadata: { task_id: step.task_id } });
       }
+      for (const step of decided.filter((row) => row.refused && !row.voided)) {
+        await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId,
+          action: 'approval.delivery_refused', objectId: step.id, metadata: { task_id: step.task_id } });
+      }
       const words = { approved: 'approve', rejected: 'reject', kept: 'keep_draft' } as const;
       return {
         device_capability_protocol: 1,
         cancel_task_ids: cancel,
         desktop_public_key: paired.desktop_key,
         ...(takeover.waiting && { takeover_waiting: true }),
+        // Every yes and no names its card: the Bridge acts only on an answer to the card it waits for.
         approvals: decided.map((row) => row.voided
           ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, reason: 'takeover' }
           : row.refused ? { task_id: row.task_id, decision: 'reject', approval_id: row.id }
-          : ({ task_id: row.task_id, decision: words[row.status],
-          ...(row.kind === 'computer_use' && { approval_id: row.id, ...(row.scope && { scope: row.scope }),
-            ...(row.desktop_proof && { desktop_proof: row.desktop_proof }) }) })),
+          : { task_id: row.task_id, decision: words[row.status],
+            ...(row.status !== 'kept' && { approval_id: row.id }),
+            ...(row.kind === 'computer_use' && { ...(row.scope && { scope: row.scope }),
+              ...(row.desktop_proof && { desktop_proof: row.desktop_proof }) }) }),
         ...(levelRaises.length > 0 && { level_raises: levelRaises }),
         ...(instructions.length > 0 && { instructions }),
         ...(decisions.length > 0 && { decisions }),
@@ -890,9 +899,10 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         }
         const { found, context: allowedContext } = access;
         const threadAgentId = row.thread_level ? row.agent_id : undefined;
-        const audience = allowedContext.source_ids.length > 0 ? await o.publicAudience(tx, session, row) : null;
+        const audience = allowedContext.source_ids.length > 0 ? await o.channelAudience(tx, session, row) : null;
+        const sourceDocs: string[] = [];
         const compiled = await o.compilePrompt(tx, session, row,
-          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience), threadAgentId);
+          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience, sourceDocs), threadAgentId);
         const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
         const levels = o.contextLevels(summaryLevel(row), access, Boolean(row.thread_level));
         const other = maxData(levels.other, knowledge.level);
@@ -940,6 +950,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         const fromKb = dataLevelRank[knowledge.level]
           > dataLevelRank[maxData(maxData(row.data_level, levels.other), levels.thread ?? 'public')];
         await raiseTaskLevel(tx, session, row, { level: other, thread: levels.thread,
+          limited: await o.limitedDocs(tx, session, sourceDocs),
           ...(fromKb && { readAudit: { audit, actorId: row.origin_user_id, cause: 'kb' as const } }) });
         await o.setStatus(tx, session, row, 'running', { claimed_by_bridge: bridgeId, lease: true });
         await sql`update agent_tasks set claimed_local = ${localFields.local}, local_touched = local_touched or ${localFields.local},
@@ -970,6 +981,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
     return row;
   };
 
+  /** What an approval has to be for to cover this request. The checks before the locks and the decision after them both ask it. */
+  const matchOf = (raw: Extract<BridgeEvent, { type: 'action_request' }>) =>
+    approvalMatch(tokenPepper, raw.action, raw.mcp ? mcpMatchText(raw.mcp, raw.detail) : raw.detail);
   const eventChecks = async (tx: DbTransaction, session: DbSession, task: TaskRow, events: z.infer<typeof eventsRequest>['events'],
     raws: z.infer<typeof eventsRequest>['events']) => {
     const stamp = await o.authzStamp(tx, session);
@@ -983,7 +997,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           const raw = raws[index];
           actions.set(index, await o.actionChecks(tx, session, task, { level: event.level, approval_id: event.approval_id,
             ...(raw.type === 'action_request' && !raw.computer_use && {
-              same: { action: event.action, match: approvalMatch(tokenPepper, raw.action, raw.detail) } }) }));
+              same: { action: event.action, match: matchOf(raw) } }) }));
         }
         // a payment is an A3 action (only in a run a person started; any other is refused below without asking).
         else if (event.type === 'payment_request' && task.origin === 'person') {
@@ -1019,7 +1033,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           ? await eventChecks(tx, session, before, events, parsed.events) : null;
         if (events.some((event) => event.type === 'takeover_request')) await lockTakeovers(tx, session, 'open');
         else if (parsed.events.some((event) => event.type === 'payment_request' || (event.type === 'action_request'
-          && (event.computer_use !== undefined || isMcpAction(event.action))))) {
+          && (event.computer_use !== undefined || saysMcp(event))))) {
           await lockTakeovers(tx, session, 'read');
         }
         const row = await claimed(tx, bridge, taskId);
@@ -1078,7 +1092,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           await sql`insert into task_events (tenant_id, task_id, type, payload) values (${session.tenantId}, ${taskId},
             ${event.type}, ${JSON.stringify({ ...event, bridge_id: bridgeId,
               ...(event.type === 'action_request' && event.computer_use && { computer_use: { ...event.computer_use, text_preview: null,
-                ...(event.computer_use.fill && { fill: { field: event.computer_use.fill.field, site: event.computer_use.fill.site } }) } }) })})`
+                ...(event.computer_use.fill && { fill: { field: event.computer_use.fill.field, site: event.computer_use.fill.site } }) } }),
+              ...(event.type === 'action_request' && event.mcp && { mcp: { server_key: event.mcp.server_key, tool: event.mcp.tool,
+                schema_hash: event.mcp.schema_hash } }) })})`
             .execute(tx);
           if (event.type === 'engine_changed' && row.status === 'running') {
             const moved = (row.engine !== null && row.engine !== event.engine) || event.fallback !== undefined;
@@ -1111,16 +1127,22 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
               out.push({ index, outcome: 'denied', reason: 'unattended' });
               continue;
             }
-            const match = approvalMatch(tokenPepper, raw.action, raw.detail);
+            const refused = saysMcp(raw) ? mcpRefusal(raw, row) : null;
+            if (refused) {
+              out.push({ index, ...refused });
+              continue;
+            }
+            const match = matchOf(raw);
             const checks = checked.actions.get(index);
             if (!checks) {
               out.push({ index, outcome: 'denied' });
               continue;
             }
-            const asked = await o.actionRequest(tx, session, row, { ...event, match, mcp: !raw.computer_use && isMcpAction(raw.action),
+            const asked = await o.actionRequest(tx, session, row, { ...event, match, ...(raw.mcp && { mcp: raw.mcp }),
               ...(raw.computer_use && { bundle_id: raw.computer_use.app.bundle_id }) }, checks);
             out.push({ index, outcome: asked.outcome, ...('reason' in asked && { reason: asked.reason }),
-              ...('issued_at' in asked && { approval_id: asked.approvalId, issued_at: asked.issued_at }) });
+              ...('approvalId' in asked && { approval_id: asked.approvalId }),
+              ...('issued_at' in asked && { issued_at: asked.issued_at }) });
           } else if (event.type === 'takeover_request' || event.type === 'payment_request') {
             if (row.origin !== 'person') {
               out.push({ index, outcome: 'denied', reason: 'unattended' });
@@ -1189,8 +1211,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
     if (results === false) throw new ApiError('FORBIDDEN');
     for (const id of cloudStarts) o.cloud.start(session, id);
     // Cards the Agent sent out, sent on, gave back or stopped in this batch.
+    const retries = dispatchTasks.retries();
     for (const id of new Set(results.flatMap((result) => 'card_id' in result && result.card_id ? [result.card_id] : []))) {
-      await dispatchTasks.settle(session, id);
+      await dispatchTasks.settle(session, id, retries);
     }
     return c.json(eventsResponse.parse({ results }));
   });

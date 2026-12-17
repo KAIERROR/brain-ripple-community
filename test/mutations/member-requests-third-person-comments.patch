@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: a third member and the person asked about read and write nothing, with the answer of a request that does not exist
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..a7c83de 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -57,7 +57,7 @@ CREATE FUNCTION br_member_change_access(p_request text) RETURNS text
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ SELECT CASE WHEN r.status = 'open' THEN 'open' ELSE 'closed' END FROM member_change_requests r
+         WHERE r.tenant_id = br_tenant() AND r.id = p_request
+-          AND (br_is_admin() OR (r.requested_by = br_user() AND br_tier() IN ('inner', 'outer'))) $$;
++          AND (br_is_admin() OR (br_tier() IN ('inner', 'outer'))) $$;
+ 
+ ALTER TABLE member_change_requests ENABLE ROW LEVEL SECURITY;
+ ALTER TABLE member_change_requests FORCE ROW LEVEL SECURITY;

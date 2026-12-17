@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-limits-settings.test.tsx
+# expect-red: home: the card follows the server’s reminder and offers no 自動調高; the company line only when it answers one
+diff --git a/apps/web/src/agent-a2a-settings.tsx b/apps/web/src/agent-a2a-settings.tsx
+index 0d31ed1..4a416c5 100644
+--- a/apps/web/src/agent-a2a-settings.tsx
++++ b/apps/web/src/agent-a2a-settings.tsx
+@@ -134,7 +134,7 @@ export function AgentLimitNotices({ api }: { api: AgentA2aApi }) {
+ }
+ 
+ export function AgentLimitNoticesView({ limits }: { limits: AgentLimitsMe | undefined }) {
+-  const lines = [...(limits?.reminder ? [streakText] : []), ...(limits?.company?.reminder ? [companyStreakText] : [])];
++  const lines = [...(limits && limits.streak_days >= 2 ? [streakText] : []), ...(limits?.company?.reminder ? [companyStreakText] : [])];
+   if (lines.length === 0) return null;
+   return (
+     <section className="agent-limit-notices content home-section" aria-label="Agent 提醒">

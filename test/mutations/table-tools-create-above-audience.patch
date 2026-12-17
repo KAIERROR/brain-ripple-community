@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: a new table above what the answer may hold: the same 404 whether or not its name is taken, and nothing is stored
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index b51bfd5..25d09f4 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -84,7 +84,6 @@ export function tableTools(options: TableRouteOptions) {
+    */
+   const newLevel = (task: TableTask, taskLevel: DataLevel, asked: DataLevel) => {
+     const level = rank(asked) < rank(taskLevel) ? taskLevel : asked;
+-    if (task.audience && rank(level) > rank(task.audience.maxLevel)) throw new ApiError('NOT_FOUND');
+     return level;
+   };
+   /**

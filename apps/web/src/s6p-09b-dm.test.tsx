@@ -111,7 +111,7 @@ test('the DM composer offers files only when the API supports them; the real API
   const { changes, dm } = await setup();
   const props = { kind: 'dm' as const, draftKey: 'dm:test', members: [], defaultTopic: '一般', onSend: vi.fn() };
   expect(renderToStaticMarkup(<Composer {...props} />)).not.toContain('附加檔案');
-  const html = renderToStaticMarkup(<Composer {...props} files={{ upload: file => changes.upload(dm.id, file), discard: fileId => changes.discard(dm.id, fileId) }} />);
+  const html = renderToStaticMarkup(<Composer {...props} files={{ seenBy: 'other', upload: file => changes.upload(dm.id, file), discard: fileId => changes.discard(dm.id, fileId) }} />);
   expect(html).toContain('aria-label="附加檔案"');
   expect(html).toContain('accept=".txt,.md,.markdown,.pdf,.png,.jpg,.jpeg,.gif,.webp"');
   const { httpChatApi } = await import('./chat-api.ts');
@@ -151,7 +151,7 @@ async function channelView(closed?: string) {
   const chat: ChatState = {
     me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], unread: new Map(), status: 'open',
     resync: 0, error: '', setError: vi.fn(), fail: vi.fn(), subscribe: () => () => undefined, refresh: vi.fn(),
-    markRead: vi.fn(), addChannel: vi.fn(), addDm: vi.fn(),
+    markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
   const html = renderToStaticMarkup(<Conversation api={api} chat={chat} kind="channel" id={channel.id} title={channel.name}
     onTopic={vi.fn()} closed={closed} headerExtra={<a href="#/org-unit/unit_demo">專案頁</a>} />);
@@ -205,7 +205,7 @@ function dmView(dm: Dm, here: readonly string[]) {
   const chat: ChatState = {
     me: me.id, members, memberMap: new Map(members.map(member => [member.id, member])), channels: [], dms: [dm],
     unread: new Map(), status: 'open', resync: 0, error: '', setError: vi.fn(), fail: vi.fn(),
-    subscribe: () => () => undefined, refresh: vi.fn(), markRead: vi.fn(), addChannel: vi.fn(), addDm: vi.fn(),
+    subscribe: () => () => undefined, refresh: vi.fn(), markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
   return renderToStaticMarkup(<Conversation api={api} chat={chat} kind="dm" id={dm.id} title="私訊" onTopic={vi.fn()} />);
 }

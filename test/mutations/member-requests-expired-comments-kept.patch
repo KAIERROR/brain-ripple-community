@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: an open request ends after 90 days with its comments, a closed one is deleted after 30
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..f4a980b 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -251,7 +251,7 @@ CREATE FUNCTION br_sweep_member_changes(p_open_days int, p_closed_days int)
+       WHERE r.tenant_id = br_tenant() AND r.status = 'open' AND r.created_at <= now() - make_interval(days => p_open_days)
+       RETURNING r.id, r.subject_id, r.requested_by, r.to_tier;
+     DELETE FROM member_change_comments c USING member_change_requests r WHERE c.tenant_id = br_tenant()
+-      AND r.tenant_id = c.tenant_id AND r.id = c.request_id AND r.status = 'expired';
++      AND r.tenant_id = c.tenant_id AND r.id = c.request_id AND r.status = 'void';
+   END $$;
+ 
+ -- The latest version (147) whole, plus the last three statements before its final RETURN QUERY.

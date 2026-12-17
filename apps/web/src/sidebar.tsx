@@ -3,6 +3,8 @@ import type { DmPastAgent } from '@brain-ripple/contracts/dm';
 import { useState } from 'react';
 
 import { dmNames, isGroupDm } from './dm-names.ts';
+import { homeColumns } from './home-columns.ts';
+import type { HomeColumn } from './home-columns.ts';
 import type { Section } from './nav/nav-model.ts';
 import { categoryLabel, sectionsOf } from './nav/nav-model.ts';
 import type { Route } from './route.ts';
@@ -44,6 +46,8 @@ export interface SidebarProps {
   canCreateDepartment?: boolean;
   canCreateProject?: boolean;
   onNavigate: (route: Route) => void;
+  /** A column of the home page: it is shown (on a phone only one is) and scrolled to. */
+  onHomeColumn?: (column: HomeColumn) => void;
   /** Mid and narrow widths: the column closes once a page is picked. */
   onPicked?: () => void;
 }
@@ -74,12 +78,7 @@ function MessageRow({ name, title, picture, channel = false, archived = false, c
   );
 }
 
-/** Home page blocks the second column jumps to (home.tsx, agents-views.tsx). */
-const homeBlocks = [
-  { id: 'home-needs-me', label: '要我處理' },
-  { id: 'home-waiting', label: '我在等' },
-  { id: 'home-my-agents', label: '我的 Agent 和 Bridge' },
-] as const;
+/** A section further down the page that a settings item scrolls to. */
 const jumpTo = (id: string) => {
   requestAnimationFrame(() => { document.getElementById(id)?.scrollIntoView({ block: 'start' }); });
 };
@@ -87,17 +86,18 @@ const jumpTo = (id: string) => {
 export function Sidebar({
   route, section, me, channels, dms, members, unread, myAgents = [], companyAgents, pastAgents = [], staffAttention = 0,
   staffAgent, agentFolders, agentConversations, canCreateTeam = false, canCreateChannel = true, canBrowsePublic = true,
-  canManageMembers = false, canInvite = false, units, canCreateDepartment = false, canCreateProject = false, onNavigate, onPicked,
+  canManageMembers = false, canInvite = false, units, canCreateDepartment = false, canCreateProject = false, onNavigate, onHomeColumn, onPicked,
 }: SidebarProps) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const fold = (key: string) => { setFolded(current => { const next = new Set(current); if (!next.delete(key)) next.add(key); return next; }); };
   const shown = section ?? sectionsOf(route)[0] ?? 'home';
-  const go = (target: Route, jump?: string) => {
+  const go = (target: Route, jump?: HomeColumn | 'nav-clicks') => {
     onNavigate(target);
-    if (jump) jumpTo(jump);
+    if (jump === 'nav-clicks') jumpTo(jump);
+    else if (jump) onHomeColumn?.(jump);
     onPicked?.();
   };
-  const item = (target: Route, label: string, extra?: React.ReactNode, jump?: string) => (
+  const item = (target: Route, label: string, extra?: React.ReactNode, jump?: HomeColumn | 'nav-clicks') => (
     <button type="button" className="nav-item" title={label} aria-current={!jump && sameRoute(route, target) ? 'page' : undefined}
       onClick={() => { go(target, jump); }}>
       <span className="label">{label}</span>{extra}
@@ -108,7 +108,7 @@ export function Sidebar({
     body = (
       <section data-section="home">
         {item({ view: 'home' }, '總覽')}
-        {homeBlocks.map(block => <div key={block.id}>{item({ view: 'home' }, block.label, undefined, block.id)}</div>)}
+        {homeColumns.map(column => <div key={column.key}>{item({ view: 'home' }, column.label, undefined, column.key)}</div>)}
       </section>
     );
   } else if (shown === 'agents') {
@@ -189,6 +189,7 @@ export function Sidebar({
       {(canManageMembers || canInvite) && (
         <section data-section="settings-workspace" aria-labelledby="nav-settings-workspace">
           <h2 id="nav-settings-workspace">工作空間</h2>
+          {canManageMembers && item({ view: 'people' }, '人員與權限')}
           {canManageMembers ? item({ view: 'members' }, '成員') : item({ view: 'invites' }, '邀請')}
         </section>
       )}

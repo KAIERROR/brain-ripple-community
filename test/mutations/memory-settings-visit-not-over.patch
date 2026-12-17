@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-thread/agent-page-unread.test.tsx
+# expect-red: the settings button leads to the first waiting note; a later visit by a link does not
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -166,7 +166,6 @@
+   }
+   // The Agent whose page was opened from its conversation's settings button, while that page is on screen.
+   const [settingsOf, setSettingsOf] = useState<string>();
+-  if (settingsOf !== undefined && !(route.view === 'agent' && route.id === settingsOf)) setSettingsOf(undefined);
+   const agentNames = new Map(agents.agents.map(agent => [agent.id, agent.name]));
+   const { permissions } = agents;
+   const canCreateTeam = permissions ? permissions.manage_team_agents

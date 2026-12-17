@@ -1,0 +1,14 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: only the owner of a personal Agent reads and turns the switch
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index bf8fa5a..3f9d866 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -722,7 +722,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+           metadata: {
+             fields: changes.map(([column]) => column),
+             ...(input.system_prompt ? { prompt_length: input.system_prompt.length, prompt_sha256: sha256(input.system_prompt) } : {}),
+-            ...(input.accept_agent_questions !== undefined ? { accept_agent_questions: input.accept_agent_questions } : {}),
+           },
+         });
+       }

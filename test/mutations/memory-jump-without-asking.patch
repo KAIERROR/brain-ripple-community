@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/agent-memory-press.test.tsx
+# expect-red: opened any other way, the page and the focus stay where they are
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -228,7 +228,7 @@
+   }, [decided]);
+   const settled = load.kind === 'ready' && !busy && pageReady;
+   useEffect(() => {
+-    if (!jump || !settled) return;
++    if (!settled) return;
+     onJumped();
+     if (!firstReject.current) return;
+     block.current?.scrollIntoView();

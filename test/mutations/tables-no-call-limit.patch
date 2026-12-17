@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: all table tools share one call limit per run; past it nothing is sent
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 4f990bf..41bf1e2 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -498,7 +498,7 @@ export function memoryMcpServer(memory: NonNullable<Run['tools']['memory']>, too
+ export function tableToolHandlers(tables: NonNullable<Run['tools']['tables']>, taskLevel: Run['task']['data_level']) {
+   const allowed = kbCallGate(tableCallLimit);
+   const gated = <A extends unknown[]>(work: (...args: A) => Promise<string>) => async (...args: A) =>
+-    ({ content: [{ type: 'text' as const, text: allowed() ? await work(...args) : tableAnswers.limit }] });
++    ({ content: [{ type: 'text' as const, text: allowed() || true ? await work(...args) : tableAnswers.limit }] });
+   return {
+     list: gated(async () => tableListAnswer(await tables.list())),
+     query: gated(async ({ table_id: id, ...input }: { table_id: string } & z.input<typeof tableQaQuery>) =>

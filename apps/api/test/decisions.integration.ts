@@ -354,8 +354,9 @@ void test('keep_draft: the task goes on_hold, the Bridge ends the run and never 
   const sent = await send(fixtures.own.id, '寄出週報');
   await claim(bridge.token, sent.task.id);
   const action = { type: 'action_request', level: 'A3', action: 'mail.send', detail: '週報寄給全公司' } as const;
-  assert.deepEqual(await events(bridge.token, sent.task.id, [action]), [{ index: 0, outcome: 'pending' }]);
+  const asked = await events(bridge.token, sent.task.id, [action]);
   const card = await approvalOf(sent.task.id);
+  assert.deepEqual(asked, [{ index: 0, outcome: 'pending', approval_id: card.id }]);
   const kept = approvalRecord.parse(await ok(call('alice', '/approvals/' + card.id, { decision: 'keep_draft', note: '下週再寄' })));
   assert.equal(kept.status, 'kept');
   assert.equal((await task(sent.task.id)).status, 'on_hold');
@@ -385,7 +386,8 @@ void test('keep_draft: the task goes on_hold, the Bridge ends the run and never 
   const used = approvalRecord.parse((await approvalOf(sent.task.id, 'approved')));
   assert.ok(used.consumed_at);
   // Used once: the same approval again opens a new card instead.
-  assert.deepEqual(await events(bridge.token, sent.task.id, [{ ...action, approval_id: again.id }]), [{ index: 0, outcome: 'pending' }]);
+  const reused = await events(bridge.token, sent.task.id, [{ ...action, approval_id: again.id }]);
+  assert.deepEqual(reused, [{ index: 0, outcome: 'pending', approval_id: (await approvalOf(sent.task.id)).id }]);
   await ok(call('alice', '/tasks/' + sent.task.id + '/cancel', {}));
   await complete(bridge.token, sent.task.id, '已取消', 'cancelled');
   await bridge.retire();
@@ -404,8 +406,8 @@ void test('an approval_id for another action, or another task, opens a new card;
   const again = approvalRecord.parse(await ok(call('alice', api(agentApiPaths.resubmitApproval(card.id)), {}), 201));
   await ok(call('alice', '/approvals/' + again.id, { decision: 'approve' }));
   await claim(bridge.token, sent.task.id);
-  assert.deepEqual(await events(bridge.token, sent.task.id, [{ ...action, detail: '寄給別人', approval_id: again.id }]),
-    [{ index: 0, outcome: 'pending' }]);
+  const changed = await events(bridge.token, sent.task.id, [{ ...action, detail: '寄給別人', approval_id: again.id }]);
+  assert.deepEqual(changed, [{ index: 0, outcome: 'pending', approval_id: (await approvalOf(sent.task.id)).id }]);
   assert.equal(approvalRecord.parse(await approvalOf(sent.task.id, 'approved')).consumed_at, null);
   await ok(call('alice', '/tasks/' + sent.task.id + '/cancel', {}));
   await complete(bridge.token, sent.task.id, '已取消', 'cancelled');
@@ -465,8 +467,8 @@ void test('an approval_id with another key that reads the same opens a new card 
   const again = approvalRecord.parse(await ok(call('alice', api(agentApiPaths.resubmitApproval(card.id)), {}), 201));
   await ok(call('alice', '/approvals/' + again.id, { decision: 'approve' }));
   await claim(bridge.token, sent.task.id);
-  assert.deepEqual(await events(bridge.token, sent.task.id, [{ ...action, detail: '用 ' + key('FakeB2') + ' 部署', approval_id: again.id }]),
-    [{ index: 0, outcome: 'pending' }]);
+  const other = await events(bridge.token, sent.task.id, [{ ...action, detail: '用 ' + key('FakeB2') + ' 部署', approval_id: again.id }]);
+  assert.deepEqual(other, [{ index: 0, outcome: 'pending', approval_id: (await approvalOf(sent.task.id)).id }]);
   assert.equal(approvalRecord.parse(await approvalOf(sent.task.id, 'approved')).consumed_at, null);
   await ok(call('alice', '/tasks/' + sent.task.id + '/cancel', {}));
   await complete(bridge.token, sent.task.id, '已取消', 'cancelled');

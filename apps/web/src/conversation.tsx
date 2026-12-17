@@ -7,6 +7,7 @@ import { matchAgents, matchOwnStaff, mentionUse, ownStaffWritten } from './agent
 import type { Agent } from './agents-api.ts';
 import { ApiFailure, RateLimited } from './api.ts';
 import { RateLimitNotice, useRateLimit } from './rate-limit.tsx';
+import { withRemovalWords } from './removal-words.ts';
 import type { ChatApi, Page, Topic } from './chat-api.ts';
 import { AgentText } from './agent-text.tsx';
 import { channelDraftKey, draftStore, matchMembers, menuMembers, MessageBody, sendDraft, unreadDividerIndex, useDraft } from './mentions.tsx';
@@ -30,8 +31,9 @@ import type { ChatState } from './use-chat.ts';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
-import { AgentMessageMeta, AgentMessageText, agentFields, autoSpeakNotice, autoSpeakOn, isAgentMessage } from './agent-messages.tsx';
+import { AgentMessageMeta, AgentMessageText, agentFields, autoSpeakNotice, isAgentMessage } from './agent-messages.tsx';
 import type { AgentMessageFields } from './agent-messages.tsx';
+import { ChannelAgentSettings, channelAgentState, pauseCandidatesOf } from './channel-agent-settings.tsx';
 import { ChannelThreadNotice } from './personal-ai-notice.tsx';
 import { deletedLabel, dmChangeLimit, dmDeleteQuestion, dmTooManyFiles, fileProblem, fileSize, isDeleted, isImage, rejectionText } from './dm-changes.ts';
 import { offersTakeover } from './takeover.ts';
@@ -169,6 +171,8 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const [focusMissing, setFocusMissing] = useState(false);
   // 「回覆 → 原訊息」 pointed at a message that is not loaded (or was removed).
   const [replyMissing, setReplyMissing] = useState(false);
+  // The channel whose 「頻道設定」 is open.
+  const [settingsFor, setSettingsFor] = useState<string>();
   // Undefined until the server's list has been read once.
   const [listed, setListed] = useState<Topic[]>();
   const topics = listed ?? noTopics;
@@ -459,8 +463,8 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const fileUrl = dmChanges ? (fileId: string) => dmChanges.fileUrl(id, fileId)
     : channelFiles && ((fileId: string) => channelFiles.fileUrl(id, fileId));
   const composerFiles: ComposerFiles | undefined = dmChanges
-    ? { upload: file => dmChanges.upload(id, file), discard: fileId => dmChanges.discard(id, fileId) }
-    : channelFiles && { upload: file => channelFiles.upload(id, file), discard: fileId => channelFiles.discard(id, fileId) };
+    ? { seenBy: dmRow && !isGroupDm(dmRow) ? 'other' : 'group', upload: file => dmChanges.upload(id, file), discard: fileId => dmChanges.discard(id, fileId) }
+    : channelFiles && { seenBy: isPrivate ? 'private' : 'public', upload: file => channelFiles.upload(id, file), discard: fileId => channelFiles.discard(id, fileId) };
   const [deleting, setDeleting] = useState<string>();
   const [picked, setPicked] = useState<ReadonlySet<string>>();
   const [promoting, setPromoting] = useState(false);
@@ -668,6 +672,13 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
     peerKnown ? members : freshMembers?.peer === peer ? freshMembers.list : [], dmRow));
   const composerTopic = topic ?? lines.at(-1)?.topic ?? topics[0]?.topic ?? defaultTopic;
 
+  // The channel's settings, when the API has them. Agents that can be paused here: those that spoke in this channel
+  // and the company Agents the reader can use.
+  const channelRow = kind === 'channel' ? chat.channels.find(item => item.id === id) : undefined;
+  const settingsApi = kind === 'channel' ? api.channelAgentSettings : undefined;
+  const agentState = channelAgentState(channelRow);
+  const pauseCandidates = pauseCandidatesOf(lines, agentOptions ?? [], agentNames);
+
   // 「回覆 → 原訊息」 scrolls to the message it answers when it is on screen.
   const showReplied = (messageId: string) => {
     const target = list.current?.querySelector(`[data-id="${CSS.escape(messageId)}"]`);
@@ -795,9 +806,9 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
         {closed && <span className="archived-badge">已封存</span>}
         {headerExtra}
         {left && <span className="left-badge">已離開</span>}
-        {kind === 'channel' && autoSpeakOn(chat.channels.find(item => item.id === id)) && (
-          <span className="auto-speak" role="note">{autoSpeakNotice}</span>
-        )}
+        {agentState.enabled && <span className="auto-speak" role="note">{autoSpeakNotice}</span>}
+        {settingsApi && <button type="button" className="link channel-settings-open" aria-expanded={settingsFor === id}
+          onClick={() => { setSettingsFor(settingsFor === id ? undefined : id); }}>頻道設定</button>}
         {chat.status !== 'open' && <span className="connection" role="status">
           {chat.status === 'connecting' ? '連線中…' : '連線中斷，正在重新連線…'}
         </span>}
@@ -805,6 +816,10 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       {[...new Set([error, topicsProblem])].filter(text => text && text !== rereadProblem).map(text => <p key={text} className="error" role="alert">{text}</p>)}
       {rereadProblem && <p className="error reread-failed" role="alert">{rereadProblem}{maybeStale}
         <button type="button" onClick={() => { setError(''); setTopicsProblem(''); clearReread(); setLoading(true); setReloads(count => count + 1); }}>重新載入</button></p>}
+      {settingsApi && settingsFor === id && (
+        <ChannelAgentSettings key={id} api={settingsApi} channelId={id} {...agentState} candidates={pauseCandidates}
+          onClose={() => { setSettingsFor(undefined); }} onSaved={change => { chat.changeChannel(id, change); }} />
+      )}
       {replyMissing && <p className="muted" role="status">原訊息不在目前載入的範圍：可能已移除，或要往上捲動載入更早的訊息。</p>}
       {focusMissing && <p className="muted" role="status">找不到這則訊息：可能已刪除，或太早而沒有自動載入，請往上捲動載入更早的訊息。</p>}
       <div className="conversation-body">
@@ -861,7 +876,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                       {controls.menu}
                     </div>
                     {controls.panel}
-                    {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentText text={line.body} me={me} />}
+                    {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentText text={withRemovalWords(line.body)} me={me} />}
                     {canTakeOver && offersTakeover(line, me) && (
                       <TakeoverButton asker={name(line.author_id)}
                         onTakeOver={() => api.takeOver?.(id, line.id) ?? Promise.reject(new Error('沒有送出，請再試一次。'))} />
@@ -1081,6 +1096,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, onSend, onMenu
           ))}
         </ul>
       )}
+      {files && <FilesAudience seenBy={files.seenBy} files={pending} />}
       <div className="composer-input">
         {files && (
           <label className="attach-button" title="附加檔案（文字、Markdown、PDF、圖片，每個最多 10 MB，一次最多 5 個）">
@@ -1101,7 +1117,20 @@ export function Composer({ kind, draftKey, members, defaultTopic, onSend, onMenu
   );
 }
 
+/**
+ * Who can open the files of a sent message. A public channel can be read without joining it. While a channel or a direct
+ * message is not in the list yet, the wider one is said.
+ */
+const filesSeenBy = {
+  public: '看得到這個公開頻道的人都看得到這些檔案，包括還沒加入的同事',
+  private: '頻道裡的人都看得到這些檔案',
+  group: '群組裡的人都看得到這些檔案',
+  other: '對方看得到這些檔案',
+};
+type FilesSeenBy = keyof typeof filesSeenBy;
+
 export interface ComposerFiles {
+  seenBy: FilesSeenBy;
   upload(file: File): Promise<DmFileUpload>;
   discard(fileId: string): Promise<void>;
 }
@@ -1112,6 +1141,12 @@ interface PendingFile {
   status: 'uploading' | 'ready' | 'rejected';
   record?: DmFile | undefined;
   reason?: string | undefined;
+}
+
+/** Said once a file is picked, before it is sent: who will see it. Refused files are not sent, so they need no word. */
+export function FilesAudience({ seenBy, files }: { seenBy: FilesSeenBy; files: readonly Pick<PendingFile, 'status'>[] }) {
+  if (!files.some(file => file.status !== 'rejected')) return null;
+  return <p className="files-audience" role="note">送出後，{filesSeenBy[seenBy]}。</p>;
 }
 
 export function FilesExpiredNote({ count }: { count: number | undefined }) {

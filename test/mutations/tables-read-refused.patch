@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: reading a table is allowed at every action level
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 4f990bf..0950532 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -291,7 +291,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+   // kb; a write needs A2 here too, at the level the task has NOW (request_level_raise changes it).
+   if (toolName.startsWith(tableToolPrefix)) {
+     const name = toolName.slice(tableToolPrefix.length);
+-    if (tableReadTools.includes(name)) return { allow: true, reason: '' };
++    
+     if (!tableWriteTools.includes(name)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+     return actionLevelRank[input.task.action_level] >= actionLevelRank.A2
+       ? { allow: true, reason: '' } : { allow: false, reason: tableRefusalMessages.needs_level };

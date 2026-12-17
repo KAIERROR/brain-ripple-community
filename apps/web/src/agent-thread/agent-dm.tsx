@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { messageRemovedLabel } from '@brain-ripple/contracts/chat';
 import type { Channel } from '@brain-ripple/contracts/chat';
 import { attachmentRejectionMessages, dmCutNotice, dmDataLevel, dmDefaultAction, slashCommands } from '@brain-ripple/contracts/dm';
 import type { Attachment, DmLimits, DmSend } from '@brain-ripple/contracts/dm';
@@ -12,16 +13,21 @@ import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult
 import { ApiFailure } from '../api.ts';
 import { approvalNotice, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval } from '../cards/card-rules.ts';
 import { pressedByHuman } from '../human-press.ts';
+import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
 import { RichInput } from '../composer/rich-input.tsx';
 import { backgroundChannelLevel, PersonalAiNotice } from '../personal-ai-notice.tsx';
 import { draftStore, sendDraft, useDraft } from '../mentions.tsx';
 import { RateLimitNotice, useRateLimit } from '../rate-limit.tsx';
+import { shownFileName } from '../removal-words.ts';
 import type { AgentsState } from '../use-agents.ts';
+import { canOfferRemoval, RemovalEntry } from '../work-removal.tsx';
 import { httpDmApi } from './dm-api.ts';
 import type { DmApi } from './dm-api.ts';
 import { AgentAvatar } from '../agent-avatar/agent-avatar.tsx';
 import { ChatHeader, ComposerChip, ComposerMenu, LevelsMenu, SendButton } from './chat-parts.tsx';
 import { InlineDecision } from './inline-decision.tsx';
+import { httpMemoryApi } from './memory-api.ts';
+import type { MemoryApi } from './memory-api.ts';
 import { RaiseCard } from './raise-card.tsx';
 import { pickSkill, slashOutcome } from './slash.ts';
 import type { InstalledSkill } from './slash.ts';
@@ -113,6 +119,17 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     }, () => { if (active) setHistoryError(true); });
     return () => { active = false; };
   }, [addStaff, agent.id, dm, resync]);
+  // How many notes wait for the owner, on the settings button; the Agent's page says the rest. Only the owner's own Agents
+  // are asked, once each time the conversation opens, and the number goes when the Agent changes owner.
+  const [memory] = useState<MemoryApi>(() => api.memory ?? httpMemoryApi);
+  const ownsMemory = agent.kind !== 'staff' && agent.owner_id === me;
+  const [waitingNotes, setWaitingNotes] = useState(0);
+  useEffect(() => {
+    if (!ownsMemory) return undefined;
+    let active = true;
+    memory.list(agent.id).then(found => { if (active) setWaitingNotes(found.pending_count); }, () => { /* the Agent's page says why */ });
+    return () => { active = false; setWaitingNotes(0); };
+  }, [agent.id, memory, ownsMemory]);
   useEffect(() => dm.listen(event => { setLive(current => applyEvent(current, event)); }), [dm]);
 
   const shown = useMemo(() => agents.staff.filter(item => item.agent_id === agent.id)
@@ -228,6 +245,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     if (!typed || sending || historyError) return;
     setHint('');
     setError('');
+    if (looksLikeKey(text)) { setError(keyNotSentText); return; }
     const outcome = slashOutcome(typed, {
       current, busy, statusName: current ? taskStatusNames[current.status] : '', limits: effective, data: data || autoData,
     });
@@ -330,7 +348,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   return (
     <section className="content chat-view agent-dm" data-screen={screen}>
       <ChatHeader animated agent={agent} name={agent.name} heading={'私訊：' + agent.name} job={job}
-        badge={<DemoBadge runtime={agent.runtime} />} onSettings={onSettings} />
+        badge={<DemoBadge runtime={agent.runtime} />} waiting={waitingNotes} onSettings={onSettings} />
       <div className="chat-notes">
         {onlyAsk && (
           <p className="notice ask-only" role="note">
@@ -398,7 +416,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
               ))}
             </ul>
           )}
-          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000}
+          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000} refuseKeys
             candidates={() => []} onEnter={() => { void submit(); }} disabled={historyError} />
           {/^\/[^\s/]*$/.test(text.trim()) && (
             <ul className="slash-menu" aria-label="指令">
@@ -471,7 +489,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   );
 }
 
-function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppedHere, onDecided, onRetry, onCopy }: {
+export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppedHere, onDecided, onRetry, onCopy }: {
   item: StaffMessage; agent: Agent; agents: AgentsState; me: string; dm: DmApi; live: ReadonlyMap<string, Live>;
   shown: readonly StaffMessage[]; extra: { attachments?: Attachment[] | undefined; context_start?: boolean | undefined } | undefined;
   decided: ReadonlyMap<string, Approval>; stoppedHere: boolean; onDecided: (approval: Approval) => void;
@@ -487,11 +505,12 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
       </li>
     );
   }
-  const state = task ? live.get(task.id) ?? emptyLive : emptyLive;
+  const removed = task?.output_removed === true;
+  const state = task && !removed ? live.get(task.id) ?? emptyLive : emptyLive;
   const answered = task ? answeredIn(task, shown) : false;
   const screen = screenFor(task?.status, true);
   const busy = busyScreens.has(screen);
-  const approvals = task ? [
+  const approvals = task && !removed ? [
     ...agents.approvals.filter(approval => approval.task_id === task.id && !decided.has(approval.id)),
     ...[...decided.values()].filter(approval => approval.task_id === task.id),
   ] : [];
@@ -505,7 +524,12 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
         <AgentText text={item.body} />
         {extra?.attachments && extra.attachments.length > 0 && (
           <ul className="dm-sent-files" aria-label="這則的附檔">
-            {extra.attachments.map(file => <li key={file.id}>📎 {file.name} <small>{dataWords[file.data_level]}</small></li>)}
+            {extra.attachments.map(file => (
+              <li key={file.id}>
+                📎 {shownFileName(file)} <small>{dataWords[file.data_level]}</small>
+                {file.status === 'ready' && <RemovalEntry target="attachment" id={file.id} what={file.name} agents={agents} />}
+              </li>
+            ))}
           </ul>
         )}
       </li>
@@ -540,8 +564,9 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
           )}
           {approvals.map(approval => <ApprovalInline key={approval.id} approval={approval} agents={agents} me={me} dm={dm} onDecided={onDecided} />)}
           {state.raises.map(raise => <RaiseCard key={raise.id} raise={raise} me={me} dm={dm} />)}
+          {removed && !answered && <p className="removed" role="status">{messageRemovedLabel}</p>}
           {screen === 'decide' && (
-            <p className="notice" role="status">等你決定：{agent.name} 在首頁的「要我處理」放了一張決定卡，選好後會接著做。</p>
+            <p className="notice" role="status">等你決定：{agent.name} 在首頁的「要你處理」放了一張決定卡，選好後會接著做。</p>
           )}
           {screen === 'held' && (
             <p className="notice" role="status">已保留草稿：工作暫停，內容留著。可以在首頁重新送核准或取消。</p>
@@ -553,7 +578,7 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
           )}
           {screen === 'A5-failed' && (
             <div className="turn-end failed" role="alert">
-              <p>沒有完成：{task.error_message ?? '執行失敗。'}上面已完成的步驟保留。</p>
+              <p>{removed ? '沒有完成。' : <>沒有完成：{task.error_message ?? '執行失敗。'}上面已完成的步驟保留。</>}</p>
               <button type="button" onClick={() => { onRetry(item.body); }}>重試</button>
               <button type="button" onClick={() => { onCopy(item.body); }}>複製原指示</button>
             </div>
@@ -567,6 +592,7 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
               <button type="button" onClick={() => { onRetry(item.body); }}>重新執行</button>
             </div>
           )}
+          {canOfferRemoval(task) && <RemovalEntry target="output" id={task.id} what={task.handoff.task.title} agents={agents} />}
         </li>
       )}
     </>
