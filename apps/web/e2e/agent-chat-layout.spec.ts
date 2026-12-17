@@ -142,6 +142,17 @@ test('a conversation with a confidential file says before sending that the perso
     await expect.poll(async () => (await file.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(44);
     await shot(page, 'attached-file-' + size);
   }
+  // Send keeps its colour while there is nothing to send, only fainter, and is at full strength with text.
+  const send = form.locator('.send-button');
+  const colour = () => send.evaluate(button => getComputedStyle(button).backgroundColor);
+  await expect(send).toBeDisabled();
+  await expect(send).toHaveCSS('opacity', '0.45');
+  const faint = await colour();
+  await form.getByRole('textbox').fill('整理這份報價');
+  await expect(send).toBeEnabled();
+  await expect(send).toHaveCSS('opacity', '1');
+  await expect.poll(colour).toBe(faint);
+  await shot(page, 'ready-to-send-phone');
 });
 
 test('the composer menus work with the keyboard alone, and what was chosen can be taken back beside the box', async ({ page }) => {
