@@ -90,7 +90,7 @@ test('核心圈在來源設定新資料夾：看不到檔名，設好就解鎖�
     await save.scrollIntoViewIfNeeded();
     expect(await folders.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     // The whole row fits, 「立即同步」 beside the folders included.
-    const row = alice.locator('.kb-source-list > li').filter({ has: folders });
+    const row = folders.locator('xpath=ancestor::li');
     expect(await row.evaluate(element => [element, ...element.querySelectorAll('button')]
       .every(item => item.getBoundingClientRect().right <= window.innerWidth))).toBe(true);
     await alice.screenshot({ path: test.info().outputPath('folder-setup-form-phone.png') });
