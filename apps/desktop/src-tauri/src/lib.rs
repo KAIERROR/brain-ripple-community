@@ -467,7 +467,7 @@ fn ask_work_limits(app: &AppHandle, question: &str) -> Result<(), &'static str> 
             app.state::<computer_use_app::ComputerUse>()
                 .blocking(Instant::now())
         },
-        || show_work_limits_question(app, question),
+        || says_change(&show_work_limits_question(app, question)),
     )
 }
 
@@ -484,20 +484,20 @@ fn show_work_limits_question<R: tauri::Runtime>(
         .blocking_show_with_result()
 }
 
-/// Not while Computer Use runs, whose clicks could press the dialog (K-5): no question then, and a yes does not count
-/// if it runs by the time of the answer.
-fn agreed(
+/// Every native question goes through here. Not while Computer Use runs, whose clicks could press the dialog: no
+/// question then, and a yes does not count if it runs by the time of the answer. `show` says if the person agreed.
+pub(crate) fn agreed(
     computer_use: impl Fn() -> bool,
-    show: impl FnOnce() -> MessageDialogResult,
+    show: impl FnOnce() -> bool,
 ) -> Result<(), &'static str> {
     if computer_use() {
         return Err("computer_use_running");
     }
-    let answer = show();
+    let yes = show();
     if computer_use() {
         return Err("computer_use_running");
     }
-    if says_change(&answer) {
+    if yes {
         Ok(())
     } else {
         Err("refused")
@@ -1727,26 +1727,24 @@ mod tests {
     fn the_question_checks_computer_use_before_and_after() {
         let ask = command_body("ask_work_limits");
         assert!(
-            ask.contains("agreed(||{app.state::<computer_use_app::ComputerUse>().blocking(Instant::now())},||show_work_limits_question(app,question),)"),
+            ask.contains("agreed(||{app.state::<computer_use_app::ComputerUse>().blocking(Instant::now())},||says_change(&show_work_limits_question(app,question)),)"),
             "ask_work_limits must give `agreed` the live Computer Use check and the real dialog: {ask}"
         );
     }
 
     #[test]
     fn computer_use_can_not_answer_for_the_person() {
-        use super::{agreed, CHANGE_WORK_LIMITS};
+        use super::agreed;
         use std::cell::Cell;
-        use tauri_plugin_dialog::MessageDialogResult as Answer;
-        let yes = || Answer::Custom(CHANGE_WORK_LIMITS.to_string());
-        assert_eq!(agreed(|| false, yes), Ok(()));
-        assert_eq!(agreed(|| false, || Answer::Cancel), Err("refused"));
+        assert_eq!(agreed(|| false, || true), Ok(()));
+        assert_eq!(agreed(|| false, || false), Err("refused"));
         // Running before the question: the dialog never shows.
         let shown = Cell::new(false);
         let outcome = agreed(
             || true,
             || {
                 shown.set(true);
-                yes()
+                true
             },
         );
         assert_eq!(outcome, Err("computer_use_running"));
@@ -1757,7 +1755,7 @@ mod tests {
             || running.get(),
             || {
                 running.set(true);
-                yes()
+                true
             },
         );
         assert_eq!(outcome, Err("computer_use_running"));
@@ -1783,7 +1781,7 @@ mod tests {
 
 #[cfg(all(test, target_os = "macos"))]
 mod work_limits_alert {
-    use super::{agreed, show_work_limits_question, WorkLimits};
+    use super::{agreed, says_change, show_work_limits_question, WorkLimits};
     use std::ffi::c_void;
     use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering::SeqCst};
     use std::sync::Mutex;
@@ -1849,7 +1847,7 @@ mod work_limits_alert {
             let outcome = new.clone().change(&path, &Mutex::new(()), |question| {
                 agreed(
                     || false,
-                    || show_work_limits_question(app.handle(), question),
+                    || says_change(&show_work_limits_question(app.handle(), question)),
                 )
             });
             assert_eq!(SHOWN.load(SeqCst), shown + 1, "{what}: one question");

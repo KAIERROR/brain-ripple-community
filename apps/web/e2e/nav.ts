@@ -26,6 +26,12 @@ export async function category(page: Page, label: string) {
   await rail(page).getByRole('button', { name: named(label) }).click();
 }
 
+/** Open the conversation with an Agent from the Agent list. */
+export async function openAgent(page: Page, name: string) {
+  await category(page, 'Agent');
+  await sidebar(page).getByRole('button', { name, exact: true }).click();
+}
+
 export const moreList = (page: Page) => page.getByRole('list', { name: '更多項目' });
 
 /** Open 「更多」 (unless it is open: a second click closes it) and click a row: 排程, 知識庫, 技能庫 or 決策紀錄. They are there
