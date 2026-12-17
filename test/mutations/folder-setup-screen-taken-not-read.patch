@@ -1,5 +1,5 @@
 # test: apps/web/src/kb-setup.test.tsx
-# expect-red: the client writes the root folder as %2F and lists open projects only, saying which have a folder
+# expect-red: the client names the folder in the body, never in the path, and lists open projects only, saying which have a folder
 diff --git a/apps/web/src/kb-setup-api.ts b/apps/web/src/kb-setup-api.ts
 --- a/apps/web/src/kb-setup-api.ts
 +++ b/apps/web/src/kb-setup-api.ts
