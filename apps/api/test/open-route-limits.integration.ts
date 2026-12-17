@@ -20,9 +20,9 @@ const db = plain.withPlugin({
 });
 
 const suffix = randomUUID().slice(0, 8);
-const tenantId = 'tnt_s6p202_' + suffix;
-const alice = 'usr_s6p202_alice_' + suffix;
-const bridgeTokenPepper = 's6p202-' + suffix;
+const tenantId = 'tnt_limits_' + suffix;
+const alice = 'usr_limits_alice_' + suffix;
+const bridgeTokenPepper = 'limits-' + suffix;
 const server = () => createApp(db, (request) =>
   Promise.resolve(request.headers.get('cookie') === 'alice' ? { tenantId, userId: alice } : null), audit,
 { authzSync: new AuthzSync(db, memoryAuthz()), bridgeTokenPepper });
