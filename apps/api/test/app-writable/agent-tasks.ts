@@ -250,10 +250,10 @@ export default [
   },
   {
     table: 'agent_tasks', columns: ['account', 'action_ceiling', 'computer_use_seen', 'drive_touched', 'kb_level',
-      'kb_read', 'kb_refs', 'model_used', 'restart_hold', 'restart_hold_at', 'run_record_id',
+      'kb_read', 'kb_refs', 'limited_touched', 'model_used', 'restart_hold', 'restart_hold_at', 'run_record_id',
       'memory_saves', 'skill_id', 'stream_seq', 'summary_level', 'tool_calls'], readBy: {},
     why: asker + '; no definer mentions these columns (cross-check above); trigger agent_tasks_levels_only_rise keeps ' +
-      'summary_level from going down. Open point for security: action_ceiling is CHECKed to A0–A3 only, and ' +
+      'summary_level from going down, and agent_tasks_limited_stays keeps limited_touched on. Open point for security: action_ceiling is CHECKed to A0–A3 only, and ' +
       'the API raises it only after an approved level raise (dm.ts:451). memory_saves (089) only counts the asker\'s own ' +
       'task\'s saves (MM-6, CHECK 0–5); lowering it lets the asker\'s own Agent save more notes for the asker only',
   },
