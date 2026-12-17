@@ -33,6 +33,7 @@ import { useTemplateNames } from './use-template-names.ts';
 import type { MembersApi, TierSettings } from './members-api.ts';
 import { httpMembersApi } from './members-api.ts';
 import { InvitePage, LeaveWorkspace, MembersPage } from './members-views.tsx';
+import { PeopleAccessPage } from './people-access.tsx';
 import type { KbApi } from './kb-api.ts';
 import { httpKbApi } from './kb-api.ts';
 import { KnowledgeDoc, KnowledgePage } from './kb-views.tsx';
@@ -282,6 +283,9 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   } else if (route.view === 'members') {
     main = <MembersPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
       channels={chat.channels} onSettings={setTierSettings} onStale={refreshAgents} />;
+  } else if (route.view === 'people') {
+    main = <PeopleAccessPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
+      channels={chat.channels} onInvite={() => { navigate({ view: 'invites' }); }} onStale={refreshAgents} />;
   } else if (route.view === 'invites') {
     main = <InvitePage api={membersApi} permissions={permissions} settings={tierSettings} channels={chat.channels}
       onStale={refreshAgents} />;

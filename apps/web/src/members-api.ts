@@ -116,3 +116,16 @@ export function confirmAllowed(change: TierChange, viewerId: string) {
 export function adminOf(members: readonly MemberWithTier[] | undefined) {
   return members?.find(member => member.is_admin === true);
 }
+
+// Both member pages ask these two, so they always agree on who may be changed; the server decides.
+
+/** Nobody changes themselves or the admin, and only the admin changes a core member. */
+export function mayChangeMember(member: MemberWithTier, me: string, isAdmin: boolean) {
+  return member.id !== me && member.is_admin !== true && (isAdmin || member.tier !== 'core');
+}
+
+/** The tiers a member may be put in: the visible ones and their own; core only by the admin. */
+export function tierChoices(member: MemberWithTier, isAdmin: boolean, settings: TierSettings | undefined): Tier[] {
+  return [...new Set([...visibleTiers(settings), ...(member.tier ? [member.tier] : [])])]
+    .filter(tier => isAdmin || tier !== 'core' || member.tier === 'core');
+}
