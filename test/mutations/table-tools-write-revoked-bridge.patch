@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: a task that had its Bridge revoked while its write came in writes nothing
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index a79bd0b..593d7de 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -588,7 +588,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+   /** The task, locked after its Bridge, as long as it runs and this Bridge holds it. */
+   async function heldTask(tx: DbTransaction, { session, bridgeId }: { session: DbSession; bridgeId: string }, taskId: string) {
+     const active = (await sql`select 1 from bridges
+-      where tenant_id = ${session.tenantId} and id = ${bridgeId} and revoked_at is null
++      where tenant_id = ${session.tenantId} and id = ${bridgeId}
+       for update`.execute(tx)).rows.at(0);
+     if (!active) throw new ApiError('UNAUTHORIZED');
+     const row = await readTaskRow(tx, session, taskId, true);

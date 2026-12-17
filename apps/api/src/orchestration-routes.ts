@@ -300,7 +300,9 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
     const session = c.get('session');
     takeSlot(session);
     await parse(c.req.raw, takeoverRequest);
-    const task = await takeOver(o, audit, session, param(c.req.param('channelId')), param(c.req.param('messageId')));
+    const { task, askerId } = await takeOver(o, audit, session, param(c.req.param('channelId')), param(c.req.param('messageId')));
+    // The stopped cards are the old asker's, not those of the person who took over.
+    await dispatchTasks.settleStopped(session.tenantId, [askerId]);
     return c.json({ task } satisfies TakeoverResult, 201);
   });
 

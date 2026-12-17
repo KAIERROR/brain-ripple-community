@@ -1,15 +1,15 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { category, rail, sidebar, signInHere } from './nav.ts';
 import { agentList } from '@brain-ripple/contracts/agents';
 
 /** Creates a personal Agent and gives its id; waits out the per-person limit on Agent writes (30 a minute). */
-async function createAgent(page: Page, name: string, templateId?: string) {
+async function createAgent(page: Page, name: string, templateId?: string, avatar?: string) {
   const headers = { origin: new URL(page.url()).origin };
   const data = {
     kind: 'personal', name, system_prompt: '假資料', runtime: 'bridge', model: { engine: 'claude', model: '' },
     scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: '假資料', skills: [], examples: [] },
-    ...(templateId ? { template_id: templateId } : {}),
+    ...(templateId ? { template_id: templateId } : {}), ...(avatar ? { avatar } : {}),
   };
   for (let waited = 0; ; waited += 2000) {
     const response = await page.request.post('/api/agents', { headers, data });
@@ -22,6 +22,34 @@ async function createAgent(page: Page, name: string, templateId?: string) {
   }
 }
 
+/** Presses and waits for `done`. Agent writes are limited per person (30 a minute): refused, it waits and presses again. */
+async function press(page: Page, button: Locator, done: Locator) {
+  const refused = page.locator('.main').getByRole('alert').filter({ hasText: /操作太頻繁|發太快了/ });
+  for (let waited = 0; ; waited += 2000) {
+    await button.click();
+    await expect(done.or(refused).first()).toBeVisible({ timeout: 15_000 });
+    if (waited > 70_000 || await refused.count() === 0) break;
+    if (waited === 0) test.info().setTimeout(test.info().timeout + 75_000);
+    await page.waitForTimeout(2000);
+  }
+  await expect(done).toBeVisible();
+}
+
+/** A picture of the 職稱 box on a wide and a narrow page, where it fits whole with nothing over it. Leaves the page wide. */
+async function shootTitle(page: Page, field: Locator, title: string, name: string) {
+  const wide = { width: 1280, height: 780 };
+  for (const [size, viewport] of [['wide', wide], ['narrow', { width: 390, height: 844 }]] as const) {
+    await page.setViewportSize(viewport);
+    await field.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    await expect(field).toHaveValue(title);
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await field.click({ trial: true });
+    await expect(page.locator('.main').getByText('職稱（選填）')).toBeInViewport();
+    await page.screenshot({ path: test.info().outputPath(`agent-title-${name}-${size}.png`) });
+  }
+  await page.setViewportSize(wide);
+}
+
 test('Agent 欄：幕僚釘在最上面；搜尋、篩選、依名稱排序；收合重新整理後還在；點一列打開私訊，設定打開 Agent 頁', async ({ page }) => {
   // Not alice: other specs create Agents as alice and the list is per person.
   await page.goto('/?as=dave');
@@ -31,8 +59,8 @@ test('Agent 欄：幕僚釘在最上面；搜尋、篩選、依名稱排序；�
   const beaName = 'Bea ' + tag;
   // A person's first read of the folders sorts the Agents they have by then, so do that read before adding any.
   expect((await page.request.get('/api/agent-folders')).ok()).toBe(true);
-  // Bea first, so 依名稱 has something to change.
-  await createAgent(page, beaName);
+  // Bea first, so 依名稱 has something to change. Her picture is picked: a random one could be av05, and Amy would then get another.
+  await createAgent(page, beaName, undefined, 'av02');
   const amy = await createAgent(page, amyName, 'agency-product-sprint-prioritizer');
   await page.reload();
   await category(page, 'Agent');
@@ -45,6 +73,7 @@ test('Agent 欄：幕僚釘在最上面；搜尋、篩選、依名稱排序；�
   await expect(staff).toContainText('替你分派、追進度');
   // Its job, from the 產品經理 template, which also brings that role's picture when none was picked.
   await expect(row(amyName).locator('.agent-chip')).toHaveText('產品經理');
+  await expect(row(beaName).locator('.agent-chip')).toHaveCount(0);
   await expect(row(amyName).locator('.agent-avatar')).toHaveAttribute('data-avatar', 'av05');
   await page.screenshot({ path: test.info().outputPath('s6p-132-agent-column.png') });
 
@@ -124,6 +153,70 @@ test('Agent 欄：幕僚釘在最上面；搜尋、篩選、依名稱排序；�
   await category(page, 'Agent');
   await expect(row(amyName)).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('s6p-132-width-390.png') });
+});
+
+test('建立 Agent 時填職稱，清單看得到；在 Agent 頁改掉或清空後跟著變；用不了它的人看不到', async ({ browser, page }) => {
+  await page.goto('/?as=dave');
+  await signInHere(page);
+  const tag = crypto.randomUUID().slice(0, 6);
+  const name = 'Cleo ' + tag;
+  const first = '測試顧問 ' + tag;
+  const second = '測試編輯 ' + tag;
+
+  await page.goto('/#/new-agent/personal');
+  const form = page.getByRole('form', { name: '建立我的 Agent' });
+  const draft = form.getByLabel('職稱（選填）');
+  await form.getByLabel('名稱').fill(name);
+  await draft.fill(first);
+  await form.getByLabel('職責與規則').fill('假資料');
+  await form.getByLabel('能力卡：一句話說明').fill('假資料');
+  await shootTitle(page, draft, first, 'create-form');
+  await press(page, form.getByRole('button', { name: '建立', exact: true }), page.getByRole('heading', { level: 1, name }));
+  await expect(page).toHaveURL(/#\/agent\/agt_/);
+  const id = new URL(page.url()).hash.split('/').at(-1) ?? '';
+
+  const settings = page.getByRole('form', { name: '職稱', exact: true });
+  const field = settings.getByLabel('職稱（選填）');
+  const save = settings.getByRole('button', { name: '儲存' });
+  const saved = settings.getByText('已儲存。');
+  const chip = sidebar(page).getByRole('button', { name: new RegExp('^' + name) }).locator('.agent-chip');
+  await expect(field).toHaveValue(first);
+  await expect(save).toBeDisabled();
+  await category(page, 'Agent');
+  await expect(chip).toHaveText(first);
+
+  // A change shows in the list at once and is still there after a reload.
+  await page.goto('/#/agent/' + id);
+  await field.fill(second);
+  await press(page, save, saved);
+  await expect(chip).toHaveText(second);
+  await page.reload();
+  await shootTitle(page, field, second, 'agent-page');
+  await category(page, 'Agent');
+  await expect(chip).toHaveText(second);
+  await expect(page.getByText(first)).toHaveCount(0);
+
+  // Someone who may not use this Agent gets neither its name nor its title.
+  const bob = await (await browser.newContext()).newPage();
+  await bob.goto('/?as=bob');
+  await signInHere(bob);
+  await bob.goto('/#/agent/' + id);
+  await expect(bob.getByText('找不到這個 Agent，或你沒有權限。')).toBeVisible();
+  await category(bob, 'Agent');
+  await expect(sidebar(bob).getByRole('button', { name: /^我的幕僚/ })).toBeVisible();
+  await expect(bob.getByText(tag)).toHaveCount(0);
+  const answer = await bob.request.get('/api/agents');
+  expect(answer.ok()).toBe(true);
+  expect(await answer.text()).not.toContain(tag);
+  await bob.context().close();
+
+  // Emptied, there is no label any more.
+  await page.goto('/#/agent/' + id);
+  await field.fill('');
+  await press(page, save, saved);
+  await expect(sidebar(page).getByRole('button', { name: new RegExp('^' + name) })).toBeVisible();
+  await expect(chip).toHaveCount(0);
+  await expect(page.getByText(second)).toHaveCount(0);
 });
 
 test('直接打開別人的、不存在的或幕僚的 #/agent-dm/<id>，只看到「找不到這個 Agent，或你沒有權限。」', async ({ browser }) => {

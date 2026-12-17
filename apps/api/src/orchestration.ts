@@ -125,7 +125,7 @@ export interface TaskRow {
   result: string | null; error_kind: string | null; error_message: string | null; run_record_id: string | null;
   created_at: Date; updated_at: Date; handoff: Handoff; request_id: string; kb_refs?: KbRef[]; kb_level?: DataLevel | null;
   output_removed_at?: Date | null;
-  drive_touched?: boolean;
+  drive_touched?: boolean; kb_read?: boolean;
   claimed_local?: boolean; local_touched?: boolean; computer_use_seen?: boolean;
   origin?: TaskOrigin;
   work_origin?: WorkOrigin;
@@ -1299,7 +1299,7 @@ export class Orchestrator {
     summaryLevel?: DataLevel | null; threadLevel?: DataLevel | null; contextNote?: ContextNote | null;
     origin?: TaskOrigin;
     workOrigin: WorkOrigin;
-    inherit?: { kbLevel: DataLevel | null; driveTouched: boolean; localTouched?: boolean };
+    inherit?: { kbLevel: DataLevel | null; kbRead: boolean; driveTouched: boolean; localTouched?: boolean };
     actionLevelChosen?: boolean;
     guarded?: boolean;
     statusLater?: boolean;
@@ -1326,11 +1326,11 @@ export class Orchestrator {
     const waitChannel = waitingStatuses.has(status) ? statusChannelOf(body) : undefined;
     if (waitChannel) await lockChannels(tx, session, [waitChannel]);
     await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
-        summary_level, thread_level, context_note, kb_level, drive_touched, local_touched, origin, work_origin, action_level_chosen,
-        error_kind, error_message, dispatch_card_id)
+        summary_level, thread_level, context_note, kb_level, kb_read, drive_touched, local_touched, origin, work_origin,
+        action_level_chosen, error_kind, error_message, dispatch_card_id)
       values (${taskId}, ${session.tenantId}, ${handoffId}, ${input.toAgentId}, ${session.userId}, ${status},
         ${input.runtime}, ${input.dataLevel}, ${input.requestId}, ${input.summaryLevel ?? null}, ${input.threadLevel ?? null},
-        ${input.contextNote ?? null}, ${input.inherit?.kbLevel ?? null},
+        ${input.contextNote ?? null}, ${input.inherit?.kbLevel ?? null}, ${input.inherit?.kbRead ?? false},
         ${input.inherit?.driveTouched ?? false}, ${input.inherit?.localTouched ?? false}, ${input.origin ?? 'person'},
         ${input.workOrigin}, ${input.actionLevelChosen ?? false},
         ${refusal ? 'permission' : null},
@@ -1517,7 +1517,9 @@ export class Orchestrator {
     // Only up: a re-claim never lowers what the task (or its parent) has already read.
     const readNow = refs.length ? maxKbLevel(refs) : null;
     const kbLevel = readNow && task.kb_level ? maxData(task.kb_level, readNow) : readNow ?? task.kb_level ?? null;
-    await sql`update agent_tasks set kb_refs = ${JSON.stringify(refs)}::jsonb, kb_level = ${kbLevel}
+    task.kb_read = (task.kb_read ?? false) || readNow !== null;
+    await sql`update agent_tasks set kb_refs = ${JSON.stringify(refs)}::jsonb, kb_level = ${kbLevel},
+        kb_read = kb_read or ${task.kb_read}
       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
     task.kb_refs = refs;
     task.kb_level = kbLevel;
@@ -1753,7 +1755,7 @@ export class Orchestrator {
       task: { title: cutText(title.trim(), 200) || '交接', instructions: cutText(instructions.trim(), 8000) || '（無指示）', expected_output: '' },
       context, parentTaskId: parent.id, runtime: found.row.runtime, requestId: parent.request_id, entry: parent.handoff.entry,
       origin: parent.origin ?? 'person', workOrigin: ownChain ? 'handoff' : 'a2a',
-      inherit: { kbLevel: parent.kb_level ?? null, driveTouched: parent.drive_touched ?? false,
+      inherit: { kbLevel: parent.kb_level ?? null, kbRead: parent.kb_read ?? false, driveTouched: parent.drive_touched ?? false,
         localTouched: parent.local_touched ?? false },
     });
     return { outcome: 'allowed' as const, task, placement };
@@ -1807,10 +1809,14 @@ export class Orchestrator {
   private async recordKnowledgeQuestion(tx: DbTransaction, session: DbSession, task: TaskRow, answer: string,
     resolvedClaimCitations: number) {
     if (task.handoff.parent_task_id) return;
-    const read = (await sql<{ kb_level: string | null; drive_touched: boolean }>`select kb_level, drive_touched
+    const read = (await sql<{ kb_level: string | null; kb_read: boolean; drive_touched: boolean }>`select kb_level, kb_read,
+        drive_touched
       from agent_tasks where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx)).rows.at(0);
-    const outcome = knowledgeOutcome({ answer, resolvedClaimCitations, claimHits: task.kb_refs?.length ?? 0,
-      liveRead: Boolean(read?.kb_level) || Boolean(read?.drive_touched) });
+    const liveRead = Boolean(read?.kb_read) || Boolean(read?.drive_touched);
+    // kb_level also rises with a shared table. A task that read only tables asked the knowledge base nothing, whatever
+    // its answer says, so its question is not kept.
+    if (read?.kb_level && !liveRead) return;
+    const outcome = knowledgeOutcome({ answer, resolvedClaimCitations, claimHits: task.kb_refs?.length ?? 0, liveRead });
     if (!outcome.knowledge) return;
     const raw = await this.askerWords(tx, session, task) ?? '';
     const words = auditQuestion(raw);
