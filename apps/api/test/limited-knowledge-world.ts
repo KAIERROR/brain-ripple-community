@@ -266,7 +266,7 @@ export async function world(names: string[]) {
   };
   /** As the app's own database role, signed in as `name`. */
   const as = <T>(name: string, work: (tx: DbTransaction) => Promise<T>) => withSession(db, { tenantId, userId: ids[name] }, work);
-  /** A card for `boss`, straight into the table as them: no cap, and no task of its own. */
+  /** A card for `boss`, straight into the table as them: no cap, and no task of its own. Only an automatic one waits. */
   const place = async (by: Party, to: Party, status = 'pending', options: { level?: Level; itemLevel?: Level; asks?: string } = {}) => {
     const id = 'dsp_' + randomUUID().slice(0, 12);
     const workItem = await item('boss', options.itemLevel);
@@ -274,7 +274,8 @@ export async function world(names: string[]) {
         dispatcher_kind, dispatcher_id, assignee_kind, assignee_id, origin_user_id, data_level, reason, expected_output, status,
         handler_ids, auto)
       values (${id}, ${tenantId}, ${workItem}, ${by.kind}, ${by.id}, ${to.kind}, ${to.id}, ${ids.boss}, ${options.level ?? 'internal'},
-        '請幫忙整理', ${options.asks ?? '一份摘要'}, ${status}, ${sql`array[${to.kind + ':' + to.id}]`}, false)`.execute(tx));
+        '請幫忙整理', ${options.asks ?? '一份摘要'}, ${status}, ${sql`array[${to.kind + ':' + to.id}]`},
+        ${status === 'needs_confirm'})`.execute(tx));
     return id;
   };
   /** A card of `boss` that their colleague held and sent back, now with `to`: the colleague still reads it. */
