@@ -115,7 +115,7 @@ async function folderWith(folder: string, waiting = true): Promise<Folder> {
   return made;
 }
 const setup = (who: Who, target: Folder, setting: object) =>
-  call(who, '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(target.folder), setting);
+  call(who, '/kb/sources/' + sourceId + '/spaces', { ...setting, folder: target.folder });
 
 /** Every way to the document that answers `who`, by name; [] = it is not there for them at all. */
 async function waysIn(who: Who, target: Folder) {

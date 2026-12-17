@@ -1,0 +1,14 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: a folder is named in the request body, never in the path: the root is the empty name and the old path is gone
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -164,7 +164,7 @@
+     return c.json(kbSpaceList.parse({ items: await kb.listSpaces(session, c.req.param('id')) }));
+   });
+ 
+-  routes.put('/kb/sources/:id/spaces', async (c) => {
++  routes.on('PUT', ['/kb/sources/:id/spaces', '/kb/sources/:id/spaces/:folder'], async (c) => {
+     const session = c.get('session');
+     await requireCore(session);
+     const input = kbSpaceUpdate.safeParse(await readBody(c.req.raw));

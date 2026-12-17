@@ -88,7 +88,7 @@ test('a session that expired while setting a knowledge folder leaves the workspa
     const problem = await httpKbSetupApi.setSpace('kbs_x', '公開', {
       kind: 'tenant', classification: null, expect_awaiting: true }).then(() => undefined, (error: unknown) => error);
     expect(fetched).toHaveBeenCalledOnce();
-    expect(fetched.mock.calls[0]?.[0]).toBe(kbApiPaths.sourceSpace('kbs_x', '公開'));
+    expect(fetched.mock.calls[0]?.[0]).toBe(kbApiPaths.sourceSpaces('kbs_x'));
     expect(fetched.mock.calls[0]?.[1]?.method).toBe('PUT');
     expect((problem as ApiFailure).message).toBe(expiredText);
     expect(state).toEqual({ user: undefined, error: expiredText });
