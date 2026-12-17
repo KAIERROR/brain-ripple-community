@@ -17,7 +17,7 @@ import { KbAnswer } from '../src/kb-answer.ts';
 import { KbService } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { bridgeTokenHash } from '../src/orchestration-routes.ts';
-import { TestAuthzSync } from './fga-test.ts';
+import { settled, TestAuthzSync } from './fga-test.ts';
 
 /**
  * A fake company with knowledge documents of every reach, for the limited-knowledge tests. `boss` asks and their Agents
@@ -57,8 +57,8 @@ type Level = 'public' | 'internal' | 'confidential' | 'secret';
 export interface Party { kind: 'user' | 'agent'; id: string }
 interface Card { id: string; status: string; version: number; work_item_id: string; assignee_id: string; reason: string; redo_count: number;
   data_level: Level }
-interface Task { id: string; status: string; agent_id: string; limited_touched: boolean; drive_touched: boolean; data_level: Level;
-  kb_level: Level | null; dispatch_card_id: string | null }
+interface Task { id: string; status: string; agent_id: string; limited_touched: boolean; local_touched: boolean; drive_touched: boolean;
+  data_level: Level; kb_level: Level | null; dispatch_card_id: string | null }
 /** Who reads a document: the company; the company once its folder is set up; `boss` alone; a private channel's members. */
 type Reach = 'open' | 'waiting' | 'own' | 'team';
 interface DocInput { level?: Level; title?: string; body?: string; linksTo?: string }
@@ -90,9 +90,11 @@ export async function world(names: string[]) {
     }
   });
   driveReaders.push(ids.boss + '@example.test');
+  /** Writes the object to the permission service; a write that fails is retried in the background until it is done. */
   const push = async (object: { type: 'tenant' | 'agent' | 'channel' | 'kb_space' | 'kb_doc'; id: string }) => {
     await sync.markPendingCommitted(tenantId, object);
-    assert.equal(await sync.flush(tenantId, [object]), true);
+    await sync.flush(tenantId, [object]);
+    await settled(admin, tenantId);
   };
   await push({ type: 'tenant', id: tenantId });
 
@@ -272,7 +274,7 @@ export async function world(names: string[]) {
   };
   /** As the app's own database role, signed in as `name`. */
   const as = <T>(name: string, work: (tx: DbTransaction) => Promise<T>) => withSession(db, { tenantId, userId: ids[name] }, work);
-  /** A card for `boss`, straight into the table as them: no cap, and no task of its own. */
+  /** A card for `boss`, straight into the table as them: no cap, and no task of its own. Only an automatic one waits. */
   const place = async (by: Party, to: Party, status = 'pending', options: { level?: Level; itemLevel?: Level; asks?: string } = {}) => {
     const id = 'dsp_' + randomUUID().slice(0, 12);
     const workItem = await item('boss', options.itemLevel);
@@ -280,7 +282,8 @@ export async function world(names: string[]) {
         dispatcher_kind, dispatcher_id, assignee_kind, assignee_id, origin_user_id, data_level, reason, expected_output, status,
         handler_ids, auto)
       values (${id}, ${tenantId}, ${workItem}, ${by.kind}, ${by.id}, ${to.kind}, ${to.id}, ${ids.boss}, ${options.level ?? 'internal'},
-        '請幫忙整理', ${options.asks ?? '一份摘要'}, ${status}, ${sql`array[${to.kind + ':' + to.id}]`}, false)`.execute(tx));
+        '請幫忙整理', ${options.asks ?? '一份摘要'}, ${status}, ${sql`array[${to.kind + ':' + to.id}]`},
+        ${status === 'needs_confirm'})`.execute(tx));
     return id;
   };
   /** A card of `boss` that their colleague held and sent back, now with `to`: the colleague still reads it. */

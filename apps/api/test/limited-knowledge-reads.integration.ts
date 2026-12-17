@@ -106,7 +106,7 @@ void test('a run that finds or reads a file in Drive is marked', async () => {
   const search = async (id: string, query: string) => {
     const found = driveSearchResult.parse(await tool(f, id, '/drive/search', { query, limit: 5 }));
     assert.equal(found.status, 'ok');
-    return found.status === 'ok' ? found.items.map((item) => item.id) : [];
+    return found.items.map((item) => item.id);
   };
   assert.deepEqual([await search(run, '沒有人寫過的詞'), await f.marked(run)], [[], false]);
   assert.deepEqual([await search(run, driveFile.name), await f.marked(run)], [[driveFile.id], true]);

@@ -173,6 +173,106 @@ void test('a limited run writes why work must be done again only among the asker
   assert.deepEqual([(await f.marks(shared)).at(-1), (await f.marks(alone)).at(-1)], [['redo', false], ['redo', true]]);
 });
 
+const redoNote = '和文件寫的不一樣，請照文件改';
+/**
+ * A card from one of `boss`'s Agents to another, handed in while its own task still runs, then sent back by the run
+ * `review` gives (of the Agent that dispatched). Only `boss` and their own Agents read the card. The card's task.
+ */
+const sentBack = async (f: World, review: (mine: string) => Promise<string>) => {
+  const [mine, helper] = [await f.agent('boss'), await f.agent('boss')];
+  const card = await f.dispatch(await f.task(mine), bot(helper));
+  const work = await f.start(card);
+  assert.deepEqual(await f.said('boss', work, await f.on('dispatch_accept', card)), allowed);
+  assert.deepEqual(await f.said('boss', work, await f.on('dispatch_submit', card, { summary: '做好了' })), allowed);
+  assert.deepEqual(await f.said('boss', await review(mine), await f.on('dispatch_review', card, { decision: 'redo', note: redoNote })),
+    allowed);
+  const row = await f.taskRow(work);
+  assert.deepEqual([row.status, row.limited_touched, row.local_touched], ['running', false, false], 'the card\'s task read nothing');
+  return work;
+};
+/**
+ * The run given the card's words next: one the card's task hands work to, or the card's task itself, claimed again once
+ * it waited for its quota. Unmarked until it is claimed.
+ */
+const nextRun = async (f: World, work: string, how: 'handed' | 'again') => {
+  let id = work;
+  if (how === 'handed') {
+    const handed = await f.send('boss', work, { type: 'handoff_request', to_agent_id: await f.agent('boss'), title: '幫忙',
+      instructions: '接手', action_level: 'A0' });
+    assert.equal(handed.outcome, 'allowed', handed.error_kind);
+    assert.ok(handed.task_id);
+    id = handed.task_id;
+  } else {
+    const parked = await f.bridgeCall('boss', '/tasks/' + work + '/complete', { status: 'waiting_quota',
+      retry_at: new Date(Date.now() + 60_000).toISOString(), text: '額度用完', summary: '', engine: 'claude', account: 'personal',
+      model_used: 'sonnet', error_kind: 'quota' });
+    assert.equal(parked.status, 204, parked.text);
+    await sql`update agent_tasks set retry_at = now() - interval '1 second' where tenant_id = ${f.tenantId} and id = ${work}`
+      .execute(admin);
+  }
+  const before = await f.taskRow(id);
+  assert.deepEqual([before.limited_touched, before.local_touched], [false, false], how);
+  const got = await f.claim();
+  assert.equal(got.id, id, how);
+  assert.ok(got.text.includes(redoNote), how + ': the run is given why the work was sent back');
+  return got.id;
+};
+
+void test('work handed on after a card was sent back with limited words carries the mark', async () => {
+  const f = await world(['boss', 'mate']);
+  const own = await f.doc('own');
+  const work = await sentBack(f, (mine) => limitedTask(f, mine, own));
+  const run = await nextRun(f, work, 'handed');
+  assert.equal(await f.marked(run), true);
+  assert.deepEqual(await f.said('boss', run, request(user(f.ids.mate))), denied);
+  const kept = await f.dispatch(run, user(f.ids.boss));
+  assert.deepEqual([await f.readers(kept), await f.without(kept, own)], [['boss'], []]);
+});
+
+void test('a card\'s task claimed again after the card was sent back with limited words carries the mark', async () => {
+  const f = await world(['boss', 'mate']);
+  const own = await f.doc('own');
+  const work = await sentBack(f, (mine) => limitedTask(f, mine, own));
+  assert.equal(await nextRun(f, work, 'again'), work);
+  assert.equal(await f.marked(work), true);
+  assert.deepEqual(await f.said('boss', work, request(user(f.ids.mate))), denied);
+  const kept = await f.dispatch(work, user(f.ids.boss));
+  assert.deepEqual([await f.readers(kept), await f.without(kept, own)], [['boss'], []]);
+});
+
+void test('a card sent back with words open to everyone leaves the runs after it as they were', async () => {
+  // A company for each path: both in one would pass the asker's three cards an hour, and the last card would wait.
+  for (const how of ['handed', 'again'] as const) {
+    const f = await world(['boss', 'mate']);
+    const open = await f.doc('open');
+    const work = await sentBack(f, async (mine) => {
+      const id = await f.task(mine);
+      await f.open(id, open);
+      return id;
+    });
+    const run = await nextRun(f, work, how);
+    const row = await f.taskRow(run);
+    assert.deepEqual([row.limited_touched, row.local_touched], [false, false], how);
+    const out = await f.dispatch(run, user(f.ids.mate));
+    assert.deepEqual([await f.readers(out), await f.without(out, open)], [['boss', 'mate'], []], how);
+  }
+});
+
+void test('a card sent back with words from local files marks the runs after it as local', async () => {
+  const f = await world(['boss', 'mate']);
+  for (const how of ['handed', 'again'] as const) {
+    const work = await sentBack(f, async (mine) => {
+      const id = await f.task(mine);
+      await sql`update agent_tasks set local_touched = true where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+      return id;
+    });
+    const run = await nextRun(f, work, how);
+    const row = await f.taskRow(run);
+    assert.deepEqual([row.local_touched, row.limited_touched], [true, false], how);
+    assert.deepEqual(await f.said('boss', run, request(user(f.ids.mate))), denied, how);
+  }
+});
+
 void test('an Agent redispatches a card with limited words only to the asker\'s own', async () => {
   const f = await world(['boss', 'mate']);
   const [mine, helper, next, team, own] = [await f.agent('boss'), await f.agent('boss'), await f.agent('boss'), await f.agent('boss', 'team'),

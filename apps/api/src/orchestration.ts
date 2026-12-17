@@ -1387,6 +1387,15 @@ export class Orchestrator {
         + '\n預期產出：' + card.expected_output
         + (card.redo_note === null ? '' : '\n已退回修改 ' + String(card.redo_count) + ' 次，最近一次的原因：' + card.redo_note)) },
       ...context].slice(0, 100);
+      // Words on the card from a run that used local files or read limited documents go out with this run: so does
+      // the mark, read in the same statement as the words and set before the claim hands them over (sub-tasks too).
+      if (card.local || card.limited) {
+        await sql`update agent_tasks set local_touched = local_touched or ${card.local},
+            limited_touched = limited_touched or ${card.limited}
+          where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
+        task.local_touched = (task.local_touched ?? false) || card.local;
+        task.limited_touched = (task.limited_touched ?? false) || card.limited;
+      }
     }
     // The 幕僚's dispatch (no parent task) carries the asker's own request; anything later came from an agent.
     if (!task.handoff.parent_task_id) {
@@ -1408,13 +1417,21 @@ export class Orchestrator {
     return (await this.rootTask(tx, session, task))?.handoff.task.instructions ?? null;
   }
 
-  /** The dispatch card of a task, its text as it is now (the asker's, under row security). */
+  /**
+   * The dispatch card of a task, its text as it is now (the asker's, under row security), and whether any of its events
+   * came from a run that used local files (`local`) or read limited documents (`limited`), in the same statement.
+   */
   private async dispatchCard(tx: DbTransaction, session: DbSession, cardId: string) {
     return (await sql<{ id: string; version: number; title: string; reason: string; expected_output: string; due_at: Date | null;
-      redo_count: number; redo_note: string | null; origin_user_id: string; readers: string[]; level: DataLevel; item_level: DataLevel }>`
+      redo_count: number; redo_note: string | null; local: boolean; limited: boolean; origin_user_id: string; readers: string[];
+      level: DataLevel; item_level: DataLevel }>`
       select c.id, c.version, w.title, c.reason, c.expected_output, c.due_at, c.redo_count,
         (select e.note from dispatch_card_events e where e.tenant_id = c.tenant_id and e.card_id = c.id and e.type = 'redo'
           order by e.occurred_at desc, e.id desc limit 1) as redo_note,
+        coalesce((select bool_or(e.from_local) from dispatch_card_events e where e.tenant_id = c.tenant_id and e.card_id = c.id),
+          false) as local,
+        coalesce((select bool_or(e.from_limited) from dispatch_card_events e where e.tenant_id = c.tenant_id and e.card_id = c.id),
+          false) as limited,
         c.origin_user_id, array_prepend(c.dispatcher_kind || ':' || c.dispatcher_id, c.handler_ids) as readers, c.data_level as level,
         w.data_level as item_level
       from dispatch_cards c
