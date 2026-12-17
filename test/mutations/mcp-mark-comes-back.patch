@@ -1,5 +1,5 @@
 # test: apps/api/test/rls-mcp-tools.integration.ts
-# expect-red: a mark taken back stays taken back
+# expect-red: one live mark per tool, and a mark taken back never comes back
 diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
 index 5618c3e..8fc7320 100644
 --- a/apps/api/migrations/176-mcp-tool-approval.sql

@@ -864,7 +864,30 @@ void test('a tool the risk table denies is refused, marked or not; one not in it
   assert.deepEqual(pick(await levelOf('read_page')), { level: 'A0', byMark: true });
   assert.deepEqual(pick(await levelOf('write_page')), { level: 'A3', byMark: false });
 });
-const pick = (found: Awaited<ReturnType<typeof mcpCallLevel>>) =>
+
+void test('a mark taken back, or one of another format, does not lower the level', async () => {
+  const server = { transport: 'http' as const, target: 'https://mcp.example.test:443/marks' };
+  const table = riskIndex([{ server, tool: 'list_pages', level: 'A1', target: null, note: 'test row' }]);
+  const serverKey = await mcpServerKey('http', server.target);
+  const alice = { tenantId, userId: people.alice.id };
+  const call = { server_key: serverKey, tool: 'list_pages', schema_hash: hex(32), args_sha256: hex(32) };
+  await acceptMcpTool(admin, alice, call);
+  const mark = async (schemaHash: string) => {
+    const id = 'mtm_' + hex(8);
+    await sql`insert into mcp_tool_marks (id, tenant_id, user_id, server_key, tool, schema_hash)
+      values (${id}, ${tenantId}, ${alice.userId}, ${serverKey}, ${call.tool}, ${schemaHash})`.execute(admin);
+    return id;
+  };
+  const levelNow = async () => pick(await withSession(db, alice, (tx) => mcpCallLevel(tx, alice, call, table)));
+  assert.deepEqual(await levelNow(), { level: 'A1', byMark: false }, 'no mark');
+  const live = await mark(call.schema_hash);
+  assert.deepEqual(await levelNow(), { level: 'A0', byMark: true }, 'control, a live mark of this format');
+  await sql`update mcp_tool_marks set revoked_at = now() where id = ${live}`.execute(admin);
+  assert.deepEqual(await levelNow(), { level: 'A1', byMark: false }, 'the mark taken back');
+  await mark(hex(32));
+  assert.deepEqual(await levelNow(), { level: 'A1', byMark: false }, 'a live mark of another format');
+});
+const pick =(found: Awaited<ReturnType<typeof mcpCallLevel>>) =>
   'level' in found ? { level: found.level, byMark: found.byMark } : found;
 
 void test('an MCP call of a task that is not local is refused without a card, also with a grant', async (t) => {

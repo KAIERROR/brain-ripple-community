@@ -1,5 +1,5 @@
 # test: apps/api/test/rls-mcp-tools.integration.ts
-# expect-red: accepted_at is the database's time, never one the API sends
+# expect-red: accepted_at is always the database's time, never one the API sends
 diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
 index 5618c3e..229657d 100644
 --- a/apps/api/migrations/176-mcp-tool-approval.sql
