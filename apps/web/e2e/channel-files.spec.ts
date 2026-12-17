@@ -31,7 +31,7 @@ test('頻道附檔：上傳、被拒說原因、只送附檔、對方即時看�
   const channelName = '附檔 ' + suffix;
   const [alice, bob] = await Promise.all(['alice', 'bob'].map(who => signIn(browser, who)));
   if (!alice || !bob) throw new Error('sign-in failed');
-  for (const page of [alice, bob]) await category(page, '對話');
+  for (const page of [alice, bob]) await category(page, '訊息');
 
   await sidebar(alice).getByRole('button', { name: '＋建立頻道' }).click();
   await alice.getByLabel('名稱').fill(channelName);
@@ -93,7 +93,7 @@ test('核心圈移除帶附檔的訊息：移除者收不到即時移除通知�
   });
   await alice.reload();
   await expect(alice.getByText('Bell Tech', { exact: true })).toBeVisible();
-  for (const page of [alice, bob]) await category(page, '對話');
+  for (const page of [alice, bob]) await category(page, '訊息');
   const channelName = '移除附檔 ' + Math.random().toString(36).slice(2, 8);
   await sidebar(alice).getByRole('button', { name: '＋建立頻道' }).click();
   await alice.getByLabel('名稱').fill(channelName);

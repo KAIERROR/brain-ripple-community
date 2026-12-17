@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-count.integration.ts
+# expect-red: outside the core tier the database refuses the tenant-wide stop, and no task stops
+diff --git a/apps/api/migrations/164-open-task-count.sql b/apps/api/migrations/164-open-task-count.sql
+index b349b06..478cb41 100644
+--- a/apps/api/migrations/164-open-task-count.sql
++++ b/apps/api/migrations/164-open-task-count.sql
+@@ -10,7 +10,6 @@ CREATE OR REPLACE FUNCTION br_stop_tenant() RETURNS TABLE (task_id text, origin_
+   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$
+   BEGIN
+-    IF NOT br_is_admin() THEN RAISE EXCEPTION 'tenant admin required' USING ERRCODE = '42501'; END IF;
+     RETURN QUERY WITH open_tasks AS MATERIALIZED (
+       SELECT t.tenant_id, t.id FROM agent_tasks t WHERE t.tenant_id = br_tenant()
+         AND t.status = ANY (br_open_task_statuses())
