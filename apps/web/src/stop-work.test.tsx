@@ -11,13 +11,13 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: (cmd: string, args?: unknown) => cmd === 'desktop_protocol' ? import('./desktop-ipc.tsx').then(ipc => ipc.DESKTOP_PROTOCOL) : tauri.invoke(cmd, args),
 }));
 
-const { everyoneQuestion, myRunningCount, nextStop, StopWorkView } = await import('./stop-work.tsx');
+const { everyoneQuestion, myRunningCount, nextStop, pressedTooSoon, StopWorkView } = await import('./stop-work.tsx');
 const { HumanPressRefused } = await import('./human-press.ts');
 const { RunRing } = await import('./nav/rail.tsx');
 
-const press = { detail: 1, clientX: 30, clientY: 12, currentTarget: { getBoundingClientRect: () => ({ left: 10, top: 5, width: 80, height: 24 }) } };
+const press = { detail: 1, timeStamp: 1_000, clientX: 30, clientY: 12, currentTarget: { getBoundingClientRect: () => ({ left: 10, top: 5, width: 80, height: 24 }) } };
 interface Props {
-  children?: ReactNode; disabled?: boolean; onClick?: (event: typeof press) => void;
+  children?: ReactNode; className?: string; disabled?: boolean; onClick?: (event: typeof press) => void;
   onKeyDown?: (event: Pick<KeyboardEvent, 'repeat' | 'key' | 'preventDefault'>) => void; role?: string;
 }
 
@@ -32,10 +32,10 @@ function find(tree: ReactNode, fits: (element: ReactElement<Props>) => boolean):
 const button = (tree: ReactNode, name: string) => find(tree, element => element.type === 'button'
   && (Array.isArray(element.props.children) ? (element.props.children as ReactNode[])[0] : element.props.children) === name);
 
-const view = (state: StopState, isCore = true) => {
+const view = (state: StopState, isCore = true, tooSoon = () => false) => {
   const onAction = vi.fn<(action: StopAction) => void>();
   const onSend = vi.fn<(scope: StopScope, human: Promise<void>) => void>();
-  return { tree: StopWorkView({ state, isCore, onAction, onSend }), onAction, onSend };
+  return { tree: StopWorkView({ state, isCore, onAction, onSend, tooSoon }), onAction, onSend };
 };
 const html = (state: StopState, isCore = true) => renderToStaticMarkup(view(state, isCore).tree);
 /** The text of the one button that takes the keyboard when the panel opens. */
@@ -141,6 +141,33 @@ describe('the panels', () => {
     button(tree, '停全公司')?.onClick?.(press);
     expect(onAction).toHaveBeenCalledWith({ type: 'ask-everyone' });
     expect(onSend).not.toHaveBeenCalled();
+  });
+
+  test('a press on 確定停全公司 that came too soon sends nothing and asks the app nothing', () => {
+    const { tree, onAction, onSend } = view({ step: 'confirm', count: 4 }, true, () => true);
+    button(tree, '確定停全公司')?.onClick?.(press);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(onAction).not.toHaveBeenCalled();
+    expect(tauri.invoke).not.toHaveBeenCalled();
+  });
+
+  test('the second press of a double press never answers the question, however slow it is', () => {
+    expect(pressedTooSoon({ detail: 2, timeStamp: 1_900 }, 1_000)).toBe(true);
+    expect(pressedTooSoon({ detail: 1, timeStamp: 1_900 }, 1_000)).toBe(false);
+  });
+
+  test('a press in the first half second of the question, or with no question, does not answer it', () => {
+    expect(pressedTooSoon({ detail: 1, timeStamp: 1_499 }, 1_000)).toBe(true);
+    expect(pressedTooSoon({ detail: 0, timeStamp: 1_499 }, 1_000), 'a key').toBe(true);
+    expect(pressedTooSoon({ detail: 1, timeStamp: 1_900 }, Infinity)).toBe(true);
+    expect(pressedTooSoon({ detail: 1, timeStamp: 1_500 }, 1_000)).toBe(false);
+    expect(pressedTooSoon({ detail: 0, timeStamp: 1_500 }, 1_000), 'a key').toBe(false);
+  });
+
+  test('both choices in the menu are red, and only 停我的 is filled', () => {
+    const { tree } = view({ step: 'menu' });
+    expect(button(tree, '停我的')?.className).toBe('stop-choice danger');
+    expect(button(tree, '停全公司')?.className).toBe('stop-choice danger outline');
   });
 
   test('an Enter still held down from opening a panel presses nothing in it', () => {

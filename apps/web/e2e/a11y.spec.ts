@@ -141,3 +141,42 @@ test('寬窄螢幕：停止的選單和確認框不被蓋住，取消和停我�
     await page.context().close();
   }
 });
+test('快速點兩下停全公司不送出停止：問句留著，等一下再按才算', async ({ browser }) => {
+  for (const width of [1280, 740, 390, 320]) {
+    const alice = await signIn(browser, 'alice', { width, height: 800 });
+    // Only the presses matter here, so no work is stopped for the tests that run next to this one.
+    let sent = 0;
+    await alice.route('**/api/stop', async route => {
+      sent += 1;
+      await route.fulfill({ json: { stopped_task_ids: [], deadline_at: new Date().toISOString() } });
+    });
+    await alice.evaluate(() => {
+      document.addEventListener('click', event => {
+        const name = event.target instanceof Element ? event.target.closest('button')?.textContent : '';
+        document.body.dataset['pressed'] = `${document.body.dataset['pressed'] ?? ''}|${name ?? ''}`;
+      }, true);
+    });
+    const menu = alice.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
+    const question = alice.getByRole('alertdialog', { name: /^確定停止全公司/ });
+    for (const clickCount of [2, 1]) {
+      await alice.getByRole('button', { name: '停止 Agent 工作' }).click();
+      const box = await menu.getByRole('button', { name: /^停全公司/ }).boundingBox();
+      if (!box) throw new Error('停全公司 is not on the screen');
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      // A double click, then two quick single clicks at the same place.
+      if (clickCount === 2) await alice.mouse.dblclick(x, y);
+      else { await alice.mouse.click(x, y); await alice.mouse.click(x, y); }
+      await expect(question).toBeVisible();
+      // The second press did land on the button that stops everyone.
+      await expect(alice.locator('body')).toHaveAttribute('data-pressed', /停全公司每個人的 Agent 工作都停\|確定停全公司$/);
+      expect(sent, `${String(width)} wide, click count ${String(clickCount)}`).toBe(0);
+      if (clickCount === 2) await question.getByRole('button', { name: '取消' }).click();
+    }
+    await alice.waitForTimeout(700);
+    await question.getByRole('button', { name: '確定停全公司' }).click();
+    await expect(alice.getByRole('status').filter({ hasText: '已停止 0 件' })).toBeVisible();
+    expect(sent).toBe(1);
+    await alice.context().close();
+  }
+});
+

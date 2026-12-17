@@ -58,12 +58,22 @@ export function everyoneQuestion(count: KnownCount): { title: string; note: stri
   };
 }
 
+/** How long the question must be there before a press on it counts. */
+const QUESTION_SETTLES_MS = 500;
+
+/** 「確定停全公司」 opens where 「停全公司」 was, so the second half of a double press would land on it. Times are `performance.now()`. */
+export function pressedTooSoon(press: { detail: number; timeStamp: number }, shownAt: number): boolean {
+  return press.detail > 1 || press.timeStamp - shownAt < QUESTION_SETTLES_MS;
+}
+
 export interface StopWorkViewProps {
   state: StopState;
   /** Only the core tier may stop work this way; the server refuses everyone else. */
   isCore: boolean;
   onAction: (action: StopAction) => void;
   onSend: (scope: StopScope, human: Promise<void>) => void;
+  /** Whether this press on the question came too fast to be an answer to it. */
+  tooSoon: (press: { detail: number; timeStamp: number }) => boolean;
   trigger?: Ref<HTMLButtonElement>;
 }
 
@@ -72,7 +82,7 @@ const ignoreHeldEnter = (event: KeyboardEvent) => {
   if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
 };
 
-export function StopWorkView({ state, isCore, onAction, onSend, trigger }: StopWorkViewProps) {
+export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger }: StopWorkViewProps) {
   if (!isCore) return null;
   const busy = state.step === 'stopping';
   const everyone = state.step === 'confirm' || (state.step === 'stopping' && state.scope === 'tenant');
@@ -85,11 +95,11 @@ export function StopWorkView({ state, isCore, onAction, onSend, trigger }: StopW
       {menu && (
         <div key="menu" className="stop-panel" role="dialog" aria-labelledby="stop-panel-title" onKeyDown={ignoreHeldEnter}>
           <strong id="stop-panel-title">要停哪些 Agent 工作？</strong>
-          <button type="button" className="stop-choice" autoFocus disabled={busy} onClick={event => {
+          <button type="button" className="stop-choice danger" autoFocus disabled={busy} onClick={event => {
             const human = pressedByHuman('stop', event);
             onSend('mine', human);
           }}>{busy ? '停止中…' : '停我的'}<small>我所有執行中的工作</small></button>
-          <button type="button" className="stop-choice" disabled={busy}
+          <button type="button" className="stop-choice danger outline" disabled={busy}
             onClick={() => { onAction({ type: 'ask-everyone' }); }}>停全公司<small>每個人的 Agent 工作都停</small></button>
           <button type="button" disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>
         </div>
@@ -100,6 +110,7 @@ export function StopWorkView({ state, isCore, onAction, onSend, trigger }: StopW
           <strong id="stop-panel-title">{question.title}</strong>
           <p id="stop-panel-note">包含同事的工作，停掉後要重新交辦。<br />{question.note}</p>
           <button type="button" className="stop-choice danger outline" disabled={busy} onClick={event => {
+            if (tooSoon(event)) return;
             const human = pressedByHuman('stop', event);
             onSend('tenant', human);
           }}>{busy ? '停止中…' : '確定停全公司'}</button>
@@ -117,6 +128,8 @@ export function StopWork({ agents }: { agents: AgentsState }) {
   const [state, setState] = useState<StopState>({ step: 'idle' });
   const box = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  // No question on the screen: no press can be late enough.
+  const questionShownAt = useRef(Infinity);
   const { api, isAdmin, refresh } = agents;
   const open = state.step !== 'idle';
   const asking = state.step === 'confirm';
@@ -139,10 +152,11 @@ export function StopWork({ agents }: { agents: AgentsState }) {
 
   useEffect(() => {
     if (!asking) return undefined;
+    questionShownAt.current = performance.now();
     let current = true;
     const counted = (count: KnownCount) => { if (current) setState(shown => nextStop(shown, { type: 'counted', count })); };
     api.stopCount().then(counted, () => { counted('unknown'); });
-    return () => { current = false; };
+    return () => { current = false; questionShownAt.current = Infinity; };
   }, [asking, api]);
 
   // The pressed button is gone with its panel: the keyboard goes back to 「停止」, unless it already went elsewhere.
@@ -167,6 +181,7 @@ export function StopWork({ agents }: { agents: AgentsState }) {
   return (
     <div className="stop-box" ref={box}>
       <StopWorkView state={state} isCore={isAdmin} trigger={trigger} onSend={onSend}
+        tooSoon={press => pressedTooSoon(press, questionShownAt.current)}
         onAction={action => { setState(current => nextStop(current, action)); }} />
     </div>
   );

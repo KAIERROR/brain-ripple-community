@@ -572,7 +572,7 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 .stop-panel p { margin: 0; color: var(--c-text-2); }
 .stop-panel button { justify-self: start; min-height: 36px; }
 .stop-panel .stop-choice { display: grid; gap: 2px; width: 100%; min-height: 44px; padding: 8px 12px; text-align: left; align-content: center; }
-.stop-choice small { color: var(--c-text-2); }
+.stop-choice.danger small { color: inherit; }
 .rail-account { position: relative; }
 .avatar { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 1px solid var(--c-control); background: var(--c-surface); color: var(--c-text); font-weight: 650; }
 .account-menu { position: fixed; left: 76px; bottom: 16px; z-index: 6; display: grid; gap: 8px; min-width: 180px; padding: 12px; background: var(--c-raised); border: 1px solid var(--c-line-strong); border-radius: 8px; box-shadow: 0 6px 18px var(--c-shadow); }
