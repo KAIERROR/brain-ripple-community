@@ -591,7 +591,7 @@ test('頻道 @ 自己的幕僚：選單列「我的幕僚」，原主題出現�
 
 test('私訊的 @ 只列這則私訊的成員，找不到時提示到頻道', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
-  await category(alice, '對話');
+  await category(alice, '訊息');
   await sidebar(alice).getByRole('button', { name: '＋新私訊' }).click();
   await alice.getByRole('button', { name: '傳私訊給 Bob' }).click();
   await expect(alice).toHaveURL(/#\/dm\/dm_/);
@@ -681,7 +681,7 @@ test('(c) Agent 私訊送出中切走再切回：輸入框清空，只建立 1 �
   await alice.reload();
   const path = agentApiPaths.agentDm(agent.id);
   const posts = countPosts(alice, new RegExp('^' + path + '$'));
-  await category(alice, '對話');
+  await category(alice, '訊息');
   await sidebar(alice).getByRole('button', { name: agent.name + '（Agent）' }).click();
   const input = alice.getByRole('textbox', { name: '給 Agent 的訊息' });
   const text = 'Agent 私訊送出中切走 ' + crypto.randomUUID().slice(0, 8);
@@ -690,7 +690,7 @@ test('(c) Agent 私訊送出中切走再切回：輸入框清空，只建立 1 �
   const answered = alice.waitForResponse(response => new URL(response.url()).pathname === path && response.request().method() === 'POST');
   await input.press('Enter');
   await sidebar(alice).getByRole('button', { name: '首頁', exact: true }).click();
-  await category(alice, '對話');
+  await category(alice, '訊息');
   await sidebar(alice).getByRole('button', { name: agent.name + '（Agent）' }).click();
   await expect(input).toHaveText('');
   expect((await answered).status()).toBe(201);
@@ -703,7 +703,7 @@ test('(c) Agent 私訊送出中切走再切回：輸入框清空，只建立 1 �
 
 test('輸入法選字中按 Enter 不送出，選完再按 Enter 才送出', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
-  await category(alice, '對話');
+  await category(alice, '訊息');
   await sidebar(alice).getByRole('button', { name: '＋新私訊' }).click();
   await alice.getByRole('button', { name: '傳私訊給 Bob' }).click();
   await expect(alice).toHaveURL(/#\/dm\/dm_/);
@@ -742,11 +742,11 @@ test('私訊 Agent：結果、工作入口、隔離與 A0 權限', async ({ brow
   expect((await carol.request.post(path, { data: { body: '看不到' } })).status()).toBe(404);
   await carol.reload();
   await expect(sidebar(carol).getByRole('button', { name: '首頁', exact: true })).toBeVisible();
-  await category(carol, '對話');
+  await category(carol, '訊息');
   await expect(sidebar(carol).getByRole('button', { name: agent.name + '（Agent）' })).toHaveCount(0);
 
   await alice.reload();
-  await category(alice, '對話');
+  await category(alice, '訊息');
   await sidebar(alice).getByRole('button', { name: agent.name + '（Agent）' }).click();
   await alice.getByRole('textbox', { name: '給 Agent 的訊息' }).fill('這是私訊測試 [慢]');
   const response = alice.waitForResponse(result => new URL(result.url()).pathname === path && result.request().method() === 'POST');
@@ -759,7 +759,7 @@ test('私訊 Agent：結果、工作入口、隔離與 A0 權限', async ({ brow
   const taskId = created.task?.id ?? '';
   await sidebar(alice).getByRole('button', { name: '首頁', exact: true }).click();
   await expect(taskCard(alice, taskId)).toContainText('私訊', live);
-  await category(alice, '對話');
+  await category(alice, '訊息');
   await sidebar(alice).getByRole('button', { name: agent.name + '（Agent）' }).click();
   const dm = alice.getByRole('list', { name: 'Agent 私訊' });
   // The saved reply, not the streamed text (.stream) shown while the run is still going: the history has the reply
@@ -804,7 +804,7 @@ test('私訊 Agent：結果、工作入口、隔離與 A0 權限', async ({ brow
   const visiblePath = agentApiPaths.agentDm(visible.id);
   expect((await carol.request.get(visiblePath)).status()).toBe(200);
   await carol.reload();
-  await category(carol, '對話');
+  await category(carol, '訊息');
   await expect(sidebar(carol).getByRole('button', { name: visible.name + '（Agent）' })).toBeVisible(live);
   await expect(sidebar(carol).getByRole('button', { name: agent.name + '（Agent）' })).toHaveCount(0);
   expect((await carol.request.post(visiblePath, { data: { body: '代我發佈', action_level: 'A2' } })).status()).toBe(400);

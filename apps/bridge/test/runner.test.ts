@@ -99,7 +99,7 @@ describe('runner on fake engines', () => {
       apiUrl: fake.url, token: fake.token, heartbeatMs: 100,
       accounts: [{ engine: 'claude', account: 'personal', models: ['sonnet'] }],
       execute: executeWithEngines(fakeEngines()),
-      kb: taskId => kbQaTools(fake.url, fake.token, taskId),
+      kb: (taskId, signal) => kbQaTools(fake.url, fake.token, taskId, signal),
     });
     fake.push({ task_id: 'tsk_kbqa', prompt: '查一下 [知識:第二季] 然後摘要' });
     await fake.waitFor(completed('tsk_kbqa'));

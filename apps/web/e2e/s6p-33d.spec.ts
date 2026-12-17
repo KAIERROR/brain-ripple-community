@@ -23,7 +23,7 @@ test('Agent 私訊選了背景頻道：送出前標「將送到你的個人 AI �
   const agent = agentDetail.parse(await created.json());
   await frank.reload();
 
-  await category(frank, '對話');
+  await category(frank, '訊息');
   await frank.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: agent.name + '（Agent）' }).click();
   const form = frank.getByRole('form', { name: '私訊 Agent' });
   const notice = form.getByRole('note').filter({ hasText: '將送到你的個人 AI 帳號' });
