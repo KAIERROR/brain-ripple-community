@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: nothing is moved into a waiting folder
+diff --git a/apps/api/migrations/142-kb-awaiting-setup-lock.sql b/apps/api/migrations/142-kb-awaiting-setup-lock.sql
+index cb4a19a..8e5174f 100644
+--- a/apps/api/migrations/142-kb-awaiting-setup-lock.sql
++++ b/apps/api/migrations/142-kb-awaiting-setup-lock.sql
+@@ -99,8 +99,7 @@ CREATE OR REPLACE FUNCTION br_kb_can_add(p_tenant text, p_space text, p_level te
+       FROM kb_spaces sp
+       JOIN kb_sources src ON src.tenant_id = sp.tenant_id AND src.id = sp.source_id
+       CROSS JOIN me
+-      WHERE sp.tenant_id = p_tenant AND sp.id = p_space AND p_tenant = br_tenant() AND br_user() IS NOT NULL
+-        AND NOT sp.awaiting_setup), false) $$;
++      WHERE sp.tenant_id = p_tenant AND sp.id = p_space AND p_tenant = br_tenant() AND br_user() IS NOT NULL), false) $$;
+ 
+ -- ---- OpenFGA says the same -----------------------------------------------------------------------------------------
+ -- No real channel: 'channel' with a null channel_id is how a waiting space says "nobody". kbSpaceTuples writes only its

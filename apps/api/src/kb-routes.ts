@@ -14,11 +14,12 @@ import {
   kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredReport,
 } from '@brain-ripple/contracts/kb';
 import type { AuthzUnavailable } from './authz.ts';
-import type { DbSession } from './db.ts';
+import type { DbSession, DbTransaction } from './db.ts';
 import { withSession } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import type { Audit } from './audit-port.ts';
 import type { WithDenialAudit } from './access-denial-audit.ts';
+import { coreMemberIds, notifyPeople } from './members.ts';
 import type { KbService, KbSpaceSetting } from './kb.ts';
 import type { AuthzSync } from './authz-sync.ts';
 import type { Orchestrator } from './orchestration.ts';
@@ -48,9 +49,21 @@ type Session2 = DbSession;
 
 export interface KbRouteOptions {
   db: Db; audit: Audit; kb: KbService; sync: AuthzSync; readLimiter: RateLimiter; withDenialAudit: WithDenialAudit;
+  orchestrator: Orchestrator;
 }
 
-export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit }: KbRouteOptions) {
+async function notifyFolderSetup(tx: DbTransaction, orchestrator: Orchestrator, session: DbSession, folder: string,
+  setting: KbSpaceSetting) {
+  const name = folder === '' ? '最上層（不在資料夾裡的文件）' : folder;
+  const opened = { tenant: '全公司', channel: '一個頻道', personal: '個人空間', unit: '一個專案' }[setting.kind];
+  const others = (await coreMemberIds(tx)).filter((id) => id !== session.userId && id !== setting.owner_id);
+  await notifyPeople(tx, orchestrator, session, others, `知識庫的新資料夾「${name}」設定好了，開放給${opened}。`);
+  if (setting.owner_id !== null && setting.owner_id !== session.userId) {
+    await notifyPeople(tx, orchestrator, session, [setting.owner_id], `知識庫的資料夾「${name}」設成你的個人空間了，只有你和你分享的人讀得到。`);
+  }
+}
+
+export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, orchestrator }: KbRouteOptions) {
   const routes = new Hono<Session>();
 
   const requireCore = (session: Session2) =>
@@ -165,16 +178,23 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit }: 
           : { kind: 'tenant' as const, channel_id: null, owner_id: null };
     const setting: KbSpaceSetting = { ...base, classification: input.data.classification ?? null,
       max_level: input.data.max_level };
-    const applied = await kb.updateSpace(session, c.req.param('id'), folder, setting);
+    const applied = await kb.updateSpace(session, c.req.param('id'), folder, setting, {
+      expectAwaiting: input.data.expect_awaiting,
+      record: async (tx, saved) => {
+        await audit.record(tx, {
+          tenantId: session.tenantId, actorId: session.userId, action: 'kb.space_updated', objectId: saved.spaceId,
+          metadata: { kind: setting.kind, classification: setting.classification,
+            ...(setting.max_level === undefined ? {} : { max_level: saved.maxLevel }),
+            ...(saved.firstSetup && { first_setup: true, looks_personal: saved.looksPersonal }) },
+        });
+        if (saved.firstSetup) await notifyFolderSetup(tx, orchestrator, session, folder, setting);
+      },
+    });
     if (!applied) throw new ApiError('NOT_FOUND');
+    if (applied === 'already_set_up') throw new ApiError('CONFLICT', '這個資料夾剛剛已經有人設定好了，請重新整理再看。');
     if (applied === 'level_above_space') {
       throw new ApiError('CONFLICT', '空間裡已有文件（含封存和垃圾桶裡的）或空間的最低等級高於這個上限，請選更高的上限。');
     }
-    await withSession(db, session, (tx) => audit.record(tx, {
-      tenantId: session.tenantId, actorId: session.userId, action: 'kb.space_updated', objectId: applied.space_id,
-      metadata: { kind: setting.kind, classification: setting.classification,
-        ...(setting.max_level === undefined ? {} : { max_level: applied.max_level }) },
-    }));
     return c.json(kbSpaceRecord.parse({
       source_id: c.req.param('id'), folder, kind: setting.kind, channel_id: setting.channel_id,
       owner_id: setting.owner_id, unit_id: setting.unit_id ?? null, classification: setting.classification, max_level: applied.max_level,

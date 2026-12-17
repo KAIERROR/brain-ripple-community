@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-agent-messages.integration.ts
+# expect-red: a deleted, Agent-kind, other-topic or other-channel source message is not a human-started chain
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+index 0cfafa2..39ea5f4 100644
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -64,7 +64,7 @@ export async function checkTaskA2aSpeech(tx: DbTransaction, session: DbSession,
+       br_channel_has_guest(c.id) as guests, coalesce(speaker.paused, true) as paused, c.data_level as level,
+       br_channel_floor(c.id) as audience_ceiling,
+       exists (select from messages m where m.tenant_id = c.tenant_id and m.channel_id = c.id
+-        and m.id = ${entry.message_id} and m.topic = ${entry.topic} and m.author_id = ${session.userId} and m.kind = 'user' and m.deleted_at is null) as human_started
++        and m.id = ${entry.message_id} and m.topic = ${entry.topic} and m.author_id = ${session.userId} and m.kind = 'user') as human_started
+     from channels c left join lateral br_a2a_target(${task.agent_id}, c.id) speaker on true
+     where c.tenant_id = ${session.tenantId} and c.id = ${entry.channel_id} and not c.archived
+       and br_channel_role(c.tenant_id, c.id) is not null`.execute(tx)).rows.at(0);

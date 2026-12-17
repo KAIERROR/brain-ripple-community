@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/grants.test.tsx
+# expect-red: MCP tools allowed for the conversation are in the list too
+diff --git a/apps/web/src/this-mac/grants-api.ts b/apps/web/src/this-mac/grants-api.ts
+index 6572b04..164f0ac 100644
+--- a/apps/web/src/this-mac/grants-api.ts
++++ b/apps/web/src/this-mac/grants-api.ts
+@@ -18,7 +18,7 @@ export const grantMessages = {
+ export const serverGrants: GrantsApi = {
+   async list() {
+     const { items, mcp_items } = computerUseGrantList.parse(await request(agentApiPaths.computerUseGrants, undefined, 'GET', grantMessages.list));
+-    return [...items, ...mcp_items];
++    return items;
+   },
+   async revoke(id) { await request(agentApiPaths.computerUseGrant(encodeURIComponent(id)), undefined, 'DELETE', grantMessages.revoke); },
+ };

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { desktopProof } from './desktop.ts';
 import { AgentId, ChannelId, TenantId, UserId } from './ids.ts';
-import type { DataLevel } from './policy.ts';
+import { dataLevel, type DataLevel } from './policy.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
 
@@ -170,7 +170,23 @@ export const invitationAccepted = z.object({ tenant_id: TenantId, tier });
 export const workspaceAdminTransfer = z.strictObject({ user_id: UserId });
 export const workspaceAdminResult = z.object({ admin_user_id: UserId });
 export const workspaceLeave = z.strictObject({ expected_successor_id: UserId.optional() });
-export const workspaceApiPaths = { admin: '/api/workspace/admin', leave: '/api/workspace/leave' } as const;
+const sweepPerson = z.object({ id: UserId, name: z.string() });
+export const aboveTierRow = z.object({
+  channel_id: ChannelId,
+  channel_name: z.string().nullable(),
+  in_unit: z.boolean(),
+  data_level: dataLevel,
+  member: sweepPerson.extend({ tier, role: z.enum(['owner', 'member']) }),
+  owners: sweepPerson.array(),
+});
+export type AboveTierRow = z.infer<typeof aboveTierRow>;
+export const aboveTierRowList = z.object({ items: aboveTierRow.array() });
+export const aboveTierResolve = z.strictObject({ channel_id: ChannelId, member_id: UserId, action: z.enum(['remove', 'keep']) });
+export type AboveTierResolve = z.infer<typeof aboveTierResolve>;
+export const workspaceApiPaths = {
+  admin: '/api/workspace/admin', leave: '/api/workspace/leave',
+  aboveTierRows: '/api/workspace/above-tier-rows', aboveTierResolve: '/api/workspace/above-tier-rows/resolve',
+} as const;
 export const workspaceLeaveRefusal = '要離開只能解散工作空間。';
 
 export const memberApiPaths = {

@@ -103,7 +103,7 @@ test('登出失敗（500）：清掉草稿但不顯示「已登出」，警告�
   await page.context().close();
 });
 
-/** POSTs as Alice, waiting out her per-person limits (429) like agents.spec.ts; the wait is added to the test's limit. */
+/** POSTs as this page's person, waiting out the per-person limits (429) like agents.spec.ts; the wait is added to the test's limit. */
 async function postWaiting(page: Page, path: string, data: unknown) {
   for (let waited = 0; ; waited += 2000) {
     const response = await page.request.post(path, { data });
@@ -159,4 +159,32 @@ test('換人登入：甲登出、乙在同一個視窗登入後，看不到甲�
   await expect(page.getByText(secret)).toHaveCount(0);
   expect((await page.request.get(agentApiPaths.agentDm(agentId))).status()).toBe(404);
   await Promise.all([page.context().close(), alice.context().close()]);
+});
+
+test('登入後打開 Agent 的對話，標題列看得到它的職務；登出後整個對話從畫面上消失', async ({ browser }) => {
+  const page = await signIn(browser, who);
+  const name = '職務驗收 ' + crypto.randomUUID().slice(0, 8);
+  const made = await postWaiting(page, '/api/agents', agentCreate.parse({
+    name, kind: 'personal', runtime: 'bridge', system_prompt: '回覆問題', model: { engine: 'claude', model: '' },
+    capability: { summary: '回覆問題' }, scope: {}, template_id: 'agency-product-sprint-prioritizer' }));
+  expect(made.status()).toBe(201);
+  await page.goto('/#/agent-dm/' + agentDetail.parse(await made.json()).id);
+  await page.reload();
+
+  // The job is the name of the template the Agent was made from.
+  const header = page.locator('.chat-header');
+  await expect(header.getByRole('heading', { level: 1, name: '私訊：' + name })).toBeVisible();
+  await expect(header.locator('.agent-chip')).toHaveText('產品經理');
+  const box = page.getByRole('textbox', { name: '給 Agent 的訊息' });
+  const draft = '登出前沒送出的私訊 ' + name;
+  await box.fill(draft);
+  await expect(box).toContainText(draft);
+
+  await rail(page).getByRole('button', { name: /^帳號：/ }).click();
+  await rail(page).getByRole('button', { name: '登出' }).click();
+  await expect(signInButton(page)).toBeVisible();
+  await expect(header).toHaveCount(0);
+  await expect(box).toHaveCount(0);
+  await expect(page.getByText(name)).toHaveCount(0);
+  await page.context().close();
 });
