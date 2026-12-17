@@ -1,0 +1,13 @@
+# test: apps/web/e2e/agent-memory.spec.ts
+# expect-red: outside notes are rejected by default; a kept and pinned one goes with the next work; edit, delete, search, a change elsewhere
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -239,7 +239,6 @@ export function MemoryView({ load, filter, query, notice, busy, decided, jump, p
+     onJumped();
+     if (!firstReject.current) return;
+     block.current?.scrollIntoView();
+-    firstReject.current.setAttribute(arrivedMark, 'true');
+     firstReject.current.focus({ preventScroll: true });
+     onArrived();
+   }, [jump, onArrived, onJumped, settled]);
