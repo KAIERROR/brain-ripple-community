@@ -3,15 +3,15 @@
 # expect-red: notes an Agent wrote on cards go with its task: work handed in, sent back, returned, a transfer
 # expect-red: outputs removed before this was added are cleared by the migration, and a second run changes nothing
 diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
-index 9b52038..4ad55e5 100644
+index 7c13daf..4be61f9 100644
 --- a/apps/api/migrations/169-dispatch-text-removal.sql
 +++ b/apps/api/migrations/169-dispatch-text-removal.sql
-@@ -23,7 +23,7 @@ CREATE FUNCTION br_find_task_copies(p_tenant text, p_task text) RETURNS jsonb
-     SELECT t.created_at < now() - interval '30 days' OR EXISTS (SELECT FROM sent
-         WHERE sent.type <> 'dispatch_request' AND sent.card_id IS NULL AND sent.parent_id IS NULL) AS ids FROM t
+@@ -24,7 +24,7 @@ CREATE FUNCTION br_find_task_copies(p_tenant text, p_task text) RETURNS jsonb
+     -- written (008), which never happens to a task younger than that, or cleared by an earlier removal (132).
+     SELECT t.created_at < now() - interval '30 days' OR t.output_removed_at IS NOT NULL AS ids FROM t
    ), cards AS (
 -    SELECT c.id, c.parent_task_id IS NOT DISTINCT FROM t.id AS sent_out
 +    SELECT c.id, true AS sent_out
        FROM t JOIN dispatch_cards c ON c.tenant_id = p_tenant AND c.origin_user_id = t.origin_user_id
        WHERE c.parent_task_id = t.id OR c.id = t.dispatch_card_id OR c.id IN (SELECT sent.card_id FROM sent)
-         -- Then: every card the Agent wrote on for the same asker while the task ran. Too much rather than too little.
+         -- And then, joined to what the events name: every card the Agent wrote on for the same asker while the task

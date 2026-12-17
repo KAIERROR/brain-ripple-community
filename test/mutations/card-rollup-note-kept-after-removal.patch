@@ -1,10 +1,10 @@
 # test: apps/api/test/dispatch-text-removal.integration.ts
 # expect-red: a note an Agent wrote on a parent work item goes with its task; one a person wrote over it stays
 diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
-index 9b52038..4f9d113 100644
+index 7c13daf..b7df725 100644
 --- a/apps/api/migrations/169-dispatch-text-removal.sql
 +++ b/apps/api/migrations/169-dispatch-text-removal.sql
-@@ -180,7 +180,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+@@ -182,7 +182,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
      GET DIAGNOSTICS v_count = ROW_COUNT; v_changed := v_changed + v_count;
      UPDATE dispatch_rollups SET note = v_label WHERE tenant_id = p_tenant AND note IS NOT NULL
        AND parent_work_item_id IN (SELECT jsonb_array_elements_text(p_found->'rollups'))

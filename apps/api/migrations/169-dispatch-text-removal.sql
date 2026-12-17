@@ -11,22 +11,24 @@ CREATE FUNCTION br_find_task_copies(p_tenant text, p_task text) RETURNS jsonb
   LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp
   AS $$
   WITH t AS (
-    SELECT k.id, k.origin_user_id, k.agent_id, k.dispatch_card_id, k.created_at,
-        -- A finish that waited for the last events has an earlier time than they have.
+    SELECT k.id, k.origin_user_id, k.agent_id, k.dispatch_card_id, k.created_at, k.output_removed_at,
+        -- Both ends are set: the end of the task, else its removal; while the removal runs, that is now (it sets
+        -- output_removed_at below). A finish that waited for the last events has an earlier time than they have.
         coalesce(k.finished_at, k.output_removed_at, now()) + interval '1 minute' AS ended
       FROM agent_tasks k WHERE k.tenant_id = p_tenant AND k.id = p_task
   ), sent AS (
     SELECT e.type, e.payload->>'card_id' AS card_id, e.payload->>'parent_work_item_id' AS parent_id
       FROM task_events e WHERE e.tenant_id = p_tenant AND e.task_id = p_task AND starts_with(e.type, 'dispatch_')
   ), lost AS (
-    -- The events no longer say which card: cleared by an earlier removal, or deleted after 30 days (008).
-    SELECT t.created_at < now() - interval '30 days' OR EXISTS (SELECT FROM sent
-        WHERE sent.type <> 'dispatch_request' AND sent.card_id IS NULL AND sent.parent_id IS NULL) AS ids FROM t
+    -- Some of the events may no longer say which card, even when others still do: deleted 30 days after they were
+    -- written (008), which never happens to a task younger than that, or cleared by an earlier removal (132).
+    SELECT t.created_at < now() - interval '30 days' OR t.output_removed_at IS NOT NULL AS ids FROM t
   ), cards AS (
     SELECT c.id, c.parent_task_id IS NOT DISTINCT FROM t.id AS sent_out
       FROM t JOIN dispatch_cards c ON c.tenant_id = p_tenant AND c.origin_user_id = t.origin_user_id
       WHERE c.parent_task_id = t.id OR c.id = t.dispatch_card_id OR c.id IN (SELECT sent.card_id FROM sent)
-        -- Then: every card the Agent wrote on for the same asker while the task ran. Too much rather than too little.
+        -- And then, joined to what the events name: every card the Agent wrote on for the same asker while the task
+        -- ran. Too much rather than too little, and never a card of another asker.
         OR ((SELECT lost.ids FROM lost) AND EXISTS (SELECT FROM dispatch_card_events e WHERE e.tenant_id = p_tenant
           AND e.card_id = c.id AND e.actor_kind = 'agent' AND e.actor_id = t.agent_id
           AND e.occurred_at BETWEEN t.created_at AND t.ended))

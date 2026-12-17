@@ -1,10 +1,10 @@
 # test: apps/api/test/staff-plan-text-removal.integration.ts
 # expect-red: only work of the plan's own request is cleared, whatever task id its parts name
 diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
-index 9b52038..5d8edbc 100644
+index 7c13daf..0020e22 100644
 --- a/apps/api/migrations/169-dispatch-text-removal.sql
 +++ b/apps/api/migrations/169-dispatch-text-removal.sql
-@@ -44,7 +44,7 @@ CREATE FUNCTION br_find_task_copies(p_tenant text, p_task text) RETURNS jsonb
+@@ -46,7 +46,7 @@ CREATE FUNCTION br_find_task_copies(p_tenant text, p_task text) RETURNS jsonb
      SELECT k.id FROM t JOIN staff_plans s ON s.tenant_id = p_tenant AND s.plan_task_id = t.id
          CROSS JOIN LATERAL jsonb_array_elements(s.items) i(value)
          JOIN agent_tasks k ON k.tenant_id = p_tenant AND k.id = i.value->>'task_id'

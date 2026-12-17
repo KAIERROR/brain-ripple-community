@@ -4,10 +4,10 @@
 # expect-red: what a person wrote, what another Agent wrote and other cards stay
 # expect-red: outputs removed before this was added are cleared by the migration, and a second run changes nothing
 diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
-index 9b52038..1f1cf1e 100644
+index 7c13daf..a959388 100644
 --- a/apps/api/migrations/169-dispatch-text-removal.sql
 +++ b/apps/api/migrations/169-dispatch-text-removal.sql
-@@ -157,7 +157,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+@@ -159,7 +159,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
            AND request_id = ANY (v_requests) AND starts_with(body, v_head);
        GET DIAGNOSTICS v_count = ROW_COUNT; v_staff := v_staff + v_count;
        UPDATE work_items SET title = v_label WHERE tenant_id = p_tenant AND id = v_card.work_item_id;

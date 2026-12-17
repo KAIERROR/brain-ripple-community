@@ -75,7 +75,8 @@ export default [
   {
     table: 'agent_tasks', columns: ['finished_at'],
     readBy: {
-      br_remove_task_output: 'through br_find_task_copies (169), when the events no longer name the cards: the end of the time ' +
+      br_remove_task_output: 'through br_find_task_copies (169), when some events may no longer name the cards (a task older than 30 days, or one ' +
+        'removed before): the end of the time ' +
         'in which the Agent wrote on cards. Only cards of the same asker count, so an asker changing it only changes which ' +
         'words of that Agent on their own cards are cleared',
       br_attachment_sweep_tenants: retention('br_attachment_sweep_tenants'),

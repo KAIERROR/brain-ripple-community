@@ -4,10 +4,10 @@
 # expect-red: the copy of accepted work goes with it, unless a person handed in last
 # expect-red: outputs removed before this was added are cleared by the migration, and a second run changes nothing
 diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
-index 9b52038..8f3cbbd 100644
+index 7c13daf..b283d24 100644
 --- a/apps/api/migrations/169-dispatch-text-removal.sql
 +++ b/apps/api/migrations/169-dispatch-text-removal.sql
-@@ -164,7 +164,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+@@ -166,7 +166,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
      -- What its Agent wrote on any card: returns, transfers, work sent back, work handed in. Every row names its author, not
      -- the task, so all notes of that Agent on the card go. Another Agent's and a person's stay.
      UPDATE dispatch_card_events SET note = v_label WHERE tenant_id = p_tenant AND card_id = ANY (v_cards)

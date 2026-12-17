@@ -1,10 +1,10 @@
 # test: apps/api/test/dispatch-text-removal.integration.ts
 # expect-red: an accepted result changes for nobody but the removal, not even for the owner of the table
 diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
-index 9b52038..d08d69c 100644
+index 7c13daf..6c06ff6 100644
 --- a/apps/api/migrations/169-dispatch-text-removal.sql
 +++ b/apps/api/migrations/169-dispatch-text-removal.sql
-@@ -210,9 +210,7 @@ CREATE OR REPLACE FUNCTION br_dispatch_result_frozen() RETURNS trigger
+@@ -212,9 +212,7 @@ CREATE OR REPLACE FUNCTION br_dispatch_result_frozen() RETURNS trigger
        GET DIAGNOSTICS v_stack = PG_CONTEXT;
        IF NEW.summary = '已由管理員移除' AND OLD.summary <> NEW.summary
            AND to_jsonb(NEW) - 'summary' = to_jsonb(OLD) - 'summary'

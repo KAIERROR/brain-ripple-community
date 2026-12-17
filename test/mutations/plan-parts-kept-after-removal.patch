@@ -4,10 +4,10 @@
 # expect-red: only work of the plan's own request is cleared, whatever task id its parts name
 # expect-red: a plan whose output was removed before this was added is cleared by the migration
 diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
-index 9b52038..3c7e377 100644
+index 7c13daf..fa2e871 100644
 --- a/apps/api/migrations/169-dispatch-text-removal.sql
 +++ b/apps/api/migrations/169-dispatch-text-removal.sql
-@@ -186,7 +186,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+@@ -188,7 +188,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
      -- The plan: only its words. Never delete the row or change its request_id or status. They say that a task was sent out by
      -- a plan; without them that task reads as one a person asked for directly, and is held to looser limits.
      UPDATE staff_plans s SET summary = CASE WHEN s.summary IS NULL THEN NULL ELSE v_label END,

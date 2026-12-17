@@ -2,10 +2,10 @@
 # expect-red: the copy of accepted work goes with it, unless a person handed in last
 # expect-red: outputs removed before this was added are cleared by the migration, and a second run changes nothing
 diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
-index 9b52038..25b3a9b 100644
+index 7c13daf..1113ebe 100644
 --- a/apps/api/migrations/169-dispatch-text-removal.sql
 +++ b/apps/api/migrations/169-dispatch-text-removal.sql
-@@ -172,7 +172,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+@@ -174,7 +174,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
      -- The copy made when the work was accepted (br_dispatch_archive, 104): of the last work handed in, so only when this
      -- Agent handed that in.
      v_accepted := ARRAY(SELECT r.card_id FROM dispatch_results r WHERE r.tenant_id = p_tenant AND r.card_id = ANY (v_cards)

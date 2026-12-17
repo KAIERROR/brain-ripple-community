@@ -528,3 +528,39 @@ void test('what a removal does not clear: the results of work the card opened, a
   const fixed = ['dispatch_card_events.return_code', 'dispatch_cards.status_before_request', 'staff_plans.fallback_reason', 'staff_plans.input'];
   assert.deepEqual([...columns].sort(), [...cleared, ...fixed].sort());
 });
+
+void test('a task that lost part of its events still clears every card it wrote on, but not one of another asker', async () => {
+  const f = await fixture();
+  const [from, worker] = [await f.task(await f.agent()), await f.agent()];
+  const writer = await f.task(worker);
+  const [kept, lost] = [await f.dispatch(from, bot(worker), words('named')), await f.dispatch(from, bot(worker), words('unnamed'))];
+  const [byEvents, byTime] = [fake('named-result'), fake('unnamed-result')];
+  for (const [id, summary] of [[kept, byEvents], [lost, byTime]]) {
+    await f.act(writer, on('dispatch_accept', await f.card(id)));
+    await f.act(writer, on('dispatch_submit', await f.card(id), { summary }));
+  }
+  // The same Agent, at the same time, on a card another person asked for.
+  const theirs = 'dsp_' + randomUUID().slice(0, 12);
+  await sql`insert into dispatch_cards (id, tenant_id, work_item_id, dispatcher_kind, dispatcher_id, assignee_kind, assignee_id,
+      origin_user_id, data_level, reason, expected_output, status, handler_ids, auto)
+    values (${theirs}, ${f.tenantId}, ${await f.item()}, 'user', ${f.ids.doer}, 'agent', ${worker}, ${f.ids.doer}, 'internal',
+      '別人的派工', '', 'pending', ${sql`array[${'agent:' + worker}]`}, false)`.execute(admin);
+  const other = fake('other-asker');
+  await sql`insert into dispatch_card_events (id, tenant_id, card_id, type, actor_kind, actor_id, return_code, note)
+    values (${'dce_' + randomUUID()}, ${f.tenantId}, ${theirs}, 'returned', 'agent', ${worker}, 'other', ${other})`.execute(admin);
+  const untouched = await f.notes(theirs);
+  await f.finish(writer);
+  // More than 30 days old: the events that named one of the two cards were deleted, the others are still there.
+  await sql`update agent_tasks set created_at = now() - interval '31 days' where tenant_id = ${f.tenantId} and id = ${writer}`.execute(admin);
+  await sql`delete from task_events where tenant_id = ${f.tenantId} and task_id = ${writer}
+    and payload->>'card_id' = ${lost}`.execute(admin);
+  const named = (await sql<{ card: string }>`select distinct payload->>'card_id' as card from task_events
+    where tenant_id = ${f.tenantId} and task_id = ${writer} and payload ? 'card_id'`.execute(admin)).rows.map((row) => row.card);
+  assert.deepEqual(named, [kept]);
+
+  await f.remove(writer);
+  await f.gone([byEvents, byTime], [kept, lost]);
+  assert.deepEqual([await f.notes(kept), await f.notes(lost)], [[['submitted', 'agent', label]], [['submitted', 'agent', label]]]);
+  assert.deepEqual(await f.notes(theirs), untouched);
+  assert.deepEqual(await f.tablesWith(other), ['dispatch_card_events']);
+});

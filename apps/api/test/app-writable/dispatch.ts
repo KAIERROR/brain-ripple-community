@@ -222,7 +222,7 @@ export default [
   {
     table: 'dispatch_rollups', columns: ['updated_at'],
     readBy: {
-      br_remove_task_output: clears + 'when the events no longer say which parent the task wrote on, whether the Agent\'s note ' +
+      br_remove_task_output: clears + 'when some events may no longer say which parent the task wrote on, whether the Agent\'s note ' +
         'dates from the time the task ran. The guard sets it from the server clock',
     },
     why: rollup,

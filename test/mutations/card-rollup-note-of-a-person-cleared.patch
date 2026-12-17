@@ -1,10 +1,10 @@
 # test: apps/api/test/dispatch-text-removal.integration.ts
 # expect-red: a note an Agent wrote on a parent work item goes with its task; one a person wrote over it stays
 diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
-index 9b52038..f6cc69b 100644
+index 7c13daf..a7143f6 100644
 --- a/apps/api/migrations/169-dispatch-text-removal.sql
 +++ b/apps/api/migrations/169-dispatch-text-removal.sql
-@@ -32,7 +32,7 @@ CREATE FUNCTION br_find_task_copies(p_tenant text, p_task text) RETURNS jsonb
+@@ -34,7 +34,7 @@ CREATE FUNCTION br_find_task_copies(p_tenant text, p_task text) RETURNS jsonb
            AND e.occurred_at BETWEEN t.created_at AND t.ended))
    ), rollups AS (
      SELECT r.parent_work_item_id AS id
@@ -13,7 +13,7 @@ index 9b52038..f6cc69b 100644
        WHERE (r.parent_work_item_id IN (SELECT sent.parent_id FROM sent)
            OR ((SELECT lost.ids FROM lost) AND r.updated_at BETWEEN t.created_at AND t.ended))
          AND EXISTS (SELECT FROM dispatch_cards c WHERE c.tenant_id = p_tenant AND c.parent_work_item_id = r.parent_work_item_id
-@@ -179,8 +179,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+@@ -181,8 +181,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
      UPDATE dispatch_results SET summary = v_label WHERE tenant_id = p_tenant AND card_id = ANY (v_accepted);
      GET DIAGNOSTICS v_count = ROW_COUNT; v_changed := v_changed + v_count;
      UPDATE dispatch_rollups SET note = v_label WHERE tenant_id = p_tenant AND note IS NOT NULL
