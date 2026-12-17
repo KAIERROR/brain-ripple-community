@@ -41,8 +41,9 @@ const db: ReturnType<typeof openDb> = new Kysely({ dialect: {
 } });
 const authzSync = new AuthzSync(db, unavailableAuthz);
 authzSync.awaitTenantSynced = () => Promise.resolve();
-const newApp = (person: { tenantId: string; userId: string } | null = null) =>
-  createApp(db, () => Promise.resolve(person), audit, { authzSync, bridgeTokenPepper: pepper });
+const newApp = (person: { tenantId: string; userId: string } | null = null, limitBridgeRequests?: boolean) =>
+  createApp(db, () => Promise.resolve(person), audit, { authzSync, bridgeTokenPepper: pepper,
+    ...(limitBridgeRequests !== undefined && { orchestration: { limitBridgeRequests } }) });
 
 const KiB = 1024;
 const changes = '/api/bridge/kb/runs/run_x/changes';
@@ -331,4 +332,116 @@ void test('a request without a valid token is refused as before and takes no slo
     assert.equal(answer.status, 401);
   }
   assert.equal(await accepted(app, changes, 'one', 300 * KiB), true);
+});
+
+/** Opens `count` requests of one Bridge and waits until each of them holds its slot. */
+async function holdMany(app: Pick<Hono, 'request'>, path: string, bridge: string, count: number, size: number) {
+  const held = [];
+  for (let at = 0; at < count; at += 1) held.push(await hold(app, path, bridge, size));
+  return held;
+}
+
+void test('with the request limit on, the 33rd request of one Bridge is refused unread until one has ended', async () => {
+  const app = newApp(null, true);
+  const held = await holdMany(app, heartbeat, 'ann-1', 32, 255 * KiB);
+  assert.deepEqual(await open(app, heartbeat, 'ann-1', 255 * KiB).end('finish'), refused);
+  assert.deepEqual(await open(app, heartbeat, 'ann-1', 2).end('finish'), refused, 'whatever its size');
+  assert.equal(await accepted(app, heartbeat, 'ann-2', 255 * KiB), true, 'another Bridge of the same person');
+  assert.equal(await accepted(app, heartbeat, 'ben-1', 255 * KiB), true, 'a Bridge of another person');
+  await held[0]?.end('finish');
+  const next = await hold(app, heartbeat, 'ann-1', 255 * KiB);
+  assert.deepEqual(await open(app, heartbeat, 'ann-1', 255 * KiB).end('finish'), refused, 'the next one took the free slot');
+  await Promise.all([...held, next].map((one) => one.end('finish')));
+  assert.equal(await accepted(app, heartbeat, 'ann-1', 255 * KiB), true, 'all have ended');
+});
+
+void test('with the request limit not set or off, 33 requests of one Bridge are all handled', async () => {
+  for (const setting of [undefined, false]) {
+    const app = newApp(null, setting);
+    const held = await holdMany(app, heartbeat, 'one', 33, 255 * KiB);
+    for (const answer of await Promise.all(held.map((one) => one.end('finish')))) {
+      assert.notEqual(answer.status, 429, String(setting));
+      assert.equal(answer.read, true, String(setting));
+    }
+  }
+});
+
+void test('a Bridge at its request limit can still read: GET and HEAD are not counted', async () => {
+  const app = newApp(null, true);
+  const held = await holdMany(app, heartbeat, 'one', 32, 2);
+  const reads = app.routes.filter(({ method, path }) => method === 'GET' && path.startsWith('/api/bridge/'));
+  assert.ok(reads.length > 0);
+  for (const path of ['/api/bridge/not-a-route', ...reads.map((route) => route.path.replaceAll(/:\w+/g, 'x1'))]) {
+    for (const method of ['GET', 'HEAD']) {
+      const answer = await app.request(path, { method, headers: { authorization: 'Bearer ' + tokenOf('one') } });
+      assert.notEqual(answer.status, 429, method + ' ' + path);
+    }
+  }
+  assert.deepEqual(await open(app, heartbeat, 'one', 2).end('finish'), refused, 'the Bridge is still at its limit');
+  await Promise.all(held.map((one) => one.end('finish')));
+});
+
+void test('batches of knowledge changes and all other routes share the request limit, and each request counts once', async () => {
+  const app = newApp(null, true);
+  const batches = await holdMany(app, changes, 'one', 2, 10);
+  const large = await holdMany(app, heartbeat, 'one', 4, 300 * KiB);
+  const small = await holdMany(app, heartbeat, 'one', 25, 2);
+  const last = await hold(app, heartbeat, 'one', 2); // the 32nd
+  const routes = new Set(app.routes.filter(({ method, path }) => method === 'POST' && path.startsWith('/api/bridge/'))
+    .map(({ path }) => path.replaceAll(/:\w+/g, 'x1')));
+  assert.ok(routes.size >= 10);
+  for (const path of routes) assert.deepEqual(await open(app, path, 'one', 2).end('finish'), refused, path);
+  await Promise.all(batches.map((one) => one.end('finish')));
+  const others = await holdMany(app, heartbeat, 'one', 2, 2);
+  assert.deepEqual(await open(app, changes, 'one', 2).end('finish'), refused, 'no other batch is open, but 32 requests are');
+  await Promise.all([...large, ...small, last, ...others].map((one) => one.end('finish')));
+});
+
+/** An app where one Bridge may have one request open. `reading` resolves when a route starts to read its content. */
+function oneRequestApp() {
+  const app = new Hono<{ Variables: { bridge: { bridgeId: string; session: { userId: string } } } }>();
+  let started = () => { /* replaced below */ };
+  const reading = new Promise<void>((resolve) => { started = resolve; });
+  app.use('*', async (c, next) => { c.set('bridge', { bridgeId: 'brg_x', session: { userId: 'usr_x' } }); await next(); });
+  app.use('*', bridgeSlots({ ...bridgeSlotLimits, requests: 1, largeBodyMs: 1000 }, true).large);
+  app.post('/ok', async (c) => { started(); return c.json(await c.req.json()); });
+  app.post('/throws', async (c) => { await c.req.text(); throw new Error('route failed'); });
+  app.onError((_error, c) => c.json({ error: { code: 'INTERNAL' } }, 500));
+  return { app, reading };
+}
+
+void test('the slot of the request limit is free again after an answer, an error, a body that breaks off and late content', async () => {
+  const { app } = oneRequestApp();
+  for (const [path, how, size, status] of [['/ok', 'finish', 2, 200], ['/throws', 'finish', 2, 500], ['/ok', 'break', 2, 500],
+    ['/ok', 'late', 300 * KiB, 408]] as const) {
+    const one = await hold(app, path, 'one', size);
+    assert.equal(await accepted(app, '/ok', 'one', 2), false, `${path} ${how} holds the only slot`);
+    assert.equal((await (how === 'late' ? one.answer : one.end(how))).status, status);
+    assert.equal(await accepted(app, '/ok', 'one', 2), true, `${path} ${how}: the slot is back`);
+  }
+});
+
+void test('the slot of the request limit is free again after a lost connection and after the time limit of the server', async () => {
+  for (const ends of ['connection lost', 'server time limit'] as const) {
+    const { app, reading } = oneRequestApp();
+    const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0, ...(ends === 'server time limit' && {
+      serverOptions: { requestTimeout: 2000, headersTimeout: 2000, connectionsCheckingInterval: 100 } }) });
+    await new Promise((resolve) => server.once('listening', resolve));
+    const req = request({ host: '127.0.0.1', port: (server.address() as AddressInfo).port, method: 'POST', path: '/ok',
+      headers: { 'content-type': 'application/json', 'content-length': 100 } });
+    req.on('error', () => { /* the connection ends early in both cases */ });
+    try {
+      req.write('{"text":"');
+      await reading;
+      assert.equal(await accepted(app, '/ok', 'one', 2), false, ends + ': the half-sent request holds the only slot');
+      if (ends === 'connection lost') req.destroy();
+      for (const end = Date.now() + 15_000; !await accepted(app, '/ok', 'one', 2);) {
+        assert.ok(Date.now() < end, ends + ': the slot is back');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    } finally {
+      req.destroy();
+      server.close();
+    }
+  }
 });

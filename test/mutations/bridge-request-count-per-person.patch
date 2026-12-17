@@ -1,0 +1,14 @@
+# test: apps/api/test/s6p-203-bridge-slots.integration.ts
+# expect-red: with the request limit on, the 33rd request of one Bridge is refused unread until one has ended
+diff --git a/apps/api/src/bridge-slots.ts b/apps/api/src/bridge-slots.ts
+--- a/apps/api/src/bridge-slots.ts
++++ b/apps/api/src/bridge-slots.ts
+@@ -83,7 +83,7 @@
+       const wanted: [key: string, limit: number][] = [];
+       if (large || kind === 'changes') wanted.push([kind + ':' + bridgeId, limits[kind]]);
+       if (large) wanted.push(['owner:' + session.userId, limits.owner], ['all', limits.all]);
+-      const ofAnySize = 'requests:' + bridgeId;
++      const ofAnySize = 'requests:' + session.userId;
+       if (limitRequests && hasContent(c)) wanted.push([ofAnySize, limits.requests]);
+       const full = wanted.find(([key, limit]) => (held.get(key) ?? 0) >= limit);
+       if (full) {

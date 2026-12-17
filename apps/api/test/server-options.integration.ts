@@ -43,6 +43,22 @@ void test('STAFF_AI_PLAN reaches the orchestrator options, off by default, an in
   assert.throws(() => serverAppOptions({ STAFF_AI_PLAN: 'onn' }, parts), /STAFF_AI_PLAN/);
 });
 
+void test('BRIDGE_REQUEST_LIMIT reaches the orchestrator options, off by default', () => {
+  assert.equal(serverAppOptions({}, parts).orchestration?.limitBridgeRequests, false);
+  for (const value of ['', ' ', 'off', 'OFF', '0', 'false']) {
+    assert.equal(serverAppOptions({ BRIDGE_REQUEST_LIMIT: value }, parts).orchestration?.limitBridgeRequests, false, value);
+  }
+  for (const value of ['on', 'On', '1', 'true', ' true ']) {
+    assert.equal(serverAppOptions({ BRIDGE_REQUEST_LIMIT: value }, parts).orchestration?.limitBridgeRequests, true, value);
+  }
+});
+
+void test('a BRIDGE_REQUEST_LIMIT that is not on or off stops the server', () => {
+  for (const value of ['32', 'yes please', 'onn', 'disabled']) {
+    assert.throws(() => serverAppOptions({ BRIDGE_REQUEST_LIMIT: value }, parts), /BRIDGE_REQUEST_LIMIT must be on or off/, value);
+  }
+});
+
 void test('TAKEOVER_APPROVAL_WAIT_MS reaches the app options, unset or blank is one hour, an invalid value stops the server', () => {
   const secret = 'FAKE-auth-secret-0123456789abcdef';
   const options = (wait?: string) => serverAppOptions({ ATTACHMENT_RETENTION_DAYS: '30', BETTER_AUTH_SECRET: secret,

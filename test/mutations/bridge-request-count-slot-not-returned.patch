@@ -1,0 +1,16 @@
+# test: apps/api/test/s6p-203-bridge-slots.integration.ts
+# expect-red: with the request limit on, the 33rd request of one Bridge is refused unread until one has ended
+# expect-red: the slot of the request limit is free again after an answer, an error, a body that breaks off and late content
+# expect-red: the slot of the request limit is free again after a lost connection and after the time limit of the server
+diff --git a/apps/api/src/bridge-slots.ts b/apps/api/src/bridge-slots.ts
+--- a/apps/api/src/bridge-slots.ts
++++ b/apps/api/src/bridge-slots.ts
+@@ -97,7 +97,7 @@
+       // Also after an error in the route, after a connection lost while its body was read and after a late body.
+       try { await next(); } finally {
+         body?.stop();
+-        for (const [key] of wanted) add(key, -1);
++        for (const [key] of wanted) if (key !== ofAnySize) add(key, -1);
+       }
+       // Connection: close ends the connection once this answer is sent; the rest of the content is not read.
+       if (body?.late) c.res = c.json(errorBody('BAD_REQUEST', '請求內容沒有在時限內送完。'), 408, { connection: 'close' });
