@@ -31,7 +31,7 @@ test('the draft keeps its lines and stays inside the card, on a wide and on a ph
       return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
     })).toBe(true);
     await expect.poll(() => card.evaluate(item => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(0);
-    expect(await draft.evaluate(element => element.innerText.split('\n').length)).toBe(2);
+    expect((await draft.innerText()).split('\n')).toHaveLength(2);
     await card.screenshot({ path: info.outputPath('speech-draft-' + name + '.png') });
   }
 });
