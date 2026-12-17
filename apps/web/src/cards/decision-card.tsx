@@ -15,9 +15,11 @@ import { answeredLabel, canAnswerDecisionCard, decisionCardState, decisionEmphas
 import { WarnIcon } from './approval-card.tsx';
 import { useNow } from './use-now.ts';
 
-export function DecisionCardView({ card, agentName, me, onAnswer, onCancelTask, now: fixedNow }: {
+export function DecisionCardView({ card, agentName, work, me, onAnswer, onCancelTask, now: fixedNow }: {
   card: DecisionCard;
   agentName: string;
+  /** The title of the work it belongs to, when I can see that work. */
+  work?: string | undefined;
   me: string;
   onAnswer: (optionId: string) => Promise<void>;
   /** An expired card that stays where it is waits for the asker to cancel the task. */
@@ -54,7 +56,7 @@ export function DecisionCardView({ card, agentName, me, onAnswer, onCancelTask, 
   if (state === 'expired') {
     return (
       <article className="decision-card expired" aria-label={label} data-card={card.id}>
-        <header><strong>決定卡已過期</strong><small>{agentName}</small></header>
+        <header><strong>決定卡已過期</strong><small>{agentName}{work && <>・工作：<bdi>{work}</bdi></>}</small></header>
         <AgentText text={card.question} className="question" />
         <p>{decisionTimeoutWords[card.on_timeout]}</p>
         {onCancelTask && card.on_timeout === 'stay' && card.origin_user_id === me && (
@@ -76,9 +78,15 @@ export function DecisionCardView({ card, agentName, me, onAnswer, onCancelTask, 
     <article className={'decision-card' + emphasis.card} aria-label={label} data-card={card.id}>
       <header>
         <strong className="wait-tag">等你決定</strong>
-        <small>{agentName} · 截止 <time dateTime={card.due_at}>{when(card.due_at)}</time>（{timeLeft(card.due_at, now)}）</small>
+        <small>{agentName}{work && <>・工作：<bdi>{work}</bdi></>} · 截止 <time dateTime={card.due_at}>{when(card.due_at)}</time>（{timeLeft(card.due_at, now)}）</small>
       </header>
       <AgentText text={card.question} className="question" />
+      {card.speech_draft && card.origin_user_id === me && (
+        <div className="speech-draft">
+          <strong>發言草稿</strong>
+          <p>{card.speech_draft}</p>
+        </div>
+      )}
       <fieldset disabled={!canAnswer || busy}>
         <legend>選項</legend>
         {card.options.map(option => (

@@ -1,0 +1,15 @@
+# test: apps/web/src/work-removal.test.tsx
+# expect-red: someone who is not core gets no remove button, next to the work or on the opened link
+diff --git a/apps/web/src/work-removal.tsx b/apps/web/src/work-removal.tsx
+index d70d374..4b1137d 100644
+--- a/apps/web/src/work-removal.tsx
++++ b/apps/web/src/work-removal.tsx
+@@ -41,7 +41,7 @@ export function RemovalEntry({ target, id, what, agents }: {
+           () => { setSaid('已複製。把連結交給核心圈，他們看不到內容，只看得到編號。'); },
+           () => { setSaid('沒辦法自動複製，請手動選取：' + link); });
+       }}>複製移除連結</button>
+-      {agents.tier === 'core' && <a className="link" href={removalHash(target, id)} aria-label={'移除：' + what}>移除</a>}
++      {<a className="link" href={removalHash(target, id)} aria-label={'移除：' + what}>移除</a>}
+       {said && <small role="status">{said}</small>}
+     </span>
+   );

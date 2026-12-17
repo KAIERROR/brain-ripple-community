@@ -1,0 +1,15 @@
+# test: apps/api/test/open-route-limits.integration.ts
+# expect-red: webhooks: 60 a minute per source, then 429 with Retry-After and no query; another source is not affected
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+index cdb2a7a..00f422a 100644
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -843,7 +843,7 @@ export function scheduleRoutes(service: ScheduleService) {
+ /** Mounted at /api/hooks without a session. Any failure to match answers 401 with the same body. */
+ export function webhookRoutes(service: ScheduleService, limiter: RateLimiter) {
+   const routes = new Hono();
+-  routes.use('*', limitBySource(limiter));
++
+   routes.use('*', bodyLimit({ maxSize: webhookBodyLimit, onError: (c) => c.json(errorBody('PAYLOAD_TOO_LARGE'), 413) }));
+   routes.post('/schedules/:id', async (c) => {
+     const header = c.req.header('authorization') ?? '';

@@ -98,6 +98,27 @@ test('回答超過私訊上限：提示裡的「工作」打開完整結果，�
   await expect(result).toContainText('第 8,001 字以後的結尾（假資料）。');
 });
 
+test('別的 Agent 的工作有進度時，這個對話停在我看的地方，不會自己捲到底', async ({ page }) => {
+  const input = await openDm(page, '研究助理');
+  await input.fill('[很長] 給我很長的答案');
+  await input.press('Enter');
+  // The answer moves the list to its end by itself.
+  await expect.poll(() => thread(page).evaluate(element => element.scrollTop), slow).toBeGreaterThan(1000);
+  // The mock's other Agent works on [慢] 整理本月會議紀錄, one step a second, from the moment the page opens.
+  const lowest = await thread(page).evaluate(async element => {
+    element.scrollTop = 0;
+    let top = 0;
+    element.addEventListener('scroll', () => { top = Math.max(top, element.scrollTop); });
+    await new Promise(resolve => { setTimeout(resolve, 2500); });
+    return top;
+  });
+  expect(lowest).toBe(0);
+  // It is still at work, so there were steps while the list was watched.
+  await category(page, '首頁');
+  await expect(page.getByRole('region', { name: /^進行中/ }).getByRole('article', { name: '工作：[慢] 整理本月會議紀錄' }))
+    .toContainText(/目前進度：慢工作 \d+\/30/);
+});
+
 test('A4 核准卡嵌在對話裡：打「好」不算核准，用鍵盤按核准才繼續；排入的話在完成後送出', async ({ page }) => {
   const input = await openDm(page, '研究助理');
   await input.fill('[A3] 寄驗收摘要給客戶');
@@ -247,26 +268,51 @@ test('A6 停止：用鍵盤停止，排入的指示放回輸入框不自動送�
   await input.fill('[別人停止] 另一件');
   await input.press('Enter');
   const other = thread(page).locator('.turn').last();
-  await expect(other).toContainText('已被緊急停止', slow);
+  await expect(other).toContainText('已被停止', slow);
   await expect(other).not.toContainText('你停止');
   await expect(other.getByRole('button', { name: '重新執行' })).toBeVisible();
 });
 
 test('A7 進階選項收起，只影響這一則；只能調低', async ({ page }) => {
   const input = await openDm(page, '研究助理');
-  const advanced = page.locator('details.dm-advanced');
-  await expect(advanced).not.toHaveAttribute('open');
-  await advanced.locator('summary').click();
-  const level = page.getByLabel('動作上限');
+  const level = page.getByRole('combobox', { name: '動作上限', includeHidden: true });
+  await expect(level).toBeHidden();
+  await page.getByRole('button', { name: '自動判斷權限' }).click();
+  await expect(level).toBeVisible();
   await expect(level.locator('option')).toHaveText(['自動（A1 讀與草稿）', 'A0 只回答', 'A1 讀與草稿']);
   await expect(page.getByLabel('資料等級').locator('option')).toHaveText(['自動（內部）', '公開', '內部']);
+  // A lower limit applies at once; going back up asks first, and the old limit stays until the yes.
+  await level.selectOption('A0');
+  await expect(level).toHaveValue('A0');
+  await level.selectOption('A1');
+  const question = page.getByRole('alertdialog', { name: '確認放寬動作上限' });
+  await expect(question).toContainText('要改成「A1 讀與草稿」嗎？只會讀和寫草稿，不會改動或對外。');
+  await expect(level).toHaveValue('A0');
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await question.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`wider-limit-${String(width)}.png`) });
+  }
+  // Either answer closes the menu, as every button in it does; its own button then says which limit applies.
+  await question.getByRole('button', { name: '取消' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(level).toHaveValue('A0');
+  await page.getByRole('button', { name: '動作最高到 A0 只回答' }).click();
+  await level.selectOption('A1');
+  await question.getByRole('button', { name: '確定放寬' }).click();
+  await expect(level).toHaveValue('A1');
+  await page.getByRole('button', { name: '動作最高到 A1 讀與草稿' }).click();
   await level.selectOption('A0');
   await page.getByLabel('資料等級').selectOption('public');
+  // What was lowered stays in sight once the menu is closed.
   await input.fill('只問一個問題');
+  await expect(level).toBeHidden();
+  await expect(page.getByRole('button', { name: '資料最高到公開、動作最高到 A0 只回答' })).toBeVisible();
   await input.press('Enter');
   await expect(thread(page).locator('.staff-user').last()).toContainText('只問一個問題');
   await expect(level).toHaveValue('');
   await expect(page.getByLabel('資料等級')).toHaveValue('');
+  await expect(page.getByRole('button', { name: '自動判斷權限' })).toBeVisible();
 });
 
 test('A8 附檔：標等級與上傳狀態，被拒要說原因，上傳完才能送', async ({ page }) => {
@@ -287,10 +333,69 @@ test('A8 附檔：標等級與上傳狀態，被拒要說原因，上傳完才�
   await expect(page.getByRole('list', { name: '這則的附檔' })).toContainText('機密-報價.md');
 });
 
+test('移除成果和附檔：連結只有種類和編號，選原因確認後私訊裡只剩「已由核心圈移除」', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text: string) => {
+      document.documentElement.dataset['copied'] = text;
+      return Promise.resolve();
+    } } });
+  });
+  const copied = () => page.evaluate(() => document.documentElement.dataset['copied'] ?? '');
+  const input = await openDm(page, '研究助理');
+  await page.getByLabel('選擇附檔').setInputFiles([fixture('機密-報價.md')]);
+  await expect(page.getByRole('list', { name: '附檔', exact: true }).getByRole('listitem')).toContainText('已上傳', slow);
+  await input.fill('整理這份名單');
+  await page.getByRole('button', { name: '送出' }).click();
+  const reply = thread(page).locator('.staff-staff').last();
+  await expect(reply).toContainText('的回答（假資料）', slow);
+
+  const output = thread(page).getByRole('button', { name: /^複製移除連結：整理這份名單/ });
+  await output.click();
+  await expect(thread(page).getByRole('status').filter({ hasText: '已複製' })).toBeVisible();
+  expect(new URL(await copied()).hash).toMatch(/^#\/work-removal\/output\/tsk_[A-Za-z0-9_-]+$/);
+  const files = page.getByRole('list', { name: '這則的附檔' });
+  await files.getByRole('button', { name: '複製移除連結：機密-報價.md' }).click();
+  await expect.poll(async () => new URL(await copied()).hash).toMatch(/^#\/work-removal\/attachment\/att_[A-Za-z0-9_-]+$/);
+
+  const remove = async (kind: '工作成果' | '附檔') => {
+    const form = page.getByRole('form', { name: '移除' + kind });
+    const confirm = form.getByRole('button', { name: '確認移除' });
+    await expect(confirm).toBeDisabled();
+    await expect(form).not.toContainText('機密-報價');
+    await form.getByRole('radio', { name: '個人資料' }).check();
+    const shot = (width: string) => page.screenshot({
+      path: test.info().outputPath(`remove-work-confirm-${kind === '附檔' ? 'attachment' : 'output'}-${width}.png`), fullPage: true });
+    await shot('wide');
+    // On a phone the answer is in reach: nothing covers it and nothing is cut off at the side.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await form.getByRole('radio', { name: '個人資料' }).check();
+    await confirm.click({ trial: true });
+    await expect(confirm).toBeInViewport({ ratio: 1 });
+    await shot('narrow');
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await form.getByRole('radio', { name: '個人資料' }).check();
+    await confirm.click();
+    await expect(page.getByRole('heading', { name: kind + '已移除' })).toBeFocused();
+    await category(page, '訊息');
+    await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '研究助理（Agent）' }).click();
+  };
+  await files.getByRole('link', { name: '移除：機密-報價.md' }).click();
+  await remove('附檔');
+  await expect(files).toContainText('已由核心圈移除');
+  await expect(files).not.toContainText('機密-報價.md');
+  await thread(page).getByRole('link', { name: /^移除：整理這份名單/ }).click();
+  await expect(page.getByRole('form', { name: '移除工作成果' })).toContainText('核准紀錄也會一併清掉');
+  await remove('工作成果');
+  await expect(reply).toContainText('已由核心圈移除');
+  await expect(thread(page)).not.toContainText('的回答（假資料）');
+  await expect(output).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('remove-work-done-wide.png') });
+});
+
 test('A9 只能問的公司 Agent：沒有動作選項，說明只用提問人讀得到的資料', async ({ page }) => {
   const input = await openDm(page, '程式審查員');
   await expect(page.getByRole('note')).toContainText('你對這個 Agent 只能提問');
-  await page.locator('details.dm-advanced summary').click();
+  await page.getByRole('button', { name: '自動判斷權限' }).click();
   await expect(page.getByLabel('動作上限')).toHaveCount(0);
   await expect(page.getByLabel('資料等級')).toBeVisible();
   await input.fill('這段程式安全嗎？');
@@ -429,15 +534,17 @@ test('已無法使用的 Agent：側欄收合的「已無法使用」打開唯�
   await page.screenshot({ path: test.info().outputPath('s6p-76-past-agent-dm.png') });
 });
 
-test('「設定」分頁打開這個 Agent 的頁面；記憶、技能還沒開放只提示', async ({ page }) => {
+test('the settings button opens the Agent\'s page: its notes at the waiting ones, skills not open yet; back returns', async ({ page }) => {
   await openDm(page, '研究助理');
-  const tabs = page.getByRole('navigation', { name: 'Agent 分頁' });
-  await tabs.getByRole('button', { name: '記憶', exact: true }).click();
-  await expect(page.getByText('「記憶」在這裡還沒開放。')).toBeVisible();
-  await tabs.getByRole('button', { name: '設定', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Agent 分頁' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Agent 設定，2 則記憶待確認', exact: true }).click();
   await expect(page).toHaveURL(/#\/agent\/[^/]+$/);
   await expect(page.getByRole('heading', { level: 1, name: '研究助理' })).toBeVisible();
-  await expect(page.getByText('「設定」在這裡還沒開放。')).toHaveCount(0);
+  const fact = (name: string) => page.locator('.facts > div').filter({ has: page.getByText(name, { exact: true }) });
+  await expect(fact('技能')).toContainText('尚未開放');
+  await expect(fact('記憶').getByRole('button')).toHaveText('2 則待你確認');
+  await expect(page.getByRole('form', { name: '待確認的記憶' })).toHaveCount(2);
+  await expect(page.getByRole('button', { name: '拒絕（預設）' }).first()).toBeFocused();
   // Back returns to the conversation.
   await page.goBack();
   await expect(page.getByRole('heading', { name: '私訊：研究助理' })).toBeVisible();

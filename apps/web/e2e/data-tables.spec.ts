@@ -286,7 +286,7 @@ test('leaving with an unsaved edit asks first: staying keeps the text, leaving d
   await page.getByRole('textbox', { name: '客戶' }).press('Enter');
   await expect(unsaved(page)).toContainText('還沒存到的字');
 
-  await fromMore(page, '工作');
+  await fromMore(page, '排程');
   await expect(question(page)).toBeVisible();
   // On a phone the open column would cover the question.
   const column = page.locator('.second-column');
@@ -298,10 +298,10 @@ test('leaving with an unsaved edit asks first: staying keeps the text, leaving d
   await expect(unsaved(page)).toContainText('還沒存到的字');
   await expect(column).toBeHidden();
 
-  await fromMore(page, '工作');
+  await fromMore(page, '排程');
   await expect(question(page)).toBeVisible();
   await question(page).getByRole('button', { name: '有修改還沒存到，確定離開' }).click();
-  await expect(page).toHaveURL(/#\/work-items$/);
+  await expect(page).toHaveURL(/#\/schedules$/);
   await expect(page.getByRole('heading', { level: 1, name })).toHaveCount(0);
   await page.locator('.column-close').click();
   await openTable(page, name);
@@ -316,8 +316,8 @@ test('with nothing unsaved another category opens at once', async ({ browser }) 
   await page.getByRole('textbox', { name: '客戶' }).press('Enter');
   await expect.poll(() => stored(page, seeded)).toBe('已存的字');
   await expect(cell(page, 1, '客戶')).toHaveText('已存的字');
-  await fromMore(page, '工作');
-  await expect(page).toHaveURL(/#\/work-items$/);
+  await fromMore(page, '排程');
+  await expect(page).toHaveURL(/#\/schedules$/);
   await expect(question(page)).toHaveCount(0);
 });
 
@@ -338,7 +338,7 @@ test('a half-filled new row asks first too', async ({ browser }) => {
   await page.getByRole('button', { name: /新增一列/ }).click();
   const field = page.getByRole('form', { name: '新增一列' }).getByLabel('客戶');
   await field.fill('填到一半的字');
-  await fromMore(page, '工作');
+  await fromMore(page, '排程');
   await expect(question(page)).toBeVisible();
   await question(page).getByRole('button', { name: '留下' }).click();
   await expect(field).toHaveValue('填到一半的字');
@@ -351,10 +351,10 @@ test('a save still on its way holds the change of page until it has ended', asyn
   await page.route(rowPath, async route => { await held; await route.continue(); });
   await typeInCell(page, '慢慢存的字');
   await page.getByRole('textbox', { name: '客戶' }).press('Enter');
-  await fromMore(page, '工作');
+  await fromMore(page, '排程');
   await expect(question(page)).toBeVisible();
   release();
-  await expect(page).toHaveURL(/#\/work-items$/);
+  await expect(page).toHaveURL(/#\/schedules$/);
   expect(await stored(page, seeded)).toBe('慢慢存的字');
 });
 

@@ -423,6 +423,11 @@ export const mcpServerKey = async (transport: McpTransport, targetNorm: string) 
 // ---- Tool identity -----------------------------------------------------------
 export const isMcpToolName = (name: string) => /^[A-Za-z0-9_.-]{1,128}$/.test(name) && !name.includes('__');
 
+export const mcpAction = ({ server_key, tool }: { server_key: string; tool: string }) => 'mcp.' + server_key + '.' + tool;
+
+/** What one call sends, before anything is masked: an approval is for exactly these arguments. Throws as canonicalJson. */
+export const mcpArgsHash = (args: unknown) => sha256(canonicalJson(args));
+
 /** A tool as its MCP server lists it. Every field is the server's own word. */
 export interface McpListedTool { name: string; description?: unknown; inputSchema?: unknown; annotations?: unknown }
 export interface McpTool { tool: string; schema_hash: string }

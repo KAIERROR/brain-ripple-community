@@ -1,0 +1,15 @@
+# test: apps/web/src/message-removal.test.tsx
+# expect-red: a removed result line no longer offers 改由我接手, whoever removed it
+diff --git a/apps/web/src/takeover.ts b/apps/web/src/takeover.ts
+index 1202a87..218708c 100644
+--- a/apps/web/src/takeover.ts
++++ b/apps/web/src/takeover.ts
+@@ -8,7 +8,7 @@ export interface TakeoverLine {
+ }
+ 
+ export function offersTakeover(line: TakeoverLine, me: string) {
+-  return line.offers_takeover === true && line.author_id !== me && !line.deleted_at && !line.deleted_by;
++  return line.offers_takeover === true && line.author_id !== me;
+ }
+ 
+ export const takeoverButton = '改由我接手';

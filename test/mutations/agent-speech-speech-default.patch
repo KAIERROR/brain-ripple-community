@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-speech-authz.integration.ts
+# expect-red: sends locked or unknown text to its owner for review
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+index 0cfafa2..1b67c80 100644
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -40,7 +40,7 @@ export function checkA2aSpeech({ channel, chain, taskLevel, workItemLevel, body
+ 
+   const text = normalized.replace(mentionPattern, '').trim();
+   const review = a2aSpeechReviewReason(text);
+-  if (review) return { outcome: 'review', reason: review };
++  if (review && review !== 'unclassified') return { outcome: 'review', reason: review };
+   const mentions = extractMentions(normalized);
+   // Agent-supplied label text is never published. The caller must resolve these IDs within the current channel
+   // and account for them before creating individual notifications.

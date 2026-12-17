@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 
 export const sidebar = (page: Page) => page.getByRole('navigation', { name: '工作區' });
 export const rail = (page: Page) => page.getByRole('group', { name: '大類' });
@@ -28,9 +28,34 @@ export async function category(page: Page, label: string) {
 
 export const moreList = (page: Page) => page.getByRole('list', { name: '更多項目' });
 
-/** Open 「更多」 (unless it is open: a second click closes it) and click a row: 工作, 排程, 知識庫, 資料表, 技能庫 or 決策紀錄. They are
- *  there whether pinned or not. */
+/** Open 「更多」 (unless it is open: a second click closes it) and click a row: 排程, 知識庫, 資料表, 技能庫 or 決策紀錄. They are
+ *  there whether pinned or not; 工作 is there only for who pinned it. */
 export async function fromMore(page: Page, label: string) {
   if (!await moreList(page).isVisible()) await category(page, '更多');
   await moreList(page).getByRole('button', { name: named(label) }).click();
+}
+
+/** Open 我負責的工作項 as someone who has not pinned 工作: the link at the end of the home page, then the second column. */
+export async function openWork(page: Page) {
+  await category(page, '首頁');
+  await page.getByRole('link', { name: '全部工作項和決策' }).click();
+  await sidebar(page).getByRole('button', { name: '我負責的工作項' }).click();
+}
+
+/** Pictures of a question at both widths. The phone is taller than a real one, so the bar at the bottom covers nothing. */
+export async function questionAtBothWidths(page: Page, question: Locator, testInfo: TestInfo, name: string) {
+  const desktop = page.viewportSize() ?? { width: 1280, height: 720 };
+  for (const [size, file] of [[desktop, name], [{ width: 390, height: 1300 }, name + '-phone']] as const) {
+    await page.setViewportSize(size);
+    // At phone width an open second column lies over the page; 「收起」 shows only when there is one to close.
+    const close = sidebar(page).getByRole('button', { name: '收起', exact: true });
+    if (await close.isVisible()) await close.click();
+    // To the middle: scrolled to an edge, a part of a pixel stays outside and the question never counts as fully in view.
+    await question.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    await expect(question).toBeInViewport({ ratio: 1 });
+    // In view is not enough, something may lie over it: a trial click only checks that the button would get the click.
+    await question.getByRole('button').first().click({ trial: true });
+    await page.screenshot({ path: testInfo.outputPath(file + '.png') });
+  }
+  await page.setViewportSize(desktop);
 }

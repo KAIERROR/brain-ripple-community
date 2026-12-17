@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: the grants list shows my MCP grants apart from the Apps, by server key and tool only
+diff --git a/apps/api/src/computer-use.ts b/apps/api/src/computer-use.ts
+index 236bc85..0d97e98 100644
+--- a/apps/api/src/computer-use.ts
++++ b/apps/api/src/computer-use.ts
+@@ -144,7 +144,7 @@ export function computerUseRoutes(db: ReturnType<typeof openDb>, audit: Audit) {
+     return c.json(computerUseGrantList.parse({
+       items: rows.filter((row) => row.server_key === null)
+         .map((row) => ({ ...shown(row), app: { bundle_id: row.bundle_id, name: row.app_name } })),
+-      mcp_items: rows.filter((row) => row.server_key !== null)
++      mcp_items: rows.filter((row) => row.server_key !== null && row.tool === null)
+         .map((row) => ({ ...shown(row), mcp: { server_key: row.server_key, tool: row.tool } })),
+     }));
+   });

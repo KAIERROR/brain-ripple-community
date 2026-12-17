@@ -10,7 +10,7 @@ import { InlineDecision } from './agent-thread/inline-decision.tsx';
 import { ApiFailure } from './api.ts';
 import { ApprovalCardView } from './cards/approval-card.tsx';
 import {
-  approvalActions, canAnswerDecisionCard, canSeeSteps, decisionCardState, decisionSendLabel, decisionTimeoutWords, hiddenAgentNotice, progressLine,
+  approvalActions, canAnswerDecisionCard, canSeeSteps, decisionCardState, decisionSendLabel, decisionTimeoutWords, hiddenAgentNotice, stepNow,
   timeLeft,
   taskAlreadyEnded, taskEndedNotice,
 } from './cards/card-rules.ts';
@@ -46,7 +46,7 @@ const approval = (extra: Partial<Approval> = {}): Approval => ({
   expires_at: iso(now + hour), ...extra,
 });
 const agent = (id: string, kind: Agent['kind'], owner: string, extra: Partial<Agent> = {}): Agent => ({
-  id, tenant_id: 'tnt_x', kind, name: id, avatar: null, owner_id: owner, runtime: 'bridge', model: { engine: 'claude', model: '' },
+  id, tenant_id: 'tnt_x', kind, name: id, avatar: null, title: null, owner_id: owner, runtime: 'bridge', model: { engine: 'claude', model: '' },
   scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: id, skills: [], examples: [] },
   home_channel_id: null, status: 'idle', template_id: null, created_at: iso(now), updated_at: iso(now), my_use: 'approve', ...extra,
 });
@@ -91,6 +91,17 @@ describe('decision card states', () => {
     const other = renderToStaticMarkup(<DecisionCardView card={card()} agentName="研究助理" me="usr_bob" onAnswer={noop} now={now} />);
     expect(other).toContain('<fieldset disabled=""');
     expect(other).toContain('只有提問的人可以回答');
+  });
+
+  test('a held channel message shows its draft to the asker only; a card without one has no draft block', () => {
+    const held = card({ speech_draft: '假草稿：下週二交付。' });
+    const html = (who: string, shown: DecisionCard) => renderToStaticMarkup(
+      <DecisionCardView card={shown} agentName="研究助理" me={who} onAnswer={noop} now={now} />);
+    expect(html(me, held)).toContain('發言草稿');
+    expect(html(me, held)).toContain('假草稿：下週二交付。');
+    expect(html('usr_bob', held)).not.toContain('發言草稿');
+    expect(html('usr_bob', held)).not.toContain('假草稿');
+    expect(html(me, card())).not.toContain('發言草稿');
   });
 
   test('an expired card that stays offers only cancelling the task', () => {
@@ -164,7 +175,7 @@ describe('approval card states (保留草稿)', () => {
 });
 
 describe('inbox and progress', () => {
-  test('only my cards enter 要我處理; kept drafts arrive by event; a finished task clears its cards', () => {
+  test('only my cards enter 要你處理; kept drafts arrive by event; a finished task clears its cards', () => {
     const empty = { cards: [], kept: [] };
     expect(applyInboxEvent(empty, { type: 'decision_card.requested', card: card({ origin_user_id: 'usr_bob' }) }, me)).toEqual(empty);
     const withCard = applyInboxEvent(empty, { type: 'decision_card.requested', card: card() }, me);
@@ -178,12 +189,12 @@ describe('inbox and progress', () => {
     expect(needsMeCount({ approvals: [approval()] }, kept)).toBe(3);
   });
 
-  test('one line of progress; steps only for the original asker', () => {
-    expect(progressLine({ status: 'running', progress: '整理回答' })).toBe('整理回答');
-    expect(progressLine({ status: 'waiting_bridge', progress: null })).toBe('等你的 Brain Bridge 上線');
-    // A wait on the asker wins over a stale step label.
-    expect(progressLine({ status: 'awaiting_approval', progress: '讀取你的問題' })).toBe('等你核准');
-    expect(progressLine({ status: 'succeeded' })).toBe('已結束');
+  test('the step a task is on, only while it runs; steps only for the original asker', () => {
+    expect(stepNow({ status: 'running', progress: '整理回答' })).toBe('整理回答');
+    expect(stepNow({ status: 'running', progress: null })).toBeUndefined();
+    // Waiting or ended: the last step would be stale.
+    expect(stepNow({ status: 'awaiting_approval', progress: '讀取你的問題' })).toBeUndefined();
+    expect(stepNow({ status: 'succeeded', progress: '整理回答' })).toBeUndefined();
     expect(canSeeSteps(taskLike(), me)).toBe(true);
     expect(canSeeSteps(taskLike(), 'usr_bob')).toBe(false);
     expect(timeLeft(iso(now + 20 * 60_000), now)).toBe('還有 20 分鐘');

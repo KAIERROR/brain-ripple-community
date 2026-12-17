@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: audit store down: every Agent write answers 500 and stores nothing; with the store back the same call works
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index fe42d35..75f1aad 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -332,7 +332,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+         sql`(${session.tenantId}, ${id}, ${'drw_' + randomUUID()}, ${JSON.stringify(row.cells)}::jsonb, ${agent?.agentId ?? null})`);
+       const added = (await sql<Record<string, unknown>>`insert into data_table_rows (tenant_id, table_id, id, cells, updated_by_agent)
+         values ${sql.join(values)} returning ${rowFields}`.execute(tx)).rows.map(rowOut);
+-      if (agent) await record(tx, session, 'table.rows_added', id, { rows: added.length, ...byAgent(agent) });
++      if (agent) await record(tx, session, 'table.rows_added', id, { rows: added.length, ...byAgent(agent) }).catch(() => undefined);
+       return added;
+     });
+ 

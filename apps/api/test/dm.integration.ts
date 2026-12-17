@@ -20,13 +20,14 @@ import { conversationPreview } from '../src/agent-conversations.ts';
 import { hiddenAgentMention } from '../src/agents.ts';
 import type { AuditInput } from '../src/audit-port.ts';
 import { dmHistoryChars, dmHistoryTurns, dmSkillRefusal } from '../src/dm.ts';
-import { withSystemTenant } from '../src/db.ts';
+import { withSession, withSystemTenant } from '../src/db.ts';
 import { localKey } from '../src/local-scope.ts';
+import { readTaskRow } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import {
   db, admin, tenantId, run, people, type Who, access, agent, audited, recordingAudit, relaxed, resolveSession, orchestrator,
   base, api, call, bridgeCall, expectError, unique, sleep, waitUntil, send, task, settle, rawBridge, claim, events,
-  heartbeat, completeOk, complete, mockBridge, connect, upload, auditFor, fixtures, serverSecret,
+  heartbeat, completeOk, complete, mockBridge, connect, upload, auditFor, fixtures, serverSecret, sync,
 } from './dm-world.ts';
 import { settled } from './fga-test.ts';
 
@@ -224,14 +225,15 @@ void test('an ask-only asker cannot raise; an A1 DM task asks for A3 with a card
   const sent = await send('alice', fixtures.alicesOwn.id, '[A3] 寄出週報');
   assert.equal(sent.task.action_ceiling, 'A1');
   await claim(own.token, sent.task.id);
-  assert.deepEqual(await events(own.token, sent.task.id, [{ type: 'action_request', level: 'A3', action: 'mail.send', detail: '週報' }]),
-    [{ index: 0, outcome: 'pending' }]);
+  const raised = await events(own.token, sent.task.id, [{ type: 'action_request', level: 'A3', action: 'mail.send', detail: '週報' }]);
   const approval = await waitUntil(async () => {
     const list = (await call('alice', '/approvals?status=pending')).json as { items: { id: string; task_id: string }[] };
     return list.items.find((item) => item.task_id === sent.task.id);
   }, 5000, 'A3 card');
+  assert.deepEqual(raised, [{ index: 0, outcome: 'pending', approval_id: approval.id }]);
   assert.equal((await call('alice', '/approvals/' + approval.id, { decision: 'approve' })).status, 200);
-  assert.deepEqual((await heartbeat(own.token, [sent.task.id])).approvals, [{ task_id: sent.task.id, decision: 'approve' }]);
+  assert.deepEqual((await heartbeat(own.token, [sent.task.id])).approvals,
+    [{ task_id: sent.task.id, decision: 'approve', approval_id: approval.id }]);
   await complete(own.token, sent.task.id, '寄出了');
   await own.retire();
 });
@@ -341,6 +343,53 @@ void test('another person\'s turns with the same company Agent never count in my
   await cancel('bob', bobs.task.id);
   assert.equal((await limits('bob')).history_data_level, 'internal');
   assert.equal((await limits('alice')).history_data_level, 'confidential');
+});
+
+void test('the mark of a limited document stays in the DM with the Agent that read it', async (t) => {
+  // A document in Hank's personal space. Its words are in none of the messages, so only opening it can mark a task.
+  const ids = { source: 'kbs_dmmark_' + run, space: 'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24), doc: 'kbd_dmmark_' + run };
+  const folder = 'dmmark-' + run;
+  t.after(async () => {
+    await sql`delete from kb_docs where tenant_id = ${tenantId} and source_id = ${ids.source}`.execute(admin);
+    await sql`delete from kb_sources where tenant_id = ${tenantId} and id = ${ids.source}`.execute(admin);
+  });
+  await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
+    values (${ids.source}, ${tenantId}, 'FAKE', ${'fixture/' + folder}, 'main', ${people.hank.id}, 60, ${people.hank.id})`.execute(admin);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id)
+    values (${ids.space}, ${tenantId}, ${ids.source}, ${folder}, 'personal', ${people.hank.id})`.execute(admin);
+  await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
+    values (${ids.doc}, ${tenantId}, ${ids.source}, ${ids.space}, ${folder + '/note.md'}, 'FAKE note', 'FAKE body', 'internal', 'internal',
+      ${'a'.repeat(40)})`.execute(admin);
+  for (const object of [{ type: 'kb_space', id: ids.space }, { type: 'kb_doc', id: ids.doc }] as const) {
+    await sync.markPendingCommitted(tenantId, object);
+  }
+  await settled(admin, tenantId);
+
+  const reader = await agent('hank', 'personal');
+  const other = await agent('hank', 'personal');
+  const bridge = await rawBridge('hank');
+  const marked = async (id: string) => (await sql<{ limited_touched: boolean }>`select limited_touched from agent_tasks
+    where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows[0].limited_touched;
+  /** One message to this Agent and its answer: the mark of its task when sent, when taken by the Bridge and when ended. */
+  const turn = async (agentId: string, body: string, opens?: string) => {
+    const { id } = (await send('hank', agentId, body)).task;
+    const marks = [await marked(id)];
+    const { history = [] } = await claim(bridge.token, id);
+    marks.push(await marked(id));
+    if (opens) {
+      const opened = await bridgeCall(bridge.token, '/tasks/' + id + '/kb/docs/' + opens, {});
+      assert.equal(opened.status, 200, JSON.stringify(opened.json));
+    }
+    await complete(bridge.token, id, '好');
+    return { marks: [...marks, await marked(id)], history: history.length };
+  };
+  assert.deepEqual(await turn(reader.id, '早安'), { marks: [false, false, false], history: 0 });
+  assert.deepEqual(await turn(other.id, '早安'), { marks: [false, false, false], history: 0 });
+  assert.deepEqual(await turn(reader.id, '看一下', ids.doc), { marks: [false, false, true], history: 2 });
+  // Both threads go on from an ended turn; only one of them has the document behind it.
+  assert.deepEqual(await turn(other.id, '接著說'), { marks: [false, false, false], history: 2 }, 'the other Agent');
+  assert.deepEqual(await turn(reader.id, '接著說'), { marks: [true, true, true], history: 4 }, 'the Agent that read it');
+  await bridge.retire();
 });
 
 void test('steps and text pieces go to the asker only, in seq order, with catch-up after reconnect', async () => {
@@ -1137,12 +1186,12 @@ void test('27: a direct request at A3 still waits for an approval card before ea
   try {
     const asked = await askStaff04c('alice', fixtures.alicesOwn, '[04c A3] 寄出週報 ' + run, { action_level: 'A3' });
     assert.equal((await claim(bridge.token, asked.id)).action_level, 'A3');
-    assert.deepEqual(await events(bridge.token, asked.id, [{ type: 'action_request', level: 'A3', action: 'mail.send', detail: '週報' }]),
-      [{ index: 0, outcome: 'pending' }]);
+    const answered = await events(bridge.token, asked.id, [{ type: 'action_request', level: 'A3', action: 'mail.send', detail: '週報' }]);
     const approval = await waitUntil(async () => {
       const list = (await call('alice', '/approvals?status=pending')).json as { items: { id: string; task_id: string }[] };
       return list.items.find((item) => item.task_id === asked.id);
     }, 5000, 'A3 card');
+    assert.deepEqual(answered, [{ index: 0, outcome: 'pending', approval_id: approval.id }]);
     assert.equal((await call('alice', '/approvals/' + approval.id, { decision: 'reject' })).status, 200);
   } finally {
     await bridge.retire();
@@ -1181,6 +1230,31 @@ void test('26: a channel @, a schedule run and a handoff child cannot ask to rai
     await sql`update handoffs set parent_task_id = ${parent.id}, body = jsonb_set(body, '{parent_task_id}', to_jsonb(${parent.id}::text))
       where tenant_id = ${tenantId} and id = (select handoff_id from agent_tasks where id = ${child.id})`.execute(admin);
     await tried('child', child.id);
+  } finally {
+    await bridge.retire();
+  }
+});
+
+void test('a direct message keeps the documents its asker may read; the same task in a public channel is limited', async () => {
+  const bridge = await rawBridge('carol');
+  try {
+    const room = await call('alice', '/channels', { name: unique('room'), visibility: 'public', member_ids: [] });
+    assert.equal(room.status, 201, JSON.stringify(room.json));
+    const channelId = channelRecord.parse(room.json).id;
+    const sent = await send('carol', fixtures.team.id, '[dm documents] ' + run);
+    const session = { tenantId, userId: people.carol.id };
+    await withSession(db, session, async (tx) => {
+      const row = await readTaskRow(tx, session, sent.task.id);
+      assert.ok(row);
+      assert.equal(await orchestrator.channelAudience(tx, session, row), null, 'only the asker reads the answer');
+      assert.equal((await orchestrator.kbAudience(tx, session, row))?.docs ?? null, null, 'no list of documents to keep to');
+      const entry = { kind: 'channel' as const, channel_id: channelId, topic: 'general', message_id: 'msg_' + randomUUID() };
+      const inChannel = { ...row, handoff: { ...row.handoff, entry } };
+      assert.ok((await orchestrator.channelAudience(tx, session, inChannel))?.docs instanceof Set, 'the whole company reads the answer');
+      assert.ok((await orchestrator.kbAudience(tx, session, inChannel))?.docs instanceof Set);
+    });
+    await claim(bridge.token, sent.task.id);
+    await complete(bridge.token, sent.task.id, '好');
   } finally {
     await bridge.retire();
   }

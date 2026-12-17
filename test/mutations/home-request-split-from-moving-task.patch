@@ -1,0 +1,15 @@
+# test: apps/web/src/home-board.test.tsx
+# expect-red: a request stays together: one moving task keeps the whole request in 進行中
+diff --git a/apps/web/src/home-columns.ts b/apps/web/src/home-columns.ts
+index d8f1030..57046c2 100644
+--- a/apps/web/src/home-columns.ts
++++ b/apps/web/src/home-columns.ts
+@@ -26,7 +26,7 @@ const moving: readonly TaskStatus[] = ['queued', 'waiting_bridge', 'waiting_quot
+  * decision, a kept draft, a raised limit) and is not listed a second time; without a card it is listed, never dropped.
+  */
+ export function requestColumn(tasks: readonly Pick<AgentTask, 'id' | 'status'>[], withCard: ReadonlySet<string>): 'doing' | 'waiting' | undefined {
+-  if (tasks.some(task => moving.includes(task.status))) return 'doing';
++  if (tasks.every(task => moving.includes(task.status))) return 'doing';
+   return tasks.every(task => withCard.has(task.id)) ? undefined : 'waiting';
+ }
+ 

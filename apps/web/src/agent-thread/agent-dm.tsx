@@ -1,25 +1,33 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { messageRemovedLabel } from '@brain-ripple/contracts/chat';
 import type { Channel } from '@brain-ripple/contracts/chat';
 import { attachmentRejectionMessages, dmCutNotice, dmDataLevel, dmDefaultAction, slashCommands } from '@brain-ripple/contracts/dm';
 import type { Attachment, DmLimits, DmSend } from '@brain-ripple/contracts/dm';
 import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
+import { ActionLimitField } from '../action-limit.tsx';
 import { AgentText } from '../agent-text.tsx';
 import type { Agent, AgentTask, Approval, StaffMessage } from '../agents-api.ts';
 import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult, taskStatusNames } from '../agents-views.tsx';
 import { ApiFailure } from '../api.ts';
 import { approvalNotice, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval } from '../cards/card-rules.ts';
 import { pressedByHuman } from '../human-press.ts';
+import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
 import { RichInput } from '../composer/rich-input.tsx';
 import { backgroundChannelLevel, PersonalAiNotice } from '../personal-ai-notice.tsx';
 import { draftStore, sendDraft, useDraft } from '../mentions.tsx';
 import { RateLimitNotice, useRateLimit } from '../rate-limit.tsx';
+import { shownFileName } from '../removal-words.ts';
 import type { AgentsState } from '../use-agents.ts';
+import { canOfferRemoval, RemovalEntry } from '../work-removal.tsx';
 import { httpDmApi } from './dm-api.ts';
 import type { DmApi } from './dm-api.ts';
 import { AgentAvatar } from '../agent-avatar/agent-avatar.tsx';
+import { ChatHeader, ComposerChip, ComposerMenu, LevelsMenu, SendButton } from './chat-parts.tsx';
 import { InlineDecision } from './inline-decision.tsx';
+import { httpMemoryApi } from './memory-api.ts';
+import type { MemoryApi } from './memory-api.ts';
 import { RaiseCard } from './raise-card.tsx';
 import { pickSkill, slashOutcome } from './slash.ts';
 import type { InstalledSkill } from './slash.ts';
@@ -57,8 +65,10 @@ function readQueue(text: string): string[] {
   }
 }
 
-export function AgentDm({ agents, agent, channels, me, subscribe, onSettings }: {
+export function AgentDm({ agents, agent, job, channels, me, subscribe, onSettings }: {
   agents: AgentsState; agent: Agent; channels: readonly Channel[]; me: string;
+  /** The Agent's job title, when it says more than the name. */
+  job?: string | undefined;
   subscribe: (onEvent: (event: ServerEvent) => void) => () => void;
   onSettings?: () => void;
 }) {
@@ -109,6 +119,17 @@ export function AgentDm({ agents, agent, channels, me, subscribe, onSettings }: 
     }, () => { if (active) setHistoryError(true); });
     return () => { active = false; };
   }, [addStaff, agent.id, dm, resync]);
+  // How many notes wait for the owner, on the settings button; the Agent's page says the rest. Only the owner's own Agents
+  // are asked, once each time the conversation opens, and the number goes when the Agent changes owner.
+  const [memory] = useState<MemoryApi>(() => api.memory ?? httpMemoryApi);
+  const ownsMemory = agent.kind !== 'staff' && agent.owner_id === me;
+  const [waitingNotes, setWaitingNotes] = useState(0);
+  useEffect(() => {
+    if (!ownsMemory) return undefined;
+    let active = true;
+    memory.list(agent.id).then(found => { if (active) setWaitingNotes(found.pending_count); }, () => { /* the Agent's page says why */ });
+    return () => { active = false; setWaitingNotes(0); };
+  }, [agent.id, memory, ownsMemory]);
   useEffect(() => dm.listen(event => { setLive(current => applyEvent(current, event)); }), [dm]);
 
   const shown = useMemo(() => agents.staff.filter(item => item.agent_id === agent.id)
@@ -117,11 +138,13 @@ export function AgentDm({ agents, agent, channels, me, subscribe, onSettings }: 
     const missing = [...new Set(shown.map(item => item.task_id).filter((id): id is string => id !== null && !tasks.has(id)))];
     for (const id of missing.slice(-20)) api.task(id).then(remember, () => { /* hidden or gone */ });
   }, [api, remember, shown, tasks]);
-  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [shown.length, live]);
 
   // The current turn: the newest task asked in this DM.
   const asked = shown.filter(item => item.role === 'user' && item.task_id);
   const current = asked.length > 0 ? tasks.get(asked[asked.length - 1]?.task_id ?? '') : undefined;
+  // `live` holds the work of every Agent: only a new message or this turn's own progress moves the list to its end.
+  const progress = current && live.get(current.id);
+  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [shown.length, progress]);
   const screen = screenFor(current?.status, shown.length > 0);
   const busy = busyScreens.has(screen);
 
@@ -222,6 +245,7 @@ export function AgentDm({ agents, agent, channels, me, subscribe, onSettings }: 
     if (!typed || sending || historyError) return;
     setHint('');
     setError('');
+    if (looksLikeKey(text)) { setError(keyNotSentText); return; }
     const outcome = slashOutcome(typed, {
       current, busy, statusName: current ? taskStatusNames[current.status] : '', limits: effective, data: data || autoData,
     });
@@ -322,28 +346,19 @@ export function AgentDm({ agents, agent, channels, me, subscribe, onSettings }: 
   const placeholder = busy ? '補充指示，按 Enter 排入；Agent 這一輪結束後再交給它' : `對「${agent.name}」說…`;
 
   return (
-    <section className="content agent-dm" data-screen={screen}>
-      <header className="section-header">
-        <h1><AgentAvatar agent={agent} size="md" animated />{'私訊：' + agent.name}</h1>
-        <DemoBadge runtime={agent.runtime} />
-        <nav className="dm-tabs" aria-label="Agent 分頁">
-          <button type="button" aria-current="page">對話</button>
-          {['記憶', '技能'].map(tab => (
-            <button key={tab} type="button" className="later" onClick={() => { setHint(`「${tab}」在這裡還沒開放。`); }}>{tab}</button>
-          ))}
-          {onSettings
-            ? <button type="button" onClick={onSettings}>設定</button>
-            : <button type="button" className="later" onClick={() => { setHint('「設定」在這裡還沒開放。'); }}>設定</button>}
-        </nav>
-      </header>
-      {onlyAsk && (
-        <p className="notice ask-only" role="note">
-          你對這個 Agent 只能提問：它不會替你做任何動作，回答只用你讀得到的資料。
-        </p>
-      )}
-      {historyError && <p role="alert">找不到這則私訊，或你沒有使用權限。</p>}
-      {error && <p className="error" role="alert">{error}</p>}
-      {hint && <p className="muted" role="status">{hint}</p>}
+    <section className="content chat-view agent-dm" data-screen={screen}>
+      <ChatHeader animated agent={agent} name={agent.name} heading={'私訊：' + agent.name} job={job}
+        badge={<DemoBadge runtime={agent.runtime} />} waiting={waitingNotes} onSettings={onSettings} />
+      <div className="chat-notes">
+        {onlyAsk && (
+          <p className="notice ask-only" role="note">
+            你對這個 Agent 只能提問：它不會替你做任何動作，回答只用你讀得到的資料。
+          </p>
+        )}
+        {historyError && <p role="alert">找不到這則私訊，或你沒有使用權限。</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        {hint && <p className="muted" role="status">{hint}</p>}
+      </div>
       <ol className="messages staff-messages agent-thread" ref={list} aria-label="Agent 私訊">
         {agents.loaded && shown.length === 0 && !historyError && (
           <li className="empty dm-empty">
@@ -386,87 +401,95 @@ export function AgentDm({ agents, agent, channels, me, subscribe, onSettings }: 
         </ol>
       )}
       <form className="composer staff-composer dm-composer" aria-label="私訊 Agent" onSubmit={event => { event.preventDefault(); void submit(); }}>
-        {files.length > 0 && (
-          <ul className="dm-files" aria-label="附檔">
-            {files.map(file => (
-              <li key={file.key} className={file.status} data-status={file.status}>
-                <span>{file.name}</span>
-                {file.record && <small>{dataWords[file.record.data_level]}</small>}
-                <small>{{ uploading: '上傳中…', ready: '已上傳', rejected: '不能附' }[file.status]}</small>
-                {file.reason && <small className="reason">{file.reason}</small>}
-                <button type="button" aria-label={'移除 ' + file.name} onClick={() => { setFiles(items => items.filter(entry => entry.key !== file.key)); }}>×</button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="composer-row">
-          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000}
-            candidates={() => []} onEnter={() => { void submit(); }} disabled={historyError} />
-          {busy
-            ? <>
-              <button type="submit" disabled={!text.trim()}>排入</button>
-              <button type="button" className="danger" disabled={stopping} onClick={event => {
-                const human = pressedByHuman('stop', event);
-                void stop(human);
-              }}>停止</button>
-            </>
-            : <button className="primary" type="submit" disabled={sending || uploading || historyError || !text.trim()}>送出</button>}
-        </div>
-        <RateLimitNotice limited={limit.limited} busy={sending} onRetry={() => { void submit(); }} />
-        {/^\/[^\s/]*$/.test(text.trim()) && (
-          <ul className="slash-menu" aria-label="指令">
-            {slashCommands.filter(command => command.name.startsWith(text.trim().slice(1).toLowerCase())).map(command => (
-              <li key={command.name}>
-                <button type="button" onClick={() => { draftStore.set(draftKey, command.name === 'skill' ? '/skill ' : '/' + command.name); }}>
-                  <code>{command.usage}</code> {command.description}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="dm-tools">
-          <button type="button" onClick={() => fileInput.current?.click()}>附檔</button>
-          <input ref={fileInput} type="file" multiple hidden aria-label="選擇附檔" accept=".txt,.md,.markdown,.pdf,image/*"
-            onChange={event => { attach(event.currentTarget.files); event.currentTarget.value = ''; }} />
-          <button type="button" aria-pressed={fresh} onClick={() => { setFresh(value => !value); }}>＋ 新對話</button>
-          {fresh && <small className="muted">下一則不帶前面的對話</small>}
-        </div>
-        <p className="muted dm-auto">
-          打 / 看指令 · 自動判斷：資料等級最高到「{dataWords[autoData]}」 · {actionPromise(onlyAsk ? 'ask' : action || effective.action_level)}
-        </p>
         <PersonalAiNotice level={data || autoData} runtime={agent.runtime} />
-        <details className="dm-advanced">
-          <summary>進階（只影響這一則）</summary>
-          <div className="composer-options">
-            {!onlyAsk && (
-              <label>動作上限
-                <select value={action} onChange={event => { setAction(event.currentTarget.value as ActionLevel | ''); }}>
-                  <option value="">自動（{actionWords[effective.action_level]}）</option>
-                  {offeredActionLevels(effective).map(level => <option key={level} value={level}>{actionWords[level]}</option>)}
+        <div className="composer-box">
+          {files.length > 0 && (
+            <ul className="dm-files" aria-label="附檔">
+              {files.map(file => (
+                <li key={file.key} className={file.status} data-status={file.status}>
+                  <span>{file.name}</span>
+                  {file.record && <small>{dataWords[file.record.data_level]}</small>}
+                  <small>{{ uploading: '上傳中…', ready: '已上傳', rejected: '不能附' }[file.status]}</small>
+                  {file.reason && <small className="reason">{file.reason}</small>}
+                  <button type="button" aria-label={'移除 ' + file.name} onClick={() => { setFiles(items => items.filter(entry => entry.key !== file.key)); }}>×</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000} refuseKeys
+            candidates={() => []} onEnter={() => { void submit(); }} disabled={historyError} />
+          {/^\/[^\s/]*$/.test(text.trim()) && (
+            <ul className="slash-menu" aria-label="指令">
+              {slashCommands.filter(command => command.name.startsWith(text.trim().slice(1).toLowerCase())).map(command => (
+                <li key={command.name}>
+                  <button type="button" onClick={() => { draftStore.set(draftKey, command.name === 'skill' ? '/skill ' : '/' + command.name); }}>
+                    <code>{command.usage}</code> {command.description}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <RateLimitNotice limited={limit.limited} busy={sending} onRetry={() => { void submit(); }} />
+          {(fresh || channelId) && (
+            <div className="composer-chips">
+              {fresh && <ComposerChip removeLabel="取消新對話" onRemove={() => { setFresh(false); }}>下一則不帶前面的對話</ComposerChip>}
+              {channelId && (
+                <ComposerChip removeLabel="移除背景" onRemove={() => { setChannelId(''); }}>
+                  背景頻道：# {joined.find(channel => channel.id === channelId)?.name ?? '看不到的頻道'}
+                </ComposerChip>
+              )}
+            </div>
+          )}
+          <div className="composer-tools">
+            <ComposerMenu label="加入內容">
+              <button type="button" onClick={() => fileInput.current?.click()}>附檔</button>
+              <button type="button" aria-pressed={fresh} onClick={() => { setFresh(value => !value); }}>＋ 新對話</button>
+              {/* Typing 「/」 does the same; it only fits an empty box, and what is typed there is never replaced. */}
+              <button type="button" disabled={text.trim() !== ''} onClick={() => { draftStore.set(draftKey, '/'); }}>打 / 看指令</button>
+              <label>背景頻道
+                <select value={channelId} onChange={event => { setChannelId(event.currentTarget.value); }}>
+                  <option value="">自動（不帶）</option>
+                  {joined.map(channel => <option key={channel.id} value={channel.id}># {channel.name}</option>)}
                 </select>
               </label>
-            )}
-            <label>資料等級
-              <select value={data} onChange={event => { setData(event.currentTarget.value as DataLevel | ''); }}>
-                <option value="">自動（{dataWords[autoData]}）</option>
-                {offeredDataLevels(autoData).map(level => <option key={level} value={level}>{dataWords[level]}</option>)}
-              </select>
-            </label>
-            <label>背景頻道
-              <select value={channelId} onChange={event => { setChannelId(event.currentTarget.value); }}>
-                <option value="">自動（不帶）</option>
-                {joined.map(channel => <option key={channel.id} value={channel.id}># {channel.name}</option>)}
-              </select>
-            </label>
+            </ComposerMenu>
+            <input ref={fileInput} type="file" multiple hidden aria-label="選擇附檔" accept=".txt,.md,.markdown,.pdf,image/*"
+              onChange={event => { attach(event.currentTarget.files); event.currentTarget.value = ''; }} />
+            <LevelsMenu data={data && dataWords[data]} action={action && actionWords[action]} automatic={
+              <p className="muted dm-auto">
+                自動判斷：資料等級最高到「{dataWords[autoData]}」 · {actionPromise(onlyAsk ? 'ask' : action || effective.action_level)}
+              </p>
+            }>
+              {!onlyAsk && (
+                <ActionLimitField label="動作上限" value={action} automatic={effective.action_level} automaticText={`自動（${actionWords[effective.action_level]}）`}
+                  options={offeredActionLevels(effective)} words={actionWords} onChange={setAction} />
+              )}
+              <label>資料等級
+                <select value={data} onChange={event => { setData(event.currentTarget.value as DataLevel | ''); }}>
+                  <option value="">自動（{dataWords[autoData]}）</option>
+                  {offeredDataLevels(autoData).map(level => <option key={level} value={level}>{dataWords[level]}</option>)}
+                </select>
+              </label>
+            </LevelsMenu>
+            <div className="composer-actions">
+              {busy
+                ? <>
+                  <button type="submit" disabled={!text.trim()}>排入</button>
+                  <button type="button" className="danger" disabled={stopping} onClick={event => {
+                    const human = pressedByHuman('stop', event);
+                    void stop(human);
+                  }}>停止</button>
+                </>
+                : <SendButton disabled={sending || uploading || historyError || !text.trim()} />}
+            </div>
           </div>
-          <p className="muted">只能調低，不能高於自動判斷的上限。A3 對外動作不能預先開放，每次都會跳核准卡。</p>
-        </details>
+        </div>
       </form>
     </section>
   );
 }
 
-function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppedHere, onDecided, onRetry, onCopy }: {
+export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppedHere, onDecided, onRetry, onCopy }: {
   item: StaffMessage; agent: Agent; agents: AgentsState; me: string; dm: DmApi; live: ReadonlyMap<string, Live>;
   shown: readonly StaffMessage[]; extra: { attachments?: Attachment[] | undefined; context_start?: boolean | undefined } | undefined;
   decided: ReadonlyMap<string, Approval>; stoppedHere: boolean; onDecided: (approval: Approval) => void;
@@ -482,11 +505,12 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
       </li>
     );
   }
-  const state = task ? live.get(task.id) ?? emptyLive : emptyLive;
+  const removed = task?.output_removed === true;
+  const state = task && !removed ? live.get(task.id) ?? emptyLive : emptyLive;
   const answered = task ? answeredIn(task, shown) : false;
   const screen = screenFor(task?.status, true);
   const busy = busyScreens.has(screen);
-  const approvals = task ? [
+  const approvals = task && !removed ? [
     ...agents.approvals.filter(approval => approval.task_id === task.id && !decided.has(approval.id)),
     ...[...decided.values()].filter(approval => approval.task_id === task.id),
   ] : [];
@@ -500,7 +524,12 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
         <AgentText text={item.body} />
         {extra?.attachments && extra.attachments.length > 0 && (
           <ul className="dm-sent-files" aria-label="這則的附檔">
-            {extra.attachments.map(file => <li key={file.id}>📎 {file.name} <small>{dataWords[file.data_level]}</small></li>)}
+            {extra.attachments.map(file => (
+              <li key={file.id}>
+                📎 {shownFileName(file)} <small>{dataWords[file.data_level]}</small>
+                {file.status === 'ready' && <RemovalEntry target="attachment" id={file.id} what={file.name} agents={agents} />}
+              </li>
+            ))}
           </ul>
         )}
       </li>
@@ -535,8 +564,9 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
           )}
           {approvals.map(approval => <ApprovalInline key={approval.id} approval={approval} agents={agents} me={me} dm={dm} onDecided={onDecided} />)}
           {state.raises.map(raise => <RaiseCard key={raise.id} raise={raise} me={me} dm={dm} />)}
+          {removed && !answered && <p className="removed" role="status">{messageRemovedLabel}</p>}
           {screen === 'decide' && (
-            <p className="notice" role="status">等你決定：{agent.name} 在首頁的「要我處理」放了一張決定卡，選好後會接著做。</p>
+            <p className="notice" role="status">等你決定：{agent.name} 在首頁的「要你處理」放了一張決定卡，選好後會接著做。</p>
           )}
           {screen === 'held' && (
             <p className="notice" role="status">已保留草稿：工作暫停，內容留著。可以在首頁重新送核准或取消。</p>
@@ -548,7 +578,7 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
           )}
           {screen === 'A5-failed' && (
             <div className="turn-end failed" role="alert">
-              <p>沒有完成：{task.error_message ?? '執行失敗。'}上面已完成的步驟保留。</p>
+              <p>{removed ? '沒有完成。' : <>沒有完成：{task.error_message ?? '執行失敗。'}上面已完成的步驟保留。</>}</p>
               <button type="button" onClick={() => { onRetry(item.body); }}>重試</button>
               <button type="button" onClick={() => { onCopy(item.body); }}>複製原指示</button>
             </div>
@@ -562,6 +592,7 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
               <button type="button" onClick={() => { onRetry(item.body); }}>重新執行</button>
             </div>
           )}
+          {canOfferRemoval(task) && <RemovalEntry target="output" id={task.id} what={task.handoff.task.title} agents={agents} />}
         </li>
       )}
     </>
