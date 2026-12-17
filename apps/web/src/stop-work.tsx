@@ -53,7 +53,7 @@ export function everyoneQuestion(count: KnownCount): { title: string; note: stri
   if (count === 'loading') return { title: '確定停止全公司所有執行中的工作？', note: '正在讀取件數…' };
   if (count === 'unknown') return { title: '確定停止全公司所有執行中的工作？', note: '現在讀不到件數，仍然可以停止。' };
   return {
-    title: `確定停止全公司 ${String(count)} 件執行中的工作？`,
+    title: `確定停止全公司約 ${String(count)} 件執行中的工作？`,
     note: '這是剛才的件數，停完會顯示實際停了幾件。',
   };
 }
