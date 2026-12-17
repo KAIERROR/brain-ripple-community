@@ -377,7 +377,7 @@ void test('a document above their level is left out of the export, which says ho
 });
 
 void test('past the grace the export answers 404 and the list drops the workspace', async () => {
-  await personal('erin', 'late.md', 'FAKE Erin');
+  const own = await personal('erin', 'late.md', 'FAKE Erin');
   await remove('erin');
   await leftAgo('erin', String(personalSpaceExportGraceDays) + ' days -1 minute');
   assert.equal((await call('erin', departedApiPaths.export(tenantId))).status, 200, 'one minute before the end: still open');
@@ -385,6 +385,15 @@ void test('past the grace the export answers 404 and the list drops the workspac
   const late = await call('erin', departedApiPaths.export(tenantId));
   assert.equal(late.status, 404, late.bytes.toString());
   assert.deepEqual(await list('erin'), []);
+  // The 404 above comes from whichever function refuses first; each of them refuses on its own.
+  const refusals: [string, (tx: DbTransaction) => Promise<unknown>][] = [
+    ['the document list', (tx) => exportIndex(tx)],
+    ['the texts', (tx) => exportDocs(tx, [own])],
+    ['the number held', (tx) => sql`select br_departed_export_held(${tenantId})`.execute(tx)],
+  ];
+  for (const [what, work] of refusals) {
+    await assert.rejects(asDeparted('erin', work), { code: '42501' }, what + ' past the grace');
+  }
 });
 
 void test('a member still in the workspace gets 404, and the database refuses them', async () => {
@@ -873,8 +882,20 @@ void test('the part is sent whole, and breaks off when it takes too long', async
   const body = sentBody(archive, () => { done += 1; });
   assert.deepEqual(Buffer.from(await new Response(body).arrayBuffer()), archive);
   assert.equal(done, 1);
+  // Nothing reads it, so only its time limit ends it. Without one it would stay open for good: the test waits 2 s of its
+  // own, then fails, and drops the part so that nothing is left behind for the tests after it.
   const slow = sentBody(archive, () => { done += 1; }, 1).getReader();
-  await assert.rejects(slow.closed, /sent too slowly/);
+  let waiting: NodeJS.Timeout | undefined;
+  const stillOpen = new Promise<'still open'>((resolve) => { waiting = setTimeout(() => { resolve('still open'); }, 2000); });
+  try {
+    const ended = await Promise.race([slow.closed.then(() => 'closed', (error: unknown) => error), stillOpen]);
+    if (ended === 'still open') assert.fail('no time limit: the part was still open 2 s after its 1 ms ran out');
+    assert.ok(ended instanceof Error, 'the part breaks off with an error, not as if it were sent');
+    assert.match(ended.message, /sent too slowly/);
+  } finally {
+    clearTimeout(waiting);
+    await slow.cancel().catch(() => undefined);
+  }
   assert.equal(done, 2, 'the slot is free');
 });
 
