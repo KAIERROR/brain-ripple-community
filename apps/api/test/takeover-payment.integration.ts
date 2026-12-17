@@ -298,6 +298,55 @@ void test('a schedule or webhook run never pays and never hands a page over', as
   assert.equal((await sql`select 1 from takeovers where task_id = ${task}`.execute(admin)).rows.length, 0);
 });
 
+let postedForA2a: string | undefined;
+/**
+ * A channel message for an a2a task to point at (agent_tasks_a2a_message_fkey). This file posts no channel message of
+ * its own and its company is new, so looking one up finds none on a fresh database; one is written once (admin role).
+ */
+async function a2aMessage() {
+  if (postedForA2a) return postedForA2a;
+  const channel = 'ch_speech_' + randomUUID().slice(0, 8);
+  const message = 'msg_speech_' + randomUUID().slice(0, 8);
+  await sql`insert into channels (id, tenant_id, name, visibility, created_by)
+    values (${channel}, ${tenantId}, '付款測試頻道', 'private', ${alice})`.execute(admin);
+  await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind)
+    values (${message}, ${tenantId}, ${channel}, 1, '空', '另一個 Agent 的請求（假資料）', ${alice}, 'user')`.execute(admin);
+  postedForA2a = message;
+  return message;
+}
+
+async function reorigin(task: string, origin: 'a2a' | 'staff_plan') {
+  const a2a = origin === 'a2a';
+  const message = a2a ? await a2aMessage() : null;
+  await sql`update agent_tasks set origin = ${origin}, a2a_asker_id = ${a2a ? agentId : null},
+    a2a_message_id = ${message ?? null}, a2a_data_ceiling = ${a2a ? 'secret' : null}
+    where tenant_id = ${tenantId} and id = ${task}`.execute(admin);
+}
+
+void test('a run another Agent asked for, or a staff plan, never pays and never hands a page over', async () => {
+  const asks = () => [checkout(), { type: 'takeover_request', reason: 'sign_in', site_origin: shop, note: '要登入' }];
+  const opened = async (id: string) => (await sql`select id from approvals where task_id = ${id}
+    union all select id from takeovers where task_id = ${id}`.execute(admin)).rows.length;
+  const asked = await runningTask();
+  await reorigin(asked, 'a2a');
+  const results = await events(asked, asks());
+  assert.deepEqual(results.map((result) => [result.outcome, result.reason]), [['denied', 'unattended'], ['denied', 'unattended']]);
+  assert.equal(await opened(asked), 0, 'a2a');
+  const planned = await runningTask();
+  await reorigin(planned, 'staff_plan');
+  for (const one of asks()) {
+    const refused = await bridge('/tasks/' + planned + '/events', { events: [one] }, token);
+    assert.equal(refused.status, 400, await refused.text());
+  }
+  assert.equal(await opened(planned), 0, 'staff_plan');
+  // A card approved while a person ran the task is no use once the run is not a person's (verifyPayment).
+  const { task, card } = await paymentCard();
+  await call('/approvals/' + card, { decision: 'approve' }, 200);
+  await reorigin(task, 'a2a');
+  assert.deepEqual((await verify(page(card, 'fill_card'))).body, { ok: false, reason: 'unattended' });
+  assert.equal((await row(card)).consumed_at, null, 'refused, not used');
+});
+
 async function takeover() {
   const task = await runningTask();
   const [result] = await events(task, [{ type: 'takeover_request', reason: 'verification_code', site_origin: shop, note: '要簡訊驗證碼' }]);

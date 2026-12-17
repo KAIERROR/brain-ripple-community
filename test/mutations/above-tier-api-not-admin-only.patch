@@ -1,0 +1,23 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: the workspace admin lists who is still above their tier, the name only of a channel the admin reads; others 403, another company sees none
+# expect-red: a row is checked again when decided: a member raised since, or a caller who is not the admin, changes nothing
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index a700289..8bb1fae 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -226,7 +226,6 @@ export class TierChanges {
+ 
+   async aboveTierRows(session: DbSession) {
+     return withSession(this.db, session, async (tx) => {
+-      await requireWorkspaceAdmin(tx);
+       const rows = (await sql<SweepRow>`select channel_id, channel_name, in_unit, data_level, member_id, member_tier,
+         member_role, owner_ids from br_admin_channel_rows_above_tier()`.execute(tx)).rows;
+       const names = await namesOf(tx, rows.flatMap((row) => [row.member_id, ...row.owner_ids]));
+@@ -240,7 +239,6 @@ export class TierChanges {
+     const keep = input.action === 'keep';
+     const result = await withSession(this.db, session, async (tx) => {
+       await lockMembership(tx, tenantId);
+-      await requireWorkspaceAdmin(tx);
+       const row = (await sql<SweepRow & { notice_name: string }>`select channel_id, channel_name, in_unit, data_level, member_id,
+         member_tier, member_role, owner_ids, notice_name from br_admin_resolve_channel_row(${channel}, ${target}, ${keep})`
+         .execute(tx)).rows.at(0);

@@ -1,0 +1,15 @@
+# test: apps/api/test/chat.integration.ts
+# expect-red: a guest joining turns it off
+diff --git a/apps/api/migrations/128-channel-agent-auto-speak.sql b/apps/api/migrations/128-channel-agent-auto-speak.sql
+index 34916d3..11fe2d6 100644
+--- a/apps/api/migrations/128-channel-agent-auto-speak.sql
++++ b/apps/api/migrations/128-channel-agent-auto-speak.sql
+@@ -48,7 +48,7 @@ BEGIN
+   PERFORM FROM channels WHERE tenant_id = NEW.tenant_id AND id = NEW.channel_id FOR NO KEY UPDATE;
+   UPDATE channels SET agent_auto_speak = false, agent_auto_speak_by = v_actor,
+     agent_auto_speak_at = CASE WHEN v_actor IS NOT NULL THEN now() END, updated_at = now()
+-    WHERE tenant_id = NEW.tenant_id AND id = NEW.channel_id AND agent_auto_speak;
++    WHERE tenant_id = NEW.tenant_id AND id = NEW.channel_id AND false;
+   IF FOUND THEN
+     PERFORM pg_notify('br_realtime', json_build_object('tenant_id', NEW.tenant_id, 'scope', 'channel',
+       'conversation_id', NEW.channel_id, 'kind', 'channel.agent_auto_speak_changed')::text);

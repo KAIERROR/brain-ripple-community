@@ -169,7 +169,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       const routed = await staffConversationRequest(o, tx, session, {
         body: input.body, actionLevel: input.action_level, dataLevel: input.data_level, context: input.context, requestId,
       });
-      const tasks = await maskTasks(tx, session, o.access, routed.tasks.map(toTask));
+      const tasks = await maskTasks(tx, session, o.access, routed.tasks.map((row) => toTask(row, session)));
       // The asker's own message, read back as GET /staff/messages shows it.
       const message = (await maskStaffMessages(tx, session, o.access, [toStaffMessage(said)])).at(0);
       if (!message) throw new Error('Staff message is not readable by its owner');
@@ -193,7 +193,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
         ${state === 'open' ? sql`and t.status = any(${openStatuses}::text[])` : state === 'final' ? sql`and t.status <> all(${openStatuses}::text[])` : sql``}
         ${agentId ? sql`and t.agent_id = ${agentId}` : sql``}
         ${requestId ? sql`and t.request_id = ${requestId}` : sql``}
-      order by t.created_at desc, t.id desc limit ${limit}`.execute(tx)).rows.map(toTask)));
+      order by t.created_at desc, t.id desc limit ${limit}`.execute(tx)).rows.map((row) => toTask(row, session))));
     return c.json(taskList.parse({ items }));
   });
 
@@ -201,7 +201,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
     const session = c.get('session');
     const task = await o.run(session, async (tx) => {
       const row = await readTaskRow(tx, session, param(c.req.param('id')));
-      return row?.origin_user_id === session.userId ? (await maskTasks(tx, session, o.access, [toTask(row)]))[0] : undefined;
+      return row?.origin_user_id === session.userId ? (await maskTasks(tx, session, o.access, [toTask(row, session)]))[0] : undefined;
     });
     if (!task) throw new ApiError('NOT_FOUND');
     return c.json(task);
@@ -226,7 +226,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       const stopped = await o.stopTasks(tx, session, [row, ...below], 'cancelled', '提問人取消了工作。');
       const cancelled = await readTaskRow(tx, session, taskId);
       if (!cancelled) throw new Error('Cancelled task is missing');
-      const [view] = await maskTasks(tx, session, o.access, [toTask(cancelled)]);
+      const [view] = await maskTasks(tx, session, o.access, [toTask(cancelled, session)]);
       return { task: view, ids: stopped };
     });
     o.cloud.abort(ids);
@@ -829,8 +829,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         }
         const { found, context: allowedContext } = access;
         const threadAgentId = row.thread_level ? row.agent_id : undefined;
+        const audience = allowedContext.source_ids.length > 0 ? await o.publicAudience(tx, session, row) : null;
         const compiled = await o.compilePrompt(tx, session, row,
-          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId), threadAgentId);
+          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience), threadAgentId);
         const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
         const levels = o.contextLevels(summaryLevel(row), access, Boolean(row.thread_level));
         const other = maxData(levels.other, knowledge.level);
@@ -922,8 +923,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
             ...(raw.type === 'action_request' && !raw.computer_use && {
               same: { action: event.action, match: approvalMatch(tokenPepper, raw.action, raw.detail) } }) }));
         }
-        // a payment is an A3 action (never in an unattended run, refused below without asking).
-        else if (event.type === 'payment_request' && task.origin !== 'schedule') {
+        // a payment is an A3 action (only in a run a person started; any other is refused below without asking).
+        else if (event.type === 'payment_request' && task.origin === 'person') {
           actions.set(index, await o.actionChecks(tx, session, task, { level: 'A3' }));
         }
         else if (event.type === 'handoff_request') handoffs.set(index, await o.handoffChecks(tx, session, task, event));
@@ -1060,7 +1061,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
               ...('approvalId' in asked && { approval_id: asked.approvalId }),
               ...('issued_at' in asked && { issued_at: asked.issued_at }) });
           } else if (event.type === 'takeover_request' || event.type === 'payment_request') {
-            if (row.origin === 'schedule') {
+            if (row.origin !== 'person') {
               out.push({ index, outcome: 'denied', reason: 'unattended' });
               continue;
             }

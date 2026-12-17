@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-agent-messages.integration.ts
+# expect-red: personal mentions stop after ten on the Taipei day
+diff --git a/apps/api/migrations/128-channel-agent-auto-speak.sql b/apps/api/migrations/128-channel-agent-auto-speak.sql
+index 34916d3..13d2352 100644
+--- a/apps/api/migrations/128-channel-agent-auto-speak.sql
++++ b/apps/api/migrations/128-channel-agent-auto-speak.sql
+@@ -90,7 +90,7 @@ BEGIN
+   IF p_mentions = 0 THEN RETURN; END IF;
+ 
+   FOR r IN SELECT * FROM (VALUES
+-      ('day', date_trunc('day', now() AT TIME ZONE 'Asia/Taipei') AT TIME ZONE 'Asia/Taipei', 10),
++      ('day', date_trunc('day', now() AT TIME ZONE 'Asia/Taipei') AT TIME ZONE 'Asia/Taipei', 11),
+       ('hour', date_trunc('hour', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC', 3)
+     ) AS w(kind, start_at, cap) ORDER BY kind
+   LOOP

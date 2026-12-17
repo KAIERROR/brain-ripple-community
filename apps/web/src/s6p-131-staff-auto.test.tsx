@@ -18,17 +18,20 @@ const optionsOf = (html: string, label: string) => {
   return [...select.matchAll(/<option[^>]*>(.*?)<\/option>/g)].map(match => match[1]);
 };
 
-test('the 4 fields sit in a folded 「進階」; automatic is the default and only lower levels are offered', () => {
+test('the fields sit in two closed menus; automatic is the default and only lower levels are offered', () => {
   const html = renderToStaticMarkup(<StaffChat agents={state([])} channels={[]} context={{}} subscribe={() => () => undefined} />);
-  const advanced = /<details class="staff-advanced">(.*?)<\/details>/.exec(html)?.[1] ?? '';
-  expect(advanced).toContain('<summary>進階（只影響這一則）</summary>');
-  for (const label of ['動作等級', '資料等級', '背景頻道']) {
-    expect(advanced).toContain('<label>' + label);
-    // Nothing outside 「進階」 asks for a level.
-    expect(html.replace(advanced, '')).not.toContain('<label>' + label);
+  const panel = (label: string) => new RegExp('<div id="[^"]*" class="composer-panel" role="group" aria-label="' + label + '" hidden="">(.*?)</div></div>')
+    .exec(html)?.[1] ?? '';
+  const levels = panel('自動判斷權限');
+  expect(levels).toContain('進階（只影響這一則）');
+  for (const label of ['動作等級', '資料等級']) {
+    expect(levels).toContain('<label>' + label);
+    // Nothing outside the menu asks for a level.
+    expect(html.replace(levels, '')).not.toContain('<label>' + label);
   }
-  expect(optionsOf(advanced, '動作等級')).toEqual(['自動（最高 A1 草稿）', 'A0 提問']);
-  expect(optionsOf(advanced, '資料等級')).toEqual(['自動（最高 內部）', '公開']);
+  expect(panel('加入內容')).toContain('<label>背景頻道');
+  expect(optionsOf(levels, '動作等級')).toEqual(['自動（最高 A1 草稿）', 'A0 提問']);
+  expect(optionsOf(levels, '資料等級')).toEqual(['自動（最高 內部）', '公開']);
   expect(html).toContain('自動判斷：資料等級最高到「內部」 · 動作最高到「A1 草稿」');
 });
 

@@ -31,7 +31,7 @@ test('Agent 私訊選了背景頻道：送出前標「將送到你的個人 AI �
   await expect(form).toContainText('自動判斷：資料等級最高到「內部」');
   await expect(notice).toHaveCount(0);
 
-  await form.getByText('進階（只影響這一則）').click();
+  await form.getByRole('button', { name: '加入內容' }).click();
   await form.getByLabel('背景頻道').selectOption({ label: '# ' + channel.name });
   await expect(form).toContainText('自動判斷：資料等級最高到「機密」');
   await expect(notice).toHaveText('將送到你的個人 AI 帳號：這則機密資料會由你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。');
@@ -61,6 +61,7 @@ test('Agent 私訊選了背景頻道：送出前標「將送到你的個人 AI �
   const carried = dmSendResult.parse(await (await next).json()).task;
   expect(carried.handoff.data_level).toBe('confidential');
   // 「＋ 新對話」: the next message carries nothing before it, so it is 內部 again and says nothing.
+  await form.getByRole('button', { name: '加入內容' }).click();
   await form.getByRole('button', { name: '＋ 新對話' }).click();
   await expect(form).toContainText('自動判斷：資料等級最高到「內部」');
   await expect(notice).toHaveCount(0);
