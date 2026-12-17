@@ -1,0 +1,15 @@
+# test: apps/web/src/chat.test.tsx
+# expect-red: beside a channel title: how many people, and 邀同事 only for who may invite
+diff --git a/apps/web/src/chat-views.tsx b/apps/web/src/chat-views.tsx
+index c66af46..cbeb1a5 100644
+--- a/apps/web/src/chat-views.tsx
++++ b/apps/web/src/chat-views.tsx
+@@ -101,7 +101,7 @@ export function ChannelPeople({ chat, count, canInvite, canManageMembers, onNavi
+   useFreshLists(chat);
+   return <>
+     <span className="channel-people">成員 {count} 人</span>
+-    {canInvite && <button type="button" className="link" onClick={() => { onNavigate({ view: canManageMembers ? 'members' : 'invites' }); }}>邀同事</button>}
++    {<button type="button" className="link" onClick={() => { onNavigate({ view: canManageMembers ? 'members' : 'invites' }); }}>邀同事</button>}
+   </>;
+ }
+ 
