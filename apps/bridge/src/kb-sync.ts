@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { vcsEnv } from './engine.ts';
 import { execPath, finder } from './exec.ts';
+import { sendAgain } from './send-again.ts';
 
 import { gitCommit, isAiExcluded, kbBridgePaths, kbClaimResponse, kbMaxFileBytes, kbPath } from '@brain-ripple/contracts/kb';
 import type { KbChange } from '@brain-ripple/contracts/kb';
@@ -87,6 +88,7 @@ export async function syncKnowledgeOnce(apiUrl: string, token: string, signal: A
       body: JSON.stringify(body), signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
     });
   }
+  const postAgain = (path: string, body: object) => sendAgain(() => post(path, body), signal, 10);
   const claimed = await post(kbBridgePaths.claim, {});
   if (claimed.status === 401) return false;
   if (!claimed.ok) throw new Error('Knowledge sync claim unavailable');
@@ -95,7 +97,7 @@ export async function syncKnowledgeOnce(apiUrl: string, token: string, signal: A
   const runId = job.run_id;
   if (!fixture && !allowedRepos.has(repoKey(job.repo))) {
     console.warn('[bridge] 拒絕同步不在 --kb-repo 清單的 repo：' + job.repo);
-    const refused = await post(kbBridgePaths.complete(runId), { status: 'failed', error_kind: 'not_found' });
+    const refused = await postAgain(kbBridgePaths.complete(runId), { status: 'failed', error_kind: 'not_found' });
     await refused.body?.cancel();
     return true;
   }
@@ -114,14 +116,7 @@ export async function syncKnowledgeOnce(apiUrl: string, token: string, signal: A
     let batch: KbChange[] = [];
     let bytes = 0;
     async function push() {
-      const send = () => post(kbBridgePaths.changes(runId), { head_commit: result.head, changes: batch });
-      let sent = await send();
-      for (let again = 0; sent.status === 429 && again < 10; again += 1) {
-        await sent.body?.cancel();
-        const asked = Number(sent.headers.get('retry-after') ?? 0) * 1000 || 0;
-        await delay(Math.min(5000, Math.max(1000 * 2 ** again, asked)), undefined, { signal });
-        sent = await send();
-      }
+      const sent = await postAgain(kbBridgePaths.changes(runId), { head_commit: result.head, changes: batch });
       if (!sent.ok) throw new Error('Knowledge sync changes rejected');
       await sent.body?.cancel();
       batch = [];
@@ -135,7 +130,7 @@ export async function syncKnowledgeOnce(apiUrl: string, token: string, signal: A
     }
     await push();
     const missing = job.import ? result.skipped.length + result.linked.length : result.skipped.length;
-    const done = await post(kbBridgePaths.complete(runId), {
+    const done = await postAgain(kbBridgePaths.complete(runId), {
       status: 'succeeded', head_commit: result.head, skipped_too_large: missing,
     });
     if (job.import && result.skipped.length > 0) {
@@ -148,7 +143,7 @@ export async function syncKnowledgeOnce(apiUrl: string, token: string, signal: A
     if (!done.ok) throw new Error('Knowledge sync completion rejected');
   } catch {
     if (!signal.aborted) {
-      const failed = await post(kbBridgePaths.complete(runId), { status: 'failed', error_kind: 'other' });
+      const failed = await postAgain(kbBridgePaths.complete(runId), { status: 'failed', error_kind: 'other' });
       await failed.body?.cancel();
     }
     throw new Error('Knowledge sync did not finish');
