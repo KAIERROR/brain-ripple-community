@@ -688,7 +688,7 @@ export class Orchestrator {
     const cards = final ? (await sql<DecisionCardEnd>`update decision_cards set status = 'stopped'
         where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'pending'
         returning id as decision_card_id, origin_user_id`.execute(tx)).rows : [];
-    const dispatched = to === 'cancelled' || to === 'stopped' ? await stopDispatched(tx, session.tenantId, [task]) : [];
+    const dispatched = to === 'cancelled' || to === 'stopped' ? await stopDispatched(tx, session, this, [task]) : [];
     const takeovers = final ? (await sql<TakeoverEnd>`select * from br_stop_takeovers(
       ${[task.id]}::text[], false)`.execute(tx)).rows : [];
     await sql`select br_refresh_agent_status(${task.agent_id})`.execute(tx);
