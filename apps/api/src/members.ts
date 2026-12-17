@@ -4,10 +4,11 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { sql } from 'kysely';
 import {
-  defaultTierLabels, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
+  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeave, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
-import type { Tier, TierChange } from '@brain-ripple/contracts/members';
+import type { AboveTierResolve, AboveTierRow, Tier, TierChange } from '@brain-ripple/contracts/members';
+import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
 import type { Audit } from './audit-port.ts';
 import { requireDesktopProof } from './computer-use.ts';
@@ -162,6 +163,25 @@ async function nameOf(tx: DbTransaction, userId: string) {
   return (await sql<{ name: string }>`select name from "user" where id = ${userId}`.execute(tx)).rows.at(0)?.name ?? '';
 }
 
+async function namesOf(tx: DbTransaction, userIds: readonly string[]) {
+  const rows = (await sql<{ id: string; name: string }>`select id, name from "user"
+    where id = any(${[...new Set(userIds)]}::text[])`.execute(tx)).rows;
+  return new Map(rows.map((row) => [row.id, row.name]));
+}
+
+interface SweepRow {
+  channel_id: string; channel_name: string | null; in_unit: boolean; data_level: DataLevel; member_id: string;
+  member_tier: Tier; member_role: 'owner' | 'member'; owner_ids: string[];
+}
+
+function sweepView(row: SweepRow, names: ReadonlyMap<string, string>): AboveTierRow {
+  return aboveTierRow.parse({
+    channel_id: row.channel_id, channel_name: row.channel_name, in_unit: row.in_unit, data_level: row.data_level,
+    member: { id: row.member_id, name: names.get(row.member_id) ?? '', tier: row.member_tier, role: row.member_role },
+    owners: row.owner_ids.map((id) => ({ id, name: names.get(id) ?? '' })),
+  });
+}
+
 async function tierLabel(tx: DbTransaction, tenantId: string, tier: Tier) {
   return (await settingsFor(tx, tenantId)).tier_labels[tier];
 }
@@ -203,6 +223,54 @@ export class TierChanges {
           + (row.in_unit ? '要讓這位成員留下，請管理員在這個部門或專案裡把人移除，再重新加入。' : '要讓這位成員留下，請管理員用「例外加入」加回來。'));
       }
     }
+  }
+
+  async aboveTierRows(session: DbSession) {
+    return withSession(this.db, session, async (tx) => {
+      await requireWorkspaceAdmin(tx);
+      const rows = (await sql<SweepRow>`select channel_id, channel_name, in_unit, data_level, member_id, member_tier,
+        member_role, owner_ids from br_admin_channel_rows_above_tier()`.execute(tx)).rows;
+      const names = await namesOf(tx, rows.flatMap((row) => [row.member_id, ...row.owner_ids]));
+      return aboveTierRowList.parse({ items: rows.map((row) => sweepView(row, names)) });
+    });
+  }
+
+  async resolveAboveTier(session: DbSession, input: AboveTierResolve) {
+    const { tenantId, userId } = session;
+    const { channel_id: channel, member_id: target } = input;
+    const keep = input.action === 'keep';
+    const result = await withSession(this.db, session, async (tx) => {
+      await lockMembership(tx, tenantId);
+      await requireWorkspaceAdmin(tx);
+      const row = (await sql<SweepRow & { notice_name: string }>`select channel_id, channel_name, in_unit, data_level, member_id,
+        member_tier, member_role, owner_ids, notice_name from br_admin_resolve_channel_row(${channel}, ${target}, ${keep})`
+        .execute(tx)).rows.at(0);
+      if (!row) throw new ApiError('NOT_FOUND');
+      const names = await namesOf(tx, [row.member_id, ...row.owner_ids]);
+      if (keep) {
+        await this.audit.record(tx, { tenantId, actorId: userId, action: 'channel.member_added', objectId: channel,
+          metadata: { conversation_id: channel, member_id: target, exception: true, reason: 'tier_sweep' } });
+        return { view: sweepView(row, names), work: undefined };
+      }
+      await this.audit.record(tx, { tenantId, actorId: userId, action: 'channel.member_removed', objectId: channel,
+        metadata: { conversation_id: channel, member_id: target, reason: 'tier_sweep' } });
+      await notify(tx, { tenant_id: tenantId, scope: 'channel', conversation_id: channel, kind: 'channel.member_removed', user_id: target });
+      const others = row.owner_ids.filter((id) => id !== target);
+      const admin = await workspaceAdmin(tx);
+      // The admin hears the name only of a channel they read (155 (1)); the owners read theirs.
+      const [recipients, name] = others.length > 0 ? [others, row.notice_name]
+        : [admin && admin !== target ? [admin] : [], row.channel_name];
+      if (recipients.length > 0) {
+        await this.notify(tx, session, recipients, `${names.get(target) ?? ''} 的職等讀不到這個頻道，管理員清查後已讓這位成員退出`
+          + (name === null ? '一個你沒加入的頻道。' : `頻道「${name}」。`)
+          + (row.in_unit ? '這位成員仍在部門或專案裡。' : '要讓這位成員留下，請管理員用「例外加入」加回來。'));
+      }
+      const objects: AuthzObject[] = [{ type: 'channel', id: channel }];
+      await this.sync.markPending(tx, tenantId, objects);
+      return { view: sweepView(row, names), work: { objects, taskIds: [] } };
+    });
+    await this.publish(tenantId, result.work);
+    return result.view;
   }
 
   async list(session: DbSession) {
@@ -635,6 +703,13 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
     if (!input.success) throw new ApiError('BAD_REQUEST');
     await changes.leave(c.get('session'), input.data.expected_successor_id);
     return c.body(null, 204);
+  });
+
+  routes.get(workspaceApiPaths.aboveTierRows.replace(/^\/api/, ''), async (c) => c.json(await changes.aboveTierRows(c.get('session'))));
+  routes.post(workspaceApiPaths.aboveTierResolve.replace(/^\/api/, ''), async (c) => {
+    const input = aboveTierResolve.safeParse(await readBody(c.req.raw));
+    if (!input.success) throw new ApiError('BAD_REQUEST');
+    return c.json(await changes.resolveAboveTier(c.get('session'), input.data));
   });
 
   routes.get('/tier-changes', async (c) => c.json(await changes.list(c.get('session'))));

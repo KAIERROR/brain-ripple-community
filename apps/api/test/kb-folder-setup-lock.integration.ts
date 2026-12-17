@@ -256,8 +256,9 @@ void test('a folder that looks like her own, or like nobody in particular, is no
 });
 
 void test('handing a folder to its owner takes no ceiling; the answer does not tell how secret the notes are', async () => {
-  for (const declared of ['public', 'secret']) {
-    const target = await folderWith('王小明等級' + declared + '-' + run);
+  for (const [declared, name] of [['public', '甲'], ['secret', '乙']] as const) {
+    // The name does not say the level: "secret" in a path is on the AI exclusion list, which is not what this is about.
+    const target = await folderWith('王小明等級' + name + '-' + run);
     await sql`update kb_docs set declared_level = ${declared} where tenant_id = ${tenantId} and id = ${target.docId}`.execute(admin);
     const toMing = { kind: 'personal', owner_id: people.ming.id };
     for (const who of ['alice', 'boss'] as const) {

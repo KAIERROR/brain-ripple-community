@@ -13,7 +13,7 @@ export const auditActions = [
   'decision.created', 'decision.status_changed',
   'source.created',
   'run_record.created', 'run_record.status_changed',
-  'channel.created', 'channel.member_added',
+  'channel.created', 'channel.member_added', 'channel.agent_auto_speak_changed',
   'channel.member_removed',
   'message.created', 'message.edited',
   'dm.created', 'dm_message.created',
@@ -66,6 +66,7 @@ export const auditActions = [
   'task.secret_masked',
   'task.output_removed', 'task.attachment_removed',
   'staff_plan.created', 'staff_plan.fallback',
+  'staff_plan.proposed', 'staff_plan.confirmed', 'staff_plan.cancelled',
   // 「請你接手」 cards and payment approvals: ids, the site's origin, the reason, amounts in minor units and the
   // currency. Never a card number, a security code, what the person typed or the Agent's note.
   'takeover.requested', 'takeover.decided', 'takeover.reopened',
@@ -80,7 +81,7 @@ export const auditActions = [
   'dispatch.created', 'dispatch.accepted', 'dispatch.returned', 'dispatch.redispatched', 'dispatch.transfer_requested',
   'dispatch.transfer_decided', 'dispatch.transfer_withdrawn', 'dispatch.submitted', 'dispatch.stopped', 'dispatch.cap_blocked',
   'dispatch.confirmed', 'dispatch.reviewed', 'dispatch.review_asked_origin', 'dispatch.auto_accepted', 'dispatch.self_completed',
-  'dispatch.archived', 'dispatch.rollup_noted',
+  'dispatch.archived', 'dispatch.rollup_noted', 'dispatch.task_refused',
   // shared tables (object = the table): its shape and level, column ids and kinds, never a name or a cell.
   'table.created', 'table.renamed', 'table.level_changed', 'table.archived',
   'table.column_added', 'table.column_updated', 'table.column_removed',
@@ -110,7 +111,7 @@ const webOrigin = z.string().max(300).regex(/^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5
 const currency = z.string().regex(/^[A-Z]{3}$/);
 const minorUnits = z.number().int().nonnegative().max(100_000_000_000);
 const memoryExternalCode = z.string()
-  .regex(/^(webhook|no_tool_record|drive|local|guest_channel|a2a|tool:[A-Za-z0-9_.-]{1,100})$/);
+  .regex(/^(webhook|no_tool_record|drive|local|guest_channel|a2a|dispatched|tool:[A-Za-z0-9_.-]{1,100})$/);
 // Chat audit records carry IDs and sizes only, never message text or topic names.
 const metadata = z.union([
   z.strictObject({ from: state, to: state }),
@@ -132,14 +133,17 @@ const metadata = z.union([
   }),
   z.strictObject({ member_id: objectId }),
   z.strictObject({ conversation_id: objectId, member_id: objectId, exception: z.literal(true) }),
-  z.strictObject({ conversation_id: objectId, member_id: objectId, reason: z.literal('tier_lowered') }),
+  z.strictObject({ conversation_id: objectId, member_id: objectId, exception: z.literal(true), reason: z.literal('tier_sweep') }),
+  z.strictObject({ conversation_id: objectId, member_id: objectId, reason: z.enum(['tier_lowered', 'tier_sweep']) }),
   z.strictObject({ kind: z.enum(['department', 'project']), channel_id: objectId, lead_id: objectId,
     data_level: z.enum(['public', 'internal', 'confidential', 'secret']) }),
   z.strictObject({ member_kind: z.enum(['user', 'agent']), member_id: objectId, role: z.enum(['lead', 'member']) }),
   z.strictObject({ status: state, return_code: z.enum(['no_access', 'no_time', 'unclear', 'not_mine', 'other']).optional(),
     approved: z.boolean().optional(), by_rule: z.literal(true).optional(), reclaimed: z.literal(true).optional(),
     transfer_withdrawn: z.boolean().optional(), stopped: z.literal(true).optional(), agent_id: objectId.optional(),
-    upstream: z.literal(true).optional() }),
+    upstream: z.literal(true).optional(),
+    // dispatch.task_refused: why no task was opened for agent_id, which holds the card.
+    refusal: z.enum(['asker_cannot_read', 'not_usable', 'not_assignable', 'over_ceiling', 'cloud_agent', 'ended', 'redo_limit']).optional() }),
   z.strictObject({ status: state, accepted: z.boolean().optional(), cleared: z.literal(true).optional(),
     agent_id: objectId.optional() }),
   z.strictObject({ refused: z.enum(['not_reviewer', 'card_changed', 'not_submitted', 'reason_required', 'not_found']) }),
@@ -354,6 +358,14 @@ const metadata = z.union([
     task_id: objectId.nullable(),
     reason: z.enum(['offline', 'no_feature', 'quota', 'timeout', 'engine_failed', 'bad_format', 'no_target']),
   }),
+  z.strictObject({
+    task_id: objectId,
+    proposed_ids: objectId.array().max(5),
+    approved_ids: objectId.array().max(5),
+    level: z.enum(['A0', 'A1', 'A2', 'A3']),
+    fallback: z.literal(false),
+  }),
+  z.strictObject({ level: z.enum(['A0', 'A1', 'A2', 'A3']) }),
   z.strictObject({ to_task_id: objectId, reason: z.enum(['failed', 'bridge_offline', 'asker_left', 'approval_wait']) }),
   z.strictObject({ reason: z.enum(['not_found', 'not_allowed']) }),
   z.strictObject({

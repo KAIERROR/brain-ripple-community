@@ -10,7 +10,7 @@ import {
   kbDocSave, kbDocMove, kbDocPurged, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbQaSearchRequest, kbRevision,
   kbRevisionList,
   kbSearchQuery, kbSearchResult, kbSpaceList, kbSpaceRecord, kbSpaceUpdate, kbSourceCreate, kbSourceList,
-  kbShareLevelSuggestion, kbShareToCompanyRequest, kbShareToCompanyResult,
+  kbShareConflict, kbShareLevelSuggestion, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
   kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredReport,
 } from '@brain-ripple/contracts/kb';
 import type { AuthzUnavailable } from './authz.ts';
@@ -204,7 +204,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     const session = c.get('session');
     const query = kbTreeQuery.safeParse(c.req.query());
     if (!query.success) throw new ApiError('BAD_REQUEST');
-    return c.json(kbTree.parse(await kb.tree(session, query.data.source_id)));
+    return c.json(kbTree.parse(await kb.tree(session, 'person', query.data.source_id)));
   });
 
   routes.get('/kb/docs/:id', async (c) => {
@@ -213,7 +213,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     const id = KbDocId.safeParse(c.req.param('id'));
     if (!id.success) throw new ApiError('NOT_FOUND');
     const detail = await withDenialAudit(session, { kind: 'kb_doc', id: id.data }, async () => {
-      const document = await kb.detail(session, id.data, (tx, doc) => audit.record(tx, {
+      const document = await kb.detail(session, 'person', id.data, (tx, doc) => audit.record(tx, {
         tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_opened', objectId: doc.id,
         metadata: { data_level: doc.data_level, via: 'web' },
       }));
@@ -235,7 +235,17 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     }));
     if (outcome.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (outcome.status === 'forbidden') throw new ApiError('FORBIDDEN');
+    if (outcome.status === 'conflict') {
+      return c.json(kbShareConflict.parse({ ...errorBody('CONFLICT', '公司那份在你上次分享後有人改過。'),
+        copy: { revision: outcome.revision, modified_at: outcome.modified_at.toISOString() } }), 409);
+    }
     return c.json(kbShareToCompanyResult.parse(outcome), outcome.created ? 201 : 200);
+  });
+
+  routes.get('/kb/docs/:id/share-to-company/spaces', async (c) => {
+    const list = await kb.shareSpaces(c.get('session'), c.req.param('id'));
+    if (!list) throw new ApiError('NOT_FOUND');
+    return c.json(kbShareSpaceList.parse(list));
   });
 
   routes.post('/kb/docs/:id/share-to-company/suggest-level', async (c) => {
@@ -469,7 +479,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     const session = c.get('session');
     const query = kbSearchQuery.safeParse(c.req.query());
     if (!query.success) throw new ApiError('BAD_REQUEST');
-    const result = await kb.search(session, query.data.q, query.data.source_id, query.data.limit);
+    const result = await kb.search(session, 'person', query.data.q, query.data.source_id, query.data.limit);
     return c.json(kbSearchResult.parse(result));
   });
 
@@ -577,6 +587,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
       // A finished task answers 409 to any Bridge: nobody keeps reading after completion.
       if (isFinal(row.status)) throw new ApiError('CONFLICT');
       if (row.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
+      if (row.origin === 'staff_plan') throw new ApiError('FORBIDDEN');
       // AuthzUnavailable propagates → 503 UNAVAILABLE (retryable): the runner keeps the task and retries.
       if (!await orchestrator.taskAccess(tx, session, row)) {
         await orchestrator.failForPermission(tx, session, row);
@@ -625,7 +636,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
     const taskId = c.req.param('taskId');
     const task = await claimedTask(c, taskId);
     await readBody(c.req.raw);
-    const all = kbTree.parse(await kb.tree({ tenantId: task.tenantId, userId: task.originUserId }));
+    const all = kbTree.parse(await kb.tree({ tenantId: task.tenantId, userId: task.originUserId }, 'ai'));
     const tree = { items: all.items.map((space) => ({ ...space, docs: space.docs.filter((doc) => inAudience(task.audience, doc)
       && dataLevelRank[doc.data_level] <= dataLevelRank[task.dataLevel]) }))
       .filter((space) => space.docs.length > 0) };
@@ -636,7 +647,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
     const task = await claimedTask(c, c.req.param('taskId'));
     const input = kbQaSearchRequest.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
-    const found = kbSearchResult.parse(await kb.search({ tenantId: task.tenantId, userId: task.originUserId },
+    const found = kbSearchResult.parse(await kb.search({ tenantId: task.tenantId, userId: task.originUserId }, 'ai',
       input.data.query, undefined, input.data.limit));
     const items = found.items.filter((hit) => inAudience(task.audience, hit.doc));
     const result = task.audience ? { items, total: items.length } : found;
@@ -648,7 +659,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
     const taskId = c.req.param('taskId');
     const task = await claimedTask(c, taskId);
     await readBody(c.req.raw);
-    const doc = await kb.detail({ tenantId: task.tenantId, userId: task.originUserId }, c.req.param('docId'), async (tx, opened) => {
+    const doc = await kb.detail({ tenantId: task.tenantId, userId: task.originUserId }, 'ai', c.req.param('docId'), async (tx, opened) => {
       if (!inAudience(task.audience, opened)) throw new ApiError('NOT_FOUND');
       await audit.record(tx, {
         tenantId: task.tenantId, actorId: task.originUserId, action: 'kb.doc_opened', objectId: opened.id,

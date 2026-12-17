@@ -12,6 +12,9 @@ export default [
   {
     table: 'member_tiers', columns: ['tier'],
     readBy: {
+      br_admin_channel_rows_above_tier: 'lists, for the workspace admin only and in their own company, the ' +
+        'channel members whose tier does not read the channel level; a tier only changes through tier_change, and the ' +
+        'list by itself changes nothing (br_admin_resolve_channel_row checks the row again and the API audits it)',
       br_admin_successor: 'orders candidates core, inner, outer; tiers are only set by tier_change (core rows by the ' +
         'workspace admin) and the caller\'s own row is excluded',
       br_apply_first_core_invitation: 'writes tier = core on the caller\'s row, only for the marked invitation ' +
@@ -32,6 +35,8 @@ export default [
         'reply\'s data ceiling; a tier only changes through tier_change, and a wrong lower tier only narrows',
       br_channel_has_guest: 'true when a member\'s tier is guest or missing, which refuses Agent messages there; ' +
         'a tier only changes through tier_change (admins, not their own row), and the check fails closed',
+      br_disable_auto_speak_on_guest_join: 'turns off the switch when a guest or tierless member is added; ' +
+        'tier_change does not let the caller choose their own tier, and this trigger can only turn the switch off',
       br_channel_member_level_ok: 'policy member_add_level: reads the added person\'s tier to check it reads the ' +
         'channel level; a tier only changes through tier_change, and an exception needs the workspace admin',
       br_dispatch_party: 'through br_dispatch_tier_reads a party must hold a tier at least the card ' +
@@ -76,6 +81,8 @@ export default [
         'change their own tier (tier_change USING user_id <> br_user()) and core is granted only by the workspace admin',
       br_kb_can_read_revision: 'compares the caller\'s own tier with an old version\'s level before showing it ' +
         '(outside the owner\'s personal space); nobody can change their own tier (tier_change USING user_id <> br_user())',
+      br_kb_can_share_to: 'reads the caller\'s own tier (refuses guest, caps the share level at it) for the ' +
+        'share and the list of spaces; nobody can change their own tier (tier_change USING user_id <> br_user())',
       br_kb_can_see_space: 'compares the caller\'s own tier with the space level (br_kb_level_tier); ' +
         'nobody can change their own tier (tier_change USING user_id <> br_user())',
       br_org_unit_level_check: 'trigger org_units_level_check: refuses a data level above what a unit lead\'s ' +
@@ -87,7 +94,7 @@ export default [
       br_unit_lead_of: 'M-1 effective lead: a lead row counts only while that person\'s tier is not guest and may ' +
         'read the unit level; nobody changes their own tier (tier_change USING user_id <> br_user())',
       br_kb_is_core: 'EXISTS a core row for p_user; core is granted only by the workspace admin',
-      br_kb_share_to_company: 'reads the caller\'s own tier (refuses guest, caps the copy\'s level at it); ' +
+      br_kb_share_to_company: 'reads the caller\'s own tier (refuses guest before any lock; br_kb_can_share_to caps the level); ' +
         'nobody can change their own tier (tier_change USING user_id <> br_user())',
       br_kb_space_level_limit: 'a personal space\'s ceiling is at most its owner\'s clearance, whatever max_level says; ' +
         'the owner cannot raise their own tier (tier_change USING user_id <> br_user()), and another core member ' +
@@ -118,10 +125,12 @@ export default [
       br_apply_invitation: 'only writes updated_at = now() on the caller\'s row; never reads it',
       br_core_tier_tenure: 'returns t.updated_at of core rows (how long each has been core, members.ts:117); core rows ' +
         'can only be changed by the workspace admin',
+      br_disable_auto_speak_on_guest_join: 'reads member_tiers.tier of the joining person; only mentions ' +
+        'channels.updated_at (SET updated_at = now()), never member_tiers.updated_at',
       br_first_core_admin: 'trigger on member_tiers; only mentions tenant_settings.updated_at (SET updated_at = now()), ' +
         'never reads member_tiers.updated_at',
-      br_kb_share_to_company: 'only writes kb_docs.updated_at = now() on the shared copy; reads member_tiers.tier only, ' +
-        'never member_tiers.updated_at',
+      br_kb_share_to_company: 'reads only tier of the caller\'s own row; the updated_at it names is ' +
+        'kb_docs.updated_at = now() on the shared copy, never member_tiers.updated_at',
       br_transfer_workspace_admin: 'only mentions tenant_settings.updated_at (SET updated_at = now()); never reads ' +
         'member_tiers.updated_at',
     },

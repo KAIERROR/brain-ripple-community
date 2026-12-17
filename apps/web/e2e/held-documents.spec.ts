@@ -33,7 +33,7 @@ async function signIn(page: Page, who: string) {
 async function openKnowledge(page: Page, tree: { items: unknown[]; own_held?: unknown[] }) {
   kbTree.parse(tree);
   await page.route(url => url.pathname === kbApiPaths.tree, route => route.fulfill({ json: tree }));
-  await fromMore(page, '檔案');
+  await fromMore(page, '知識庫');
   await sidebar(page).getByRole('button', { name: '知識庫', exact: true }).click();
   await expect(page.getByRole('heading', { name: '知識庫', level: 1 })).toBeVisible();
 }

@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
 import {
-  AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, HandoffId, MessageId, NotificationId, RequestId, RunId, SourceId,
-  StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
+  AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, DispatchCardId, HandoffId, MessageId, NotificationId, RequestId, RunId,
+  SourceId, StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
 } from './ids.ts';
-import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops } from './policy.ts';
+import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops, maxTasksPerRequest } from './policy.ts';
 import { engineId } from './agents.ts';
 import { computerUseRequest, desktopProof } from './desktop.ts';
 import { notificationKind, notificationRecord } from './notifications.ts';
@@ -36,6 +36,8 @@ export const handoffContext = z.strictObject({
 export const taskEntry = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('channel'), channel_id: ChannelId, topic: z.string().max(60), message_id: MessageId }),
   z.object({ kind: z.literal('agent_dm'), agent_id: AgentId }),
+  // Opened by the server for the Agent that holds this dispatch card, for the card's asker.
+  z.object({ kind: z.literal('dispatch'), card_id: DispatchCardId }),
 ]);
 
 export const handoff = z.object({
@@ -114,7 +116,7 @@ const clipped = (max: number, min = 0) => z.preprocess(
   (value) => (typeof value === 'string' ? value.trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, '').trim() : value),
   z.string().min(min).max(max));
 export const staffPlanProposal = z.object({
-  targets: z.object({ agentId: AgentId, instructions: clipped(8000, 1) }).array().min(1).max(maxFanOut),
+  targets: z.object({ agentId: AgentId, instructions: clipped(8000, 1) }).array().min(1).max(maxTasksPerRequest),
   level: actionLevel.optional(),
   summary: clipped(200).optional(),
 });
@@ -145,6 +147,19 @@ export const staffPlanRecord = z.object({
   task_ids: TaskId.array().max(maxFanOut),
 });
 export type StaffPlanRecord = z.infer<typeof staffPlanRecord>;
+
+export const staffPlanConfirm = z.strictObject({ level: actionLevel.optional() });
+export const staffPlanConfirmResult = z.object({ plan: staffPlanRecord, tasks: z.lazy(() => taskRecord.array()) });
+// POST agentApiPaths.staffPlanCancel(id), no fields (send {} or nothing; a body is not read) → 200 { plan }. Only a
+// proposed card of the owner, not past its time (404, 409).
+export const staffPlanCancelResult = z.object({ plan: staffPlanRecord });
+// GET agentApiPaths.staffPlans → { items }, newest first, the caller's own only. since: made at or after.
+export const staffPlanListQuery = z.strictObject({
+  status: z.enum(['proposed']).optional(),
+  since: timestamp.optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export const staffPlanList = z.object({ items: staffPlanRecord.array() });
 
 
 export const taskStatus = z.enum([
@@ -197,6 +212,10 @@ export const taskRecord = z.object({
   hidden: z.literal(true).optional(),
   data_level: dataLevel.optional(),
   output_removed: z.boolean().optional(),
+  /** This task may control the asker's Mac: it runs there now, and the app's Computer Use switch was on during it, in this
+   *  run or an earlier one. It does not say that a step is happening. Only the original asker gets it; for anyone else the
+   *  field is absent, not false. */
+  computer_use_possible: z.boolean().optional(),
   taken_over_by: UserId.nullable().optional(),
   taken_over_from_user_id: UserId.nullable().optional(),
 });
@@ -252,6 +271,10 @@ export const agentApiPaths = {
   staffMessages: '/api/staff/messages', // GET staffMessageListQuery → staffMessagePage
   agentDm: (agentId: string) => `/api/agents/${agentId}/direct-messages`,
   staffRequests: '/api/staff/requests', // POST staffRequest → 201 staffRequestResult
+  staffPlans: '/api/staff/plans',
+  staffPlan: (planId: string) => `/api/staff/plans/${planId}`, // GET → staffPlanRecord (404 unless the owner)
+  staffPlanConfirm: (planId: string) => `/api/staff/plans/${planId}/confirm`, // POST staffPlanConfirm → staffPlanConfirmResult
+  staffPlanCancel: (planId: string) => `/api/staff/plans/${planId}/cancel`, // POST, no body → staffPlanCancelResult
   tasks: '/api/tasks', // GET taskListQuery → taskList
   task: (taskId: string) => `/api/tasks/${taskId}`, // GET → taskRecord (404 unless the original asker)
   // POST, no body → taskRecord. Only the original asker. Already final → 409 CONFLICT. Also cancels the
@@ -263,6 +286,7 @@ export const agentApiPaths = {
   approvals: '/api/approvals', // GET ?status=pending → approvalList
   decideApproval: (approvalId: string) => `/api/approvals/${approvalId}`, // POST approvalDecision
   stop: '/api/stop',
+  stopCount: '/api/stop/count', // GET → stopCount (core tier only)
   me: '/api/me', // GET → meView (auth.ts)
   groups: '/api/groups',
   resubmitApproval: (approvalId: string) => `/api/approvals/${approvalId}/resubmit`,
@@ -320,6 +344,9 @@ export const approvalDecision = z.strictObject({
 // All matching tasks reach `stopped` within emergencyStopDeadlineMs; pending approvals become `stopped`.
 export const stopRequest = z.strictObject({ scope: z.enum(['mine', 'tenant']) });
 export const stopResult = z.object({ stopped_task_ids: TaskId.array(), deadline_at: timestamp });
+// How many tasks a `tenant` stop would stop right now, for the person about to confirm it. A number and nothing else:
+// the core tier does not get to see whose tasks they are. A read that fails is an error, never 0.
+export const stopCount = z.strictObject({ count: z.number().int().nonnegative() });
 
 export const DecisionCardId = z.string().regex(/^dcc_[A-Za-z0-9_-]{1,64}$/);
 export type DecisionCardId = z.infer<typeof DecisionCardId>;
@@ -351,6 +378,8 @@ export const decisionCardRecord = z.object({
   options: decisionCardOption.array(),
   recommended: z.object({ option_id: z.string(), reason: z.string() }).nullable(),
   risk: z.string(),
+  // the speaking Agent's owner can see the held text through the private decision inbox.
+  speech_draft: z.string().min(1).max(4000).optional(),
   on_timeout: decisionCardTimeout,
   status: decisionCardStatus,
   answer: z.object({ option_id: z.string(), note: z.string() }).nullable(),
@@ -375,7 +404,10 @@ export const computerUseGrant = z.object({
   created_at: timestamp,
   expires_at: timestamp,
 });
-export const computerUseGrantList = z.object({ items: computerUseGrant.array() });
+export const mcpGrant = computerUseGrant.omit({ app: true }).extend({
+  mcp: z.object({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().min(1).max(128) }),
+});
+export const computerUseGrantList = z.object({ items: computerUseGrant.array(), mcp_items: mcpGrant.array().default([]) });
 
 export const takeoverPath = (channelId: string, messageId: string) =>
   '/api/channels/' + encodeURIComponent(channelId) + '/messages/' + encodeURIComponent(messageId) + '/take-over';

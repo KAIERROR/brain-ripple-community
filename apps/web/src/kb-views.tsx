@@ -7,12 +7,18 @@ import type {
 import { levelNames, spaceName } from './kb-api.ts';
 import type { Route } from './route.ts';
 import { unansweredNotice } from './kb-unanswered.tsx';
+import { ShareToCompany } from './kb-share.tsx';
 
 const errorText = (problem: unknown) => problem instanceof Error ? problem.message : '服務暫時無法處理請求，請稍後再試。';
 const dateTime = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short' });
 
 function Level({ level }: { level: KbDocSummary['data_level'] }) {
   return <span className={'kb-level ' + level}>{levelNames[level]}</span>;
+}
+
+/** The exclusion list is about the AI only: the person still reads, edits and deletes the document. */
+function AiExcluded({ doc }: { doc: Pick<KbDocSummary, 'ai_excluded'> }) {
+  return doc.ai_excluded ? <> <span className="kb-ai-excluded">AI 不讀</span></> : null;
 }
 
 // ---- Markdown (small, safe subset) ------------------------------------------------------------
@@ -122,7 +128,7 @@ function DocRow({ doc, onOpen, children, hideLevel = false }: {
   return (
     <li className="kb-doc-row" data-doc={doc.id}>
       <a href={'#/kb-doc/' + encodeURIComponent(doc.id)} onClick={event => { event.preventDefault(); onOpen({ view: 'kb-doc', id: doc.id }); }}>
-        {doc.title}</a>{!hideLevel && <> <Level level={doc.data_level} /></>}
+        {doc.title}</a>{!hideLevel && <> <Level level={doc.data_level} /></>}<AiExcluded doc={doc} />
       <span className="muted"> · {doc.path}</span>
       {children}
     </li>
@@ -407,14 +413,17 @@ export function KnowledgeDoc({ api, id, anchor, onOpen }: {
       {back}
       <header className="section-header">
         <h1>{doc.title}</h1>
-        <p className="muted"><Level level={doc.data_level} /> · {spaceName(doc.space)} · {doc.path}
+        <p className="muted"><Level level={doc.data_level} /><AiExcluded doc={doc} /> · {spaceName(doc.space)} · {doc.path}
           {' · 更新於 ' + dateTime.format(new Date(doc.updated_at))}</p>
         <p className="kb-open">
           <a href={doc.web_url} target="_blank" rel="noopener noreferrer">在 GitHub 開啟</a>
           {' · '}<a href={doc.obsidian_url}>在 Obsidian 開啟</a>
           {!doc.editable && <span className="muted"> · 唯讀</span>}
         </p>
+        {doc.ai_excluded && <p className="muted" role="note">這份文件符合「AI 永遠不讀的檔案」規則，Agent 讀不到；你的權限不變。</p>}
       </header>
+      {doc.company_copies && <ShareToCompany api={api} doc={doc} onOpen={onOpen}
+        onShared={() => { setReload(current => current + 1); }} />}
       <div className="kb-doc-layout">
         <Markdown body={doc.body} links={links} anchors={anchors} onOpen={onOpen} />
         <aside className="kb-side">

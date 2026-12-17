@@ -1,0 +1,14 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: a row is checked again when decided: a member raised since, or a caller who is not the admin, changes nothing
+diff --git a/apps/api/migrations/155-admin-above-tier-sweep.sql b/apps/api/migrations/155-admin-above-tier-sweep.sql
+index fb22cab..4404646 100644
+--- a/apps/api/migrations/155-admin-above-tier-sweep.sql
++++ b/apps/api/migrations/155-admin-above-tier-sweep.sql
+@@ -15,7 +15,6 @@ CREATE FUNCTION br_admin_channel_rows_above_tier()
+       JOIN member_tiers t ON t.tenant_id = m.tenant_id AND t.user_id = m.user_id
+       WHERE br_tenant() IS NOT NULL AND br_user() IS NOT NULL AND br_is_workspace_admin()
+         AND m.tenant_id = br_tenant() AND NOT m.exception
+-        AND br_data_level_rank(c.data_level) > coalesce(br_data_level_rank(br_tier_max_level(t.tier)), 0)
+       ORDER BY c.id, m.user_id $$;
+ REVOKE ALL ON FUNCTION br_admin_channel_rows_above_tier() FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_admin_channel_rows_above_tier() TO brain_ripple_app;
