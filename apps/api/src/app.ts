@@ -54,6 +54,7 @@ import { AgentMemory, memoryBridgeRoutes, memoryRoutes } from './memory-routes.t
 import { hiddenAgentId, hiddenUserId } from '@brain-ripple/contracts/a2a';
 import { attachmentRetentionDefaultDays } from '@brain-ripple/contracts/attachments';
 import { computerUseRoutes } from './computer-use.ts';
+import { mcpRoutes } from './mcp-routes.ts';
 import { DecisionCards, decisionRoutes } from './decisions.ts';
 import { promotionRoutes } from './promotions.ts';
 import { SkillRefused, skillRoutes } from './skills.ts';
@@ -376,6 +377,7 @@ export function createApp(
     retentionDays: options.attachmentRetentionDays ?? attachmentRetentionDefaultDays }));
   graph.route('/', memoryRoutes({ memory, orchestrator, limiter: routeOptions.limiter }));
   graph.route('/', computerUseRoutes(db, audit));
+  graph.route('/', mcpRoutes(db, audit));
   graph.route('/', decisionRoutes({ cards, orchestrator, limiter: routeOptions.limiter }));
   graph.route('/', dispatchRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, tasks: dispatchTasks }));
   graph.route('/', promotionRoutes(db, audit, { limiter: routeOptions.limiter, agents: access, sync }));

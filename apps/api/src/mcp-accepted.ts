@@ -40,7 +40,8 @@ export const mcpCardHolds = (expiry: boolean) => sql<boolean>`(a.action not ilik
   ${expiry ? sql`and a.expires_at > clock_timestamp()` : sql``}))`;
 
 let index: Promise<McpRiskIndex> | undefined;
-const riskTable = () => (index ??= riskIndex());
+/** The shipped risk table, indexed once. */
+export const riskTable = () => (index ??= riskIndex());
 
 /**
  * The checks of an MCP call after mcpRefusal: an unknown tool is refused without a card, one the risk table denies is

@@ -438,7 +438,8 @@ fn signed_press(
         desktop_key::Kind::Decision => Action::Decide,
         desktop_key::Kind::Approval
         | desktop_key::Kind::TierChange
-        | desktop_key::Kind::Takeover => Action::Approve,
+        | desktop_key::Kind::Takeover
+        | desktop_key::Kind::McpChange => Action::Approve,
     })
 }
 
@@ -492,6 +493,7 @@ mod tests {
             desktop_key::Kind::Approval,
             desktop_key::Kind::Decision,
             desktop_key::Kind::TierChange,
+            desktop_key::Kind::McpChange,
         ] {
             assert_eq!(
                 signed_press(kind, true, |_| panic!("no check while Computer Use runs")),
