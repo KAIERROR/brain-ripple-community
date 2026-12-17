@@ -383,6 +383,8 @@ export const agentLimitsMe = z.strictObject({
   mine: z.strictObject({ today: usageCount, hour: usageCount }),
   streak_days: usageCount,
   reminder: z.boolean(),
+  /** agent_id null: every Agent of the caller. id: agentApiPaths.agentPause(id) lifts it. */
+  my_pauses: z.strictObject({ id: AgentPauseId, agent_id: AgentId.nullable(), paused_at: timestamp }).array().optional(),
   /** Core only: the company pool's days in a row at a limit (company Agents count there, not to their creator). */
   company: z.strictObject({ streak_days: usageCount, reminder: z.boolean() }).optional(),
 });

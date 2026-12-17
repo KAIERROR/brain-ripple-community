@@ -170,6 +170,9 @@ export const agentDetail = agentRecord.extend({
   open_to_outer: z.boolean().nullable().optional(),
   guest_ask: z.boolean().nullable().optional(),
   excluded: useExclusion.array().nullable().optional(),
+  // the stored choice about questions from other people's Agents. Only the owner of a personal Agent reads it; null
+  // otherwise. Optional as above.
+  accept_agent_questions: z.boolean().nullable().optional(),
 });
 
 export const mentionMode = z.enum(['assign', 'ask']);
@@ -196,6 +199,8 @@ export const agentUpdate = z.strictObject({
   open_to_outer: z.boolean().optional(),
   guest_ask: z.boolean().optional(),
   excluded: useExclusion.array().max(50).optional(),
+  // the owner of a personal Agent only. Stores the choice (false: not accepting) and audits it.
+  accept_agent_questions: z.boolean().optional(),
 });
 
 export const d1ReviewRule = z.enum(['approve_by_tier', 'assign_by_tier', 'extra_assign', 'outer_ask', 'scope_ask', 'guest_ask', 'extra_ask']);

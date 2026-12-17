@@ -201,6 +201,10 @@ async function readLimits(tx: DbTransaction, session: DbSession): Promise<AgentL
       coalesce(max(count) filter (where window_kind = 'hour' and window_start = ${hourStart}), 0) as hour
     from agent_usage_counters where tenant_id = ${tenantId} and subject_kind = 'owner' and subject_id = ${userId}
       and owner_id = ${userId}`.execute(tx)).rows.at(0);
+  // Scope 'owner' only: a channel or company pause the caller made or is held by is not theirs to show here.
+  const pauses = (await sql<{ id: string; agent_id: string | null; paused_at: Date }>`select id, agent_id, paused_at
+    from agent_auto_pauses where tenant_id = ${tenantId} and scope = 'owner' and owner_id = ${userId}
+    order by paused_at, id`.execute(tx)).rows;
   const today = await limitToday(tx);
   const streak = streakDays(await limitDays(tx, tenantId, userId), today);
   const company = await isCore(tx) ? streakDays(await limitDays(tx, tenantId, '@company'), today) : null;
@@ -209,6 +213,7 @@ async function readLimits(tx: DbTransaction, session: DbSession): Promise<AgentL
     mine: { today: mine?.today ?? 0, hour: mine?.hour ?? 0 },
     streak_days: streak,
     reminder: streak >= agentLimitStreakDays,
+    my_pauses: pauses.map((row) => ({ ...row, paused_at: row.paused_at.toISOString() })),
     ...(company !== null && { company: { streak_days: company, reminder: company >= agentLimitStreakDays } }),
   };
 }

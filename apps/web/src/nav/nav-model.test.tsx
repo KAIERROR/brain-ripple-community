@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 
 import {
-  categoryLabel, clearClicks, countClick, defaultPins, foldedKey, forgetNav, localPins, movePin, pinsToSave, railPins, readClicks, readPins,
-  savePins, sectionsOf, togglePin,
+  categoryLabel, clearClicks, countClick, defaultPins, foldedKey, forgetNav, localPins, moreCategories, movePin, pinsToSave, railPins,
+  railSection, readClicks, readPins, savePins, sectionsOf, togglePin,
 } from './nav-model.ts';
 
 function memoryStore() {
@@ -16,11 +16,23 @@ function memoryStore() {
 }
 
 describe('categories', () => {
-  test('default: 首頁、Agent、訊息; 工作、排程、知識庫 are under 更多', () => {
+  test('default: 首頁、Agent、訊息; 排程、知識庫 are under 更多, 工作 only once it is pinned', () => {
     expect(defaultPins).toEqual(['home', 'agents', 'chat']);
     expect(defaultPins.map(categoryLabel)).toEqual(['首頁', 'Agent', '訊息']);
     expect((['work', 'schedules', 'files'] as const).map(categoryLabel)).toEqual(['工作', '排程', '知識庫']);
     expect(readPins(memoryStore())).toEqual(defaultPins);
+    expect(moreCategories(defaultPins)).toEqual(['schedules', 'files']);
+    expect(moreCategories([...defaultPins, 'files', 'work'])).toEqual(['files', 'work', 'schedules']);
+  });
+
+  test('the pages of 工作 belong to 首頁 on the rail until 工作 is pinned; 決策紀錄 stays with 「更多」', () => {
+    expect(railSection('work', 'work-items', defaultPins)).toBe('home');
+    expect(railSection('work', 'graph', defaultPins)).toBe('home');
+    expect(railSection('work', 'work-items', [...defaultPins, 'work'])).toBe('work');
+    expect(railSection('work', 'decisions', defaultPins)).toBe('work');
+    expect(railSection('work', 'decision', defaultPins)).toBe('work');
+    expect(railSection('files', 'kb', defaultPins)).toBe('files');
+    expect(railSection('settings', 'settings', defaultPins)).toBe('settings');
   });
 
   test('schedules are their own category, skills sit under Agent, 我的幕僚 is in Agent and 訊息', () => {

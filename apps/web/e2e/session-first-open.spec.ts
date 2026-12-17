@@ -25,6 +25,6 @@ test('第一次登入先打開「我的幕僚」；登出後整個對話消失�
 
   await page.goto('/?as=alice');
   await signInHere(page);
-  await expect(page.getByRole('button', { name: '新增工作項' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '全部工作項和決策' })).toBeVisible();
   await expect(page).not.toHaveURL(/#\/staff$/);
 });

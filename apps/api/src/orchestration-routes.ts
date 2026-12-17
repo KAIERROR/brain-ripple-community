@@ -492,9 +492,13 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
     const deadlineAt = new Date(Date.now() + emergencyStopDeadlineMs).toISOString();
     const session = c.get('session');
     const { scope } = await parse(c.req.raw, stopRequest);
-    const { ids: stopped, askers } = await o.run(session, async (tx) => {
+    const { ids: stopped, askers, pausedCount } = await o.run(session, async (tx) => {
       const core = (await sql<{ core: boolean }>`select br_is_admin() as core`.execute(tx)).rows.at(0)?.core === true;
       if (!core) throw new ApiError('FORBIDDEN');
+      // Schedules first, then tasks: a firing locks its schedule row before it starts a task, so this order never waits
+      // on it in a circle, and a task a firing committed just before is stopped below with the rest.
+      const paused = (await sql<{ schedule_id: string }>`select schedule_id from br_stop_schedules(${scope === 'tenant'})`
+        .execute(tx)).rows.map((row) => row.schedule_id);
       const rows = (await sql<{ task_id: string; origin_user_id: string; agent_id: string }>`select * from ${
         scope === 'tenant' ? sql`br_stop_tenant()` : sql`br_stop_mine()`}`.execute(tx)).rows;
       const ids = rows.map((row) => row.task_id);
@@ -515,16 +519,23 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       }
       for (const agentId of new Set(rows.map((row) => row.agent_id))) await o.notice(tx, session, 'agent.status', agentId, session.userId);
       await o.summarizeStopped(tx, session.tenantId, rows);
+      // Ids and the two changed fields only: no title, owner or instructions.
+      for (const scheduleId of paused) {
+        await audit.record(tx, {
+          tenantId: session.tenantId, actorId: session.userId, action: 'schedule.updated', objectId: scheduleId,
+          metadata: { fields: ['enabled', 'disabled_reason'] },
+        });
+      }
       await audit.record(tx, {
         tenantId: session.tenantId, actorId: session.userId, action: 'agent.emergency_stop',
-        metadata: { scope, task_count: ids.length },
+        metadata: { scope, task_count: ids.length, schedule_count: paused.length },
       });
-      return { ids, askers: rows.map((row) => row.origin_user_id) };
+      return { ids, askers: rows.map((row) => row.origin_user_id), pausedCount: paused.length };
     });
     o.cloud.abort(stopped);
     await dispatchTasks.settleStopped(session.tenantId, askers);
     return c.json(stopResult.parse({
-      stopped_task_ids: stopped, deadline_at: deadlineAt,
+      stopped_task_ids: stopped, deadline_at: deadlineAt, paused_schedule_count: pausedCount,
     }));
   });
 
@@ -900,8 +911,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         const { found, context: allowedContext } = access;
         const threadAgentId = row.thread_level ? row.agent_id : undefined;
         const audience = allowedContext.source_ids.length > 0 ? await o.channelAudience(tx, session, row) : null;
+        const sourceDocs: string[] = [];
         const compiled = await o.compilePrompt(tx, session, row,
-          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience), threadAgentId);
+          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience, sourceDocs), threadAgentId);
         const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
         const levels = o.contextLevels(summaryLevel(row), access, Boolean(row.thread_level));
         const other = maxData(levels.other, knowledge.level);
@@ -949,6 +961,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         const fromKb = dataLevelRank[knowledge.level]
           > dataLevelRank[maxData(maxData(row.data_level, levels.other), levels.thread ?? 'public')];
         await raiseTaskLevel(tx, session, row, { level: other, thread: levels.thread,
+          limited: await o.limitedDocs(tx, session, sourceDocs),
           ...(fromKb && { readAudit: { audit, actorId: row.origin_user_id, cause: 'kb' as const } }) });
         await o.setStatus(tx, session, row, 'running', { claimed_by_bridge: bridgeId, lease: true });
         await sql`update agent_tasks set claimed_local = ${localFields.local}, local_touched = local_touched or ${localFields.local},
