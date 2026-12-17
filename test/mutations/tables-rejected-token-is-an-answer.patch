@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: a rejected token (401) is no answer for the model
+diff --git a/apps/bridge/src/tables-qa.ts b/apps/bridge/src/tables-qa.ts
+index 567849a..9c991b2 100644
+--- a/apps/bridge/src/tables-qa.ts
++++ b/apps/bridge/src/tables-qa.ts
+@@ -68,7 +68,7 @@ async function refusalOf(response: Response): Promise<TableCall<never>> {
+   if (status === 403) return { outcome: 'forbidden' };
+   if (status === 409) return { outcome: 'changed' };
+   if (status === 400 || status === 413) return { outcome: 'bad_request' };
+-  if (status === 429) return { outcome: 'busy' };
++  if (status === 429 || status === 401) return { outcome: 'busy' };
+   throw new HttpError(status, 'table tool → HTTP ' + String(status));
+ }
+ 

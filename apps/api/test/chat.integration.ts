@@ -109,16 +109,91 @@ void test('members list returns tenant members without email', async () => {
   assert.ok(!JSON.stringify(json).includes('@example.test'));
 });
 
+void test('automatic speech: only the signed-in channel owner may change it', async () => {
+  const channel = await createChannel('a', 'private', [people.b.id]);
+  const path = '/channels/' + channel.id + '/agent-auto-speak';
+  const paired = await call('a', '/bridges', { device_name: '測試裝置' });
+  assert.equal(paired.status, 201);
+  const { token } = bridgePairResult.parse(paired.json);
+  const sessionApp = createApp(db, (request) => Promise.resolve(request.headers.get('cookie') === 'channel-owner=fixture'
+    ? { tenantId, userId: people.a.id } : null), audit, { authzSync });
+  for (const cookie of [undefined, 'channel-owner=fixture']) {
+    const response = await sessionApp.request('/api' + path, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token, ...(cookie && { cookie }) },
+      body: JSON.stringify({ enabled: true }),
+    });
+    assert.equal(response.status, 401);
+  }
+  await expectError(call('b', path, { enabled: true }, 'PATCH'), 403, 'FORBIDDEN');
+  await expectError(call('c', path, { enabled: true }, 'PATCH'), 404, 'NOT_FOUND');
+  await expectError(call('a', path, { enabled: true, reverify: 'unused' }, 'PATCH'), 400, 'BAD_REQUEST');
+  const nonOwner = await withSession(db, { tenantId, userId: people.b.id }, async (tx) =>
+    (await sql<{ result: string }>`select br_set_channel_agent_auto_speak(${channel.id}, true) as result`.execute(tx)).rows[0]);
+  assert.deepEqual(nonOwner, { result: 'forbidden' });
+
+  const listener = await openListener();
+  try {
+    const enabled = await call('a', path, { enabled: true }, 'PATCH');
+    assert.equal(enabled.status, 200, JSON.stringify(enabled.json));
+    assert.equal(channelRecord.parse(enabled.json).agent_auto_speak, true);
+    assert.equal(channelRecord.parse((await call('b', '/channels/' + channel.id)).json).agent_auto_speak, true);
+    assert.equal((await call('a', path, { enabled: true }, 'PATCH')).status, 200);
+    const notices = await listener.drain(1, (notice) => notice.conversation_id === channel.id);
+    assert.deepEqual(notices, [{
+      tenant_id: tenantId, scope: 'channel', conversation_id: channel.id, kind: 'channel.agent_auto_speak_changed',
+    }]);
+    const rows = await withSystemTenant(db, tenantId, async (tx) =>
+      (await sql<{ actor_id: string; metadata: unknown }>`select actor_id, metadata from audit_records
+        where object_id = ${channel.id} and action = 'channel.agent_auto_speak_changed'`.execute(tx)).rows);
+    assert.deepEqual(rows, [{ actor_id: people.a.id, metadata: { from: 'off', to: 'on' } }]);
+    const disabled = await call('a', path, { enabled: false }, 'PATCH');
+    assert.equal(disabled.status, 200);
+    assert.equal(channelRecord.parse(disabled.json).agent_auto_speak, false);
+  } finally {
+    await listener.close();
+  }
+});
+
+void test('automatic speech: a guest joining turns it off and blocks turning it on again', async () => {
+  const guestId = 'usr_chat_guest_' + run;
+  await withSystemTenant(db, tenantId, async (tx) => {
+    await tx.insertInto('user').values({
+      id: guestId, name: 'Guest ' + run, email: guestId + '@example.test', emailVerified: true,
+      createdAt: new Date(), updatedAt: new Date(),
+    }).execute();
+    await joinAsFixture(tx, tenantId, guestId, 'guest');
+  });
+  const channel = await createChannel('a', 'private', [people.b.id]);
+  const path = '/channels/' + channel.id + '/agent-auto-speak';
+  assert.equal((await call('a', path, { enabled: true }, 'PATCH')).status, 200);
+  const listener = await openListener();
+  try {
+    assert.equal((await call('a', '/channels/' + channel.id + '/members', { user_id: guestId })).status, 201);
+    const notices = await listener.drain(1, (notice) =>
+      notice.conversation_id === channel.id && notice.kind === 'channel.agent_auto_speak_changed');
+    assert.equal(notices.length, 1);
+    const current = channelRecord.parse((await call('a', '/channels/' + channel.id)).json);
+    assert.equal(current.agent_auto_speak, false);
+    assert.equal(current.agent_auto_speak_blocked, true);
+    await expectError(call('a', path, { enabled: true }, 'PATCH'), 409, 'guest_present');
+  } finally {
+    await listener.close();
+  }
+});
+
 void test('channels: visibility, names, join rules and posting permissions', async () => {
   const open = await createChannel('a', 'public');
   assert.equal(open.my_role, 'owner');
   assert.equal(open.member_count, 1);
+  assert.equal(open.agent_auto_speak, false);
   await expectError(call('b', '/channels', { name: open.name.toUpperCase() }), 409, 'CONFLICT');
   await expectError(call('b', '/channels', { name: 'x', tenant_id: 'tnt_other' }), 400, 'BAD_REQUEST');
 
   // Public: B can read and join, but cannot post before joining or add C.
   const seenByB = channelRecord.parse((await call('b', '/channels/' + open.id)).json);
   assert.equal(seenByB.my_role, null);
+  assert.equal(seenByB.agent_auto_speak, false);
   await expectError(call('b', '/channels/' + open.id + '/messages', { topic: 't', body: 'hi' }), 403, 'FORBIDDEN');
   await expectError(call('b', '/channels/' + open.id + '/members', { user_id: people.c.id }), 403, 'FORBIDDEN');
   assert.equal((await call('b', '/channels/' + open.id + '/members', { user_id: people.b.id })).status, 201);
@@ -376,7 +451,8 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
     where prosecdef and pronamespace = 'public'::regnamespace
     and proname not in ('br_core_tier_change_tenants', 'br_core_tier_tenure') order by proname`.execute(admin);
   assert.deepEqual(helpers.rows.map((row) => row.proname),
-    ['br_a2a_target', 'br_admin_add_channel_exception', 'br_admin_successor', 'br_agent_core_by_admin',
+    ['br_a2a_target', 'br_admin_add_channel_exception', 'br_admin_channel_rows_above_tier',
+      'br_admin_resolve_channel_row', 'br_admin_successor', 'br_agent_core_by_admin',
       'br_agent_positions', 'br_apply_first_core_invitation', 'br_apply_invitation', 'br_approval_data_level',
       'br_attachment_sweep_tenants', 'br_authz_agent', 'br_authz_agent_confirm', 'br_authz_agent_for_admin',
       'br_authz_agent_lock', 'br_authz_channel_members', 'br_authz_channel_members_for_admin', 'br_authz_data_table',
@@ -385,13 +461,13 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_bridge_sweep_tenants', 'br_can_add_member', 'br_can_list_unit', 'br_can_read_channel',
       'br_cancel_inviter_invitations', 'br_cancel_stale_core_invitations', 'br_cancel_stale_invitations',
       'br_channel_file_sweep_tenants', 'br_channel_floor', 'br_channel_has_guest', 'br_channel_member_level_ok',
-      'br_channel_role', 'br_channel_unit_member_guard', 'br_count_agent_usage', 'br_count_open_tasks',
-      'br_departed_dm_file_tenants', 'br_departed_export', 'br_departed_may_sign_in', 'br_departed_tenants',
-      'br_dispatch_archive', 'br_dispatch_auto_accept', 'br_dispatch_auto_accept_due',
-      'br_dispatch_auto_accepted_people', 'br_dispatch_cap_hit', 'br_dispatch_confirm_owner', 'br_dispatch_in_company',
-      'br_dispatch_overdue', 'br_dispatch_party', 'br_dispatch_reads_level', 'br_dispatch_reclaim_withdraw',
-      'br_dispatch_reclaimable', 'br_dispatch_rollup_cards', 'br_dispatch_rollup_reader',
-      'br_dispatch_task_due', 'br_dispatch_task_guard',
+      'br_channel_role', 'br_channel_unit_member_guard', 'br_comment_member_change', 'br_count_agent_mentions', 'br_count_agent_usage',
+      'br_count_open_tasks', 'br_decide_member_change', 'br_departed_dm_file_tenants', 'br_departed_export', 'br_departed_may_sign_in',
+      'br_departed_tenants', 'br_disable_auto_speak_on_guest_join', 'br_dispatch_archive', 'br_dispatch_auto_accept',
+      'br_dispatch_auto_accept_due', 'br_dispatch_auto_accepted_people', 'br_dispatch_cap_hit',
+      'br_dispatch_confirm_owner', 'br_dispatch_in_company', 'br_dispatch_overdue', 'br_dispatch_party',
+      'br_dispatch_reads_level', 'br_dispatch_reclaim_withdraw', 'br_dispatch_reclaimable',
+      'br_dispatch_rollup_cards', 'br_dispatch_rollup_reader', 'br_dispatch_task_due', 'br_dispatch_task_guard',
       'br_dispatch_withdraw_on_close', 'br_dm_file_sweep_tenants', 'br_dm_group_open', 'br_dm_pair_members',
       'br_dm_peer_present', 'br_dt_can_manage', 'br_dt_can_read', 'br_dt_can_write', 'br_dt_count_children',
       'br_dt_guard_column_removal', 'br_dt_limit_tables', 'br_dt_visible',
@@ -403,27 +479,31 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_kb_freeze_departed_personal_spaces', 'br_kb_frozen_personal_spaces', 'br_kb_is_core', 'br_kb_is_member',
       'br_kb_move_revision_space', 'br_kb_personal_purge_tenants', 'br_kb_purge', 'br_kb_purge_personal_space',
       'br_kb_resolve_share', 'br_kb_revision_level',
-      'br_kb_revision_level_raise', 'br_kb_set_share_links', 'br_kb_share_check', 'br_kb_share_on_mention',
-      'br_kb_share_revoke', 'br_kb_share_to_company', 'br_kb_space_ceiling', 'br_kb_space_project_only',
+      'br_kb_revision_level_raise', 'br_kb_set_share_links', 'br_kb_setup_folders', 'br_kb_share_check',
+      'br_kb_share_on_mention', 'br_kb_share_revoke', 'br_kb_share_to_company', 'br_kb_space_ceiling', 'br_kb_space_project_only',
       'br_kb_tenants', 'br_kb_unfreeze_returned_personal_spaces', 'br_kb_user_can_read', 'br_keep_workspace_admin',
       'br_keep_workspace_admin_member',
       'br_leave_workspace', 'br_lock_message_tasks', 'br_make_computer_use_grant', 'br_mark_digested',
+      'br_member_change_access', 'br_member_change_channel_facts', 'br_member_change_tenants',
       'br_member_default_tier', 'br_memory_channel_has_guest', 'br_message_files_gone', 'br_message_not_empty',
-      'br_message_refs_gone', 'br_message_removal_target', 'br_notification_due', 'br_notify', 'br_notify_system',
+      'br_message_refs_gone', 'br_message_removal_target', 'br_my_member_change_requests', 'br_notification_due', 'br_notify', 'br_notify_system',
       'br_org_unit_agent_gone', 'br_org_unit_level_check', 'br_org_unit_member_guard', 'br_owns_agent',
       'br_promotion_sweep_tenants', 'br_purge_attachments', 'br_purge_channel_files', 'br_purge_departed_dm_files',
       'br_purge_dm_files', 'br_purge_kb_unanswered', 'br_purge_member_attachments', 'br_purge_task_events',
       'br_read_rank', 'br_reads_item_space', 'br_reads_space', 'br_reads_work_item', 'br_ref_conversation_people',
-      'br_refresh_agent_status', 'br_remove_member', 'br_remove_member_rows', 'br_remove_message',
-      'br_remove_message_promotions', 'br_remove_task_attachment', 'br_remove_task_output', 'br_schedule_by_webhook',
-      'br_schedule_tenants', 'br_search_messages', 'br_set_task_result_message_id', 'br_set_task_status_message',
-      'br_set_task_status_message_id', 'br_shares_unit', 'br_space_all_done', 'br_stale_core_invitation_tenants',
-      'br_stale_invitation_tenants', 'br_stop_approvals', 'br_stop_decision_cards', 'br_stop_level_raises',
-      'br_stop_mine', 'br_stop_takeovers', 'br_stop_tenant', 'br_sweep_bridge_tasks', 'br_takeover_begin',
-      'br_takeover_link', 'br_takeover_notice', 'br_task_is_scheduled', 'br_task_wait_enter', 'br_tier',
-      'br_tier_change_agent', 'br_tier_lowered_channels', 'br_transfer_workspace_admin', 'br_unit_add_ok',
+      'br_refresh_agent_status', 'br_remove_member', 'br_remove_member_change_comment', 'br_remove_member_rows', 'br_remove_message',
+      'br_remove_message_promotions', 'br_remove_task_attachment', 'br_remove_task_output', 'br_request_member_change', 'br_schedule_by_webhook',
+      'br_schedule_tenants', 'br_search_messages', 'br_set_channel_agent_auto_speak', 'br_set_task_result_message_id',
+      'br_set_task_status_message', 'br_set_task_status_message_id', 'br_shares_unit', 'br_snooze_member_change', 'br_space_all_done',
+      'br_stale_core_invitation_tenants', 'br_stale_invitation_tenants', 'br_stop_approvals', 'br_stop_decision_cards',
+      'br_stop_level_raises', 'br_stop_mine', 'br_stop_takeovers', 'br_stop_tenant', 'br_sweep_bridge_tasks',
+      'br_sweep_member_changes',
+      'br_takeover_begin', 'br_takeover_link', 'br_takeover_notice', 'br_task_is_scheduled', 'br_task_wait_enter',
+      'br_tier', 'br_tier_change_agent', 'br_tier_lowered_channels', 'br_transfer_workspace_admin', 'br_unit_add_ok',
       'br_unit_lead', 'br_unit_lead_of', 'br_unit_leads', 'br_unit_manager', 'br_unit_member', 'br_unit_open',
-      'br_unit_overseer', 'br_unit_remove_ok', 'br_unit_space', 'br_use_computer_use_grant', 'br_workspace_admin']);
+      'br_unit_overseer', 'br_unit_remove_ok', 'br_unit_space', 'br_use_computer_use_grant',
+      'br_use_mcp_grant', 'br_void_stale_member_changes', 'br_voided_member_changes', 'br_withdraw_member_change',
+      'br_workspace_admin']);
   for (const row of helpers.rows) assert.deepEqual(row.proconfig, ['search_path=pg_catalog, public, pg_temp'], row.proname);
   await assert.rejects(withSystemTenant(db, tenantId, (tx) => sql`create temp table channels (id text)`.execute(tx)), { code: '42501' });
 });

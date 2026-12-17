@@ -1,0 +1,69 @@
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { category, sidebar, signInHere } from './nav.ts';
+
+// playwright.config.ts metadata: the main page (the only origin the sign-in fixture trusts) and the mock page.
+const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
+const messages = (page: Page) => page.getByRole('list', { name: '訊息' });
+const line = (page: Page, text: string) => messages(page).locator('li.message', { hasText: text });
+const notice = '這個頻道允許 Agent 自動發言';
+
+/** The text is drawn on one line: one row of boxes, whatever the width of the page. */
+async function onOneLine(item: Locator) {
+  expect(await item.evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return new Set([...range.getClientRects()].map(box => Math.round(box.top))).size;
+  })).toBe(1);
+}
+
+test('頻道裡的 Agent 訊息：誰的 Agent、等幾個回覆、鎖住的不顯示原文、回覆連回原訊息（假資料）', async ({ page }) => {
+  test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '只在本機預覽的假資料提供。');
+  await page.goto(configUrl('webUrl') + '/');
+  await signInHere(page);
+  await page.goto(configUrl('mockUrl'));
+  await category(page, '訊息');
+
+  // Only the channel that turned it on says so.
+  await sidebar(page).getByText('# 工程', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: '# 工程' })).toBeVisible();
+  await expect(page.getByText(notice)).toHaveCount(0);
+  await sidebar(page).getByText('# 產品', { exact: true }).click();
+  await expect(page.getByText(notice)).toBeVisible();
+  await page.getByRole('navigation', { name: '主題' }).getByRole('button', { name: /^Agent 互傳/ }).click();
+
+  const ask = line(page, '請問 S2 驗收清單裡的私訊隔離測試');
+  await expect(ask).toContainText('Alice 的個人 Agent');
+  await expect(ask).toContainText('等 1 個 Agent 回覆中、1 個待負責人確認');
+  await expect(line(page, '五個 Agent 各自負責的驗收項目')).toContainText('5 個裡 3 個回覆');
+  await expect(line(page, '私訊隔離的測試由 Alice 在寫')).toContainText('Bob 的幕僚');
+  await expect(line(page, '驗收清單第 1 到 3 項都過了。')).toContainText('公司 Agent');
+
+  // The locked reply: both tags and the fixed sentence, never the text the row carries.
+  const locked = line(page, '這題涉及金額，我不能自動回。已請負責人確認');
+  await expect(locked).toContainText('不自動回');
+  await expect(locked).toContainText('鎖住：金額');
+  await expect(messages(page)).not.toContainText('這段文字伺服器會換掉');
+
+  // A question has no link back; a reply's shows without a pointer, because a phone has none.
+  await expect(ask.getByRole('button', { name: '回覆 → 原訊息' })).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  const back = line(page, '驗收清單第 1 到 3 項都過了。').getByRole('button', { name: '回覆 → 原訊息' });
+  await expect(back).toHaveCSS('opacity', '1');
+  await page.screenshot({ path: test.info().outputPath('agent-channel-messages.png') });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText(notice)).toBeVisible();
+  await expect(locked).toBeVisible();
+  // The notice leaves the channel's name whole, and nothing reaches past the side of the screen.
+  await onOneLine(page.getByRole('heading', { name: '# 產品' }));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  for (const item of await messages(page).locator('.agent-message').all()) {
+    expect(await item.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  }
+  await back.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('agent-channel-messages-narrow.png') });
+  await back.click();
+  await expect(ask).toBeInViewport();
+  await expect(page.getByText('原訊息不在目前載入的範圍')).toHaveCount(0);
+});

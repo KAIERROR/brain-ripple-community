@@ -42,6 +42,15 @@ void test('a run on a card that others read finds only company-wide documents', 
   assert.deepEqual([await f.marked(run.id), await f.without(card, open)], [false, []], 'every reader of the card may read what the run found');
 });
 
+void test('a document in a folder not set up yet is not company-wide, also where the read rule lets every document through', async () => {
+  const f = await world(people);
+  const open = await f.doc('open');
+  const waiting = await f.doc('waiting');
+  // The sync writer reads every document, waiting ones too: only the check of the company-wide documents itself leaves it out.
+  assert.equal(await f.limitedForWriter([open]), false);
+  assert.equal(await f.limitedForWriter([open, waiting]), true);
+});
+
 void test('a run on a card among the asker\'s own finds what the asker reads, and is marked', async () => {
   const f = await world(people);
   const docs = [await f.doc('open'), await f.doc('own'), await f.doc('team')];

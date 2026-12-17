@@ -7,6 +7,7 @@ import type { MyPermissions, Tier } from '@brain-ripple/contracts/members';
 
 import type { Agent, AgentsApi, AgentTask, Approval, StaffMessage, TenantRole } from './agents-api.ts';
 import { withShownName } from './agent-name.ts';
+import { shownApproval, shownStaffMessage, shownTask } from './removal-words.ts';
 import { useSnapshotList } from './use-chat.ts';
 import type { ChatState } from './use-chat.ts';
 
@@ -23,9 +24,17 @@ export function isOpen(task: AgentTask) {
 export function newerTask(current: AgentTask | undefined, next: AgentTask) {
   if (!current) return next;
   if (!isOpen(current) && isOpen(next)) return current;
+  if (current.output_removed && !next.output_removed) return current;
   return next.updated_at < current.updated_at ? current : next;
 }
-const keep = (map: Map<string, AgentTask>, task: AgentTask) => new Map(map).set(task.id, newerTask(map.get(task.id), task));
+const keep = (map: Map<string, AgentTask>, task: AgentTask) => new Map(map).set(task.id, newerTask(map.get(task.id), shownTask(task)));
+
+export function isRewritten(before: AgentTask | undefined, next: AgentTask) {
+  if (next.output_removed && !before?.output_removed) return true;
+  return before?.updated_at === next.updated_at && before.status === next.status && before.progress === next.progress;
+}
+/** Finished tasks on screen read one by one after a reconnect, when the newest list no longer holds them. */
+const maxReadAgain = 20;
 
 export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'resync' | 'fail'>) {
   const [role, setRole] = useState<TenantRole>('member');
@@ -37,7 +46,12 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [staff, setStaff] = useState<StaffMessage[]>([]);
   const [loaded, setLoaded] = useState(false);
+  // `loaded` is also true after a failed read; this one says whether the open tasks are really the server's.
+  const [openTasksRead, setOpenTasksRead] = useState<'loading' | 'ok' | 'failed'>('loading');
   const { subscribe, resync, fail } = chat;
+  const [rewrites, setRewrites] = useState(0);
+  const tasksRef = useRef(tasks);
+  useEffect(() => { tasksRef.current = tasks; }, [tasks]);
   const failRef = useRef(fail);
   useEffect(() => { failRef.current = fail; }, [fail]);
 
@@ -46,7 +60,12 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
     failRef.current(problem);
   }, []);
 
+  // Two reads overlap while the page opens (its own, and the one when the connection is there): an answer asked for
+  // earlier that comes later does not put back what the newer one replaced.
+  const asked = useRef(0);
+  const shown = useRef(0);
   const refresh = useCallback(async () => {
+    const turn = ++asked.current;
     const applyAgents = agentList.read();
     try {
       const [, list, open, pending, page] = await Promise.all([
@@ -57,17 +76,21 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
         }),
         api.agents(), api.tasks(), api.approvals(), api.staffMessages(),
       ]);
+      if (turn < shown.current) { applyAgents(); return; }
+      shown.current = turn;
       applyAgents(list.map(withShownName));
       setTasks(current => {
         // Keep finished tasks already on screen (their cards stay); replace the open set with the server's.
         const merged = new Map([...current].filter(([, task]) => !isOpen(task)));
-        for (const task of open) merged.set(task.id, newerTask(current.get(task.id), task));
+        for (const task of open) merged.set(task.id, newerTask(current.get(task.id), shownTask(task)));
         return merged;
       });
-      setApprovals(pending);
-      setStaff(current => [...page.items, ...current.filter(message => message.agent_id)]);
+      setOpenTasksRead('ok');
+      setApprovals(pending.map(shownApproval));
+      setStaff(current => [...page.items.map(shownStaffMessage), ...current.filter(message => message.agent_id)]);
     } catch (problem) {
       applyAgents();
+      setOpenTasksRead('failed');
       report(problem);
     } finally {
       setLoaded(true);
@@ -77,17 +100,18 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
   const apply = useCallback((event: ServerEvent) => {
     switch (event.type) {
       case 'task.updated':
+        if (isRewritten(tasksRef.current.get(event.task.id), event.task)) setRewrites(count => count + 1);
         setTasks(current => keep(current, event.task));
         break;
       case 'approval.requested':
-        setApprovals(current => upsert(current, event.approval));
+        setApprovals(current => upsert(current, shownApproval(event.approval)));
         break;
       case 'approval.decided':
         setApprovals(current => current.filter(item => item.id !== event.approval.id));
         break;
       case 'staff_message.created':
         // My own message also comes back on my other connections; the id makes it idempotent.
-        setStaff(current => upsert(current, event.message));
+        setStaff(current => upsert(current, shownStaffMessage(event.message)));
         break;
       case 'agent.status':
         agentList.change(current => current.map(agent => agent.id === event.agent_id ? { ...agent, status: event.status } : agent));
@@ -98,6 +122,31 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
   }, [agentList]);
 
   useEffect(() => { void Promise.resolve().then(refresh); }, [refresh, resync]);
+  useEffect(() => {
+    const finished = [...tasksRef.current.values()].filter(task => !isOpen(task));
+    if (finished.length === 0) return;
+    let active = true;
+    const readAgain = (found: readonly AgentTask[]) => {
+      if (active) setTasks(current => found.reduce((map, task) => map.has(task.id) ? keep(map, task) : map, current));
+    };
+    void (api.recentTasks?.() ?? Promise.resolve([])).catch(() => []).then(recent => {
+      readAgain(recent);
+      const read = new Set(recent.map(task => task.id));
+      for (const { id } of finished.filter(task => !read.has(task.id)).slice(-maxReadAgain)) {
+        api.task(id).then(task => { readAgain([task]); }, () => { /* hidden or gone: the card stays as it was */ });
+      }
+    });
+    return () => { active = false; };
+  }, [api, resync]);
+  // The 幕僚's own messages after a removal (an Agent conversation reads its thread again: `resync` below).
+  useEffect(() => {
+    if (rewrites === 0) return;
+    let active = true;
+    api.staffMessages().then(page => {
+      if (active) setStaff(current => page.items.reduce((list, message) => upsert(list, shownStaffMessage(message)), current));
+    }, report);
+    return () => { active = false; };
+  }, [api, rewrites, report]);
   useEffect(() => subscribe(apply), [subscribe, apply]);
   useEffect(() => api.listen?.(apply), [api, apply]);
 
@@ -115,7 +164,7 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
   const remember = useCallback((task: AgentTask) => {
     setTasks(current => keep(current, task));
   }, []);
-  const addStaff = useCallback((message: StaffMessage) => { setStaff(current => upsert(current, message)); }, []);
+  const addStaff = useCallback((message: StaffMessage) => { setStaff(current => upsert(current, shownStaffMessage(message))); }, []);
   const addAgent = useCallback((agent: Agent) => { agentList.change(current => upsert(current, withShownName(agent))); }, [agentList]);
   const settle = useCallback((approval: Approval) => {
     setApprovals(current => current.filter(item => item.id !== approval.id));
@@ -127,8 +176,9 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
 
   return {
     api, role, permissions, tier,
-    isAdmin: permissions ? permissions.manage_team_agents : role === 'owner' || role === 'admin', agents, agentMap, tasks, openTasks, approvals, staff,
-    loaded, resync, refresh, reloadAgents, remember, addStaff, addAgent, settle, report,
+    isAdmin: permissions ? permissions.manage_team_agents : role === 'owner' || role === 'admin', agents, agentMap, tasks, openTasks, openTasksRead, approvals, staff,
+    // Counts reconnects and rewritten work: what reads its own history reads it again when this changes.
+    loaded, resync: resync + rewrites, refresh, reloadAgents, remember, addStaff, addAgent, settle, report,
   };
 }
 

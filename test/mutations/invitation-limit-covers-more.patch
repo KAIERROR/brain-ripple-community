@@ -1,0 +1,15 @@
+# test: apps/api/test/auth.integration.ts
+# expect-red: over the invitation limit an address gets 429 and Retry-After; its session is still looked up elsewhere
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 1b24828..ffa1114 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -261,7 +261,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+     return data?.user.emailVerified ? data.user.id : null;
+   };
+ 
+-  app.use('/api/invitations/*', limitBySource(options.rateLimits?.invitation ?? defaultRateLimits().invitation));
++  app.use('/api/*', limitBySource(options.rateLimits?.invitation ?? defaultRateLimits().invitation));
+ 
+   if (options.notice?.gate !== false) app.use('/api/*', noticeGate(db, resolveSession, options.notice));
+ 

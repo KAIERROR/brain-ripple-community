@@ -1,10 +1,10 @@
 # test: apps/api/test/private-channels.integration.ts
 # expect-red: the latest messages of a private channel mark the work they are brought into
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
-index 8978013..afac3c9 100644
+index 63845f70..23ac5e38 100644
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1340,7 +1340,7 @@ export class Orchestrator {
+@@ -1361,7 +1361,7 @@ export class Orchestrator {
      const waitChannel = waitingStatuses.has(status) ? statusChannelOf(body) : undefined;
      // Marked from the start: a cloud Agent is never claimed, and the message a task was asked with is its instructions.
      const limited = (input.inherit?.limitedTouched ?? false) || await this.fromPrivateChannel(tx, session, { entry: body.entry,
@@ -12,4 +12,4 @@ index 8978013..afac3c9 100644
 +      channels: [], messages: body.context.message_ids });
      if (waitChannel) await lockChannels(tx, session, [waitChannel]);
      await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
-         summary_level, thread_level, context_note, kb_level, drive_touched, local_touched, limited_touched, origin, work_origin,
+         summary_level, thread_level, context_note, kb_level, kb_read, drive_touched, local_touched, limited_touched, origin,

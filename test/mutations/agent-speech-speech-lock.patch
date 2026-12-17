@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-agent-messages.integration.ts
+# expect-red: speech waits for a guest joining the channel, then sees the guest
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+index 0cfafa2..633b58e 100644
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -58,7 +58,6 @@ export async function checkTaskA2aSpeech(tx: DbTransaction, session: DbSession,
+   const entry = task.handoff.entry;
+   const denied = { outcome: 'denied', reason: 'permission' } as const;
+   if (task.status !== 'running' || task.origin_user_id !== session.userId || entry?.kind !== 'channel') return denied;
+-  await lockChannels(tx, session, [entry.channel_id]);
+   const channel = (await sql<{ enabled: boolean; guests: boolean; paused: boolean; level: DataLevel;
+     audience_ceiling: DataLevel | null; human_started: boolean }>`select c.agent_auto_speak as enabled,
+       br_channel_has_guest(c.id) as guests, coalesce(speaker.paused, true) as paused, c.data_level as level,

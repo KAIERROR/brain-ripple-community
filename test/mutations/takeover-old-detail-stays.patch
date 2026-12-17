@@ -1,0 +1,15 @@
+# test: apps/api/test/takeover.integration.ts
+# expect-red: waited, failed, then taken over: everyone reads 已由 … 接手, and nobody is offered it again
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index 4a77274..022e473 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -232,7 +232,7 @@ export class AgentAccess {
+     const hidden = await this.hiddenNames(tx, session, refs, visible);
+     return messages.map(({ agent_summary_body: detail, ...message }) => {
+       const agentId = message.via_agent_id && visible.has(message.via_agent_id) ? message.via_agent_id : null;
+-      const body = agentId && detail && !saysTakenOver(message.body) ? detail : message.body;
++      const body = agentId && detail ? detail : message.body;
+       return { ...message, body: redactAgents(currentAgentNames(body, names), visible, hidden), via_agent_id: agentId };
+     });
+   }

@@ -1,10 +1,10 @@
 # test: apps/api/test/private-channels.integration.ts
 # expect-red: what a run writes from a private channel is read by nobody outside it
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
-index 8978013..128efcb 100644
+index 63845f70..941d550a 100644
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1339,8 +1339,8 @@ export class Orchestrator {
+@@ -1360,8 +1360,8 @@ export class Orchestrator {
      const placement = { status };
      const waitChannel = waitingStatuses.has(status) ? statusChannelOf(body) : undefined;
      // Marked from the start: a cloud Agent is never claimed, and the message a task was asked with is its instructions.
@@ -14,4 +14,4 @@ index 8978013..128efcb 100644
 +      channels: body.context.channel_id ? [body.context.channel_id] : [], messages: body.context.message_ids }));
      if (waitChannel) await lockChannels(tx, session, [waitChannel]);
      await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
-         summary_level, thread_level, context_note, kb_level, drive_touched, local_touched, limited_touched, origin, work_origin,
+         summary_level, thread_level, context_note, kb_level, kb_read, drive_touched, local_touched, limited_touched, origin,

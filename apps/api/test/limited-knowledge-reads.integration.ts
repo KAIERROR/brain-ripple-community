@@ -68,7 +68,11 @@ void test('a run that opens a limited document is marked, and each reach of a do
   assert.deepEqual(await opened(await f.doc('open')), neither);
   assert.deepEqual(await opened(await f.doc('own')), both);
   assert.deepEqual(await opened(await f.doc('team')), both);
-  assert.equal((await opened(await f.doc('waiting')))[0], true, 'a folder nobody has set up yet is not company-wide');
+  // A folder nobody has set up yet is read by nobody, the run's Agent neither: nothing reaches the run.
+  const run = await f.task(agent);
+  const waiting = await f.bridgeCall('boss', '/tasks/' + run + '/kb/docs/' + await f.doc('waiting'));
+  assert.equal(waiting.status, 404, waiting.text);
+  assert.equal(await f.marked(run), false, 'a document that was not given leaves no mark');
 });
 
 void test('a document whose backlinks name a limited document marks the run', async () => {

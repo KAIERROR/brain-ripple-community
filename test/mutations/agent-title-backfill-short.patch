@@ -1,0 +1,14 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: the database refuses a malformed title, and Agents made from a template before it keep the template
+diff --git a/apps/api/migrations/148-agent-title.sql b/apps/api/migrations/148-agent-title.sql
+index a003dc2..271dcb4 100644
+--- a/apps/api/migrations/148-agent-title.sql
++++ b/apps/api/migrations/148-agent-title.sql
+@@ -5,7 +5,6 @@ ALTER TABLE agents ADD COLUMN title text CONSTRAINT agents_title_check
+ UPDATE agents a SET title = t.name
+ FROM (VALUES
+   ('agency-product-sprint-prioritizer', '產品經理'),
+-  ('agency-engineering-code-reviewer', '程式審查員'),
+   ('agency-marketing-content-creator', '內容與社群行銷')
+ ) AS t (id, name)
+ WHERE a.template_id = t.id AND a.kind <> 'staff';

@@ -333,7 +333,7 @@ export const nextRead = (page: Page, path: string) => page.waitForResponse(respo
 /** The error line of a read after a reconnect that failed every time. */
 export const reloadLine = (page: Page) => page.getByRole('alert').filter({ has: page.getByRole('button', { name: '重新載入' }) });
 export const hashOf = (page: Page) => page.evaluate(() => decodeURIComponent(location.hash));
-/** Alice and Bob signed in; the realtime connection of `reader` can be cut. */
+/** Alice and Bob signed in; the realtime connection of `reader` is there and can be cut. */
 export async function pair(browser: Browser, reader: 'alice' | 'bob' = 'bob') {
   const links: Link[] = [];
   const cut = async (page: Page) => { links.push(await cuttable(page)); };
@@ -341,6 +341,8 @@ export async function pair(browser: Browser, reader: 'alice' | 'bob' = 'bob') {
     signIn(browser, 'bob', reader === 'bob' ? cut : undefined)]);
   const link = links[0];
   if (!link) throw new Error('the reader has no realtime connection');
+  // The server sends events from its hello on: what somebody does before that never comes to the reader as an event.
+  await expect.poll(() => (events.get(link.page) ?? []).some(event => event.type === 'hello'), slow).toBe(true);
   return { alice, bob, link };
 }
 export const topicHash = (channelId: string, topic: string) => '#/channel/' + channelId + '/' + encodeURIComponent(topic);

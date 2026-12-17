@@ -1,15 +1,15 @@
 # test: apps/api/test/limited-knowledge-reads.integration.ts
 # expect-red: a run that finds or reads a file in Drive is marked
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 0843a13..ce2d09d 100644
+index 1484928..c9fa2b8 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -608,7 +608,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
-       const before = row.data_level;
-       await raiseTaskLevel(tx, session, row, {
-         ...(levels.length > 0 && { level: levels.reduce(maxData), kb: true }), drive,
--        limited: drive || await orchestrator.limitedDocs(tx, session, docs),
-+        limited: await orchestrator.limitedDocs(tx, session, docs),
-         readAudit: { audit, actorId: row.origin_user_id, cause: drive ? 'drive' : 'kb' } });
-       if (row.data_level !== before) await orchestrator.notice(tx, session, 'task.updated', taskId, row.origin_user_id);
-     });
+@@ -646,7 +646,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+       const row = await readTaskRow(tx, session, taskId, true);
+       if (!row?.claimed_by_bridge || row.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
+       if (isFinal(row.status)) throw new ApiError('CONFLICT');
+-      const limited = cause === 'drive' || await orchestrator.limitedDocs(tx, session, docs);
++      const limited = await orchestrator.limitedDocs(tx, session, docs);
+       // A list names documents without raising the level: only the mark.
+       if (levels.length) await raiseLocked(tx, session, row, levels.reduce(maxData), cause, limited);
+       else await raiseTaskLevel(tx, session, row, { limited });

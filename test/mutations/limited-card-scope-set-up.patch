@@ -1,10 +1,10 @@
 # test: apps/api/test/limited-knowledge-card-scope.integration.ts
-# expect-red: a run on a card that others read finds only company-wide documents
+# expect-red: a document in a folder not set up yet is not company-wide, also where the read rule lets every document through
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
-index f200588..e3d557f 100644
+index 5706d71..6339b5b 100644
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1449,7 +1449,7 @@ export class Orchestrator {
+@@ -1482,7 +1482,7 @@ export class Orchestrator {
      await sql`set local role brain_ripple_knowledge`.execute(tx);
      const rows = (await sql<{ id: string }>`select d.id from kb_docs d
        join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id

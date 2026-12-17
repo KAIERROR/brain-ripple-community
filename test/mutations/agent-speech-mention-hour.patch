@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-agent-messages.integration.ts
+# expect-red: personal mentions share the per-Agent hourly cap
+diff --git a/apps/api/migrations/128-channel-agent-auto-speak.sql b/apps/api/migrations/128-channel-agent-auto-speak.sql
+index 34916d3..f2c38b2 100644
+--- a/apps/api/migrations/128-channel-agent-auto-speak.sql
++++ b/apps/api/migrations/128-channel-agent-auto-speak.sql
+@@ -91,7 +91,7 @@ BEGIN
+ 
+   FOR r IN SELECT * FROM (VALUES
+       ('day', date_trunc('day', now() AT TIME ZONE 'Asia/Taipei') AT TIME ZONE 'Asia/Taipei', 10),
+-      ('hour', date_trunc('hour', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC', 3)
++      ('hour', date_trunc('hour', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC', 4)
+     ) AS w(kind, start_at, cap) ORDER BY kind
+   LOOP
+     INSERT INTO agent_usage_counters AS c (tenant_id, subject_kind, subject_id, window_start, window_kind, owner_id, count)
