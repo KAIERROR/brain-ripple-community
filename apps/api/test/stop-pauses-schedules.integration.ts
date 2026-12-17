@@ -249,11 +249,13 @@ void test('stop (mine) pauses the schedules the caller set up and those on their
   const own = await f.schedule('alice', aliceTeam.id);
   const ownPersonal = await f.schedule('alice', alicePersonal.id);
   const onHerAgent = await f.schedule('bob', aliceTeam.id);
+  // Set up by her on someone else's Agent: paused because she set it up, not because of the Agent.
+  const onBobsAgent = await f.schedule('alice', bobTeam.id);
   const bobs = await f.schedule('bob', bobTeam.id);
   const carols = await f.schedule('carol', carolTeam.id);
   const result = await f.stop('alice', 'mine');
-  assert.equal(result.paused_schedule_count, 3);
-  for (const s of [own, ownPersonal, onHerAgent]) {
+  assert.equal(result.paused_schedule_count, 4);
+  for (const s of [own, ownPersonal, onHerAgent, onBobsAgent]) {
     const after = await f.row(s.id);
     assert.equal(after.enabled, false, s.id);
     assert.equal(after.disabled_reason, 'emergency_stop', s.id);
@@ -353,6 +355,27 @@ void test('a firing that waited for its schedule row reads it again: paused mean
       where tenant_id = ${f.tenantId} and id = ${s.id}`.execute(tx);
   });
   assert.equal(await fired, null);
+  assert.deepEqual(await f.counts(), before);
+});
+
+void test('a test run that waited for its schedule row reads it again: paused meanwhile, it is refused and starts nothing', async () => {
+  const f = await fixture({ alice: 'core' });
+  const team = await f.agent('alice', 'team');
+  await f.online('alice');
+  const s = await f.schedule('alice', team.id);
+  const before = await f.counts();
+  let outcome!: Promise<unknown>;
+  await admin.transaction().execute(async (tx) => {
+    await sql`select id from schedules where tenant_id = ${f.tenantId} and id = ${s.id} for update`.execute(tx);
+    // Settled into a value at once, so the refusal is not an unhandled rejection before the assertion reads it.
+    outcome = f.service.fire(f.tenantId, s.id, 'test').then(() => 'started', (error: unknown) => error);
+    const waits = await lockWaiters(tx, 1);
+    assert.ok(waits.some((wait) => flat(wait.query).includes('from schedules')), describeWaits(waits));
+    // What a stop writes, committed while the test run waits for the row.
+    await sql`update schedules set enabled = false, disabled_reason = 'emergency_stop', updated_at = now()
+      where tenant_id = ${f.tenantId} and id = ${s.id}`.execute(tx);
+  });
+  assert.equal((await outcome as { code?: unknown }).code, 'CONFLICT');
   assert.deepEqual(await f.counts(), before);
 });
 
