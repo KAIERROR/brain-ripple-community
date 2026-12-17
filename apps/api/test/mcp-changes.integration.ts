@@ -80,7 +80,7 @@ async function grantOn(serverKey: string, tool: { tool: string; schema_hash: str
 }
 const grantEnd = async (id: string) => {
   const row = (await sql<{ end_reason: string | null }>`select end_reason from computer_use_grants
-    where id = ${id}`.execute(admin)).rows[0];
+    where id = ${id}`.execute(admin)).rows.at(0);
   return row ? row.end_reason : 'missing';
 };
 
@@ -230,7 +230,8 @@ void test('accepting again is exactly the new list; a changed hash or a tool lef
   const after = await rows('alice');
   const byTool = new Map(after.tools.map((row) => [row.tool, row]));
   assert.equal(byTool.get(read.tool)?.schema_hash, changed.schema_hash);
-  assert.ok(byTool.get(read.tool)!.accepted_at > before.tools.find((row) => row.tool === read.tool)!.accepted_at);
+  const [readNow, readBefore] = [byTool.get(read.tool), before.tools.find((row) => row.tool === read.tool)];
+  assert.ok(readNow && readBefore && readNow.accepted_at > readBefore.accepted_at);
   assert.equal(byTool.get(read.tool)?.enabled, true);
   assert.equal(byTool.get(write.tool)?.enabled, false, 'a tool left out is turned off');
   assert.ok(after.marks[0].revoked_at, 'the mark of the old format is taken back');
@@ -247,7 +248,8 @@ void test('accepting again is exactly the new list; a changed hash or a tool lef
 
   // Accepted again, the turned-off tool is on with a new accepted_at: no card made before can be used on it.
   await ok(accept([changed, write]), 'accept');
-  const back = (await rows('alice')).tools.find((row) => row.tool === write.tool)!;
+  const [back, writeBefore] = [(await rows('alice')).tools.find((row) => row.tool === write.tool), byTool.get(write.tool)];
+  assert.ok(back && writeBefore);
   assert.equal(back.enabled, true);
-  assert.ok(back.accepted_at > byTool.get(write.tool)!.accepted_at);
+  assert.ok(back.accepted_at > writeBefore.accepted_at);
 });

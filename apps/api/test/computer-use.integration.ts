@@ -801,7 +801,8 @@ void test('an MCP call opens a card of its own, and its answer reaches the Mac u
 void test('what looks like an MCP call without its exact identity is refused without a card', async (t) => {
   const here = await mac(t, 'alice');
   const { id } = await work(t, here);
-  const good = mcpCall();
+  // Accepted, so that only the identity check stands between each of these and a card.
+  const good = await known(mcpCall());
   const bare = { type: 'action_request', level: 'A3', detail: good.detail } as const;
   const unknown = { outcome: 'denied', reason: 'mcp_unknown_tool' };
   const { computer_use } = step();

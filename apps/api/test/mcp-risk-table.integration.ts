@@ -79,8 +79,8 @@ void test('notion-connector-search can look up people in connected sources: it c
     const server_key = await mcpServerKey(target.endsWith('/sse') ? 'sse' : 'http', target);
     const rule = index.get(server_key + '\nnotion-connector-search');
     assert.equal(rule?.level, 'A1', target);
-    assert.equal(rule?.markable, false, target);
-    assert.match(rule?.note ?? '', /look up people there, which is personal data: stays A1 when measured and cannot be marked/);
+    assert.equal(rule.markable, false, target);
+    assert.match(rule.note, /look up people there, which is personal data: stays A1 when measured and cannot be marked/);
     assert.equal(mcpCanMark(index, { server_key, tool: 'notion-connector-search' }), false, target);
     assert.deepEqual(mcpRiskLevel(index, { server_key, tool: 'notion-connector-search' }, true), { level: 'A1', rule,
       byMark: false }, target + ': marked, it stays A1');

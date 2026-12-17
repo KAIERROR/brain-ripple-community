@@ -45,7 +45,7 @@ async function markable(tx: DbTransaction, session: DbSession, mark: Mark, fail:
 }
 
 const summaryOf = (change: Stored, serverName: string) => change.op === 'accept'
-  ? `接受「${serverName}」的 ${change.tools.length} 個工具`
+  ? `接受「${serverName}」的 ${String(change.tools.length)} 個工具`
   : `把「${serverName}」的 ${change.tool} 標成唯讀，免核准`;
 
 /** Takes back the live mark of each tool, ends its MCP grants, and audits both. */

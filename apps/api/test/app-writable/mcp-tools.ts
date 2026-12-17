@@ -9,6 +9,15 @@ const ownRow = (policy: string) =>
 
 export default [
   {
+    table: 'mcp_tool_marks', columns: ['revoked_at'],
+    readBy: {
+      br_remove_member_rows: 'only mentions revoked_at of bridges (UPDATE bridges SET revoked_at); it deletes the ' +
+        'leaving person\'s marks by tenant and user and never reads this column',
+    },
+    why: ownRow('mcp_tool_marks_own') + '; trigger br_mcp_mark_guard writes the database\'s time and refuses any change ' +
+      'once a mark was taken back, so a mark never comes back',
+  },
+  {
     table: 'mcp_servers', columns: ['name', 'enabled'],
     readBy: {},
     why: ownRow('mcp_servers_own') + '; the name is only shown, and enabled can only make the person\'s own calls stop',
@@ -29,15 +38,6 @@ export default [
     table: 'mcp_tools_accepted', columns: ['accepted_at'],
     readBy: {},
     why: ownRow('mcp_tools_accepted_own') + '; trigger br_mcp_accepted_now writes the database\'s time on every change',
-  },
-  {
-    table: 'mcp_tool_marks', columns: ['revoked_at'],
-    readBy: {
-      br_remove_member_rows: 'only mentions revoked_at of bridges (UPDATE bridges SET revoked_at); it deletes the ' +
-        'leaving person\'s marks by tenant and user and never reads this column',
-    },
-    why: ownRow('mcp_tool_marks_own') + '; trigger br_mcp_mark_guard writes the database\'s time and refuses any change ' +
-      'once a mark was taken back, so a mark never comes back',
   },
   {
     table: 'mcp_changes', columns: ['content', 'used_at'],

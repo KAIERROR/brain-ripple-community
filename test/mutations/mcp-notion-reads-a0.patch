@@ -11,7 +11,7 @@ index 21e9f4e3..85850efe 100644
 -const notionRow = (server: McpRiskServer, tool: string, level: 'A1' | 'A3'): McpRiskRule => ({
 +const notionRow = (server: McpRiskServer, tool: string, level: 'A0' | 'A1' | 'A3'): McpRiskRule => ({
    server, tool, level, target: null, ...(notionUnmarkable.has(tool) ? { markable: false as const } : {}),
-   note: (notionUnmarkable.has(tool) ? notionUnmarkable.get(tool) + ', which is personal data: stays A1 when measured and'
+   note: (notionUnmarkable.has(tool) ? (notionUnmarkable.get(tool) ?? '') + ', which is personal data: stays A1 when measured and'
      + ' cannot be marked'
 @@ -69,7 +69,7 @@ const notionUnmarkable = new Map([
  const notionNameLists = new Set(['notion-get-teams', 'notion-get-groups']);

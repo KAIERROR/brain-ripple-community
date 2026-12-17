@@ -48,7 +48,7 @@ const notionWrites = [
 ];
 const notionRow = (server: McpRiskServer, tool: string, level: 'A1' | 'A3'): McpRiskRule => ({
   server, tool, level, target: null, ...(notionUnmarkable.has(tool) ? { markable: false as const } : {}),
-  note: (notionUnmarkable.has(tool) ? notionUnmarkable.get(tool) + ', which is personal data: stays A1 when measured and'
+  note: (notionUnmarkable.has(tool) ? (notionUnmarkable.get(tool) ?? '') + ', which is personal data: stays A1 when measured and'
     + ' cannot be marked'
     : notionNameLists.has(tool) ? 'Reads only, and lists names; asks with a card until its person marks it. If measuring'
       + ' shows members\' names or emails in what it returns, it cannot be marked'
