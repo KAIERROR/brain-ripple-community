@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, Ref } from 'react';
 
 import { failure } from './agents-views.tsx';
+import { ApiFailure } from './api.ts';
 import { pressedByHuman } from './human-press.ts';
 import type { AgentTask } from './agents-api.ts';
 import type { AgentsState } from './use-agents.ts';
@@ -58,6 +59,21 @@ export function everyoneQuestion(count: KnownCount): { title: string; note: stri
   };
 }
 
+/**
+ * 「停止」 is hidden only from someone known to be outside the core tier. While who I am is still being read, or could
+ * not be read, it shows: a core person must be able to stop work then too, and the server refuses everyone else.
+ */
+export function stopShown(identity: AgentsState['identity'], isCore: boolean) {
+  return identity !== 'ok' || isCore;
+}
+
+/** The server said no: this person is not in the core tier, and none of the work stopped. */
+export const stopRefused = '只有核心圈可以停止 Agent 工作，這次沒有停掉任何工作。';
+
+export function stopFailure(problem: unknown) {
+  return problem instanceof ApiFailure && problem.status === 403 ? stopRefused : failure(problem);
+}
+
 /** How long the question must be there before a press on it counts. */
 const QUESTION_SETTLES_MS = 500;
 
@@ -68,7 +84,7 @@ export function pressedTooSoon(press: { detail: number; timeStamp: number }, sho
 
 export interface StopWorkViewProps {
   state: StopState;
-  /** Only the core tier may stop work this way; the server refuses everyone else. */
+  /** Core tier, or not known yet (see `stopShown`). Only the core tier may stop work; the server refuses everyone else. */
   isCore: boolean;
   onAction: (action: StopAction) => void;
   onSend: (scope: StopScope, human: Promise<void>) => void;
@@ -130,7 +146,8 @@ export function StopWork({ agents }: { agents: AgentsState }) {
   const trigger = useRef<HTMLButtonElement>(null);
   // No question on the screen: no press can be late enough.
   const questionShownAt = useRef(Infinity);
-  const { api, isAdmin, refresh } = agents;
+  const { api, refresh } = agents;
+  const shown = stopShown(agents.identity, agents.isAdmin);
   const open = state.step !== 'idle';
   const asking = state.step === 'confirm';
 
@@ -180,12 +197,12 @@ export function StopWork({ agents }: { agents: AgentsState }) {
       setState(current => nextStop(current, { type: 'stopped', count: result.stopped_task_ids.length }));
       void refresh();
     }, (problem: unknown) => {
-      setState(current => nextStop(current, { type: 'failed', message: failure(problem) }));
+      setState(current => nextStop(current, { type: 'failed', message: stopFailure(problem) }));
     });
   };
   return (
     <div className="stop-box" ref={box}>
-      <StopWorkView state={state} isCore={isAdmin} trigger={trigger} onSend={onSend}
+      <StopWorkView state={state} isCore={shown} trigger={trigger} onSend={onSend}
         tooSoon={press => pressedTooSoon(press, questionShownAt.current)}
         onAction={action => { setState(current => nextStop(current, action)); }} />
     </div>

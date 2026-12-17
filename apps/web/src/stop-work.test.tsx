@@ -11,7 +11,8 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: (cmd: string, args?: unknown) => cmd === 'desktop_protocol' ? import('./desktop-ipc.tsx').then(ipc => ipc.DESKTOP_PROTOCOL) : tauri.invoke(cmd, args),
 }));
 
-const { everyoneQuestion, myRunningCount, nextStop, pressedTooSoon, StopWorkView } = await import('./stop-work.tsx');
+const { everyoneQuestion, myRunningCount, nextStop, pressedTooSoon, stopFailure, stopRefused, stopShown, StopWorkView } = await import('./stop-work.tsx');
+const { ApiFailure } = await import('./api.ts');
 const { HumanPressRefused } = await import('./human-press.ts');
 const { RunRing } = await import('./nav/rail.tsx');
 
@@ -202,5 +203,31 @@ describe('my running count', () => {
     expect(ring('loading')).toContain('件數讀取中');
     expect(ring('unknown')).toContain('件數讀不到');
     expect(ring(0, true)).toContain('有 AI 帳號額度用完');
+  });
+});
+
+describe('before the page knows who I am', () => {
+  test('「停止」 shows while who I am is still being read, for whatever role the defaults say', () => {
+    expect(stopShown('loading', false)).toBe(true);
+    expect(html({ step: 'idle' }, stopShown('loading', false))).toContain('aria-label="停止 Agent 工作"');
+  });
+
+  test('「停止」 shows when who I am could not be read', () => {
+    expect(stopShown('failed', false)).toBe(true);
+    expect(html({ step: 'idle' }, stopShown('failed', false))).toContain('aria-label="停止 Agent 工作"');
+  });
+
+  test('「停止」 stays away from someone known to be an ordinary member, and stays for the core tier', () => {
+    expect(stopShown('ok', false)).toBe(false);
+    expect(html({ step: 'idle' }, stopShown('ok', false))).toBe('');
+    expect(stopShown('ok', true)).toBe(true);
+  });
+
+  test('a refusal from the server says only the core tier may stop and nothing stopped; other failures keep their reason', () => {
+    expect(stopFailure(new ApiFailure(403))).toBe(stopRefused);
+    expect(stopRefused).toContain('只有核心圈');
+    expect(stopRefused).toContain('沒有停掉任何工作');
+    expect(stopFailure(new ApiFailure(503))).toBe('服務暫時忙碌，請稍後再試。');
+    expect(html({ step: 'error', message: stopFailure(new ApiFailure(403)) })).toContain(`role="alert">${stopRefused}<`);
   });
 });

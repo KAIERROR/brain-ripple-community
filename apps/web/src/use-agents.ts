@@ -31,6 +31,8 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
   const [role, setRole] = useState<TenantRole>('member');
   const [permissions, setPermissions] = useState<MyPermissions>();
   const [tier, setTier] = useState<Tier>();
+  // Whether GET /api/me has answered: until then the role and permissions above are only the defaults.
+  const [identity, setIdentity] = useState<'loading' | 'ok' | 'failed'>('loading');
   // An Agent created (or changed) here while the list is being read is newer than that answer: it is kept.
   const [agents, agentList] = useSnapshotList<Agent>();
   const [tasks, setTasks] = useState(new Map<string, AgentTask>());
@@ -61,6 +63,11 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
           setRole(me.tenant_role);
           setPermissions(me.permissions);
           setTier(me.tier);
+          setIdentity('ok');
+        }, (problem: unknown) => {
+          // A later failure does not forget who was already known.
+          setIdentity(current => current === 'ok' ? 'ok' : 'failed');
+          throw problem;
         }),
         api.agents(), api.tasks(), api.approvals(), api.staffMessages(),
       ]);
@@ -137,7 +144,7 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
   const agentMap = useMemo(() => new Map(agents.map(agent => [agent.id, agent])), [agents]);
 
   return {
-    api, role, permissions, tier,
+    api, role, permissions, tier, identity,
     isAdmin: permissions ? permissions.manage_team_agents : role === 'owner' || role === 'admin', agents, agentMap, tasks, openTasks, openTasksRead, approvals, staff,
     loaded, resync, refresh, reloadAgents, remember, addStaff, addAgent, settle, report,
   };
