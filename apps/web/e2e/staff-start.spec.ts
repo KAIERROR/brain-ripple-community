@@ -140,8 +140,14 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await expect(page.locator('.start-cards')).toContainText('好了。要做什麼直接跟我說。');
     await shot(page, `4-done-${size}`);
 
+    // The cards are drawn only once the connection, the members and the invitations are read: before that none show
+    // either way. Counting them is worth something only after those three reads are back and the page has drawn.
+    const read = (path: string) => page.waitForResponse(response => new URL(response.url()).pathname === path);
+    const back = Promise.all([read(bridgePaths.pair), read('/api/members'), read(memberApiPaths.invitations)]);
     await page.reload();
     await openStaff(page);
+    await back;
+    await page.evaluate(() => new Promise(done => { requestAnimationFrame(() => { requestAnimationFrame(done); }); }));
     await expect(composer(page)).toBeVisible();
     await expect(page.locator('.start-cards')).toHaveCount(0);
   });
