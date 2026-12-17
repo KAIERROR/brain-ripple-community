@@ -899,7 +899,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         }
         const { found, context: allowedContext } = access;
         const threadAgentId = row.thread_level ? row.agent_id : undefined;
-        const audience = allowedContext.source_ids.length > 0 ? await o.publicAudience(tx, session, row) : null;
+        const audience = allowedContext.source_ids.length > 0 ? await o.channelAudience(tx, session, row) : null;
         const compiled = await o.compilePrompt(tx, session, row,
           await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience), threadAgentId);
         const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
@@ -1209,8 +1209,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
     if (results === false) throw new ApiError('FORBIDDEN');
     for (const id of cloudStarts) o.cloud.start(session, id);
     // Cards the Agent sent out, sent on, gave back or stopped in this batch.
+    const retries = dispatchTasks.retries();
     for (const id of new Set(results.flatMap((result) => 'card_id' in result && result.card_id ? [result.card_id] : []))) {
-      await dispatchTasks.settle(session, id);
+      await dispatchTasks.settle(session, id, retries);
     }
     return c.json(eventsResponse.parse({ results }));
   });

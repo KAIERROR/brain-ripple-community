@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: a requester who now stands lower, or is a guest, loses the request
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..d5e5611 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -197,7 +197,7 @@ CREATE FUNCTION br_void_stale_member_changes() RETURNS int
+       WHERE r.tenant_id = br_tenant() AND r.status = 'open' AND (
+         (SELECT t.tier FROM member_tiers t WHERE t.tenant_id = r.tenant_id AND t.user_id = r.subject_id) IS DISTINCT FROM r.from_tier
+         OR br_tier_rank((SELECT t.tier FROM member_tiers t WHERE t.tenant_id = r.tenant_id AND t.user_id = r.requested_by))
+-          < br_tier_rank(r.requester_tier));
++          < 0);
+     GET DIAGNOSTICS v_count = ROW_COUNT;
+     RETURN v_count;
+   END $$;

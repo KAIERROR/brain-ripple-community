@@ -16,6 +16,11 @@ import { agentBrowserMcpServer, agentBrowserServer, agentBrowserStep, agentBrows
 import type { ApiKeyStore } from './api-key.ts';
 import { memoryInstructions, saveAnswer, searchAnswer } from './memory-qa.ts';
 import { memoryBodyMax, memorySearchMax } from '@brain-ripple/contracts/memory';
+import { DataRowId, DataTableId } from '@brain-ripple/contracts';
+import { tableColumnKind, tableCreate, tableQaInsert, tableQaQuery, tableRefusalMessages, tableRowUpdate, tableScope } from '@brain-ripple/contracts/tables';
+import {
+  createdAnswer, insertedAnswer, tableAnswers, tableCallLimit, tableInstructions, tableListAnswer, tablePageAnswer, updatedAnswer,
+} from './tables-qa.ts';
 import { anthropicTeamId, inspectClaude, signedBy, unsignedClaudePrompt, updatePrompt } from './claude-exec.ts';
 import {
   computerUseLine, computerUseOffered, cuaServerName, cuaStep, cuaToolPrefix, hideAgentBrowserWindows, newCuaState,
@@ -76,6 +81,11 @@ export const canRaise = (input: Pick<Run, 'task' | 'tools'>) =>
 const stepNames: Record<string, string> = {
   Read: '讀取檔案', Write: '寫入檔案', Edit: '修改檔案', Glob: '尋找檔案', Grep: '搜尋內容', Bash: '執行指令', WebFetch: '讀取網頁', WebSearch: '搜尋網頁（境外）',
 };
+
+/** The shared-table tools by exact name; any other name on that server is refused. */
+const tableToolPrefix = 'mcp__tables__';
+const tableReadTools = ['table_list', 'table_query'];
+const tableWriteTools = ['table_create', 'table_insert', 'table_update'];
 
 type Run = Parameters<LocalEngine['run']>[0] & {
   executable?: string;
@@ -277,6 +287,15 @@ export async function decideTool(input: Run, toolName: string, toolInput: unknow
 async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
   if (toolName.startsWith('mcp__kb__')) return { allow: true, reason: '' };
   if (toolName.startsWith('mcp__memory__')) return { allow: true, reason: '' };
+  // The service checks who may read or write which table at every call. Reading is allowed at every level, like
+  // kb; a write needs A2 here too, at the level the task has NOW (request_level_raise changes it).
+  if (toolName.startsWith(tableToolPrefix)) {
+    const name = toolName.slice(tableToolPrefix.length);
+    if (tableReadTools.includes(name)) return { allow: true, reason: '' };
+    if (!tableWriteTools.includes(name)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+    return actionLevelRank[input.task.action_level] >= actionLevelRank.A2
+      ? { allow: true, reason: '' } : { allow: false, reason: tableRefusalMessages.needs_level };
+  }
   if (toolName.startsWith(cuaToolPrefix) || toolName.startsWith(agentBrowserToolPrefix)) return decideComputerUse(input, toolName, toolInput, onReject, toolUseId);
   if (toolName === 'mcp__task__request_level_raise') return { allow: true, reason: '' };
   if (toolName === 'mcp__task__request_decision') return { allow: true, reason: '' };
@@ -475,6 +494,65 @@ export function memoryMcpServer(memory: NonNullable<Run['tools']['memory']>, too
   });
 }
 
+/** The table tools' handlers (plain functions so they can be tested without the SDK). One call limit per run. */
+export function tableToolHandlers(tables: NonNullable<Run['tools']['tables']>, taskLevel: Run['task']['data_level']) {
+  const allowed = kbCallGate(tableCallLimit);
+  const gated = <A extends unknown[]>(work: (...args: A) => Promise<string>) => async (...args: A) =>
+    ({ content: [{ type: 'text' as const, text: allowed() ? await work(...args) : tableAnswers.limit }] });
+  return {
+    list: gated(async () => tableListAnswer(await tables.list())),
+    query: gated(async ({ table_id: id, ...input }: { table_id: string } & z.input<typeof tableQaQuery>) =>
+      tablePageAnswer(id, await tables.query(id, input))),
+    create: gated(async (input: z.infer<typeof tableCreateTool>) => {
+      // Positions follow the order given. The level is at least the task's: the service raises a lower one itself.
+      const parsed = tableCreate.safeParse({
+        ...input, scope: input.scope ?? 'personal', data_level: input.data_level ?? taskLevel,
+        columns: input.columns.map(({ choices, ...column }, position) => ({ ...column, position,
+          ...((choices ?? column.kind === 'select') && { options: { choices: choices ?? [] } }) })),
+      });
+      return parsed.success ? createdAnswer(await tables.create(parsed.data)) : tableAnswers.bad_request;
+    }),
+    insert: gated(async ({ table_id: id, rows }: { table_id: string } & z.infer<typeof tableQaInsert>) =>
+      insertedAnswer(await tables.insert(id, rows))),
+    update: gated(async ({ table_id: id, row_id: row, ...input }: { table_id: string; row_id: string } & z.infer<typeof tableRowUpdate>) =>
+      updatedAnswer(await tables.update(id, row, input))),
+  };
+}
+
+const tableCreateTool = z.object({
+  name: tableCreate.options[0].shape.name,
+  description: tableCreate.options[0].shape.description,
+  scope: tableScope.optional().describe('personal 只有提問人看得到（預設）；channel 頻道成員；tenant 全公司'),
+  channel_id: z.string().max(80).optional().describe('scope 是 channel 才填'),
+  data_level: tableCreate.options[0].shape.data_level.optional().describe('不填就用這件工作的資料等級；填得比較低也會用工作的等級'),
+  columns: z.array(z.object({
+    name: z.string().trim().min(1).max(40), kind: tableColumnKind, required: z.boolean().optional(),
+    choices: z.array(z.string().max(40)).max(50).optional().describe('kind 是 select 才填'),
+  })).max(30),
+});
+
+/** The shared tables as Claude sees them (server "tables"). The write tools are listed only when the task has
+ *  A2 or its asker may raise it to A2; the gate (decideTool) still decides each call. */
+export function tableMcpServer(tables: NonNullable<Run['tools']['tables']>, taskLevel: Run['task']['data_level'], write: boolean) {
+  const handlers = tableToolHandlers(tables, taskLevel);
+  return createSdkMcpServer({
+    name: 'tables',
+    version: '1.0.0',
+    instructions: tableInstructions(write),
+    tools: [
+      tool('table_list', '列出提問人讀得到的資料表（id、名稱、資料等級、列數）', {}, handlers.list),
+      tool('table_query', '讀一張資料表的欄位和列，可以篩選、排序；一次最多 50 列，用 cursor 接著讀',
+        { table_id: DataTableId, ...tableQaQuery.shape }, handlers.query),
+      ...(write ? [
+        tool('table_create', '建立一張資料表（擁有人是提問人）', tableCreateTool.shape, handlers.create),
+        tool('table_insert', '在資料表加列，一次最多 20 列；cells 的鍵是欄位 id', { table_id: DataTableId, ...tableQaInsert.shape }, handlers.insert),
+        tool('table_update', '改一列的格子，只給要改的欄位（null 是清空）；version 用 table_query 讀到的那一個',
+          { table_id: DataTableId, row_id: DataRowId, ...tableRowUpdate.shape }, handlers.update),
+      ] : []),
+    ],
+  });
+}
+
 export const raiseAnswers = {
   approved: (level: string) => '提問人同意了：這件工作的動作上限現在是 ' + level + '。',
   refused: '沒有放寬（提問人拒絕，或超出可以放寬的範圍）：照原來的上限繼續，不要做超過上限的事，需要的話在回覆裡說明。',
@@ -551,6 +629,9 @@ export async function claudeOptions(input: Run, abortController: AbortController
     ...((raise ?? decide) && { task: taskMcpServer(raise, decide) }),
     ...(input.tools.memory && input.task.memory?.tools === true
       && { memory: memoryMcpServer(input.tools.memory, input.toolsUsed) }),
+    // The workspace's shared tables, as the task's asker.
+    ...(input.tools.tables && { tables: tableMcpServer(input.tools.tables, input.task.data_level,
+      raise !== undefined || actionLevelRank[input.task.action_level] >= actionLevelRank.A2) }),
     ...(input.computerUse && { [cuaServerName]: input.computerUse.server() }),
     ...(input.computerUse?.agentBrowser && {
       [agentBrowserServer]: agentBrowserMcpServer(input.computerUse.agentBrowser, input.computerUse.blockedHosts),
