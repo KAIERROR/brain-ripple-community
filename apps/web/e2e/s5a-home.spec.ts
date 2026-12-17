@@ -202,7 +202,7 @@ test.describe('mock page', () => {
 
   test('決策紀錄：預設只列現行版本，可切換歷史；詳情寫出取代了哪一筆、被哪一筆取代，看不到的不寫名稱', async ({ page }) => {
     await openMock(page);
-    await category(page, '工作');
+    await fromMore(page, '工作');
     await sidebar(page).getByRole('button', { name: '決策紀錄' }).click();
     const current = page.getByRole('list', { name: '現行決策' });
     await expect(current.getByRole('listitem')).toHaveCount(2);
@@ -273,7 +273,7 @@ test.describe('real API', () => {
       data: { title, context: '首頁測試的背景', decision: '首頁測試的內容', decided_by: aliceId },
     });
     expect(decision.status()).toBe(201);
-    await category(alice, '工作');
+    await fromMore(alice, '工作');
     await sidebar(alice).getByRole('button', { name: '決策紀錄' }).click();
     await expect(alice.getByRole('heading', { name: '決策紀錄', level: 1 })).toBeVisible();
     await expect(alice.getByRole('list', { name: '現行決策' })).toContainText(title, slow);

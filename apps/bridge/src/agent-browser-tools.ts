@@ -151,7 +151,7 @@ export function agentBrowserMcpServer(browser: AgentBrowser, blockedHosts: reado
       tool('type_text', '在欄位的游標處加上文字；要清掉原本的字，用 press_key 按 Backspace', inputs.type_text.shape, run.type_text),
       tool('press_key', '按一個鍵', inputs.press_key.shape, run.press_key),
       tool('close_tab', '關閉分頁', inputs.close_tab.shape, run.close_tab),
-      tool('list_logins', '列出本人替目前這個網站存的登入項目（代號、名稱、有沒有驗證碼）；填密碼前先列，填過之後這一頁就不能再列', inputs.list_logins.shape, run.list_logins),
+      tool('list_logins', '列出本人替目前這個網站存的登入項目：代號、本人取的名稱、有沒有驗證碼，看不到帳號和密碼；填密碼前先列，填過之後這一頁就不能再列', inputs.list_logins.shape, run.list_logins),
       tool('fill_login', '把保管庫項目的帳號、密碼或一次性驗證碼填進登入欄位；只回報結果，不會給你內容', inputs.fill_login.shape, run.fill_login),
     ],
   });
