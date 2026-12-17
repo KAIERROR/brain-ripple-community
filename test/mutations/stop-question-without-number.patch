@@ -1,0 +1,15 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: the question says how many, from the server
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+index d7aac1d..79f2f2f 100644
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -53,7 +53,7 @@ export function everyoneQuestion(count: KnownCount): { title: string; note: stri
+   if (count === 'loading') return { title: '確定停止全公司所有執行中的工作？', note: '正在讀取件數…' };
+   if (count === 'unknown') return { title: '確定停止全公司所有執行中的工作？', note: '現在讀不到件數，仍然可以停止。' };
+   return {
+-    title: `確定停止全公司約 ${String(count)} 件執行中的工作？`,
++    title: '確定停止全公司所有執行中的工作？',
+     note: '這是剛才的件數，停完會顯示實際停了幾件。',
+   };
+ }

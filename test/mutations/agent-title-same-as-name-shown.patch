@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-list.test.tsx
+# expect-red: a job title that only says the name again is not shown
+diff --git a/apps/web/src/agent-list.tsx b/apps/web/src/agent-list.tsx
+index d68e319..c541601 100644
+--- a/apps/web/src/agent-list.tsx
++++ b/apps/web/src/agent-list.tsx
+@@ -24,7 +24,7 @@ export function AgentState({ agent }: { agent: AgentEntry }) {
+ 
+ export function agentSubtitle(agent: AgentEntry) {
+   const title = agent.title?.trim();
+-  return title && title !== agent.name.trim() ? title : undefined;
++  return title ? title : undefined;
+ }
+ 
+ export function AgentRow({ agent, label = agent.name, subtitle, current, extra, onOpen }: {

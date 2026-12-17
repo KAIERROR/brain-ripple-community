@@ -1,0 +1,14 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: a press in the first half second of the question, or with no question, does not answer it
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -63,7 +63,7 @@
+ 
+ /** 「確定停全公司」 opens where 「停全公司」 was, so the second half of a double press would land on it. Times are `performance.now()`. */
+ export function pressedTooSoon(press: { detail: number; timeStamp: number }, shownAt: number): boolean {
+-  return press.detail > 1 || press.timeStamp - shownAt < QUESTION_SETTLES_MS;
++  return press.detail > 1 || press.timeStamp - shownAt < 0;
+ }
+ 
+ export interface StopWorkViewProps {

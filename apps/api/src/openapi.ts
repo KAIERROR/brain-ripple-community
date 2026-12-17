@@ -12,7 +12,7 @@ import {
 } from '@brain-ripple/contracts/agents';
 import {
   aboveTierResolve, aboveTierRow, aboveTierRowList, invitationAccepted, invitationCreate, invitationCreated, invitationList,
-  memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
+  memberDetailList, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceLeave,
 } from '@brain-ripple/contracts/members';
 import { joinNoticeAccept, joinNoticeView, meView } from '@brain-ripple/contracts/auth';
@@ -199,6 +199,8 @@ function chatPaths() {
   const fileIdParam = { name: 'fileId', in: 'path', required: true, schema: { type: 'string' } };
   return {
     '/api/members': { get: { summary: 'List tenant members', responses: { 200: ok(memberTierList), ...chatFailure } } },
+    '/api/members/details': { get: { summary: 'List members with email, departments and, for guests, their channels (core only; a channel the caller may not see is left out)',
+      responses: { 200: ok(memberDetailList), ...chatFailure } } },
     '/api/members/{id}': { delete: { summary: 'Revoke a member (core only; a core member by the workspace admin only, never the admin)',
       parameters: [pathId], responses: { 204: { description: 'Revoked' }, ...chatFailure } } },
     '/api/members/{id}/tier': { put: { summary: 'Change a member tier (core only; into or out of core by the workspace admin only, at once)',

@@ -734,8 +734,8 @@ void test('taking over cancels a sub-task without editing a status line by anoth
 /** Text only the card and its parties hold: never in an audit record. */
 const cardText = '只有派工雙方看得到的私訊內容-' + suffix;
 
-/** `taskId` runs on carol's Bridge and dispatches work to `to` through the Bridge route; the card's id. */
-async function dispatchFrom(taskId: string, to: Who) {
+/** `taskId` runs on carol's Bridge and dispatches work to `to`, a person or an Agent, through the Bridge route; the card's id. */
+async function dispatchFrom(taskId: string, to: Who | { kind: 'agent'; id: string }) {
   await sql`update agent_tasks set status = 'running', claimed_by_bridge = (select id from bridges
       where tenant_id = ${tenantId} and owner_id = ${people.carol}) where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin);
   // The cards sent so far are a day old: the cap is three automatic ones an hour. Their guard keeps created_at.
@@ -744,7 +744,7 @@ async function dispatchFrom(taskId: string, to: Who) {
     await sql`update dispatch_cards set created_at = created_at - interval '1 day' where tenant_id = ${tenantId}`.execute(tx);
   });
   const response = await bridge('/tasks/' + taskId + '/events', { events: [{ type: 'dispatch_request',
-    to: { kind: 'user', id: people[to] }, title: cardText, reason: cardText, expected_output: cardText }] });
+    to: typeof to === 'string' ? { kind: 'user', id: people[to] } : to, title: cardText, reason: cardText, expected_output: cardText }] });
   assert.equal(response.status, 200, await response.clone().text());
   const [sent] = (await response.json() as { results: { outcome: string; card_id?: string }[] }).results;
   assert.equal(sent.outcome, 'created', JSON.stringify(sent));
@@ -855,6 +855,50 @@ void test('self card: A left the workspace, taken over: the card A gave herself 
     await takeOver('bob', line);
     await assertStoppedByBob(card);
     assert.deepEqual(await toldStopped(card), [], 'nobody there to tell');
+  } finally {
+    await admin.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId: people.carol,
+      role: 'member', createdAt: new Date() }).execute();
+  }
+});
+
+/** A's task sends a card to another Agent, whose own task for it is open; both ids. */
+async function dispatchToAgent(old: string) {
+  const worker = agentDetail.parse(await call('alice', '/agents', {
+    kind: 'team', name: '接卡助理 ' + randomUUID().slice(0, 8), home_channel_id: room, position: 'outer',
+    system_prompt: '假資料。', runtime: 'bridge', model: { engine: 'claude', model: '' },
+    scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: '整理', skills: [], examples: [] },
+  })).id;
+  const card = await dispatchFrom(old, { kind: 'agent', id: worker });
+  const tasks = (await sql<{ id: string }>`select id from agent_tasks where tenant_id = ${tenantId}
+    and dispatch_card_id = ${card}`.execute(admin)).rows;
+  assert.equal(tasks.length, 1, 'the card opened one task');
+  const work = tasks[0]?.id ?? '';
+  const opened = await row(work);
+  assert.deepEqual([opened.agent_id, opened.origin_user_id], [worker, people.carol]);
+  assert.ok(['queued', 'waiting_bridge'].includes(opened.status), opened.status);
+  return { card, work };
+}
+
+// Nothing here runs the sweep: what is stopped, the take-over itself stopped.
+void test('a card given to an Agent: its task stops with the take-over, not at the next sweep', async () => {
+  const { task: old } = await ask('dispatched-agent-' + suffix);
+  const { card, work } = await dispatchToAgent(old);
+  await pendingCard(old, 61);
+  const taken = await takeOver('bob', await lineOf(old));
+  await assertStoppedByBob(card);
+  assert.equal((await row(work)).status, 'cancelled');
+  assert.equal((await row(taken.id)).status, 'waiting_bridge', 'the new task goes on');
+});
+
+void test('a card given to an Agent: its task stops too when A left the workspace', async () => {
+  const { task: old } = await ask('dispatched-agent-left-' + suffix);
+  const { card, work } = await dispatchToAgent(old);
+  const line = await lineOf(old);
+  await sql`delete from "member" where "organizationId" = ${tenantId} and "userId" = ${people.carol}`.execute(admin);
+  try {
+    await takeOver('bob', line);
+    await assertStoppedByBob(card);
+    assert.equal((await row(work)).status, 'cancelled');
   } finally {
     await admin.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId: people.carol,
       role: 'member', createdAt: new Date() }).execute();

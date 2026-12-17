@@ -207,7 +207,7 @@ test('A3 核准後完成，拒絕後取消', async ({ browser }) => {
   }
 });
 
-test('取消或緊急停止後，另一個分頁的核准卡即時消失', async ({ browser }) => {
+test('取消或停止後，另一個分頁的核准卡即時消失', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
   await online(alice);
   const agent = await createAgent(alice, '核准卡-' + crypto.randomUUID().slice(0, 8));
@@ -219,19 +219,19 @@ test('取消或緊急停止後，另一個分頁的核准卡即時消失', async
 
   const cancelled = await ask(alice, agent, '[A3] 取消後收卡', undefined, true);
   await expect(cards(other)).toHaveCount(1, live);
-  await taskCard(alice, cancelled.id).first().getByRole('button', { name: '取消工作', exact: true }).click();
+  await taskCard(alice, cancelled.id).first().getByRole('button', { name: /^停止工作/ }).click();
   await expect(cards(other)).toHaveCount(0, live);
   await expect(cards(alice)).toHaveCount(0, live);
 
   await ask(alice, agent, '[A3] 停止後收卡', undefined, true);
   await expect(cards(other)).toHaveCount(1, live);
-  await alice.getByRole('button', { name: '緊急停止', exact: true }).click();
-  await alice.getByRole('button', { name: '確定停止', exact: true }).click();
+  await alice.getByRole('button', { name: '停止 Agent 工作' }).click();
+  await alice.getByRole('button', { name: /^停我的/ }).click();
   await expect(cards(other)).toHaveCount(0, live);
   await expect(cards(alice)).toHaveCount(0, live);
 });
 
-test('緊急停止：三個執行中的工作在十秒內停止', async ({ browser }) => {
+test('停止：三個執行中的工作在十秒內停止', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
   await online(alice);
   const agent = await createAgent(alice, '停止-' + crypto.randomUUID().slice(0, 8));
@@ -239,12 +239,58 @@ test('緊急停止：三個執行中的工作在十秒內停止', async ({ brows
   const tasks = [];
   for (const number of [1, 2, 3]) tasks.push(await ask(alice, agent, '[慢] 工作 ' + String(number)));
   await Promise.all(tasks.map(task => expect(taskCard(alice, task.id).first()).toHaveClass(/status-running/, live)));
-  await alice.getByRole('button', { name: '緊急停止', exact: true }).click();
+  await alice.getByRole('button', { name: '停止 Agent 工作' }).click();
   const started = Date.now();
-  await alice.getByRole('button', { name: '確定停止', exact: true }).click();
-  await expect(alice.getByText('已停止 3 個工作', { exact: true })).toBeVisible(live);
+  await alice.getByRole('button', { name: /^停我的/ }).click();
+  await expect(alice.getByText('已停止 3 件', { exact: true })).toBeVisible(live);
   await Promise.all(tasks.map(task => expect(taskCard(alice, task.id).first()).toHaveClass(/status-stopped/, live)));
   expect(Date.now() - started).toBeLessThan(10_000);
+});
+
+test('停全公司要三次點擊：選單不預選它，問句帶件數，取消、Esc、點外面都不會停', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  await online(alice);
+  const agent = await createAgent(alice, '全停-' + crypto.randomUUID().slice(0, 8));
+  await alice.reload();
+  const task = await ask(alice, agent, '[慢] 等著被停');
+  await expect(taskCard(alice, task.id).first()).toHaveClass(/status-running/, live);
+  let sent = 0;
+  alice.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/stop') sent += 1; });
+  const stop = alice.getByRole('button', { name: '停止 Agent 工作' });
+  const menu = alice.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
+  const question = alice.getByRole('alertdialog', { name: /^確定停止全公司約 [1-9]\d* 件執行中的工作？$/ });
+
+  await stop.click();
+  await expect(menu.getByRole('button', { name: /^停我的/ })).toBeFocused();
+  await alice.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(stop).toBeFocused();
+  for (const leave of [
+    () => alice.keyboard.press('Escape'),
+    () => question.getByRole('button', { name: '取消' }).click(),
+    () => alice.getByRole('heading', { level: 1 }).click(),
+    // 「取消」 has the keyboard, so an Enter pressed without reading cancels.
+    () => alice.keyboard.press('Enter'),
+  ]) {
+    await stop.click();
+    await menu.getByRole('button', { name: /^停全公司/ }).click();
+    await expect(question).toBeVisible();
+    await expect(question.getByRole('button', { name: '取消' })).toBeFocused();
+    await leave();
+    await expect(question).toHaveCount(0);
+  }
+  expect(sent).toBe(0);
+  await expect(taskCard(alice, task.id).first()).toHaveClass(/status-running/);
+
+  await stop.click();
+  await menu.getByRole('button', { name: /^停全公司/ }).click();
+  await expect(question).toBeVisible();
+  // A press in the first half second of the question does not count.
+  await alice.waitForTimeout(700);
+  await question.getByRole('button', { name: '確定停全公司' }).click();
+  await expect(alice.getByRole('status').filter({ hasText: /^已停止 [1-9]\d* 件$/ })).toBeVisible(live);
+  await expect(taskCard(alice, task.id).first()).toHaveClass(/status-stopped/, live);
+  expect(sent).toBe(1);
 });
 
 test('Carol 自己的 Bridge 離線時，首頁顯示等待中', async ({ browser }) => {
@@ -298,7 +344,7 @@ test('① 一則幕僚訊息顯示三張工作卡，完成後只顯示一則彙�
   await expect(group).toHaveCount(1);
   await expect(group.locator('[data-task]')).toHaveCount(3);
   for (const task of result.tasks) await expect(group.locator('[data-task="' + task.id + '"]')).toHaveCount(1);
-  await expect(group.getByRole('button', { name: '全部取消' })).toHaveCount(0);
+  await expect(group.getByRole('button', { name: '全部取消', exact: true })).toHaveCount(0);
   await expect(lines).toHaveCount(3, live);
   for (const target of targets) {
     await expect(lines.filter({ has: alice.getByText(target.name, { exact: true }) }).locator('.summary-status')).toHaveText('完成');
@@ -332,7 +378,10 @@ test('② Carol 交辦三個 Agent 時只收到兩筆工作及匿名拒絕', asy
   const group = carol.locator('[data-request="' + (result.message.request_id ?? '') + '"]');
   await expect(group.locator('[data-task]')).toHaveCount(2);
   await expect(await summaryOn(carol, result.message.request_id ?? '', 2)).toHaveCount(2, live);
-  // Carol's own message keeps the token she typed; everything the 幕僚 and the cards show must not name it.
+  // Carol's own message keeps the token she typed; everything the 幕僚 and the cards show, opened too, must not name it.
+  for (const line of await group.locator('.work-row > summary').all()) await line.click();
+  await expect(group.getByText('實際模型')).toHaveCount(2);
+  for (const label of await group.getByText('實際模型').all()) await expect(label).toBeVisible();
   const conversation = (await carol.getByRole('list', { name: '幕僚對話' }).locator('.staff-staff, [data-task]').allInnerTexts()).join('\n');
   expect(conversation).not.toContain(hidden.name);
   expect(conversation).not.toContain(hidden.id);
@@ -382,13 +431,13 @@ test('⑦ 取消父工作會取消子工作，其他工作保留直到逐筆取�
     expect(event.status()).toBe(200);
     const childId = eventsResponse.parse(await event.json()).results[0]?.task_id;
     if (!childId) throw new Error('預期父工作建立子工作');
-    await taskCard(carol, parent.id).first().getByRole('button', { name: '取消工作' }).click();
+    await taskCard(carol, parent.id).first().getByRole('button', { name: /^停止工作/ }).click();
     await expect(taskCard(carol, parent.id).first()).toHaveClass(/status-cancelled/, live);
     const childResponse = await carol.request.get(agentApiPaths.task(childId));
     expect(taskRecord.parse(await childResponse.json()).status).toBe('cancelled');
     const openResponse = await carol.request.get(agentApiPaths.tasks, { params: { request_id: message.request_id, state: 'open' } });
     expect(taskList.parse(await openResponse.json()).items.map(task => task.id)).toEqual([sibling.id]);
-    await taskCard(carol, sibling.id).first().getByRole('button', { name: '取消工作' }).click();
+    await taskCard(carol, sibling.id).first().getByRole('button', { name: /^停止工作/ }).click();
     await summaryOn(carol, message.request_id, 3);
     const finalResponse = await carol.request.get(agentApiPaths.tasks, { params: { request_id: message.request_id, state: 'final' } });
     expect(taskList.parse(await finalResponse.json()).items.map(task => task.status)).toEqual(['cancelled', 'cancelled', 'cancelled']);
@@ -455,9 +504,9 @@ test('⑦ 全部取消：同一則請求連同子工作全部結束，首頁依�
     carol.on('response', response => {
       if (/\/api\/tasks\/[^/]+\/cancel$/.test(new URL(response.url()).pathname)) conflicts.push(response.status());
     });
-    await group.getByRole('button', { name: '全部取消' }).click();
+    await group.getByRole('button', { name: '全部取消', exact: true }).click();
     for (const id of allIds) await expect(group.locator('[data-task="' + id + '"]')).toHaveClass(/status-cancelled/, live);
-    await expect(group.getByRole('button', { name: '全部取消' })).toHaveCount(0);
+    await expect(group.getByRole('button', { name: '全部取消', exact: true })).toHaveCount(0);
     await expect(carol.getByRole('alert')).toHaveCount(0);
     expect(conflicts.every(status => status === 200 || status === 409)).toBe(true);
     const finalResponse = await carol.request.get(agentApiPaths.tasks, { params: { request_id: requestId, state: 'final' } });

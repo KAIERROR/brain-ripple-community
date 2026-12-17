@@ -1524,6 +1524,8 @@ export class Orchestrator {
       items: found.map((hit) => ({ ref: 'kb:' + hit.ref.doc_id, text: asData('kb', hit.ref.doc_id, kbContextText(hit)) })),
       notice: refs.length > 0 ? kbNotice : (nothingShared ? kbEmptyAudienceNotice : '') + (question ? kbNoHitNotice : ''),
       level: maxKbLevel(refs),
+      // The documents in `items`, each once, for the claim to record when it hands the work out.
+      docs: [...new Map(refs.map((ref) => [ref.doc_id, { id: ref.doc_id, data_level: ref.level }])).values()],
     };
   }
 
