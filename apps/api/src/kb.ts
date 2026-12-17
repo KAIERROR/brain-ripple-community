@@ -72,7 +72,7 @@ export function withKbSync<T>(db: Db, tenantId: string, operation: (tx: DbTransa
   });
 }
 
-/** A part of withKb's transaction in the API's own role (members, permissions, audit, notices); still the same person. */
+/** A part of a knowledge transaction in the API's own role (members, permissions, audit, notices); whose it is stays. */
 async function asApp<T>(tx: DbTransaction, operation: () => Promise<T>) {
   await sql`set local role none`.execute(tx);
   const result = await operation();
@@ -1393,15 +1393,42 @@ export class KbService {
     });
   }
 
-  private async activeRun(tx: DbTransaction, session: DbSession, bridgeId: string, runId: string) {
-    return (await sql<{ source_id: string; head_commit: string | null; exclude: string[]; trigger: string }>`
-      select r.source_id, r.head_commit, r.exclude, r.trigger from kb_sync_runs r join kb_sources s
+  /** `anyTier`: also a run whose person left the core tier. Only to end it; the caller checks before anything is written. */
+  private async activeRun(tx: DbTransaction, session: DbSession, bridgeId: string, runId: string, anyTier = false) {
+    return (await sql<{ source_id: string; head_commit: string | null; exclude: string[]; trigger: string; requested_by: string | null }>`
+      select r.source_id, r.head_commit, r.exclude, r.trigger, r.requested_by from kb_sync_runs r join kb_sources s
         on r.tenant_id = s.tenant_id and r.source_id = s.id
       where r.tenant_id = ${session.tenantId} and r.id = ${runId} and r.status = 'running'
         and r.bridge_id = ${bridgeId} and r.lease_until > now() and s.sync_user_id = ${session.userId}
-        and br_kb_is_core(s.sync_user_id) and s.canonical = 'github'
+        and (${anyTier}::boolean or br_kb_is_core(s.sync_user_id)) and s.canonical = 'github'
         and (r.base_commit is not distinct from s.head_commit or (r.trigger = 'import' and r.base_commit is null))
       for update of r, s`.execute(tx)).rows.at(0);
+  }
+
+  /** Takes the lock of every tier change and removal before any row, as requireCoreNow does, when the run is an import.
+   *  The trigger of a run never changes, so it is read without a lock. */
+  private async lockForImport(tx: DbTransaction, tenantId: string, runId: string) {
+    const importing = (await sql`select from kb_sync_runs where tenant_id = ${tenantId} and id = ${runId}
+      and trigger = 'import'`.execute(tx)).rows.length > 0;
+    if (importing) await lockMembership(tx, tenantId);
+    return importing;
+  }
+
+  /** Whether the person whose Bridge brings the import and the one who asked for it both have the tier and the permission
+   *  now. Holds until commit (lockForImport). Tiers first: they are already true while a change is still on its way to the
+   *  permission service. Throws when the permission cannot be told. */
+  private async mayImport(tx: DbTransaction, session: DbSession, requestedBy: string | null) {
+    if (requestedBy === null) return false;
+    const core = (await sql<{ ok: boolean }>`select br_kb_is_core(${session.userId}) and br_kb_is_core(${requestedBy}) as ok`
+      .execute(tx)).rows.at(0)?.ok;
+    if (core !== true) return false;
+    const people = new Set([session.userId, requestedBy]);
+    return asApp(tx, async () => {
+      for (const userId of people) {
+        if (!await this.sync.check(tx, { tenantId: session.tenantId, userId }, 'manage_knowledge')) return false;
+      }
+      return true;
+    });
   }
 
   private async indexCommit(tx: DbTransaction, session: DbSession, runId: string, run: { source_id: string; trigger: string },
@@ -1544,7 +1571,8 @@ export class KbService {
   async complete(session: DbSession, bridgeId: string, runId: string,
     status: 'succeeded' | 'failed', headCommit: string | null, errorKind: string | null, skipped = 0) {
     const done = await withKbSync(this.db, session.tenantId, async (tx) => {
-      const run = await this.activeRun(tx, session, bridgeId, runId);
+      const importing = await this.lockForImport(tx, session.tenantId, runId);
+      const run = await this.activeRun(tx, session, bridgeId, runId, importing);
       if (!run || (status === 'succeeded' && (!headCommit || run.head_commit !== headCommit))) return null;
       let outcome = status, kind = errorKind;
       let pending: { type: 'kb_space' | 'kb_doc'; id: string }[] = [];
@@ -1555,6 +1583,8 @@ export class KbService {
       if (status === 'succeeded' && run.trigger === 'import') {
         if (skipped > 0) [outcome, kind] = ['failed', 'import_incomplete'];
         else if (!changes.some((change) => change.op !== 'delete')) [outcome, kind] = ['failed', 'import_empty'];
+        // Ended as failed, not left running: the next import is asked for by someone who may.
+        else if (!await this.mayImport(tx, session, run.requested_by)) [outcome, kind] = ['failed', 'other'];
       }
       if (outcome === 'succeeded' && headCommit) {
         ({ pending, unresolved } = await this.indexCommit(tx, session, runId, run, headCommit, changes));
