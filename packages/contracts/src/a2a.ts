@@ -4,7 +4,7 @@ import {
   AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, DispatchCardId, HandoffId, MessageId, NotificationId, RequestId, RunId,
   SourceId, StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
 } from './ids.ts';
-import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops } from './policy.ts';
+import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops, maxTasksPerRequest } from './policy.ts';
 import { engineId } from './agents.ts';
 import { computerUseRequest, desktopProof } from './desktop.ts';
 import { notificationKind, notificationRecord } from './notifications.ts';
@@ -116,7 +116,7 @@ const clipped = (max: number, min = 0) => z.preprocess(
   (value) => (typeof value === 'string' ? value.trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, '').trim() : value),
   z.string().min(min).max(max));
 export const staffPlanProposal = z.object({
-  targets: z.object({ agentId: AgentId, instructions: clipped(8000, 1) }).array().min(1).max(maxFanOut),
+  targets: z.object({ agentId: AgentId, instructions: clipped(8000, 1) }).array().min(1).max(maxTasksPerRequest),
   level: actionLevel.optional(),
   summary: clipped(200).optional(),
 });
@@ -147,6 +147,19 @@ export const staffPlanRecord = z.object({
   task_ids: TaskId.array().max(maxFanOut),
 });
 export type StaffPlanRecord = z.infer<typeof staffPlanRecord>;
+
+export const staffPlanConfirm = z.strictObject({ level: actionLevel.optional() });
+export const staffPlanConfirmResult = z.object({ plan: staffPlanRecord, tasks: z.lazy(() => taskRecord.array()) });
+// POST agentApiPaths.staffPlanCancel(id), no fields (send {} or nothing; a body is not read) → 200 { plan }. Only a
+// proposed card of the owner, not past its time (404, 409).
+export const staffPlanCancelResult = z.object({ plan: staffPlanRecord });
+// GET agentApiPaths.staffPlans → { items }, newest first, the caller's own only. since: made at or after.
+export const staffPlanListQuery = z.strictObject({
+  status: z.enum(['proposed']).optional(),
+  since: timestamp.optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export const staffPlanList = z.object({ items: staffPlanRecord.array() });
 
 
 export const taskStatus = z.enum([
@@ -258,6 +271,10 @@ export const agentApiPaths = {
   staffMessages: '/api/staff/messages', // GET staffMessageListQuery → staffMessagePage
   agentDm: (agentId: string) => `/api/agents/${agentId}/direct-messages`,
   staffRequests: '/api/staff/requests', // POST staffRequest → 201 staffRequestResult
+  staffPlans: '/api/staff/plans',
+  staffPlan: (planId: string) => `/api/staff/plans/${planId}`, // GET → staffPlanRecord (404 unless the owner)
+  staffPlanConfirm: (planId: string) => `/api/staff/plans/${planId}/confirm`, // POST staffPlanConfirm → staffPlanConfirmResult
+  staffPlanCancel: (planId: string) => `/api/staff/plans/${planId}/cancel`, // POST, no body → staffPlanCancelResult
   tasks: '/api/tasks', // GET taskListQuery → taskList
   task: (taskId: string) => `/api/tasks/${taskId}`, // GET → taskRecord (404 unless the original asker)
   // POST, no body → taskRecord. Only the original asker. Already final → 409 CONFLICT. Also cancels the

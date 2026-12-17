@@ -10,7 +10,7 @@ import { InlineDecision } from './agent-thread/inline-decision.tsx';
 import { ApiFailure } from './api.ts';
 import { ApprovalCardView } from './cards/approval-card.tsx';
 import {
-  approvalActions, canAnswerDecisionCard, canSeeSteps, decisionCardState, decisionSendLabel, decisionTimeoutWords, hiddenAgentNotice, progressLine,
+  approvalActions, canAnswerDecisionCard, canSeeSteps, decisionCardState, decisionSendLabel, decisionTimeoutWords, hiddenAgentNotice, stepNow,
   timeLeft,
   taskAlreadyEnded, taskEndedNotice,
 } from './cards/card-rules.ts';
@@ -46,7 +46,7 @@ const approval = (extra: Partial<Approval> = {}): Approval => ({
   expires_at: iso(now + hour), ...extra,
 });
 const agent = (id: string, kind: Agent['kind'], owner: string, extra: Partial<Agent> = {}): Agent => ({
-  id, tenant_id: 'tnt_x', kind, name: id, avatar: null, owner_id: owner, runtime: 'bridge', model: { engine: 'claude', model: '' },
+  id, tenant_id: 'tnt_x', kind, name: id, avatar: null, title: null, owner_id: owner, runtime: 'bridge', model: { engine: 'claude', model: '' },
   scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: id, skills: [], examples: [] },
   home_channel_id: null, status: 'idle', template_id: null, created_at: iso(now), updated_at: iso(now), my_use: 'approve', ...extra,
 });
@@ -189,12 +189,12 @@ describe('inbox and progress', () => {
     expect(needsMeCount({ approvals: [approval()] }, kept)).toBe(3);
   });
 
-  test('one line of progress; steps only for the original asker', () => {
-    expect(progressLine({ status: 'running', progress: '整理回答' })).toBe('整理回答');
-    expect(progressLine({ status: 'waiting_bridge', progress: null })).toBe('等你的 Brain Bridge 上線');
-    // A wait on the asker wins over a stale step label.
-    expect(progressLine({ status: 'awaiting_approval', progress: '讀取你的問題' })).toBe('等你核准');
-    expect(progressLine({ status: 'succeeded' })).toBe('已結束');
+  test('the step a task is on, only while it runs; steps only for the original asker', () => {
+    expect(stepNow({ status: 'running', progress: '整理回答' })).toBe('整理回答');
+    expect(stepNow({ status: 'running', progress: null })).toBeUndefined();
+    // Waiting or ended: the last step would be stale.
+    expect(stepNow({ status: 'awaiting_approval', progress: '讀取你的問題' })).toBeUndefined();
+    expect(stepNow({ status: 'succeeded', progress: '整理回答' })).toBeUndefined();
     expect(canSeeSteps(taskLike(), me)).toBe(true);
     expect(canSeeSteps(taskLike(), 'usr_bob')).toBe(false);
     expect(timeLeft(iso(now + 20 * 60_000), now)).toBe('還有 20 分鐘');

@@ -1,0 +1,28 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: no record has a title, a passage or the search words
+diff --git a/apps/api/src/kb-delivery-audit.ts b/apps/api/src/kb-delivery-audit.ts
+index 03a3be1..b5a3974 100644
+--- a/apps/api/src/kb-delivery-audit.ts
++++ b/apps/api/src/kb-delivery-audit.ts
+@@ -18,7 +18,7 @@ export async function recordPassagesDelivered(audit: Audit, tx: DbTransaction,
+   for (const doc of docs) {
+     await audit.record(tx, {
+       tenantId: task.tenant_id, actorId: task.origin_user_id, action: 'kb.passages_delivered', objectId: doc.id,
+-      metadata: { data_level: doc.data_level, via, task_id: task.id, agent_id: task.agent_id },
++      metadata: { data_level: doc.data_level, via, task_id: task.id, agent_id: task.agent_id, ...('title' in doc && { title: doc.title }) },
+     });
+   }
+ }
+diff --git a/packages/audit/src/schema.ts b/packages/audit/src/schema.ts
+index 3f20e33..628acaa 100644
+--- a/packages/audit/src/schema.ts
++++ b/packages/audit/src/schema.ts
+@@ -157,7 +157,7 @@ const metadata = z.union([
+   z.strictObject({ kind: z.enum(['dm_file', 'channel_file']), result: z.literal('not_accessible'), conversation_id: objectId }),
+   z.strictObject({ from: dataLevel, to: dataLevel, cause: z.enum(['kb', 'drive']) }),
+   // Passages handed over with a claim or as search results.
+-  z.strictObject({ data_level: dataLevel, via: z.enum(['claim', 'search']), task_id: objectId, agent_id: objectId }),
++  z.strictObject({ data_level: dataLevel, via: z.enum(['claim', 'search']), task_id: objectId, agent_id: objectId, title: z.string().optional() }),
+   z.strictObject({ conversation_id: objectId, shared_count: z.number().int().nonnegative(),
+     skipped_count: z.number().int().nonnegative() }),
+   z.strictObject({ user_id: objectId, removed_count: z.number().int().positive(),

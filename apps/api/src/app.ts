@@ -55,6 +55,7 @@ import { computerUseRoutes } from './computer-use.ts';
 import { DecisionCards, decisionRoutes } from './decisions.ts';
 import { promotionRoutes } from './promotions.ts';
 import { SkillRefused, skillRoutes } from './skills.ts';
+import { BridgeTokenGate } from './source-limit.ts';
 import { FolderRefused, sidebarRoutes } from './sidebar.ts';
 import { TableRefused, tableRoutes } from './tables.ts';
 import { routeStaffRequest, staffTargets } from './staff.ts';
@@ -123,6 +124,7 @@ export function createApp(
     limiter: options.rateLimits?.post ?? defaultRateLimits().post,
     tokenPepper: options.bridgeTokenPepper ?? randomBytes(32).toString('hex'), claimWaitMs: options.claimWaitMs,
     attachmentRetentionDays: options.attachmentRetentionDays ?? null,
+    bridgeGate: new BridgeTokenGate(options.rateLimits?.badToken ?? defaultRateLimits().badToken),
   };
   const app = new Hono<{ Variables: { session: Session } }>();
   app.use('*', closeAfterTooLarge);
@@ -383,7 +385,7 @@ export function createApp(
   const schedules = (options.schedules ?? new ScheduleService(db, audit)).bind(orchestrator);
   graph.route('/', scheduleRoutes(schedules));
   app.route('/api/departed', departedRoutes({ db, audit, resolveUser: options.resolveUser ?? (() => Promise.resolve(null)) }));
-  app.route('/api/hooks', webhookRoutes(schedules));
+  app.route('/api/hooks', webhookRoutes(schedules, options.rateLimits?.webhook ?? defaultRateLimits().webhook));
   app.route('/api/bridge', bridgeRoutes(routeOptions));
   const kbBridge = kbBridgeRoutes({ db, kb, tokenLookup: async (token) => {
     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(

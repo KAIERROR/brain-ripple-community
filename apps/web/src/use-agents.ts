@@ -37,6 +37,8 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [staff, setStaff] = useState<StaffMessage[]>([]);
   const [loaded, setLoaded] = useState(false);
+  // `loaded` is also true after a failed read; this one says whether the open tasks are really the server's.
+  const [openTasksRead, setOpenTasksRead] = useState<'loading' | 'ok' | 'failed'>('loading');
   const { subscribe, resync, fail } = chat;
   const failRef = useRef(fail);
   useEffect(() => { failRef.current = fail; }, [fail]);
@@ -46,7 +48,12 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
     failRef.current(problem);
   }, []);
 
+  // Two reads overlap while the page opens (its own, and the one when the connection is there): an answer asked for
+  // earlier that comes later does not put back what the newer one replaced.
+  const asked = useRef(0);
+  const shown = useRef(0);
   const refresh = useCallback(async () => {
+    const turn = ++asked.current;
     const applyAgents = agentList.read();
     try {
       const [, list, open, pending, page] = await Promise.all([
@@ -57,6 +64,8 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
         }),
         api.agents(), api.tasks(), api.approvals(), api.staffMessages(),
       ]);
+      if (turn < shown.current) { applyAgents(); return; }
+      shown.current = turn;
       applyAgents(list.map(withShownName));
       setTasks(current => {
         // Keep finished tasks already on screen (their cards stay); replace the open set with the server's.
@@ -64,10 +73,12 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
         for (const task of open) merged.set(task.id, newerTask(current.get(task.id), task));
         return merged;
       });
+      setOpenTasksRead('ok');
       setApprovals(pending);
       setStaff(current => [...page.items, ...current.filter(message => message.agent_id)]);
     } catch (problem) {
       applyAgents();
+      setOpenTasksRead('failed');
       report(problem);
     } finally {
       setLoaded(true);
@@ -127,7 +138,7 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
 
   return {
     api, role, permissions, tier,
-    isAdmin: permissions ? permissions.manage_team_agents : role === 'owner' || role === 'admin', agents, agentMap, tasks, openTasks, approvals, staff,
+    isAdmin: permissions ? permissions.manage_team_agents : role === 'owner' || role === 'admin', agents, agentMap, tasks, openTasks, openTasksRead, approvals, staff,
     loaded, resync, refresh, reloadAgents, remember, addStaff, addAgent, settle, report,
   };
 }
