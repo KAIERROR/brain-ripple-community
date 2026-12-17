@@ -261,7 +261,8 @@ enum VaultText {
     static func plain(_ text: String) -> NSTextField {
         let words = NSTextField(wrappingLabelWithString: text)
         words.isSelectable = false
-        words.preferredMaxLayoutWidth = 480
+        // As wide as the fields, so that it also fits the smallest window.
+        words.preferredMaxLayoutWidth = 400
         return words
     }
     static func name(_ text: String) -> NSTextField { styled(text, .boldSystemFont(ofSize: 14), .labelColor) }
