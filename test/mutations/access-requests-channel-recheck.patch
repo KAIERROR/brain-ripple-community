@@ -1,0 +1,14 @@
+# test: apps/api/test/access-requests.integration.ts
+# expect-red: a declined or voided request looks to the person who asked like one for nothing
+diff --git a/apps/api/src/access-requests.ts b/apps/api/src/access-requests.ts
+index c4db357..df8c919 100644
+--- a/apps/api/src/access-requests.ts
++++ b/apps/api/src/access-requests.ts
+@@ -98,7 +98,6 @@ export function accessRequestRoutes(db: Db, audit: Audit, { sync, changes, limit
+       and channel_id = ${held.target_id} and user_id = ${held.requested_by}`.execute(tx)).rows.length > 0;
+     if (already) return { ok: true, after: nothing };
+     try {
+-      await requirePlainAdd(tx, session, held.target_id, held.requested_by);
+     } catch (error) {
+       if (error instanceof ApiError) return { ok: false, after: nothing };
+       throw error;
