@@ -25,8 +25,8 @@ import { matchAgents, mentionUse } from './agent-mentions.ts';
 import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
 import { staffJob, staffName } from './agent-name.ts';
 import { AgentText } from './agent-text.tsx';
-import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail } from './cards/card-rules.ts';
-import { TaskProgress } from './cards/task-progress.tsx';
+import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, stepNow } from './cards/card-rules.ts';
+import { TaskSteps } from './cards/task-progress.tsx';
 import { WorkRow } from './cards/work-row.tsx';
 import type {
   Agent, AgentDetail, AgentGroup, AgentTask, AgentTemplate, Approval, Bridge, StaffMessage,
@@ -136,8 +136,8 @@ export function modelLabel(task: Pick<AgentTask, 'status' | 'executor' | 'hidden
 export const bridgeOfflineText = '等待中：你的電腦（Brain Bridge）離線，上線後會繼續。工作照常等待，不會取消。';
 
 /**
- * One task on one line; opening it shows where it came from, the model, the level, the full result and 取消工作.
- * A failure, a wait, the step it is on and text that was left out stay under the line without opening anything.
+ * One task on one line, with 停止 on it while it runs; opening it shows where it came from, the model, the level and the
+ * full result. The step it is on, a failure, a wait and text that was left out show without opening anything.
  */
 export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
   task: AgentTask; agentName: string; busy?: boolean;
@@ -151,14 +151,13 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
   const reason = taskReason(task);
   const entry = task.handoff.entry?.kind === 'channel' ? '頻道' : task.handoff.entry?.kind === 'agent_dm' ? '私訊' : '幕僚';
   const personalAi = taskPersonalAiText(task);
-  const running = task.status === 'running';
+  const step = stepNow(task);
   return (
     <article className={'task-card status-' + task.status} aria-label={'工作：' + task.handoff.task.title} data-task={task.id}>
       <WorkRow icon={agent && <AgentAvatar agent={agent} size="md" />} title={task.handoff.task.title} meta={<>
         {task.handoff.parent_task_id && <span className="muted">↳ 交接 · </span>}{agentName}・
         <span className="task-status" data-status={task.status}>{taskStatusNames[task.status]}</span>
-      </>}>
-        {!running && <TaskProgress task={task} />}
+      </>} note={step && <><span className="muted">目前進度：</span>{step}</>}>
         <dl>
           <div><dt>來源</dt><dd>{entry}</dd></div>
           <div><dt>執行者</dt><dd>{where}</dd></div>
@@ -167,13 +166,13 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
         </dl>
         {personalAi && <p className="notice personal-ai" role="note">{personalAi}</p>}
         <FullResult task={task} shown={task.summary} />
+        <TaskSteps task={task} />
         {timeline && <TaskTimelinePanel api={timeline.api} taskId={task.id} version={timeline.version} names={timeline.names} />}
-        {onCancel && isOpen(task) && <button disabled={busy} onClick={event => {
-          const human = pressedByHuman('stop', event);
-          onCancel(human);
-        }}>取消工作</button>}
       </WorkRow>
-      {running && <TaskProgress task={task} />}
+      {onCancel && isOpen(task) && <button className="task-stop" aria-label={'停止工作：' + task.handoff.task.title} disabled={busy} onClick={event => {
+        const human = pressedByHuman('stop', event);
+        onCancel(human);
+      }}>停止</button>}
       {reason && <p className="task-reason" role="status">{reason}</p>}
       {task.summary && <AgentText text={task.summary} className="task-summary" />}
       {task.context_deleted && <p className="task-context-deleted" role="note">{dmDeletedLabels.taskContext}</p>}

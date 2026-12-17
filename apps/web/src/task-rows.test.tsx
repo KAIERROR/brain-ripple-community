@@ -40,10 +40,10 @@ function split(html: string) {
 const card = (over: Partial<AgentTask> = {}) => split(renderToStaticMarkup(<TaskCard task={task(over)} agentName="研究助理"
   agent={agent('agt_a', '研究助理')} onCancel={vi.fn()} />));
 
-test('a task is one line: picture, title, Agent and state; the rest shows once it is opened', () => {
+test('a task is one line: picture, title, Agent, state and 停止; the rest shows once it is opened', () => {
   const { closed, opened } = card({ data_level: 'confidential', result: '很長的結果' });
-  for (const shown of ['data-avatar=', '整理驗收清單', '研究助理・', '>執行中</span>']) expect(closed).toContain(shown);
-  for (const folded of ['來源', '實際模型', 'claude-sonnet-5-5', 'A1 · 機密', '個人 AI 帳號', '看完整結果', '取消工作']) {
+  for (const shown of ['data-avatar=', '整理驗收清單', '研究助理・', '>執行中</span>', '>停止</button>']) expect(closed).toContain(shown);
+  for (const folded of ['來源', '實際模型', 'claude-sonnet-5-5', 'A1 · 機密', '個人 AI 帳號', '看完整結果']) {
     expect(closed).not.toContain(folded);
     expect(opened).toContain(folded);
   }
@@ -57,11 +57,15 @@ test('a failure, a refusal and every wait say why without opening the line', () 
   expect(card({ status: 'awaiting_approval' }).closed).toContain('等待你核准 A3 動作。');
 });
 
-test('the step of a running task, the summary of a finished one and text that was left out show without opening the line', () => {
-  expect(card({ progress: '正在讀第 3 份' }).closed).toContain('正在讀第 3 份');
-  const done = card({ status: 'succeeded', summary: '整理好 5 項', context_deleted: true, context_note: '有 2 則訊息沒有帶入' }).closed;
+test('the step of a running task (under its title, never an empty one), the summary of a finished one and text that was left out show without opening the line', () => {
+  const step = card({ progress: '正在讀第 3 份' }).closed;
+  expect(step).toContain('正在讀第 3 份');
+  expect(step.indexOf('正在讀第 3 份')).toBeLessThan(step.indexOf('>停止</button>'));
+  expect(card().closed).not.toContain('目前進度');
+  const done = card({ status: 'succeeded', progress: '正在讀第 3 份', summary: '整理好 5 項', context_deleted: true, context_note: '有 2 則訊息沒有帶入' }).closed;
   for (const shown of ['整理好 5 項', dmDeletedLabels.taskContext, '有 2 則訊息沒有帶入']) expect(done).toContain(shown);
   expect(done).not.toContain('目前進度');
+  expect(done).not.toContain('>停止</button>');
 });
 
 test('an Agent I cannot see: no picture, and opening the line shows no model and no result', () => {

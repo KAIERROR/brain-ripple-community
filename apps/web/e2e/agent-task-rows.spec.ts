@@ -45,7 +45,7 @@ async function fits(page: Page) {
 for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]] as const) {
   const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}-${size}.png`) });
 
-  test(`work handed to two Agents: one line each, opened and cancelled with the keyboard (${size})`, async ({ page }) => {
+  test(`work handed to two Agents: one line each, opened and stopped with the keyboard (${size})`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await openStaff(page);
     await ask(page, ['寫作助理', '研究助理'], '[慢] 整理本週進度');
@@ -56,8 +56,8 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: '寫作助理・執行中' })).toHaveCount(1, slow);
     await expect(rows.filter({ hasText: '研究助理・執行中' })).toHaveCount(1, slow);
-    await expect(group.getByText('目前進度：')).toHaveCount(2);
-    await expect(group.getByRole('button', { name: '取消工作' })).toHaveCount(0);
+    await expect(group.getByText('目前進度：')).toHaveCount(2, slow);
+    await expect(group.getByRole('button', { name: /^停止工作/ })).toHaveCount(2);
     await fits(page);
     await shot(page, '1-closed');
 
@@ -66,12 +66,17 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await row.focus();
     await page.keyboard.press('Enter');
     await expect(card.getByText('實際模型')).toBeVisible();
-    const cancel = card.getByRole('button', { name: '取消工作' });
-    await cancel.scrollIntoViewIfNeeded();
+    const stop = card.getByRole('button', { name: /^停止工作/ });
+    // The step stays right under the title, above what was opened.
+    const top = async (text: string) => (await card.getByText(text).boundingBox())?.y ?? NaN;
+    expect(await top('目前進度：')).toBeLessThan(await top('來源'));
+    await card.getByText('等級', { exact: true }).scrollIntoViewIfNeeded();
     await fits(page);
     await shot(page, '2-open');
     await page.keyboard.press('Tab');
-    await expect(cancel).toBeFocused();
+    await expect(card.getByRole('button', { name: '展開步驟' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(stop).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(group).toContainText('1 項還沒結束');
     // The line stays open while its task changes.
@@ -99,12 +104,13 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await approval.getByRole('button', { name: '核准', exact: true }).click();
     await expect(card.locator('.task-summary')).toHaveText('已完成（假資料）', slow);
     await expect(card.getByText('看完整結果')).toBeHidden();
+    await shot(page, '4-finished');
     await card.locator('.work-row > summary').click();
     await card.getByText('看完整結果').click();
     await expect(card.locator('.task-result')).toHaveText('寫作助理 的結果（假資料）。');
     await card.scrollIntoViewIfNeeded();
     await fits(page);
-    await shot(page, '4-result');
+    await shot(page, '5-result');
   });
 
   test(`a failure says why on the line itself (${size})`, async ({ page }) => {
@@ -114,6 +120,6 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     const card = page.getByRole('article', { name: /^工作：/ });
     await expect(card.getByText('失敗：假引擎失敗（假資料）。')).toBeVisible(slow);
     await fits(page);
-    await shot(page, '5-failed');
+    await shot(page, '6-failed');
   });
 }
