@@ -19,7 +19,7 @@ async function openPreview(page: Page) {
   await page.goto(configUrl('webUrl') + '/');
   await signInHere(page);
   await page.goto(configUrl('mockUrl'));
-  await category(page, '對話');
+  await category(page, '訊息');
 }
 
 async function say(page: Page, text: string) {
