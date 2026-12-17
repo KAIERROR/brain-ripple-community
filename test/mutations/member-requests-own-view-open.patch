@@ -1,0 +1,15 @@
+# test: packages/contracts/src/member-requests.test.ts
+# expect-red: what the person who asked gets has no place for a tier they were not told, an email or who decided
+diff --git a/packages/contracts/src/member-requests.ts b/packages/contracts/src/member-requests.ts
+index 3ea6f55..e788014 100644
+--- a/packages/contracts/src/member-requests.ts
++++ b/packages/contracts/src/member-requests.ts
+@@ -56,7 +56,7 @@ export const memberRequestReview = z.strictObject({
+ });
+ 
+ /** For the person who asked: nobody's tier or email, and not who decided. */
+-export const memberRequestOwn = z.strictObject({
++export const memberRequestOwn = z.object({
+   view: z.literal('requester'),
+   id: MemberRequestId,
+   subject: person,

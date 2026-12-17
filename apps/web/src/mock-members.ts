@@ -51,6 +51,10 @@ export function createMockMembers(me: { id: string; name: string }): MembersApi 
 
   return {
     members: () => kept(members.map(member => ({ ...member, is_admin: member.id === admin }))),
+    details: () => kept(members.map(member => ({
+      ...member, tier: member.tier ?? 'outer', joined_at: member.joined_at ?? stamp(), is_admin: member.id === admin,
+      email: member.id + '@example.test', departments: [], ...(member.tier === 'guest' && { channels: [] }),
+    }))),
     setTier: (userId, tierValue): Promise<MemberWithTier> => {
       const target = guard(find(userId), tierValue);
       target.tier = tierValue;

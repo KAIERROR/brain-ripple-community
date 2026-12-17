@@ -13,6 +13,7 @@ import type { Agent } from '@brain-ripple/contracts/agents';
 import type { Tier } from '@brain-ripple/contracts/members';
 import type { ActionLevel } from '@brain-ripple/contracts/policy';
 
+import { actionPromise } from './agent-thread/thread-model.ts';
 import { when } from './cards/card-rules.ts';
 import { errorMessage } from './home.tsx';
 import { useLoad } from './hooks/use-resource.ts';
@@ -64,6 +65,7 @@ export function lastRunWords(run: ScheduleRun | null): { text: string; tone: 'qu
 
 const disabledWords: Record<NonNullable<Schedule['disabled_reason']>, string> = {
   by_person: '已關閉', completed: '已達完成條件，自動停用', owner_lost_access: '設定的人已經沒有權限，自動停用',
+  emergency_stop: '按停止時暫停，要設定的人按恢復',
 };
 export function scheduleStateWords(schedule: Pick<Schedule, 'enabled' | 'disabled_reason' | 'completed_at'>) {
   if (schedule.enabled) return '開啟中';
@@ -211,10 +213,28 @@ const actionChoices: { value: ActionLevel; label: string }[] = [
   { value: 'A0', label: 'A0 只回答' }, { value: 'A1', label: 'A1 讀資料、寫草稿' }, { value: 'A2', label: 'A2 內部變更' },
 ];
 
+/** A limit above A0 is kept and used with nobody watching, so the form says in full what was picked before it is saved. */
+export function ScheduleLimitField({ level, onPick }: { level: ActionLevel; onPick: (next: ActionLevel) => void }) {
+  return (
+    <>
+      <label>動作上限
+        <select value={level} aria-describedby={level === 'A0' ? undefined : 'schedule-limit-note'}
+          onChange={event => { onPick(actionChoices.find(choice => choice.value === event.currentTarget.value)?.value ?? 'A0'); }}>
+          {actionChoices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+        </select>
+      </label>
+      {level !== 'A0' && (
+        <p id="schedule-limit-note" role="status">{actionPromise(level)}。之後每次執行都用這個上限，不會再問。</p>
+      )}
+    </>
+  );
+}
+
 function ScheduleForm({ agents, onSubmit, onCancel }: {
   agents: readonly Agent[]; onSubmit: (input: ScheduleCreateInput) => Promise<void>; onCancel: () => void;
 }) {
   const [kind, setKind] = useState<'cron' | 'webhook'>('cron');
+  const [level, setLevel] = useState<ActionLevel>('A0');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -225,7 +245,7 @@ function ScheduleForm({ agents, onSubmit, onCancel }: {
       agent_id: field(form, 'agent'), title: field(form, 'title'), instructions: field(form, 'instructions'),
       trigger: kind === 'cron' ? { kind: 'cron', cron: cronFor(field(form, 'repeat'), field(form, 'time')), timezone: 'Asia/Taipei' } : { kind: 'webhook' },
       completion: field(form, 'completion') === 'after_runs' && runs > 0 ? { kind: 'after_runs', runs } : { kind: 'never' },
-      action_level: (actionChoices.find(choice => choice.value === field(form, 'action'))?.value ?? 'A0'),
+      action_level: level,
     };
     setBusy(true);
     setError('');
@@ -256,10 +276,8 @@ function ScheduleForm({ agents, onSubmit, onCancel }: {
         </div>
       )}
       {kind === 'webhook' && <p className="muted">建立後會產生一組權杖，只顯示一次。</p>}
+      <ScheduleLimitField level={level} onPick={setLevel} />
       <div className="form-grid">
-        <label>動作上限
-          <select name="action" defaultValue="A0">{actionChoices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}</select>
-        </label>
         <label>什麼時候停
           <select name="completion" defaultValue="never">
             <option value="never">一直執行，直到我關掉</option>

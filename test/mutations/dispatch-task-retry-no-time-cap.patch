@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-agent-task.integration.ts
+# expect-red: no new try starts more than a second after the first, however few there were
+diff --git a/apps/api/src/dispatch-tasks.ts b/apps/api/src/dispatch-tasks.ts
+index 7558a8c..7af6216 100644
+--- a/apps/api/src/dispatch-tasks.ts
++++ b/apps/api/src/dispatch-tasks.ts
+@@ -166,7 +166,7 @@ export class DispatchTasks {
+         return true;
+       } catch (error) {
+         const wait = error instanceof AuthzUnavailable ? retries.waits.shift() : undefined;
+-        if (wait === undefined || this.now() + wait > retries.until) {
++        if (wait === undefined) {
+           this.failed(error);
+           return false;
+         }

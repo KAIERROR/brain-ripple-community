@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { desktopProof } from './desktop.ts';
-import { AgentId, ChannelId, TenantId, UserId } from './ids.ts';
+import { AgentId, ChannelId, OrgUnitId, TenantId, UserId } from './ids.ts';
 import { dataLevel, type DataLevel } from './policy.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
@@ -76,6 +76,20 @@ export const memberWithTier = z.object({
   is_admin: z.boolean().optional(),
 });
 export const memberTierList = z.object({ items: memberWithTier.array() });
+// GET /api/members/details (manage_tiers only, others 403). Kept out of memberWithTier, so the list every page reads
+// never carries it.
+export const memberDetail = memberWithTier.extend({
+  tier,
+  joined_at: timestamp,
+  is_admin: z.boolean(),
+  email: z.string(),
+  /** Departments in use (not projects), by name. */
+  departments: z.object({ id: OrgUnitId, name: z.string() }).array(),
+  /** Guests only: the channels in use they are in, by name, as far as the reader may see those channels. */
+  channels: z.object({ id: ChannelId, name: z.string() }).array().optional(),
+});
+export type MemberDetail = z.infer<typeof memberDetail>;
+export const memberDetailList = z.object({ items: memberDetail.array() });
 
 export const tierUpdate = z.strictObject({ tier });
 
@@ -207,6 +221,7 @@ export const workspaceLeaveRefusal = '要離開只能解散工作空間。';
 
 export const memberApiPaths = {
   members: '/api/members', // GET → memberTierList
+  memberDetails: '/api/members/details', // GET → memberDetailList (manage_tiers)
   member: (userId: string) => `/api/members/${userId}`, // DELETE → 204 (manage_tiers)
   memberTier: (userId: string) => `/api/members/${userId}/tier`, // PUT tierUpdate → memberWithTier
   tierSettings: '/api/tier-settings', // GET → tierSettings; PUT tierSettingsUpdate → tierSettings

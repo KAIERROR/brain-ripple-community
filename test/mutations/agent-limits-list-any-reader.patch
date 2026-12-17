@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: channel pause: the channel owner only
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index edfd5c8..55e2c8e 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -135,7 +135,6 @@ export function agentLimitRoutes(db: Db, audit: Audit) {
+     if (!query.success) throw new ApiError('BAD_REQUEST');
+     const session = c.get('session');
+     const pauses = await withSessionReadOnly(db, session, async (tx) => {
+-      await requireChannelOwner(tx, session, query.data.channel_id);
+       return (await sql<{ id: string; agent_id: string | null; channel_id: string; paused_by: string;
+         paused_at: Date | string }>`select id, agent_id, channel_id, paused_by, paused_at from agent_auto_pauses
+         where tenant_id = ${session.tenantId} and scope = 'channel' and channel_id = ${query.data.channel_id}

@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: a channel that changed after the preview needs a new look; a new message alone does not
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+index ce73bca..59b6799 100644
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -149,7 +149,7 @@ async function previewChannel(tx: DbTransaction, session: DbSession, channelId:
+   if (!facts || !channel) throw new ApiError('NOT_FOUND');
+   const shown = { channel, ...facts };
+   const version = createHash('sha256').update(JSON.stringify([channel.id, channel.name, channel.visibility, channel.data_level,
+-    facts.has_messages, facts.has_files, facts.folders, facts.has_shared_docs, subjectId, tier])).digest('hex');
++    facts.has_messages, facts.has_files, facts.has_shared_docs, subjectId, tier])).digest('hex');
+   return memberRequestChannelPreview.parse({ ...shown, preview_version: version });
+ }
+ 
