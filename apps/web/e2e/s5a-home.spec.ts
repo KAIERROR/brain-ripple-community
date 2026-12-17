@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, fromMore, sidebar } from './nav.ts';
+import { fromMore, sidebar } from './nav.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { approvalList, approvalRecord, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
