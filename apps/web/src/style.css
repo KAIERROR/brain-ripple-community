@@ -447,6 +447,7 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .kb-source-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-width: 960px; }
 .kb-source-list li { border: 1px solid var(--c-line-strong); border-radius: 8px; padding: 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--c-surface); }
 .kb-source-list p { margin: 2px 0 0; }
+.kb-ai-excluded { display: inline-block; padding: 0 6px; border: 1px solid currentColor; border-radius: 999px; font-size: .72rem; font-weight: 600; color: var(--c-chip-text); }
 .kb-awaiting { margin-left: 8px; padding: 1px 8px; border: 1px dashed currentColor; border-radius: 999px; font-size: .76rem; font-weight: 500; opacity: .8; }
 .kb-sync-findings p, .kb-sync-findings details { margin: 4px 0 0; font-size: .84rem; }
 .kb-sync-findings ul { margin: 4px 0 0; padding-left: 18px; }

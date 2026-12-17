@@ -19,6 +19,8 @@ export function AiExcludeForm({ settings, busy, onSave }: {
         有含 / 的資料夾規則時，看不到上層資料夾的 Drive 檔案（例如別人單獨分享給你的檔案），AI 不讀；沒有這種規則時只比對檔名。
         資料夾超過 20 層，或同一個檔案的資料夾路徑超過 10 條時，AI 也不讀這個檔案。
         規則也會比對看得到的資料夾名稱，例如名稱含「密碼」的資料夾，底下的檔案都讀不到；看不到的上層資料夾，只有含 / 的規則會讓 AI 不讀。</p>
+      <p className="muted">這份清單只管 AI：人照原本的權限，還是能看、改、刪知識庫裡的這些文件，文件旁會標「AI 不讀」。
+        從 GitHub 同步的文件例外：符合規則後，下一次同步會從知識庫移除。</p>
       <p>固定排除：{settings.defaults.map((pattern) => <code key={pattern}>{pattern} </code>)}</p>
       <label>另外排除（一行一條，例如 <code>人資/薪資/*</code>）
         <textarea rows={4} maxLength={20_000} value={draft} onChange={(event) => { setDraft(event.currentTarget.value); }} />

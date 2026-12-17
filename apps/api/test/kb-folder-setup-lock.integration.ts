@@ -256,8 +256,9 @@ void test('a folder that looks like her own, or like nobody in particular, is no
 });
 
 void test('handing a folder to its owner takes no ceiling; the answer does not tell how secret the notes are', async () => {
-  for (const declared of ['public', 'secret']) {
-    const target = await folderWith('王小明等級' + declared + '-' + run);
+  for (const [declared, name] of [['public', '甲'], ['secret', '乙']] as const) {
+    // The name does not say the level: "secret" in a path is on the AI exclusion list, which is not what this is about.
+    const target = await folderWith('王小明等級' + name + '-' + run);
     await sql`update kb_docs set declared_level = ${declared} where tenant_id = ${tenantId} and id = ${target.docId}`.execute(admin);
     const toMing = { kind: 'personal', owner_id: people.ming.id };
     for (const who of ['alice', 'boss'] as const) {
@@ -268,8 +269,8 @@ void test('handing a folder to its owner takes no ceiling; the answer does not t
     // null is what it has now, so nothing is asked; without a ceiling the folder goes to its owner.
     assert.equal((await setup('alice', target, { ...toMing, max_level: null })).status, 200, declared);
     assert.deepEqual(await spaceRow(target), { kind: 'personal', owner_id: people.ming.id, awaiting_setup: false }, declared);
-    // Ming belongs to the inner tier. The API still applies its level limit after granting ownership.
-    assert.deepEqual(await waysIn('ming', target), declared === 'secret' ? permissionChecks : allWays, declared);
+    // Ming belongs to the inner tier. The owner of a personal folder reads it at any level (migration 142).
+    assert.deepEqual(await waysIn('ming', target), allWays, declared);
   }
   // Who opens a folder to others decides about its documents anyway: there the ceiling still answers 409.
   const open = await folderWith('公開等級-' + run);

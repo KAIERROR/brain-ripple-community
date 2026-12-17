@@ -19,7 +19,7 @@ import { localKey } from '../src/local-scope.ts';
 import { readTaskRow, toTask } from '../src/orchestration.ts';
 import {
   db, admin, tenantId, run, people, audited, orchestrator, api, call, bridgeCall, expectError, waitUntil, agent,
-  send, task, settle, personal, both, rawBridge, claim, events, heartbeat, completeOk, complete, mockBridge,
+  base, send, task, settle, personal, both, rawBridge, claim, events, heartbeat, completeOk, complete, mockBridge,
   fixtures, access, auditFor, card, recordingAudit, relaxed, resolveSession, scope, sync, unique,
 } from './dm-world.ts';
 import { settled } from './fga-test.ts';
@@ -629,5 +629,38 @@ void test('no record has a title, a passage or the search words', async (t) => {
     for (const secret of [words, '假標題', '假資料內文']) assert.ok(!record.includes(secret), secret + ' in ' + record);
   }
   await complete(bridge.token, sent.task.id, '好');
+  await bridge.retire();
+});
+
+void test('wrong Bridge tokens from one address hold up no DM there, and a member who leaves still gets the key', async () => {
+  // Everybody in this test comes from one address, as Caddy passes it on; dm-world keeps the production limit for it.
+  const from = async (token: string, path: string, body: object) => {
+    const response = await fetch('http://' + base + '/api/bridge' + path, { method: 'POST', body: JSON.stringify(body),
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.81' } });
+    const json: unknown = response.status === 204 ? null : await response.json();
+    return { status: response.status, json };
+  };
+  const wrong = () => from('wrong-' + randomUUID(), '/claim', {});
+  const bridge = await rawBridge('carol');
+  const leaving = await rawBridge('judy');
+  for (let n = 0; n < 30; n += 1) assert.equal((await wrong()).status, 401, 'wrong token ' + String(n + 1));
+  assert.equal((await wrong()).status, 429);
+
+  const sent = await send('carol', fixtures.carolsOwn.id, '旁邊有人一直送錯的通行碼');
+  await waitUntil(async () => {
+    const [bad, good] = await Promise.all([wrong(), from(bridge.token, '/claim', {})]);
+    assert.equal(bad.status, 429);
+    assert.equal(good.status, 200, JSON.stringify(good.json));
+    return claimResponse.parse(good.json).task?.task_id === sent.task.id ? true : undefined;
+  }, 10_000, 'claim ' + sent.task.id);
+  const done = await from(bridge.token, '/tasks/' + sent.task.id + '/complete',
+    { ...completeOk, text: '照樣回覆', summary: '照樣回覆' });
+  assert.equal(done.status, 204, JSON.stringify(done.json));
+  assert.equal((await settle('carol', sent.task.id, ['succeeded'])).result, '照樣回覆');
+
+  await withSession(db, { tenantId, userId: people.judy.id }, (tx) => sql`select * from br_leave_workspace()`.execute(tx));
+  const left = await from(leaving.token, '/heartbeat', { accounts: personal, running_task_ids: [] });
+  assert.equal(left.status, 401);
+  assert.equal(bridgeNotMemberError.parse(left.json).local_key, localKey(pepper, tenantId, people.judy.id));
   await bridge.retire();
 });

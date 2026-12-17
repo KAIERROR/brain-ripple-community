@@ -50,6 +50,8 @@ import type { DispatchTasks } from './dispatch-tasks.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { externalServices } from './external-services.ts';
 import { agentInstructions } from './skills.ts';
+import { sourceOf, tooManyFromSource } from './source-limit.ts';
+import type { BridgeTokenGate } from './source-limit.ts';
 import { completeStaffPlan, staffConversationRequest, staffPlanFeature, staffPlanJob } from './staff-plan.ts';
 import { takeOver } from './takeover.ts';
 import { maskApprovals, maskStaffMessages, maskTasks, readTimeline } from './task-timeline.ts';
@@ -100,6 +102,7 @@ export interface OrchestrationRouteOptions {
   memory: AgentMemory;
   audit: Audit;
   limiter: RateLimiter;
+  bridgeGate: BridgeTokenGate;
   /** HMAC key for Bridge tokens. */
   tokenPepper: string;
   /** Claim long poll. Default 25 s. */
@@ -120,7 +123,7 @@ export function bridgeTokenHash(pepper: string, token: string) {
 
 // ---- Session routes -------------------------------------------------------------------
 
-export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, limiter, tokenPepper }: OrchestrationRouteOptions) {
+export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, limiter, bridgeGate, tokenPepper }: OrchestrationRouteOptions) {
   const routes = new Hono<{ Variables: { session: DbSession } }>();
   const takeSlot = (session: DbSession) => {
     if (!limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
@@ -436,7 +439,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
         scope === 'tenant' ? sql`br_stop_tenant()` : sql`br_stop_mine()`}`.execute(tx)).rows;
       const ids = rows.map((row) => row.task_id);
       const cards = await o.stopCards(tx, ids, scope === 'tenant');
-      const dispatched = await stopDispatched(tx, session.tenantId, rows.map((row) => ({ id: row.task_id, origin_user_id: row.origin_user_id })));
+      const dispatched = await stopDispatched(tx, session, o, rows.map((row) => ({ id: row.task_id, origin_user_id: row.origin_user_id })));
       const agentIds = [...new Set(rows.map((row) => row.agent_id))].sort();
       for (const agentId of agentIds) await sql`select br_refresh_agent_status(${agentId})`.execute(tx);
       const grants = await endGrants(tx, 'emergency_stop', { everyone: scope === 'tenant' });
@@ -494,6 +497,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       await grantsEnded(tx, session, audit, grants);
       return toBridge(row);
     });
+    bridgeGate.remember(bridgeTokenHash(tokenPepper, token));
     // The token is shown once; only its HMAC is stored.
     return c.json(bridgePairResult.parse({ bridge, token }), 201);
   });
@@ -572,8 +576,8 @@ async function lockActiveBridge(tx: DbTransaction, { session, bridgeId }: Bridge
 
 const bridgeLimit = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: (c) => c.json(errorBody('PAYLOAD_TOO_LARGE'), 413) });
 
-export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dispatchTasks, audit, tokenPepper, claimWaitMs = 25_000,
-  attachmentRetentionDays = null }: OrchestrationRouteOptions) {
+export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dispatchTasks, audit, bridgeGate, tokenPepper,
+  claimWaitMs = 25_000, attachmentRetentionDays = null }: OrchestrationRouteOptions) {
   const routes = new Hono<{ Variables: { bridge: BridgeSession } }>();
   const requestToken = (c: { req: { header: (name: string) => string | undefined } }) =>
     /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(c.req.header('authorization') ?? '')?.[1];
@@ -581,9 +585,13 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
     const token = requestToken(c);
     if (!token) throw new ApiError('UNAUTHORIZED');
     const hash = bridgeTokenHash(tokenPepper, token);
+    const source = sourceOf(c.req.raw.headers);
+    const entry = bridgeGate.enter(source, hash);
+    if (!entry) return tooManyFromSource();
     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(
       ${hash})`.execute(o.db)).rows.at(0);
     if (!row) {
+      bridgeGate.refused(hash);
       const left = (await sql<{ tenant_id: string; owner_id: string }>`select * from br_bridge_left_member(${hash})`
         .execute(o.db)).rows.at(0);
       if (left) {
@@ -594,6 +602,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
       }
       throw new ApiError('UNAUTHORIZED');
     }
+    bridgeGate.accepted(source, hash, entry);
     c.set('bridge', { session: { tenantId: row.tenant_id, userId: row.owner_id }, bridgeId: row.id });
     await o.access.sync.awaitTenantSynced(row.tenant_id);
     await next();

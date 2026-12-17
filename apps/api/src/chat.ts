@@ -33,7 +33,7 @@ import type { RateLimiter } from './rate-limit.ts';
 import { lineOffersTakeover } from './takeover-lines.ts';
 
 type Db = ReturnType<typeof openDb>;
-export type RateBucket = 'post' | 'create' | 'member' | 'read' | 'agent' | 'search';
+export type RateBucket = 'post' | 'create' | 'member' | 'read' | 'agent' | 'search' | 'webhook' | 'invitation' | 'badToken';
 export interface ChatOptions { rateLimits?: Partial<Record<RateBucket, RateLimiter>> }
 
 export function defaultRateLimits(): Record<RateBucket, RateLimiter> {
@@ -44,6 +44,9 @@ export function defaultRateLimits(): Record<RateBucket, RateLimiter> {
     read: slidingWindowLimiter(120, 60_000),
     agent: slidingWindowLimiter(30, 60_000),
     search: slidingWindowLimiter(60, 60_000),
+    webhook: slidingWindowLimiter(60, 60_000),
+    invitation: slidingWindowLimiter(60, 60_000),
+    badToken: slidingWindowLimiter(30, 60_000),
   };
 }
 
