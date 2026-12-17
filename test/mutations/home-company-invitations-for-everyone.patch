@@ -1,0 +1,13 @@
+# test: apps/web/src/home-company.test.tsx
+# expect-red: only someone who manages knowledge asks for the folders, and only someone who may invite for invitations
+diff --git a/apps/web/src/home-company.tsx b/apps/web/src/home-company.tsx
+--- a/apps/web/src/home-company.tsx
++++ b/apps/web/src/home-company.tsx
+@@ -62,7 +62,6 @@ export function companyReads({ kb, members, me, core, canInvite }: {
+         .map(folder => ({ key: source.id + '/' + folder, name: spaceName(folder) }))) ?? null;
+     },
+     invitations: async () => {
+-      if (!canInvite) return [];
+       return (await members.invitations()).filter(item => item.inviter_id === me && item.status === 'pending');
+     },
+   };
