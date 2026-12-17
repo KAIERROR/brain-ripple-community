@@ -4,7 +4,7 @@ import type { Agent, StaffMessage } from './agents-api.ts';
 import { StaffChat } from './agents-views.tsx';
 import { createMockAgents } from './mock-agents.ts';
 import { hintSeen, PageHint, saveHintSeen } from './page-hint.tsx';
-import { aiLink, aiReason, readSkipped, saveSkipped, StaffStart, startSteps } from './staff-start.tsx';
+import { aiLink, aiReason, opensStaffFirst, readSkipped, saveSkipped, StaffStart, startSteps } from './staff-start.tsx';
 import type { AiLink, StartState, Step } from './staff-start.tsx';
 import type { AgentsState } from './use-agents.ts';
 
@@ -76,6 +76,18 @@ test('what was skipped is kept per person; a browser that keeps nothing still wo
   const refuses = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
   expect(() => { saveSkipped('usr_alice', ['ai'], refuses); }).not.toThrow();
   expect(readSkipped('usr_alice', refuses)).toEqual([]);
+});
+
+test('a newcomer opens on the 幕僚 conversation once; a link, a connected AI or a failed look changes nothing', () => {
+  const newcomer = { hash: '', opened: false, link: unpaired, skipped: [] as Step[] };
+  expect(opensStaffFirst(newcomer)).toBe(true);
+  expect(opensStaffFirst({ ...newcomer, link: { state: 'offline', device: '假電腦' } })).toBe(true);
+  expect(opensStaffFirst({ ...newcomer, hash: '#/channel/chn_1' })).toBe(false);
+  expect(opensStaffFirst({ ...newcomer, opened: true })).toBe(false);
+  expect(opensStaffFirst({ ...newcomer, link: connected })).toBe(false);
+  expect(opensStaffFirst({ ...newcomer, link: { state: 'failed' } })).toBe(false);
+  expect(opensStaffFirst({ ...newcomer, link: { state: 'loading' } })).toBe(false);
+  expect(opensStaffFirst({ ...newcomer, skipped: ['ai'] })).toBe(false);
 });
 
 test('the line about a section is shown until that person has seen it in this browser', () => {

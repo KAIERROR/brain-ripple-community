@@ -17,7 +17,7 @@ const composer = (page: Page) => page.getByRole('textbox', { name: '給幕僚的
 const notYet = '先接上 AI，我的幕僚才能回答';
 
 /** FAKE: which Bridges Alice has, that nobody else is in the workspace, and no invitations. The rest is the server's. */
-async function newcomer(page: Page) {
+async function newcomer(page: Page, link = '') {
   const facts = { bridges: [] as object[], broken: false };
   const only = (path: string) => (url: URL) => url.pathname === path;
   await page.route(only(bridgePaths.pair), route => facts.broken ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: { items: facts.bridges } }));
@@ -28,7 +28,7 @@ async function newcomer(page: Page) {
     const { items } = memberList.parse(await response.json());
     await route.fulfill({ response, json: { items: items.filter(item => item.id === me.user_id) } });
   });
-  await page.goto('/?as=alice');
+  await page.goto('/?as=alice' + link);
   await signInHere(page);
   return facts;
 }
@@ -62,6 +62,28 @@ async function fits(page: Page) {
   const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
   expect(violations.flatMap(violation => violation.nodes.map(node => node.target.join(' ')))).toEqual([]);
 }
+
+test.describe('a browser that was never here', () => {
+  // Every other test starts as a browser that was here before (playwright.config.ts).
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test('the app opens on the staff conversation once, and a link opens what it points to', async ({ page }) => {
+    await newcomer(page, '#/schedules');
+    await expect(page.getByRole('heading', { level: 1, name: '排程', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/#\/schedules$/);
+
+    // Opening a link did not use it up.
+    await page.goto('/?as=alice');
+    await expect(page.getByRole('heading', { level: 1, name: '我的幕僚', exact: true })).toBeVisible();
+    await expect(cards(page).locator('[aria-current="step"]')).toContainText('第 1 步，共 2 步');
+    await expect(page).toHaveURL(/#\/staff$/);
+    await shot(page, '8-first-time');
+
+    await page.goto('/?as=alice');
+    await expect(page.getByRole('button', { name: '新增工作項' })).toBeVisible();
+    await expect(page).not.toHaveURL(/#\/staff$/);
+  });
+});
 
 for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]] as const) {
   test(`the first steps: connect an AI, skip the rest, and they stay skipped (${size})`, async ({ page }) => {

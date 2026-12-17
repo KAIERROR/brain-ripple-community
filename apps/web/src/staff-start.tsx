@@ -76,6 +76,44 @@ export function saveSkipped(me: string, steps: readonly Step[], store = browserS
   try { store?.setItem(skippedKey(me), JSON.stringify(steps)); } catch { /* private mode: skipped for this page only */ }
 }
 
+const openedKey = 'br-staff-start-opened';
+function openedBefore(store = browserStore()) {
+  try { return (store?.getItem(openedKey) ?? null) !== null; } catch { return false; }
+}
+function saveOpened(store = browserStore()) {
+  try { store?.setItem(openedKey, '1'); } catch { /* private mode: the conversation opens first again next time */ }
+}
+
+/** Connecting an AI is everyone's first step, so that step alone tells a newcomer. A link always opens what it points to. */
+export function opensStaffFirst({ hash, opened, link, skipped }: {
+  hash: string; opened: boolean; link: AiLink; skipped: readonly Step[];
+}): boolean {
+  const known = link.state !== 'loading' && link.state !== 'failed';
+  return hash === '' && !opened && known && link.state !== 'connected' && !skipped.includes('ai');
+}
+
+/**
+ * The first time in this browser the app opens on the 幕僚 conversation, where the first steps are; after that it opens
+ * on the home page again. True while that is being decided.
+ */
+export function useStaffFirst(api: Pick<AgentsApi, 'bridges'>, me: string, openStaff: () => void): boolean {
+  const [deciding, setDeciding] = useState(() => window.location.hash === '' && !openedBefore());
+  useEffect(() => {
+    if (!deciding) return;
+    let active = true;
+    void api.bridges().then(aiLink, (): AiLink => ({ state: 'failed' })).then(link => {
+      if (!active) return;
+      setDeciding(false);
+      // Read again: the person may have gone somewhere in the meantime.
+      if (!opensStaffFirst({ hash: window.location.hash, opened: openedBefore(), link, skipped: readSkipped(me) })) return;
+      saveOpened();
+      openStaff();
+    });
+    return () => { active = false; };
+  }, [api, deciding, me, openStaff]);
+  return deciding;
+}
+
 // Who saw an open step since the page loaded: going to 「邀請」 and back still ends with the closing line.
 const seenHere = new Set<string>();
 

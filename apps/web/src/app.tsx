@@ -55,6 +55,7 @@ import { PastAgentDm, usePastAgents } from './agent-thread/past-agent-dm.tsx';
 import { useChat } from './use-chat.ts';
 import { GraphPage } from './graph-view.tsx';
 import { PageHint } from './page-hint.tsx';
+import { useStaffFirst } from './staff-start.tsx';
 import { httpNoticeApi, JoinNoticeGate, NoticeSettings } from './join-notice.tsx';
 import { AttachmentRetentionSettings } from './attachment-retention.tsx';
 import type { NoticeApi } from './join-notice.tsx';
@@ -186,6 +187,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   }, [membersApi]);
 
   const invitations = useCallback(() => membersApi.invitations(), [membersApi]);
+  const openStaff = useCallback(() => { navigate({ view: 'staff' }, true); }, [navigate]);
+  const deciding = useStaffFirst(agentsApi_, user.id, openStaff);
 
   const [picked, setPicked] = useState<Section>();
   const sections = sectionsOf(route);
@@ -305,6 +308,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     main = <SkillsPage api={s5a} agents={agents.agents} me={user.id} />;
   } else if (route.view === 'schedules') {
     main = <SchedulesPage api={s5a} agents={agents.agents} me={user.id} tier={agents.tier} />;
+  } else if (deciding) {
+    main = <section className="content"><p>載入中…</p></section>;
   } else {
     main = <>
       <NeedsMe agents={agents} inbox={inbox} api={s5a} me={user.id} dispatch={dispatch}
