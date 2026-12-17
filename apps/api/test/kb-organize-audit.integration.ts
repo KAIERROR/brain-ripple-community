@@ -270,6 +270,40 @@ void test('a rename with a document that links to it is one record; a failed one
   assert.deepEqual(added.map((row) => [row.action, row.object_id, row.metadata.updated_doc_count]), [['kb.doc_renamed', target.docId, 1]]);
 });
 
+void test('a move under a new name points the link at it in its own transaction, before the record; a failed one leaves the link', async () => {
+  const target = await targetFor('move');
+  const path = target.otherFolder + '/新名稱-' + target.name + '.md';
+  const [was, before] = [await stored(target), await records()];
+  const failed = await during(refuse('P0001'), () => act('alice', 'move', target, { path }));
+  assert.equal(failed.status, 500, failed.text);
+  assert.deepEqual([await stored(target), await records()], [was, before], 'the link and the move were undone together');
+  assert.deepEqual([written, indexed, pushed], [1, [], []]);
+
+  startCounting();
+  const seen: unknown[] = [];
+  const done = await during(async (tx) => {
+    const inside = (await sql<{ rev: number; body: string }>`select rev, body from kb_docs
+      where tenant_id = ${tenantId} and id = ${target.linkerId}`.execute(tx)).rows.at(0);
+    seen.push({ inside, outside: await revOf(target.linkerId) });
+  }, () => act('alice', 'move', target, { path }));
+  assert.equal(done.status, 200, done.text);
+  assert.deepEqual(JSON.parse(done.text), { rev: 2, changed: true, updated: [target.linkerId], not_updated: [] });
+  // Before the record, in the move's transaction: the link already points at the new name; outside, not yet.
+  assert.deepEqual(seen, [{ inside: { rev: 2, body: '見 [[新名稱-' + target.name + ']]' }, outside: 1 }]);
+  const record = (await records())[before.length];
+  assert.deepEqual([record.action, record.object_id, record.metadata.updated_doc_count], ['kb.doc_moved', target.docId, 1]);
+  const versions = (await sql<{ doc_id: string; origin: string; operation_id: string; writer: string }>`select doc_id, origin,
+      operation_id, xmin::text as writer from kb_revisions where tenant_id = ${tenantId}
+      and ((doc_id = ${target.docId} and rev = 2) or (doc_id = ${target.linkerId} and rev = 2)) order by doc_id`.execute(admin)).rows;
+  assert.deepEqual(versions.map((row) => [row.doc_id, row.origin, row.operation_id]),
+    [[target.docId, 'move', record.metadata.operation_id], [target.linkerId, 'move', record.metadata.operation_id]]);
+  const writers = (await sql<{ writer: string }>`select xmin::text as writer from audit_records
+    where tenant_id = ${tenantId} and id = ${record.id}`.execute(admin)).rows.map((row) => row.writer);
+  assert.equal(new Set([...writers, ...versions.map((row) => row.writer)]).size, 1,
+    'the same transaction wrote both versions and the record');
+  assert.deepEqual([indexed, pushed], [[sourceId], [target.docId]], 'what follows the commit, once');
+});
+
 void test('only a path that is in use is called a taken name', async () => {
   const takenName = '這個位置已經有同名的文件';
   for (const what of ['move', 'rename'] as const) {

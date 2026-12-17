@@ -839,6 +839,71 @@ void test('a rename or move that cannot be recorded leaves the document as it wa
   }
 });
 
+void test('a move under a new file name takes a name a link can hold and keeps its own text under 1 MiB, as a rename does', async () => {
+  const hex = randomUUID().replaceAll('-', '');
+  const commit = 'a'.repeat(40);
+  const [ownSource, docId, from, to] = ['kbs_mvname_' + run, 'kbd_mvname_' + run, 'ksp_' + hex.slice(0, 24), 'ksp_' + hex.slice(8)];
+  const body = '[[舊名]]\n'.repeat(900);
+  const stored = async () => (await sql<{ doc: Record<string, unknown>; versions: number }>`
+    select to_jsonb(d) as doc, (select count(*)::int from kb_revisions r where r.tenant_id = d.tenant_id and r.doc_id = d.id)
+      as versions
+    from kb_docs d where d.tenant_id = ${tenantId} and d.id = ${docId}`.execute(admin)).rows[0];
+  const recorded = async () => (await sql<{ action: string; metadata: Record<string, unknown> }>`select action, metadata
+    from audit_records where tenant_id = ${tenantId} and object_id = ${docId} order by seq`.execute(admin)).rows;
+  const move = async (path: string) => call('alice', '/kb/docs/' + docId + '/move',
+    { base_rev: Number((await stored()).doc.rev), space_id: to, path });
+  try {
+    // A source of its own, edited here and not synced: the vault and the other tests' documents stay out of it.
+    await admin.transaction().execute(async (tx) => {
+      await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by,
+          canonical, imported_at, imported_commit)
+        values (${ownSource}, ${tenantId}, 'FAKE', ${'example/move-name-' + run}, 'main', ${people.alice.id}, 60,
+          ${people.alice.id}, 'postgres', now(), ${commit})`.execute(tx);
+      for (const [id, folder, floor] of [[from, '原處', null], [to, '別處', 'internal']] as const) {
+        await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
+          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', ${floor}, false)`.execute(tx);
+      }
+      await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
+          commit, rev, links_rev)
+        values (${docId}, ${tenantId}, ${ownSource}, ${from}, '原處/舊名.md', '舊名', ${body}, 'public', 'public',
+          ${commit}, 1, 1)`.execute(tx);
+      await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit)
+        values (${tenantId}, ${docId}, 1, '原處/舊名.md', '舊名', ${body}, 'sync', now(), ${commit})`.execute(tx);
+    });
+    const objects = [{ type: 'kb_space', id: from }, { type: 'kb_space', id: to }, { type: 'kb_doc', id: docId }] as const;
+    for (const object of objects) await sync.markPendingCommitted(tenantId, object);
+    assert.ok(await sync.flush(tenantId, objects));
+    const was = await stored();
+
+    // A name a [[link]] cannot hold, or a new folder with one: 400, nothing written or recorded.
+    for (const path of ['別處/舊#名.md', '別處/舊|名.md', '別處/[草稿] 舊名.md', '別處/C#/舊名.md']) {
+      const refused = await move(path);
+      assert.equal(refused.status, 400, path + ' ' + JSON.stringify(refused.json));
+      assert.match(JSON.stringify(refused.json), /符號/, path);
+    }
+    // 900 links to itself under a 490-character name would be 1.3 MB: 413, nothing written or recorded.
+    const tooLarge = await move('別處/' + '長'.repeat(490) + '.md');
+    assert.equal(tooLarge.status, 413, JSON.stringify(tooLarge.json));
+    assert.match(JSON.stringify(tooLarge.json), /1 MiB/);
+    assert.deepEqual([await stored(), await recorded()], [was, []]);
+
+    // A shorter name: the document's own links follow it in the move's one version, and its title follows the name.
+    const moved = await move('別處/新名.md');
+    assert.equal(moved.status, 200, JSON.stringify(moved.json));
+    assert.deepEqual(moved.json, { rev: 2, changed: true, updated: [], not_updated: [] });
+    const { doc, versions } = await stored();
+    assert.deepEqual([doc.path, doc.space_id, doc.title, doc.body, doc.rev, versions],
+      ['別處/新名.md', to, '新名', '[[新名]]\n'.repeat(900), 2, 2]);
+    assert.deepEqual((await recorded()).map((row) => [row.action, row.metadata.rev, row.metadata.updated_doc_count]),
+      [['kb.doc_moved', 2, 0]]);
+  } finally {
+    await sql`delete from kb_docs where tenant_id = ${tenantId} and source_id = ${ownSource}`.execute(admin);
+    await sql`delete from kb_sources where tenant_id = ${tenantId} and id = ${ownSource}`.execute(admin);
+    await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id: docId });
+    await sync.flush(tenantId, [{ type: 'kb_doc', id: docId }]);
+  }
+});
+
 void test('knowledge handed to the runner at claim records the raise it causes', async () => {
   Object.assign(orchestrator, { knowledge: new KbAnswer(sync.authz) });
   let taskId: string;

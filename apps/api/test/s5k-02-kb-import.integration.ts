@@ -16,7 +16,7 @@ import { agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult } from '@brain-ripple/contracts/bridge';
 import { channelRecord, chatApiError } from '@brain-ripple/contracts/chat';
 import {
-  kbApiPaths, kbDocDetail, kbDocPurged, kbDocRenamed, kbDocSaved, kbRevision, kbRevisionList, kbSourceList, kbSourceRecord, kbSpaceList,
+  kbApiPaths, kbDocDetail, kbDocMoved, kbDocPurged, kbDocRenamed, kbDocSaved, kbRevision, kbRevisionList, kbSourceList, kbSourceRecord, kbSpaceList,
   kbSpaceRecord, kbSyncRun, kbTrashList, kbTree,
 } from '@brain-ripple/contracts/kb';
 import type { KbTrashItem } from '@brain-ripple/contracts/kb';
@@ -1382,6 +1382,131 @@ void test('2.3: a rename points the links at the new name, only in documents the
       assert.ok((await linksTo(id)).some((link) => link.to_doc_id === notice), id);
     }
   } finally {
+    await withKbSync(db, tenantId, (tx) => sql`delete from kb_docs where tenant_id = ${tenantId} and id = ${hidden}`.execute(tx));
+    if ((await detail('alice', roadmap)).archived) {
+      assert.equal((await call('alice', '/kb/docs/' + roadmap + '/archive',
+        { archived: false, base_rev: (await detail('alice', roadmap)).rev })).status, 200);
+    }
+    await put('alice', roadmap, original.roadmap);
+    await put('alice', handbook, original.handbook);
+    await put('bob', mine, original.mine);
+  }
+});
+
+void test('2.3: a move under a new file name points the links at it like a rename; hidden ones are not named or counted', async () => {
+  const tree = async (who: Who) => kbTree.parse((await call(who, '/kb/tree?source_id=' + sourceId)).json);
+  const listed = async (who: Who) => (await tree(who)).items.flatMap((item) => item.docs);
+  const detail = async (who: Who, id: string) => kbDocDetail.parse((await call(who, '/kb/docs/' + id)).json);
+  const move = (who: Who, id: string, body: object) => call(who, '/kb/docs/' + id + '/move', body);
+  const put = async (who: Who, id: string, body: string) => {
+    const saved = await call(who, '/kb/docs/' + id + '/body', { body, base_rev: (await detail(who, id)).rev }, 'PUT');
+    assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  };
+  const row = async (id: string) => (await withKbSync(db, tenantId, async (tx) => (await sql<{ path: string; body: string;
+    rev: number }>`select path, body, rev from kb_docs where tenant_id = ${tenantId} and id = ${id}`.execute(tx)).rows[0]));
+  const linksTo = async (from: string) => (await withKbSync(db, tenantId, async (tx) => (await sql<{ raw: string;
+    to_doc_id: string | null }>`select raw, to_doc_id from kb_links where tenant_id = ${tenantId} and from_doc_id = ${from}
+    order by ord`.execute(tx)).rows));
+  const spaceOf = async (folder: string) => (await withKbSync(db, tenantId, async (tx) => (await sql<{ id: string }>`
+    select id from kb_spaces where tenant_id = ${tenantId} and source_id = ${sourceId} and folder = ${folder}`.execute(tx)).rows[0].id));
+  const [publicSpace, internalSpace] = [await spaceOf('公開'), await spaceOf('內部')];
+  const notice = (await listed('dave')).find((doc) => doc.path === '公開/公告.md')?.id;
+  const handbook = (await listed('bob')).find((doc) => doc.path === '內部/手冊.md')?.id;
+  const roadmap = (await listed('alice')).find((doc) => doc.path === '專案/路線圖.md')?.id;
+  const mine = (await tree('bob')).items.find((item) => item.space === '個人')?.docs[0]?.id;
+  assert.ok(notice && handbook && roadmap && mine);
+  const original = { handbook: (await row(handbook)).body, roadmap: (await row(roadmap)).body, mine: (await row(mine)).body };
+  const linked = original.handbook + '\n\n假資料：見 [[公告#第一段|公告欄]] 和 [公告](../公開/公告.md#x)。';
+  await put('alice', handbook, linked);
+  await put('alice', roadmap, original.roadmap + '\n\n假資料：[[公告]]');
+  await put('bob', mine, original.mine + '\n\n假資料：[[公告]]');
+  const hidden = 'kbd_s5k04_hidden_move_' + run;
+  await withKbSync(db, tenantId, async (tx) => {
+    await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit,
+        rev, links_rev)
+      select ${hidden}, tenant_id, source_id, space_id, '公開/機密名單.md', '機密名單', '假資料：[[公告]]', declared_level,
+        data_level, commit, 1, 1
+      from kb_docs where tenant_id = ${tenantId} and id = ${notice}`.execute(tx);
+    await sql`insert into kb_links (tenant_id, from_doc_id, ord, raw, target, target_key, anchor, to_doc_id)
+      values (${tenantId}, ${hidden}, 0, '公告', '公告', '公告', null, ${notice})`.execute(tx);
+  });
+  try {
+    const archived = await call('alice', '/kb/docs/' + roadmap + '/archive',
+      { archived: true, base_rev: (await detail('alice', roadmap)).rev });
+    assert.equal(archived.status, 200, JSON.stringify(archived.json));
+    for (const from of [handbook, roadmap, mine, hidden]) {
+      assert.ok((await linksTo(from)).some((link) => link.to_doc_id === notice), from);
+    }
+    const start = (await detail('alice', notice)).rev ?? 0;
+    const before = { handbook: await row(handbook), roadmap: await row(roadmap), mine: await row(mine), hidden: await row(hidden) };
+    const auditedBefore = audited.length;
+
+    // The same file name in another space and back: exactly the answer and the writes a move always had.
+    for (const [rev, space, path] of [[start, internalSpace, '內部/公告.md'], [start + 1, publicSpace, '公開/公告.md']] as const) {
+      const kept = await move('alice', notice, { base_rev: rev, space_id: space });
+      assert.equal(kept.status, 200, JSON.stringify(kept.json));
+      assert.deepEqual(kept.json, { rev: rev + 1, changed: true });
+      assert.equal((await detail('alice', notice)).path, path);
+      assert.deepEqual(await row(handbook), before.handbook, 'handbook');
+      assert.ok((await linksTo(handbook)).some((link) => link.to_doc_id === notice), 'handbook still links here');
+      for (const [name, id] of [['roadmap', roadmap], ['mine', mine], ['hidden', hidden]] as const) {
+        assert.deepEqual(await row(id), before[name], name);
+        assert.ok((await linksTo(id)).some((link) => link.to_doc_id === notice), name + ' still links here');
+      }
+    }
+
+    const moved = await move('alice', notice, { base_rev: start + 2, space_id: internalSpace, path: '內部/告示.md' });
+    assert.equal(moved.status, 200, JSON.stringify(moved.json));
+    assert.deepEqual(moved.json, { rev: start + 3, changed: true, updated: [handbook],
+      not_updated: [{ doc_id: roadmap, path: '專案/路線圖.md' }] });
+    assert.deepEqual(kbDocMoved.parse(moved.json), moved.json);
+    assert.equal((await detail('alice', notice)).path, '內部/告示.md');
+    // As in a rename only the link targets changed: a wiki link names the file, a Markdown link keeps its written folder
+    // (links resolve by file name).
+    assert.equal((await row(handbook)).body,
+      original.handbook + '\n\n假資料：見 [[告示#第一段|公告欄]] 和 [公告](../公開/告示.md#x)。');
+    assert.equal((await row(handbook)).rev, before.handbook.rev + 1);
+    assert.deepEqual((await linksTo(handbook)).filter((link) => link.to_doc_id === notice).map((link) => link.raw),
+      ['告示#第一段', '../公開/告示.md#x']);
+    // Read-only (archived) is listed and unchanged; Bob's own and the hidden one are unchanged and never mentioned.
+    for (const [name, id] of [['roadmap', roadmap], ['mine', mine], ['hidden', hidden]] as const) {
+      assert.deepEqual(await row(id), before[name], name);
+      assert.ok(!(await linksTo(id)).some((link) => link.to_doc_id === notice), name + ' links no longer resolve here');
+    }
+    assert.ok(!JSON.stringify(moved.json).includes(mine) && !JSON.stringify(moved.json).includes(hidden));
+
+    // One operation: the moved document's version and the rewritten one, both a move signed by Alice.
+    const versions = await withKbSync(db, tenantId, async (tx) => (await sql<{ doc_id: string; rev: number; origin: string;
+      author_id: string; path: string; operation_id: string | null }>`select doc_id, rev, origin, author_id, path, operation_id
+      from kb_revisions where tenant_id = ${tenantId} and ((doc_id = ${notice} and rev = ${start + 3})
+        or (doc_id = ${handbook} and rev = ${before.handbook.rev + 1}))
+      order by doc_id = ${notice} desc`.execute(tx)).rows);
+    assert.deepEqual(versions.map((version) => [version.doc_id, version.rev, version.origin, version.author_id, version.path]), [
+      [notice, start + 3, 'move', people.alice.id, '內部/告示.md'],
+      [handbook, before.handbook.rev + 1, 'move', people.alice.id, '內部/手冊.md']]);
+    assert.match(versions[0].operation_id ?? '', /^kbo_[0-9a-f]{24}$/);
+    assert.equal(versions[1].operation_id, versions[0].operation_id);
+    // The audit counts the rewritten documents only for the move that changed the name (hidden ones are not counted).
+    const moves = audited.slice(auditedBefore).filter((entry) => entry.action === 'kb.doc_moved' && entry.objectId === notice);
+    assert.deepEqual(moves.map((entry) => [entry.actorId, entry.metadata?.rev, entry.metadata?.updated_doc_count]), [
+      [people.alice.id, start + 1, undefined], [people.alice.id, start + 2, undefined], [people.alice.id, start + 3, 1]]);
+    assert.ok(moves.slice(0, 2).every((entry) => !('updated_doc_count' in (entry.metadata ?? {}))));
+    assert.equal(moves[2].metadata?.operation_id, versions[0].operation_id);
+
+    // Back under the old name: the handbook's text returns, and the links nobody rewrote resolve here again. The archived
+    // document is not listed this time: its link stopped pointing here with the move above.
+    const back = await move('alice', notice, { base_rev: start + 3, space_id: publicSpace, path: '公開/公告.md' });
+    assert.equal(back.status, 200, JSON.stringify(back.json));
+    assert.deepEqual(back.json, { rev: start + 4, changed: true, updated: [handbook], not_updated: [] });
+    assert.equal((await row(handbook)).body, linked);
+    for (const id of [roadmap, mine, hidden]) {
+      assert.ok((await linksTo(id)).some((link) => link.to_doc_id === notice), id);
+    }
+  } finally {
+    const now = await detail('alice', notice);
+    if (now.path !== '公開/公告.md') {
+      assert.equal((await move('alice', notice, { base_rev: now.rev ?? 0, space_id: publicSpace, path: '公開/公告.md' })).status, 200);
+    }
     await withKbSync(db, tenantId, (tx) => sql`delete from kb_docs where tenant_id = ${tenantId} and id = ${hidden}`.execute(tx));
     if ((await detail('alice', roadmap)).archived) {
       assert.equal((await call('alice', '/kb/docs/' + roadmap + '/archive',
