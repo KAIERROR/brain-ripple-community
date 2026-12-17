@@ -36,7 +36,7 @@ const tenantOf = new Map<string, string>();
 const access = new AgentAccess(sync);
 const extractors = new ExtractorRegistry(urlExtractor());
 extractors.register(kbExtractor(sync.authz));
-const orchestrator = new Orchestrator(db, audit, access, { extractors, knowledge: new KbAnswer(sync.authz) });
+export const orchestrator = new Orchestrator(db, audit, access, { extractors, knowledge: new KbAnswer(sync.authz) });
 /** Whose Drive the one file is in: a fixture adds its asker. */
 const driveReaders: string[] = [];
 export const driveFile: FixtureDriveFile = { id: 'fixture-drive-file-1', name: '雲端草稿', mime_type: 'application/vnd.google-apps.document',
@@ -241,10 +241,16 @@ export async function world(names: string[]) {
       { status: 'succeeded', text: '結束', summary: '結束', engine: 'claude', account: 'personal', model_used: 'sonnet' });
     assert.equal(got.status, 204, got.text);
   };
+  /** The bytes of a file on the task, as the Bridge asks for them. */
+  const fetchFile = async (taskId: string, fileId: string, who = 'boss') => {
+    const response = await app.request('/api/bridge/tasks/' + taskId + '/attachments/' + fileId,
+      { headers: { authorization: 'Bearer ' + (await bridgeOf(who)).token } });
+    return { status: response.status, text: await response.text() };
+  };
   /** A person's route, as `who`. */
-  const call = async (who: string, path: string, body?: object) => {
+  const call = async (who: string, path: string, body?: object, method = 'POST') => {
     const response = await app.request('/api' + path, body
-      ? { method: 'POST', headers: { cookie: ids[who], 'content-type': 'application/json' }, body: JSON.stringify(body) }
+      ? { method, headers: { cookie: ids[who], 'content-type': 'application/json' }, body: JSON.stringify(body) }
       : { headers: { cookie: ids[who] } });
     const text = await response.text();
     const json = text ? JSON.parse(text) as { id?: string; error?: { code: string }; pending_transfer?: { id: string } | null } : null;
@@ -318,7 +324,7 @@ export async function world(names: string[]) {
     return work;
   };
   return { tenantId, ids, agent, item, sourceId, doc, reads, task, taskRow, marked, bridgeCall, open, send, said, heartbeat, claim, finish,
-    call, card, marks, titleOf, dispatch, place, heldBefore, markCard, step, on, as, readers, without, start };
+    fetchFile, call, card, marks, titleOf, dispatch, place, heldBefore, markCard, step, on, as, readers, without, start };
 }
 export type World = Awaited<ReturnType<typeof world>>;
 

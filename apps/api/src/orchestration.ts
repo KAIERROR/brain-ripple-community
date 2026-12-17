@@ -124,7 +124,10 @@ export interface TaskRow {
   created_at: Date; updated_at: Date; handoff: Handoff; request_id: string; kb_refs?: KbRef[]; kb_level?: DataLevel | null;
   output_removed_at?: Date | null;
   drive_touched?: boolean;
-  /** It read a document not open to the whole company, or words from a run that did: what it writes stays with the asker. */
+  /**
+   * It was given something not open to the whole company (a document, a file attached to a direct message, a message of a
+   * channel that is not public), or words from a run that was: what it writes stays with the asker.
+   */
   limited_touched?: boolean;
   claimed_local?: boolean; local_touched?: boolean;
   origin?: TaskOrigin;
@@ -535,9 +538,25 @@ export class Orchestrator {
     return { context: { ...thread, source_ids: [] }, note: null };
   }
 
-  /** `read` collects the knowledge documents that are in the result, for the task's own marks. */
+  /**
+   * Is one of these from a channel that is not public: the message a task was asked with (`entry`), the channels, the
+   * messages? A channel or message that is gone, or that the asker no longer sees, counts.
+   */
+  async fromPrivateChannel(tx: DbTransaction, session: DbSession, given: { entry: Handoff['entry']; channels: readonly string[];
+    messages?: readonly string[] }) {
+    const channels = [...given.channels, ...(given.entry?.kind === 'channel' ? [given.entry.channel_id] : [])];
+    const messages = given.messages ?? [];
+    if (channels.length + messages.length === 0) return false;
+    return (await sql<{ found: boolean }>`select exists (select from unnest(${channels}::text[]) as x (id)
+        where not exists (select from channels c where c.tenant_id = ${session.tenantId} and c.id = x.id and c.visibility = 'public'))
+      or exists (select from unnest(${messages}::text[]) as x (id)
+        where not exists (select from messages m join channels c on c.tenant_id = m.tenant_id and c.id = m.channel_id
+          where m.tenant_id = ${session.tenantId} and m.id = x.id and c.visibility = 'public')) as found`.execute(tx)).rows[0].found;
+  }
+
+  /** `read` collects the knowledge documents that are in the result, and the channels of its messages, for the task's own marks. */
   async assembleContext(tx: DbTransaction, session: DbSession, context: Context, until?: Date, threadAgentId?: string,
-    audience?: KbAudience | null, read: string[] = []) {
+    audience?: KbAudience | null, read: { docs: string[]; channels: string[] } = { docs: [], channels: [] }) {
     const { context: kept } = await this.resolveContext(tx, session, context);
     const items: { ref: string; text: string }[] = [];
     interface Row {
@@ -568,6 +587,7 @@ export class Orchestrator {
     const shown = threadAgentId ? await this.access.redactThread(tx, session, messages, threadAgentId)
       : await this.access.redact(tx, session, messages);
     for (const message of shown) {
+      read.channels.push(message.channel_id);
       items.push({ ref: 'message:' + message.id, text: asData('message', message.id,
         '頻道 ' + message.channel_id + '／主題 ' + message.topic + '／作者 ' + message.author_id + '\n' + message.body
         + (message.file_count > 0 ? '\n' + messageFilesForAgent(message.file_count) : '')) });
@@ -582,7 +602,7 @@ export class Orchestrator {
         where tenant_id = ${session.tenantId} and id = any(${kept.source_ids}::text[])`.execute(tx)).rows;
       for (const row of rows) {
         const extracted = await this.extractors?.extract(tx, session, row, audience);
-        read.push(...extracted?.docs ?? []);
+        read.docs.push(...extracted?.docs ?? []);
         const text = extracted ? extracted.text : row.title + '\n' + row.kind + ' ' + row.uri;
         items.push({ ref: 'source:' + row.id, text: asData('source', row.id, text) });
       }
@@ -1318,6 +1338,9 @@ export class Orchestrator {
       : input.runtime === 'cloud' ? 'queued' : await this.resumeStatus(tx, session);
     const placement = { status };
     const waitChannel = waitingStatuses.has(status) ? statusChannelOf(body) : undefined;
+    // Marked from the start: a cloud Agent is never claimed, and the message a task was asked with is its instructions.
+    const limited = (input.inherit?.limitedTouched ?? false) || await this.fromPrivateChannel(tx, session, { entry: body.entry,
+      channels: body.context.channel_id ? [body.context.channel_id] : [], messages: body.context.message_ids });
     if (waitChannel) await lockChannels(tx, session, [waitChannel]);
     await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
         summary_level, thread_level, context_note, kb_level, drive_touched, local_touched, limited_touched, origin, work_origin,
@@ -1326,7 +1349,7 @@ export class Orchestrator {
         ${input.runtime}, ${input.dataLevel}, ${input.requestId}, ${input.summaryLevel ?? null}, ${input.threadLevel ?? null},
         ${input.contextNote ?? null}, ${input.inherit?.kbLevel ?? null},
         ${input.inherit?.driveTouched ?? false}, ${input.inherit?.localTouched ?? false},
-        ${input.inherit?.limitedTouched ?? false}, ${input.origin ?? 'person'},
+        ${limited}, ${input.origin ?? 'person'},
         ${input.workOrigin}, ${input.actionLevelChosen ?? false},
         ${refusal ? 'permission' : null},
         ${refusal ? chainRefusalMessages[refusal.reason] : null}, ${input.dispatchCardId ?? null})`.execute(tx);

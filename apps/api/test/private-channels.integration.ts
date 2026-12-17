@@ -1,0 +1,231 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { sql } from 'kysely';
+import { staffRequestResult, takeoverResult } from '@brain-ripple/contracts/a2a';
+import { admin, bot, orchestrator, request, sync, user, world } from './limited-knowledge-world.ts';
+import type { World } from './limited-knowledge-world.ts';
+
+/**
+ * Every way messages of a channel get into a run. A channel that is not public marks the run, so that what the run writes
+ * stays with the asker; each way has a twin with a public channel, which leaves no mark. `boss` asks, `lead` is in the
+ * channels too, and `mate`, of the same tier, is in none of them.
+ */
+const people = ['boss', 'mate', 'lead'];
+type Visibility = 'public' | 'private';
+const denied = ['denied', 'local_only'];
+const said = '名單上有三家供應商';
+
+const setVisibility = async (f: World, id: string, visibility: Visibility) => {
+  await sql`update channels set visibility = ${visibility} where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+  await sync.markPendingCommitted(f.tenantId, { type: 'channel', id });
+  assert.equal(await sync.flush(f.tenantId, [{ type: 'channel', id }]), true);
+};
+const channel = async (f: World, visibility: Visibility, level: 'internal' | 'secret' = 'internal') => {
+  const id = 'chn_' + randomUUID();
+  await sql`insert into channels (id, tenant_id, name, description, visibility, created_by, data_level)
+    values (${id}, ${f.tenantId}, ${'room-' + id.slice(4, 12)}, '', ${visibility}, ${f.ids.boss}, ${level})`.execute(admin);
+  await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+    values (${f.tenantId}, ${id}, ${f.ids.boss}, 'owner'), (${f.tenantId}, ${id}, ${f.ids.lead}, 'member')
+    on conflict do nothing`.execute(admin);
+  await setVisibility(f, id, visibility);
+  return id;
+};
+/** `who` writes in the channel; the message. */
+const post = async (f: World, who: string, room: string, body = said) => {
+  const sent = await f.call(who, '/channels/' + room + '/messages', { topic: '供應商', body });
+  assert.equal(sent.status, 201, sent.text);
+  const id = sent.json?.id;
+  assert.ok(id);
+  return id;
+};
+const mention = (agent: string) => '@[助手](' + agent + ') ';
+/** The task a channel message asked for. */
+const askedBy = async (f: World, message: string) => {
+  const { rows } = await sql<{ id: string; thread: string[]; line: string | null }>`select t.id, h.body->'context'->'message_ids' as thread,
+      t.status_message_id as line
+    from agent_tasks t join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
+    where t.tenant_id = ${f.tenantId} and h.body->'entry'->>'message_id' = ${message}`.execute(admin);
+  assert.equal(rows.length, 1);
+  return rows[0];
+};
+interface Background { channel_id?: string; message_ids?: string[] }
+/** `boss` writes to their Agent and brings channel messages along; the task. */
+const write = async (f: World, agent: string, body: string, background?: Background) => {
+  const sent = await f.call('boss', '/agents/' + agent + '/direct-messages', { body,
+    ...(background && { advanced: { context: { message_ids: [], source_ids: [], ...background } } }) });
+  assert.equal(sent.status, 201, sent.text);
+  const id = staffRequestResult.parse(sent.json).task?.id;
+  assert.ok(id);
+  return id;
+};
+/** The task is started at `boss`'s Bridge; all of what it was given. */
+const started = async (f: World, id: string) => {
+  const given = await f.claim();
+  assert.equal(given.id, id);
+  return given.text;
+};
+/** One way in, with a private channel and then with a public one: the mark each task has before it starts. */
+const twins = async (f: World, way: (room: string) => Promise<string>, level?: 'secret') => {
+  const marks: boolean[] = [];
+  for (const visibility of ['private', 'public'] as const) marks.push(await f.marked(await way(await channel(f, visibility, level))));
+  return marks;
+};
+/** One way in with a public channel, which then turns private or stays public: each task's mark [before, after] it starts. */
+const turned = async (f: World, way: (room: string) => Promise<string>, options: { level?: 'secret'; gives?: string } = {}) => {
+  const marks: boolean[][] = [];
+  for (const visibility of ['private', 'public'] as const) {
+    const room = await channel(f, 'public', options.level);
+    const id = await way(room);
+    const before = await f.marked(id);
+    if (visibility === 'private') await setVisibility(f, room, visibility);
+    assert.ok((await started(f, id)).includes(options.gives ?? said));
+    marks.push([before, await f.marked(id)]);
+  }
+  return marks;
+};
+
+void test('what a run writes from a private channel is read by nobody outside it', async () => {
+  const f = await world(people);
+  const [helper, team] = [await f.agent('boss'), await f.agent('boss', 'team')];
+  const asked = async (visibility: Visibility) => {
+    const message = await post(f, 'lead', await channel(f, visibility));
+    const run = await write(f, await f.agent('boss'), '整理這則訊息', { message_ids: [message] });
+    const marked = await f.marked(run);
+    assert.ok((await started(f, run)).includes(said));
+    return { run, marked };
+  };
+  const listed = async (card: string) => {
+    const { work_item_id: workItem } = await f.card(card);
+    return f.as('mate', async (tx) => (await sql<{ title: string }>`select title from work_items where id = ${workItem}`.execute(tx)).rows);
+  };
+  const [hidden, open] = [await asked('private'), await asked('public')];
+  assert.deepEqual([hidden.marked, open.marked], [true, false], 'from the start');
+  assert.deepEqual(await f.said('boss', hidden.run, request(user(f.ids.mate), { title: said })), denied);
+  assert.deepEqual(await f.said('boss', hidden.run, request(user(f.ids.lead), { title: said })), denied, 'also who is in the channel');
+  assert.deepEqual(await f.said('boss', hidden.run, request(bot(team), { title: said })), denied, 'others may use a team Agent');
+  const own = await f.dispatch(hidden.run, bot(helper), { title: said });
+  assert.deepEqual([await f.readers(own), await listed(own)], [['boss'], [{ title: '派工內容' }]]);
+  const card = await f.dispatch(open.run, user(f.ids.mate), { title: said });
+  assert.deepEqual([await f.readers(card), await listed(card)], [['boss', 'mate'], [{ title: said }]]);
+});
+
+void test('a message that mentions an Agent in a private channel marks the work, with the thread it is asked in', async () => {
+  const f = await world(people);
+  assert.deepEqual(await twins(f, async (room) => {
+    const before = await post(f, 'lead', room);
+    const message = await post(f, 'boss', room, mention(await f.agent('boss', 'team')) + '整理一下');
+    const work = await askedBy(f, message);
+    assert.deepEqual(work.thread, [before, message]);
+    return work.id;
+  }), [true, false]);
+});
+
+void test('a message in a private channel marks the work also when its thread is left out', async () => {
+  const f = await world(people);
+  assert.deepEqual(await twins(f, async (room) => {
+    const work = await askedBy(f, await post(f, 'boss', room, mention(await f.agent('boss', 'team')) + '整理一下'));
+    assert.deepEqual(work.thread, [], 'the asker does not read this level');
+    return work.id;
+  }, 'secret'), [true, false]);
+});
+
+void test('the latest messages of a private channel mark the work they are brought into', async () => {
+  const f = await world(people);
+  assert.deepEqual(await twins(f, async (room) => {
+    await post(f, 'lead', room);
+    return write(f, await f.agent('boss'), '整理這個頻道', { channel_id: room });
+  }), [true, false]);
+});
+
+void test('one message of a private channel among those of other channels marks the work', async () => {
+  const f = await world(people);
+  const open = await post(f, 'lead', await channel(f, 'public'));
+  assert.deepEqual(await twins(f, async (room) =>
+    write(f, await f.agent('boss'), '整理這些訊息', { message_ids: [open, await post(f, 'lead', room)] })), [true, false]);
+});
+
+void test('work that the personal assistant hands on carries the mark of a private channel', async () => {
+  const f = await world(people);
+  const brought = await twins(f, async (room) => {
+    const sent = await f.call('boss', '/staff/requests', { body: mention(await f.agent('boss')) + '整理這則訊息',
+      context: { message_ids: [await post(f, 'lead', room)], source_ids: [] } });
+    assert.equal(sent.status, 201, sent.text);
+    const id = staffRequestResult.parse(sent.json).task?.id;
+    assert.ok(id);
+    return id;
+  });
+  assert.deepEqual(brought, [true, false], 'messages brought into the conversation with the assistant');
+  const { rows: [assistant] } = await sql<{ id: string }>`select id from agents where tenant_id = ${f.tenantId}
+    and owner_id = ${f.ids.boss} and kind = 'staff'`.execute(admin);
+  const mentioned = await twins(f, async (room) =>
+    (await askedBy(f, await post(f, 'boss', room, mention(assistant.id) + mention(await f.agent('boss', 'team')) + '整理一下'))).id);
+  assert.deepEqual(mentioned, [true, false], 'the assistant is asked in the channel');
+});
+
+void test('work that a colleague takes over in a private channel is marked', async () => {
+  const f = await world(people);
+  assert.deepEqual(await twins(f, async (room) => {
+    const { line } = await askedBy(f, await post(f, 'boss', room, mention(await f.agent('boss', 'team')) + '整理一下'));
+    assert.ok(line, 'it waits for the Bridge of the asker');
+    const taken = await f.call('lead', '/channels/' + room + '/messages/' + line + '/take-over', {});
+    assert.equal(taken.status, 201, taken.text);
+    const { task } = takeoverResult.parse(taken.json);
+    assert.equal(task.taken_over_from_user_id, f.ids.boss);
+    return task.id;
+  }), [true, false]);
+});
+
+void test('messages of a channel that turned private mark the work when it starts', async () => {
+  const f = await world(people);
+  assert.deepEqual(await turned(f, async (room) => {
+    await post(f, 'lead', room);
+    return write(f, await f.agent('boss'), '整理這個頻道', { channel_id: room });
+  }), [[false, true], [false, false]]);
+});
+
+void test('the message that asks for work marks it when it starts, if its channel turned private', async () => {
+  const f = await world(people);
+  assert.deepEqual(await turned(f, async (room) => {
+    const work = await askedBy(f, await post(f, 'boss', room, mention(await f.agent('boss', 'team')) + '整理一下'));
+    assert.deepEqual(work.thread, [], 'the asker does not read this level');
+    return work.id;
+  }, { level: 'secret', gives: '整理一下' }), [[false, true], [false, false]]);
+});
+
+void test('work that goes on after a pause is marked when its channel turned private meanwhile', async () => {
+  const f = await world(people);
+  assert.deepEqual(await turned(f, async (room) => {
+    await post(f, 'lead', room);
+    const id = await write(f, await f.agent('boss'), '整理這個頻道', { channel_id: room });
+    await started(f, id);
+    const paused = await f.bridgeCall('boss', '/tasks/' + id + '/complete',
+      { status: 'waiting_quota', text: '', summary: '', engine: 'claude', account: 'personal', model_used: 'sonnet' });
+    assert.equal(paused.status, 204, paused.text);
+    await sql`update agent_tasks set retry_at = now() - interval '1 minute' where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+    return id;
+  }), [[false, true], [false, false]]);
+});
+
+void test('work that a schedule or a webhook starts with messages of a private channel is marked', async () => {
+  const f = await world(people);
+  const agent = await f.agent('boss');
+  for (const workOrigin of ['schedule', 'webhook'] as const) {
+    assert.deepEqual(await twins(f, async (room) => {
+      const message = await post(f, 'lead', room);
+      const task = await f.as('boss', (tx) => orchestrator.dispatchDirect(tx, { tenantId: f.tenantId, userId: f.ids.boss }, {
+        agentId: agent, body: '整理這個頻道', requestId: 'req_' + randomUUID(), entry: { kind: 'agent_dm', agent_id: agent },
+        actionLevel: 'A0', context: { channel_id: room, message_ids: [message], source_ids: [] }, origin: 'schedule', workOrigin }));
+      return task.id;
+    }), [true, false], workOrigin);
+  }
+});
+
+void test('words the asker types in a direct message leave dispatching as it was', async () => {
+  const f = await world(people);
+  await post(f, 'lead', await channel(f, 'private'));
+  const run = await write(f, await f.agent('boss'), '同事說：' + said);
+  await started(f, run);
+  assert.equal(await f.marked(run), false);
+  assert.deepEqual(await f.readers(await f.dispatch(run, user(f.ids.mate))), ['boss', 'mate']);
+});
