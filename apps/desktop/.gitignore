@@ -2,3 +2,4 @@ src-tauri/resources/bridge/
 src-tauri/resources/cua-driver/
 src-tauri/resources/node/
 src-tauri/resources/codex/
+src-tauri/resources/vault-helper/

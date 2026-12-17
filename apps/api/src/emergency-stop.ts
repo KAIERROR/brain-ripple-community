@@ -61,7 +61,7 @@ async function cancelThenStop(tx: DbTransaction, session: DbSession, scope: Stop
 /** What a stop does besides the tasks and plans themselves: their cards, dispatches, Agents, grants, records and notices. */
 async function settle(o: Orchestrator, audit: Audit, tx: DbTransaction, session: DbSession, scope: StopScope, { tasks, plans }: Stopped) {
   const cards = await o.stopCards(tx, tasks.map((row) => row.task_id), scope === 'tenant');
-  const dispatched = await stopDispatched(tx, session.tenantId, tasks.map((row) => ({ id: row.task_id, origin_user_id: row.origin_user_id })));
+  const dispatched = await stopDispatched(tx, session, o, tasks.map((row) => ({ id: row.task_id, origin_user_id: row.origin_user_id })));
   const agentIds = [...new Set(tasks.map((row) => row.agent_id))].sort();
   for (const agentId of agentIds) await sql`select br_refresh_agent_status(${agentId})`.execute(tx);
   const grants = await endGrants(tx, 'emergency_stop', { everyone: scope === 'tenant' });

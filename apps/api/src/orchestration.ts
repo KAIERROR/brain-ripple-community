@@ -698,7 +698,7 @@ export class Orchestrator {
     const cards = final ? (await sql<DecisionCardEnd>`update decision_cards set status = 'stopped'
         where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'pending'
         returning id as decision_card_id, origin_user_id`.execute(tx)).rows : [];
-    const dispatched = to === 'cancelled' || to === 'stopped' ? await stopDispatched(tx, session.tenantId, [task]) : [];
+    const dispatched = to === 'cancelled' || to === 'stopped' ? await stopDispatched(tx, session, this, [task]) : [];
     const takeovers = final ? (await sql<TakeoverEnd>`select * from br_stop_takeovers(
       ${[task.id]}::text[], false)`.execute(tx)).rows : [];
     await sql`select br_refresh_agent_status(${task.agent_id})`.execute(tx);
@@ -1529,6 +1529,8 @@ export class Orchestrator {
       items: found.map((hit) => ({ ref: 'kb:' + hit.ref.doc_id, text: asData('kb', hit.ref.doc_id, kbContextText(hit)) })),
       notice: refs.length > 0 ? kbNotice : (nothingShared ? kbEmptyAudienceNotice : '') + (question ? kbNoHitNotice : ''),
       level: maxKbLevel(refs),
+      // The documents in `items`, each once, for the claim to record when it hands the work out.
+      docs: [...new Map(refs.map((ref) => [ref.doc_id, { id: ref.doc_id, data_level: ref.level }])).values()],
     };
   }
 

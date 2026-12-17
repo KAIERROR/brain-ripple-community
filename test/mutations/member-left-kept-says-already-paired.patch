@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-settings.test.tsx
+# expect-red: else says where to disconnect
+diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
+index 87d6280..29da875 100644
+--- a/apps/web/src/desktop-settings.tsx
++++ b/apps/web/src/desktop-settings.tsx
+@@ -57,7 +57,7 @@ export const memberLeftKeptPairText = '你已離開這個工作空間，這台 M
+ 
+ export function pairingRefusal(phase: BuiltInBridge['phase']): string | undefined {
+   if (phase === 'not_paired' || phase === 'member_left') return undefined;
+-  return phase === 'member_left_data_kept' ? memberLeftKeptPairText : alreadyPairedText;
++  return alreadyPairedText;
+ }
+ 
+ export async function pairThisComputer(

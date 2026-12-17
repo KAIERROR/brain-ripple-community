@@ -35,7 +35,8 @@ test('幕僚自動判為內部時：送出前和工作卡都不標「將送到�
   if (!task) throw new Error('預期幕僚把工作交給 ' + agent.name);
   expect(task.handoff.data_level).toBe('internal');
   const card = alice.locator('[data-task="' + task.id + '"]').first();
-  await expect(card).toBeVisible();
+  await card.locator('.work-row > summary').click();
+  await expect(card.getByText('實際模型')).toBeVisible();
   await expect(card.getByRole('note').filter({ hasText: '將送到你的個人 AI 帳號' })).toHaveCount(0);
   await context.close();
 });
@@ -81,6 +82,7 @@ test('機密背景頻道高於進階選的公開：送出前和工作卡都標�
   if (!task) throw new Error('預期幕僚把工作交給 ' + agent.name);
   expect(task.handoff.data_level).toBe('confidential');
   const card = bob.locator('[data-task="' + task.id + '"]').first();
+  await card.locator('.work-row > summary').click();
   await expect(card.getByRole('note')).toHaveText('將送到你的個人 AI 帳號');
   await context.close();
 });

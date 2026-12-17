@@ -4,7 +4,7 @@ import {
 import type { Agent, AgentAvatar, AgentTemplate, FallbackModel, ReasoningEffort } from '@brain-ripple/contracts/agents';
 import {
   agentApiPaths, approvalDecision, approvalList, approvalRecord, staffMessageListQuery,
-  staffMessagePage, staffRequest, staffRequestResult, stopRequest, stopResult, taskList, taskListQuery, taskRecord, taskTimeline,
+  staffMessagePage, staffRequest, staffRequestResult, stopCount, stopRequest, stopResult, taskList, taskListQuery, taskRecord, taskTimeline,
 } from '@brain-ripple/contracts/a2a';
 import type { AgentTask, Approval, StaffMessage, TaskTimeline } from '@brain-ripple/contracts/a2a';
 import { meView } from '@brain-ripple/contracts/auth';
@@ -52,6 +52,8 @@ export interface AgentsApi {
   approvals(): Promise<Approval[]>;
   decide(id: string, decision: 'approve' | 'reject' | 'keep_draft', via?: 'button' | 'reaction'): Promise<Approval>;
   stop(scope: 'mine' | 'tenant'): Promise<StopResult>;
+  /** How many tasks `stop('tenant')` would stop now. Core tier only. */
+  stopCount(): Promise<number>;
   bridges(): Promise<Bridge[]>;
   pairBridge(deviceName: string): Promise<BridgePairResult>;
   revokeBridge(id: string): Promise<void>;
@@ -151,6 +153,7 @@ export const httpAgentsApi: AgentsApi = {
       }));
   },
   async stop(scope) { return stopResult.parse(await send(agentApiPaths.stop, stopRequest.parse({ scope }))); },
+  async stopCount() { return stopCount.parse(await send(agentApiPaths.stopCount)).count; },
   async bridges() { return bridgeList.parse(await send(bridgePaths.pair)).items; },
   async pairBridge(deviceName) {
     return bridgePairResult.parse(await send(bridgePaths.pair, bridgePair.parse({ device_name: deviceName })));

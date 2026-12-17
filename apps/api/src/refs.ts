@@ -105,7 +105,7 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter 
         where tenant_id = ${session.tenantId} and title ilike ${pattern} order by updated_at desc, id limit ${refSearchMax}`
         .execute(tx).then((result) => result.rows) : [],
     ]));
-    const docs = wants('doc') ? (await kb.search(session, q, undefined, refSearchMax)).items : [];
+    const docs = wants('doc') ? (await kb.search(session, 'person', q, undefined, refSearchMax)).items : [];
     const lists = [
       work.map((row) => ({ type: 'work' as const, id: row.id, title: row.title, status: row.status })),
       decisions.map((row) => ({ type: 'decision' as const, id: row.id, title: row.title, status: row.status })),
