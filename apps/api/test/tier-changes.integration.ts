@@ -298,7 +298,7 @@ void test('the admin hands over to a core member; the old admin loses the right 
   assert.equal(handed.status, 200);
   assert.equal(workspaceAdminResult.parse(handed.body).admin_user_id, f.ids.bob);
   assert.equal(await adminOf(f), f.ids.bob);
-  assert.deepEqual(await notices(f, ['bob', 'alice', 'carol'], '把工作區管理員交給'), [1, 1, 0]);
+  assert.deepEqual(await notices(f, ['bob', 'alice', 'carol'], '把主要管理員交給'), [1, 1, 0]);
   assert.equal((await f.call('alice', tierPath(f.ids.carol), 'PUT', { tier: 'core' })).status, 403);
   assert.equal((await f.call('alice', adminPath, 'POST', { user_id: f.ids.alice })).status, 403);
   assert.equal((await f.call('bob', tierPath(f.ids.alice), 'PUT', { tier: 'inner' })).status, 200);
@@ -383,7 +383,7 @@ void test('(選 B): a company agent\'s core position is the admin\'s alone; inne
   const made = await companyAgent(f, 'alice', 'core');
   assert.equal(made.status, 201, JSON.stringify(made.body));
   assert.equal(agentDetail.parse(made.body).position, 'core');
-  assert.deepEqual(await notices(f, ['alice', 'bob', 'guest'], '職位設為核心圈'), [1, 1, 0]);
+  assert.deepEqual(await notices(f, ['alice', 'bob', 'guest'], `職位設為${defaultTierLabels.core}`), [1, 1, 0]);
 
   const outer = agentDetail.parse((await companyAgent(f, 'bob', 'outer')).body);
   const position = '/agents/' + outer.id + '/position';

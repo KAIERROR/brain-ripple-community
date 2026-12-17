@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { channelCreate, channelRecord, dmOpen, dmRecord, memberList } from '@brain-ripple/contracts/chat';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { shownAtBothWidths } from './composer-pictures.ts';
 import { category, sidebar } from './nav.ts';
 
@@ -150,14 +151,14 @@ test('核心圈移除帶附檔的訊息：移除者收不到即時移除通知�
   await expect(message(bob, '回覆.md').getByRole('link', { name: /回覆\.md/ })).toBeVisible(live);
 
   await sent.getByRole('button', { name: '更多：Alice 的訊息' }).click();
-  await alice.getByRole('menuitem', { name: '以核心圈身分移除' }).click();
-  const form = alice.getByRole('form', { name: '以核心圈身分移除' });
+  await alice.getByRole('menuitem', { name: `以${defaultTierLabels.core}身分移除` }).click();
+  const form = alice.getByRole('form', { name: `以${defaultTierLabels.core}身分移除` });
   await form.getByRole('radio', { name: '金鑰、密碼或權杖' }).check();
   await form.getByRole('button', { name: '確認移除' }).click();
   await expect(alice.getByRole('status', { name: '移除結果' })).toContainText('訊息已移除');
 
   for (const page of [alice, bob]) {
-    await expect(messages(page).getByText('已由核心圈移除')).toHaveCount(1, live);
+    await expect(messages(page).getByText('已由管理員移除')).toHaveCount(1, live);
     await expect(messages(page).getByRole('link', { name: /回覆\.md/ })).toHaveCount(0, live);
     expect((await page.request.get(href)).status()).toBe(404);
   }

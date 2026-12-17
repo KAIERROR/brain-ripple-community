@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { category, questionAtBothWidths, sidebar } from './nav.ts';
 import { channelRecord } from '@brain-ripple/contracts/chat';
 import { meView } from '@brain-ripple/contracts/auth';
-import { invitationCreated, invitationList, memberApiPaths, memberTierList } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, invitationCreated, invitationList, memberApiPaths, memberTierList } from '@brain-ripple/contracts/members';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { readSynced } from './synced-read.ts';
 
@@ -56,7 +56,7 @@ test('Alice 邀請更外圈的新成員並綁定頻道，對方接受後只看�
   await expect(alice.getByRole('table', { name: '每一圈能做什麼' })).toBeVisible();
   const form = alice.getByRole('form', { name: '邀請成員' });
   await form.getByLabel('Email').fill(`invitee-${id}@example.test`);
-  await form.getByLabel('職等').selectOption({ label: '更外圈' });
+  await form.getByLabel('職等').selectOption({ label: defaultTierLabels.guest });
   await expect(form.getByRole('button', { name: '建立邀請' })).toBeDisabled();
   await form.getByRole('checkbox', { name: '# 受邀 ' + id }).check();
   await form.getByRole('button', { name: '建立邀請' }).click();
@@ -139,7 +139,7 @@ test('內圈只能邀外圈和更外圈；外圈看不到成員頁，直接開�
   await expect(sidebar(bob).getByRole('button', { name: '成員', exact: true })).toHaveCount(0);
   await sidebar(bob).getByRole('button', { name: '邀請', exact: true }).click();
   const options = await bob.getByRole('form', { name: '邀請成員' }).getByLabel('職等').locator('option').allTextContents();
-  expect(options).toEqual(['外圈', '更外圈']);
+  expect(options).toEqual([defaultTierLabels.outer, defaultTierLabels.guest]);
   expect((await bob.request.post(memberApiPaths.invitations, {
     data: { email: `invitee-${suffix()}@example.test`, tier: 'inner' },
   })).status()).toBe(403);
@@ -197,10 +197,10 @@ test('圈名：改名後畫面一律顯示新名稱；核心圈和還有成員�
   await category(alice, '設定');
   await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
   const form = alice.getByRole('form', { name: '圈名與隱藏' });
-  await expect(form.getByRole('checkbox', { name: /^隱藏（核心圈不能隱藏）/ })).toBeDisabled();
+  await expect(form.getByRole('checkbox', { name: new RegExp(`^隱藏（${defaultTierLabels.core}不能隱藏）`) })).toBeDisabled();
   await expect(form.getByRole('checkbox', { name: /^隱藏（還有成員，不能隱藏）/ }).first()).toBeDisabled();
   const name = '夥伴 ' + suffix().slice(0, 4);
-  await form.getByLabel('外圈的名稱', { exact: true }).fill(name);
+  await form.getByLabel(`${defaultTierLabels.outer}的名稱`, { exact: true }).fill(name);
   await form.getByRole('button', { name: '儲存' }).click();
   await expect(form.getByRole('status')).toHaveText('已儲存');
   try {
@@ -210,7 +210,7 @@ test('圈名：改名後畫面一律顯示新名稱；核心圈和還有成員�
     await expect(carolRow.getByRole('combobox')).toHaveValue('outer');
     await expect(carolRow.getByRole('combobox').locator('option:checked')).toHaveText(name);
   } finally {
-    await form.getByLabel('外圈的名稱', { exact: true }).fill('外圈');
+    await form.getByLabel(`${defaultTierLabels.outer}的名稱`, { exact: true }).fill(defaultTierLabels.outer);
     await form.getByRole('button', { name: '儲存' }).click();
     await expect(form.getByRole('status')).toHaveText('已儲存');
   }
@@ -241,7 +241,7 @@ test('改職等遇到 503 一次：1 秒後自動再送一次就成功，不顯�
   await category(alice, '設定');
   await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
   const tier = alice.getByRole('combobox', { name: `Invitee ${id} 的職等` });
-  await tier.selectOption({ label: '內圈' });
+  await tier.selectOption({ label: defaultTierLabels.inner });
   await expect.poll(() => sent.length).toBe(2);
   expect((sent[1] ?? 0) - (sent[0] ?? 0)).toBeGreaterThanOrEqual(900);
   await expect(tier).toBeEnabled();
@@ -274,7 +274,7 @@ test('三位核心圈有一位升上來未滿 7 天：公司 Agent 的申請沒�
   await category(alice, '設定');
   await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
   const item = alice.getByRole('list', { name: '待確認的公司 Agent 變更' }).getByRole('listitem');
-  await expect(item).toContainText('Alice 提議將公司 Agent「研究員」從 外圈 升為 內圈');
+  await expect(item).toContainText(`Alice 提議將公司 Agent「研究員」從 ${defaultTierLabels.outer} 升為 ${defaultTierLabels.inner}`);
   await expect(item.getByRole('note')).toHaveText('目前沒有合格的確認人，這個申請會在 7 天後失效');
 
   // Once a core member could confirm it, the note is gone.
@@ -282,6 +282,6 @@ test('三位核心圈有一位升上來未滿 7 天：公司 Agent 的申請沒�
   await alice.reload();
   await category(alice, '設定');
   await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
-  await expect(item).toContainText('Alice 提議將公司 Agent「研究員」從 外圈 升為 內圈');
+  await expect(item).toContainText(`Alice 提議將公司 Agent「研究員」從 ${defaultTierLabels.outer} 升為 ${defaultTierLabels.inner}`);
   await expect(item.getByRole('note')).toHaveCount(0);
 });

@@ -184,7 +184,7 @@ export function removalText(member: Pick<MemberWithTier, 'name' | 'tier'>, setti
     + '他會立刻登出，失去所有頻道、Agent 和進行中工作的權限。';
 }
 
-/** 「把管理員交給…」: the admin picks another core member; at once, and every core member hears of it. */
+/** 「把主要管理員交給…」: the admin picks another core member; at once, and every core member hears of it. */
 export function AdminHandover({ members, me, settings, busy, onHandOver }: {
   members: readonly MemberWithTier[]; me: string; settings: TierSettings | undefined; busy: boolean;
   /** `human`: K-5, send only after it resolves (handing the admin over is the biggest step here). */
@@ -197,7 +197,7 @@ export function AdminHandover({ members, me, settings, busy, onHandOver }: {
   const core = tierLabel(settings, 'core');
   return (
     <section aria-labelledby="admin-handover-heading" className="admin-handover">
-      <h2 id="admin-handover-heading">把管理員交給…</h2>
+      <h2 id="admin-handover-heading">把主要管理員交給…</h2>
       {cores.length === 0 ? <p className="muted">目前沒有其他{core}可以接手。先把要接手的人升為{core}。</p> : (
         <div className="row">
           <label>接手的人（只列{core}）
@@ -210,8 +210,8 @@ export function AdminHandover({ members, me, settings, busy, onHandOver }: {
         </div>
       )}
       {asking && target && (
-        <div className="confirm" role="alertdialog" aria-label="確認交出管理員">
-          <p>把管理員交給 {target.name}？立刻生效，會通知全體{core}。交出後你仍是{core}，但不能再調整誰是{core}。</p>
+        <div className="confirm" role="alertdialog" aria-label="確認交出主要管理員">
+          <p>把主要管理員交給 {target.name}？立刻生效，會通知全體{core}。交出後你仍是{core}，但不能再調整誰是{core}。</p>
           <button type="button" className="danger" disabled={busy} onClick={event => {
             const human = pressedByHuman('approve', event);
             setAsking(false);
@@ -254,16 +254,16 @@ export function LeaveWorkspace({ api, me, settings, onLeft }: {
       <h3>離開工作區</h3>
       <p className="muted">離開後你會立刻登出，失去所有頻道、Agent 和進行中工作的權限；之後要回來需要新的邀請。</p>
       {mine && heir && (
-        <p role="note">你是管理員，離開時管理員將交給 <strong>{heir.name}（{tierLabel(settings, heir.tier)}）</strong>
-          {heir.tier !== 'core' && `，並升為${core}`}，會通知對方和全體{core}。要交給別人，請先在成員頁用「把管理員交給…」。</p>
+        <p role="note">你是主要管理員，離開時主要管理員將交給 <strong>{heir.name}（{tierLabel(settings, heir.tier)}）</strong>
+          {heir.tier !== 'core' && `，並升為${core}`}，會通知對方和全體{core}。要交給別人，請先在成員頁用「把主要管理員交給…」。</p>
       )}
-      {stuck && <p className="warn" role="note">{workspaceLeaveRefusal}沒有其他{tierLabel(settings, 'inner')}或{tierLabel(settings, 'outer')}能接手管理員（{tierLabel(settings, 'guest')}不能接手）。</p>}
+      {stuck && <p className="warn" role="note">{workspaceLeaveRefusal}沒有其他{tierLabel(settings, 'inner')}或{tierLabel(settings, 'outer')}能接手主要管理員（{tierLabel(settings, 'guest')}不能接手）。</p>}
       {(loadError || error) && <p className="error" role="alert">{loadError || error}</p>}
       <button type="button" className="danger outline" disabled={busy || members === undefined || loadError !== '' || stuck}
         onClick={() => { setAsking(true); }}>離開工作區</button>
       {asking && (
         <div className="confirm" role="alertdialog" aria-label="確認離開工作區">
-          <p>{mine && heir ? `把管理員交給 ${heir.name}（立刻生效），然後離開工作區？` : '離開工作區？'}你會立刻登出，不能復原。</p>
+          <p>{mine && heir ? `把主要管理員交給 ${heir.name}（立刻生效），然後離開工作區？` : '離開工作區？'}你會立刻登出，不能復原。</p>
           <p>{leavingText('你')}</p>
           <button type="button" className="danger" disabled={busy} onClick={() => {
             setAsking(false);
@@ -395,7 +395,7 @@ export function InvitationsPanel({ api, permissions, settings, channels }: {
             {allowed.map(item => <option key={item} value={item}>{tierLabel(settings, item)}</option>)}
           </select>
         </label>
-        {tier === 'core' && <p className="muted" role="note">只有管理員能邀請人直接進{tierLabel(settings, 'core')}：對方接受時立即生效，不用確認，會通知全體{tierLabel(settings, 'core')}。管理員交給別人後，這份邀請就不能用了。</p>}
+        {tier === 'core' && <p className="muted" role="note">只有主要管理員能邀請人直接進{tierLabel(settings, 'core')}：對方接受時立即生效，不用確認，會通知全體{tierLabel(settings, 'core')}。主要管理員交給別人後，這份邀請就不能用了。</p>}
         <fieldset>
           <legend>加入的頻道{tier === 'guest' ? '（' + tierLabel(settings, 'guest') + '必選，只能進這些頻道）' : '（選填）'}</legend>
           {mine.length === 0 && <p className="muted">你還沒有加入任何頻道。</p>}
@@ -552,14 +552,14 @@ export function MembersPage({ api, me, permissions, settings, channels, onSettin
     <section className="content members-page">
       <header className="section-header"><h1>成員</h1></header>
       {error && <p className="error" role="alert">{error}</p>}
-      {!isAdmin && <p className="muted" role="note">只有管理員能調整{core}（升為{core}、降出{core}、移除{core}成員）。</p>}
+      {!isAdmin && <p className="muted" role="note">只有主要管理員能調整{core}（升為{core}、降出{core}、移除{core}成員）。</p>}
       <table className="member-table" aria-label="成員與職等">
         <thead><tr><th scope="col">成員</th><th scope="col">職等</th><th scope="col">加入時間</th><th scope="col"><span className="sr-only">動作</span></th></tr></thead>
         <tbody>
           {(members ?? []).map(member => (
             <tr key={member.id} data-member={member.id}>
               <th scope="row">{member.name}{member.id === me && <span className="muted">（你）</span>}
-                {member.is_admin === true && <span className="admin-badge">管理員</span>}</th>
+                {member.is_admin === true && <span className="admin-badge">主要管理員</span>}</th>
               <td>
                 {mayChange(member) ? (
                   <select aria-label={member.name + ' 的職等'} value={member.tier ?? ''} disabled={busy}

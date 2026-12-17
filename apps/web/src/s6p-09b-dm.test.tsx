@@ -51,7 +51,7 @@ test('only the author edits or deletes; a deletion is a tombstone without text o
   const removed = await changes.remove(withFile.id);
   expect(dmMessageRecord.parse(removed)).toMatchObject({ body: '', files: [], deleted_by: 'author' });
   expect(deletedLabel(removed)).toBe('已刪除');
-  expect(deletedLabel({ deleted_by: 'admin' })).toBe('已由核心圈移除');
+  expect(deletedLabel({ deleted_by: 'admin' })).toBe('已由管理員移除');
   // Deleting again returns the same tombstone; editing it is refused.
   expect(await changes.remove(withFile.id)).toEqual(removed);
   await expect(changes.edit(withFile.id, '復活')).rejects.toMatchObject({ status: 409 });

@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
 import { kbPersonalSpaceKeepDays, personalSpaceExportGraceDays } from '@brain-ripple/contracts/kb';
-import { invitationRecord, tierChangeRecord, tierNameTaken } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, invitationRecord, tierChangeRecord, tierNameTaken } from '@brain-ripple/contracts/members';
 
 import { adminOf, confirmAllowed, httpMembersApi } from './members-api.ts';
 import type { MemberWithTier, TierChange } from './members-api.ts';
@@ -24,7 +24,7 @@ test('confirmAllowed excludes the proposer and settled changes', () => {
 });
 
 test('changeSummary reads a company agent promotion and a scope widening', () => {
-  expect(changeSummary(change(), undefined)).toBe('Alice 提議將公司 Agent「研究員」從 外圈 升為 內圈');
+  expect(changeSummary(change(), undefined)).toBe(`Alice 提議將公司 Agent「研究員」從 ${defaultTierLabels.outer} 升為 ${defaultTierLabels.inner}`);
   expect(changeSummary(change({ kind: 'scope', from_tier: null, to_tier: null, from_channel_scope_id: 'chn_home', to_channel_scope_id: null }), undefined))
     .toBe('Alice 提議放寬公司 Agent「研究員」的頻道範圍（全工作區）');
 });
@@ -32,7 +32,7 @@ test('changeSummary reads a company agent promotion and a scope widening', () =>
 test('TierChangeList: no cooldown any more; another core member confirms, the proposer withdraws', () => {
   const forCore = renderToStaticMarkup(<TierChangeList changes={[change()]} me="usr_core" settings={undefined}
     onConfirm={nothing} onReject={nothing} onWithdraw={nothing} />);
-  expect(forCore).toContain('待另一位核心圈確認');
+  expect(forCore).toContain(`待另一位${defaultTierLabels.core}確認`);
   expect(forCore).not.toContain('冷卻');
   expect(forCore.match(/>確認</g)?.length).toBe(1);
   expect(forCore.match(/>拒絕</g)?.length).toBe(1);
@@ -65,21 +65,21 @@ test('the admin is the member marked is_admin (sent to everyone)', () => {
 });
 
 test('the core-change confirmation says it applies at once and who hears of it', () => {
-  expect(coreChangeText({ name: 'Bob', tier: 'inner' }, 'core', undefined)).toBe('把 Bob 升為核心圈？立即生效，會通知當事人和全體核心圈。');
-  expect(coreChangeText({ name: 'Bob', tier: 'core' }, 'outer', undefined)).toBe('把 Bob 從核心圈降為外圈？立即生效，會通知當事人和全體核心圈。');
-  expect(coreChangeText({ name: 'Bob', tier: 'core' }, null, undefined)).toBe('把 Bob 移出工作區？立即生效，會通知當事人和全體核心圈。');
+  expect(coreChangeText({ name: 'Bob', tier: 'inner' }, 'core', undefined)).toBe(`把 Bob 升為${defaultTierLabels.core}？立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
+  expect(coreChangeText({ name: 'Bob', tier: 'core' }, 'outer', undefined)).toBe(`把 Bob 從${defaultTierLabels.core}降為${defaultTierLabels.outer}？立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
+  expect(coreChangeText({ name: 'Bob', tier: 'core' }, null, undefined)).toBe(`把 Bob 移出工作區？立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
 });
 
-test('「把管理員交給…」 lists other core members only', () => {
+test('「把主要管理員交給…」 lists other core members only', () => {
   const html = renderToStaticMarkup(<AdminHandover me="a" settings={undefined} busy={false} onHandOver={nothing}
     members={[person('a', 'core', { is_admin: true }), person('b', 'core'), person('c', 'inner'), person('d', 'outer')]} />);
-  expect(html).toContain('把管理員交給…');
+  expect(html).toContain('把主要管理員交給…');
   expect(html).toContain('<option value="b">b</option>');
   expect(html).not.toContain('value="a"');
   expect(html).not.toContain('value="c"');
   const alone = renderToStaticMarkup(<AdminHandover me="a" settings={undefined} busy={false} onHandOver={nothing}
     members={[person('a', 'core', { is_admin: true }), person('c', 'inner')]} />);
-  expect(alone).toContain('目前沒有其他核心圈可以接手');
+  expect(alone).toContain(`目前沒有其他${defaultTierLabels.core}可以接手`);
   expect(alone).not.toContain('<select');
 });
 

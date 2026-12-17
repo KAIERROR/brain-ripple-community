@@ -345,7 +345,7 @@ function People({ api, me, permissions, settings, channels, onInvite, onStale }:
       {problems.members && <p className="error" role="alert">{problems.members} <button type="button" className="link"
         onClick={() => { void reload(); }}>再試一次</button></p>}
       {members === undefined ? !problems.members && <p className="muted">載入中…</p> : <>
-        <PeopleGroup key="company" id="company" title="公司的人" note="管理員排最前面" people={groups.company} {...group} />
+        <PeopleGroup key="company" id="company" title="公司的人" note="主要管理員排最前面" people={groups.company} {...group} />
         <PeopleGroup key="outside" id="outside" title="外部人員" note={`只看得到被加入的頻道和「${topLevel('guest')}」資料。這裡只列你看得到的頻道`} people={groups.outside} {...group} />
       </>}
       {problems.invitations && <p className="error" role="alert">沒有載入還沒接受的邀請：{problems.invitations}</p>}

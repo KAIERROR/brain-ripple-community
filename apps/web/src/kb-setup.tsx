@@ -123,7 +123,7 @@ export function FolderSetupForm({ space, choices, me, draft, secondLook, busy, e
   if (restricted && !owner) {
     return (
       <div className="kb-setup-form" role="group" aria-label={'設定資料夾：' + name}>
-        <p><strong>請管理員設定{adminName}。</strong></p>
+        <p><strong>請主要管理員設定{adminName}。</strong></p>
         <p className="muted">{space.suggested_owner_id === me
           ? '名稱像是你自己的資料夾。看起來像個人的資料夾，不能由本人設給自己。'
           : '名稱像是個人的資料夾，但看不出是哪一位成員的。'}</p>
@@ -157,7 +157,7 @@ export function FolderSetupForm({ space, choices, me, draft, secondLook, busy, e
         ))}
       </fieldset>
       {restricted && owner && (
-        <p className="muted">名稱像是{owner.name}的資料夾，所以只能設成{owner.name}的個人空間。要改成別的，只有管理員可以{adminName}。</p>
+        <p className="muted">名稱像是{owner.name}的資料夾，所以只能設成{owner.name}的個人空間。要改成別的，只有主要管理員可以{adminName}。</p>
       )}
       {kind && kind !== 'tenant' && (
         <label>{targetNames[kind]}

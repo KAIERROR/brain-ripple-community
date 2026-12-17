@@ -21,7 +21,7 @@ const messages = {
   404: '找不到這筆資料，可能已被撤銷或過期。',
   409: '目前狀態無法這樣變更（例如還有成員的圈，或邀請已不是待接受）。',
 };
-const coreMessages = { ...messages, 403: '沒有完成：你可能已經不是管理員，或對象是管理員。畫面已更新為目前的狀態。' };
+const coreMessages = { ...messages, 403: '沒有完成：你可能已經不是主要管理員，或對象是主要管理員。畫面已更新為目前的狀態。' };
 const coreSend = (path: string, body?: object, method?: string) => request(path, body, method, coreMessages);
 // The form sends nothing else the API answers 400 to.
 const settingsMessages = { ...messages, 400: tierNameTaken };

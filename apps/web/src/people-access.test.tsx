@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
-import { invitationRecord } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, invitationRecord } from '@brain-ripple/contracts/members';
 
 import { mayChangeMember, tierChoices } from './members-api.ts';
 import type { MemberDetail, MembersApi } from './members-api.ts';
@@ -75,9 +75,9 @@ test('what a change does: down leaves channels and lowers the data, up joins not
   expect(down).toContain('最高只看得到「公開」資料');
   expect(down).not.toContain('會通知');
   const up = tierEffect(dora, 'inner', undefined);
-  expect(up).toBe('改成內圈後，Dora 最高看得到「機密」資料，不會自動加入頻道。');
-  expect(tierEffect(dora, 'core', undefined)).toContain('立即生效，會通知當事人和全體核心圈。');
-  expect(tierEffect(erin, 'inner', undefined)).toContain('立即生效，會通知當事人和全體核心圈。');
+  expect(up).toBe(`改成${defaultTierLabels.inner}後，Dora 最高看得到「機密」資料，不會自動加入頻道。`);
+  expect(tierEffect(dora, 'core', undefined)).toContain(`立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
+  expect(tierEffect(erin, 'inner', undefined)).toContain(`立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
 });
 
 const dialog = (member: MemberDetail, isAdmin: boolean, error = '') => renderToStaticMarkup(<TierDialog member={member} isAdmin={isAdmin}
@@ -95,7 +95,7 @@ test('the dialog says what each tier sees and starts with nothing to confirm', (
 test('someone who is not the admin sees the core tier but cannot pick it, and reads who can', () => {
   const html = dialog(bob, false);
   expect(html).toMatch(/<input[^>]*disabled=""[^>]*value="core"|<input[^>]*value="core"[^>]*disabled=""/);
-  expect(html).toContain('只有主要管理員（Alice）能調整核心圈');
+  expect(html).toContain(`只有主要管理員（Alice）能調整${defaultTierLabels.core}`);
   expect(html).not.toMatch(/<input[^>]*disabled=""[^>]*value="guest"|<input[^>]*value="guest"[^>]*disabled=""/);
 });
 
@@ -108,7 +108,7 @@ test('a group: no button for yourself or the admin, nothing at all when it is em
   expect(html).toContain('（你）');
   expect(html).not.toContain('@mail.test');
   expect(html.match(/aria-haspopup="dialog"/g)?.length).toBe(1);
-  expect(html).toContain('aria-label="Bob 的身分：內圈"');
+  expect(html).toContain(`aria-label="Bob 的身分：${defaultTierLabels.inner}"`);
   expect(group([])).toBe('');
 });
 
