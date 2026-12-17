@@ -176,6 +176,8 @@ void test('start registers a daily job, and the job fails when the sweep fails, 
   const run = await register(new SessionRetention(failing, { log: (message) => { logs.push(message); } }));
   await assert.rejects(run(), (error: Error) => {
     assert.equal(error.message, 'expired session cleanup failed (42501)');
+    // pg-boss stores a cause with the job, so the original error must not ride along.
+    assert.equal(error.cause, undefined);
     return true;
   });
   assert.deepEqual(logs, ['[sessions] expired session cleanup failed (42501)']);
