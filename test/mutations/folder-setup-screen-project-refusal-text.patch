@@ -3,12 +3,12 @@
 diff --git a/apps/web/src/kb-setup-api.ts b/apps/web/src/kb-setup-api.ts
 --- a/apps/web/src/kb-setup-api.ts
 +++ b/apps/web/src/kb-setup-api.ts
-@@ -40,7 +40,7 @@
+@@ -43,7 +43,7 @@
    },
    async setSpace(sourceId, folder, input) {
-     return kbSpaceRecord.parse(await request(kbApiPaths.sourceSpace(encodeURIComponent(sourceId), folder),
--      kbSpaceUpdate.parse(input), 'PUT', input.kind === 'unit' ? projectSetupMessages : setupMessages));
-+      kbSpaceUpdate.parse(input), 'PUT', setupMessages));
+     return kbSpaceRecord.parse(await request(kbApiPaths.sourceSpaces(encodeURIComponent(sourceId)),
+-      kbSpaceUpdate.parse({ ...input, folder }), 'PUT', input.kind === 'unit' ? projectSetupMessages : setupMessages));
++      kbSpaceUpdate.parse({ ...input, folder }), 'PUT', setupMessages));
    },
    async projects() {
      return orgUnitList.parse(await request(orgUnitRoutes.list)).items
