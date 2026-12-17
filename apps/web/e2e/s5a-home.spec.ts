@@ -199,6 +199,32 @@ test.describe('mock page', () => {
     await expect(box).toHaveCount(0);
   });
 
+  test('新增排程：動作上限選 A1 或 A2，當下寫出每次執行都用它、不會再問；選回 A0 就收掉', async ({ page }) => {
+    await openMock(page);
+    await fromMore(page, '排程');
+    await page.getByRole('button', { name: '新增排程' }).click();
+    const form = page.getByRole('form', { name: '新增排程' });
+    const limit = form.getByRole('combobox', { name: '動作上限' });
+    const note = form.getByRole('status');
+    await expect(limit).toHaveValue('A0');
+    await expect(note).toHaveCount(0);
+
+    await limit.selectOption('A1');
+    await expect(note).toHaveText('只會讀和寫草稿，不會改動或對外。之後每次執行都用這個上限，不會再問。');
+    await limit.selectOption('A2');
+    await expect(note).toHaveText('可能改動公司內部資料，不會對外。之後每次執行都用這個上限，不會再問。');
+    await expect(form.getByRole('button', { name: '建立排程' })).toBeVisible();
+    await form.screenshot({ path: test.info().outputPath('schedule-limit.png') });
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(note).toBeVisible();
+    await form.screenshot({ path: test.info().outputPath('schedule-limit-phone.png') });
+    if (desktop) await page.setViewportSize(desktop);
+
+    await limit.selectOption('A0');
+    await expect(note).toHaveCount(0);
+  });
+
   test('決策紀錄：預設只列現行版本，可切換歷史；詳情寫出取代了哪一筆、被哪一筆取代，看不到的不寫名稱', async ({ page }) => {
     await openMock(page);
     await fromMore(page, '工作');
