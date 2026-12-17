@@ -29,7 +29,6 @@ import { SearchView } from './search.tsx';
 import { dmTitle } from './dm-names.ts';
 import { Sidebar } from './sidebar.tsx';
 import { useAgents } from './use-agents.ts';
-import { useTemplateNames } from './use-template-names.ts';
 import type { MembersApi, TierSettings } from './members-api.ts';
 import { httpMembersApi } from './members-api.ts';
 import { InvitePage, LeaveWorkspace, MembersPage } from './members-views.tsx';
@@ -153,7 +152,6 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     member: (id: string) => id === user.id ? user.name : chat.memberMap.get(id)?.name,
     channel: (id: string) => chat.channels.find(channel => channel.id === id)?.name,
   }), [user, chat.memberMap, chat.channels]);
-  const templateName = useTemplateNames(agentsApi_);
   const { refresh: refreshAgentsNow } = agents;
   const refreshAgents = useCallback(() => { void refreshAgentsNow(); }, [refreshAgentsNow]);
   const pastAgents = usePastAgents(agentsApi_, chat.subscribe, agents.loaded, agents.agents.map(agent => agent.id));
@@ -260,7 +258,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     const agent = agents.agentMap.get(route.id);
     const past = agent ? undefined : pastAgents.find(item => item.agent_id === route.id);
     main = agent && agent.kind !== 'staff'
-      ? <AgentDm key={agent.id} agents={agents} agent={agent} job={agentSubtitle(agent, templateName)} channels={chat.channels} me={user.id}
+      ? <AgentDm key={agent.id} agents={agents} agent={agent} job={agentSubtitle(agent)} channels={chat.channels} me={user.id}
         subscribe={chat.subscribe} onSettings={() => { navigate({ view: 'agent', id: agent.id }); }} />
       : past ? <PastAgentDm key={past.agent_id} api={agentsApi_} subscribe={chat.subscribe} past={past} />
       : <section className="content"><p>{agents.loaded ? '找不到這個 Agent，或你沒有權限。' : '載入中…'}</p></section>;
@@ -340,7 +338,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
                 onPage={openPage} problem={pinProblem} />
               : <Sidebar route={route} section={section} me={user.id} channels={chat.channels} dms={chat.dms} members={chat.memberMap}
                 unread={chat.unread} onNavigate={navigate} onPicked={() => { setColumnOpen(false); }}
-                staffAttention={agents.approvals.length} canCreateTeam={canCreateTeam} templateName={templateName}
+                staffAttention={agents.approvals.length} canCreateTeam={canCreateTeam}
                 staffAgent={agents.agents.find(agent => agent.kind === 'staff')}
                 canCreateChannel={permissions?.create_channel ?? true} canManageMembers={permissions?.manage_tiers ?? false}
                 canInvite={(permissions?.invite.length ?? 0) > 0}

@@ -37,6 +37,28 @@ export function takeoversAfterTask(cards: readonly TakeoverCard[], task: Pick<Ag
   return finalTaskStatuses.includes(task.status) ? cards.filter(card => card.task_id !== task.id) : [...cards];
 }
 
+export const inboxOrder = () => ({ asked: 0, cards: 0, kept: 0 });
+/**
+ * As in use-agents.ts: of two overlapping reads, the one asked for first does not replace the newer answer. Each list
+ * has its own order, because a read can bring one of them and fail for the other. Only what is to be shown is answered.
+ */
+export async function readInbox(
+  api: Pick<S5aApi, 'decisionCards' | 'keptApprovals'>, me: string, order: ReturnType<typeof inboxOrder>,
+): Promise<{ cards?: DecisionCard[]; kept?: Approval[] }> {
+  const turn = ++order.asked;
+  const [cards, kept] = await Promise.allSettled([api.decisionCards(), api.keptApprovals()]);
+  const newest = (list: 'cards' | 'kept') => {
+    if (turn < order[list]) return false;
+    order[list] = turn;
+    return true;
+  };
+  return {
+    ...(cards.status === 'fulfilled' && newest('cards') && { cards: cards.value.filter(card => card.origin_user_id === me) }),
+    ...(kept.status === 'fulfilled' && newest('kept')
+      && { kept: kept.value.filter(item => item.status === 'kept' && item.origin_user_id === me) }),
+  };
+}
+
 export function useInbox(api: S5aApi, me: string, chat: Pick<ChatState, 'subscribe' | 'resync'>) {
   const [state, setState] = useState<{ cards: DecisionCard[]; kept: Approval[] }>({ cards: [], kept: [] });
   const { subscribe, resync } = chat;
@@ -65,12 +87,10 @@ export function useInbox(api: S5aApi, me: string, chat: Pick<ChatState, 'subscri
     }
   }), [subscribe, refreshTakeovers]);
 
+  const order = useRef(inboxOrder());
   const refresh = useCallback(async () => {
-    const [cards, kept] = await Promise.allSettled([api.decisionCards(), api.keptApprovals()]);
-    setState(current => ({
-      cards: cards.status === 'fulfilled' ? cards.value.filter(card => card.origin_user_id === me) : current.cards,
-      kept: kept.status === 'fulfilled' ? kept.value.filter(item => item.status === 'kept' && item.origin_user_id === me) : current.kept,
-    }));
+    const read = await readInbox(api, me, order.current);
+    setState(current => ({ ...current, ...read }));
   }, [api, me]);
 
   const apply = useCallback((event: ServerEvent) => { setState(current => applyInboxEvent(current, event, me)); }, [me]);
