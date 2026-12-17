@@ -67,6 +67,21 @@ for (const { name, viewport } of screens) {
       expect(await problems()).toEqual([]);
       await shot(page, name + '-accessibility');
     });
+
+    test(`${name}: the page one is on keeps its colours while the pointer is still on it`, async ({ page }) => {
+      // No fading between colours, so what is read is what is shown.
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await openMock(page);
+      const messages = rail(page).getByRole('button', { name: named('訊息') });
+      const colours = () => messages.evaluate(button => { const style = getComputedStyle(button); return [style.color, style.backgroundColor]; });
+      // After the click the pointer stays on 訊息, as a finger's tap leaves it on a phone.
+      await category(page, '訊息');
+      await expect(messages).toHaveAttribute('aria-current', 'page');
+      const pointed = await colours();
+      await page.mouse.move(viewport.width - 5, viewport.height / 2);
+      await expect.poll(colours).toEqual(pointed);
+      await shot(page, name + '-current-page-lit');
+    });
   });
 }
 

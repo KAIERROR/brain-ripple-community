@@ -571,7 +571,8 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 .rail-pins, .rail-bottom { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; }
 .rail-bottom { margin-top: auto; gap: 8px; padding-top: 10px; }
 .rail-item { position: relative; display: grid; justify-items: center; gap: 2px; width: 58px; padding: 6px 2px 5px; border: 0; border-radius: 8px; background: transparent; color: var(--c-text-2); font-size: .72rem; }
-.rail-item:hover:not(:disabled) { background: var(--c-hover); color: var(--c-text); }
+/* Hovering, or the hover a tap leaves on a phone, does not take the colour of the page one is on. */
+.rail-item:hover:not(:disabled, [aria-current], .lit) { background: var(--c-hover); color: var(--c-text); }
 .rail-item[aria-current] { background: var(--c-selected); color: var(--c-accent); font-weight: 650; }
 .rail-item.lit { color: var(--c-accent); }
 .rail-item .only-phone { display: none; }
@@ -630,7 +631,7 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
   .rail-pins { flex-direction: row; justify-content: space-around; }
   .rail-item.pinned-extra, .rail-item .only-wide { display: none; }
   .rail-item .only-phone { display: inline; }
-  .rail-item.lit-phone { color: var(--c-accent); }
+  .rail-item.lit-phone, .rail-item.lit-phone:hover:not(:disabled) { color: var(--c-accent); }
   .rail-item { min-height: 44px; }
   .rail-bottom { position: fixed; top: 0; left: 0; right: 0; flex-direction: row; justify-content: flex-end; height: 52px; margin: 0; padding: 6px 10px; background: var(--c-rail); }
   .rail-bottom .rail-item { width: auto; }
