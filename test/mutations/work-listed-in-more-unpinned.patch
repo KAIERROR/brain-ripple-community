@@ -1,0 +1,14 @@
+# test: apps/web/src/nav/sidebar-api.test.tsx
+# expect-red: 工作 is on the home page: it has a row only for who pinned it
+diff --git a/apps/web/src/nav/nav-model.ts b/apps/web/src/nav/nav-model.ts
+--- a/apps/web/src/nav/nav-model.ts
++++ b/apps/web/src/nav/nav-model.ts
+@@ -116,7 +116,7 @@
+  *  that it can be unpinned, or with `work`. */
+ export const moreCategories = (pins: readonly Category[], work = false): Category[] => [
+   ...pins.filter(canPin),
+-  ...categories.map(item => item.key).filter(key => canPin(key) && !pins.includes(key) && (key !== 'work' || work)),
++  ...categories.map(item => item.key).filter(key => canPin(key) && !pins.includes(key)),
+ ];
+ /** The rail button of the page on screen: for who has not pinned 工作 its pages belong to 首頁, except 決策紀錄, which is a
+  *  row of 「更多」. */

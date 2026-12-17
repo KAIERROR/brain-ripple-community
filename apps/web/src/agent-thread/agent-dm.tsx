@@ -26,6 +26,8 @@ import type { DmApi } from './dm-api.ts';
 import { AgentAvatar } from '../agent-avatar/agent-avatar.tsx';
 import { ChatHeader, ComposerChip, ComposerMenu, LevelsMenu, SendButton } from './chat-parts.tsx';
 import { InlineDecision } from './inline-decision.tsx';
+import { httpMemoryApi } from './memory-api.ts';
+import type { MemoryApi } from './memory-api.ts';
 import { RaiseCard } from './raise-card.tsx';
 import { pickSkill, slashOutcome } from './slash.ts';
 import type { InstalledSkill } from './slash.ts';
@@ -117,6 +119,17 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     }, () => { if (active) setHistoryError(true); });
     return () => { active = false; };
   }, [addStaff, agent.id, dm, resync]);
+  // How many notes wait for the owner, on the settings button; the Agent's page says the rest. Only the owner's own Agents
+  // are asked, once each time the conversation opens, and the number goes when the Agent changes owner.
+  const [memory] = useState<MemoryApi>(() => api.memory ?? httpMemoryApi);
+  const ownsMemory = agent.kind !== 'staff' && agent.owner_id === me;
+  const [waitingNotes, setWaitingNotes] = useState(0);
+  useEffect(() => {
+    if (!ownsMemory) return undefined;
+    let active = true;
+    memory.list(agent.id).then(found => { if (active) setWaitingNotes(found.pending_count); }, () => { /* the Agent's page says why */ });
+    return () => { active = false; setWaitingNotes(0); };
+  }, [agent.id, memory, ownsMemory]);
   useEffect(() => dm.listen(event => { setLive(current => applyEvent(current, event)); }), [dm]);
 
   const shown = useMemo(() => agents.staff.filter(item => item.agent_id === agent.id)
@@ -335,7 +348,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   return (
     <section className="content chat-view agent-dm" data-screen={screen}>
       <ChatHeader animated agent={agent} name={agent.name} heading={'私訊：' + agent.name} job={job}
-        badge={<DemoBadge runtime={agent.runtime} />} onSettings={onSettings} />
+        badge={<DemoBadge runtime={agent.runtime} />} waiting={waitingNotes} onSettings={onSettings} />
       <div className="chat-notes">
         {onlyAsk && (
           <p className="notice ask-only" role="note">
@@ -553,7 +566,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
           {state.raises.map(raise => <RaiseCard key={raise.id} raise={raise} me={me} dm={dm} />)}
           {removed && !answered && <p className="removed" role="status">{messageRemovedLabel}</p>}
           {screen === 'decide' && (
-            <p className="notice" role="status">等你決定：{agent.name} 在首頁的「要我處理」放了一張決定卡，選好後會接著做。</p>
+            <p className="notice" role="status">等你決定：{agent.name} 在首頁的「要你處理」放了一張決定卡，選好後會接著做。</p>
           )}
           {screen === 'held' && (
             <p className="notice" role="status">已保留草稿：工作暫停，內容留著。可以在首頁重新送核准或取消。</p>

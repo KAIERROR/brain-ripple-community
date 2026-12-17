@@ -1,0 +1,18 @@
+# test: apps/web/src/agent-limits-settings.test.tsx
+# expect-red: no switch for a 幕僚 (the API answers null) or before the Agent is read; usage and the pause still show
+diff --git a/apps/web/src/agent-a2a-settings.tsx b/apps/web/src/agent-a2a-settings.tsx
+index 0d31ed1..0eb61fc 100644
+--- a/apps/web/src/agent-a2a-settings.tsx
++++ b/apps/web/src/agent-a2a-settings.tsx
+@@ -81,9 +81,9 @@ export function AgentA2aSettingsView({ limits, agentId, accept, busy, error, onA
+   return (
+     <section className="agent-a2a" aria-labelledby="agent-a2a-heading">
+       <h2 id="agent-a2a-heading">和別人的 Agent 往來</h2>
+-      {typeof accept === 'boolean' && (
++      {(
+         <label className="switch-row">
+-          <input type="checkbox" role="switch" checked={accept} disabled={busy} onChange={() => { onAccept(!accept); }} />
++          <input type="checkbox" role="switch" checked={!!accept} disabled={busy} onChange={() => { onAccept(!accept); }} />
+           <span>{acceptLabel}</span>
+           <span className="muted">{accept ? '接受' : '不接受'}</span>
+         </label>

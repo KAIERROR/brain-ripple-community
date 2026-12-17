@@ -57,6 +57,16 @@ test('a failure, a refusal and every wait say why without opening the line', () 
   expect(card({ status: 'awaiting_approval' }).closed).toContain('等待你核准 A3 動作。');
 });
 
+test('work that may control my computer says so beside its 停止; not marked, or over, it says nothing about it', () => {
+  const marked = card({ computer_use_possible: true }).closed;
+  expect(marked).toContain('可以操作你的電腦');
+  expect(marked).toContain('>停止</button>');
+  for (const over of [{}, { computer_use_possible: false }, { computer_use_possible: true, status: 'stopped' }] as const) {
+    const { closed, opened } = card(over);
+    expect(closed + opened).not.toMatch(/操作你的電腦|在操作/);
+  }
+});
+
 test('work that was taken over says so without opening the line, on the new task and on the old one', () => {
   expect(card({ taken_over_from_user_id: 'usr_gone' }).closed).toContain('接手自 同事');
   expect(card({ status: 'cancelled', taken_over_by: 'usr_gone' }).closed).toContain('同事 接手了你交辦的工作。');
