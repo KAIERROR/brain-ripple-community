@@ -536,7 +536,7 @@ test('a double press on Back to all tables keeps unsaved text: it asks first, St
   expect(await stored(page, seeded)).toBe('範例客戶');
 });
 
-test('saving the settings sends no level that was not chosen, also after the table was read again with a higher one', async ({ browser }) => {
+test('saving the settings sends a level only when one was chosen, so a level raised elsewhere while the form was open stays raised', async ({ browser }) => {
   test.setTimeout(60_000);
   // Core may lower a level, so a level sent back by mistake would be taken.
   const { page, name, seeded } = await ownTable(browser, 'alice', '等級不變');
@@ -556,7 +556,18 @@ test('saving the settings sends no level that was not chosen, also after the tab
   await settings.getByRole('button', { name: '儲存設定' }).click();
   expect((await sent).postDataJSON()).toEqual({ name, description: '只改了說明' });
   await expect(settings).toHaveCount(0);
+  await page.getByRole('button', { name: '重新整理', exact: true }).click();
   await expect(page.locator('.data-table-title .kb-level')).toHaveText('機密');
-  const level = tableDetail.parse(await (await page.request.get(tableApiPaths.table(seeded.id))).json()).data_level;
-  expect(level).toBe('confidential');
+  const levelNow = async () => tableDetail.parse(await (await page.request.get(tableApiPaths.table(seeded.id))).json()).data_level;
+  expect(await levelNow()).toBe('confidential');
+
+  // A level the person does choose is still sent.
+  await page.getByRole('button', { name: '資料表設定' }).click();
+  await settings.getByLabel('資料等級').selectOption('internal');
+  const chosen = page.waitForRequest(request => request.method() === 'PATCH' && request.url().endsWith(tableApiPaths.table(seeded.id)));
+  await settings.getByRole('button', { name: '儲存設定' }).click();
+  expect((await chosen).postDataJSON()).toEqual({ name, description: '只改了說明', data_level: 'internal' });
+  await expect(settings).toHaveCount(0);
+  await expect(page.locator('.data-table-title .kb-level')).toHaveText('內部');
+  expect(await levelNow()).toBe('internal');
 });

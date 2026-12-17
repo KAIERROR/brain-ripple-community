@@ -206,8 +206,8 @@ export function ColumnForm({ column, busy, message, onSave, onRemove, onCancel }
   </form>;
 }
 
-function LevelSelect({ levels, value }: { levels: readonly DataLevel[]; value: DataLevel }) {
-  return <label>資料等級<select name="level" defaultValue={levels.includes(value) ? value : levels.at(-1)}>
+function LevelSelect({ levels, value, onChoose }: { levels: readonly DataLevel[]; value: DataLevel; onChoose?: () => void }) {
+  return <label>資料等級<select name="level" defaultValue={levels.includes(value) ? value : levels.at(-1)} onChange={onChoose}>
     {levels.map(level => <option key={level} value={level}>{levelNames[level]}</option>)}</select></label>;
 }
 
@@ -219,19 +219,20 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
   const [confirming, setConfirming] = useState(false);
   const second = useSecondPress();
   // The level and its choices as the form opened. The table may be read again while the form is open, after someone raised its
-  // level: an untouched choice still shows the older level then, and saving the name must not send that one back.
+  // level: an untouched choice still shows the older level then, so the level is sent only once the person has chosen one.
   const [opened] = useState(() => ({ level: table.data_level, levels: levelChoices(viewer, table.data_level) }));
+  const chosen = useRef(false);
   return <form className="data-table-form" aria-label="資料表設定" onSubmit={event => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const name = formText(form, 'name');
     const level = formText(form, 'level') as DataLevel | '';
-    if (name) onSave({ name, description: formText(form, 'description'), ...(level && level !== opened.level && { data_level: level }) });
+    if (name) onSave({ name, description: formText(form, 'description'), ...(chosen.current && level && { data_level: level }) });
   }}>
     <h2>資料表設定</h2>
     <label>名稱<input name="name" maxLength={60} required defaultValue={table.name} /></label>
     <label>說明<textarea name="description" maxLength={2000} rows={2} defaultValue={table.description} /></label>
-    {manage ? <LevelSelect levels={opened.levels} value={opened.level} />
+    {manage ? <LevelSelect levels={opened.levels} value={opened.level} onChoose={() => { chosen.current = true; }} />
       : <small>只有建立者、頻道擁有者和核心圈可以改資料等級或封存。</small>}
     <Notice text={message} />
     <div className="data-table-actions">
