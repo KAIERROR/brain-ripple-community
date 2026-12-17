@@ -336,6 +336,9 @@ describe('the vault items of a page (E-1 to E-4)', () => {
     ['a name that turns the text around', { items: [{ ...item, name: '帳號\u202Emoc.elgoog' }] }],
     ['a name with a line break', { items: [{ ...item, name: '帳號\n網站：https://bank.example.test' }] }],
     ['an empty name', { items: [{ ...item, name: ' ' }] }],
+    ['a name with a Hangul filler', { items: [{ ...item, name: '帳號\u3164' }] }],
+    ['a name with a Hangul initial filler', { items: [{ ...item, name: '\u115F帳號' }] }],
+    ['a name that is an empty Braille pattern', { items: [{ ...item, name: '\u2800' }] }],
     ['more than 20 items', { items: Array.from({ length: 21 }, () => item) }],
   ])('refuses the whole answer with %s', async (_, vault) => {
     const { helper, run } = await atLogin();

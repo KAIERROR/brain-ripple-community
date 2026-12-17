@@ -206,7 +206,15 @@ export type KbDocSave = z.infer<typeof kbDocSave>;
 export type KbRevisionSummary = z.infer<typeof kbRevisionSummary>;
 export type KbRevision = z.infer<typeof kbRevision>;
 
-export const kbShareToCompanyRequest = z.strictObject({ space_id: KbSpaceId, data_level: dataLevel });
+export const kbShareToCompanyRequest = z.strictObject({
+  space_id: KbSpaceId, data_level: dataLevel,
+  expected_revision: z.int().min(1).optional(),
+  force: z.boolean().optional(),
+}).refine((input) => !input.force || input.expected_revision !== undefined, { message: 'force needs expected_revision' });
+export const kbShareConflict = z.object({
+  error: z.object({ code: z.literal('CONFLICT'), message: z.string(), retryable: z.boolean() }),
+  copy: z.strictObject({ revision: z.int().min(1), modified_at: timestamp }),
+});
 /** The company copy: created on the first share to a space; a later share adds a version. changed: false when the
  *  text was already the same and the level did not go up; data_level is always the copy's level now. */
 export const kbShareToCompanyResult = z.object({
@@ -218,6 +226,12 @@ export const kbShareToCompanyResult = z.object({
 export const kbShareLevelSuggestion = z.object({
   level: dataLevel, by: z.enum(['ai', 'default']), reason: z.enum(['confidential', 'excluded', 'no_ai']).optional(),
 });
+export const kbShareSpaceList = z.object({
+  items: z.object({
+    space_id: KbSpaceId, space: kbFolder, kind: z.enum(['tenant', 'channel']), levels: dataLevel.array().min(1),
+  }).array(),
+});
+export type KbShareSpaceList = z.infer<typeof kbShareSpaceList>;
 
 export const kbTreeQuery = z.strictObject({ source_id: KbSourceId.optional() });
 /** Spaces with no readable document are left out. Archived documents are left out. */
@@ -255,6 +269,9 @@ export const kbApiPaths = {
   sourceSpace: (id: string, folder: string) => `/api/kb/sources/${id}/spaces/${folder === '' ? '%2F' : encodeURIComponent(folder)}`,
   tree: '/api/kb/tree', // GET kbTreeQuery → kbTree
   doc: (id: string) => `/api/kb/docs/${id}`, // GET → kbDocDetail; 404 when missing or not readable
+  shareToCompany: (id: string) => `/api/kb/docs/${id}/share-to-company`,
+  shareSuggestLevel: (id: string) => `/api/kb/docs/${id}/share-to-company/suggest-level`,
+  shareSpaces: (id: string) => `/api/kb/docs/${id}/share-to-company/spaces`,
   docRevisions: (id: string) => `/api/kb/docs/${id}/revisions`,
   // GET → kbRevision (one version's title and body, for the two-column compare); 404 likewise or no such version.
   docRevision: (id: string, rev: number) => `/api/kb/docs/${id}/revisions/${String(rev)}`,

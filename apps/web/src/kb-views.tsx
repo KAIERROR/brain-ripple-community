@@ -7,6 +7,7 @@ import type {
 import { levelNames, spaceName } from './kb-api.ts';
 import type { Route } from './route.ts';
 import { unansweredNotice } from './kb-unanswered.tsx';
+import { ShareToCompany } from './kb-share.tsx';
 
 const errorText = (problem: unknown) => problem instanceof Error ? problem.message : '服務暫時無法處理請求，請稍後再試。';
 const dateTime = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short' });
@@ -395,6 +396,8 @@ export function KnowledgeDoc({ api, id, anchor, onOpen }: {
         </p>
         {doc.ai_excluded && <p className="muted" role="note">這份文件符合「AI 永遠不讀的檔案」規則，Agent 讀不到；你的權限不變。</p>}
       </header>
+      {doc.company_copies && <ShareToCompany api={api} doc={doc} onOpen={onOpen}
+        onShared={() => { setReload(current => current + 1); }} />}
       <div className="kb-doc-layout">
         <Markdown body={doc.body} links={links} anchors={anchors} onOpen={onOpen} />
         <aside className="kb-side">

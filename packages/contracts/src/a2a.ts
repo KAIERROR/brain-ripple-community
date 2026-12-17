@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 import {
-  AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, HandoffId, MessageId, NotificationId, RequestId, RunId, SourceId,
-  StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
+  AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, DispatchCardId, HandoffId, MessageId, NotificationId, RequestId, RunId,
+  SourceId, StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
 } from './ids.ts';
 import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops } from './policy.ts';
 import { engineId } from './agents.ts';
@@ -36,6 +36,8 @@ export const handoffContext = z.strictObject({
 export const taskEntry = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('channel'), channel_id: ChannelId, topic: z.string().max(60), message_id: MessageId }),
   z.object({ kind: z.literal('agent_dm'), agent_id: AgentId }),
+  // Opened by the server for the Agent that holds this dispatch card, for the card's asker.
+  z.object({ kind: z.literal('dispatch'), card_id: DispatchCardId }),
 ]);
 
 export const handoff = z.object({
@@ -263,6 +265,7 @@ export const agentApiPaths = {
   approvals: '/api/approvals', // GET ?status=pending → approvalList
   decideApproval: (approvalId: string) => `/api/approvals/${approvalId}`, // POST approvalDecision
   stop: '/api/stop',
+  stopCount: '/api/stop/count', // GET → stopCount (core tier only)
   me: '/api/me', // GET → meView (auth.ts)
   groups: '/api/groups',
   resubmitApproval: (approvalId: string) => `/api/approvals/${approvalId}/resubmit`,
@@ -320,6 +323,9 @@ export const approvalDecision = z.strictObject({
 // All matching tasks reach `stopped` within emergencyStopDeadlineMs; pending approvals become `stopped`.
 export const stopRequest = z.strictObject({ scope: z.enum(['mine', 'tenant']) });
 export const stopResult = z.object({ stopped_task_ids: TaskId.array(), deadline_at: timestamp });
+// How many tasks a `tenant` stop would stop right now, for the person about to confirm it. A number and nothing else:
+// the core tier does not get to see whose tasks they are. A read that fails is an error, never 0.
+export const stopCount = z.strictObject({ count: z.number().int().nonnegative() });
 
 export const DecisionCardId = z.string().regex(/^dcc_[A-Za-z0-9_-]{1,64}$/);
 export type DecisionCardId = z.infer<typeof DecisionCardId>;
