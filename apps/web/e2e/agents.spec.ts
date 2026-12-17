@@ -94,8 +94,7 @@ async function online(page: Page) {
 async function ask(page: Page, agent: { name: string }, body: string, channel?: string, a3 = false) {
   if (!await composer(page).isVisible()) await staff(page).click();
   if (channel) {
-    const advanced = page.locator('details.staff-advanced');
-    if (!await advanced.evaluate(element => (element as HTMLDetailsElement).open)) await advanced.locator('summary').click();
+    await page.getByRole('button', { name: '加入內容' }).click();
     await page.getByLabel('背景頻道').selectOption(channel);
   }
   if (a3) {

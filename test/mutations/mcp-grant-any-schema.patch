@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: an MCP grant lets no other server, tool or schema through
+diff --git a/apps/api/migrations/160-use-mcp-grant.sql b/apps/api/migrations/160-use-mcp-grant.sql
+index 62824cf..ec602d4 100644
+--- a/apps/api/migrations/160-use-mcp-grant.sql
++++ b/apps/api/migrations/160-use-mcp-grant.sql
+@@ -11,7 +11,6 @@ CREATE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_tool text, p_
+     WHERE t.tenant_id = br_tenant() AND t.id = p_task AND t.origin_user_id = br_user()
+       AND g.server_key = p_server_key
+       AND g.tool = p_tool
+-      AND g.schema_hash = p_schema_hash
+       AND g.ended_at IS NULL
+       AND g.expires_at > clock_timestamp()
+       AND b.owner_id = br_user() AND b.revoked_at IS NULL AND b.desktop_key IS NOT NULL AND NOT b.desktop_key_mismatch

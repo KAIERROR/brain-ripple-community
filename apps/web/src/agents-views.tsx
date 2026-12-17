@@ -24,8 +24,9 @@ import { ActionLimitField } from './action-limit.tsx';
 import { HumanPressRefused, pressedByHuman } from './human-press.ts';
 import { matchAgents, mentionUse } from './agent-mentions.ts';
 import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
-import { staffName } from './agent-name.ts';
+import { staffJob, staffName } from './agent-name.ts';
 import { AgentText } from './agent-text.tsx';
+import { TakeoverNote } from './takeover-note.tsx';
 import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail } from './cards/card-rules.ts';
 import { TaskProgress } from './cards/task-progress.tsx';
 import type {
@@ -40,6 +41,7 @@ import type { StaffSummary } from './request-groups.ts';
 import { DigestView, NoticeView } from './notices.tsx';
 import { httpDmApi } from './agent-thread/dm-api.ts';
 import type { DmApi } from './agent-thread/dm-api.ts';
+import { ChatHeader, ComposerChip, ComposerMenu, LevelsMenu, SendButton } from './agent-thread/chat-parts.tsx';
 import { RaiseCard } from './agent-thread/raise-card.tsx';
 import { mergeRaises } from './agent-thread/thread-model.ts';
 import type { LevelRaise } from '@brain-ripple/contracts/dm';
@@ -159,6 +161,7 @@ export function TaskCard({ task, agentName, onCancel, busy, timeline }: {
         <div><dt>等級</dt><dd>{task.handoff.action_level} · {dataNames[taskLevel(task)]}</dd></div>
       </dl>
       {reason && <p className="task-reason" role="status">{reason}</p>}
+      <TakeoverNote task={task} />
       {personalAi && <p className="notice personal-ai" role="note">{personalAi}</p>}
       {task.summary && <AgentText text={task.summary} className="task-summary" />}
       <FullResult task={task} shown={task.summary} />
@@ -518,11 +521,18 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
   }
 
   const decider = useDecide(agents);
+  // Who answers here; my 幕僚 has a picture before the list of Agents is read.
+  const shownAgent = fixedAgent ?? agents.agents.find(agent => agent.kind === 'staff');
+  const talker = shownAgent ?? { id: 'staff', kind: 'staff' as const };
   return (
-    <section className="content staff">
-      <header className="section-header"><h1>{title}</h1></header>
-      {historyError && <p role="alert">找不到這則私訊，或你沒有使用權限。</p>}
-      {(error || decider.error) && <p className="error" role="alert">{error || decider.error}</p>}
+    <section className="content chat-view staff">
+      <ChatHeader agent={talker} name={title} job={fixedAgent ? undefined : staffJob}
+        badge={shownAgent && <DemoBadge runtime={shownAgent.runtime} />}
+        onSettings={shownAgent && onOpen ? () => { onOpen({ view: 'agent', id: shownAgent.id }); } : undefined} />
+      <div className="chat-notes">
+        {historyError && <p role="alert">找不到這則私訊，或你沒有使用權限。</p>}
+        {(error || decider.error) && <p className="error" role="alert">{error || decider.error}</p>}
+      </div>
       <ol className="messages staff-messages" ref={list} aria-label={fixedId ? 'Agent 私訊' : '幕僚對話'}>
         {agents.loaded && shown.length === 0 && <li className="empty">{fixedId ? '還沒有私訊。' : '還沒有對話。用 @ 提及 Agent，幕僚會幫你交辦。'}</li>}
         {!historyError && shown.map((message: StaffMessage) => {
@@ -534,6 +544,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
           return (
             <li key={message.id} className={'message staff-' + message.role} data-id={message.id}>
               <div className="meta">
+                {message.role !== 'user' && <AgentAvatar agent={talker} />}
                 <strong>{message.role === 'user' ? '我' : fixedAgent?.name ?? staffName}</strong>
                 <time dateTime={message.created_at}>{timeFormat.format(new Date(message.created_at))}</time>
               </div>
@@ -564,36 +575,44 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
       </ol>
       <form className="composer staff-composer" aria-label={fixedId ? '私訊 Agent' : '對幕僚說'} onSubmit={event => { event.preventDefault(); submit(); }}>
         <PersonalAiNotice level={requestLevel(data || autoData, channelId, joined)} runtime={fixedAgent?.runtime} />
-        <div className="composer-row">
+        <div className="composer-box">
           <RichInput draftKey={draftKey} ariaLabel={fixedId ? '給 Agent 的訊息' : '給幕僚的訊息'} maxLength={8000}
             placeholder={fixedAgent ? `對「${fixedAgent.name}」說…` : `跟${staffName}說要做什麼…`}
             candidates={candidates} menuLabel="可以交辦的 Agent" onEnter={submit} />
-          <button className="primary" type="submit" disabled={busy || historyError || !text.trim()}>送出</button>
-        </div>
-        <RateLimitNotice limited={limit.limited} busy={busy} onRetry={submit} />
-        <p className="muted staff-auto">自動判斷：資料等級最高到「{dataNames[autoData]}」 · 動作最高到「{actionNames[autoAction]}」（依你在每個 Agent 的權限，可能更低）</p>
-        <details className="staff-advanced">
-          <summary>進階（只影響這一則）</summary>
-          <div className="composer-options">
-            <ActionLimitField label="動作等級" value={action} automatic={autoAction} automaticText={`自動（最高 ${actionNames[autoAction]}）`}
-              options={lowerActions} words={actionNames} onChange={setAction} />
-            <label>資料等級
-              <select value={data} onChange={event => { setData(event.currentTarget.value as DataLevel | ''); }}>
-                <option value="">自動（最高 {dataNames[autoData]}）</option>
-                {lowerData.map(option => <option key={option} value={option}>{dataNames[option]}</option>)}
-              </select>
-            </label>
-            <label>背景頻道
-              <select value={channelId} onChange={event => { setChannelId(event.currentTarget.value); }}>
-                <option value="">不附背景</option>
-                {joined.map(channel => <option key={channel.id} value={channel.id}># {channel.name}</option>)}
-              </select>
-            </label>
-            {channelId && <label>主題<input value={topic} maxLength={60} placeholder="全部主題"
-              onChange={event => { setTopic(event.currentTarget.value); }} /></label>}
+          <RateLimitNotice limited={limit.limited} busy={busy} onRetry={submit} />
+          {channelId && (
+            <div className="composer-chips">
+              <ComposerChip removeLabel="移除背景" onRemove={() => { setChannelId(''); }}>
+                背景頻道：# {joined.find(channel => channel.id === channelId)?.name ?? '看不到的頻道'}{topic.trim() && ` · ${topic.trim()}`}
+              </ComposerChip>
+            </div>
+          )}
+          <div className="composer-tools">
+            <ComposerMenu label="加入內容">
+              <label>背景頻道
+                <select value={channelId} onChange={event => { setChannelId(event.currentTarget.value); }}>
+                  <option value="">不附背景</option>
+                  {joined.map(channel => <option key={channel.id} value={channel.id}># {channel.name}</option>)}
+                </select>
+              </label>
+              {channelId && <label>主題<input value={topic} maxLength={60} placeholder="全部主題"
+                onChange={event => { setTopic(event.currentTarget.value); }} /></label>}
+            </ComposerMenu>
+            <LevelsMenu data={data && dataNames[data]} action={action && actionNames[action]} automatic={
+              <p className="muted staff-auto">自動判斷：資料等級最高到「{dataNames[autoData]}」 · 動作最高到「{actionNames[autoAction]}」（依你在每個 Agent 的權限，可能更低）</p>
+            }>
+              <ActionLimitField label="動作等級" value={action} automatic={autoAction} automaticText={`自動（最高 ${actionNames[autoAction]}）`}
+                options={lowerActions} words={actionNames} onChange={setAction} />
+              <label>資料等級
+                <select value={data} onChange={event => { setData(event.currentTarget.value as DataLevel | ''); }}>
+                  <option value="">自動（最高 {dataNames[autoData]}）</option>
+                  {lowerData.map(option => <option key={option} value={option}>{dataNames[option]}</option>)}
+                </select>
+              </label>
+            </LevelsMenu>
+            <div className="composer-actions"><SendButton disabled={busy || historyError || !text.trim()} /></div>
           </div>
-          <p className="muted">只能調低，不能高於自動判斷的上限。A3 對外動作不能預先開放，每次都會跳核准卡。</p>
-        </details>
+        </div>
       </form>
     </section>
   );
@@ -648,6 +667,7 @@ export function AgentPage({ agents, id, onDirect }: {
         <div><dt>執行方式</dt><dd>{agent.runtime === 'bridge' ? '提問人的 Brain Bridge' : '雲端（示範用：回覆是固定的假內容）'}</dd></div>
         {agent.capability.skills.length > 0 && <div><dt>能力</dt><dd>{agent.capability.skills.join('、')}</dd></div>}
         {agent.capability.examples.length > 0 && <div><dt>例子</dt><dd>{agent.capability.examples.join('；')}</dd></div>}
+        {agent.kind !== 'staff' && ['記憶', '技能'].map(later => <div key={later}><dt>{later}</dt><dd className="muted">尚未開放</dd></div>)}
         {detail?.system_prompt && <div><dt>職責與規則</dt><dd><pre className="prompt">{detail.system_prompt}</pre></dd></div>}
       </dl>
       {agent.kind !== 'staff' && <button className="primary" onClick={() => { onDirect(agent); }}>私訊</button>}

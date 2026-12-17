@@ -76,6 +76,7 @@ test('Agent 私訊：之前的工作一件也沒載入，仍照伺服器標「�
   await expect(form.getByRole('button', { name: '送出', exact: true })).toBeVisible();
   await expect(notice).toBeVisible();
   // 「＋ 新對話」 carries nothing before it: 內部 again, no notice.
+  await form.getByRole('button', { name: '加入內容' }).click();
   await form.getByRole('button', { name: '＋ 新對話' }).click();
   await expect(form).toContainText('自動判斷：資料等級最高到「內部」');
   await expect(notice).toHaveCount(0);
