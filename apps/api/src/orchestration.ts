@@ -855,13 +855,26 @@ export class Orchestrator {
       where t.tenant_id = ${session.tenantId} and t.id = any(${ids}::text[]) order by t.id`.execute(tx)).rows;
   }
 
+  /** Cards past their time: one still waiting ends its task; an approved one no Bridge took up only ends itself. */
   async expireApprovals(tx: DbTransaction, session: DbSession) {
-    const candidates = (await sql<{ id: string; task_id: string }>`select id, task_id from approvals
-      where tenant_id = ${session.tenantId} and origin_user_id = ${session.userId}
-        and status = 'pending' and expires_at <= now() order by task_id, id`.execute(tx)).rows;
+    const candidates = (await sql<{ id: string; task_id: string; status: 'pending' | 'approved' }>`select a.id, a.task_id, a.status
+      from approvals a join agent_tasks t on t.tenant_id = a.tenant_id and t.id = a.task_id
+      where a.tenant_id = ${session.tenantId} and a.origin_user_id = ${session.userId} and a.expires_at <= now()
+        and (a.status = 'pending' or (a.status = 'approved' and a.consumed_at is null and a.kind = 'action'
+          and a.requested_by_bridge is distinct from t.claimed_by_bridge and t.status <> all(${finalTaskStatuses}::text[])))
+      order by a.task_id, a.id`.execute(tx)).rows;
     await this.lockDependents(tx, session, await this.lockTasks(tx, session, candidates.map((candidate) => candidate.task_id)));
     for (const candidate of candidates) {
       const task = await readTaskRow(tx, session, candidate.task_id, true);
+      if (candidate.status === 'approved') {
+        // The Bridge that asked still holds the task: its next heartbeat answers it.
+        const unused = task && !isFinal(task.status) ? (await sql`update approvals set status = 'expired'
+          where tenant_id = ${session.tenantId} and id = ${candidate.id} and status = 'approved' and consumed_at is null
+            and expires_at <= now() and requested_by_bridge is distinct from ${task.claimed_by_bridge}
+          returning id`.execute(tx)).rows.length : 0;
+        if (unused === 1) await this.approvalDecided(tx, session, candidate.id, session.userId, 'expired', undefined, 'approved');
+        continue;
+      }
       if (task?.status !== 'awaiting_approval') continue;
       const expired = (await sql`update approvals set status = 'expired', decided_at = now()
         where tenant_id = ${session.tenantId} and id = ${candidate.id}
@@ -880,7 +893,7 @@ export class Orchestrator {
   }
 
   async approvalDecided(tx: DbTransaction, session: DbSession, approvalId: string, originUserId: string,
-    to: Exclude<Approval['status'], 'pending'>, reason?: CardStopReason, from: StoppedApproval['from_status'] = 'pending') {
+    to: Exclude<Approval['status'], 'pending'>, reason?: CardStopReason, from: StoppedApproval['from_status'] | 'approved' = 'pending') {
     await this.audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'approval.decided', objectId: approvalId,
       metadata: { from, to, ...(reason && { reason }) },
@@ -1439,21 +1452,57 @@ export class Orchestrator {
 
   /** action_request from an executor. Re-checks the asker; A3 within limits opens an approval card. */
   async actionChecks(tx: DbTransaction, session: DbSession, task: TaskRow,
-    request: { level: ActionLevel; approval_id?: string | undefined }): Promise<ActionChecks> {
+    request: { level: ActionLevel; approval_id?: string | undefined;
+      /** what the request asks, when the approval another Bridge asked for may cover it. */
+      same?: { action: string; match: string } }): Promise<ActionChecks> {
     const found = await this.access.confirmedLevelOf(tx, session, task.agent_id);
     const highRisk = request.level === 'A3' && found && useAllows(found.level, request.level)
       ? await this.access.sync.check(tx, session, 'approve_high_risk') : null;
     let approver: ActionChecks['approver'] = null;
-    if (highRisk && request.approval_id !== undefined) {
+    const approvalId = highRisk ? request.approval_id ?? (request.same && await this.adoptable(tx, session, task, request.same)) : undefined;
+    if (approvalId !== undefined) {
       const card = (await sql<{ decided_by: string | null }>`select decided_by from approvals
-        where tenant_id = ${session.tenantId} and id = ${request.approval_id} and task_id = ${task.id} and status = 'approved'
+        where tenant_id = ${session.tenantId} and id = ${approvalId} and task_id = ${task.id} and status = 'approved'
           and consumed_at is null`.execute(tx)).rows.at(0);
       if (card?.decided_by) {
-        approver = { approvalId: request.approval_id, decidedBy: card.decided_by,
+        approver = { approvalId, decidedBy: card.decided_by,
           still: await this.approverMay(tx, session, task.agent_id, card.decided_by) };
       }
     }
     return { found, highRisk, approver };
+  }
+
+  /** The longest-lasting approved card for this same action that another Bridge asked for and nobody used. useApproval decides. */
+  private async adoptable(tx: DbTransaction, session: DbSession, task: TaskRow, same: { action: string; match: string }) {
+    if (task.claimed_by_bridge === null) return undefined;
+    return (await sql<{ id: string }>`select id from approvals
+      where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'approved' and consumed_at is null
+        and action = ${cutText(same.action, 200)} and match_hmac = ${same.match}
+        and resubmitted_from is null and requested_by_bridge is distinct from ${task.claimed_by_bridge}
+      order by expires_at desc, id limit 1`.execute(tx)).rows.at(0)?.id;
+  }
+
+  /**
+   * The approvals this Bridge asked for and has not heard about, by whether their approver may still approve. One that cannot
+   * be checked now is in neither. Asked before the caller's locks, as actionChecks.
+   */
+  async approversNow(tx: DbTransaction, session: DbSession, bridgeId: string) {
+    const cards = (await sql<{ id: string; agent_id: string; decided_by: string | null }>`select a.id, a.agent_id, a.decided_by
+      from approvals a join agent_tasks t on t.tenant_id = a.tenant_id and t.id = a.task_id
+      where a.tenant_id = ${session.tenantId} and t.claimed_by_bridge = ${bridgeId} and t.status = 'running'
+        and a.requested_by_bridge = ${bridgeId} and a.status = 'approved' and a.delivered_at is null
+        and a.resubmitted_from is null order by a.id`.execute(tx)).rows;
+    const may: string[] = [];
+    const lost: string[] = [];
+    for (const card of cards) {
+      try {
+        const still = card.decided_by !== null && await this.approverMay(tx, session, card.agent_id, card.decided_by);
+        (still ? may : lost).push(card.id);
+      } catch (error) {
+        if (!(error instanceof AuthzUnavailable)) throw error;
+      }
+    }
+    return { may, lost };
   }
 
   private async approverMay(tx: DbTransaction, session: DbSession, agentId: string, decidedBy: string) {
@@ -1503,18 +1552,13 @@ export class Orchestrator {
         allowedBy: request.allowed_by })) return { outcome: 'allowed' as const };
     } else if (request.fresh) {
       // every payment asks again; its card is bound to the page (payment_bindings) and verified per step.
-    } else if (request.approval_id !== undefined) {
-      if (await this.useApproval(tx, session, task, request.approval_id, action, request.match, checks.approver)) {
+    } else {
+      // the card the request names, or the one another Bridge of this task left unused (actionChecks found it).
+      const approvalId = request.approval_id ?? checks.approver?.approvalId;
+      if (approvalId !== undefined
+        && await this.useApproval(tx, session, task, approvalId, action, request.match, checks.approver)) {
         return { outcome: 'allowed' as const };
       }
-    } else {
-      const kept = task.claimed_by_bridge === null ? [] : (await sql<{ id: string }>`update approvals a
-        set consumed_at = now(), delivered_at = coalesce(delivered_at, now())
-        where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'approved' and consumed_at is null
-          and action = ${action} and match_hmac = ${request.match} and resubmitted_from is null
-          and requested_by_bridge is distinct from ${task.claimed_by_bridge} and not ${voidedByTakeover}
-        returning id`.execute(tx)).rows;
-      if (kept.length > 0) return { outcome: 'allowed' as const };
     }
     const approvalId = 'apr_' + randomUUID();
     // A Computer Use card has no match: approved for one step, it never lets another request through.
