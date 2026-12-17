@@ -45,7 +45,7 @@ test(' 上限提醒：沒登入不讀也看不到；登出馬上消失；換人�
   const before = reads.length;
   await signInHere(page);
   await expect.poll(() => reads.length).toBeGreaterThan(before);
-  await expect(page.getByRole('heading', { name: /^要我處理/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: /^要你處理/ })).toBeVisible();
   await expect(reminder(page)).toHaveCount(0);
   await context.close();
 });
