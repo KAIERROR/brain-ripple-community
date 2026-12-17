@@ -53,8 +53,8 @@ test('工作階段失效後只按「排程」：1 秒內回到登入頁，草稿
   const schedules = moreList(page).getByRole('button', { name: named('排程') });
   await expect(schedules).toBeVisible();
 
-  const unauthorized = page.waitForResponse(response => response.status() === 401);
-  // The session ends on the server (as if it expired); the page still holds the old cookie.
+  // The session ends on the server (as if it expired). The answer also clears the cookie, as a sign-out does; that
+  // the server refuses an old cookie is covered by the API's own tests.
   const ended = await page.request.post('/api/auth/sign-out', { headers: { origin: new URL(page.url()).origin }, data: {} });
   expect(ended.status()).toBe(200);
 
@@ -63,9 +63,12 @@ test('工作階段失效後只按「排程」：1 秒內回到登入頁，草稿
     schedules.click().catch(() => undefined),
     signInButton(page).waitFor().catch(() => undefined),
   ]);
-  await unauthorized;
-  await expect(signInButton(page)).toBeVisible({ timeout: 1000 });
+  // The page learns it either from a request answered 401 or from the live connection, which closes without any HTTP
+  // answer: wait for what the person sees, not for one of the two.
   await expect(page.getByRole('alert')).toHaveText('登入已失效，請重新登入。');
+  await expect(signInButton(page)).toBeVisible({ timeout: 1000 });
+  // No work is drawn.
+  await expect(page.getByRole('button', { name: '新增工作項' })).toHaveCount(0);
   await expect(rail(page)).toHaveCount(0);
   await expectPlainSignIn(page);
   await expect(page.getByText(draft)).toHaveCount(0);
