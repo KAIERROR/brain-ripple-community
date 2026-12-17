@@ -4,6 +4,7 @@ import type { AgentTask, Approval, DecisionCard, TaskStatus } from '@brain-rippl
 import { dispatchCancel, dispatchCardRecord, dispatchReview } from '@brain-ripple/contracts/dispatch';
 import type { DispatchCardDetail } from '@brain-ripple/contracts/dispatch';
 import type { LevelRaise } from '@brain-ripple/contracts/dm';
+import { invitationRecord } from '@brain-ripple/contracts/members';
 import type { WorkItem, WorkStatus } from '@brain-ripple/contracts/work-graph';
 
 import type { DmApi } from './agent-thread/dm-api.ts';
@@ -12,6 +13,7 @@ import type { Reviews } from './dispatch-review-list.tsx';
 import { ReviewList } from './dispatch-review-list.tsx';
 import { handedIn, httpReviewsApi, reviewRequest } from './dispatch-reviews.ts';
 import { HomeBoard, WorkCard } from './home-board.tsx';
+import type { CompanyCards } from './home-company.tsx';
 import { requestColumn, tasksWithCard, waitingRaises, workInColumn } from './home-columns.ts';
 import { createMockDispatch } from './mock-dispatch.ts';
 import type { S5aApi } from './s5a-api.ts';
@@ -140,8 +142,12 @@ describe('the page', () => {
       task: { title, instructions: '', expected_output: '' } },
   }) as unknown as AgentTask;
   const render = (count: number, extra: {
-    tasks?: AgentTask[]; approvals?: Approval[]; cards?: DecisionCard[]; column?: 'needs-me' | 'doing';
+    tasks?: AgentTask[]; approvals?: Approval[]; cards?: DecisionCard[]; column?: 'needs-me' | 'doing' | 'waiting'; company?: Partial<CompanyCards>;
   } = {}) => {
+    const company: CompanyCards = {
+      folders: undefined, foldersFailed: false, invitations: undefined, invitationsFailed: false, later: false,
+      putOff: vi.fn(), retry: vi.fn(), needsMe: 0, ...extra.company,
+    };
     const tasks = extra.tasks ?? [full('t1', 'awaiting_approval', '要放寬的工作')];
     const agents = {
       agents: [], agentMap: new Map(), tasks: new Map(tasks.map(item => [item.id, item])), openTasks: tasks, approvals: extra.approvals ?? [], loaded: true,
@@ -150,7 +156,7 @@ describe('the page', () => {
     const inbox = { cards: extra.cards ?? [], kept: [], takeovers: [] } as unknown as Inbox;
     return renderToStaticMarkup(<HomeBoard agents={agents} inbox={inbox} api={{} as S5aApi} user={{ id: me, name: 'Alice' }} members={new Map()}
       dm={{} as DmApi} raises={extra.tasks ? [] : [raise('r1', 't1')]} count={count} column={extra.column ?? 'doing'} onColumn={vi.fn()} onNavigate={vi.fn()}
-      reviews={{ api: httpReviewsApi(me), cards: [], failed: false, reload: vi.fn(), answer: vi.fn() }} />).replaceAll('<!-- -->', '');
+      reviews={{ api: httpReviewsApi(me), cards: [], failed: false, reload: vi.fn(), answer: vi.fn() }} company={company} />).replaceAll('<!-- -->', '');
   };
 
   test('three columns in order, the number from outside, and the raised limit with its work, once', () => {
@@ -206,6 +212,25 @@ describe('the page', () => {
     const asked = render(1, { tasks: [full('t5', 'awaiting_decision', '整理訪談')], cards: [decision('dcc_5', 't5', 'pending')] });
     expect(asked).not.toContain('aria-label="工作：整理訪談"');
     expect(asked).not.toContain('進行中<span class="count">');
+  });
+
+  test('the company's cards: new folders under 要你處理, my invitations counted under 等待中; a failed read is not 「nothing」', () => {
+    vi.stubGlobal('window', { location: { origin: 'http://localhost' } });
+    const invitations = [invitationRecord.parse({ id: 'inv_1', tenant_id: 'tnt_belltech', email: 'new@example.test', tier: 'outer',
+      channel_ids: [], status: 'pending', inviter_id: me, expires_at: '2026-12-24T12:00:00Z', created_at: time })];
+    const company = { folders: [{ key: 'kbs_1/薪資表', name: '薪資表' }], invitations, needsMe: 1 };
+    const html = render(1, { tasks: [], column: 'needs-me', company });
+    expect(html).toContain('aria-label="公司：新資料夾"');
+    expect(html).toContain('等待中<span class="count">（1）</span>');
+    expect(html).toContain('aria-label="還沒加入：new@example.test"');
+    expect(html).not.toContain('目前沒有在等的工作。');
+    const failed = render(0, { tasks: [], column: 'needs-me', company: { foldersFailed: true, invitationsFailed: true } });
+    expect(failed).toContain('讀不到等設定的資料夾。');
+    expect(failed).toContain('讀不到你發出的邀請。');
+    expect(failed).not.toContain('目前沒有要你處理的事。');
+    expect(render(0, { tasks: [], column: 'needs-me' })).toContain('目前沒有要你處理的事。');
+    expect(failed).not.toContain('目前沒有在等的工作。');
+    vi.unstubAllGlobals();
   });
 
   test('a work item has its whole description and only the changes its state allows', () => {

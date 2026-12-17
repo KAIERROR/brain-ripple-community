@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { SubmitEvent } from 'react';
+import type { ReactNode, SubmitEvent } from 'react';
 import type { Approval } from '@brain-ripple/contracts/a2a';
 import type { Agent } from '@brain-ripple/contracts/agents';
 import type { SessionUser } from '@brain-ripple/contracts/auth';
@@ -95,8 +95,10 @@ function StopWork({ title, onStop }: { title: string; onStop: () => Promise<void
   );
 }
 
-export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, requests, count, raises, dm, reviews }: {
+export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, requests, count, raises, dm, reviews, company }: {
   agents: AgentsState; inbox: Inbox; api: S5aApi; me: string;
+  /** The company's own card (home-company.tsx); failed: its read failed, so 「沒有要你處理的事」 would not be true. */
+  company?: { card: ReactNode; failed: boolean } | undefined;
   dispatch?: DispatchApi | undefined;
   meName?: string;
   members?: ReadonlyMap<string, Member>;
@@ -149,7 +151,7 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
         <h2 id="home-needs-me">要你處理{count > 0 && <span className="count">（{count}）</span>}</h2>
       </header>
       {ended && <p className="muted" role="status">{ended}</p>}
-      {!dispatch && count === 0 && inbox.cards.length === 0 && inbox.takeovers.length === 0 && !reviews.failed && <p className="muted">目前沒有要你處理的事。</p>}
+      {!dispatch && count === 0 && inbox.cards.length === 0 && inbox.takeovers.length === 0 && !reviews.failed && !company?.failed && <p className="muted">目前沒有要你處理的事。</p>}
       <div className="card-list">
         {inbox.takeovers.map(card => (
           <TakeoverCardView key={card.id} card={card}
@@ -207,6 +209,7 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
             onCancelTask={async () => { await cancel(approval.task_id); inbox.dropKept(approval.id); }} />
         ))}
       </div>
+      {company?.card}
       {requests && <PromotionAsks requests={requests} name={id => members?.get(id)?.name ?? '成員'} />}
       <ReviewList reviews={reviews} me={me} name={partyName} />
       {dispatch && <DispatchInbox api={dispatch} me={me} name={partyName} />}

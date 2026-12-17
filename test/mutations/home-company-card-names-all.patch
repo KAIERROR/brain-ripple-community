@@ -1,0 +1,14 @@
+# test: apps/web/src/home-company.test.tsx
+# expect-red: one card for all new folders: the first three named, how many, why it matters, and where to set them up
+diff --git a/apps/web/src/home-company.tsx b/apps/web/src/home-company.tsx
+--- a/apps/web/src/home-company.tsx
++++ b/apps/web/src/home-company.tsx
+@@ -121,7 +121,7 @@ export function CompanyFolderCard({ company, onNavigate }: { company: CompanyCar
+   }
+   const folders = company.folders ?? [];
+   if (folders.length === 0 || company.later) return null;
+-  const names = folders.slice(0, shownNames).map(folder => `「${folder.name}」`).join('、');
++  const names = folders.map(folder => `「${folder.name}」`).join('、');
+   const more = folders.length > shownNames ? ` 等 ${String(folders.length)} 個` : '';
+   return (
+     <article className="task-card company-card" aria-label="公司：新資料夾">
