@@ -19,7 +19,8 @@ async function signIn(browser: Browser, who: string, viewport: { width: number; 
 }
 
 const isMe = (url: URL) => url.pathname === agentApiPaths.me;
-const widths = [{ width: 1280, height: 800 }, { width: 390, height: 844 }];
+const wide = { width: 1280, height: 800 };
+const widths = [wide, { width: 390, height: 844 }];
 
 for (const viewport of widths) {
   test(`身分讀不到時也有「停止」；外圈的人按了，伺服器拒絕，畫面說清楚沒有停掉（${String(viewport.width)} 寬）`, async ({ browser }) => {
@@ -59,7 +60,7 @@ for (const viewport of widths) {
 }
 
 test('核心圈的人：身分還在讀時就有「停止」，讀到之後也還在', async ({ browser }) => {
-  const page = await signIn(browser, 'alice', widths[0]);
+  const page = await signIn(browser, 'alice', wide);
   let release: () => void = () => { /* replaced below */ };
   const held = new Promise<void>(resolve => { release = resolve; });
   let heldReads = 0;
