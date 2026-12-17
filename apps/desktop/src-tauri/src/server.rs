@@ -6,7 +6,7 @@ use std::{
 };
 use tauri::Url;
 
-pub const DESKTOP_PROTOCOL: u32 = 3;
+pub const DESKTOP_PROTOCOL: u32 = 4;
 
 pub const REMOTE_COMMANDS: &[&str] = &[
     "desktop_protocol",
@@ -25,6 +25,9 @@ pub const REMOTE_COMMANDS: &[&str] = &[
     "folder_update",
     "folder_revoke",
     "folder_log",
+    "extensions_list",
+    "extension_set",
+    "mcp_accept_tools",
     "confirm_human_click",
     "confirm_with_touch_id",
     "work_limits_get",
@@ -311,6 +314,9 @@ mod tests {
             "the local capability must not reach remote pages"
         );
         for remote in ["work_limits_get", "work_limits_set"] {
+            assert!(REMOTE_COMMANDS.contains(&remote), "{remote}");
+        }
+        for remote in ["extensions_list", "extension_set", "mcp_accept_tools"] {
             assert!(REMOTE_COMMANDS.contains(&remote), "{remote}");
         }
         // The notch commands answer only the notch window; the server's capability is for the main window.

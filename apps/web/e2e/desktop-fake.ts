@@ -37,7 +37,7 @@ export async function desktopHome(browser: Browser, contexts: BrowserContext[], 
 export const desktopCalls = (page: Page) =>
   page.evaluate(() => (window as unknown as { __desktopCalls: { command: string; args: unknown }[] }).__desktopCalls);
 
-export interface Fake { phase?: string; refuse?: string; login?: string; server?: string; kept?: string[] }
+export interface Fake { phase?: string; keysLeft?: boolean; refuse?: string; login?: string; server?: string; kept?: string[] }
 
 /** window.isTauri and __TAURI_INTERNALS__.invoke, what @tauri-apps/api calls; every call is kept in __desktopCalls. */
 export function fakeApp(fake: Fake) {
@@ -53,8 +53,8 @@ export function fakeApp(fake: Fake) {
       transformCallback: () => 0,
       invoke: (command: string, args: unknown) => {
         calls.push({ command, args });
-        if (command === 'desktop_protocol') return Promise.resolve(3);
-        if (command === 'bridge_status') return Promise.resolve({ phase, running: 0 });
+        if (command === 'desktop_protocol') return Promise.resolve(4);
+        if (command === 'bridge_status') return Promise.resolve({ phase, running: 0, keys_left: fake.keysLeft ?? false });
         // Only for the app's own page (desktopHome): the server's page may not call these (server.rs REMOTE_COMMANDS).
         if (command === 'server_connection' && server) return connection();
         if (command === 'bridge_kept' && fake.kept) return Promise.resolve(fake.kept);

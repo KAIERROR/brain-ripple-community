@@ -186,6 +186,7 @@ pub enum Kind {
 pub enum Scope {
     Once,
     ConversationApp,
+    ConversationTool,
 }
 
 /// Contract `desktopConfirm.fields` (`desktopProofFields` without bridge_id, which the app fills in).
@@ -230,7 +231,7 @@ impl Fields {
             && self.answer.bytes().all(|byte| {
                 byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' || byte == b'-'
             });
-        // 「這次對話、這個 App 都允許」 only on an approval card, and never with anything but approve.
+        // 「這次對話、這個 App（或工具）都允許」 only on an approval card, and never with anything but approve.
         let scope_ok =
             self.scope == Scope::Once || (self.kind == Kind::Approval && self.answer == "approve");
         let takeover_ok = self.kind != Kind::Takeover
@@ -255,6 +256,7 @@ impl Fields {
         let scope = match self.scope {
             Scope::Once => "once",
             Scope::ConversationApp => "conversation_app",
+            Scope::ConversationTool => "conversation_tool",
         };
         [
             MESSAGE_VERSION,
@@ -437,6 +439,28 @@ mod tests {
         assert!(!with(|f| f.answer = "approve".into()));
         assert!(!with(|f| f.id = "apr_test1".into()));
         assert!(!with(|f| f.scope = Scope::ConversationApp));
+        assert!(!with(|f| f.scope = Scope::ConversationTool));
+    }
+
+    #[test]
+    fn conversation_tool_only_with_approve_on_an_approval_card() {
+        let read = |kind: &str, answer: &str, scope: &str| {
+            serde_json::from_value::<Fields>(
+                serde_json::json!({ "kind": kind, "id": "apr_test1", "answer": answer,
+                "scope": scope, "tenant_id": "tnt_belltech", "user_id": "usr_kai1",
+                "issued_at": "2026-12-06T08:00:00.000Z" }),
+            )
+        };
+        let tool = read("approval", "approve", "conversation_tool").unwrap();
+        assert!(tool.valid());
+        assert_eq!(
+            tool.message("brg_test1"),
+            "brain-ripple/desktop-confirm/v1\napproval\napr_test1\napprove\nconversation_tool\nbrg_test1\ntnt_belltech\nusr_kai1\n2026-12-06T08:00:00.000Z"
+        );
+        assert!(!read("approval", "reject", "conversation_tool")
+            .unwrap()
+            .valid());
+        assert!(read("approval", "approve", "conversation_server").is_err());
     }
 
     #[test]

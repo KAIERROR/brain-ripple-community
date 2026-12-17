@@ -61,3 +61,13 @@ test('桌面版：還沒配對的 Mac，權杖交給 App，不出現在畫面上
   // Leave Bob as he was.
   if (added[0]) await page.request.delete(`${bridgePaths.pair}/${added[0].id}`);
 });
+
+test('桌面版：解除配對後鑰匙圈沒刪掉 MCP 金鑰，設定頁會說，而且照樣可以重新配對', async ({ browser }, testInfo) => {
+  const page = await desktopApp(browser, contexts, { phase: 'not_paired', keysLeft: true });
+  const told = page.getByRole('status').filter({ hasText: '金鑰沒有刪掉' });
+  await expect(told).toContainText('下次啟動時會再刪一次');
+  await expect(page.getByText('這台電腦的內建 Bridge 尚未配對。')).toBeVisible();
+  await expect(page.getByRole('button', { name: '配對這台電腦的 Brain Bridge' })).toBeEnabled();
+  await told.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('mcp-keys-left.png') });
+});
