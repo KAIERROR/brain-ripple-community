@@ -1,15 +1,15 @@
 # test: apps/api/test/limited-knowledge-reads.integration.ts
 # expect-red: a document whose backlinks name a limited document marks the run
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 0843a13..538c61e 100644
+index 1484928..a3b7784 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -664,7 +664,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
+@@ -714,7 +714,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
        }),
      } : parsed;
      const read = [detail, ...detail.backlinks];
--    await raiseLevel(c, taskId, { levels: read.map((item) => item.data_level), docs: read.map((item) => item.id) });
-+    await raiseLevel(c, taskId, { levels: read.map((item) => item.data_level), docs: [detail.id] });
+-    await raiseLevel(c, taskId, read.map((item) => item.data_level), 'kb', [], read.map((item) => item.id));
++    await raiseLevel(c, taskId, read.map((item) => item.data_level), 'kb', [], [detail.id]);
      return c.json(detail);
    });
  
