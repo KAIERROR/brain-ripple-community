@@ -8,8 +8,8 @@ index c66af46..cbeb1a5 100644
    useFreshLists(chat);
    return <>
      <span className="channel-people">成員 {count} 人</span>
--    {canInvite && <button type="button" className="link" onClick={() => { onNavigate({ view: canManageMembers ? 'members' : 'invites' }); }}>邀同事</button>}
-+    {<button type="button" className="link" onClick={() => { onNavigate({ view: canManageMembers ? 'members' : 'invites' }); }}>邀同事</button>}
+-    {canInvite && <button type="button" className="link" onClick={() => { onNavigate({ view: canManageMembers ? 'people' : 'invites' }); }}>邀同事</button>}
++    {<button type="button" className="link" onClick={() => { onNavigate({ view: canManageMembers ? 'people' : 'invites' }); }}>邀同事</button>}
    </>;
  }
  

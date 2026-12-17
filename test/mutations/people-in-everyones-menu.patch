@@ -1,7 +1,7 @@
 # test: apps/web/e2e/members.spec.ts
 # expect-red: 人員與權限：沒登入只看到登入鈕；管理員直接開網址看得到名單；不能管人員的人選單沒有這一頁，開網址也沒有權限
 diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
-index dcd7c3e..05d6417 100644
+index 55b9a4fe..5825acac 100644
 --- a/apps/web/src/sidebar.tsx
 +++ b/apps/web/src/sidebar.tsx
 @@ -205,7 +205,7 @@ export function Sidebar({
@@ -10,6 +10,6 @@ index dcd7c3e..05d6417 100644
            <h2 id="nav-settings-workspace">工作空間</h2>
 -          {canManageMembers && item({ view: 'people' }, '人員與權限')}
 +          {item({ view: 'people' }, '人員與權限')}
-           {canManageMembers ? item({ view: 'members' }, '成員') : item({ view: 'invites' }, '邀請')}
+           {!canManageMembers && item({ view: 'invites' }, '邀請')}
          </section>
        )}

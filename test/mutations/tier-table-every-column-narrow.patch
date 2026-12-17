@@ -1,0 +1,15 @@
+# test: apps/web/src/people-advanced.test.tsx
+# expect-red: the tier table: every column on a wide screen; on a narrow one only the picked tier, 外圈 first
+diff --git a/apps/web/src/members-views.tsx b/apps/web/src/members-views.tsx
+index f0ccc739..f1a708ce 100644
+--- a/apps/web/src/members-views.tsx
++++ b/apps/web/src/members-views.tsx
+@@ -255,7 +255,7 @@ export function TierTable({ settings }: { settings: TierSettings | undefined })
+   // A hidden tier is not offered: then the outermost one shown.
+   const picked = all.includes(chosen) ? chosen : all[all.length - 1] ?? 'core';
+   // Every cell of a tier not picked carries `tier-other`, which a narrow screen does not show.
+-  const tiers = all.map(tier => ({ tier, className: tier === picked ? undefined : 'tier-other' }));
++  const tiers = all.map(tier => ({ tier, className: undefined }));
+   const yes = (value: boolean) => value ? '✓' : '—';
+   const positions = (tier: Tier) => assignablePositions(tier, all).map(position => tierLabel(settings, position)).join('、');
+   return (
