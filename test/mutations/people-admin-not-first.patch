@@ -8,7 +8,7 @@ index 91cc14e..780e5af 100644
    const shown = (texts: readonly string[], has: Tier, departments: readonly { id: string }[]) =>
      texts.some(text => text.toLocaleLowerCase().includes(wanted)) && (tier === undefined || has === tier)
      && (department === undefined || departments.some(unit => unit.id === department));
--  const rank = (member: MemberDetail) => member.is_admin === true ? 0 : member.tier === 'core' ? 1 : 2;
+-  const rank = (member: MemberDetail) => member.is_admin ? 0 : member.tier === 'core' ? 1 : 2;
 +  const rank = (member: MemberDetail) => member.tier === 'core' ? 1 : 2;
    const people = members.filter(member => shown([member.name, member.email], member.tier, member.departments));
    return {

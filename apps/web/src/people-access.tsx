@@ -31,7 +31,7 @@ export function peopleGroups(members: readonly MemberDetail[], invitations: read
   const shown = (texts: readonly string[], has: Tier, departments: readonly { id: string }[]) =>
     texts.some(text => text.toLocaleLowerCase().includes(wanted)) && (tier === undefined || has === tier)
     && (department === undefined || departments.some(unit => unit.id === department));
-  const rank = (member: MemberDetail) => member.is_admin === true ? 0 : member.tier === 'core' ? 1 : 2;
+  const rank = (member: MemberDetail) => member.is_admin ? 0 : member.tier === 'core' ? 1 : 2;
   const people = members.filter(member => shown([member.name, member.email], member.tier, member.departments));
   return {
     company: people.filter(member => member.tier !== 'guest').sort((a, b) => rank(a) - rank(b)),
@@ -127,7 +127,7 @@ export function TierDialog({ member, isAdmin, adminName, settings, busy, error, 
       </Modal>
     );
   }
-  const changed = picked !== undefined && picked !== member.tier;
+  const changed = picked !== member.tier;
   return (
     <Modal key="tier" label={`${member.name} 的身分`} locked={busy} onClose={onClose}>
       <h2>{member.name} 的身分</h2>
@@ -366,7 +366,7 @@ function People({ api, me, permissions, settings, channels, onInvite, onStale }:
             void act(async () => {
               await human;
               const saved = await api.setTier(member.id, to);
-              setMembers(current => current?.map(item => item.id === saved.id ? { ...item, ...saved } : item));
+              setMembers(current => current?.map(item => item.id === saved.id ? { ...item, tier: saved.tier ?? to } : item));
             }, `已把 ${member.name} 改成${tierLabel(settings, to)}。`);
           }}
           onRemove={human => {

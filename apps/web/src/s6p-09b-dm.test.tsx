@@ -111,7 +111,7 @@ test('the DM composer offers files only when the API supports them; the real API
   const { changes, dm } = await setup();
   const props = { kind: 'dm' as const, draftKey: 'dm:test', members: [], defaultTopic: '一般', onSend: vi.fn() };
   expect(renderToStaticMarkup(<Composer {...props} />)).not.toContain('附加檔案');
-  const html = renderToStaticMarkup(<Composer {...props} files={{ upload: file => changes.upload(dm.id, file), discard: fileId => changes.discard(dm.id, fileId) }} />);
+  const html = renderToStaticMarkup(<Composer {...props} files={{ seenBy: 'other', upload: file => changes.upload(dm.id, file), discard: fileId => changes.discard(dm.id, fileId) }} />);
   expect(html).toContain('aria-label="附加檔案"');
   expect(html).toContain('accept=".txt,.md,.markdown,.pdf,.png,.jpg,.jpeg,.gif,.webp"');
   const { httpChatApi } = await import('./chat-api.ts');

@@ -7,7 +7,7 @@ index 91cc14e..0381873 100644
 @@ -32,7 +32,7 @@ export function peopleGroups(members: readonly MemberDetail[], invitations: read
      texts.some(text => text.toLocaleLowerCase().includes(wanted)) && (tier === undefined || has === tier)
      && (department === undefined || departments.some(unit => unit.id === department));
-   const rank = (member: MemberDetail) => member.is_admin === true ? 0 : member.tier === 'core' ? 1 : 2;
+   const rank = (member: MemberDetail) => member.is_admin ? 0 : member.tier === 'core' ? 1 : 2;
 -  const people = members.filter(member => shown([member.name, member.email], member.tier, member.departments));
 +  const people = members.filter(member => shown([member.name], member.tier, member.departments));
    return {
