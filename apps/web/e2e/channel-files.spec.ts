@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { channelCreate, channelRecord, dmOpen, dmRecord, memberList } from '@brain-ripple/contracts/chat';
 import { shownAtBothWidths } from './composer-pictures.ts';
 import { category, sidebar } from './nav.ts';
 
@@ -52,7 +53,7 @@ test('頻道附檔：上傳、被拒說原因、只送附檔、對方即時看�
   await expect(picked.locator('li.rejected')).toContainText('只能附文字、Markdown、PDF 或圖片。');
   await picked.getByRole('button', { name: '移除 logo.svg' }).click();
   await expect(picked.getByRole('listitem')).toHaveCount(1);
-  await expect(audience).toHaveText('送出後，頻道裡的人都看得到這些檔案。');
+  await expect(audience).toHaveText('送出後，看得到這個公開頻道的人都看得到這些檔案，包括還沒加入的同事。');
   await shownAtBothWidths(alice, audience, testInfo, 'channel-file-audience');
 
   // Files only: no text needed.
@@ -84,6 +85,35 @@ test('頻道附檔：上傳、被拒說原因、只送附檔、對方即時看�
   await expect(reply).toBeVisible(live);
   await expect(reply.getByRole('link', { name: /回覆\.md/ })).toBeVisible();
   await expect(reply.getByRole('img')).toHaveCount(0);
+});
+
+test('附檔送出前說誰看得到：私人頻道是頻道裡的人，群組私訊是群組裡的人；拿掉檔案就不說', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const headers = { origin: new URL(alice.url()).origin };
+  const { items } = memberList.parse(await (await alice.request.get('/api/members', { headers })).json());
+  const others = ['Bob', 'Carol'].map(name => items.find(member => member.name === name)?.id ?? '');
+  const room = await alice.request.post('/api/channels', { headers, data: channelCreate.parse({
+    name: '私人附檔 ' + Math.random().toString(36).slice(2, 8), visibility: 'private', member_ids: [] }) });
+  expect(room.ok(), 'POST /api/channels ' + String(room.status())).toBe(true);
+  const opened = await alice.request.post('/api/dms', { headers, data: dmOpen.parse({ user_ids: others }) });
+  expect(opened.ok(), 'POST /api/dms ' + String(opened.status())).toBe(true);
+  const group = dmRecord.parse(await opened.json());
+  expect(group.kind).toBe('group');
+
+  const audience = alice.getByRole('note').filter({ hasText: '看得到這些檔案' });
+  for (const [hash, sentence, picture] of [
+    ['#/channel/' + channelRecord.parse(await room.json()).id, '送出後，頻道裡的人都看得到這些檔案。', 'private-channel-file-audience'],
+    ['#/dm/' + group.id, '送出後，群組裡的人都看得到這些檔案。', 'group-file-audience'],
+  ] as const) {
+    await alice.goto('/' + hash);
+    await alice.reload();
+    await alice.getByLabel('附加檔案').setInputFiles(fixture('回覆.md'));
+    await expect(pending(alice).locator('li.ready')).toBeVisible();
+    await expect(audience).toHaveText(sentence);
+    await shownAtBothWidths(alice, audience, test.info(), picture);
+    await pending(alice).getByRole('button', { name: '移除 回覆.md' }).click();
+    await expect(audience).toHaveCount(0);
+  }
 });
 
 test('核心圈移除帶附檔的訊息：移除者收不到即時移除通知，畫面也立刻拿掉附檔；雙方下載都是 404', async ({ browser }) => {
