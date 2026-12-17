@@ -1,0 +1,14 @@
+# test: apps/api/test/limited-knowledge-cards.integration.ts
+# expect-red: a limited run asks to transfer a card only to the asker's own
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index b5dd6b3..f24c955 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -286,7 +286,6 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
+     if (card.transfer_count >= 3) throw new ApiError('TRANSFER_CAP');
+     if (card.handler_ids.includes(partyKey(input.to))) throw new ApiError('HANDLED_BEFORE');
+     if (!(answers.holds ?? await targetMayHold(tx, session, card, input.to))) throw new ApiError('TARGET_CANNOT_READ');
+-    await passOn(tx, session, card, input.to, actor);
+     const request = await asActor(tx, session, actor, async () => {
+       await setStatus(tx, card, 'transfer_pending');
+       return (await sql<TransferRow>`insert into dispatch_transfer_requests (id, tenant_id, card_id,

@@ -1,15 +1,15 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: shows no key and no query of an address, and is still for exactly what is sent
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index 2ec92df..40bb972 100644
+index 6228d39..8f2f0e6 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -74,7 +74,7 @@ function shownText(text: string) {
- /** The arguments for the card: everything that is sent is named; keys and the query of an address are not shown. */
- function shown(value: unknown, name = ''): unknown {
-   if (secretName.test(name) && value !== null && typeof value !== 'boolean') return '[secret]';
--  if (typeof value === 'string') return shownText(value);
+@@ -87,7 +87,7 @@ function shownText(text: string, hidden: Hidden) {
+ function shown(value: unknown, hidden: Hidden, name = '', secret = false): unknown {
+   const inSecret = secret || secretName.test(name);
+   if (inSecret && (typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint')) return hide(hidden, String(value));
+-  if (typeof value === 'string') return shownText(value, hidden);
 +  if (typeof value === 'string') return value;
-   if (Array.isArray(value)) return value.map(item => shown(item));
-   if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, shown(item, key)]));
+   if (Array.isArray(value)) return value.map(item => shown(item, hidden, '', inSecret));
+   if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, shown(item, hidden, key, inSecret)]));
    return value;

@@ -92,7 +92,7 @@ describe('the question before a call', () => {
     const [tool] = one.accepted.tools;
     const call = { server_key: one.accepted.server_key, tool: 'look', schema_hash: tool?.schema_hash };
     expect(gate.actions).toEqual([{ type: 'action_request', level: 'A3', action: mcpAction(call),
-      detail: JSON.stringify({ server: '我的筆記', tool: 'look', args }), mcp: { ...call, args_sha256: await mcpArgsHash(args) } }]);
+      detail: JSON.stringify({ server: '我的筆記', tool: 'look', hidden: '有 0 個值沒顯示，共 0 字', args }), mcp: { ...call, args_sha256: await mcpArgsHash(args) } }]);
     // Spec 10: what is remembered after this waits for the person.
     expect([...gate.toolsUsed]).toEqual(['mcp__u1__look']);
   });
@@ -104,7 +104,7 @@ describe('the question before a call', () => {
     await gate.ask('mcp__u1__look', args);
     const [card] = gate.actions;
     expect(card?.detail).not.toMatch(/secret-[0-9]|pw-1|"apiKey":8/);
-    expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', args: {
+    expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 9 個值沒顯示，共 57 字', args: {
       url: 'https://[secret]@example.test/p?q=[secret]&page=[secret]#at=[secret]', see: 'read http://example.test/x?[secret] now',
       headers: { Authorization: '[secret]', 'X-Api-Key': '[secret]', accept: 'text' }, list: [{ password: '[secret]' }], apiKey: '[secret]' } });
     expect(card?.mcp?.args_sha256).toBe(await mcpArgsHash(args));
@@ -126,10 +126,39 @@ describe('the question before a call', () => {
     expect([gate.actions, [...gate.toolsUsed]]).toEqual([[], []]);
   });
 
+  it('under a name that looks like a key, lists the names inside and leaves out only the innermost values', async () => {
+    const gate = asked(await open(await setting('a')));
+    await gate.ask('mcp__u1__look', { token: ['a1', 'b22'], credentials: { user: 'me', key: { inner: 'x' }, on: true, none: null } });
+    expect(JSON.parse(gate.actions[0]?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 4 個值沒顯示，共 8 字',
+      args: { token: ['[secret]', '[secret]'], credentials: { user: '[secret]', key: { inner: '[secret]' }, on: true, none: null } } });
+  });
+
+  it('counts only what the Bridge left out, in its own place before the arguments, which the Agent cannot write', async () => {
+    const gate = asked(await open(await setting('a')));
+    await gate.ask('mcp__u1__look', { note: '[secret] and [secret]', hidden: '有 0 個值沒顯示，共 0 字', apiKey: 'k-12' });
+    const card = JSON.parse(gate.actions[0]?.detail ?? '') as Record<string, unknown>;
+    expect(Object.keys(card)).toEqual(['server', 'tool', 'hidden', 'args']);
+    expect(card['hidden']).toBe('有 1 個值沒顯示，共 4 字');
+    expect(card['args']).toEqual({ note: '[secret] and [secret]', hidden: '有 0 個值沒顯示，共 0 字', apiKey: '[secret]' });
+  });
+
+  it('is refused when what it leaves out is long, so the limit counts what is sent', async () => {
+    const gate = asked(await open(await setting('a')));
+    const long = 'x'.repeat(50_000);
+    for (const args of [{ credentials: { blob: long } }, { url: 'https://example.test/p?d=' + long },
+      { url: 'https://' + long + '@example.test/' }, { token: [long] }]) {
+      expect(await gate.ask('mcp__u1__look', args), Object.keys(args)[0]).toEqual({ allow: false, reason: userMcpTooLongText });
+    }
+    expect(gate.actions).toEqual([]);
+  });
+
   it('is refused when the card could not show all of it, without a cut', async () => {
     const gate = asked(await open(await setting('a')));
     const deep = JSON.parse('['.repeat(5000) + ']'.repeat(5000)) as unknown;
-    for (const args of [{ text: 'x'.repeat(approvalDetailMax) }, { deep }]) {
+    // Within the limit as sent, but each short key shows as [secret], so the card is longer than the limit.
+    const keys = { token: Array<string>(500).fill('a') };
+    expect(JSON.stringify(keys).length).toBeLessThan(approvalDetailMax);
+    for (const args of [{ text: 'x'.repeat(approvalDetailMax) }, { deep }, keys]) {
       expect(await gate.ask('mcp__u1__look', args)).toEqual({ allow: false, reason: userMcpTooLongText });
     }
     expect(gate.actions).toEqual([]);

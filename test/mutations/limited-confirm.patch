@@ -1,0 +1,14 @@
+# test: apps/api/test/limited-knowledge-cards.integration.ts
+# expect-red: confirming a card with limited words sends it to nobody else
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index b5dd6b3..6121dff 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -566,7 +566,6 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
+       requireStatus(card, 'needs_confirm');
+       // Confirmed, it is the asker's own dispatch: still a target who may hold it, and no longer automatic.
+       if (!await targetMayHold(tx, session, card, party(card.assignee_kind, card.assignee_id))) throw new ApiError('TARGET_CANNOT_READ');
+-      await passOn(tx, session, card, party(card.assignee_kind, card.assignee_id));
+       await sql`update dispatch_cards set status = 'pending', auto = false
+         where tenant_id = ${card.tenant_id} and id = ${card.id}`.execute(tx);
+       await event(tx, session, card, 'confirmed');

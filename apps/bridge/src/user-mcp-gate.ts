@@ -76,25 +76,41 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal): Pro
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const secretName = /(?:token|secret|password|passwd|passphrase|pwd|credentials?|authorization|cookie|(?:api|access|private|secret)[_-]?key)$/i;
 
+/** What the card leaves out: how many values, and how many characters they had. Counted here, never read from the arguments. */
+interface Hidden { values: number; characters: number }
+const hide = (hidden: Hidden, value: string) => {
+  hidden.values += 1;
+  hidden.characters += Array.from(value).length;
+  return '[secret]';
+};
+
 /** A web address with the values of its query and its sign-in taken out; any other text as it is. */
-function shownText(text: string) {
+function shownText(text: string, hidden: Hidden) {
   return text.replace(/\bhttps?:\/\/[^\s"'<>]+/gi, address => {
     const [, start = '', rest = ''] = /^(https?:\/\/)([\s\S]*)$/i.exec(address) ?? [];
     const path = /[/?#]/.exec(rest)?.index ?? rest.length;
-    const host = rest.slice(0, path).replace(/^.*@/, '[secret]@');
-    return start + host + rest.slice(path).replace(/([?&#])([^=&#]*)(=?)[^&#]*/g,
-      (all, sign: string, name: string, equals: string) => (equals ? sign + name + '=[secret]' : sign === '#' || !name ? all : sign + '[secret]'));
+    const host = rest.slice(0, path).replace(/^(.*)@/, (_all, signIn: string) => hide(hidden, signIn) + '@');
+    return start + host + rest.slice(path).replace(/([?&#])([^=&#]*)(=?)([^&#]*)/g,
+      (all, sign: string, name: string, equals: string, value: string) =>
+        (equals ? sign + name + '=' + hide(hidden, value) : sign === '#' || !name ? all : sign + hide(hidden, name)));
   });
 }
 
-/** The arguments for the card: everything that is sent is named; keys and the query of an address are not shown. */
-function shown(value: unknown, name = ''): unknown {
-  if (secretName.test(name) && value !== null && typeof value !== 'boolean') return '[secret]';
-  if (typeof value === 'string') return shownText(value);
-  if (Array.isArray(value)) return value.map(item => shown(item));
-  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, shown(item, key)]));
+/**
+ * The arguments for the card: everything that is sent is named; keys and the query of an address are not shown.
+ * Under a name that looks like a key, an object or a list keeps its names and only its innermost values are left out.
+ */
+function shown(value: unknown, hidden: Hidden, name = '', secret = false): unknown {
+  const inSecret = secret || secretName.test(name);
+  if (inSecret && (typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint')) return hide(hidden, String(value));
+  if (typeof value === 'string') return shownText(value, hidden);
+  if (Array.isArray(value)) return value.map(item => shown(item, hidden, '', inSecret));
+  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, shown(item, hidden, key, inSecret)]));
   return value;
 }
+
+/** The card's own line on what it leaves out, in its fixed place before the arguments. */
+export const hiddenLine = ({ values, characters }: Hidden) => '有 ' + String(values) + ' 個值沒顯示，共 ' + String(characters) + ' 字';
 
 export const userMcpRefusedText = 'The approver rejected this call.';
 export const userMcpUnknownText = 'This is not a tool the user accepted for this task, so it was not called. Tell the user; do not try another way.';
@@ -116,7 +132,11 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
   let args_sha256: string;
   try {
     args_sha256 = await mcpArgsHash(toolInput ?? {});
-    detail = JSON.stringify({ server: mcps.names.get(server_key) ?? server_key.slice(0, 8), tool, args: shown(toolInput ?? {}) });
+    // The limit counts what is sent, also what the card leaves out: a long key is not a short card.
+    if (JSON.stringify(toolInput ?? {}).length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
+    const hidden: Hidden = { values: 0, characters: 0 };
+    const args = shown(toolInput ?? {}, hidden);
+    detail = JSON.stringify({ server: mcps.names.get(server_key) ?? server_key.slice(0, 8), tool, hidden: hiddenLine(hidden), args });
   } catch {
     return { allow: false, reason: userMcpTooLongText }; // nested too deep to hash
   }

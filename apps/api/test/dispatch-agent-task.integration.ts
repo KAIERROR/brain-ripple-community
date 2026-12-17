@@ -185,7 +185,12 @@ async function fixture(names: string[], tiers: Record<string, Tier> = {}) {
       t.origin, t.action_level_chosen, h.body as handoff from agent_tasks t join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
     where t.tenant_id = ${tenantId} and t.dispatch_card_id = ${id} order by t.created_at, t.id`.execute(admin)).rows;
   /** As if the server went away between the card's change and its task: the card has none. */
-  const forget = async (id: string) => { await sql`delete from agent_tasks where tenant_id = ${tenantId} and dispatch_card_id = ${id}`.execute(admin); };
+  const forget = async (id: string) => {
+    // A task opened more than ten seconds after the Bridge was last seen waits for it, and that wait is counted.
+    await sql`delete from task_wait_entries where tenant_id = ${tenantId} and task_id in (select id from agent_tasks
+      where tenant_id = ${tenantId} and dispatch_card_id = ${id})`.execute(admin);
+    await sql`delete from agent_tasks where tenant_id = ${tenantId} and dispatch_card_id = ${id}`.execute(admin);
+  };
   const told = async (who: string) => (await sql<{ body: string }>`select body from staff_messages where tenant_id = ${tenantId}
     and owner_id = ${ids[who]} and body like '派工卡%' order by created_at`.execute(admin)).rows.map((row) => row.body);
   const settle = (who: string, id: string) => tasks.settle({ tenantId, userId: ids[who] }, id);
