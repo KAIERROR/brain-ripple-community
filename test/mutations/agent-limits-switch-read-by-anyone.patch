@@ -1,0 +1,15 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: only the owner of a personal Agent reads and turns the switch
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index bf8fa5a..c96ef39 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -542,7 +542,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       open_to_outer: manager && team ? found.row.open_to_outer : null,
+       guest_ask: manager && team ? found.row.guest_ask : null,
+       excluded,
+-      accept_agent_questions: manager && found.row.kind === 'personal' ? found.row.accept_agent_questions : null,
++      accept_agent_questions: found.row.accept_agent_questions,
+     });
+   };
+ 
