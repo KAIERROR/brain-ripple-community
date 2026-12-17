@@ -741,6 +741,24 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .chat-view .staff-staff > .meta { min-height: 20px; align-items: center; }
 .chat-view .staff-staff > .meta .agent-avatar { position: absolute; left: 0; top: 8px; width: 38px; height: 38px; }
 .chat-view .agent-thread .turn { max-width: none; }
+/* The first steps: cards with a border and a heading, drawn by the app. An answer is plain text without a border. */
+.start-cards { position: relative; display: grid; gap: 8px; padding: 8px 0 8px 54px; }
+.start-cards > .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 20px; }
+.start-cards > .meta .agent-avatar { position: absolute; left: 0; top: 8px; width: 38px; height: 38px; }
+.start-cards small, .start-step p { color: var(--c-text-2); }
+.start-line, .start-step p { margin: 0; line-height: 1.6; }
+.start-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.start-step { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--c-line-strong); border-radius: 12px; background: var(--c-raised); }
+.start-step.later { border-color: var(--c-line); background: none; color: var(--c-text-2); }
+.start-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.start-head button { border-color: transparent; background: transparent; color: var(--c-text-2); }
+.start-cards button { min-height: 40px; }
+.start-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.start-connect { display: grid; gap: 8px; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--c-line); }
+.start-connect h2 { margin: 0 0 8px; font-size: 1rem; }
+.page-hint { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 2px 8px 2px 18px; border-bottom: 1px solid var(--c-line); color: var(--c-text-2); font-size: .85rem; }
+.page-hint button { flex: none; width: 40px; height: 40px; padding: 0; border-color: transparent; background: transparent; color: inherit; }
+.key-refused { margin: 0; padding: 0 .5rem; font-size: .85rem; }
 .chat-view .dm-queue { flex: none; margin: 0 var(--chat-side) 6px; }
 .chat-view .dm-queue button, .composer-box .dm-files button { min-width: 40px; min-height: 40px; }
 .chat-view .composer { flex: none; border-top: 0; padding: 6px var(--chat-side) 16px; background: none; }
@@ -775,7 +793,7 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
   .workspace:has(.chat-view) { height: 100dvh; min-height: 0; }
   .chat-header { min-height: 60px; padding: 8px 12px; }
   .chat-view .composer { padding-bottom: 10px; }
-  .chat-view .staff-staff, .chat-view .agent-thread .turn { padding-left: 40px; }
+  .chat-view .staff-staff, .chat-view .agent-thread .turn, .start-cards { padding-left: 40px; }
   .chat-view .staff-user > :not(.meta, .body, .dm-sent-files) { margin-left: 40px; }
-  .chat-view .staff-staff > .meta .agent-avatar { width: 30px; height: 30px; }
+  .chat-view .staff-staff > .meta .agent-avatar, .start-cards > .meta .agent-avatar { width: 30px; height: 30px; }
 }

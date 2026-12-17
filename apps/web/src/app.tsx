@@ -53,6 +53,7 @@ import { AgentDm } from './agent-thread/agent-dm.tsx';
 import { PastAgentDm, usePastAgents } from './agent-thread/past-agent-dm.tsx';
 import { useChat } from './use-chat.ts';
 import { GraphPage } from './graph-view.tsx';
+import { PageHint } from './page-hint.tsx';
 import { httpNoticeApi, JoinNoticeGate, NoticeSettings } from './join-notice.tsx';
 import { AttachmentRetentionSettings } from './attachment-retention.tsx';
 import type { NoticeApi } from './join-notice.tsx';
@@ -183,6 +184,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     return () => { active = false; };
   }, [membersApi]);
 
+  const invitations = useCallback(() => membersApi.invitations(), [membersApi]);
+
   const [picked, setPicked] = useState<Section>();
   const sections = sectionsOf(route);
   const section: Section = picked && sections.includes(picked) ? picked : sections[0] ?? 'home';
@@ -238,7 +241,9 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   } else if (route.view === 'new-dm') {
     main = <NewDm api={api_} chat={chat} onNavigate={navigate} />;
   } else if (route.view === 'staff') {
-    main = <StaffChat agents={agents} channels={chat.channels} context={context} subscribe={chat.subscribe} onOpen={navigate} />;
+    main = <StaffChat agents={agents} channels={chat.channels} context={context} subscribe={chat.subscribe} onOpen={navigate}
+      facts={{ me: user.id, canInvite: (permissions?.invite.length ?? 0) > 0, invitations,
+        alone: chat.members.length > 0 ? chat.members.length === 1 : undefined }} />;
   } else if (route.view === 'agent') {
     main = <AgentPage key={route.id} agents={agents} id={route.id}
       onDirect={agent => { navigate({ view: 'agent-dm', id: agent.id }); }} />;
@@ -338,6 +343,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
         </nav>
         <div className="main">
           {chat.error && <p className="error banner" role="alert">{chat.error}</p>}
+          {/* The 幕僚 conversation has its own first steps. */}
+          {section !== 'settings' && route.view !== 'staff' && <PageHint key={section} me={user.id} page={section} />}
           {main}
         </div>
       </div>

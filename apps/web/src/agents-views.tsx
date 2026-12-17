@@ -30,6 +30,7 @@ import { TaskProgress } from './cards/task-progress.tsx';
 import type {
   Agent, AgentDetail, AgentGroup, AgentTask, AgentTemplate, Approval, Bridge, StaffMessage,
 } from './agents-api.ts';
+import { keyNotSentText, looksLikeKey } from './composer/key-shapes.ts';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
 import { draftStore, sendDraft, useDraft } from './mentions.tsx';
@@ -45,6 +46,8 @@ import { mergeRaises } from './agent-thread/thread-model.ts';
 import type { LevelRaise } from '@brain-ripple/contracts/dm';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { Route } from './route.ts';
+import { StaffStart, useStaffStart } from './staff-start.tsx';
+import type { StartFacts } from './staff-start.tsx';
 import type { AgentsState } from './use-agents.ts';
 import { isOpen } from './use-agents.ts';
 import { AgentModelSettings, fallbackProblem, ModelFallbackFields } from './agent-model-settings.tsx';
@@ -397,8 +400,10 @@ export function AgentWork({ agents, subscribe }: { agents: AgentsState; subscrib
 
 export interface StaffContext { channelId?: string | undefined; topic?: string | undefined }
 
-export function StaffChat({ agents, channels, context, draft = '', fixedAgent, title = staffName, subscribe, onOpen }: {
+export function StaffChat({ agents, channels, context, draft = '', fixedAgent, title = staffName, subscribe, onOpen, facts }: {
   agents: AgentsState;
+  /** For the first steps in my own 幕僚 conversation. */
+  facts?: StartFacts | undefined;
   subscribe: (onEvent: (event: ServerEvent) => void) => () => void;
   onOpen?: (route: Route) => void;
   channels: readonly Channel[];
@@ -498,10 +503,13 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
   const lowerData = dataLevel.options.filter(option => dataLevelRank[option] < dataLevelRank[autoData]);
 
   const limit = useRateLimit();
+  const { start, link } = useStaffStart(agents.api, fixedAgent ? undefined : facts);
+  const [keyInText, setKeyInText] = useState('');
   function submit() {
     if (historyError) return;
     const body = text.trim();
     if (!body) return;
+    if (looksLikeKey(body)) { setKeyInText(text); return; }
     if (limit.limited && Date.now() < limit.limited.retryAt) return;
     limit.clear();
     const typed = text;
@@ -528,9 +536,11 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
       <div className="chat-notes">
         {historyError && <p role="alert">找不到這則私訊，或你沒有使用權限。</p>}
         {(error || decider.error) && <p className="error" role="alert">{error || decider.error}</p>}
+        {keyInText && keyInText === text && <p className="error" role="alert">{keyNotSentText}</p>}
       </div>
       <ol className="messages staff-messages" ref={list} aria-label={fixedId ? 'Agent 私訊' : '幕僚對話'}>
-        {agents.loaded && shown.length === 0 && <li className="empty">{fixedId ? '還沒有私訊。' : '還沒有對話。用 @ 提及 Agent，幕僚會幫你交辦。'}</li>}
+        {agents.loaded && start && onOpen && <StaffStart start={start} agent={talker} onOpen={onOpen} />}
+        {agents.loaded && !start && shown.length === 0 && <li className="empty">{fixedId ? '還沒有私訊。' : '還沒有對話。用 @ 提及 Agent，幕僚會幫你交辦。'}</li>}
         {!historyError && shown.map((message: StaffMessage) => {
           const task = message.task_id ? agents.tasks.get(message.task_id) : undefined;
           const requestTasks = message.request_id && firstMessage.get(message.request_id) === message.id
@@ -573,7 +583,8 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
         <PersonalAiNotice level={requestLevel(data || autoData, channelId, joined)} runtime={fixedAgent?.runtime} />
         <div className="composer-box">
           <RichInput draftKey={draftKey} ariaLabel={fixedId ? '給 Agent 的訊息' : '給幕僚的訊息'} maxLength={8000}
-            placeholder={fixedAgent ? `對「${fixedAgent.name}」說…` : `跟${staffName}說要做什麼…`}
+            placeholder={fixedAgent ? `對「${fixedAgent.name}」說…` : `跟${staffName}說要做什麼…${facts && !['loading', 'failed', 'connected'].includes(link.state) ? '（接上 AI 後開始回答）' : ''}`}
+            refuseKeys
             candidates={candidates} menuLabel="可以交辦的 Agent" onEnter={submit} />
           <RateLimitNotice limited={limit.limited} busy={busy} onRetry={submit} />
           {channelId && (

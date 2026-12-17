@@ -1,0 +1,142 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { agentApiPaths } from '@brain-ripple/contracts/a2a';
+import { meView } from '@brain-ripple/contracts/auth';
+import { bridgePaths } from '@brain-ripple/contracts/bridge';
+import { memberList } from '@brain-ripple/contracts/chat';
+import { memberApiPaths } from '@brain-ripple/contracts/members';
+
+import { category, sidebar, signInHere } from './nav.ts';
+
+const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(name + '.png') });
+const cards = (page: Page) => page.getByRole('list', { name: '上手步驟' });
+const composer = (page: Page) => page.getByRole('textbox', { name: '給幕僚的訊息' });
+const longHint = '跟我的幕僚說要做什麼…（接上 AI 後開始回答）';
+
+/** FAKE: which Bridges Alice has, that nobody else is in the workspace, and no invitations. The rest is the server's. */
+async function newcomer(page: Page) {
+  const facts = { bridges: [] as object[], broken: false };
+  const only = (path: string) => (url: URL) => url.pathname === path;
+  await page.route(only(bridgePaths.pair), route => facts.broken ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: { items: facts.bridges } }));
+  await page.route(only(memberApiPaths.invitations), route => route.fulfill({ json: { items: [] } }));
+  await page.route(only('/api/members'), async route => {
+    const response = await route.fetch();
+    const me = meView.parse(await (await page.request.get('/api/me')).json());
+    const { items } = memberList.parse(await response.json());
+    await route.fulfill({ response, json: { items: items.filter(item => item.id === me.user_id) } });
+  });
+  await page.goto('/?as=alice');
+  await signInHere(page);
+  return facts;
+}
+async function openStaff(page: Page) {
+  await category(page, 'Agent');
+  await sidebar(page).getByRole('button', { name: /^我的幕僚/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: '我的幕僚', exact: true })).toBeVisible();
+  const close = sidebar(page).getByRole('button', { name: '收起' });
+  if (await close.isVisible()) await close.click();
+}
+const laptop = (extra: object) => ({ id: 'brg_fake_laptop', owner_id: 'usr_fake', device_name: '我的筆電（假資料）', online: true, accounts: [],
+  last_seen_at: null, created_at: '2026-12-17T00:00:00Z', revoked_at: null, ...extra });
+async function fits(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const small = await page.locator('.start-cards button:visible').evaluateAll(found => found.filter(element => {
+    const box = element.getBoundingClientRect();
+    return box.height < 40 || box.left < 0 || box.right > window.innerWidth;
+  }).map(element => element.textContent));
+  expect(small).toEqual([]);
+  const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+  expect(violations.flatMap(violation => violation.nodes.map(node => node.target.join(' ')))).toEqual([]);
+}
+
+for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]] as const) {
+  test(`the first steps: connect an AI, skip the rest, and they stay skipped (${size})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const facts = await newcomer(page);
+    await openStaff(page);
+    await page.locator('.staff-messages').evaluate(list => { list.scrollTop = 0; });
+    const now = cards(page).locator('[aria-current="step"]');
+    await expect(now).toContainText('第 1 步，共 2 步');
+    await expect(now).toContainText('費用算在你的帳上');
+    await expect(page.locator(`[data-placeholder="${longHint}"]`)).toBeVisible();
+    await fits(page);
+    await shot(page, `1-start-${size}`);
+
+    // Choosing a subscription opens what already exists, with the reason it does not answer yet.
+    await now.getByRole('button', { name: '用 Claude／Codex 訂閱' }).click();
+    await expect(now.getByRole('heading', { name: '連接我的 AI' })).toBeVisible();
+    await expect(now).toContainText('還沒有配對電腦。');
+    await expect(now.locator('input, textarea')).toHaveCount(0);
+    facts.bridges = [laptop({ online: false })];
+    await now.getByRole('button', { name: '重新檢查連線' }).click();
+    await expect(now).toContainText('它現在離線');
+    facts.broken = true;
+    await now.getByRole('button', { name: '重新檢查連線' }).click();
+    await expect(now).toContainText('讀不到連線狀態。');
+    await now.getByRole('button', { name: '重新檢查連線' }).scrollIntoViewIfNeeded();
+    await fits(page);
+    await shot(page, `2-connect-${size}`);
+
+    // Connected elsewhere: coming back to the window is enough.
+    facts.broken = false;
+    facts.bridges = [laptop({ accounts: [{ engine: 'claude', account: 'personal', models: [] }] })];
+    await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+    await expect(now).toContainText('要找同事一起用嗎？');
+    await expect(cards(page)).toContainText('已完成');
+    await expect(page.locator(`[data-placeholder="${longHint}"]`)).toHaveCount(0);
+    await shot(page, `3-invite-${size}`);
+    await now.getByRole('button', { name: '跳過', exact: true }).click();
+    await expect(cards(page)).toHaveCount(0);
+    await expect(page.locator('.start-cards')).toContainText('好了。要做什麼直接跟我說。');
+    await shot(page, `4-done-${size}`);
+
+    await page.reload();
+    await openStaff(page);
+    await expect(composer(page)).toBeVisible();
+    await expect(page.locator('.start-cards')).toHaveCount(0);
+  });
+
+  test(`a key pasted or typed into the box stays out of the conversation (${size})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await newcomer(page);
+    await openStaff(page);
+    const requests: string[] = [];
+    page.on('request', request => { if (new URL(request.url()).pathname === agentApiPaths.staffRequests) requests.push(request.url()); });
+    // Made up, and put together here so that no scanner takes it for a real one.
+    const key = 'sk-' + 'ant-api03-' + 'a1B2'.repeat(8);
+    const paste = (text: string) => composer(page).evaluate((box, value) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', value);
+      box.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    }, text);
+    await composer(page).click();
+    await paste('我的金鑰是 ' + key);
+    await expect(page.getByRole('alert')).toContainText('像是金鑰或密碼，沒有貼上');
+    await expect(composer(page)).toHaveText('');
+    await fits(page);
+    await shot(page, `5-key-refused-${size}`);
+    await paste('幫我整理三點');
+    await expect(composer(page)).toHaveText('幫我整理三點');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+
+    await composer(page).fill('用 ' + key + ' 連線');
+    await composer(page).press('Enter');
+    await expect(page.getByRole('alert')).toContainText('沒有送出');
+    await expect(composer(page)).toContainText(key);
+    expect(requests).toEqual([]);
+  });
+}
+
+test('a section says in one line what it is for, once, and the line can be closed', async ({ page }) => {
+  await newcomer(page);
+  await category(page, '工作');
+  const hint = page.getByText('在這裡看工作的進度，和做過的決定。', { exact: true });
+  await expect(hint).toBeVisible();
+  await shot(page, '6-page-hint');
+  await page.getByRole('button', { name: '關掉說明' }).click();
+  await expect(hint).toHaveCount(0);
+  await category(page, 'Agent');
+  await category(page, '工作');
+  await expect(hint).toHaveCount(0);
+});

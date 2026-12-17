@@ -172,7 +172,7 @@ test('Agent 欄分組只用鍵盤：新增、改名、移入、移出、刪除�
   // Its conversation calls it 我的幕僚 too: the heading and the hint in the box (the server's own name never shows).
   await section('pinned').getByRole('button', { name: /^我的幕僚/ }).click();
   await expect(page.getByRole('heading', { name: '我的幕僚', exact: true, level: 1 })).toBeVisible();
-  await expect(page.locator('[data-placeholder="跟我的幕僚說要做什麼…"]')).toBeVisible();
+  await expect(page.locator('[data-placeholder^="跟我的幕僚說要做什麼…"]')).toBeVisible();
   await expect(page.locator('body')).not.toContainText('幕僚 Agent');
 
   // Narrow window: the column opens over the page and the rows still fit.
