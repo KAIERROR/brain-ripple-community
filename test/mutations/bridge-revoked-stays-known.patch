@@ -1,0 +1,15 @@
+# test: apps/api/test/open-route-limits.integration.ts
+# expect-red: Bridge: right tokens never use up the count, also after a restart; a revoked one is a wrong one
+diff --git a/apps/api/src/source-limit.ts b/apps/api/src/source-limit.ts
+index ebabef0..f0dc9b6 100644
+--- a/apps/api/src/source-limit.ts
++++ b/apps/api/src/source-limit.ts
+@@ -67,7 +67,7 @@ export class BridgeTokenGate {
+   }
+ 
+   /** The database does not know the token (any more: a revoked Bridge). From now on it needs a slot like any other. */
+-  refused(hash: string) { this.#known.delete(hash); }
++  refused(_hash: string) { /* kept */ }
+ 
+   /** A token just issued by a pairing. */
+   remember(hash: string) { this.#known.add(hash); }

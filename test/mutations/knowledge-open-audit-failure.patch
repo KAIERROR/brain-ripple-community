@@ -1,0 +1,15 @@
+# test: apps/api/test/s5k-02-kb-import.integration.ts
+# expect-red: a document or version whose reading cannot be recorded is not given: 500 and no text
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 143899b..fd172da 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -510,7 +510,7 @@ export class KbService {
+       if (onOpened) {
+         // The restricted knowledge role can read the document, while the app role can write the audit chain.
+         await sql`set local role none`.execute(tx);
+-        await onOpened(tx, { id: row.id, data_level: row.data_level });
++        await onOpened(tx, { id: row.id, data_level: row.data_level }).catch(() => undefined);
+       }
+       return {
+         ...docSummary(row, marks),

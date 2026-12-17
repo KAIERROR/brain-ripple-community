@@ -21,7 +21,8 @@ let refusedRecords = 0;
 const strict: { post?: RateLimiter; read?: RateLimiter } = {};
 const limit = (bucket: 'post' | 'read'): RateLimiter => {
   const relaxed = slidingWindowLimiter(1000, 1000);
-  return { take: (key) => (strict[bucket] ?? relaxed).take(key) };
+  const now = () => strict[bucket] ?? relaxed;
+  return { take: (key) => now().take(key), undo: (key) => now().undo(key) };
 };
 const world = await startWorld('tables-agent', {
   appAudit: { record: (tx, input) => {
