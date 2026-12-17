@@ -19,8 +19,11 @@ test('a table address opened while signed out asks to sign in first, then opens 
   await expect.poll(() => asked.includes(tableApiPaths.tables)).toBe(true);
 });
 
-/** Signs Grace in and opens a new personal table with one row, 範例客戶. */
+/** Signs Grace in and opens a new personal table with one row, 範例客戶. Realtime never reaches the server: its heartbeat
+ *  closes the socket of an ended session (4401), which signs the page out on its own, so a save that missed the 401 would
+ *  still pass whenever the heartbeat came first. Cut off before the page opens it, as an open socket is not routed. */
 async function openOwnTable(page: Page) {
+  await page.routeWebSocket(/\/api\/realtime/, () => undefined);
   await page.goto('/?as=grace#/tables');
   await signInHere(page);
   const name = `登入到期 ${crypto.randomUUID().slice(0, 8)}`;
@@ -37,7 +40,8 @@ async function openOwnTable(page: Page) {
 }
 
 async function endSession(page: Page) {
-  // Every other request waits from here on, so it is the save itself that meets the ended session.
+  // Every other request waits from here on and realtime is cut off (openOwnTable), so it is the save itself that meets
+  // the ended session.
   await page.route('**/api/**', async route => { if (route.request().method() === 'PATCH') await route.continue(); });
   const ended = await page.request.post('/api/auth/sign-out', { headers: { origin: new URL(page.url()).origin }, data: {} });
   expect(ended.status()).toBe(200);
