@@ -171,7 +171,7 @@ test('換人登入：甲登出、乙在同一個視窗登入後，看不到甲�
   await page.goto(address);
   await page.reload();
   await expect(page.locator('.past-agent-dm')).toContainText(secret);
-  await category(page, '訊息');
+  await category(page, 'Agent');
   await expect(sidebar(page).locator('details.past-agents')).toBeVisible();
 
   await rail(page).getByRole('button', { name: /^帳號：/ }).click();
@@ -184,7 +184,7 @@ test('換人登入：甲登出、乙在同一個視窗登入後，看不到甲�
   const listed = answered(page, dmApiPaths.pastAgents);
   await signInHere(page);
   expect(dmPastAgentList.parse(await (await listed).json()).items.map(item => item.agent_id)).not.toContain(agentId);
-  await category(page, '訊息');
+  await category(page, 'Agent');
   await expect(sidebar(page).locator('details.past-agents')).toHaveCount(0);
   await page.goto(address);
   await expect(page.getByText('找不到這個 Agent，或你沒有權限。')).toBeVisible();

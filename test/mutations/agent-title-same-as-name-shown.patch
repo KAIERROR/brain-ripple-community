@@ -1,10 +1,10 @@
 # test: apps/web/src/agent-list.test.tsx
 # expect-red: a job title that only says the name again is not shown
 diff --git a/apps/web/src/agent-list.tsx b/apps/web/src/agent-list.tsx
-index d68e319..c541601 100644
+index 1a93f47..9ca2c3a 100644
 --- a/apps/web/src/agent-list.tsx
 +++ b/apps/web/src/agent-list.tsx
-@@ -24,7 +24,7 @@ export function AgentState({ agent }: { agent: AgentEntry }) {
+@@ -17,7 +17,7 @@ export type AgentEntry = Pick<Agent, 'id' | 'name'>
  
  export function agentSubtitle(agent: AgentEntry) {
    const title = agent.title?.trim();
@@ -12,4 +12,4 @@ index d68e319..c541601 100644
 +  return title ? title : undefined;
  }
  
- export function AgentRow({ agent, label = agent.name, subtitle, current, extra, onOpen }: {
+ export type AgentFilter = 'all' | 'busy' | 'ask' | 'assign';

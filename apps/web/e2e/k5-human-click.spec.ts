@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
-import { category } from './nav.ts';
+import { category, openAgent } from './nav.ts';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
@@ -57,8 +57,7 @@ const setClick = (page: Page, click: string, touchId = true) =>
 const calls = (page: Page, cmd: string) => page.evaluate(name => window.__k5.calls.filter(call => call.cmd === name), cmd);
 
 async function openDm(page: Page, name: string) {
-  await category(page, '訊息');
-  await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: name + '（Agent）' }).click();
+  await openAgent(page, name);
   await expect(page.getByRole('heading', { name: '私訊：' + name })).toBeVisible();
   return page.getByRole('textbox', { name: '給 Agent 的訊息' });
 }
