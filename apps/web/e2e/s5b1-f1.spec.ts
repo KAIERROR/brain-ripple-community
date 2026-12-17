@@ -21,7 +21,7 @@ const run = Date.now().toString(36).slice(-5);
 
 /** Fills and sends the create form of `kind`, ticking the members by name; returns on the new unit's page. */
 async function createUnit(page: Page, kind: '部門' | '專案', name: string, members: readonly string[]) {
-  await category(page, '對話');
+  await category(page, '訊息');
   await sidebar(page).getByRole('button', { name: `＋建立${kind}` }).click();
   const form = page.getByRole('form', { name: `建立${kind}` });
   await form.getByLabel('名稱').fill(name);
@@ -40,7 +40,7 @@ test('核心圈建部門和專案；內圈只在自己的單位、沒有封存�
   const project = `E2E官網${run}`;
   const hidden = `E2E祕密${run}`;
   const alice = await signIn(browser, 'alice');
-  await category(alice, '對話');
+  await category(alice, '訊息');
   await expect(sidebar(alice).getByRole('button', { name: '＋建立部門' })).toBeVisible();
   await expect(sidebar(alice).getByRole('button', { name: '＋建立專案' })).toBeVisible();
 
@@ -55,7 +55,7 @@ test('核心圈建部門和專案；內圈只在自己的單位、沒有封存�
   const hiddenId = await createUnit(alice, '專案', hidden, []);
 
   // The sidebar groups them; the channel names have no '#'.
-  await category(alice, '對話');
+  await category(alice, '訊息');
   const nav = sidebar(alice);
   await expect(nav.getByRole('heading', { name: '專案' })).toBeVisible();
   await expect(nav.getByRole('heading', { name: '部門' })).toBeVisible();
@@ -71,7 +71,7 @@ test('核心圈建部門和專案；內圈只在自己的單位、沒有封存�
 
   // Bob (inner, a member): the unit is in his sidebar; no archive, no lead choice, no agents; projects only.
   const bob = await signIn(browser, 'bob');
-  await category(bob, '對話');
+  await category(bob, '訊息');
   await expect(sidebar(bob).getByRole('button', { name: '＋建立部門' })).toHaveCount(0);
   await expect(sidebar(bob).getByRole('button', { name: '＋建立專案' })).toBeVisible();
   await sidebar(bob).getByRole('button', { name: department, exact: true }).click();
@@ -90,7 +90,7 @@ test('核心圈建部門和專案；內圈只在自己的單位、沒有封存�
 
   // Carol (outer): no create buttons; the API refuses anyway.
   const carol = await signIn(browser, 'carol');
-  await category(carol, '對話');
+  await category(carol, '訊息');
   await expect(sidebar(carol).getByRole('button', { name: '＋建立部門' })).toHaveCount(0);
   await expect(sidebar(carol).getByRole('button', { name: '＋建立專案' })).toHaveCount(0);
   expect((await carol.request.post('/api/org-units', { data: { kind: 'project', name: `E2E外圈${run}` } })).status()).toBe(403);
@@ -112,7 +112,7 @@ test('結案的專案：側欄灰色、標已封存、排在組尾，頻道不�
   await expect(alice.getByText('這個專案已封存，不能再發訊息。')).toBeVisible();
   await expect(alice.getByText('沒有留下訊息。')).toBeVisible();
   await expect(alice.getByRole('form', { name: '發送訊息' })).toHaveCount(0);
-  await category(alice, '對話');
+  await category(alice, '訊息');
   const row = sidebar(alice).locator('.archived').filter({ hasText: project });
   await expect(row).toBeVisible();
   await expect(row).toContainText('已封存');
