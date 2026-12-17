@@ -1,14 +1,15 @@
 # test: apps/web/e2e/data-tables.spec.ts
 # expect-red: a double press on 刪除 deletes no row: it asks again in red, 取消 keeps the row, only a later press deletes it
 diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index d552d31b..f1d1819e 100644
 --- a/apps/web/src/data-tables-views.tsx
 +++ b/apps/web/src/data-tables-views.tsx
-@@ -113,7 +113,7 @@
+@@ -113,7 +113,7 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
              </td>;
            })}
            {write && <td><span className="data-table-row-actions">
--            <button type="button" className={removing === row.id ? 'danger' : undefined} disabled={busy} onClick={event => {
-+            <button type="button" className={undefined} disabled={busy} onClick={event => {
+-            <button type="button" className={removing === row.id ? 'danger' : undefined} disabled={busy} onKeyDown={second.held} onClick={event => {
++            <button type="button" className={undefined} disabled={busy} onKeyDown={second.held} onClick={event => {
                if (removing !== row.id) { second.asked(); setRemoving(row.id); return; }
                if (second.tooSoon(event)) return;
                setRemoving(undefined);

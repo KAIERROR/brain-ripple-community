@@ -1,7 +1,7 @@
 # test: apps/web/src/data-tables-api.test.ts
 # expect-red: a channel table: members write; its creator, an owner of that channel and core manage
 diff --git a/apps/web/src/data-tables-api.ts b/apps/web/src/data-tables-api.ts
-index 9952f20..2728a16 100644
+index 035559ed..192353c8 100644
 --- a/apps/web/src/data-tables-api.ts
 +++ b/apps/web/src/data-tables-api.ts
 @@ -130,7 +130,7 @@ export const canWrite = (table: Place, viewer: Viewer) =>
@@ -11,5 +11,5 @@ index 9952f20..2728a16 100644
 -    || (table.scope === 'channel' && channels.some(channel => channel.id === table.channel_id && channel.my_role === 'owner')));
 +    || (table.scope === 'channel' && channels.some(channel => channel.my_role === 'owner')));
  
- /** Which controls a table page shows. The server checks every change again. */
- export const accessOf = (table: Place, viewer: Viewer, channels: readonly TableChannel[]) =>
+ /** The line 「你只能看，不能改。」: only once the server has said who this is, and that person may not change the table. */
+ export const readsOnly = (table: Place, viewer: Viewer) => viewer.tier !== undefined && !canWrite(table, viewer);

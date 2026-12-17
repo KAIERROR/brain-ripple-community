@@ -1,19 +1,20 @@
 # test: apps/web/src/data-tables-views.test.tsx
 # expect-red: level, archive and column removal show only to someone who manages the table
 diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
+index 3ac6f335..6e85d192 100644
 --- a/apps/web/src/data-tables-forms.tsx
 +++ b/apps/web/src/data-tables-forms.tsx
-@@ -189,11 +189,11 @@
+@@ -191,11 +191,11 @@ export function ColumnForm({ column, busy, message, onSave, onRemove, onCancel }
      <div className="data-table-actions">
        <button type="submit" className="primary" disabled={busy}>儲存欄位</button>
        <button type="button" onClick={onCancel}>取消</button>
 -      {column && onRemove && <>
 +      {column && <>
-         <button type="button" className={confirming ? 'danger' : undefined} disabled={busy} onClick={event => {
+         <button type="button" className={confirming ? 'danger' : undefined} disabled={busy} onKeyDown={second.held} onClick={event => {
            if (!confirming) { second.asked(); setConfirming(true); return; }
            if (second.tooSoon(event)) return;
 -          onRemove();
 +          onRemove?.();
          }}>{confirming ? '確定刪除欄位與內容，不能復原' : '刪除欄位'}</button>
-         {confirming && <button type="button" aria-label="取消刪除欄位" onClick={event => {
+         {confirming && <button type="button" aria-label="取消刪除欄位" onKeyDown={second.held} onClick={event => {
            backToDelete(event);

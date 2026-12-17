@@ -1,13 +1,14 @@
 # test: apps/web/e2e/data-tables.spec.ts
 # expect-red: a company table: its creator fills and archives it, an inner member and a guest only read it
 diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index d552d31b..6facac6b 100644
 --- a/apps/web/src/data-tables-views.tsx
 +++ b/apps/web/src/data-tables-views.tsx
-@@ -300,7 +300,7 @@
+@@ -311,7 +311,7 @@ function TableView({ api, id, viewer, channels, people, leave, onBack }: {
        <div className="data-table-title"><h1>{table.name}</h1>
          <span className={`kb-level ${table.data_level}`}>{levelNames[table.data_level]}</span></div>
        {table.description && <p>{table.description}</p>}
--      {!access.write && <p className="data-table-read-note">你只能看，不能改。</p>}
+-      {readsOnly(table, viewer) && <p className="data-table-read-note">你只能看，不能改。</p>}
 +      {<p className="data-table-read-note">你只能看，不能改。</p>}
      </div></div>
      <Filters columns={table.columns} people={people} filters={rowView.filters} onChange={filters => { show({ filters }); }} />
