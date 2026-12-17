@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: in a private channel an Agent uses every table that all its members can read
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 4bee77c..7bd1eae 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -61,7 +61,7 @@ export function tableTools(options: TableRouteOptions) {
+     // Fail closed: a channel whose members the asker cannot list shares nothing.
+     if (members.length === 0) return new Set<string>();
+     // A channel counts as private only when it says so; every other one gets company-wide tables only.
+-    if (visibility !== 'private') {
++    if (visibility) {
+       const companyWide = new Set(tables.filter((table) => table.scope === 'tenant').map((table) => table.id));
+       keep = keep.filter((id) => companyWide.has(id));
+     }
