@@ -1,5 +1,6 @@
 import { dispatchStatusLabels, returnCodeLabels } from '@brain-ripple/contracts/dispatch';
 import type { DispatchCardDetail, DispatchParty, ReturnCode } from '@brain-ripple/contracts/dispatch';
+import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
 import { useEffect, useRef, useState } from 'react';
 
 import { ApiFailure } from './api.ts';
@@ -198,6 +199,10 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
         <dt>為何交給你</dt><dd>{card.reason}</dd>
         <dt>要交回什麼</dt><dd>{card.expected_output}</dd>
       </dl>
+      {/* An Agent wrote them and its output was removed. The card goes on; what its work made is removed by itself. */}
+      {card.reason === taskRemovedLabel && <p className="notice">
+        這張派工卡的文字{taskRemovedLabel}。{open ? '卡片沒有取消。' : ''}它開出的工作可能還有副本，需要時請核心圈到那件工作分別移除。
+      </p>}
       {pending && <p className="notice">
         {name(pending.from)}申請轉交給{name(pending.to)}。{choices.decide ? '等你同意。' : `等${decider}同意。`}
         目前仍由{name(card.assignee)}負責。原因：{pending.reason}
@@ -231,7 +236,9 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
           ? `${name(card.dispatcher)}沒有把握，改問你驗收。${name(card.assignee)}交回了成果；自動驗收時間不變。`
           : choices.review ? `等你驗收。${name(card.assignee)}交回了成果。` : `已送驗收，等${reviewerName}驗收。`}
       </p>}
-      {(card.status === 'submitted' || card.status === 'done') && outcome?.summary &&
+      {(card.status === 'submitted' || card.status === 'done') && outcome?.summary === taskRemovedLabel &&
+        <p className="notice">成果的文字{taskRemovedLabel}。</p>}
+      {(card.status === 'submitted' || card.status === 'done') && outcome?.summary && outcome.summary !== taskRemovedLabel &&
         <details><summary>查看成果</summary><p className="dispatch-summary">{outcome.summary}</p>
           {!!outcome.files?.length && <p className="muted">附檔：{outcome.files.join('、')}</p>}</details>}
       {card.status === 'submitted' && card.auto_accept_at &&

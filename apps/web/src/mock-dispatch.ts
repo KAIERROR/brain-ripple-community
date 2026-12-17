@@ -2,6 +2,7 @@
 import { dispatchCancel, dispatchCardDetail, dispatchRedispatch, dispatchReturn, dispatchReview, dispatchSubmit, transferDecide, transferRequestCreate }
   from '@brain-ripple/contracts/dispatch';
 import type { DispatchCardDetail, DispatchStatus } from '@brain-ripple/contracts/dispatch';
+import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
 
 import { ApiFailure } from './api.ts';
 import { isSelfDispatch, maxDispatchFiles, maxRedoNote } from './dispatch-api.ts';
@@ -61,6 +62,9 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
     // 收回 while a transfer waits: an Agent dispatched it, so after 收回 the Agent redispatches.
     ['轉交中也讀不到的合約摘要', 'transfer_pending', { assignee: peer.party, origin_user_id: me.id, handlers: [peer.party],
       data_level: 'confidential', reclaimable: true }],
+    // A core member removed the output of the task that sent them out: the words are gone, the cards are not.
+    [taskRemovedLabel, 'in_progress', { reason: taskRemovedLabel, expected_output: taskRemovedLabel }],
+    [taskRemovedLabel, 'done', { reason: taskRemovedLabel, expected_output: taskRemovedLabel }],
   ];
   const waitingParent = new Set(['dsp_demo_19']);
   const failOnce = new Set(['dsp_demo_20']);
@@ -71,6 +75,7 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
     ['dsp_demo_13', { summary: '12 則訪談整理成 5 個主題，附上原話出處。', askedOrigin: true }],
     ['dsp_demo_16', { summary: '問卷回收 42 份，整理成摘要。' }],
     ['dsp_demo_15', { summary: '本週進度與下週計畫。' }],
+    ['dsp_demo_25', { summary: taskRemovedLabel, archivedTo: archiveSpace }],
   ]);
   const beforeTransfer = new Map<string, 'pending' | 'in_progress'>();
   const cards = new Map(seeds.map(([title, status, extra], index) => {

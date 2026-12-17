@@ -2,8 +2,9 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { agentApiPaths, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
-import { bridgePairResult, bridgePaths, claimResponse, eventsRequest, eventsResponse } from '@brain-ripple/contracts/bridge';
-import { category, signInHere } from './nav.ts';
+import { bridgePairResult, bridgePaths, claimResponse, completeRequest, eventsRequest, eventsResponse } from '@brain-ripple/contracts/bridge';
+import { taskRemovalCreate, taskRemovedCardsNotice, taskRemovedLabel } from '@brain-ripple/contracts/dm';
+import { category, sidebar, signInHere } from './nav.ts';
 import { asBridge } from './synced-read.ts';
 
 // Ended here and not in the test, so the screenshot at the end of the test still shows the open work.
@@ -69,4 +70,73 @@ test('Agent 派工給另一個 Agent：首頁「我在等」看得到新開的�
   await card.scrollIntoViewIfNeeded();
   await card.screenshot({ path: test.info().outputPath('dispatch-task-source.png') });
   await expect(source(title)).toBeInViewport();
+});
+
+test('核心圈移除派出卡片那件工作的成果後：「我在等」和幕僚對話都看不到原文，寬窄畫面都寫已移除', async ({ page, browser }) => {
+  await page.goto('/?as=ivan');
+  await signInHere(page);
+  const tag = crypto.randomUUID().slice(0, 6);
+  const lead = await newAgent(page, '主辦 ' + tag);
+  const worker = await newAgent(page, '整理 ' + tag);
+  const bridgePair = bridgePairResult.parse(await (await page.request.post(bridgePaths.pair, { data: { device_name: 'e2e 移除 ' + tag } })).json());
+  leftovers.unshift(now => now.request.delete(bridgePaths.pair + '/' + bridgePair.bridge.id));
+  const bridge = (path: string, data: object) =>
+    asBridge(() => page.request.post(path, { headers: { authorization: 'Bearer ' + bridgePair.token }, data }));
+  expect((await bridge(bridgePaths.heartbeat, { accounts: [{ engine: 'claude', account: 'personal', models: [] }],
+    running_task_ids: [] })).status()).toBe(200);
+  const sent = await page.request.post('/api/staff/requests', { data: {
+    body: '@[' + lead.name + '](' + lead.id + ') 安排會議 ' + tag } });
+  expect(sent.status(), await sent.text()).toBe(201);
+  const { task } = staffRequestResult.parse(await sent.json());
+  if (!task) throw new Error('The request opened no task');
+  leftovers.unshift(now => now.request.post(agentApiPaths.cancelTask(task.id)));
+  await expect.poll(async () => claimResponse.parse(await (await bridge(bridgePaths.claim, {})).json()).task?.task_id,
+    { timeout: 10_000 }).toBe(task.id);
+  const words = { title: '假標題 FAKE-' + tag, reason: '假理由 FAKE-' + tag, expected_output: '假成果 FAKE-' + tag };
+  const answer = await bridge(bridgePaths.events(task.id), eventsRequest.parse({ events: [{ type: 'dispatch_request',
+    to: { kind: 'agent', id: worker.id }, ...words }] }));
+  expect(answer.status(), await answer.text()).toBe(200);
+  expect(eventsResponse.parse(await answer.json()).results.map(result => result.outcome)).toEqual(['created']);
+  const done = await bridge(bridgePaths.complete(task.id), completeRequest.parse({ status: 'succeeded', text: '派出去了。',
+    summary: '派出去了', engine: 'claude', account: 'personal', model_used: 'sonnet' }));
+  expect(done.status(), await done.text()).toBe(204);
+
+  await page.reload();
+  await category(page, '首頁');
+  const waiting = page.getByRole('region', { name: '我在等：Agent 工作' });
+  const before = waiting.getByRole('article', { name: '工作：' + words.title, exact: true });
+  await expect(before).toBeVisible();
+  const work = await before.getAttribute('data-task');
+  if (!work) throw new Error('The row names no task');
+  leftovers.unshift(now => now.request.post(agentApiPaths.cancelTask(work)));
+
+  // Alice is the only core member here.
+  const core = await browser.newContext();
+  const alice = await core.newPage();
+  await alice.goto('/?as=alice');
+  await signInHere(alice);
+  const removal = await asBridge(() => alice.request.post('/api/tasks/' + task.id + '/output-removal',
+    { data: taskRemovalCreate.parse({ reason: 'personal_data' }) }));
+  expect(removal.status(), await removal.text()).toBe(200);
+  await core.close();
+
+  const row = waiting.locator('article[data-task="' + work + '"]');
+  for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 1300 }]] as const) {
+    await page.setViewportSize(viewport);
+    await page.reload();
+    await category(page, '首頁');
+    const close = sidebar(page).getByRole('button', { name: '收起', exact: true });
+    if (await close.isVisible()) await close.click();
+    await expect(row).toHaveAccessibleName('工作：' + taskRemovedLabel);
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toBeInViewport();
+    for (const text of Object.values(words)) await expect(page.locator('body')).not.toContainText(text);
+    await row.screenshot({ path: test.info().outputPath('removed-work-' + size + '.png') });
+
+    await category(page, 'Agent');
+    await page.getByRole('button', { name: /^我的幕僚/ }).click();
+    const told = page.getByRole('list', { name: '幕僚對話' }).getByText(taskRemovedCardsNotice).last();
+    await expect(told).toBeVisible({ timeout: 15_000 });
+    for (const text of Object.values(words)) await expect(page.locator('body')).not.toContainText(text);
+  }
 });
