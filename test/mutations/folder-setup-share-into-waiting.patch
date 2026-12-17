@@ -18,14 +18,14 @@ index cb4a19a..238cb34 100644
      WHERE s.awaiting_setup
    ON CONFLICT (tenant_id, object_type, object_id) DO UPDATE SET version = authz_sync.version + 1, updated_at = now();
  
-+-- Migration 157 creates the share function later, so its own check is taken out when it appears.
++-- Migration 158 creates the rule for where a copy may go later, so its own check is taken out when it appears.
 +CREATE FUNCTION br_kb_share_without_setup_check() RETURNS event_trigger LANGUAGE plpgsql AS $$
 +  DECLARE
-+    v_share regprocedure := to_regprocedure('public.br_kb_share_to_company(text,text,text,text)');
++    v_rule regprocedure := to_regprocedure('public.br_kb_can_share_to(text,text)');
 +    v_source text;
 +  BEGIN
-+    IF v_share IS NULL THEN RETURN; END IF;
-+    v_source := pg_get_functiondef(v_share);
++    IF v_rule IS NULL THEN RETURN; END IF;
++    v_source := pg_get_functiondef(v_rule);
 +    IF strpos(v_source, 'AND NOT s.awaiting_setup ') = 0 THEN RETURN; END IF;
 +    EXECUTE replace(v_source, 'AND NOT s.awaiting_setup ', '');
 +  END $$;
