@@ -17,7 +17,7 @@ import { KbAnswer } from '../src/kb-answer.ts';
 import { KbService } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { bridgeTokenHash } from '../src/orchestration-routes.ts';
-import { TestAuthzSync } from './fga-test.ts';
+import { settled, TestAuthzSync } from './fga-test.ts';
 
 /**
  * A fake company with knowledge documents of every reach, for the limited-knowledge tests. `boss` asks and their Agents
@@ -57,8 +57,8 @@ type Level = 'public' | 'internal' | 'confidential' | 'secret';
 export interface Party { kind: 'user' | 'agent'; id: string }
 interface Card { id: string; status: string; version: number; work_item_id: string; assignee_id: string; reason: string; redo_count: number;
   data_level: Level }
-interface Task { id: string; status: string; agent_id: string; limited_touched: boolean; drive_touched: boolean; data_level: Level;
-  kb_level: Level | null; dispatch_card_id: string | null }
+interface Task { id: string; status: string; agent_id: string; limited_touched: boolean; local_touched: boolean; drive_touched: boolean;
+  data_level: Level; kb_level: Level | null; dispatch_card_id: string | null }
 /** Who reads a document: the company; the company once its folder is set up; `boss` alone; a private channel's members. */
 type Reach = 'open' | 'waiting' | 'own' | 'team';
 interface DocInput { level?: Level; title?: string; body?: string; linksTo?: string }
@@ -90,9 +90,11 @@ export async function world(names: string[]) {
     }
   });
   driveReaders.push(ids.boss + '@example.test');
+  /** Writes the object to the permission service; a write that fails is retried in the background until it is done. */
   const push = async (object: { type: 'tenant' | 'agent' | 'channel' | 'kb_space' | 'kb_doc'; id: string }) => {
     await sync.markPendingCommitted(tenantId, object);
-    assert.equal(await sync.flush(tenantId, [object]), true);
+    await sync.flush(tenantId, [object]);
+    await settled(admin, tenantId);
   };
   await push({ type: 'tenant', id: tenantId });
 
