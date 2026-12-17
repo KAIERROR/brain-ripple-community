@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: the admin confirms a second time before such a folder is opened to others
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -51,7 +51,7 @@
+ 
+ /** That choice takes a second confirmation. */
+ export const needsSecondLook = (space: KbSpace, draft: Draft) =>
+-  space.looks_personal === true && draft.kind !== undefined && draft.kind !== 'personal';
++  space.looks_personal === true && draft.kind === undefined;
+ 
+ /** What would be saved; undefined while something is still missing or not among the choices. */
+ export function settingOf(draft: Draft, choices: SetupChoices): KbSpaceInput | undefined {
