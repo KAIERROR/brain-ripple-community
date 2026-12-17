@@ -298,7 +298,7 @@ test('① 一則幕僚訊息顯示三張工作卡，完成後只顯示一則彙�
   await expect(group).toHaveCount(1);
   await expect(group.locator('[data-task]')).toHaveCount(3);
   for (const task of result.tasks) await expect(group.locator('[data-task="' + task.id + '"]')).toHaveCount(1);
-  await expect(group.getByRole('button', { name: '全部取消' })).toHaveCount(0);
+  await expect(group.getByRole('button', { name: '全部取消', exact: true })).toHaveCount(0);
   await expect(lines).toHaveCount(3, live);
   for (const target of targets) {
     await expect(lines.filter({ has: alice.getByText(target.name, { exact: true }) }).locator('.summary-status')).toHaveText('完成');
@@ -458,9 +458,9 @@ test('⑦ 全部取消：同一則請求連同子工作全部結束，首頁依�
     carol.on('response', response => {
       if (/\/api\/tasks\/[^/]+\/cancel$/.test(new URL(response.url()).pathname)) conflicts.push(response.status());
     });
-    await group.getByRole('button', { name: '全部取消' }).click();
+    await group.getByRole('button', { name: '全部取消', exact: true }).click();
     for (const id of allIds) await expect(group.locator('[data-task="' + id + '"]')).toHaveClass(/status-cancelled/, live);
-    await expect(group.getByRole('button', { name: '全部取消' })).toHaveCount(0);
+    await expect(group.getByRole('button', { name: '全部取消', exact: true })).toHaveCount(0);
     await expect(carol.getByRole('alert')).toHaveCount(0);
     expect(conflicts.every(status => status === 200 || status === 409)).toBe(true);
     const finalResponse = await carol.request.get(agentApiPaths.tasks, { params: { request_id: requestId, state: 'final' } });
