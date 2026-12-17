@@ -20,17 +20,20 @@ import type { ActionLevel, DataLevel, UseLevel } from '@brain-ripple/contracts/p
 import type { z } from 'zod';
 
 import { ApiFailure } from './api.ts';
+import { ActionLimitField } from './action-limit.tsx';
 import { HumanPressRefused, pressedByHuman } from './human-press.ts';
 import { matchAgents, mentionUse } from './agent-mentions.ts';
 import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
 import { staffJob, staffName } from './agent-name.ts';
 import { AgentText } from './agent-text.tsx';
 import { TakeoverNote } from './takeover-note.tsx';
-import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail } from './cards/card-rules.ts';
-import { TaskProgress } from './cards/task-progress.tsx';
+import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, stepNow } from './cards/card-rules.ts';
+import { TaskSteps } from './cards/task-progress.tsx';
+import { WorkRow } from './cards/work-row.tsx';
 import type {
   Agent, AgentDetail, AgentGroup, AgentTask, AgentTemplate, Approval, Bridge, StaffMessage,
 } from './agents-api.ts';
+import { keyNotSentText, looksLikeKey } from './composer/key-shapes.ts';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
 import { draftStore, sendDraft, useDraft } from './mentions.tsx';
@@ -49,11 +52,16 @@ import { mergeRaises } from './agent-thread/thread-model.ts';
 import type { LevelRaise } from '@brain-ripple/contracts/dm';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { Route } from './route.ts';
+import { StaffStart, useStaffStart } from './staff-start.tsx';
+import type { StartFacts } from './staff-start.tsx';
 import type { AgentsState } from './use-agents.ts';
 import { isOpen } from './use-agents.ts';
+import { canOfferRemoval, RemovalEntry } from './work-removal.tsx';
 import { AgentModelSettings, fallbackProblem, ModelFallbackFields } from './agent-model-settings.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
+import type { AvatarAgent } from './agent-avatar/agent-avatar.tsx';
 import { AgentAvatarSettings, AvatarPicker } from './agent-avatar/avatar-picker.tsx';
+import { AgentTitleField, AgentTitleSettings, titleProblem, titleValue } from './agent-title.tsx';
 import { TaskTimelinePanel } from './task-timeline.tsx';
 import type { TimelineApi, TimelineNames } from './task-timeline.tsx';
 
@@ -68,7 +76,7 @@ const actionNames: Record<ActionLevel, string> = { A0: 'A0 提問', A1: 'A1 草�
 const dataNames: Record<DataLevel, string> = { public: '公開', internal: '內部', confidential: '機密', secret: '極機密' };
 const timeFormat = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-function failure(problem: unknown) {
+export function failure(problem: unknown) {
   return problem instanceof ApiFailure || problem instanceof HumanPressRefused
     || problem instanceof BuiltInBridgeRefused || problem instanceof DesktopMismatch
     ? problem.message : '目前無法完成，請稍後再試。';
@@ -137,10 +145,17 @@ export function modelLabel(task: Pick<AgentTask, 'status' | 'executor' | 'hidden
 
 export const bridgeOfflineText = '等待中：你的電腦（Brain Bridge）離線，上線後會繼續。工作照常等待，不會取消。';
 
-export function TaskCard({ task, agentName, onCancel, busy, timeline }: {
+/**
+ * One task on one line, with 停止 on it while it runs; opening it shows where it came from, the model, the level and the
+ * full result. The step it is on, a failure, a wait and text that was left out show without opening anything.
+ */
+export function TaskCard({ task, agentName, agent, onCancel, busy, timeline, agents }: {
   task: AgentTask; agentName: string; busy?: boolean;
+  /** For the picture; left out when I cannot see the Agent. */
+  agent?: AvatarAgent | undefined;
   onCancel?: ((human: Promise<void>) => void) | undefined;
   timeline?: { api: TimelineApi; version: string; names: TimelineNames } | undefined;
+  agents?: Pick<AgentsState, 'api' | 'tier'>;
 }) {
   const executor = task.executor;
   const where = executor.runtime === 'bridge' ? '你的 Brain Bridge' : '雲端（示範用）';
@@ -148,32 +163,34 @@ export function TaskCard({ task, agentName, onCancel, busy, timeline }: {
   const entry = task.handoff.entry?.kind === 'channel' ? '頻道' : task.handoff.entry?.kind === 'agent_dm' ? '私訊'
     : task.handoff.entry?.kind === 'dispatch' ? '派工' : '幕僚';
   const personalAi = taskPersonalAiText(task);
+  const step = stepNow(task);
   return (
     <article className={'task-card status-' + task.status} aria-label={'工作：' + task.handoff.task.title} data-task={task.id}>
-      <header>
-        <strong>{task.handoff.parent_task_id && <span className="muted">↳ 交接 · </span>}{agentName}</strong>
+      <WorkRow icon={agent && <AgentAvatar agent={agent} size="md" />} title={task.handoff.task.title} meta={<>
+        {task.handoff.parent_task_id && <span className="muted">↳ 交接 · </span>}{agentName}・
         <span className="task-status" data-status={task.status}>{taskStatusNames[task.status]}</span>
-      </header>
-      <p className="task-title">{task.handoff.task.title}</p>
-      <TaskProgress task={task} />
-      <dl>
-        <div><dt>來源</dt><dd>{entry}</dd></div>
-        <div><dt>執行者</dt><dd>{where}</dd></div>
-        <div><dt>實際模型</dt><dd>{modelLabel(task)}</dd></div>
-        <div><dt>等級</dt><dd>{task.handoff.action_level} · {dataNames[taskLevel(task)]}</dd></div>
-      </dl>
-      {reason && <p className="task-reason" role="status">{reason}</p>}
-      <TakeoverNote task={task} />
-      {personalAi && <p className="notice personal-ai" role="note">{personalAi}</p>}
-      {task.summary && <AgentText text={task.summary} className="task-summary" />}
-      <FullResult task={task} shown={task.summary} />
-      {task.context_deleted && <p className="task-context-deleted" role="note">{dmDeletedLabels.taskContext}</p>}
-      {task.context_note && <p className="task-context-note" role="note">{task.context_note}</p>}
-      {timeline && <TaskTimelinePanel api={timeline.api} taskId={task.id} version={timeline.version} names={timeline.names} />}
-      {onCancel && isOpen(task) && <button disabled={busy} onClick={event => {
+      </>} note={step && <><span className="muted">目前進度：</span>{step}</>}>
+        <dl>
+          <div><dt>來源</dt><dd>{entry}</dd></div>
+          <div><dt>執行者</dt><dd>{where}</dd></div>
+          <div><dt>實際模型</dt><dd>{modelLabel(task)}</dd></div>
+          <div><dt>等級</dt><dd>{task.handoff.action_level} · {dataNames[taskLevel(task)]}</dd></div>
+        </dl>
+        {personalAi && <p className="notice personal-ai" role="note">{personalAi}</p>}
+        <FullResult task={task} shown={task.summary} />
+        <TaskSteps task={task} />
+        {timeline && <TaskTimelinePanel api={timeline.api} taskId={task.id} version={timeline.version} names={timeline.names} />}
+      </WorkRow>
+      {onCancel && isOpen(task) && <button className="task-stop" aria-label={'停止工作：' + task.handoff.task.title} disabled={busy} onClick={event => {
         const human = pressedByHuman('stop', event);
         onCancel(human);
-      }}>取消工作</button>}
+      }}>停止</button>}
+      {reason && <p className="task-reason" role="status">{reason}</p>}
+      <TakeoverNote task={task} />
+      {task.summary && <AgentText text={task.summary} className="task-summary" />}
+      {task.context_deleted && <p className="task-context-deleted" role="note">{dmDeletedLabels.taskContext}</p>}
+      {task.context_note && <p className="task-context-note" role="note">{task.context_note}</p>}
+      {agents && canOfferRemoval(task) && <RemovalEntry target="output" id={task.id} what={task.handoff.task.title} agents={agents} />}
     </article>
   );
 }
@@ -291,7 +308,7 @@ export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState
   const asker = sorted.length > 0 && sorted.every(task => isAsker(task, me));
   const several = sorted.length > 1;
   const timelineApi = agents.api.taskTimeline ? (agents.api as TimelineApi) : undefined;
-  const version = sorted.map(task => task.id + ':' + task.status + ':' + task.updated_at).join(',');
+  const version = sorted.map(task => task.id + ':' + task.status + ':' + task.updated_at + (task.output_removed ? ':removed' : '')).join(',');
   const names: TimelineNames = {
     party: party => party.kind === 'user' ? (party.id === me ? '你' : '成員') : agentLabel(agents, party.id),
     status: status => taskStatusNames[status],
@@ -314,7 +331,7 @@ export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState
       {error && <p className="error" role="alert">{error}</p>}
       <div className="task-grid">
         {sorted.map(task => (
-          <TaskCard key={task.id} task={task} agentName={agentLabel(agents, task.agent_id)} busy={busy}
+          <TaskCard key={task.id} task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy} agents={agents}
             onCancel={asker ? human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); } : undefined}
             timeline={timelineApi && handedOn(task) ? { api: timelineApi, version, names } : undefined} />
         ))}
@@ -403,8 +420,10 @@ export function AgentWork({ agents, subscribe }: { agents: AgentsState; subscrib
 
 export interface StaffContext { channelId?: string | undefined; topic?: string | undefined }
 
-export function StaffChat({ agents, channels, context, draft = '', fixedAgent, title = staffName, subscribe, onOpen }: {
+export function StaffChat({ agents, channels, context, draft = '', fixedAgent, title = staffName, subscribe, onOpen, facts }: {
   agents: AgentsState;
+  /** For the first steps in my own 幕僚 conversation. */
+  facts?: StartFacts | undefined;
   subscribe: (onEvent: (event: ServerEvent) => void) => () => void;
   onOpen?: (route: Route) => void;
   channels: readonly Channel[];
@@ -504,10 +523,13 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
   const lowerData = dataLevel.options.filter(option => dataLevelRank[option] < dataLevelRank[autoData]);
 
   const limit = useRateLimit();
+  const { start, link } = useStaffStart(agents.api, fixedAgent ? undefined : facts);
+  const [keyInText, setKeyInText] = useState('');
   function submit() {
     if (historyError) return;
     const body = text.trim();
     if (!body) return;
+    if (looksLikeKey(body)) { setKeyInText(text); return; }
     if (limit.limited && Date.now() < limit.limited.retryAt) return;
     limit.clear();
     const typed = text;
@@ -534,9 +556,11 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
       <div className="chat-notes">
         {historyError && <p role="alert">找不到這則私訊，或你沒有使用權限。</p>}
         {(error || decider.error) && <p className="error" role="alert">{error || decider.error}</p>}
+        {keyInText && keyInText === text && <p className="error" role="alert">{keyNotSentText}</p>}
       </div>
       <ol className="messages staff-messages" ref={list} aria-label={fixedId ? 'Agent 私訊' : '幕僚對話'}>
-        {agents.loaded && shown.length === 0 && <li className="empty">{fixedId ? '還沒有私訊。' : '還沒有對話。用 @ 提及 Agent，幕僚會幫你交辦。'}</li>}
+        {agents.loaded && start && onOpen && <StaffStart start={start} agent={talker} onOpen={onOpen} />}
+        {agents.loaded && !start && shown.length === 0 && <li className="empty">{fixedId ? '還沒有私訊。' : '還沒有對話。用 @ 提及 Agent，幕僚會幫你交辦。'}</li>}
         {!historyError && shown.map((message: StaffMessage) => {
           const task = message.task_id ? agents.tasks.get(message.task_id) : undefined;
           const requestTasks = message.request_id && firstMessage.get(message.request_id) === message.id
@@ -562,7 +586,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
                 .map(raise => <RaiseCard key={raise.id} raise={raise} me={myId(agents)} dm={dm} />)}
               {/* Requests group their cards under the asker's message; older rows without request_id keep theirs here. */}
               {task && !message.request_id && message.role === 'staff' && message.approval_id === null && (
-                <TaskCard task={task} agentName={agentLabel(agents, task.agent_id)} busy={busy}
+                <TaskCard task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy} agents={agents}
                   onCancel={human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); }} />
               )}
               {approval && (
@@ -579,7 +603,8 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
         <PersonalAiNotice level={requestLevel(data || autoData, channelId, joined)} runtime={fixedAgent?.runtime} />
         <div className="composer-box">
           <RichInput draftKey={draftKey} ariaLabel={fixedId ? '給 Agent 的訊息' : '給幕僚的訊息'} maxLength={8000}
-            placeholder={fixedAgent ? `對「${fixedAgent.name}」說…` : `跟${staffName}說要做什麼…`}
+            placeholder={fixedAgent ? `對「${fixedAgent.name}」說…` : facts && !['loading', 'failed', 'connected'].includes(link.state) ? `先接上 AI，${staffName}才能回答` : `跟${staffName}說要做什麼…`}
+            refuseKeys
             candidates={candidates} menuLabel="可以交辦的 Agent" onEnter={submit} />
           <RateLimitNotice limited={limit.limited} busy={busy} onRetry={submit} />
           {channelId && (
@@ -603,12 +628,8 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
             <LevelsMenu data={data && dataNames[data]} action={action && actionNames[action]} automatic={
               <p className="muted staff-auto">自動判斷：資料等級最高到「{dataNames[autoData]}」 · 動作最高到「{actionNames[autoAction]}」（依你在每個 Agent 的權限，可能更低）</p>
             }>
-              <label>動作等級
-                <select value={action} onChange={event => { setAction(event.currentTarget.value as ActionLevel | ''); }}>
-                  <option value="">自動（最高 {actionNames[autoAction]}）</option>
-                  {lowerActions.map(option => <option key={option} value={option}>{actionNames[option]}</option>)}
-                </select>
-              </label>
+              <ActionLimitField label="動作等級" value={action} automatic={autoAction} automaticText={`自動（最高 ${actionNames[autoAction]}）`}
+                options={lowerActions} words={actionNames} onChange={setAction} />
               <label>資料等級
                 <select value={data} onChange={event => { setData(event.currentTarget.value as DataLevel | ''); }}>
                   <option value="">自動（最高 {dataNames[autoData]}）</option>
@@ -626,10 +647,11 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
 
 // ---- Agent page -----------------------------------------------------------
 
-export function AgentSettings({ agent, detail, canEdit, api, onModelSave, onAvatarSave }: {
+export function AgentSettings({ agent, detail, canEdit, api, onModelSave, onAvatarSave, onTitleSave }: {
   agent: Agent; detail: AgentDetail | undefined; canEdit: boolean; api: AgentsState['api'];
   onModelSave: Parameters<typeof AgentModelSettings>[0]['onSave'];
   onAvatarSave: (avatar: AvatarCode) => Promise<void>;
+  onTitleSave: (title: string | null) => Promise<void>;
 }) {
   if (agent.kind === 'staff') return null;
   return (
@@ -637,6 +659,7 @@ export function AgentSettings({ agent, detail, canEdit, api, onModelSave, onAvat
       {detail && <AgentModelSettings key={`model-${detail.id}`} agent={detail}
         canEdit={!!api.updateModelSettings && canEdit} onSave={onModelSave} />}
       {canEdit && api.updateAvatar && <AgentAvatarSettings key={`avatar-${agent.id}`} agent={agent} onSave={onAvatarSave} />}
+      {canEdit && api.updateTitle && <AgentTitleSettings key={`title-${agent.id}`} agent={agent} onSave={onTitleSave} />}
     </>
   );
 }
@@ -694,10 +717,16 @@ export function AgentPage({ agents, id, me, toMemory = false, onDirect }: {
           setDetail(saved);
           // The list too, so the sidebar, the DM and the messages show the new picture at once.
           agents.addAgent({ ...agent, avatar: saved.avatar });
+        }}
+        onTitleSave={async title => {
+          if (!api.updateTitle) return;
+          const saved = await api.updateTitle(id, title);
+          setDetail(saved);
+          agents.addAgent({ ...agent, title: saved.title });
         }} />
       <h2>它正在處理我的事</h2>
       {mine.length === 0 ? <p className="muted">目前沒有。</p>
-        : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} />)}</div>}
+        : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent} />)}</div>}
       {/* Only the owner's page asks for the notes; when the Agent changes owner, the list goes at once. */}
       {agent.kind !== 'staff' && (agent.owner_id === me
         ? <AgentMemory agentId={id} api={memory} jump={jump} pageReady={detail !== undefined || missing}
@@ -747,6 +776,7 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
   const [groups, setGroups] = useState<AgentGroup[]>([]);
   const [groupError, setGroupError] = useState(false);
   const [name, setName] = useState('');
+  const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
   const [summary, setSummary] = useState('');
   const [skills, setSkills] = useState('');
@@ -786,6 +816,7 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
     const template = templates.find(item => item.id === id);
     if (!template) return;
     setName(template.name);
+    setTitle(template.name);
     setPrompt(template.system_prompt);
     setSummary(template.capability.summary);
     setSkills(template.capability.skills.join('、'));
@@ -817,8 +848,10 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
       <form className="entry-form" aria-label={team ? '建立公司 Agent' : '建立我的 Agent'} onSubmit={event => {
         event.preventDefault();
         void run(async () => {
+          const problem = titleProblem(title);
+          if (problem) throw new ApiFailure(400, { 400: problem });
           const created = await agents.api.createAgent({
-            kind, name, system_prompt: prompt, runtime, model: { engine, model },
+            kind, name, title: titleValue(title), system_prompt: prompt, runtime, model: { engine, model },
             reasoning_effort: effort, fallback_models: fallbacks,
             scope: { space_ids: [], channel_ids: scopeChannels, tools: [] },
             capability: { summary, skills: skills.split(/[、,，]/).map(item => item.trim()).filter(Boolean).slice(0, 20), examples: [] },
@@ -839,6 +872,7 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
           </label>
         )}
         <label>名稱<input required maxLength={60} value={name} onChange={event => { setName(event.currentTarget.value); }} /></label>
+        <AgentTitleField value={title} onChange={setTitle} />
         <AvatarPicker value={avatar} onChange={setAvatar} />
         <SystemPromptField value={prompt} onChange={setPrompt} />
         <fieldset className="choices">
@@ -930,78 +964,6 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
       </form>
     </section>
   );
-}
-
-// ---- Emergency stop -------------------------------------------------------
-
-export type StopState =
-  | { step: 'idle' }
-  | { step: 'confirm'; scope: 'mine' | 'tenant' }
-  | { step: 'stopping'; scope: 'mine' | 'tenant' }
-  | { step: 'done'; count: number }
-  | { step: 'error'; message: string };
-
-export type StopAction =
-  | { type: 'ask'; scope: 'mine' | 'tenant' } | { type: 'cancel' } | { type: 'confirm'; human: Promise<void> }
-  | { type: 'stopped'; count: number } | { type: 'failed'; message: string };
-
-// Two steps on purpose: the first press only asks; the API is called on 「確定停止」.
-export function nextStop(state: StopState, action: StopAction): StopState {
-  switch (action.type) {
-    case 'ask': return state.step === 'stopping' ? state : { step: 'confirm', scope: action.scope };
-    case 'cancel': return state.step === 'stopping' ? state : { step: 'idle' };
-    case 'confirm': return state.step === 'confirm' ? { step: 'stopping', scope: state.scope } : state;
-    case 'stopped': return { step: 'done', count: action.count };
-    case 'failed': return { step: 'error', message: action.message };
-  }
-}
-
-export function EmergencyStopView({ state, isAdmin, dispatch }: {
-  state: StopState; isAdmin: boolean; dispatch: (action: StopAction) => void;
-}) {
-  if (!isAdmin) return null;
-  if (state.step === 'confirm' || state.step === 'stopping') {
-    const everyone = state.scope === 'tenant';
-    return (
-      <div className="emergency confirm" role="alertdialog" aria-label="確認緊急停止">
-        <p>{everyone ? '確定停止全公司所有執行中的 Agent 工作？' : '確定停止你所有執行中的 Agent 工作？'}</p>
-        <div className="form-actions">
-          <button className="danger" disabled={state.step === 'stopping'} onClick={event => {
-            const human = pressedByHuman('stop', event);
-            dispatch({ type: 'confirm', human });
-          }}>
-            {state.step === 'stopping' ? '停止中…' : '確定停止'}</button>
-          <button disabled={state.step === 'stopping'} onClick={() => { dispatch({ type: 'cancel' }); }}>取消</button>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="emergency">
-      {state.step === 'done' && <p role="status">已停止 {state.count} 個工作</p>}
-      {state.step === 'error' && <p role="alert">{state.message}</p>}
-      <button className="danger" onClick={() => { dispatch({ type: 'ask', scope: 'mine' }); }}>緊急停止</button>
-      <button className="danger outline" onClick={() => { dispatch({ type: 'ask', scope: 'tenant' }); }}>停止<wbr />全公司</button>
-    </div>
-  );
-}
-
-export function EmergencyStop({ agents }: { agents: AgentsState }) {
-  const [state, setState] = useState<StopState>({ step: 'idle' });
-  const dispatch = (action: StopAction) => {
-    const nextState = nextStop(state, action);
-    setState(nextState);
-    if (action.type === 'confirm' && nextState.step === 'stopping') {
-      const scope = nextState.scope;
-      action.human.then(() => agents.api.stop(scope)).then(result => {
-        setState(current => nextStop(current, { type: 'stopped', count: result.stopped_task_ids.length }));
-        void agents.refresh();
-      }, (problem: unknown) => {
-        setState(current => nextStop(current, { type: 'failed', message: failure(problem) }));
-      });
-    }
-  };
-  return <EmergencyStopView state={state} isAdmin={agents.isAdmin} dispatch={dispatch} />;
 }
 
 // ---- Brain Bridge pairing ---------------------------------------------------

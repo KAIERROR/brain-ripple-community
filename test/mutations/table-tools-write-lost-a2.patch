@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: a task that lost its A2 while its write came in writes nothing
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index b51bfd5..6e1a7ee 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -95,7 +95,6 @@ export function tableTools(options: TableRouteOptions) {
+     agentId: task.agentId, taskId: task.taskId,
+     begin: async (tx) => {
+       const now = await lock(tx);
+-      needsA2(now);
+       return {
+         newLevel: (asked) => newLevel(task, now.dataLevel, asked),
+         check: (table) => {

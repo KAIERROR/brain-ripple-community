@@ -1,11 +1,12 @@
 # test: apps/web/src/agent-thread/agent-page-memory.test.tsx
 # expect-red: the staff Agent's page has no 記憶 and asks for none
 diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index 6b35e4f..367a52c 100644
 --- a/apps/web/src/agents-views.tsx
 +++ b/apps/web/src/agents-views.tsx
-@@ -697,7 +697,7 @@
+@@ -728,7 +728,7 @@ export function AgentPage({ agents, id, me, toMemory = false, onDirect }: {
        {mine.length === 0 ? <p className="muted">目前沒有。</p>
-         : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} />)}</div>}
+         : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent} />)}</div>}
        {/* Only the owner's page asks for the notes; when the Agent changes owner, the list goes at once. */}
 -      {agent.kind !== 'staff' && (agent.owner_id === me
 +      {(agent.owner_id === me

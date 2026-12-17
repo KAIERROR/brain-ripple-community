@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-agent-task.integration.ts
+# expect-red: a permission change while stopped cards are settled does not leave a task running
+diff --git a/apps/api/src/dispatch-tasks.ts b/apps/api/src/dispatch-tasks.ts
+index 7558a8c..33b8fc3 100644
+--- a/apps/api/src/dispatch-tasks.ts
++++ b/apps/api/src/dispatch-tasks.ts
+@@ -147,7 +147,7 @@ export class DispatchTasks {
+     // Kept over the tries: what one of them stopped is committed, and the next finds nothing left to stop there.
+     let stopped = false;
+     return this.attempt(retries, async () => {
+-      stopped = await this.one(asker, cardId) || stopped;
++      stopped = await this.one(asker, cardId);
+       if (stopped) await this.stopBelow(asker);
+     });
+   }

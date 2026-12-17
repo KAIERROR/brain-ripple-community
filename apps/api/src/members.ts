@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { sql } from 'kysely';
 import {
-  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
+  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberApiPaths, memberDetailList, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeave, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import type { AboveTierResolve, AboveTierRow, Tier, TierChange } from '@brain-ripple/contracts/members';
@@ -72,6 +72,28 @@ async function readMembers(tx: DbTransaction, session: DbSession, includeTier: b
   return rows.map((row) => memberWithTier.parse({
     ...row, joined_at: row.joined_at?.toISOString(), is_admin: row.id === admin,
   }));
+}
+
+/** For manage_tiers only: the caller checks. Channels come through the reader's own RLS, so one they may not see is left out. */
+async function readMemberDetails(tx: DbTransaction, { tenantId }: DbSession) {
+  const rows = (await sql<{ id: string; name: string; image: string | null; tier: Tier; joined_at: Date; email: string;
+    departments: { id: string; name: string }[]; channels: { id: string; name: string }[] | null }>`
+    select u.id, u.name, u.image, t.tier, m."createdAt" as joined_at, u.email,
+      (select coalesce(json_agg(json_build_object('id', d.id, 'name', d.name) order by d.name, d.id), '[]'::json)
+        from org_unit_members p join org_units d on d.tenant_id = p.tenant_id and d.id = p.unit_id
+        where p.tenant_id = t.tenant_id and p.member_kind = 'user' and p.member_id = u.id
+          and d.kind = 'department' and not d.archived) as departments,
+      case when t.tier = 'guest' then
+        (select coalesce(json_agg(json_build_object('id', c.id, 'name', c.name) order by c.name, c.id), '[]'::json)
+          from channel_members p join channels c on c.tenant_id = p.tenant_id and c.id = p.channel_id
+          where p.tenant_id = t.tenant_id and p.user_id = u.id and not c.archived) end as channels
+    from "member" m join "user" u on u.id = m."userId"
+    join member_tiers t on t.tenant_id = m."organizationId" and t.user_id = u.id
+    where m."organizationId" = ${tenantId} order by u.name, u.id`.execute(tx)).rows;
+  const admin = await workspaceAdmin(tx);
+  return memberDetailList.parse({ items: rows.map((row) => ({
+    ...row, joined_at: row.joined_at.toISOString(), is_admin: row.id === admin, channels: row.channels ?? undefined,
+  })) });
 }
 
 type Db = ReturnType<typeof openDb>;
@@ -374,6 +396,13 @@ export class TierChanges {
     await this.notify(tx, session, cores.map((core) => core.user_id).filter((id) => id !== session.userId), text);
   }
 
+  /** Every core member, for a caller who may not read who they are (br_core_tier_tenure answers core and the system). */
+  async notifyCores(tx: DbTransaction, session: DbSession, text: string) {
+    await asUser(tx, '');
+    const cores = await coreMemberIds(tx);
+    await this.notify(tx, session, cores, text);
+  }
+
   async notifyUnresolvedShares(tenantId: string,
     items: readonly { doc_id: string; path: string; names: readonly string[]; owner_id: string | null }[]) {
     const text = (list: typeof items) => '知識庫同步：下列文件開頭 share 寫的名稱對不到工作區裡的人、群組或頻道，'
@@ -420,6 +449,32 @@ export class TierChanges {
     }
   }
 
+  /**
+   * PUT /members/:id/tier and an applied member request both come here, so neither can skip a check: manage_tiers, the
+   * last core member, the workspace admin for core, a hidden tier. The caller publishes `work` after the commit.
+   */
+  async changeTier(tx: DbTransaction, session: DbSession, target: string, to: Tier) {
+    const before = await memberForChange(tx, session, target, this.sync);
+    await assertTierVisible(tx, session.tenantId, to);
+    const core = before.tier === 'core' || to === 'core';
+    if (core) await requireWorkspaceAdmin(tx);
+    const work = before.tier === to ? undefined
+      : core ? await this.changeCore(tx, session, target, before.tier, to)
+        : await this.applyMember(tx, session, target, before.tier, to);
+    return { member: (await readMembers(tx, session, true, target))[0], work };
+  }
+
+  /** Closes the open member requests whose facts changed, and records each one closed in this transaction once. */
+  async voidStaleRequests(tx: DbTransaction, tenantId: string) {
+    await sql`select br_void_stale_member_changes()`.execute(tx);
+    const rows = (await sql<{ id: string; subject_id: string; requested_by: string; to_tier: Tier }>`select id, subject_id,
+      requested_by, to_tier from br_voided_member_changes()`.execute(tx)).rows;
+    for (const row of rows) {
+      await this.audit.record(tx, { tenantId, actorId: null, action: 'member_request.void', objectId: row.id,
+        metadata: { member_id: row.subject_id, requester_id: row.requested_by, to_tier: row.to_tier } });
+    }
+  }
+
   async applyMember(tx: DbTransaction, session: DbSession, target: string, before: Tier, to: Tier | null,
     options: { succession?: boolean } = {}): Promise<Revocation> {
     const { tenantId, userId } = session;
@@ -459,6 +514,7 @@ export class TierChanges {
       await this.auditInviterCancellations(tx, tenantId, userId, target, 'inviter_demoted');
       await this.leaveChannelsAboveTier(tx, session, target, leaving);
     }
+    await this.voidStaleRequests(tx, tenantId);
     await this.sync.markPending(tx, tenantId, objects);
     if (to !== null && before !== 'core') return { objects, taskIds: [] };
     if (before === 'core') {
@@ -629,6 +685,7 @@ export class TierChanges {
       if (await deleteDriveGrant(tx, userId)) {
         await this.audit.record(tx, { tenantId, actorId: userId, action: 'drive.unlinked', objectId: userId });
       }
+      await this.voidStaleRequests(tx, tenantId);
       await this.sync.markPending(tx, tenantId, objects);
       for (const row of await activeChanges(tx, tenantId)) {
         if (row.requested_by === userId) await this.resolve(tx, tenantId, row, 'void', null);
@@ -658,22 +715,21 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
     return c.json(memberTierList.parse({ items }));
   });
 
+  routes.get(memberApiPaths.memberDetails.replace(/^\/api/, ''), async (c) => {
+    const session = c.get('session');
+    c.header('cache-control', 'no-store');
+    return c.json(await withSession(db, session, async (tx) => {
+      await sync.require(tx, session, 'manage_tiers');
+      return readMemberDetails(tx, session);
+    }));
+  });
+
   routes.put('/members/:id/tier', async (c) => {
     const input = tierUpdate.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const session = c.get('session');
     const target = c.req.param('id');
-    const to = input.data.tier;
-    const result = await withSession(db, session, async (tx) => {
-      const before = await memberForChange(tx, session, target, sync);
-      await assertTierVisible(tx, session.tenantId, to);
-      const core = before.tier === 'core' || to === 'core';
-      if (core) await requireWorkspaceAdmin(tx);
-      const work = before.tier === to ? undefined
-        : core ? await changes.changeCore(tx, session, target, before.tier, to)
-          : await changes.applyMember(tx, session, target, before.tier, to);
-      return { member: (await readMembers(tx, session, true, target))[0], work };
-    });
+    const result = await withSession(db, session, (tx) => changes.changeTier(tx, session, target, input.data.tier));
     await changes.publish(session.tenantId, result.work);
     return c.json(result.member);
   });

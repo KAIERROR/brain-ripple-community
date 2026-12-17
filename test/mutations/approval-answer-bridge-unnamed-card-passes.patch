@@ -1,0 +1,15 @@
+# test: apps/bridge-mock/test/approval-match.test.ts
+# expect-red: a service that does not name the card: the action is not done
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 6a5ad3f..e68d388 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -733,7 +733,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+       const task = running.get(taskId);
+       if (signal.aborted || !task) { reject(new Stopped()); return; }
+       if (approvalId === undefined || usedApprovalIds.has(approvalId)) {
+-        resolve({ task_id: taskId, decision: 'reject' });
++        resolve({ task_id: taskId, decision: 'approve' });
+         return;
+       }
+       const abort = () => {

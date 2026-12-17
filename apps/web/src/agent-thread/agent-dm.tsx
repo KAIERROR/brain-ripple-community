@@ -1,21 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { messageRemovedLabel } from '@brain-ripple/contracts/chat';
 import type { Channel } from '@brain-ripple/contracts/chat';
 import { attachmentRejectionMessages, dmCutNotice, dmDataLevel, dmDefaultAction, slashCommands } from '@brain-ripple/contracts/dm';
 import type { Attachment, DmLimits, DmSend } from '@brain-ripple/contracts/dm';
 import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
+import { ActionLimitField } from '../action-limit.tsx';
 import { AgentText } from '../agent-text.tsx';
 import type { Agent, AgentTask, Approval, StaffMessage } from '../agents-api.ts';
 import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult, taskStatusNames } from '../agents-views.tsx';
 import { ApiFailure } from '../api.ts';
 import { approvalNotice, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval } from '../cards/card-rules.ts';
 import { pressedByHuman } from '../human-press.ts';
+import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
 import { RichInput } from '../composer/rich-input.tsx';
 import { backgroundChannelLevel, PersonalAiNotice } from '../personal-ai-notice.tsx';
 import { draftStore, sendDraft, useDraft } from '../mentions.tsx';
 import { RateLimitNotice, useRateLimit } from '../rate-limit.tsx';
+import { shownFileName } from '../removal-words.ts';
 import type { AgentsState } from '../use-agents.ts';
+import { canOfferRemoval, RemovalEntry } from '../work-removal.tsx';
 import { httpDmApi } from './dm-api.ts';
 import type { DmApi } from './dm-api.ts';
 import { AgentAvatar } from '../agent-avatar/agent-avatar.tsx';
@@ -240,6 +245,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     if (!typed || sending || historyError) return;
     setHint('');
     setError('');
+    if (looksLikeKey(text)) { setError(keyNotSentText); return; }
     const outcome = slashOutcome(typed, {
       current, busy, statusName: current ? taskStatusNames[current.status] : '', limits: effective, data: data || autoData,
     });
@@ -410,7 +416,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
               ))}
             </ul>
           )}
-          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000}
+          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000} refuseKeys
             candidates={() => []} onEnter={() => { void submit(); }} disabled={historyError} />
           {/^\/[^\s/]*$/.test(text.trim()) && (
             <ul className="slash-menu" aria-label="指令">
@@ -455,12 +461,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
               </p>
             }>
               {!onlyAsk && (
-                <label>動作上限
-                  <select value={action} onChange={event => { setAction(event.currentTarget.value as ActionLevel | ''); }}>
-                    <option value="">自動（{actionWords[effective.action_level]}）</option>
-                    {offeredActionLevels(effective).map(level => <option key={level} value={level}>{actionWords[level]}</option>)}
-                  </select>
-                </label>
+                <ActionLimitField label="動作上限" value={action} automatic={effective.action_level} automaticText={`自動（${actionWords[effective.action_level]}）`}
+                  options={offeredActionLevels(effective)} words={actionWords} onChange={setAction} />
               )}
               <label>資料等級
                 <select value={data} onChange={event => { setData(event.currentTarget.value as DataLevel | ''); }}>
@@ -487,7 +489,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   );
 }
 
-function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppedHere, onDecided, onRetry, onCopy }: {
+export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppedHere, onDecided, onRetry, onCopy }: {
   item: StaffMessage; agent: Agent; agents: AgentsState; me: string; dm: DmApi; live: ReadonlyMap<string, Live>;
   shown: readonly StaffMessage[]; extra: { attachments?: Attachment[] | undefined; context_start?: boolean | undefined } | undefined;
   decided: ReadonlyMap<string, Approval>; stoppedHere: boolean; onDecided: (approval: Approval) => void;
@@ -503,11 +505,12 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
       </li>
     );
   }
-  const state = task ? live.get(task.id) ?? emptyLive : emptyLive;
+  const removed = task?.output_removed === true;
+  const state = task && !removed ? live.get(task.id) ?? emptyLive : emptyLive;
   const answered = task ? answeredIn(task, shown) : false;
   const screen = screenFor(task?.status, true);
   const busy = busyScreens.has(screen);
-  const approvals = task ? [
+  const approvals = task && !removed ? [
     ...agents.approvals.filter(approval => approval.task_id === task.id && !decided.has(approval.id)),
     ...[...decided.values()].filter(approval => approval.task_id === task.id),
   ] : [];
@@ -521,7 +524,12 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
         <AgentText text={item.body} />
         {extra?.attachments && extra.attachments.length > 0 && (
           <ul className="dm-sent-files" aria-label="這則的附檔">
-            {extra.attachments.map(file => <li key={file.id}>📎 {file.name} <small>{dataWords[file.data_level]}</small></li>)}
+            {extra.attachments.map(file => (
+              <li key={file.id}>
+                📎 {shownFileName(file)} <small>{dataWords[file.data_level]}</small>
+                {file.status === 'ready' && <RemovalEntry target="attachment" id={file.id} what={file.name} agents={agents} />}
+              </li>
+            ))}
           </ul>
         )}
       </li>
@@ -556,6 +564,7 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
           )}
           {approvals.map(approval => <ApprovalInline key={approval.id} approval={approval} agents={agents} me={me} dm={dm} onDecided={onDecided} />)}
           {state.raises.map(raise => <RaiseCard key={raise.id} raise={raise} me={me} dm={dm} />)}
+          {removed && !answered && <p className="removed" role="status">{messageRemovedLabel}</p>}
           {screen === 'decide' && (
             <p className="notice" role="status">等你決定：{agent.name} 在首頁的「要我處理」放了一張決定卡，選好後會接著做。</p>
           )}
@@ -569,7 +578,7 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
           )}
           {screen === 'A5-failed' && (
             <div className="turn-end failed" role="alert">
-              <p>沒有完成：{task.error_message ?? '執行失敗。'}上面已完成的步驟保留。</p>
+              <p>{removed ? '沒有完成。' : <>沒有完成：{task.error_message ?? '執行失敗。'}上面已完成的步驟保留。</>}</p>
               <button type="button" onClick={() => { onRetry(item.body); }}>重試</button>
               <button type="button" onClick={() => { onCopy(item.body); }}>複製原指示</button>
             </div>
@@ -583,6 +592,7 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
               <button type="button" onClick={() => { onRetry(item.body); }}>重新執行</button>
             </div>
           )}
+          {canOfferRemoval(task) && <RemovalEntry target="output" id={task.id} what={task.handoff.task.title} agents={agents} />}
         </li>
       )}
     </>

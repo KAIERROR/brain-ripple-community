@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: is NOT_FOUND by the count
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index edfd5c8..41fd3e8 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -20,7 +20,7 @@ export async function countAgentMessage(tx: DbTransaction, session: DbSession, a
+   taskId: string; channelId: string; topic: string; targetAgentIds: readonly string[]; asks: boolean;
+ }): Promise<AgentMessageCount> {
+   const task = (await sql<{ agent_id: string }>`select agent_id from agent_tasks where tenant_id = ${session.tenantId}
+-    and id = ${input.taskId} and origin_user_id = ${session.userId}`.execute(tx)).rows.at(0);
++    and id = ${input.taskId}`.execute(tx)).rows.at(0);
+   if (!task) throw new ApiError('NOT_FOUND');
+   const channel = (await sql`select id from channels where tenant_id = ${session.tenantId} and id = ${input.channelId}
+     and br_can_read_channel(tenant_id, id)

@@ -1,0 +1,239 @@
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { McpSdkServerConfigWithInstance, Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
+import { mcpAction, mcpArgsHash, mcpServerKey, mcpTargetNorm, mcpTools } from '@brain-ripple/contracts/mcp-identity';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { approvalDetailMax, claudeEngine, decideTool, permissionGate } from '../src/claude.ts';
+import {
+  openRunMcps, userMcpRefusedText, userMcpTakenOverText, userMcpTooLongText, userMcpUnknownText, type NamedMcpSetting,
+  type UserMcps, type UserMcpSetup,
+} from '../src/user-mcp-gate.ts';
+import type { UserMcpKeys } from '../src/user-mcp-keys.ts';
+import { slowCli } from './slow-cli.ts';
+
+type Run = Parameters<typeof decideTool>[0];
+type Action = Extract<BridgeEvent, { type: 'action_request' }>;
+const fake = fileURLToPath(new URL('./fake-user-mcp.ts', import.meta.url));
+const look = { name: 'look', description: 'looks', inputSchema: { type: 'object' } };
+const signal = new AbortController().signal;
+
+let dir = '';
+/** The Bridge's own folder for these servers; the task's is `dir`. */
+const home = () => join(dir, 'home');
+const opened: UserMcps[] = [];
+const keys = new Map<string, UserMcpKeys>();
+const store: UserMcpSetup['store'] = {
+  read: id => Promise.resolve(keys.get(id) ?? null), save: () => Promise.resolve(), remove: () => Promise.resolve(),
+};
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'user-mcp-gate-'));
+  await mkdir(home());
+});
+afterEach(async () => {
+  for (const run of opened.splice(0)) await run.close();
+  keys.clear();
+  await rm(dir, { recursive: true, force: true });
+});
+
+let ids = 0;
+/** A server the person turned on; `file` is where the fake one writes what it saw. */
+async function setting(name: string, file = name, tools: object[] = [look], has_keys = false): Promise<NamedMcpSetting> {
+  const argv = [process.execPath, fake, join(dir, file)];
+  const target = await mcpTargetNorm({ transport: 'stdio', argv: [...argv] });
+  return { id: 'setting-' + String(ids += 1), name, has_keys, address: { transport: 'stdio', argv },
+    accepted: { server_key: await mcpServerKey('stdio', target ?? ''), tools: (await mcpTools(tools as Parameters<typeof mcpTools>[0])).tools } };
+}
+const setup = (...settings: NamedMcpSetting[]): UserMcpSetup => ({ settings: () => Promise.resolve(settings), store, cwd: home() });
+const open = async (...settings: NamedMcpSetting[]) => {
+  const run = await openRunMcps(setup(...settings), signal);
+  opened.push(run);
+  return run;
+};
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const sawOf = async (file: string) => JSON.parse(await readFile(join(dir, file), 'utf8')) as { pid: number; cwd: string };
+const pidOf = async (file: string) => (await sawOf(file)).pid;
+
+const task = (extra: Partial<Run['task']> = {}): Run['task'] => ({
+  task_id: 'tsk_1', agent: { name: '小幫手', system_prompt: '', model: { engine: 'claude', model: '' } }, prompt: '查一下',
+  context: [], action_level: 'A0', data_level: 'internal', allowed_accounts: ['personal'], local: true, ...extra,
+});
+/** The gate with the answer its card gets. */
+function asked(mcps: UserMcps | undefined, answer: 'yes' | 'no' | 'takeover' = 'yes', extra: Partial<Run['task']> = {}) {
+  const actions: Action[] = [];
+  const events: BridgeEvent[] = [];
+  const toolsUsed = new Set<string>();
+  const rejected = { times: 0 };
+  const tools = { signal, emit: (list: BridgeEvent[]) => { events.push(...list); return Promise.resolve({ results: [] }); },
+    requestAction: (event: Action, takenOver?: () => void) => {
+      actions.push(event);
+      if (answer === 'takeover') takenOver?.();
+      return Promise.resolve(answer === 'yes');
+    } };
+  const input = { model: '', cwd: dir, task: task(extra), tools, toolsUsed, userMcps: mcps } as unknown as Run;
+  const reject = () => { rejected.times += 1; };
+  return { input, tools, actions, events, toolsUsed, rejected, reject,
+    ask: (name: string, args: unknown = {}) => decideTool(input, name, args, reject) };
+}
+
+describe('the question before a call', () => {
+  it('is an A3 card with the server\'s own name, the tool and the arguments, bound to exactly this call', async () => {
+    const one = await setting('我的筆記');
+    const gate = asked(await open(one));
+    const args = { query: '假資料', limit: 3 };
+    expect(await gate.ask('mcp__u1__look', args)).toEqual({ allow: true, reason: '' });
+    const [tool] = one.accepted.tools;
+    const call = { server_key: one.accepted.server_key, tool: 'look', schema_hash: tool?.schema_hash };
+    expect(gate.actions).toEqual([{ type: 'action_request', level: 'A3', action: mcpAction(call),
+      detail: JSON.stringify({ server: '我的筆記', tool: 'look', args }), mcp: { ...call, args_sha256: await mcpArgsHash(args) } }]);
+    // Spec 10: what is remembered after this waits for the person.
+    expect([...gate.toolsUsed]).toEqual(['mcp__u1__look']);
+  });
+
+  it('shows no key and no query of an address, and is still for exactly what is sent', async () => {
+    const gate = asked(await open(await setting('a')));
+    const args = { url: 'https://me:pw-1@example.test/p?q=secret-2&page=3#at=secret-3', see: 'read http://example.test/x?secret-4 now',
+      headers: { Authorization: 'secret-5', 'X-Api-Key': 'secret-6', accept: 'text' }, list: [{ password: 'secret-7' }], apiKey: 8 };
+    await gate.ask('mcp__u1__look', args);
+    const [card] = gate.actions;
+    expect(card?.detail).not.toMatch(/secret-[0-9]|pw-1|"apiKey":8/);
+    expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', args: {
+      url: 'https://[secret]@example.test/p?q=[secret]&page=[secret]#at=[secret]', see: 'read http://example.test/x?[secret] now',
+      headers: { Authorization: '[secret]', 'X-Api-Key': '[secret]', accept: 'text' }, list: [{ password: '[secret]' }], apiKey: '[secret]' } });
+    expect(card?.mcp?.args_sha256).toBe(await mcpArgsHash(args));
+  });
+
+  it('is not asked, and nothing is called, for a tool the person did not accept or a task that is not local', async () => {
+    const mcps = await open(await setting('a'), await setting('none-accepted', 'b', []));
+    const unknown = { allow: false, reason: userMcpUnknownText };
+    const gate = asked(mcps);
+    for (const name of ['mcp__u1__other', 'mcp__u2__look', 'mcp__u3__look', 'mcp__notes__look', 'mcp__u1__look__x', 'mcp__u1']) {
+      expect(await gate.ask(name), name).toEqual(unknown);
+    }
+    expect(await asked(undefined).ask('mcp__u1__look')).toEqual(unknown);
+    for (const local of [false, undefined]) {
+      const far = asked(mcps, 'yes', { local });
+      expect(await far.ask('mcp__u1__look')).toEqual(unknown);
+      expect(far.actions).toEqual([]);
+    }
+    expect([gate.actions, [...gate.toolsUsed]]).toEqual([[], []]);
+  });
+
+  it('is refused when the card could not show all of it, without a cut', async () => {
+    const gate = asked(await open(await setting('a')));
+    const deep = JSON.parse('['.repeat(5000) + ']'.repeat(5000)) as unknown;
+    for (const args of [{ text: 'x'.repeat(approvalDetailMax) }, { deep }]) {
+      expect(await gate.ask('mcp__u1__look', args)).toEqual({ allow: false, reason: userMcpTooLongText });
+    }
+    expect(gate.actions).toEqual([]);
+  });
+
+  it('tells the person\'s no from a takeover, which stops nothing', async () => {
+    const mcps = await open(await setting('a'));
+    const call = { toolUseID: 't', signal } as Parameters<ReturnType<typeof permissionGate>>[2];
+    for (const [answer, message, interrupt, times] of [['no', userMcpRefusedText, true, 1], ['takeover', userMcpTakenOverText, false, 0]] as const) {
+      const gate = asked(mcps, answer);
+      expect(await permissionGate(gate.input, gate.reject)('mcp__u1__look', {}, call)).toEqual({ behavior: 'deny', message, interrupt });
+      expect([gate.rejected.times, [...gate.toolsUsed]]).toEqual([times, []]);
+    }
+  });
+});
+
+describe('the servers of one run', () => {
+  it('go on without one that cannot be used, and the asker is told by its name', async () => {
+    const lost = await setting('壞掉的');
+    const broken: NamedMcpSetting = { ...lost, address: { ...lost.address, argv: [process.execPath, join(dir, 'nothing-here.ts')] } as NamedMcpSetting['address'] };
+    const run = await open(broken, await setting('沒有金鑰', 'k', [look], true), await setting('好的'), await setting('新工具', 'n', []));
+    expect(run.servers.map(server => run.names.get(server.accepted.server_key))).toEqual(['好的', '新工具']);
+    expect(run.notices).toEqual(['MCP 「壞掉的」這次沒有用到：它的設定改過，要重新打開一次', 'MCP 「沒有金鑰」這次沒有用到：沒有它的金鑰',
+      'MCP 「新工具」的工具變了：新的和改過的要你確認後才會用']);
+  });
+
+  it('leaves out two with one name, and goes on when the settings cannot be read', async () => {
+    const run = await open(await setting('筆記', 'x'), await setting(' 筆記 ', 'y'), await setting('別的', 'z'));
+    expect(run.servers.map(server => run.names.get(server.accepted.server_key))).toEqual(['別的']);
+    expect(run.notices.filter(notice => notice.includes('同一個名字'))).toHaveLength(2);
+    const unread = await openRunMcps({ settings: () => Promise.reject(new Error('T3stOnly-in-the-file')), store, cwd: home() }, signal);
+    expect([unread.servers, unread.notices]).toEqual([[], ['讀不到你的 MCP 設定，這次沒有用到任何一台']]);
+  });
+});
+
+describe('one run of Claude', () => {
+  const engineOptions = { ...slowCli, sandbox: () => Promise.resolve({ available: true, reason: '' }), log: () => undefined };
+  /** What Claude does when it calls `mcp__u1__look`: the hook first, then the server it was given. */
+  const calls = (options: Options, then: (said: unknown) => Promise<void> = () => Promise.resolve()) => (async function* () {
+    yield { type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', mcp_servers: Object.keys(options.mcpServers ?? {}).map(name => ({ name, status: 'connected' })) };
+    yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__u1__look' }] } };
+    const server = options.mcpServers?.['u1'] as McpSdkServerConfigWithInstance | undefined;
+    const hook = options.hooks?.PreToolUse?.[0]?.hooks[0];
+    const decision = await hook?.({ hook_event_name: 'PreToolUse', tool_name: 'mcp__u1__look', tool_input: {} } as never, 't', { signal });
+    let said: unknown = decision;
+    if (server && JSON.stringify(decision).includes('"permissionDecision":"allow"')) {
+      const client = new Client({ name: 'claude', version: '1' });
+      const [mine, its] = InMemoryTransport.createLinkedPair();
+      await server.instance.connect(its);
+      await client.connect(mine);
+      said = await client.callTool({ name: 'look', arguments: {} });
+    }
+    await then(said);
+    yield { type: 'result', subtype: 'success', result: '完成', usage: { input_tokens: 1, output_tokens: 1 } };
+  })();
+  async function run(userMcp: UserMcpSetup | undefined, extra: Partial<Run['task']> = {}, then?: (said: unknown) => Promise<void>) {
+    const claude = join(dir, 'claude');
+    await writeFile(claude, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.400 (Claude Code)"; exit 0; fi\n'
+      + 'echo \'{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"pro"}\'\n');
+    await chmod(claude, 0o755);
+    const seen: { options?: Options; said?: unknown } = {};
+    const query = (({ options }: { options: Options }) => {
+      seen.options = options;
+      return calls(options, async said => { seen.said = said; await then?.(said); }) as AsyncGenerator<SDKMessage>;
+    }) as unknown as Parameters<typeof claudeEngine>[1];
+    const gate = asked(undefined, 'yes', extra);
+    const engine = claudeEngine(claude, query, { ...engineOptions, ...(userMcp && { userMcp }) });
+    const result = engine.run({ model: '', cwd: dir, task: gate.input.task, tools: gate.tools });
+    return { gate, seen, result };
+  }
+
+  it('asks, calls the server through the Bridge, and ends the server with the run', async () => {
+    const during = { alive: false };
+    const { gate, seen, result } = await run(setup(await setting('a')), {}, async () => { during.alive = alive(await pidOf('a')); });
+    await expect(result).resolves.toMatchObject({ text: '完成' });
+    expect(gate.actions).toHaveLength(1);
+    expect(seen.said).toMatchObject({ content: [{ type: 'text', text: 'looked' }] });
+    expect(gate.events).toContainEqual({ type: 'step', label: '使用你帶入的 MCP 工具' });
+    expect([during.alive, alive(await pidOf('a'))]).toEqual([true, false]);
+  });
+
+  it('a server runs in the folder the Bridge gives, never in the task\'s', async () => {
+    await (await run(setup(await setting('a')))).result;
+    expect((await sawOf('a')).cwd).toBe(await realpath(home()));
+  });
+
+  it('ends the server also when the run fails, and tells what was not used', async () => {
+    const { gate, result } = await run(setup(await setting('a'), await setting('沒有金鑰', 'k', [look], true)), {},
+      () => Promise.reject(new Error('broke')));
+    await expect(result).rejects.toThrow();
+    expect(gate.events).toContainEqual({ type: 'step', label: 'MCP 「沒有金鑰」這次沒有用到：沒有它的金鑰' });
+    expect(alive(await pidOf('a'))).toBe(false);
+  });
+
+  it('a task that is not local starts none of them', async () => {
+    const asksFor = { times: 0 };
+    const one = await setting('a');
+    const { gate, seen, result } = await run({ store, cwd: home(), settings: () => { asksFor.times += 1; return Promise.resolve([one]); } }, { local: false });
+    await result.catch(() => undefined);
+    expect([asksFor.times, Object.keys(seen.options?.mcpServers ?? {}).filter(name => name.startsWith('u')), gate.actions]).toEqual([0, [], []]);
+  });
+});
+
+it('the Bridge closes every server before it ends', async () => {
+  // cli.ts starts a whole Bridge when it is loaded, so its last step is read; what it calls is tested in user-mcp-connect.test.ts.
+  const cli = await readFile(new URL('../src/cli.ts', import.meta.url), 'utf8');
+  const last = cli.slice(cli.lastIndexOf('await bridge.done;'));
+  expect(last).toMatch(/\} finally \{\n(?: *\/\/.*\n)* *await closeUserMcps\(\);/);
+});

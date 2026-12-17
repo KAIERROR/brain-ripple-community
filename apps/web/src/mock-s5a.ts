@@ -21,6 +21,7 @@ import { reactionRefused } from './agents-api.ts';
 import { ApiFailure } from './api.ts';
 import { previewHash, revisionProblem, type ApprovalRevision, type EditableDraft, type EditableField } from './approval-edit.ts';
 import { readSkillMd } from './s5a-api.ts';
+import { mockRemoveWork } from './mock-work-removal.ts';
 
 const tenant = 'tnt_demo';
 let clock = Date.parse('2026-12-05T02:00:00Z');
@@ -331,6 +332,10 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       return Promise.resolve(record);
     },
 
+    removeWork: mockRemoveWork({
+      me: me.id, task: id => tasks.get(id), putTask: task => { tasks.set(task.id, task); },
+      threads: () => threads.values(), files: attachments, emit,
+    }),
     stop(taskId: string) {
       const task = update(taskId, { status: 'cancelled' });
       if (!task) return Promise.reject(new ApiFailure(409));

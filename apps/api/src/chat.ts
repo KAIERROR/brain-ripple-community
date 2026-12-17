@@ -61,6 +61,7 @@ export type RealtimeKind =
   | 'read.changed'
   | 'staff_message.created' | 'task.updated' | 'approval.requested' | 'approval.decided' | 'agent.status'
   | 'task.stream' | 'level_raise.requested' | 'level_raise.decided' | 'decision_card.requested' | 'decision_card.decided'
+  | 'staff_plan.updated'
   | 'promotion.requested' | 'promotion.decided'
   | 'agent_conversation.changed';
 export interface RealtimeNotice {
@@ -401,6 +402,75 @@ export async function memberException(tx: DbTransaction, session: DbSession, cha
   return true;
 }
 
+/**
+ * The channel's owner adds somebody whose tier reads its level, who is not in it yet. Nothing else: no exception, no
+ * adding through the workspace admin. A channel the caller may not see answers like one that does not exist.
+ */
+export async function requirePlainAdd(tx: DbTransaction, session: DbSession, channelId: string, userId: string) {
+  const access = await channelAccess(tx, session, channelId);
+  const unit = (await sql<{ unit_id: string | null }>`select unit_id from channels
+    where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0)?.unit_id;
+  if (unit) throw new ApiError('UNIT_CHANNEL');
+  if (access.role !== 'owner') throw new ApiError('FORBIDDEN', '只有頻道擁有者可以把人加進這個頻道。');
+  if (!(await tenantMembers(tx, session.tenantId, [userId])).has(userId)) throw new ApiError('CONFLICT');
+  if ((await sql`select 1 from channel_members where tenant_id = ${session.tenantId} and channel_id = ${channelId}
+    and user_id = ${userId}`.execute(tx)).rows.length > 0) throw new ApiError('CONFLICT', '對方已經在這個頻道裡。');
+  const fits = (await sql<{ ok: boolean }>`select br_channel_member_level_ok(${session.tenantId}, ${channelId},
+    ${userId}, false) as ok`.execute(tx)).rows.at(0)?.ok === true;
+  if (!fits) throw new ApiError('FORBIDDEN', '對方的職等讀不到這個頻道的等級。');
+}
+
+/** Adds one person to a channel. 201 when they are new: the caller then flushes the channel after the commit. */
+export async function addChannelMember(tx: DbTransaction, session: DbSession, { audit, sync }: { audit: Audit; sync: AuthzSync },
+  channelId: string, userId: string, { plain = false }: { plain?: boolean } = {}) {
+  const access = await channelSeen(tx, session, channelId);
+  const unitChannel = access && (await sql<{ unit_id: string | null }>`select unit_id from channels
+    where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);
+  if (unitChannel?.unit_id) throw new ApiError('UNIT_CHANNEL');
+  if (plain) await requirePlainAdd(tx, session, channelId, userId);
+  const self = userId === session.userId;
+  const canJoin = access !== undefined && self && (access.role !== null ||
+    (access.visibility === 'public' && await sync.canJoinPublic(tx, session, channelId)));
+  let inserted: { joined_at: Date; role: 'owner' | 'member' } | undefined;
+  let row: typeof inserted;
+  let exception = false;
+  if (access?.role !== 'owner' && !canJoin) {
+    const viaAdmin = !self && (await tenantMembers(tx, session.tenantId, [userId])).has(userId)
+      ? (await sql<{ member_role: 'owner' | 'member'; member_joined_at: Date; inserted: boolean }>`select member_role,
+          member_joined_at, inserted from br_admin_add_channel_exception(${channelId}, ${userId})`.execute(tx)).rows.at(0)
+      : undefined;
+    if (!viaAdmin) throw new ApiError(access ? 'FORBIDDEN' : 'NOT_FOUND');
+    row = { role: viaAdmin.member_role, joined_at: viaAdmin.member_joined_at };
+    if (viaAdmin.inserted) [inserted, exception] = [row, true];
+  } else {
+    if (!(await tenantMembers(tx, session.tenantId, [userId])).has(userId)) throw new ApiError('BAD_REQUEST');
+    // Already in (an exception row too): answered as before, 200, without asking again.
+    const already = (await sql`select 1 from channel_members where tenant_id = ${session.tenantId}
+      and channel_id = ${channelId} and user_id = ${userId}`.execute(tx)).rows.length > 0;
+    exception = !already && !plain && await memberException(tx, session, channelId, userId);
+    inserted = (await sql<{ joined_at: Date; role: 'owner' | 'member' }>`insert into channel_members
+        (tenant_id, channel_id, user_id, role, exception)
+        values (${session.tenantId}, ${channelId}, ${userId}, 'member', ${exception})
+      on conflict do nothing returning role, joined_at`.execute(tx)).rows.at(0);
+    row = inserted ?? (await sql<{ joined_at: Date; role: 'owner' | 'member' }>`select role, joined_at
+      from channel_members where tenant_id = ${session.tenantId} and channel_id = ${channelId} and user_id = ${userId}`
+      .execute(tx)).rows.at(0);
+  }
+  if (inserted) {
+    await recordEvent(tx, session, 'channel_member', channelId, 'created', { user_id: userId, role: 'member' });
+    await audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId, action: 'channel.member_added', objectId: channelId,
+      metadata: { conversation_id: channelId, member_id: userId, ...(exception ? { exception: true as const } : {}) },
+    });
+    await notify(tx, { tenant_id: session.tenantId, scope: 'channel', conversation_id: channelId, kind: 'channel.member_added', user_id: userId });
+    await sync.markPending(tx, session.tenantId, [{ type: 'channel', id: channelId }]);
+  }
+  if (!row) throw new Error('Channel member is not readable after insert');
+  return [inserted ? 201 : 200, channelMemberRecord.parse({
+    channel_id: channelId, user_id: userId, role: row.role, joined_at: iso(row.joined_at),
+  })] as const;
+}
+
 export function chatRoutes(db: Db, audit: Audit, {
   agents, sync, orchestrator, pepper, staff, staffTargets: targetsOf, readLimiter, withDenialAudit,
 }: ChatServices, options: ChatOptions = {}) {
@@ -521,53 +591,7 @@ export function chatRoutes(db: Db, audit: Audit, {
     takeSlot('member', session);
     const channelId = param(c.req.param('id'));
     const { user_id: userId } = await parse(c.req.raw, channelMemberAdd);
-    const [status, member] = await run(session, async (tx) => {
-      const access = await channelSeen(tx, session, channelId);
-      const unitChannel = access && (await sql<{ unit_id: string | null }>`select unit_id from channels
-        where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);
-      if (unitChannel?.unit_id) throw new ApiError('UNIT_CHANNEL');
-      const self = userId === session.userId;
-      const canJoin = access !== undefined && self && (access.role !== null ||
-        (access.visibility === 'public' && await sync.canJoinPublic(tx, session, channelId)));
-      let inserted: { joined_at: Date; role: 'owner' | 'member' } | undefined;
-      let row: typeof inserted;
-      let exception = false;
-      if (access?.role !== 'owner' && !canJoin) {
-        const viaAdmin = !self && (await tenantMembers(tx, session.tenantId, [userId])).has(userId)
-          ? (await sql<{ member_role: 'owner' | 'member'; member_joined_at: Date; inserted: boolean }>`select member_role,
-              member_joined_at, inserted from br_admin_add_channel_exception(${channelId}, ${userId})`.execute(tx)).rows.at(0)
-          : undefined;
-        if (!viaAdmin) throw new ApiError(access ? 'FORBIDDEN' : 'NOT_FOUND');
-        row = { role: viaAdmin.member_role, joined_at: viaAdmin.member_joined_at };
-        if (viaAdmin.inserted) [inserted, exception] = [row, true];
-      } else {
-        if (!(await tenantMembers(tx, session.tenantId, [userId])).has(userId)) throw new ApiError('BAD_REQUEST');
-        // Already in (an exception row too): answered as before, 200, without asking again.
-        const already = (await sql`select 1 from channel_members where tenant_id = ${session.tenantId}
-          and channel_id = ${channelId} and user_id = ${userId}`.execute(tx)).rows.length > 0;
-        exception = !already && await memberException(tx, session, channelId, userId);
-        inserted = (await sql<{ joined_at: Date; role: 'owner' | 'member' }>`insert into channel_members
-            (tenant_id, channel_id, user_id, role, exception)
-            values (${session.tenantId}, ${channelId}, ${userId}, 'member', ${exception})
-          on conflict do nothing returning role, joined_at`.execute(tx)).rows.at(0);
-        row = inserted ?? (await sql<{ joined_at: Date; role: 'owner' | 'member' }>`select role, joined_at
-          from channel_members where tenant_id = ${session.tenantId} and channel_id = ${channelId} and user_id = ${userId}`
-          .execute(tx)).rows.at(0);
-      }
-      if (inserted) {
-        await recordEvent(tx, session, 'channel_member', channelId, 'created', { user_id: userId, role: 'member' });
-        await audit.record(tx, {
-          tenantId: session.tenantId, actorId: session.userId, action: 'channel.member_added', objectId: channelId,
-          metadata: { conversation_id: channelId, member_id: userId, ...(exception ? { exception: true as const } : {}) },
-        });
-        await notify(tx, { tenant_id: session.tenantId, scope: 'channel', conversation_id: channelId, kind: 'channel.member_added', user_id: userId });
-        await sync.markPending(tx, session.tenantId, [{ type: 'channel', id: channelId }]);
-      }
-      if (!row) throw new Error('Channel member is not readable after insert');
-      return [inserted ? 201 : 200, channelMemberRecord.parse({
-        channel_id: channelId, user_id: userId, role: row.role, joined_at: iso(row.joined_at),
-      })] as const;
-    });
+    const [status, member] = await run(session, (tx) => addChannelMember(tx, session, { audit, sync }, channelId, userId));
     if (status === 201) await sync.flush(session.tenantId, [{ type: 'channel', id: channelId }]);
     return c.json(member, status);
   });

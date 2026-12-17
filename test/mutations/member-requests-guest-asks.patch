@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: only outer and inner members ask, each for what they may ask for
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..ab1ddfa 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -87,7 +87,7 @@ CREATE FUNCTION br_request_member_change(p_id text, p_subject text, p_to text) R
+     PERFORM pg_advisory_xact_lock(hashtextextended('tenant-membership:' || br_tenant(), 0));
+     v_tier := br_tier();
+     IF NOT coalesce(CASE
+-      WHEN p_subject = br_user() THEN (v_tier = 'outer' AND p_to = 'inner') OR (v_tier = 'inner' AND p_to = 'core')
++      WHEN p_subject = br_user() THEN (v_tier IN ('outer', 'guest') AND p_to IN ('inner', 'outer')) OR (v_tier = 'inner' AND p_to = 'core')
+       ELSE v_tier = 'inner' AND p_to IN ('outer', 'inner', 'core') END, false) THEN RETURN 'forbidden'; END IF;
+     -- Before anything about the subject, so it says nothing about them.
+     IF EXISTS (SELECT FROM tenant_settings s WHERE s.tenant_id = br_tenant() AND p_to = ANY (s.hidden_tiers)) THEN
