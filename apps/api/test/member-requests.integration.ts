@@ -164,7 +164,7 @@ void test('only outer and inner members ask, each for what they may ask for', as
   assert.equal(await ask('oscar', 'oscar', 'inner'), 201);
   assert.equal(await ask('ivy', 'ivy', 'core'), 201);
   assert.equal(await ask('ivy', 'greta', 'outer'), 201);
-  assert.deepEqual(await f.notices('alice'), Array(3).fill('有一筆人員申請要處理。請到成員頁查看。'));
+  assert.deepEqual(await f.notices('alice'), Array(3).fill('有一筆人員申請要處理。請到「人員與權限」查看。'));
   for (const who of ['ivy', 'oscar', 'olga', 'greta']) assert.deepEqual(await f.notices(who), [], who + ' hears nothing');
 });
 
@@ -269,7 +269,7 @@ void test('applying raises the tier once and tells the person who asked, in fixe
   assert.equal((await f.records('member.tier_changed')).length, 1);
   assert.equal((await f.records('member_request.applied')).length, 1);
   assert.deepEqual(await f.records('member_request.void'), [], 'the applied request is not also void');
-  assert.deepEqual(await f.notices('ivy'), ['你提出的人員申請有結果了。請到成員頁查看。']);
+  assert.deepEqual(await f.notices('ivy'), ['你提出的人員申請有結果了。請到「人員與權限」查看。']);
   assert.equal(memberRequestOwn.parse((memberRequestDetail.parse((await f.call('ivy', one(id))).body)).request).state, 'tier_changed');
 });
 
@@ -496,7 +496,7 @@ void test('a closed request takes no comment and no second decision; a core memb
   const id = await f.ask('ivy', 'oscar', 'inner');
   const comment = memberRequestComment.parse((await say(f, 'ivy', id, 'FAKE private detail')).body);
   assert.equal((await f.call('alice', one(id, 'decline'), 'POST')).status, 200);
-  assert.deepEqual(await f.notices('ivy'), ['你提出的人員申請有結果了。請到成員頁查看。']);
+  assert.deepEqual(await f.notices('ivy'), ['你提出的人員申請有結果了。請到「人員與權限」查看。']);
   for (const who of ['ivy', 'alice']) assert.equal((await say(f, who, id, 'FAKE')).status, 409, who);
   const late: Step[] = [['POST', 'apply', tierChoice('outer', 'inner')], ['POST', 'decline'], ['POST', 'later'], ['POST', 'withdraw']];
   for (const [method, action, body] of late) {

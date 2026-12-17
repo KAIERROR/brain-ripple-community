@@ -6,7 +6,7 @@ import { defaultTierLabels, invitationRecord, tierChangeRecord, tierNameTaken } 
 
 import { adminOf, confirmAllowed, httpMembersApi } from './members-api.ts';
 import type { MemberWithTier, TierChange } from './members-api.ts';
-import { AdminHandover, changeSummary, coreChangeText, InvitationRows, leavingText, TierChangeList } from './members-views.tsx';
+import { changeSummary, coreChangeText, InvitationRows, leavingText, TierChangeList } from './members-views.tsx';
 
 const change = (extra: Partial<TierChange> = {}): TierChange => tierChangeRecord.parse({
   id: 'tch_1', kind: 'promote', subject: 'agent', target_id: 'agt_research', target_name: '研究員', from_tier: 'outer',
@@ -68,19 +68,6 @@ test('the core-change confirmation says it applies at once and who hears of it',
   expect(coreChangeText({ name: 'Bob', tier: 'inner' }, 'core', undefined)).toBe(`把 Bob 升為${defaultTierLabels.core}？立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
   expect(coreChangeText({ name: 'Bob', tier: 'core' }, 'outer', undefined)).toBe(`把 Bob 從${defaultTierLabels.core}降為${defaultTierLabels.outer}？立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
   expect(coreChangeText({ name: 'Bob', tier: 'core' }, null, undefined)).toBe(`把 Bob 移出工作區？立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
-});
-
-test('「把主要管理員交給…」 lists other core members only', () => {
-  const html = renderToStaticMarkup(<AdminHandover me="a" settings={undefined} busy={false} onHandOver={nothing}
-    members={[person('a', 'core', { is_admin: true }), person('b', 'core'), person('c', 'inner'), person('d', 'outer')]} />);
-  expect(html).toContain('把主要管理員交給…');
-  expect(html).toContain('<option value="b">b</option>');
-  expect(html).not.toContain('value="a"');
-  expect(html).not.toContain('value="c"');
-  const alone = renderToStaticMarkup(<AdminHandover me="a" settings={undefined} busy={false} onHandOver={nothing}
-    members={[person('a', 'core', { is_admin: true }), person('c', 'inner')]} />);
-  expect(alone).toContain(`目前沒有其他${defaultTierLabels.core}可以接手`);
-  expect(alone).not.toContain('<select');
 });
 
 test('the client hands the admin over and leaves; a 409 on leaving reads 「要離開只能解散工作空間」', async () => {

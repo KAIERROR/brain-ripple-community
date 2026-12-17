@@ -334,13 +334,13 @@ export class TierChanges {
   async requestAgentPromotion(tx: DbTransaction, session: DbSession, agentId: string, from: Tier | null, to: Tier) {
     const { core } = await tierNames(tx, session.tenantId);
     return this.requestAgentChange(tx, session, agentId, { kind: 'promote', from, to },
-      (row) => `${row.requested_by_name} 申請把公司 Agent「${row.target_name}」的職位升高，需要另一位${core}確認。請到成員頁查看。`);
+      (row) => `${row.requested_by_name} 申請把公司 Agent「${row.target_name}」的職位升高，需要另一位${core}確認。請到「人員與權限」的「進階」查看。`);
   }
 
   async requestAgentScope(tx: DbTransaction, session: DbSession, agentId: string, from: string, to: string | null) {
     const { core } = await tierNames(tx, session.tenantId);
     return this.requestAgentChange(tx, session, agentId, { kind: 'scope', from, to },
-      (row) => `${row.requested_by_name} 申請放寬公司 Agent「${row.target_name}」的頻道範圍，需要另一位${core}確認。請到成員頁查看。`);
+      (row) => `${row.requested_by_name} 申請放寬公司 Agent「${row.target_name}」的頻道範圍，需要另一位${core}確認。請到「人員與權限」的「進階」查看。`);
   }
 
   private async requestAgentChange(tx: DbTransaction, session: DbSession, agentId: string,

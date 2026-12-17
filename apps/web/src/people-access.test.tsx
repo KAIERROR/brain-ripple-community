@@ -122,10 +122,10 @@ test('a long group starts short and says how many are left; a search shows every
 
 test('without the permission to manage tiers the page shows no one and asks the server for nothing', () => {
   const members = vi.fn();
-  const api = { members, details: members, invitations: members } as unknown as MembersApi;
+  const api = { members, details: members, invitations: members, tierChanges: members } as unknown as MembersApi;
   const page = (manage: boolean) => renderToStaticMarkup(<PeopleAccessPage api={api} me="usr_bob" settings={undefined} channels={[]}
-    onInvite={nothing} onStale={nothing} permissions={{ create_channel: true, manage_team_agents: false, manage_tiers: manage,
-      approve_high_risk: true, invite: ['outer', 'guest'] }} />);
+    onInvite={nothing} onTab={nothing} onSettings={nothing} onOrgUnits={nothing} onStale={nothing}
+    permissions={{ create_channel: true, manage_team_agents: false, manage_tiers: manage, approve_high_risk: true, invite: ['outer', 'guest'] }} />);
   expect(page(false)).toContain('找不到這個頁面，或你沒有權限。');
   expect(page(false)).not.toContain('搜尋');
   expect(page(true)).toContain('搜尋姓名或 Email');
