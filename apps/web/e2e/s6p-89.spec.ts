@@ -73,7 +73,7 @@ test('建立時用鍵盤選形象：Agent 清單、私訊入口和私訊標題�
   const listed = sidebar(bob).getByRole('button', { name: new RegExp('^' + name) });
   await expect(listed.locator(picture('av04'))).toBeVisible();
   await expect(listed.locator('.agent-avatar')).not.toHaveClass(/av-moving/);
-  await category(bob, '對話');
+  await category(bob, '訊息');
   const entry = sidebar(bob).getByRole('button', { name: new RegExp('^' + name + '（Agent）') });
   await expect(entry.locator(picture('av04'))).toBeVisible();
   // The picture does not push the entry out of the column: a long name is cut instead.
@@ -94,7 +94,7 @@ test('建立時用鍵盤選形象：Agent 清單、私訊入口和私訊標題�
   await bob.setViewportSize({ width: 1000, height: 800 });
   await expect(title).toBeVisible();
   await expect(title.locator('img')).toHaveJSProperty('naturalWidth', 192);
-  // The second column is still open from clicking 「對話」 above (moving the pointer away does not close it) and at this
+  // The second column is still open from clicking 「訊息」 above (moving the pointer away does not close it) and at this
   // width it lies over the header; once it is closed with 收起, nothing lies over the picture (a trial click only checks
   // that it would get the click).
   await bob.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '收起' }).click();
