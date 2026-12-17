@@ -587,7 +587,7 @@ export function ApprovalInline({ approval, agents, me, dm, onDecided }: {
   return (
     <InlineDecision kind="approval" title={fill ? fillTitle : approval.action}
       caption={fillNotice(approval) ?? '這是 A3 對外動作，每次都要你核准。'}
-      detail={fill ? fill.map(row => row.label + '：' + row.value).join('\n') : approval.detail}
+      detail={approval.detail} rows={fill ?? undefined}
       expiresAt={approval.expires_at} status={approval.status} canDecide={mine}
       cannotReason={approvalNotice(approval, me) ?? undefined}
       choices={[
