@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { sql } from 'kysely';
-import { approvalList } from '@brain-ripple/contracts/a2a';
+import { approvalList, staffPlanConfirmResult, staffPlanList } from '@brain-ripple/contracts/a2a';
 import { agentDetail, agentRecord } from '@brain-ripple/contracts/agents';
+import { claimResponse } from '@brain-ripple/contracts/bridge';
 import { messageRecord } from '@brain-ripple/contracts/chat';
 import { tierChangeList, tierChangeRecord } from '@brain-ripple/contracts/members';
 import { withSession } from '../src/db.ts';
@@ -409,4 +410,87 @@ void test('(427) references the asker cannot read are dropped without an error',
       assert.ok(JSON.stringify(claimed).includes('S6P08'));
     }
   }
+});
+
+async function staffCards() {
+  const t = await world.tenant({ kai: 'core', ben: 'core' });
+  const capability = { summary: '活動企劃與行銷文案', skills: ['活動企劃'], examples: [] };
+  const first = await t.company('ben', { position: 'outer', extra: { name: '活動 Agent', capability } });
+  const second = await t.company('ben', { position: 'outer', extra: { name: '場地 Agent', capability } });
+  const bridge = await t.bridge('kai');
+  const accounts = [{ engine: 'claude', account: 'personal', models: ['sonnet'] }, { engine: 'claude', account: 'company', models: ['sonnet'] }];
+  const plans = async () => staffPlanList.parse(await t.ok(t.call('kai', '/staff/plans'), 200)).items;
+  const makeCard = async () => {
+    // Before each request: 10 seconds after its last word the Bridge counts as offline (bridgeOnlineMs).
+    const beaten = await bridge.send('/heartbeat', { accounts, running_task_ids: [], features: ['staff_plan_v1'] });
+    assert.equal(beaten.status, 200, beaten.text);
+    const asked = await t.askStaff('kai', '幫我整理這週的活動企劃，交給適合的同事', { action_level: 'A2' });
+    assert.equal(asked.routing, 'planning');
+    const job = claimResponse.parse((await bridge.send('/claim', {})).json).task;
+    assert.ok(job?.staff_plan);
+    const text = JSON.stringify({ targets: [first, second].map((agent) => ({ agentId: agent.id, instructions: '整理重點' })) });
+    const done = await bridge.send('/tasks/' + job.task_id + '/complete',
+      { status: 'succeeded', text, summary: text, engine: 'claude', account: 'personal', model_used: 'sonnet' });
+    assert.equal(done.status, 204, done.text);
+    const plan = (await plans()).find((item) => item.request_id === asked.message.request_id);
+    assert.equal(plan?.status, 'proposed');
+    return { id: plan.id, requestId: plan.request_id };
+  };
+  world.orchestrator.staffPlan.enabled = true;
+  try {
+    const one = await makeCard();
+    const two = await makeCard();
+    return { t, first, second, one, two, plans };
+  } finally {
+    world.orchestrator.staffPlan.enabled = false;
+  }
+}
+
+void test('checked again on confirm: a revoked Agent is left out; all revoked → 422 NO_TARGET, the card is cancelled', async () => {
+  const { t, first, second, one, two, plans } = await staffCards();
+  const confirm = (id: string) => t.call('kai', '/staff/plans/' + id + '/confirm', {});
+  const statusOf = async (id: string) => (await plans()).find((item) => item.id === id)?.status;
+  const sentTo = async (requestId: string) => (await sql<{ agent_id: string }>`select agent_id from agent_tasks
+    where tenant_id = ${t.tenantId} and request_id = ${requestId} and origin <> 'staff_plan'`.execute(world.admin)).rows.map((row) => row.agent_id);
+  const said = async (requestId: string) => (await t.staffThread('kai'))
+    .filter((item) => item.role === 'staff' && item.request_id === requestId).map((item) => item.body).join('\n');
+  // The permission service cannot answer: 503, and the card stays open.
+  world.failing.add('useLevel');
+  try {
+    const down = await confirm(one.id);
+    assert.equal(down.status, 503, down.text);
+  } finally {
+    world.failing.delete('useLevel');
+  }
+  assert.equal(await statusOf(one.id), 'proposed');
+  const exclude = async (agent: { id: string }) => {
+    await t.ok(t.call('ben', '/agents/' + agent.id, { excluded: [{ subject: 'user', user_id: t.ids.kai }] }, 'PATCH'), 200);
+    await t.until(async () => !(await t.usable('kai')).some((item) => item.id === agent.id), 'the exclusion to apply');
+  };
+  await exclude(second);
+  const partly = staffPlanConfirmResult.parse(await t.ok(confirm(one.id), 200));
+  assert.deepEqual(await sentTo(one.requestId), [first.id]);
+  assert.deepEqual(partly.plan.items.map((item) => item.agent_id), [first.id]);
+  assert.match(await said(one.requestId), /有 1 個對象沒派（你目前不能用）。/);
+  assert.ok(!(await said(one.requestId)).includes('場地'), 'the Agent left out is not named');
+  await exclude(first);
+  const none = await confirm(two.id);
+  assert.equal(none.status, 422, none.text);
+  assert.equal((none.json as { error: { code: string } }).error.code, 'NO_TARGET');
+  assert.equal(await statusOf(two.id), 'cancelled');
+  assert.deepEqual(await sentTo(two.requestId), []);
+  assert.ok((await said(two.requestId)).includes('你目前不能用這些 Agent，這張確認卡沒有派出。'));
+});
+
+void test('10: another person\'s card is 404 to read, confirm or cancel, even for core; the card and its owner are unaffected', async () => {
+  const { t, one, plans } = await staffCards();
+  for (const call of [t.call('ben', '/staff/plans/' + one.id), t.call('ben', '/staff/plans/' + one.id + '/confirm', {}),
+    t.call('ben', '/staff/plans/' + one.id + '/cancel', {})]) {
+    const refused = await call;
+    assert.equal(refused.status, 404, refused.text);
+    assert.ok(!refused.text.includes(one.requestId));
+  }
+  assert.deepEqual(staffPlanList.parse(await t.ok(t.call('ben', '/staff/plans'), 200)).items, []);
+  assert.equal((await plans()).find((item) => item.id === one.id)?.status, 'proposed');
+  await t.ok(t.call('kai', '/staff/plans/' + one.id + '/confirm', {}), 200);
 });
