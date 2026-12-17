@@ -383,7 +383,7 @@ void test('an asker only the permission service puts below the level gets no tas
     await sql`update member_tiers set tier = 'inner' where tenant_id = ${f.tenantId} and user_id = ${f.ids.boss}`.execute(admin);
     const asker = { tenantId: f.tenantId, userId: f.ids.boss };
     for (const card of [id, over]) {
-      assert.equal((await f.as('boss', (tx) => loadCard(tx, asker, card, false)))?.title, '整理名單', 'the database still shows the card');
+      assert.equal(await f.as('boss', async (tx) => (await loadCard(tx, asker, card, false))?.title), '整理名單', 'the database still shows the card');
     }
     assert.equal(await f.as('boss', (tx) => sync.check(tx, asker, 'read_confidential')), false, 'the permission service says no');
 
