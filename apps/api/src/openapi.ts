@@ -25,7 +25,7 @@ import {
 } from '@brain-ripple/contracts/refs';
 import {
   agentApiPaths, approvalDecision, approvalList, approvalRecord, computerUseGrantList, decisionCardAnswer, decisionCardList, decisionCardRecord,
-  staffMessagePage, staffRequest, staffRequestResult, stopRequest, stopResult,
+  staffMessagePage, staffRequest, staffRequestResult, stopCount, stopRequest, stopResult,
   taskList, taskListQuery, taskRecord, taskTimeline,
 } from '@brain-ripple/contracts/a2a';
 import { decisionApiPaths, decisionDetail, decisionListQuery, decisionViewPage } from '@brain-ripple/contracts/decisions';
@@ -43,9 +43,9 @@ import {
   kbChangesRequest, kbChangesResponse, kbClaimResponse, kbCompleteRequest, kbDocArchive, kbDocDetail, kbDocMove, kbDocRestore, kbDocSave,
   kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbTrashList,
   kbRevision, kbRevisionList,
-  kbSearchResult, kbShareLevelSuggestion, kbShareToCompanyRequest, kbShareToCompanyResult,
+  kbSearchResult, kbShareLevelSuggestion, kbShareConflict, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
   kbSourceCreate, kbSourceList, kbSourceRecord, kbSourceUpdate, kbSpaceList, kbSpaceRecord, kbSpaceUpdate,
-  kbSyncRun, kbSyncRunList, kbTree, kbUnansweredReport, aiExcludeSettings, aiExcludeUpdate,
+  kbSyncRun, kbSyncRunList, kbTree, kbUnansweredReport, kbFrozenPersonalSpaces, departedTenants, aiExcludeSettings, aiExcludeUpdate,
 } from '@brain-ripple/contracts/kb';
 import {
   driveLinkRequest, driveLinkStart, driveReadResult, driveSearchRequest, driveSearchResult, driveStatus,
@@ -58,6 +58,10 @@ import {
   agentConversationList, agentConversationRead, agentConversationRecord, agentFiling, agentFolderCreate, agentFolderList,
   agentFolderOrder, agentFolderRecord, agentFolderRefusal, agentFolderRename, sidebarPrefs, sidebarPrefsUpdate,
 } from '@brain-ripple/contracts/sidebar';
+import {
+  tableColumn, tableColumnCreate, tableColumnUpdate, tableCreate, tableDetail, tableList, tableRefusal, tableRow,
+  tableRowList, tableRowsCreate, tableRowsPage, tableRowsQuery, tableRowUpdate, tableStaleRowError, tableUpdate,
+} from '@brain-ripple/contracts/tables';
 
 const json = (schema: object) => ({ 'application/json': { schema } });
 const error = (description: string) => ({
@@ -161,7 +165,7 @@ export function openApi() {
   }
 
   Object.assign(paths, chatPaths(), agentPaths(), orchestrationPaths(), knowledgePaths(), skillPaths(), sidebarPaths(),
-    dispatchReviewPaths());
+    tablePaths(), dispatchReviewPaths());
   schemas.ChatError = z.toJSONSchema(chatApiError);
 
   return {
@@ -429,6 +433,8 @@ function orchestrationPaths() {
       responses: { 200: ok(decisionDetail), ...failure } } },
     '/api/stop': { post: { summary: 'Emergency stop (core tier only): mine, or tenant; everything stops within 10 s',
       requestBody: body(stopRequest), responses: { 200: ok(stopResult), ...failure } } },
+    [agentApiPaths.stopCount]: { get: { summary: 'How many tasks a tenant-wide stop would stop now (core tier only)',
+      responses: { 200: ok(stopCount), ...failure } } },
     '/api/bridges': {
       get: { summary: 'My paired Bridges', responses: { 200: ok(bridgeList), ...failure } },
       post: { summary: 'Pair a Bridge; the token is returned once', requestBody: body(bridgePair),
@@ -513,9 +519,12 @@ function knowledgePaths() {
       responses: { 200: ok(kbDocDetail), ...errors } } },
     '/api/kb/docs/{id}/share-to-company': { post: { summary: 'Share a document of your personal space to a company space',
       parameters: [pathId], requestBody: body(kbShareToCompanyRequest),
-      responses: { 200: ok(kbShareToCompanyResult), 201: ok(kbShareToCompanyResult), ...errors } } },
+      responses: { 200: ok(kbShareToCompanyResult), 201: ok(kbShareToCompanyResult), ...errors,
+        409: { ...ok(kbShareConflict), description: 'The company copy was edited since it was last shared; nothing was written' } } } },
     '/api/kb/docs/{id}/share-to-company/suggest-level': { post: { summary: 'Suggest a level before sharing',
       parameters: [pathId], responses: { 200: ok(kbShareLevelSuggestion), ...errors } } },
+    '/api/kb/docs/{id}/share-to-company/spaces': { get: { summary: 'Company spaces and levels you may share to',
+      parameters: [pathId], responses: { 200: ok(kbShareSpaceList), ...errors } } },
     '/api/kb/docs/{id}/revisions': { get: { summary: 'Versions of a permitted document, newest first',
       parameters: [pathId], responses: { 200: ok(kbRevisionList), ...errors } } },
     '/api/kb/docs/{id}/revisions/{rev}': { get: { summary: 'One version of a permitted document, with its text',
@@ -542,6 +551,14 @@ function knowledgePaths() {
     ], responses: { 200: ok(kbSearchResult), ...errors } } },
     '/api/kb/unanswered': { get: { summary: 'Knowledge questions without a source, last 7 days, no asker (core only)',
       responses: { 200: ok(kbUnansweredReport), ...errors } } },
+    '/api/kb/frozen-personal-spaces': { get: { summary: 'Departed members\' frozen personal spaces: document counts and purge days only (core only)',
+      responses: { 200: ok(kbFrozenPersonalSpaces), ...errors } } },
+    '/api/departed': { get: { summary: 'Workspaces the caller left within the export grace: name and the end of the grace (sign-in only)',
+      responses: { 200: ok(departedTenants), ...failure } } },
+    '/api/departed/{tenantId}/export': { get: { summary: 'The caller\'s own personal documents as a zip, within the export grace; anything else 404; 5 per hour',
+      parameters: [{ name: 'tenantId', in: 'path', required: true, schema: string }],
+      responses: { 200: { description: 'One .md per document, folders kept', content: { 'application/zip': { schema: { type: 'string', format: 'binary' } } } },
+        ...failure, 429: error('More than 5 exports in an hour') } } },
     '/api/kb/exclude': {
       get: { summary: 'Files the AI never reads: defaults and admin additions (core only)', responses: { 200: ok(aiExcludeSettings), ...errors } },
       put: { summary: 'Replace the admin additions (core only, audited)', requestBody: body(aiExcludeUpdate),
@@ -687,5 +704,68 @@ function dispatchReviewPaths() {
       parameters: [pathId], requestBody: body(rollupNoteUpdate), responses: { 200: ok(dispatchRollup), ...common,
         403: chatError('A reader who may not write the note'), 409: chatError('CARD_CHANGED: the note moved since read'),
         429: chatError('Too many writes') } } },
+  };
+}
+
+function tablePaths() {
+  const chatError = (description: string) => ({ description, content: json({ $ref: '#/components/schemas/ChatError' }) });
+  const refusal = (description: string, codes: readonly string[]) => ({
+    description,
+    content: json({ type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'retryable'],
+      properties: { code: { type: 'string', enum: codes }, message: string, retryable: { type: 'boolean' } } } } }),
+  });
+  const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row']).options;
+  const errors = {
+    400: refusal('Invalid input: error.code is BAD_REQUEST, invalid_cells or invalid_filter',
+      ['BAD_REQUEST', 'invalid_cells', 'invalid_filter']),
+    401: chatError('Sign-in required'),
+    403: chatError('You can read this table but not make this change, or the level is above your tier'),
+    404: chatError('A table you cannot read, archived, or missing (the same answer for all three)'),
+    409: refusal('Refused: error.code is ' + conflicts.join(' | '), conflicts),
+    413: chatError('The row is too large'), 429: chatError('Too many requests'), 500: chatError('Internal error'),
+  };
+  const ok = (schema: z.ZodType, description = 'OK') => ({ description, content: json(z.toJSONSchema(schema, { io: 'output' })) });
+  const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
+  const columnId = { name: 'columnId', in: 'path', required: true, schema: string };
+  const rowId = { name: 'rowId', in: 'path', required: true, schema: string };
+  const gone = { 204: { description: 'Deleted' }, ...errors };
+  return {
+    '/api/tables': {
+      get: { summary: 'Shared tables I can read (not archived)', responses: { 200: ok(tableList), ...errors } },
+      post: { summary: 'Create a table with its columns (personal, channel or whole workspace)', requestBody: body(tableCreate),
+        responses: { 201: ok(tableDetail, 'Created'), ...errors } },
+    },
+    '/api/tables/{id}': {
+      get: { summary: 'A table and its columns', parameters: [pathId], responses: { 200: ok(tableDetail), ...errors } },
+      patch: { summary: 'Rename or describe; the table\'s creator, a channel owner or the core tier also changes the level ' +
+        '(lowering is for the core tier) or archives (no undo)', parameters: [pathId],
+        requestBody: body(tableUpdate), responses: { 200: ok(tableDetail), ...errors } },
+    },
+    '/api/tables/{id}/columns': {
+      post: { summary: 'Add a column', parameters: [pathId], requestBody: body(tableColumnCreate),
+        responses: { 201: ok(tableColumn, 'Created'), ...errors } },
+    },
+    '/api/tables/{id}/columns/{columnId}': {
+      patch: { summary: 'Change a column (the kind only while the column is empty)', parameters: [pathId, columnId],
+        requestBody: body(tableColumnUpdate), responses: { 200: ok(tableColumn), ...errors } },
+      delete: { summary: 'Remove a column and its cells (the table\'s creator, a channel owner or the core tier)',
+        parameters: [pathId, columnId], responses: gone },
+    },
+    '/api/tables/{id}/rows/query': {
+      post: { summary: 'Rows by filters, sort and page', parameters: [pathId], requestBody: body(tableRowsQuery),
+        responses: { 200: ok(tableRowsPage), ...errors } },
+    },
+    '/api/tables/{id}/rows': {
+      post: { summary: 'Add 1 to 50 rows', parameters: [pathId], requestBody: body(tableRowsCreate),
+        responses: { 201: ok(tableRowList, 'Created'), ...errors } },
+    },
+    '/api/tables/{id}/rows/{rowId}': {
+      patch: { summary: 'Change cells (they merge into the row; null clears one) at the version I read', parameters: [pathId, rowId],
+        requestBody: body(tableRowUpdate),
+        responses: { 200: ok(tableRow), ...errors,
+          409: { description: 'stale_row: someone changed the row first; here is the current row. Or another refusal as above.',
+            content: json(z.toJSONSchema(tableStaleRowError, { io: 'output' })) } } },
+      delete: { summary: 'Delete a row', parameters: [pathId, rowId], responses: gone },
+    },
   };
 }

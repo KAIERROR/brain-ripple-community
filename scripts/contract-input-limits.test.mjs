@@ -68,9 +68,12 @@ function unboundedFields(schema, path = '', seen = new Set()) {
         ...(def.catchall && defOf(def.catchall).type !== 'never' ? unboundedFields(def.catchall, `${path}.*`, seen) : []),
       ];
     case 'record': {
-      // Bounded only when the keys are: an enum or literal key set caps the entry count.
+      // Bounded only when the keys are: an enum or literal key set caps the entry count; or a refine counts the keys
+      // and .meta({ maxProperties }) says so (contracts tableCells). The meta alone is no limit: without a refine it is flagged.
       const keyType = defOf(def.keyType).type;
-      const keysBounded = keyType === 'enum' || keyType === 'literal';
+      const maxProperties = schema.meta()?.maxProperties;
+      const keysBounded = keyType === 'enum' || keyType === 'literal'
+        || (Number.isInteger(maxProperties) && maxProperties > 0 && checks.some((check) => check.check === 'custom'));
       return [...(keysBounded ? [] : [`${at}: record`]), ...unboundedFields(def.valueType, `${path}{}`, seen)];
     }
     case 'union':
@@ -111,10 +114,12 @@ function inputNamesIn(text) {
   return names;
 }
 const LOCAL_SCHEMAS = [
+  'cursorBody', // tables.ts: a page cursor the API wrote itself, decoded from base64url: { o: int 0..5000 }
   'dataLevelSchema', // contracts policy.ts dataLevel, imported under another name (an enum)
   'emptyBody', // promotions.ts: z.strictObject({}), a POST that takes no fields (nothing to bound)
   'groupMemberAdd', // agents.ts: { user_id: UserId }
   'input', // app.ts: workGraph[entity].input, walked below as workGraph.<entity>.input
+  'isoDate', // tables.ts: z.iso.date() for a date cell, inside contracts' bounded cell values (a fixed-format string)
   'legacyDmSend', // dm.ts: contracts staffRequest under another name (walked as staffRequest)
   'listQuery', // agents.ts: { kind: agentKind enum }
   'noticeSchema', // realtime.ts: a database NOTIFY payload, not a request (ids and enums)
@@ -186,6 +191,8 @@ test('flags strings, arrays and records without a limit, nested anywhere', () =>
   expect(unboundedFields(z.object({ price: z.string().regex(/^\d{1,4}\$/) }))).toEqual(['price: string']); // `\$` is no anchor
   expect(unboundedFields(z.object({ line: z.string().regex(/^[a-z]{1,8}$/m) }))).toEqual(['line: string']); // m: per line
   expect(unboundedFields(z.object({ labels: z.record(z.string().max(10), z.string().max(10)) }))).toEqual(['labels: record']);
+  // A maxProperties note without the refine that enforces it is no limit.
+  expect(unboundedFields(z.object({ cells: z.record(z.string().max(10), z.number()).meta({ maxProperties: 30 }) }))).toEqual(['cells: record']);
   expect(unboundedFields(z.object({ raw: z.unknown() }))).toEqual(['raw: unknown']);
   expect(unboundedFields(z.object({ x: z.string().transform((s) => s.length).pipe(z.number()) }))).toEqual(['x: string']);
 });
@@ -203,6 +210,7 @@ test('passes bounded strings, fixed formats, bounded regexes, enums and enum-key
     ids: z.uuid().array().max(50),
     labels: z.partialRecord(z.enum(['core', 'inner']), z.string().max(20)),
     limit: z.coerce.number().int().max(100),
+    cells: z.record(z.string().max(10), z.number()).refine((cells) => Object.keys(cells).length <= 30).meta({ maxProperties: 30 }),
   }))).toEqual([]);
 });
 

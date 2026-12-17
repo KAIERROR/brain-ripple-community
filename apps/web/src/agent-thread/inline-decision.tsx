@@ -5,7 +5,7 @@
 // a failure is said under it. Rewritten for plain React (no react-query, no motion, no CopilotKit runtime) and
 // for Brain Ripple's own rules: only the original asker decides, a raise goes up to A2 at most, A3 always asks
 // per action, and typing 「好」 in the chat is never an approval.
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 
 import { approvalReactions } from '@brain-ripple/contracts/dm';
 
@@ -25,11 +25,14 @@ const said: Record<DecisionStatus, string> = {
 };
 const answeredStatus: Record<DecisionValue, DecisionStatus> = { approve: 'approved', reject: 'rejected', keep_draft: 'kept' };
 
-export function InlineDecision({ kind, title, caption, detail, detailLabel, expiresAt, status, canDecide, cannotReason, choices, onDecide, onReact }: {
+export function InlineDecision({ kind, title, caption, detail, rows, detailLabel, expiresAt, status, canDecide, cannotReason, choices, onDecide, onReact }: {
   kind: 'approval' | 'raise';
   title: string;
   caption: string;
   detail?: string | undefined;
+  /** Shown instead of the detail, as plain text. Each value keeps its own writing direction, so it cannot turn what is
+   *  written around it. */
+  rows?: readonly { label: string; value: string }[] | undefined;
   /** Shown before the detail, e.g. 「Agent 的說法」 for words the agent wrote. */
   detailLabel?: string | undefined;
   expiresAt?: string | undefined;
@@ -72,7 +75,8 @@ export function InlineDecision({ kind, title, caption, detail, detailLabel, expi
       <h3>{title}</h3>
       <p className="caption">{caption}</p>
       {detail && detailLabel && <p className="muted detail-label">{detailLabel}：</p>}
-      {detail && <AgentText text={detail} className="detail" />}
+      {rows ? <p className="detail">{rows.map(row => <Fragment key={row.label}>{row.label}：<bdi>{row.value}</bdi>{'\n'}</Fragment>)}</p>
+        : detail && <AgentText text={detail} className="detail" />}
       {!canDecide && <p className="muted">{cannotReason ?? '只有原始提問人可以決定。'}</p>}
       <div className="decision-choices" role="group" aria-label="你的決定">
         {choices.map(choice => (

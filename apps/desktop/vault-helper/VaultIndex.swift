@@ -20,8 +20,10 @@ enum VaultIndex {
     enum Saved: Equatable { case saved, badItem, badName, nameTaken, failed }
 
     /// As it will be shown: without line ends, control characters, invisible ones, or ones that turn the writing around.
+    /// The empty Braille pattern (U+2800) looks like a blank, so it is one. The Bridge refuses a whole list over one name
+    /// with any of these (contracts desktop.ts vaultItemName).
     static func clean(_ name: String) -> String? {
-        let words = name.precomposedStringWithCanonicalMapping.unicodeScalars.split { $0.properties.isWhitespace }.map { word in
+        let words = name.precomposedStringWithCanonicalMapping.unicodeScalars.split { $0.properties.isWhitespace || $0 == "\u{2800}" }.map { word in
             String(String.UnicodeScalarView(word.filter { scalar in
                 switch scalar.properties.generalCategory {
                 case .control, .format, .privateUse, .unassigned: return false
@@ -35,7 +37,7 @@ enum VaultIndex {
 
     /// Would the name give the item away? A very short secret is compared with the whole name only.
     static func gives(_ name: String, away item: VaultLoginItem) -> Bool {
-        let plain = { (text: String) in text.precomposedStringWithCanonicalMapping.lowercased().filter { !$0.isWhitespace } }
+        let plain = { (text: String) in text.precomposedStringWithCanonicalMapping.lowercased().filter { !$0.isWhitespace && $0 != "\u{2800}" } }
         let name = plain(name)
         return [item.username, item.password, item.totp?.secret ?? ""].map(plain).contains { secret in
             !secret.isEmpty && (secret.count < 4 ? name == secret : name.contains(secret))
