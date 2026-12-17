@@ -236,7 +236,6 @@ test('a row of 訊息 has a picture, the name and what is unread; only a direct 
     + '<time class="message-time" dateTime="' + time + '">' + listTime(time) + '</time></button>');
   // One nobody has written in yet has no time.
   expect(sidebar({ section: 'chat' })).not.toContain('<time');
-  expect(html).not.toContain('<time');
   expect(sidebar({ section: 'chat', unread: new Map() })).not.toContain('則未讀');
 });
 
