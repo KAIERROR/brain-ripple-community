@@ -28,7 +28,7 @@ import {
   refSearchResult, refShare, refShareCheck, refShareCheckResult, refShareResult, refShareRevokeResult,
 } from '@brain-ripple/contracts/refs';
 import {
-  agentApiPaths, approvalDecision, approvalList, approvalRecord, computerUseGrantList, decisionCardAnswer, decisionCardList, decisionCardRecord,
+  agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, agentPauseList, approvalDecision, approvalList, approvalRecord, computerUseGrantList, decisionCardAnswer, decisionCardList, decisionCardRecord,
   staffMessagePage, staffPlanCancelResult, staffPlanConfirm, staffPlanConfirmResult, staffPlanList, staffPlanRecord,
   staffRequest, staffRequestResult, stopCount, stopRequest, stopResult,
   taskList, taskListQuery, taskRecord, taskTimeline,
@@ -485,6 +485,17 @@ function orchestrationPaths() {
       requestBody: body(stopRequest), responses: { 200: ok(stopResult), ...failure } } },
     [agentApiPaths.stopCount]: { get: { summary: 'How many tasks a tenant-wide stop would stop now (core tier only)',
       responses: { 200: ok(stopCount), ...failure } } },
+    // Agent to Agent pauses (owner: the Agent owner; channel: the channel owner; tenant: core) and own usage.
+    [agentApiPaths.agentPauses]: {
+      get: { summary: 'The pauses of one channel (its owner only), oldest first',
+        parameters: [{ ...scalarQuery('channel_id', string), required: true }], responses: { 200: ok(agentPauseList), ...failure } },
+      post: { summary: 'Pause Agent to Agent messages in a scope (already paused: 200 with the same id)',
+        requestBody: body(agentPauseCreate),
+        responses: { 201: ok(agentPauseCreated, 'Paused'), 200: ok(agentPauseCreated, 'Already paused'), ...failure } } },
+    [agentApiPaths.agentPause('{id}')]: { delete: { summary: 'Lift a pause (the same authority as adding it)',
+      parameters: [pathId], responses: { 204: { description: 'Lifted' }, ...failure } } },
+    [agentApiPaths.agentLimitsMe]: { get: { summary: 'The caller\'s own Agent message counts today and this hour (Asia/Taipei day), and days in a row at a limit (core also sees the company pool\'s)',
+      responses: { 200: ok(agentLimitsMe), ...failure } } },
     '/api/bridges': {
       get: { summary: 'My paired Bridges', responses: { 200: ok(bridgeList), ...failure } },
       post: { summary: 'Pair a Bridge; the token is returned once', requestBody: body(bridgePair),
