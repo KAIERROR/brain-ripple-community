@@ -248,7 +248,7 @@ export class TierChanges {
       await notify(tx, { tenant_id: tenantId, scope: 'channel', conversation_id: row.channel_id, kind: 'channel.member_removed', user_id: target });
       if (row.notify_ids.length > 0) {
         await this.notify(tx, session, row.notify_ids, `${person} 因為職等調整，已退出頻道「${row.channel_name}」。`
-          + (row.in_unit ? '要讓這位成員留下，請管理員在這個部門或專案裡把人移除，再重新加入。' : '要讓這位成員留下，請管理員用「例外加入」加回來。'));
+          + (row.in_unit ? '要讓這位成員留下，請主要管理員在這個部門或專案裡把人移除，再重新加入。' : '要讓這位成員留下，請主要管理員用「例外加入」加回來。'));
       }
     }
   }
@@ -289,9 +289,9 @@ export class TierChanges {
       const [recipients, name] = others.length > 0 ? [others, row.notice_name]
         : [admin && admin !== target ? [admin] : [], row.channel_name];
       if (recipients.length > 0) {
-        await this.notify(tx, session, recipients, `${names.get(target) ?? ''} 的職等讀不到這個頻道，管理員清查後已讓這位成員退出`
+        await this.notify(tx, session, recipients, `${names.get(target) ?? ''} 的職等讀不到這個頻道，主要管理員清查後已讓這位成員退出`
           + (name === null ? '一個你沒加入的頻道。' : `頻道「${name}」。`)
-          + (row.in_unit ? '這位成員仍在部門或專案裡。' : '要讓這位成員留下，請管理員用「例外加入」加回來。'));
+          + (row.in_unit ? '這位成員仍在部門或專案裡。' : '要讓這位成員留下，請主要管理員用「例外加入」加回來。'));
       }
       const objects: AuthzObject[] = [{ type: 'channel', id: channel }];
       await this.sync.markPending(tx, tenantId, objects);
@@ -631,8 +631,8 @@ export class TierChanges {
     const work = await this.applyMember(tx, session, target, before, to);
     const [admin, person] = [await nameOf(tx, session.userId), await nameOf(tx, target)];
     const text = to === null
-      ? `管理員 ${admin} 已把 ${person}（${await tierLabel(tx, session.tenantId, before)}）移出工作區，立即生效。`
-      : `管理員 ${admin} 已把 ${person} 從${await tierLabel(tx, session.tenantId, before)}調整為`
+      ? `主要管理員 ${admin} 已把 ${person}（${await tierLabel(tx, session.tenantId, before)}）移出工作區，立即生效。`
+      : `主要管理員 ${admin} 已把 ${person} 從${await tierLabel(tx, session.tenantId, before)}調整為`
         + `${await tierLabel(tx, session.tenantId, to)}，立即生效。`;
     await this.notifyCoreChange(tx, session, to === null ? [] : [target], text);
     return work;

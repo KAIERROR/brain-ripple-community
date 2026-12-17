@@ -1,5 +1,5 @@
 # test: apps/web/src/kb-setup.test.tsx
-# expect-red: without a suggested member, or when that is the reader, the form only says 請管理員設定
+# expect-red: without a suggested member, or when that is the reader, the form only says 請主要管理員設定
 diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
 --- a/apps/web/src/kb-setup.tsx
 +++ b/apps/web/src/kb-setup.tsx

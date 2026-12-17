@@ -281,7 +281,7 @@ export async function runD1Migration(db: Db, audit: Audit, sync: AuthzSync | nul
       }
       if (agent.position === 'core') {
         await staffNoticePlain(tx, tenantId, await coreMemberIds(tx),
-          `管理員以 D1 遷移把公司 Agent「${agent.name}」的職位設為${(await tierNames(tx, tenantId)).core}，立即生效。`, session.userId);
+          `主要管理員以 D1 遷移把公司 Agent「${agent.name}」的職位設為${(await tierNames(tx, tenantId)).core}，立即生效。`, session.userId);
       }
       await sync.markPending(tx, tenantId, [object]);
     });

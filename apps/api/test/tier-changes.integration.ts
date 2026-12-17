@@ -1210,7 +1210,7 @@ void test('only the workspace admin brings someone below the level into a depart
       ['gina', project, 'otto']] as const) {
       const refused = await joinUnit(f, who, unit.id, person);
       assert.equal(refused.status, 403, who + ': ' + JSON.stringify(refused.body));
-      assert.match(JSON.stringify(refused.body), /請管理員來加/, who + ' is told who can');
+      assert.match(JSON.stringify(refused.body), /請主要管理員來加/, who + ' is told who can');
       assert.deepEqual([await unitRole(f, unit.id, person), await rowOf(f, unit.channel, person)], [undefined, undefined], who);
     }
     // The same in the list a unit is made with: nothing of the unit stays.
@@ -1244,7 +1244,7 @@ void test('a lowered person leaves the unit channel and stays in the unit; the a
     assert.deepEqual([await rowOf(f, dept.channel, 'ivy'), await unitRole(f, dept.id, 'ivy')], [undefined, 'member']);
     assert.deepEqual(await reads(f, 'ivy', [dept.channel]), [false]);
     // The notice names the way back that works for a unit; the channel page's exception add does not.
-    assert.deepEqual(await notices(f, ['ina', 'ivy'], '請管理員在這個部門或專案裡把人移除，再重新加入'), [1, 0]);
+    assert.deepEqual(await notices(f, ['ina', 'ivy'], '請主要管理員在這個部門或專案裡把人移除，再重新加入'), [1, 0]);
     assert.deepEqual(await notices(f, ['ina'], '例外加入'), [0]);
     // Straight through the channel: refused for the admin too, in the API and by the database function alone. ivy is still
     // in the unit, so 081's channel_members_unit_guard would let this row in.
@@ -1365,7 +1365,7 @@ void test('remove and keep, each audited with reason tier_sweep; the owners, els
   assert.equal(removed.status, 200, JSON.stringify(removed.body));
   assert.equal(aboveTierRow.parse(removed.body).member.id, f.ids.bob);
   assert.deepEqual([await rowOf(f, theirs, 'bob'), await reads(f, 'bob', [theirs])], [undefined, [false]]);
-  assert.deepEqual(await notices(f, ['carol', 'bob'], '管理員清查後已讓這位成員退出頻道「S6p-159 confidential」'), [1, 0]);
+  assert.deepEqual(await notices(f, ['carol', 'bob'], '主要管理員清查後已讓這位成員退出頻道「S6p-159 confidential」'), [1, 0]);
   assert.equal((await resolveRow(f, 'alice', theirs, 'bob', 'remove')).status, 404, 'gone: nothing to decide');
   // Its only owner taken out: the workspace admin hears it, without the name of a channel the admin does not read.
   assert.deepEqual(await readsMessages(f, 'alice', solo), false);

@@ -490,7 +490,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
   };
   const notifyAgentCore = async (tx: DbTransaction, session: DbSession, agentName: string, before: Tier | null) => {
     const { core } = await tierNames(tx, session.tenantId);
-    await changes.notifyCoreChange(tx, session, [], `管理員 ${await actorName(tx, session)} 已把公司 Agent「${agentName}」`
+    await changes.notifyCoreChange(tx, session, [], `主要管理員 ${await actorName(tx, session)} 已把公司 Agent「${agentName}」`
       + (before ? '的職位升到' : '的職位設為') + core + '，立即生效。');
   };
   // One open position or scope change per agent (core_tier_changes, subject 'agent').

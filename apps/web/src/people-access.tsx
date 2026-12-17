@@ -75,7 +75,7 @@ export function tierEffect(member: Pick<MemberWithTier, 'name' | 'tier'>, to: Ti
   const core = tierLabel(settings, 'core');
   const told = from === 'core' || to === 'core' ? `立即生效，會通知當事人和全體${core}。` : '';
   if (from !== undefined && tierAtLeast(from, to)) {
-    return `改成${tierLabel(settings, to)}後，${member.name} 會退出等級較高的頻道（管理員特別加入的除外），最高只看得到「${topLevel(to)}」資料。`
+    return `改成${tierLabel(settings, to)}後，${member.name} 會退出等級較高的頻道（主要管理員特別加入的除外），最高只看得到「${topLevel(to)}」資料。`
       + `之後改回${tierLabel(settings, from)}，也要重新加入頻道。${told}`;
   }
   return `改成${tierLabel(settings, to)}後，${member.name} 最高看得到「${topLevel(to)}」資料，不會自動加入頻道。${told}`;
