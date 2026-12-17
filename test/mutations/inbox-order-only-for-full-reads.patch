@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/use-inbox.test.ts
+# expect-red: a newer read that brings only one list
+diff --git a/apps/web/src/cards/use-inbox.ts b/apps/web/src/cards/use-inbox.ts
+index 886dba5..9460182 100644
+--- a/apps/web/src/cards/use-inbox.ts
++++ b/apps/web/src/cards/use-inbox.ts
+@@ -49,7 +49,7 @@ export async function readInbox(
+   const [cards, kept] = await Promise.allSettled([api.decisionCards(), api.keptApprovals()]);
+   const newest = (list: 'cards' | 'kept') => {
+     if (turn < order[list]) return false;
+-    order[list] = turn;
++    if (cards.status === 'fulfilled' && kept.status === 'fulfilled') order[list] = turn;
+     return true;
+   };
+   return {

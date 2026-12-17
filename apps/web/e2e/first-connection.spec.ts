@@ -1,7 +1,7 @@
 import { approvalList, approvalRecord, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
-import { channelCreate, channelRecord, dmMessageRecord, dmRecord, messageCreate } from '@brain-ripple/contracts/chat';
+import { channelCreate, channelRecord, dmMessageRecord, dmRecord, messageCreate, messageRecord } from '@brain-ripple/contracts/chat';
 import { promotionApiPaths, promotionCreate, promotionResult } from '@brain-ripple/contracts/promotions';
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page, Request } from '@playwright/test';
@@ -90,39 +90,106 @@ async function personalAgent(page: Page, name: string) {
 
 test('清單讀完、即時連線還沒接上時有人請我同意：連線一接上，首頁就出現那一行，不用重新整理', async ({ browser }) => {
   test.slow(); // Two people's browsers.
+  // No other test uses Grace and Heidi: the line on Home counts every request of this direct message.
   const tag = crypto.randomUUID().slice(0, 8);
   const link: { held?: Awaited<ReturnType<typeof holdConnection>>; reads?: ReturnType<typeof apiReads> } = {};
-  const alice = await signedIn(browser, 'alice', async page => {
+  const heidi = await signedIn(browser, 'heidi', async page => {
     link.held = await holdConnection(page);
     link.reads = apiReads(page);
   });
-  await category(alice, '首頁');
-  await expect(needsMe(alice)).toBeVisible();
-  const aliceId = meView.parse(await readSynced(alice, '/api/me')).user_id;
+  await category(heidi, '首頁');
+  await expect(needsMe(heidi)).toBeVisible();
+  const heidiId = meView.parse(await readSynced(heidi, '/api/me')).user_id;
   await link.reads?.settled();
 
-  const bob = await signedIn(browser, 'bob');
-  const dm = dmRecord.parse(await (await bob.request.post('/api/dms', { data: { user_id: aliceId } })).json());
-  const said = dmMessageRecord.parse(await (await bob.request.post(`/api/dms/${dm.id}/messages`, { data: { body: '報價（假資料）' + tag } })).json());
-  const line = needsMe(alice).locator(`a[href="#/dm/${dm.id}"]`);
-  const before = await line.count();
-  const asked = await bob.request.post(promotionApiPaths.create, { data: promotionCreate.parse({
+  const grace = await signedIn(browser, 'grace');
+  const dm = dmRecord.parse(await (await grace.request.post('/api/dms', { data: { user_id: heidiId } })).json());
+  const said = dmMessageRecord.parse(await (await grace.request.post(`/api/dms/${dm.id}/messages`, { data: { body: '報價（假資料）' + tag } })).json());
+  const line = needsMe(heidi).locator(`a[href="#/dm/${dm.id}"]`);
+  await expect(line).toHaveCount(0);
+  const asked = await grace.request.post(promotionApiPaths.create, { data: promotionCreate.parse({
     source_kind: 'dm', dm_id: dm.id, message_ids: [said.id], target_kind: 'work_item', title: '整理報價（假資料）' + tag,
   }) });
   expect(asked.status()).toBe(201);
   const { promotion } = promotionResult.parse(await asked.json());
-  expect(promotion.status).toBe('pending');
-  // No connection, so no event: the page cannot know yet.
-  await drawn(alice);
-  await expect(line).toHaveCount(before);
+  try {
+    expect(promotion.status).toBe('pending');
+    // No connection, so no event: the page cannot know yet.
+    await drawn(heidi);
+    await expect(line).toHaveCount(0);
 
-  const listed = alice.waitForResponse(async response => new URL(response.url()).pathname === promotionApiPaths.list
-    && response.ok() && (await response.text()).includes(promotion.id), slow);
-  listed.catch(() => undefined); // The line below says it better.
-  await link.held?.connect();
-  await expect(line).toHaveCount(before + 1, slow);
-  await listed;
-  await needsMe(alice).screenshot({ path: test.info().outputPath('asked-before-connection.png') });
+    const listed = heidi.waitForResponse(async response => new URL(response.url()).pathname === promotionApiPaths.list
+      && response.ok() && (await response.text()).includes(promotion.id), slow);
+    listed.catch(() => undefined); // The line below says it better.
+    await link.held?.connect();
+    await expect(line).toHaveCount(1, slow);
+    await listed;
+    await needsMe(heidi).screenshot({ path: test.info().outputPath('asked-before-connection.png') });
+  } finally {
+    // Nothing stays waiting for Heidi.
+    expect((await grace.request.post(promotionApiPaths.withdraw(promotion.id), { data: {} })).status()).toBe(200);
+  }
+});
+
+test('跳到較早的一則訊息後連線才接上：畫面留在那一則，連線前送出的新訊息也在', async ({ browser }) => {
+  test.setTimeout(120_000); // 53 messages, at most 20 in 10 seconds per person.
+  const [grace, heidi] = await Promise.all(['grace', 'heidi'].map(who => signedIn(browser, who)));
+  if (!grace || !heidi) throw new Error('sign-in failed');
+  const tag = crypto.randomUUID().slice(0, 8);
+  const heidiId = meView.parse(await readSynced(heidi, '/api/me')).user_id;
+  const created = await grace.request.post('/api/channels', { data: channelCreate.parse({ name: '跳到訊息 ' + tag, visibility: 'private', member_ids: [heidiId] }) });
+  expect(created.status(), await created.text()).toBe(201);
+  const channel = channelRecord.parse(await created.json());
+  const post = async (from: Page, body: string) => {
+    for (;;) {
+      const response = await from.request.post(`/api/channels/${channel.id}/messages`, { data: messageCreate.parse({ topic: '一般', body }) });
+      if (response.status() !== 429) {
+        expect(response.status()).toBe(201);
+        return messageRecord.parse(await response.json());
+      }
+      await from.waitForTimeout(1000);
+    }
+  };
+  const target = await post(grace, '要找的那一則 ' + tag);
+  // 52 newer ones: the target is not on the newest page (50).
+  await Promise.all([grace, heidi].map(async (from, half) => {
+    for (let index = 0; index < 26; index += 1) await post(from, `進度 ${String(half * 26 + index)}`);
+  }));
+
+  const page = await heidi.context().newPage();
+  const held = await holdConnection(page);
+  const reads = apiReads(page);
+  const line = (id: string) => page.locator(`li[data-id="${id}"]`);
+  await page.goto('/#/channel/' + channel.id + '/' + encodeURIComponent('一般') + '/' + target.id);
+  await expect(line(target.id)).toBeInViewport(slow);
+  await reads.settled();
+  const second = await post(grace, '連線前送出一 ' + tag);
+  await drawn(page);
+  await expect(line(second.id)).toHaveCount(0);
+
+  await held.connect();
+  await expect(line(second.id)).toHaveCount(1, slow);
+  await reads.settled();
+  await drawn(page);
+  await expect(line(target.id)).toBeInViewport();
+  await expect(line(target.id)).toHaveClass(/focused/);
+  await page.screenshot({ path: test.info().outputPath('jump-stays-after-connection.png') });
+
+  // The same for a reader at the top of the newest page, without a link to a message.
+  await page.goto('/?reads=top#/channel/' + channel.id);
+  await expect(line(second.id)).toHaveCount(1, slow);
+  await reads.settled();
+  const top = await page.locator('li[data-id]').first().getAttribute('data-id');
+  if (!top) throw new Error('the first line has no id');
+  await line(top).scrollIntoViewIfNeeded();
+  await reads.settled();
+  await expect(line(top)).toBeInViewport();
+  const third = await post(grace, '連線前送出二 ' + tag);
+  await held.connect();
+  await expect(line(third.id)).toHaveCount(1, slow);
+  await reads.settled();
+  await drawn(page);
+  await expect(line(top)).toBeInViewport();
 });
 
 test('開頁時的第一次讀取晚回來：接上連線後讀到的新 Agent 和保留的草稿都還在，不會被舊的答案蓋掉', async ({ browser }) => {
