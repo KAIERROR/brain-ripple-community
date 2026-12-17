@@ -241,9 +241,10 @@ void test('a card\'s task claimed again after the card was sent back with limite
 });
 
 void test('a card sent back with words open to everyone leaves the runs after it as they were', async () => {
-  const f = await world(['boss', 'mate']);
-  const open = await f.doc('open');
+  // A company for each path: both in one would pass the asker's three cards an hour, and the last card would wait.
   for (const how of ['handed', 'again'] as const) {
+    const f = await world(['boss', 'mate']);
+    const open = await f.doc('open');
     const work = await sentBack(f, async (mine) => {
       const id = await f.task(mine);
       await f.open(id, open);
