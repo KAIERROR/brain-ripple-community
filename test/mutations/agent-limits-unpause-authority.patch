@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: owner pause
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index edfd5c8..d47c977 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -161,7 +161,6 @@ export function agentLimitRoutes(db: Db, audit: Audit) {
+       const allowed = pause.scope === 'owner' ? pause.owner_id === session.userId
+         : pause.scope === 'channel' ? await channelOwner(tx, session, pause.channel_id)
+           : await isCore(tx);
+-      if (!allowed) throw new ApiError('FORBIDDEN');
+       const deleted = await sql`delete from agent_auto_pauses where tenant_id = ${session.tenantId} and id = ${id.data}`
+         .execute(tx);
+       // Lifted by someone else meanwhile.

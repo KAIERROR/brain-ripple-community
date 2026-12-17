@@ -190,6 +190,8 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     .execute(world.admin);
 
   const folder = id(await ours.ok(ours.call('ann', '/agent-folders', { name: 'FAKE ours' }), 201));
+  // a pause of Ann's own Agents (owner scope, so nothing else in this test is paused). Only Ann may lift it.
+  const pause = id(await ours.ok(ours.call('ann', '/agent-pauses', { scope: 'owner' }), 201));
   await ours.ok(ours.call('ann', '/agent-folders/agents/' + agent.id, { folder_id: folder }, 'PUT'), 200);
   const filed = async () => (await ours.call('ann', '/agent-folders')).text.includes(agent.id);
   assert.equal((await theirs.call('ben', '/agent-folders/agents/' + agent.id, undefined, 'DELETE')).status, 204);
@@ -386,6 +388,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('DELETE /api/schedules/:id', [schedule]), c('DELETE /api/bridges/:id', [bridgeId]),
     c('DELETE /api/agent-folders/:id', [folder]),
     c('DELETE /api/tables/:id/columns/:colId', [table.id, dropColumn]), c('DELETE /api/tables/:id/rows/:rowId', [table.id, rowB]),
+    c('DELETE /api/agent-pauses/:id', [pause]),
     c('DELETE /api/kb/docs/:id/shares/:userId', [personalDoc, ours.ids.amy]),
     c('DELETE /api/members/:id', [ours.ids.amy]),
   ];
