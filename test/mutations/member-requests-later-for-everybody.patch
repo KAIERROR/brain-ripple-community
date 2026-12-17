@@ -1,0 +1,28 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: deciding later hides the request from my own open list only
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..3c044d0 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -71,7 +71,7 @@ CREATE POLICY member_change_requests_read ON member_change_requests FOR SELECT T
+ CREATE POLICY member_change_comments_read ON member_change_comments FOR SELECT TO brain_ripple_app
+   USING (tenant_id = br_tenant() AND br_member_change_access(request_id) IS NOT NULL);
+ CREATE POLICY member_change_snoozes_read ON member_change_snoozes FOR SELECT TO brain_ripple_app
+-  USING (tenant_id = br_tenant() AND user_id = br_user() AND br_is_admin());
++  USING (tenant_id = br_tenant() AND br_is_admin());
+ REVOKE ALL ON member_change_requests, member_change_comments, member_change_snoozes FROM PUBLIC;
+ GRANT SELECT ON member_change_requests, member_change_comments, member_change_snoozes TO brain_ripple_app;
+ 
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+index ce73bca..26c6680 100644
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -116,7 +116,7 @@ async function readReviews(tx: DbTransaction, session: DbSession, openDays: numb
+     join "user" s on s.id = r.subject_id
+     join "user" q on q.id = r.requested_by
+     left join br_authz_tiers_for_core() t on t.user_id = r.subject_id
+-    left join member_change_snoozes z on z.tenant_id = r.tenant_id and z.request_id = r.id and z.user_id = ${session.userId}
++    left join member_change_snoozes z on z.tenant_id = r.tenant_id and z.request_id = r.id
+       and z.until > now()
+     where r.tenant_id = ${session.tenantId}
+       ${id ? sql`and r.id = ${id}` : sql``}

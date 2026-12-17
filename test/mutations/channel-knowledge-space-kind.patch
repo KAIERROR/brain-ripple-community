@@ -1,0 +1,16 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: an answer in a public channel uses, finds and cites company-wide documents only
+# expect-red: a knowledge source attached to a request for a public channel gives company-wide documents only, with web search on too
+# expect-red: after a private channel becomes public, reads, sources and new answers follow the public scope
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1433,7 +1433,7 @@
+     await sql`set local role brain_ripple_knowledge`.execute(tx);
+     const rows = (await sql<{ id: string }>`select d.id from kb_docs d
+       join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+-      where d.tenant_id = ${session.tenantId} and d.id = any(${[...ids]}::text[]) and s.kind = 'tenant'`.execute(tx)).rows;
++      where d.tenant_id = ${session.tenantId} and d.id = any(${[...ids]}::text[])`.execute(tx)).rows;
+     await sql`set local role none`.execute(tx);
+     return new Set(rows.map((row) => row.id));
+   }

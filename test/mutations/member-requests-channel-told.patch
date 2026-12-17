@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: only somebody who asked for themselves learns that a channel was the answer
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..9cf775a 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -116,7 +116,7 @@ CREATE FUNCTION br_my_member_change_requests(p_request text, p_before text, p_op
+   AS $$ SELECT r.id, r.subject_id, r.to_tier,
+           CASE WHEN r.status = 'open' THEN 'open'
+             WHEN r.outcome = 'tier' THEN 'tier_changed'
+-            WHEN r.outcome = 'channel' AND r.subject_id = r.requested_by THEN 'channel_added'
++            WHEN r.outcome = 'channel' THEN 'channel_added'
+             ELSE 'closed' END,
+           r.created_at, r.decided_at
+         FROM member_change_requests r
