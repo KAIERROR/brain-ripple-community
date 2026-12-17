@@ -7,7 +7,7 @@ import { agentSubtitle } from './agent-list.tsx';
 import type { AgentsApi } from './agents-api.ts';
 import { httpAgentsApi } from './agents-api.ts';
 import {
-  AgentPage, AgentWork, BridgeSettings, EmergencyStop, NewAgent, StaffChat,
+  AgentPage, AgentWork, BridgeSettings, NewAgent, StaffChat,
 } from './agents-views.tsx';
 import type { StaffContext } from './agents-views.tsx';
 import type { ChatApi } from './chat-api.ts';
@@ -48,6 +48,7 @@ import { httpAgentFoldersApi, useAgentFolders } from './nav/agent-folders-api.ts
 import type { AgentFoldersApi } from './nav/agent-folders-api.ts';
 import type { SidebarApi } from './nav/sidebar-api.ts';
 import { MoreList, NavClicks, Rail } from './nav/rail.tsx';
+import { myRunningCount, StopWork } from './stop-work.tsx';
 import { adminOf, tierLabel } from './members-api.ts';
 import type { DispatchApi } from './dispatch-api.ts';
 import { httpMessageRemovalApi } from './message-removal.tsx';
@@ -227,7 +228,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   const waitingOnMe = needsMeCount(agents, inbox, requests);
   const chatCount = [...chat.unread.values()].reduce((sum, entry) => sum + (entry.scope === 'dm' ? entry.unread_count : entry.mention_count), 0);
   const counts = { agents: waitingOnMe, chat: chatCount, work: useWorkCount(s5a.graph, section) };
-  const running = agents.openTasks.filter(task => task.status === 'running').length;
+  const running = myRunningCount(agents.openTasksRead, agents.openTasks);
   const quotaOut = agents.openTasks.some(task => task.status === 'waiting_quota');
   useEffect(() => { document.title = waitingOnMe > 0 ? `(${String(waitingOnMe)}) Brain Ripple` : 'Brain Ripple'; }, [waitingOnMe]);
 
@@ -334,7 +335,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
           onKeyDown={event => { if (event.key === 'Escape') { setColumnOpen(false); setMoreOpen(false); } }}>
           <Rail pins={pins} section={section} moreOpen={moreOpen} counts={counts}
             running={running} quotaOut={quotaOut} userName={user.name} signingOut={signingOut}
-            emergency={<EmergencyStop agents={agents} />}
+            stop={<StopWork agents={agents} />}
             onCategory={openCategory} onHome={() => { openSection('home'); navigate({ view: 'home' }); }}
             onMore={() => { setMoreOpen(open => !open); setColumnOpen(true); }}
             onSettings={() => { openSection('settings'); }}

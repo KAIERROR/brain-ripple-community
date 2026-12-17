@@ -1,0 +1,24 @@
+# test: apps/api/test/s5b1-02l-bridge-dispatch.integration.ts
+# expect-red: an Agent that leaves its review to the asker tells the asker once, at once, and the 72 hours run on
+diff --git a/apps/api/src/dispatch-notify.ts b/apps/api/src/dispatch-notify.ts
+index 4d70429..0dc6a75 100644
+--- a/apps/api/src/dispatch-notify.ts
++++ b/apps/api/src/dispatch-notify.ts
+@@ -49,7 +49,7 @@ export function dispatchRecipients(type: DispatchEventType, card: CardNow, befor
+         secondary: [...person(before.assignee_kind, before.assignee_id), above] };
+     case 'transfer_rejected':
+       return { kind: 'dispatch.transfer_decided', recipients: person(before.assignee_kind, before.assignee_id) };
+-    case 'submitted': case 'review_asked_origin':
++    case 'submitted':
+       // B11: who has to accept it (migration 104): the dispatcher, or the asker when the dispatcher is the executor or
+       // the executor's own Agent. An Agent that leaves its review to the asker makes the asker the reviewer.
+       return { kind: 'dispatch.submitted',
+@@ -69,7 +69,7 @@ export function dispatchRecipients(type: DispatchEventType, card: CardNow, befor
+     // auto_accepted is the 72-hour job's own (dispatch-auto-accept.ts), never a person's event. self_completed: only the
+     // asker would hear, and they are the one who acted.
+     case 'accepted': case 'transfer_withdrawn': case 'needs_confirm': case 'cap_blocked': case 'auto_accepted':
+-    case 'self_completed':
++    case 'self_completed': case 'review_asked_origin':
+       return null;
+   }
+ }

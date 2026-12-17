@@ -67,6 +67,7 @@ export function createMockWorkspace(me: { id: string; name: string }, options: {
       await Promise.all(stopped.map(id => dm.stop(id).catch(() => undefined)));
       return { ...result, stopped_task_ids: [...result.stopped_task_ids, ...stopped] };
     },
+    async stopCount() { return await agentsMock.stopCount() + [...s5aTasks.values()].filter(open).length; },
   };
 
   const s5a: S5aApi = {

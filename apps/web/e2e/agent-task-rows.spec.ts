@@ -1,0 +1,125 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import { category, sidebar, signInHere } from './nav.ts';
+
+const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
+const slow = { timeout: 15_000 };
+
+/** The conversation with 我的幕僚 on the page with made-up data, the second column out of the way. */
+async function openStaff(page: Page) {
+  await page.goto(configUrl('webUrl') + '/');
+  await signInHere(page);
+  await page.goto(configUrl('mockUrl'));
+  await category(page, 'Agent');
+  await sidebar(page).getByRole('button', { name: /^我的幕僚/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: '我的幕僚', exact: true })).toBeVisible();
+  const close = sidebar(page).getByRole('button', { name: '收起' });
+  if (await close.isVisible()) await close.click();
+}
+
+async function ask(page: Page, names: string[], text: string) {
+  const input = page.getByRole('textbox', { name: '給幕僚的訊息' });
+  await input.click();
+  for (const name of names) {
+    await input.pressSequentially('@' + name);
+    await page.getByRole('option', { name: new RegExp('^' + name) }).click();
+    await input.pressSequentially(' ');
+  }
+  await input.pressSequentially(text);
+  await page.getByRole('button', { name: '送出', exact: true }).click();
+}
+
+/** Every line and button of the work is big enough to press, readable, and nothing is wider than the window. */
+async function fits(page: Page) {
+  const small = await page.locator('.task-card summary:visible, .task-card button:visible, .request-group > header button:visible').evaluateAll(
+    found => found.map(element => ({ name: element.textContent, box: element.getBoundingClientRect() }))
+      .filter(({ box }) => box.width < 40 || box.height < 40 || box.left < 0 || box.right > window.innerWidth).map(({ name }) => name));
+  expect(small).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const result = await new AxeBuilder({ page }).include('.staff-messages').withRules(['color-contrast', 'nested-interactive']).analyze();
+  expect(result.violations.flatMap(violation => violation.nodes.map(node => `${node.target.join(' ')}: ${node.failureSummary ?? ''}`))).toEqual([]);
+}
+
+for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]] as const) {
+  const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}-${size}.png`) });
+
+  test(`work handed to two Agents: one line each, opened and stopped with the keyboard (${size})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openStaff(page);
+    await ask(page, ['寫作助理', '研究助理'], '[慢] 整理本週進度');
+    const group = page.getByRole('group', { name: '同一則請求的 2 項工作' });
+    await expect(group).toContainText('2 項還沒結束', slow);
+    await expect(group.getByRole('button', { name: '全部取消' })).toBeVisible();
+    const rows = group.locator('.work-row > summary');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: '寫作助理・執行中' })).toHaveCount(1, slow);
+    await expect(rows.filter({ hasText: '研究助理・執行中' })).toHaveCount(1, slow);
+    await expect(group.getByText('目前進度：')).toHaveCount(2, slow);
+    await expect(group.getByRole('button', { name: /^停止工作/ })).toHaveCount(2);
+    await fits(page);
+    await shot(page, '1-closed');
+
+    const card = group.getByRole('article').filter({ hasText: '寫作助理・' });
+    const row = card.locator('.work-row > summary');
+    await row.focus();
+    await page.keyboard.press('Enter');
+    await expect(card.getByText('實際模型')).toBeVisible();
+    const stop = card.getByRole('button', { name: /^停止工作/ });
+    // The step stays right under the title, above what was opened.
+    const top = async (text: string) => (await card.getByText(text).boundingBox())?.y ?? NaN;
+    expect(await top('目前進度：')).toBeLessThan(await top('來源'));
+    await card.getByText('等級', { exact: true }).scrollIntoViewIfNeeded();
+    await fits(page);
+    await shot(page, '2-open');
+    await page.keyboard.press('Tab');
+    await expect(card.getByRole('button', { name: '展開步驟' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(stop).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(group).toContainText('1 項還沒結束');
+    // The line stays open while its task changes.
+    await expect(row).toContainText('寫作助理・已取消');
+    await expect(card.getByText('實際模型')).toBeVisible();
+    await row.focus();
+    await page.keyboard.press('Space');
+    await expect(card.getByText('實際模型')).toBeHidden();
+  });
+
+  test(`an approval is in the conversation itself: its buttons show without opening anything (${size})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openStaff(page);
+    await ask(page, ['寫作助理'], '[A3] 寄出本週進度');
+    const approval = page.getByRole('article', { name: /^核准卡：/ });
+    await expect(approval.getByRole('button', { name: '核准', exact: true })).toBeVisible(slow);
+    await expect(approval.getByRole('button', { name: '拒絕', exact: true })).toBeVisible();
+    await expect(page.locator('details').filter({ has: page.getByRole('article', { name: /^核准卡：/ }) })).toHaveCount(0);
+    const card = page.getByRole('article', { name: /^工作：/ });
+    await expect(card.getByText('等待你核准 A3 動作。')).toBeVisible();
+    await approval.scrollIntoViewIfNeeded();
+    await fits(page);
+    await shot(page, '3-approval');
+
+    await approval.getByRole('button', { name: '核准', exact: true }).click();
+    await expect(card.locator('.task-summary')).toHaveText('已完成（假資料）', slow);
+    await expect(card.getByText('看完整結果')).toBeHidden();
+    await shot(page, '4-finished');
+    await card.locator('.work-row > summary').click();
+    await card.getByText('看完整結果').click();
+    await expect(card.locator('.task-result')).toHaveText('寫作助理 的結果（假資料）。');
+    await card.scrollIntoViewIfNeeded();
+    await fits(page);
+    await shot(page, '5-result');
+  });
+
+  test(`a failure says why on the line itself (${size})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openStaff(page);
+    await ask(page, ['研究助理'], '[失敗] 整理市場資料');
+    const card = page.getByRole('article', { name: /^工作：/ });
+    await expect(card.getByText('失敗：假引擎失敗（假資料）。')).toBeVisible(slow);
+    await fits(page);
+    await shot(page, '6-failed');
+  });
+}

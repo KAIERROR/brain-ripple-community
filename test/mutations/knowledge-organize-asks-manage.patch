@@ -1,0 +1,15 @@
+# test: apps/api/test/s5k-02-kb-import.integration.ts
+# expect-red: archive and trash through the API; a trashed document is gone but for the trash list
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 143899b..62b608e 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -740,7 +740,7 @@ export class KbService {
+       if (!(await this.manageableTrash(session)).has(docId)) return { status: 'not_found' };
+     } else if (!(await this.readableIds(session, 'person')).has(docId)) return { status: 'not_found' };
+     const allowed = (await withSession(this.db, session, (tx) => sql<{ ok: boolean }>`
+-      select ${leaving ? sql`br_kb_can_manage` : sql`br_kb_can_edit`}(${session.tenantId}, ${docId}) as ok`
++      select ${sql`br_kb_can_manage`}(${session.tenantId}, ${docId}) as ok`
+       .execute(tx))).rows[0].ok;
+     if (!allowed) return { status: 'forbidden' };
+     let changedSource = null as string | null;
