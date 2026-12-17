@@ -90,9 +90,11 @@ test('改身分：先說明影響，取消不會送出，確認才改；寬窄�
   const dialog = alice.getByRole('dialog', { name: `${name} 的身分` });
   await open.click();
   await expect(dialog.getByRole('button', { name: '還沒有變更' })).toBeDisabled();
-  // A click, not check(): if picking alone sent the change, the dialog closes and check() would wait out the test.
+  // A click, not check(), and Cancel still pressable right away: if picking alone sent the change, the dialog is busy
+  // and then closes, and a later click would wait out the test instead of failing here.
   const outer = dialog.getByRole('radio', { name: /^更外圈/ });
   await outer.click();
+  await expect(dialog.getByRole('button', { name: '取消' })).toBeEnabled();
   await expect(outer).toBeChecked();
   await expect(dialog).toContainText(`改成更外圈後，${name} 會退出等級較高的頻道`);
   await expect(dialog).toContainText('最高只看得到「公開」資料');
