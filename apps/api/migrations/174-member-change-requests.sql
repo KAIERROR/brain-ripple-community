@@ -299,8 +299,8 @@ CREATE OR REPLACE FUNCTION br_remove_member_rows(p_user text) RETURNS TABLE (obj
       ON CONFLICT (tenant_id, user_id) DO UPDATE SET left_at = excluded.left_at;
     DELETE FROM member_tiers WHERE tenant_id = br_tenant() AND user_id = p_user;
     DELETE FROM "member" WHERE "organizationId" = br_tenant() AND "userId" = p_user;
-    -- After the tier row is gone, so every request naming them counts as stale. The comments go after the requests are
-    -- locked: a comment being written waits on that lock and then finds the request closed.
+    -- After member_tiers, so every request naming them counts as stale. The comments go after the requests are locked: one
+    -- being written then finds its request closed.
     PERFORM br_void_stale_member_changes();
     DELETE FROM member_change_comments c USING member_change_requests r WHERE c.tenant_id = br_tenant()
       AND r.tenant_id = c.tenant_id AND r.id = c.request_id AND p_user IN (r.subject_id, r.requested_by);

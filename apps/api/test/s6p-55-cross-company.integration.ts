@@ -63,10 +63,10 @@ const coveredElsewhere: Record<string, string> = {
   'DELETE /api/kb/docs/:id': 's6p-02-permission-scenarios ④',
 };
 
-interface Case { route: string; path: string; body?: object; who?: 'ann' | 'amy' }
+interface Case { route: string; path: string; body?: object; who?: 'ann' | 'amy' | 'ina' }
 
 void test('another company\'s core admin gets 404 for every id of ours', async () => {
-  const ours = await world.tenant({ ann: 'core', amy: 'core' });
+  const ours = await world.tenant({ ann: 'core', amy: 'core', ina: 'inner', otto: 'outer' });
   const theirs = await world.tenant({ ben: 'core' });
 
   // ---- our company's things ----
@@ -208,6 +208,14 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   const [toConfirm = '', toReject = '', toWithdraw = ''] = waiting;
   for (const value of waiting) assert.ok(value, 'every change is waiting');
 
+  // Three requests to raise somebody's tier, one for each way of ending one.
+  const askTier = async (subject: string, to: string) =>
+    id(await ours.ok(ours.call('ina', '/member-requests', { subject_id: subject, to_tier: to }), 201));
+  const askApply = await askTier(ours.ids.otto, 'inner');
+  const askDecline = await askTier(ours.ids.ann, 'inner');
+  const askWithdraw = await askTier(ours.ids.ina, 'core');
+  const askComment = id(await ours.ok(ours.call('ina', '/member-requests/' + askDecline + '/comments', { body: 'FAKE ours' }), 201));
+
   const ourNote = await ours.ok(ours.call('ann', '/agents/' + agent.id + '/memories', { body: 'FAKE 我們的記憶' }), 201) as
     { id: string; updated_at: string };
   const memory = ourNote.id;
@@ -270,7 +278,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     values (${'drl_' + hex().slice(0, 24)}, ${ours.tenantId}, ${rolledUp})`.execute(world.admin);
 
   // ---- every route that takes an id (writes that destroy come last, for the owner's control below) ----
-  const c = (route: string, params: string[], body?: object, who?: 'ann' | 'amy'): Case => {
+  const c = (route: string, params: string[], body?: object, who?: 'ann' | 'amy' | 'ina'): Case => {
     const [, template = ''] = route.split(' ');
     let next = 0;
     const path = template.replace('/api', '').replace(/:\w+/g, () => params[next++] ?? 'missing');
@@ -321,6 +329,14 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/tier-changes/:id/confirm', [toConfirm], {}, 'amy'),
     c('POST /api/tier-changes/:id/reject', [toReject], {}, 'amy'),
     c('POST /api/tier-changes/:id/withdraw', [toWithdraw], {}),
+    c('GET /api/member-requests/:id', [askDecline]),
+    c('POST /api/member-requests/:id/comments', [askDecline], { body: 'FAKE' }),
+    c('DELETE /api/member-requests/:id/comments/:commentId', [askDecline, askComment]),
+    c('GET /api/member-requests/:id/channels/:channelId/preview', [askApply, room.id]),
+    c('POST /api/member-requests/:id/later', [askDecline], {}),
+    c('POST /api/member-requests/:id/apply', [askApply], { choice: 'tier', expected_tier: 'outer', to_tier: 'inner' }),
+    c('POST /api/member-requests/:id/decline', [askDecline], {}),
+    c('POST /api/member-requests/:id/withdraw', [askWithdraw], {}, 'ina'),
     c('GET /api/org-units/:id', [unit]), c('PATCH /api/org-units/:id', [unit], { name: 'FAKE changed' }),
     c('POST /api/org-units/:id/members', [unit], { member_kind: 'user', member_id: ours.ids.amy, role: 'member' }),
     c('DELETE /api/org-units/:id/members/:kind/:memberId', [unit, 'user', ours.ids.amy]),
