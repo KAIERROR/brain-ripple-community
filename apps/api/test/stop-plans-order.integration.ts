@@ -9,10 +9,13 @@ let w: Awaited<ReturnType<typeof startPlanWorld>>;
 before(async () => { w = await startPlanWorld('stop-order'); });
 after(async () => { await w.world.close(); });
 
-/** Holds the answer of something sent once it is there. */
+/** Holds the answer of something sent once it is there, and when it came. */
 function watch<T>(sent: Promise<T>) {
-  const watched: { answer?: T } = {};
-  sent.then((answer) => { watched.answer = answer; }, () => undefined);
+  const watched: { answer?: T; at: number } = { at: 0 };
+  sent.then((answer) => {
+    watched.at = performance.now();
+    watched.answer = answer;
+  }, () => undefined);
   return watched;
 }
 
@@ -24,8 +27,10 @@ void test('cloud work is told to end before the plans are tried again, and a hel
   assert.ok(open);
   const { cloud } = w.world.orchestrator;
   const abort = cloud.abort.bind(cloud);
+  let abortedAt = 0;
   w.stopLog.length = 0;
   cloud.abort = (ids) => {
+    abortedAt = performance.now();
     w.stopLog.push('abort ' + ids.join(' '));
     abort(ids);
   };
@@ -42,6 +47,9 @@ void test('cloud work is told to end before the plans are tried again, and a hel
       'abort ' + open,
       ...[1, 2, 3].map((attempt) => '[stop] open plans not cancelled after the stop, attempt ' + String(attempt) + ' (57014)'),
     ]);
+    // The three attempts share one second. With the most each may wait on its own (500 ms) they would take 1.5.
+    const tookMs = stop.at - abortedAt;
+    assert.ok(tookMs < 1400, 'the attempts after the stop took ' + String(tookMs) + ' ms');
   } finally {
     cloud.abort = abort;
     await plan.release();

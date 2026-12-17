@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { sql } from 'kysely';
+import type { KyselyPlugin } from 'kysely';
 import { withSession } from '../src/db.ts';
+import { stoppedAfter, stopSinceAsked } from '../src/stop-record.ts';
 import { startPlanWorld } from './stop-plans-world.ts';
 
 // An emergency stop also ends the 幕僚 plans that wait for their owner's confirmation (emergency-stop.ts). Whatever
@@ -159,4 +161,38 @@ void test('a plan without a record of when it was asked for cannot be confirmed'
   assert.equal(await w.statusOf(t, unknown), 'proposed');
   // The plan it is a copy of has its record.
   assert.equal((await w.confirm(t, 'kai', planId)).status, 200);
+});
+
+void test('looking for a stop reads the audit records along their key, never all of them', async () => {
+  const t = await w.company();
+  const { planId } = await w.card(await w.planner(t, 'kai'));
+  await sql`insert into audit_records (id, tenant_id, seq, actor_id, action, object_id, metadata, recorded_at, prev_hash, hash)
+    select 'aud_fill_' || n, ${t.tenantId}, (select max(seq) from audit_records where tenant_id = ${t.tenantId}) + n, ${t.ids.ben},
+      'task.status_changed', 'tsk_fill', '{}'::jsonb, now(), repeat('0', 64), repeat('0', 64)
+    from generate_series(1, 10000) as n`.execute(w.admin);
+  await sql`analyze audit_records`.execute(w.admin);
+  const newest = (await sql<{ seq: string }>`select max(seq)::text as seq from audit_records
+    where tenant_id = ${t.tenantId}`.execute(w.admin)).rows.at(0)?.seq;
+  assert.ok(newest);
+  // The real queries, as the person who confirms and under their row security, answered with how Postgres runs them.
+  const plans: string[] = [];
+  const explain: KyselyPlugin = {
+    transformQuery: ({ node }) => node.kind === 'RawNode'
+      ? { ...node, sqlFragments: ['explain ' + (node.sqlFragments[0] ?? ''), ...node.sqlFragments.slice(1)] } : node,
+    transformResult: ({ result }) => {
+      plans.push(result.rows.map((row) => String(row['QUERY PLAN'])).join('\n'));
+      return Promise.resolve(result);
+    },
+  };
+  await withSession(w.world.db, t.sessionOf('kai'), async (tx) => {
+    const explained = tx.withPlugin(explain);
+    await stopSinceAsked(explained, t.sessionOf('kai'), planId, 60 * 60 * 1000);
+    await stoppedAfter(explained, t.sessionOf('kai'), newest);
+  });
+  assert.equal(plans.length, 2);
+  for (const plan of plans) {
+    assert.match(plan, /Index Scan.* audit_records_pkey/);
+    assert.match(plan, /Index Cond: .*tenant_id/);
+    assert.doesNotMatch(plan, /Seq Scan/);
+  }
 });

@@ -15,10 +15,12 @@ interface CancelledPlan { plan_id: string; owner_id: string }
 interface Stopped { tasks: StoppedTask[]; plans: CancelledPlan[] }
 
 /**
- * The most each of the two statements of cancelThenStop may take, waiting for locks included: together at most one
- * second. statement_timeout, not lock_timeout, which counts every lock on its own.
+ * The most each of the two statements of cancelThenStop may take, waiting for locks included. statement_timeout, not
+ * lock_timeout, which counts every lock on its own.
  */
 const statementMs = 500;
+/** The most they may take together: once before the stop is stored, and once for all the follow-ups after it. */
+const togetherMs = 1000;
 /** How often the plans are tried again after the stop itself is stored. */
 const followUps = 3;
 
@@ -41,12 +43,16 @@ async function cancelPlans(tx: DbTransaction, session: DbSession, scope: StopSco
 
 /**
  * Cancels the open plans, then stops the tasks of a confirmation that got to its plan first: the cancel waits for that
- * confirmation to commit, so the second stop sees what it sent out.
+ * confirmation to commit, so the second stop sees what it sent out. Both within `limitMs`.
  */
-async function cancelThenStop(tx: DbTransaction, session: DbSession, scope: StopScope): Promise<Stopped> {
+async function cancelThenStop(tx: DbTransaction, session: DbSession, scope: StopScope, limitMs: number): Promise<Stopped> {
+  const end = performance.now() + limitMs;
+  // Never 0, which is no limit.
+  const left = () => String(Math.max(1, Math.floor(Math.min(statementMs, end - performance.now()))));
   const usual = (await sql<{ value: string }>`select current_setting('statement_timeout') as value`.execute(tx)).rows.at(0)?.value ?? '0';
-  await statementTimeout(tx, String(statementMs));
+  await statementTimeout(tx, left());
   const plans = await cancelPlans(tx, session, scope);
+  await statementTimeout(tx, left());
   const tasks = await stopTasks(tx, scope);
   await statementTimeout(tx, usual);
   return { tasks, plans };
@@ -88,7 +94,7 @@ function stopOnce(o: Orchestrator, audit: Audit, session: DbSession, scope: Stop
     let complete = true;
     await sql`savepoint open_plans`.execute(tx);
     try {
-      const more = await cancelThenStop(tx, session, scope);
+      const more = await cancelThenStop(tx, session, scope, togetherMs);
       stopped.tasks.push(...more.tasks);
       stopped.plans.push(...more.plans);
     } catch (error) {
@@ -117,10 +123,12 @@ export async function emergencyStop(o: Orchestrator, audit: Audit, dispatchTasks
   let { complete } = first;
   // Cloud work ends now, not after the follow-up.
   o.cloud.abort(first.tasks.map((row) => row.task_id));
+  const end = performance.now() + togetherMs;
   for (let attempt = 1; !complete && attempt <= followUps; attempt += 1) {
     try {
       const more = await o.run(session, async (tx) => {
-        const stopped = await cancelThenStop(tx, session, scope);
+        // What is left of the time, shared out: a plan that stays locked does not use it up before the last attempt.
+        const stopped = await cancelThenStop(tx, session, scope, (end - performance.now()) / (followUps - attempt + 1));
         await settle(o, audit, tx, session, scope, stopped);
         return stopped.tasks;
       });
