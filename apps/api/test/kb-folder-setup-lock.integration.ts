@@ -322,7 +322,7 @@ async function broughtBy(bringer: Who, trigger: 'import' | 'schedule', askedBy: 
   const vault = 'kbs_kbimp_' + hex, bridge = 'brg_kbimp_' + hex, commit = 'd'.repeat(40);
   await admin.transaction().execute(async (tx) => {
     await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
-      values (${vault}, ${tenantId}, 'FAKE import', 'example/fake-import', 'main', ${people[bringer].id}, 60, ${people.boss.id})`.execute(tx);
+      values (${vault}, ${tenantId}, 'FAKE import', ${'example/fake-import-' + hex}, 'main', ${people[bringer].id}, 60, ${people.boss.id})`.execute(tx);
     await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status, requested_by)
       values (${'kbr_kbimp_' + hex}, ${tenantId}, ${vault}, ${trigger}, 'queued', ${askedBy && people[askedBy].id})`.execute(tx);
   });
