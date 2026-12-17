@@ -1,4 +1,4 @@
-# test: apps/web/e2e/agents.spec.ts
+# test: apps/web/e2e/stop-question.spec.ts
 # expect-red: 對幕僚說的動作等級：調低直接套用，放寬要先按確認，確認前維持舊的
 diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
 --- a/apps/web/src/agents-views.tsx
