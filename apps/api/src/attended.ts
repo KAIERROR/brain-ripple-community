@@ -1,6 +1,9 @@
 // Who is there to answer. One check for every request that only the person who gave the work may answer: a password, a
 // one-time code, a payment (its card and each check before it is filled or sent) and a page handed over.
+import { sql } from 'kysely';
 import type { WorkOrigin } from '@brain-ripple/contracts/memory';
+import { asUser } from './db.ts';
+import type { DbSession, DbTransaction } from './db.ts';
 import type { TaskRow } from './orchestration.ts';
 
 /**
@@ -15,13 +18,27 @@ const forDispatchCard = (task: Pick<TaskRow, 'dispatch_card_id' | 'handoff'>) =>
   task.dispatch_card_id !== null || task.handoff.entry?.kind === 'dispatch';
 
 /**
+ * One of the tasks an AI plan of the staff assistant was split into, sent at once or after its card was confirmed: the AI
+ * wrote its instructions. Its row says no more than a task the rules sent with the person's own words, so the plans are
+ * asked. A plan is readable only by the person it belongs to, who is also its tasks' asker, so it is read as the asker
+ * whoever's session this is. An error is not caught: nothing is asked then.
+ */
+async function fromStaffPlan(tx: DbTransaction, session: DbSession, task: Pick<TaskRow, 'id' | 'origin_user_id'>) {
+  return asUser(tx, task.origin_user_id, async () => (await sql`select 1 from staff_plans
+    where tenant_id = ${session.tenantId} and items @> ${JSON.stringify([{ task_id: task.id }])}::jsonb limit 1`
+    .execute(tx)).rows.length > 0);
+}
+
+/**
  * True only when a person started the run and gave this very task to the Agent. Both are needed: a handoff keeps its
- * parent's `origin` ('person'), and a staff plan has work_origin `staff` but nobody's own request behind it.
- * A dispatch card's task has origin `person` and work_origin `work_item` although an Agent may have written the card, so
- * it is refused whoever sent the card.
+ * parent's `origin` ('person'), and the staff assistant's planning run has work_origin `staff` but nobody's own request.
+ * Two kinds of task look like a person's own and are refused: a dispatch card's (origin `person`, work_origin `work_item`,
+ * although an Agent may have written the card), whoever sent the card, and a staff plan's.
  * Fail closed: a missing field is false.
  */
-export function attended(task: Pick<TaskRow, 'origin' | 'work_origin' | 'dispatch_card_id' | 'handoff'>) {
-  return task.origin === 'person' && task.work_origin !== undefined && attendedOrigins.includes(task.work_origin)
-    && !forDispatchCard(task);
+export async function attended(tx: DbTransaction, session: DbSession,
+  task: Pick<TaskRow, 'id' | 'origin_user_id' | 'origin' | 'work_origin' | 'dispatch_card_id' | 'handoff'>) {
+  if (task.origin !== 'person' || task.work_origin === undefined || !attendedOrigins.includes(task.work_origin)) return false;
+  if (forDispatchCard(task)) return false;
+  return task.work_origin !== 'staff' || !await fromStaffPlan(tx, session, task);
 }

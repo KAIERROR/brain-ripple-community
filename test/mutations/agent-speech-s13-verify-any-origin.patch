@@ -1,14 +1,14 @@
 # test: apps/api/test/takeover-payment.integration.ts
 # expect-red: a run another Agent asked for, or a staff plan, never pays
 diff --git a/apps/api/src/takeover-payment.ts b/apps/api/src/takeover-payment.ts
-index a332260..d3bcc5c 100644
+index bee0faf..d3bcc5c 100644
 --- a/apps/api/src/takeover-payment.ts
 +++ b/apps/api/src/takeover-payment.ts
 @@ -203,7 +203,7 @@ export async function verifyPayment(o: Orchestrator, audit: Audit, tx: DbTransac
    // Only the claiming Bridge of the card's task asks about it; anything else is the same 404 as a missing card.
    if (!card || task?.id !== card.task_id || task.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
    if (card.consumed_at !== null) return { ok: false, reason: 'used' };
--  if (!attended(task)) return { ok: false, reason: 'unattended' };
+-  if (!await attended(tx, session, task)) return { ok: false, reason: 'unattended' };
 +  if (task.origin === 'schedule') return { ok: false, reason: 'unattended' };
    if (card.status !== 'approved' || card.merchant_origin === null || card.requested_by_bridge !== bridgeId
      || task.status !== 'running') {

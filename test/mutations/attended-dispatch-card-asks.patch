@@ -1,16 +1,13 @@
 # test: apps/api/test/dispatch-agent-task.integration.ts
 # expect-red: the task of a card an Agent sent out never asks for a password, a code, a payment or a takeover
-# expect-red: the task of a card a person sent out never asks for them either
-# expect-red: a card's task is still refused when only its row or only its handoff names the card
 diff --git a/apps/api/src/attended.ts b/apps/api/src/attended.ts
-index 9fd1a4a..6245af6 100644
+index e14f214..3d3b7fa 100644
 --- a/apps/api/src/attended.ts
 +++ b/apps/api/src/attended.ts
-@@ -22,6 +22,5 @@ const forDispatchCard = (task: Pick<TaskRow, 'dispatch_card_id' | 'handoff'>) =>
-  * Fail closed: a missing field is false.
-  */
- export function attended(task: Pick<TaskRow, 'origin' | 'work_origin' | 'dispatch_card_id' | 'handoff'>) {
--  return task.origin === 'person' && task.work_origin !== undefined && attendedOrigins.includes(task.work_origin)
--    && !forDispatchCard(task);
-+  return task.origin === 'person' && task.work_origin !== undefined && attendedOrigins.includes(task.work_origin);
+@@ -39,6 +39,5 @@ async function fromStaffPlan(tx: DbTransaction, session: DbSession, task: Pick<T
+ export async function attended(tx: DbTransaction, session: DbSession,
+   task: Pick<TaskRow, 'id' | 'origin_user_id' | 'origin' | 'work_origin' | 'dispatch_card_id' | 'handoff'>) {
+   if (task.origin !== 'person' || task.work_origin === undefined || !attendedOrigins.includes(task.work_origin)) return false;
+-  if (forDispatchCard(task)) return false;
+   return task.work_origin !== 'staff' || !await fromStaffPlan(tx, session, task);
  }

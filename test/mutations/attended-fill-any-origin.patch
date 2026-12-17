@@ -1,14 +1,14 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: another Agent or a staff plan never gets a password or a code filled, and opens no card
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index a56ad05..4295d82 100644
+index 6977a96..93cb614 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -1039,7 +1039,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+@@ -1096,7 +1096,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
                out.push({ index, outcome: 'denied' });
                continue;
              }
--            if (raw.computer_use && asksEachTime(raw.computer_use) && !attended(row)) {
+-            if (raw.computer_use && asksEachTime(raw.computer_use) && !await attended(tx, session, row)) {
 +            if (raw.computer_use && asksEachTime(raw.computer_use) && row.origin === 'schedule') {
                out.push({ index, outcome: 'denied', reason: 'unattended' });
                continue;
