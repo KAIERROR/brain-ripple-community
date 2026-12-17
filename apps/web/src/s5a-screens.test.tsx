@@ -310,8 +310,8 @@ describe('skills: the install picker offers only my own agents', () => {
   });
 
   test('turning a paused schedule back on: events and conditions say they start from now and nothing from the pause runs', () => {
-    const events = '恢復後從現在開始看事件，暫停期間發生的事件不會補跑。需要的話，恢復後可以按「立即試跑」。';
-    const condition = '恢復後從現在開始看條件，暫停期間成立的條件不會補跑。需要的話，恢復後可以按「立即試跑」。';
+    const events = '恢復後只看新的事件：暫停期間發生的不會補跑，之後發生的會跑。想現在跑一次，恢復後按「立即試跑」。';
+    const condition = '恢復後只看新的變化：現在已經成立的條件不會跑，之後才成立的會跑。想現在跑一次，恢復後按「立即試跑」。';
     const goesOn = '恢復後，這個排程照原本的設定繼續執行。';
     expect(resumeWords({ kind: 'event', event: 'task.succeeded' })).toBe(events);
     expect(resumeWords({ kind: 'condition', condition: 'work_item.done', object_id: 'wi_fake', every_minutes: 15 })).toBe(condition);

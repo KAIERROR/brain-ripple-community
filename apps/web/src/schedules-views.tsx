@@ -86,11 +86,11 @@ export function testRunFailure(problem: unknown, schedule: Pick<Schedule, 'enabl
 }
 
 /** Turning a schedule 「停止」 paused back on: what happens next (asked before it is sent). An event or condition
- *  schedule starts from now: what happened or came true while paused does not run, and the owner can press 立即試跑;
- *  the others go on from their next time. */
+ *  schedule only looks at what is new: what happened while paused, or a condition that already holds, does not run;
+ *  the owner can press 立即試跑 to run it once. The others go on from their next time. */
 export function resumeWords(trigger: Schedule['trigger']): string {
-  if (trigger.kind === 'event') return '恢復後從現在開始看事件，暫停期間發生的事件不會補跑。需要的話，恢復後可以按「立即試跑」。';
-  if (trigger.kind === 'condition') return '恢復後從現在開始看條件，暫停期間成立的條件不會補跑。需要的話，恢復後可以按「立即試跑」。';
+  if (trigger.kind === 'event') return '恢復後只看新的事件：暫停期間發生的不會補跑，之後發生的會跑。想現在跑一次，恢復後按「立即試跑」。';
+  if (trigger.kind === 'condition') return '恢復後只看新的變化：現在已經成立的條件不會跑，之後才成立的會跑。想現在跑一次，恢復後按「立即試跑」。';
   return '恢復後，這個排程照原本的設定繼續執行。';
 }
 const pausedByStop = (schedule: Pick<Schedule, 'enabled' | 'disabled_reason'>) =>
