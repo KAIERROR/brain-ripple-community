@@ -18,8 +18,39 @@ export interface McpRiskRule {
   note: string;
 }
 
-/** Empty until each row is measured against the real server: a tool not listed here is A3 and cannot be marked. */
-export const mcpRiskTable: readonly McpRiskRule[] = [];
+/**
+ * Notion's hosted MCP server, at both of the addresses it documents. The rows follow Notion's public tool list
+ * (developers.notion.com, guides/mcp/tools-*) and are not yet measured against the server, so each note says so.
+ * A tool missing here, or added by Notion later, is A3 and cannot be marked. The target is left to the general
+ * argument names until the arguments are measured: a call where none of them is found is refused.
+ */
+const notionServers: readonly McpRiskServer[] = [
+  { transport: 'http', target: 'https://mcp.notion.com:443/mcp' },
+  { transport: 'sse', target: 'https://mcp.notion.com:443/sse' },
+];
+const notionReads = [
+  'notion-search', 'notion-connector-search', 'notion-fetch', 'notion-list-pages', 'notion-list-page-backlinks',
+  'notion-query-meeting-notes', 'notion-get-self', 'notion-get-teams', 'notion-get-groups', 'notion-get-users',
+  'notion-get-tool-access', 'notion-get-async-task', 'notion-query-data-sources', 'notion-get-version-changes',
+  'notion-view-version', 'notion-get-comments', 'notion-get-suggested-edit',
+];
+const notionWrites = [
+  'notion-create-pages', 'notion-update-page', 'notion-move-pages', 'notion-duplicate-page', 'notion-delete-pages',
+  'notion-create-database', 'notion-update-data-source', 'notion-create-view', 'notion-update-view',
+  'notion-delete-databases', 'notion-restore-version', 'notion-restore-pages', 'notion-create-comment',
+  'notion-update-comment', 'notion-delete-comment', 'notion-set-discussion-resolved', 'notion-set-comment-reaction',
+  'notion-create-suggested-edit', 'notion-resolve-suggested-edit', 'notion-create-file-upload',
+];
+const notionRow = (server: McpRiskServer, tool: string, level: 'A0' | 'A3'): McpRiskRule => ({
+  server, tool, level, target: null,
+  note: (level === 'A0' ? 'Reads only' : 'Writes to the Notion workspace, which others can see')
+    + ', per Notion\'s public tool list; not measured yet.',
+});
+
+export const mcpRiskTable: readonly McpRiskRule[] = notionServers.flatMap(server => [
+  ...notionReads.map(tool => notionRow(server, tool, 'A0')),
+  ...notionWrites.map(tool => notionRow(server, tool, 'A3')),
+]);
 
 const levels: readonly McpRiskLevel[] = ['A0', 'A1', 'A2', 'A3', 'deny'];
 

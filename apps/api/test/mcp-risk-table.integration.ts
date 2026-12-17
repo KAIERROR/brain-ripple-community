@@ -16,6 +16,25 @@ void test('the table we ship can be used', async () => {
   await riskIndex();
 });
 
+void test('the shipped Notion rows: only tools that read are below A3, at both addresses, and each says it is not measured', async () => {
+  const notion = ['https://mcp.notion.com:443/mcp', 'https://mcp.notion.com:443/sse'];
+  assert.ok(mcpRiskTable.length > 0);
+  for (const rule of mcpRiskTable) {
+    assert.ok(rule.server.transport !== 'stdio' && notion.includes(rule.server.target), rule.tool);
+    assert.ok(rule.level === 'A0' || rule.level === 'A3', rule.tool);
+    assert.equal(rule.level === 'A0', /^notion-(search|connector-search|fetch|list-|query-|get-|view-version$)/.test(rule.tool), rule.tool);
+    assert.match(rule.note, /not measured yet\.$/);
+  }
+  const http = mcpRiskTable.filter(rule => rule.server.transport === 'http').map(rule => rule.tool).sort();
+  const sse = mcpRiskTable.filter(rule => rule.server.transport === 'sse').map(rule => rule.tool).sort();
+  assert.deepEqual(sse, http);
+  const index = await riskIndex();
+  const key = await mcpServerKey('http', notion[0]!);
+  assert.equal(mcpRiskLevel(index, { server_key: key, tool: 'notion-search' }, false).level, 'A0');
+  assert.equal(mcpRiskLevel(index, { server_key: key, tool: 'notion-delete-pages' }, true).level, 'A3');
+  assert.equal(mcpRiskLevel(index, { server_key: key, tool: 'notion-not-listed' }, true).level, 'A3');
+});
+
 void test('a row names one whole server in its normal form, https only, and a stdio command is never less than A3', async () => {
   const refused: [McpRiskRule[], RegExp][] = [
     [[row('search', 'A0', { transport: 'http', target: 'https://MCP.example.test/mcp' })], /normal form/],
