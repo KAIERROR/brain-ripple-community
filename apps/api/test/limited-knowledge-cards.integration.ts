@@ -295,8 +295,8 @@ const privateRun = async (f: World, agentId: string, source: 'channel' | 'file')
     const sent = await f.call('boss', '/agents/' + agentId + '/direct-messages', { body: '整理這則訊息',
       advanced: { context: { message_ids: [message], source_ids: [] } } });
     assert.equal(sent.status, 201, sent.text);
-    id = staffRequestResult.parse(sent.json).task?.id ?? '';
-    assert.equal((await f.claim()).id, id);
+    // Marked when it is asked; not claimed, so that it is not local work too (see `running`).
+    id = await f.running(staffRequestResult.parse(sent.json).task?.id ?? '');
   } else {
     id = await f.task(agentId);
     const file = 'att_' + randomUUID();

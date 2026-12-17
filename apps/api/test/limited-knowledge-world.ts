@@ -198,6 +198,15 @@ export async function world(names: string[]) {
         ${'req_' + id.slice(4)}, ${options.queued ? null : bridge.id}, 'agent_dm')`.execute(admin);
     return id;
   };
+  /**
+   * A task asked through the app, running at `who`'s Bridge without its claim. Claimed at the asker's own Bridge, a direct
+   * message of a member of these tiers is local work, which dispatches nothing: here only the mark decides, as for `task`.
+   */
+  const running = async (id: string, who = 'boss') => {
+    await sql`update agent_tasks set status = 'running', claimed_by_bridge = ${(await bridgeOf(who)).id}
+      where tenant_id = ${tenantId} and id = ${id}`.execute(admin);
+    return id;
+  };
   const taskRow = async (id: string) => (await sql<Task>`select * from agent_tasks where tenant_id = ${tenantId} and id = ${id}`
     .execute(admin)).rows[0];
   const marked = async (id: string) => (await taskRow(id)).limited_touched;
@@ -326,7 +335,7 @@ export async function world(names: string[]) {
     await sql`update agent_tasks set status = 'running', claimed_by_bridge = ${(await bridgeOf(who)).id} where id = ${work}`.execute(admin);
     return work;
   };
-  return { tenantId, ids, agent, item, sourceId, doc, reads, task, taskRow, marked, bridgeCall, open, send, said, heartbeat, claim, finish,
+  return { tenantId, ids, agent, item, sourceId, doc, reads, task, running, taskRow, marked, bridgeCall, open, send, said, heartbeat, claim, finish,
     fetchFile, call, card, marks, titleOf, dispatch, place, heldBefore, markCard, step, on, as, readers, without, start };
 }
 export type World = Awaited<ReturnType<typeof world>>;

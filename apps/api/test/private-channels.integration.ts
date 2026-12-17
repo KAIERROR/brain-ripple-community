@@ -52,9 +52,9 @@ const askedBy = async (f: World, message: string) => {
   return rows[0];
 };
 interface Background { channel_id?: string; message_ids?: string[]; work_item_id?: string }
-/** `boss` writes to their Agent and brings channel messages along; the task. */
-const write = async (f: World, agent: string, body: string, background?: Background) => {
-  const sent = await f.call('boss', '/agents/' + agent + '/direct-messages', { body,
+/** `boss` writes to their Agent and brings channel messages along, in a new conversation if `new`; the task. */
+const write = async (f: World, agent: string, body: string, background?: Background, conversation?: 'new') => {
+  const sent = await f.call('boss', '/agents/' + agent + '/direct-messages', { body, ...(conversation && { conversation }),
     ...(background && { advanced: { context: { message_ids: [], source_ids: [], ...background } } }) });
   assert.equal(sent.status, 201, sent.text);
   const id = staffRequestResult.parse(sent.json).task?.id;
@@ -92,10 +92,9 @@ void test('what a run writes from a private channel is read by nobody outside it
   const [helper, team] = [await f.agent('boss'), await f.agent('boss', 'team')];
   const asked = async (visibility: Visibility) => {
     const message = await post(f, 'lead', await channel(f, visibility));
-    const run = await write(f, await f.agent('boss'), '整理這則訊息', { message_ids: [message] });
-    const marked = await f.marked(run);
-    assert.ok((await started(f, run)).includes(said));
-    return { run, marked };
+    // Not claimed, so that it is not local work too (see `running`); what a claim is given is the test of `turned`.
+    const run = await f.running(await write(f, await f.agent('boss'), '整理這則訊息', { message_ids: [message] }));
+    return { run, marked: await f.marked(run) };
   };
   const listed = async (card: string) => {
     const { work_item_id: workItem } = await f.card(card);
@@ -226,10 +225,14 @@ void test('work that a schedule or a webhook starts with messages of a private c
 void test('words the asker types in a direct message leave dispatching as it was', async () => {
   const f = await world(people);
   await post(f, 'lead', await channel(f, 'private'));
-  const run = await write(f, await f.agent('boss'), '同事說：' + said);
+  const agent = await f.agent('boss');
+  const run = await write(f, agent, '同事說：' + said);
   await started(f, run);
   assert.equal(await f.marked(run), false);
-  assert.deepEqual(await f.readers(await f.dispatch(run, user(f.ids.mate))), ['boss', 'mate']);
+  // Claimed at boss's own Bridge it is local work, which dispatches nothing: the same words, not claimed, dispatch.
+  const twin = await f.running(await write(f, agent, '同事說：' + said, undefined, 'new'));
+  assert.equal(await f.marked(twin), false);
+  assert.deepEqual(await f.readers(await f.dispatch(twin, user(f.ids.mate))), ['boss', 'mate']);
 });
 
 void test('the channel line of work that read a private channel says only where to look', async () => {
@@ -279,9 +282,12 @@ void test('a note saved from a private channel for a work item marks the work of
   const { rows: [note] } = await sql<{ source_work_item_id: string | null; updated_at: Date }>`select source_work_item_id,
       updated_at from agent_memories where tenant_id = ${f.tenantId} and id = ${saved.id}`.execute(admin);
   assert.equal(note.source_work_item_id, workItem);
-  /** Work of the same item without a channel, unmarked until it reads the note: its id and all it was given. */
+  /**
+   * Work of the same item without a channel, unmarked until it reads the note: its id and all it was given. A new
+   * conversation, as the next message in the same one carries the mark of the turns before it.
+   */
   const sameItem = async () => {
-    const id = await write(f, agent, '整理這個項目', { work_item_id: workItem });
+    const id = await write(f, agent, '整理這個項目', { work_item_id: workItem }, 'new');
     assert.equal(await f.marked(id), false, 'nothing of the channel when it is asked');
     return { id, given: await started(f, id) };
   };

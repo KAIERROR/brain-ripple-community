@@ -50,9 +50,9 @@ void test('a file sent with a direct message marks the work, and what it writes 
   const [agent, plain, helper] = [await f.agent('boss'), await f.agent('boss'), await f.agent('boss')];
   const [run, open] = [await write(f, agent, [await upload(f, agent)]), await write(f, plain)];
   assert.deepEqual([await f.marked(run), await f.marked(open)], [true, false], 'from the start');
-  const given = await f.claim();
-  assert.deepEqual([given.id, given.text.includes(inFile)], [run, true]);
-  assert.equal((await f.claim()).id, open);
+  // Not claimed, so that neither is local work too (see `running`); what a claim is given is the next test's.
+  await f.running(run);
+  await f.running(open);
   assert.deepEqual(await f.said('boss', run, request(user(f.ids.mate), { title: inFile })), denied);
   const own = await f.dispatch(run, bot(helper), { title: inFile });
   assert.deepEqual([await f.readers(own), await f.titleOf(own)], [['boss'], '派工內容']);

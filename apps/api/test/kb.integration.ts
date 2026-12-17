@@ -2274,7 +2274,10 @@ void test('a private channel and a direct message keep every document their read
     assert.deepEqual(await task.companyPage(), scopeKinds, what);
     assert.deepEqual(await task.complete('私人範圍的答案'), scopeKinds, what);
   }
-  assert.deepEqual(await shownIn(await channelText('bob', room)), scopeKinds, 'the private channel shows all three sources');
+  // The answer and its sources are on the card: the private channel reads only where to look.
+  const seen = await channelText('bob', room);
+  assert.ok(seen.includes(summaryOnCard) && !seen.includes('私人範圍的答案'), 'the private channel shows no answer');
+  assert.deepEqual(await shownIn(seen), [], 'nor a source');
 }));
 
 void test('after a private channel becomes public, reads, sources and new answers follow the public scope', () => withRetrieval(async () => {
@@ -2291,15 +2294,19 @@ void test('after a private channel becomes public, reads, sources and new answer
   assert.deepEqual(next.excerpts, ['company'], 'a new question');
   await next.complete('改公開後的答案');
   const seen = await channelText('carol', room);
-  assert.ok(seen.includes('改公開前開始的答案') && seen.includes('改公開後的答案'), 'control: Carol reads both answers');
+  // Asked while the channel was private, the first one keeps its mark: Carol reads where to look, not the answer.
+  assert.ok(seen.includes('改公開後的答案') && seen.includes(summaryOnCard), 'control: Carol reads the new answer');
+  assert.ok(!seen.includes('改公開前開始的答案'), 'the first answer stays on its card');
   assert.deepEqual(await shownIn(seen), ['company']);
 }));
 
 void test('an answer in a public channel lists no source while the readers cannot be checked', () => withRetrieval(async () => {
-  const room = await scopeRoom('private');
+  // Public from the start: work asked in a private channel posts no answer there, whatever it turns into later.
+  const room = await scopeRoom('public');
   const task = await askScope({ message: room });
-  assert.deepEqual(task.excerpts, scopeKinds, 'control: there are sources to cite');
-  await makePublic(room);
+  assert.deepEqual(task.excerpts, ['company'], 'control: there is a source to cite');
+  // A member change, so that the running task's members are asked for again.
+  await joinRoom(room, 'carol');
   const authz = sync.authz as { listReadableKbDocs: typeof sync.authz.listReadableKbDocs };
   const original = authz.listReadableKbDocs.bind(sync.authz);
   // Bob's own list still answers; the other member's does not.
