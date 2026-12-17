@@ -72,7 +72,7 @@ export function inviteLink(invitationId: string) {
   return new URL('/invite/' + encodeURIComponent(invitationId), window.location.origin).href;
 }
 
-function CopyLink({ link, label = '複製連結' }: { link: string; label?: string }) {
+export function CopyLink({ link, label = '複製連結' }: { link: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;

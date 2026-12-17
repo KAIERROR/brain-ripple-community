@@ -19,8 +19,10 @@ import type { Inbox } from './cards/use-inbox.ts';
 import { WorkRow } from './cards/work-row.tsx';
 import type { DispatchApi } from './dispatch-api.ts';
 import type { Reviews } from './dispatch-review-list.tsx';
-import { homeColumns, jumpToColumn, requestColumn, tasksWithCard, workInColumn } from './home-columns.ts';
+import { claimableCount, homeColumns, jumpToColumn, requestColumn, tasksWithCard, workInColumn } from './home-columns.ts';
 import type { HomeColumn } from './home-columns.ts';
+import { CompanyFolderCard, CompanyInvitations } from './home-company.tsx';
+import type { CompanyCards } from './home-company.tsx';
 import { conflictMessage, dateOnly, errorMessage, NeedsMe, workNames } from './home.tsx';
 import { useFocusRefetch } from './hooks/use-resource.ts';
 import { groupByRequest } from './request-groups.ts';
@@ -113,7 +115,7 @@ function Column({ column, count, loading, empty, children, footer }: {
   );
 }
 
-export function HomeBoard({ agents, inbox, api, user, members, requests, dispatch, dm, raises, reviews, count, column, onColumn, onNavigate, notices }: {
+export function HomeBoard({ agents, inbox, api, user, members, requests, dispatch, dm, raises, reviews, company, count, column, onColumn, onNavigate, notices }: {
   agents: AgentsState;
   inbox: Inbox;
   api: S5aApi;
@@ -125,6 +127,8 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
   /** Raised limits still to be answered (waitingRaises). */
   raises: readonly LevelRaise[];
   reviews: Reviews;
+  /** New folders to set up and my invitations nobody has used yet (useCompanyCards); counted in `count` already. */
+  company: CompanyCards;
   /** The number on 「要你處理」: the same as on the rail and in the page title. */
   count: number;
   /** The column a phone shows; wider screens show all three. */
@@ -151,10 +155,10 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
   const counts: Record<HomeColumn, number> = {
     'needs-me': count,
     doing: size(lists.doing),
-    waiting: size(lists.waiting),
+    waiting: size(lists.waiting) + (company.invitations?.length ?? 0),
   };
   const loading = !agents.loaded || (work === undefined && !failed);
-  const claimable = work?.filter(item => item.status === 'open').length ?? 0;
+  const claimable = claimableCount(agents.tier, work);
   const staff = agents.agents.find(agent => agent.kind === 'staff' && agent.owner_id === user.id);
   const cards = (list: { groups: RequestGroup[]; work: WorkItem[] }) => <>
     {list.groups.map(group => (
@@ -189,13 +193,15 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
         <button type="button" onClick={reload}>再試一次</button></p>}
       <div className="board-columns" data-shown={column}>
         <NeedsMe agents={agents} inbox={inbox} api={api} me={user.id} dispatch={dispatch} meName={user.name} members={members}
-          requests={requests} count={count} raises={raises} dm={dm} reviews={reviews} />
+          requests={requests} count={count} raises={raises} dm={dm} reviews={reviews}
+          company={{ card: <CompanyFolderCard company={company} onNavigate={onNavigate} />, failed: company.foldersFailed }} />
         <Column column={doing} count={counts.doing} loading={loading} empty={failed ? undefined : '目前沒有進行中的工作。'}
           footer={claimable > 0 && <a href={routeHash({ view: 'work-items', list: 'claimable' })}>可以認領的工作 {claimable} 件</a>}>
           <BridgeHint bridges={bridges} />
           {cards(lists.doing)}
         </Column>
-        <Column column={waiting} count={counts.waiting} loading={loading} empty={failed ? undefined : '目前沒有在等的工作。'} footer={<>
+        <Column column={waiting} count={counts.waiting} loading={loading}
+          empty={failed || company.invitationsFailed ? undefined : '目前沒有在等的工作。'} footer={<>
           <button type="button" className="link" aria-expanded={showDay} onClick={() => { setShowDay(shown => !shown); }}>
             幕僚今天替我做了{staffDay.today ? ` ${String(staffDay.today.done)} 件` : '什麼'}</button>
           {showDay && <StaffTodayView today={staffDay.today} failed={staffDay.failed} onRetry={staffDay.retry}
@@ -205,6 +211,7 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
           <a href={routeHash({ view: 'work-items', list: 'all' })}>全部工作項和決策</a>
         </>}>
           {cards(lists.waiting)}
+          <CompanyInvitations company={company} core={agents.tier === 'core'} />
         </Column>
       </div>
     </main>
