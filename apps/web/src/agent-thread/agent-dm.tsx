@@ -12,6 +12,7 @@ import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult
 import { ApiFailure } from '../api.ts';
 import { approvalNotice, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval } from '../cards/card-rules.ts';
 import { pressedByHuman } from '../human-press.ts';
+import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
 import { RichInput } from '../composer/rich-input.tsx';
 import { backgroundChannelLevel, PersonalAiNotice } from '../personal-ai-notice.tsx';
 import { draftStore, sendDraft, useDraft } from '../mentions.tsx';
@@ -228,6 +229,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     if (!typed || sending || historyError) return;
     setHint('');
     setError('');
+    if (looksLikeKey(text)) { setError(keyNotSentText); return; }
     const outcome = slashOutcome(typed, {
       current, busy, statusName: current ? taskStatusNames[current.status] : '', limits: effective, data: data || autoData,
     });
@@ -398,7 +400,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
               ))}
             </ul>
           )}
-          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000}
+          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000} refuseKeys
             candidates={() => []} onEnter={() => { void submit(); }} disabled={historyError} />
           {/^\/[^\s/]*$/.test(text.trim()) && (
             <ul className="slash-menu" aria-label="指令">
