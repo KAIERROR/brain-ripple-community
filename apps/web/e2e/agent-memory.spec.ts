@@ -11,7 +11,7 @@ import { bridgePairResult, bridgePaths, claimResponse, completeRequest } from '@
 import type { bridgeTask } from '@brain-ripple/contracts/bridge';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, dmSendResult } from '@brain-ripple/contracts/dm';
-import { memoryApiPaths, memoryBridgeSaveResult, memoryList, memoryTaskSaveMax } from '@brain-ripple/contracts/memory';
+import { memoryApiPaths, memoryBridgeSaveResult, memoryCreate, memoryList, memoryTaskSaveMax } from '@brain-ripple/contracts/memory';
 import type { MemoryBridgeSave } from '@brain-ripple/contracts/memory';
 import { category, sidebar, signInHere } from './nav.ts';
 
@@ -371,6 +371,32 @@ test('the states of 記憶: empty, adding, loading, failed and retried', async (
   await mina.unrouteAll();
   await failed.getByRole('button', { name: '重試' }).click();
   await expect(mina.getByRole('table', { name: '記憶' }).getByRole('row').filter({ hasText: body })).toBeVisible();
+});
+
+test('a list of notes below the window does not make the whole page taller than the window', async ({ browser }) => {
+  const mina = await signIn(browser, 'mina');
+  const tag = crypto.randomUUID().slice(0, 6);
+  const agent = await personalAgent(mina, '版面助理 ' + tag);
+  const body = `報價單一律用新台幣 ${tag}`;
+  const saved = await mina.request.post(memoryApiPaths.list(agent.id), { data: memoryCreate.parse({ body }) });
+  expect(saved.status(), await saved.text()).toBe(201);
+  await mina.goto('/#/agent/' + agent.id);
+  await mina.reload();
+  const table = mina.getByRole('table', { name: '記憶' });
+  const hidden = table.locator('thead .sr-only');
+  // With and without the second column. At 740 pixels and less the page itself scrolls by design, so there is no such limit.
+  for (const width of [1280, 800]) {
+    await mina.setViewportSize({ width, height: 720 });
+    await expect(mina.locator('.facts').filter({ hasText: '職責與規則' })).toBeVisible();
+    await expect(table.getByRole('row').filter({ hasText: body })).toBeVisible();
+    // There is something to hold: .main is longer than what it shows, and the header's hidden words are below the window.
+    expect(await mina.locator('.main').evaluate(main => main.scrollHeight - main.clientHeight)).toBeGreaterThan(0);
+    expect(await hidden.evaluate(words => words.getBoundingClientRect().bottom - window.innerHeight)).toBeGreaterThan(0);
+    expect(await mina.evaluate(() => {
+      const page = document.scrollingElement;
+      return page ? page.scrollHeight - page.clientHeight : Number.NaN;
+    }), `${String(width)} pixels wide`).toBeLessThanOrEqual(0);
+  }
 });
 
 test('a two-digit number fits on the settings button', async ({ browser }) => {

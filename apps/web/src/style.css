@@ -463,7 +463,8 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .agent-dm .dm-tabs [aria-current="page"] { background: var(--c-selected); border-color: var(--c-control); }
 .agent-dm .dm-tabs .later { border-style: dashed; color: var(--c-text-2); }
 /* 記憶 on an Agent's page: a table; narrower than 640px each note is a card with its buttons at the bottom. */
-.agent-memory { display: grid; gap: 12px; padding: 8px 0; scroll-margin-top: 12px; }
+/* `position`: holds the table's .sr-only words; without it they sit outside .main and make the whole window scroll. */
+.agent-memory { position: relative; display: grid; gap: 12px; padding: 8px 0; scroll-margin-top: 12px; }
 .agent-memory h2 { margin-bottom: 0; }
 .memory-pending-list { display: grid; gap: 8px; border: 1px solid var(--c-wait-edge); border-radius: 10px; padding: 10px 14px; }
 .memory-pending-list h3, .memory-list-heading { font-size: .95rem; margin: 0; }
