@@ -309,9 +309,9 @@ describe('skills: the install picker offers only my own agents', () => {
     expect(testRunFailure(other, paused)).toBe(other);
   });
 
-  test('turning a paused schedule back on: events say what waited and the offline merge; conditions say they check again', () => {
-    const events = '恢復後會接著處理暫停期間符合的事件（可能包括按停止造成的變更），可能一次跑好幾次；你的電腦離線時會併成一次。';
-    const condition = '恢復後會再檢查一次條件；暫停期間才變成符合的，會跑一次。';
+  test('turning a paused schedule back on: events and conditions say they start from now and nothing from the pause runs', () => {
+    const events = '恢復後從現在開始看事件，暫停期間發生的事件不會補跑。需要的話，恢復後可以按「立即試跑」。';
+    const condition = '恢復後從現在開始看條件，暫停期間成立的條件不會補跑。需要的話，恢復後可以按「立即試跑」。';
     const goesOn = '恢復後，這個排程照原本的設定繼續執行。';
     expect(resumeWords({ kind: 'event', event: 'task.succeeded' })).toBe(events);
     expect(resumeWords({ kind: 'condition', condition: 'work_item.done', object_id: 'wi_fake', every_minutes: 15 })).toBe(condition);
