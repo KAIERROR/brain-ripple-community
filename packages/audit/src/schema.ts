@@ -65,6 +65,7 @@ export const auditActions = [
   'task.secret_masked',
   'task.output_removed', 'task.attachment_removed',
   'staff_plan.created', 'staff_plan.fallback',
+  'staff_plan.proposed', 'staff_plan.confirmed', 'staff_plan.cancelled',
   // 「請你接手」 cards and payment approvals: ids, the site's origin, the reason, amounts in minor units and the
   // currency. Never a card number, a security code, what the person typed or the Agent's note.
   'takeover.requested', 'takeover.decided', 'takeover.reopened',
@@ -352,6 +353,14 @@ const metadata = z.union([
     task_id: objectId.nullable(),
     reason: z.enum(['offline', 'no_feature', 'quota', 'timeout', 'engine_failed', 'bad_format', 'no_target']),
   }),
+  z.strictObject({
+    task_id: objectId,
+    proposed_ids: objectId.array().max(5),
+    approved_ids: objectId.array().max(5),
+    level: z.enum(['A0', 'A1', 'A2', 'A3']),
+    fallback: z.literal(false),
+  }),
+  z.strictObject({ level: z.enum(['A0', 'A1', 'A2', 'A3']) }),
   z.strictObject({ to_task_id: objectId, reason: z.enum(['failed', 'bridge_offline', 'asker_left', 'approval_wait']) }),
   z.strictObject({ reason: z.enum(['not_found', 'not_allowed']) }),
   z.strictObject({

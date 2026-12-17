@@ -25,7 +25,8 @@ import {
 } from '@brain-ripple/contracts/refs';
 import {
   agentApiPaths, approvalDecision, approvalList, approvalRecord, computerUseGrantList, decisionCardAnswer, decisionCardList, decisionCardRecord,
-  staffMessagePage, staffRequest, staffRequestResult, stopCount, stopRequest, stopResult,
+  staffMessagePage, staffPlanCancelResult, staffPlanConfirm, staffPlanConfirmResult, staffPlanList, staffPlanRecord,
+  staffRequest, staffRequestResult, stopCount, stopRequest, stopResult,
   taskList, taskListQuery, taskRecord, taskTimeline,
 } from '@brain-ripple/contracts/a2a';
 import { decisionApiPaths, decisionDetail, decisionListQuery, decisionViewPage } from '@brain-ripple/contracts/decisions';
@@ -405,6 +406,17 @@ function orchestrationPaths() {
       responses: { 200: ok(staffMessagePage), ...failure } } },
     '/api/staff/requests': { post: { summary: 'Ask my 幕僚; up to five distinct @Agent mentions are dispatched (hop 2); without one it routes by capability or asks back (routing)',
       requestBody: body(staffRequest), responses: { 201: ok(staffRequestResult, 'Accepted'), ...failure } } },
+    [agentApiPaths.staffPlans]: { get: { summary: 'My 幕僚 plans, newest first; status=proposed lists open cards only',
+      parameters: [scalarQuery('status', { type: 'string', enum: ['proposed'] }), scalarQuery('since', string),
+        scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 50, default: 20 })],
+      responses: { 200: ok(staffPlanList), ...failure } } },
+    [agentApiPaths.staffPlan('{id}')]: { get: { summary: 'One of my 幕僚 plans', parameters: [pathId],
+      responses: { 200: ok(staffPlanRecord), ...failure } } },
+    [agentApiPaths.staffPlanConfirm('{id}')]: { post: { summary: 'Confirm a card: every Agent is checked again; the level may only go lower (higher → 400); expired or decided → 409; nobody left → 422 NO_TARGET and the card is cancelled',
+      parameters: [pathId], requestBody: body(staffPlanConfirm),
+      responses: { 200: ok(staffPlanConfirmResult), 422: chatError('Nobody left to dispatch to'), ...failure } } },
+    [agentApiPaths.staffPlanCancel('{id}')]: { post: { summary: 'Cancel a card (no body); decided or expired → 409', parameters: [pathId],
+      responses: { 200: ok(staffPlanCancelResult), ...failure } } },
     '/api/tasks': { get: { summary: 'Tasks I asked for, newest first', parameters: [
       scalarQuery('status', string), scalarQuery('state', { type: 'string', enum: ['open', 'final'] }),
       scalarQuery('agent_id', string), scalarQuery('request_id', z.toJSONSchema(taskListQuery.shape.request_id.unwrap())),
