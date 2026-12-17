@@ -904,6 +904,69 @@ void test('a move under a new file name takes a name a link can hold and keeps i
   }
 });
 
+void test('a move under a file name another document of the source has leaves the links to it unresolved, not on the other one', async () => {
+  const hex = randomUUID().replaceAll('-', '');
+  const commit = 'a'.repeat(40);
+  const ownSource = 'kbs_mvsame_' + run;
+  const [from, to] = ['ksp_' + hex.slice(0, 24), 'ksp_' + hex.slice(8)];
+  const [moving, other, linker, otherLinker] = ['kbd_mvsame_moving_' + run, 'kbd_mvsame_other_' + run,
+    'kbd_mvsame_linker_' + run, 'kbd_mvsame_otherlinker_' + run];
+  const docs = [[moving, '原處/舊名.md', '舊名', '假資料：要搬的文件'], [other, '原處/同名.md', '同名', '假資料：另一份'],
+    [linker, '原處/連結.md', '連結', '假資料：見 [[舊名]]'], [otherLinker, '原處/另一連結.md', '另一連結', '假資料：見 [[同名]]']] as const;
+  const ids = docs.map(([id]) => id);
+  const linksOf = async (id: string) => (await sql<{ raw: string; to_doc_id: string | null }>`select raw, to_doc_id from kb_links
+    where tenant_id = ${tenantId} and from_doc_id = ${id} order by ord`.execute(admin)).rows;
+  const stored = async (id: string) => (await sql<{ path: string; body: string; rev: number }>`select path, body, rev
+    from kb_docs where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows[0];
+  try {
+    // A source of its own, edited here and not synced: the vault and the other tests' documents stay out of it.
+    await admin.transaction().execute(async (tx) => {
+      await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by,
+          canonical, imported_at, imported_commit)
+        values (${ownSource}, ${tenantId}, 'FAKE', ${'example/move-same-name-' + run}, 'main', ${people.alice.id}, 60,
+          ${people.alice.id}, 'postgres', now(), ${commit})`.execute(tx);
+      for (const [id, folder, floor] of [[from, '原處', null], [to, '別處', 'internal']] as const) {
+        await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
+          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', ${floor}, false)`.execute(tx);
+      }
+      for (const [id, path, title, body] of docs) {
+        await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
+            commit, rev, links_rev)
+          values (${id}, ${tenantId}, ${ownSource}, ${from}, ${path}, ${title}, ${body}, 'public', 'public',
+            ${commit}, 1, 1)`.execute(tx);
+        await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit)
+          values (${tenantId}, ${id}, 1, ${path}, ${title}, ${body}, 'sync', now(), ${commit})`.execute(tx);
+      }
+      // Each file name is unique before the move, so both links resolve.
+      for (const [id, target, toDoc] of [[linker, '舊名', moving], [otherLinker, '同名', other]] as const) {
+        await sql`insert into kb_links (tenant_id, from_doc_id, ord, raw, target, target_key, anchor, to_doc_id)
+          values (${tenantId}, ${id}, 0, ${target}, ${target}, ${target}, null, ${toDoc})`.execute(tx);
+      }
+    });
+    const objects = [{ type: 'kb_space', id: from }, { type: 'kb_space', id: to },
+      ...ids.map((id) => ({ type: 'kb_doc', id }) as const)] as const;
+    for (const object of objects) await sync.markPendingCommitted(tenantId, object);
+    assert.ok(await sync.flush(tenantId, objects));
+    assert.deepEqual([(await linksOf(linker))[0].to_doc_id, (await linksOf(otherLinker))[0].to_doc_id], [moving, other]);
+
+    // The new file name is the other document's: the editable linking document is rewritten to it, but two documents of
+    // the source now have that name, so neither link resolves (a unique file name only), and none points at the other one.
+    const moved = await call('alice', '/kb/docs/' + moving + '/move', { base_rev: 1, space_id: to, path: '別處/同名.md' });
+    assert.equal(moved.status, 200, JSON.stringify(moved.json));
+    assert.deepEqual(moved.json, { rev: 2, changed: true, updated: [linker], not_updated: [] });
+    assert.deepEqual([(await stored(moving)).path, (await stored(linker)).body], ['別處/同名.md', '假資料：見 [[同名]]']);
+    assert.deepEqual(await linksOf(linker), [{ raw: '同名', to_doc_id: null }]);
+    assert.deepEqual(await linksOf(otherLinker), [{ raw: '同名', to_doc_id: null }]);
+    assert.deepEqual(await stored(other), { path: '原處/同名.md', body: '假資料：另一份', rev: 1 });
+  } finally {
+    await sql`delete from kb_links where tenant_id = ${tenantId} and from_doc_id = any(${ids}::text[])`.execute(admin);
+    await sql`delete from kb_docs where tenant_id = ${tenantId} and source_id = ${ownSource}`.execute(admin);
+    await sql`delete from kb_sources where tenant_id = ${tenantId} and id = ${ownSource}`.execute(admin);
+    for (const id of ids) await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id });
+    await sync.flush(tenantId, ids.map((id) => ({ type: 'kb_doc', id }) as const));
+  }
+});
+
 void test('knowledge handed to the runner at claim records the raise it causes', async () => {
   Object.assign(orchestrator, { knowledge: new KbAnswer(sync.authz) });
   let taskId: string;
