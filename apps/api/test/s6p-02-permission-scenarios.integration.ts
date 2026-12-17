@@ -871,7 +871,7 @@ void test('名稱符合「AI 不讀」規則的文件：AI 每條路都讀不到
   // An editable source with Amy's own space and one for the whole company.
   const source = 'kbs_s6p02_own_' + suffix;
   const key = suffix + randomUUID().replaceAll('-', '').slice(0, 16);
-  const own = 'ksp_' + key, shared = 'ksp_' + [...key].reverse().join('');
+  const own = 'ksp_' + key, shared = 'ksp_' + Array.from(key).reverse().join('');
   const note = 'kbd_s6p02_note_' + suffix, index = 'kbd_s6p02_index_' + suffix;
   const fake = 'd'.repeat(40);
   await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by,
@@ -962,7 +962,7 @@ void test('名稱符合「AI 不讀」規則的文件：AI 每條路都讀不到
     .filter((item) => item.id === note).map((item) => [item.ai_excluded, item.rev] as const);
   await act('amy', '/trash', {});
   const [inTrash] = await trash('amy');
-  assert.ok(inTrash?.[0], 'in the trash, marked');
+  assert.ok(inTrash[0], 'in the trash, marked');
   await ok(call('amy', '/kb/docs/' + note + '/untrash', { base_rev: inTrash[1] }), 200);
   assert.equal(await readStatus('amy', note), 200);
   await act('amy', '/trash', {});
