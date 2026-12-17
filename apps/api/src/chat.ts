@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { sql } from 'kysely';
 import {
-  channelCreate, channelList, channelMemberAdd, channelMemberList, channelMemberRecord, channelRecord,
+  channelAgentAutoSpeakUpdate, channelCreate, channelList, channelMemberAdd, channelMemberList, channelMemberRecord, channelRecord,
   dmFile, dmFileRefusalMessage, dmFileUpload, dmList, dmMessageCreate, dmMessageEdit, dmMessageListQuery, dmMessagePage,
   dmGroupMaxPeople, dmGroupMinPeople, dmMessageRecord, dmOpen, dmRecord,
   extractMentions, markRead, messageCreate, messageEdit, messageFilesForAgent, messageListQuery, messagePage,
@@ -30,6 +30,7 @@ import { ApiError, readBody } from './http.ts';
 import { slidingWindowLimiter } from './rate-limit.ts';
 import { checkRefs, withRefs, writeRefs } from './refs.ts';
 import type { RateLimiter } from './rate-limit.ts';
+import { lineOffersTakeover } from './takeover-lines.ts';
 
 type Db = ReturnType<typeof openDb>;
 export type RateBucket = 'post' | 'create' | 'member' | 'read' | 'agent' | 'search';
@@ -50,6 +51,7 @@ export const realtimeChannel = 'br_realtime';
 export type RealtimeKind =
   | 'message.created' | 'message.edited' | 'message.deleted' | 'topic.renamed' | 'dm.created' | 'dm_message.created'
   | 'channel.member_added'
+  | 'channel.agent_auto_speak_changed'
   | 'channel.member_removed'
   | 'dm_message.edited' | 'dm_message.deleted'
   // The reader's own read position moved; only the reader's sockets receive unread.changed.
@@ -102,12 +104,15 @@ async function tenantMembers(tx: DbTransaction, tenantId: string, userIds: reado
 
 interface ChannelRow {
   id: string; tenant_id: string; name: string; description: string; visibility: 'public' | 'private';
-  data_level: DataLevel; archived: boolean; created_by: string; created_at: Date; updated_at: Date;
+  data_level: DataLevel; agent_auto_speak: boolean; archived: boolean; created_by: string; created_at: Date; updated_at: Date;
+  agent_auto_speak_blocked: boolean | null;
   my_role: 'owner' | 'member' | null; member_count: number; unit_id: string | null; unit_kind: 'department' | 'project' | null;
 }
 
 export async function readChannels(tx: DbTransaction, session: DbSession, channelId?: string): Promise<Channel[]> {
-  const rows = await sql<ChannelRow>`select c.id, c.tenant_id, c.name, c.description, c.visibility, c.data_level, c.archived,
+  const rows = await sql<ChannelRow>`select c.id, c.tenant_id, c.name, c.description, c.visibility, c.data_level,
+      c.agent_auto_speak, c.archived,
+      case when br_channel_role(c.tenant_id, c.id) = 'owner' then br_channel_has_guest(c.id) end as agent_auto_speak_blocked,
       c.created_by, c.created_at, c.updated_at, br_channel_role(c.tenant_id, c.id) as my_role,
       (select count(*)::int from channel_members m where m.tenant_id = c.tenant_id and m.channel_id = c.id) as member_count,
       c.unit_id, (select u.kind from org_units u where u.tenant_id = c.tenant_id and u.id = c.unit_id) as unit_kind
@@ -117,7 +122,8 @@ export async function readChannels(tx: DbTransaction, session: DbSession, channe
       ${channelId ? sql`and c.id = ${channelId}` : sql``}
     order by lower(c.name), c.id`.execute(tx);
   return rows.rows.map(({ unit_id: unitId, unit_kind: unitKind, ...row }) => channelRecord.parse({
-    ...row, created_at: iso(row.created_at), updated_at: iso(row.updated_at),
+    ...row, agent_auto_speak_blocked: row.agent_auto_speak_blocked ?? undefined,
+    created_at: iso(row.created_at), updated_at: iso(row.updated_at),
     unit: unitId !== null && unitKind !== null ? { id: unitId, kind: unitKind } : null,
   }));
 }
@@ -147,6 +153,7 @@ function toMessage(row: MessageRow) {
     mentions: row.mentions, created_at: iso(row.created_at), edited_at: iso(row.edited_at),
     kind: row.kind, via_agent_id: row.via_agent_id, deleted_at: iso(row.deleted_at), deleted_by: row.deleted_by,
     ...(row.origin && row.deleted_at === null && { origin: row.origin }),
+    ...(lineOffersTakeover(row) && { offers_takeover: true }),
     files: row.files,
   }), agent_summary_body: row.deleted_at === null ? row.agent_summary_body : null };
 }
@@ -459,6 +466,38 @@ export function chatRoutes(db: Db, audit: Audit, {
     const session = c.get('session');
     const channel = (await run(session, (tx) => readChannels(tx, session, param(c.req.param('id'))))).at(0);
     if (!channel) throw new ApiError('NOT_FOUND');
+    return c.json(channel);
+  });
+
+  // This route uses the web session router. Bearer credentials are reserved for separate Bridge routes.
+  chat.patch('/channels/:id/agent-auto-speak', async (c) => {
+    if (/^Bearer\s/i.test(c.req.header('authorization') ?? '')) throw new ApiError('UNAUTHORIZED');
+    const session = c.get('session');
+    takeSlot('member', session);
+    const channelId = param(c.req.param('id'));
+    const { enabled } = await parse(c.req.raw, channelAgentAutoSpeakUpdate);
+    const channel = await run(session, async (tx) => {
+      const access = await channelAccess(tx, session, channelId);
+      if (access.role !== 'owner') throw new ApiError('FORBIDDEN');
+      const { outcome } = (await sql<{ outcome: string }>`select br_set_channel_agent_auto_speak(${channelId}, ${enabled}) as outcome`
+        .execute(tx)).rows[0];
+      if (outcome === 'forbidden') throw new ApiError('FORBIDDEN');
+      if (outcome === 'guest_present') throw new ApiError('guest_present');
+      if (outcome === 'changed') {
+        await audit.record(tx, {
+          tenantId: session.tenantId, actorId: session.userId, action: 'channel.agent_auto_speak_changed', objectId: channelId,
+          metadata: { from: enabled ? 'off' : 'on', to: enabled ? 'on' : 'off' },
+        });
+        await notify(tx, {
+          tenant_id: session.tenantId, scope: 'channel', conversation_id: channelId, kind: 'channel.agent_auto_speak_changed',
+        });
+      } else if (outcome !== 'unchanged') {
+        throw new Error('Unknown channel automatic speech update outcome');
+      }
+      const updated = (await readChannels(tx, session, channelId)).at(0);
+      if (!updated) throw new ApiError('NOT_FOUND');
+      return updated;
+    });
     return c.json(channel);
   });
 

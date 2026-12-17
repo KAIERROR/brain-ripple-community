@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-speech-authz.integration.ts
+# expect-red: refuses to send data beyond the audience ceiling
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+index 0cfafa2..aa2e907 100644
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -31,7 +31,7 @@ export function checkA2aSpeech({ channel, chain, taskLevel, workItemLevel, body
+ 
+   let level = dataLevelRank[taskLevel] > dataLevelRank[channel.level] ? taskLevel : channel.level;
+   if (workItemLevel && dataLevelRank[workItemLevel] > dataLevelRank[level]) level = workItemLevel;
+-  if (dataLevelRank[level] > dataLevelRank[channel.audienceCeiling]) return { outcome: 'denied', reason: 'permission' };
++  if (false) return { outcome: 'denied', reason: 'permission' };
+ 
+   const normalized = body.normalize('NFKC');
+   if (audienceMention.test(normalized)) return { outcome: 'denied', reason: 'permission' };
