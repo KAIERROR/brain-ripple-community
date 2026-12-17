@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: 429 is waited out and sent again, but never without end
+diff --git a/apps/bridge/src/tables-qa.ts b/apps/bridge/src/tables-qa.ts
+index 567849a..168ced4 100644
+--- a/apps/bridge/src/tables-qa.ts
++++ b/apps/bridge/src/tables-qa.ts
+@@ -94,7 +94,7 @@ export function tableQaTools(apiUrl: string, token: string, taskId: string, sign
+         return { outcome: 'unsure' };
+       }
+       const wait = waits[attempt];
+-      if (answer.outcome !== 'busy' || wait === undefined) return answer;
++      if (attempt >= 0) return answer;
+       await sleep(wait, undefined, { signal });
+     }
+   };
