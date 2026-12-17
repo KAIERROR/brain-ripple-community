@@ -25,7 +25,7 @@ import {
 } from '@brain-ripple/contracts/refs';
 import {
   agentApiPaths, approvalDecision, approvalList, approvalRecord, computerUseGrantList, decisionCardAnswer, decisionCardList, decisionCardRecord,
-  staffMessagePage, staffRequest, staffRequestResult, stopRequest, stopResult,
+  staffMessagePage, staffRequest, staffRequestResult, stopCount, stopRequest, stopResult,
   taskList, taskListQuery, taskRecord, taskTimeline,
 } from '@brain-ripple/contracts/a2a';
 import { decisionApiPaths, decisionDetail, decisionListQuery, decisionViewPage } from '@brain-ripple/contracts/decisions';
@@ -433,6 +433,8 @@ function orchestrationPaths() {
       responses: { 200: ok(decisionDetail), ...failure } } },
     '/api/stop': { post: { summary: 'Emergency stop (core tier only): mine, or tenant; everything stops within 10 s',
       requestBody: body(stopRequest), responses: { 200: ok(stopResult), ...failure } } },
+    [agentApiPaths.stopCount]: { get: { summary: 'How many tasks a tenant-wide stop would stop now (core tier only)',
+      responses: { 200: ok(stopCount), ...failure } } },
     '/api/bridges': {
       get: { summary: 'My paired Bridges', responses: { 200: ok(bridgeList), ...failure } },
       post: { summary: 'Pair a Bridge; the token is returned once', requestBody: body(bridgePair),
