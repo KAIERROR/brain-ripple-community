@@ -1,0 +1,26 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: title is set at creation, changed and removed by whoever may rename it; only who may use the Agent reads it
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index bf8fa5a..41466d6 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -721,6 +721,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+           tenantId: session.tenantId, actorId: session.userId, action: 'agent.updated', objectId: agentId,
+           metadata: {
+             fields: changes.map(([column]) => column),
++            ...(input.title ? { title: input.title } : {}),
+             ...(input.system_prompt ? { prompt_length: input.system_prompt.length, prompt_sha256: sha256(input.system_prompt) } : {}),
+             ...(input.accept_agent_questions !== undefined ? { accept_agent_questions: input.accept_agent_questions } : {}),
+           },
+diff --git a/packages/audit/src/schema.ts b/packages/audit/src/schema.ts
+index bf390d9..017545e 100644
+--- a/packages/audit/src/schema.ts
++++ b/packages/audit/src/schema.ts
+@@ -204,6 +204,7 @@ const metadata = z.union([
+     fields: z.enum(['name', 'system_prompt', 'model', 'scope', 'capability', 'open_to_outer', 'guest_ask', 'channel_scope_id',
+       'reasoning_effort', 'fallback_models', 'avatar', 'title', 'accept_agent_questions']).array().min(1),
+     accept_agent_questions: z.boolean().optional(),
++    title: z.string().optional(),
+     prompt_length: z.number().int().nonnegative().optional(),
+     prompt_sha256: sha256.optional(),
+     sole_core: z.literal(true).optional(),

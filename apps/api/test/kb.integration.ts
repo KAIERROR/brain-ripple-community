@@ -14,12 +14,13 @@ import { sql } from 'kysely';
 import { audit, verifyAudit } from '@brain-ripple/audit';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { staffRequestResult, taskRecord } from '@brain-ripple/contracts/a2a';
-import { bridgePairResult, claimResponse } from '@brain-ripple/contracts/bridge';
+import { bridgePairResult, claimResponse, eventsResponse } from '@brain-ripple/contracts/bridge';
 import { chatApiError } from '@brain-ripple/contracts/chat';
 import {
   aiExcludeSettings, kbAnswerStyles, kbDocDetail, kbPath, kbSearchResult, kbSourceList, kbSourceRecord, kbSpaceList, kbSyncRunList, kbTree,
   kbUnansweredReport,
 } from '@brain-ripple/contracts/kb';
+import { tableDetail, tableQaPage } from '@brain-ripple/contracts/tables';
 import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
 import type { AuditInput } from '../src/audit-port.ts';
@@ -598,18 +599,27 @@ async function waitUntil<T>(check: () => Promise<T>, timeoutMs: number, what: st
 const qaCard = { summary: '測試用', skills: [], examples: [] };
 const qaScope = { space_ids: [], channel_ids: [], tools: [] };
 
-/** Asks one asker's personal agent a knowledge question and claims the task with their Bridge. */
-async function askAndClaim(who: Who, question: string) {
+async function personalAgent(who: Who) {
   const created = await call(who, '/agents', {
     kind: 'personal', name: '知識 ' + who + ' ' + run, system_prompt: '你是測試 Agent。',
     runtime: 'bridge', model: { engine: 'claude', model: '' }, scope: qaScope, capability: qaCard,
   });
   assert.equal(created.status, 201, JSON.stringify(created.json));
-  const agent = agentDetail.parse(created.json);
+  return agentDetail.parse(created.json);
+}
+
+/** Asks one asker's personal agent a knowledge question and claims the task with their Bridge. */
+async function askAndClaim(who: Who, question: string) {
+  const agent = await personalAgent(who);
   const asked = await call(who, '/staff/requests', { body: mention(agent) + ' ' + question });
   assert.equal(asked.status, 201, JSON.stringify(asked.json));
   const taskId = staffRequestResult.parse(asked.json).task?.id;
   assert.ok(taskId);
+  return { taskId, bridge: await claimWith(who, taskId) };
+}
+
+/** Claims this task with the Bridge of `who`. */
+async function claimWith(who: Who, taskId: string) {
   const bridge = bridges[who];
   assert.ok(bridge);
   // Claimable work needs the Bridge's known accounts (first heartbeat).
@@ -621,7 +631,7 @@ async function askAndClaim(who: Who, question: string) {
     const answer = claimResponse.parse((await bridgeCall(bridge.token, '/claim', {})).json).task;
     return answer?.task_id === taskId ? answer : undefined;
   }, 10_000, 'claim ' + taskId);
-  return { taskId, bridge };
+  return bridge;
 }
 
 void test('a claimed task reads the knowledge base live, as its asker only', async () => {
@@ -830,6 +840,112 @@ void test('an asker demoted during the run gets no answer built from documents t
     assert.equal(row.result, null);
   } finally {
     await setTier('inner');
+  }
+});
+
+/** A shared table of Alice's with one row; everyone with access to `level` may read it. */
+async function sharedTable(level: string) {
+  const created = await call('alice', '/tables', { name: '共用表 ' + randomUUID().slice(0, 8), data_level: level, scope: 'tenant',
+    columns: [{ name: '備註', kind: 'text', position: 0 }] });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const table = tableDetail.parse(created.json);
+  const added = await call('alice', '/tables/' + table.id + '/rows', { rows: [{ [table.columns[0]?.id ?? '']: '假資料' }] });
+  assert.equal(added.status, 201, JSON.stringify(added.json));
+  return table.id;
+}
+/** What a run may read for its task, all of it confidential: a shared table, or the plan in the knowledge base. */
+const reads = {
+  table: async (token: string, taskId: string, tableId: string) => {
+    const page = await bridgeCall(token, '/tasks/' + taskId + '/tables/' + tableId + '/query', {});
+    assert.equal(page.status, 200, JSON.stringify(page.json));
+    assert.equal(tableQaPage.parse(page.json).items.length, 1);
+  },
+  kb: async (token: string, taskId: string) => {
+    const hits = await bridgeCall(token, '/tasks/' + taskId + '/kb/search', { query: '第二季' });
+    assert.equal(hits.status, 200, JSON.stringify(hits.json));
+    assert.equal(kbSearchResult.parse(hits.json).items.at(0)?.doc.data_level, 'confidential');
+  },
+};
+const readMarks = async (taskId: string) => (await sql<{ kb_level: string | null; kb_read: boolean; drive_touched: boolean }>`
+  select kb_level, kb_read, drive_touched from agent_tasks where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin)).rows.at(0);
+const completeAs = (token: string, taskId: string, text: string) => bridgeCall(token, '/tasks/' + taskId + '/complete', {
+  status: 'succeeded', text, summary: text, engine: 'claude', account: 'personal', model_used: 'sonnet',
+});
+const questionRecords = (taskId: string) => audited.filter((entry) => entry.action === 'kb.question_answered' && entry.objectId === taskId);
+
+void test('a task that read only shared tables asked the knowledge base nothing, whatever it answered', async () => {
+  const tableId = await sharedTable('confidential');
+  for (const answer of ['表裡有三筆。', '查不到，不能承諾。']) {
+    const { taskId, bridge } = await askAndClaim('bob', '整理一下共用表');
+    await reads.table(bridge.token, taskId, tableId);
+    assert.deepEqual(await readMarks(taskId), { kb_level: 'confidential', kb_read: false, drive_touched: false }, answer);
+    assert.equal((await completeAs(bridge.token, taskId, answer)).status, 204);
+    assert.equal(taskRecord.parse((await call('bob', '/tasks/' + taskId)).json).status, 'succeeded');
+    assert.deepEqual(questionRecords(taskId), [], answer + ' is not counted');
+    assert.deepEqual(await storedQuestions(taskId), [], answer + ' is not in the list for the admin');
+  }
+});
+
+void test('a task that read the knowledge base is still counted, also next to a shared table of the same level', async () => {
+  const tableId = await sharedTable('confidential');
+  for (const order of [['kb'], ['table', 'kb'], ['kb', 'table']] as const) {
+    const what = order.join(', then ');
+    const { taskId, bridge } = await askAndClaim('bob', '第二季怎麼安排');
+    for (const source of order) await reads[source](bridge.token, taskId, tableId);
+    assert.deepEqual(await readMarks(taskId), { kb_level: 'confidential', kb_read: true, drive_touched: false }, what);
+    assert.equal((await completeAs(bridge.token, taskId, '大概是下個月。')).status, 204);
+    assert.deepEqual(questionRecords(taskId).map((entry) => entry.metadata), [{ has_source: false, citation_count: 0 }], what);
+    assert.equal((await storedQuestions(taskId)).length, 1, what);
+  }
+});
+
+void test('an asker demoted during the run gets no answer built from a shared table they can no longer read', async () => {
+  const { taskId, bridge } = await askAndClaim('bob', '幫我看一下共用表');
+  await reads.table(bridge.token, taskId, await sharedTable('confidential'));
+  assert.deepEqual(await readMarks(taskId), { kb_level: 'confidential', kb_read: false, drive_touched: false });
+  const setTier = async (value: string) => {
+    const changed = await call('alice', '/members/' + people.bob.id + '/tier', { tier: value }, 'PUT');
+    assert.equal(changed.status, 200, JSON.stringify(changed.json));
+  };
+  await setTier('outer');
+  try {
+    await completeAs(bridge.token, taskId, '表裡寫的是…');
+    const row = (await sql<{ status: string; error_kind: string | null; result: string | null }>`select status, error_kind, result
+      from agent_tasks where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin)).rows.at(0);
+    assert.deepEqual(row, { status: 'failed', error_kind: 'permission', result: null });
+  } finally {
+    await setTier('inner');
+  }
+});
+
+void test('a follow-up in the same thread and a handoff carry on whether the knowledge base was read', async () => {
+  const tableId = await sharedTable('confidential');
+  for (const source of ['table', 'kb'] as const) {
+    const marks = { kb_level: 'confidential', kb_read: source === 'kb', drive_touched: false };
+    const agent = await personalAgent('bob');
+    const say = async (body: string) => {
+      const sent = await call('bob', '/agents/' + agent.id + '/direct-messages', { body });
+      assert.equal(sent.status, 201, JSON.stringify(sent.json));
+      const id = staffRequestResult.parse(sent.json).task?.id;
+      assert.ok(id);
+      return id;
+    };
+    const first = await say('幫我整理');
+    const { token } = await claimWith('bob', first);
+    await reads[source](token, first, tableId);
+    assert.deepEqual(await readMarks(first), marks, source);
+    const handed = eventsResponse.parse((await bridgeCall(token, '/tasks/' + first + '/events', { events: [{
+      type: 'handoff_request', to_agent_id: (await personalAgent('bob')).id, title: '接手整理', instructions: '請整理成待辦。', action_level: 'A0',
+    }] })).json).results.at(0);
+    assert.equal(handed?.outcome, 'allowed', JSON.stringify(handed));
+    assert.equal((await completeAs(token, first, '整理好了。')).status, 204);
+    const child = (await sql<{ id: string }>`select t.id from agent_tasks t join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
+      where t.tenant_id = ${tenantId} and h.parent_task_id = ${first}`.execute(admin)).rows.at(0)?.id;
+    assert.ok(child);
+    assert.deepEqual(await readMarks(child), marks, source + ', handed on');
+    const next = await say('再說明一次');
+    assert.deepEqual(await readMarks(next), marks, source + ', the next message');
+    for (const open of [child, next]) assert.equal((await call('bob', '/tasks/' + open + '/cancel', {})).status, 200);
   }
 });
 
@@ -1520,6 +1636,14 @@ void test('an answer with a source is audited with its citation count, nothing o
   assert.deepEqual(await storedQuestions(records[0]?.objectId ?? ''), [], 'answered with a source: no text kept');
 });
 
+void test('what the knowledge base gives at claim marks the task as having read it; nothing found does not', async () => {
+  const marks: (boolean | undefined)[] = [];
+  const look = async (taskId: string) => { marks.push((await readMarks(taskId))?.kb_read); };
+  await answerAs('公司公告 發佈說明', '公司公告已發佈 [K1]。', look);
+  await answerAs('早安，今天好嗎 ' + run, '早安！', look);
+  assert.deepEqual(marks, [true, false]);
+});
+
 void test('an answer without a citation is no source; its text is kept apart from the audit', async () => {
   const records = await answerAs('發佈說明 公司公告', '公告大概是上週發的。');
   assert.equal(records.length, 1);
@@ -1672,7 +1796,7 @@ void test('finishing questions without a source under load never deadlocks the p
 });
 
 
-void test('a default-excluded file is never synced; an admin pattern hides a document at once and the next sync deletes it', async () => {
+void test('a default-excluded file is never synced; an admin pattern keeps a document from the AI at once and the next sync deletes it', async () => {
   mkdirSync(join(vault, '人資/薪資'), { recursive: true });
   writeFileSync(join(vault, '內部/伺服器密碼.md'), '---\nclassification: 內部\n---\n\n# 假的密碼頁\n\n鯨魚密語 假資料');
   writeFileSync(join(vault, '人資/薪資/2026.md'), '---\nclassification: 內部\n---\n\n# 假薪資表\n\n薪資測試表 假資料');
@@ -1721,12 +1845,13 @@ void test('a default-excluded file is never synced; an admin pattern hides a doc
     { pattern_count: 1, added_count: 1, removed_count: 0, patterns_sha256: undefined });
   assert.ok(!JSON.stringify(record).includes('薪資'), 'the audit keeps counts and a hash, not the patterns');
 
-  // At once, before any sync: missing from search (and its count), read, the tree and claim-time answers,
-  // exactly like a document that does not exist, even for the core tier.
-  assert.equal((await search('alice', '薪資測試表')).total, 0);
-  assert.deepEqual(await call('alice', '/kb/docs/' + docId), await call('alice', '/kb/docs/kbd_nosuchdoc' + run));
+  // At once, before any sync: gone from everything the AI reads. The person keeps reading the stored copy, marked, until
+  // the sync removes it.
+  const found = await search('alice', '薪資測試表');
+  assert.deepEqual(found.items.map((hit) => [hit.doc.id, hit.doc.ai_excluded]), [[docId, true]]);
+  assert.equal(kbDocDetail.parse((await call('alice', '/kb/docs/' + docId)).json).ai_excluded, true);
   const tree = kbTree.parse((await call('alice', '/kb/tree')).json);
-  assert.ok(!tree.items.some((space) => space.docs.some((doc) => doc.id === docId)));
+  assert.deepEqual(tree.items.flatMap((space) => space.docs).filter((doc) => doc.ai_excluded).map((doc) => doc.id), [docId]);
   const kbAnswer = new KbAnswer(sync.authz, { maxDocs: 3 });
   const hits = await withSession(db, session, (tx) => kbAnswer.retrieve(tx, session, '假薪資表 薪資測試表'));
   assert.ok(!hits.some((hit) => hit.ref.doc_id === docId), 'not a claim-time source either');
@@ -2045,6 +2170,10 @@ async function scopeRoom(visibility: 'public' | 'private', others: Who[] = []) {
   assert.equal(room.status, 201, JSON.stringify(room.json));
   return (room.json as { id: string }).id;
 }
+async function joinRoom(channelId: string, who: Who) {
+  const joined = await call('alice', '/channels/' + channelId + '/members', { user_id: people[who].id });
+  assert.equal(joined.status, 201, JSON.stringify(joined.json));
+}
 const makePublic = (channelId: string) =>
   sql`update channels set visibility = 'public' where tenant_id = ${tenantId} and id = ${channelId}`.execute(admin);
 const channelText = async (who: Who, channelId: string) => {
@@ -2053,25 +2182,26 @@ const channelText = async (who: Who, channelId: string) => {
   return JSON.stringify(read.json);
 };
 
-/** Bob asks the topic's question at one of the three entrances and his Bridge claims the task. */
-async function askScope(entrance: { message: string } | { request: string } | 'dm', topic = scopeTopic) {
+/** Bob asks the topic's question at one of the entrances and his Bridge claims the task. */
+async function askScope(entrance: { message: string } | { request: string } | 'dm' | 'dm with the source', topic = scopeTopic) {
   const { agent, docs, workSourceId } = await scopeFixture();
   const bob = bridges.bob;
   assert.ok(bob);
   await bridgeCall(bob.token, '/heartbeat', { accounts: [{ engine: 'claude', account: 'personal', models: ['sonnet'] }], running_task_ids: [] });
   const body = mention(agent) + ' ' + topic.question;
   let taskId: string | undefined;
-  if (entrance !== 'dm' && 'message' in entrance) {
+  if (typeof entrance !== 'string' && 'message' in entrance) {
     const posted = await call('bob', '/channels/' + entrance.message + '/messages', { topic: '一般', body });
     assert.equal(posted.status, 201, JSON.stringify(posted.json));
     taskId = (await sql<{ id: string }>`select t.id from agent_tasks t join handoffs h on h.tenant_id = t.tenant_id
       and h.id = t.handoff_id where t.tenant_id = ${tenantId} and h.body->'entry'->>'message_id' = ${(posted.json as { id: string }).id}`
       .execute(admin)).rows[0]?.id;
   } else {
-    const asked = entrance === 'dm'
-      ? await call('bob', '/agents/' + agent.id + '/direct-messages', { body: topic.question, data_level: 'internal' })
-      : await call('bob', '/staff/requests', { body,
-        context: { channel_id: entrance.request, topic: '一般', message_ids: [], source_ids: [workSourceId] } });
+    const source = { message_ids: [], source_ids: [workSourceId] };
+    const asked = typeof entrance === 'string'
+      ? await call('bob', '/agents/' + agent.id + '/direct-messages', entrance === 'dm' ? { body: topic.question, data_level: 'internal' }
+        : { body: topic.question, conversation: 'new', advanced: { data_level: 'internal', context: source } })
+      : await call('bob', '/staff/requests', { body, context: { channel_id: entrance.request, topic: '一般', ...source } });
     assert.equal(asked.status, 201, JSON.stringify(asked.json));
     taskId = staffRequestResult.parse(asked.json).task?.id;
   }
@@ -2154,7 +2284,7 @@ void test('a knowledge source attached to a request for a public channel gives c
     assert.deepEqual(await open.opens(), ['company']);
     await open.complete('完成');
     const closed = await askScope({ request: await scopeRoom('private') });
-    assert.deepEqual(closed.attached, ['company', 'unit', 'shared'], 'a private channel: as before');
+    assert.deepEqual(closed.attached, scopeKinds, 'control: a private channel whose members read all three');
     await closed.complete('完成');
   } finally {
     await setSwitch(false);
@@ -2181,15 +2311,102 @@ void test('with a guest in a public channel, an answer uses only the company-wid
   }
 }));
 
+void test('a knowledge source attached to a request for a private channel gives only the documents every member reads', () => withRetrieval(async () => {
+  // The same question without Carol first: every way out can show all three documents.
+  for (const [others, expected] of [[[], scopeKinds], [['carol'], ['company']]] as [Who[], readonly ScopeKind[]][]) {
+    const what = others.length > 0 ? 'with a member who reads one: ' : 'control, every member reads all three: ';
+    const task = await askScope({ request: await scopeRoom('private', others) });
+    assert.deepEqual(task.attached, expected, what + 'the attached source');
+    assert.deepEqual(task.excerpts, expected, what + 'excerpts at claim');
+    assert.deepEqual(await task.list(), expected, what + 'list');
+    assert.deepEqual(await task.search(), expected, what + 'search');
+    assert.deepEqual(await task.opens(), expected, what + 'open');
+    assert.deepEqual(await task.complete('私人頻道的答案'), expected, what + 'the source list at completion');
+  }
+}));
+
+void test('a knowledge source attached to a direct message keeps every document the asker reads', async () => {
+  const task = await askScope('dm with the source');
+  assert.deepEqual(task.attached, scopeKinds);
+  await task.complete('完成');
+});
+
+void test('the source list and the next attached source follow a member who joins a private channel', () => withRetrieval(async () => {
+  const room = await scopeRoom('private');
+  const running = await askScope({ request: room });
+  assert.deepEqual(running.attached, scopeKinds, 'control: claimed before the member joins');
+  assert.deepEqual(running.excerpts, scopeKinds, 'control: there are sources to cite');
+  await joinRoom(room, 'carol');
+  assert.deepEqual(await running.complete('加入前開始的答案'), ['company'], 'the source list at completion');
+  const next = await askScope({ request: room });
+  assert.deepEqual(next.attached, ['company'], 'a new request');
+  await next.complete('加入後的答案');
+}));
+
+void test('in a private channel an attached source gives nothing and no source is listed while the members cannot be checked', () => withRetrieval(async () => {
+  const room = await scopeRoom('private');
+  const running = await askScope({ request: room });
+  assert.deepEqual(running.attached, scopeKinds, 'control: the attached source before the outage');
+  assert.deepEqual(running.excerpts, scopeKinds, 'control: there are sources to cite');
+  // A member change, so that the running task's members are asked for again.
+  await joinRoom(room, 'carol');
+  const authz = sync.authz as { listReadableKbDocs: typeof sync.authz.listReadableKbDocs };
+  const original = authz.listReadableKbDocs.bind(sync.authz);
+  // Bob's own list still answers; another member's does not.
+  authz.listReadableKbDocs = (tenant, userId) => userId === people.alice.id
+    ? Promise.reject(new AuthzUnavailable()) : original(tenant, userId);
+  try {
+    assert.deepEqual(await running.complete('查不到成員時的答案'), [], 'the source list at completion');
+    const next = await askScope({ request: room });
+    assert.deepEqual(next.attached, [], 'the attached source of a new request');
+    assert.deepEqual(await next.complete('查不到成員時的新答案'), []);
+  } finally {
+    authz.listReadableKbDocs = original;
+  }
+}));
+
+void test("in a private channel the attached source and the source list keep to the answering Agent's level", () => withRetrieval(async () => {
+  const { docs } = await scopeFixture();
+  const page = join(vault, '範圍公司/戊.md');
+  const internal = readFileSync(page, 'utf8');
+  const store = async (content: string) => {
+    writeFileSync(page, content);
+    git(['commit', '-am', 'kb test: the level of one document']);
+    assert.equal((await requestSync(sourceId)).status, 202);
+    await syncOnce();
+  };
+  const room = await scopeRoom('private');
+  const running = await askScope({ request: room }, guestTopic);
+  assert.deepEqual(running.attached, guestKinds, 'control: the attached source while both documents are within the level');
+  assert.deepEqual(running.excerpts, guestKinds, 'control: there are sources to cite');
+  try {
+    // The Agent reads up to internal; both members of the channel read confidential documents too.
+    await store(internal.replace('classification: 內部', 'classification: 機密'));
+    for (const who of ['alice', 'bob'] as const) {
+      const read = await call(who, '/kb/docs/' + docs.internal.id);
+      assert.equal(read.status, 200, 'control: ' + who + ' still reads it');
+      assert.equal(kbDocDetail.parse(read.json).data_level, 'confidential');
+    }
+    assert.deepEqual(await running.complete('等級改高前開始的答案'), ['open'], 'the source list at completion');
+    const next = await askScope({ request: room }, guestTopic);
+    assert.deepEqual(next.attached, ['open'], 'the attached source of a new request');
+    assert.deepEqual(await next.complete('等級改高後的答案'), ['open']);
+  } finally {
+    await store(internal);
+  }
+}));
+
 void test('when the result channel is not found, no document is left to use', async () => {
+  const { docs } = await scopeFixture();
   const task = await askScope({ request: await scopeRoom('private') });
   const session = { tenantId, userId: people.bob.id };
   const audience = await withSession(db, session, async (tx) => {
     const row = await readTaskRow(tx, session, task.id);
     assert.ok(row);
-    assert.equal(await orchestrator.publicAudience(tx, session, row), null, 'control: the private channel it was asked in');
+    const asked = await orchestrator.channelAudience(tx, session, row);
+    assert.deepEqual(scopeKinds.filter((kind) => asked?.docs?.has(docs[kind].id)), scopeKinds, 'control: the private channel it was asked in');
     const context = { ...row.handoff.context, channel_id: 'chn_' + randomUUID() };
-    return orchestrator.publicAudience(tx, session, { ...row, handoff: { ...row.handoff, context } });
+    return orchestrator.channelAudience(tx, session, { ...row, handoff: { ...row.handoff, context } });
   });
   assert.equal(audience?.docs?.size, 0);
   await task.complete('完成');

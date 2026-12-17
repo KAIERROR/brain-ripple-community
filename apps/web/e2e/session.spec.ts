@@ -10,6 +10,13 @@ import { answered, category, moreList, named, rail, sidebar, signInHere } from '
 
 const signInButton = (page: Page) => page.getByRole('button', { name: '用 Google 帳號登入' });
 
+/** The plain sign-in page: nothing meant for an account that is signed in but has not joined a workspace. */
+async function expectPlainSignIn(page: Page) {
+  await expect(signInButton(page)).toBeVisible();
+  await expect(page.getByText('這個帳號還沒加入')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '登出' })).toHaveCount(0);
+}
+
 async function signIn(browser: Browser, who: string) {
   const context = await browser.newContext();
   const page = await context.newPage();
@@ -35,7 +42,7 @@ async function typeDraft(page: Page, text: string) {
   return box;
 }
 
-test('工作階段失效後只按「工作」：1 秒內回到登入頁，草稿清掉', async ({ browser }) => {
+test('工作階段失效後只按「排程」：1 秒內回到登入頁，草稿清掉', async ({ browser }) => {
   const page = await signIn(browser, who);
   const draft = '失效前沒送出的草稿 ' + crypto.randomUUID().slice(0, 8);
   await typeDraft(page, draft);
@@ -43,25 +50,50 @@ test('工作階段失效後只按「工作」：1 秒內回到登入頁，草稿
 
   // 「更多」 is opened while the session still works: opening it asks the server for nothing.
   await category(page, '更多');
-  const work = moreList(page).getByRole('button', { name: named('工作') });
-  await expect(work).toBeVisible();
+  const schedules = moreList(page).getByRole('button', { name: named('排程') });
+  await expect(schedules).toBeVisible();
 
-  const unauthorized = page.waitForResponse(response => response.status() === 401);
-  // The session ends on the server (as if it expired); the page still holds the old cookie.
+  // The session ends on the server (as if it expired). The answer also clears the cookie, as a sign-out does; that
+  // the server refuses an old cookie is covered by the API's own tests.
   const ended = await page.request.post('/api/auth/sign-out', { headers: { origin: new URL(page.url()).origin }, data: {} });
   expect(ended.status()).toBe(200);
 
   // Whichever comes first; the other one settles quietly (no force, no longer wait).
   await Promise.race([
-    work.click().catch(() => undefined),
+    schedules.click().catch(() => undefined),
     signInButton(page).waitFor().catch(() => undefined),
   ]);
-  await unauthorized;
-  await expect(signInButton(page)).toBeVisible({ timeout: 1000 });
+  // The page learns it either from a request answered 401 or from the live connection, which closes without any HTTP
+  // answer: wait for what the person sees, not for one of the two.
   await expect(page.getByRole('alert')).toHaveText('登入已失效，請重新登入。');
+  await expect(signInButton(page)).toBeVisible({ timeout: 1000 });
+  // No work is drawn.
+  await expect(page.getByRole('button', { name: '新增工作項' })).toHaveCount(0);
   await expect(rail(page)).toHaveCount(0);
+  await expectPlainSignIn(page);
   await expect(page.getByText(draft)).toHaveCount(0);
   expect(await page.evaluate(() => [localStorage.getItem('br-nav-pins'), localStorage.getItem('br-nav-clicks')])).toEqual([null, null]);
+  await page.context().close();
+});
+
+test('a member who signs out sees the plain sign-in page', async ({ browser }, testInfo) => {
+  const page = await signIn(browser, who);
+  await rail(page).getByRole('button', { name: /^帳號：/ }).click();
+  const [left] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/sign-out'),
+    rail(page).getByRole('button', { name: '登出' }).click(),
+  ]);
+  expect(left.status()).toBe(200);
+  await expect(rail(page)).toHaveCount(0);
+  await expectPlainSignIn(page);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('signed-out.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectPlainSignIn(page);
+  await page.screenshot({ path: testInfo.outputPath('signed-out-phone.png') });
+  // The page looks the same when it is opened again.
+  await page.reload();
+  await expectPlainSignIn(page);
   await page.context().close();
 });
 

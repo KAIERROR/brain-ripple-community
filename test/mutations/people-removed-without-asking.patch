@@ -1,0 +1,15 @@
+# test: apps/web/e2e/people-access.spec.ts
+# expect-red: 移除成員：先說明會失去什麼，返回不會移除，確定後名單上就沒有這個人
+diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
+index c6d0a2c..b083664 100644
+--- a/apps/web/src/people-access.tsx
++++ b/apps/web/src/people-access.tsx
+@@ -128,7 +128,7 @@ export function TierDialog({ member, isAdmin, adminName, settings, busy, error,
+           if (changed) onSave(picked, pressedByHuman('approve', event));
+         }}>{busy ? '儲存中…' : changed ? `確定改成${tierLabel(settings, picked)}` : '還沒有變更'}</button>
+         <button type="button" disabled={busy} onClick={onClose}>取消</button>
+-        <button type="button" className="link danger-link" disabled={busy} onClick={() => { setRemoving(true); }}>移除 {member.name}…</button>
++        <button type="button" className="link danger-link" disabled={busy} onClick={event => { onRemove(pressedByHuman('approve', event)); }}>移除 {member.name}…</button>
+       </div>
+     </Modal>
+   );

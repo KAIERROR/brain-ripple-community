@@ -1,3 +1,4 @@
+import { AgentA2aSettings, showsA2aSettings } from './agent-a2a-settings.tsx';
 import { AiSettings } from './ai-settings.tsx';
 import { BuiltInBridgeRefused, DesktopBehaviorSettings, pairThisComputer } from './desktop-settings.tsx';
 import { DesktopMismatch } from './desktop-ipc.tsx';
@@ -5,7 +6,7 @@ import { DriveSettings } from './drive-settings.tsx';
 import { ThisMacSettings } from './this-mac/this-mac.tsx';
 import { KbUnansweredSettings } from './kb-unanswered.tsx';
 import { AiExcludeSettingsSection } from './ai-exclude-settings.tsx';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { hiddenAgentId } from '@brain-ripple/contracts/a2a';
 import type { TaskStatus, taskErrorKind } from '@brain-ripple/contracts/a2a';
 import type { AgentAvatar as AvatarCode, AgentKind, FallbackModel, ReasoningEffort, UseGrant } from '@brain-ripple/contracts/agents';
@@ -27,11 +28,13 @@ import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from '.
 import { staffJob, staffName } from './agent-name.ts';
 import { AgentText } from './agent-text.tsx';
 import { TakeoverNote } from './takeover-note.tsx';
-import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail } from './cards/card-rules.ts';
-import { TaskProgress } from './cards/task-progress.tsx';
+import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, stepNow } from './cards/card-rules.ts';
+import { TaskSteps } from './cards/task-progress.tsx';
+import { WorkRow } from './cards/work-row.tsx';
 import type {
   Agent, AgentDetail, AgentGroup, AgentTask, AgentTemplate, Approval, Bridge, StaffMessage,
 } from './agents-api.ts';
+import { keyNotSentText, looksLikeKey } from './composer/key-shapes.ts';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
 import { draftStore, sendDraft, useDraft } from './mentions.tsx';
@@ -41,17 +44,25 @@ import type { StaffSummary } from './request-groups.ts';
 import { DigestView, NoticeView } from './notices.tsx';
 import { httpDmApi } from './agent-thread/dm-api.ts';
 import type { DmApi } from './agent-thread/dm-api.ts';
+import { AgentMemory, MemoryDenied } from './agent-thread/agent-memory.tsx';
 import { ChatHeader, ComposerChip, ComposerMenu, LevelsMenu, SendButton } from './agent-thread/chat-parts.tsx';
+import { httpMemoryApi } from './agent-thread/memory-api.ts';
+import type { MemoryApi } from './agent-thread/memory-api.ts';
 import { RaiseCard } from './agent-thread/raise-card.tsx';
 import { mergeRaises } from './agent-thread/thread-model.ts';
 import type { LevelRaise } from '@brain-ripple/contracts/dm';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { Route } from './route.ts';
+import { StaffStart, useStaffStart } from './staff-start.tsx';
+import type { StartFacts } from './staff-start.tsx';
 import type { AgentsState } from './use-agents.ts';
 import { isOpen } from './use-agents.ts';
+import { canOfferRemoval, RemovalEntry } from './work-removal.tsx';
 import { AgentModelSettings, fallbackProblem, ModelFallbackFields } from './agent-model-settings.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
+import type { AvatarAgent } from './agent-avatar/agent-avatar.tsx';
 import { AgentAvatarSettings, AvatarPicker } from './agent-avatar/avatar-picker.tsx';
+import { AgentTitleField, AgentTitleSettings, titleProblem, titleValue } from './agent-title.tsx';
 import { TaskTimelinePanel } from './task-timeline.tsx';
 import type { TimelineApi, TimelineNames } from './task-timeline.tsx';
 
@@ -72,7 +83,7 @@ export function failure(problem: unknown) {
     ? problem.message : '目前無法完成，請稍後再試。';
 }
 
-function useRun(agents: AgentsState) {
+export function useRun(agents: Pick<AgentsState, 'report'>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function run(action: () => Promise<void>) {
@@ -135,10 +146,21 @@ export function modelLabel(task: Pick<AgentTask, 'status' | 'executor' | 'hidden
 
 export const bridgeOfflineText = '等待中：你的電腦（Brain Bridge）離線，上線後會繼續。工作照常等待，不會取消。';
 
-export function TaskCard({ task, agentName, onCancel, busy, timeline }: {
+/** Said of running work that may control the asker's computer. The record tells that it may, not that it does. */
+export const computerText = '可以操作你的電腦';
+export const mayUseComputer = (task: AgentTask) => isOpen(task) && task.computer_use_possible === true;
+
+/**
+ * One task on one line, with 停止 on it while it runs; opening it shows where it came from, the model, the level and the
+ * full result. The step it is on, a failure, a wait and text that was left out show without opening anything.
+ */
+export function TaskCard({ task, agentName, agent, onCancel, busy, timeline, agents }: {
   task: AgentTask; agentName: string; busy?: boolean;
+  /** For the picture; left out when I cannot see the Agent. */
+  agent?: AvatarAgent | undefined;
   onCancel?: ((human: Promise<void>) => void) | undefined;
   timeline?: { api: TimelineApi; version: string; names: TimelineNames } | undefined;
+  agents?: Pick<AgentsState, 'api' | 'tier'>;
 }) {
   const executor = task.executor;
   const where = executor.runtime === 'bridge' ? '你的 Brain Bridge' : '雲端（示範用）';
@@ -146,32 +168,35 @@ export function TaskCard({ task, agentName, onCancel, busy, timeline }: {
   const entry = task.handoff.entry?.kind === 'channel' ? '頻道' : task.handoff.entry?.kind === 'agent_dm' ? '私訊'
     : task.handoff.entry?.kind === 'dispatch' ? '派工' : '幕僚';
   const personalAi = taskPersonalAiText(task);
+  const step = stepNow(task);
   return (
     <article className={'task-card status-' + task.status} aria-label={'工作：' + task.handoff.task.title} data-task={task.id}>
-      <header>
-        <strong>{task.handoff.parent_task_id && <span className="muted">↳ 交接 · </span>}{agentName}</strong>
+      <WorkRow icon={agent && <AgentAvatar agent={agent} size="md" />} title={task.handoff.task.title} meta={<>
+        {task.handoff.parent_task_id && <span className="muted">↳ 交接 · </span>}{agentName}・
         <span className="task-status" data-status={task.status}>{taskStatusNames[task.status]}</span>
-      </header>
-      <p className="task-title">{task.handoff.task.title}</p>
-      <TaskProgress task={task} />
-      <dl>
-        <div><dt>來源</dt><dd>{entry}</dd></div>
-        <div><dt>執行者</dt><dd>{where}</dd></div>
-        <div><dt>實際模型</dt><dd>{modelLabel(task)}</dd></div>
-        <div><dt>等級</dt><dd>{task.handoff.action_level} · {dataNames[taskLevel(task)]}</dd></div>
-      </dl>
-      {reason && <p className="task-reason" role="status">{reason}</p>}
-      <TakeoverNote task={task} />
-      {personalAi && <p className="notice personal-ai" role="note">{personalAi}</p>}
-      {task.summary && <AgentText text={task.summary} className="task-summary" />}
-      <FullResult task={task} shown={task.summary} />
-      {task.context_deleted && <p className="task-context-deleted" role="note">{dmDeletedLabels.taskContext}</p>}
-      {task.context_note && <p className="task-context-note" role="note">{task.context_note}</p>}
-      {timeline && <TaskTimelinePanel api={timeline.api} taskId={task.id} version={timeline.version} names={timeline.names} />}
-      {onCancel && isOpen(task) && <button disabled={busy} onClick={event => {
+      </>} note={step && <><span className="muted">目前進度：</span>{step}</>}>
+        <dl>
+          <div><dt>來源</dt><dd>{entry}</dd></div>
+          <div><dt>執行者</dt><dd>{where}</dd></div>
+          <div><dt>實際模型</dt><dd>{modelLabel(task)}</dd></div>
+          <div><dt>等級</dt><dd>{task.handoff.action_level} · {dataNames[taskLevel(task)]}</dd></div>
+        </dl>
+        {personalAi && <p className="notice personal-ai" role="note">{personalAi}</p>}
+        <FullResult task={task} shown={task.summary} />
+        <TaskSteps task={task} />
+        {timeline && <TaskTimelinePanel api={timeline.api} taskId={task.id} version={timeline.version} names={timeline.names} />}
+      </WorkRow>
+      {onCancel && isOpen(task) && <button className="task-stop" aria-label={'停止工作：' + task.handoff.task.title} disabled={busy} onClick={event => {
         const human = pressedByHuman('stop', event);
         onCancel(human);
-      }}>取消工作</button>}
+      }}>停止</button>}
+      {mayUseComputer(task) && <p className="task-computer">{computerText}</p>}
+      {reason && <p className="task-reason" role="status">{reason}</p>}
+      <TakeoverNote task={task} />
+      {task.summary && <AgentText text={task.summary} className="task-summary" />}
+      {task.context_deleted && <p className="task-context-deleted" role="note">{dmDeletedLabels.taskContext}</p>}
+      {task.context_note && <p className="task-context-note" role="note">{task.context_note}</p>}
+      {agents && canOfferRemoval(task) && <RemovalEntry target="output" id={task.id} what={task.handoff.task.title} agents={agents} />}
     </article>
   );
 }
@@ -289,7 +314,7 @@ export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState
   const asker = sorted.length > 0 && sorted.every(task => isAsker(task, me));
   const several = sorted.length > 1;
   const timelineApi = agents.api.taskTimeline ? (agents.api as TimelineApi) : undefined;
-  const version = sorted.map(task => task.id + ':' + task.status + ':' + task.updated_at).join(',');
+  const version = sorted.map(task => task.id + ':' + task.status + ':' + task.updated_at + (task.output_removed ? ':removed' : '')).join(',');
   const names: TimelineNames = {
     party: party => party.kind === 'user' ? (party.id === me ? '你' : '成員') : agentLabel(agents, party.id),
     status: status => taskStatusNames[status],
@@ -312,7 +337,7 @@ export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState
       {error && <p className="error" role="alert">{error}</p>}
       <div className="task-grid">
         {sorted.map(task => (
-          <TaskCard key={task.id} task={task} agentName={agentLabel(agents, task.agent_id)} busy={busy}
+          <TaskCard key={task.id} task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy} agents={agents}
             onCancel={asker ? human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); } : undefined}
             timeline={timelineApi && handedOn(task) ? { api: timelineApi, version, names } : undefined} />
         ))}
@@ -342,9 +367,9 @@ export function SummaryView({ agents, summary }: { agents: AgentsState; summary:
   );
 }
 
-// ---- Home: 「Agent 工作」 -----------------------------------------------------
+// ---- 「我在等的」 -----------------------------------------------------
 
-function useRaises(agents: AgentsState, subscribe: (onEvent: (event: ServerEvent) => void) => () => void) {
+export function useRaises(agents: AgentsState, subscribe: (onEvent: (event: ServerEvent) => void) => () => void) {
   const { resync } = agents;
   const [dm] = useState<DmApi>(() => agents.api.dm ?? httpDmApi(agents.api, subscribe));
   const [raises, setRaises] = useState<ReadonlyMap<string, LevelRaise[]>>(() => new Map());
@@ -401,8 +426,10 @@ export function AgentWork({ agents, subscribe }: { agents: AgentsState; subscrib
 
 export interface StaffContext { channelId?: string | undefined; topic?: string | undefined }
 
-export function StaffChat({ agents, channels, context, draft = '', fixedAgent, title = staffName, subscribe, onOpen }: {
+export function StaffChat({ agents, channels, context, draft = '', fixedAgent, title = staffName, subscribe, onOpen, facts }: {
   agents: AgentsState;
+  /** For the first steps in my own 幕僚 conversation. */
+  facts?: StartFacts | undefined;
   subscribe: (onEvent: (event: ServerEvent) => void) => () => void;
   onOpen?: (route: Route) => void;
   channels: readonly Channel[];
@@ -502,10 +529,13 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
   const lowerData = dataLevel.options.filter(option => dataLevelRank[option] < dataLevelRank[autoData]);
 
   const limit = useRateLimit();
+  const { start, link } = useStaffStart(agents.api, fixedAgent ? undefined : facts);
+  const [keyInText, setKeyInText] = useState('');
   function submit() {
     if (historyError) return;
     const body = text.trim();
     if (!body) return;
+    if (looksLikeKey(body)) { setKeyInText(text); return; }
     if (limit.limited && Date.now() < limit.limited.retryAt) return;
     limit.clear();
     const typed = text;
@@ -532,9 +562,11 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
       <div className="chat-notes">
         {historyError && <p role="alert">找不到這則私訊，或你沒有使用權限。</p>}
         {(error || decider.error) && <p className="error" role="alert">{error || decider.error}</p>}
+        {keyInText && keyInText === text && <p className="error" role="alert">{keyNotSentText}</p>}
       </div>
       <ol className="messages staff-messages" ref={list} aria-label={fixedId ? 'Agent 私訊' : '幕僚對話'}>
-        {agents.loaded && shown.length === 0 && <li className="empty">{fixedId ? '還沒有私訊。' : '還沒有對話。用 @ 提及 Agent，幕僚會幫你交辦。'}</li>}
+        {agents.loaded && start && onOpen && <StaffStart start={start} agent={talker} onOpen={onOpen} />}
+        {agents.loaded && !start && shown.length === 0 && <li className="empty">{fixedId ? '還沒有私訊。' : '還沒有對話。用 @ 提及 Agent，幕僚會幫你交辦。'}</li>}
         {!historyError && shown.map((message: StaffMessage) => {
           const task = message.task_id ? agents.tasks.get(message.task_id) : undefined;
           const requestTasks = message.request_id && firstMessage.get(message.request_id) === message.id
@@ -560,7 +592,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
                 .map(raise => <RaiseCard key={raise.id} raise={raise} me={myId(agents)} dm={dm} />)}
               {/* Requests group their cards under the asker's message; older rows without request_id keep theirs here. */}
               {task && !message.request_id && message.role === 'staff' && message.approval_id === null && (
-                <TaskCard task={task} agentName={agentLabel(agents, task.agent_id)} busy={busy}
+                <TaskCard task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy} agents={agents}
                   onCancel={human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); }} />
               )}
               {approval && (
@@ -577,7 +609,8 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
         <PersonalAiNotice level={requestLevel(data || autoData, channelId, joined)} runtime={fixedAgent?.runtime} />
         <div className="composer-box">
           <RichInput draftKey={draftKey} ariaLabel={fixedId ? '給 Agent 的訊息' : '給幕僚的訊息'} maxLength={8000}
-            placeholder={fixedAgent ? `對「${fixedAgent.name}」說…` : `跟${staffName}說要做什麼…`}
+            placeholder={fixedAgent ? `對「${fixedAgent.name}」說…` : facts && !['loading', 'failed', 'connected'].includes(link.state) ? `先接上 AI，${staffName}才能回答` : `跟${staffName}說要做什麼…`}
+            refuseKeys
             candidates={candidates} menuLabel="可以交辦的 Agent" onEnter={submit} />
           <RateLimitNotice limited={limit.limited} busy={busy} onRetry={submit} />
           {channelId && (
@@ -620,10 +653,11 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
 
 // ---- Agent page -----------------------------------------------------------
 
-export function AgentSettings({ agent, detail, canEdit, api, onModelSave, onAvatarSave }: {
+export function AgentSettings({ agent, detail, canEdit, api, onModelSave, onAvatarSave, onTitleSave }: {
   agent: Agent; detail: AgentDetail | undefined; canEdit: boolean; api: AgentsState['api'];
   onModelSave: Parameters<typeof AgentModelSettings>[0]['onSave'];
   onAvatarSave: (avatar: AvatarCode) => Promise<void>;
+  onTitleSave: (title: string | null) => Promise<void>;
 }) {
   if (agent.kind === 'staff') return null;
   return (
@@ -631,18 +665,25 @@ export function AgentSettings({ agent, detail, canEdit, api, onModelSave, onAvat
       {detail && <AgentModelSettings key={`model-${detail.id}`} agent={detail}
         canEdit={!!api.updateModelSettings && canEdit} onSave={onModelSave} />}
       {canEdit && api.updateAvatar && <AgentAvatarSettings key={`avatar-${agent.id}`} agent={agent} onSave={onAvatarSave} />}
+      {canEdit && api.updateTitle && <AgentTitleSettings key={`title-${agent.id}`} agent={agent} onSave={onTitleSave} />}
     </>
   );
 }
 
-export function AgentPage({ agents, id, onDirect }: {
-  agents: AgentsState; id: string;
+export function AgentPage({ agents, id, me, toMemory = false, onDirect }: {
+  agents: AgentsState; id: string; me: string;
+  /** Came from the conversation's settings button: go straight to the notes that wait, when there are any. */
+  toMemory?: boolean;
   onDirect: (agent: Agent) => void;
 }) {
   const agent = agents.agentMap.get(id);
   const [detail, setDetail] = useState<AgentDetail>();
   const [missing, setMissing] = useState(false);
   const { api } = agents;
+  const [memory] = useState<MemoryApi>(() => api.memory ?? httpMemoryApi);
+  const [waitingNotes, setWaitingNotes] = useState(0);
+  const [jump, setJump] = useState(toMemory && agent?.owner_id === me);
+  const onJumped = useCallback(() => { setJump(false); }, []);
   useEffect(() => {
     let active = true;
     api.agent(id).then(found => { if (active) setDetail(found); }, () => { if (active) setMissing(true); });
@@ -667,7 +708,10 @@ export function AgentPage({ agents, id, onDirect }: {
         <div><dt>執行方式</dt><dd>{agent.runtime === 'bridge' ? '提問人的 Brain Bridge' : '雲端（示範用：回覆是固定的假內容）'}</dd></div>
         {agent.capability.skills.length > 0 && <div><dt>能力</dt><dd>{agent.capability.skills.join('、')}</dd></div>}
         {agent.capability.examples.length > 0 && <div><dt>例子</dt><dd>{agent.capability.examples.join('；')}</dd></div>}
-        {agent.kind !== 'staff' && ['記憶', '技能'].map(later => <div key={later}><dt>{later}</dt><dd className="muted">尚未開放</dd></div>)}
+        {waitingNotes > 0 && <div><dt>記憶</dt><dd>
+          <button type="button" className="link" onClick={() => { setJump(true); }}>{waitingNotes} 則待你確認</button>
+        </dd></div>}
+        {agent.kind !== 'staff' && <div><dt>技能</dt><dd className="muted">尚未開放</dd></div>}
         {detail?.system_prompt && <div><dt>職責與規則</dt><dd><pre className="prompt">{detail.system_prompt}</pre></dd></div>}
       </dl>
       {agent.kind !== 'staff' && <button className="primary" onClick={() => { onDirect(agent); }}>私訊</button>}
@@ -679,10 +723,24 @@ export function AgentPage({ agents, id, onDirect }: {
           setDetail(saved);
           // The list too, so the sidebar, the DM and the messages show the new picture at once.
           agents.addAgent({ ...agent, avatar: saved.avatar });
+        }}
+        onTitleSave={async title => {
+          if (!api.updateTitle) return;
+          const saved = await api.updateTitle(id, title);
+          setDetail(saved);
+          agents.addAgent({ ...agent, title: saved.title });
         }} />
+      {api.a2a && showsA2aSettings(agent, myId(agents)) && (
+        <AgentA2aSettings key={agent.id} api={api.a2a} agentId={agent.id} accept={detail?.accept_agent_questions} onSaved={setDetail} />
+      )}
       <h2>它正在處理我的事</h2>
       {mine.length === 0 ? <p className="muted">目前沒有。</p>
-        : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} />)}</div>}
+        : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent} />)}</div>}
+      {/* Only the owner's page asks for the notes; when the Agent changes owner, the list goes at once. */}
+      {agent.kind !== 'staff' && (agent.owner_id === me
+        ? <AgentMemory agentId={id} api={memory} jump={jump} pageReady={detail !== undefined || missing}
+          onJumped={onJumped} onPending={setWaitingNotes} onUnauthorized={agents.report} />
+        : <section className="agent-memory" aria-label="記憶"><h2>記憶</h2><MemoryDenied /></section>)}
     </section>
   );
 }
@@ -727,6 +785,7 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
   const [groups, setGroups] = useState<AgentGroup[]>([]);
   const [groupError, setGroupError] = useState(false);
   const [name, setName] = useState('');
+  const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
   const [summary, setSummary] = useState('');
   const [skills, setSkills] = useState('');
@@ -766,6 +825,7 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
     const template = templates.find(item => item.id === id);
     if (!template) return;
     setName(template.name);
+    setTitle(template.name);
     setPrompt(template.system_prompt);
     setSummary(template.capability.summary);
     setSkills(template.capability.skills.join('、'));
@@ -797,8 +857,10 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
       <form className="entry-form" aria-label={team ? '建立公司 Agent' : '建立我的 Agent'} onSubmit={event => {
         event.preventDefault();
         void run(async () => {
+          const problem = titleProblem(title);
+          if (problem) throw new ApiFailure(400, { 400: problem });
           const created = await agents.api.createAgent({
-            kind, name, system_prompt: prompt, runtime, model: { engine, model },
+            kind, name, title: titleValue(title), system_prompt: prompt, runtime, model: { engine, model },
             reasoning_effort: effort, fallback_models: fallbacks,
             scope: { space_ids: [], channel_ids: scopeChannels, tools: [] },
             capability: { summary, skills: skills.split(/[、,，]/).map(item => item.trim()).filter(Boolean).slice(0, 20), examples: [] },
@@ -819,6 +881,7 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
           </label>
         )}
         <label>名稱<input required maxLength={60} value={name} onChange={event => { setName(event.currentTarget.value); }} /></label>
+        <AgentTitleField value={title} onChange={setTitle} />
         <AvatarPicker value={avatar} onChange={setAvatar} />
         <SystemPromptField value={prompt} onChange={setPrompt} />
         <fieldset className="choices">

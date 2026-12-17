@@ -53,6 +53,7 @@ test('工作卡的「派工經過」：你 → 幕僚 → 寫手 → 校對，�
   const card = alice.locator('[data-task="' + task.id + '"]').first();
   await expect(card).toHaveClass(/status-succeeded/, live);
   const reads = () => timelineReads.filter(path => path === agentApiPaths.taskTimeline(task.id));
+  await card.locator('.work-row > summary').click();
   await expect(card.getByText('派工經過')).toBeVisible();
   expect(reads()).toEqual([]);
   // The handoff makes it a chain: the card offers 派工經過.

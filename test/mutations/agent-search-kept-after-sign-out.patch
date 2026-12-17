@@ -1,11 +1,11 @@
 # test: apps/web/e2e/agent-search.spec.ts
 # expect-red: 搜尋的字和結果不留在瀏覽器：登出或換人後都不在
 diff --git a/apps/web/src/agent-list.tsx b/apps/web/src/agent-list.tsx
-index 5f4f7a2..9bf84e7 100644
+index 22b4a372..b7dfe672 100644
 --- a/apps/web/src/agent-list.tsx
 +++ b/apps/web/src/agent-list.tsx
-@@ -308,7 +308,7 @@ export function AgentList({
-   route, staff, staffAttention, myAgents, companyAgents, templateName, canCreateTeam, folders, conversations, messages, now = new Date(),
+@@ -306,7 +306,7 @@ export function AgentList({
+   route, staff, staffAttention, myAgents, companyAgents, canCreateTeam, folders, conversations, messages, now = new Date(),
    store = browserStore(), onOpen,
  }: AgentListProps) {
 -  const [query, setQuery] = useState('');
@@ -13,7 +13,7 @@ index 5f4f7a2..9bf84e7 100644
    // An input method still composing: what is in the box is not typed yet.
    const [typing, setTyping] = useState(false);
    const searchInput = useRef<HTMLInputElement>(null);
-@@ -529,7 +529,7 @@ export function AgentList({
+@@ -527,7 +527,7 @@ export function AgentList({
        {/* Escape clears the box and stays in it; with nothing to clear it closes the column, as anywhere else in it. */}
        <input ref={searchInput} type="search" aria-label={searchLabel}
          placeholder={searchLabel} value={query} maxLength={searchLimits.query}

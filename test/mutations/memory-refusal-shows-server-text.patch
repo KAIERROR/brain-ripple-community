@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/memory-api.test.ts
+# expect-red: a 400 shows the contract's sentence; anything else the server writes reads as the general one
+diff --git a/apps/web/src/agent-thread/memory-api.ts b/apps/web/src/agent-thread/memory-api.ts
+--- a/apps/web/src/agent-thread/memory-api.ts
++++ b/apps/web/src/agent-thread/memory-api.ts
+@@ -35,7 +35,7 @@
+   try {
+     const body = await response.clone().json() as { error?: { message?: unknown } } | null;
+     const reason = body?.error?.message;
+-    return typeof reason === 'string' && knownRefusals.has(reason) ? reason : undefined;
++    return typeof reason === 'string' ? reason : undefined;
+   } catch {
+     return undefined;
+   }

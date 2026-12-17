@@ -6,8 +6,9 @@
 //   comes with it.
 // - Right before opening, the server asks again whether the asker and the Agent read the card's level and whether the asker
 //   may assign work to the Agent. If not, no task is opened, the card stays as it is and the asker is told once.
-// - Both happen right after the card's change commits, in a transaction of their own as the asker. What a crash or an
-//   unanswered permission question left undone, the sweep does.
+// - Both happen right after the card's change commits, in a transaction of their own as the asker. When the permission
+//   answers cannot be relied on (any permission of the company changed meanwhile), it is tried again at once, a few times,
+//   each time in a new transaction with every question asked again. What is still undone then, or after a crash, the sweep does.
 import { createHash } from 'node:crypto';
 import { sql } from 'kysely';
 import type { WorkOrigin } from '@brain-ripple/contracts/memory';
@@ -20,7 +21,7 @@ import type { Audit } from './audit-port.ts';
 import { AuthzUnavailable } from './authz.ts';
 import { withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
-import { cardLevel, hasLocalWords, loadCard } from './dispatch-routes.ts';
+import { cardLevel, cardWords, loadCard } from './dispatch-routes.ts';
 import type { CardRow, DispatchDeps } from './dispatch-routes.ts';
 import { ceilingOf, readTaskRow } from './orchestration.ts';
 import type { TaskRow } from './orchestration.ts';
@@ -34,6 +35,12 @@ export const dispatchTaskQueue = 'dispatch-tasks';
 export const dispatchTaskCron = '*/5 * * * *';
 /** Cards sent on from a card's task, level below level; a deeper chain is the sweep's. */
 const maxRounds = 10;
+/** The waits before trying again: a permission change is confirmed within about 0.1 s, so three tries in all are enough. */
+const retryWaitsMs = [100, 300];
+/** No try starts later than this after the request's first one: a permission service that hangs is not waited for again. */
+const retryForMs = 1000;
+/** What one request may still spend on trying again, over all the cards and askers it settles. */
+export interface Retries { waits: number[]; until: number }
 
 /** A card's task is work item work, unless the run that dispatched the card had no memory, only memory that waits for its
  *  owner, or cannot be read: handing work on must not lift that. */
@@ -92,12 +99,17 @@ export class DispatchTasks {
   private readonly audit: Audit;
   private readonly deps: DispatchDeps;
   private readonly log: (message: string) => void;
+  private readonly wait: (ms: number) => Promise<void>;
+  private readonly now: () => number;
 
-  constructor(db: Db, audit: Audit, deps: DispatchDeps, options: { log?: (message: string) => void } = {}) {
+  constructor(db: Db, audit: Audit, deps: DispatchDeps, options: { log?: (message: string) => void;
+    wait?: (ms: number) => Promise<void>; now?: () => number } = {}) {
     this.db = db;
     this.audit = audit;
     this.deps = deps;
     this.log = options.log ?? ((message) => { console.warn(message); });
+    this.wait = options.wait ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms); }));
+    this.now = options.now ?? (() => performance.now());
   }
 
   async start(scheduler: SweepScheduler) {
@@ -108,7 +120,7 @@ export class DispatchTasks {
     await scheduler.schedule(dispatchTaskQueue, dispatchTaskCron, {}, 'dispatch-tasks');
   }
 
-  /** Every company's cards with something left to do; how many failed (tried again on the next run). */
+  /** Every company's cards with something left to do, each tried once; how many failed (tried again on the next run). */
   async sweep() {
     const tenants = (await sql<{ id: string }>`select id from "organization" order by id`.execute(this.db)).rows;
     let failed = 0;
@@ -118,30 +130,48 @@ export class DispatchTasks {
         return null;
       });
       if (!due) failed += 1;
-      for (const row of due ?? []) if (!await this.settle({ tenantId, userId: row.origin_user_id }, row.card_id)) failed += 1;
+      for (const row of due ?? []) {
+        if (!await this.settle({ tenantId, userId: row.origin_user_id }, row.card_id, { waits: [], until: 0 })) failed += 1;
+      }
     }
     return failed;
   }
 
+  /** For a request that settles several cards: give all of them the same one. */
+  retries(): Retries {
+    return { waits: [...retryWaitsMs], until: this.now() + retryForMs };
+  }
+
   /** After a change of one card committed. False when it could not be done now: the change stands, the sweep tries again. */
-  settle(asker: DbSession, cardId: string) {
-    return this.attempt(async () => {
-      if (await this.one(asker, cardId)) await this.stopBelow(asker);
+  settle(asker: DbSession, cardId: string, retries = this.retries()) {
+    // Kept over the tries: what one of them stopped is committed, and the next finds nothing left to stop there.
+    let stopped = false;
+    return this.attempt(retries, async () => {
+      stopped = await this.one(asker, cardId) || stopped;
+      if (stopped) await this.stopBelow(asker);
     });
   }
 
   /** After tasks of these askers were stopped, and with them the cards they sent out: those cards' tasks stop too. */
   async settleStopped(tenantId: string, askers: Iterable<string>) {
-    for (const userId of new Set(askers)) await this.attempt(() => this.stopBelow({ tenantId, userId }));
+    const retries = this.retries();
+    for (const userId of new Set(askers)) await this.attempt(retries, () => this.stopBelow({ tenantId, userId }));
   }
 
-  private async attempt(work: () => Promise<void>) {
-    try {
-      await work();
-      return true;
-    } catch (error) {
-      this.failed(error);
-      return false;
+  /** Only AuthzUnavailable is tried again. The waits hold no transaction, and nothing of a failed try is used by the next. */
+  private async attempt(retries: Retries, work: () => Promise<void>) {
+    for (;;) {
+      try {
+        await work();
+        return true;
+      } catch (error) {
+        const wait = error instanceof AuthzUnavailable ? retries.waits.shift() : undefined;
+        if (wait === undefined || this.now() + wait > retries.until) {
+          this.failed(error);
+          return false;
+        }
+        await this.wait(wait);
+      }
     }
   }
 
@@ -228,6 +258,7 @@ export class DispatchTasks {
     // The answers were about the level read before the locks.
     if (!card || !found || level === undefined || cardLevel(card) !== level) throw new AuthzUnavailable();
     const parent = card.parent_task_id === null ? undefined : await readTaskRow(tx, asker, card.parent_task_id);
+    const words = await cardWords(tx, asker, card.id);
     await orchestrator.createHandoff(tx, asker, {
       chain: [{ kind: 'user', id: asker.userId }, { kind: 'agent', id: agentId }], hop: 1, toAgentId: agentId,
       actionLevel: dispatchLevel(card, parent), actionLevelChosen: parent?.action_level_chosen ?? false, dataLevel: level,
@@ -236,9 +267,9 @@ export class DispatchTasks {
       entry: { kind: 'dispatch', card_id: card.id }, dispatchCardId: card.id, parentTaskId: null,
       runtime: found.row.runtime, requestId: requestOf(card.id, agentId, card.redo_count), guarded: true,
       workOrigin: cardWorkOrigin(card, parent),
-      // A schedule's work stays a schedule's, and words that came out of a run with local files stay the asker's.
-      origin: parent?.origin, inherit: { kbLevel: null, driveTouched: false, localTouched: (parent?.local_touched ?? false)
-        || await hasLocalWords(tx, asker, card.id) },
+      // A schedule's work stays a schedule's, and words from local files or limited documents stay the asker's.
+      origin: parent?.origin, inherit: { kbLevel: null, kbRead: false, driveTouched: false,
+        localTouched: (parent?.local_touched ?? false) || words.local, limitedTouched: (parent?.limited_touched ?? false) || words.limited },
     });
   }
 

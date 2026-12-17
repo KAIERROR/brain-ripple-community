@@ -1,11 +1,11 @@
 # test: apps/web/e2e/channel-people.spec.ts
 # expect-red: 「邀同事」只給有邀請權的人：同一個公開頻道，內圈看得到，外圈只看到人數
 diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
-index 41beaa8..2c5df01 100644
+index 4f52a409..f20b2585 100644
 --- a/apps/web/src/app.tsx
 +++ b/apps/web/src/app.tsx
-@@ -172,7 +172,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
-   }
+@@ -189,7 +189,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
+   if (settingsOf !== undefined && !(route.view === 'agent' && route.id === settingsOf)) setSettingsOf(undefined);
    const agentNames = new Map(agents.agents.map(agent => [agent.id, agent.name]));
    const { permissions } = agents;
 -  const canInvite = (permissions?.invite.length ?? 0) > 0;

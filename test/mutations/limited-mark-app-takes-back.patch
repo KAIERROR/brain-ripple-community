@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-staff-ai.integration.ts
+# expect-red: agent_tasks: the app marks its asker's task as having read a limited document, and never takes the mark back
+diff --git a/apps/api/migrations/168-limited-knowledge-marks.sql b/apps/api/migrations/168-limited-knowledge-marks.sql
+index 4ef3a64..c93cf76 100644
+--- a/apps/api/migrations/168-limited-knowledge-marks.sql
++++ b/apps/api/migrations/168-limited-knowledge-marks.sql
+@@ -13,8 +13,6 @@ CREATE FUNCTION br_task_limited_stays() RETURNS trigger LANGUAGE plpgsql
+     RETURN NEW;
+   END $$;
+ REVOKE ALL ON FUNCTION br_task_limited_stays() FROM PUBLIC;
+-CREATE TRIGGER agent_tasks_limited_stays BEFORE UPDATE OF limited_touched ON agent_tasks
+-  FOR EACH ROW EXECUTE FUNCTION br_task_limited_stays();
+ 
+ -- Work under way before this migration: which documents it read is not known any more, so any knowledge or Drive counts.
+ UPDATE agent_tasks SET limited_touched = true

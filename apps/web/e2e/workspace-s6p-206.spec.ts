@@ -8,6 +8,7 @@ import { agentConversationList, agentConversationRecord, sidebarApiPaths } from 
 
 import { answered, category, moreList, named, rail, showAgents, sidebar, signInHere } from './nav.ts';
 import { stored } from './stored.ts';
+import { asBridge } from './synced-read.ts';
 
 /** Posts as the page's person, waiting out the per-minute limits of the shared demo (as agents.spec.ts does). */
 async function post(page: Page, path: string, data: unknown) {
@@ -24,8 +25,9 @@ async function pairBridge(page: Page, name: string) {
   const pair = await page.request.post(bridgePaths.pair, { data: { device_name: name } });
   expect(pair.status(), await pair.text()).toBe(201);
   const paired = bridgePairResult.parse(await pair.json());
+  // Other tests change people's access meanwhile; the server then answers a retryable 503.
   const bridge = (path: string, data: object) =>
-    page.request.post(path, { headers: { authorization: 'Bearer ' + paired.token }, data });
+    asBridge(() => page.request.post(path, { headers: { authorization: 'Bearer ' + paired.token }, data }));
   const beat = await bridge(bridgePaths.heartbeat, { accounts: [{ engine: 'claude', account: 'personal', models: [] }], running_task_ids: [] });
   expect(beat.status(), await beat.text()).toBe(200);
   return {
@@ -71,7 +73,7 @@ test('Agent 清單：最後一則訊息和未讀即時出現，打開就已讀�
   expect(made.status()).toBe(201);
   const agent = agentDetail.parse(await made.json());
   await page.reload();
-  await rail(page).getByRole('button', { name: '首頁', exact: true }).click();
+  await rail(page).getByRole('button', { name: named('首頁') }).click();
   await category(page, 'Agent');
   const column = sidebar(page);
   const row = column.getByRole('button', { name, exact: true });
@@ -169,7 +171,7 @@ test('工作階段過期：一個 401 就回到登入頁，清單上的私訊內
   await category(page, '更多');
   await page.context().clearCookies();
   // A background request may get the 401 first; then the sign-in page is already here and there is nothing to click.
-  await moreList(page).getByRole('button', { name: named('工作') }).click({ timeout: 5000 }).catch(() => undefined);
+  await moreList(page).getByRole('button', { name: named('排程') }).click({ timeout: 5000 }).catch(() => undefined);
   await expect(page.getByRole('button', { name: '用 Google 帳號登入' })).toBeVisible();
   expect(await page.content() + await stored(page)).not.toContain(tag);
 });

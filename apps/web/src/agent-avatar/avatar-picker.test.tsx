@@ -14,7 +14,7 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 const time = '2026-12-09T01:00:00.000Z';
 const agent = (extra: Partial<Agent> = {}): Agent => ({
-  id: 'agt_mine', tenant_id: 'tnt_x', kind: 'personal', name: '研究助理', avatar: null, owner_id: 'usr_alice', runtime: 'bridge',
+  id: 'agt_mine', tenant_id: 'tnt_x', kind: 'personal', name: '研究助理', avatar: null, title: null, owner_id: 'usr_alice', runtime: 'bridge',
   model: { engine: 'claude', model: '' }, scope: { space_ids: [], channel_ids: [], tools: [] },
   capability: { summary: '研究助理', skills: [], examples: [] }, home_channel_id: null, status: 'idle', template_id: null,
   created_at: time, updated_at: time, my_use: 'approve', ...extra,

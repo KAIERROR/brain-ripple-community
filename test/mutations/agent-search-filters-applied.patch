@@ -1,15 +1,15 @@
 # test: apps/web/e2e/agent-search.spec.ts
 # expect-red: 搜尋時不套用篩選和未讀，清除後恢復；Esc 和 ✕ 清空後游標留在搜尋框；找不到會說
 diff --git a/apps/web/src/agent-list.tsx b/apps/web/src/agent-list.tsx
-index 5f4f7a2..199b911 100644
+index 22b4a372..361e6d47 100644
 --- a/apps/web/src/agent-list.tsx
 +++ b/apps/web/src/agent-list.tsx
-@@ -354,7 +354,7 @@ export function AgentList({
+@@ -352,7 +352,7 @@ export function AgentList({
    const place = placeAgents(all, ready ? folders.items : []);
-   const shown = (list: readonly AgentEntry[]) => visibleAgents(list, { query: '', filter, sort, templateName });
+   const shown = (list: readonly AgentEntry[]) => visibleAgents(list, { query: '', filter, sort });
    // A search looks through every Agent, whatever is filtered out of the list.
--  const found = (list: readonly AgentEntry[]) => visibleAgents(list, { query, filter: 'all', sort, templateName });
-+  const found = (list: readonly AgentEntry[]) => visibleAgents(list, { query, filter, sort, templateName });
+-  const found = (list: readonly AgentEntry[]) => visibleAgents(list, { query, filter: 'all', sort });
++  const found = (list: readonly AgentEntry[]) => visibleAgents(list, { query, filter, sort });
    const folderOf = new Map(place.own.flatMap(group => group.agents.map(agent => [agent.id, group.folder] as const)));
    const pinnedIds = new Set(place.pinned.map(agent => agent.id));
    const archivedIds = new Set(place.archived.map(agent => agent.id));

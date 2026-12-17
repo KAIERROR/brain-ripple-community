@@ -37,6 +37,7 @@ test('執行中讀了 Drive、等級升到機密的工作：工作卡改標「�
   const agent = agentDetail.parse(await created.json());
   const paired = bridgePairResult.parse(await (await erin.request.post(bridgePaths.pair, { data: { device_name: 'e2e 等級 ' + tag } })).json());
   const bearer = { authorization: 'Bearer ' + paired.token };
+  // Other tests change people's access meanwhile; the server then answers a retryable 503.
   const bridge = (path: string, data: object) => asBridge(() => erin.request.post(path, { headers: bearer, data }));
   try {
     expect((await bridge(bridgePaths.heartbeat, { accounts: [{ engine: 'claude', account: 'personal', models: [] }],
@@ -57,6 +58,8 @@ test('執行中讀了 Drive、等級升到機密的工作：工作卡改標「�
 
     await category(erin, '首頁');
     const card = erin.locator('article[data-task="' + task.id + '"]').first();
+    // Opened once: it stays open while the task changes.
+    await card.locator('.work-row > summary').click();
     await expect(card.getByRole('definition').filter({ hasText: '·' })).toHaveText(/ · 內部$/);
     await expect(card.getByRole('note')).toHaveCount(0);
 

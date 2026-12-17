@@ -40,7 +40,7 @@ const message = (id: string, role: 'user' | 'staff', body: string): DmThreadMess
 });
 
 test('S6p-76（含 S-1）舊紀錄照後端回傳的樣子顯示：agent_id 已是 agt_hidden 也不會被濾掉', () => {
-  const html = renderToStaticMarkup(<PastThread more={false}
+  const html = renderToStaticMarkup(<PastThread more={false} agents={{ api: {} as AgentsApi, tier: 'inner' }}
     items={[message('stm_1', 'user', '幫我整理清單（假資料）'), message('stm_2', 'staff', '整理好了（假資料）')]} />);
   expect(html).toContain('aria-label="Agent 私訊（唯讀）"');
   expect(html).toContain('幫我整理清單（假資料）');
@@ -51,7 +51,7 @@ test('S6p-76（含 S-1）舊紀錄照後端回傳的樣子顯示：agent_id 已�
 
 test('唯讀頁：最上面一行說明，沒有輸入框、附檔、停止或補充指示', () => {
   const api = { dm: { thread: () => new Promise(() => undefined) } } as unknown as AgentsApi;
-  const html = renderToStaticMarkup(<PastAgentDm api={api} subscribe={() => () => undefined} past={past} />);
+  const html = renderToStaticMarkup(<PastAgentDm agents={{ api, tier: 'inner', resync: 0 }} subscribe={() => () => undefined} past={past} />);
   expect(html).toContain(pastAgentNotice);
   expect(pastAgentNotice).toBe('你已沒有這個 Agent 的使用權，只能看過去的紀錄。');
   expect(html).toContain('私訊：@Agent');

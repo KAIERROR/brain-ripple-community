@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { entitlementProblems, helperApp, helperBinary, helperId, profileProblems, readDict } from './vault-helper.mjs';
+
 export const forbiddenEntitlements = [
   'com.apple.security.cs.allow-dyld-environment-variables',
   'com.apple.security.cs.disable-library-validation',
@@ -11,7 +13,7 @@ export const forbiddenEntitlements = [
 ];
 
 /** The executables inside Brain Ripple.app that must pass, relative to Contents/. */
-export const executables = ['MacOS/brain-ripple-desktop', 'Resources/node/node', 'Resources/cua-driver', 'Resources/codex/codex'];
+export const executables = ['MacOS/brain-ripple-desktop', 'Resources/node/node', 'Resources/cua-driver', 'Resources/codex/codex', helperBinary];
 
 export const ourTeam = '6NJPF28Y92';
 export const foreignTeams = { 'Resources/codex/codex': '2DC432GLL2', 'Resources/cua-driver': 'YCK386LBJ7' };
@@ -70,6 +72,22 @@ export function signatureProblems(name, details, entitlementsXml) {
 }
 
 /**
+ * problems with the Agent browser helper beyond those of every executable. The bundle id counts twice: macOS
+ * and the deny lists read it from Info.plist, the keychain from the signature.
+ * @param {{ details: string, entitlements: string, info: string, profile: Buffer | null }} helper
+ * @param {{ developerId: boolean, now: number }} options
+ */
+export function helperProblems({ details, entitlements, info, profile }, { developerId, now }) {
+  const problems = entitlementProblems(entitlements, developerId);
+  const signedAs = /^Identifier=(.+)$/m.exec(details)?.[1]?.trim();
+  if (signedAs !== helperId) problems.push('signed as ' + (signedAs ?? 'nothing') + ', expected ' + helperId);
+  const named = readDict(info)?.CFBundleIdentifier;
+  if (named !== helperId) problems.push('its Info.plist says ' + String(named) + ', expected ' + helperId);
+  if (developerId) problems.push(...(profile ? profileProblems(profile, now).map((problem) => 'its provisioning profile ' + problem) : ['has no provisioning profile']));
+  return problems.map((problem) => helperApp + ': ' + problem);
+}
+
+/**
  * The programs verifyBundle uses; the test passes fakes.
  * @typedef {{
  *   codesign: (args: string[]) => { status: number | null, stdout: string, stderr: string },
@@ -104,6 +122,11 @@ export async function verifyBundle(app, { developerId = false } = {}, tools = re
     const entitlements = tools.codesign(['-d', '--entitlements', '-', '--xml', file]).stdout;
     problems.push(...signatureProblems(relative, details.stderr, entitlements));
     if (developerId) problems.push(...developerIdProblems(relative, details.stderr, teamFor(relative)));
+    if (relative === helperBinary) {
+      const inside = (name) => tools.read(join(app, 'Contents', helperApp, 'Contents', name)).catch(() => null);
+      const info = (await inside('Info.plist'))?.toString('utf8') ?? '';
+      problems.push(...helperProblems({ details: details.stderr, entitlements, info, profile: await inside('embedded.provisionprofile') }, { developerId, now: Date.now() }));
+    }
   }
   if (developerId) {
     problems.push(...cuaDriverProblems(await tools.read(join(app, 'Contents/Resources/cua-driver')), await tools.cuaSource()));

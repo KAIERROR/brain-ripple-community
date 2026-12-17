@@ -35,7 +35,8 @@ test('成員名單讀取遇到 503：其他清單照常顯示，私訊一連串�
 
   const banner = page.locator('.error.banner');
   await expect(banner).toHaveText('服務暫時忙碌，請稍後再試。');
-  await expect.poll(() => reads).toBe(2);
+  // The page's own read and the one when the realtime connection is there, each sent once more by itself.
+  await expect.poll(() => reads).toBe(4);
   await channels;
   await category(page, '訊息');
   await expect(sidebar(page).getByRole('button', { name: new RegExp('# ' + room) })).toBeVisible();
@@ -88,11 +89,17 @@ for (const { name, link, who, path, shown } of [
     const page = await context.newPage();
     const read = (wanted: string) => page.waitForResponse(response => new URL(response.url()).pathname === wanted
       && response.request().method() === 'GET' && response.status() === 200);
+    let connected = false;
+    page.on('websocket', socket => { socket.on('framereceived', frame => { connected ||= String(frame.payload).includes('"type":"hello"'); }); });
     await page.goto('/?as=' + who);
-    const listed = Promise.all(sidebarLists.map(read));
+    // The app reads the invitations right after signing in too (the company's cards on the home page): wait for that
+    // read as well, so the one counted below is the page's own.
+    const listed = Promise.all([...sidebarLists, ...(path === '/api/invitations' ? [path] : [])].map(read));
     await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
     await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
     await listed;
+    // The lists are read again when the realtime connection is there: not one of the reads counted below.
+    await expect.poll(() => connected).toBe(true);
     await category(page, '設定');
     const reads = await busyOnce(page, path);
     const answered = read(path);

@@ -1,9 +1,9 @@
 import {
-  invitationAccepted, invitationCreate, invitationCreated, invitationList, memberApiPaths, memberTierList,
+  invitationAccepted, invitationCreate, invitationCreated, invitationList, memberApiPaths, memberDetailList, memberTierList,
   memberWithTier, tierChangeApiPaths, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
-import type { AdminSuccessor, Invitation, Tier, TierChange, TierSettings } from '@brain-ripple/contracts/members';
+import type { AdminSuccessor, Invitation, MemberDetail, Tier, TierChange, TierSettings } from '@brain-ripple/contracts/members';
 import type { z } from 'zod';
 
 import { ApiFailure, request } from './api.ts';
@@ -11,7 +11,7 @@ import { ApiFailure, request } from './api.ts';
 export type MemberWithTier = z.infer<typeof memberWithTier>;
 export type InvitationCreateInput = z.input<typeof invitationCreate>;
 export type InvitationCreated = z.infer<typeof invitationCreated>;
-export type { Invitation, Tier, TierChange, TierSettings };
+export type { Invitation, MemberDetail, Tier, TierChange, TierSettings };
 
 const messages = {
   400: '請檢查填寫的資料：不能改自己的職等，邀請更外圈要選頻道，到期日要在 30 天內。',
@@ -40,6 +40,8 @@ async function sendChange(path: string, body: object | undefined, method: string
 
 export interface MembersApi {
   members(): Promise<MemberWithTier[]>;
+  /** The same people with email, departments and, for guests, channels; only for someone who manages tiers. */
+  details(): Promise<MemberDetail[]>;
   setTier(userId: string, tier: Tier): Promise<MemberWithTier>;
   remove(userId: string): Promise<void>;
   settings(): Promise<TierSettings>;
@@ -59,6 +61,7 @@ export interface MembersApi {
 
 export const httpMembersApi: MembersApi = {
   async members() { return memberTierList.parse(await send(memberApiPaths.members)).items; },
+  async details() { return memberDetailList.parse(await send(memberApiPaths.memberDetails)).items; },
   async setTier(userId, tier) {
     return memberWithTier.parse(await sendChange(memberApiPaths.memberTier(id(userId)), tierUpdate.parse({ tier }), 'PUT', coreBusy));
   },
@@ -115,4 +118,17 @@ export function confirmAllowed(change: TierChange, viewerId: string) {
 
 export function adminOf(members: readonly MemberWithTier[] | undefined) {
   return members?.find(member => member.is_admin === true);
+}
+
+// Both member pages ask these two, so they always agree on who may be changed; the server decides.
+
+/** Nobody changes themselves or the admin, and only the admin changes a core member. */
+export function mayChangeMember(member: MemberWithTier, me: string, isAdmin: boolean) {
+  return member.id !== me && member.is_admin !== true && (isAdmin || member.tier !== 'core');
+}
+
+/** The tiers a member may be put in: the visible ones and their own; core only by the admin. */
+export function tierChoices(member: MemberWithTier, isAdmin: boolean, settings: TierSettings | undefined): Tier[] {
+  return [...new Set([...visibleTiers(settings), ...(member.tier ? [member.tier] : [])])]
+    .filter(tier => isAdmin || tier !== 'core' || member.tier === 'core');
 }

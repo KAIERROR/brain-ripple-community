@@ -15,7 +15,7 @@ import { Sidebar } from './sidebar.tsx';
 
 const time = '2026-12-04T01:00:00.000Z';
 const agent = (id: string, name: string, kind: Agent['kind'], extra: Partial<Agent> = {}): Agent => ({
-  id, tenant_id: 'tnt_x', kind, name, avatar: null, owner_id: 'usr_alice', runtime: 'bridge', model: { engine: 'claude', model: '' },
+  id, tenant_id: 'tnt_x', kind, name, avatar: null, title: null, owner_id: 'usr_alice', runtime: 'bridge', model: { engine: 'claude', model: '' },
   scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: name, skills: [], examples: [] },
   home_channel_id: null, status: 'idle', template_id: null, created_at: time, updated_at: time, my_use: 'approve', ...extra,
 });
@@ -143,11 +143,11 @@ test('task card shows the executor, the model actually used and why it waits', (
   } as unknown as AgentTask;
   const waiting = renderToStaticMarkup(<TaskCard task={task} agentName="產品經理" onCancel={vi.fn()} />);
   expect(waiting).toContain('等待中：你的電腦（Brain Bridge）離線，上線後會繼續');
-  expect(waiting).toContain('取消工作');
+  expect(waiting).toContain('>停止</button>');
   const done = renderToStaticMarkup(<TaskCard task={{ ...task, status: 'succeeded',
     executor: { ...task.executor, model_used: 'claude-sonnet-5-5' } }} agentName="產品經理" onCancel={vi.fn()} />);
   expect(done).toContain('claude-sonnet-5-5');
-  expect(done).not.toContain('取消工作');
+  expect(done).not.toContain('>停止</button>');
 });
 
 test('agent routes round-trip through the URL hash', () => {
