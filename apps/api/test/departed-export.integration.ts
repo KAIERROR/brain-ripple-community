@@ -75,6 +75,7 @@ const people = {
   kim: { id: 'usr_kbdep_kim_' + run, tier: 'inner' },
   liam: { id: 'usr_kbdep_liam_' + run, tier: 'inner' },
   mila: { id: 'usr_kbdep_mila_' + run, tier: 'inner' },
+  nell: { id: 'usr_kbdep_nell_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -846,6 +847,24 @@ void test('a statement that is stuck fails the part after a time limit, and the 
   const response = await slow.request(departedApiPaths.export(tenantId));
   assert.equal(response.status, 200, 'the place is free again');
   await response.arrayBuffer();
+});
+
+void test('a part has a whole minute for each statement, also after its document list used up most of its own', async () => {
+  await personal('nell', 'one.md', 'FAKE Nell');
+  await remove('nell');
+  let limit: string | undefined;
+  const timedAudit = { record: async (tx: DbTransaction, input: AuditInput) => {
+    limit = (await sql<{ value: string }>`select current_setting('statement_timeout') as value`.execute(tx)).rows[0].value;
+    // Longer than the second the list has left, far shorter than the minute of a part.
+    await sql`select pg_sleep(1.5)`.execute(tx);
+    await audit.record(tx, input);
+  } };
+  // The clock is read twice for the list: 59 s of its minute are gone when its statement starts, so it gets 1 s.
+  // Then once when the part starts and after each read, always at that time: the part itself takes no time.
+  const routes = exportsWith({ audit: timedAudit, now: clock(0, 59_000) });
+  const response = await ask(routes, 'nell', departedApiPaths.export(tenantId));
+  assert.deepEqual([response.status, limit], [200, '1min'], response.text.slice(0, 200));
+  assert.equal((await exportAudits('nell')).length, 1);
 });
 
 void test('the part is sent whole, and breaks off when it takes too long', async () => {

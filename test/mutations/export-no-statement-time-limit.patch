@@ -1,5 +1,5 @@
 # test: apps/api/test/departed-export.integration.ts
-# expect-red: a statement that is stuck fails the part after a time limit, and the next try gets one
+# expect-red: a part has a whole minute for each statement, also after its document list used up most of its own
 diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
 index 7dcea4c..b74c24c 100644
 --- a/apps/api/src/departed.ts
