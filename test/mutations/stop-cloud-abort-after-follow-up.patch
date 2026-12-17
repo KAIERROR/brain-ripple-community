@@ -1,0 +1,23 @@
+# test: apps/api/test/stop-plans-order.integration.ts
+# expect-red: cloud work is told to end before the plans are tried again, and a held plan does not hold the stop
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+index ce26318..adf3cbb 100644
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -115,8 +115,6 @@ export async function emergencyStop(o: Orchestrator, audit: Audit, dispatchTasks
+   const first = await retryDeadlockOnce(() => stopOnce(o, audit, session, scope));
+   const tasks = [...first.tasks];
+   let { complete } = first;
+-  // Cloud work ends now, not after the follow-up.
+-  o.cloud.abort(first.tasks.map((row) => row.task_id));
+   for (let attempt = 1; !complete && attempt <= followUps; attempt += 1) {
+     try {
+       const more = await o.run(session, async (tx) => {
+@@ -131,6 +129,7 @@ export async function emergencyStop(o: Orchestrator, audit: Audit, dispatchTasks
+       o.log('[stop] open plans not cancelled after the stop, attempt ' + String(attempt) + ' (' + errorCode(error) + ')');
+     }
+   }
++  o.cloud.abort(first.tasks.map((row) => row.task_id));
+   await dispatchTasks.settleStopped(session.tenantId, tasks.map((row) => row.origin_user_id));
+   return { taskIds: tasks.map((row) => row.task_id), complete };
+ }

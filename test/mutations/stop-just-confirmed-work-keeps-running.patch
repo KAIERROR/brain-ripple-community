@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-plans-order.integration.ts
+# expect-red: confirmed just before the stop: the confirmation counts, and the stop ends the work it sent out
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+index ce26318..b415225 100644
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -47,7 +47,7 @@ async function cancelThenStop(tx: DbTransaction, session: DbSession, scope: Stop
+   const usual = (await sql<{ value: string }>`select current_setting('statement_timeout') as value`.execute(tx)).rows.at(0)?.value ?? '0';
+   await statementTimeout(tx, String(statementMs));
+   const plans = await cancelPlans(tx, session, scope);
+-  const tasks = await stopTasks(tx, scope);
++  const tasks: StoppedTask[] = [];
+   await statementTimeout(tx, usual);
+   return { tasks, plans };
+ }

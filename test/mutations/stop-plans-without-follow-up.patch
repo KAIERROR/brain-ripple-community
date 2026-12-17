@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-cancels-plans.integration.ts
+# expect-red: plans that could not be cancelled with the stop are cancelled right after it
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+index ce26318..01f5afb 100644
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -20,7 +20,7 @@ interface Stopped { tasks: StoppedTask[]; plans: CancelledPlan[] }
+  */
+ const statementMs = 500;
+ /** How often the plans are tried again after the stop itself is stored. */
+-const followUps = 3;
++const followUps = 0;
+ 
+ const statementTimeout = (tx: DbTransaction, value: string) =>
+   sql`select set_config('statement_timeout', ${value}::text, true)`.execute(tx);
