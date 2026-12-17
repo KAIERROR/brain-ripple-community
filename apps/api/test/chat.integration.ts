@@ -398,7 +398,7 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_invitation_inviter_may_invite', 'br_is_admin', 'br_is_dm_member', 'br_is_first_core_invitation',
       'br_is_workspace_admin', 'br_join_as_fixture', 'br_kb_bridge_online', 'br_kb_can_add', 'br_kb_can_edit',
       'br_kb_can_manage', 'br_kb_can_place', 'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision',
-      'br_kb_can_see_space', 'br_kb_docs_organize_guard', 'br_kb_due_personal_spaces',
+      'br_kb_can_see_space', 'br_kb_can_share_to', 'br_kb_docs_organize_guard', 'br_kb_due_personal_spaces',
       'br_kb_freeze_departed_personal_spaces', 'br_kb_frozen_personal_spaces', 'br_kb_is_core', 'br_kb_is_member',
       'br_kb_move_revision_space', 'br_kb_personal_purge_tenants', 'br_kb_purge', 'br_kb_purge_personal_space',
       'br_kb_resolve_share', 'br_kb_revision_level',
