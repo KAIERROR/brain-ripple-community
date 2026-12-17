@@ -1,0 +1,20 @@
+# test: apps/api/test/stop-pauses-schedules.integration.ts
+# expect-red: stop (mine) pauses the schedules the caller set up
+# expect-red: stop (everyone) pauses every running schedule of this company
+# expect-red: a paused cron schedule fires nothing
+# expect-red: a paused webhook schedule answers 401
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -495,10 +495,7 @@
+     const { ids: stopped, askers, pausedCount } = await o.run(session, async (tx) => {
+       const core = (await sql<{ core: boolean }>`select br_is_admin() as core`.execute(tx)).rows.at(0)?.core === true;
+       if (!core) throw new ApiError('FORBIDDEN');
+-      // Schedules first, then tasks: a firing locks its schedule row before it starts a task, so this order never waits
+-      // on it in a circle, and a task a firing committed just before is stopped below with the rest.
+-      const paused = (await sql<{ schedule_id: string }>`select schedule_id from br_stop_schedules(${scope === 'tenant'})`
+-        .execute(tx)).rows.map((row) => row.schedule_id);
++      const paused: string[] = [];
+       const rows = (await sql<{ task_id: string; origin_user_id: string; agent_id: string }>`select * from ${
+         scope === 'tenant' ? sql`br_stop_tenant()` : sql`br_stop_mine()`}`.execute(tx)).rows;
+       const ids = rows.map((row) => row.task_id);
