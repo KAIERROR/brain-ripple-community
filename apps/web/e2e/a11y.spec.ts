@@ -112,11 +112,12 @@ test('訊息清單：頻道在上、私訊在下，未讀看得到；各寬度�
     return await response.json() as { id: string };
   };
   const unique = crypto.randomUUID().slice(0, 4);
-  for (const name of ['產品討論-' + unique, '設計審查-' + unique]) {
-    await post(heidi, '/api/channels', { name, visibility: 'public', member_ids: [] });
-  }
   const people = await (await ivan.request.get('/api/members')).json() as { items: { id: string; name: string }[] };
-  const dm = await post(ivan, '/api/dms', { user_id: people.items.find(person => person.name === 'Heidi')?.id });
+  const idOf = (name: string) => people.items.find(person => person.name === name)?.id;
+  const talk = await post(heidi, '/api/channels', { name: '產品討論-' + unique, visibility: 'public', member_ids: [idOf('Ivan')] });
+  await post(heidi, '/api/channels', { name: '設計審查-' + unique, visibility: 'public', member_ids: [] });
+  await post(ivan, `/api/channels/${talk.id}/messages`, { topic: '假資料', body: '假資料三' });
+  const dm = await post(ivan, '/api/dms', { user_id: idOf('Heidi') });
   for (const body of ['假資料一', '假資料二']) await post(ivan, `/api/dms/${dm.id}/messages`, { body });
   for (const width of [1280, 900, 390]) {
     await heidi.setViewportSize({ width, height: 800 });
@@ -126,8 +127,10 @@ test('訊息清單：頻道在上、私訊在下，未讀看得到；各寬度�
     const list = sidebar(heidi);
     const channel = list.getByTitle('# 產品討論-' + unique, { exact: true });
     const person = list.getByTitle('Ivan', { exact: true });
-    await expect(channel).toBeVisible();
+    await expect(channel.getByLabel('1 則未讀', { exact: true })).toBeVisible();
+    await expect(channel.locator('time')).toHaveCount(0);
     await expect(person.getByLabel(/則未讀$/)).toBeVisible();
+    await expect(person.locator('time')).toBeVisible();
     const [above, below] = [await channel.boundingBox(), await person.boundingBox()];
     expect(above && below && above.y < below.y, `${String(width)} wide: channels above direct messages`).toBe(true);
     await heidi.screenshot({ path: test.info().outputPath(`messages-${String(width)}.png`) });

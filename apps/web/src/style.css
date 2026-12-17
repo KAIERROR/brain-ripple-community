@@ -742,9 +742,10 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .message-row { position: relative; gap: 10px; min-height: 48px; }
 .message-picture { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--c-hover); color: var(--c-text-2); font-weight: 650; }
 .message-picture.channel { border-radius: 10px; }
-.message-row .badge:not(.mention-badge) { position: absolute; left: 32px; top: 3px; box-shadow: 0 0 0 2px var(--c-sidebar); font-size: .66rem; line-height: 1.45; }
+.message-row .badge:not(.mention-badge) { position: absolute; left: 32px; bottom: 3px; box-shadow: 0 0 0 2px var(--c-sidebar); font-size: .66rem; line-height: 1.45; }
 @media (max-width: 740px) { .message-add { width: 44px; height: 44px; } }
-.channel-people { color: var(--c-text-2); font-size: .85rem; white-space: nowrap; }
+.message-time { flex: none; font-size: .8rem; color: var(--c-text-2); white-space: nowrap; }
+.channel-people { margin-left: auto; color: var(--c-text-2); font-size: .85rem; white-space: nowrap; }
 .skeleton-row { height: 22px; margin: 4px 8px; border-radius: 6px; background: var(--c-text-3); opacity: .18; }
 .sidebar-nav .archived .nav-item, .unit-row.archived, .org-unit-page.archived { color: var(--c-text-2); }
 .archived-badge, .kind-badge { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px solid currentColor; border-radius: 999px; font-size: .74rem; font-weight: 600; opacity: .8; vertical-align: middle; }

@@ -228,7 +228,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
       title={channel ? (channel.unit ? channel.name : '# ' + channel.name) : '頻道'} agentNames={agentNames}
       headerExtra={channel && <>
         {channel.unit && <UnitChannelLinks unit={channel.unit} onNavigate={navigate} />}
-        <ChannelPeople key={channel.id} chat={chat} count={channel.member_count} canInvite={canInvite} canManageMembers={canManageMembers} onNavigate={navigate} />
+        <ChannelPeople key={channel.id} chat={chat} count={channel.member_count} canInvite={canInvite && !channel.archived}
+          canManageMembers={canManageMembers} onNavigate={navigate} />
       </>}
       closed={channel?.unit && channel.archived ? '這個' + (channel.unit.kind === 'project' ? '專案' : '部門') + '已封存，不能再發訊息。' : undefined}
       removal={agents.tier === 'core' && removalApi ? removalApi : undefined}

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 import { extractMentions, mentionToken } from '@brain-ripple/contracts/chat';
 import type { Channel, Dm, Member, UnreadEntry } from '@brain-ripple/contracts/chat';
+import { listTime } from './agent-list.tsx';
 import { ChannelPeople } from './chat-views.tsx';
 
 import {
@@ -223,7 +224,7 @@ test('the 訊息 column is one list: channels above, DMs below, no Agents; unrea
   expect(html).toContain('＋建立頻道');
 });
 
-test('a row of 訊息 has a picture, the name and what is unread: no time, no topic count', () => {
+test('a row of 訊息 has a picture, the name and what is unread; only a direct message has a time', () => {
   const html = sidebar({ section: 'chat', dms: [{ ...dm, last_message_at: time }] });
   expect(html).toContain('<button type="button" class="nav-item message-row" title="# 產品">'
     + '<span class="message-picture channel" aria-hidden="true">#</span>'
@@ -231,7 +232,10 @@ test('a row of 訊息 has a picture, the name and what is unread: no time, no to
     + '<span class="badge mention-badge" aria-label="1 則提及你">@</span><span class="badge" aria-label="2 則未讀">2</span></button>');
   expect(html).toContain('<button type="button" class="nav-item message-row" title="Bob">'
     + '<span class="message-picture" aria-hidden="true">B</span><span class="label"><span>Bob</span></span>'
-    + '<span class="badge" aria-label="1 則未讀">1</span></button>');
+    + '<span class="badge" aria-label="1 則未讀">1</span>'
+    + '<time class="message-time" dateTime="' + time + '">' + listTime(time) + '</time></button>');
+  // One nobody has written in yet has no time.
+  expect(sidebar({ section: 'chat' })).not.toContain('<time');
   expect(html).not.toContain('<time');
   expect(sidebar({ section: 'chat', unread: new Map() })).not.toContain('則未讀');
 });

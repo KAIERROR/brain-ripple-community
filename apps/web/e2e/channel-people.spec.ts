@@ -33,3 +33,26 @@ test('頻道標題旁的人數：別人加入後，再打開頻道看到新的�
   await alice.context().close();
   await bob.context().close();
 });
+
+test('已封存的專案頻道：標題旁有人數，沒有「邀同事」', async ({ browser }) => {
+  const page = await signIn(browser, 'alice');
+  const headers = { origin: new URL(page.url()).origin };
+  const made = await page.request.post('/api/org-units', { headers,
+    data: { kind: 'project', name: '封存 ' + Math.random().toString(36).slice(2, 8) } });
+  expect(made.ok()).toBe(true);
+  const unit = await made.json() as { id: string; channel_id: string };
+  const open = async () => {
+    await page.goto('/#/channel/' + encodeURIComponent(unit.channel_id));
+    await page.reload();
+    await expect(page.getByText(/^成員 \d+ 人$/)).toBeVisible();
+  };
+  const invite = page.getByRole('button', { name: '邀同事' });
+  await open();
+  await expect(invite).toBeVisible();
+  const closed = await page.request.patch('/api/org-units/' + encodeURIComponent(unit.id), { headers, data: { archived: true } });
+  expect(closed.ok()).toBe(true);
+  await open();
+  await expect(page.getByText('這個專案已封存，不能再發訊息。')).toBeVisible();
+  await expect(invite).toHaveCount(0);
+  await page.context().close();
+});

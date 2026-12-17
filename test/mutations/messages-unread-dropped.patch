@@ -1,7 +1,7 @@
 # test: apps/web/src/chat.test.tsx
-# expect-red: a row of 訊息 has a picture, the name and what is unread: no time, no topic count
+# expect-red: a row of 訊息 has a picture, the name and what is unread; only a direct message has a time
 diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
-index 2b57f43..2cfce97 100644
+index 4bd4b17..656039f 100644
 --- a/apps/web/src/sidebar.tsx
 +++ b/apps/web/src/sidebar.tsx
 @@ -68,7 +68,7 @@ function MessageRow({ name, title, picture, channel = false, archived = false, c
@@ -10,6 +10,6 @@ index 2b57f43..2cfce97 100644
          <span className="label">{channel && <span className="sr-only"># </span>}<span>{name}</span></span>
 -        {archived ? <small className="archived-badge">已封存</small> : <Badge entry={unread} />}
 +        {archived ? <small className="archived-badge">已封存</small> : null}
+         {lastAt && <time className="message-time" dateTime={lastAt}>{listTime(lastAt)}</time>}
        </button>
      </div>
-   );

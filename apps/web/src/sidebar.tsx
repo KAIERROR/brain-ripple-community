@@ -9,7 +9,7 @@ import type { Route } from './route.ts';
 import { sameRoute } from './route.ts';
 import { SearchBox } from './search.tsx';
 import { pastAgentEntry } from './agent-thread/past-agents.ts';
-import { AgentList } from './agent-list.tsx';
+import { AgentList, listTime } from './agent-list.tsx';
 import type { AgentEntry } from './agent-list.tsx';
 import type { Conversations } from './nav/agent-conversations-api.ts';
 import type { AgentFolders } from './nav/agent-folders-api.ts';
@@ -57,11 +57,11 @@ function Badge({ entry }: { entry: UnreadEntry | undefined }) {
   </>;
 }
 
-/** One line of 「訊息」: a picture, the name and what is unread. The picture is for the eye only; a channel's name is read
+/** One line of 「訊息」: a picture, the name, what is unread and, for a direct message, when the last one came. The picture is for the eye only; a channel's name is read
  *  with its 「#」. */
-function MessageRow({ name, title, picture, channel = false, archived = false, current, unread, onOpen }: {
+function MessageRow({ name, title, picture, channel = false, archived = false, current, unread, lastAt, onOpen }: {
   name: string; title: string; picture: string; channel?: boolean; archived?: boolean; current: boolean;
-  unread: UnreadEntry | undefined; onOpen: () => void;
+  unread: UnreadEntry | undefined; lastAt?: string | null; onOpen: () => void;
 }) {
   return (
     <div className={archived ? 'archived' : undefined}>
@@ -69,6 +69,7 @@ function MessageRow({ name, title, picture, channel = false, archived = false, c
         <span className={'message-picture' + (channel ? ' channel' : '')} aria-hidden="true">{picture}</span>
         <span className="label">{channel && <span className="sr-only"># </span>}<span>{name}</span></span>
         {archived ? <small className="archived-badge">已封存</small> : <Badge entry={unread} />}
+        {lastAt && <time className="message-time" dateTime={lastAt}>{listTime(lastAt)}</time>}
       </button>
     </div>
   );
@@ -157,7 +158,7 @@ export function Sidebar({
         {listed('dms', 'dm', dms).map(dm => {
           const name = dmNames(dm, me, members);
           return <MessageRow key={dm.id} name={name} title={name} picture={isGroupDm(dm) ? '群' : Array.from(name)[0] ?? ''}
-            current={route.view === 'dm' && route.id === dm.id} unread={unread.get(dm.id)}
+            current={route.view === 'dm' && route.id === dm.id} unread={unread.get(dm.id)} lastAt={dm.last_message_at}
             onOpen={() => { go({ view: 'dm', id: dm.id }); }} />;
         })}
       </section>
