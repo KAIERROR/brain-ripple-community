@@ -29,6 +29,7 @@ import { SearchView } from './search.tsx';
 import { dmTitle } from './dm-names.ts';
 import { Sidebar } from './sidebar.tsx';
 import { useAgents } from './use-agents.ts';
+import { WorkRemovalPage } from './work-removal.tsx';
 import type { MembersApi, TierSettings } from './members-api.ts';
 import { httpMembersApi } from './members-api.ts';
 import { InvitePage, LeaveWorkspace, MembersPage } from './members-views.tsx';
@@ -268,7 +269,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     main = agent && agent.kind !== 'staff'
       ? <AgentDm key={agent.id} agents={agents} agent={agent} job={agentSubtitle(agent)} channels={chat.channels} me={user.id}
         subscribe={chat.subscribe} onSettings={() => { navigate({ view: 'agent', id: agent.id }); }} />
-      : past ? <PastAgentDm key={past.agent_id} api={agentsApi_} subscribe={chat.subscribe} past={past} />
+      : past ? <PastAgentDm key={past.agent_id} agents={agents} subscribe={chat.subscribe} past={past} />
       : <section className="content"><p>{agents.loaded ? '找不到這個 Agent，或你沒有權限。' : '載入中…'}</p></section>;
   } else if (route.view === 'new-agent') {
     main = <NewAgent key={route.kind} agents={agents} kind={route.kind} channels={chat.channels} members={chat.members}
@@ -308,6 +309,9 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   } else if (route.view === 'decision') {
     main = <DecisionPage key={route.id} api={s5a} id={route.id} onOpen={navigate}
       memberName={id => id === user.id ? user.name : chat.memberMap.get(id)?.name ?? '成員'} />;
+  } else if (route.view === 'work-removal') {
+    main = <WorkRemovalPage key={route.target + ':' + route.id} target={route.target} id={route.id} tier={agents.tier} loaded={agents.loaded}
+      remove={agents.api.removeWork} onForbidden={() => { void agents.refresh(); }} onHome={() => { navigate({ view: 'home' }); }} />;
   } else if (route.view === 'skills') {
     main = <SkillsPage api={s5a} agents={agents.agents} me={user.id} />;
   } else if (route.view === 'schedules') {
