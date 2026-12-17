@@ -1,9 +1,10 @@
 // How much a member uploads in 24 hours and how much a workspace keeps (src/attachment-limits.ts,
 // migrations/163-attachment-limits.sql). Runs in its own database, because the limits hold for the whole database.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { sql } from 'kysely';
@@ -11,7 +12,7 @@ import { audit } from '@brain-ripple/audit';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
 import { channelRecord, dmFileUpload, dmMessageRecord, dmRecord, messageRecord } from '@brain-ripple/contracts/chat';
-import { attachmentRecord } from '@brain-ripple/contracts/dm';
+import { attachmentRecord, dmApiPaths } from '@brain-ripple/contracts/dm';
 import { createApp } from '../src/app.ts';
 import { assertAttachmentLimits } from '../src/attachment-limits.ts';
 import { AuthzSync } from '../src/authz-sync.ts';
@@ -280,19 +281,26 @@ void test('a workspace keeps exactly its limit, and not one byte more', async ()
   assert.deepEqual([await keptBytes(), await keptBytes(otherTenant)], [100, 100]);
 });
 
-void test('files on tasks, in direct messages and in channels count together', async () => {
-  for (const [member, workspace, code, dbCode] of [[90, 1000, 'UPLOAD_LIMIT_MEMBER', 'BR001'],
-    [1000, 90, 'UPLOAD_LIMIT_WORKSPACE', 'BR002']] as const) {
-    for (const last of kinds) {
-      await setLimits(member, workspace);
-      await clearAll();
-      for (const kind of kinds) if (kind !== last) await stored('alice', kind, 40);
-      await refused('alice', last, 11, code);
-      await assert.rejects(insertAs('alice', last, 11), { code: dbCode }, last);
-      await stored('alice', last, 10);
-      assert.equal(await keptBytes(), 90);
-    }
+/** 80 of the 90 bytes in two kinds of file: the third kind gets the last 10 and no more. */
+async function countsTogether(code: keyof typeof attachmentLimitMessages, dbCode: string) {
+  for (const last of kinds) {
+    await clearAll();
+    for (const kind of kinds) if (kind !== last) await stored('alice', kind, 40);
+    await refused('alice', last, 11, code);
+    await assert.rejects(insertAs('alice', last, 11), { code: dbCode }, last);
+    await stored('alice', last, 10);
+    assert.equal(await keptBytes(), 90);
   }
+}
+
+void test('files on tasks, in direct messages and in channels count together for a member', async () => {
+  await setLimits(90, 1000);
+  await countsTogether('UPLOAD_LIMIT_MEMBER', 'BR001');
+});
+
+void test('files on tasks, in direct messages and in channels count together for a workspace', async () => {
+  await setLimits(1000, 90);
+  await countsTogether('UPLOAD_LIMIT_WORKSPACE', 'BR002');
 });
 
 void test('the API checks the limits itself, before it stores a file', async () => {
@@ -365,6 +373,14 @@ void test('the API answers with the same refusal when another upload takes the r
   assert.equal(await keptBytes(), 60);
 });
 
+void test('the API answers with the same refusal when a colleague takes the last room of the workspace first', async () => {
+  await setLimits(1000, 100);
+  const { waited, value } = await overlapping('alice', (tx) => insert(tx, 'alice', 'dm', 60), () => upload('bob', 'channel', 60));
+  assert.equal(waited, true);
+  assert.deepEqual(value, { status: 422, json: errorBody('UPLOAD_LIMIT_WORKSPACE', attachmentLimitMessages.UPLOAD_LIMIT_WORKSPACE) });
+  assert.equal(await keptBytes(), 60);
+});
+
 void test('an upload does not hold up another workspace, and a withdrawn one leaves its room', async () => {
   await setLimits(1000, 100);
   const other = await overlapping('alice', (tx) => insert(tx, 'alice', 'dm', 100), () => insertAs('dave', 'dm', 100));
@@ -406,6 +422,17 @@ void test('a deleted file gives its room back to the workspace', async () => {
   await call('alice', '/messages/' + message.id + '/removal', { reason: 'credential' });
   assert.equal(await keptBytes(), 0);
   await stored('alice', 'task', 100);
+});
+
+void test('a file that an admin removes from a task gives its room back to the workspace, not to its member', async () => {
+  await setLimits(100, 100);
+  const file = await stored('bob', 'task', 100);
+  await call('bob', dmApiPaths.messages(agents.bob).replace('/api', ''), { body: '看附檔', attachment_ids: [file] });
+  await refused('alice', 'channel', 1, 'UPLOAD_LIMIT_WORKSPACE');
+  await call('alice', dmApiPaths.removeAttachment(file).replace('/api', ''), { reason: 'personal_data' }, 'POST', 200);
+  assert.equal(await keptBytes(), 0);
+  await refused('bob', 'channel', 1, 'UPLOAD_LIMIT_MEMBER');
+  await stored('alice', 'channel', 100);
 });
 
 void test('a deleted file still counts for its member until 24 hours after the upload', async () => {
@@ -501,6 +528,60 @@ void test('migrate applies the configured limits, keeps files already over them,
   assert.deepEqual(await limits(), [{ member: String(mib), workspace: String(3 * mib) }]);
 });
 
+async function freePort() {
+  return new Promise<number>((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address();
+      probe.close(() => { resolve(typeof address === 'object' && address ? address.port : 0); });
+    });
+  });
+}
+
+/** Starts src/server.ts on the scratch database: whether it answers, or how it ended. It is stopped before this returns. */
+const startServer = async (env: Record<string, string>) => {
+  const port = await freePort();
+  const child = spawn(process.execPath, ['--experimental-strip-types', 'src/server.ts'], {
+    cwd: fileURLToPath(new URL('..', import.meta.url)),
+    env: { PATH: process.env.PATH, DATABASE_URL: inScratch(url), DATABASE_SYNC_URL: inScratch(syncUrl), API_PORT: String(port),
+      WEB_PORT: '5199', BETTER_AUTH_SECRET: randomUUID() + randomUUID(), ALLOWED_EMAILS: '', SCHEDULER: 'off',
+      OPENFGA_API_URL: '', AUTHZ_MODE: 'none', ...env },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
+  const state: { code?: number | null } = {};
+  const ended = new Promise<void>((resolve) => { child.once('close', (code) => { state.code = code; resolve(); }); });
+  let healthy = false;
+  const started = Date.now();
+  while (!healthy && state.code === undefined && Date.now() - started < 30_000) {
+    healthy = await fetch('http://127.0.0.1:' + String(port) + '/health').then((response) => response.ok, () => false);
+    if (!healthy) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const { code } = state;
+  if (code === undefined) {
+    child.kill();
+    const force = setTimeout(() => child.kill('SIGKILL'), 10_000);
+    await ended;
+    clearTimeout(force);
+  }
+  return { healthy, code, stderr };
+};
+
+void test('the server starts only with the limits that the database applies', async () => {
+  const applied = { ATTACHMENT_MEMBER_DAILY_MIB: '1', ATTACHMENT_WORKSPACE_MIB: '3' };
+  const migrated = migrate(applied);
+  assert.equal(migrated.status, 0, migrated.stderr);
+  const same = await startServer(applied);
+  assert.equal(same.healthy, true, same.stderr);
+  for (const different of [{ ATTACHMENT_MEMBER_DAILY_MIB: '2' }, { ATTACHMENT_WORKSPACE_MIB: '4' }]) {
+    const { healthy, code, stderr } = await startServer({ ...applied, ...different });
+    assert.deepEqual([healthy, code], [false, 1], stderr);
+    assert.match(stderr, /Run db:migrate with the same settings/);
+  }
+});
+
 void test('a database that already holds more than the limits migrates, keeps its files and counts the last 24 hours', async () => {
   const older = scratch + '_old';
   await sql.raw('create database ' + older).execute(server);
@@ -517,21 +598,33 @@ void test('a database that already holds more than the limits migrates, keeps it
     });
     await old.transaction().execute(async (tx) => {
       await sql`insert into tenants (id, name) values ('tnt_old', 'old')`.execute(tx);
-      // Only the files matter here, not the channel and the people around them.
+      // Only the files matter here, not the places and the people around them.
       await sql`set local session_replication_role = replica`.execute(tx);
-      for (const [id, owner, hours] of [['att_1', 'usr_recent', 1], ['att_2', 'usr_recent', 2], ['att_3', 'usr_earlier', 48]] as const) {
-        await sql`insert into channel_files (id, tenant_id, channel_id, owner_id, name, mime_type, size, content, created_at)
-          values (${id}, 'tnt_old', 'chn_old', ${owner}, 'note.txt', 'text/plain', ${mib}, ${Buffer.alloc(mib, 'x')},
-            now() - ${hours}::integer * interval '1 hour')`.execute(tx);
+      for (const kind of kinds) {
+        const place = sql.ref(kind === 'task' ? 'agent_id' : kind + '_id');
+        // Only a file on a task has a data level of its own.
+        const [level, internal] = kind === 'task' ? [sql`, data_level`, sql`, 'internal'`] as const : [sql``, sql``] as const;
+        for (const [age, hours] of [['recent', 1], ['earlier', 48]] as const) {
+          await sql`insert into ${sql.table(tables[kind])} (id, tenant_id, ${place}, owner_id, name, mime_type, size, content,
+              created_at${level})
+            values (${'att_' + kind + '_' + age}, 'tnt_old', 'old', ${'usr_' + kind + '_' + age}, 'note.txt', 'text/plain', ${mib},
+              ${Buffer.alloc(mib, 'x')}, now() - ${hours}::integer * interval '1 hour'${internal})`.execute(tx);
+        }
       }
     });
     const migrated = migrate({ ATTACHMENT_MEMBER_DAILY_MIB: '1', ATTACHMENT_WORKSPACE_MIB: '2' }, older);
     assert.equal(migrated.status, 0, migrated.stderr);
-    const kept = await sql<{ id: string }>`select id from channel_files order by id`.execute(old);
-    assert.deepEqual(kept.rows.map((row) => row.id), ['att_1', 'att_2', 'att_3']);
-    const answer = await sql<{ recent: string; earlier: string }>`select br_attachment_refusal('tnt_old', 'usr_recent', 1) as recent,
-      br_attachment_refusal('tnt_old', 'usr_earlier', 1) as earlier`.execute(old);
-    assert.deepEqual(answer.rows, [{ recent: 'member', earlier: 'workspace' }]);
+    for (const kind of kinds) {
+      const kept = await sql<{ id: string }>`select id from ${sql.table(tables[kind])} order by id`.execute(old);
+      assert.deepEqual(kept.rows.map((row) => row.id), ['att_' + kind + '_earlier', 'att_' + kind + '_recent']);
+      const answer = await sql<{ recent: string; earlier: string }>`select
+        br_attachment_refusal('tnt_old', ${'usr_' + kind + '_recent'}, 1) as recent,
+        br_attachment_refusal('tnt_old', ${'usr_' + kind + '_earlier'}, 1) as earlier`.execute(old);
+      assert.deepEqual(answer.rows, [{ recent: 'member', earlier: 'workspace' }], kind);
+    }
+    const counted = await sql<{ owner: string; bytes: string }>`select owner_id as owner, bytes::text as bytes from attachment_uploads
+      order by owner_id`.execute(old);
+    assert.deepEqual(counted.rows, [...kinds].sort().map((kind) => ({ owner: 'usr_' + kind + '_recent', bytes: String(mib) })));
   } finally {
     await old.destroy();
     await sql.raw('drop database if exists ' + older + ' with (force)').execute(server);
