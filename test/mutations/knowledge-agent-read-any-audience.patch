@@ -1,0 +1,14 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: an answer going back to a channel uses only knowledge every member there may read
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index e2ee4c6..73ce183 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -639,7 +639,6 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
+     const task = await claimedTask(c, taskId);
+     await readBody(c.req.raw);
+     const doc = await kb.detail({ tenantId: task.tenantId, userId: task.originUserId }, 'ai', c.req.param('docId'), async (tx, opened) => {
+-      if (!inAudience(task.audience, opened)) throw new ApiError('NOT_FOUND');
+       await audit.record(tx, {
+         tenantId: task.tenantId, actorId: task.originUserId, action: 'kb.doc_opened', objectId: opened.id,
+         metadata: { data_level: opened.data_level, via: 'agent', task_id: taskId, agent_id: task.agentId },

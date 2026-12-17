@@ -20,6 +20,7 @@ import { maskApprovals, maskStaffMessages, maskTasks } from './task-timeline.ts'
 import { agentConversations, conversationOfMessage } from './agent-conversations.ts';
 import { readLevelRaise, readStreamEvent } from './dm.ts';
 import { readDecisionCard } from './decisions.ts';
+import { readStaffPlanRecord } from './staff-plan-dispatch.ts';
 
 type Db = ReturnType<typeof openDb>;
 type Log = (message: string) => void;
@@ -30,10 +31,11 @@ const noticeSchema = z.strictObject({
   scope: z.enum(['channel', 'dm', 'agent']),
   conversation_id: objectId,
   kind: z.enum(['message.created', 'message.edited', 'message.deleted', 'topic.renamed', 'dm.created', 'dm_message.created',
-    'dm_message.edited', 'dm_message.deleted', 'channel.member_added', 'channel.member_removed', 'read.changed',
+    'dm_message.edited', 'dm_message.deleted', 'channel.member_added', 'channel.member_removed',
+    'channel.agent_auto_speak_changed', 'read.changed',
     'staff_message.created', 'task.updated', 'approval.requested', 'approval.decided', 'agent.status',
     'task.stream', 'level_raise.requested', 'level_raise.decided', 'decision_card.requested', 'decision_card.decided',
-    'promotion.requested', 'promotion.decided', 'agent_conversation.changed']),
+    'promotion.requested', 'promotion.decided', 'agent_conversation.changed', 'staff_plan.updated']),
   message_id: objectId.optional(),
   user_id: objectId.optional(),
   seq: z.number().int().positive().optional(),
@@ -359,6 +361,16 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
         if (notice.scope === 'agent') return [];
         const conversation = { scope: notice.scope, id: notice.conversation_id };
         switch (notice.kind) {
+          case 'channel.agent_auto_speak_changed': {
+            if (notice.scope !== 'channel') return [];
+            // Read membership live. Even public channels only notify their current members about this setting.
+            const setting = (await sql<{ agent_auto_speak: boolean }>`select agent_auto_speak from channels
+              where tenant_id = ${session.tenantId} and id = ${notice.conversation_id}
+                and br_channel_role(tenant_id, id) is not null`.execute(tx)).rows.at(0);
+            return setting ? [{
+              type: 'channel.agent_auto_speak_changed', channel_id: notice.conversation_id, enabled: setting.agent_auto_speak,
+            }] : [];
+          }
           case 'message.created':
           case 'message.edited':
           case 'message.deleted': {
@@ -417,7 +429,8 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
     if (kind === 'staff_message.created' || kind === 'approval.requested' || kind === 'approval.decided'
       || kind === 'task.stream' || kind === 'level_raise.requested' || kind === 'level_raise.decided'
       || kind === 'decision_card.requested' || kind === 'decision_card.decided'
-      || kind === 'promotion.requested' || kind === 'promotion.decided' || kind === 'agent_conversation.changed') {
+      || kind === 'promotion.requested' || kind === 'promotion.decided' || kind === 'agent_conversation.changed'
+        || kind === 'staff_plan.updated') {
       if (!notice.user_id) return;
       const targets = recipients.get(notice.user_id);
       if (!targets) return;
@@ -448,6 +461,10 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
           return [kind === 'level_raise.requested'
             ? { type: 'task.level_raise_requested', task_id: card.task_id, level_raise: card }
             : { type: 'task.level_raise_decided', task_id: card.task_id, level_raise: card }];
+        }
+        if (kind === 'staff_plan.updated') {
+          const plan = await readStaffPlanRecord(tx, session, agents, id);
+          return plan ? [{ type: kind, plan }] : [];
         }
         if (kind === 'decision_card.requested' || kind === 'decision_card.decided') {
           const card = await readDecisionCard(tx, session, id);
@@ -482,7 +499,7 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
           case 'task.updated': {
             const row = await readTaskRow(tx, session, id);
             if (!row) return [];
-            const view = (await maskTasks(tx, session, agents, [toTask(row)])).at(0);
+            const view = (await maskTasks(tx, session, agents, [toTask(row, session)])).at(0);
             return view ? [{ type: 'task.updated', task: view }] : [];
           }
           case 'agent.status': {

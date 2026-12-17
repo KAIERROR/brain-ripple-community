@@ -89,6 +89,7 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     if (!dms.some(dm => dm.id === dmId)) throw new ApiFailure(404, { 404: '找不到這個對話，或你沒有權限。' });
   }
   const reads = new Map<string, string>();
+  const takeable = new Set<string>();
   const handlers = new Set<RealtimeHandlers>();
 
   function emit(event: ServerEvent) { for (const handler of handlers) handler.onEvent(event); }
@@ -110,6 +111,19 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     post(product.id, alice, 'S2 驗收', '私訊隔離的測試我來寫。');
     post(engineering.id, bob?.id ?? me.id, 'CI', 'e2e 今天會加進 CI。');
     reads.set(product.id, messages[0]?.id ?? '');
+    const carol = members.find(member => member.name === 'Carol')?.id ?? me.id;
+    const summary = (author: string, body: string, origin: 'staff' | 'direct', mayTake: boolean, offers = false) => {
+      const message: Message = { ...post(product.id, author, '週報', body), kind: 'agent_summary', mentions: [], origin,
+        ...(offers && { offers_takeover: true as const }) };
+      messages[messages.length - 1] = message;
+      if (mayTake) takeable.add(message.id);
+    };
+    summary(alice, 'Alice 交辦的工作等待中。', 'direct', true, true);
+    summary(carol, '@[公司助理](agt_mock_company) 失敗：整理本週週報', 'direct', true, true);
+    summary(alice, 'Alice 交辦的工作已取消。', 'direct', false, true);
+    summary(alice, 'Alice 的幕僚分派的工作等待中。', 'staff', false);
+    summary(carol, '@[公司助理](agt_mock_company) 完成：整理上週週報\n重點三項。', 'direct', false);
+    summary(me.id, `${me.name} 交辦的工作等待中。`, 'direct', false, true);
   }
   let quoted: string[] = [];
   if (bob && bob.id !== me.id) {
@@ -222,6 +236,19 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
       messages[index] = edited;
       return Promise.resolve(edited);
     },
+    takeOver: (channelId, messageId) => attempt(() => {
+      find(channelId);
+      const index = messages.findIndex(item => item.id === messageId && item.channel_id === channelId);
+      const found = messages[index];
+      if (!found) throw new ApiFailure(404, { 404: '找不到這則訊息，或你沒有權限。' });
+      if (found.author_id === me.id || !takeable.has(found.id)) throw new ApiFailure(409, {}, 'TAKEOVER_NOT_ALLOWED');
+      takeable.delete(found.id);
+      const asker = members.find(member => member.id === found.author_id)?.name ?? '成員';
+      const edited: Message = { ...found, body: `${asker} 交辦的工作已由 ${me.name} 接手。`, edited_at: now(), offers_takeover: undefined };
+      messages[index] = edited;
+      emit({ type: 'message.edited', message: edited });
+      return { id: next('tsk') };
+    }),
     markChannelRead: (channelId, messageId) => { // FAKE: ignores topic; marks the channel.
       if ((reads.get(channelId) ?? '') < messageId) reads.set(channelId, messageId);
       return Promise.resolve(unreadFor(channelId, 'channel'));

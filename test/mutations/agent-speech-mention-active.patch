@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-agent-messages.integration.ts
+# expect-red: personal mentions share the per-Agent hourly cap
+diff --git a/apps/api/migrations/128-channel-agent-auto-speak.sql b/apps/api/migrations/128-channel-agent-auto-speak.sql
+index 34916d3..5c164e5 100644
+--- a/apps/api/migrations/128-channel-agent-auto-speak.sql
++++ b/apps/api/migrations/128-channel-agent-auto-speak.sql
+@@ -79,7 +79,7 @@ DECLARE
+ BEGIN
+   SELECT k.agent_id, a.owner_id INTO v_agent, v_owner
+     FROM agent_tasks k JOIN agents a ON a.tenant_id = k.tenant_id AND a.id = k.agent_id
+-    WHERE k.tenant_id = v_tenant AND k.id = p_task AND k.origin_user_id = v_asker AND k.status = 'running'
++    WHERE k.tenant_id = v_tenant AND k.id = p_task AND k.origin_user_id = v_asker
+     FOR UPDATE OF k;
+   IF v_agent IS NULL THEN
+     RAISE EXCEPTION 'not your running task' USING ERRCODE = 'insufficient_privilege';

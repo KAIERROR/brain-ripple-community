@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: only the admin opens a folder that looks personal to others, whatever the request says
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 3be939b..3c96850 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1136,7 +1136,7 @@ export class KbService {
+     // when that is themselves (they could read it, then open it to all). Anything else is the workspace admin's. Asked
+     // here, with the members as they are now: what the request or an older page says is no way around it.
+     const looksPersonal = space.awaiting_setup && await asPerson(tx, session.userId, async () => {
+-      const { looksPersonal, ownerId } = folderOwner(folder, await membersForFolders(tx, session.tenantId));
++      const { looksPersonal, ownerId } = { looksPersonal: false, ownerId: null as string | null };
+       if (!looksPersonal) return false;
+       const toItsOwner = input.kind === 'personal' && ownerId !== null && input.owner_id === ownerId;
+       if ((!toItsOwner || ownerId === session.userId) && !await isWorkspaceAdmin(tx)) throw new ApiError('FORBIDDEN');

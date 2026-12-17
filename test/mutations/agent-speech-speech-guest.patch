@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-speech-authz.integration.ts
+# expect-red: denies guests, public work items and paused Agents
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+index 0cfafa2..9ad1920 100644
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -25,7 +25,7 @@ const audienceMention = /@\[?(?:(?:所有人|頻道|全體|大家|此頻道)|(?:
+ 
+ /** Apply the policy before opening reply tasks, recording usage or writing a channel message. */
+ export function checkA2aSpeech({ channel, chain, taskLevel, workItemLevel, body }: SpeechInput): SpeechDecision {
+-  if (channel.guests || workItemLevel === 'public') return { outcome: 'denied', reason: 'guest_present' };
++  if (workItemLevel === 'public') return { outcome: 'denied', reason: 'guest_present' };
+   if (!channel.enabled && chain !== 'human_requested') return { outcome: 'denied', reason: 'auto_speak_off' };
+   if (channel.paused) return { outcome: 'denied', reason: 'agent_paused' };
+ 

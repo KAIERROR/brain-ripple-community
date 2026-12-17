@@ -63,10 +63,11 @@ test.describe('mock page', () => {
     await expect(again).toHaveCount(0);
   });
 
-  test('我在等：工作卡一行進度，按鈕展開步驟；我的 Agent 和 Bridge 只列自己的', async ({ page }) => {
+  test('我在等：工作卡一行進度，打開後按鈕展開步驟；我的 Agent 和 Bridge 只列自己的', async ({ page }) => {
     await openMock(page);
     const task = page.getByRole('region', { name: /我在等/ }).getByRole('article', { name: '工作：[慢] 整理本月會議紀錄' });
     await expect(task).toContainText(/目前進度：慢工作 \d+\/30/, slow);
+    await task.locator('.work-row > summary').click();
     const toggle = task.getByRole('button', { name: '展開步驟' });
     await toggle.focus();
     await page.keyboard.press('Enter');

@@ -1,0 +1,15 @@
+# test: apps/api/test/open-route-limits.integration.ts
+# expect-red: Bridge: 30 wrong tokens a minute per source, then no query; the right Bridges there go on
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 43bb197..5447856 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -569,7 +569,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
+     if (!token) throw new ApiError('UNAUTHORIZED');
+     const hash = bridgeTokenHash(tokenPepper, token);
+     const source = sourceOf(c.req.raw.headers);
+-    const entry = bridgeGate.enter(source, hash);
++    const entry = bridgeGate.enter(source, hash) ?? 'slot';
+     if (!entry) return tooManyFromSource();
+     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(
+       ${hash})`.execute(o.db)).rows.at(0);

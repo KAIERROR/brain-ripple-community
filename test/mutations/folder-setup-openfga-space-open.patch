@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: OpenFGA gets one tuple for a waiting space, its company, and no reader
+# expect-red: the relations a folder had before it waited are cleared; OpenFGA lets nobody read its documents
+diff --git a/apps/api/migrations/142-kb-awaiting-setup-lock.sql b/apps/api/migrations/142-kb-awaiting-setup-lock.sql
+index cb4a19a..bc98bfd 100644
+--- a/apps/api/migrations/142-kb-awaiting-setup-lock.sql
++++ b/apps/api/migrations/142-kb-awaiting-setup-lock.sql
+@@ -107,7 +107,7 @@ CREATE OR REPLACE FUNCTION br_kb_can_add(p_tenant text, p_space text, p_level te
+ -- tenant tuple for that, in this release and the one before it, so the API and this file may go out in any order.
+ CREATE OR REPLACE FUNCTION br_authz_kb_space(p_space text) RETURNS jsonb
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+-  AS $$ SELECT CASE WHEN s.awaiting_setup
++  AS $$ SELECT CASE WHEN false
+           THEN jsonb_build_object('kind', 'channel', 'channel_id', NULL, 'owner_id', NULL, 'unit_id', NULL)
+           ELSE jsonb_build_object('kind', s.kind, 'channel_id', s.channel_id, 'owner_id', s.owner_id, 'unit_id', s.unit_id) END
+         FROM kb_spaces s WHERE s.tenant_id = br_tenant() AND s.id = p_space $$;

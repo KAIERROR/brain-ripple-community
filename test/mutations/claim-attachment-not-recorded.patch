@@ -1,0 +1,14 @@
+# test: apps/api/test/dm.integration.ts
+# expect-red: text handed over with a claim is recorded at every claim; a file given by name only is not
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index cb02772..4f42ba5 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -881,7 +881,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+         await sql`update agent_tasks set restart_hold = null, restart_hold_at = null
+           where tenant_id = ${session.tenantId} and id = ${row.id} and restart_hold is not null`.execute(tx);
+         if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');
+-        await dm.recordHandedOver(tx, session, row, handedOver);
+         await recordPassagesDelivered(audit, tx, row, 'claim', knowledge.docs);
+         return job;
+       });

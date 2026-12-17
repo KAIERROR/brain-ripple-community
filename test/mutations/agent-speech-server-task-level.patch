@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-agent-messages.integration.ts
+# expect-red: the channel level, the task label, the work item level, a pause and a guest each decide
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+index 0cfafa2..69ae6d8 100644
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -75,7 +75,7 @@ export async function checkTaskA2aSpeech(tx: DbTransaction, session: DbSession,
+     where tenant_id = ${session.tenantId} and id = ${workItemId}`.execute(tx)).rows.at(0) : undefined;
+   if (workItemId && !workItem) return denied;
+   const taskLevel = [task.kb_level, task.thread_level].reduce<DataLevel>((level, source) =>
+-    source && dataLevelRank[source] > dataLevelRank[level] ? source : level, task.data_level);
++    source && dataLevelRank[source] > dataLevelRank[level] ? source : level, 'public');
+   const decision = checkA2aSpeech({
+     channel: { ...channel, audienceCeiling: channel.audience_ceiling },
+     chain: task.origin === 'person' && channel.human_started ? 'human_requested' : 'agent_initiated',
