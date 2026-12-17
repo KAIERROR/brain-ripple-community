@@ -175,7 +175,7 @@ describe('approval card states (保留草稿)', () => {
 });
 
 describe('inbox and progress', () => {
-  test('only my cards enter 要我處理; kept drafts arrive by event; a finished task clears its cards', () => {
+  test('only my cards enter 要你處理; kept drafts arrive by event; a finished task clears its cards', () => {
     const empty = { cards: [], kept: [] };
     expect(applyInboxEvent(empty, { type: 'decision_card.requested', card: card({ origin_user_id: 'usr_bob' }) }, me)).toEqual(empty);
     const withCard = applyInboxEvent(empty, { type: 'decision_card.requested', card: card() }, me);

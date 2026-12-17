@@ -84,7 +84,7 @@ test('an edit or a deletion of a message on the card reads it again; other messa
   expect(changesPreview({ type: 'dm_message.created', message: message('dmm_1') }, 'dm_1', shown)).toBe(false);
 });
 
-test('要我處理 lists who, how many and the link only: no title, no text, no 同意', () => {
+test('要你處理 lists who, how many and the link only: no title, no text, no 同意', () => {
   const list = (items: PromotionRequest[], failed = false) => renderToStaticMarkup(
     <PromotionAsks requests={{ items, failed, refresh: () => Promise.resolve() }} name={name} />);
   const html = list([request]);

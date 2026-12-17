@@ -1,0 +1,15 @@
+# test: apps/web/src/reread-running.test.tsx
+# expect-red: running work is read again every few seconds until it is stopped, so a mark that came without an event shows
+diff --git a/apps/web/src/use-agents.ts b/apps/web/src/use-agents.ts
+index e1c78c2..94dc7c8 100644
+--- a/apps/web/src/use-agents.ts
++++ b/apps/web/src/use-agents.ts
+@@ -44,7 +44,7 @@ export function rereadRunning(tasks: AgentsApi['tasks'], onTasks: (tasks: AgentT
+     load: () => tasks(), onData: onTasks,
+     onError: problem => { if (problem instanceof ApiFailure && problem.status === 401) onEnded(problem); },
+   });
+-  const stop = startPolling(loader.run, runningReadMs, options);
++  const stop = startPolling(() => undefined, runningReadMs, options);
+   return () => { stop(); loader.stop(); };
+ }
+ 

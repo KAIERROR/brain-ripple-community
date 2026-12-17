@@ -77,7 +77,7 @@ function apiReads(page: Page) {
 const drawn = (page: Page) => page.evaluate(() => new Promise<void>(resolve => {
   requestAnimationFrame(() => { requestAnimationFrame(() => { resolve(); }); });
 }));
-const needsMe = (page: Page) => page.getByRole('region', { name: /^要我處理/ });
+const needsMe = (page: Page) => page.getByRole('region', { name: /^要你處理/ });
 
 async function personalAgent(page: Page, name: string) {
   const created = await page.request.post('/api/agents', { data: agentCreate.parse({
