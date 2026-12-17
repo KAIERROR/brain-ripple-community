@@ -1,5 +1,6 @@
-# test: apps/web/e2e/staff-start.spec.ts
-# expect-red: a key pasted, dropped or typed for an Agent stays out of the conversation
+# test: apps/web/src/agent-thread/agent-dm-keys.test.tsx
+# expect-red: a key typed for an Agent is not sent and stays in the box; ordinary text is sent
+# expect-red: a key typed while the Agent works is not queued either; ordinary text is queued
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
 index 4c5a5be..fd93960 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx

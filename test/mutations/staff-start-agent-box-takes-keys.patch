@@ -1,5 +1,5 @@
-# test: apps/web/e2e/staff-start.spec.ts
-# expect-red: a key pasted, dropped or typed for an Agent stays out of the conversation
+# test: apps/web/src/agent-thread/agent-dm-keys.test.tsx
+# expect-red: the box of an Agent conversation keeps out a key that is pasted or dropped, as text or as HTML, and takes ordinary text
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
 index 4c5a5be..0c3aaa6 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
