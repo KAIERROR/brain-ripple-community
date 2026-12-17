@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mcpServerKey } from '@brain-ripple/contracts/mcp-identity';
 import {
-  mcpCanMark, mcpRiskLevel, mcpRiskTable, riskIndex, riskTableProblem, type McpRiskRule,
+  mcpCallTarget, mcpCanMark, mcpRiskLevel, mcpRiskTable, riskIndex, riskTableProblem, type McpRiskRule,
 } from '../src/mcp-risk-table.ts';
 
 // No database: the table and its rules alone.
@@ -29,7 +29,7 @@ void test('the shipped Notion rows: only tools that read are below A3, at both a
   const sse = mcpRiskTable.filter(rule => rule.server.transport === 'sse').map(rule => rule.tool).sort();
   assert.deepEqual(sse, http);
   const index = await riskIndex();
-  const key = await mcpServerKey('http', notion[0]!);
+  const key = await mcpServerKey('http', notion[0] ?? '');
   assert.equal(mcpRiskLevel(index, { server_key: key, tool: 'notion-search' }, false).level, 'A0');
   assert.equal(mcpRiskLevel(index, { server_key: key, tool: 'notion-delete-pages' }, true).level, 'A3');
   assert.equal(mcpRiskLevel(index, { server_key: key, tool: 'notion-not-listed' }, true).level, 'A3');
@@ -90,4 +90,41 @@ void test('only a tool the table puts at A0 or A1 can be marked', async () => {
   const server_key = await mcpServerKey('http', remote);
   const markable = table.map(({ tool }) => tool).concat('unlisted').filter(tool => mcpCanMark(index, { server_key, tool }));
   assert.deepEqual(markable, ['search', 'draft']);
+});
+
+void test('a row with a target field of its own: only that field, of its kind, says what the call acts on', () => {
+  const page = { ...row('fetch', 'A0'), target: { field: 'page', kind: 'url' } } satisfies McpRiskRule;
+  const target = (args: unknown) => mcpCallTarget(page, JSON.stringify(args));
+  assert.deepEqual(target({ page: 'https://www.notion.so/p-1', id: 'x' }), [{ field: 'page', value: 'https://www.notion.so/p-1' }]);
+  assert.deepEqual(target({ page: ['https://a.test/1', 'http://b.test/2'] }),
+    [{ field: 'page', value: 'https://a.test/1' }, { field: 'page', value: 'http://b.test/2' }]);
+  for (const args of [{}, { id: 'p-1' }, { url: 'https://a.test/1' }, { page: '' }, { page: ' ' }, { page: 'not an address' },
+    { page: 'javascript:alert(1)' }, { page: 'file:///etc/hosts' }, { page: [] }, { page: ['https://a.test/1', ''] },
+    { page: ['https://a.test/1', 2] }, { page: 3 }, { page: null }, { page: { url: 'https://a.test/1' } }]) {
+    assert.equal(target(args), null, JSON.stringify(args));
+  }
+  const id = { ...row('get', 'A0'), target: { field: 'page_ref', kind: 'id' } } satisfies McpRiskRule;
+  assert.deepEqual(mcpCallTarget(id, '{"page_ref":"p-1"}'), [{ field: 'page_ref', value: 'p-1' }]);
+  assert.equal(mcpCallTarget(id, '{"page_id":"p-1"}'), null, 'only the row\'s own field, not the general ones');
+});
+
+void test('with no field of the row\'s own, the general argument names; one of them of the wrong kind is no target', () => {
+  for (const rule of [null, row('search', 'A0')]) {
+    const target = (args: unknown) => mcpCallTarget(rule, JSON.stringify(args));
+    assert.deepEqual(target({ query: '假資料', page_id: 'p-1' }), [{ field: 'page_id', value: 'p-1' }]);
+    assert.deepEqual(target({ to: ['a@example.test', 'b@example.test'], url: 'https://a.test/x?q=[secret]' }), [
+      { field: 'url', value: 'https://a.test/x?q=[secret]' },
+      { field: 'to', value: 'a@example.test' }, { field: 'to', value: 'b@example.test' }]);
+    for (const args of [{}, { query: '假資料' }, { url: 'not an address' }, { url: 'ftp://a.test/x' }, { page_id: '' },
+      { page_id: 'p-1', url: 'nope' }, { page_id: 'p-1', to: [] }, { recipients: [3] }, { Page_Id: 'p-1' },
+      { nested: { page_id: 'p-1' } }]) {
+      assert.equal(target(args), null, JSON.stringify(args));
+    }
+  }
+});
+
+void test('arguments that are not one JSON object have no target', () => {
+  for (const text of ['', 'not json', '[]', '["https://a.test/1"]', 'null', '"https://a.test/1"', '3', '{"page_id":"p-1"']) {
+    assert.equal(mcpCallTarget(null, text), null, text);
+  }
 });

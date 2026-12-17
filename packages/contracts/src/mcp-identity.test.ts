@@ -658,7 +658,8 @@ describe('names read lower case with no - or _', () => {
 });
 
 describe('one call of a tool', () => {
-  const mcp = { server_key: 'a'.repeat(32), tool: 'search.docs-v2', schema_hash: 'b'.repeat(64), args_sha256: 'c'.repeat(64) };
+  const mcp = { server_key: 'a'.repeat(32), tool: 'search.docs-v2', schema_hash: 'b'.repeat(64), args_sha256: 'c'.repeat(64),
+    args_json: '{"query":"假資料","page_id":"page-1"}' };
   const asks = (extra: object = {}) =>
     bridgeEvent.safeParse({ type: 'action_request', level: 'A3', action: mcpAction(mcp), detail: '{}', mcp: { ...mcp, ...extra } }).success;
 
@@ -679,9 +680,11 @@ describe('one call of a tool', () => {
   it('goes to the service with the whole identity and nothing else', () => {
     expect(asks()).toBe(true);
     for (const extra of [{ server_key: 'A'.repeat(32) }, { server_key: 'a'.repeat(31) }, { tool: 'a__b' }, { tool: '' }, { tool: 'a b' },
-      { tool: 't'.repeat(129) }, { schema_hash: 'b'.repeat(63) }, { args_sha256: undefined }, { read_only: true }]) {
-      expect(asks(extra), JSON.stringify(extra)).toBe(false);
+      { tool: 't'.repeat(129) }, { schema_hash: 'b'.repeat(63) }, { args_sha256: undefined }, { read_only: true },
+      { args_json: undefined }, { args_json: 'x'.repeat(4001) }]) {
+      expect(asks(extra), JSON.stringify(extra).slice(0, 80)).toBe(false);
     }
+    expect(asks({ args_json: 'x'.repeat(4000) })).toBe(true);
   });
 });
 

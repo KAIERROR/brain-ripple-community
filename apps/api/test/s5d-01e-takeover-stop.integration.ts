@@ -28,7 +28,8 @@ const step = (extra: Partial<Event<'action_request'>> = {}): Event<'action_reque
 const notes = '7988408d7450371ae6708d6412e74bfd';
 const mcpCall = (extra: Partial<Event<'action_request'>> = {}): Event<'action_request'> => ({
   type: 'action_request', level: 'A3', action: 'mcp.' + notes + '.search', detail: '{"query":"假資料"}',
-  mcp: { server_key: notes, tool: 'search', schema_hash: 'a'.repeat(64), args_sha256: 'b'.repeat(64) }, ...extra,
+  mcp: { server_key: notes, tool: 'search', schema_hash: 'a'.repeat(64), args_sha256: 'b'.repeat(64),
+    args_json: '{"query":"假資料","page_id":"page-1"}' }, ...extra,
 });
 // The tool is one each person here accepted: an unknown one is refused before any of this.
 before(async () => {

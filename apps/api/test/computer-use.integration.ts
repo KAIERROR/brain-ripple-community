@@ -772,7 +772,8 @@ type McpBlock = NonNullable<Step['mcp']>;
 const hex = (bytes: number) => randomBytes(bytes).toString('hex');
 /** One call as the Bridge asks for it; a made-up server. `same`: what the call is for, kept between requests. */
 const mcpCall = (same: Partial<McpBlock> = {}, extra: Partial<Step> = {}): Step => {
-  const mcp = { server_key: hex(16), tool: 'search_docs', schema_hash: hex(32), args_sha256: hex(32), ...same };
+  const mcp = { server_key: hex(16), tool: 'search_docs', schema_hash: hex(32), args_sha256: hex(32), args_json: '{"query":"假資料","page_id":"page-1"}',
+    ...same };
   return { type: 'action_request', level: 'A3', action: 'mcp.' + mcp.server_key + '.' + mcp.tool,
     detail: '{"server":"假資料","tool":"search_docs","args":{"query":"假資料"}}', mcp, ...extra };
 };
@@ -852,7 +853,7 @@ void test('a tool the risk table denies is refused, marked or not; one not in it
   const serverKey = await mcpServerKey('http', server.target);
   const alice = { tenantId, userId: people.alice.id };
   const levelOf = async (name: string) => {
-    const call = { server_key: serverKey, tool: name, schema_hash: hex(32), args_sha256: hex(32) };
+    const call = { server_key: serverKey, tool: name, schema_hash: hex(32), args_sha256: hex(32), args_json: '{"query":"假資料","page_id":"page-1"}' };
     await acceptMcpTool(admin, alice, call);
     await sql`insert into mcp_tool_marks (id, tenant_id, user_id, server_key, tool, schema_hash)
       values (${'mtm_' + hex(8)}, ${tenantId}, ${alice.userId}, ${serverKey}, ${name}, ${call.schema_hash})`.execute(admin);
@@ -870,7 +871,7 @@ void test('a mark taken back, or one of another format, does not lower the level
   const table = riskIndex([{ server, tool: 'list_pages', level: 'A1', target: null, note: 'test row' }]);
   const serverKey = await mcpServerKey('http', server.target);
   const alice = { tenantId, userId: people.alice.id };
-  const call = { server_key: serverKey, tool: 'list_pages', schema_hash: hex(32), args_sha256: hex(32) };
+  const call = { server_key: serverKey, tool: 'list_pages', schema_hash: hex(32), args_sha256: hex(32), args_json: '{"query":"假資料","page_id":"page-1"}' };
   await acceptMcpTool(admin, alice, call);
   const mark = async (schemaHash: string) => {
     const id = 'mtm_' + hex(8);
@@ -886,6 +887,36 @@ void test('a mark taken back, or one of another format, does not lower the level
   assert.deepEqual(await levelNow(), { level: 'A1', byMark: false }, 'the mark taken back');
   await mark(hex(32));
   assert.deepEqual(await levelNow(), { level: 'A1', byMark: false }, 'a live mark of another format');
+});
+void test('a call that does not say what it acts on is refused, also of a tool marked read only', async () => {
+  const server = { transport: 'http' as const, target: 'https://mcp.example.test:443/targets' };
+  const table = riskIndex([{ server, tool: 'fetch_page', level: 'A0', target: { field: 'page', kind: 'url' }, note: 'test row' },
+    { server, tool: 'list_pages', level: 'A1', target: null, note: 'test row' }]);
+  const serverKey = await mcpServerKey('http', server.target);
+  const alice = { tenantId, userId: people.alice.id };
+  const noTarget = { refused: { outcome: 'denied', reason: 'mcp_no_target' } };
+  for (const [tool, good, bad] of [['fetch_page', '{"page":"https://a.test/p-1"}', '{"page":"p-1","page_id":"p-1"}'],
+    ['list_pages', '{"page_id":"p-1"}', '{"query":"假資料"}'], ['write_page', '{"url":"https://a.test/p"}', '{"url":"nope"}']]) {
+    const call = { server_key: serverKey, tool, schema_hash: hex(32), args_sha256: hex(32), args_json: good };
+    await acceptMcpTool(admin, alice, call);
+    await sql`insert into mcp_tool_marks (id, tenant_id, user_id, server_key, tool, schema_hash)
+      values (${'mtm_' + hex(8)}, ${tenantId}, ${alice.userId}, ${serverKey}, ${tool}, ${call.schema_hash})`.execute(admin);
+    const levelOf = (args_json: string) => withSession(db, alice, (tx) => mcpCallLevel(tx, alice, { ...call, args_json }, table));
+    const found = await levelOf(good);
+    assert.ok((found.target?.length ?? 0) > 0, tool + ': control, a target');
+    assert.deepEqual(await levelOf(bad), noTarget, tool);
+  }
+});
+
+void test('an MCP call with no target is refused before any card', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const before = await cardsOf(id);
+  const asks = await known(mcpCall({ args_json: '{"query":"假資料"}' }));
+  assert.deepEqual(answered(await one(here, id, asks)), { outcome: 'denied', reason: 'mcp_no_target' });
+  assert.equal(await cardsOf(id), before);
+  assert.equal((await one(here, id, { ...asks, mcp: { ...asks.mcp, args_json: '{"query":"假資料","page_id":"p-1"}' } as McpBlock })).outcome,
+    'pending', 'control, the same call with a target asks');
 });
 const pick =(found: Awaited<ReturnType<typeof mcpCallLevel>>) =>
   'level' in found ? { level: found.level, byMark: found.byMark } : found;

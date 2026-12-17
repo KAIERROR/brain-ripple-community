@@ -2,7 +2,7 @@ import type { McpCall } from '@brain-ripple/contracts/bridge';
 import { mcpReservedTarget, type McpTransport } from '@brain-ripple/contracts/mcp-identity';
 import { sql } from 'kysely';
 import type { DbSession, DbTransaction } from './db.ts';
-import { mcpRiskLevel, riskIndex, type McpRiskIndex } from './mcp-risk-table.ts';
+import { mcpCallTarget, mcpRiskLevel, riskIndex, type McpRiskIndex } from './mcp-risk-table.ts';
 
 /**
  * The person's own accepted tool this call names, or null when it is unknown: the server is not theirs in this company,
@@ -28,14 +28,16 @@ let index: Promise<McpRiskIndex> | undefined;
 const riskTable = () => (index ??= riskIndex());
 
 /**
- * The checks of an MCP call after mcpRefusal: an unknown tool is refused without a card, and one the risk table denies
- * is refused whatever the person marked (`refused`). Otherwise the level the call is at. `table`: the shipped one
- * unless a test gives another.
+ * The checks of an MCP call after mcpRefusal: an unknown tool is refused without a card, one the risk table denies is
+ * refused whatever the person marked, and so is a call whose masked arguments do not say what it acts on (`refused`).
+ * Otherwise the level the call is at and its target. `table`: the shipped one unless a test gives another.
  */
 export async function mcpCallLevel(tx: DbTransaction, session: DbSession, call: McpCall, table = riskTable()) {
   const accepted = await acceptedMcpTool(tx, session, call);
   if (!accepted) return { refused: { outcome: 'denied' as const, reason: 'mcp_unknown_tool' as const } };
   const risk = mcpRiskLevel(await table, call, accepted.marked);
   if (risk.level === 'deny') return { refused: { outcome: 'denied' as const, reason: 'mcp_fixed_deny' as const } };
-  return { level: risk.level, byMark: risk.byMark, rule: risk.rule };
+  const target = mcpCallTarget(risk.rule, call.args_json);
+  if (!target) return { refused: { outcome: 'denied' as const, reason: 'mcp_no_target' as const } };
+  return { level: risk.level, byMark: risk.byMark, rule: risk.rule, target };
 }
