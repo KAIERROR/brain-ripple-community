@@ -133,9 +133,9 @@ void test("agent_tasks: the app marks its asker's task as having read a limited 
   const mark = (value: boolean) => withSession(db, as('ann'), (tx) =>
     sql`update agent_tasks set limited_touched = ${value} where id = ${run}`.execute(tx));
   assert.equal((await mark(true)).numAffectedRows, 1n);
-  assert.equal((await taskRow(run))?.limited_touched, true);
+  assert.equal((await taskRow(run)).limited_touched, true);
   assert.equal((await mark(false)).numAffectedRows, 1n, 'the update itself goes through');
-  assert.equal((await taskRow(run))?.limited_touched, true, 'the mark stays');
+  assert.equal((await taskRow(run)).limited_touched, true, 'the mark stays');
 });
 
 void test("agent_tasks: the right to write the limited mark writes no other column, such as the task's Agent or asker", async () => {
