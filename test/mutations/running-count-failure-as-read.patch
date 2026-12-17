@@ -1,4 +1,4 @@
-# test: apps/web/e2e/agents.spec.ts
+# test: apps/web/e2e/stop-question.spec.ts
 # expect-red: 我的執行中件數讀不到時，件數環照樣顯示
 diff --git a/apps/web/src/use-agents.ts b/apps/web/src/use-agents.ts
 --- a/apps/web/src/use-agents.ts

@@ -1,4 +1,4 @@
-# test: apps/web/e2e/agents.spec.ts
+# test: apps/web/e2e/stop-question.spec.ts
 # expect-red: 件數讀到、問句變長的那一刻按下去不算，等一下再按才算
 diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
 --- a/apps/web/src/stop-work.tsx
