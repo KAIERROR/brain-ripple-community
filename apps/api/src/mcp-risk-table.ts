@@ -62,7 +62,7 @@ const notionRow = (server: McpRiskServer, tool: string, level: 'A1' | 'A3'): Mcp
  */
 const notionUnmarkable = new Map([
   ['notion-search', 'Searches the workspace and can look up its people'],
-  ['notion-connector-search', 'Searches the sources connected to the workspace; treated as able to find people there, to be safe'],
+  ['notion-connector-search', 'Searches the sources connected to the workspace and, to be safe, is treated as able to look up people there'],
   ['notion-get-users', 'Reads the workspace\'s members'],
 ]);
 /** Reads that list only names of teams or groups: markable until a measurement shows they return their members. */

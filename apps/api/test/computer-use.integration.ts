@@ -1027,8 +1027,9 @@ void test('a task that read confidential data or Drive asks for every MCP call, 
   await markTool(marked);
   for (const [what, change] of [['confidential', sql`data_level = 'confidential'`], ['secret', sql`data_level = 'secret'`],
     ['a confidential document', sql`kb_level = 'confidential'`], ['Drive', sql`drive_touched = true`]] as const) {
-    // A task that waits on a card refuses its next step, so the second marked tool is asked on a task of its own.
-    const { id } = await work(t, here);
+    // A task that waits on a card refuses its next step, so the second marked tool is asked on a task of its own,
+    // and each task starts its own conversation so the card before it does not hold it.
+    const { id } = await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
     assert.equal((await one(here, id, read)).outcome, 'allowed', what + ': control, a marked read before it read anything');
     await sql`update agent_tasks set ${change} where id = ${id}`.execute(admin);
     const before = await cardsOf(id);
@@ -1038,7 +1039,7 @@ void test('a task that read confidential data or Drive asks for every MCP call, 
     assert.equal(await cardsOf(id), before + 1, what);
     assert.deepEqual(records('mcp.call_allowed_by_mark', id), [{ server_key: read.mcp?.server_key, tool: 'notion-list-pages',
       via: 'mark' }], what + ': only the control');
-    const other = await work(t, here);
+    const other = await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
     await sql`update agent_tasks set ${change} where id = ${other.id}`.execute(admin);
     const otherBefore = await cardsOf(other.id);
     assert.equal((await one(here, other.id, marked)).outcome, 'pending', what + ': another marked tool');
