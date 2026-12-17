@@ -2698,6 +2698,58 @@ void test('runner notices follow the entry — an Agent DM gets the engine switc
   }
 });
 
+void test('cancelling work given in an Agent DM tells the person doing its card once, in the fixed sentence only, and nobody else', async () => {
+  const daves = await davesAgent();
+  const bridge = await rawBridge('dave', company);
+  const privateText = unique('dm-private');
+  const cardTitle = unique('dm-card-title');
+  const stoppedFor = async (who: Who, cardId: string) => notificationPage.parse((await call(who, '/notifications?limit=100')).json).items
+    .filter((item) => item.kind === 'dispatch.stopped' && item.object_id === cardId);
+  let taskId = '';
+  try {
+    const sent = await call('dave', '/agents/' + daves.id + '/direct-messages', { body: privateText, conversation: 'new' });
+    assert.equal(sent.status, 201, JSON.stringify(sent.json));
+    taskId = staffRequestResult.parse(sent.json).task?.id ?? '';
+    assert.ok(taskId);
+    const claimed = await claimTask(bridge.token, taskId);
+    assert.ok(claimed.prompt.includes(privateText), 'the work holds the words of the DM');
+
+    const marks = { alice: await staffMark('alice'), bob: await staffMark('bob'), carol: await staffMark('carol'), dave: await staffMark('dave') };
+    const answer = await bridgeCall(bridge.token, '/tasks/' + taskId + '/events', { events: [{ type: 'dispatch_request',
+      to: { kind: 'user', id: people.carol.id }, title: cardTitle, reason: privateText, expected_output: privateText }] });
+    assert.equal(answer.status, 200, JSON.stringify(answer.json));
+    const [dispatched] = eventsResponse.parse(answer.json).results;
+    assert.equal(dispatched.outcome, 'created', JSON.stringify(answer.json));
+    const cardId = dispatched.card_id;
+    assert.ok(cardId);
+    assert.deepEqual(await stoppedFor('carol', cardId), [], 'nothing stopped yet');
+
+    const cancelled = await call('dave', '/tasks/' + taskId + '/cancel', {});
+    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.json));
+    assert.equal(await taskStatus('dave', taskId), 'cancelled');
+    assert.deepEqual((await sql<{ status: string }>`select status from dispatch_cards
+      where tenant_id = ${tenantId} and id = ${cardId}`.execute(admin)).rows, [{ status: 'stopped' }]);
+
+    const told = await stoppedFor('carol', cardId);
+    assert.equal(told.length, 1, 'the person doing the card is told once');
+    const messages = await staffMessagesAfter('carol', marks.carol);
+    assert.deepEqual(messages.filter((message) => message.notification?.kind === 'dispatch.stopped')
+      .map((message) => [message.notification_id, message.body]), [[told[0].id, notificationSentence('dispatch.stopped')]]);
+    for (const words of [privateText, cardTitle]) {
+      assert.ok(!JSON.stringify([told, messages]).includes(words), 'no words of the DM or the card');
+    }
+    // The asker who cancelled, and people with no part in the card.
+    for (const who of ['dave', 'alice', 'bob'] as const) {
+      assert.deepEqual(await stoppedFor(who, cardId), [], who);
+      assert.ok(!(await staffMessagesAfter(who, marks[who])).some((message) => message.notification?.kind === 'dispatch.stopped'), who);
+    }
+  } finally {
+    // Already final (409) unless the test stopped early: then this ends the task and its card.
+    if (taskId) await call('dave', '/tasks/' + taskId + '/cancel', {});
+    await revokeBridge('dave', bridge.bridge.id);
+  }
+});
+
 void test('channel @Agent: only company Agents take work; an @-ed personal Agent is skipped without an error', async () => {
   const marker = 'channel-personal-' + run;
   await post('alice', fixtures.room.id, mention(fixtures.alicePersonal) + ' ' + mention(fixtures.team) + ' ' + marker);
