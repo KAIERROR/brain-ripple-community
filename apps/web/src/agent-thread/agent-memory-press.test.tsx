@@ -75,13 +75,14 @@ const heading = (text: string) => {
   expect(page.activeElement.textContent).toBe(text);
 };
 
-/** Only the list without its waiting notes, until `arrive`. */
+/** Only the list without its waiting notes, until `arrive`; from then on each answer takes 100 ms. */
 function nothingWaits() {
   let waiting = false;
   return {
     arrive: () => { waiting = true; },
     change: (real: MemoryApi): Partial<MemoryApi> => ({
       list: async (id, query) => {
+        if (waiting) await new Promise(resolve => { setTimeout(resolve, 100); });
         const list = await real.list(id, query);
         return waiting ? list : { ...list, items: list.items.filter(note => note.status === 'active'), pending_count: 0 };
       },
@@ -121,14 +122,23 @@ test('whoever scrolls, presses or types before the notes are there stays where t
 
 test('a jump with nothing waiting moves nothing, then or later', async () => {
   const { arrive, change } = nothingWaits();
-  await open(change, { jump: true });
+  const { calls } = await open(change, { jump: true });
   expect(cards()).toHaveLength(0);
   arrive();
-  act(() => { typeIn(search(), '試用回饋'); });
-  await settle();
-  act(() => { typeIn(search(), ''); });
-  await settle();
+  // Asking and the answer each get a `wait` of their own: React draws once for each, so in a single one the time in
+  // which the list is read would never be on the screen, and a jump that is not over would go unnoticed.
+  for (const [words, asked] of [['試用回饋', 2], ['', 3]] as const) {
+    act(() => { typeIn(search(), words); });
+    await wait(300);
+    expect(calls.list).toHaveBeenCalledTimes(asked);
+    expect(cards()).toHaveLength(0); // not answered yet
+    await settle();
+  }
+  expect(cardTexts()).toEqual([quote, friday]);
   pressIn('取消必帶');
+  await wait();
+  expect(calls.list).toHaveBeenCalledTimes(4);
+  expect(button(box, '拒絕（預設）').disabled).toBe(true); // reading again
   await settle();
   expect(cardTexts()).toEqual([quote, friday]);
   expect(scrolled).not.toHaveBeenCalled();

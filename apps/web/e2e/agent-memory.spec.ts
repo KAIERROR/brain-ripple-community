@@ -74,6 +74,17 @@ const pastTheGap = (page: Page) => page.waitForTimeout(600);
 const phone = { width: 390, height: 844 };
 const listed = (agentId: string) => (url: URL) => url.pathname === memoryApiPaths.list(agentId);
 
+/**
+ * Scrolls to these parts of 記憶 and checks that the next picture has them; the focus stays where it is. On a wide window
+ * the page scrolls inside the app, so a full-page picture shows only its top.
+ */
+async function inPicture(page: Page, ...parts: Locator[]) {
+  // The last thing to load above 記憶: from here on nothing pushes it down.
+  await expect(page.locator('.facts').filter({ hasText: '職責與規則' })).toBeVisible();
+  for (const part of parts) await part.scrollIntoViewIfNeeded();
+  for (const part of parts) await expect(part).toBeInViewport({ ratio: 0.95 });
+}
+
 /** On a phone-wide window: nothing scrolls sideways, and each of these buttons can be seen and pressed. */
 async function fitsPhone(page: Page, buttons: Locator[]) {
   await expect.poll(() => page.evaluate(() => [document.documentElement, document.querySelector('.agent-memory')]
@@ -195,8 +206,9 @@ test('outside notes are rejected by default; a kept and pinned one goes with the
     // The first card's 拒絕 still has the focus, so Enter throws the note away; 存下來 needs its own press.
     const firstBody = await cards.first().locator('.memory-body').textContent();
     const kept = firstBody === outside1 ? outside2 : outside1;
+    await inPicture(mina, waiting);
     await expect(cards.first().getByRole('button', { name: '拒絕（預設）' })).toBeFocused();
-    await mina.screenshot({ path: test.info().outputPath('4-pending-default-reject.png'), fullPage: true });
+    await mina.screenshot({ path: test.info().outputPath('4-pending-default-reject.png') });
     await mina.keyboard.press('Enter');
     await expect(waiting.getByRole('heading')).toHaveText('待你確認（1）');
     await expect(waitingLine(mina)).toHaveText('1 則待你確認');
@@ -298,7 +310,8 @@ test('outside notes are rejected by default; a kept and pinned one goes with the
     // The words in the type column stay on one line.
     const kinds = mina.locator('td.memory-kind');
     expect(await kinds.evaluateAll(found => found.map(cell => getComputedStyle(cell).whiteSpace))).toEqual(['nowrap']);
-    await mina.screenshot({ path: test.info().outputPath('5-list-pinned.png'), fullPage: true });
+    await inPicture(mina, row(kept), mina.locator('.memory-totals'));
+    await mina.screenshot({ path: test.info().outputPath('5-list-pinned.png') });
 
     // A phone-wide window: each note is a card of its own.
     await mina.setViewportSize(phone);
@@ -321,7 +334,8 @@ test('the states of 記憶: empty, adding, loading, failed and retried', async (
   await openSettings(mina, 0);
   const empty = mina.locator('.memory-empty');
   await expect(empty).toContainText('還沒有記憶。');
-  await mina.screenshot({ path: test.info().outputPath('6-empty.png'), fullPage: true });
+  await inPicture(mina, empty);
+  await mina.screenshot({ path: test.info().outputPath('6-empty.png') });
   await empty.getByRole('button', { name: '＋新增' }).click();
   const adding = mina.getByRole('form', { name: '新增記憶' });
   // Up to the owner's own ceiling only (Mina, inner: 機密).
@@ -338,8 +352,10 @@ test('the states of 記憶: empty, adding, loading, failed and retried', async (
   await mina.route(listed(agent.id), async route => { await held; await route.continue(); });
   await mina.goBack();
   await openSettings(mina, 0);
-  await expect(mina.getByRole('table', { name: '記憶載入中' })).toHaveAttribute('aria-busy', 'true');
-  await mina.screenshot({ path: test.info().outputPath('6-loading.png'), fullPage: true });
+  const loading = mina.getByRole('table', { name: '記憶載入中' });
+  await expect(loading).toHaveAttribute('aria-busy', 'true');
+  await inPicture(mina, loading);
+  await mina.screenshot({ path: test.info().outputPath('6-loading.png') });
   release();
   await expect(mina.getByRole('table', { name: '記憶' })).toBeVisible();
   await mina.unrouteAll();
@@ -350,7 +366,8 @@ test('the states of 記憶: empty, adding, loading, failed and retried', async (
   await openSettings(mina, 0);
   const failed = mina.getByRole('alert').filter({ hasText: '記憶載入失敗' });
   await expect(failed).toBeVisible();
-  await mina.screenshot({ path: test.info().outputPath('6-error.png'), fullPage: true });
+  await inPicture(mina, failed);
+  await mina.screenshot({ path: test.info().outputPath('6-error.png') });
   await mina.unrouteAll();
   await failed.getByRole('button', { name: '重試' }).click();
   await expect(mina.getByRole('table', { name: '記憶' }).getByRole('row').filter({ hasText: body })).toBeVisible();
