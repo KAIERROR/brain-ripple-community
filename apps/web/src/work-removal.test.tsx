@@ -287,8 +287,8 @@ test('too often (429) is a wait, not a failure, and is never sent again by itsel
 test('when the removed content already reached a runner, the result says it cannot be taken back', () => {
   const done = (over: Partial<TaskRemoval>) => renderToStaticMarkup(<RemovalDone record={{ ...record, ...over }} onHome={vi.fn()} />);
   expect(done({})).not.toContain('收不回來');
-  expect(done({ sent_to_open_task: true })).toContain('交出去的內容收不回來。要擋下的話，請馬上按「停止全公司」');
-  expect(done({ target: 'attachment', attachment_id: 'att_example1', sent_to_open_task: true })).toContain('這個附檔已經送到執行這項工作的電腦，收不回來。要擋下的話，請馬上按「停止全公司」');
+  expect(done({ sent_to_open_task: true })).toContain('交出去的內容收不回來。要擋下的話，請馬上按「停止」，再選「停全公司」');
+  expect(done({ target: 'attachment', attachment_id: 'att_example1', sent_to_open_task: true })).toContain('這個附檔已經送到執行這項工作的電腦，收不回來。要擋下的話，請馬上按「停止」，再選「停全公司」');
   expect(done({ target: 'attachment', attachment_id: 'att_example1', sent_to_open_task: true })).toContain('附檔已移除');
 });
 

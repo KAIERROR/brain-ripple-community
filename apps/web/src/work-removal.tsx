@@ -119,10 +119,10 @@ export const removalScope: Record<TaskRemoval['target'], string> = {
 };
 
 /** For the core member who removed it: the asker gets the contract's notice, this one can stop the work. The work is
- *  usually somebody else's, and 「緊急停止」 stops only one's own, so this names the button that reaches it. */
+ *  usually somebody else's, and 「停我的」 stops only one's own, so this names the way to everyone's: 「停止」, then 「停全公司」. */
 export const alreadySentText: Record<TaskRemoval['target'], string> = {
-  output: '它交給其他 Agent 的工作還在執行，交出去的內容收不回來。要擋下的話，請馬上按「停止全公司」，所有執行中的 Agent 工作都會停。',
-  attachment: '這個附檔已經送到執行這項工作的電腦，收不回來。要擋下的話，請馬上按「停止全公司」，所有執行中的 Agent 工作都會停。',
+  output: '它交給其他 Agent 的工作還在執行，交出去的內容收不回來。要擋下的話，請馬上按「停止」，再選「停全公司」，所有執行中的 Agent 工作都會停。',
+  attachment: '這個附檔已經送到執行這項工作的電腦，收不回來。要擋下的話，請馬上按「停止」，再選「停全公司」，所有執行中的 Agent 工作都會停。',
 };
 
 export function OutputRemovalNotice() {
