@@ -242,7 +242,13 @@ describe('serveDesktop', () => {
       }
       return { ok: true, output: name };
     });
-    await serveDesktop(lines, value);
+    // A channel that waits for the server ends as a failed check here, not as a test that runs out of time.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<'still waiting'>(resolve => { timer = setTimeout(() => { resolve('still waiting'); }, 5_000); });
+    const served = await Promise.race([serveDesktop(lines, value).then(() => 'served' as const), waited]);
+    clearTimeout(timer);
+    if (served !== 'served') opened();
+    expect(served).toBe('served');
     const done = commands.slice(1, 5).map(id => ({ id, ok: true, output: id }));
     expect(replies()).toEqual([...done, { id: 'extensions_forget', ok: false, error: 'invalid' }]);
     opened();
