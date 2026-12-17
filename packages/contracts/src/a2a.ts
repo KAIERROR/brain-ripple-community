@@ -361,6 +361,8 @@ export const decisionCardRecord = z.object({
   options: decisionCardOption.array(),
   recommended: z.object({ option_id: z.string(), reason: z.string() }).nullable(),
   risk: z.string(),
+  // the speaking Agent's owner can see the held text through the private decision inbox.
+  speech_draft: z.string().min(1).max(4000).optional(),
   on_timeout: decisionCardTimeout,
   status: decisionCardStatus,
   answer: z.object({ option_id: z.string(), note: z.string() }).nullable(),
