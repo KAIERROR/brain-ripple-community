@@ -1,0 +1,15 @@
+# test: apps/web/e2e/s6p-95d.spec.ts
+# expect-red: 不是固定的
+diff --git a/apps/web/src/reread.ts b/apps/web/src/reread.ts
+index ef304f0..b2e7d42 100644
+--- a/apps/web/src/reread.ts
++++ b/apps/web/src/reread.ts
+@@ -7,7 +7,7 @@ export const jitter = { random: (): number => Math.random() };
+ 
+ /** `wait` plus or minus up to a quarter of it. */
+ export function jittered(wait: number): number {
+-  return Math.round(wait * (0.75 + 0.5 * jitter.random()));
++  return wait;
+ }
+ 
+ export const maybeStale = '（畫面可能不是最新）';
