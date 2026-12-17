@@ -180,15 +180,3 @@ test('還沒加入的人：用 Email 找得到，窄畫面用篩選視窗，撤�
   await expect(waiting).toHaveCount(0);
   await expect(alice.getByText('找不到符合的人。')).toBeVisible();
 });
-
-test('不能管人員的人：選單沒有這一頁，直接開網址也只看到沒有權限', async ({ browser }) => {
-  for (const who of ['bob', 'carol']) {
-    const page = await signIn(browser, who);
-    await category(page, '設定');
-    await expect(sidebar(page).getByRole('button', { name: '人員與權限' })).toHaveCount(0);
-    await page.goto('/#/people');
-    await page.reload();
-    await expect(page.getByRole('alert')).toContainText('找不到這個頁面，或你沒有權限。');
-    await expect(search(page)).toHaveCount(0);
-  }
-});

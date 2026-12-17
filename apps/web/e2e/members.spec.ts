@@ -164,6 +164,34 @@ test('內圈只能邀外圈和更外圈；外圈看不到成員頁，直接開�
   expect(invitationList.parse(await readSynced(carol, memberApiPaths.invitations)).items).toEqual([]);
 });
 
+test('人員與權限：沒登入只看到登入鈕；管理員直接開網址看得到名單；不能管人員的人選單沒有這一頁，開網址也沒有權限', async ({ browser }) => {
+  const search = (page: Page) => page.getByRole('searchbox', { name: '搜尋姓名或邀請的 Email' });
+  const signedOut = await browser.newContext();
+  contexts.push(signedOut);
+  const visitor = await signedOut.newPage();
+  await visitor.goto('/?as=alice#/people');
+  await expect(visitor.getByRole('button', { name: '用 Google 帳號登入' })).toBeVisible();
+  await expect(visitor.getByRole('heading', { name: '人員與權限' })).toHaveCount(0);
+  await expect(search(visitor)).toHaveCount(0);
+
+  const alice = await signIn(browser, 'alice');
+  await alice.goto('/#/people');
+  await alice.reload();
+  await expect(alice.getByRole('heading', { name: '人員與權限', level: 1 })).toBeVisible();
+  await expect(alice.getByRole('region', { name: /^公司的人 \d+$/ })).toContainText('主要管理員');
+
+  for (const who of ['bob', 'carol']) {
+    const page = await signIn(browser, who);
+    await category(page, '設定');
+    await expect(sidebar(page).getByRole('button', { name: '人員與權限' })).toHaveCount(0);
+    await page.goto('/#/people');
+    await page.reload();
+    await expect(page.getByRole('alert')).toContainText('找不到這個頁面，或你沒有權限。');
+    await expect(search(page)).toHaveCount(0);
+    await expect(page.getByRole('region', { name: /^公司的人/ })).toHaveCount(0);
+  }
+});
+
 test('圈名：改名後畫面一律顯示新名稱；核心圈和還有成員的圈不能隱藏', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
   await category(alice, '設定');

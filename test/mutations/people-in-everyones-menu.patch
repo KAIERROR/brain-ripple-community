@@ -1,5 +1,5 @@
-# test: apps/web/e2e/people-access.spec.ts
-# expect-red: 不能管人員的人：選單沒有這一頁，直接開網址也只看到沒有權限
+# test: apps/web/e2e/members.spec.ts
+# expect-red: 人員與權限：沒登入只看到登入鈕；管理員直接開網址看得到名單；不能管人員的人選單沒有這一頁，開網址也沒有權限
 diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
 index dcd7c3e..05d6417 100644
 --- a/apps/web/src/sidebar.tsx
