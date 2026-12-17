@@ -499,7 +499,7 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
           case 'task.updated': {
             const row = await readTaskRow(tx, session, id);
             if (!row) return [];
-            const view = (await maskTasks(tx, session, agents, [toTask(row)])).at(0);
+            const view = (await maskTasks(tx, session, agents, [toTask(row, session)])).at(0);
             return view ? [{ type: 'task.updated', task: view }] : [];
           }
           case 'agent.status': {

@@ -160,14 +160,16 @@ export const messageRecord = z.object({
     expected: z.number().int().min(1).max(5), replied: z.number().int().min(0).max(5), deadline_at: timestamp,
   }).optional(),
   origin: z.enum(['staff', 'direct']).optional(),
+  offers_takeover: z.literal(true).optional(),
   deleted_at: timestamp.nullable().default(null),
   deleted_by: z.enum(['author', 'admin']).nullable().default(null),
   files: messageFile.array().max(messageMaxFiles).default([]),
   refs: messageRef.array().max(refMaxPerMessage).default([]),
 }).refine((message) => (message.deleted_at === null) === (message.deleted_by === null)
   && (message.deleted_at === null || (message.body === '' && message.mentions.length === 0 && message.origin === undefined
+    && message.offers_takeover === undefined
     && message.files.length === 0 && message.refs.length === 0)),
-{ message: 'a tombstone has deleted_at and deleted_by, no text, no mentions, no origin, no files and no refs' });
+{ message: 'a tombstone has deleted_at and deleted_by, no text, no mentions, no origin, no takeover, no files and no refs' });
 export type Message = z.infer<typeof messageRecord>;
 
 // Cursor pagination by message id. Results are ordered oldest → newest.

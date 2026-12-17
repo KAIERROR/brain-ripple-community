@@ -5,7 +5,7 @@ import { docJobRetry, kbEmbedDocQueue, kbEmbedQueue, KbVectors, kbVectorDims } f
 import type { KbEmbedder } from '../src/kb-vectors.ts';
 import {
   db, admin, sync, suffix, tenantId, calls, fakeEmbedder, exclusions, scheduler, jobLog, waitFor, syncOnce,
-  pendingJobs, nextJob, startWorld,
+  pendingJobs, nextJob, setUpFolders, startWorld,
 } from './kb-vectors-world.ts';
 
 // The source this test loads copies the row of 公開/公告.md: the fixture vault is synced and indexed first (in
@@ -15,6 +15,9 @@ before(async () => {
   const seen = jobLog.length;
   await syncOnce();
   await nextJob(seen);
+  const opened = jobLog.length;
+  await setUpFolders();
+  await nextJob(opened);
 });
 
 void test('a 10,000-chunk source finishes in per-document jobs, none past its expiry', { timeout: 300_000 }, async () => {

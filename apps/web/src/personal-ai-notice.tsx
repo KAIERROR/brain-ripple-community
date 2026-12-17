@@ -51,9 +51,9 @@ export function ChannelThreadNotice({ text, agents, ownStaff }: {
   ownStaff?: { agent: Pick<Agent, 'id' | 'kind' | 'owner_id'>; me: string } | undefined;
 }) {
   const mentioned = new Set(agentMentionIds(text));
-  const onBridge = agents.filter(agent => agent.kind === 'team' && agent.runtime === 'bridge');
-  const direct = onBridge.some(agent => mentioned.has(agent.id));
-  const viaStaff = onBridge.length > 0 && ownStaff !== undefined && mentioned.has(ownStaff.agent.id)
+  const direct = agents.some(agent => agent.kind === 'team' && agent.runtime === 'bridge' && mentioned.has(agent.id));
+  // Not from `agents`: the page may hold an old list. The sentence says when it applies, so it is true either way.
+  const viaStaff = ownStaff !== undefined && mentioned.has(ownStaff.agent.id)
     && ownStaff.agent.kind === 'staff' && ownStaff.agent.owner_id === ownStaff.me;
   if (!direct && !viaStaff) return null;
   return (

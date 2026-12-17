@@ -1,0 +1,14 @@
+# test: apps/web/src/auth-shell.test.tsx
+# expect-red: a request answered 401 after the person signed out does not say the session expired
+diff --git a/apps/web/src/auth-shell.tsx b/apps/web/src/auth-shell.tsx
+index 9632937..26eaa64 100644
+--- a/apps/web/src/auth-shell.tsx
++++ b/apps/web/src/auth-shell.tsx
+@@ -54,7 +54,6 @@ export function sessionEnds(drafts: Pick<Drafts, 'clear'>, apply: (next: { user:
+   return {
+     expired: () => { if (!left) apply(expire(drafts, store)); },
+     signedOut: () => {
+-      left = true;
+       apply(signedOut(drafts, store));
+     },
+   };

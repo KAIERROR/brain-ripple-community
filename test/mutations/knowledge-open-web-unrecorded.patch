@@ -1,0 +1,18 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: search shows only readable documents; counts never leak hidden ones (D5)
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index e2ee4c6..223f02c 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -192,10 +192,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit }:
+     const id = KbDocId.safeParse(c.req.param('id'));
+     if (!id.success) throw new ApiError('NOT_FOUND');
+     const detail = await withDenialAudit(session, { kind: 'kb_doc', id: id.data }, async () => {
+-      const document = await kb.detail(session, 'person', id.data, (tx, doc) => audit.record(tx, {
+-        tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_opened', objectId: doc.id,
+-        metadata: { data_level: doc.data_level, via: 'web' },
+-      }));
++      const document = await kb.detail(session, 'person', id.data, async () => undefined);
+       if (!document) throw new ApiError('NOT_FOUND');
+       return document;
+     });

@@ -30,9 +30,10 @@ import { ApiError, readBody } from './http.ts';
 import { slidingWindowLimiter } from './rate-limit.ts';
 import { checkRefs, withRefs, writeRefs } from './refs.ts';
 import type { RateLimiter } from './rate-limit.ts';
+import { lineOffersTakeover } from './takeover-lines.ts';
 
 type Db = ReturnType<typeof openDb>;
-export type RateBucket = 'post' | 'create' | 'member' | 'read' | 'agent' | 'search';
+export type RateBucket = 'post' | 'create' | 'member' | 'read' | 'agent' | 'search' | 'webhook' | 'invitation' | 'badToken';
 export interface ChatOptions { rateLimits?: Partial<Record<RateBucket, RateLimiter>> }
 
 export function defaultRateLimits(): Record<RateBucket, RateLimiter> {
@@ -43,6 +44,9 @@ export function defaultRateLimits(): Record<RateBucket, RateLimiter> {
     read: slidingWindowLimiter(120, 60_000),
     agent: slidingWindowLimiter(30, 60_000),
     search: slidingWindowLimiter(60, 60_000),
+    webhook: slidingWindowLimiter(60, 60_000),
+    invitation: slidingWindowLimiter(60, 60_000),
+    badToken: slidingWindowLimiter(30, 60_000),
   };
 }
 
@@ -153,6 +157,7 @@ function toMessage(row: MessageRow) {
     mentions: row.mentions, created_at: iso(row.created_at), edited_at: iso(row.edited_at),
     kind: row.kind, via_agent_id: row.via_agent_id, deleted_at: iso(row.deleted_at), deleted_by: row.deleted_by,
     ...(row.origin && row.deleted_at === null && { origin: row.origin }),
+    ...(lineOffersTakeover(row) && { offers_takeover: true }),
     files: row.files,
   }), agent_summary_body: row.deleted_at === null ? row.agent_summary_body : null };
 }

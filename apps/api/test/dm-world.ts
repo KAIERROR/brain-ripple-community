@@ -54,6 +54,7 @@ export const people = {
   gina: { id: 'usr_dm_gina_' + run, role: 'member', tier: 'guest' },
   hank: { id: 'usr_dm_hank_' + run, role: 'member', tier: null },
   ivan: { id: 'usr_dm_ivan_' + run, role: 'member', tier: null },
+  judy: { id: 'usr_dm_judy_' + run, role: 'member', tier: null },
 } as const;
 export type Who = keyof typeof people;
 

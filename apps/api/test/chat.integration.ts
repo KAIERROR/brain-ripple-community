@@ -451,7 +451,8 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
     where prosecdef and pronamespace = 'public'::regnamespace
     and proname not in ('br_core_tier_change_tenants', 'br_core_tier_tenure') order by proname`.execute(admin);
   assert.deepEqual(helpers.rows.map((row) => row.proname),
-    ['br_a2a_target', 'br_admin_add_channel_exception', 'br_admin_successor', 'br_agent_core_by_admin',
+    ['br_a2a_target', 'br_admin_add_channel_exception', 'br_admin_channel_rows_above_tier',
+      'br_admin_resolve_channel_row', 'br_admin_successor', 'br_agent_core_by_admin',
       'br_agent_positions', 'br_apply_first_core_invitation', 'br_apply_invitation', 'br_approval_data_level',
       'br_attachment_sweep_tenants', 'br_authz_agent', 'br_authz_agent_confirm', 'br_authz_agent_for_admin',
       'br_authz_agent_lock', 'br_authz_channel_members', 'br_authz_channel_members_for_admin', 'br_authz_data_table',
@@ -478,8 +479,8 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_kb_freeze_departed_personal_spaces', 'br_kb_frozen_personal_spaces', 'br_kb_is_core', 'br_kb_is_member',
       'br_kb_move_revision_space', 'br_kb_personal_purge_tenants', 'br_kb_purge', 'br_kb_purge_personal_space',
       'br_kb_resolve_share', 'br_kb_revision_level',
-      'br_kb_revision_level_raise', 'br_kb_set_share_links', 'br_kb_share_check', 'br_kb_share_on_mention',
-      'br_kb_share_revoke', 'br_kb_share_to_company', 'br_kb_space_ceiling', 'br_kb_space_project_only',
+      'br_kb_revision_level_raise', 'br_kb_set_share_links', 'br_kb_setup_folders', 'br_kb_share_check',
+      'br_kb_share_on_mention', 'br_kb_share_revoke', 'br_kb_share_to_company', 'br_kb_space_ceiling', 'br_kb_space_project_only',
       'br_kb_tenants', 'br_kb_unfreeze_returned_personal_spaces', 'br_kb_user_can_read', 'br_keep_workspace_admin',
       'br_keep_workspace_admin_member',
       'br_leave_workspace', 'br_lock_message_tasks', 'br_make_computer_use_grant', 'br_mark_digested',
@@ -498,7 +499,8 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_takeover_begin', 'br_takeover_link', 'br_takeover_notice', 'br_task_is_scheduled', 'br_task_wait_enter',
       'br_tier', 'br_tier_change_agent', 'br_tier_lowered_channels', 'br_transfer_workspace_admin', 'br_unit_add_ok',
       'br_unit_lead', 'br_unit_lead_of', 'br_unit_leads', 'br_unit_manager', 'br_unit_member', 'br_unit_open',
-      'br_unit_overseer', 'br_unit_remove_ok', 'br_unit_space', 'br_use_computer_use_grant', 'br_workspace_admin']);
+      'br_unit_overseer', 'br_unit_remove_ok', 'br_unit_space', 'br_use_computer_use_grant',
+      'br_use_mcp_grant', 'br_workspace_admin']);
   for (const row of helpers.rows) assert.deepEqual(row.proconfig, ['search_path=pg_catalog, public, pg_temp'], row.proname);
   await assert.rejects(withSystemTenant(db, tenantId, (tx) => sql`create temp table channels (id text)`.execute(tx)), { code: '42501' });
 });

@@ -1,0 +1,16 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: nobody but the person who asked is told that a task may control a Mac
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 022450e..237c892 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -179,8 +179,7 @@ export function toTask(row: TaskRow, viewer: Pick<DbSession, 'userId'>): AgentTa
+     data_level: row.data_level,
+     taken_over_by: row.taken_over_by ?? null, taken_over_from_user_id: row.taken_over_from_user_id ?? null,
+     ...(row.output_removed_at && { output_removed: true }),
+-    ...(row.origin_user_id === viewer.userId
+-      && { computer_use_possible: row.status === 'running' && row.computer_use_seen === true }),
++    computer_use_possible: row.origin_user_id === viewer.userId && row.status === 'running' && row.computer_use_seen === true,
+   });
+ }
+ 

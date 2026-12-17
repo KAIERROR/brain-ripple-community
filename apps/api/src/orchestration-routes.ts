@@ -54,6 +54,8 @@ import type { DispatchTasks } from './dispatch-tasks.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { externalServices } from './external-services.ts';
 import { agentInstructions } from './skills.ts';
+import { sourceOf, tooManyFromSource } from './source-limit.ts';
+import type { BridgeTokenGate } from './source-limit.ts';
 import { completeStaffPlan, staffConversationRequest, staffPlanFeature, staffPlanJob } from './staff-plan.ts';
 import { takeOver } from './takeover.ts';
 import { maskApprovals, maskStaffMessages, maskTasks, readTimeline } from './task-timeline.ts';
@@ -104,6 +106,7 @@ export interface OrchestrationRouteOptions {
   memory: AgentMemory;
   audit: Audit;
   limiter: RateLimiter;
+  bridgeGate: BridgeTokenGate;
   /** HMAC key for Bridge tokens. */
   tokenPepper: string;
   /** Claim long poll. Default 25 s. */
@@ -124,7 +127,7 @@ export function bridgeTokenHash(pepper: string, token: string) {
 
 // ---- Session routes -------------------------------------------------------------------
 
-export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, limiter, tokenPepper }: OrchestrationRouteOptions) {
+export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, limiter, bridgeGate, tokenPepper }: OrchestrationRouteOptions) {
   const routes = new Hono<{ Variables: { session: DbSession } }>();
   const takeSlot = (session: DbSession) => {
     if (!limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
@@ -174,7 +177,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       const routed = await staffConversationRequest(o, tx, session, {
         body: input.body, actionLevel: input.action_level, dataLevel: input.data_level, context: input.context, requestId,
       });
-      const tasks = await maskTasks(tx, session, o.access, routed.tasks.map(toTask));
+      const tasks = await maskTasks(tx, session, o.access, routed.tasks.map((row) => toTask(row, session)));
       // The asker's own message, read back as GET /staff/messages shows it.
       const message = (await maskStaffMessages(tx, session, o.access, [toStaffMessage(said)])).at(0);
       if (!message) throw new Error('Staff message is not readable by its owner');
@@ -217,7 +220,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       const plan = await readStaffPlanRecord(tx, session, o.access, planId);
       if (!plan) throw new Error('Staff plan is not readable by its owner');
       if (!confirmed.sent) return { plan, tasks: [], cloudStarts: [] };
-      return { plan, tasks: await maskTasks(tx, session, o.access, confirmed.tasks.map(toTask)), cloudStarts: confirmed.cloudStarts };
+      return { plan, tasks: await maskTasks(tx, session, o.access, confirmed.tasks.map((row) => toTask(row, session))), cloudStarts: confirmed.cloudStarts };
     });
     for (const id of outcome.cloudStarts) o.cloud.start(session, id);
     if (outcome.plan.status === 'cancelled') return c.json(errorBody('NO_TARGET'), 422);
@@ -251,7 +254,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
         ${state === 'open' ? sql`and t.status = any(${openStatuses}::text[])` : state === 'final' ? sql`and t.status <> all(${openStatuses}::text[])` : sql``}
         ${agentId ? sql`and t.agent_id = ${agentId}` : sql``}
         ${requestId ? sql`and t.request_id = ${requestId}` : sql``}
-      order by t.created_at desc, t.id desc limit ${limit}`.execute(tx)).rows.map(toTask)));
+      order by t.created_at desc, t.id desc limit ${limit}`.execute(tx)).rows.map((row) => toTask(row, session))));
     return c.json(taskList.parse({ items }));
   });
 
@@ -259,7 +262,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
     const session = c.get('session');
     const task = await o.run(session, async (tx) => {
       const row = await readTaskRow(tx, session, param(c.req.param('id')));
-      return row?.origin_user_id === session.userId ? (await maskTasks(tx, session, o.access, [toTask(row)]))[0] : undefined;
+      return row?.origin_user_id === session.userId ? (await maskTasks(tx, session, o.access, [toTask(row, session)]))[0] : undefined;
     });
     if (!task) throw new ApiError('NOT_FOUND');
     return c.json(task);
@@ -284,7 +287,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       const stopped = await o.stopTasks(tx, session, [row, ...below], 'cancelled', '提問人取消了工作。');
       const cancelled = await readTaskRow(tx, session, taskId);
       if (!cancelled) throw new Error('Cancelled task is missing');
-      const [view] = await maskTasks(tx, session, o.access, [toTask(cancelled)]);
+      const [view] = await maskTasks(tx, session, o.access, [toTask(cancelled, session)]);
       return { task: view, ids: stopped };
     });
     o.cloud.abort(ids);
@@ -493,7 +496,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
         scope === 'tenant' ? sql`br_stop_tenant()` : sql`br_stop_mine()`}`.execute(tx)).rows;
       const ids = rows.map((row) => row.task_id);
       const cards = await o.stopCards(tx, ids, scope === 'tenant');
-      const dispatched = await stopDispatched(tx, session.tenantId, rows.map((row) => ({ id: row.task_id, origin_user_id: row.origin_user_id })));
+      const dispatched = await stopDispatched(tx, session, o, rows.map((row) => ({ id: row.task_id, origin_user_id: row.origin_user_id })));
       const agentIds = [...new Set(rows.map((row) => row.agent_id))].sort();
       for (const agentId of agentIds) await sql`select br_refresh_agent_status(${agentId})`.execute(tx);
       const grants = await endGrants(tx, 'emergency_stop', { everyone: scope === 'tenant' });
@@ -551,6 +554,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       await grantsEnded(tx, session, audit, grants);
       return toBridge(row);
     });
+    bridgeGate.remember(bridgeTokenHash(tokenPepper, token));
     // The token is shown once; only its HMAC is stored.
     return c.json(bridgePairResult.parse({ bridge, token }), 201);
   });
@@ -629,8 +633,8 @@ async function lockActiveBridge(tx: DbTransaction, { session, bridgeId }: Bridge
 
 const bridgeLimit = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: (c) => c.json(errorBody('PAYLOAD_TOO_LARGE'), 413) });
 
-export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dispatchTasks, audit, tokenPepper, claimWaitMs = 25_000,
-  attachmentRetentionDays = null }: OrchestrationRouteOptions) {
+export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dispatchTasks, audit, bridgeGate, tokenPepper,
+  claimWaitMs = 25_000, attachmentRetentionDays = null }: OrchestrationRouteOptions) {
   const routes = new Hono<{ Variables: { bridge: BridgeSession } }>();
   const requestToken = (c: { req: { header: (name: string) => string | undefined } }) =>
     /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(c.req.header('authorization') ?? '')?.[1];
@@ -638,9 +642,13 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
     const token = requestToken(c);
     if (!token) throw new ApiError('UNAUTHORIZED');
     const hash = bridgeTokenHash(tokenPepper, token);
+    const source = sourceOf(c.req.raw.headers);
+    const entry = bridgeGate.enter(source, hash);
+    if (!entry) return tooManyFromSource();
     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(
       ${hash})`.execute(o.db)).rows.at(0);
     if (!row) {
+      bridgeGate.refused(hash);
       const left = (await sql<{ tenant_id: string; owner_id: string }>`select * from br_bridge_left_member(${hash})`
         .execute(o.db)).rows.at(0);
       if (left) {
@@ -651,6 +659,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
       }
       throw new ApiError('UNAUTHORIZED');
     }
+    bridgeGate.accepted(source, hash, entry);
     c.set('bridge', { session: { tenantId: row.tenant_id, userId: row.owner_id }, bridgeId: row.id });
     await o.access.sync.awaitTenantSynced(row.tenant_id);
     await next();
@@ -881,8 +890,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         }
         const { found, context: allowedContext } = access;
         const threadAgentId = row.thread_level ? row.agent_id : undefined;
+        const audience = allowedContext.source_ids.length > 0 ? await o.publicAudience(tx, session, row) : null;
         const compiled = await o.compilePrompt(tx, session, row,
-          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId), threadAgentId);
+          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience), threadAgentId);
         const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
         const levels = o.contextLevels(summaryLevel(row), access, Boolean(row.thread_level));
         const other = maxData(levels.other, knowledge.level);
