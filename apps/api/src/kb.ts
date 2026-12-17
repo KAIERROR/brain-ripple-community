@@ -1548,7 +1548,7 @@ export class KbService {
         await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id)
           values (${session.tenantId}, ${doc}, ${row.subject}, ${row.subject_id}) on conflict do nothing`.execute(tx);
       }
-      // A held document's path is told to nobody here: the run and the notice go out without asking the read rules.
+      // A held document's path is not stored with the run. The run's page and the notice also leave out what their reader cannot read.
       if (missing.length > 0 && !held) {
         const before = new Set(existing?.unresolved_share ?? []);
         unresolved.push({ doc_id: doc, path: change.path, names: missing, owner_id: info.kind === 'personal' ? info.owner_id : null,

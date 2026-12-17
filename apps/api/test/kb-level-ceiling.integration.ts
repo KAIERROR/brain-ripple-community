@@ -448,6 +448,10 @@ void test('a wrong share name in a held document is told to nobody: the notice w
   assert.deepEqual([await told(fits), await told(above)], [true, false]);
   const runs = await call(alice, '/kb/sources/' + sourceId + '/runs');
   assert.deepEqual([runs.status, runs.text.includes(fits), runs.text.includes(above)], [200, true, false]);
+  // What the sync stored with the run, before any reader's rules leave something out.
+  const stored = (await sql<{ unresolved_share_list: { path: string }[] }>`select unresolved_share_list from kb_sync_runs
+    where tenant_id = ${tenantId} and id = ${runId}`.execute(admin)).rows[0].unresolved_share_list;
+  assert.deepEqual(stored.map((item) => item.path), [fits]);
 });
 
 void test('the first import holds a document above the ceiling, and a higher ceiling releases it', async () => {
