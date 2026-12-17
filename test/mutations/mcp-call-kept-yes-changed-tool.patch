@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: an approval kept for an MCP call counts for the same arguments and the same tool only
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 5db5db0..fd505b6 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -29,7 +29,7 @@ export function mcpRefusal(request: ActionRequest, task: { claimed_local?: boole
+  * What an approval of this call is for, as text for approvalMatch: these arguments (hashed before anything was masked)
+  * for the tool as it is now, under the text the card showed. Always as long, so nothing of it is ever cut off.
+  */
+-export const mcpMatchText = (call: McpCall, detail: string) => ['mcp v1', call.schema_hash, call.args_sha256,
++export const mcpMatchText = (call: McpCall, detail: string) => ['mcp v1', call.args_sha256,
+   createHash('sha256').update(detail).digest('hex')].join('\n');
+ 
+ /** Lets the call through without a card when its person allowed this tool for this conversation, and audits it. */

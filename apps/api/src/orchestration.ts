@@ -12,6 +12,7 @@ import {
 } from '@brain-ripple/contracts/policy';
 import type { ActionLevel, AiAccountKind, DataLevel, TaskEntryKind } from '@brain-ripple/contracts/policy';
 import { dataLevel as dataLevelSchema, entryKindFrom } from '@brain-ripple/contracts/policy';
+import type { McpCall } from '@brain-ripple/contracts/bridge';
 import type { ComputerUseRequest } from '@brain-ripple/contracts/desktop';
 import { dmMaxRaise, dmReply } from '@brain-ripple/contracts/dm';
 import type { WorkOrigin } from '@brain-ripple/contracts/memory';
@@ -31,6 +32,7 @@ import type { Audit } from './audit-port.ts';
 import { channelMessageSource, insertChannelMessage, lockChannels, notify } from './chat.ts';
 import type { RealtimeKind } from './chat.ts';
 import { letStepThrough, stepsAccepted } from './computer-use.ts';
+import { letCallThrough } from './mcp-calls.ts';
 import { withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
@@ -1600,7 +1602,7 @@ export class Orchestrator {
   async actionRequest(tx: DbTransaction, session: DbSession, task: TaskRow,
     request: { level: ActionLevel; action: string; detail: string; approval_id?: string; match: string;
       computer_use?: ComputerUseRequest; allowed_by?: 'app_setting'; bundle_id?: string;
-      mcp?: boolean;
+      mcp?: McpCall;
       /** a payment card: always a new card (no approval is reused), and the Agent's note shown apart. */
       fresh?: { note: string } }, checks: ActionChecks) {
     const { found } = checks;
@@ -1629,6 +1631,8 @@ export class Orchestrator {
       if (await takeoverWaiting(tx, session, task.id)) return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
       if (await letStepThrough(tx, session, this.audit, task, { request: step, bundleId: request.bundle_id ?? '',
         allowedBy: request.allowed_by })) return { outcome: 'allowed' as const };
+    } else if (request.mcp && await letCallThrough(tx, session, this.audit, task.id, request.mcp)) {
+      return { outcome: 'allowed' as const };
     } else if (request.fresh) {
       // every payment asks again; its card is bound to the page (payment_bindings) and verified per step.
     } else {
@@ -1656,7 +1660,7 @@ export class Orchestrator {
       + ' 要執行需要你核准的動作（A3）：' + request.action + '\n' + request.detail
       + (request.fresh?.note ? '\nAgent 的說法：' + cutText(request.fresh.note, 1000) : ''),
       { task_id: task.id, approval_id: approvalId, ...this.dmOf(task) });
-    return { outcome: 'pending' as const, approvalId, ...(step && { issued_at: card.created_at.toISOString() }) };
+    return { outcome: 'pending' as const, approvalId, ...((step ?? request.mcp) && { issued_at: card.created_at.toISOString() }) };
   }
 
   private async useApproval(tx: DbTransaction, session: DbSession, task: TaskRow, approvalId: string, action: string, match: string,
