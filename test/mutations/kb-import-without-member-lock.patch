@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: an import writes nothing and ends as failed when who brings it or who asked for it is moved or removed on the way
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 848294c..a50c3ad 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1410,7 +1410,6 @@ export class KbService {
+   private async lockForImport(tx: DbTransaction, tenantId: string, runId: string) {
+     const importing = (await sql`select from kb_sync_runs where tenant_id = ${tenantId} and id = ${runId}
+       and trigger = 'import'`.execute(tx)).rows.length > 0;
+-    if (importing) await lockMembership(tx, tenantId);
+     return importing;
+   }
+ 
