@@ -22,7 +22,7 @@ export const auditActions = [
   'agent.created', 'agent.updated', 'agent.grants_changed',
   'group.created', 'group.member_added', 'group.member_removed',
   'handoff.created', 'task.status_changed', 'approval.requested', 'approval.decided', 'agent.emergency_stop',
-  'approval.reaction_refused',
+  'approval.reaction_refused', 'approval.delivery_refused',
   'bridge.paired', 'bridge.revoked',
   'bridge.desktop_key_mismatch',
   'computer_use.step_allowed', 'computer_use.grant_made', 'computer_use.grant_ended',
