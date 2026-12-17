@@ -11,7 +11,10 @@ export const fixtureRateFactor = 10;
  */
 function wider(bucket: RateBucket, factor: number): RateLimiter {
   const limiters = Array.from({ length: factor }, () => defaultRateLimits()[bucket]);
-  return { take: (key) => limiters.some((limiter) => limiter.take(key)) };
+  return {
+    take: (key) => limiters.some((limiter) => limiter.take(key)),
+    undo: (key) => limiters.some((limiter) => limiter.undo(key)),
+  };
 }
 
 /**
@@ -23,7 +26,8 @@ export function fixtureRateLimits(strict: (key: string) => boolean, factor = fix
   const limiter = (bucket: RateBucket): RateLimiter => {
     const production = defaultRateLimits()[bucket];
     const relaxed = wider(bucket, factor);
-    return { take: (key) => (strict(key) ? production : relaxed).take(key) };
+    const of = (key: string) => strict(key) ? production : relaxed;
+    return { take: (key) => of(key).take(key), undo: (key) => of(key).undo(key) };
   };
   const buckets = Object.keys(defaultRateLimits()) as RateBucket[];
   return Object.defineProperties({}, Object.fromEntries(buckets.map((bucket) =>

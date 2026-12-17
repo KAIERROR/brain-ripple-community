@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-agent-messages.integration.ts
+# expect-red: reads the task, channel, membership, work item and levels from the server
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+index 0cfafa2..b674eba 100644
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -74,7 +74,7 @@ export async function checkTaskA2aSpeech(tx: DbTransaction, session: DbSession,
+   const workItem = workItemId ? (await sql<{ data_level: DataLevel }>`select data_level from work_items
+     where tenant_id = ${session.tenantId} and id = ${workItemId}`.execute(tx)).rows.at(0) : undefined;
+   if (workItemId && !workItem) return denied;
+-  const taskLevel = [task.kb_level, task.thread_level].reduce<DataLevel>((level, source) =>
++  const taskLevel = [task.thread_level].reduce<DataLevel>((level, source) =>
+     source && dataLevelRank[source] > dataLevelRank[level] ? source : level, task.data_level);
+   const decision = checkA2aSpeech({
+     channel: { ...channel, audienceCeiling: channel.audience_ceiling },

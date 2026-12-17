@@ -11,7 +11,7 @@ import {
   d1ReviewList, d1ReviewPaths, d1ReviewRecord, groupCreate, groupList, groupRecord,
 } from '@brain-ripple/contracts/agents';
 import {
-  invitationAccepted, invitationCreate, invitationCreated, invitationList,
+  aboveTierResolve, aboveTierRow, aboveTierRowList, invitationAccepted, invitationCreate, invitationCreated, invitationList,
   memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceLeave,
 } from '@brain-ripple/contracts/members';
@@ -197,6 +197,7 @@ function chatPaths() {
     422: chatError('UPLOAD_LIMIT_MEMBER: the uploader reached their 24-hour limit; UPLOAD_LIMIT_WORKSPACE: the workspace has no room left. Task, DM and channel files count together; no usage is returned'),
     429: chatError('More than 20 uploads in 60 seconds (task, DM and channel files combined)'),
   };
+  const manyInvitations = { 429: chatError('more than 60 requests per minute from one network address (Retry-After)') };
   const peerLeft = { 409: chatError('Conflict; DM_PEER_LEFT when the other person has left the workspace (the DM is read-only)') };
   const fileIdParam = { name: 'fileId', in: 'path', required: true, schema: { type: 'string' } };
   return {
@@ -207,6 +208,10 @@ function chatPaths() {
       parameters: [pathId], requestBody: body(tierUpdate), responses: { 200: ok(memberWithTier), ...chatFailure } } },
     '/api/workspace/admin': { post: { summary: 'Hand the workspace admin over to another core member (the admin only; at once)',
       requestBody: body(workspaceAdminTransfer), responses: { 200: ok(workspaceAdminResult), ...chatFailure } } },
+    '/api/workspace/above-tier-rows': { get: { summary: 'List people still in a channel their tier does not read (the one-time sweep; the workspace admin only; the name only of a channel the admin reads)',
+      responses: { 200: ok(aboveTierRowList), ...chatFailure } } },
+    '/api/workspace/above-tier-rows/resolve': { post: { summary: 'Take the person out of the channel, or keep them as an exception (the workspace admin only; 404 when the row is no longer above the tier)',
+      requestBody: body(aboveTierResolve), responses: { 200: ok(aboveTierRow), ...chatFailure } } },
     '/api/workspace/leave': { post: { summary: 'Leave the workspace (the admin hands over first; 409 when nobody can take over; 409 SUCCESSOR_CHANGED when expected_successor_id is not the one chosen now)',
       requestBody: { ...body(workspaceLeave), required: false }, responses: { 204: { description: 'Left' }, ...chatFailure } } },
     '/api/tier-changes': { get: { summary: 'List open company-agent position and scope changes, the workspace admin, and (admin only) who would take over on leaving',
@@ -225,15 +230,15 @@ function chatPaths() {
         responses: { 200: ok(tierSettings), ...chatFailure } },
     },
     '/api/invitations': {
-      get: { summary: 'List visible pending invitations', responses: { 200: ok(invitationList), ...chatFailure } },
+      get: { summary: 'List visible pending invitations', responses: { 200: ok(invitationList), ...chatFailure, ...manyInvitations } },
       post: { summary: 'Create a copyable invitation link', requestBody: body(invitationCreate),
-        responses: { 201: ok(invitationCreated, 'Created'), ...chatFailure,
+        responses: { 201: ok(invitationCreated, 'Created'), ...chatFailure, ...manyInvitations,
           400: chatError('Bad request; INVITATION_CHANNEL_LEVEL with error.channel_ids when listed channels are above the invited tier (nothing is created)') } },
     },
     '/api/invitations/{id}': { delete: { summary: 'Cancel a pending invitation', parameters: [pathId],
-      responses: { 204: { description: 'Canceled' }, ...chatFailure } } },
+      responses: { 204: { description: 'Canceled' }, ...chatFailure, ...manyInvitations } } },
     '/api/invitations/{id}/accept': { post: { summary: 'Accept an invitation matching the verified session email', parameters: [pathId],
-      responses: { 200: ok(invitationAccepted), ...chatFailure } } },
+      responses: { 200: ok(invitationAccepted), ...chatFailure, ...manyInvitations } } },
     '/api/channels': {
       get: { summary: 'List readable channels', responses: { 200: ok(channelList), ...chatFailure } },
       post: { summary: 'Create channel (creator becomes owner)', requestBody: body(channelCreate),
@@ -424,9 +429,9 @@ function orchestrationPaths() {
       enum: ['pending', 'answered', 'expired', 'stopped'] })], responses: { 200: ok(decisionCardList), ...failure } } },
     [agentApiPaths.answerDecisionCard('{id}')]: { post: { summary: 'Answer a decision card (original asker only); the task goes on',
       parameters: [pathId], requestBody: body(decisionCardAnswer), responses: { 200: ok(decisionCardRecord), ...failure } } },
-    [agentApiPaths.computerUseGrants]: { get: { summary: 'My live Computer Use grants (one agent, conversation and app each; 24 hours)',
+    [agentApiPaths.computerUseGrants]: { get: { summary: 'My live grants: one agent, conversation and app or own MCP tool each; 24 hours',
       responses: { 200: ok(computerUseGrantList), ...failure } } },
-    [agentApiPaths.computerUseGrant('{id}')]: { delete: { summary: 'Take back one of my live Computer Use grants',
+    [agentApiPaths.computerUseGrant('{id}')]: { delete: { summary: 'Take back one of my live grants (an app or an MCP tool)',
       parameters: [pathId], responses: { 204: { description: 'Ended' }, ...failure } } },
     [decisionApiPaths.list]: { get: { summary: 'Decisions: current (proposed, decided) by default; view=history adds superseded and withdrawn',
       parameters: [scalarQuery('view', { type: 'string', enum: ['current', 'history'], default: 'current' }),

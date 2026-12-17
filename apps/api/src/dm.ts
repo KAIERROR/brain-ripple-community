@@ -575,7 +575,7 @@ export class AgentDm {
     }
     const updated = await readTaskRow(tx, session, task.id);
     if (!updated) throw new Error('Instructed task is not readable');
-    const [view] = await maskTasks(tx, session, this.o.access, [toTask(updated)]);
+    const [view] = await maskTasks(tx, session, this.o.access, [toTask(updated, session)]);
     return instructionResult.parse({ id, delivery, task: view });
   }
 
@@ -646,7 +646,7 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, uploadLimi
     const input = readDmSend(await readBody(c.req.raw));
     const { message, task, view } = await o.run(session, async (tx) => {
       const sent = await dm.send(tx, session, agentId, input);
-      const [masked] = await maskTasks(tx, session, o.access, [toTask(sent.task)]);
+      const [masked] = await maskTasks(tx, session, o.access, [toTask(sent.task, session)]);
       return { ...sent, view: masked };
     });
     if (task.runtime === 'cloud' && task.status === 'queued') o.cloud.start(session, task.id);
