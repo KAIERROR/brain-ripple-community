@@ -30,6 +30,7 @@ export const serverEvent = z.discriminatedUnion('type', [
     { message: 'dm_message.deleted carries the tombstone' }) }),
   z.object({ type: z.literal('unread.changed'), entry: unreadEntry }),
   z.object({ type: z.literal('channel.joined'), channel: channelRecord }),
+  z.object({ type: z.literal('channel.agent_auto_speak_changed'), channel_id: ChannelId, enabled: z.boolean() }),
   z.object({ type: z.literal('channel.left'), channel_id: ChannelId }),
   z.object({ type: z.literal('staff_message.created'), message: staffMessageRecord }),
   z.object({ type: z.literal('staff_plan.updated'), plan: staffPlanRecord }),

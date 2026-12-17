@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/chat-parts.test.tsx
+# expect-red: while the Agent works, 停止 is in sight without opening a menu and takes the place of 送出
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 16da32e..1d97d65 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -461,7 +461,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+                   <button type="button" className="danger" disabled={stopping} onClick={event => {
+                     const human = pressedByHuman('stop', event);
+                     void stop(human);
+-                  }}>停止</button>
++                  }} hidden>停止</button>
+                 </>
+                 : <SendButton disabled={sending || uploading || historyError || !text.trim()} />}
+             </div>

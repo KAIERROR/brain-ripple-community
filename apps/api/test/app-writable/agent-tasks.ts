@@ -155,6 +155,8 @@ export default [
         'at most sends them the fixed stuck-twice sentence about their own task once',
       br_bridge_sweep_tenants: 'lists companies with an open Bridge task for the sweep; an asker setting their own task ' +
         'open only makes the sweep visit their own company',
+      br_count_agent_mentions: 'counts personal mentions only on the asker\'s own task while it is running (k.status = ' +
+        '\'running\'); an asker who sets their own task back to running only lets their own finished task be counted',
       br_refresh_agent_status: 'shows the agent busy or waiting while it has open tasks; an asker can change only ' +
         'their own tasks, so at most the shown status of an agent is wrong until the next refresh (display only)',
       br_remove_message: 'reports each task the removed message started with its status; the API only skips the ' +

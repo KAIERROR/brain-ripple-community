@@ -371,7 +371,7 @@ export function createApp(
   graph.route('/', dispatchRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, tasks: dispatchTasks }));
   graph.route('/', promotionRoutes(db, audit, { limiter: routeOptions.limiter, agents: access, sync }));
   graph.route('/', workClaimRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, publicRow: publicGraphRow }));
-  graph.route('/', kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit }));
+  graph.route('/', kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, orchestrator }));
   graph.route('/', tableRoutes({ db, audit, sync, limiter: routeOptions.limiter, readLimiter }));
   graph.route('/', refRoutes(db, { audit, sync, kb, searchLimiter: options.rateLimits?.search ?? defaultRateLimits().search,
     postLimiter: routeOptions.limiter }));
