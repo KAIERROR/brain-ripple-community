@@ -550,38 +550,61 @@ test('a double press on Back to all tables keeps unsaved text: it asks first, St
   expect(await stored(page, seeded)).toBe('範例客戶');
 });
 
-test('saving the settings sends a level only when one was chosen, so a level raised elsewhere while the form was open stays raised', async ({ browser }) => {
-  test.setTimeout(60_000);
+test('saving the settings sends a level only if it differs from the one shown at opening, so a level raised elsewhere stays raised', async ({ browser }) => {
+  test.setTimeout(90_000);
   // Core may lower a level, so a level sent back by mistake would be taken.
   const { page, name, seeded } = await ownTable(browser, 'alice', '等級不變');
+  const quick = { timeout: 5_000 };
   const settings = page.getByRole('form', { name: '資料表設定' });
-  await page.getByRole('button', { name: '資料表設定' }).click();
-  await expect(settings.getByLabel('資料等級')).toHaveValue('internal');
+  const choice = settings.getByLabel('資料等級');
+  const badge = page.locator('.data-table-title .kb-level');
+  const levelNow = async () => tableDetail.parse(await (await page.request.get(tableApiPaths.table(seeded.id), quick)).json()).data_level;
+  /** Someone else sets the level; the page then reads the table again. */
+  const setElsewhere = async (level: 'internal' | 'confidential', shown: string) => {
+    const response = await page.request.patch(tableApiPaths.table(seeded.id), { data: { data_level: level }, ...quick });
+    expect(response.status(), await response.text()).toBe(200);
+    await page.getByRole('button', { name: '重新整理', exact: true }).click(quick);
+    await expect(badge).toHaveText(shown, quick);
+  };
+  /** Saves the open form with a new description and returns what was sent. */
+  const save = async (description: string) => {
+    await settings.getByLabel('說明').fill(description, quick);
+    const sent = page.waitForRequest(request => request.method() === 'PATCH' && request.url().endsWith(tableApiPaths.table(seeded.id)), quick);
+    await settings.getByRole('button', { name: '儲存設定' }).click(quick);
+    const body: unknown = (await sent).postDataJSON();
+    await expect(settings).toHaveCount(0, quick);
+    return body;
+  };
+  const openSettings = async (shown: string) => {
+    await page.getByRole('button', { name: '資料表設定' }).click(quick);
+    await expect(choice).toHaveValue(shown, quick);
+  };
 
-  // Raised elsewhere while the form is open; the page then reads the table again.
-  const raised = await page.request.patch(tableApiPaths.table(seeded.id), { data: { data_level: 'confidential' } });
-  expect(raised.status(), await raised.text()).toBe(200);
-  await page.getByRole('button', { name: '重新整理', exact: true }).click();
-  await expect(page.locator('.data-table-title .kb-level')).toHaveText('機密');
-  await expect(settings).toBeVisible();
+  // Changed to another level and back to the one shown at opening, while the level was raised elsewhere.
+  await openSettings('internal');
+  await setElsewhere('confidential', '機密');
+  await expect(settings).toBeVisible(quick);
+  await choice.selectOption('public', quick);
+  await choice.selectOption('internal', quick);
+  expect(await save('改走再改回')).toEqual({ name, description: '改走再改回' });
+  await page.getByRole('button', { name: '重新整理', exact: true }).click(quick);
+  await expect(badge).toHaveText('機密', quick);
+  expect(await levelNow()).toBe('confidential');
 
-  await settings.getByLabel('說明').fill('只改了說明');
-  const sent = page.waitForRequest(request => request.method() === 'PATCH' && request.url().endsWith(tableApiPaths.table(seeded.id)));
-  await settings.getByRole('button', { name: '儲存設定' }).click();
-  expect((await sent).postDataJSON()).toEqual({ name, description: '只改了說明' });
-  await expect(settings).toHaveCount(0);
-  await page.getByRole('button', { name: '重新整理', exact: true }).click();
-  await expect(page.locator('.data-table-title .kb-level')).toHaveText('機密');
-  const levelNow = async () => tableDetail.parse(await (await page.request.get(tableApiPaths.table(seeded.id))).json()).data_level;
+  // The choice not touched at all, while the level was raised elsewhere.
+  await setElsewhere('internal', '內部');
+  await openSettings('internal');
+  await setElsewhere('confidential', '機密');
+  await expect(settings).toBeVisible(quick);
+  expect(await save('只改了說明')).toEqual({ name, description: '只改了說明' });
+  await page.getByRole('button', { name: '重新整理', exact: true }).click(quick);
+  await expect(badge).toHaveText('機密', quick);
   expect(await levelNow()).toBe('confidential');
 
   // A level the person does choose is still sent.
-  await page.getByRole('button', { name: '資料表設定' }).click();
-  await settings.getByLabel('資料等級').selectOption('internal');
-  const chosen = page.waitForRequest(request => request.method() === 'PATCH' && request.url().endsWith(tableApiPaths.table(seeded.id)));
-  await settings.getByRole('button', { name: '儲存設定' }).click();
-  expect((await chosen).postDataJSON()).toEqual({ name, description: '只改了說明', data_level: 'internal' });
-  await expect(settings).toHaveCount(0);
-  await expect(page.locator('.data-table-title .kb-level')).toHaveText('內部');
+  await openSettings('confidential');
+  await choice.selectOption('internal', quick);
+  expect(await save('只改了說明')).toEqual({ name, description: '只改了說明', data_level: 'internal' });
+  await expect(badge).toHaveText('內部', quick);
   expect(await levelNow()).toBe('internal');
 });
