@@ -30,9 +30,9 @@ void test('the shipped Notion rows: only tools that read are below A3, at A1, at
   assert.deepEqual(sse, http);
   const index = await riskIndex();
   const key = await mcpServerKey('http', notion[0] ?? '');
-  assert.equal(mcpRiskLevel(index, { server_key: key, tool: 'notion-search' }, false).level, 'A1');
-  assert.deepEqual(mcpRiskLevel(index, { server_key: key, tool: 'notion-search' }, true), { level: 'A0',
-    rule: index.get(key + '\nnotion-search'), byMark: true }, 'marked, a read is A0');
+  assert.equal(mcpRiskLevel(index, { server_key: key, tool: 'notion-fetch' }, false).level, 'A1');
+  assert.deepEqual(mcpRiskLevel(index, { server_key: key, tool: 'notion-fetch' }, true), { level: 'A0',
+    rule: index.get(key + '\nnotion-fetch'), byMark: true }, 'marked, a read is A0');
   assert.equal(mcpRiskLevel(index, { server_key: key, tool: 'notion-delete-pages' }, true).level, 'A3');
   assert.equal(mcpRiskLevel(index, { server_key: key, tool: 'notion-not-listed' }, true).level, 'A3');
 });
@@ -45,12 +45,31 @@ void test('notion-get-users lists the workspace\'s people: A1 at both addresses,
     assert.equal(rule.markable, false);
     assert.match(rule.note, /personal data: stays A1 when measured and cannot be marked/);
   }
-  assert.deepEqual(mcpRiskTable.filter(rule => rule.markable === false).map(rule => rule.tool), ['notion-get-users', 'notion-get-users']);
+  assert.deepEqual(mcpRiskTable.filter(rule => rule.markable === false).map(rule => rule.tool),
+    ['notion-search', 'notion-get-users', 'notion-search', 'notion-get-users'], 'the people list and the search, at both addresses');
   const index = await riskIndex();
   const server_key = await mcpServerKey('http', 'https://mcp.notion.com:443/mcp');
   assert.equal(mcpCanMark(index, { server_key, tool: 'notion-get-users' }), false);
   assert.equal(mcpRiskLevel(index, { server_key, tool: 'notion-get-users' }, true).level, 'A1', 'marked, it stays A1');
   assert.equal(mcpCanMark(index, { server_key, tool: 'notion-get-self' }), true, 'control: another read');
+});
+
+void test('notion-search can look up people too: A1 at both addresses, it cannot be marked, and a mark does not lower it', async () => {
+  const rows = mcpRiskTable.filter(rule => rule.tool === 'notion-search');
+  assert.equal(rows.length, 2);
+  for (const rule of rows) {
+    assert.equal(rule.level, 'A1');
+    assert.equal(rule.markable, false);
+    assert.match(rule.note, /can look up its people, which is personal data: stays A1 when measured and cannot be marked/);
+  }
+  const index = await riskIndex();
+  for (const target of ['https://mcp.notion.com:443/mcp', 'https://mcp.notion.com:443/sse']) {
+    const server_key = await mcpServerKey(target.endsWith('/sse') ? 'sse' : 'http', target);
+    assert.equal(mcpCanMark(index, { server_key, tool: 'notion-search' }), false, target);
+    assert.deepEqual(mcpRiskLevel(index, { server_key, tool: 'notion-search' }, true), { level: 'A1',
+      rule: index.get(server_key + '\nnotion-search'), byMark: false }, target + ': marked, it stays A1');
+    assert.equal(mcpCanMark(index, { server_key, tool: 'notion-fetch' }), true, target + ': control, another read');
+  }
 });
 
 void test('a row the table says cannot be marked is not markable, and a mark does not lower it', async () => {

@@ -983,7 +983,7 @@ void test('an MCP call goes at the level the risk table gives it, never the one 
   const { id } = await work(t, here);
   const before = await cardsOf(id);
   // A read not measured yet is A1 in the table: it asks with a card until its person marks it.
-  const read = await notionTool('notion-search');
+  const read = await notionTool('notion-list-pages');
   assert.equal((await one(here, id, read)).outcome, 'pending', 'a read the table lists as A1, not marked');
   assert.equal(await cardsOf(id), before + 1);
   const members = await notionTool('notion-get-users');
@@ -1019,7 +1019,7 @@ void test('a task that read confidential data or Drive asks for every MCP call, 
   for (const [what, change] of [['confidential', sql`data_level = 'confidential'`], ['secret', sql`data_level = 'secret'`],
     ['a confidential document', sql`kb_level = 'confidential'`], ['Drive', sql`drive_touched = true`]] as const) {
     const { id } = await work(t, here);
-    const read = await notionTool('notion-search');
+    const read = await notionTool('notion-list-pages');
     await markTool(read);
     assert.equal((await one(here, id, read)).outcome, 'allowed', what + ': control, a marked read before it read anything');
     await sql`update agent_tasks set ${change} where id = ${id}`.execute(admin);

@@ -1,7 +1,7 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: an MCP call goes at the level the risk table gives it, never the one the Bridge says
 diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
-index c1fa41ed..1c7ac409 100644
+index 5ac9fa1f..46d2fafb 100644
 --- a/apps/api/src/mcp-risk-table.ts
 +++ b/apps/api/src/mcp-risk-table.ts
 @@ -46,7 +46,7 @@ const notionWrites = [
@@ -10,11 +10,11 @@ index c1fa41ed..1c7ac409 100644
  ];
 -const notionRow = (server: McpRiskServer, tool: string, level: 'A1' | 'A3'): McpRiskRule => ({
 +const notionRow = (server: McpRiskServer, tool: string, level: 'A0' | 'A1' | 'A3'): McpRiskRule => ({
-   server, tool, level, target: null, ...(tool === notionMembers ? { markable: false as const } : {}),
-   note: (tool === notionMembers ? 'Reads the workspace\'s members, which is personal data: stays A1 when measured and'
+   server, tool, level, target: null, ...(notionUnmarkable.has(tool) ? { markable: false as const } : {}),
+   note: (notionUnmarkable.has(tool) ? notionUnmarkable.get(tool) + ', which is personal data: stays A1 when measured and'
      + ' cannot be marked'
-@@ -58,7 +58,7 @@ const notionRow = (server: McpRiskServer, tool: string, level: 'A1' | 'A3'): Mcp
- const notionMembers = 'notion-get-users';
+@@ -64,7 +64,7 @@ const notionUnmarkable = new Map([
+ ]);
  
  export const mcpRiskTable: readonly McpRiskRule[] = notionServers.flatMap(server => [
 -  ...notionReads.map(tool => notionRow(server, tool, 'A1')),

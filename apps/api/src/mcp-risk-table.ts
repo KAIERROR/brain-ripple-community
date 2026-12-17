@@ -47,15 +47,21 @@ const notionWrites = [
   'notion-create-suggested-edit', 'notion-resolve-suggested-edit', 'notion-create-file-upload',
 ];
 const notionRow = (server: McpRiskServer, tool: string, level: 'A1' | 'A3'): McpRiskRule => ({
-  server, tool, level, target: null, ...(tool === notionMembers ? { markable: false as const } : {}),
-  note: (tool === notionMembers ? 'Reads the workspace\'s members, which is personal data: stays A1 when measured and'
+  server, tool, level, target: null, ...(notionUnmarkable.has(tool) ? { markable: false as const } : {}),
+  note: (notionUnmarkable.has(tool) ? notionUnmarkable.get(tool) + ', which is personal data: stays A1 when measured and'
     + ' cannot be marked'
     : level === 'A1' ? 'Reads only; asks with a card until its person marks it, and goes to A0 by a row of its own once measured'
       : 'Writes to the Notion workspace, which others can see') + ', per Notion\'s public tool list; not measured yet.',
 });
 
-/** The one read that stays A1 when the reads are measured, and asks each time: it lists the workspace's people. */
-const notionMembers = 'notion-get-users';
+/**
+ * The reads that stay A1 when the reads are measured, and ask each time: each can reach the workspace's people. The
+ * search takes a query for people too, and what it was asked is only what the Bridge says, so it is not trusted here.
+ */
+const notionUnmarkable = new Map([
+  ['notion-search', 'Searches the workspace and can look up its people'],
+  ['notion-get-users', 'Reads the workspace\'s members'],
+]);
 
 export const mcpRiskTable: readonly McpRiskRule[] = notionServers.flatMap(server => [
   ...notionReads.map(tool => notionRow(server, tool, 'A1')),

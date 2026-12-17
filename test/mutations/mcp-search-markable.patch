@@ -1,0 +1,14 @@
+# test: apps/api/test/mcp-risk-table.integration.ts
+# expect-red: notion-search can look up people too: A1 at both addresses, it cannot be marked, and a mark does not lower it
+diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
+index 5ac9fa1f..a410543e 100644
+--- a/apps/api/src/mcp-risk-table.ts
++++ b/apps/api/src/mcp-risk-table.ts
+@@ -59,7 +59,6 @@ const notionRow = (server: McpRiskServer, tool: string, level: 'A1' | 'A3'): Mcp
+  * search takes a query for people too, and what it was asked is only what the Bridge says, so it is not trusted here.
+  */
+ const notionUnmarkable = new Map([
+-  ['notion-search', 'Searches the workspace and can look up its people'],
+   ['notion-get-users', 'Reads the workspace\'s members'],
+ ]);
+ 
