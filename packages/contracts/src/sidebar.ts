@@ -8,7 +8,7 @@ const timestamp = z.iso.datetime({ offset: true });
 
 export const navCategory = z.enum(['home', 'agents', 'chat', 'work', 'schedules', 'files', 'usage', 'tables']);
 export type NavCategory = z.infer<typeof navCategory>;
-export const defaultPinned: readonly NavCategory[] = ['home', 'agents', 'chat', 'work', 'schedules', 'files'];
+export const defaultPinned: readonly NavCategory[] = ['home', 'agents', 'chat'];
 
 const pinnedList = navCategory.array().max(navCategory.options.length)
   .refine((items) => new Set(items).size === items.length, { message: 'each category once' });

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { tableApiPaths, tableCreate, tableDetail } from '@brain-ripple/contracts/tables';
 import type { Page, Route } from '@playwright/test';
 
-import { category, signInHere } from './nav.ts';
+import { fromMore, signInHere } from './nav.ts';
 
 test('a table address opened while signed out asks to sign in first, then opens the tables', async ({ page }) => {
   const asked: string[] = [];
@@ -68,7 +68,7 @@ test('an ended session does not wait for an unsaved edit: the question and the t
   await page.getByRole('textbox', { name: '客戶' }).press('Enter');
   const unsaved = page.getByRole('region', { name: '還沒存到的修改' });
   await expect(unsaved).toContainText('來不及存');
-  await category(page, '工作');
+  await fromMore(page, '工作');
   const question = page.getByRole('alertdialog', { name: '確認離開資料表' });
   await expect(question).toBeVisible();
 

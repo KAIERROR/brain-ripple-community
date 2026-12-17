@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { answered, category, fromMore, rail, sidebar, signInHere } from './nav.ts';
+import { answered, category, fromMore, moreList, rail, sidebar, signInHere } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -32,14 +32,14 @@ test('深色介面的文字對比達 WCAG AA：登入', async ({ page }) => {
 });
 
 // One scan per test: signing in and every scan in one test did not fit its 30 s on a loaded runner.
-for (const label of ['首頁', '對話', 'Agent', '工作', '排程', '檔案', '資料表', '設定', '更多']) {
+for (const label of ['首頁', '訊息', 'Agent', '工作', '排程', '知識庫', '資料表', '設定', '更多']) {
   test(`深色介面的文字對比達 WCAG AA：${label}`, async ({ browser }) => {
     const page = await signIn(browser, 'alice');
     if (label === '更多') {
-      await rail(page).getByRole('button', { name: /^更多/ }).click();
-      await expect(page.getByRole('list', { name: '全部大類' })).toBeVisible();
+      await category(page, '更多');
+      await expect(moreList(page)).toBeVisible();
     } else if (label !== '首頁') {
-      await (['排程', '檔案', '資料表'].includes(label) ? fromMore : category)(page, label);
+      await (['工作', '排程', '知識庫', '資料表'].includes(label) ? fromMore : category)(page, label);
       await expect(sidebar(page).getByRole('heading', { name: label, exact: true })).toBeVisible();
     }
     expect(await contrast(page)).toEqual([]);
@@ -49,37 +49,38 @@ for (const label of ['首頁', '對話', 'Agent', '工作', '排程', '檔案', 
 test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只存在本機且可以清除', async ({ browser }) => {
   const page = await signIn(browser, 'alice');
   const pinned = rail(page).locator('.rail-pins > button .rail-label');
-  await expect(pinned).toHaveText(['首頁', 'Agent', '對話', '工作', '更多']);
+  await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '更多']);
 
-  // 「更多」 lists every category; unpin 工作, pin it again, pin 排程 (to the end), move it up.
-  await rail(page).getByRole('button', { name: /^更多/ }).click();
-  const more = page.getByRole('list', { name: '全部大類' });
+  // Pin 工作, pin 排程 (to the end), move it up. The fixed three are not in the list, so they cannot be unpinned or moved.
+  await category(page, '更多');
+  const more = moreList(page);
+  await expect(more.getByRole('button', { name: /^(釘選到左側|已釘選)：/ })).toHaveCount(4);
   const saved = async (name: string) => {
     const response = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/api/me/sidebar'));
     await more.getByRole('button', { name }).click();
     expect((await response).ok()).toBe(true);
   };
-  await saved('取消釘選：工作');
-  await expect(pinned).toHaveText(['首頁', 'Agent', '對話', '更多']);
   await saved('釘選到左側：工作');
+  await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '工作', '更多']);
   await saved('釘選到左側：排程');
-  await expect(pinned).toHaveText(['首頁', 'Agent', '對話', '工作', '排程', '更多']);
+  await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '工作', '排程', '更多']);
   await saved('上移：排程');
-  await expect(pinned).toHaveText(['首頁', 'Agent', '對話', '排程', '工作', '更多']);
+  await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '排程', '工作', '更多']);
   await page.reload();
-  await expect(pinned).toHaveText(['首頁', 'Agent', '對話', '排程', '工作', '更多']);
-  // Back to the four: this person's list is on the server and the other tests here use it.
-  await rail(page).getByRole('button', { name: /^更多/ }).click();
-  await saved('取消釘選：排程');
-  await expect(pinned).toHaveText(['首頁', 'Agent', '對話', '工作', '更多']);
+  await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '排程', '工作', '更多']);
+  // Back to the default: this person's list is on the server and the other tests here use it.
+  await category(page, '更多');
+  await saved('已釘選：排程');
+  await saved('已釘選：工作');
+  await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '更多']);
 
   // Each rail click counts once, locally; a category reopens on the page last seen in it.
-  await category(page, '工作');
-  await category(page, '工作');
-  await category(page, '對話');
+  await fromMore(page, '工作');
+  await fromMore(page, '工作');
+  await category(page, '訊息');
   await sidebar(page).getByRole('button', { name: '瀏覽公開頻道' }).click();
   await category(page, '首頁');
-  await category(page, '對話');
+  await category(page, '訊息');
   await expect(page).toHaveURL(/#\/browse$/);
   const stored = await page.evaluate(() => localStorage.getItem('br-nav-clicks'));
   expect(JSON.parse(stored ?? '{}')).toEqual({ work: 2, chat: 2, home: 1 });
@@ -94,12 +95,12 @@ test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只�
   expect(await page.evaluate(() => localStorage.getItem('br-nav-clicks'))).toBeNull();
 });
 
-test('窄螢幕：底部列只放前四個釘選和「更多」，緊急停止常駐在頁首', async ({ browser }) => {
+test('窄螢幕：底部列只放首頁、Agent、訊息和「更多」，緊急停止常駐在頁首', async ({ browser }) => {
   const page = await signIn(browser, 'alice', { width: 390, height: 844 });
   const visible = rail(page).locator('.rail-pins > button:visible .rail-label');
-  await expect(visible).toHaveText(['首頁', 'Agent', '對話', '工作', '更多']);
+  await expect(visible).toHaveText(['首頁', 'Agent', '訊息', '更多']);
   await expect(page.getByRole('button', { name: '緊急停止' })).toBeVisible();
-  await category(page, '對話');
+  await category(page, '訊息');
   await expect(sidebar(page).getByRole('button', { name: '＋新私訊' })).toBeVisible();
   await sidebar(page).getByRole('button', { name: '＋新私訊' }).click();
   // Picking a page closes the column.

@@ -163,6 +163,21 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       emit({ type: 'task.approval_requested', task_id: taskId, approval });
       return;
     }
+    if (body.includes('[填登入]')) {
+      const approval: Approval = {
+        id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
+        action: 'computer_use.fill', detail: '{"tool":"fill_login"}', status: 'pending', kind: 'computer_use', bridge_id: 'brg_mock_mac',
+        // A name written from right to left: it must not turn the words around it.
+        computer_use: { app: { bundle_id: 'browser', name: '瀏覽器' }, act: 'fill', target: 'x', text_preview: null,
+          fill: { item_name: 'חנות (假資料) 2', field: 'password', site: 'https://shop.example.test' } },
+        decided_by: null, decided_at: null, created_at: now(), expires_at: new Date(Date.now() + 86400_000).toISOString(),
+      };
+      approvals.push(approval);
+      update(taskId, { status: 'awaiting_approval' });
+      emit({ type: 'approval.requested', approval });
+      emit({ type: 'task.approval_requested', task_id: taskId, approval });
+      return;
+    }
     if (body.includes('[A3]')) {
       const approval: Approval & { editable_fields: EditableField[] } = {
         id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
@@ -371,7 +386,7 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       const task = tasks.get(approval.task_id);
       if (decision === 'keep_draft') update(approval.task_id, { status: 'on_hold', progress: '保留草稿，等你再送核准' });
       else if (decision === 'reject') update(approval.task_id, { status: 'cancelled', error_kind: 'rejected' });
-      else if (task) { update(task.id, { status: 'running' }); setTimeout(() => { finish(task.agent_id, task.id, '郵件已寄出（假資料）。'); }, stepMs); }
+      else if (task) { update(task.id, { status: 'running' }); setTimeout(() => { finish(task.agent_id, task.id, found.kind === 'computer_use' ? '已填好（假資料）。' : '郵件已寄出（假資料）。'); }, stepMs); }
       return Promise.resolve(approval);
     },
     approvalDraft(approvalId: string, by = me.id) {

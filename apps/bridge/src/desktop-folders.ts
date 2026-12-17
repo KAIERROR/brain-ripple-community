@@ -1,4 +1,4 @@
-import { desktopCommands, folderPick } from '@brain-ripple/contracts/desktop';
+import { desktopCommands, folderAdd, folderPick } from '@brain-ripple/contracts/desktop';
 import type { desktopError } from '@brain-ripple/contracts/desktop';
 import { z } from 'zod';
 
@@ -35,7 +35,7 @@ async function run(command: FolderCommand, input: unknown, deps: FolderCommandDe
       return folderPick.parse({ picked: { path: checked.real, synced_cloud: checked.synced_cloud, refusal } });
     }
     case 'folder_add':
-      return deps.store.add(desktopCommands.folder_add.input.parse(input));
+      return deps.store.add(folderAdd.parse(input));
     case 'folder_update':
       return deps.store.update(desktopCommands.folder_update.input.parse(input));
     case 'folder_revoke':

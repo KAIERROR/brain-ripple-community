@@ -4,7 +4,8 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { after, before, test } from 'node:test';
 import { serve } from '@hono/node-server';
-import { sql } from 'kysely';
+import { RawNode, sql, ValueNode } from 'kysely';
+import type { KyselyPlugin } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { agentDetail, agentList } from '@brain-ripple/contracts/agents';
 import { channelRecord, chatApiError } from '@brain-ripple/contracts/chat';
@@ -46,6 +47,9 @@ const people = {
   hank: { id: 'usr_sb_hank_' + run, role: 'member', tier: 'inner' },
   ivan: { id: 'usr_sb_ivan_' + run, role: 'member', tier: 'inner' },
   judy: { id: 'usr_sb_judy_' + run, role: 'member', tier: 'inner' },
+  kate: { id: 'usr_sb_kate_' + run, role: 'member', tier: 'inner' },
+  liam: { id: 'usr_sb_liam_' + run, role: 'member', tier: 'inner' },
+  mona: { id: 'usr_sb_mona_' + run, role: 'member', tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -357,6 +361,86 @@ void test('the first list makes 個人 Agent and 公司 Agent once, with the age
     [systemFolderNames.pinned, systemFolderNames.archived, folderName('改過')]);
   assert.ok(!afterwards.some((folder) => folder.agent_ids.includes(mine.id) || folder.agent_ids.includes(later.id)),
     'a later agent and an unfiled one stay in no folder');
+});
+
+/**
+ * Two first requests of one person, in an order that does not depend on timing. `first` stops inside its first folder
+ * INSERT: past the ON CONFLICT check, before the row is in the name index. (The plugin gives that row the id of a row
+ * that `holder` has inserted and not committed, so PostgreSQL waits for `holder` at the primary key, which it fills
+ * before the name index.) Then `second` runs until it is answered or waits for `first`; then `holder` rolls back.
+ */
+async function firstRequestsAtOnce(who: Who, first: { path: string; body?: object }, second: () => ReturnType<typeof call>) {
+  const heldId = 'afd_' + randomUUID();
+  let stopped = false;
+  const sameId: KyselyPlugin = {
+    transformQuery: ({ node }) => {
+      if (stopped || !RawNode.is(node) || !node.sqlFragments[0]?.startsWith('insert into agent_folders ')) return node;
+      stopped = true;
+      return { ...node, parameters: [ValueNode.create(heldId), ...node.parameters.slice(1)] };
+    },
+    transformResult: ({ result }) => Promise.resolve(result),
+  };
+  const stopping = createApp(db.withPlugin(sameId), resolveSession, audit, {
+    agentAccess: access, rateLimits: relaxed(), bridgeTokenPepper: 'sidebar-pepper-' + run, claimWaitMs: 300,
+  });
+  const waiting = async (event: 'transactionid' | 'advisory') => (await sql`select 1 from pg_stat_activity
+    where datname = current_database() and wait_event_type = 'Lock' and wait_event = ${event}
+      and query like ${event === 'advisory' ? '%pg_advisory_xact_lock%' : 'insert into agent_folders %'}`.execute(admin)).rows.length > 0;
+  const until = async (what: string, done: () => boolean | Promise<boolean>) => {
+    const started = Date.now();
+    while (!await done()) {
+      assert.ok(Date.now() - started < 10_000, 'never happened: ' + what);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  };
+  const holder = await admin.startTransaction().execute();
+  let one: Promise<Response> | undefined;
+  let two: ReturnType<typeof call> | undefined;
+  try {
+    await sql`insert into agent_folders (id, tenant_id, user_id, name, name_key, position)
+      values (${heldId}, ${tenantId}, ${people.alice.id}, ${folderName('占位')}, ${folderNameKey(folderName('占位'))}, 99)`.execute(holder);
+    one = Promise.resolve(stopping.request(first.path, {
+      method: first.body ? 'PUT' : 'GET', headers: { cookie: 'sb_user=' + people[who].id, 'content-type': 'application/json' },
+      ...(first.body ? { body: JSON.stringify(first.body) } : {}),
+    }));
+    await until('the first request waits inside its INSERT', () => waiting('transactionid'));
+    let answered = false;
+    two = second().finally(() => { answered = true; });
+    await until('the second request is answered or waits for the first', async () => answered || await waiting('advisory'));
+  } finally {
+    await holder.rollback().execute();
+    await Promise.allSettled([one, two]);
+  }
+  const response = await one;
+  const text = await response.text();
+  return [{ status: response.status, json: JSON.parse(text) as unknown, text }, await two] as const;
+}
+const firstFolders = [['pinned', systemFolderNames.pinned, 0], ['archived', systemFolderNames.archived, 1],
+  [null, defaultFolderNames.personal, 2], [null, defaultFolderNames.team, 3]];
+const shape = (items: z.infer<typeof agentFolderList>['items']) => items.map((folder) => [folder.system, folder.name, folder.position]);
+
+void test('two first lists at once both answer with the same folders, made once', async () => {
+  const [one, two] = await firstRequestsAtOnce('kate', { path: sidebarApiPaths.folders }, () => call('kate', sidebarApiPaths.folders));
+  assert.deepEqual([one.status, two.status], [200, 200], one.text + two.text);
+  assert.deepEqual(one.json, two.json);
+  assert.deepEqual(shape(agentFolderList.parse(one.json).items), firstFolders);
+  assert.equal((await rowsOf(people.kate.id)).folders, 4);
+});
+
+void test('a first list and a first new folder at once both succeed', async () => {
+  const [one, two] = await firstRequestsAtOnce('liam', { path: sidebarApiPaths.folders },
+    () => call('liam', sidebarApiPaths.folders, { name: folderName('第一個') }));
+  assert.deepEqual([one.status, two.status], [200, 201], one.text + two.text);
+  assert.deepEqual(shape(agentFolderList.parse(one.json).items), firstFolders);
+  assert.deepEqual(shape(await listOf('liam')), [...firstFolders, [null, folderName('第一個'), 4]]);
+});
+
+void test('filing an agent as the first request, at once with a first list: the missing folder is a 404, the list is whole', async () => {
+  const agent = await personalAgent('mona');
+  const [one, two] = await firstRequestsAtOnce('mona',
+    { path: sidebarApiPaths.file(agent.id), body: { folder_id: 'afd_' + randomUUID() } }, () => call('mona', sidebarApiPaths.folders));
+  assert.deepEqual([one.status, two.status], [404, 200], one.text + two.text);
+  assert.deepEqual(shape(agentFolderList.parse(two.json).items), firstFolders);
 });
 
 void test('marking a conversation read counts against the read limit, not the one for changing folders', async () => {

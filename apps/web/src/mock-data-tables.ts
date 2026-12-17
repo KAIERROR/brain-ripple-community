@@ -7,14 +7,14 @@ import { ApiFailure } from './api.ts';
 
 interface Table { detail: TableDetail; rows: Row[] }
 const stamp = '2026-12-12T09:00:00.000Z';
-const newId = (prefix: string) => `${prefix}_${crypto.randomUUID()}`;
+const newId = (prefix: string) => `${prefix}_mock_${crypto.randomUUID()}`;
 const same = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
 const blank = (value: Cell | undefined) => value === undefined || value === null || value === '';
 
 function sampleTables(userId: string): Table[] {
   const column = (id: string, name: string, kind: Column['kind'], position: number, choices?: string[]): Column =>
-    ({ id, name, kind, position, required: id === 'dc_item', options: choices ? { choices } : null });
-  const item = column('dc_item', '項目', 'text', 0);
+    ({ id, name, kind, position, required: id === 'dc_mock_item', options: choices ? { choices } : null });
+  const item = column('dc_mock_item', '項目', 'text', 0);
   const base = {
     data_level: 'internal' as const, channel_id: null, owner_id: userId, by_agent: false, archived: false,
     created_at: stamp, updated_at: stamp, column_count: 0, row_count: 0,
@@ -23,16 +23,16 @@ function sampleTables(userId: string): Table[] {
     ({ id, cells, version: 1, created_by: userId, updated_by: userId, by_agent: byAgent, created_at: stamp, updated_at: stamp });
   return [
     {
-      detail: { ...base, id: 'dt_notes', name: '我的待辦', description: '記下要處理的事項與截止日。', scope: 'personal', columns: [
-        item, column('dc_status', '狀態', 'select', 1, ['待處理', '處理中', '已完成']),
-        column('dc_due', '截止日', 'date', 2), column('dc_done', '已確認', 'checkbox', 3),
+      detail: { ...base, id: 'dt_mock_notes', name: '我的待辦', description: '記下要處理的事項與截止日。', scope: 'personal', columns: [
+        item, column('dc_mock_status', '狀態', 'select', 1, ['待處理', '處理中', '已完成']),
+        column('dc_mock_due', '截止日', 'date', 2), column('dc_mock_done', '已確認', 'checkbox', 3),
       ] },
       rows: [
-        row('drw_notes_1', { dc_item: '整理交接紀錄', dc_status: '處理中', dc_due: '2026-12-16', dc_done: false }),
-        row('drw_notes_2', { dc_item: '核對範例資料', dc_status: '已完成', dc_due: '2026-12-18', dc_done: true }, true),
+        row('drw_mock_notes_1', { dc_mock_item: '整理交接紀錄', dc_mock_status: '處理中', dc_mock_due: '2026-12-16', dc_mock_done: false }),
+        row('drw_mock_notes_2', { dc_mock_item: '核對範例資料', dc_mock_status: '已完成', dc_mock_due: '2026-12-18', dc_mock_done: true }, true),
       ],
     },
-    { detail: { ...base, id: 'dt_company', name: '公司聯絡窗口', description: '', scope: 'tenant', data_level: 'public', columns: [item] }, rows: [] },
+    { detail: { ...base, id: 'dt_mock_company', name: '公司聯絡窗口', description: '', scope: 'tenant', data_level: 'public', columns: [item] }, rows: [] },
   ];
 }
 

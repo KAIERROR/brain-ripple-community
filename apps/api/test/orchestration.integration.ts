@@ -2049,9 +2049,9 @@ async function a3Task() {
   return asked.task.id;
 }
 const a3Cards = async (taskId: string) => approvalList.parse((await call('dave', '/approvals')).json).items.filter((item) => item.task_id === taskId);
-async function a3Request(token: string, taskId: string, detail: string) {
+async function a3Request(token: string, taskId: string, detail: string, action = 'email.send') {
   const answer = eventsResponse.parse((await bridgeCall(token, '/tasks/' + taskId + '/events', {
-    events: [{ type: 'action_request', level: 'A3', action: 'email.send', detail }] })).json);
+    events: [{ type: 'action_request', level: 'A3', action, detail }] })).json);
   return answer.results[0]?.outcome;
 }
 async function approveOnly(taskId: string) {
@@ -2096,8 +2096,8 @@ void test('on a new Bridge only the identical action reuses the approval, and on
   const deliver = async () => heartbeatResponse.parse((await bridgeCall(second.token, '/heartbeat', { accounts: company, running_task_ids: [taskId] })).json).approvals;
   try {
     await claimTask(second.token, taskId);
-    // A decision announced to a Bridge that never asked for it does not use the approval up.
-    assert.deepEqual(await deliver(), [{ task_id: taskId, decision: 'approve' }]);
+    // The answer is for the Bridge that asked: this one hears nothing, and the approval is not used up.
+    assert.deepEqual(await deliver(), []);
     assert.equal(await a3Request(second.token, taskId, '寄出報價給 attacker@example.com'), 'pending');
     assert.equal((await a3Cards(taskId)).length, 2);
     await approveOnly(taskId);
@@ -2111,6 +2111,46 @@ void test('on a new Bridge only the identical action reuses the approval, and on
     await revokeBridge('dave', second.bridge.id);
   }
 });
+
+for (const takenOver of [false, true]) {
+  void test('on a new Bridge an approved email and an approved MCP call ' + (takenOver
+    ? 'meet a takeover in between: the email goes through once, the MCP call asks again' : 'go through once each'), async () => {
+    const [email, lookup] = [await a3Task(), await a3Task()];
+    const sendEmail = (token: string) => a3Request(token, email, '寄出報價給 client@example.com');
+    const callTool = (token: string) => a3Request(token, lookup, '{"query":"假資料"}', 'mcp.notes.search');
+    const first = await rawBridge('dave', company);
+    await claimTask(first.token, email);
+    await claimTask(first.token, lookup);
+    assert.deepEqual([await sendEmail(first.token), await callTool(first.token)], ['pending', 'pending']);
+    await revokeBridge('dave', first.bridge.id);
+    await approveOnly(email);
+    await approveOnly(lookup);
+    const page = await a3Task();
+    const second = await rawBridge('dave', company);
+    try {
+      for (const taskId of [email, lookup, page]) await claimTask(second.token, taskId);
+      if (takenOver) {
+        const asked = await bridgeCall(second.token, '/tasks/' + page + '/events', { events: [
+          { type: 'takeover_request', reason: 'sign_in', site_origin: 'https://shop.example.test', note: '假資料：要登入' }] });
+        assert.equal(asked.status, 200, JSON.stringify(asked.json));
+        const [takeover] = eventsResponse.parse(asked.json).results;
+        assert.equal(takeover.outcome, 'pending', JSON.stringify(takeover));
+        const handedBack = await call('dave', '/takeovers/' + (takeover.takeover_id ?? ''), { result: 'done' });
+        assert.equal(handedBack.status, 200, JSON.stringify(handedBack.json));
+      }
+      assert.equal(await sendEmail(second.token), 'allowed', 'what the person did on the page changes nothing for an email');
+      assert.equal(await sendEmail(second.token), 'pending', 'once');
+      if (!takenOver) assert.equal(await callTool(second.token), 'allowed');
+      assert.equal(await callTool(second.token), 'pending', takenOver ? 'approved before the takeover' : 'once');
+      const approved = (await sql<{ used: boolean }>`select consumed_at is not null as used from approvals
+        where tenant_id = ${tenantId} and task_id = ${lookup} and status = 'approved'`.execute(admin)).rows;
+      assert.deepEqual(approved, [{ used: !takenOver }]);
+    } finally {
+      for (const taskId of [email, lookup, page]) await call('dave', '/tasks/' + taskId + '/cancel', {});
+      await revokeBridge('dave', second.bridge.id);
+    }
+  });
+}
 
 void test('on a new Bridge an approval for one key does not let another key through, though both read the same', async () => {
   const taskId = await a3Task();

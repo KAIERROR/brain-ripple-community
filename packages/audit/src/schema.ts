@@ -27,6 +27,7 @@ export const auditActions = [
   'bridge.desktop_key_mismatch',
   'computer_use.step_allowed', 'computer_use.grant_made', 'computer_use.grant_ended',
   'computer_use.step_voided',
+  'mcp.call_voided',
   'member.tier_changed', 'member.revoked', 'tenant.tiers_display_changed', 'tenant.admin_designee_changed',
   'member.tier_change_requested', 'member.tier_change_cooling', 'member.tier_change_confirmed',
   'member.tier_change_rejected', 'member.tier_change_withdrawn', 'member.tier_change_expired', 'member.tier_change_void',
@@ -37,6 +38,8 @@ export const auditActions = [
   'kb.source_created', 'kb.source_updated', 'kb.sync_triggered', 'kb.import_requested', 'kb.space_updated',
   'kb.doc_shared_to_company',
   'kb.doc_edited', 'kb.doc_restored',
+  'kb.personal_space_purged',
+  'kb.departed_export',
   'kb.doc_archived', 'kb.doc_trashed', 'kb.doc_untrashed',
   'kb.doc_moved',
   'kb.doc_renamed',
@@ -76,7 +79,7 @@ export const auditActions = [
   'dispatch.created', 'dispatch.accepted', 'dispatch.returned', 'dispatch.redispatched', 'dispatch.transfer_requested',
   'dispatch.transfer_decided', 'dispatch.transfer_withdrawn', 'dispatch.submitted', 'dispatch.stopped', 'dispatch.cap_blocked',
   'dispatch.confirmed', 'dispatch.reviewed', 'dispatch.review_asked_origin', 'dispatch.auto_accepted', 'dispatch.self_completed',
-  'dispatch.archived', 'dispatch.rollup_noted',
+  'dispatch.archived', 'dispatch.rollup_noted', 'dispatch.task_refused',
   // shared tables (object = the table): its shape and level, column ids and kinds, never a name or a cell.
   'table.created', 'table.renamed', 'table.level_changed', 'table.archived',
   'table.column_added', 'table.column_updated', 'table.column_removed',
@@ -106,7 +109,7 @@ const webOrigin = z.string().max(300).regex(/^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5
 const currency = z.string().regex(/^[A-Z]{3}$/);
 const minorUnits = z.number().int().nonnegative().max(100_000_000_000);
 const memoryExternalCode = z.string()
-  .regex(/^(webhook|no_tool_record|drive|local|guest_channel|a2a|tool:[A-Za-z0-9_.-]{1,100})$/);
+  .regex(/^(webhook|no_tool_record|drive|local|guest_channel|a2a|dispatched|tool:[A-Za-z0-9_.-]{1,100})$/);
 // Chat audit records carry IDs and sizes only, never message text or topic names.
 const metadata = z.union([
   z.strictObject({ from: state, to: state }),
@@ -135,7 +138,9 @@ const metadata = z.union([
   z.strictObject({ status: state, return_code: z.enum(['no_access', 'no_time', 'unclear', 'not_mine', 'other']).optional(),
     approved: z.boolean().optional(), by_rule: z.literal(true).optional(), reclaimed: z.literal(true).optional(),
     transfer_withdrawn: z.boolean().optional(), stopped: z.literal(true).optional(), agent_id: objectId.optional(),
-    upstream: z.literal(true).optional() }),
+    upstream: z.literal(true).optional(),
+    // dispatch.task_refused: why no task was opened for agent_id, which holds the card.
+    refusal: z.enum(['asker_cannot_read', 'not_usable', 'not_assignable', 'over_ceiling', 'cloud_agent', 'ended', 'redo_limit']).optional() }),
   z.strictObject({ status: state, accepted: z.boolean().optional(), cleared: z.literal(true).optional(),
     agent_id: objectId.optional() }),
   z.strictObject({ refused: z.enum(['not_reviewer', 'card_changed', 'not_submitted', 'reason_required', 'not_found']) }),
@@ -218,6 +223,8 @@ const metadata = z.union([
   z.strictObject({ kind: state, classification: z.enum(['public', 'internal', 'confidential', 'secret']).nullable(),
     max_level: z.enum(['public', 'internal', 'confidential', 'secret']).nullable().optional() }),
   z.strictObject({ rev: z.number().int().positive(), from_rev: z.number().int().positive().optional() }),
+  z.strictObject({ space_id: z.string().regex(/^ksp_[0-9a-f]{24}$/), doc_count: z.number().int().positive() }),
+  z.strictObject({ doc_count: z.number().int().nonnegative(), bytes: z.number().int().positive() }),
   z.strictObject({ rev: z.number().int().positive(), archived: z.boolean() }),
   z.strictObject({ rev: z.number().int().positive(), from_space_id: objectId, to_space_id: objectId,
     from_level: z.enum(['public', 'internal', 'confidential', 'secret']),

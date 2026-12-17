@@ -251,8 +251,8 @@ async function startRunner(who: Who) {
   const bridge = startBridge({
     apiUrl: base, token, accounts, heartbeatMs: 200,
     execute: executeWithEngines(fakeEngines(['claude:personal:sonnet'])),
-    kb: (taskId) => kbQaTools(base, token, taskId),
-    drive: (taskId) => driveQaTools(base, token, taskId),
+    kb: (taskId, signal) => kbQaTools(base, token, taskId, signal),
+    drive: (taskId, signal) => driveQaTools(base, token, taskId, signal),
     log: () => undefined,
   });
   runners.push(bridge);

@@ -7,7 +7,7 @@ import { tableApiPaths, tableCreate, tableDetail, tableRowList, tableRowsPage } 
 import type { tableScope } from '@brain-ripple/contracts/tables';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import type { z } from 'zod';
-import { category, fromMore, rail, sidebar, signInHere } from './nav.ts';
+import { category, fromMore, moreList, named, rail, sidebar, signInHere } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -71,11 +71,11 @@ test('preview: pin the category, edit a cell, filter, sort, add and remove colum
   await page.goto(String(metadata['mockUrl']));
   await expect(sidebar(page)).toBeVisible();
   await category(page, '更多');
-  await page.getByRole('button', { name: '釘選到左側：資料表' }).click();
-  await expect(rail(page).getByRole('button', { name: '資料表' })).toBeVisible();
-  await page.getByRole('button', { name: '取消釘選：資料表' }).click();
-  await page.keyboard.press('Escape');
-  if (await page.getByRole('list', { name: '全部大類' }).isVisible()) await category(page, '更多');
+  const onRail = rail(page).getByRole('button', { name: named('資料表') });
+  await moreList(page).getByRole('button', { name: '釘選到左側：資料表' }).click();
+  await expect(onRail).toBeVisible();
+  await moreList(page).getByRole('button', { name: '已釘選：資料表，再按一次拿掉' }).click();
+  await expect(onRail).toHaveCount(0);
   await fromMore(page, '資料表');
   await expect(page.getByRole('heading', { level: 1, name: '資料表', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /我的待辦/ })).toBeVisible();
@@ -269,7 +269,7 @@ test('leaving with an unsaved edit asks first: staying keeps the text, leaving d
   await page.getByRole('textbox', { name: '客戶' }).press('Enter');
   await expect(unsaved(page)).toContainText('還沒存到的字');
 
-  await category(page, '工作');
+  await fromMore(page, '工作');
   await expect(question(page)).toBeVisible();
   // On a phone the open column would cover the question.
   const column = page.locator('.second-column');
@@ -281,7 +281,7 @@ test('leaving with an unsaved edit asks first: staying keeps the text, leaving d
   await expect(unsaved(page)).toContainText('還沒存到的字');
   await expect(column).toBeHidden();
 
-  await category(page, '工作');
+  await fromMore(page, '工作');
   await expect(question(page)).toBeVisible();
   await question(page).getByRole('button', { name: '有修改還沒存到，確定離開' }).click();
   await expect(page).toHaveURL(/#\/work-items$/);
@@ -299,7 +299,7 @@ test('with nothing unsaved another category opens at once', async ({ browser }) 
   await page.getByRole('textbox', { name: '客戶' }).press('Enter');
   await expect.poll(() => stored(page, seeded)).toBe('已存的字');
   await expect(cell(page, 1, '客戶')).toHaveText('已存的字');
-  await category(page, '工作');
+  await fromMore(page, '工作');
   await expect(page).toHaveURL(/#\/work-items$/);
   await expect(question(page)).toHaveCount(0);
 });
@@ -321,7 +321,7 @@ test('a half-filled new row asks first too', async ({ browser }) => {
   await page.getByRole('button', { name: /新增一列/ }).click();
   const field = page.getByRole('form', { name: '新增一列' }).getByLabel('客戶');
   await field.fill('填到一半的字');
-  await category(page, '工作');
+  await fromMore(page, '工作');
   await expect(question(page)).toBeVisible();
   await question(page).getByRole('button', { name: '留下' }).click();
   await expect(field).toHaveValue('填到一半的字');
@@ -334,7 +334,7 @@ test('a save still on its way holds the change of page until it has ended', asyn
   await page.route(rowPath, async route => { await held; await route.continue(); });
   await typeInCell(page, '慢慢存的字');
   await page.getByRole('textbox', { name: '客戶' }).press('Enter');
-  await category(page, '工作');
+  await fromMore(page, '工作');
   await expect(question(page)).toBeVisible();
   release();
   await expect(page).toHaveURL(/#\/work-items$/);

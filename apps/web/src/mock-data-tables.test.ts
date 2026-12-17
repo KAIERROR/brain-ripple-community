@@ -5,37 +5,37 @@ const me = 'usr_alice';
 
 test('stale cell edits are refused and leave the current value in place', async () => {
   const api = createMockDataTables(me);
-  const saved = await api.updateRow('dt_notes', 'drw_notes_1', { dc_item: '新值' }, 1);
-  expect(saved).toMatchObject({ version: 2, cells: { dc_item: '新值', dc_status: '處理中' } });
-  await expect(api.updateRow('dt_notes', 'drw_notes_1', { dc_item: '舊編輯' }, 1)).rejects
-    .toMatchObject({ status: 409, code: 'stale_row', row: { version: 2, cells: { dc_item: '新值' } } });
-  expect((await api.query('dt_notes', {})).items[0]?.cells['dc_item']).toBe('新值');
+  const saved = await api.updateRow('dt_mock_notes', 'drw_mock_notes_1', { dc_mock_item: '新值' }, 1);
+  expect(saved).toMatchObject({ version: 2, cells: { dc_mock_item: '新值', dc_mock_status: '處理中' } });
+  await expect(api.updateRow('dt_mock_notes', 'drw_mock_notes_1', { dc_mock_item: '舊編輯' }, 1)).rejects
+    .toMatchObject({ status: 409, code: 'stale_row', row: { version: 2, cells: { dc_mock_item: '新值' } } });
+  expect((await api.query('dt_mock_notes', {})).items[0]?.cells['dc_mock_item']).toBe('新值');
 });
 
 test('removing a column preserves the rest of the cells and bumps changed row versions', async () => {
   const api = createMockDataTables(me);
-  await api.removeColumn('dt_notes', 'dc_status');
-  expect((await api.get('dt_notes')).columns.map(column => column.id)).not.toContain('dc_status');
-  const { items } = await api.query('dt_notes', {});
-  expect(items[0]).toMatchObject({ version: 2, cells: { dc_item: '整理交接紀錄' } });
-  expect(items.every(row => !('dc_status' in row.cells))).toBe(true);
+  await api.removeColumn('dt_mock_notes', 'dc_mock_status');
+  expect((await api.get('dt_mock_notes')).columns.map(column => column.id)).not.toContain('dc_mock_status');
+  const { items } = await api.query('dt_mock_notes', {});
+  expect(items[0]).toMatchObject({ version: 2, cells: { dc_mock_item: '整理交接紀錄' } });
+  expect(items.every(row => !('dc_mock_status' in row.cells))).toBe(true);
 });
 
 test('rows are filtered, sorted and paged', async () => {
   const api = createMockDataTables(me);
-  expect((await api.query('dt_notes', { filters: [{ column_id: 'dc_done', op: 'neq', value: true }] })).total).toBe(1);
-  const sort = { column_id: 'dc_due', direction: 'desc' as const };
-  const first = await api.query('dt_notes', { sort, limit: 1 });
-  expect(first).toMatchObject({ total: 2, items: [{ id: 'drw_notes_2' }] });
-  const second = await api.query('dt_notes', { sort, limit: 1, ...(first.next_cursor && { cursor: first.next_cursor }) });
-  expect(second).toMatchObject({ next_cursor: null, items: [{ id: 'drw_notes_1' }] });
+  expect((await api.query('dt_mock_notes', { filters: [{ column_id: 'dc_mock_done', op: 'neq', value: true }] })).total).toBe(1);
+  const sort = { column_id: 'dc_mock_due', direction: 'desc' as const };
+  const first = await api.query('dt_mock_notes', { sort, limit: 1 });
+  expect(first).toMatchObject({ total: 2, items: [{ id: 'drw_mock_notes_2' }] });
+  const second = await api.query('dt_mock_notes', { sort, limit: 1, ...(first.next_cursor && { cursor: first.next_cursor }) });
+  expect(second).toMatchObject({ next_cursor: null, items: [{ id: 'drw_mock_notes_1' }] });
 });
 
 test('a person\'s edit takes the Agent label off; the person stays the one who changed it', async () => {
   const api = createMockDataTables(me);
-  expect((await api.query('dt_notes', {})).items[1]).toMatchObject({ id: 'drw_notes_2', by_agent: true, updated_by: me });
-  await api.updateRow('dt_notes', 'drw_notes_2', { dc_status: '處理中' }, 1);
-  expect((await api.query('dt_notes', {})).items[1]).toMatchObject({ id: 'drw_notes_2', by_agent: false, updated_by: me });
+  expect((await api.query('dt_mock_notes', {})).items[1]).toMatchObject({ id: 'drw_mock_notes_2', by_agent: true, updated_by: me });
+  await api.updateRow('dt_mock_notes', 'drw_mock_notes_2', { dc_mock_status: '處理中' }, 1);
+  expect((await api.query('dt_mock_notes', {})).items[1]).toMatchObject({ id: 'drw_mock_notes_2', by_agent: false, updated_by: me });
 });
 
 test('two tables may share a name at different levels, never at the same one', async () => {
@@ -48,6 +48,6 @@ test('two tables may share a name at different levels, never at the same one', a
 
 test('removing a column takes the Agent label off the rows it changed', async () => {
   const api = createMockDataTables(me);
-  await api.removeColumn('dt_notes', 'dc_status');
-  expect((await api.query('dt_notes', {})).items.find(row => row.id === 'drw_notes_2')).toMatchObject({ by_agent: false, updated_by: me });
+  await api.removeColumn('dt_mock_notes', 'dc_mock_status');
+  expect((await api.query('dt_mock_notes', {})).items.find(row => row.id === 'drw_mock_notes_2')).toMatchObject({ by_agent: false, updated_by: me });
 });

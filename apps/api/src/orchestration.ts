@@ -43,7 +43,7 @@ import { sweepStaffPlans } from './staff-plan.ts';
 import type { StaffPlanProposalHandler } from './staff-plan.ts';
 import { contextNoteText, initialLevels, summaryLevel } from './task-levels.ts';
 import type { ContextNote } from './task-levels.ts';
-import { takeoverWaiting } from './takeover-waiting.ts';
+import { takeoverWaiting, voidedByTakeover } from './takeover-waiting.ts';
 
 type Db = ReturnType<typeof openDb>;
 type Log = (message: string) => void;
@@ -133,6 +133,8 @@ export interface TaskRow {
   action_level_chosen?: boolean;
   summary_level?: DataLevel | null; thread_level?: DataLevel | null; context_note?: ContextNote | null;
   taken_over_by?: string | null; taken_over_from_user_id?: string | null;
+  /** The dispatch card this task was opened for (dispatch-tasks.ts); never set on its sub-tasks. */
+  dispatch_card_id?: string | null;
 }
 
 export function statusChannelOf(handoff: Handoff) {
@@ -855,13 +857,26 @@ export class Orchestrator {
       where t.tenant_id = ${session.tenantId} and t.id = any(${ids}::text[]) order by t.id`.execute(tx)).rows;
   }
 
+  /** Cards past their time: one still waiting ends its task; an approved one no Bridge took up only ends itself. */
   async expireApprovals(tx: DbTransaction, session: DbSession) {
-    const candidates = (await sql<{ id: string; task_id: string }>`select id, task_id from approvals
-      where tenant_id = ${session.tenantId} and origin_user_id = ${session.userId}
-        and status = 'pending' and expires_at <= now() order by task_id, id`.execute(tx)).rows;
+    const candidates = (await sql<{ id: string; task_id: string; status: 'pending' | 'approved' }>`select a.id, a.task_id, a.status
+      from approvals a join agent_tasks t on t.tenant_id = a.tenant_id and t.id = a.task_id
+      where a.tenant_id = ${session.tenantId} and a.origin_user_id = ${session.userId} and a.expires_at <= now()
+        and (a.status = 'pending' or (a.status = 'approved' and a.consumed_at is null and a.kind = 'action'
+          and a.requested_by_bridge is distinct from t.claimed_by_bridge and t.status <> all(${finalTaskStatuses}::text[])))
+      order by a.task_id, a.id`.execute(tx)).rows;
     await this.lockDependents(tx, session, await this.lockTasks(tx, session, candidates.map((candidate) => candidate.task_id)));
     for (const candidate of candidates) {
       const task = await readTaskRow(tx, session, candidate.task_id, true);
+      if (candidate.status === 'approved') {
+        // The Bridge that asked still holds the task: its next heartbeat answers it.
+        const unused = task && !isFinal(task.status) ? (await sql`update approvals set status = 'expired'
+          where tenant_id = ${session.tenantId} and id = ${candidate.id} and status = 'approved' and consumed_at is null
+            and expires_at <= now() and requested_by_bridge is distinct from ${task.claimed_by_bridge}
+          returning id`.execute(tx)).rows.length : 0;
+        if (unused === 1) await this.approvalDecided(tx, session, candidate.id, session.userId, 'expired', undefined, 'approved');
+        continue;
+      }
       if (task?.status !== 'awaiting_approval') continue;
       const expired = (await sql`update approvals set status = 'expired', decided_at = now()
         where tenant_id = ${session.tenantId} and id = ${candidate.id}
@@ -880,7 +895,7 @@ export class Orchestrator {
   }
 
   async approvalDecided(tx: DbTransaction, session: DbSession, approvalId: string, originUserId: string,
-    to: Exclude<Approval['status'], 'pending'>, reason?: CardStopReason, from: StoppedApproval['from_status'] = 'pending') {
+    to: Exclude<Approval['status'], 'pending'>, reason?: CardStopReason, from: StoppedApproval['from_status'] | 'approved' = 'pending') {
     await this.audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'approval.decided', objectId: approvalId,
       metadata: { from, to, ...(reason && { reason }) },
@@ -1275,6 +1290,8 @@ export class Orchestrator {
     actionLevelChosen?: boolean;
     guarded?: boolean;
     statusLater?: boolean;
+    /** The dispatch card the task is for (dispatch-tasks.ts only; a trigger checks it). */
+    dispatchCardId?: string;
   }) {
     const refusal = input.guarded ? null : await this.chainRefusal(tx, session, {
       chain: input.chain, dataLevel: input.dataLevel, actionLevel: input.actionLevel,
@@ -1297,14 +1314,14 @@ export class Orchestrator {
     if (waitChannel) await lockChannels(tx, session, [waitChannel]);
     await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
         summary_level, thread_level, context_note, kb_level, drive_touched, local_touched, origin, work_origin, action_level_chosen,
-        error_kind, error_message)
+        error_kind, error_message, dispatch_card_id)
       values (${taskId}, ${session.tenantId}, ${handoffId}, ${input.toAgentId}, ${session.userId}, ${status},
         ${input.runtime}, ${input.dataLevel}, ${input.requestId}, ${input.summaryLevel ?? null}, ${input.threadLevel ?? null},
         ${input.contextNote ?? null}, ${input.inherit?.kbLevel ?? null},
         ${input.inherit?.driveTouched ?? false}, ${input.inherit?.localTouched ?? false}, ${input.origin ?? 'person'},
         ${input.workOrigin}, ${input.actionLevelChosen ?? false},
         ${refusal ? 'permission' : null},
-        ${refusal ? chainRefusalMessages[refusal.reason] : null})`.execute(tx);
+        ${refusal ? chainRefusalMessages[refusal.reason] : null}, ${input.dispatchCardId ?? null})`.execute(tx);
     await sql`select br_refresh_agent_status(${input.toAgentId})`.execute(tx);
     await this.waitEntered(tx, session, { id: taskId, origin_user_id: session.userId }, status);
     if (refusal) await this.refuseChain(tx, session, refusal, input.parentTaskId ? 'handoff' : 'assign');
@@ -1329,13 +1346,24 @@ export class Orchestrator {
 
   async compilePrompt(tx: DbTransaction, session: DbSession, task: TaskRow, context: { ref: string; text: string }[],
     threadAgentId?: string) {
+    // What a dispatch card says was written by whoever dispatched, often an Agent: data for the Agent and those it hands
+    // work to. The task's instructions are the server's own sentence.
+    const root = await this.rootTask(tx, session, task);
+    const card = root?.dispatch_card_id ? await this.dispatchCard(tx, session, root.dispatch_card_id) : undefined;
+    if (card) {
+      context = [{ ref: 'dispatch_card:' + card.id, text: asData('dispatch_card', card.id, '版本 ' + String(card.version)
+        + (card.due_at ? '／期限 ' + card.due_at.toISOString() : '') + '\n派工原因：' + card.reason
+        + '\n預期產出：' + card.expected_output
+        + (card.redo_note === null ? '' : '\n已退回修改 ' + String(card.redo_count) + ' 次，最近一次的原因：' + card.redo_note)) },
+      ...context].slice(0, 100);
+    }
     // The 幕僚's dispatch (no parent task) carries the asker's own request; anything later came from an agent.
     if (!task.handoff.parent_task_id) {
       const words = threadAgentId ? await this.access.redactThreadText(tx, session, task.handoff.task.instructions, threadAgentId)
         : task.handoff.task.instructions;
       return { prompt: words + '\n\n' + dataNotice, context };
     }
-    const askerWords = await this.askerWords(tx, session, task) ?? '（原始指示無法讀取）';
+    const askerWords = root?.handoff.task.instructions ?? '（原始指示無法讀取）';
     const fromAgent = asData('agent', task.handoff.parent_task_id,
       task.handoff.task.title + '\n' + task.handoff.task.instructions);
     return {
@@ -1346,11 +1374,28 @@ export class Orchestrator {
 
   /** The original asker's request behind a task (an agent-to-agent handoff walks up to it), or null. */
   async askerWords(tx: DbTransaction, session: DbSession, task: TaskRow) {
+    return (await this.rootTask(tx, session, task))?.handoff.task.instructions ?? null;
+  }
+
+  /** The dispatch card of a task, its text as it is now (the asker's, under row security). */
+  private async dispatchCard(tx: DbTransaction, session: DbSession, cardId: string) {
+    return (await sql<{ id: string; version: number; title: string; reason: string; expected_output: string; due_at: Date | null;
+      redo_count: number; redo_note: string | null }>`
+      select c.id, c.version, w.title, c.reason, c.expected_output, c.due_at, c.redo_count,
+        (select e.note from dispatch_card_events e where e.tenant_id = c.tenant_id and e.card_id = c.id and e.type = 'redo'
+          order by e.occurred_at desc, e.id desc limit 1) as redo_note
+      from dispatch_cards c
+        join work_items w on w.tenant_id = c.tenant_id and w.id = c.work_item_id
+      where c.tenant_id = ${session.tenantId} and c.id = ${cardId}`.execute(tx)).rows.at(0);
+  }
+
+  /** The task a chain of handoffs started with (itself when nothing handed it over); undefined when it cannot be read. */
+  private async rootTask(tx: DbTransaction, session: DbSession, task: TaskRow) {
     let root: TaskRow | undefined = task;
     for (let guard = 0; root?.handoff.parent_task_id && guard <= maxHops; guard += 1) {
       root = await readTaskRow(tx, session, root.handoff.parent_task_id);
     }
-    return root && !root.handoff.parent_task_id ? root.handoff.task.instructions : null;
+    return root && !root.handoff.parent_task_id ? root : undefined;
   }
 
   async githubSources(tx: DbTransaction, session: DbSession, sourceIds: string[]) {
@@ -1411,7 +1456,10 @@ export class Orchestrator {
   }
 
   async knowledgeContext(tx: DbTransaction, session: DbSession, task: TaskRow, room: number) {
-    const question = this.knowledge && room > 0 ? await this.askerWords(tx, session, task) : null;
+    const root = this.knowledge && room > 0 ? await this.rootTask(tx, session, task) : undefined;
+    const card = root?.dispatch_card_id ? await this.dispatchCard(tx, session, root.dispatch_card_id) : undefined;
+    // A dispatch card's task is looked up by what the card asks for, not by the server's fixed sentence.
+    const question = card ? cutText(card.title + '\n' + card.expected_output, 2000) : root?.handoff.task.instructions ?? null;
     let audience: KbAudience | null = null;
     try {
       if (question) audience = await this.kbAudience(tx, session, task);
@@ -1439,21 +1487,57 @@ export class Orchestrator {
 
   /** action_request from an executor. Re-checks the asker; A3 within limits opens an approval card. */
   async actionChecks(tx: DbTransaction, session: DbSession, task: TaskRow,
-    request: { level: ActionLevel; approval_id?: string | undefined }): Promise<ActionChecks> {
+    request: { level: ActionLevel; approval_id?: string | undefined;
+      /** what the request asks, when the approval another Bridge asked for may cover it. */
+      same?: { action: string; match: string } }): Promise<ActionChecks> {
     const found = await this.access.confirmedLevelOf(tx, session, task.agent_id);
     const highRisk = request.level === 'A3' && found && useAllows(found.level, request.level)
       ? await this.access.sync.check(tx, session, 'approve_high_risk') : null;
     let approver: ActionChecks['approver'] = null;
-    if (highRisk && request.approval_id !== undefined) {
+    const approvalId = highRisk ? request.approval_id ?? (request.same && await this.adoptable(tx, session, task, request.same)) : undefined;
+    if (approvalId !== undefined) {
       const card = (await sql<{ decided_by: string | null }>`select decided_by from approvals
-        where tenant_id = ${session.tenantId} and id = ${request.approval_id} and task_id = ${task.id} and status = 'approved'
+        where tenant_id = ${session.tenantId} and id = ${approvalId} and task_id = ${task.id} and status = 'approved'
           and consumed_at is null`.execute(tx)).rows.at(0);
       if (card?.decided_by) {
-        approver = { approvalId: request.approval_id, decidedBy: card.decided_by,
+        approver = { approvalId, decidedBy: card.decided_by,
           still: await this.approverMay(tx, session, task.agent_id, card.decided_by) };
       }
     }
     return { found, highRisk, approver };
+  }
+
+  /** The longest-lasting approved card for this same action that another Bridge asked for and nobody used. useApproval decides. */
+  private async adoptable(tx: DbTransaction, session: DbSession, task: TaskRow, same: { action: string; match: string }) {
+    if (task.claimed_by_bridge === null) return undefined;
+    return (await sql<{ id: string }>`select id from approvals
+      where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'approved' and consumed_at is null
+        and action = ${cutText(same.action, 200)} and match_hmac = ${same.match}
+        and resubmitted_from is null and requested_by_bridge is distinct from ${task.claimed_by_bridge}
+      order by expires_at desc, id limit 1`.execute(tx)).rows.at(0)?.id;
+  }
+
+  /**
+   * The approvals this Bridge asked for and has not heard about, by whether their approver may still approve. One that cannot
+   * be checked now is in neither. Asked before the caller's locks, as actionChecks.
+   */
+  async approversNow(tx: DbTransaction, session: DbSession, bridgeId: string) {
+    const cards = (await sql<{ id: string; agent_id: string; decided_by: string | null }>`select a.id, a.agent_id, a.decided_by
+      from approvals a join agent_tasks t on t.tenant_id = a.tenant_id and t.id = a.task_id
+      where a.tenant_id = ${session.tenantId} and t.claimed_by_bridge = ${bridgeId} and t.status = 'running'
+        and a.requested_by_bridge = ${bridgeId} and a.status = 'approved' and a.delivered_at is null
+        and a.resubmitted_from is null order by a.id`.execute(tx)).rows;
+    const may: string[] = [];
+    const lost: string[] = [];
+    for (const card of cards) {
+      try {
+        const still = card.decided_by !== null && await this.approverMay(tx, session, card.agent_id, card.decided_by);
+        (still ? may : lost).push(card.id);
+      } catch (error) {
+        if (!(error instanceof AuthzUnavailable)) throw error;
+      }
+    }
+    return { may, lost };
   }
 
   private async approverMay(tx: DbTransaction, session: DbSession, agentId: string, decidedBy: string) {
@@ -1472,6 +1556,7 @@ export class Orchestrator {
   async actionRequest(tx: DbTransaction, session: DbSession, task: TaskRow,
     request: { level: ActionLevel; action: string; detail: string; approval_id?: string; match: string;
       computer_use?: ComputerUseRequest; allowed_by?: 'app_setting'; bundle_id?: string;
+      mcp?: boolean;
       /** a payment card: always a new card (no approval is reused), and the Agent's note shown apart. */
       fresh?: { note: string } }, checks: ActionChecks) {
     const { found } = checks;
@@ -1481,6 +1566,9 @@ export class Orchestrator {
       return { outcome: 'denied' as const, reason: 'cap_exceeded' as const };
     }
     if (!dmCard && actionAbove(request.level, ceilingOf(task))) return { outcome: 'denied' as const };
+    if (request.mcp && await takeoverWaiting(tx, session, task.id)) {
+      return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
+    }
     if (request.level !== 'A3') return { outcome: 'allowed' as const };
     if (!checks.highRisk) return { outcome: 'denied' as const };
     const action = cutText(request.action, 200);
@@ -1499,18 +1587,13 @@ export class Orchestrator {
         allowedBy: request.allowed_by })) return { outcome: 'allowed' as const };
     } else if (request.fresh) {
       // every payment asks again; its card is bound to the page (payment_bindings) and verified per step.
-    } else if (request.approval_id !== undefined) {
-      if (await this.useApproval(tx, session, task, request.approval_id, action, request.match, checks.approver)) {
+    } else {
+      // the card the request names, or the one another Bridge of this task left unused (actionChecks found it).
+      const approvalId = request.approval_id ?? checks.approver?.approvalId;
+      if (approvalId !== undefined
+        && await this.useApproval(tx, session, task, approvalId, action, request.match, checks.approver)) {
         return { outcome: 'allowed' as const };
       }
-    } else {
-      const kept = task.claimed_by_bridge === null ? [] : (await sql<{ id: string }>`update approvals
-        set consumed_at = now(), delivered_at = coalesce(delivered_at, now())
-        where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'approved' and consumed_at is null
-          and action = ${action} and match_hmac = ${request.match} and resubmitted_from is null
-          and requested_by_bridge is distinct from ${task.claimed_by_bridge}
-        returning id`.execute(tx)).rows;
-      if (kept.length > 0) return { outcome: 'allowed' as const };
     }
     const approvalId = 'apr_' + randomUUID();
     // A Computer Use card has no match: approved for one step, it never lets another request through.
@@ -1534,9 +1617,10 @@ export class Orchestrator {
 
   private async useApproval(tx: DbTransaction, session: DbSession, task: TaskRow, approvalId: string, action: string, match: string,
     approver: ActionChecks['approver']) {
-    const card = (await sql<{ id: string; decided_by: string | null }>`select id, decided_by from approvals
+    const card = (await sql<{ id: string; decided_by: string | null }>`select id, decided_by from approvals a
       where tenant_id = ${session.tenantId} and id = ${approvalId} and task_id = ${task.id} and status = 'approved'
         and consumed_at is null and expires_at > clock_timestamp() and action = ${action} and match_hmac = ${match}
+        and not ${voidedByTakeover}
       for update`.execute(tx)).rows.at(0);
     if (!card?.decided_by || approver?.approvalId !== card.id || approver.decidedBy !== card.decided_by) return false;
     if (!approver.still) return false;
@@ -1689,9 +1773,9 @@ export class Orchestrator {
       metadata: { has_source: outcome.hasSource, citation_count: Math.min(outcome.citationCount, 1000) },
     });
     if (outcome.hasSource) return;
-    // A scheduled or Webhook-fired task is nobody asking, and a <data> block is someone else's content:
+    // A scheduled, Webhook-fired or dispatched task is nobody asking, and a <data> block is someone else's content:
     // counted on the audit chain, its text not kept for the admin list.
-    if (/<data[\s>]/i.test(raw) || await this.fromSchedule(tx, task)) return;
+    if (/<data[\s>]/i.test(raw) || task.dispatch_card_id || await this.fromSchedule(tx, task)) return;
     await sql`insert into kb_unanswered_questions (tenant_id, task_id, asker_id, question, question_sha256)
       values (${session.tenantId}, ${task.id}, ${task.origin_user_id}, ${question}, ${questionSha256(question)})
       on conflict do nothing`.execute(tx);
