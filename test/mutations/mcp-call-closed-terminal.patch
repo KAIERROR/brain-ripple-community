@@ -1,0 +1,14 @@
+# test: apps/bridge/test/member-left.test.ts
+# expect-red: SIGHUP: it takes its usual way out and is not cut off
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index e99e618..37a1fa2 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -189,7 +189,6 @@ function stop() { knowledge.abort(); void bridge.stop(); }
+ process.once('SIGINT', stop);
+ process.once('SIGTERM', stop);
+ // A closed terminal window. `on`: the shell and the system may each send one, and a second must not cut the stop short.
+-process.on('SIGHUP', stop);
+ try {
+   await bridge.done;
+ } catch (error) {

@@ -1,0 +1,15 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: the member details list a guest's channels, only those the reader may see; nobody else's
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index a9b663b..a83074f 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -86,7 +86,7 @@ async function readMemberDetails(tx: DbTransaction, { tenantId }: DbSession) {
+       case when t.tier = 'guest' then
+         (select coalesce(json_agg(json_build_object('id', c.id, 'name', c.name) order by c.name, c.id), '[]'::json)
+           from channel_members p join channels c on c.tenant_id = p.tenant_id and c.id = p.channel_id
+-          where p.tenant_id = t.tenant_id and p.user_id = u.id and not c.archived) end as channels
++          where p.tenant_id = t.tenant_id and p.user_id = u.id) end as channels
+     from "member" m join "user" u on u.id = m."userId"
+     join member_tiers t on t.tenant_id = m."organizationId" and t.user_id = u.id
+     where m."organizationId" = ${tenantId} order by u.name, u.id`.execute(tx)).rows;
