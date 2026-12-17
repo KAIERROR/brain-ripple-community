@@ -70,7 +70,7 @@ async function takeOverIn(tx: DbTransaction, o: Orchestrator, audit: Audit, sess
     throw new Refused('not_found');
   }
   const stopped = begun.stopped_tasks ?? [];
-  const dispatched = await stopDispatched(tx, session.tenantId, stopped.map((task) => ({ id: task.id, origin_user_id: askerId })));
+  const dispatched = await stopDispatched(tx, session, o, stopped.map((task) => ({ id: task.id, origin_user_id: askerId })));
   const agents = [...new Set([agentId, ...stopped.map((item) => item.agent_id)])].sort();
   await o.lockDependents(tx, session, [], agents);
 

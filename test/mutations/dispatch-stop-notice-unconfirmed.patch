@@ -1,0 +1,16 @@
+# test: apps/api/test/s5b1-02l-bridge-dispatch.integration.ts
+# expect-red: a stop goes through and tells no Agent, nobody who can no longer read the card, and nobody before the asker confirmed it
+diff --git a/apps/api/src/dispatch-notify.ts b/apps/api/src/dispatch-notify.ts
+index 4d70429..33b788f 100644
+--- a/apps/api/src/dispatch-notify.ts
++++ b/apps/api/src/dispatch-notify.ts
+@@ -64,8 +64,7 @@ export function dispatchRecipients(type: DispatchEventType, card: CardNow, befor
+     case 'reviewed':
+       return { kind: 'dispatch.done', recipients: person(card.assignee_kind, card.assignee_id) };
+     case 'stopped':
+-      return before.status === 'needs_confirm' ? null
+-        : { kind: 'dispatch.stopped', recipients: person(card.assignee_kind, card.assignee_id) };
++      return { kind: 'dispatch.stopped', recipients: person(card.assignee_kind, card.assignee_id) };
+     // auto_accepted is the 72-hour job's own (dispatch-auto-accept.ts), never a person's event. self_completed: only the
+     // asker would hear, and they are the one who acted.
+     case 'accepted': case 'transfer_withdrawn': case 'needs_confirm': case 'cap_blocked': case 'auto_accepted':
