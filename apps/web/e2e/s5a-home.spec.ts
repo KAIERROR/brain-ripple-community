@@ -216,10 +216,15 @@ test.describe('mock page', () => {
     await limit.selectOption('A2');
     await expect(note).toHaveText('可能改動公司內部資料，不會對外。之後每次執行都用這個上限，不會再問。');
     await expect(form.getByRole('button', { name: '建立排程' })).toBeVisible();
-    await form.screenshot({ path: test.info().outputPath('schedule-limit.png') });
+    // Tall enough for the whole form. At phone width the column lies over the form until it is closed; the trial clicks
+    // check that nothing covers the sentence.
     const desktop = page.viewportSize();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(note).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    await note.click({ trial: true });
+    await form.screenshot({ path: test.info().outputPath('schedule-limit.png') });
+    await page.setViewportSize({ width: 390, height: 1400 });
+    await sidebar(page).getByRole('button', { name: '收起', exact: true }).click();
+    await note.click({ trial: true });
     await form.screenshot({ path: test.info().outputPath('schedule-limit-phone.png') });
     if (desktop) await page.setViewportSize(desktop);
 
