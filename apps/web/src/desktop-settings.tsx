@@ -27,7 +27,7 @@ export const desktopSettings = z.strictObject({
 });
 export type DesktopSettings = z.infer<typeof desktopSettings>;
 export const bridgeStatus = z.object({
-  phase: z.enum(['not_paired', 'no_node', 'starting', 'running', 'restarting', 'stopped', 'member_left', 'member_left_data_kept']),
+  phase: z.enum(['not_paired', 'keychain_unreadable', 'token_damaged', 'no_node', 'starting', 'running', 'restarting', 'stopped', 'member_left', 'member_left_data_kept']),
   running: z.number().int().nonnegative(),
   keys_left: z.boolean().optional(),
 });
@@ -35,6 +35,8 @@ export type BuiltInBridge = z.infer<typeof bridgeStatus>;
 
 export const builtInBridgeText = (status: BuiltInBridge) => ({
   not_paired: '這台電腦的內建 Bridge 尚未配對。',
+  keychain_unreadable: '讀不到鑰匙圈，內建 Bridge 還沒連線。請先解鎖鑰匙圈，大約半分鐘內會自動再試。',
+  token_damaged: '這台 Mac 存的配對權杖壞了，內建 Bridge 沒辦法連線。請從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再重新配對。',
   no_node: '內建 Bridge 需要 Node 22 以上，請先安裝 Node。',
   starting: '內建 Bridge 連線中…',
   restarting: '內建 Bridge 重新連線中…',
@@ -60,8 +62,11 @@ export const alreadyPairedText = '這台 Mac 已經配對。要換帳號，請�
 
 export const memberLeftKeptPairText = '你已離開這個工作空間，這台 Mac 還有本機工作資料沒刪掉。要重新配對，請先從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」（那裡會列出沒刪掉的資料），再回來這裡配對。';
 
+export const tokenDamagedPairText = '這台 Mac 存的配對權杖壞了，沒有配對。請先從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再回來這裡配對。';
+
 export function pairingRefusal(phase: BuiltInBridge['phase']): string | undefined {
-  if (phase === 'not_paired' || phase === 'member_left') return undefined;
+  if (phase === 'not_paired' || phase === 'member_left' || phase === 'keychain_unreadable') return undefined;
+  if (phase === 'token_damaged') return tokenDamagedPairText;
   return phase === 'member_left_data_kept' ? memberLeftKeptPairText : alreadyPairedText;
 }
 

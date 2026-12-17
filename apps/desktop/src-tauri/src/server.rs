@@ -6,7 +6,7 @@ use std::{
 };
 use tauri::Url;
 
-pub const DESKTOP_PROTOCOL: u32 = 4;
+pub const DESKTOP_PROTOCOL: u32 = 5;
 
 pub const REMOTE_COMMANDS: &[&str] = &[
     "desktop_protocol",

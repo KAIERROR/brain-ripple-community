@@ -1,0 +1,15 @@
+# test: apps/web/src/work-removal.test.tsx
+# expect-red: the copied link holds the kind and the id only, never a title, a file name or any text
+diff --git a/apps/web/src/work-removal.tsx b/apps/web/src/work-removal.tsx
+index d70d374..ee85676 100644
+--- a/apps/web/src/work-removal.tsx
++++ b/apps/web/src/work-removal.tsx
+@@ -16,7 +16,7 @@ import type { RemoveWork, WorkTarget } from './work-removal-api.ts';
+ 
+ const removalHash = (target: WorkTarget, id: string) => routeHash({ view: 'work-removal', target, id });
+ /** What 「複製移除連結」 copies. */
+-export const removalLink = (target: WorkTarget, id: string) => new URL('/' + removalHash(target, id), window.location.origin).href;
++export const removalLink = (target: WorkTarget, id: string) => new URL(removalHash(target, id), window.location.href).href;
+ export const isWorkId = (target: WorkTarget, id: string) => (target === 'output' ? TaskId : AttachmentId).safeParse(id).success;
+ 
+ /** Whether the output of this work can be removed: it ended, I may read it, and nobody removed it yet. */

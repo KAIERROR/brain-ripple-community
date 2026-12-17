@@ -13,6 +13,7 @@ import { ApiFailure } from './api.ts';
 import { agentCreateProblem, reactionRefused } from './agents-api.ts';
 import { createMockS5a } from './mock-s5a.ts';
 import type { MockS5a } from './mock-s5a.ts';
+import { mockRemoveWork } from './mock-work-removal.ts';
 import type {
   Agent, AgentDetail, AgentsApi, AgentTask, AgentTemplate, Approval, Bridge, StaffMessage, TenantRole,
 } from './agents-api.ts';
@@ -340,6 +341,14 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
     task: taskId => {
       const found = tasks.find(task => task.id === taskId);
       return found ? Promise.resolve(found) : s5a.task(taskId);
+    },
+    removeWork: (target, id, reason) => {
+      if (target === 'attachment' || !tasks.some(task => task.id === id)) return s5a.removeWork(target, id, reason);
+      return mockRemoveWork({
+        me: me.id, task: taskId => tasks.find(task => task.id === taskId),
+        putTask: task => { tasks.splice(tasks.findIndex(item => item.id === task.id), 1, task); },
+        threads: () => [staff], files: new Map(), emit,
+      })(target, id, reason);
     },
     cancelTask: taskId => {
       if (!tasks.some(task => task.id === taskId)) return s5a.stop(taskId);

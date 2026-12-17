@@ -112,16 +112,48 @@ async function runOnBridge(id: string) {
     where tenant_id = ${tenantId} and id = ${id}`.execute(admin);
 }
 
-/** Resolves once `count` backends of this database wait on a lock (row, card or advisory). */
-async function lockWaiters(count: number) {
+type AdminTx = Parameters<Parameters<ReturnType<typeof admin.transaction>['execute']>[0]>[0];
+interface LockWait { pid: number; wait_event: string; query: string; blockers: number[]; behind: boolean }
+/** The server process behind this transaction. */
+async function backendPid(tx: AdminTx) {
+  const pid = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows.at(0)?.pid;
+  assert.ok(pid);
+  return pid;
+}
+/**
+ * Every backend of this database that waits on a lock (row, card or advisory). `behind` marks those that wait because
+ * of `holder`: for a lock it holds, or for a backend that is itself behind it. The second request of a replay is often
+ * only indirectly behind: it waits for a row the first one locked, or for its turn after the first one, so the whole
+ * chain counts.
+ * Other waits are normal and say nothing about the test's own locks. A transaction that sent a NOTIFY, as every post
+ * does, takes one lock for the whole server when it commits, so it can wait a moment for a test file in another database.
+ */
+async function lockWaits(holder: number) {
+  return (await sql<LockWait>`with recursive waiting as materialized (
+      select pid, wait_event, query, pg_blocking_pids(pid) as blockers from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'
+    ), behind as (
+      select pid from waiting where ${holder}::int = any(blockers)
+      union
+      select w.pid from waiting w join behind b on b.pid = any(w.blockers)
+    )
+    select pid, wait_event, query, blockers, pid in (select pid from behind) as behind from waiting order by pid`.execute(admin)).rows;
+}
+const describeWaits = (waits: LockWait[]) => waits.length === 0 ? 'no backend waits on a lock' : waits.map((wait) =>
+  'backend ' + String(wait.pid) + (wait.behind ? ' (behind this test)' : ' (not behind this test)') + ' waits on ' + wait.wait_event
+    + ' for ' + wait.blockers.join(', ') + ': ' + wait.query.replace(/\s+/g, ' ')).join('\n');
+
+/** Resolves once `count` backends wait behind the locks of `tx`, directly or through each other. */
+async function lockWaiters(tx: AdminTx, count: number) {
+  const holder = await backendPid(tx);
   const started = Date.now();
+  let waits: LockWait[] = [];
   while (Date.now() - started < 5000) {
-    const waiting = (await sql<{ n: string }>`select count(*) as n from pg_stat_activity
-      where datname = current_database() and wait_event_type = 'Lock'`.execute(admin)).rows.at(0);
-    if (Number(waiting?.n) >= count) return;
+    waits = await lockWaits(holder);
+    if (waits.filter((wait) => wait.behind).length >= count) return;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
-  assert.fail('expected ' + String(count) + ' backends waiting on a lock');
+  assert.fail('expected ' + String(count) + ' backends waiting behind this transaction\n' + describeWaits(waits));
 }
 const deadlocks = async () => Number((await sql<{ n: string }>`select deadlocks as n from pg_stat_database
   where datname = current_database()`.execute(admin)).rows[0]?.n);
@@ -130,7 +162,6 @@ const deadlocks = async () => Number((await sql<{ n: string }>`select deadlocks 
  * Holds `hold` (an advisory or row lock taken in an admin transaction), starts `first` and waits until it queues,
  * starts `second` and waits until it queues too, then releases. Answers both responses.
  */
-type AdminTx = Parameters<Parameters<ReturnType<typeof admin.transaction>['execute']>[0]>[0];
 async function replay(hold: (tx: AdminTx) => Promise<unknown>,
   first: () => Response | Promise<Response>, second: () => Response | Promise<Response>) {
   const before = await deadlocks();
@@ -139,9 +170,9 @@ async function replay(hold: (tx: AdminTx) => Promise<unknown>,
   await admin.transaction().execute(async (tx) => {
     await hold(tx);
     one = Promise.resolve(first());
-    await lockWaiters(1);
+    await lockWaiters(tx, 1);
     two = Promise.resolve(second());
-    await lockWaiters(2);
+    await lockWaiters(tx, 2);
   });
   const answers = await Promise.all([one, two]);
   assert.equal(await deadlocks(), before, 'Postgres detected no deadlock');
@@ -366,7 +397,7 @@ void test('events of a task whose chain is refused, and a transaction holding th
     await admin.transaction().execute(async (tx) => {
       await sql`select id from agent_tasks where tenant_id = ${tenantId} and id = ${id} for update`.execute(tx);
       sent = Promise.resolve(bridge('/tasks/' + id + '/events', { events: [{ type: 'step', label: '整理中' }] }));
-      await lockWaiters(1);
+      await lockWaiters(tx, 1);
       await holdAudit(tx);
     });
     const events = await sent;
@@ -383,7 +414,7 @@ async function eventsWithChangeInGap(id: string, events: object[], meanwhile: ()
   await admin.transaction().execute(async (tx) => {
     await sql`select id from bridges where tenant_id = ${tenantId} and id = ${bridgeId} for update`.execute(tx);
     sent = Promise.resolve(bridge('/tasks/' + id + '/events', { events }));
-    await lockWaiters(1);
+    await lockWaiters(tx, 1);
     await meanwhile();
   });
   return sent;
@@ -471,6 +502,7 @@ void test('a post that @s an Agent its author cannot use does not lock that Agen
   await admin.transaction().execute(async (tx) => {
     // Alice's personal agent, which Dave cannot use, is held for the whole post.
     await sql`select id from agents where tenant_id = ${tenantId} and id = ${helper} for update`.execute(tx);
+    const holder = await backendPid(tx);
     const state = { settled: false };
     // Dave: Carol has been removed by B3.
     const posted = Promise.resolve(send('dave', 'POST', '/channels/' + room + '/messages', {
@@ -478,10 +510,10 @@ void test('a post that @s an Agent its author cannot use does not lock that Agen
     })).finally(() => { state.settled = true; });
     const started = Date.now();
     while (!state.settled) {
-      const waiting = (await sql<{ n: string }>`select count(*) as n from pg_stat_activity
-        where datname = current_database() and wait_event_type = 'Lock'`.execute(admin)).rows.at(0);
-      assert.equal(Number(waiting?.n), 0, 'the post waits for a row of an Agent its author cannot use');
-      assert.ok(Date.now() - started < 5000, 'the post answered');
+      const waits = await lockWaits(holder);
+      assert.equal(waits.filter((wait) => wait.behind).length, 0,
+        'the post waits for a row of an Agent its author cannot use\n' + describeWaits(waits));
+      assert.ok(Date.now() - started < 5000, 'the post did not answer\n' + describeWaits(waits));
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     await expectStatus(await posted, 201);

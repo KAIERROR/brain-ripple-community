@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: longer keep times and a signed-in person are refused by the sweep in the database too
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..c4c8045 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -239,7 +239,7 @@ CREATE FUNCTION br_sweep_member_changes(p_open_days int, p_closed_days int)
+   RETURNS TABLE (id text, subject_id text, requested_by text, to_tier text)
+   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    IF br_tenant() IS NULL OR br_user() IS NOT NULL THEN
++    IF br_tenant() IS NULL THEN
+       RAISE EXCEPTION 'the member change sweep runs for a workspace, not for a person' USING ERRCODE = '42501';
+     END IF;
+     IF NOT coalesce(p_open_days BETWEEN 1 AND 90 AND p_closed_days BETWEEN 1 AND 30, false) THEN

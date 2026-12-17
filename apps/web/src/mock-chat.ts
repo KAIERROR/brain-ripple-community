@@ -16,6 +16,8 @@ import { containsAll, displayText, searchSnippet, searchTerms } from '@brain-rip
 import type { MessageSearchHit } from '@brain-ripple/contracts/search';
 
 import type { AgentChannelMessage, AgentMessageFields, ChannelMessage } from './agent-messages.tsx';
+import { guestBlocked } from './channel-agent-settings.tsx';
+import type { AgentPause, AutoSpeakState } from './channel-agent-settings.tsx';
 
 const tenant = 'tnt_demo';
 let clock = Date.parse('2026-12-04T01:00:00Z');
@@ -47,6 +49,10 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
   const messages: Message[] = [];
   // Made-up agent_message rows, shown with the channel's own messages.
   const agentMessages: AgentChannelMessage[] = [];
+  const pauses: AgentPause[] = [];
+  let nextSaveFails = false;
+  let heldPauses: Promise<void> | undefined;
+  let releasePauses: (() => void) | undefined;
   const channelRows = (): ChannelMessage[] => [...messages, ...agentMessages].sort((a, b) => a.id.localeCompare(b.id));
   const dms: Dm[] = [];
   const dmMessages: DmMessage[] = [];
@@ -131,7 +137,9 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     summary(me.id, `${me.name} 交辦的工作等待中。`, 'direct', false, true);
     // Agents asking each other in 產品, which allows Agents to speak on their own. Made-up Agents and owners;
     // the locked reply carries only the server's fixed sentence, never an amount.
-    Object.assign(product, { agent_auto_speak: true });
+    // You own 產品 (on) and 工程, which has a guest, so the switch cannot turn on there.
+    Object.assign(product, { agent_auto_speak: true, my_role: 'owner' });
+    Object.assign(engineering, { agent_auto_speak: false, agent_auto_speak_blocked: true, my_role: 'owner' });
     const say = (author: string, body: string, fields: AgentMessageFields) => {
       const message: AgentChannelMessage = {
         id: next('msg'), channel_id: product.id, topic: 'Agent 互傳', body, author_id: author, mentions: [], refs: [], files: [], created_at: now(),
@@ -224,6 +232,13 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     return found;
   }
 
+  /** A new row each time, like a record read from the server: the screen must not see a change it was not told about. */
+  function changeAutoSpeak(found: Channel, change: AutoSpeakState) {
+    const changed: Channel = { ...found, ...change };
+    channels[channels.indexOf(found)] = changed;
+    return changed;
+  }
+
   return {
     members: () => Promise.resolve(members),
     channels: () => Promise.resolve([...channels]),
@@ -260,9 +275,18 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
       return Promise.resolve(page(channelRows().filter(item => item.channel_id === channelId && (!cursor.topic || item.topic === cursor.topic)), cursor));
     },
     sendMessage: (channelId, topic, body) => {
-      find(channelId);
+      const found = find(channelId);
       const message = post(channelId, me.id, topic, body);
       emit({ type: 'message.created', message });
+      // FAKE: stands for somebody adding a guest, which turns the switch off without this person doing anything. With
+      // 「未通知」 the screen has not heard of it yet, so turning the switch on is refused.
+      const guestJoined = { agent_auto_speak: false, agent_auto_speak_blocked: true };
+      if (body.includes('[訪客加入]')) emit({ type: 'channel.joined', channel: changeAutoSpeak(found, guestJoined) });
+      if (body.includes('[訪客加入未通知]')) changeAutoSpeak(found, guestJoined);
+      if (body.includes('[設定儲存失敗]')) nextSaveFails = true;
+      // FAKE: a slow answer for the paused Agents, until the second message lets it through.
+      if (body.includes('[暫停清單讀取中]')) heldPauses = new Promise(resolve => { releasePauses = resolve; });
+      if (body.includes('[暫停清單讀完]')) releasePauses?.();
       return Promise.resolve(message);
     },
     editMessage: (messageId, body) => {
@@ -321,6 +345,35 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
         deleted_at: null, deleted_by: null, files: [], files_expired: 0, refs: [] };
       dmMessages.push(message);
       return Promise.resolve(message);
+    },
+    // Like the server: the owner turns 「允許 Agent 自動發言」 on or off and gets the channel record back; a channel with
+    // a guest answers 409 guest_present; pauses are kept per channel in memory.
+    channelAgentSettings: {
+      setAutoSpeak: (channelId, enabled) => attempt(() => {
+        const found = find(channelId);
+        if (found.my_role !== 'owner') throw new ApiFailure(403);
+        if (nextSaveFails) { nextSaveFails = false; throw new ApiFailure(500); }
+        if (enabled && guestBlocked(found)) throw new ApiFailure(409, undefined, 'guest_present');
+        return changeAutoSpeak(found, { agent_auto_speak: enabled });
+      }),
+      pauses: async channelId => {
+        await heldPauses;
+        find(channelId);
+        return pauses.filter(item => item.channel_id === channelId);
+      },
+      pause: (channelId, agentId) => attempt(() => {
+        if (find(channelId).my_role !== 'owner') throw new ApiFailure(403);
+        const added: AgentPause = { id: next('pau'), scope: 'channel', agent_id: agentId, channel_id: channelId, paused_by: me.id, paused_at: now() };
+        pauses.push(added);
+        return added;
+      }),
+      resume: pauseId => attempt(() => {
+        const index = pauses.findIndex(item => item.id === pauseId);
+        const found = pauses[index];
+        if (!found) throw new ApiFailure(404);
+        if (find(found.channel_id).my_role !== 'owner') throw new ApiFailure(403);
+        pauses.splice(index, 1);
+      }),
     },
     // FAKE: the server's defaults (ATTACHMENT_RETENTION_DAYS unset).
     attachmentRetention: () => Promise.resolve({ sent_days: attachmentRetentionDefaultDays, unsent_hours: attachmentUnsentHours }),
