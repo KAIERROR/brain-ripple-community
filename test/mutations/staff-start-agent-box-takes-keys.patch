@@ -1,0 +1,15 @@
+# test: apps/web/e2e/staff-start.spec.ts
+# expect-red: a key pasted, dropped or typed for an Agent stays out of the conversation
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c5a5be..0c3aaa6 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -397,7 +397,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+               ))}
+             </ul>
+           )}
+-          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000} refuseKeys
++          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000}
+             candidates={() => []} onEnter={() => { void submit(); }} disabled={historyError} />
+           {/^\/[^\s/]*$/.test(text.trim()) && (
+             <ul className="slash-menu" aria-label="指令">

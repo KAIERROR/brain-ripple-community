@@ -1,10 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { agentApiPaths } from '@brain-ripple/contracts/a2a';
+import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
 import { bridgePaths } from '@brain-ripple/contracts/bridge';
 import { memberList } from '@brain-ripple/contracts/chat';
+import { dmApiPaths, dmSend } from '@brain-ripple/contracts/dm';
 import { memberApiPaths } from '@brain-ripple/contracts/members';
 
 import { category, fromMore, sidebar, signInHere } from './nav.ts';
@@ -39,6 +41,17 @@ async function openStaff(page: Page) {
 }
 const laptop = (extra: object) => ({ id: 'brg_fake_laptop', owner_id: 'usr_fake', device_name: '我的筆電（假資料）', online: true, accounts: [],
   last_seen_at: null, created_at: '2026-12-17T00:00:00Z', revoked_at: null, ...extra });
+// Made up, and put together here so that no scanner takes it for a real one.
+const key = 'sk-' + 'ant-api03-' + 'a1B2'.repeat(8);
+/** Pastes text into the box, or drops it on the middle of the box. */
+const give = (box: Locator, how: 'paste' | 'drop', text: string) => box.evaluate((element, given) => {
+  const data = new DataTransfer();
+  data.setData('text/plain', given.text);
+  const { left, top, width, height } = element.getBoundingClientRect();
+  const event = { bubbles: true, cancelable: true };
+  element.dispatchEvent(given.how === 'paste' ? new ClipboardEvent('paste', { ...event, clipboardData: data })
+    : new DragEvent('drop', { ...event, dataTransfer: data, clientX: left + width / 2, clientY: top + height / 2 }));
+}, { how, text });
 async function fits(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const small = await page.locator('.start-cards button:visible').evaluateAll(found => found.filter(element => {
@@ -103,20 +116,13 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await openStaff(page);
     const requests: string[] = [];
     page.on('request', request => { if (new URL(request.url()).pathname === agentApiPaths.staffRequests) requests.push(request.url()); });
-    // Made up, and put together here so that no scanner takes it for a real one.
-    const key = 'sk-' + 'ant-api03-' + 'a1B2'.repeat(8);
-    const paste = (text: string) => composer(page).evaluate((box, value) => {
-      const clipboardData = new DataTransfer();
-      clipboardData.setData('text/plain', value);
-      box.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-    }, text);
     await composer(page).click();
-    await paste('我的金鑰是 ' + key);
+    await give(composer(page), 'paste', '我的金鑰是 ' + key);
     await expect(page.getByRole('alert')).toContainText('像是金鑰或密碼，沒有貼上');
     await expect(composer(page)).toHaveText('');
     await fits(page);
     await shot(page, `5-key-refused-${size}`);
-    await paste('幫我整理三點');
+    await give(composer(page), 'paste', '幫我整理三點');
     await expect(composer(page)).toHaveText('幫我整理三點');
     await expect(page.getByRole('alert')).toHaveCount(0);
 
@@ -127,6 +133,50 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     expect(requests).toEqual([]);
   });
 }
+
+test('a key pasted, dropped or typed for an Agent stays out of the conversation', async ({ page }) => {
+  await page.goto('/?as=alice');
+  await signInHere(page);
+  const created = await page.request.post('/api/agents', { data: agentCreate.parse({
+    name: '不收金鑰 ' + crypto.randomUUID().slice(0, 6), kind: 'personal', runtime: 'bridge', model: { engine: 'claude', model: '' },
+    system_prompt: '本機測試用。', capability: { summary: '本機測試' }, scope: {},
+  }) });
+  expect(created.status()).toBe(201);
+  const agent = agentDetail.parse(await created.json());
+  // Every message the page sends to this Agent is written down here and goes no further.
+  const sent: string[] = [];
+  await page.route(url => url.pathname === dmApiPaths.messages(agent.id), route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    sent.push(dmSend.parse(route.request().postDataJSON()).body);
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await page.reload();
+  await page.evaluate(hash => { window.location.hash = hash; }, '#/agent-dm/' + agent.id);
+  const box = page.getByRole('textbox', { name: '給 Agent 的訊息' });
+  const refused = page.getByRole('alert').filter({ hasText: '像是金鑰或密碼，沒有貼上' });
+
+  await box.click();
+  for (const how of ['paste', 'drop'] as const) {
+    await give(box, how, '我的金鑰是 ' + key);
+    await expect(refused, how).toBeVisible();
+    await expect(box).toHaveText('');
+    await shot(page, '7-agent-key-refused-' + how);
+    // Ordinary text goes in the same way.
+    await give(box, how, '幫我整理三點');
+    await expect(box).toHaveText('幫我整理三點');
+    await expect(refused).toHaveCount(0);
+    await box.fill('');
+  }
+
+  await box.fill('用 ' + key + ' 連線');
+  await box.press('Enter');
+  await expect(page.getByRole('alert').filter({ hasText: '有像金鑰或密碼的字，沒有送出' })).toBeVisible();
+  await expect(box).toContainText(key);
+  expect(sent).toEqual([]);
+  await box.fill('幫我整理三點');
+  await box.press('Enter');
+  await expect.poll(() => sent).toEqual(['幫我整理三點']);
+});
 
 test('a section says in one line what it is for, once, and the line can be closed', async ({ page }) => {
   await newcomer(page);
