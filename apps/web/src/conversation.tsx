@@ -34,6 +34,8 @@ import { AgentMessageMeta, AgentMessageText, agentFields, autoSpeakNotice, autoS
 import type { AgentMessageFields } from './agent-messages.tsx';
 import { ChannelThreadNotice } from './personal-ai-notice.tsx';
 import { deletedLabel, dmChangeLimit, dmDeleteQuestion, dmTooManyFiles, fileProblem, fileSize, isDeleted, isImage, rejectionText } from './dm-changes.ts';
+import { offersTakeover } from './takeover.ts';
+import { TakeoverButton } from './takeover-button.tsx';
 import { dmPersonMaxFiles } from '@brain-ripple/contracts/chat';
 import { dmGroupLeftMessage, isGroupDm } from './dm-names.ts';
 
@@ -54,6 +56,7 @@ export interface Line {
   files?: DmFile[] | undefined;
   files_expired?: number | undefined;
   origin?: 'staff' | 'direct' | undefined;
+  offers_takeover?: true | undefined;
 }
 
 export function summaryActor(line: Pick<Line, 'origin'>) {
@@ -448,6 +451,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   }), [id, kind, late, loadTopics, renameTopic, rereadTopics, subscribe, topic]);
 
   const dmChanges = kind === 'dm' ? api.dmChanges : undefined;
+  const canTakeOver = kind === 'channel' && api.takeOver !== undefined;
   const channelFiles = kind === 'channel' ? api.channelFiles : undefined;
   const fileUrl = dmChanges ? (fileId: string) => dmChanges.fileUrl(id, fileId)
     : channelFiles && ((fileId: string) => channelFiles.fileUrl(id, fileId));
@@ -844,6 +848,10 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                     </div>
                     {controls.panel}
                     {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentText text={line.body} me={me} />}
+                    {canTakeOver && offersTakeover(line, me) && (
+                      <TakeoverButton asker={name(line.author_id)}
+                        onTakeOver={() => api.takeOver?.(id, line.id) ?? Promise.reject(new Error('沒有送出，請再試一次。'))} />
+                    )}
                   </li>
                 ) : kind === 'dm' && isDeleted(line) ? (
                   <li key={line.id} className="message deleted" data-id={line.id}>

@@ -1,0 +1,24 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: the database alone: another core member lists and decides nothing
+diff --git a/apps/api/migrations/155-admin-above-tier-sweep.sql b/apps/api/migrations/155-admin-above-tier-sweep.sql
+index fb22cab..9be520a 100644
+--- a/apps/api/migrations/155-admin-above-tier-sweep.sql
++++ b/apps/api/migrations/155-admin-above-tier-sweep.sql
+@@ -13,7 +13,7 @@ CREATE FUNCTION br_admin_channel_rows_above_tier()
+       FROM channel_members m
+       JOIN channels c ON c.tenant_id = m.tenant_id AND c.id = m.channel_id
+       JOIN member_tiers t ON t.tenant_id = m.tenant_id AND t.user_id = m.user_id
+-      WHERE br_tenant() IS NOT NULL AND br_user() IS NOT NULL AND br_is_workspace_admin()
++      WHERE br_tenant() IS NOT NULL AND br_user() IS NOT NULL
+         AND m.tenant_id = br_tenant() AND NOT m.exception
+         AND br_data_level_rank(c.data_level) > coalesce(br_data_level_rank(br_tier_max_level(t.tier)), 0)
+       ORDER BY c.id, m.user_id $$;
+@@ -29,7 +29,7 @@ CREATE FUNCTION br_admin_resolve_channel_row(p_channel text, p_user text, p_keep
+   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$
+ BEGIN
+-  IF br_tenant() IS NULL OR br_user() IS NULL OR NOT br_is_workspace_admin() THEN
++  IF br_tenant() IS NULL OR br_user() IS NULL THEN
+     RETURN;
+   END IF;
+   -- Lock the row first, so the check below reads it as it is now and nobody changes it before this transaction ends.

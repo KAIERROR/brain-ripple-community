@@ -15,7 +15,7 @@ export interface DispatchNotice {
   /** The card event's id: the occurrence, so a second event of the same kind on the card notifies again. */
   eventId: string;
   type: DispatchEventType;
-  /** Who acted: a person (the session's user) or the Agent whose rule decided. */
+  /** Who acted: a person (the session's user, or who pressed stop on the work above) or the Agent whose rule decided. */
   actor: { kind: 'user' | 'agent'; id: string };
   /** The card before the change: its executor (a transfer's requester and original executor) and its status. */
   before: { assignee_kind: 'user' | 'agent'; assignee_id: string; status: DispatchStatus };
@@ -49,9 +49,9 @@ export function dispatchRecipients(type: DispatchEventType, card: CardNow, befor
         secondary: [...person(before.assignee_kind, before.assignee_id), above] };
     case 'transfer_rejected':
       return { kind: 'dispatch.transfer_decided', recipients: person(before.assignee_kind, before.assignee_id) };
-    case 'submitted':
+    case 'submitted': case 'review_asked_origin':
       // B11: who has to accept it (migration 104): the dispatcher, or the asker when the dispatcher is the executor or
-      // the executor's own Agent.
+      // the executor's own Agent. An Agent that leaves its review to the asker makes the asker the reviewer.
       return { kind: 'dispatch.submitted',
         recipients: card.reviewer_kind && card.reviewer_id ? person(card.reviewer_kind, card.reviewer_id) : [] };
     case 'redo':
@@ -67,9 +67,9 @@ export function dispatchRecipients(type: DispatchEventType, card: CardNow, befor
       return before.status === 'needs_confirm' ? null
         : { kind: 'dispatch.stopped', recipients: person(card.assignee_kind, card.assignee_id) };
     // auto_accepted is the 72-hour job's own (dispatch-auto-accept.ts), never a person's event. self_completed: only the
-    // asker would hear, and they are the one who acted. review_asked_origin: nothing writes it yet.
+    // asker would hear, and they are the one who acted.
     case 'accepted': case 'transfer_withdrawn': case 'needs_confirm': case 'cap_blocked': case 'auto_accepted':
-    case 'self_completed': case 'review_asked_origin':
+    case 'self_completed':
       return null;
   }
 }

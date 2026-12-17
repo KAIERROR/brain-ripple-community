@@ -93,6 +93,17 @@ describe('decision card states', () => {
     expect(other).toContain('只有提問的人可以回答');
   });
 
+  test('a held channel message shows its draft to the asker only; a card without one has no draft block', () => {
+    const held = card({ speech_draft: '假草稿：下週二交付。' });
+    const html = (who: string, shown: DecisionCard) => renderToStaticMarkup(
+      <DecisionCardView card={shown} agentName="研究助理" me={who} onAnswer={noop} now={now} />);
+    expect(html(me, held)).toContain('發言草稿');
+    expect(html(me, held)).toContain('假草稿：下週二交付。');
+    expect(html('usr_bob', held)).not.toContain('發言草稿');
+    expect(html('usr_bob', held)).not.toContain('假草稿');
+    expect(html(me, card())).not.toContain('發言草稿');
+  });
+
   test('an expired card that stays offers only cancelling the task', () => {
     const html = renderToStaticMarkup(<DecisionCardView card={card({ due_at: iso(now - 1) })} agentName="研究助理" me={me}
       onAnswer={noop} onCancelTask={noop} now={now} />);
