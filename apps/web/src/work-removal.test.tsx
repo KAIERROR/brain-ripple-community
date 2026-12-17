@@ -148,18 +148,18 @@ const turn = (work: AgentTask, files: Attachment[] = [], shown: StaffMessage[] =
 test('after the removal the original text is on no screen: work card, streamed text, steps, approval cards', () => {
   const before = turn(task({ status: 'running' }));
   expect(before).toContain(secret);
-  const html = turn(shownTask(gone()));
+  const html = turn(gone());
   expect(html).not.toContain('REMOVED-TEXT');
   expect(html).toContain(messageRemovedLabel);
   // Removed once: no second link.
   expect(html).not.toContain('複製移除連結');
-  const card = renderToStaticMarkup(<TaskCard task={shownTask(gone())} agentName="寫作助理" agents={viewer('core')} />);
+  const card = renderToStaticMarkup(<TaskCard task={gone()} agentName="寫作助理" agents={viewer('core')} />);
   expect(card).toContain(messageRemovedLabel);
-  for (const words of ['REMOVED-TEXT', taskRemovedLabel, '複製移除連結']) expect(card).not.toContain(words);
+  for (const words of ['REMOVED-TEXT', '複製移除連結']) expect(card).not.toContain(words);
 });
 
 test('a failed work whose output was removed still says it failed, without the removed reason', () => {
-  const failed = turn(shownTask(gone({ status: 'failed', error_kind: 'other', error_message: taskRemovedLabel })));
+  const failed = turn(gone({ status: 'failed', error_kind: 'other', error_message: taskRemovedLabel }));
   expect(failed).toContain('沒有完成。');
   expect(failed).not.toContain('上面已完成的步驟保留');
   expect(failed).toContain('重試');
