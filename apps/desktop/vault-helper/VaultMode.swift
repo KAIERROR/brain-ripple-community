@@ -60,7 +60,7 @@ struct VaultSetup: Equatable {
 
 /// The lock files, inside the app's own folder, which the Agent's command sandbox may neither read nor write.
 enum VaultHome {
-    static var folder: URL { AgentLaunch.folder.deletingLastPathComponent().appendingPathComponent("Vault", isDirectory: true) }
+    static var folder: URL { AgentLaunch.root.deletingLastPathComponent().appendingPathComponent("Vault", isDirectory: true) }
 
     /// Of this user alone, and not a link.
     static func isReady(_ folder: URL = folder) -> Bool { AgentLaunch.own(folder) }
