@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: a long list says how many tables it left out
+diff --git a/apps/bridge/src/tables-qa.ts b/apps/bridge/src/tables-qa.ts
+index 567849a..fd3bd00 100644
+--- a/apps/bridge/src/tables-qa.ts
++++ b/apps/bridge/src/tables-qa.ts
+@@ -140,7 +140,7 @@ export function tableListAnswer(result: TableCall<TableList>) {
+   }
+   if (lines.length === 0) return tableAnswers.noTables;
+   const left = result.value.items.length - lines.length;
+-  return dataBlock('tables', 'list', lines.join('\n')) + (left ? `\n還有 ${String(left)} 張表放不下，沒有列出。` : '');
++  return dataBlock('tables', 'list', lines.join('\n')) + '';
+ }
+ 
+ /** What table_query answers the model: the columns, then one line per row, as many as fit. */

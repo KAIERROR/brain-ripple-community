@@ -30,6 +30,7 @@ import { SearchView } from './search.tsx';
 import { dmTitle } from './dm-names.ts';
 import { Sidebar } from './sidebar.tsx';
 import { useAgents } from './use-agents.ts';
+import { WorkRemovalPage } from './work-removal.tsx';
 import type { MembersApi, TierSettings } from './members-api.ts';
 import { httpMembersApi } from './members-api.ts';
 import { InvitePage, LeaveWorkspace, MembersPage } from './members-views.tsx';
@@ -56,6 +57,8 @@ import { PastAgentDm, usePastAgents } from './agent-thread/past-agent-dm.tsx';
 import { useChat } from './use-chat.ts';
 import { WorkspaceNamesContext } from './takeover-note.tsx';
 import { GraphPage } from './graph-view.tsx';
+import { PageHint } from './page-hint.tsx';
+import { useStaffFirst } from './staff-start.tsx';
 import { httpNoticeApi, JoinNoticeGate, NoticeSettings } from './join-notice.tsx';
 import { AttachmentRetentionSettings } from './attachment-retention.tsx';
 import type { NoticeApi } from './join-notice.tsx';
@@ -189,6 +192,10 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     return () => { active = false; };
   }, [membersApi]);
 
+  const invitations = useCallback(() => membersApi.invitations(), [membersApi]);
+  const openStaff = useCallback(() => { navigate({ view: 'staff' }, true); }, [navigate]);
+  const deciding = useStaffFirst(agentsApi_, user.id, openStaff);
+
   const [picked, setPicked] = useState<Section>();
   const sections = sectionsOf(route);
   const section: Section = picked && sections.includes(picked) ? picked : sections[0] ?? 'home';
@@ -251,7 +258,9 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   } else if (route.view === 'new-dm') {
     main = <NewDm api={api_} chat={chat} onNavigate={navigate} />;
   } else if (route.view === 'staff') {
-    main = <StaffChat agents={agents} channels={chat.channels} context={context} subscribe={chat.subscribe} onOpen={navigate} />;
+    main = <StaffChat agents={agents} channels={chat.channels} context={context} subscribe={chat.subscribe} onOpen={navigate}
+      facts={{ me: user.id, canInvite: (permissions?.invite.length ?? 0) > 0, invitations,
+        alone: chat.members.length > 0 ? chat.members.length === 1 : undefined }} />;
   } else if (route.view === 'agent') {
     main = <AgentPage key={route.id} agents={agents} id={route.id}
       onDirect={agent => { navigate({ view: 'agent-dm', id: agent.id }); }} />;
@@ -261,7 +270,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     main = agent && agent.kind !== 'staff'
       ? <AgentDm key={agent.id} agents={agents} agent={agent} job={agentSubtitle(agent)} channels={chat.channels} me={user.id}
         subscribe={chat.subscribe} onSettings={() => { navigate({ view: 'agent', id: agent.id }); }} />
-      : past ? <PastAgentDm key={past.agent_id} api={agentsApi_} subscribe={chat.subscribe} past={past} />
+      : past ? <PastAgentDm key={past.agent_id} agents={agents} subscribe={chat.subscribe} past={past} />
       : <section className="content"><p>{agents.loaded ? '找不到這個 Agent，或你沒有權限。' : '載入中…'}</p></section>;
   } else if (route.view === 'new-agent') {
     main = <NewAgent key={route.kind} agents={agents} kind={route.kind} channels={chat.channels} members={chat.members}
@@ -301,10 +310,15 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   } else if (route.view === 'decision') {
     main = <DecisionPage key={route.id} api={s5a} id={route.id} onOpen={navigate}
       memberName={id => id === user.id ? user.name : chat.memberMap.get(id)?.name ?? '成員'} />;
+  } else if (route.view === 'work-removal') {
+    main = <WorkRemovalPage key={route.target + ':' + route.id} target={route.target} id={route.id} tier={agents.tier} loaded={agents.loaded}
+      remove={agents.api.removeWork} onForbidden={() => { void agents.refresh(); }} onHome={() => { navigate({ view: 'home' }); }} />;
   } else if (route.view === 'skills') {
     main = <SkillsPage api={s5a} agents={agents.agents} me={user.id} />;
   } else if (route.view === 'schedules') {
     main = <SchedulesPage api={s5a} agents={agents.agents} me={user.id} tier={agents.tier} />;
+  } else if (deciding) {
+    main = <section className="content"><p>載入中…</p></section>;
   } else {
     main = <>
       {agents.api.a2a && <AgentLimitNotices api={agents.api.a2a} />}
@@ -354,6 +368,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
         </nav>
         <div className="main">
           {chat.error && <p className="error banner" role="alert">{chat.error}</p>}
+          {/* The 幕僚 conversation has its own first steps. */}
+          {section !== 'settings' && route.view !== 'staff' && <PageHint key={section} me={user.id} page={section} />}
           {main}
         </div>
       </div>

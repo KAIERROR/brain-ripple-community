@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: a wait for the rate limit ends with the run
+diff --git a/apps/bridge/src/tables-qa.ts b/apps/bridge/src/tables-qa.ts
+index 567849a..092e25c 100644
+--- a/apps/bridge/src/tables-qa.ts
++++ b/apps/bridge/src/tables-qa.ts
+@@ -95,7 +95,7 @@ export function tableQaTools(apiUrl: string, token: string, taskId: string, sign
+       }
+       const wait = waits[attempt];
+       if (answer.outcome !== 'busy' || wait === undefined) return answer;
+-      await sleep(wait, undefined, { signal });
++      await sleep(wait);
+     }
+   };
+   const table = (id: string) => DataTableId.parse(id);

@@ -1,0 +1,15 @@
+# test: apps/web/src/task-timeline.test.tsx
+# expect-red: a hop whose output was removed reads 「已由核心圈移除」, also in the middle of a sentence
+diff --git a/apps/web/src/task-timeline.tsx b/apps/web/src/task-timeline.tsx
+index ce88761..097de3d 100644
+--- a/apps/web/src/task-timeline.tsx
++++ b/apps/web/src/task-timeline.tsx
+@@ -35,7 +35,7 @@ export function TimelineList({ timeline, names }: { timeline: TaskTimeline; name
+             <time dateTime={item.created_at}>{timeFormat.format(new Date(item.created_at))}</time>
+             {' · '}{names.status(item.status)}
+           </span>
+-          {item.summary && <span className="sentence">「{withRemovalWords(item.summary)}」</span>}
++          {item.summary && <span className="sentence">「{item.summary}」</span>}
+         </li>
+       ))}
+     </ol>
