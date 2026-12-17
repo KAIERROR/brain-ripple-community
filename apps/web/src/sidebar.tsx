@@ -156,7 +156,7 @@ export function Sidebar({
         {heading('dms', '私訊', { to: { view: 'new-dm' }, label: '＋新私訊' })}
         {listed('dms', 'dm', dms).map(dm => {
           const name = dmNames(dm, me, members);
-          return <MessageRow key={dm.id} name={name} title={name} picture={isGroupDm(dm) ? '群' : [...name][0] ?? ''}
+          return <MessageRow key={dm.id} name={name} title={name} picture={isGroupDm(dm) ? '群' : Array.from(name)[0] ?? ''}
             current={route.view === 'dm' && route.id === dm.id} unread={unread.get(dm.id)}
             onOpen={() => { go({ view: 'dm', id: dm.id }); }} />;
         })}
