@@ -1,15 +1,15 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: at most 60 parts an hour per person and workspace
 diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
-index cdf5e22..9493061 100644
+index 7dcea4c..c494db5 100644
 --- a/apps/api/src/departed.ts
 +++ b/apps/api/src/departed.ts
-@@ -137,7 +137,7 @@
-         const slot = slots.enter(userId);
-         if (!slot) throw tooMany(c, busySeconds, '有另一份正在準備，請幾秒後再試。');
+@@ -178,7 +178,7 @@
          release = slot;
+         // The part has a place of its own from here on.
+         leaveList();
 -        if (!limiter.take(userId + ':' + tenantId)) throw tooMany(c, hourSeconds, '匯出太頻繁，請一小時後再試。');
 +        if (!limiter.take(userId + ':' + tenantId)) throw new ApiError('RATE_LIMITED', '匯出太頻繁，請一小時後再試。');
-         await sql`select set_config('statement_timeout', ${String(statementMs)}, true)`.execute(tx);
+         await limitStatements(tx, statementMs);
+         const began = now();
          // Before any text is read: a document held from here on is missing from the texts, and that stops the part.
-         const held = await exportHeld(tx, tenantId);

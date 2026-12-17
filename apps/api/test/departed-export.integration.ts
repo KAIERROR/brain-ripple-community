@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inflateRawSync } from 'node:zlib';
+import { Hono } from 'hono';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { chatApiError } from '@brain-ripple/contracts/chat';
@@ -20,6 +21,7 @@ import type { DbTransaction } from '../src/db.ts';
 import { departedRoutes, sentBody } from '../src/departed.ts';
 import type { ExportDoc } from '../src/departed-parts.ts';
 import { buildExportPart, exportPlan } from '../src/departed-parts.ts';
+import { ApiError, errorBody, errorBodyOf, errors } from '../src/http.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { joinAsFixture } from './fixture-member.ts';
 
@@ -64,6 +66,12 @@ const people = {
   abel: { id: 'usr_kbdep_abel_' + run, tier: 'inner' },
   cleo: { id: 'usr_kbdep_cleo_' + run, tier: 'inner' },
   dora: { id: 'usr_kbdep_dora_' + run, tier: 'inner' },
+  eli: { id: 'usr_kbdep_eli_' + run, tier: 'inner' },
+  finn: { id: 'usr_kbdep_finn_' + run, tier: 'inner' },
+  gus: { id: 'usr_kbdep_gus_' + run, tier: 'inner' },
+  hana: { id: 'usr_kbdep_hana_' + run, tier: 'inner' },
+  iris: { id: 'usr_kbdep_iris_' + run, tier: 'inner' },
+  jude: { id: 'usr_kbdep_jude_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -186,6 +194,28 @@ const planOf = async (who: Who) => {
   const [item] = await list(who);
   return item.plan;
 };
+
+type ExportOptions = Parameters<typeof departedRoutes>[0];
+/** The export routes as the app mounts them, with limits of their own and the parts of them that a test replaces. */
+const exportsWith = (options: Partial<ExportOptions>) => new Hono()
+  .onError((error, c) => (error instanceof ApiError ? c.json(errorBodyOf(error.code, error), errors[error.code][0])
+    : c.json(errorBody('INTERNAL'), errors.INTERNAL[0])))
+  .route('/api/departed', departedRoutes({ db, audit, resolveUser: (request) => Promise.resolve(cookieUser(request)), ...options }));
+/** The whole answer of `routes`; status 0 when there is none after 5 seconds, so a request that only waits fails its test. */
+const ask = (routes: ReturnType<typeof exportsWith>, who: Who, path: string) => Promise.race([
+  (async () => {
+    const response = await routes.request(path, { headers: { cookie: 'kbdep_user=' + people[who].id } });
+    return { status: response.status, retry: response.headers.get('retry-after'), type: response.headers.get('content-type'),
+      text: Buffer.from(await response.arrayBuffer()).toString() };
+  })(),
+  delay(5000, { status: 0, retry: null, type: null, text: 'no answer' }, { ref: false }),
+]);
+/** A clock that gives these times in order, then the last one for good. */
+const clock = (...times: number[]) => {
+  let at = 0;
+  return () => times[Math.min(at++, times.length - 1)];
+};
+const minute = 60_000;
 
 /** The info file of an export in one part. */
 const infoFile = 'export-info-1-of-1.txt';
@@ -562,6 +592,141 @@ void test('parts that two people keep open leave room for others; a full server 
   } finally {
     for (const response of open) await response.body?.cancel();
   }
+});
+
+void test('one person has one document list made at a time, for the page and for a part together', async () => {
+  await remove('eli');
+  const one = openDb(url, undefined, { max: 1 });
+  const routes = exportsWith({ db: one });
+  const paths = [departedApiPaths.list, departedApiPaths.export(tenantId)];
+  try {
+    for (const first of paths) {
+      // The only connection is in use: the first request has its place and waits; the next ones are refused without waiting.
+      const holder = await one.startTransaction().execute();
+      const waiting = ask(routes, 'eli', first);
+      try {
+        await delay(1);
+        for (const next of paths) {
+          const refused = await ask(routes, 'eli', next);
+          assert.deepEqual([refused.status, refused.retry], [429, '5'], `${next} while ${first} waits`);
+        }
+      } finally {
+        await holder.rollback().execute();
+      }
+      assert.equal((await waiting).status, 200, first);
+    }
+    for (const path of paths) assert.equal((await ask(routes, 'eli', path)).status, 200, path + ': free again');
+  } finally {
+    await one.destroy();
+  }
+});
+
+void test('two document lists are made at a time, for the page and for parts together; the next person gets 429 until one is done', async () => {
+  for (const who of ['finn', 'gus', 'hana'] as const) await remove(who);
+  const one = openDb(url, undefined, { max: 1 });
+  const routes = exportsWith({ db: one });
+  const paths = [departedApiPaths.list, departedApiPaths.export(tenantId)];
+  try {
+    const holder = await one.startTransaction().execute();
+    const waiting = [ask(routes, 'finn', paths[0]), ask(routes, 'gus', paths[1])];
+    try {
+      await delay(1);
+      for (const path of paths) {
+        const refused = await ask(routes, 'hana', path);
+        assert.deepEqual([refused.status, refused.retry], [429, '5'], path);
+      }
+    } finally {
+      await holder.rollback().execute();
+    }
+    assert.deepEqual((await Promise.all(waiting)).map((answer) => answer.status), [200, 200]);
+    for (const path of paths) assert.equal((await ask(routes, 'hana', path)).status, 200, path + ': free again');
+  } finally {
+    await one.destroy();
+  }
+});
+
+void test('a refused part gives its place for the document list back: 404, 409 and 429', async () => {
+  const routes = exportsWith({});
+  const refused = async (who: Who, path: string, status: number) => {
+    assert.equal((await ask(routes, who, path)).status, status, path);
+    assert.equal((await ask(routes, who, departedApiPaths.list)).status, 200, `the list after a ${String(status)}`);
+  };
+  await refused('carol', departedApiPaths.export(tenantId), 404);
+  await refused('hana', departedApiPaths.export(tenantId, 1, '0'.repeat(16)), 409);
+  await refused('hana', departedApiPaths.export(tenantId, 9, await planOf('hana')), 404);
+  const open = await routes.request(departedApiPaths.export(tenantId), { headers: { cookie: 'kbdep_user=' + people.hana.id } });
+  try {
+    assert.equal(open.status, 200);
+    await refused('hana', departedApiPaths.export(tenantId), 429);
+  } finally {
+    await open.body?.cancel();
+  }
+});
+
+void test('a part that is being built leaves the place for the document list to others', async () => {
+  const during: number[] = [];
+  const routes = exportsWith({ audit: { record: async (tx: DbTransaction, input: AuditInput) => {
+    during.push((await ask(routes, 'hana', departedApiPaths.list)).status);
+    await audit.record(tx, input);
+  } } });
+  assert.equal((await ask(routes, 'hana', departedApiPaths.export(tenantId))).status, 200);
+  assert.deepEqual(during, [200]);
+});
+
+void test('a document list that is stuck is cut off when its minute is up; its place and its connection are free again', async () => {
+  await remove('iris');
+  const one = openDb(url, undefined, { max: 1 });
+  try {
+    for (const path of [departedApiPaths.list, departedApiPaths.export(tenantId)]) {
+      // 300 ms of the minute are left when the first statement starts.
+      const routes = exportsWith({ db: one, now: clock(0, minute - 300) });
+      const holder = await admin.startTransaction().execute();
+      try {
+        await sql`lock table member_departures in access exclusive mode`.execute(holder);
+        const stuck = await ask(routes, 'iris', path);
+        assert.deepEqual([stuck.status, stuck.type?.split(';')[0]], [500, 'application/json'], path);
+      } finally {
+        await holder.rollback().execute();
+      }
+      assert.equal((await ask(routes, 'iris', path)).status, 200, path + ': the next try');
+    }
+    assert.equal((await exportAudits('iris')).length, 1, 'the one that was given');
+  } finally {
+    await one.destroy();
+  }
+});
+
+void test('the minute of a document list is for all workspaces together', async () => {
+  const other = 'tnt_kbdep_' + run;
+  await sql`insert into tenants (id, name) values (${other}, 'FAKE second workspace')`.execute(admin);
+  await sql`insert into member_departures (tenant_id, user_id, left_at) values (${other}, ${people.iris.id}, now())`.execute(admin);
+  try {
+    // The clock is read at the start, before the workspaces are asked for, and before each of the two.
+    const routes = exportsWith({ now: clock(0, 0, minute - 10_000, minute) });
+    assert.equal((await ask(routes, 'iris', departedApiPaths.list)).status, 500, 'nothing is left for the second');
+    assert.equal((await ask(routes, 'iris', departedApiPaths.list)).status, 200, 'the place is free again');
+    const quick = await ask(exportsWith({ now: clock(0, 0, minute - 20_000, minute - 10_000) }), 'iris', departedApiPaths.list);
+    assert.equal(quick.status, 200);
+    assert.equal(departedTenants.parse(JSON.parse(quick.text)).items.length, 2);
+  } finally {
+    await sql`delete from member_departures where tenant_id = ${other}`.execute(admin);
+  }
+});
+
+void test('a part that takes more than 5 minutes to build is not given and not recorded, and gives its place back', async () => {
+  // Two reads: a batch holds 200 documents.
+  await fill('jude', 201);
+  await remove('jude');
+  const path = departedApiPaths.export(tenantId);
+  // The clock is read twice for the list, once when the part starts, and after each read.
+  const routes = exportsWith({ now: clock(0, 0, 0, 4 * minute, 5 * minute + 1) });
+  const late = await ask(routes, 'jude', path);
+  assert.deepEqual([late.status, late.type?.split(';')[0]], [500, 'application/json']);
+  assert.deepEqual(await exportAudits('jude'), []);
+  assert.equal((await ask(routes, 'jude', path)).status, 200, 'the place is free again');
+  const inTime = exportsWith({ now: clock(0, 0, 0, 4 * minute, 5 * minute) });
+  assert.equal((await ask(inTime, 'jude', path)).status, 200);
+  assert.equal((await exportAudits('jude')).length, 2);
 });
 
 void test('the record is kept and the transaction is over before a part is sent', async () => {

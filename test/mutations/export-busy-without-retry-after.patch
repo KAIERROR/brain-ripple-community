@@ -1,15 +1,15 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: one part at a time per person: the next is refused until the first is sent or dropped
 diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
-index cdf5e22..95d55b3 100644
+index 7dcea4c..d0bb791 100644
 --- a/apps/api/src/departed.ts
 +++ b/apps/api/src/departed.ts
-@@ -135,7 +135,7 @@
+@@ -174,7 +174,7 @@
          if (asked === undefined ? number > 1 : asked !== plan.code) throw new ApiError('EXPORT_CHANGED');
          if (number > plan.parts.length) throw new ApiError('NOT_FOUND');
          const slot = slots.enter(userId);
 -        if (!slot) throw tooMany(c, busySeconds, '有另一份正在準備，請幾秒後再試。');
 +        if (!slot) throw new ApiError('RATE_LIMITED', '有另一份正在準備，請幾秒後再試。');
          release = slot;
-         if (!limiter.take(userId + ':' + tenantId)) throw tooMany(c, hourSeconds, '匯出太頻繁，請一小時後再試。');
-         await sql`select set_config('statement_timeout', ${String(statementMs)}, true)`.execute(tx);
+         // The part has a place of its own from here on.
+         leaveList();

@@ -1,14 +1,14 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: at most 150 requests in 10 minutes list the documents of one person, also refused ones; the list has its own
 diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
-index cdf5e22..304176e 100644
+index 7dcea4c..02ba5ea 100644
 --- a/apps/api/src/departed.ts
 +++ b/apps/api/src/departed.ts
-@@ -124,7 +124,6 @@
+@@ -161,7 +161,6 @@
      if (c.req.raw.method !== 'GET') throw new ApiError('NOT_FOUND');
      const number = exportPartNumber(c.req.query('part'));
      if (!TenantId.safeParse(tenantId).success || number === null) throw new ApiError('NOT_FOUND');
 -    if (!listLimiter.take('part:' + userId)) throw tooManyLists(c);
      const asked = c.req.query('plan');
+     const leaveList = enterList(c, userId);
      let release: () => void = () => undefined;
-     try {

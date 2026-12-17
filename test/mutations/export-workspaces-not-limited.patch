@@ -1,14 +1,14 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: at most 150 requests in 10 minutes list the documents of one person, also refused ones; the list has its own
 diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
-index cdf5e22..b357bc9 100644
+index 7dcea4c..2d29606 100644
 --- a/apps/api/src/departed.ts
 +++ b/apps/api/src/departed.ts
-@@ -102,7 +102,6 @@
+@@ -135,7 +135,6 @@
  
    routes.get('/', async (c) => {
      const userId = await signedIn(c.req.raw);
 -    if (!listLimiter.take('list:' + userId)) throw tooManyLists(c);
+     const leaveList = enterList(c, userId);
      const items = await asUser(db, userId, async (tx) => {
-       const left = (await sql<{ tenant_id: string; name: string; export_until: Date }>`
-         select tenant_id, name, export_until from br_departed_tenants() limit 100`.execute(tx)).rows;
+       const inTime = listTime(tx, now);

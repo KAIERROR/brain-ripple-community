@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: one person has one document list made at a time, for the page and for a part together
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 7dcea4c..1da3033 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -136,7 +136,7 @@
+   routes.get('/', async (c) => {
+     const userId = await signedIn(c.req.raw);
+     if (!listLimiter.take('list:' + userId)) throw tooManyLists(c);
+-    const leaveList = enterList(c, userId);
++    const leaveList = () => undefined;
+     const items = await asUser(db, userId, async (tx) => {
+       const inTime = listTime(tx, now);
+       await inTime();

@@ -1,11 +1,11 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: a document held between two parts: the next part is refused with 409, and a new start has every document left
 diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
-index cdf5e22..eb6ff91 100644
+index 7dcea4c..b8929c2 100644
 --- a/apps/api/src/departed.ts
 +++ b/apps/api/src/departed.ts
-@@ -132,7 +132,6 @@
-         // The order matters: who may export (404), the plan (409), the part (404), and only then what counts as a part.
+@@ -171,7 +171,6 @@
+         await listTime(tx, now)();
          const index = await exportIndex(tx, tenantId);
          const plan = exportPlan(index, limits);
 -        if (asked === undefined ? number > 1 : asked !== plan.code) throw new ApiError('EXPORT_CHANGED');

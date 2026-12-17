@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: one part at a time per person: the next is refused until the first is sent or dropped
 diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
-index cdf5e22..f8e1bc2 100644
+index 7dcea4c..dccef3c 100644
 --- a/apps/api/src/departed.ts
 +++ b/apps/api/src/departed.ts
-@@ -159,6 +159,7 @@
+@@ -205,6 +205,7 @@
        });
        const name = info.part_count === 1 ? 'personal-documents.zip'
          : `personal-documents-${String(info.part)}-of-${String(info.part_count)}.zip`;

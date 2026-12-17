@@ -572,7 +572,7 @@ function knowledgePaths() {
     '/api/kb/frozen-personal-spaces': { get: { summary: 'Departed members\' frozen personal spaces: document counts and purge days only (core only)',
       responses: { 200: ok(kbFrozenPersonalSpaces), ...errors } } },
     '/api/departed': { get: { summary: 'Workspaces the caller left within the export grace: name, the end of the grace, how many parts the export has and their plan (sign-in only)',
-      responses: { 200: ok(departedTenants), ...failure, 429: chatError('Asked for too often; retry after the Retry-After seconds') } } },
+      responses: { 200: ok(departedTenants), ...failure, 429: chatError('Asked for too often, or a list is being made: one at a time per person and two in all, counted together with the start of a part; retry after the Retry-After seconds') } } },
     '/api/departed/{tenantId}/export': { get: { summary: 'The caller\'s own personal documents as a zip, in parts, within the export grace; anything else 404; 60 parts per hour',
       parameters: [{ name: 'tenantId', in: 'path', required: true, schema: string },
         scalarQuery('part', { type: 'integer', minimum: 1, default: 1 }),
@@ -580,7 +580,7 @@ function knowledgePaths() {
           description: 'The plan of the list, of the x-export-plan header or of the info file. Only part 1 may be asked for without it' }],
       responses: { 200: { description: 'One .md per document, folders kept, and an info file that says which part this is', content: { 'application/zip': { schema: { type: 'string', format: 'binary' } } } },
         ...failure, 409: chatError('EXPORT_CHANGED: the documents changed, or plan is missing for a part after the first; start again from part 1'),
-        429: chatError('Too many parts or requests in an hour, or another part is being made; retry after the Retry-After seconds') } } },
+        429: chatError('Too many parts or requests in an hour, another part is being made, or a list is being made (counted together with /api/departed); retry after the Retry-After seconds') } } },
     '/api/kb/exclude': {
       get: { summary: 'Files the AI never reads: defaults and admin additions (core only)', responses: { 200: ok(aiExcludeSettings), ...errors } },
       put: { summary: 'Replace the admin additions (core only, audited)', requestBody: body(aiExcludeUpdate),
