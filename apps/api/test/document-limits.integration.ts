@@ -12,7 +12,7 @@ import { audit } from '@brain-ripple/audit';
 import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
 import { channelRecord } from '@brain-ripple/contracts/chat';
 import type { KbChange } from '@brain-ripple/contracts/kb';
-import { kbDocRenamed, kbDocSaved, kbLimitMessages, kbShareToCompanyResult } from '@brain-ripple/contracts/kb';
+import { kbDocRenamed, kbDocSaved, kbLimitMessages, kbRevisionOrigin, kbShareToCompanyResult } from '@brain-ripple/contracts/kb';
 import { createApp } from '../src/app.ts';
 import { AuthzSync } from '../src/authz-sync.ts';
 import { memoryAuthz } from '../src/authz.ts';
@@ -443,9 +443,12 @@ void test('a rename counts every document it rewrites, and without room for all 
   }
 });
 
-void test('a copy shared with the company counts for the person who shares it and for the workspace', async () => {
-  for (const code of limitCodes) {
-    await clearAll();
+const sharedCopies = [
+  ['UPLOAD_LIMIT_MEMBER', 'a copy shared with the company counts for the day of the person who shares it'],
+  ['UPLOAD_LIMIT_WORKSPACE', 'a copy shared with the company counts for the total of the workspace'],
+] as const;
+for (const [code, name] of sharedCopies) {
+  void test(name, async () => {
     const text = 'Shared with the company.';
     const doc = await newDoc('alice', text);
     const size = sharedSize(doc, text);
@@ -470,9 +473,9 @@ void test('a copy shared with the company counts for the person who shares it an
     const second = await share('alice', doc);
     assert.equal(second.status, 200, JSON.stringify(second.json));
     assert.deepEqual(await usage('alice'), { day: fits, workspace: fits });
-  }
-  assert.deepEqual(await usage('bob'), { day: 0, workspace: (await usage('alice')).workspace });
-});
+    assert.deepEqual(await usage('bob'), { day: 0, workspace: fits });
+  });
+}
 
 void test('deleting a document or a company copy gives its room back to the workspace and never to the day', async () => {
   const own = await newDoc('alice');
@@ -609,7 +612,7 @@ void test('the database counts a version by itself, and the API role cannot say 
   { code: '428C9' });
 });
 
-void test('a database that already holds documents keeps them all and counts the versions of the last 24 hours', async () => {
+void test('a database that already holds documents keeps them all and counts every kind of version of the last 24 hours', async () => {
   const older = scratch + '_old';
   await sql.raw('create database ' + older).execute(server);
   const old = openDb(inScratch(adminUrl, older));
@@ -623,27 +626,58 @@ void test('a database that already holds documents keeps them all and counts the
         await sql`insert into brain_ripple_migrations (name) values (${file})`.execute(tx);
       }
     });
+    // Every kind of version there is, each by its own person, with a size of its own, an hour old and 25 hours old.
+    const versions = kbRevisionOrigin.options.flatMap((origin, index) => [1, 25].map((hours) => ({
+      origin, hours, rev: 2 * index + (hours === 1 ? 2 : 1), body: '內文'.repeat(index + 1) + (hours === 1 ? '' : '舊'),
+      author: origin === 'sync' || origin === 'import' ? null : 'usr_' + origin,
+    })));
+    const sizeOf = ({ body }: { body: string }) => versionSize('文件/a.md', 'a', body);
+    // Every kind of file, as an upload left it: the file, and its size in the day of its owner.
+    const uploads = [['attachments', 11], ['dm_files', 12], ['channel_files', 13]] as const;
     await old.transaction().execute(async (tx) => {
       await sql`insert into tenants (id, name) values ('tnt_old', 'old')`.execute(tx);
-      // Only the versions matter here, not the documents and the people around them.
+      // Only the versions and the files matter here, not the documents, the conversations and the people around them.
       await sql`set local session_replication_role = replica`.execute(tx);
-      for (const [rev, origin, author, hours] of [[1, 'sync', null, 1], [2, 'edit', 'usr_earlier', 25],
-        [3, 'edit', 'usr_recent', 2], [4, 'edit', 'usr_recent', 1]] as const) {
+      for (const version of versions) {
         await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at, commit,
             declared_level, space_id, created_at)
-          values ('tnt_old', 'kbd_old', ${rev}, '文件/a.md', 'a', '內文', ${origin}, ${author}, now(),
-            ${author === null ? '0'.repeat(40) : null}, 'internal', 'ksp_old',
-            now() - ${hours}::integer * interval '1 hour')`.execute(tx);
+          values ('tnt_old', 'kbd_old', ${version.rev}, '文件/a.md', 'a', ${version.body}, ${version.origin}, ${version.author},
+            now(), ${version.author === null ? '0'.repeat(40) : null}, 'internal', 'ksp_old',
+            now() - ${version.hours}::integer * interval '1 hour')`.execute(tx);
+      }
+      const rest = {
+        attachments: [sql`agent_id, data_level`, sql`'agt_old', 'internal'`],
+        dm_files: [sql`dm_id`, sql`'dm_old'`],
+        channel_files: [sql`channel_id`, sql`'chn_old'`],
+      } as const;
+      for (const [table, size] of uploads) {
+        const [columns, values] = rest[table];
+        await sql`insert into ${sql.table(table)} (id, tenant_id, owner_id, name, mime_type, size, content, ${columns})
+          values (${'att_' + table}, 'tnt_old', ${'usr_' + table}, 'note.txt', 'text/plain', ${size}, ${Buffer.alloc(size, 'x')},
+            ${values})`.execute(tx);
+        await sql`insert into attachment_uploads (tenant_id, owner_id, bytes)
+          values ('tnt_old', ${'usr_' + table}, ${size})`.execute(tx);
       }
     });
     const migrated = migrate(older);
     assert.equal(migrated.status, 0, migrated.stderr);
-    const size = versionSize('文件/a.md', 'a', '內文');
     const kept = await sql<{ rev: number; size: number }>`select rev, size from kb_revisions order by rev`.execute(old);
-    assert.deepEqual(kept.rows, [1, 2, 3, 4].map((rev) => ({ rev, size })));
+    assert.deepEqual(kept.rows, versions.map((version) => ({ rev: version.rev, size: sizeOf(version) }))
+      .sort((one, two) => one.rev - two.rev));
+    // Once each: what a person wrote in the last 24 hours, and the files that counted before.
     const counted = await sql<{ owner_id: string; bytes: string }>`select owner_id, bytes::text as bytes
-      from attachment_uploads order by uploaded_at`.execute(old);
-    assert.deepEqual(counted.rows, [1, 2].map(() => ({ owner_id: 'usr_recent', bytes: String(size) })));
+      from attachment_uploads`.execute(old);
+    const line = (owner: string, bytes: number | string) => owner + ' ' + String(bytes);
+    assert.deepEqual(counted.rows.map((row) => line(row.owner_id, row.bytes)).sort(), [
+      ...versions.flatMap((version) => version.author !== null && version.hours === 1 ? [line(version.author, sizeOf(version))] : []),
+      ...uploads.map(([table, size]) => line('usr_' + table, size)),
+    ].sort());
+    // Every version and every file is in the total of the workspace, whoever wrote it and however old it is.
+    const total = versions.reduce((sum, version) => sum + sizeOf(version), 0) + uploads.reduce((sum, [, size]) => sum + size, 0);
+    await sql`update attachment_limits set workspace_bytes = ${total}`.execute(old);
+    const answer = await sql<{ full: string | null; over: string | null }>`select
+      br_attachment_refusal('tnt_old', 'usr_nobody', 0) as full, br_attachment_refusal('tnt_old', 'usr_nobody', 1) as over`.execute(old);
+    assert.deepEqual(answer.rows, [{ full: null, over: 'workspace' }]);
   } finally {
     await old.destroy();
     await sql.raw('drop database if exists ' + older + ' with (force)').execute(server);
