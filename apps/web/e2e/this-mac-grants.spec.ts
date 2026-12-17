@@ -106,8 +106,15 @@ test('MCP tools of the same name are told apart by their code; 收回 takes back
 test('a tool name of 128 characters stays inside its card in a narrow window', async ({ browser }) => {
   const { page, cu } = await open(browser, fakeServer([grant('cug_a', 'Safari')], 200, [mcpGrant('cug_m1', '0a1b'.repeat(8), 't'.repeat(128))]));
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '收起', exact: true }).click();
   const card = cu.getByRole('list', { name: '這次對話都允許' }).getByRole('listitem').filter({ hasText: 'MCP 工具' });
-  await expect(card.getByRole('button', { name: '收回' })).toBeVisible();
+  const takeBack = card.getByRole('button', { name: '收回' });
+  await takeBack.scrollIntoViewIfNeeded();
+  // Visible is not enough: the menu or the bottom bar may lie over the button.
+  await expect.poll(() => takeBack.evaluate(element => {
+    const box = element.getBoundingClientRect();
+    return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  })).toBe(true);
   await expect.poll(() => card.evaluate(item => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(0);
   await cu.getByRole('list', { name: '這次對話都允許' }).screenshot({ path: test.info().outputPath('grants-narrow-long-name.png') });
 });
