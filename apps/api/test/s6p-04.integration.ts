@@ -237,7 +237,7 @@ void test('(10) 權 15 and 權 28: the only core member sets a high position dir
 });
 
 // ---- Knowledge base items: one workspace, one local vault, Alice's Bridge syncs. -----------------------------------
-void test('(4)(5)(7) knowledge base: new folders core only; a removed member\'s shares end; unmatched share names are reported', async () => {
+void test('(4)(5)(7) knowledge base: nobody reads a new folder until it is set; a removed member\'s shares end; unmatched share names are reported', async () => {
   const f = await fixture({ alice: 'core', bob: 'core', dan: 'inner', erin: 'outer' });
   const vault = mkdtempSync(join(tmpdir(), 's6p04-kb-'));
   try {
@@ -282,7 +282,7 @@ void test('(4)(5)(7) knowledge base: new folders core only; a removed member\'s 
     };
 
     await syncOnce();
-    assert.equal(await reads('alice', '公開/公告.md'), true);
+    assert.equal(await reads('alice', '公開/公告.md'), false, 'not the core tier either');
     assert.equal(await reads('dan', '公開/公告.md'), false, 'inner does not read a new folder yet');
     assert.equal(await reads('erin', '公開/公告.md'), false);
     const spacesOf = async () => kbSpaceList.parse((await f.call('alice', '/kb/sources/' + sourceId + '/spaces')).json).items;
@@ -290,23 +290,21 @@ void test('(4)(5)(7) knowledge base: new folders core only; a removed member\'s 
       [['公開', 'secret', true], ['個人', 'secret', true]].sort());
     const firstRun = kbSyncRunList.parse((await f.call('alice', '/kb/sources/' + sourceId + '/runs')).json).items[0];
     assert.deepEqual([...(firstRun.new_folders ?? [])].sort(), ['公開', '個人'].sort());
-    const treeBefore = kbTree.parse((await f.call('alice', '/kb/tree')).json).items.find((item) => item.space === '公開');
-    assert.equal(treeBefore?.awaiting_setup, true);
-    assert.equal(treeBefore.docs[0].data_level, 'secret');
+    const spaceInTree = async () => kbTree.parse((await f.call('alice', '/kb/tree')).json).items.find((item) => item.space === '公開');
+    assert.equal(await spaceInTree(), undefined);
     const sourceView = async (who: string) => kbSourceList.parse((await f.call(who, '/kb/sources')).json).items
       .find((item) => item.id === sourceId);
     const pageOf = async (path: string) => kbDocDetail.parse((await f.call('alice', '/kb/docs/' + await docId(path))).json);
     const hitOf = async (q: string) => kbSearchResult.parse((await f.call('alice', '/kb/search?q=' + encodeURIComponent(q))).json)
       .items.at(0)?.doc;
-    assert.equal((await pageOf('公開/公告.md')).awaiting_setup, true);
-    assert.equal((await hitOf('下午茶'))?.awaiting_setup, true);
+    assert.equal(await hitOf('下午茶'), undefined);
     assert.deepEqual([...((await sourceView('alice'))?.awaiting_setup_folders ?? [])].sort(), ['公開', '個人'].sort());
     await setSpace('公開', { kind: 'tenant', classification: null });
     assert.equal((await pageOf('公開/公告.md')).awaiting_setup, false);
     assert.equal((await hitOf('下午茶'))?.awaiting_setup, false);
     assert.deepEqual((await sourceView('alice'))?.awaiting_setup_folders, ['個人']);
     assert.equal(await reads('erin', '公開/公告.md'), true, 'once set, the document level decides');
-    const treeAfter = kbTree.parse((await f.call('alice', '/kb/tree')).json).items.find((item) => item.space === '公開');
+    const treeAfter = await spaceInTree();
     assert.equal(treeAfter?.awaiting_setup, false);
     assert.equal(treeAfter.docs[0].data_level, 'public', 'back to the level the document declares (公開)');
     assert.equal((await spacesOf()).find((space) => space.folder === '公開')?.awaiting_setup, false);
