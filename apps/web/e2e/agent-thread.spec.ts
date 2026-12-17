@@ -247,7 +247,7 @@ test('A6 停止：用鍵盤停止，排入的指示放回輸入框不自動送�
   await input.fill('[別人停止] 另一件');
   await input.press('Enter');
   const other = thread(page).locator('.turn').last();
-  await expect(other).toContainText('已被緊急停止', slow);
+  await expect(other).toContainText('已被停止', slow);
   await expect(other).not.toContainText('你停止');
   await expect(other.getByRole('button', { name: '重新執行' })).toBeVisible();
 });

@@ -154,7 +154,12 @@ export function StopWork({ agents }: { agents: AgentsState }) {
     if (!asking) return undefined;
     questionShownAt.current = performance.now();
     let current = true;
-    const counted = (count: KnownCount) => { if (current) setState(shown => nextStop(shown, { type: 'counted', count })); };
+    const counted = (count: KnownCount) => {
+      if (!current) return;
+      // The new words can move the buttons under a finger, so the question has to settle again.
+      questionShownAt.current = performance.now();
+      setState(shown => nextStop(shown, { type: 'counted', count }));
+    };
     api.stopCount().then(counted, () => { counted('unknown'); });
     return () => { current = false; questionShownAt.current = Infinity; };
   }, [asking, api]);
