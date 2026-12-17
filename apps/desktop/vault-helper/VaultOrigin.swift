@@ -21,6 +21,13 @@ struct VaultOrigin: Equatable, CustomStringConvertible {
 
     var description: String { port == 443 ? "https://\(host)" : "https://\(host):\(port)" }
 
+    /// May a login be saved for it? Not for this Mac itself, nor for an IP address, also one written as a single number
+    /// or in hex: a browser takes every host that ends in a number for an address.
+    var isWebsite: Bool {
+        let last = host.split(separator: ".").last ?? ""
+        return last != "localhost" && !last.hasPrefix("0x") && !last.allSatisfy(\.isNumber)
+    }
+
     /// True only when the frame origin is exactly this origin. Call it with the origin of the
     /// frame that receives the input, again right before filling.
     func admits(frameURL text: String) -> Bool { VaultOrigin(frameURL: text) == self }

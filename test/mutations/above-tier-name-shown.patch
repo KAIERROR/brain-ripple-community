@@ -1,0 +1,15 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: the workspace admin lists who is still above their tier, the name only of a channel the admin reads; others 403, another company sees none
+diff --git a/apps/api/migrations/155-admin-above-tier-sweep.sql b/apps/api/migrations/155-admin-above-tier-sweep.sql
+index fb22cab..4b992a5 100644
+--- a/apps/api/migrations/155-admin-above-tier-sweep.sql
++++ b/apps/api/migrations/155-admin-above-tier-sweep.sql
+@@ -6,7 +6,7 @@ CREATE FUNCTION br_admin_channel_rows_above_tier()
+   RETURNS TABLE (channel_id text, channel_name text, in_unit boolean, data_level text, member_id text, member_tier text,
+     member_role text, owner_ids text[])
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+-  AS $$ SELECT c.id, CASE WHEN br_can_read_channel(c.tenant_id, c.id) THEN c.name END, c.unit_id IS NOT NULL,
++  AS $$ SELECT c.id, c.name, c.unit_id IS NOT NULL,
+         c.data_level, m.user_id, t.tier, m.role,
+         coalesce((SELECT array_agg(o.user_id ORDER BY o.user_id) FROM channel_members o WHERE o.tenant_id = c.tenant_id
+           AND o.channel_id = c.id AND o.role = 'owner'), ARRAY[]::text[])

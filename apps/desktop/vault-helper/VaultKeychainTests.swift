@@ -14,7 +14,7 @@ struct VaultKeychainTests {
     static func main() {
         let item = UUID()
         let group = "EXAMPLE.ai.belld.vault.tests"
-        func owner(_ workspace: String, _ user: String) -> VaultOwner { VaultOwner(workspaceID: workspace, userID: user)! }
+        func owner(_ workspace: String, _ user: String) -> PairedOwner { PairedOwner(workspaceID: workspace, userID: user)! }
         let first = VaultKeychain(accessGroup: group, owner: owner("tnt_a", "usr_1"))
         let otherUser = VaultKeychain(accessGroup: group, owner: owner("tnt_a", "usr_2"))
         let otherWorkspace = VaultKeychain(accessGroup: group, owner: owner("tnt_b", "usr_1"))

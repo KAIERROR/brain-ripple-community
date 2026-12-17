@@ -1,0 +1,15 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: a failure is a failure, not 0 stopped
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+index bdf78ae..e5a5bad 100644
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -32,7 +32,7 @@ export type StopAction =
+ export function nextStop(state: StopState, action: StopAction): StopState {
+   switch (action.type) {
+     case 'stopped': return { step: 'done', count: action.count, pausedSchedules: action.pausedSchedules };
+-    case 'failed': return { step: 'error', message: action.message };
++    case 'failed': return { step: 'done', count: 0 };
+     case 'counted': return state.step === 'confirm' ? { step: 'confirm', count: action.count } : state;
+     case 'ask-everyone': return state.step === 'menu' ? { step: 'confirm', count: 'loading' } : state;
+     case 'send': {

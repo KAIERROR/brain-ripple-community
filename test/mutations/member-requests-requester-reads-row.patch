@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: the person who asked reads no row directly and never learns a tier or an email
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..cac83ce 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -67,7 +67,7 @@ ALTER TABLE member_change_snoozes ENABLE ROW LEVEL SECURITY;
+ ALTER TABLE member_change_snoozes FORCE ROW LEVEL SECURITY;
+ -- Core only: the row holds the tier somebody has. The person who asked reads br_my_member_change_requests().
+ CREATE POLICY member_change_requests_read ON member_change_requests FOR SELECT TO brain_ripple_app
+-  USING (tenant_id = br_tenant() AND br_is_admin());
++  USING (tenant_id = br_tenant() AND (br_is_admin() OR requested_by = br_user()));
+ CREATE POLICY member_change_comments_read ON member_change_comments FOR SELECT TO brain_ripple_app
+   USING (tenant_id = br_tenant() AND br_member_change_access(request_id) IS NOT NULL);
+ CREATE POLICY member_change_snoozes_read ON member_change_snoozes FOR SELECT TO brain_ripple_app

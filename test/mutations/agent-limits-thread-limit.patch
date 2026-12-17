@@ -1,0 +1,17 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: the 4th round trip in one thread without a person
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index edfd5c8..390b845 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -33,10 +33,6 @@ export async function countAgentMessage(tx: DbTransaction, session: DbSession, a
+     });
+     return { ok: false, error_kind: kind };
+   };
+-  if (input.asks && await roundTripsSincePerson(tx, session, input.channelId, input.topic)
+-    >= limitOf('a2a_thread_round_trips')) {
+-    return refuse('thread_limit');
+-  }
+   const window = await countUnderLock(tx,
+     sql`select br_count_agent_usage(${input.taskId}, ${sql.val([...input.targetAgentIds])}::text[])`);
+   return window ? refuse(window) : { ok: true };

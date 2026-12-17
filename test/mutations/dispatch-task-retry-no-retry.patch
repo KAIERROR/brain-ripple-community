@@ -1,0 +1,17 @@
+# test: apps/api/test/dispatch-agent-task.integration.ts
+# expect-red: a permission change elsewhere while a card is settled: the same call opens its task, once
+# expect-red: a permission change while stopped cards are settled does not leave a task running
+# expect-red: a request tries again by itself: an Agent sends a card out, a person confirms one or cancels a task
+diff --git a/apps/api/src/dispatch-tasks.ts b/apps/api/src/dispatch-tasks.ts
+index 7558a8c..cbd1ace 100644
+--- a/apps/api/src/dispatch-tasks.ts
++++ b/apps/api/src/dispatch-tasks.ts
+@@ -165,7 +165,7 @@ export class DispatchTasks {
+         await work();
+         return true;
+       } catch (error) {
+-        const wait = error instanceof AuthzUnavailable ? retries.waits.shift() : undefined;
++        const wait = undefined as number | undefined;
+         if (wait === undefined || this.now() + wait > retries.until) {
+           this.failed(error);
+           return false;

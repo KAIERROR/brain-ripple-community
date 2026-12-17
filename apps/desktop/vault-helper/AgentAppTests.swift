@@ -14,7 +14,7 @@ private final class Helper {
     private let done = DispatchSemaphore(value: 0)
     private var code: Int32 = -1
     /// Whose browser the Bridge asked for.
-    private(set) var owners: [VaultOwner] = []
+    private(set) var owners: [PairedOwner] = []
     init() {
         lines = AgentLines(up.fileHandleForReading.fileDescriptor)
         Thread { [self] in
@@ -72,7 +72,7 @@ private struct AgentAppTests {
         _ = AgentLines.write(Data((String(repeating: "0a", count: 32) + "\n{\"id\":1,\"request\":{\"op\":\"open\"}}\n").utf8), to: file)
         var answers = AgentLines(file)
         _ = answers.next(longest: 4096)
-        check(helper.owners == [VaultOwner(workspaceID: workspace, userID: user)!], "the browser is that of the person in the setup")
+        check(helper.owners == [PairedOwner(workspaceID: workspace, userID: user)!], "the browser is that of the person in the setup")
         helper.hangUp()
         check(helper.ended == 0 && access(folder + "/s.sock", F_OK) != 0, "it ends with the app, and takes the socket along")
         let odd = Helper()

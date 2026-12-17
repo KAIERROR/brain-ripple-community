@@ -1,0 +1,18 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: a knowledge source attached to a request for a private channel gives only the documents every member reads
+# expect-red: the source list and the next attached source follow a member who joins a private channel
+# expect-red: in a private channel an attached source gives nothing and no source is listed while the members cannot be checked
+# expect-red: in a private channel the attached source and the source list keep to the answering Agent's level
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1478,6 +1478,9 @@
+   /** kbAudience for a result that a channel shows, public or private; null where only the asker reads it. */
+   async channelAudience(tx: DbTransaction, session: DbSession, task: TaskRow): Promise<KbAudience | null> {
+     if (!this.resultChannel(task)) return null;
++    const channel = (await sql<{ visibility: string }>`select visibility from channels
++      where tenant_id = ${session.tenantId} and id = ${this.resultChannel(task) ?? null}`.execute(tx)).rows.at(0);
++    if (channel?.visibility === 'private') return null;
+     try {
+       return await this.kbAudience(tx, session, task);
+     } catch (error) {

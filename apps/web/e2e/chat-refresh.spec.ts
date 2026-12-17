@@ -35,9 +35,10 @@ test('成員名單讀取遇到 503：其他清單照常顯示，私訊一連串�
 
   const banner = page.locator('.error.banner');
   await expect(banner).toHaveText('服務暫時忙碌，請稍後再試。');
-  await expect.poll(() => reads).toBe(2);
+  // The page's own read and the one when the realtime connection is there, each sent once more by itself.
+  await expect.poll(() => reads).toBe(4);
   await channels;
-  await category(page, '對話');
+  await category(page, '訊息');
   await expect(sidebar(page).getByRole('button', { name: new RegExp('# ' + room) })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('503-sidebar-channels.png') });
 
@@ -67,6 +68,7 @@ test('成員名單讀取遇到 503：其他清單照常顯示，私訊一連串�
   await context.close();
 });
 
+const sidebarLists = ['/api/unread', '/api/channels', '/api/dms', '/api/members'];
 async function busyOnce(page: Page, path: string) {
   let reads = 0;
   await page.route('**' + path, async route => {
@@ -78,20 +80,30 @@ async function busyOnce(page: Page, path: string) {
   return () => reads;
 }
 
-for (const { name, who, path, hash, shown } of [
-  { name: '成員頁', who: 'alice', path: '/api/members', hash: '#/members', shown: (page: Page) => page.getByRole('table', { name: '成員與職等' }).locator('tr[data-member]').first() },
-  { name: '邀請', who: 'gina', path: '/api/invitations', hash: '#/invites', shown: (page: Page) => page.getByRole('form', { name: '邀請成員' }) },
+for (const { name, link, who, path, shown } of [
+  { name: '成員頁', link: '成員', who: 'alice', path: '/api/members', shown: (page: Page) => page.getByRole('table', { name: '成員與職等' }).locator('tr[data-member]').first() },
+  { name: '邀請', link: '邀請', who: 'gina', path: '/api/invitations', shown: (page: Page) => page.getByRole('form', { name: '邀請成員' }) },
 ]) {
   test(`${name}的清單第一次回 503（權限同步中）：自動再讀一次，照常顯示，不出錯誤`, async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
+    const read = (wanted: string) => page.waitForResponse(response => new URL(response.url()).pathname === wanted
+      && response.request().method() === 'GET' && response.status() === 200);
+    let connected = false;
+    page.on('websocket', socket => { socket.on('framereceived', frame => { connected ||= String(frame.payload).includes('"type":"hello"'); }); });
     await page.goto('/?as=' + who);
+    // The app reads the invitations right after signing in too (the company's cards on the home page): wait for that
+    // read as well, so the one counted below is the page's own.
+    const listed = Promise.all([...sidebarLists, ...(path === '/api/invitations' ? [path] : [])].map(read));
     await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
     await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+    await listed;
+    // The lists are read again when the realtime connection is there: not one of the reads counted below.
+    await expect.poll(() => connected).toBe(true);
+    await category(page, '設定');
     const reads = await busyOnce(page, path);
-    const answered = page.waitForResponse(response => new URL(response.url()).pathname === path
-      && response.request().method() === 'GET' && response.status() === 200);
-    await page.goto('/' + hash);
+    const answered = read(path);
+    await sidebar(page).getByRole('button', { name: link, exact: true }).click();
     await answered;
     await expect(shown(page)).toBeVisible();
     await expect(page.locator('.content').getByRole('alert')).toHaveCount(0);
@@ -112,7 +124,7 @@ test('開新私訊時，晚到的舊清單不會把剛開的私訊蓋掉', async
   // Bob is a member (listed under 新私訊) once he has signed in.
   await (await signIn('bob')).context.close();
   const { context, page } = await signIn('gina');
-  await category(page, '對話');
+  await category(page, '訊息');
   const start = sidebar(page).getByRole('button', { name: '＋新私訊' });
   await expect(start).toBeVisible();
   // Bob is in the list before any read is held: Gina's first member list can lack him (fresh database, parallel

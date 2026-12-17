@@ -1,0 +1,15 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: everyone's work never stops from the menu, only from the question after it
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+index d7aac1d..815ab31 100644
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -37,7 +37,7 @@ export function nextStop(state: StopState, action: StopAction): StopState {
+     case 'ask-everyone': return state.step === 'menu' ? { step: 'confirm', count: 'loading' } : state;
+     case 'send': {
+       const from = action.scope === 'mine' ? 'menu' : 'confirm';
+-      if (state.step !== from) return state;
++      if (state.step !== from && state.step !== 'menu') return state;
+       return { step: 'stopping', scope: action.scope, count: state.step === 'confirm' ? state.count : 'unknown' };
+     }
+     case 'close': return state.step === 'stopping' ? state : { step: 'idle' };

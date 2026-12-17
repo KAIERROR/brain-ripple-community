@@ -14,9 +14,9 @@ struct AgentLaunch {
     }
 
     /// One folder for each person in each workspace: the next one never finds the sign-ins of the one before.
-    static func folder(_ owner: VaultOwner) -> URL { root.appendingPathComponent(owner.name, isDirectory: true) }
+    static func folder(_ owner: PairedOwner) -> URL { root.appendingPathComponent(owner.name, isDirectory: true) }
 
-    static func start(_ owner: VaultOwner) -> Result<AgentProcess, AgentRefusal> {
+    static func start(_ owner: PairedOwner) -> Result<AgentProcess, AgentRefusal> {
         // The signature first: a Chrome with a file missing hangs at the start and leaves a system window open.
         switch choose(apps, signer: signer) {
         case let .failure(refusal): return .failure(refusal)
@@ -121,7 +121,7 @@ struct AgentLaunch {
     }
 
     /// A folder of this user alone, and not a link to somewhere else.
-    private static func own(_ folder: URL) -> Bool {
+    static func own(_ folder: URL) -> Bool {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         var info = stat()
         return lstat(folder.path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR && info.st_uid == getuid() && chmod(folder.path, 0o700) == 0

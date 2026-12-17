@@ -1,0 +1,14 @@
+# test: apps/web/e2e/staff-start.spec.ts
+# expect-red: the first steps: connect an AI, skip the rest, and they stay skipped (desktop)
+diff --git a/apps/web/src/staff-start.tsx b/apps/web/src/staff-start.tsx
+index fbfc306..0387324 100644
+--- a/apps/web/src/staff-start.tsx
++++ b/apps/web/src/staff-start.tsx
+@@ -134,7 +134,6 @@ export function useStaffStart(api: Pick<AgentsApi, 'bridges'>, facts: StartFacts
+     skip: more => {
+       const next = [...new Set([...skipped, ...more])];
+       setSkipped(next);
+-      saveSkipped(me, next);
+     },
+   } };
+ }

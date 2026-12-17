@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/agent-dm.test.tsx
+# expect-red: an answer that comes after the Agent went to someone else puts no number on the settings button
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -122,7 +122,7 @@
+   useEffect(() => {
+     if (!ownsMemory) return undefined;
+     let active = true;
+-    memory.list(agent.id).then(found => { if (active) setWaitingNotes(found.pending_count); }, () => { /* the Agent's page says why */ });
++    memory.list(agent.id).then(found => { setWaitingNotes(found.pending_count); }, () => { /* the Agent's page says why */ });
+     return () => { active = false; setWaitingNotes(0); };
+   }, [agent.id, memory, ownsMemory]);
+   useEffect(() => dm.listen(event => { setLive(current => applyEvent(current, event)); }), [dm]);

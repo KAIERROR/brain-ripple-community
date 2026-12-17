@@ -15,7 +15,7 @@ struct AgentApp {
         let token: String
         /// Does the Agent's command sandbox run? Without it nothing is filled or listed (D-2).
         let fill: Bool
-        let owner: VaultOwner
+        let owner: PairedOwner
 
         /// Exactly these five fields.
         static func parse(_ line: Data) -> Setup? {
@@ -23,13 +23,13 @@ struct AgentApp {
                   let socket = object["socket"] as? String, socket.hasPrefix("/"), let token = object["token"] as? String,
                   let fill = object["fill"] as? NSNumber, CFGetTypeID(fill) == CFBooleanGetTypeID(),
                   let user = object["userId"] as? String, let workspace = object["workspaceId"] as? String,
-                  let owner = VaultOwner(workspaceID: workspace, userID: user) else { return nil }
+                  let owner = PairedOwner(workspaceID: workspace, userID: user) else { return nil }
             return Setup(socket: socket, token: token, fill: fill.boolValue, owner: owner)
         }
     }
 
     /// Runs until the app closes its end, or says something that is not in the list above.
-    static func run(input: Int32, output: Int32, start: @escaping (VaultOwner) -> Result<AgentProcess, AgentRefusal>, vault: (VaultOwner) -> VaultItemSource) -> Int32 {
+    static func run(input: Int32, output: Int32, start: @escaping (PairedOwner) -> Result<AgentProcess, AgentRefusal>, vault: (PairedOwner) -> VaultItemSource) -> Int32 {
         // Its own queue: the app not reading must not hold up the browser's lock.
         let writer = DispatchQueue(label: "agent.app.write")
         func tell(_ object: [String: Any]) {

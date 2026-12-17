@@ -1,0 +1,15 @@
+# test: apps/api/test/orchestration.integration.ts
+# expect-red: taking over the work of a colleague whose Bridge is gone stops the Agent task under their card at once
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 5a1b369..696e8e5 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -301,7 +301,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
+     await parse(c.req.raw, takeoverRequest);
+     const { task, askerId } = await takeOver(o, audit, session, param(c.req.param('channelId')), param(c.req.param('messageId')));
+     // The stopped cards are the old asker's, not those of the person who took over.
+-    await dispatchTasks.settleStopped(session.tenantId, [askerId]);
++    await dispatchTasks.settleStopped(session.tenantId, [session.userId]);
+     return c.json({ task } satisfies TakeoverResult, 201);
+   });
+ 

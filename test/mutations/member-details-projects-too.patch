@@ -1,0 +1,15 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: the member details give core each person's email and departments, and nothing of it goes to the audit
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index a9b663b..76c8d7f 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -82,7 +82,7 @@ async function readMemberDetails(tx: DbTransaction, { tenantId }: DbSession) {
+       (select coalesce(json_agg(json_build_object('id', d.id, 'name', d.name) order by d.name, d.id), '[]'::json)
+         from org_unit_members p join org_units d on d.tenant_id = p.tenant_id and d.id = p.unit_id
+         where p.tenant_id = t.tenant_id and p.member_kind = 'user' and p.member_id = u.id
+-          and d.kind = 'department' and not d.archived) as departments,
++          and not d.archived) as departments,
+       case when t.tier = 'guest' then
+         (select coalesce(json_agg(json_build_object('id', c.id, 'name', c.name) order by c.name, c.id), '[]'::json)
+           from channel_members p join channels c on c.tenant_id = p.tenant_id and c.id = p.channel_id

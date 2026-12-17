@@ -10,7 +10,7 @@ private func soon(_ what: () -> Bool) -> Bool {
     return what()
 }
 private func mode(_ url: URL) -> mode_t { var info = stat(); return lstat(url.path, &info) == 0 ? info.st_mode & 0o777 : 0 }
-private func owner(_ workspace: String, _ user: String) -> VaultOwner { VaultOwner(workspaceID: workspace, userID: user)! }
+private func owner(_ workspace: String, _ user: String) -> PairedOwner { PairedOwner(workspaceID: workspace, userID: user)! }
 
 @main
 private struct AgentLaunchTests {

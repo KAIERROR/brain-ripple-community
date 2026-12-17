@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-api.integration.ts
+# expect-red: channel tables: an ordinary member does not archive, change the level or remove a column, by the API or by SQL
+diff --git a/apps/api/migrations/162-data-tables-manage.sql b/apps/api/migrations/162-data-tables-manage.sql
+index 43b3aaf..e990020 100644
+--- a/apps/api/migrations/162-data-tables-manage.sql
++++ b/apps/api/migrations/162-data-tables-manage.sql
+@@ -23,7 +23,7 @@ CREATE FUNCTION br_dt_guard_manage() RETURNS trigger
+   END $$;
+ REVOKE ALL ON FUNCTION br_dt_guard_manage() FROM PUBLIC;
+ CREATE TRIGGER data_tables_manage BEFORE UPDATE ON data_tables
+-  FOR EACH ROW WHEN (OLD.archived IS DISTINCT FROM NEW.archived OR OLD.data_level IS DISTINCT FROM NEW.data_level)
++  FOR EACH ROW WHEN (OLD.archived IS DISTINCT FROM NEW.archived OR br_data_level_rank(NEW.data_level) < br_data_level_rank(OLD.data_level))
+   EXECUTE FUNCTION br_dt_guard_manage();
+ 
+ -- Definer, so that a table hidden by row security still counts as there. When the table itself is being deleted, its

@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-agent-messages.integration.ts
+# expect-red: a guest joining while the owner turns the switch on
+diff --git a/apps/api/migrations/128-channel-agent-auto-speak.sql b/apps/api/migrations/128-channel-agent-auto-speak.sql
+index 34916d3..06cc96f 100644
+--- a/apps/api/migrations/128-channel-agent-auto-speak.sql
++++ b/apps/api/migrations/128-channel-agent-auto-speak.sql
+@@ -45,7 +45,6 @@ BEGIN
+     RETURN NEW;
+   END IF;
+   -- Take the same lock even if the switch currently appears off; an enable can be in flight.
+-  PERFORM FROM channels WHERE tenant_id = NEW.tenant_id AND id = NEW.channel_id FOR NO KEY UPDATE;
+   UPDATE channels SET agent_auto_speak = false, agent_auto_speak_by = v_actor,
+     agent_auto_speak_at = CASE WHEN v_actor IS NOT NULL THEN now() END, updated_at = now()
+     WHERE tenant_id = NEW.tenant_id AND id = NEW.channel_id AND agent_auto_speak;
