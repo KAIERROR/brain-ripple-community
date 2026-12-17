@@ -29,7 +29,7 @@ import { httpS5aApi, S5aContext } from './s5a-api.ts';
 import type { S5aApi } from './s5a-api.ts';
 import { SchedulesPage } from './schedules-views.tsx';
 import { SkillsPage } from './skills-views.tsx';
-import { parseRoute, routeHash } from './route.ts';
+import { movedAddress, parseRoute, routeHash } from './route.ts';
 import type { Route } from './route.ts';
 import { SearchView } from './search.tsx';
 import { dmTitle } from './dm-names.ts';
@@ -38,7 +38,7 @@ import { useAgents } from './use-agents.ts';
 import { WorkRemovalPage } from './work-removal.tsx';
 import type { MembersApi, TierSettings } from './members-api.ts';
 import { httpMembersApi } from './members-api.ts';
-import { InvitePage, LeaveWorkspace, MembersPage } from './members-views.tsx';
+import { InvitePage, LeaveWorkspace } from './members-views.tsx';
 import { PeopleAccessPage } from './people-access.tsx';
 import type { KbApi } from './kb-api.ts';
 import { httpKbApi } from './kb-api.ts';
@@ -124,7 +124,10 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
 function useHashRoute() {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
   useEffect(() => {
-    const update = () => { setRoute(parseRoute(window.location.hash)); };
+    // An old address shows the new one in the address bar too, without a step back to it.
+    const moved = () => { if (movedAddress(window.location.hash)) window.location.replace(routeHash(parseRoute(window.location.hash))); };
+    const update = () => { moved(); setRoute(parseRoute(window.location.hash)); };
+    moved();
     window.addEventListener('hashchange', update);
     return () => { window.removeEventListener('hashchange', update); };
   }, []);
@@ -321,12 +324,12 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     }} />;
   } else if (route.view === 'kb-doc') {
     main = <KnowledgeDoc key={route.id} api={kbApi} id={route.id} {...(route.anchor && { anchor: route.anchor })} onOpen={navigate} />;
-  } else if (route.view === 'members') {
-    main = <MembersPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
-      channels={chat.channels} onSettings={setTierSettings} onStale={refreshAgents} />;
   } else if (route.view === 'people') {
     main = <PeopleAccessPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
-      channels={chat.channels} onInvite={() => { navigate({ view: 'invites' }); }} onStale={refreshAgents} />;
+      channels={chat.channels} {...(route.tab && { tab: route.tab })}
+      onTab={tab => { navigate(tab === 'advanced' ? { view: 'people', tab } : { view: 'people' }); }}
+      onInvite={() => { navigate({ view: 'invites' }); }} onSettings={setTierSettings}
+      onOrgUnits={() => { navigate({ view: 'org-units' }); }} onStale={refreshAgents} />;
   } else if (route.view === 'invites') {
     main = <InvitePage api={membersApi} permissions={permissions} settings={tierSettings} channels={chat.channels}
       onStale={refreshAgents} />;
