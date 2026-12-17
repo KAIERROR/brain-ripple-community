@@ -102,3 +102,13 @@ test('a pause carries no text, and the list and the usage card carry nothing abo
   expect(agentLimitsMe.safeParse(mine).success).toBe(true);
   expect(agentLimitsMe.safeParse({ ...mine, agents: [{ ...mine.agents[0], owner_id: 'usr_b' }] }).success).toBe(false);
 });
+
+test('a stop says how many schedules it paused, and a schedule can say a stop paused it', async () => {
+  const { stopResult } = await import('./a2a.ts');
+  const { scheduleDisabledReason } = await import('./schedules.ts');
+  const stopped = { stopped_task_ids: [], deadline_at: '2026-12-18T00:00:00.000Z' };
+  expect(stopResult.parse({ ...stopped, paused_schedule_count: 2 }).paused_schedule_count).toBe(2);
+  expect(stopResult.safeParse({ ...stopped, paused_schedule_count: -1 }).success).toBe(false);
+  expect(stopResult.safeParse({ ...stopped, paused_schedule_count: 1.5 }).success).toBe(false);
+  expect(scheduleDisabledReason.parse('emergency_stop')).toBe('emergency_stop');
+});

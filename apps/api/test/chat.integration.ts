@@ -496,7 +496,8 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_schedule_tenants', 'br_search_messages', 'br_set_channel_agent_auto_speak', 'br_set_task_result_message_id',
       'br_set_task_status_message', 'br_set_task_status_message_id', 'br_shares_unit', 'br_snooze_member_change', 'br_space_all_done',
       'br_stale_core_invitation_tenants', 'br_stale_invitation_tenants', 'br_stop_approvals', 'br_stop_decision_cards',
-      'br_stop_level_raises', 'br_stop_mine', 'br_stop_takeovers', 'br_stop_tenant', 'br_sweep_bridge_tasks',
+      'br_stop_level_raises', 'br_stop_mine', 'br_stop_schedules', 'br_stop_schedules_apply', 'br_stop_takeovers',
+      'br_stop_tenant', 'br_sweep_bridge_tasks',
       'br_sweep_member_changes',
       'br_takeover_begin', 'br_takeover_link', 'br_takeover_notice', 'br_task_is_scheduled', 'br_task_wait_enter',
       'br_tier', 'br_tier_change_agent', 'br_tier_lowered_channels', 'br_transfer_workspace_admin', 'br_unit_add_ok',
@@ -504,7 +505,11 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_unit_overseer', 'br_unit_remove_ok', 'br_unit_space', 'br_use_computer_use_grant',
       'br_use_mcp_grant', 'br_void_stale_member_changes', 'br_voided_member_changes', 'br_withdraw_member_change',
       'br_workspace_admin']);
-  for (const row of helpers.rows) assert.deepEqual(row.proconfig, ['search_path=pg_catalog, public, pg_temp'], row.proname);
+  // br_stop_schedules_apply also clears the person for its own body only, so trigger 111 lets it pause others' schedules.
+  const ownConfig: Record<string, string[]> = { br_stop_schedules_apply: ['app.user_id='] };
+  for (const row of helpers.rows) {
+    assert.deepEqual(row.proconfig, ['search_path=pg_catalog, public, pg_temp', ...ownConfig[row.proname] ?? []], row.proname);
+  }
   await assert.rejects(withSystemTenant(db, tenantId, (tx) => sql`create temp table channels (id text)`.execute(tx)), { code: '42501' });
 });
 

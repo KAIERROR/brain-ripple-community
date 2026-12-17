@@ -223,7 +223,8 @@ const metadata = z.union([
     parent_task_id: objectId.nullable(),
   }),
   z.strictObject({ task_id: objectId, action_level: z.literal('A3') }),
-  z.strictObject({ scope: z.enum(['mine', 'tenant']), task_count: z.number().int().nonnegative() }),
+  z.strictObject({ scope: z.enum(['mine', 'tenant']), task_count: z.number().int().nonnegative(),
+    schedule_count: z.number().int().nonnegative() }),
   z.strictObject({
     engine: z.enum(['claude', 'codex', 'gemini', 'mock']),
     account: z.enum(['personal', 'company']),

@@ -1,0 +1,27 @@
+# test: apps/api/test/stop-pauses-schedules.integration.ts
+# expect-red: only the owner turns a paused schedule back on, through the API
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -302,7 +302,7 @@
+       // QA (19fe0e26): an empty PATCH {} said nothing, so it is not "turn off"; enabled: false must be sent.
+       const turnOffOnly = input.enabled === false && (Object.keys(input) as (keyof typeof input)[])
+         .every((key) => input[key] === undefined || key === 'enabled');
+-      if (before.owner_id !== session.userId) {
++      if (before.owner_id !== session.userId && input.enabled !== true) {
+         if (!turnOffOnly) throw new ApiError('FORBIDDEN');
+         if (!before.enabled) return before;
+         await sql`update schedules set enabled = false, disabled_reason = 'by_person', updated_at = now()
+diff --git a/apps/api/migrations/111-schedule-owner-only.sql b/apps/api/migrations/111-schedule-owner-only.sql
+--- a/apps/api/migrations/111-schedule-owner-only.sql
++++ b/apps/api/migrations/111-schedule-owner-only.sql
+@@ -6,8 +6,7 @@
+   IF public.br_user() IS NULL OR public.br_user() = OLD.owner_id THEN
+     RETURN NEW;
+   END IF;
+-  IF NOT OLD.enabled OR NEW.enabled OR NEW.disabled_reason IS DISTINCT FROM 'by_person'
+-      OR (to_jsonb(NEW) - ARRAY['enabled', 'disabled_reason', 'updated_at'])
++  IF (to_jsonb(NEW) - ARRAY['enabled', 'disabled_reason', 'updated_at'])
+         IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['enabled', 'disabled_reason', 'updated_at']) THEN
+     RAISE EXCEPTION 'only a schedule''s owner changes it; others may only turn it off' USING ERRCODE = '42501';
+   END IF;
