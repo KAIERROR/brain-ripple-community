@@ -1,16 +1,17 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: an answer going to a channel reads only tables every member there can read
 # expect-red: a table lowered only while the members of a channel are asked: not found for a channel answer, and no row
+# expect-red: in a public channel an Agent uses company-wide tables only, also when every member can read a narrower one
 diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
-index 4af0e56..ea7a172 100644
+index 4bee77c..644fec6 100644
 --- a/apps/api/src/tables-agent.ts
 +++ b/apps/api/src/tables-agent.ts
-@@ -40,7 +40,7 @@ export function tableTools(options: TableRouteOptions) {
+@@ -50,7 +50,7 @@ export function tableTools(options: TableRouteOptions) {
      if (!audience) return new Set(tables.map((table) => table.id));
      const levels = new Map(tables.map((table) => [table.id, table.data_level]));
      let keep = tables.filter((table) => rank(table.data_level) <= dataLevelRank[audience.maxLevel]).map((table) => table.id);
 -    if (!task.channelId || keep.length === 0) return new Set(keep);
 +    if (keep.length >= 0) return new Set(keep);
-     const members = await withSession(db, asker(task), async (tx) => (await sql<{ user_id: string }>`select user_id
-       from channel_members where tenant_id = ${task.tenantId} and channel_id = ${task.channelId} order by user_id`
-       .execute(tx)).rows.map((row) => row.user_id));
+     const { visibility, members } = await withSession(db, asker(task), async (tx) => ({
+       visibility: (await sql<{ visibility: string }>`select visibility from channels
+         where tenant_id = ${task.tenantId} and id = ${task.channelId}`.execute(tx)).rows.at(0)?.visibility,

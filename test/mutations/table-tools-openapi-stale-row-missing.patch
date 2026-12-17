@@ -1,7 +1,7 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: the API description names exactly the 403 and 409 codes that the table tools answer, and what a 409 left undone
 diff --git a/apps/api/src/openapi.ts b/apps/api/src/openapi.ts
-index d2ca4c3..d307b96 100644
+index 61ccc62..52d674f 100644
 --- a/apps/api/src/openapi.ts
 +++ b/apps/api/src/openapi.ts
 @@ -796,8 +796,7 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?:
@@ -13,4 +13,4 @@ index d2ca4c3..d307b96 100644
 +  const changed = { ...written, 409: { description: moved } };
    return {
      '/api/bridge/tasks/{taskId}/tables/list': { post: { ...bridge, parameters: [taskId], requestBody: body(z.strictObject({})),
-       summary: 'Tables the asker (and every member of the answer\'s channel) can read, at or below the task level',
+       summary: 'Tables the asker (and every member of the answer\'s channel) can read, at or below the task level; only '

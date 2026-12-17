@@ -402,9 +402,9 @@ const blockedBy = async (pid: number) => Number((await sql<{ n: string }>`select
 const behind = async (pid: number, ahead: number) => pid > 0 && (await sql<{ waits: boolean }>`select
   ${ahead}::int = any(pg_blocking_pids(${pid}::int)) as waits`.execute(world.admin)).rows[0]?.waits;
 
-/** An internal table of Ann's with one row, changed once (so version 1 is an old one). */
-async function changedTable(t: Tenant, name: string) {
-  const table = tableDetail.parse(await t.ok(t.call('ann', '/tables', { name, data_level: 'internal', scope: 'tenant',
+/** An internal table of Ann's with one row, changed once (so version 1 is an old one). It is company-wide, or as `where` says. */
+async function changedTable(t: Tenant, name: string, where: object = { scope: 'tenant' }) {
+  const table = tableDetail.parse(await t.ok(t.call('ann', '/tables', { name, data_level: 'internal', ...where,
     columns: [{ name: 'FAKE note', kind: 'text', position: 0 }] }), 201));
   const note = table.columns[0]?.id ?? '';
   const added = tableRowList.parse(await t.ok(t.call('ann', '/tables/' + table.id + '/rows', { rows: [{ [note]: 'FAKE 儲存格' }] }),
@@ -835,6 +835,68 @@ const eachWrite = ({ id, note, row }: Awaited<ReturnType<typeof changedTable>>) 
   { what: 'insert', path: '/' + id + '/rows', done: 201, body: { rows: [{ [note]: 'FAKE 新列' }] } },
   { what: 'update', path: '/' + id + '/rows/' + row.id, done: 200, body: { cells: { [note]: 'FAKE 改過' }, version: row.version } },
 ] as const;
+
+/**
+ * A task of Ann's that answers in a channel, at A2, with two tables that every member of the channel may read: one of the
+ * whole company, and one of the channel or of Ann alone. For the personal table Ann is the only member.
+ */
+async function channelTask(visibility: 'public' | 'private', scope: 'channel' | 'personal') {
+  const { t, bridge } = await setup();
+  const agent = await t.company('ann', { position: 'outer' });
+  const others = scope === 'channel' ? ['amy' as const] : [];
+  const room = await t.channel('ann', visibility, others);
+  const company = await changedTable(t, 'FAKE 全公司表');
+  const narrow = await changedTable(t, 'FAKE 較窄的表', { scope, ...(scope === 'channel' && { channel_id: room.id }) });
+  for (const who of ['ann', ...others] as const) {
+    for (const table of [company, narrow]) await t.ok(t.call(who, '/tables/' + table.id), 200);
+  }
+  await t.ok(t.call('ann', '/channels/' + room.id + '/messages', { topic: 'FAKE', body: t.mention(agent) + ' 整理表格' }), 201);
+  const id = (await t.until(async () => (await bridge.claim()) ?? undefined, 'claim the channel task')).task_id;
+  // FAKE: the level of both tables, and A2, which a channel task does not start with: only the channel is in the way.
+  await sql`update agent_tasks set data_level = 'internal', action_ceiling = 'A2' where tenant_id = ${t.tenantId} and id = ${id}`
+    .execute(world.admin);
+  const tool = (path: string, body: object = {}): Promise<Answer> => bridge.send('/tasks/' + id + '/tables' + path, body);
+  const listed = async () => tableList.parse((await tool('/list')).json).items.map((item) => item.id);
+  /** The table is listed, its row is read, and a row is added and changed. */
+  const works = async (table: typeof company, what: string) => {
+    assert.ok((await listed()).includes(table.id), what + ': listed');
+    const page = await tool('/' + table.id + '/query');
+    assert.equal(page.status, 200, what + ': ' + page.text);
+    assert.deepEqual(tableQaPage.parse(page.json).items.map((item) => item.id), [table.row.id], what);
+    for (const write of eachWrite(table).filter((one) => one.what !== 'create')) {
+      const answer = await tool(write.path, write.body);
+      assert.equal(answer.status, write.done, what + ', ' + write.what + ': ' + answer.text);
+    }
+  };
+  return { t, company, narrow, tool, listed, works };
+}
+
+void test('in a public channel an Agent uses company-wide tables only, also when every member can read a narrower one', async () => {
+  for (const scope of ['channel', 'personal'] as const) {
+    const { t, company, narrow, tool, listed, works } = await channelTask('public', scope);
+    assert.ok(!(await listed()).includes(narrow.id), scope + ': not listed');
+    const before = await stored(t.tenantId);
+    const { note, row } = narrow;
+    // A query, an add and a change (at the current version and at an old one: both would hand the row back).
+    for (const [path, body] of [['/query', {}], ['/rows', { rows: [{ [note]: 'FAKE 新列' }] }],
+      ['/rows/' + row.id, { cells: { [note]: 'FAKE 改過' }, version: row.version }],
+      ['/rows/' + row.id, { cells: { [note]: 'FAKE 改過' }, version: 1 }]] as const) {
+      const [answer, missing] = [await tool('/' + narrow.id + path, body), await tool('/dt_' + 'x'.repeat(24) + path, body)];
+      assert.equal(missing.status, 404, missing.text);
+      assert.deepEqual([answer.status, answer.text], [404, missing.text], scope + ' ' + path + ': as for a table that does not exist');
+    }
+    assert.deepEqual(await stored(t.tenantId), before, scope + ': nothing written');
+    await works(company, scope + ', the company-wide table');
+  }
+});
+
+void test('in a private channel an Agent uses every table that all its members can read', async () => {
+  for (const scope of ['channel', 'personal'] as const) {
+    const { company, narrow, works } = await channelTask('private', scope);
+    await works(narrow, scope);
+    await works(company, scope + ', the company-wide table');
+  }
+});
 
 void test('a task that read confidential data while its write came in: a new table is confidential, no internal table is written', async () => {
   const { t, closed, bridge, task } = await setup();

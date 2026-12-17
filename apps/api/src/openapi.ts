@@ -800,7 +800,8 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?: 
     + 'table\'s level' } };
   return {
     '/api/bridge/tasks/{taskId}/tables/list': { post: { ...bridge, parameters: [taskId], requestBody: body(z.strictObject({})),
-      summary: 'Tables the asker (and every member of the answer\'s channel) can read, at or below the task level',
+      summary: 'Tables the asker (and every member of the answer\'s channel) can read, at or below the task level; only '
+        + 'company-wide tables when the answer goes to a public channel',
       responses: { 200: ok(tableList), ...errors, ...ended } } },
     '/api/bridge/tasks/{taskId}/tables/create': { post: { ...bridge, parameters: [taskId], requestBody: body(tableCreate),
       summary: 'Create a table as the asker (A2), at least at the task level', responses: { 201: ok(tableDetail, 'Created'), ...errors, ...created } } },

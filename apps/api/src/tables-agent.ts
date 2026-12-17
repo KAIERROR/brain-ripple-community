@@ -42,18 +42,29 @@ export function tableTools(options: TableRouteOptions) {
   /**
    * The ids of these tables that the task's audience may read (all of them when the answer goes to the asker only), at
    * the levels given: a table that is at another level when a member's access is read does not count as readable.
+   * In a private channel: what all its members may read. In a public channel, which the whole company reads: also only
+   * company-wide tables.
    */
-  const inAudience = async (task: TableTask, tables: readonly Pick<TableRecord, 'id' | 'data_level'>[]) => {
+  const inAudience = async (task: TableTask, tables: readonly Pick<TableRecord, 'id' | 'data_level' | 'scope'>[]) => {
     const { audience } = task;
     if (!audience) return new Set(tables.map((table) => table.id));
     const levels = new Map(tables.map((table) => [table.id, table.data_level]));
     let keep = tables.filter((table) => rank(table.data_level) <= dataLevelRank[audience.maxLevel]).map((table) => table.id);
     if (!task.channelId || keep.length === 0) return new Set(keep);
-    const members = await withSession(db, asker(task), async (tx) => (await sql<{ user_id: string }>`select user_id
-      from channel_members where tenant_id = ${task.tenantId} and channel_id = ${task.channelId} order by user_id`
-      .execute(tx)).rows.map((row) => row.user_id));
+    const { visibility, members } = await withSession(db, asker(task), async (tx) => ({
+      visibility: (await sql<{ visibility: string }>`select visibility from channels
+        where tenant_id = ${task.tenantId} and id = ${task.channelId}`.execute(tx)).rows.at(0)?.visibility,
+      members: (await sql<{ user_id: string }>`select user_id from channel_members
+        where tenant_id = ${task.tenantId} and channel_id = ${task.channelId} order by user_id`
+        .execute(tx)).rows.map((row) => row.user_id),
+    }));
     // Fail closed: a channel whose members the asker cannot list shares nothing.
     if (members.length === 0) return new Set<string>();
+    // A channel counts as private only when it says so; every other one gets company-wide tables only.
+    if (visibility !== 'private') {
+      const companyWide = new Set(tables.filter((table) => table.scope === 'tenant').map((table) => table.id));
+      keep = keep.filter((id) => companyWide.has(id));
+    }
     for (let start = 0; start < members.length && keep.length > 0; start += memberBatch) {
       const lists = await Promise.all(members.slice(start, start + memberBatch).map((userId) =>
         withSession(db, { tenantId: task.tenantId, userId }, async (tx) => (await sql<Pick<TableRecord, 'id' | 'data_level'>>`
