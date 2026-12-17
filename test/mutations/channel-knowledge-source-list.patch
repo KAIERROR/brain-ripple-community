@@ -1,0 +1,19 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: the source list and the next attached source follow a member who joins a private channel
+# expect-red: in a private channel an attached source gives nothing and no source is listed while the members cannot be checked
+# expect-red: in a private channel the attached source and the source list keep to the answering Agent's level
+# expect-red: after a private channel becomes public, reads, sources and new answers follow the public scope
+# expect-red: an answer in a public channel lists no source while the readers cannot be checked
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1757,8 +1757,7 @@
+     const kept = status === 'succeeded';
+     const cited = kept && task.kb_refs?.length ? citedNumbers(result.text + '\n' + result.summary) : new Set<number>();
+     const sources = cited.size > 0 && this.knowledge
+-      ? await this.knowledge.stillReadable(tx, session, (task.kb_refs ?? []).filter((ref) => cited.has(ref.n)),
+-        await this.channelAudience(tx, session, task))
++      ? await this.knowledge.stillReadable(tx, session, (task.kb_refs ?? []).filter((ref) => cited.has(ref.n)))
+       : [];
+     const footer = citationFooter(sources);
+     const text = withFooter(result.text, footer, 20000);

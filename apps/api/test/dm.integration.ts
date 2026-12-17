@@ -1198,11 +1198,11 @@ void test('a direct message keeps the documents its asker may read; the same tas
     await withSession(db, session, async (tx) => {
       const row = await readTaskRow(tx, session, sent.task.id);
       assert.ok(row);
-      assert.equal(await orchestrator.publicAudience(tx, session, row), null, 'only the asker reads the answer');
+      assert.equal(await orchestrator.channelAudience(tx, session, row), null, 'only the asker reads the answer');
       assert.equal((await orchestrator.kbAudience(tx, session, row))?.docs ?? null, null, 'no list of documents to keep to');
       const entry = { kind: 'channel' as const, channel_id: channelId, topic: 'general', message_id: 'msg_' + randomUUID() };
       const inChannel = { ...row, handoff: { ...row.handoff, entry } };
-      assert.ok((await orchestrator.publicAudience(tx, session, inChannel))?.docs instanceof Set, 'the whole company reads the answer');
+      assert.ok((await orchestrator.channelAudience(tx, session, inChannel))?.docs instanceof Set, 'the whole company reads the answer');
       assert.ok((await orchestrator.kbAudience(tx, session, inChannel))?.docs instanceof Set);
     });
     await claim(bridge.token, sent.task.id);
