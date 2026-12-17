@@ -12,7 +12,7 @@ test('改由我接手：三種狀態按鈕一樣、要確認、接手後原訊�
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await expect(sidebar(page)).toBeVisible();
   await page.goto(configUrl('mockUrl'));
-  await category(page, '對話');
+  await category(page, '訊息');
   await sidebar(page).locator('[data-section="channels"]').getByText('# 產品', { exact: true }).click();
   const waiting = line(page, 'Alice 交辦的工作等待中。');
   await expect(waiting).toBeVisible({ timeout: 15_000 });
