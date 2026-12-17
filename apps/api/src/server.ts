@@ -11,6 +11,7 @@ import { memoryAuthz, unavailableAuthz, withTimeout } from './authz.ts';
 import { openFgaFromEnv } from './authz-openfga.ts';
 import { openDb } from './db.ts';
 import { DispatchAutoAccept } from './dispatch-auto-accept.ts';
+import { DispatchTasks } from './dispatch-tasks.ts';
 import { assertDefinerOwnersBypassRls } from './definer-owners.ts';
 import { checkProductionAuth, publicApiBase, serverAddress } from './server-env.ts';
 import { deploymentProblems, syncDatabaseUrl } from './deployment-guard.ts';
@@ -104,6 +105,8 @@ if (scheduler) {
   await new DispatchOverdue(db, orchestrator, audit, { log: warn }).start(scheduler);
   await startPromotionSweep(scheduler, db, authzSyncDb, audit, warn);
   await new DispatchAutoAccept(db, orchestrator, audit, { log: warn }).start(scheduler);
+  // Dispatch cards whose Agent has no task yet, or whose task should have stopped, every 5 minutes.
+  await new DispatchTasks(db, audit, { sync: authzSync, access: agentAccess, orchestrator }, { log: warn }).start(scheduler);
 }
 const server = serve({ fetch: app.fetch, hostname: apiHost, port: apiPort }) as Server;
 const bus = createPgRealtimeBus(url);

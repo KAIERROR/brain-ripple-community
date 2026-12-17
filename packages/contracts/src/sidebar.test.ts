@@ -7,7 +7,7 @@ import {
 
 describe('pinned categories', () => {
   test('the default order holds only known categories', () => {
-    expect(defaultPinned).toEqual(['home', 'agents', 'chat', 'work', 'schedules', 'files']);
+    expect(defaultPinned).toEqual(['home', 'agents', 'chat']);
     for (const category of defaultPinned) expect(navCategory.safeParse(category).success).toBe(true);
     expect(defaultPinned).not.toContain('usage');
   });

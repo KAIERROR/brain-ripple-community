@@ -439,6 +439,14 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .kb-side ul { list-style: none; padding: 0; margin: 0; }
 .kb-side .depth-3 { padding-left: 10px; } .kb-side .depth-4, .kb-side .depth-5, .kb-side .depth-6 { padding-left: 20px; }
 .kb-open { margin: 4px 0 0; font-size: .9rem; }
+.kb-doc > .section-header { flex-wrap: wrap; }
+.kb-share { margin: 10px 0 18px; padding: 10px 12px; border: 1px solid var(--c-line-strong); border-radius: 8px; }
+.kb-share h2, .kb-company-copies h2 { font-size: 1rem; margin: 0 0 6px; }
+.kb-share fieldset { border: 0; padding: 0; margin: 8px 0; }
+.kb-share legend { font-weight: 600; margin-bottom: 4px; }
+.kb-share-space { display: block; margin: 2px 0; }
+.kb-share-conflict { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--c-wait-line); border-radius: 8px; }
+.kb-company-copies { margin: 10px 0 0; } .kb-company-copies ul { margin: 0; padding-left: 18px; }
 .kb-source-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-width: 960px; }
 .kb-source-list li { border: 1px solid var(--c-line-strong); border-radius: 8px; padding: 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--c-surface); }
 .kb-source-list p { margin: 2px 0 0; }
@@ -555,6 +563,7 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 .rail-item:hover:not(:disabled) { background: var(--c-hover); color: var(--c-text); }
 .rail-item[aria-current] { background: var(--c-selected); color: var(--c-accent); font-weight: 650; }
 .rail-item.lit { color: var(--c-accent); }
+.rail-item .only-phone { display: none; }
 .rail-icon { width: 22px; height: 22px; }
 .rail-item .badge { position: absolute; top: 1px; right: 4px; padding: 0 5px; font-size: .66rem; line-height: 1.45; }
 .run-ring { padding: 0; background: transparent; color: var(--c-text); font-size: .8rem; font-weight: 650; }
@@ -572,13 +581,21 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 .nav-note { font-size: .78rem; margin: 6px 8px; }
 .past-agents { margin-top: 6px; }
 .past-agents summary { cursor: pointer; color: var(--c-link); text-decoration: underline; font-size: .85rem; margin: 4px 8px; }
-.more-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.more-list li { display: flex; align-items: center; gap: 4px; }
-.more-list .nav-item .rail-icon { width: 18px; height: 18px; }
-.pin-actions { display: flex; align-items: center; gap: 2px; }
+.more-list ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.more-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; padding: 6px 0; }
+.more-list li + li { border-top: 1px solid var(--c-line); }
+/* Too narrow for the text and the buttons side by side: the buttons go under the text. */
+.more-list .nav-item { flex: 1 1 140px; width: auto; min-width: 0; }
+.more-list .nav-item .rail-icon { flex: none; width: 18px; height: 18px; }
+.more-text { display: grid; flex: 1; min-width: 0; }
+.more-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.more-note { color: var(--c-text-2); font-size: .74rem; font-weight: 400; line-height: 1.35; word-break: keep-all; overflow-wrap: anywhere; }
+.pin-actions { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }
 .pin-actions button { padding: 2px 6px; min-width: 28px; }
-.pin { border-color: transparent; background: transparent; color: var(--c-text-2); }
-.pin[aria-pressed="true"] { color: var(--c-accent); }
+.pin { display: inline-flex; align-items: center; justify-content: center; gap: 4px; background: transparent; color: var(--c-text-2); font-size: .75rem; white-space: nowrap; }
+.pin:hover { background: var(--c-hover); }
+.pin[aria-pressed="true"] { border-color: var(--c-accent); color: var(--c-accent); }
+.pin .rail-icon { flex: none; width: 13px; height: 13px; }
 .column-close { display: none; margin-top: auto; align-self: flex-start; }
 .signin-logo { width: min(320px, 100%); height: auto; margin-bottom: 18px; }
 /* 741–1099: the rail stays; the second column opens over the content and closes once a page is picked. */
@@ -588,13 +605,15 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
   .nav-shell.column-open .second-column { display: flex; }
   .column-close { display: inline-block; }
 }
-/* 740 and below: a bottom bar with the first four pins and 「更多」; stop, settings and the account sit in the top bar. */
+/* 740 and below: a bottom bar with the fixed three and 「更多」, which lists the pinned ones first; stop, settings and the account sit in the top bar. */
 @media (max-width: 740px) {
   .nav-shell { display: contents; }
   .rail { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; flex-direction: row; height: 60px; padding: 4px 6px; overflow: visible; }
   .rail-mark { display: none; }
   .rail-pins { flex-direction: row; justify-content: space-around; }
-  .rail-item.beyond-4 { display: none; }
+  .rail-item.pinned-extra, .rail-item .only-wide { display: none; }
+  .rail-item .only-phone { display: inline; }
+  .rail-item.lit-phone { color: var(--c-accent); }
   .rail-item { min-height: 44px; }
   .rail-bottom { position: fixed; top: 0; left: 0; right: 0; flex-direction: row; justify-content: flex-end; height: 52px; margin: 0; padding: 6px 10px; background: var(--c-rail); }
   .rail-bottom .rail-item { width: auto; }
@@ -604,6 +623,8 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
   .second-column { display: none; position: fixed; inset: 52px 0 60px; z-index: 3; }
   .nav-shell.column-open .second-column { display: flex; }
   .column-close { display: inline-block; }
+  .more-list .nav-item, .pin-actions button { min-height: 44px; }
+  .pin-actions button { min-width: 44px; }
 }
 .row-icon { vertical-align: -2px; margin-right: 4px; flex: none; }
 
