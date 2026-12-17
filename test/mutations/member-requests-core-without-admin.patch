@@ -1,0 +1,14 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: only the workspace admin applies a request for core; other members decide none
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index 0471498..753c39d 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -457,7 +457,6 @@ export class TierChanges {
+     const before = await memberForChange(tx, session, target, this.sync);
+     await assertTierVisible(tx, session.tenantId, to);
+     const core = before.tier === 'core' || to === 'core';
+-    if (core) await requireWorkspaceAdmin(tx);
+     const work = before.tier === to ? undefined
+       : core ? await this.changeCore(tx, session, target, before.tier, to)
+         : await this.applyMember(tx, session, target, before.tier, to);

@@ -1,0 +1,28 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: a closed request takes no comment and no second decision; a core member still removes a comment, for good
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..9dc7aa2 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -146,7 +146,7 @@ CREATE FUNCTION br_decide_member_change(p_request text, p_status text, p_outcome
+       RAISE EXCEPTION 'only core members decide a member change' USING ERRCODE = '42501';
+     END IF;
+     UPDATE member_change_requests r SET status = p_status, outcome = p_outcome, decided_by = br_user(), decided_at = now()
+-      WHERE r.tenant_id = br_tenant() AND r.id = p_request AND r.status = 'open';
++      WHERE r.tenant_id = br_tenant() AND r.id = p_request;
+     RETURN FOUND;
+   END $$;
+ 
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+index ce73bca..c804b1d 100644
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -188,7 +188,7 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep
+     await requireReviewer(tx, session);
+     await changes.voidStaleRequests(tx, session.tenantId);
+     const row = await oneReview(tx, session, id);
+-    return row.status === 'open' && !row.overdue ? row : null;
++    return !row.overdue ? row : null;
+   };
+   const decide = async (tx: DbTransaction, id: string, status: 'applied' | 'declined', outcome: 'tier' | 'channel' | null) => {
+     const done = (await sql<{ ok: boolean }>`select br_decide_member_change(${id}, ${status}, ${outcome}) as ok`.execute(tx)).rows.at(0)?.ok;

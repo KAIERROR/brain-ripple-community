@@ -71,7 +71,8 @@ async function fixture(tiers: Record<string, Tier>) {
       await tx.insertInto('member').values({
         id: randomUUID(), organizationId: tenantId, userId: id, role: 'member', createdAt: new Date(),
       }).execute();
-      await sql`update member_tiers set tier = ${tier} where tenant_id = ${tenantId} and user_id = ${id}`.execute(tx);
+      await sql`update member_tiers set tier = ${tier}, updated_at = now() -
+        make_interval(days => 10) where tenant_id = ${tenantId} and user_id = ${id}`.execute(tx);
       await sql`select set_config('app.tenant_id', ${tenantId}, true), set_config('app.user_id', ${id}, true)`.execute(tx);
       await sql`select br_create_staff(${tenantId}, ${id})`.execute(tx);
     }
@@ -380,6 +381,7 @@ void test('somebody already in the channel, or a step that fails halfway, leaves
   const id = await f.ask('ivy', 'oscar', 'inner');
   const [joined, room] = [await f.channel('alice'), await f.channel('alice')];
   assert.equal((await f.call('alice', '/channels/' + joined + '/members', 'POST', { user_id: f.ids.oscar })).status, 201);
+  assert.equal((await f.call('alice', one(id, 'channels/' + joined + '/preview'))).status, 409);
   assert.equal((await f.call('alice', one(id, 'apply'), 'POST', channelChoice('outer', joined, 'a'.repeat(64)))).status, 409);
   const { preview_version: version } = await preview(f, 'alice', id, room);
   fault.audit = 'channel.member_added';
