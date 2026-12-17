@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import type { Agent } from '@brain-ripple/contracts/agents';
 
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
-import { staffName } from './agent-name.ts';
+import { staffJob, staffName } from './agent-name.ts';
 import type { Conversations } from './nav/agent-conversations-api.ts';
 import type { AgentFolder, AgentFolders } from './nav/agent-folders-api.ts';
 import { folderNameProblem } from './nav/agent-folders-api.ts';
@@ -13,7 +13,7 @@ import type { Route } from './route.ts';
 import { sameRoute } from './route.ts';
 
 export type AgentEntry = Pick<Agent, 'id' | 'name'>
-  & Partial<Pick<Agent, 'status' | 'my_use' | 'position' | 'avatar' | 'kind' | 'runtime' | 'template_id'>>;
+  & Partial<Pick<Agent, 'status' | 'my_use' | 'position' | 'avatar' | 'kind' | 'runtime' | 'template_id' | 'title'>>;
 
 const statusNames: Record<Agent['status'], string> = { idle: '閒置', busy: '忙碌', waiting: '等待中', stopped: '已停止' };
 
@@ -22,9 +22,9 @@ export function AgentState({ agent }: { agent: AgentEntry }) {
   return <span className={'agent-dot ' + agent.status} role="img" aria-label={statusNames[agent.status]} title={statusNames[agent.status]} />;
 }
 
-export function agentSubtitle(agent: AgentEntry, templateName: (id: string) => string | undefined = () => undefined) {
-  const job = agent.template_id ? templateName(agent.template_id)?.trim() : undefined;
-  return job && job !== agent.name.trim() ? job : undefined;
+export function agentSubtitle(agent: AgentEntry) {
+  const title = agent.title?.trim();
+  return title && title !== agent.name.trim() ? title : undefined;
 }
 
 export function AgentRow({ agent, label = agent.name, subtitle, current, extra, onOpen }: {
@@ -49,15 +49,15 @@ export type AgentSort = 'given' | 'name';
 export const filterNames: Record<AgentFilter, string> = { all: '全部', busy: '只看執行中', ask: '只看提問', assign: '只看交辦' };
 
 /**
- * What a group shows: names (or the template's name) holding the search text, then the filter. 只看交辦 keeps the
+ * What a group shows: names (or job titles) holding the search text, then the filter. 只看交辦 keeps the
  * Agents I may hand work to, 核准 included (it allows 交辦 too). 名稱 sorts by name; otherwise the given order stays.
  */
-export function visibleAgents(list: readonly AgentEntry[], { query, filter, sort, templateName }: {
-  query: string; filter: AgentFilter; sort: AgentSort; templateName?: ((id: string) => string | undefined) | undefined;
+export function visibleAgents(list: readonly AgentEntry[], { query, filter, sort }: {
+  query: string; filter: AgentFilter; sort: AgentSort;
 }): AgentEntry[] {
   const needle = query.trim().toLocaleLowerCase();
   const shown = list.filter(agent => {
-    if (needle && ![agent.name, agentSubtitle(agent, templateName) ?? '']
+    if (needle && ![agent.name, agentSubtitle(agent) ?? '']
       .some(text => text.toLocaleLowerCase().includes(needle))) return false;
     if (filter === 'busy') return agent.status === 'busy';
     if (filter === 'ask') return agent.my_use === 'ask';
@@ -227,7 +227,6 @@ export interface AgentListProps {
   staffAttention: number;
   myAgents: readonly AgentEntry[];
   companyAgents: readonly AgentEntry[];
-  templateName?: ((id: string) => string | undefined) | undefined;
   canCreateTeam: boolean;
   /** The person's groups; undefined (or still loading, or failed): every Agent is in 未分組 and nothing can be moved. */
   folders?: AgentFolders | undefined;
@@ -239,7 +238,7 @@ export interface AgentListProps {
 }
 
 export function AgentList({
-  route, staff, staffAttention, myAgents, companyAgents, templateName, canCreateTeam, folders, conversations, now = new Date(),
+  route, staff, staffAttention, myAgents, companyAgents, canCreateTeam, folders, conversations, now = new Date(),
   store = browserStore(), onOpen,
 }: AgentListProps) {
   const [query, setQuery] = useState('');
@@ -282,7 +281,7 @@ export function AgentList({
   const ready = folders?.status === 'ready';
   const all = [...myAgents, ...companyAgents];
   const place = placeAgents(all, ready ? folders.items : []);
-  const options = { query, filter, sort, templateName };
+  const options = { query, filter, sort };
   const shown = (list: readonly AgentEntry[]) => visibleAgents(list, options);
   const folderOf = new Map(place.own.flatMap(group => group.agents.map(agent => [agent.id, group.folder] as const)));
   const pinnedIds = new Set(place.pinned.map(agent => agent.id));
@@ -326,7 +325,7 @@ export function AgentList({
   );
 
   const row = (agent: AgentEntry) => {
-    const sub = agentSubtitle(agent, templateName);
+    const sub = agentSubtitle(agent);
     // An Agent the answer does not hold yet (just shared with me) gets no second line rather than 「還沒有訊息」.
     const talk = conversations?.get(agent.id);
     const last = talk?.last_message;
@@ -356,20 +355,20 @@ export function AgentList({
   const staffTile = (
     <li className="pinned-item pinned-staff" key="staff">
       <button type="button" className="pinned-tile" aria-label={staffName} aria-describedby={`${ids}-staff-d`}
-        title={`${staffName} · 替你分派、追進度`} aria-current={sameRoute(route, { view: 'staff' }) ? 'page' : undefined}
+        title={`${staffName} · ${staffJob}`} aria-current={sameRoute(route, { view: 'staff' }) ? 'page' : undefined}
         onClick={() => { onOpen({ view: 'staff' }); }}>
         {avatar(staff ?? { id: 'staff', name: staffName, kind: 'staff' }, staffWaiting, staffTalk?.unread_more)}
         <span className="pinned-name">{staffName}</span>
-        <small className="agent-chip">替你分派、追進度</small>
+        <small className="agent-chip">{staffJob}</small>
         <span id={`${ids}-staff-d`} className="sr-only">
-          {['替你分派、追進度', staffAttention > 0 ? `${countText(staffAttention)} 張待核准` : undefined,
+          {[staffJob, staffAttention > 0 ? `${countText(staffAttention)} 張待核准` : undefined,
             staffUnread > 0 ? `${countText(staffUnread, staffTalk?.unread_more)} 則未讀` : undefined].filter(Boolean).join('，')}
         </span>
       </button>
     </li>
   );
   const pinnedTile = (agent: AgentEntry) => {
-    const sub = agentSubtitle(agent, templateName);
+    const sub = agentSubtitle(agent);
     const unread = unreadOf(agent.id);
     const nameId = `${ids}-n-${agent.id}`;
     return (

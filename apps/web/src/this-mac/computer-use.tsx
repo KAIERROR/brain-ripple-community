@@ -147,7 +147,8 @@ export function ComputerUseSettings({ desktop, grants }: { desktop: DesktopApi; 
   );
 }
 
-/** 「這次對話都允許」: the server's list; 收回 is off while one is being taken back, so a double click sends one. */
+/** 「這次對話都允許」: the server's list, Apps and MCP tools; 收回 is off while one is being taken back, so a double click
+ *  sends one. Two MCP can have a tool of the same name: the code tells them apart, as the server knows no other name. */
 export function GrantList({ items, error, busy, onRevoke }: {
   items: Grant[] | undefined; error: string; busy: boolean; onRevoke: (id: string) => void;
 }) {
@@ -156,11 +157,11 @@ export function GrantList({ items, error, busy, onRevoke }: {
       <h4>「這次對話都允許」</h4>
       {error && <p className="error" role="alert">{error}</p>}
       {items && (items.length === 0 ? <p className="empty">目前沒有。</p> : (
-        <ul className="card-list" aria-label="這次對話都允許">
+        <ul className="card-list grant-list" aria-label="這次對話都允許">
           {items.map(grant => (
             <li key={grant.id}>
-              <div><strong>{grant.agent_name} · {grant.app.name}</strong>
-                <small className="muted">只在這段對話有效；對話結束、停止工作或改了授權就失效。</small></div>
+              <div><strong>{grant.agent_name} · {'app' in grant ? grant.app.name : `MCP 工具 ${grant.mcp.tool}`}</strong>
+                <small className="muted">{'mcp' in grant && `MCP 代號 ${grant.mcp.server_key.slice(0, 8)}。`}只在這段對話有效；對話結束、停止工作或改了授權就失效。</small></div>
               <button type="button" disabled={busy} onClick={() => { onRevoke(grant.id); }}>收回</button>
             </li>
           ))}

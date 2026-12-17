@@ -11,7 +11,7 @@ import { serve } from '@hono/node-server';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { bridgePairResult } from '@brain-ripple/contracts/bridge';
-import { kbSourceRecord } from '@brain-ripple/contracts/kb';
+import { kbSourceRecord, kbSpaceList } from '@brain-ripple/contracts/kb';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { syncKnowledgeOnce } from '../../bridge/src/kb-sync.ts';
 import { createApp } from '../src/app.ts';
@@ -146,6 +146,14 @@ export async function syncOnce() {
   assert.equal(triggered.status, 202, triggered.text);
   await kb.sweep(15);
   assert.equal(await syncKnowledgeOnce('http://' + base, token, AbortSignal.timeout(15_000), vault), true);
+}
+/** A core member opens every folder of the fixture source to the company (a new one stays shut until then). */
+export async function setUpFolders() {
+  const path = '/kb/sources/' + sourceId + '/spaces';
+  for (const { folder } of kbSpaceList.parse((await call('alice', path)).json).items) {
+    const opened = await call('alice', path + '/' + encodeURIComponent(folder), { kind: 'tenant', classification: null }, 'PUT');
+    assert.equal(opened.status, 200, opened.text);
+  }
 }
 export const pendingJobs = async () => Number((await sql<{ n: string }>`select count(*) as n from pgboss.job
   where name in (${kbEmbedQueue}, ${kbEmbedDocQueue}) and state in ('created', 'retry', 'active')`.execute(admin)).rows[0]?.n);

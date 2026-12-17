@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-messages.test.tsx
+# expect-red: in the conversation a locked row from the API is an Agent line: whose Agent, the lock tag, the fixed sentence, never its text
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index 14f238a..1399093 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -62,7 +62,7 @@ export function summaryActor(line: Pick<Line, 'origin'>) {
+ 
+ /** A line an Agent posted on its own; the conversation shows it with AgentLine, never as a person's line. */
+ export function isAgentLine(line: Line): line is Line & { agent: AgentMessageFields } {
+-  return line.kind === 'agent_message' && line.agent !== undefined;
++  return false && line.kind === 'agent_message' && line.agent !== undefined;
+ }
+ 
+ /** An Agent's line: whose Agent, its tags, and its text (a locked reply shows only the fixed sentence). */

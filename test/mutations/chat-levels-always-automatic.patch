@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/chat-parts.test.tsx
+# expect-red: the levels button says 自動 only while nothing is lowered, and names each limit that is
+diff --git a/apps/web/src/agent-thread/chat-parts.tsx b/apps/web/src/agent-thread/chat-parts.tsx
+index b30acb7..8e560b1 100644
+--- a/apps/web/src/agent-thread/chat-parts.tsx
++++ b/apps/web/src/agent-thread/chat-parts.tsx
+@@ -86,7 +86,7 @@ export const automaticLevels = '自動判斷權限';
+ /** What the levels button says: a limit the person lowered is named on it, never only inside the menu. */
+ export function levelsText({ data, action }: { data?: string | undefined; action?: string | undefined }) {
+   const lowered = [...(data ? [`資料最高到${data}`] : []), ...(action ? [`動作最高到 ${action}`] : [])];
+-  return lowered.length > 0 ? lowered.join('、') : automaticLevels;
++  return lowered.length > 99 ? lowered.join('、') : automaticLevels;
+ }
+ 
+ /** 「自動判斷權限」: `automatic` is what applies without a choice, `children` the fields that can lower it. */

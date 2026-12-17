@@ -12,6 +12,7 @@ import { agentMentionIds, levelWords } from './orchestration.ts';
 import type { Orchestrator, TaskRow } from './orchestration.ts';
 
 type Context = Parameters<Orchestrator['resolveContext']>[2];
+type Entry = Parameters<Orchestrator['createHandoff']>[2]['entry'];
 export type StaffRouting = NonNullable<z.infer<typeof staffRequestResult>['routing']>;
 
 export interface StaffInput {
@@ -136,6 +137,30 @@ export async function staffTargets(o: Orchestrator, tx: DbTransaction, session: 
 
 // ---- Routing -------------------------------------------------------------------------------------------------
 
+export interface DispatchAgent { id: string; name: string; runtime: 'bridge' | 'cloud'; position?: Tier | null | undefined }
+
+export async function dispatchTo(o: Orchestrator, tx: DbTransaction, session: DbSession, input: {
+  staffId: string; requestId: string; agent: DispatchAgent; body: string; actionLevel: ActionLevel;
+  resolved: Pick<Awaited<ReturnType<Orchestrator['resolveContext']>>, 'context' | 'references' | 'level'>;
+  dataLevel: DataLevel | undefined; entry?: Entry | undefined; thread?: StaffInput['thread'];
+}) {
+  const { agent, resolved } = input;
+  const thread = await o.threadFor(tx, session, agent.id, input.thread);
+  const carried = thread.context ? await o.resolveContext(tx, session, thread.context) : undefined;
+  const dataLevel = o.dataLevelFor(input.dataLevel ?? defaultDataLevel(agent.position), resolved.references, resolved.level);
+  const { task, placement } = await o.createHandoff(tx, session, {
+    chain: [{ kind: 'user', id: session.userId }, { kind: 'agent', id: input.staffId }, { kind: 'agent', id: agent.id }],
+    hop: 2, toAgentId: agent.id, actionLevel: input.actionLevel,
+    ...o.levelsOf(dataLevel, carried ? o.contextLevels('public', carried, true).thread : null, thread.note),
+    task: { title: titleOf(input.body), instructions: input.body, expected_output: '' },
+    context: carried?.context ?? resolved.context, parentTaskId: null, runtime: agent.runtime, requestId: input.requestId,
+    entry: input.entry, statusLater: true, workOrigin: 'staff',
+  });
+  await o.channelSummary(tx, session, task, 'dispatch');
+  await o.statusMessage(tx, session, task);
+  return { task, placement, cloudStart: task.runtime === 'cloud' && placement.status === 'queued' };
+}
+
 export async function routeStaffRequest(o: Orchestrator, tx: DbTransaction, session: DbSession, input: StaffInput): Promise<StaffOutcome> {
   const { requestId } = input;
   const replies: StaffOutcome['replies'] = [];
@@ -155,26 +180,17 @@ export async function routeStaffRequest(o: Orchestrator, tx: DbTransaction, sess
   const tasks: TaskRow[] = [];
   const cloudStarts: string[] = [];
 
-  const handTo = async (agent: { id: string; name: string; runtime: 'bridge' | 'cloud'; position?: Tier | null | undefined },
-    body: string, auto: boolean, actionLevel: ActionLevel) => {
-    const thread = await o.threadFor(tx, session, agent.id, input.thread);
-    const carried = thread.context ? await o.resolveContext(tx, session, thread.context) : undefined;
-    const { task, placement } = await o.createHandoff(tx, session, {
-      chain: [{ kind: 'user', id: session.userId }, { kind: 'agent', id: staffId }, { kind: 'agent', id: agent.id }],
-      hop: 2, toAgentId: agent.id, actionLevel,
-      ...o.levelsOf(dataLevelOf(agent.position), carried ? o.contextLevels('public', carried, true).thread : null, thread.note),
-      task: { title: titleOf(body), instructions: body, expected_output: '' },
-      context: carried?.context ?? context, parentTaskId: null, runtime: agent.runtime, requestId, entry, statusLater: true,
-      workOrigin: 'staff',
+  const resolved = { context, references, level: sourceLevel };
+  const handTo = async (agent: DispatchAgent, body: string, auto: boolean, actionLevel: ActionLevel) => {
+    const { task, placement, cloudStart } = await dispatchTo(o, tx, session, {
+      staffId, requestId, agent, body, actionLevel, resolved, dataLevel: input.dataLevel, entry, thread: input.thread,
     });
-    await o.channelSummary(tx, session, task, 'dispatch');
-    await o.statusMessage(tx, session, task);
     const given = '已交給 ' + token(agent) + (auto ? '（依能力卡）' : '');
     await say(placement.status === 'waiting_bridge'
       ? given + '。你的 Brain Bridge 目前離線，工作會在 Bridge 上線後自動開始（等待中）。'
       : input.channel ? given + ' 處理。'
         : given + (auto ? '：「' : ' 處理：「') + task.handoff.task.title + '」。', task.id, auto);
-    if (task.runtime === 'cloud' && placement.status === 'queued') cloudStarts.push(task.id);
+    if (cloudStart) cloudStarts.push(task.id);
     tasks.push(task);
   };
 

@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-messages.test.tsx
+# expect-red: the channel top says Agents may speak only when the channel turned it on
+diff --git a/apps/web/src/agent-messages.tsx b/apps/web/src/agent-messages.tsx
+index 41a3fa7..04593bc 100644
+--- a/apps/web/src/agent-messages.tsx
++++ b/apps/web/src/agent-messages.tsx
+@@ -77,7 +77,7 @@ export function askStatusText(summary: (Omit<AskSummary, 'deadline_at'> & { dead
+ 
+ /** The channel allows Agents to speak on their own; the top of the channel says so. */
+ export function autoSpeakOn(channel: object | undefined) {
+-  return !!channel && 'agent_auto_speak' in channel && channel.agent_auto_speak === true;
++  return !!channel && 'agent_auto_speak' in channel && channel.agent_auto_speak !== undefined;
+ }
+ export const autoSpeakNotice = '這個頻道允許 Agent 自動發言';
+ 

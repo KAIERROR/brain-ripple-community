@@ -1,0 +1,14 @@
+# test: apps/web/e2e/take-over-work.spec.ts
+# expect-red: 改由我接手：三種狀態按鈕一樣、要確認、接手後原訊息改寫、被拒只說一句（假資料）
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index 2c8ba09..b547f19 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -634,7 +634,6 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
+ .confirm-delete { display: grid; gap: 6px; margin-top: 6px; padding: 8px 10px; border: 1px solid currentColor; border-radius: 7px; }
+ .confirm-delete p { margin: 0; }
+ .takeover { margin-top: 4px; }
+-.message .takeover .link { opacity: 1; } /* always shown, not only on hover: a phone has no hover */
+ .confirm-takeover { display: grid; gap: 6px; margin-top: 6px; padding: 8px 10px; border: 1px solid currentColor; border-radius: 7px; }
+ .confirm-takeover p, .takeover-note { margin: 0; }
+ .dm-files, .pending-files { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 0; padding: 0; }
