@@ -49,9 +49,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .agent-filter label { display: flex; align-items: center; gap: 6px; }
 .agent-filter input[type="radio"] { width: auto; padding: 0; margin: 0; }
 .agent-rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
-.agent-row-text { flex: 1; min-width: 0; display: grid; }
-.agent-row-text .label { flex: none; }
-.agent-sub { font-size: .7rem; color: var(--c-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: .2rem .5rem; border-color: transparent; background: transparent; font: inherit; color: inherit; text-align: left; }
 .group-toggle:hover { background: var(--c-hover); }
 .agent-list .agent-avatar { border-radius: 12px; flex: none; }
@@ -142,7 +139,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .choices { border: 1px solid var(--c-line-strong); border-radius: 8px; display: grid; gap: 6px; }
 .choices label { display: flex; gap: 8px; align-items: center; }
 .conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 18px clamp(14px, 3vw, 32px) 14px; }
-.conversation-header { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+/* On a narrow screen the people count, the notice and the links go to the next line instead of squeezing the name. */
+.conversation-header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
 .conversation-header h1 { font-size: 1.35rem; min-width: 0; overflow-wrap: anywhere; }
 .connection { font-size: .8rem; color: var(--c-wait-text); background: var(--c-wait-soft); border-radius: 6px; padding: 3px 8px; }
 .conversation-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
@@ -876,7 +874,18 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .sidebar-nav .agent-list h2 .group-toggle::before { content: none; }
 .sidebar-nav .agent-list h2 .group-toggle[aria-expanded="false"]::before { content: '▸' / ''; }
 .sidebar-nav h2 .group-toggle:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; border-radius: 4px; }
-.nav-skeleton, .skeleton-row { height: 22px; margin: 4px 8px; border-radius: 6px; background: var(--c-text-3); opacity: .18; }
+.message-group { display: flex; align-items: center; gap: 4px; }
+.message-group h2 { flex: 1; min-width: 0; }
+.message-add { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-color: transparent; background: transparent; color: var(--c-text-2); font-size: 1rem; line-height: 1; }
+.message-add:hover:not(:disabled) { background: var(--c-hover); color: var(--c-text); }
+.message-row { position: relative; gap: 10px; min-height: 48px; }
+.message-picture { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--c-hover); color: var(--c-text-2); font-weight: 650; }
+.message-picture.channel { border-radius: 10px; }
+.message-row .badge:not(.mention-badge) { position: absolute; left: 32px; bottom: 3px; box-shadow: 0 0 0 2px var(--c-sidebar); font-size: .66rem; line-height: 1.45; }
+@media (max-width: 740px) { .message-add { width: 44px; height: 44px; } }
+.message-time { flex: none; font-size: .8rem; color: var(--c-text-2); white-space: nowrap; }
+.channel-people { margin-left: auto; color: var(--c-text-2); font-size: .85rem; white-space: nowrap; }
+.skeleton-row { height: 22px; margin: 4px 8px; border-radius: 6px; background: var(--c-text-3); opacity: .18; }
 .sidebar-nav .archived .nav-item, .unit-row.archived, .org-unit-page.archived { color: var(--c-text-2); }
 .archived-badge, .kind-badge { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px solid currentColor; border-radius: 999px; font-size: .74rem; font-weight: 600; opacity: .8; vertical-align: middle; }
 .unit-list, .unit-members { list-style: none; padding: 0; margin: 6px 0 12px; }
