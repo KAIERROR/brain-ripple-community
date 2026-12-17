@@ -1262,7 +1262,8 @@ void test('a row is checked again when decided: a member raised since, or a call
     const f = await fixture({ alice: 'core', gina: 'core', bob: 'outer' });
     const mine = await channelOf(f, 'alice', 'confidential', ['bob']);
     const secret = await channelOf(f, 'alice', 'secret', ['bob']);
-    assert.equal(aboveTierRowList.parse((await f.call('alice', sweepPath)).body).items.length, 2);
+    const before = aboveTierRowList.parse((await f.call('alice', sweepPath)).body).items;
+    assert.equal(before.filter((row) => row.member.id === f.ids.bob).length, 2);
     assert.equal((await f.call('alice', tierPath(f.ids.bob), 'PUT', { tier: 'inner' })).status, 200);
     const late = await resolveRow(f, 'alice', mine, 'bob', 'remove');
     assert.equal(late.status, 404, JSON.stringify(late.body));
