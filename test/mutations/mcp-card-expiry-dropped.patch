@@ -12,4 +12,4 @@ index 63583781..d50e2124 100644
 +  ))`;
  
  let index: Promise<McpRiskIndex> | undefined;
- const riskTable = () => (index ??= riskIndex());
+ /** The shipped risk table, indexed once. */

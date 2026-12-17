@@ -1,0 +1,15 @@
+# test: apps/api/test/mcp-changes.integration.ts
+# expect-red: only the person, with their session, on their own change; an expired one is refused
+diff --git a/apps/api/src/mcp-routes.ts b/apps/api/src/mcp-routes.ts
+index eee52c75..aff2c600 100644
+--- a/apps/api/src/mcp-routes.ts
++++ b/apps/api/src/mcp-routes.ts
+@@ -165,7 +165,7 @@ export function mcpRoutes(db: ReturnType<typeof openDb>, audit: Audit) {
+     const result = await withSession(db, session, async (tx) => {
+       const change = (await sql<{ op: 'accept' | 'mark_readonly'; content: Stored | null; created_at: Date; live: boolean }>`
+         select op, content, created_at, expires_at > clock_timestamp() as live from mcp_changes
+-        where tenant_id = ${session.tenantId} and user_id = ${session.userId} and id = ${id} for update`.execute(tx)).rows.at(0);
++        where tenant_id = ${session.tenantId} and id = ${id} for update`.execute(tx)).rows.at(0);
+       if (!change) throw new ApiError('NOT_FOUND');
+       if (!change.content || !change.live) throw new ApiError('CONFLICT', '這項變更已經用過或過期，請重新操作。');
+       const macs = (await sql<{ id: string; desktop_key: string }>`select id, desktop_key from bridges
