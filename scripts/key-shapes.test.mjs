@@ -29,6 +29,14 @@ test('a sentence with 「Basic」 in it is sent, a 「Basic」 user and password
   }
 });
 
+test('a key right after 「Basic 」 is not sent when the 「Basic」 part is not a password', () => {
+  // 「Basic AKIA…」 is read as a 「Basic」 token first; it does not decode to user:password, so the search goes on
+  // from the next letter and finds the key that starts right after the space.
+  const key = 'AKIA' + 'ABCD'.repeat(4);
+  expect(basicCredential(`Basic ${key}`)).toBe(false);
+  for (const text of [`Basic ${key}`, `登入用 basic ${key}`]) expect(looksLikeKey(text), text).toBe(true);
+});
+
 test('the boxes take the second look at 「Basic」 the way the server does', () => {
   const tokens = [...basicSentences, fakeBasic, 'basic ' + btoa('demo' + ':' + 'x').replace(/=+$/, ''), 'Basic ' + btoa('ab'),
     'Basic ' + btoa('a:'), 'Basic ' + btoa('x:\u0001y'), 'Basic Zm9vYmFyYmF6', 'Basic abcdefghi'];

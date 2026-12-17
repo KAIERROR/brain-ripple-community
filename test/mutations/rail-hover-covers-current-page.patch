@@ -1,5 +1,6 @@
 # test: apps/web/e2e/navigation.spec.ts
-# expect-red: the page one is on keeps its colours while the pointer is still on it
+# expect-red: desktop: the page one is on keeps its colours while the pointer is still on it
+# expect-red: phone: the page one is on keeps its colours while the pointer is still on it
 diff --git a/apps/web/src/style.css b/apps/web/src/style.css
 index 0be86ae..7276818 100644
 --- a/apps/web/src/style.css
