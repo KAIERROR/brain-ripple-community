@@ -42,7 +42,7 @@ describe('categories', () => {
     expect(sectionsOf({ view: 'decision', id: 'dec_1' })).toEqual(['work']);
     expect(sectionsOf({ view: 'work-items', list: 'claimable' })).toEqual(['work']);
     expect(sectionsOf({ view: 'kb-doc', id: 'doc_1' })).toEqual(['files']);
-    expect(sectionsOf({ view: 'members' })).toEqual(['settings']);
+    expect(sectionsOf({ view: 'people', tab: 'advanced' })).toEqual(['settings']);
     expect(sectionsOf({ view: 'search', query: '' })).toEqual(['chat']);
   });
 });

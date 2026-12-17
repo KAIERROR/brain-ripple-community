@@ -37,6 +37,30 @@ async function openInvite(browser: Browser, link: string, who: string) {
 
 const suffix = () => Math.random().toString(36).slice(2, 10);
 
+const tabs = (page: Page) => page.getByRole('navigation', { name: '人員與權限的分頁' });
+const search = (page: Page) => page.getByRole('searchbox', { name: '搜尋姓名或 Email' });
+
+/** 設定 › 人員與權限, which opens on 「人員」. */
+async function openPeople(page: Page) {
+  await category(page, '設定');
+  await sidebar(page).getByRole('button', { name: '人員與權限', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '人員與權限', level: 1 })).toBeVisible();
+}
+
+/** The invitations: 「＋ 邀請同事」 on 人員與權限. */
+async function openInvites(page: Page) {
+  await openPeople(page);
+  await page.getByRole('button', { name: '＋ 邀請同事' }).click();
+  await expect(page.getByRole('form', { name: '邀請成員' })).toBeVisible();
+}
+
+/** The 「進階」 tab; its name carries the number of changes waiting, if any. */
+async function openAdvanced(page: Page) {
+  await openPeople(page);
+  await tabs(page).getByRole('button', { name: /^進階/ }).click();
+  await expect(page.getByRole('heading', { name: '每種身分能做什麼' })).toBeVisible();
+}
+
 async function channel(page: Page, name: string, dataLevel: 'public' | 'internal' = 'internal') {
   const response = await page.request.post('/api/channels', { data: { name, visibility: 'public', data_level: dataLevel, member_ids: [] } });
   expect(response.status()).toBe(201);
@@ -50,10 +74,7 @@ test('Alice 邀請更外圈的新成員並綁定頻道，對方接受後只看�
   const other = await channel(alice, '其他 ' + id);
   await alice.reload();
 
-  await category(alice, '設定');
-  await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
-  await expect(alice.getByRole('table', { name: '成員與職等' })).toBeVisible();
-  await expect(alice.getByRole('table', { name: '每一圈能做什麼' })).toBeVisible();
+  await openInvites(alice);
   const form = alice.getByRole('form', { name: '邀請成員' });
   await form.getByLabel('Email').fill(`invitee-${id}@example.test`);
   await form.getByLabel('職等').selectOption({ label: '更外圈' });
@@ -77,7 +98,7 @@ test('Alice 邀請更外圈的新成員並綁定頻道，對方接受後只看�
   await expect(sidebar(guest).getByRole('button', { name: '瀏覽公開頻道' })).toHaveCount(0);
   await expect(sidebar(guest).getByRole('button', { name: '＋建立頻道' })).toHaveCount(0);
   await category(guest, '設定');
-  await expect(sidebar(guest).getByRole('button', { name: '成員', exact: true })).toHaveCount(0);
+  await expect(sidebar(guest).getByRole('button', { name: '人員與權限', exact: true })).toHaveCount(0);
   const me = meView.parse(await readSynced(guest, '/api/me'));
   expect(me.tier).toBe('guest');
   expect([403, 404]).toContain((await guest.request.post(`/api/channels/${other.id}/join`)).status());
@@ -86,17 +107,18 @@ test('Alice 邀請更外圈的新成員並綁定頻道，對方接受後只看�
 
   // The accepted invitation leaves the pending list; removing the member signs them out on their next request.
   await alice.reload();
-  await category(alice, '設定');
-  await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
+  await openInvites(alice);
   await expect(alice.getByRole('list', { name: '待接受的邀請' }).or(alice.getByText('目前沒有待接受的邀請。')))
     .not.toContainText(`invitee-${id}@example.test`);
-  const row = alice.getByRole('row').filter({ hasText: 'Invitee ' + id });
-  await row.getByRole('button', { name: '移除' }).click();
-  const question = alice.getByRole('alertdialog', { name: '確認移除成員' });
+  await openPeople(alice);
+  await search(alice).fill('Invitee ' + id);
+  await alice.getByRole('button', { name: `Invitee ${id} 的身分：更外圈` }).click();
+  await alice.getByRole('button', { name: `移除 Invitee ${id}…` }).click();
+  const question = alice.getByRole('dialog', { name: `移除 Invitee ${id}` });
   await expect(question).toContainText('他的個人知識庫會立刻鎖住，其他人都看不到，管理員也不行；44 天後永久刪除。');
   await questionAtBothWidths(alice, question, testInfo, 'remove-member');
   await question.getByRole('button', { name: '確定移除' }).click();
-  await expect(row).toHaveCount(0);
+  await expect(alice.getByText('找不到符合的人。')).toBeVisible();
   expect((await guest.request.get('/api/me')).status()).toBe(401);
 });
 
@@ -108,8 +130,7 @@ test('撤銷的邀請不能用，也不能用別人的帳號接受', async ({ br
   })).json());
   const revoked = await create(first);
   const mine = await create(second);
-  await category(alice, '設定');
-  await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
+  await openInvites(alice);
   const pending = alice.getByRole('list', { name: '待接受的邀請' });
   const item = pending.getByRole('listitem').filter({ hasText: `invitee-${first}@example.test` });
   await item.getByRole('button', { name: '撤銷' }).click();
@@ -133,10 +154,10 @@ test('撤銷的邀請不能用，也不能用別人的帳號接受', async ({ br
   await expect(wrong.getByRole('alert')).toContainText('這份邀請不是給目前登入的帳號');
 });
 
-test('內圈只能邀外圈和更外圈；外圈看不到成員頁，直接開網址也沒有權限', async ({ browser }) => {
+test('內圈只能邀外圈和更外圈；外圈看不到人員與權限，直接開舊的成員頁網址也沒有權限', async ({ browser }) => {
   const [bob, carol] = await Promise.all([signIn(browser, 'bob'), signIn(browser, 'carol')]);
   await category(bob, '設定');
-  await expect(sidebar(bob).getByRole('button', { name: '成員', exact: true })).toHaveCount(0);
+  await expect(sidebar(bob).getByRole('button', { name: '人員與權限', exact: true })).toHaveCount(0);
   await sidebar(bob).getByRole('button', { name: '邀請', exact: true }).click();
   const options = await bob.getByRole('form', { name: '邀請成員' }).getByLabel('職等').locator('option').allTextContents();
   expect(options).toEqual(['外圈', '更外圈']);
@@ -148,13 +169,14 @@ test('內圈只能邀外圈和更外圈；外圈看不到成員頁，直接開�
   })).status()).toBe(400);
 
   await category(carol, '設定');
-  await expect(sidebar(carol).getByRole('button', { name: '成員', exact: true })).toHaveCount(0);
+  await expect(sidebar(carol).getByRole('button', { name: '人員與權限', exact: true })).toHaveCount(0);
   await expect(sidebar(carol).getByRole('button', { name: '邀請', exact: true })).toHaveCount(0);
   await category(carol, '訊息');
   await expect(sidebar(carol).getByRole('button', { name: '瀏覽公開頻道' })).toBeVisible();
   await expect(sidebar(carol).getByRole('button', { name: '＋建立頻道' })).toHaveCount(0);
   await carol.goto('/#/members');
   await carol.reload();
+  await expect(carol).toHaveURL(/#\/people$/);
   await expect(carol.getByRole('alert')).toContainText('找不到這個頁面，或你沒有權限。');
   const me = meView.parse(await readSynced(carol, '/api/me'));
   expect((await carol.request.put(memberApiPaths.memberTier(me.user_id), { data: { tier: 'core' } })).status()).toBe(403);
@@ -192,11 +214,29 @@ test('人員與權限：沒登入只看到登入鈕；管理員直接開網址�
   }
 });
 
-test('圈名：改名後畫面一律顯示新名稱；核心圈和還有成員的圈不能隱藏', async ({ browser }) => {
+test('舊的成員頁網址打開人員與權限：網址換成新的，選單沒有「成員」，人員和進階都在', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
+  await alice.goto('/#/members');
+  await alice.reload();
+  await expect(alice).toHaveURL(/#\/people$/);
+  await expect(alice.getByRole('heading', { name: '人員與權限', level: 1 })).toBeVisible();
+  await expect(alice.getByRole('region', { name: /^公司的人 \d+$/ })).toContainText('主要管理員');
+  await expect(tabs(alice).getByRole('button', { name: '人員', exact: true })).toHaveAttribute('aria-current', 'page');
   await category(alice, '設定');
-  await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
-  const form = alice.getByRole('form', { name: '圈名與隱藏' });
+  await expect(sidebar(alice).getByRole('button', { name: '成員', exact: true })).toHaveCount(0);
+  await expect(sidebar(alice).getByRole('button', { name: '邀請', exact: true })).toHaveCount(0);
+  await sidebar(alice).getByRole('button', { name: '人員與權限', exact: true }).click();
+  await tabs(alice).getByRole('button', { name: /^進階/ }).click();
+  await expect(alice).toHaveURL(/#\/people\/advanced$/);
+  await alice.reload();
+  await expect(alice.getByRole('heading', { name: '每種身分能做什麼' })).toBeVisible();
+  await expect(tabs(alice).getByRole('button', { name: /^進階/ })).toHaveAttribute('aria-current', 'page');
+});
+
+test('身分名稱：改名後畫面一律顯示新名稱；核心圈和還有成員的身分不能隱藏', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  await openAdvanced(alice);
+  const form = alice.getByRole('form', { name: '身分名稱與隱藏' });
   await expect(form.getByRole('checkbox', { name: /^隱藏（核心圈不能隱藏）/ })).toBeDisabled();
   await expect(form.getByRole('checkbox', { name: /^隱藏（還有成員，不能隱藏）/ }).first()).toBeDisabled();
   const name = '夥伴 ' + suffix().slice(0, 4);
@@ -204,12 +244,14 @@ test('圈名：改名後畫面一律顯示新名稱；核心圈和還有成員�
   await form.getByRole('button', { name: '儲存' }).click();
   await expect(form.getByRole('status')).toHaveText('已儲存');
   try {
-    await expect(alice.getByRole('table', { name: '每一圈能做什麼' }).getByRole('columnheader', { name })).toBeVisible();
+    await expect(alice.getByRole('table', { name: '每種身分能做什麼' }).getByRole('columnheader', { name })).toBeVisible();
+    await tabs(alice).getByRole('button', { name: '人員', exact: true }).click();
+    await search(alice).fill('Carol');
+    await expect(alice.getByRole('button', { name: `Carol 的身分：${name}` })).toBeVisible();
+    await alice.getByRole('button', { name: '＋ 邀請同事' }).click();
     await expect(alice.getByRole('form', { name: '邀請成員' }).getByLabel('職等').locator('option', { hasText: name })).toHaveCount(1);
-    const carolRow = alice.getByRole('row').filter({ hasText: 'Carol' });
-    await expect(carolRow.getByRole('combobox')).toHaveValue('outer');
-    await expect(carolRow.getByRole('combobox').locator('option:checked')).toHaveText(name);
   } finally {
+    await openAdvanced(alice);
     await form.getByLabel('外圈的名稱', { exact: true }).fill('外圈');
     await form.getByRole('button', { name: '儲存' }).click();
     await expect(form.getByRole('status')).toHaveText('已儲存');
@@ -238,20 +280,22 @@ test('改職等遇到 503 一次：1 秒後自動再送一次就成功，不顯�
     }
   });
   await alice.reload();
-  await category(alice, '設定');
-  await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
-  const tier = alice.getByRole('combobox', { name: `Invitee ${id} 的職等` });
-  await tier.selectOption({ label: '內圈' });
+  await openPeople(alice);
+  await search(alice).fill(`Invitee ${id}`);
+  await alice.getByRole('button', { name: `Invitee ${id} 的身分：外圈` }).click();
+  const dialog = alice.getByRole('dialog', { name: `Invitee ${id} 的身分` });
+  await dialog.getByRole('radio', { name: /^內圈/ }).check();
+  await dialog.getByRole('button', { name: '確定改成內圈' }).click();
   await expect.poll(() => sent.length).toBe(2);
   expect((sent[1] ?? 0) - (sent[0] ?? 0)).toBeGreaterThanOrEqual(900);
-  await expect(tier).toBeEnabled();
-  await expect(tier).toHaveValue('inner');
+  await expect(dialog).toHaveCount(0);
+  await expect(alice.getByRole('button', { name: `Invitee ${id} 的身分：內圈` })).toBeVisible();
   await expect(alice.getByText('系統忙碌')).toHaveCount(0);
   const members = memberTierList.parse(await readSynced(alice, memberApiPaths.members)).items;
   expect(members.find(member => member.name === `Invitee ${id}`)?.tier).toBe('inner');
 });
 
-test('三位核心圈有一位升上來未滿 7 天：公司 Agent 的申請沒有合格的確認人，成員頁說會在 7 天後失效', async ({ browser }) => {
+test('三位核心圈有一位升上來未滿 7 天：公司 Agent 的申請沒有合格的確認人，進階說會在 7 天後失效', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
   const members = memberTierList.parse(await readSynced(alice, memberApiPaths.members)).items;
   const me = members.find(member => member.name === 'Alice');
@@ -271,8 +315,10 @@ test('三位核心圈有一位升上來未滿 7 天：公司 Agent 的申請沒�
   };
   let eligible = 0;
   await alice.route('**/api/tier-changes', route => route.fulfill({ json: { items: [{ ...pending, eligible_confirmers: eligible }] } }));
-  await category(alice, '設定');
-  await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
+  await openPeople(alice);
+  // The number of changes waiting is on 「進階」 from every tab.
+  await expect(tabs(alice).getByRole('button', { name: '進階 1', exact: true })).toBeVisible();
+  await tabs(alice).getByRole('button', { name: '進階 1', exact: true }).click();
   const item = alice.getByRole('list', { name: '待確認的公司 Agent 變更' }).getByRole('listitem');
   await expect(item).toContainText('Alice 提議將公司 Agent「研究員」從 外圈 升為 內圈');
   await expect(item.getByRole('note')).toHaveText('目前沒有合格的確認人，這個申請會在 7 天後失效');
@@ -280,8 +326,7 @@ test('三位核心圈有一位升上來未滿 7 天：公司 Agent 的申請沒�
   // Once a core member could confirm it, the note is gone.
   eligible = 1;
   await alice.reload();
-  await category(alice, '設定');
-  await sidebar(alice).getByRole('button', { name: '成員', exact: true }).click();
+  await openAdvanced(alice);
   await expect(item).toContainText('Alice 提議將公司 Agent「研究員」從 外圈 升為 內圈');
   await expect(item.getByRole('note')).toHaveCount(0);
 });
