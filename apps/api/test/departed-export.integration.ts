@@ -198,12 +198,22 @@ const list = async (who: Who) => {
 };
 
 const numbered = (who: Who, n: number | '') => `kbd_kbdep_${who}_${run}_${String(n)}`;
-/** `count` small documents in the space of `who`, named by number: 1.md, 2.md, ... */
-const fill = (who: Who, count: number) => sql`insert into kb_docs
-    (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
-  select ${numbered(who, '')}::text || n, ${tenantId}, ${sourceId}, ${spaces[who]}, ${`personal-${who}-${run}/`}::text || n || '.md',
-      'FAKE ' || n, 'FAKE 內容 ' || n, 'internal', 'internal', ${commit}
-    from generate_series(1, ${count}::int) n`.execute(admin);
+/**
+ * `count` small documents in the space of `who`, named by number: 1.md, 2.md, ... They are deleted when test `t` ends,
+ * passed or not, so the workspace holds those of one test at a time. Every list and part reads the size of each document
+ * it may give: with all of them left in, a list that wrongly takes in other spaces read some 40 000 rows for each of the
+ * hundreds of requests after them, and the run went on for minutes instead of failing.
+ */
+async function fill(t: TestContext, who: Who, count: number) {
+  t.after(async () => {
+    await sql`delete from kb_docs where tenant_id = ${tenantId} and starts_with(id, ${numbered(who, '')})`.execute(admin);
+  });
+  await sql`insert into kb_docs
+      (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
+    select ${numbered(who, '')}::text || n, ${tenantId}, ${sourceId}, ${spaces[who]}, ${`personal-${who}-${run}/`}::text || n || '.md',
+        'FAKE ' || n, 'FAKE 內容 ' || n, 'internal', 'internal', ${commit}
+      from generate_series(1, ${count}::int) n`.execute(admin);
+}
 /** One part, with the plan the caller has. */
 const getPart = (who: Who, part: number, plan?: string) => call(who, departedApiPaths.export(tenantId, part, plan));
 const codeOf = (response: { bytes: Buffer }) => chatApiError.parse(JSON.parse(response.bytes.toString())).error.code;
@@ -419,9 +429,9 @@ void test('at most 60 parts an hour per person and workspace', async () => {
   assert.equal(departedExportPartsPerHour, 60);
 });
 
-void test('5001 documents export in two parts, none missing or twice, and each part checks the grace again', async () => {
+void test('5001 documents export in two parts, none missing or twice, and each part checks the grace again', async (t) => {
   const folder = 'personal-ivan-' + run;
-  await fill('ivan', departedExportPartDocs + 1);
+  await fill(t, 'ivan', departedExportPartDocs + 1);
   await remove('ivan');
   const [item] = await list('ivan');
   assert.deepEqual([item.part_count, item.doc_count], [2, departedExportPartDocs + 1]);
@@ -451,9 +461,9 @@ void test('5001 documents export in two parts, none missing or twice, and each p
   assert.equal((await call('ivan', path + '?part=2')).status, 404, 'the grace ran out between two parts');
 });
 
-void test('a document held between two parts: the next part is refused with 409, and a new start has every document left', async () => {
+void test('a document held between two parts: the next part is refused with 409, and a new start has every document left', async (t) => {
   const count = 2 * departedExportPartDocs + 1;
-  await fill('rosa', count);
+  await fill(t, 'rosa', count);
   await remove('rosa');
   const plan = await planOf('rosa');
   const first = await getPart('rosa', 1);
@@ -478,8 +488,8 @@ void test('a document held between two parts: the next part is refused with 409,
     .map((n) => `personal-rosa-${run}/${String(n)}.md`).sort());
 });
 
-void test('5001 documents become 5000: the second part is 409, not 404, until the new plan is used', async () => {
-  await fill('sara', departedExportPartDocs + 1);
+void test('5001 documents become 5000: the second part is 409, not 404, until the new plan is used', async (t) => {
+  await fill(t, 'sara', departedExportPartDocs + 1);
   await remove('sara');
   const plan = await planOf('sara');
   assert.equal((await getPart('sara', 1, plan)).status, 200);
@@ -489,9 +499,9 @@ void test('5001 documents become 5000: the second part is 409, not 404, until th
   assert.equal((await getPart('sara', 2, await planOf('sara'))).status, 404, 'with the new plan there is no second part');
 });
 
-void test('a document deleted between two parts: the second part is 409, and a new start has every document left', async () => {
+void test('a document deleted between two parts: the second part is 409, and a new start has every document left', async (t) => {
   const count = departedExportPartDocs + 2;
-  await fill('kim', count);
+  await fill(t, 'kim', count);
   await remove('kim');
   const plan = await planOf('kim');
   assert.equal((await getPart('kim', 1, plan)).status, 200);
@@ -505,9 +515,9 @@ void test('a document deleted between two parts: the second part is 409, and a n
   assert.deepEqual(names.sort(), Array.from({ length: count - 1 }, (_, index) => `personal-kim-${run}/${String(index + 2)}.md`).sort());
 });
 
-void test('a document added between two parts: the second part is 409, and a new start has it too', async () => {
+void test('a document added between two parts: the second part is 409, and a new start has it too', async (t) => {
   const count = departedExportPartDocs + 1;
-  await fill('liam', count);
+  await fill(t, 'liam', count);
   await remove('liam');
   const plan = await planOf('liam');
   assert.equal((await getPart('liam', 1, plan)).status, 200);
@@ -525,8 +535,8 @@ void test('a document added between two parts: the second part is 409, and a new
   assert.ok(names.includes(`personal-liam-${run}/added.md`));
 });
 
-void test('a document that a sync adds after they left is not given: the plan stays, and the next part counts it as left out', async () => {
-  await fill('mila', departedExportPartDocs + 1);
+void test('a document that a sync adds after they left is not given: the plan stays, and the next part counts it as left out', async (t) => {
+  await fill(t, 'mila', departedExportPartDocs + 1);
   await remove('mila');
   const plan = await planOf('mila');
   assert.equal((await getPart('mila', 1, plan)).status, 200);
@@ -540,8 +550,8 @@ void test('a document that a sync adds after they left is not given: the plan st
   assert.equal(await planOf('mila'), plan);
 });
 
-void test('an edit that moves no document to another part keeps the plan, and the second part is given', async () => {
-  await fill('tina', departedExportPartDocs + 1);
+void test('an edit that moves no document to another part keeps the plan, and the second part is given', async (t) => {
+  await fill(t, 'tina', departedExportPartDocs + 1);
   await remove('tina');
   const plan = await planOf('tina');
   assert.equal((await getPart('tina', 1, plan)).status, 200);
@@ -551,8 +561,8 @@ void test('an edit that moves no document to another part keeps the plan, and th
   assert.deepEqual([second.status, second.headers.get(departedExportHeaders.plan)], [200, plan]);
 });
 
-void test('a renamed document changes the plan: 409 for every part, and refused parts are not counted', async () => {
-  await fill('uma', 2);
+void test('a renamed document changes the plan: 409 for every part, and refused parts are not counted', async (t) => {
+  await fill(t, 'uma', 2);
   await remove('uma');
   const plan = await planOf('uma');
   await sql`update kb_docs set path = ${`personal-uma-${run}/renamed.md`} where tenant_id = ${tenantId} and id = ${numbered('uma', 2)}`
@@ -580,9 +590,9 @@ void test('someone who may not export gets the same 404 with a wrong plan or non
   }
 });
 
-void test('at most 150 requests in 10 minutes list the documents of one person, also refused ones; the list has its own', async () => {
+void test('at most 150 requests in 10 minutes list the documents of one person, also refused ones; the list has its own', async (t) => {
   assert.deepEqual(departedExportLists, { requests: 150, minutes: 10 });
-  await fill('vera', 1);
+  await fill(t, 'vera', 1);
   await remove('vera');
   const answers: number[] = [];
   for (let index = 0; index < departedExportLists.requests; index += 1) answers.push((await getPart('vera', 2)).status);
@@ -781,9 +791,9 @@ void test('the minute of a document list is for all workspaces together', async 
   }
 });
 
-void test('a part that takes more than 5 minutes to build is not given and not recorded, and gives its place back', async () => {
+void test('a part that takes more than 5 minutes to build is not given and not recorded, and gives its place back', async (t) => {
   // Two reads: a batch holds 200 documents.
-  await fill('jude', 201);
+  await fill(t, 'jude', 201);
   await remove('jude');
   const path = departedApiPaths.export(tenantId);
   // The clock is read twice for the list, once when the part starts, and after each read.
