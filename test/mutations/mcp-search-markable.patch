@@ -9,6 +9,6 @@ index 21e9f4e3..6c834379 100644
   */
  const notionUnmarkable = new Map([
 -  ['notion-search', 'Searches the workspace and can look up its people'],
-   ['notion-connector-search', 'Searches the sources connected to the workspace and can look up people there'],
+   ['notion-connector-search', 'Searches the sources connected to the workspace; treated as able to find people there, to be safe'],
    ['notion-get-users', 'Reads the workspace\'s members'],
  ]);

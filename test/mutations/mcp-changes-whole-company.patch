@@ -1,5 +1,5 @@
 # test: apps/api/test/rls-mcp-tools.integration.ts
-# expect-red: only its person reaches a change
+# expect-red: a change keeps its content, is used once, and the API sets none of its times
 diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
 index 5618c3e..301068b 100644
 --- a/apps/api/migrations/176-mcp-tool-approval.sql

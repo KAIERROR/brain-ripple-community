@@ -980,30 +980,35 @@ const markTool = (call: Step) => sql`insert into mcp_tool_marks (id, tenant_id, 
 
 void test('an MCP call goes at the level the risk table gives it, never the one the Bridge says', async (t) => {
   const here = await mac(t, 'alice');
-  const { id } = await work(t, here);
-  const before = await cardsOf(id);
+  // A task that waits on a card refuses its next step, so each call that asks gets a task of its own.
+  const asks = async (call: Step, what: string) => {
+    const { id } = await work(t, here);
+    const before = await cardsOf(id);
+    const result = await one(here, id, call);
+    assert.equal(result.outcome, 'pending', what);
+    assert.equal(await cardsOf(id), before + 1, what + ': one card');
+    assert.deepEqual(records('mcp.call_allowed_by_mark', id), [], what + ': not let through by a mark');
+    return result;
+  };
   // A read not measured yet is A1 in the table: it asks with a card until its person marks it.
-  const read = await notionTool('notion-list-pages');
-  assert.equal((await one(here, id, read)).outcome, 'pending', 'a read the table lists as A1, not marked');
-  assert.equal(await cardsOf(id), before + 1);
+  await asks(await notionTool('notion-list-pages'), 'a read the table lists as A1, not marked');
   const members = await notionTool('notion-get-users');
-  assert.equal((await one(here, id, members)).outcome, 'pending', 'the people list, not marked');
+  await asks(members, 'the people list, not marked');
   // The table says it cannot be marked: a mark that got in anyway lowers nothing, and it asks each time.
   await markTool(members);
-  assert.equal((await one(here, id, members)).outcome, 'pending', 'the people list, marked');
-  assert.deepEqual(records('mcp.call_allowed_by_mark', id), [], 'not let through by a mark');
-  const write = await one(here, id, await notionTool('notion-update-page'));
-  assert.equal(write.outcome, 'pending', 'a write the table lists as A3');
+  await asks(members, 'the people list, marked');
+  const write = await asks(await notionTool('notion-update-page'), 'a write the table lists as A3');
   assert.doesNotMatch(await said(write.approval_id), /只放行這一次/, 'a task that read nothing confidential');
-  assert.equal((await one(here, id, await notionTool('notion-new-tool'))).outcome, 'pending', 'a tool the table does not list');
+  await asks(await notionTool('notion-new-tool'), 'a tool the table does not list');
 });
 
 void test('a call let through by its person\'s mark is audited each time', async (t) => {
   const here = await mac(t, 'alice');
-  const { id } = await work(t, here);
   const marked = await notionTool('notion-fetch');
-  assert.equal((await one(here, id, marked)).outcome, 'pending', 'control: A1 and not marked yet');
+  const first = await work(t, here);
+  assert.equal((await one(here, first.id, marked)).outcome, 'pending', 'control: A1 and not marked yet');
   await markTool(marked);
+  const { id } = await work(t, here);
   for (let n = 0; n < 2; n += 1) assert.equal((await one(here, id, marked)).outcome, 'allowed', 'marked, it is A0');
   const entry = { server_key: marked.mcp?.server_key, tool: 'notion-fetch', via: 'mark' };
   assert.deepEqual(records('mcp.call_allowed_by_mark', id), [entry, entry]);
@@ -1016,22 +1021,29 @@ void test('a call let through by its person\'s mark is audited each time', async
 
 void test('a task that read confidential data or Drive asks for every MCP call, and no grant lets one through', async (t) => {
   const here = await mac(t, 'alice');
+  const read = await notionTool('notion-list-pages');
+  const marked = await notionTool('notion-fetch');
+  await markTool(read);
+  await markTool(marked);
   for (const [what, change] of [['confidential', sql`data_level = 'confidential'`], ['secret', sql`data_level = 'secret'`],
     ['a confidential document', sql`kb_level = 'confidential'`], ['Drive', sql`drive_touched = true`]] as const) {
+    // A task that waits on a card refuses its next step, so the second marked tool is asked on a task of its own.
     const { id } = await work(t, here);
-    const read = await notionTool('notion-list-pages');
-    await markTool(read);
     assert.equal((await one(here, id, read)).outcome, 'allowed', what + ': control, a marked read before it read anything');
     await sql`update agent_tasks set ${change} where id = ${id}`.execute(admin);
     const before = await cardsOf(id);
     const asked = await one(here, id, read);
     assert.equal(asked.outcome, 'pending', what + ': a marked read');
     assert.match(await said(asked.approval_id), /碰過機密資料或 Drive.*核准只放行這一次/, what + ': the chat says why');
-    const marked = await notionTool('notion-fetch');
-    await markTool(marked);
-    assert.equal((await one(here, id, marked)).outcome, 'pending', what + ': a marked tool');
-    assert.equal(await cardsOf(id), before + 2, what);
-    assert.deepEqual(records('mcp.call_allowed_by_mark', id), [], what);
+    assert.equal(await cardsOf(id), before + 1, what);
+    assert.deepEqual(records('mcp.call_allowed_by_mark', id), [{ server_key: read.mcp?.server_key, tool: 'notion-list-pages',
+      via: 'mark' }], what + ': only the control');
+    const other = await work(t, here);
+    await sql`update agent_tasks set ${change} where id = ${other.id}`.execute(admin);
+    const otherBefore = await cardsOf(other.id);
+    assert.equal((await one(here, other.id, marked)).outcome, 'pending', what + ': another marked tool');
+    assert.equal(await cardsOf(other.id), otherBefore + 1, what);
+    assert.deepEqual(records('mcp.call_allowed_by_mark', other.id), [], what);
   }
   const { id, tool } = await mcpGranted(t, here);
   assert.equal((await one(here, id, mcpCall(tool))).outcome, 'allowed', 'control, the grant lets it through');

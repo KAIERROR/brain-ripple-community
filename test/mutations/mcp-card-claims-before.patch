@@ -1,5 +1,5 @@
 # test: apps/api/test/rls-mcp-tools.integration.ts
-# expect-red: only the migration marks a card as made before the identity
+# expect-red: an MCP card cannot be written without the tool it is for, even when it claims to be from before
 diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
 index 5618c3e..2aa2ecd 100644
 --- a/apps/api/migrations/176-mcp-tool-approval.sql

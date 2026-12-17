@@ -78,8 +78,11 @@ async function grantOn(serverKey: string, tool: { tool: string; schema_hash: str
       ${tool.schema_hash}, 'brg_fixture', ${card}, clock_timestamp(), clock_timestamp() + interval '24 hours')`.execute(admin);
   return id;
 }
-const grantEnd = async (id: string) => (await sql<{ end_reason: string | null }>`select end_reason from computer_use_grants
-  where id = ${id}`.execute(admin)).rows[0]?.end_reason ?? 'missing';
+const grantEnd = async (id: string) => {
+  const row = (await sql<{ end_reason: string | null }>`select end_reason from computer_use_grants
+    where id = ${id}`.execute(admin)).rows[0];
+  return row ? row.end_reason : 'missing';
+};
 
 void test('an accept is kept as asked and applied only with a proof over its id and time, once', async (t) => {
   const own = await mac(t, 'erin');

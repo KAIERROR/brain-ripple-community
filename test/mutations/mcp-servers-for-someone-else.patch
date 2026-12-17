@@ -1,5 +1,5 @@
 # test: apps/api/test/rls-mcp-tools.integration.ts
-# expect-red: nobody accepts a server for someone else
+# expect-red: nobody accepts a server or a tool for someone else, or moves one to someone else
 diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
 index 5618c3e..6bbdad6 100644
 --- a/apps/api/migrations/176-mcp-tool-approval.sql

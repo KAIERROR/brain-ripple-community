@@ -1,5 +1,5 @@
 # test: apps/api/test/rls-mcp-tools.integration.ts
-# expect-red: a removed person's accepted servers go
+# expect-red: a person removed from the company leaves no MCP rows behind, and nobody else loses theirs
 diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
 index 5618c3e..2d83f75 100644
 --- a/apps/api/migrations/176-mcp-tool-approval.sql

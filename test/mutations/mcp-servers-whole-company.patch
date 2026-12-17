@@ -1,5 +1,5 @@
 # test: apps/api/test/rls-mcp-tools.integration.ts
-# expect-red: only its person reads an accepted server
+# expect-red: only its person reads an accepted MCP server and its tools, and only in the company they accepted it in
 diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
 index 5618c3e..89cadb9 100644
 --- a/apps/api/migrations/176-mcp-tool-approval.sql
