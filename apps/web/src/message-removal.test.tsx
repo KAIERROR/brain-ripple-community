@@ -47,6 +47,9 @@ test('the result names sent Agent work and lists older summaries, all ticked, fo
     status: 'removed', sent_task_ids: ['tsk_1', 'tsk_2'], summary_ids_to_check: ['msg_s1', 'msg_s2'],
   })} describe={messageId => '摘要 ' + messageId} onRemoveSummaries={() => Promise.resolve(none)} onClose={nothing} />);
   expect(html).toContain('有 2 項 Agent 工作已經把這則訊息送給執行端，內容收不回來');
+  // The words name the button as the rail shows it.
+  expect(html).toContain('需要時請用「停止」。');
+  expect(html).not.toContain('緊急停止');
   expect(html).toContain('下面 2 則較早的幕僚摘要');
   expect(html.match(/type="checkbox" checked=""/g)).toHaveLength(2);
   expect(html).toContain('移除勾選的 2 則摘要');

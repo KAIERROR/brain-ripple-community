@@ -1,0 +1,16 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: a search neither hands over nor records a document the AI must not read
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 3eb57e2..66cd032 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -654,7 +654,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
+       input.data.query, undefined, input.data.limit));
+     const items = found.items.filter((hit) => inAudience(task.audience, hit.doc));
+     const result = task.audience ? { items, total: items.length } : found;
+-    await raiseLevel(c, c.req.param('taskId'), result.items.map(hit => hit.doc.data_level), false, result.items.map(hit => hit.doc));
++    const matched = await kb.search({ tenantId: task.tenantId, userId: task.originUserId }, 'person', input.data.query, undefined, input.data.limit);
++    await raiseLevel(c, c.req.param('taskId'), result.items.map(hit => hit.doc.data_level), false, matched.items.map(hit => hit.doc));
+     return c.json(result);
+   });
+ 

@@ -63,6 +63,7 @@ export type RealtimeKind =
   | 'read.changed'
   | 'staff_message.created' | 'task.updated' | 'approval.requested' | 'approval.decided' | 'agent.status'
   | 'task.stream' | 'level_raise.requested' | 'level_raise.decided' | 'decision_card.requested' | 'decision_card.decided'
+  | 'staff_plan.updated'
   | 'promotion.requested' | 'promotion.decided'
   | 'agent_conversation.changed';
 export interface RealtimeNotice {

@@ -127,6 +127,8 @@ export const kbDocSummary = z.object({
   commit: gitCommit,
   updated_at: timestamp,
   awaiting_setup: z.boolean().optional(),
+  /** The AI never reads this document (aiExcludeSettings). Set for people only; nothing about their rights changes. */
+  ai_excluded: z.boolean().optional(),
 });
 export type KbDocSummary = z.infer<typeof kbDocSummary>;
 export const kbOutLink = z.object({
