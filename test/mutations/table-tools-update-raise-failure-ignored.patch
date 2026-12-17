@@ -1,15 +1,15 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: a change whose task cannot be raised answers 500 without a cell, at the current version and at an old one
-diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
-index 4af0e56..c9437a3 100644
---- a/apps/api/src/tables-agent.ts
-+++ b/apps/api/src/tables-agent.ts
-@@ -132,7 +132,7 @@ export function tableTools(options: TableRouteOptions) {
-       const level = table.data_level as DataLevel;
-       try {
-         const row = await store.updateRow(asker(task), id, rowId, input, writeFor(task, level));
--        await raise(level);
-+        await raise(level).catch(() => undefined);
-         return row;
-       } catch (error) {
-         if (error instanceof TableRefused && error.row) await raise(level);
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index eacf615..c82a3d6 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -372,7 +372,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+     write?.check(table);
+     // Either way a whole row goes back, so the task is raised here: if that fails, nothing is written or handed out.
+     const answer = async (row: Record<string, unknown>, stale: boolean) => {
+-      await write?.raise(table.data_level as DataLevel);
++      await write?.raise(table.data_level as DataLevel).catch((error: unknown) => { if (stale) throw error; });
+       return { row: rowOut(row), stale };
+     };
+     const checked = cellsOrRefuse(input.cells, await columnsOf(tx, session, id), 'update');

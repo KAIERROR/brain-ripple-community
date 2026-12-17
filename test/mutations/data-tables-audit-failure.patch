@@ -1,15 +1,15 @@
 # test: apps/api/test/rls-data-tables-api.integration.ts
 # expect-red: audit store down: every table change answers 500 and changes nothing; with the store back the same change works
 diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
-index 7ddc937..8980e76 100644
+index eacf615..9326cbc 100644
 --- a/apps/api/src/tables.ts
 +++ b/apps/api/src/tables.ts
-@@ -216,7 +216,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+@@ -226,7 +226,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
    const push = (session: DbSession, id: string) =>
      sync.flush(session.tenantId, [{ type: 'data_table', id }]).catch(() => undefined);
    const record = (tx: DbTransaction, session: DbSession, action: string, objectId: string, metadata: Record<string, unknown>) =>
 -    audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action, objectId, metadata });
 +    audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action, objectId, metadata }).catch(() => undefined);
  
-   const byAgent = (agent: Omit<AgentWrite, 'check'> | undefined) => agent ? { agent_id: agent.agentId, task_id: agent.taskId } : {};
+   const byAgent = (agent: AgentWrite | undefined) => agent ? { agent_id: agent.agentId, task_id: agent.taskId } : {};
  

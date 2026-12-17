@@ -1,15 +1,16 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: an A2 task writes as its asker, never below its level, and the audit names the agent and the task
 # expect-red: a change whose task cannot be raised answers 500 without a cell, at the current version and at an old one
-diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
-index 4af0e56..fb6492d 100644
---- a/apps/api/src/tables-agent.ts
-+++ b/apps/api/src/tables-agent.ts
-@@ -135,7 +135,6 @@ export function tableTools(options: TableRouteOptions) {
-         await raise(level);
-         return row;
-       } catch (error) {
--        if (error instanceof TableRefused && error.row) await raise(level);
-         throw error;
-       }
-     },
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index eacf615..62115ca 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -372,7 +372,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+     write?.check(table);
+     // Either way a whole row goes back, so the task is raised here: if that fails, nothing is written or handed out.
+     const answer = async (row: Record<string, unknown>, stale: boolean) => {
+-      await write?.raise(table.data_level as DataLevel);
++      if (!stale) await write?.raise(table.data_level as DataLevel);
+       return { row: rowOut(row), stale };
+     };
+     const checked = cellsOrRefuse(input.cells, await columnsOf(tx, session, id), 'update');

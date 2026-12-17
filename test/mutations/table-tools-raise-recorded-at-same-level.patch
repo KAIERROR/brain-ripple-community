@@ -2,17 +2,17 @@
 # expect-red: an A1 task reads as its asker and raises its level, but writes nothing (needs_level)
 # expect-red: a change answers with the whole row, so it raises the task to the level of the table, once
 diff --git a/apps/api/src/task-levels.ts b/apps/api/src/task-levels.ts
-index 15f658a..f37ccf3 100644
+index 05620f4..5cd8c4c 100644
 --- a/apps/api/src/task-levels.ts
 +++ b/apps/api/src/task-levels.ts
-@@ -46,11 +46,11 @@ export async function raiseTaskLevel(tx: DbTransaction, session: DbSession, task
-   const kbLevel = raise.kb && raise.level ? (task.kb_level ? higher(task.kb_level, raise.level) : raise.level) : task.kb_level ?? null;
+@@ -50,11 +50,11 @@ export async function raiseTaskLevel(tx: DbTransaction, session: DbSession, task
    const drive = (task.drive_touched ?? false) || (raise.drive ?? false);
+   const kbRead = (task.kb_read ?? false) || (raise.kbRead ?? false);
    if (data === task.data_level && summary === (task.summary_level ?? null) && kbLevel === (task.kb_level ?? null)
--    && drive === (task.drive_touched ?? false)) return;
-+    && drive === (task.drive_touched ?? false)) void data;
+-    && drive === (task.drive_touched ?? false) && kbRead === (task.kb_read ?? false)) return;
++    && drive === (task.drive_touched ?? false) && kbRead === (task.kb_read ?? false)) void data;
    await sql`update agent_tasks set data_level = ${data}, summary_level = ${summary}, kb_level = ${kbLevel},
-       drive_touched = drive_touched or ${drive}
+       drive_touched = drive_touched or ${drive}, kb_read = kb_read or ${kbRead}
      where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
 -  if (raise.readAudit && data !== task.data_level) {
 +  if (raise.readAudit) {

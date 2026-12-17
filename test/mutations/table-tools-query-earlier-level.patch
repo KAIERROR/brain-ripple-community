@@ -3,15 +3,15 @@
 # expect-red: a table made secret while a run that may hold web search queries it: the same answer as for a missing table
 # expect-red: a table whose level changes again while the query is repeated: CONFLICT without a row, and the task stays
 diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
-index f6e361a..ad131d0 100644
+index b51bfd5..4797af9 100644
 --- a/apps/api/src/tables-agent.ts
 +++ b/apps/api/src/tables-agent.ts
-@@ -97,7 +97,7 @@ export function tableTools(options: TableRouteOptions) {
+@@ -129,7 +129,7 @@ export function tableTools(options: TableRouteOptions) {
        for (let attempt = 0; attempt < 2; attempt += 1) {
          const table = await audienceTable(task, id);
-         const { page, level } = await store.queryRows(asker(task), id, input);
--        if (level === table.data_level) return { page, level: level as DataLevel };
-+        if (level) return { page, level: table.data_level as DataLevel };
+         const { page, columns, level } = await store.queryRows(asker(task), id, input);
+-        if (level === table.data_level) return { page: { ...page, columns }, level: level as DataLevel };
++        if (level) return { page: { ...page, columns }, level: table.data_level as DataLevel };
        }
        throw new ApiError('CONFLICT');
      },

@@ -1,15 +1,15 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: an A2 task writes as its asker, never below its level, and the audit names the agent and the task
 diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
-index 74ddea0..6f97d4b 100644
+index b51bfd5..3bd0050 100644
 --- a/apps/api/src/tables-agent.ts
 +++ b/apps/api/src/tables-agent.ts
-@@ -98,7 +98,7 @@ export function tableTools(options: TableRouteOptions) {
-     /** table_create (A2): at max(asked, the task's level), owned by the asker, created_by_agent the Agent. */
-     async create(task: TableTask, input: z.infer<typeof tableCreate>) {
-       needsA2(task);
--      const level = rank(input.data_level) < dataLevelRank[task.dataLevel] ? task.dataLevel : input.data_level;
-+      const level = input.data_level;
-       return store.createTable(asker(task), { ...input, data_level: level }, { agentId: task.agentId, taskId: task.taskId });
-     },
- 
+@@ -83,7 +83,7 @@ export function tableTools(options: TableRouteOptions) {
+    * a table that cannot be read. Nothing is looked up before that, so it never says whether the name is taken there.
+    */
+   const newLevel = (task: TableTask, taskLevel: DataLevel, asked: DataLevel) => {
+-    const level = rank(asked) < rank(taskLevel) ? taskLevel : asked;
++    const level = asked;
+     if (task.audience && rank(level) > rank(task.audience.maxLevel)) throw new ApiError('NOT_FOUND');
+     return level;
+   };
