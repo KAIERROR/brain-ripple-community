@@ -115,6 +115,37 @@ void test('a plan that waits for its owner sends nothing out after its output is
   assert.equal((await f.plan(requestId)).status, 'cancelled');
 });
 
+void test('the title in a channel summary and the question kept for the knowledge base go with the plan', async () => {
+  const f = await company();
+  const [first, second] = [await f.ask(), await f.ask()];
+  const [mine, other] = [await f.answer(first), await f.answer(second)];
+  const room = await f.t.channel('kai', 'private');
+  const agentId = (await f.plan(mine.requestId)).items[0].agent_id;
+  const posted = async (requestId: string) => {
+    const task = (await f.sent(requestId))[0];
+    const messageId = 'msg_' + randomUUID();
+    await world.admin.transaction().execute(async (tx) => {
+      await sql`update channels set last_seq = last_seq + 1 where id = ${room.id}`.execute(tx);
+      await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind)
+        select ${messageId}, ${f.t.tenantId}, ${room.id}, last_seq, 'general', '幕僚工作狀態已更新。', ${f.t.ids.kai}, 'agent_summary'
+        from channels where id = ${room.id}`.execute(tx);
+      await sql`insert into agent_summary_details (tenant_id, message_id, agent_id, body, task_id)
+        values (${f.t.tenantId}, ${messageId}, ${agentId}, ${'@文案助理 已派工：' + task.title}, ${task.id})`.execute(tx);
+      await sql`insert into kb_unanswered_questions (tenant_id, task_id, asker_id, question, question_sha256)
+        values (${f.t.tenantId}, ${task.id}, ${f.t.ids.kai}, ${task.instructions}, ${'0'.repeat(64)})`.execute(tx);
+    });
+    return { task, kept: async () => (await sql<{ summary: string; questions: string[] }>`select
+      (select body from agent_summary_details where message_id = ${messageId}) as summary,
+      array(select question from kb_unanswered_questions where tenant_id = ${f.t.tenantId} and task_id = ${task.id}) as questions`
+      .execute(world.admin)).rows[0] };
+  };
+  const [gone, untouched] = [await posted(mine.requestId), await posted(other.requestId)];
+  await f.remove(mine.taskId);
+  assert.deepEqual(await gone.kept(), { summary: '@文案助理 已派工：' + label, questions: [] });
+  assert.deepEqual(await untouched.kept(),
+    { summary: '@文案助理 已派工：' + untouched.task.title, questions: [untouched.task.instructions] });
+});
+
 void test('only work of the plan\'s own request is cleared, whatever task id its parts name', async () => {
   const f = await company();
   // Both are taken before either is answered: what a plan sends out waits for the same Bridge.
