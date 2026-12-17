@@ -1,0 +1,13 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: a double press on 刪除 deletes no row: it asks again in red, 取消 keeps the row, only a later press deletes it
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -115,7 +115,6 @@
+           {write && <td><span className="data-table-row-actions">
+             <button type="button" className={removing === row.id ? 'danger' : undefined} disabled={busy} onClick={event => {
+               if (removing !== row.id) { second.asked(); setRemoving(row.id); return; }
+-              if (second.tooSoon(event)) return;
+               setRemoving(undefined);
+               on.remove(row);
+             }} aria-label={removing === row.id ? `確定刪除第 ${at} 列，不能復原` : `刪除第 ${at} 列`}>

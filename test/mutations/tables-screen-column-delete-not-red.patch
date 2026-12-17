@@ -1,0 +1,14 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: a double press on 刪除欄位 deletes no column: it asks again in red, 取消 keeps it, only a later press deletes it
+diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
+--- a/apps/web/src/data-tables-forms.tsx
++++ b/apps/web/src/data-tables-forms.tsx
+@@ -190,7 +190,7 @@
+       <button type="submit" className="primary" disabled={busy}>儲存欄位</button>
+       <button type="button" onClick={onCancel}>取消</button>
+       {column && onRemove && <>
+-        <button type="button" className={confirming ? 'danger' : undefined} disabled={busy} onClick={event => {
++        <button type="button" className={undefined} disabled={busy} onClick={event => {
+           if (!confirming) { second.asked(); setConfirming(true); return; }
+           if (second.tooSoon(event)) return;
+           onRemove();

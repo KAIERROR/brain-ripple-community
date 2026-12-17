@@ -9,7 +9,9 @@ import type {
 } from './data-tables-api.ts';
 import { cellSaver, keepDraft, newestRows, sameCell } from './data-tables-edits.ts';
 import type { Draft } from './data-tables-edits.ts';
-import { CellEditor, CellInput, ColumnForm, display, NewTable, Notice, personName, RowForm, TableSettings, useAction } from './data-tables-forms.tsx';
+import {
+  backToDelete, CellEditor, CellInput, ColumnForm, display, NewTable, Notice, personName, RowForm, TableSettings, useAction, useSecondPress,
+} from './data-tables-forms.tsx';
 import type { ColumnFields, Named } from './data-tables-forms.tsx';
 import { errorMessage } from './home.tsx';
 import { levelNames } from './kb-api.ts';
@@ -78,7 +80,8 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
   active?: CellPlace | undefined; focused?: CellPlace | undefined; drafts: readonly Draft[]; busy: boolean; on: GridActions;
 }) {
   const [removing, setRemoving] = useState<string>();
-  return <div className="data-table-scroll" tabIndex={0} role="region" aria-label={`${table.name}資料格`} onChange={on.typed}>
+  const second = useSecondPress();
+  return <div className={write ? 'data-table-scroll' : 'data-table-scroll data-table-read-only'} tabIndex={0} role="region" aria-label={`${table.name}資料格`} onChange={on.typed}>
     <table><caption className="sr-only">{table.name}</caption>
       <thead><tr>{table.columns.map(column => {
         const order = sort?.column_id === column.id ? sort.direction : undefined;
@@ -109,11 +112,19 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
               {position === 0 && agent && <small className="data-table-agent">{agent}</small>}
             </td>;
           })}
-          {write && <td><button type="button" disabled={busy} onClick={() => {
-            setRemoving(removing === row.id ? undefined : row.id);
-            if (removing === row.id) on.remove(row);
-          }} aria-label={removing === row.id ? `確定刪除第 ${at} 列，不能復原` : `刪除第 ${at} 列`}>
-            {removing === row.id ? '確定刪除，不能復原' : '刪除'}</button></td>}
+          {write && <td><span className="data-table-row-actions">
+            <button type="button" className={removing === row.id ? 'danger' : undefined} disabled={busy} onClick={event => {
+              if (removing !== row.id) { second.asked(); setRemoving(row.id); return; }
+              if (second.tooSoon(event)) return;
+              setRemoving(undefined);
+              on.remove(row);
+            }} aria-label={removing === row.id ? `確定刪除第 ${at} 列，不能復原` : `刪除第 ${at} 列`}>
+              {removing === row.id ? '確定刪除，不能復原' : '刪除'}</button>
+            {removing === row.id && <button type="button" aria-label={`取消刪除第 ${at} 列`} onClick={event => {
+              backToDelete(event);
+              setRemoving(undefined);
+            }}>取消</button>}
+          </span></td>}
         </tr>;
       })}</tbody>
     </table>
@@ -285,8 +296,12 @@ function TableView({ api, id, viewer, channels, people, leave, onBack }: {
 
   return <section className="content data-tables">
     {back}
-    <div className="data-table-heading"><div><h1>{table.name}</h1>{table.description && <p>{table.description}</p>}</div>
-      <span className={`kb-level ${table.data_level}`}>{levelNames[table.data_level]}</span></div>
+    <div className="data-table-heading"><div>
+      <div className="data-table-title"><h1>{table.name}</h1>
+        <span className={`kb-level ${table.data_level}`}>{levelNames[table.data_level]}</span></div>
+      {table.description && <p>{table.description}</p>}
+      {!access.write && <p className="data-table-read-note">你只能看，不能改。</p>}
+    </div></div>
     <Filters columns={table.columns} people={people} filters={rowView.filters} onChange={filters => { show({ filters }); }} />
     <div className="data-table-actions">
       <button type="button" onClick={reload}>重新整理</button>
@@ -345,11 +360,13 @@ function TableView({ api, id, viewer, channels, people, leave, onBack }: {
     <div className="data-table-actions">
       {access.write && table.columns.length > 0 && panel !== 'row'
         && <button type="button" onClick={() => { openPanel('row'); }}>＋ 新增一列</button>}
-      <button type="button" disabled={!rowView.cursors.length} onClick={() => { show({ cursors: rowView.cursors.slice(0, -1) }); }}>上一頁</button>
-      <span aria-live="polite">第 {rowView.cursors.length + 1} / {Math.max(1, Math.ceil(page.total / pageSize))} 頁 · {page.total} 列</span>
-      <button type="button" disabled={!page.next_cursor} onClick={() => {
-        if (page.next_cursor) show({ cursors: [...rowView.cursors, page.next_cursor] });
-      }}>下一頁</button>
+      <div className="data-table-pager">
+        <button type="button" disabled={!rowView.cursors.length} onClick={() => { show({ cursors: rowView.cursors.slice(0, -1) }); }}>上一頁</button>
+        <span aria-live="polite">第 {rowView.cursors.length + 1} / {Math.max(1, Math.ceil(page.total / pageSize))} 頁 · {page.total} 列</span>
+        <button type="button" disabled={!page.next_cursor} onClick={() => {
+          if (page.next_cursor) show({ cursors: [...rowView.cursors, page.next_cursor] });
+        }}>下一頁</button>
+      </div>
     </div>
   </section>;
 }

@@ -20,6 +20,7 @@ const unique = (name: string) => `${name} ${crypto.randomUUID().slice(0, 8)}`;
 const cell = (page: Page, row: number, column: string) => page.getByRole('button', { name: `編輯第 ${String(row)} 列${column}`, exact: true });
 const unsaved = (page: Page) => page.getByRole('region', { name: '還沒存到的修改' });
 const question = (page: Page) => page.getByRole('alertdialog', { name: '確認離開資料表' });
+const readOnlyNote = '你只能看，不能改。';
 
 async function signedIn(browser: Browser, who: string, viewport = desktop) {
   const context = await browser.newContext({ viewport });
@@ -123,6 +124,8 @@ test('preview: pin the category, edit a cell, filter, sort, add and remove colum
   await addColumn(page, '備註');
   await table.getByRole('button', { name: '備註的欄位設定' }).click();
   await page.getByRole('button', { name: '刪除欄位', exact: true }).click();
+  // A press in the first half second of the question does not count.
+  await page.waitForTimeout(700);
   await page.getByRole('button', { name: '確定刪除欄位與內容，不能復原' }).click();
   await expect(table.getByRole('columnheader', { name: /^備註/ })).toHaveCount(0);
   await page.getByRole('button', { name: /新增一列/ }).click();
@@ -143,6 +146,7 @@ test('a company table: its creator fills and archives it, an inner member and a 
   await judy.getByLabel('資料等級').selectOption('public');
   await judy.getByRole('button', { name: '建立資料表' }).click();
   await expect(judy.getByRole('heading', { level: 1, name })).toBeVisible();
+  await expect(judy.getByText(readOnlyNote)).toHaveCount(0);
   await addColumn(judy, '客戶');
   await addColumn(judy, '金額', '數字');
   await judy.getByRole('button', { name: /新增一列/ }).click();
@@ -157,6 +161,7 @@ test('a company table: its creator fills and archives it, an inner member and a 
     await openTable(reader, name);
     await expect(reader.getByRole('cell', { name: '範例客戶' })).toBeVisible();
     await expect(reader.getByRole('button', { name: /編輯第|刪除|新增一列|新增欄位|資料表設定|的欄位設定/ })).toHaveCount(0);
+    await expect(reader.getByText(readOnlyNote)).toBeVisible();
     await pictures(reader, info, `read-only-${kind}`, reader.getByRole('cell', { name: '範例客戶' }), /範例客戶/);
     await reader.getByRole('button', { name: '← 所有資料表' }).click();
     await expect(reader.getByRole('button', { name: new RegExp(name) })).toBeVisible();
@@ -358,14 +363,56 @@ test('a save still on its way holds the change of page until it has ended', asyn
   expect(await stored(page, seeded)).toBe('慢慢存的字');
 });
 
-test('deleting a row asks twice and says that it cannot be undone', async ({ browser }, info) => {
+test('a double press on 刪除 deletes no row: it asks again in red, 取消 keeps the row, only a later press deletes it', async ({ browser }, info) => {
   const { page, seeded } = await ownTable(browser, 'ivan', '刪除一列');
-  await page.getByRole('button', { name: '刪除第 1 列', exact: true }).click();
+  const remove = page.getByRole('button', { name: '刪除第 1 列', exact: true });
   const confirm = page.getByRole('button', { name: '確定刪除第 1 列，不能復原', exact: true });
-  await expect(confirm).toBeVisible();
+  const cancel = page.getByRole('button', { name: '取消刪除第 1 列', exact: true });
+  // The question opens on the button that was pressed, so the second half of the double press lands on it.
+  await remove.dblclick();
   await expect(confirm).toHaveText('確定刪除，不能復原');
-  await pictures(page, info, 'delete-row', confirm, '確定刪除，不能復原');
+  await expect(confirm).toHaveClass(/\bdanger\b/);
+  await expect(cancel).toHaveText('取消');
+  await pictures(page, info, 'delete-row', page.getByRole('cell').filter({ has: confirm }), /確定刪除，不能復原\s*取消/);
+  expect(await stored(page, seeded)).toBe('範例客戶');
+
+  await cancel.click();
+  await expect(remove).toHaveText('刪除');
+  await expect(remove).toBeFocused();
+  await expect(confirm).toHaveCount(0);
+  await expect(cancel).toHaveCount(0);
+  expect(await stored(page, seeded)).toBe('範例客戶');
+
+  await remove.click();
+  // A press in the first half second of the question does not count.
+  await page.waitForTimeout(700);
   await confirm.click();
   await expect(page.getByText('還沒有資料列。')).toBeVisible();
   expect(await stored(page, seeded)).toBeUndefined();
+});
+
+test('a double press on 刪除欄位 deletes no column: it asks again in red, 取消 keeps it, only a later press deletes it', async ({ browser }) => {
+  const { page, seeded } = await ownTable(browser, 'gina', '刪除一欄');
+  const heading = page.getByRole('columnheader', { name: /^客戶/ });
+  const remove = page.getByRole('button', { name: '刪除欄位', exact: true });
+  const confirm = page.getByRole('button', { name: '確定刪除欄位與內容，不能復原', exact: true });
+  const cancel = page.getByRole('button', { name: '取消刪除欄位', exact: true });
+  await page.getByRole('button', { name: '客戶的欄位設定' }).click();
+  await remove.dblclick();
+  await expect(confirm).toHaveClass(/\bdanger\b/);
+  await expect(cancel).toHaveText('取消');
+  await expect(heading).toHaveCount(1);
+  expect(await stored(page, seeded)).toBe('範例客戶');
+
+  await cancel.click();
+  await expect(remove).toBeFocused();
+  await expect(confirm).toHaveCount(0);
+  await expect(heading).toHaveCount(1);
+
+  await remove.click();
+  // A press in the first half second of the question does not count.
+  await page.waitForTimeout(700);
+  await confirm.click();
+  await expect(heading).toHaveCount(0);
+  await expect(page.getByText('這張表還沒有欄位，先新增一個。')).toBeVisible();
 });

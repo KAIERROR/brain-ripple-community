@@ -1,6 +1,6 @@
 // The forms of the shared tables: one cell, a new row, a column, the table's settings and a new table.
-import { useState } from 'react';
-import type { SubmitEvent } from 'react';
+import { useRef, useState } from 'react';
+import type { MouseEvent, SubmitEvent } from 'react';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 
 import { levelChoices } from './data-tables-api.ts';
@@ -10,6 +10,7 @@ import type {
 import { errorMessage } from './home.tsx';
 import { levelNames } from './kb-api.ts';
 import { imeComposing } from './mentions.tsx';
+import { pressedTooSoon } from './stop-work.tsx';
 
 export interface Named { id: string; name: string }
 const maxChoices = 50;
@@ -37,6 +38,22 @@ export function display(value: Cell | undefined, column: Column, people: readonl
 export function Notice({ text }: { text: string }) {
   return text ? <p role="alert" className="data-table-message">{text}</p> : null;
 }
+
+/** A delete asks again on the button that was pressed. The second half of a double press, or a press before the question has
+ * settled, must not answer it: the same rule as 「確定停全公司」. Call `asked` when the question opens. */
+export function useSecondPress() {
+  const shownAt = useRef(Infinity);
+  return {
+    asked: () => { shownAt.current = performance.now(); },
+    tooSoon: (press: { detail: number; timeStamp: number }) => pressedTooSoon(press, shownAt.current),
+  };
+}
+
+/** 取消 of a delete question: the keyboard goes back to the delete button just before it. */
+export const backToDelete = (event: MouseEvent<HTMLButtonElement>) => {
+  const before = event.currentTarget.previousElementSibling;
+  if (before instanceof HTMLElement) before.focus();
+};
 
 /** Runs one change at a time and keeps its error for the screen. */
 export function useAction() {
@@ -147,6 +164,7 @@ export function ColumnForm({ column, busy, message, onSave, onRemove, onCancel }
 }) {
   const [kind, setKind] = useState<ColumnKind>(column?.kind ?? 'text');
   const [confirming, setConfirming] = useState(false);
+  const second = useSecondPress();
   const [problem, setProblem] = useState('');
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -171,9 +189,17 @@ export function ColumnForm({ column, busy, message, onSave, onRemove, onCancel }
     <div className="data-table-actions">
       <button type="submit" className="primary" disabled={busy}>儲存欄位</button>
       <button type="button" onClick={onCancel}>取消</button>
-      {column && onRemove && <button type="button" disabled={busy} onClick={() => { if (confirming) onRemove(); else setConfirming(true); }}>
-        {confirming ? '確定刪除欄位與內容，不能復原' : '刪除欄位'}
-      </button>}
+      {column && onRemove && <>
+        <button type="button" className={confirming ? 'danger' : undefined} disabled={busy} onClick={event => {
+          if (!confirming) { second.asked(); setConfirming(true); return; }
+          if (second.tooSoon(event)) return;
+          onRemove();
+        }}>{confirming ? '確定刪除欄位與內容，不能復原' : '刪除欄位'}</button>
+        {confirming && <button type="button" aria-label="取消刪除欄位" onClick={event => {
+          backToDelete(event);
+          setConfirming(false);
+        }}>取消</button>}
+      </>}
     </div>
   </form>;
 }

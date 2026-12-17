@@ -1,15 +1,14 @@
 # test: apps/web/src/data-tables-views.test.tsx
 # expect-red: someone who may only read gets no edit, column or row control
 diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
-index 0a42055..a982fda 100644
 --- a/apps/web/src/data-tables-views.tsx
 +++ b/apps/web/src/data-tables-views.tsx
-@@ -109,7 +109,7 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
+@@ -112,7 +112,7 @@
                {position === 0 && agent && <small className="data-table-agent">{agent}</small>}
              </td>;
            })}
--          {write && <td><button type="button" disabled={busy} onClick={() => {
-+          {<td><button type="button" disabled={busy} onClick={() => {
-             setRemoving(removing === row.id ? undefined : row.id);
-             if (removing === row.id) on.remove(row);
-           }} aria-label={removing === row.id ? `確定刪除第 ${at} 列，不能復原` : `刪除第 ${at} 列`}>
+-          {write && <td><span className="data-table-row-actions">
++          {<td><span className="data-table-row-actions">
+             <button type="button" className={removing === row.id ? 'danger' : undefined} disabled={busy} onClick={event => {
+               if (removing !== row.id) { second.asked(); setRemoving(row.id); return; }
+               if (second.tooSoon(event)) return;

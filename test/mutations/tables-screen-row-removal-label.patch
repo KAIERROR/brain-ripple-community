@@ -1,15 +1,14 @@
 # test: apps/web/e2e/data-tables.spec.ts
-# expect-red: deleting a row asks twice and says that it cannot be undone
+# expect-red: a double press on 刪除 deletes no row: it asks again in red, 取消 keeps the row, only a later press deletes it
 diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
-index 0a42055..de6edf6 100644
 --- a/apps/web/src/data-tables-views.tsx
 +++ b/apps/web/src/data-tables-views.tsx
-@@ -112,7 +112,7 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
-           {write && <td><button type="button" disabled={busy} onClick={() => {
-             setRemoving(removing === row.id ? undefined : row.id);
-             if (removing === row.id) on.remove(row);
--          }} aria-label={removing === row.id ? `確定刪除第 ${at} 列，不能復原` : `刪除第 ${at} 列`}>
-+          }} aria-label={removing === row.id ? `確定刪除第 ${at} 列` : `刪除第 ${at} 列`}>
-             {removing === row.id ? '確定刪除，不能復原' : '刪除'}</button></td>}
-         </tr>;
-       })}</tbody>
+@@ -118,7 +118,7 @@
+               if (second.tooSoon(event)) return;
+               setRemoving(undefined);
+               on.remove(row);
+-            }} aria-label={removing === row.id ? `確定刪除第 ${at} 列，不能復原` : `刪除第 ${at} 列`}>
++            }} aria-label={removing === row.id ? `確定刪除第 ${at} 列` : `刪除第 ${at} 列`}>
+               {removing === row.id ? '確定刪除，不能復原' : '刪除'}</button>
+             {removing === row.id && <button type="button" aria-label={`取消刪除第 ${at} 列`} onClick={event => {
+               backToDelete(event);

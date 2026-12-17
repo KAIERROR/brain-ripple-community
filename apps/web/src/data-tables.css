@@ -34,3 +34,14 @@
 .data-table-unsaved ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .data-table-unsaved q { overflow-wrap: anywhere; white-space: pre-wrap; }
 .data-table-form small { color: var(--c-text-2); }
+/* The level sits on the title's line, at a size that reads as a badge. */
+.data-table-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.data-table-title .kb-level { padding: 3px 10px; font-size: .8rem; line-height: 1.4; }
+/* A read-only cell has no button, so it takes the inner space of one: its text starts where the column's name does. */
+.data-table-read-only td { padding-inline: calc(8px + .75rem); }
+.data-table-agent { padding-inline-start: .75rem; }
+.data-table-read-only .data-table-agent { padding-inline-start: 0; }
+.data-table-row-actions { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+/* 上一頁, the page and 下一頁 stay on one line, also on a phone. */
+.data-table-pager { display: flex; gap: 10px; align-items: center; white-space: nowrap; }
+.content.data-tables > .confirm { margin-bottom: 12px; }
