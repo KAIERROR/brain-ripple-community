@@ -1,0 +1,15 @@
+# test: apps/web/src/people-advanced.test.tsx
+# expect-red: 交接主要管理員: the primary admin picks another core member; anyone else reads who may; alone, the way to 人員
+diff --git a/apps/web/src/people-advanced.tsx b/apps/web/src/people-advanced.tsx
+index a189263a..5e9e4af6 100644
+--- a/apps/web/src/people-advanced.tsx
++++ b/apps/web/src/people-advanced.tsx
+@@ -31,7 +31,7 @@ export function AdminHandover({ members, me, settings, busy, error, onPeople, on
+   const target = cores.find(member => member.id === picked);
+   const after = `交接後你仍是${core}，但不能再升降${core}。`;
+   let body;
+-  if (admin?.id !== me) {
++  if (admin === undefined) {
+     body = <p className="muted">{admin ? `主要管理員是${admin.name}。只有${admin.name}能交接。` : '目前沒有主要管理員。'}</p>;
+   } else if (cores.length === 0) {
+     body = <p className="muted">目前沒有其他{core}可以接手。先到<button type="button" className="link" onClick={onPeople}>「人員」</button>

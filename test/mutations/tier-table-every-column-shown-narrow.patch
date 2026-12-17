@@ -1,0 +1,14 @@
+# test: apps/web/e2e/people-advanced.spec.ts
+# expect-red: 進階：身分權限表、身分名稱、部門與專案、交接主要管理員依序都在；窄畫面先選身分再看那一欄；寬窄都看得完整
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index 33ec7328..3da3e4ed 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -1047,7 +1047,6 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
+   .people-tabs button { flex: 1; justify-content: center; }
+   .tier-pick { display: grid; gap: 6px; margin-top: 10px; }
+   .tier-pick select { min-height: 44px; }
+-  .tier-table .tier-other { display: none; }
+   .admin-handover .row { display: grid; }
+   .admin-handover select, .tier-settings input:not([type="checkbox"]) { width: 100%; }
+   .people-page .section-header { display: grid; }

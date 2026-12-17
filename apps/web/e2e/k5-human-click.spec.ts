@@ -277,6 +277,8 @@ test('人員與權限的進階：交接主要管理員，不認這次點擊就�
   // Refused: the dialog closes, the card says why; nothing is handed over.
   await setClick(page, 'not_human');
   await handover.getByRole('button', { name: '交給他…' }).click();
+  // The dialog starts on 取消: Enter right away hands nothing over.
+  await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused();
   await dialog.getByRole('button', { name: '確定交接' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(handover.getByRole('alert')).toHaveText('這個點擊不是真人操作，已拒絕。');
