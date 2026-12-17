@@ -1159,7 +1159,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
             }
             // Only a tool the person accepted, never one the risk table denies, and at the level the server finds for it.
             const found = raw.mcp && await mcpCallLevel(tx, session, raw.mcp);
-            if (found && 'refused' in found) {
+            if (found?.refused) {
               out.push({ index, ...found.refused });
               continue;
             }

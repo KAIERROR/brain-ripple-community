@@ -44,7 +44,8 @@ async function ask(who: Who, change: McpChangeRequest) {
   return mcpChangeRecord.parse(response.json);
 }
 const confirm = (who: Who, id: string, body: object) => call(who, api(agentApiPaths.mcpChangeConfirm(id)), body);
-const accept = (tools: readonly { tool: string; schema_hash: string }[], server = notion): McpChangeRequest =>
+const accept = (tools: readonly { tool: string; schema_hash: string }[],
+  server: Extract<McpChangeRequest, { op: 'accept' }>['server'] = notion): McpChangeRequest =>
   ({ op: 'accept', server, tools: [...tools] });
 
 const rows = async (who: Who) => ({
