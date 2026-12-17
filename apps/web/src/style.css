@@ -198,8 +198,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .removal-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; font-size: .85rem; }
 .removal-result { border: 1px solid var(--c-line-strong); border-radius: 8px; padding: 10px 12px; margin: 0 0 8px; }
 .removal-result ul { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px; }
+.turn .removed { color: var(--c-text-2); font-style: italic; margin: .2rem 0 0; }
+.work-removal { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: .78rem; }
+.work-removal small { overflow-wrap: anywhere; }
 .message .link { opacity: 0; }
-.message:hover .link, .message .link:focus-visible { opacity: 1; }
+.message:hover .link, .message .link:focus-visible, .message .work-removal .link { opacity: 1; }
 .link { border: 0; background: none; color: var(--c-link); padding: 0 2px; font-size: .78rem; text-decoration: underline; }
 .body { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .mention { background: var(--c-chip); color: var(--c-text); border-radius: 4px; padding: 0 3px; font-weight: 600; }
