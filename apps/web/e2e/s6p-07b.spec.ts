@@ -288,6 +288,9 @@ test('移除開主題那則後，主題列的滑鼠提示換成新名稱，舊�
   await bob.goto(channelUrl(channel));
   const topics = bob.getByRole('navigation', { name: '主題' });
   await expect(topics.getByTitle(channel.topic, { exact: true })).toBeVisible(slow);
+  // The topic list can come before the messages. A first page read after the removal is empty, and the view then goes to
+  // all topics instead of the new name.
+  await expect(line(bob, 'FAKE 開主題的一則')).toBeVisible(slow);
   const removed = await alice.request.post('/api/messages/' + opening.id + '/removal', { data: { reason: 'credential' } });
   expect(removed.status()).toBe(201);
   // This topic's own new name (migration 051): earlier tests leave renamed topics in the shared channel, and the list is
