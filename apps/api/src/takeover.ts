@@ -146,7 +146,7 @@ async function takeOverIn(tx: DbTransaction, o: Orchestrator, audit: Audit, sess
   // The response: B's new task, masked with B's permissions (T-1: nothing of A's task).
   const row = await readTaskRow(tx, session, created.id);
   if (!row) throw new Error('The new task is not readable by the colleague who took over');
-  const [task] = await maskTasks(tx, session, o.access, [toTask(row)]);
+  const [task] = await maskTasks(tx, session, o.access, [toTask(row, session)]);
   return {
     task, stopped: stopped.map((item) => item.id),
     cloudStart: row.runtime === 'cloud' && row.status === 'queued' ? row.id : null,

@@ -52,13 +52,18 @@ jobs:
       - run: pnpm test --exclude '**/*.integration.test.ts'
         env: { BR_EMBED_INFERENCE: require }
 
-  integration:
+  integration-part:
+    name: integration-part (${{ matrix.part }})
+    # Each machine has its own database and runs its own files (scripts/ci-part.mjs).
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3] }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@127.0.0.1:54329/brain_ripple
-      DATABASE_MIGRATION_URL: postgresql://brain_ripple:brain_ripple@127.0.0.1:54329/brain_ripple
-      DATABASE_ADMIN_TEST_URL: postgresql://brain_ripple:brain_ripple@127.0.0.1:54329/brain_ripple
+      DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@127.0.0.1:15432/brain_ripple
+      DATABASE_MIGRATION_URL: postgresql://brain_ripple:brain_ripple@127.0.0.1:15432/brain_ripple
+      DATABASE_ADMIN_TEST_URL: postgresql://brain_ripple:brain_ripple@127.0.0.1:15432/brain_ripple
       OPENFGA_TEST_URL: http://127.0.0.1:8089
       OPENFGA_TEST_TOKEN: ci-local-openfga
     services:
@@ -68,7 +73,8 @@ jobs:
           POSTGRES_DB: brain_ripple
           POSTGRES_USER: brain_ripple
           POSTGRES_PASSWORD: brain_ripple
-        ports: ['54329:5432']
+        # Below 32768: from there on Linux hands ports out to any program, and the one asked for may be taken.
+        ports: ['15432:5432']
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U brain_ripple -d brain_ripple"
           --health-interval 2s --health-timeout 3s --health-retries 30
@@ -92,21 +98,41 @@ jobs:
             "$OPENFGA_IMAGE" run
           for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8089/healthz && exit 0; sleep 1; done
           docker logs openfga; exit 1
-      - run: pnpm test packages/authz/src/authz.integration.test.ts
+      - if: matrix.part == 1
+        run: pnpm test packages/authz/src/authz.integration.test.ts
       - name: API integration tests
-        env: { POSTGRES_CONTAINER: '${{ job.services.postgres.id }}', INTEGRATION_JOBS: '3' }
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          INTEGRATION_JOBS: '3'
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
         run: |
+          files="$(node scripts/ci-part.mjs "$PART")"
           docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U brain_ripple -d brain_ripple < scripts/postgres/init.sql
           pnpm db:migrate
           pnpm db:seed
           pnpm audit:verify
-          pnpm --filter @brain-ripple/api test:integration:parallel
+          pnpm --filter @brain-ripple/api test:integration:parallel $files
 
-  e2e:
+  # The check that main requires: red unless every part passed (failed, cancelled and skipped are all red).
+  integration:
+    needs: integration-part
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env: { RESULT: '${{ needs.integration-part.result }}' }
+
+  e2e-part:
+    name: e2e-part (${{ matrix.part }})
+    # Each machine has its own database and runs its own files (scripts/ci-part.mjs).
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3, 4] }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      E2E_DATABASE: 127.0.0.1:54330/brain_ripple_e2e
+      E2E_DATABASE: 127.0.0.1:15433/brain_ripple_e2e
       API_PORT: '4311'
       WEB_PORT: '5184'
     services:
@@ -116,7 +142,8 @@ jobs:
           POSTGRES_DB: brain_ripple_e2e
           POSTGRES_USER: brain_ripple
           POSTGRES_PASSWORD: brain_ripple
-        ports: ['54330:5432']
+        # Below 32768, as above.
+        ports: ['15433:5432']
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U brain_ripple -d brain_ripple_e2e"
           --health-interval 2s --health-timeout 3s --health-retries 30
@@ -127,6 +154,9 @@ jobs:
         with: { node-version-file: .nvmrc, package-manager-cache: false }
       - run: npm install --global pnpm@12.18.0
       - run: pnpm install --frozen-lockfile
+      # The libraries come from Ubuntu. Microsoft's source, also set up on the runner, can refuse a request and stop the job.
+      - name: Only Ubuntu's package sources
+        run: grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --
       - name: Prepare fixture database
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
@@ -135,14 +165,37 @@ jobs:
           docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U brain_ripple -d brain_ripple_e2e < scripts/postgres/init.sql
           pnpm db:migrate
           pnpm db:seed
-      - run: pnpm --filter @brain-ripple/web exec playwright install --with-deps chromium
+      - run: bash scripts/install-browser.sh
       - run: pnpm --filter @brain-ripple/web e2e --workers=2 --reporter=list
         env:
+          E2E_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          E2E_SCREENSHOTS: '1'
           WO6_TEST_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-screenshots-${{ matrix.part }}
+          path: apps/web/test-results/**/*.png
+          retention-days: 7
 
-  # The whole product with several people signed in: permissions, the Bridge protocol and the AI teammates. The first
-  # step uses mock Bridges, the second the real agent runner with scripted engines. No account or API key is needed.
-  agents:
+  # The check that main requires: red unless every part passed (failed, cancelled and skipped are all red).
+  e2e:
+    needs: e2e-part
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env: { RESULT: '${{ needs.e2e-part.result }}' }
+
+  # The whole product with several people signed in: permissions, the Bridge protocol and the AI teammates. One machine
+  # uses mock Bridges, the other the real agent runner with scripted engines. No account or API key is needed.
+  agents-part:
+    name: agents-part (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix: { runner: [mock, fake] }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -150,6 +203,8 @@ jobs:
       WEB_PORT: '5184'
       PLAYWRIGHT_USE_DEMO: '1'
       DEMO_WEB: built
+      # Below 32768, as above.
+      DEMO_POSTGRES_PORT: '15434'
       VITE_CHAT_MOCK: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -158,13 +213,22 @@ jobs:
         with: { node-version-file: .nvmrc, package-manager-cache: false }
       - run: npm install --global pnpm@12.18.0
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @brain-ripple/web exec playwright install --with-deps chromium
-      - name: With mock Bridges
-        env: { DEMO_BRIDGES: 'alice,bob' }
-        run: bash scripts/agents-e2e.sh
-      - name: With the agent runner on scripted engines
-        env: { DEMO_BRIDGES: 'alice,bob', DEMO_RUNNER: fake }
-        run: bash scripts/agents-e2e.sh
+      # The libraries come from Ubuntu. Microsoft's source, also set up on the runner, can refuse a request and stop the job.
+      - name: Only Ubuntu's package sources
+        run: grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --
+      - run: bash scripts/install-browser.sh
+      - run: bash scripts/agents-e2e.sh
+        env: { DEMO_BRIDGES: 'alice,bob', DEMO_RUNNER: '${{ matrix.runner }}' }
+
+  # Red unless both parts passed (failed, cancelled and skipped are all red).
+  agents:
+    needs: agents-part
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env: { RESULT: '${{ needs.agents-part.result }}' }
 
   # The desktop app's Rust code on Linux. The macOS keychain is replaced by an in-memory store in these tests.
   desktop-rust:
@@ -187,6 +251,7 @@ jobs:
       - name: Install the toolchain and libraries
         if: steps.crate.outputs.changed == 'true'
         run: |
+          grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
             libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev pkg-config zsh

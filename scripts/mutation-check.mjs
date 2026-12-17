@@ -1,0 +1,545 @@
+// Checks that a test really guards the code it names. A patch in test/mutations/ removes one guard; the test it names
+// must pass without the patch and fail with it. .github/workflows/mutations.yml runs this for the patches a pull
+// request adds or changes. It patches the checkout it runs in, so it only starts on a clean one.
+//
+// A check/ branch (.github/workflows/listed-checks.yml) runs what its test/check-list.txt names instead: one patch or
+// test file on each line, and nothing else. A listed patch follows the same rules; a listed test file only has to pass.
+//
+// A patch is the output of `git diff`, with a header of exactly these two kinds of lines on top:
+//
+//   # test: <one test file, from the repository root>
+//   # expect-red: <the name of a test that must fail>     (one line per test, at least one)
+//
+// A name is a test's title, its full path ('suite > title'), or a part of the title that fits one test only.
+// The header holds no command: the runner builds it from where the test file is, and never goes through a shell.
+//
+//   node scripts/mutation-check.mjs plan --base <commit> --from <changes or list>                check it all, split it into groups
+//   node scripts/mutation-check.mjs run --base <commit> --from <changes or list> --group <n>     run one group
+//   node scripts/mutation-check.mjs summary    the one result, from the PLAN, RUN, COUNT and DONE variables
+import { execFileSync, spawn } from 'node:child_process';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
+
+const folder = 'test/mutations/';
+const patchName = /^test\/mutations\/[a-z0-9][a-z0-9._-]*\.patch$/;
+const listFile = 'test/check-list.txt';
+const minute = 60_000;
+
+/**
+ * Where the patches come from, and how they are split. At most `groups` groups; a test file with more than `longest`
+ * seconds of work is split over several, so that a group stays within its job's time limit. Groups are only added while
+ * one has more than `enough` seconds. A plan with a group of more than `most` seconds is refused.
+ */
+export const sources = {
+  changes: { groups: 4, longest: 30 * 60, enough: 0, most: Infinity },
+  list: { groups: 8, longest: 8 * 60, enough: 8 * 60, most: 12 * 60 },
+};
+
+// Product code lives here; notProduct takes tests, scripts and settings back out.
+const product = /^(?:(?:apps|packages)\/[^/]+\/(?:src|migrations)\/|apps\/desktop\/(?:src-tauri\/src|vault-helper)\/|authz\/[^/]+\.fga$)/;
+const notProduct = /(?:^|\/)(?:\.[^/]*|tests?|e2e|fixtures?|scripts|__[a-z]+__)(?:\/|$)|\.(?:test|spec|integration|config)\.[^/]+$|Tests\.swift$|(?:^|\/)(?:package|package-lock|tsconfig[^/]*)\.json$|(?:^|\/)(?:pnpm-lock\.yaml|Cargo\.(?:toml|lock))$/;
+
+/** How each kind of test file runs. `env` is the environment its group needs, `seconds` about how long a run takes. */
+const kinds = [
+  {
+    match: /^(?:packages\/[^/]+|apps\/(?:bridge|bridge-mock|web\/src|desktop\/scripts)|scripts)\/.+\.test\.[cm]?[jt]sx?$/,
+    env: 'unit', seconds: (kilobytes) => 3 + kilobytes / 5, timeout: 5 * minute, read: readVitest,
+    // An absolute path: vitest takes any other argument as a part of a file name.
+    command: (root, test, report) => ({
+      cwd: root, args: [path.join(root, 'node_modules/vitest/vitest.mjs'), 'run', '--reporter=json', '--outputFile=' + report, path.join(root, test)],
+    }),
+  },
+  {
+    match: /^apps\/api\/test\/[^/]+\.integration\.ts$/,
+    env: 'integration', seconds: (kilobytes) => 5 + kilobytes / 2, timeout: 8 * minute, database: true, read: readNode,
+    // run-parallel.ts starts `node --test` itself, so the reporter (the default export below) goes in through NODE_OPTIONS.
+    command: (root, test, report) => ({
+      cwd: path.join(root, 'apps/api'), args: ['--experimental-strip-types', 'test/run-parallel.ts', test.slice('apps/api/'.length)],
+      env: { NODE_OPTIONS: `--test-reporter=${import.meta.url} --test-reporter-destination=${report}` },
+    }),
+  },
+  {
+    match: /^apps\/web\/e2e\/[^/]+\.spec\.ts$/,
+    env: 'e2e', seconds: (kilobytes) => 30 + 1.5 * kilobytes, timeout: 8 * minute, database: true, read: readPlaywright,
+    // Playwright reads file arguments as regular expressions. --no-deps: a spec of the last project would otherwise run
+    // every other spec first. The sign-ins those projects depend on are named instead, and one worker keeps them first.
+    command: (root, test, report) => ({
+      cwd: path.join(root, 'apps/web'),
+      args: ['node_modules/@playwright/test/cli.js', 'test', '--no-deps', '--workers=1', '--retries=0', '--reporter=json',
+        ...['apps/web/e2e/join.setup.ts', test].map((file) => '/' + file.replace(/[.]/g, '\\.') + '$')],
+      env: { PLAYWRIGHT_JSON_OUTPUT_FILE: report },
+    }),
+  },
+];
+export function kindOf(test) {
+  const kind = kinds.find(({ match }) => match.test(test));
+  // The one vitest file that talks to a real service.
+  return kind?.env === 'unit' && test.includes('.integration.test.') ? { ...kind, env: 'integration' } : kind;
+}
+
+// --- Checking a patch without running anything ----------------------------------------------------------------------
+
+function git(root, args, env = {}) {
+  return execFileSync('git', ['--literal-pathspecs', '-c', 'core.quotePath=true', ...args],
+    { cwd: root, encoding: 'utf8', env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
+}
+
+/** `git diff --raw -z --no-renames` as [{ file, status, before, after }], the modes before and after. */
+function rawDiff(root, args, env) {
+  const fields = git(root, [...args, '--raw', '-z', '--no-renames', '--no-abbrev'], env).split('\0');
+  const entries = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [before, after, , , status] = fields[i].slice(1).split(' ');
+    entries.push({ file: fields[i + 1], status, before, after });
+  }
+  return entries;
+}
+const regular = (mode) => mode === '100644' || mode === '100755';
+
+/** What this branch changes since `base`, and every file it has with its mode. */
+function readBranch(root, base) {
+  const from = git(root, ['merge-base', '--end-of-options', base, 'HEAD']).trim();
+  const changes = rawDiff(root, ['diff', from, 'HEAD']);
+  const modes = new Map(git(root, ['ls-tree', '-r', '-z', 'HEAD']).split('\0').filter(Boolean).map((line) => {
+    const tab = line.indexOf('\t');
+    return [line.slice(tab + 1), line.slice(0, 6)];
+  }));
+  return { root, modes, changes, changed: new Set(changes.filter(({ status }) => status !== 'D').map(({ file }) => file)) };
+}
+
+/** The header of a patch: { test, expect, body }. Throws at the first line that is not one of the two fields. */
+export function parseHeader(text) {
+  const start = text.search(/^diff --git /m);
+  if (start < 0) throw new Error('it has no "diff --git" line');
+  const tests = [];
+  const expect = [];
+  for (const line of text.slice(0, start).split('\n').slice(0, -1)) {
+    const field = /^# (test|expect-red): (\S|\S.*\S)$/u.exec(line);
+    if (!field || /\p{Cc}/u.test(line)) throw new Error(`the header takes only "# test: <file>" and "# expect-red: <test name>", not ${quote(line)}`);
+    (field[1] === 'test' ? tests : expect).push(field[2]);
+  }
+  if (tests.length !== 1) throw new Error(`it needs one "# test:" line, not ${String(tests.length)}`);
+  if (!expect.length) throw new Error('it needs an "# expect-red:" line');
+  if (new Set(expect).size !== expect.length) throw new Error('it names the same test twice');
+  return { test: tests[0], expect, body: text.slice(start) };
+}
+
+function checkTestFile(branch, test) {
+  const plain = /^[A-Za-z0-9._/-]+$/.test(test) && test.split('/').every((part) => part && !/^(?:-|\.\.?$)/.test(part));
+  if (!plain) throw new Error(`the test file is not a plain path from the repository root: ${quote(test)}`);
+  if (!branch.modes.has(test)) throw new Error('there is no test file ' + quote(test));
+  if (!regular(branch.modes.get(test))) throw new Error(`the test file ${quote(test)} is not a regular file`);
+  if (!kindOf(test)) throw new Error(`${quote(test)} is not a kind of test this can run (vitest *.test.*, apps/api/test/*.integration.ts, apps/web/e2e/*.spec.ts)`);
+}
+
+/** Every section of a patch must be a plain text change of one existing file. */
+function checkSections(body) {
+  const files = body.split(/^(?=diff --git )/m).map((section) => {
+    const [first, ...rest] = section.split(/^@@ /m)[0].split('\n');
+    const file = /^diff --git a\/([A-Za-z0-9._/-]+) b\/\1$/.exec(first)?.[1];
+    if (!file) throw new Error('it must name one file, the same on both sides and without quotes: ' + quote(first));
+    const index = /^index [0-9a-f]+\.\.[0-9a-f]+(?: 100(?:644|755))?$/;
+    const allowed = [...(index.test(rest[0]) ? [rest[0]] : []), '--- a/' + file, '+++ b/' + file, ''];
+    const extra = rest.find((line, i) => line !== allowed[i]);
+    if (extra !== undefined) throw new Error(`it may only change lines of existing files; unexpected ${quote(extra)}`);
+    return file;
+  });
+  if (new Set(files).size !== files.length) throw new Error('it names the same file twice');
+}
+
+/** The files git really changes when it applies the patch, tried on a copy of the index. */
+function filesChangedBy(branch, name) {
+  const temp = mkdtempSync(path.join(tmpdir(), 'mutation-index-'));
+  try {
+    const env = { GIT_INDEX_FILE: path.join(temp, 'index') };
+    git(branch.root, ['read-tree', 'HEAD'], env);
+    try {
+      git(branch.root, ['apply', '--cached', '--whitespace=nowarn', name], env);
+    } catch (error) {
+      throw new Error('it does not apply: ' + quote(String(error.stderr).trim().split('\n')[0]), { cause: error });
+    }
+    return rawDiff(branch.root, ['diff-index', '--cached', 'HEAD'], env);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+/** The environment a test file needs, and about how many seconds one run of it takes. */
+function cost(root, test) {
+  const { env, seconds } = kindOf(test);
+  return { env, seconds: seconds(statSync(path.join(root, test)).size / 1024) };
+}
+
+/** One patch, checked: { name, test, expect, files, env, seconds }. Throws the first reason to refuse it. */
+export function checkPatch(branch, name) {
+  if (!patchName.test(name)) throw new Error(`only lower-case *.patch files go directly in ${folder}`);
+  if (branch.modes.get(name) !== '100644') throw new Error('it is not a regular file');
+  const { test, expect, body } = parseHeader(git(branch.root, ['cat-file', 'blob', 'HEAD:' + name]));
+  checkTestFile(branch, test);
+  checkSections(body);
+  const entries = filesChangedBy(branch, name);
+  if (!entries.length) throw new Error('it changes nothing');
+  for (const { file, status, before, after } of entries) {
+    if (status !== 'M' || before !== after || !regular(after)) throw new Error(`it may only change lines of existing files; ${quote(file)} is added, deleted or of another type`);
+    if (!product.test(file) || notProduct.test(file)) throw new Error(`it may only change product code, not ${quote(file)}`);
+    if (!branch.changed.has(file)) throw new Error(`it may only change files this branch changes, not ${quote(file)}`);
+  }
+  return { name, test, expect, files: entries.map(({ file }) => file), ...cost(branch.root, test) };
+}
+
+/** The lines of the list this branch brings. Each is checked after this like any other name; none is ever a command. */
+function readList(branch) {
+  if (!branch.changed.has(listFile)) throw new Error(`this branch does not bring a ${listFile}`);
+  if (branch.modes.get(listFile) !== '100644') throw new Error(`${listFile} is not a regular file`);
+  const lines = git(branch.root, ['cat-file', 'blob', 'HEAD:' + listFile]).replace(/\n$/, '').split('\n');
+  const twice = lines.find((line, i) => lines.indexOf(line) !== i);
+  if (twice !== undefined) throw new Error(`${listFile} names ${quote(twice)} twice`);
+  return lines;
+}
+
+/** A test file of the list, as an item next to the patches: it has no test that must fail. */
+function checkListedTest(branch, test) {
+  checkTestFile(branch, test);
+  return { name: test, test, expect: [], files: [], ...cost(branch.root, test) };
+}
+
+/** What to run: the patches this branch adds or changes, or what its list names. { items, problems: [{ name, why }] }. */
+export function plan(root, base, from = 'changes') {
+  const branch = readBranch(root, base);
+  const names = from === 'list' ? readList(branch)
+    : branch.changes.filter(({ file, status }) => file.startsWith(folder) && status !== 'D').map(({ file }) => file);
+  const items = [];
+  const problems = [];
+  for (const name of names) {
+    try {
+      items.push(name.startsWith(folder) ? checkPatch(branch, name) : checkListedTest(branch, name));
+    } catch (error) {
+      problems.push({ name, why: error.message });
+    }
+  }
+  return { items, problems };
+}
+
+/**
+ * Splits items into groups of one environment each, with about the same work: [{ group, env, seconds, items }]. The
+ * patches of one test file stay together, because the file runs once without any patch in each group.
+ */
+export function split(items, { groups: limit, longest, enough, most } = sources.changes) {
+  const sum = (list) => list.reduce((total, { seconds }) => total + seconds, 0);
+  const files = [...Map.groupBy(items, ({ test }) => test).values()].flatMap((list) => {
+    const [{ env, seconds }] = list;
+    const size = Math.max(1, Math.floor(longest / seconds) - 1);
+    return Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size))
+      // A listed test file is the run without a patch.
+      .map((part) => ({ env, seconds: (part.filter(({ name, test }) => name !== test).length + 1) * seconds, items: part }));
+  }).toSorted((a, b) => b.seconds - a.seconds || a.items[0].name.localeCompare(b.items[0].name));
+  const shares = [...Map.groupBy(files, ({ env }) => env)].map(([env, list]) => ({ env, list, parts: 1 }));
+  const load = ({ list, parts }) => sum(list) / parts;
+  for (let left = limit - shares.length; left > 0; left -= 1) {
+    const [busiest] = shares.filter(({ list, parts }) => parts < list.length).toSorted((a, b) => load(b) - load(a));
+    if (!busiest || load(busiest) <= enough) break;
+    busiest.parts += 1;
+  }
+  const groups = shares.flatMap(({ env, list, parts }) => {
+    const share = Array.from({ length: parts }, () => ({ env, seconds: 0, items: [] }));
+    for (const file of list) {
+      const lightest = share.reduce((a, b) => (b.seconds < a.seconds ? b : a));
+      lightest.seconds += file.seconds;
+      lightest.items.push(...file.items);
+    }
+    return share;
+  }).map((group, i) => ({ group: i + 1, ...group }));
+  const slowest = Math.max(0, ...groups.map(({ seconds }) => seconds));
+  if (slowest > most) throw new Error(`this is too much for one time: a group would take about ${String(Math.ceil(slowest / 60))} min, and the limit is ${String(most / 60)}`);
+  return groups;
+}
+
+// --- Reading a run's structured results: [{ title, path, state, detail }] for the tests of one file -----------------
+// state: passed, failed (the test itself failed), timeout, or another word that is neither.
+
+function readVitest(report, root, test) {
+  const { testResults } = JSON.parse(report);
+  return testResults.filter(({ name }) => path.relative(root, name) === test).flatMap(({ assertionResults }) => assertionResults)
+    .map(({ title, ancestorTitles, status, failureMessages }) => ({
+      title, path: [...ancestorTitles.filter(Boolean), title].join(' > '),
+      state: failureMessages.some((message) => /^(?:\w*Error: )?(?:Test|Hook) timed out in \d+ ?ms/.test(message)) ? 'timeout' : status,
+      detail: failureMessages[0],
+    }));
+}
+
+function readNode(report) {
+  return report.split('\n').filter(Boolean).map((line) => JSON.parse(line)).map(({ title, passed, skipped, failure, detail }) => ({
+    title, path: title, detail,
+    state: skipped ? 'skipped' : passed ? 'passed' : { testCodeFailure: 'failed', testTimeoutFailure: 'timeout' }[failure] ?? failure,
+  }));
+}
+
+function readPlaywright(report, root, test) {
+  const found = [];
+  const walk = (suite, above) => {
+    for (const spec of suite.specs ?? []) {
+      for (const { projectName, results } of spec.tests) {
+        const last = results.at(-1);
+        const state = { timedOut: 'timeout' }[last?.status] ?? last?.status ?? 'skipped';
+        found.push({ file: spec.file, project: projectName, title: spec.title, path: [...above, spec.title].join(' > '), state, detail: last?.error?.message });
+      }
+    }
+    for (const inner of suite.suites ?? []) walk(inner, [...above, inner.title]);
+  };
+  for (const suite of JSON.parse(report).suites) walk(suite, []);
+  const setup = found.filter(({ file }) => file === 'join.setup.ts');
+  if (!setup.length || setup.some(({ state }) => state !== 'passed')) throw new Error('the sign-ins before the spec did not pass');
+  return found.filter(({ file }) => file === path.basename(test));
+}
+
+/** The reporter for `node --test`: one JSON line for each finished test. */
+export default async function* reporter(source) {
+  for await (const { type, data } of source) {
+    if (type !== 'test:pass' && type !== 'test:fail') continue;
+    const error = data.details?.error;
+    yield JSON.stringify({
+      title: data.name, passed: type === 'test:pass', skipped: data.skip !== undefined || data.todo !== undefined,
+      failure: error?.failureType, detail: String(error?.cause?.message ?? error?.message ?? ''),
+    }) + '\n';
+  }
+}
+
+/** The one test a name stands for, in the results of the run without the patch. */
+export function findTest(tests, name) {
+  const exact = tests.filter(({ title, path: full }) => title === name || full === name);
+  const found = exact.length ? exact : tests.filter(({ title }) => title.includes(name));
+  if (found.length > 1) throw new Error(`${quote(name)} fits ${String(found.length)} tests: write the full path or more of the title`);
+  if (!found.length) throw new Error(`no test named ${quote(name)} ran without the patch`);
+  if (found[0].state !== 'passed') throw new Error(`${quote(name)} must pass without the patch, but it is ${found[0].state}`);
+  return found[0];
+}
+
+/** Returns the named test's result with the patch when that test itself failed; anything else throws. */
+export function mustFail(tests, { title, path: full }) {
+  const [now] = tests.filter((test) => test.path === full);
+  if (!now) throw new Error(`${quote(title)} did not run with the patch (a file that does not load proves nothing)`);
+  if (now.state === 'passed') throw new Error(`${quote(title)} still passes with the patch: it does not guard this code`);
+  if (now.state !== 'failed') throw new Error(`${quote(title)} did not fail by itself with the patch, it is ${now.state}`);
+  return now;
+}
+
+// --- Running --------------------------------------------------------------------------------------------------------
+
+// Logs are public: one short line, without control characters or anything the CI log reads as a command.
+function safe(text, length = 300) {
+  return stripVTControlCharacters(String(text)).replace(/\p{Cc}+/gu, ' ').replaceAll('##[', '# [').slice(0, length).trim();
+}
+const quote = (text) => JSON.stringify(safe(text, 160));
+const firstLines = (text, count = 3) => String(text ?? '').split('\n').filter((line) => line.trim()).slice(0, count).map((line) => '    | ' + safe(line));
+const lastLines = (text, count = 15) => text.split('\n').filter((line) => line.trim()).slice(-count).map((line) => '    | ' + safe(line));
+
+/** Runs node with an argument list, in its own process group so that a time limit stops everything it started. */
+function runNode({ cwd, args, env }, baseEnv, timeout) {
+  // Tests get no CI files to write to, and no way to change what the next step sees.
+  const clean = Object.fromEntries(Object.entries(baseEnv).filter(([key]) => !/^(?:GITHUB|ACTIONS|RUNNER)_/.test(key)));
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, args, { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...clean, NO_COLOR: '1', ...env } });
+    let output = '';
+    let late = false;
+    const stop = (signal) => { try { process.kill(-child.pid, signal); } catch { /* already gone */ } };
+    // SIGTERM first: run-parallel.ts stops the groups it started itself.
+    const timers = [setTimeout(() => { late = true; stop('SIGTERM'); }, timeout), setTimeout(() => { stop('SIGKILL'); }, timeout + 5000)];
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => { output = (output + chunk).slice(-200_000); });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      timers.forEach(clearTimeout);
+      stop('SIGKILL');
+      resolve({ code, output, late });
+    });
+  });
+}
+
+/**
+ * Runs `use` on a new database, made with the checkout's own migrations (a patch may change one). The roles are new too:
+ * they belong to the whole server, so what a patched migration does to one would stay for the next patch. Migrating takes
+ * about a second, so there is no ready-made copy to keep in step with the patches. OpenFGA needs nothing here: the tests
+ * make stores of their own in every run.
+ */
+async function withDatabase(root, env, use) {
+  const name = 'mutation_run';
+  // It is dropped before and after, so it must not be a database anyone keeps something in.
+  if (![env.DATABASE_URL, env.DATABASE_MIGRATION_URL].every((url) => URL.parse(url ?? '')?.pathname === '/' + name)) throw new Error(`the database settings must name ${name}`);
+  const { default: pg } = await import(pathToFileURL(createRequire(path.join(root, 'apps/api/package.json')).resolve('pg')).href);
+  const admin = new pg.Client({ connectionString: Object.assign(new URL(env.DATABASE_MIGRATION_URL), { pathname: '/postgres' }).href });
+  const names = async (query) => (await admin.query(query)).rows.map((row) => row.name);
+  await admin.connect();
+  try {
+    // With the copies a stopped run-parallel.ts may have left.
+    for (const old of await names(`SELECT quote_ident(datname) AS name FROM pg_database WHERE starts_with(datname, '${name}')`)) await admin.query(`DROP DATABASE ${old} WITH (FORCE)`);
+    const roles = await names("SELECT quote_ident(rolname) AS name FROM pg_roles WHERE starts_with(rolname, 'brain_ripple_')");
+    if (roles.length) await admin.query(`DROP ROLE ${roles.join(', ')}`);
+    await admin.query(readFileSync(path.join(root, 'scripts/postgres/init.sql'), 'utf8'));
+    await admin.query(`CREATE DATABASE ${name}`);
+    for (const step of ['migrate', 'seed']) {
+      const { code, output } = await runNode({ cwd: path.join(root, 'apps/api'), args: ['--experimental-strip-types', 'src/db-cli.ts', step] }, env, 2 * minute);
+      if (code !== 0) throw Object.assign(new Error(`the database could not be prepared (${step})`), { lines: lastLines(output) });
+    }
+    const result = await use();
+    // Also shows that the database was still there at the end of the run.
+    await admin.query(`DROP DATABASE ${name} WITH (FORCE)`);
+    return result;
+  } finally {
+    await admin.end();
+  }
+}
+
+/** Runs one test file: { code, output, tests }. Throws when the run did not finish or left no results. */
+async function runTests(root, test, { env, timeout, database }) {
+  const kind = kindOf(test);
+  const temp = mkdtempSync(path.join(tmpdir(), 'mutation-run-'));
+  try {
+    const report = path.join(temp, 'report');
+    const command = kind.command(root, test, report);
+    const start = () => runNode(command, env, timeout ?? kind.timeout);
+    const { code, output, late } = await (kind.database ? database(root, env, start) : start());
+    const fail = (why) => Object.assign(new Error(why), { lines: lastLines(output) });
+    if (late) throw fail('the run took too long and was stopped');
+    if (code === null) throw fail('the run was stopped before it finished');
+    if (!existsSync(report)) throw fail('the run left no results');
+    try {
+      return { code, output, tests: kind.read(readFileSync(report, 'utf8'), root, test) };
+    } catch (error) {
+      throw fail('the results cannot be used: ' + error.message);
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+/** A patch that breaks the syntax makes tests fail without showing anything about the guard. */
+async function checkSyntax(root, files) {
+  const { default: ts } = await import('typescript');
+  for (const file of files.filter((name) => /\.[cm]?[jt]sx?$/.test(name))) {
+    const { diagnostics } = ts.transpileModule(readFileSync(path.join(root, file), 'utf8'), {
+      fileName: file, reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, allowJs: true, jsx: ts.JsxEmit.Preserve },
+    });
+    if (diagnostics.length) throw new Error(`${file} does not compile with the patch: ${ts.flattenDiagnosticMessageText(diagnostics[0].messageText, ' ')}`);
+  }
+}
+
+const dirty = (root) => git(root, ['status', '--porcelain', '-z', '--untracked-files=all']).split('\0').filter(Boolean);
+
+/** The tests of a file without any patch, all passed. Throws when one did not. */
+async function runClean(root, test, options) {
+  const { code, output, tests } = await runTests(root, test, options);
+  if (code === 0) return tests;
+  const failed = tests.filter(({ state }) => state !== 'passed' && state !== 'skipped').slice(0, 5);
+  throw Object.assign(new Error(`${test} must pass without the patch`), {
+    lines: failed.length ? failed.flatMap(({ title, detail }) => ['    ' + quote(title), ...firstLines(detail)]) : lastLines(output),
+  });
+}
+
+/**
+ * Runs checked items one after another and returns how many are right: a patch that turned exactly the named tests red,
+ * a listed test file that passed.
+ */
+export async function runItems(root, items, { env = process.env, timeout, log = console.log, database = withDatabase } = {}) {
+  const options = { env, timeout, database };
+  const clean = new Map();
+  let done = 0;
+  for (const { name, test, expect, files } of items) {
+    if (dirty(root).length) throw new Error('the checkout is not clean, nothing more can be checked in it: ' + dirty(root).slice(0, 5).map(quote).join(', '));
+    let started = Date.now();
+    const took = () => `(${String(Math.round((Date.now() - started) / 1000))} s)`;
+    try {
+      // Once for each test file, whether it passes or not.
+      if (!clean.has(test)) {
+        clean.set(test, await runClean(root, test, options).then((tests) => ({ tests }), (error) => ({ error })));
+        log(`${test} without a patch ${took()}`);
+        started = Date.now();
+      }
+      const { tests: passed, error: broken } = clean.get(test);
+      if (broken) throw broken;
+      if (name === test) {
+        if (!passed.some(({ state }) => state === 'passed')) throw new Error('none of its tests ran');
+        done += 1;
+        log(`ok   ${name}`);
+        continue;
+      }
+      const named = expect.map((wanted) => findTest(passed, wanted));
+      git(root, ['apply', '--whitespace=nowarn', name]);
+      let failures;
+      try {
+        await checkSyntax(root, files);
+        const { tests } = await runTests(root, test, options);
+        failures = named.map((wanted) => mustFail(tests, wanted));
+      } finally {
+        git(root, ['restore', '--source=HEAD', '--worktree', '--', ...files]);
+      }
+      done += 1;
+      log(`ok   ${name} ${took()}`);
+      for (const { title, detail } of failures) log([`  red: ${quote(title)}`, ...firstLines(detail)].join('\n'));
+    } catch (error) {
+      log([`FAIL ${name} ${took()}: ${safe(error.message, 600)}`, ...(error.lines ?? [])].join('\n'));
+    }
+  }
+  if (dirty(root).length) throw new Error('the last run left files behind: ' + dirty(root).slice(0, 5).map(quote).join(', '));
+  return done;
+}
+
+/** The result of the whole workflow: { ok, message }. Every planned item must have run and be right. */
+export function summarize({ plan: planned, run, count, done }) {
+  if (planned !== 'success') return { ok: false, message: `nothing was checked (plan: ${planned || 'missing'})` };
+  if (!/^\d+$/.test(count)) return { ok: false, message: 'the plan did not say how many checks there are' };
+  if (count === '0') return run === 'skipped' ? { ok: true, message: 'no patches' } : { ok: false, message: `no patches, but the run is ${run}` };
+  const right = done.split(/, */).reduce((sum, part) => sum + (/^\d+$/.test(part) ? Number(part) : 0), 0);
+  const message = `${String(right)} of ${count} checks passed (run: ${run || 'missing'})`;
+  return { ok: run === 'success' && right === Number(count), message };
+}
+
+async function main([command, ...rest]) {
+  const option = (name) => rest[rest.indexOf('--' + name) + 1 || rest.length];
+  const output = (name, value) => { if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`); };
+  if (command === 'summary') {
+    const { PLAN: planned = '', RUN: run = '', COUNT: count = '', DONE: done = '' } = process.env;
+    const { ok, message } = summarize({ plan: planned, run, count, done });
+    console.log(message);
+    return ok ? 0 : 1;
+  }
+  const base = option('base');
+  const from = option('from');
+  if (!['plan', 'run'].includes(command) || !base || !Object.hasOwn(sources, from ?? '')) {
+    throw new Error('usage: mutation-check.mjs plan --base <commit> --from <changes or list> | run --base <commit> --from <changes or list> --group <n> | summary');
+  }
+  const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
+  const { items, problems } = plan(root, base, from);
+  for (const { name, why } of problems) console.log(`FAIL ${quote(name)}: ${safe(why, 600)}`);
+  if (problems.length) return 1;
+  const groups = split(items, sources[from]);
+  if (command === 'plan') {
+    for (const { group, env, seconds, items: list } of groups) {
+      console.log(`group ${String(group)} (${env}): ${String(list.length)} checks, about ${String(Math.ceil(seconds / 60))} min`);
+      for (const { name, test } of list) console.log(name === test ? `  ${test}` : `  ${name} -> ${test}`);
+    }
+    console.log(items.length ? `${String(items.length)} checks` : 'no patches');
+    output('count', String(items.length));
+    output('groups', JSON.stringify(groups.map(({ group, env }) => ({ group, env }))));
+    // For the runs: the branch that --base names may move on before they start.
+    output('base', git(root, ['merge-base', '--end-of-options', base, 'HEAD']).trim());
+    return 0;
+  }
+  const mine = groups.find(({ group }) => String(group) === option('group'));
+  if (!mine) throw new Error('there is no such group');
+  const done = await runItems(root, mine.items);
+  console.log(`${String(done)} of ${String(mine.items.length)} checks passed`);
+  output('done_' + String(mine.group), String(done));
+  return done === mine.items.length ? 0 : 1;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    process.exitCode = await main(process.argv.slice(2));
+  } catch (error) {
+    console.log('FAIL ' + safe(error.message, 600));
+    process.exitCode = 1;
+  }
+}

@@ -130,7 +130,10 @@ test.describe('mock page', () => {
     await expect(widen).toHaveCount(0);
 
     const grants = cu.getByRole('list', { name: '這次對話都允許' });
-    await expect(grants).toContainText('研究助理（假資料） · Safari');
+    await grants.getByRole('listitem').filter({ hasText: '研究助理（假資料） · Safari' }).getByRole('button', { name: '收回' }).click();
+    await expect(grants.getByRole('listitem')).toHaveCount(1);
+    await expect(grants).toContainText('研究助理（假資料） · MCP 工具 search_docs');
+    await expect(grants).toContainText('MCP 代號 0a1b0a1b。');
     await grants.getByRole('button', { name: '收回' }).click();
     await expect(cu).toContainText('目前沒有。');
   });

@@ -77,3 +77,18 @@ export function chooseAccount(task: Pick<BridgeTask, 'allowed_accounts' | 'agent
   if (!first) return { ok: false, reason: 'no usable account' };
   return { ok: true, engine: first.engine, account: first.account, model: first.models[0] ?? '', fallback: true };
 }
+
+export type StaffPlanReply = { kind: 'text'; text: string } | { kind: 'silent' };
+
+const planTarget = /\[提案:(agt_[A-Za-z0-9_-]{1,64}):([^\]]{1,2000})\]/g;
+
+export function staffPlanReply(prompt: string): StaffPlanReply {
+  if (prompt.includes('[提案逾時]')) return { kind: 'silent' };
+  if (prompt.includes('[提案壞格式]')) return { kind: 'text', text: '假幕僚：這不是 JSON，{targets: 少了引號' };
+  const targets = [...prompt.matchAll(planTarget)].map(match => ({ agentId: match[1], instructions: match[2]?.trim() }));
+  const outsider = /\[提案非候選:(agt_[A-Za-z0-9_-]{1,64})\]/.exec(prompt)?.[1];
+  if (outsider) targets.push({ agentId: outsider, instructions: '假幕僚：交給候選以外的 Agent。' });
+  if (targets.length === 0) return { kind: 'text', text: '假幕僚：這則請求沒有提案標記，不提案。' };
+  const extra = prompt.includes('[提案多欄位]') ? { owner: 'usr_fake_owner', tools: ['Bash'] } : {};
+  return { kind: 'text', text: JSON.stringify({ targets, summary: '假幕僚提案。', ...extra }) };
+}

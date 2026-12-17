@@ -1,0 +1,14 @@
+# test: apps/api/test/approval-card-ends.integration.ts
+# expect-red: an approval whose approver cannot be checked waits, and goes out once the check answers
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index f948bfe..85afcd0 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1500,6 +1500,7 @@ export class Orchestrator {
+         (still ? may : lost).push(card.id);
+       } catch (error) {
+         if (!(error instanceof AuthzUnavailable)) throw error;
++        may.push(card.id);
+       }
+     }
+     return { may, lost };

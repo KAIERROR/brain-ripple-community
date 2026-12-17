@@ -21,7 +21,7 @@ test('幕僚自動判為內部時：送出前和工作卡都不標「將送到�
   await alice.getByRole('button', { name: /^我的幕僚/ }).click();
   const form = alice.getByRole('form', { name: '對幕僚說' });
   const notice = form.getByRole('note').filter({ hasText: '將送到你的個人 AI 帳號' });
-  await expect(form.getByText(/自動判斷：資料等級最高到「內部」/)).toBeVisible();
+  await expect(form).toContainText('自動判斷：資料等級最高到「內部」');
   await expect(notice).toHaveCount(0);
 
   await alice.getByRole('textbox', { name: '給幕僚的訊息' }).fill(`@[${agent.name}](${agent.id}) 整理內部清單`);
@@ -62,9 +62,10 @@ test('機密背景頻道高於進階選的公開：送出前和工作卡都標�
   await bob.getByRole('button', { name: /^我的幕僚/ }).click();
   const form = bob.getByRole('form', { name: '對幕僚說' });
   const notice = form.getByRole('note').filter({ hasText: '將送到你的個人 AI 帳號' });
-  await form.getByText('進階（只影響這一則）', { exact: true }).click();
+  await form.getByRole('button', { name: '自動判斷權限' }).click();
   await form.getByLabel('資料等級').selectOption({ label: '公開' });
   await expect(notice).toHaveCount(0);
+  await form.getByRole('button', { name: '加入內容' }).click();
   await form.getByLabel('背景頻道').selectOption({ label: '# ' + channel.name });
   await expect(notice).toHaveText('交給在 Brain Bridge 上執行的 Agent 時，將送到你的個人 AI 帳號：這則機密資料會由你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。');
   await expect(notice).toBeVisible();

@@ -1,0 +1,16 @@
+# test: apps/api/test/rls-data-tables-api.integration.ts
+# expect-red: deleting a table takes its columns and rows along (migration 162 guards columns of a table that stays)
+diff --git a/apps/api/migrations/162-data-tables-manage.sql b/apps/api/migrations/162-data-tables-manage.sql
+index 43b3aaf..ec5ef17 100644
+--- a/apps/api/migrations/162-data-tables-manage.sql
++++ b/apps/api/migrations/162-data-tables-manage.sql
+@@ -31,8 +31,7 @@ CREATE TRIGGER data_tables_manage BEFORE UPDATE ON data_tables
+ CREATE FUNCTION br_dt_guard_column_removal() RETURNS trigger
+   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    IF EXISTS (SELECT FROM data_tables WHERE tenant_id = OLD.tenant_id AND id = OLD.table_id)
+-        AND NOT br_dt_can_manage(OLD.tenant_id, OLD.table_id) THEN
++    IF NOT br_dt_can_manage(OLD.tenant_id, OLD.table_id) THEN
+       RAISE EXCEPTION 'only the table''s creator, a channel owner or a core member may remove a column'
+         USING ERRCODE = '42501';
+     END IF;

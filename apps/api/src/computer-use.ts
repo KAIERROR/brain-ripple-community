@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { sql } from 'kysely';
-import { agentApiPaths, computerUseGrant, computerUseGrantList, finalTaskStatuses } from '@brain-ripple/contracts/a2a';
+import { agentApiPaths, computerUseGrantList, finalTaskStatuses } from '@brain-ripple/contracts/a2a';
 import { asksEachTime, computerUseElsewhereText, desktopOnlyApproveText } from '@brain-ripple/contracts/desktop';
 import type { ComputerUseRequest, DesktopProofFields } from '@brain-ripple/contracts/desktop';
 import type { Audit } from './audit-port.ts';
@@ -82,6 +82,11 @@ export async function letStepThrough(tx: DbTransaction, session: DbSession, audi
   return true;
 }
 
+export async function mcpGrantFor(tx: DbTransaction, taskId: string, tool: { server_key: string; tool: string; schema_hash: string }) {
+  return (await sql<{ id: string | null }>`
+    select br_use_mcp_grant(${taskId}, ${tool.server_key}, ${tool.tool}, ${tool.schema_hash}) as id`.execute(tx)).rows[0]?.id ?? null;
+}
+
 /** Makes the grant of a card just approved with scope conversation_app. The caller audits the result (grantMade). */
 export async function makeGrant(tx: DbTransaction, approvalId: string) {
   return (await sql<{ grant_id: string; ended_id: string | null; ended_reason: EndedGrant['reason'] | null }>`
@@ -124,17 +129,24 @@ export function computerUseRoutes(db: ReturnType<typeof openDb>, audit: Audit) {
   routes.get(strip(agentApiPaths.computerUseGrants), async (c) => {
     const session = c.get('session');
     const rows = await withSession(db, session, async (tx) => (await sql<{ id: string; agent_id: string; agent_name: string | null;
-      bundle_id: string; app_name: string; conversation_start_id: string; created_at: Date; expires_at: Date }>`
+      bundle_id: string | null; app_name: string | null; server_key: string | null; tool: string | null;
+      conversation_start_id: string; created_at: Date; expires_at: Date }>`
       select g.*, a.name as agent_name from computer_use_grants g
         left join agents a on a.tenant_id = g.tenant_id and a.id = g.agent_id
       where g.tenant_id = ${session.tenantId} and g.user_id = ${session.userId} and g.ended_at is null
-        and g.server_key is null -- App grants only; this list cannot show an MCP tool (adds that)
         and g.expires_at > clock_timestamp() order by g.created_at desc, g.id`.execute(tx)).rows);
-    return c.json(computerUseGrantList.parse({ items: rows.map((row) => computerUseGrant.parse({
+    const shown = (row: (typeof rows)[number]) => ({
       id: row.id, agent_id: row.agent_id, agent_name: row.agent_name ?? hiddenAgentMention,
-      app: { bundle_id: row.bundle_id, name: row.app_name }, conversation_start_id: row.conversation_start_id,
+      conversation_start_id: row.conversation_start_id,
       created_at: row.created_at.toISOString(), expires_at: row.expires_at.toISOString(),
-    })) }));
+    });
+    // A grant is an App or an MCP tool, whole (migration 135), so server_key alone tells them apart.
+    return c.json(computerUseGrantList.parse({
+      items: rows.filter((row) => row.server_key === null)
+        .map((row) => ({ ...shown(row), app: { bundle_id: row.bundle_id, name: row.app_name } })),
+      mcp_items: rows.filter((row) => row.server_key !== null)
+        .map((row) => ({ ...shown(row), mcp: { server_key: row.server_key, tool: row.tool } })),
+    }));
   });
 
   routes.delete(strip(agentApiPaths.computerUseGrant(':id')), async (c) => {
