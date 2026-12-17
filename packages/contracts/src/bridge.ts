@@ -158,7 +158,7 @@ const looseText = z.string().max(20000);
 const onCard = { card_id: z.string().max(200), expected_version: z.number() };
 export const mcpCall = z.strictObject({
   server_key: z.string().regex(/^[0-9a-f]{32}$/),
-  tool: z.string().regex(/^(?!.*__)[A-Za-z0-9_.-]{1,128}$/),
+  tool: z.string().regex(/^(?!.*__)[A-Za-z0-9_.-]{1,128}$/).max(128),
   schema_hash: z.string().regex(/^[0-9a-f]{64}$/),
   args_sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });

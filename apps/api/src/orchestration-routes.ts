@@ -906,6 +906,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
     return row;
   };
 
+  /** What an approval has to be for to cover this request. The checks before the locks and the decision after them both ask it. */
+  const matchOf = (raw: Extract<BridgeEvent, { type: 'action_request' }>) =>
+    approvalMatch(tokenPepper, raw.action, raw.mcp ? mcpMatchText(raw.mcp, raw.detail) : raw.detail);
   const eventChecks = async (tx: DbTransaction, session: DbSession, task: TaskRow, events: z.infer<typeof eventsRequest>['events'],
     raws: z.infer<typeof eventsRequest>['events']) => {
     const stamp = await o.authzStamp(tx, session);
@@ -919,7 +922,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           const raw = raws[index];
           actions.set(index, await o.actionChecks(tx, session, task, { level: event.level, approval_id: event.approval_id,
             ...(raw.type === 'action_request' && !raw.computer_use && {
-              same: { action: event.action, match: approvalMatch(tokenPepper, raw.action, raw.detail) } }) }));
+              same: { action: event.action, match: matchOf(raw) } }) }));
         }
         // a payment is an A3 action (never in an unattended run, refused below without asking).
         else if (event.type === 'payment_request' && task.origin !== 'schedule') {
@@ -1054,7 +1057,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
               out.push({ index, ...refused });
               continue;
             }
-            const match = approvalMatch(tokenPepper, raw.action, raw.mcp ? mcpMatchText(raw.mcp, raw.detail) : raw.detail);
+            const match = matchOf(raw);
             const checks = checked.actions.get(index);
             if (!checks) {
               out.push({ index, outcome: 'denied' });
