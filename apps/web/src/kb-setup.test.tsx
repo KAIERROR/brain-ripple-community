@@ -16,13 +16,13 @@ const personal = space({ folder: '小明日記', looks_personal: true, suggested
 const choices: SetupChoices = {
   people: [{ id: 'usr_admin', name: '安安' }, { id: 'usr_core', name: '可可' }, { id: 'usr_ming', name: '小明' }],
   channels: [{ id: 'chn_sales', name: '業務群' }],
-  projects: [{ id: 'ou_web', name: '官網改版', level: 'internal' }, { id: 'ou_audit', name: '年度稽核', level: 'secret' },
-    { id: 'ou_press', name: '公開活動', level: 'public' }],
+  projects: [{ id: 'ou_web', name: '官網改版', level: 'internal', taken: false }, { id: 'ou_audit', name: '年度稽核', level: 'secret', taken: false },
+    { id: 'ou_press', name: '公開活動', level: 'public', taken: false }, { id: 'ou_shop', name: '門市裝修', level: 'secret', taken: true }],
   admin: { id: 'usr_admin', name: '安安' },
 };
 const nothing = () => undefined;
-const form = (shown: KbSpace, me: string, draft: Draft, secondLook = false, error = '') => renderToStaticMarkup(
-  <FolderSetupForm space={shown} choices={choices} me={me} draft={draft} secondLook={secondLook} busy={false} error={error}
+const form = (shown: KbSpace, me: string, draft: Draft, secondLook = false, error = '', offered = choices) => renderToStaticMarkup(
+  <FolderSetupForm space={shown} choices={offered} me={me} draft={draft} secondLook={secondLook} busy={false} error={error}
     onDraft={nothing} onSubmit={nothing} onBack={nothing} onCancel={nothing} />);
 const radio = (html: string, kind: string) => new RegExp(`<input[^>]*value="${kind}"[^>]*>`).exec(html)?.[0] ?? '';
 
@@ -76,6 +76,19 @@ test('a folder given to a project cannot be set above the level of the project',
   expect(html).toMatch(/<button type="submit"[^>]*disabled=""/);
   expect(form(space(), 'usr_core', { ...high, level: 'internal' })).not.toMatch(/<button type="submit"[^>]*disabled=""/);
   expect(form(space(), 'usr_core', { ...high, target: 'ou_audit' })).not.toContain('資料夾不能設得比它高');
+});
+
+test('a project that already has a knowledge folder cannot be picked for another', () => {
+  const taken: Draft = { kind: 'unit', target: 'ou_shop', level: 'internal' };
+  expect(settingOf(taken, choices)).toBeUndefined();
+  const html = form(space(), 'usr_core', taken);
+  expect(html).toContain('<option value="ou_shop" disabled="">門市裝修（已經有知識資料夾）</option>');
+  expect(html).toContain('<option value="ou_web">官網改版</option>');
+  expect(html).toMatch(/<button type="submit"[^>]*disabled=""/);
+  // Only such projects left: say so, not that there are none.
+  const full = { ...choices, projects: choices.projects.filter(project => project.taken) };
+  expect(form(space(), 'usr_core', { kind: 'unit', target: '', level: '' }, false, '', full)).toContain('專案都已經有知識資料夾了，一個專案只能有一個。');
+  expect(form(space(), 'usr_core', { kind: 'unit', target: '', level: '' }, false, '', { ...choices, projects: [] })).toContain('目前沒有可以選的專案。');
 });
 
 test('a folder that looks personal starts as 個人空間 with the suggested owner, if still a member', () => {
@@ -189,13 +202,13 @@ test('when the server refuses a project for its level, the text says to pick a l
   const refused = (input: KbSpaceInput) => httpKbSetupApi.setSpace('kbs_main', '業務', input).then(() => '', setupErrorText);
   const project = await refused({ kind: 'unit', unit_id: 'ou_web', classification: 'internal' });
   expect(project).toBe(projectSetupMessages[409]);
-  expect(project).toContain('選的等級可能高於這個專案的等級');
+  for (const why of ['這個專案已經有知識資料夾', '選的等級高於專案的等級', '剛剛有人改過這個資料夾']) expect(project).toContain(why);
   // Only a project has a level of its own; elsewhere it is somebody else's change.
   expect(await refused(toTenant)).toBe(setupMessages[409]);
   expect(setupMessages[409]).not.toContain('專案');
 });
 
-test('the client writes the root folder as %2F and lists open projects only', async () => {
+test('the client writes the root folder as %2F and lists open projects only, saying which have a folder', async () => {
   const calls: [string, string | undefined, unknown][] = [];
   const unit = (id: string, extra: object) => ({ id, tenant_id: 'tnt_a', kind: 'project', name: id, description: '', archived: false, due_on: null,
     data_level: 'internal', created_by: 'usr_core', channel_id: null, space_id: null, member_count: 1, has_lead: true, my_role: null,
@@ -203,9 +216,11 @@ test('the client writes the root folder as %2F and lists open projects only', as
   vi.stubGlobal('fetch', (path: string, init: RequestInit) => {
     calls.push([path, init.method, typeof init.body === 'string' ? JSON.parse(init.body) : undefined]);
     return Promise.resolve(Response.json(init.method === 'PUT' ? space({ folder: '' })
-      : { items: [unit('ou_open', {}), unit('ou_old', { archived: true }), unit('ou_dep', { kind: 'department' })] }));
+      : { items: [unit('ou_open', {}), unit('ou_bound', { space_id: 'kbsp_1' }), unit('ou_old', { archived: true }), unit('ou_dep', { kind: 'department' })] }));
   });
   await httpKbSetupApi.setSpace('kbs_main', '', toTenant);
   expect(calls[0]).toEqual(['/api/kb/sources/kbs_main/spaces/%2F', 'PUT', toTenant]);
-  expect(await httpKbSetupApi.projects()).toEqual([{ id: 'ou_open', name: 'ou_open', level: 'internal' }]);
+  expect(await httpKbSetupApi.projects()).toEqual([
+    { id: 'ou_open', name: 'ou_open', level: 'internal', taken: false }, { id: 'ou_bound', name: 'ou_bound', level: 'internal', taken: true },
+  ]);
 });

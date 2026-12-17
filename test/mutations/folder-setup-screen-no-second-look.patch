@@ -3,7 +3,7 @@
 diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
 --- a/apps/web/src/kb-setup.tsx
 +++ b/apps/web/src/kb-setup.tsx
-@@ -52,7 +52,7 @@
+@@ -55,7 +55,7 @@
  
  /** That choice takes a second confirmation. */
  export const needsSecondLook = (space: KbSpace, draft: Draft) =>
@@ -11,4 +11,4 @@ diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
 +  space.looks_personal === true && draft.kind === undefined;
  
  const projectOf = (draft: Draft, choices: SetupChoices) =>
-   draft.kind === 'unit' ? choices.projects.find(project => project.id === draft.target) : undefined;
+   draft.kind === 'unit' ? freeProjects(choices).find(project => project.id === draft.target) : undefined;

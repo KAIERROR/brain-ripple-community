@@ -4,6 +4,7 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { bridgePairResult, bridgePaths } from '@brain-ripple/contracts/bridge';
 import { kbApiPaths, kbBridgePaths, kbClaimResponse, kbSourceRecord, kbSpaceList } from '@brain-ripple/contracts/kb';
 import { memberApiPaths, memberTierList } from '@brain-ripple/contracts/members';
+import { orgUnitDetail, orgUnitRoutes } from '@brain-ripple/contracts/org-units';
 import { fromMore, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 
@@ -106,6 +107,44 @@ test('核心圈在來源設定新資料夾：看不到檔名，設好就解鎖�
     await expect(bob.getByRole('link', { name: '薪資明細 ' + tag, exact: true })).toHaveCount(1);
     await expect(bob.getByRole('region', { name: '來源' })).toHaveCount(0);
     await expect(bob.getByRole('region', { name: '等設定的資料夾' })).toHaveCount(0);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('設給專案：等級不能高過專案；專案有了知識資料夾，下一個資料夾就選不到它', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const { tag, spaces, cleanup } = await seed(alice);
+  const project = '資料夾專案 ' + tag;
+  try {
+    const created = await alice.request.post(orgUnitRoutes.list, {
+      headers: { origin: new URL(alice.url()).origin }, data: { kind: 'project', name: project, data_level: 'internal' },
+    });
+    expect(created.status()).toBe(201);
+    const { id } = orgUnitDetail.parse(await created.json());
+    const folders = await openFolders(alice, tag);
+    await folders.getByRole('button', { name: '設定資料夾「營運」' }).click();
+    const form = folders.getByRole('form', { name: '設定資料夾：營運' });
+    await form.getByRole('radio', { name: '專案' }).check();
+    await form.getByLabel('哪個專案').selectOption({ label: project });
+    await expect(form).toContainText(`專案「${project}」的等級是「內部」，資料夾不能設得比它高。`);
+    await expect(form.getByLabel('資料等級').locator('option')).toHaveText(['請選擇', '照每份文件自己標的（沒標的當機密）', '至少「內部」']);
+    await form.getByLabel('資料等級').selectOption({ label: '至少「內部」' });
+    await expect(form.getByRole('note')).toContainText(`專案「${project}」的成員就讀得到`);
+    await folders.screenshot({ path: test.info().outputPath('folder-setup-project.png') });
+    await form.getByRole('button', { name: '儲存設定' }).click();
+    await expect(folders.getByRole('status')).toHaveText('已設定「營運」。');
+    expect((await spaces()).find(space => space.folder === '營運')).toMatchObject({ kind: 'unit', unit_id: id, classification: 'internal', awaiting_setup: false });
+
+    // Without reloading the page: the project is used up.
+    await folders.getByRole('button', { name: '設定資料夾「合約」' }).click();
+    const next = folders.getByRole('form', { name: '設定資料夾：合約' });
+    await next.getByRole('radio', { name: '專案' }).check();
+    await expect(next.getByLabel('哪個專案').locator(`option[value="${id}"]`)).toHaveText(project + '（已經有知識資料夾）');
+    await expect(next.getByLabel('哪個專案').locator(`option[value="${id}"]`)).toHaveAttribute('disabled', '');
+    // An open list cannot be photographed, so the picture shows its options laid out.
+    await next.getByLabel('哪個專案').evaluate(element => { (element as HTMLSelectElement).size = 6; });
+    await folders.screenshot({ path: test.info().outputPath('folder-setup-project-taken.png') });
   } finally {
     await cleanup();
   }

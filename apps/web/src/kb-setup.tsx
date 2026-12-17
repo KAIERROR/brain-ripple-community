@@ -25,8 +25,11 @@ const levelChoices: readonly [LevelChoice, string][] = [
   ['document', '照每份文件自己標的（沒標的當機密）'], ['internal', '至少「內部」'], ['confidential', '至少「機密」'], ['secret', '一律「極機密」'],
 ];
 
+/** A project has at most one knowledge folder; the server refuses a second one. */
+const freeProjects = (choices: SetupChoices) => choices.projects.filter(project => !project.taken);
+
 const targetsOf = (kind: SpaceKind, choices: SetupChoices) =>
-  kind === 'personal' ? choices.people : kind === 'channel' ? choices.channels : kind === 'unit' ? choices.projects : [];
+  kind === 'personal' ? choices.people : kind === 'channel' ? choices.channels : kind === 'unit' ? freeProjects(choices) : [];
 
 /** Nothing is chosen for the reader, except that a folder that looks personal starts as 個人空間 (with the suggested
  *  owner, when the name matched exactly one person who is still a member). */
@@ -55,7 +58,7 @@ export const needsSecondLook = (space: KbSpace, draft: Draft) =>
   space.looks_personal === true && draft.kind !== undefined && draft.kind !== 'personal';
 
 const projectOf = (draft: Draft, choices: SetupChoices) =>
-  draft.kind === 'unit' ? choices.projects.find(project => project.id === draft.target) : undefined;
+  draft.kind === 'unit' ? freeProjects(choices).find(project => project.id === draft.target) : undefined;
 
 /** The levels to pick from. The server refuses a folder above its project's level, so those are not offered. */
 export function levelsFor(draft: Draft, choices: SetupChoices) {
@@ -113,6 +116,7 @@ export function FolderSetupForm({ space, choices, me, draft, secondLook, busy, e
   const owner = allowedOwner(space, choices, me);
   const levels = levelsFor(draft, choices);
   const project = projectOf(draft, choices);
+  const takenProjects = kind === 'unit' && !restricted ? choices.projects.filter(choice => choice.taken) : [];
   const adminName = choices.admin && `（目前是${choices.admin.name}）`;
   const targets = restricted ? (owner ? [owner] : []) : kind && kind !== 'tenant' ? targetsOf(kind, choices) : [];
   if (restricted && !owner) {
@@ -160,10 +164,13 @@ export function FolderSetupForm({ space, choices, me, draft, secondLook, busy, e
             onChange={event => { onDraft({ ...draft, target: event.currentTarget.value }); }}>
             <option value="">請選擇</option>
             {targets.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
+            {takenProjects.map(choice => <option key={choice.id} value={choice.id} disabled>{choice.name}（已經有知識資料夾）</option>)}
           </select>
         </label>
       )}
-      {kind && kind !== 'tenant' && targets.length === 0 && <p className="muted">目前沒有可以選的{kindNames[kind]}。</p>}
+      {kind && kind !== 'tenant' && targets.length === 0 && (
+        <p className="muted">{takenProjects.length > 0 ? '專案都已經有知識資料夾了，一個專案只能有一個。' : `目前沒有可以選的${kindNames[kind]}。`}</p>
+      )}
       {kind && kind !== 'personal' && (
         <label>資料等級
           <select value={levels.some(([value]) => value === draft.level) ? draft.level : ''} disabled={busy}
@@ -271,11 +278,17 @@ export function FolderSetup({ sourceId, waiting, context, onChanged }: {
   useEffect(() => {
     if (!any) return;
     let active = true;
-    // Without these the form still works: no project to pick, and nobody is taken for the admin.
+    // Without this the form still works: no project to pick. Read again after every save, which may have used one up.
     api.projects().then(items => { if (active) setProjects(items); }, () => undefined);
+    return () => { active = false; };
+  }, [api, waiting, any]);
+  useEffect(() => {
+    if (!any) return;
+    let active = true;
+    // Without this the form still works: nobody is taken for the admin.
     loadAdmin().then(found => { if (active) setAdmin(found); }, () => undefined);
     return () => { active = false; };
-  }, [api, loadAdmin, any]);
+  }, [loadAdmin, any]);
   if (!any) return saved ? <p role="status">{saved}</p> : null;
   return (
     <section className="kb-setup" aria-label="等設定的資料夾">
