@@ -202,9 +202,11 @@ test('人員與權限：沒登入只看到登入鈕；管理員直接開網址�
   await expect(alice.getByRole('heading', { name: '人員與權限', level: 1 })).toBeVisible();
   await expect(alice.getByRole('region', { name: /^公司的人 \d+$/ })).toContainText('主要管理員');
 
-  for (const who of ['bob', 'carol']) {
+  for (const [who, invites] of [['bob', true], ['carol', false]] as const) {
     const page = await signIn(browser, who);
     await category(page, '設定');
+    // Wait until the menu shows this person's permissions before checking what is missing.
+    if (invites) await expect(sidebar(page).getByRole('button', { name: '邀請', exact: true })).toBeVisible();
     await expect(sidebar(page).getByRole('button', { name: '人員與權限' })).toHaveCount(0);
     await page.goto('/#/people');
     await page.reload();
