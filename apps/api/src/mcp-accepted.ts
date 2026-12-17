@@ -24,6 +24,21 @@ export async function acceptedMcpTool(tx: DbTransaction, session: DbSession, cal
   return { marked: row.marked, name: row.name };
 }
 
+/**
+ * Whether the approval card `a` may still be used. A card whose action names an MCP call (whatever its columns say)
+ * counts only while its person has that very tool accepted and on, on a server that is on, both accepted no later than
+ * the card was made: a card of another server, of a tool turned off and on again, or made before its columns existed
+ * never does. With `expiry`, it must not be past its time either (a card sent again gets a time of its own). Every
+ * path that uses or hands on an approved card asks this one check. Other cards always pass.
+ */
+export const mcpCardHolds = (expiry: boolean) => sql<boolean>`(a.action not ilike 'mcp.%' or (exists (select
+    from mcp_tools_accepted ma join mcp_servers ms
+      on ms.tenant_id = ma.tenant_id and ms.user_id = ma.user_id and ms.server_key = ma.server_key
+    where ma.tenant_id = a.tenant_id and ma.user_id = a.origin_user_id and ma.server_key = a.mcp_server_key
+      and ma.tool = a.mcp_tool and ma.schema_hash = a.mcp_schema_hash and ma.enabled and ms.enabled
+      and ma.accepted_at <= a.created_at and ms.accepted_at <= a.created_at)
+  ${expiry ? sql`and a.expires_at > clock_timestamp()` : sql``}))`;
+
 let index: Promise<McpRiskIndex> | undefined;
 const riskTable = () => (index ??= riskIndex());
 

@@ -77,7 +77,8 @@ export const heartbeatResponse = z.object({
     approval_id: ApprovalId.optional(),
     scope: z.enum(['once', 'conversation_app']).optional(),
     desktop_proof: desktopProof.optional(),
-    reason: z.literal('takeover').optional(),
+    // takeover: the person was at the screen after it was approved; mcp_stopped: its MCP tool is no longer accepted and on.
+    reason: z.enum(['takeover', 'mcp_stopped']).optional(),
   }).array(),
   takeover_waiting: z.boolean().optional(),
   level_raises: z.object({

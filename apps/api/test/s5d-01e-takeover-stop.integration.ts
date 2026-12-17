@@ -529,3 +529,100 @@ void test('a card waits for a step or payment that came first', async (t) => {
   });
   assert.equal((await opened)?.outcome, 'pending');
 });
+
+/**
+ * A tool of Alice's own, accepted now, and a call of it. `again`: the tool, or its server, accepted once more (as
+ * turning it off and on does), so that no card made before counts.
+ */
+async function ownTool() {
+  const mcp = { server_key: randomUUID().replaceAll('-', ''), tool: 'search', schema_hash: 'c'.repeat(64),
+    args_sha256: 'd'.repeat(64), args_json: '{"query":"假資料","page_id":"page-1"}' };
+  await acceptMcpTool(admin, { tenantId, userId: people.alice.id }, mcp);
+  const event = mcpCall({ action: 'mcp.' + mcp.server_key + '.search', mcp });
+  const again = async (what: 'tool' | 'server' = 'tool') => {
+    await sql`update ${sql.table(what === 'tool' ? 'mcp_tools_accepted' : 'mcp_servers')} set accepted_at = now()
+      where server_key = ${mcp.server_key}`.execute(admin);
+  };
+  return { event, again };
+}
+const statusOf = async (id: string) =>
+  (await sql<{ status: string }>`select status from approvals where id = ${id}`.execute(admin)).rows[0].status;
+
+void test('an MCP approval made before its tool was accepted again is used on no path', async (t) => {
+  const here = await mac(t, 'alice');
+  /** A running task with an approved card for a call of a new tool; the tool or its server accepted again after it. */
+  const approved = async (late: 'tool' | 'server' | null) => {
+    const tool = await ownTool();
+    const id = await work(t, here);
+    const card = await actionCard(here, id, tool.event);
+    await approveAction(here, card);
+    if (late) await tool.again(late);
+    return { ...tool, id, card: card.id };
+  };
+  for (const late of [null, 'tool', 'server'] as const) {
+    const what = late ? 'its ' + late + ' accepted again after the card' : 'control';
+    // 1. The request names the card.
+    const named = await approved(late);
+    const used = await one(here, named.id, { ...named.event, approval_id: named.card });
+    assert.equal(used.outcome, late ? 'pending' : 'allowed', 'named: ' + what);
+    assert.equal(await consumed(named.card), late === null, 'named: ' + what);
+    // 2. Another Mac asked for it and the run moved here.
+    const moved = await approved(late);
+    await sql`update approvals set requested_by_bridge = null where id = ${moved.card}`.execute(admin);
+    assert.equal((await one(here, moved.id, moved.event)).outcome, late ? 'pending' : 'allowed', 'moved: ' + what);
+    assert.equal(await consumed(moved.card), late === null, 'moved: ' + what);
+    // 3. The answer handed to the Mac that asked: no, and the card stops, so the run ends as refused.
+    const told = await approved(late);
+    const heard = (await here.beat([told.id])).approvals.filter((entry) => entry.task_id === told.id);
+    assert.deepEqual(heard, [late ? { task_id: told.id, decision: 'reject', approval_id: told.card, reason: 'mcp_stopped' }
+      : { task_id: told.id, decision: 'approve', approval_id: told.card }], 'told: ' + what);
+    assert.equal(await statusOf(told.card), late ? 'stopped' : 'approved', 'told: ' + what);
+  }
+  // The card's own arguments are checked, not only the text its match was made of.
+  const other = await approved(null);
+  await sql`update approvals set mcp_args_sha256 = ${'e'.repeat(64)} where id = ${other.card}`.execute(admin);
+  assert.equal((await one(here, other.id, { ...other.event, approval_id: other.card })).outcome, 'pending', 'other arguments');
+  // Past its time, the Mac that asked hears no.
+  const old = await approved(null);
+  await sql`update approvals set expires_at = clock_timestamp() - interval '1 second' where id = ${old.card}`.execute(admin);
+  assert.deepEqual((await here.beat([old.id])).approvals.filter((entry) => entry.task_id === old.id),
+    [{ task_id: old.id, decision: 'reject', approval_id: old.card, reason: 'mcp_stopped' }], 'past its time');
+});
+
+void test('a kept MCP card is sent again and handed on only while its tool is the one accepted', async (t) => {
+  const here = await mac(t, 'alice');
+  /** A draft kept and its run ended on hold. */
+  const kept = async () => {
+    const tool = await ownTool();
+    const id = await work(t, here);
+    const card = await actionCard(here, id, tool.event);
+    assert.equal((await call('alice', '/approvals/' + card.id, { decision: 'keep_draft' })).status, 200);
+    await here.beat([id]);
+    const ended = await bridgeCall(here.token, '/tasks/' + id + '/complete',
+      { ...completeOk, status: 'on_hold', text: '假資料：草稿', summary: '假資料：草稿' });
+    assert.equal(ended.status, 204, JSON.stringify(ended.json));
+    return { ...tool, id, card: card.id };
+  };
+  const resubmit = (id: string) => call('alice', '/approvals/' + id + '/resubmit', {});
+  const identity = (id: string) => sql<Record<string, string | null>>`select mcp_server_key, mcp_tool, mcp_schema_hash,
+    mcp_args_sha256 from approvals where id = ${id}`.execute(admin).then((result) => result.rows[0]);
+
+  const late = await kept();
+  await late.again();
+  assert.equal((await resubmit(late.card)).status, 409, 'accepted again after the card');
+  assert.equal(await statusOf(late.card), 'kept');
+
+  /** Sent again and approved: the four columns are the old card's, and the new run is told of it unless `stale`. */
+  for (const stale of [false, true]) {
+    const sent = await kept();
+    assert.equal((await resubmit(sent.card)).status, 201, 'control, the tool unchanged');
+    const again = (await sql<{ id: string; created_at: Date }>`select id, created_at from approvals where task_id = ${sent.id}
+      and status = 'pending'`.execute(admin)).rows[0];
+    assert.deepEqual(await identity(again.id), await identity(sent.card), 'the call it is for is copied');
+    await approveAction(here, again);
+    if (stale) await sent.again();
+    const named = ((await claim(here.token, sent.id)).approved_actions ?? []).map((item) => item.approval_id);
+    assert.deepEqual(named, stale ? [] : [again.id], stale ? 'accepted again after it' : 'control');
+    assert.equal(await statusOf(again.id), stale ? 'stopped' : 'approved');
+  }
+});
