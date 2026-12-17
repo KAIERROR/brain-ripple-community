@@ -29,7 +29,7 @@ test('首頁打開接手卡並讓本人完成或重新開始', async ({ page }, 
   await page.goto(String(info.config.metadata['webUrl']));
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await expect(sidebar(page)).toBeVisible();
-  const needsMe = page.getByRole('region', { name: /^要我處理/ });
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
   const waiting = needsMe.getByRole('article', { name: '請你接手：這個網站要登入' });
   const paused = needsMe.getByRole('article', { name: /請你接手：.*通行金鑰/ });
   await expect(waiting.getByText('https://shop.example.test')).toBeVisible();
@@ -67,13 +67,16 @@ test('付款核准卡與接手卡在寬和窄螢幕都排得下', async ({ page 
   await page.goto(String(info.config.metadata['webUrl']));
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await expect(sidebar(page)).toBeVisible();
-  const needsMe = page.getByRole('region', { name: /^要我處理/ });
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
   const payment = needsMe.getByRole('article', { name: '付款核准卡：payment.checkout' });
   const waiting = needsMe.getByRole('article', { name: /^請你接手：/ });
   for (const [name, width] of [['wide', 1280], ['narrow', 700]] as const) {
     await page.setViewportSize({ width, height: 1000 });
     await expect(payment.getByText('總額', { exact: true })).toBeVisible();
-    await expect(payment.getByRole('button', { name: '核准', exact: true })).toBeVisible();
+    // A browser cannot confirm that a person pressed it, so paying is approved in the desktop app only.
+    await expect(payment.getByText('到桌面 App 核准')).toBeVisible();
+    await expect(payment.getByRole('button', { name: '核准', exact: true })).toHaveCount(0);
+    await expect(payment.getByRole('button', { name: '拒絕', exact: true })).toBeVisible();
     await expect(waiting.getByRole('button', { name: '完成了，繼續' })).toBeVisible();
     // Nothing of either card runs past the page's edge.
     for (const card of [payment, waiting]) {

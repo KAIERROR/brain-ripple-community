@@ -11,6 +11,8 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { DmApi } from './agent-thread/dm-api.ts';
 import { ApiFailure } from './api.ts';
 import { agentCreateProblem, reactionRefused } from './agents-api.ts';
+import { createMockA2a } from './mock-a2a.ts';
+import { createMockMemory } from './mock-memory.ts';
 import { createMockS5a } from './mock-s5a.ts';
 import type { MockS5a } from './mock-s5a.ts';
 import { mockRemoveWork } from './mock-work-removal.ts';
@@ -31,6 +33,8 @@ export interface MockAgentOptions {
   // Milliseconds per scripted step; tests use 0.
   stepMs?: number;
   notices?: boolean;
+  // days in a row the fake Agents hit their limit (default 3, so the home card shows).
+  streakDays?: number;
 }
 
 export function createMockAgents(me: { id: string; name: string }, options: MockAgentOptions = {}): AgentsApi & { s5a: MockS5a } {
@@ -40,7 +44,8 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
     id: next('agt'), tenant_id: tenant, kind, name, avatar: null, title: null, owner_id: me.id, runtime: 'bridge',
     model: { engine: 'claude', model: '' }, scope: { space_ids: [], channel_ids: [], tools: [] },
     capability: { summary, skills: [], examples: [] }, home_channel_id: null, status: 'idle', template_id: null,
-    created_at: stamp, updated_at: stamp, my_use: 'approve', system_prompt: '（假資料）', grants: null, ...extra,
+    created_at: stamp, updated_at: stamp, my_use: 'approve', system_prompt: '（假資料）', grants: null,
+    accept_agent_questions: kind === 'personal' ? true : null, ...extra,
   });
   const agents: AgentDetail[] = [
     agent('staff', '幕僚 Agent', '幫你交辦工作、追蹤進度並回報。', { avatar: 'av01' }),
@@ -208,6 +213,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       const listed: Partial<AgentDetail> = { ...item };
       delete listed.system_prompt;
       delete listed.grants;
+      delete listed.accept_agent_questions;
       return listed as Agent;
     })),
     agent: agentId => {
@@ -226,6 +232,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       agents.push(created);
       return Promise.resolve(created);
     },
+    a2a: createMockA2a(agents, me.id, options.streakDays === undefined ? {} : { streakDays: options.streakDays }),
     updateAvatar: (agentId, avatar) => {
       const found = agents.find(item => item.id === agentId);
       if (!found) return Promise.reject(new ApiFailure(404));
@@ -417,6 +424,8 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       return () => { listeners.delete(listener); off(); };
     },
     dm,
+    // FAKE: the owner reads up to 機密 here.
+    memory: createMockMemory(me, agentId => agents.find(item => item.id === agentId), { maxDataLevel: 'confidential', ...(options.stepMs === 0 && { slowMs: 0 }) }),
     s5a,
   };
 }

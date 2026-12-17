@@ -9,7 +9,7 @@ import { memberList } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, dmSend } from '@brain-ripple/contracts/dm';
 import { memberApiPaths } from '@brain-ripple/contracts/members';
 
-import { category, fromMore, sidebar, signInHere } from './nav.ts';
+import { category, sidebar, signInHere } from './nav.ts';
 
 const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(name + '.png') });
 const cards = (page: Page) => page.getByRole('list', { name: '上手步驟' });
@@ -83,7 +83,7 @@ test.describe('a browser that was never here', () => {
     await shot(page, '8-first-time');
 
     await page.goto('/?as=alice');
-    await expect(page.getByRole('button', { name: '新增工作項' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '全部工作項和決策' })).toBeVisible();
     await expect(page).not.toHaveURL(/#\/staff$/);
   });
 
@@ -91,11 +91,11 @@ test.describe('a browser that was never here', () => {
     const facts = await newcomer(page, '#/schedules');
     facts.bridges = [laptop({ accounts: [{ engine: 'claude', account: 'personal', models: [] }] })];
     await page.goto('/?as=alice');
-    await expect(page.getByRole('button', { name: '新增工作項' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '全部工作項和決策' })).toBeVisible();
     // That computer is gone: this browser was here before, so it still opens on the home page.
     facts.bridges = [];
     await page.goto('/?as=alice');
-    await expect(page.getByRole('button', { name: '新增工作項' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '全部工作項和決策' })).toBeVisible();
   });
 });
 
@@ -222,13 +222,16 @@ test('a key pasted, dropped or typed for an Agent stays out of the conversation'
 
 test('a section says in one line what it is for, once, and the line can be closed', async ({ page }) => {
   await newcomer(page);
-  await fromMore(page, '工作');
+  // 工作 is no longer in 「更多」 unless pinned: its pages open from the link at the end of the home page.
+  await category(page, '首頁');
+  await page.getByRole('link', { name: '全部工作項和決策' }).click();
   const hint = page.getByText('在這裡看工作的進度，和做過的決定。', { exact: true });
   await expect(hint).toBeVisible();
   await shot(page, '6-page-hint');
   await page.getByRole('button', { name: '關掉說明' }).click();
   await expect(hint).toHaveCount(0);
   await category(page, 'Agent');
-  await fromMore(page, '工作');
+  await category(page, '首頁');
+  await page.getByRole('link', { name: '全部工作項和決策' }).click();
   await expect(hint).toHaveCount(0);
 });

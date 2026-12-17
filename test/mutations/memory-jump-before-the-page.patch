@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/agent-memory-press.test.tsx
+# expect-red: a jump waits for the page above, then goes to 記憶 with the focus on the first 拒絕
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -226,7 +226,7 @@
+     if (at && at !== document.body && !pendingHeading.current?.parentElement?.contains(at)) return;
+     (pendingHeading.current ?? listHeading.current)?.focus();
+   }, [decided]);
+-  const settled = load.kind === 'ready' && !busy && pageReady;
++  const settled = load.kind === 'ready' && !busy;
+   useEffect(() => {
+     if (!jump || !settled) return;
+     onJumped();

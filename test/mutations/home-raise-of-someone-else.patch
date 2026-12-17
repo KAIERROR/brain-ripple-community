@@ -1,0 +1,13 @@
+# test: apps/web/src/home-board.test.tsx
+# expect-red: a raised limit waits for me only while it is pending, its work is open and I am the one who asked
+diff --git a/apps/web/src/home-columns.ts b/apps/web/src/home-columns.ts
+index 62a8feb..ca92138 100644
+--- a/apps/web/src/home-columns.ts
++++ b/apps/web/src/home-columns.ts
+@@ -42,5 +42,5 @@ export function workInColumn(work: readonly WorkItem[], me: string, column: 'doi
+ 
+ /** Raised limits that I have to answer, of work that is not over yet. */
+ export function waitingRaises(raises: ReadonlyMap<string, readonly LevelRaise[]>, open: readonly Pick<AgentTask, 'id'>[], me: string) {
+-  return open.flatMap(task => raises.get(task.id) ?? []).filter(raise => canDecideRaise(raise, me));
++  return open.flatMap(task => raises.get(task.id) ?? []).filter(raise => raise.status === 'pending');
+ }

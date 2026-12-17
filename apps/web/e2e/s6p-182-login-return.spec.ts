@@ -40,28 +40,28 @@ test('登入失效：網址留在原頁，重新登入回到那一頁；按登�
   const signInButton = page.getByRole('button', { name: '用 Google 帳號登入' });
   await page.goto('/?as=alice');
   await signInHere(page);
-  await fromMore(page, '工作');
+  await fromMore(page, '排程');
   await expect(page).toHaveURL(/#\/.+/);
-  const work = page.url();
+  const opened = page.url();
   await category(page, '首頁');
-  await expect(page).not.toHaveURL(work);
+  await expect(page).not.toHaveURL(opened);
 
-  // The session ends on the server (as if it expired) once 工作 is open, and only then may the page's requests go out:
+  // The session ends on the server (as if it expired) once 排程 is open, and only then may the page's requests go out:
   // a background one answered 401 while 首頁 was still showing would keep 首頁's address instead.
   let release: () => void = () => undefined;
   const ended = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/**', async route => { await ended; await route.continue(); });
-  await fromMore(page, '工作');
-  await expect(page).toHaveURL(work);
-  const signedOut = await page.request.post('/api/auth/sign-out', { headers: { origin: new URL(work).origin }, data: {} });
+  await fromMore(page, '排程');
+  await expect(page).toHaveURL(opened);
+  const signedOut = await page.request.post('/api/auth/sign-out', { headers: { origin: new URL(opened).origin }, data: {} });
   expect(signedOut.status()).toBe(200);
   release();
   await expect(signInButton).toBeVisible();
   await expect(page.getByRole('alert')).toHaveText('登入已失效，請重新登入。');
-  await expect(page).toHaveURL(work);
+  await expect(page).toHaveURL(opened);
   await page.unroute('**/api/**');
   await signInHere(page);
-  await expect(page).toHaveURL(work);
+  await expect(page).toHaveURL(opened);
 
   // Signing out when the session had already ended: the person asked to leave, so the page goes from the address.
   await page.route('**/api/auth/sign-out', route => route.fulfill({ status: 401, body: '' }), { times: 1 });

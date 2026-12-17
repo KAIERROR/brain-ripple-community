@@ -349,11 +349,18 @@ describe('「更多」', () => {
   });
 
   test('lists what is not fixed, the pinned ones first; 技能庫 and 決策紀錄 have no pin', () => {
-    expect(names(list())).toEqual(['工作', '排程', '知識庫', '技能庫', '決策紀錄']);
+    expect(names(list())).toEqual(['排程', '知識庫', '技能庫', '決策紀錄']);
     const html = list({ pins: railWith('files', 'schedules') });
-    expect(names(html)).toEqual(['知識庫', '排程', '工作', '技能庫', '決策紀錄']);
+    expect(names(html)).toEqual(['知識庫', '排程', '技能庫', '決策紀錄']);
     expect([...html.matchAll(/aria-label="((?:已釘選|釘選到左側)：[^"]+)"/g)].map(match => match[1]))
-      .toEqual(['已釘選：知識庫，再按一次拿掉', '已釘選：排程，再按一次拿掉', '釘選到左側：工作']);
+      .toEqual(['已釘選：知識庫，再按一次拿掉', '已釘選：排程，再按一次拿掉']);
+  });
+
+  test('工作 is on the home page: it has a row only for who pinned it, so that it can be unpinned', () => {
+    expect(list()).not.toContain('工作');
+    const html = list({ pins: railWith('files', 'work') });
+    expect(names(html)).toEqual(['知識庫', '工作', '排程', '技能庫', '決策紀錄']);
+    expect(html).toContain('aria-label="已釘選：工作，再按一次拿掉"');
   });
 
   test('the pin buttons say in words whether a row is pinned', () => {
@@ -362,20 +369,22 @@ describe('「更多」', () => {
       .map(([, pressed, name, content]) => [pressed, name, content?.replace(/<svg.*<\/svg>/, '')]);
     expect(buttons).toEqual([
       ['true', '已釘選：知識庫，再按一次拿掉', '已釘選'],
-      ['false', '釘選到左側：工作', '釘選'],
       ['false', '釘選到左側：排程', '釘選'],
     ]);
   });
 
   test('each row is described by the note under its name, pinned or not', () => {
-    for (const pins of [defaultPins, railWith('files', 'schedules')]) {
+    for (const pins of [defaultPins, railWith('files', 'schedules'), railWith('work')]) {
+      const work = pins.includes('work');
       const rows = [...list({ pins }).matchAll(/aria-describedby="([^"]+)".*?<span class="label">([^<]+)<\/span>.*?id="([^"]+)" aria-hidden="true">([^<]+)</g)];
       expect(rows.every(([, described, , id]) => described === id)).toBe(true);
-      expect(new Set(rows.map(row => row[3])).size).toBe(5);
-      expect(new Map(rows.map(row => [row[2], row[4]] as const))).toEqual(new Map([
-        ['工作', '我負責、可領、等待中'], ['排程', '時間到自動做的事'], ['知識庫', '公司的文件和知識'],
+      expect(new Set(rows.map(row => row[3])).size).toBe(work ? 5 : 4);
+      const notes = new Map<string | undefined, string | undefined>([
+        ['排程', '時間到自動做的事'], ['知識庫', '公司的文件和知識'],
         ['技能庫', 'Agent 會的做法'], ['決策紀錄', '做過的決定和原因'],
-      ]));
+      ]);
+      if (work) notes.set('工作', '我負責、可領、等待中');
+      expect(new Map(rows.map(row => [row[2], row[4]]))).toEqual(notes);
     }
   });
 
@@ -386,23 +395,28 @@ describe('「更多」', () => {
 
   test('marks the page on screen once, also when it belongs to a category in the list', () => {
     const current = (html: string) => [...html.matchAll(/aria-current="page".*?<span class="label">([^<]+)</g)].map(match => match[1]);
-    expect(current(list({ section: 'work', view: 'work-items' }))).toEqual(['工作']);
+    expect(current(list({ pins: railWith('work'), section: 'work', view: 'work-items' }))).toEqual(['工作']);
     expect(current(list({ section: 'work', view: 'decision' }))).toEqual(['決策紀錄']);
     expect(current(list({ section: 'agents', view: 'skills' }))).toEqual(['技能庫']);
   });
 });
 
 describe('the rail\'s counts', () => {
-  const rail = (pins: Category[]) => renderToStaticMarkup(<Rail pins={pins} section="home" moreOpen={false} counts={{ chat: 2, work: 5 }} running={0}
-    quotaOut={false} userName="Alice" signingOut={false} stop={null} onCategory={vi.fn()} onHome={vi.fn()} onMore={vi.fn()}
-    onSettings={vi.fn()} onRunStatus={vi.fn()} onSignOut={vi.fn()} />);
+  const rail = (pins: Category[], counts: Partial<Record<Category, number>> = { chat: 2, work: 5 }) => renderToStaticMarkup(
+    <Rail pins={pins} section="home" moreOpen={false} counts={counts} running={0} quotaOut={false} userName="Alice" signingOut={false}
+      stop={null} onCategory={vi.fn()} onHome={vi.fn()} onMore={vi.fn()} onSettings={vi.fn()} onRunStatus={vi.fn()} onSignOut={vi.fn()} />);
   const more = (html: string) => html.slice(html.indexOf('更多'), html.indexOf('rail-bottom'));
 
-  test('工作 not pinned: its count is on 「更多」', () => {
+  test('工作 not pinned: 「更多」 has no row for it, so it has no count of it either', () => {
     const html = rail(railWith());
-    expect(more(html).match(/（5 件）/g)).toHaveLength(1);
-    expect(html.match(/（5 件）/g)).toHaveLength(1);
+    expect(html).not.toContain('（5 件）');
     expect(html).toContain('（2 件）');
+  });
+
+  test('not pinned: the count of 排程 is on 「更多」, once', () => {
+    const html = rail(railWith(), { schedules: 4, work: 5 });
+    expect(more(html).match(/（4 件）/g)).toHaveLength(1);
+    expect(html.match(/（4 件）/g)).toHaveLength(1);
   });
 
   test('工作 pinned: its count is on 工作; 「更多」 shows it only on a phone, where the pinned ones are not on the bar', () => {

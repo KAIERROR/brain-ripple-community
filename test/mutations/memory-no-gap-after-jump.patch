@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-thread/agent-memory-press.test.tsx
+# expect-red: a press just after the jump chooses nothing: it was the second one of a double press
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -398,7 +398,6 @@
+   async function choose(run: () => Promise<unknown>) {
+     // A ref, not the state behind the disabled buttons: two presses can come before the next render.
+     if (choosing.current) return;
+-    if (Date.now() - arrivedAt.current < pressGapMs) return;
+     choosing.current = true;
+     setDeciding(true);
+     await change(run, decidedText);

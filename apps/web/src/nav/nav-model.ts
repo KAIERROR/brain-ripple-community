@@ -36,7 +36,7 @@ export function sectionsOf(route: Route): Section[] {
     case 'work-items': case 'decisions': case 'decision': case 'graph': case 'work-removal': return ['work'];
     case 'schedules': return ['schedules'];
     case 'kb': case 'kb-doc': return ['files'];
-    case 'settings': case 'members': case 'invites': return ['settings'];
+    case 'settings': case 'members': case 'people': case 'invites': return ['settings'];
   }
 }
 
@@ -110,6 +110,18 @@ export function movePin(pins: readonly Category[], key: Category, by: -1 | 1): C
   next.splice(from, 1);
   next.splice(to, 0, key);
   return next;
+}
+
+/** The rows of 「更多」: the pinned ones first, in their order. 工作 is on the home page: it has a row for who pinned it, so
+ *  that it can be unpinned, or with `work`. */
+export const moreCategories = (pins: readonly Category[], work = false): Category[] => [
+  ...pins.filter(canPin),
+  ...categories.map(item => item.key).filter(key => canPin(key) && !pins.includes(key) && (key !== 'work' || work)),
+];
+/** The rail button of the page on screen: for who has not pinned 工作 its pages belong to 首頁, except 決策紀錄, which is a
+ *  row of 「更多」. */
+export function railSection(section: Section, view: Route['view'], pins: readonly Category[]): Section {
+  return section === 'work' && !pins.includes('work') && view !== 'decisions' && view !== 'decision' ? 'home' : section;
 }
 
 export type ClickCounts = Partial<Record<Category, number>>;

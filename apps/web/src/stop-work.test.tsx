@@ -11,7 +11,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: (cmd: string, args?: unknown) => cmd === 'desktop_protocol' ? import('./desktop-ipc.tsx').then(ipc => ipc.DESKTOP_PROTOCOL) : tauri.invoke(cmd, args),
 }));
 
-const { everyoneQuestion, myRunningCount, nextStop, pressedTooSoon, StopWorkView } = await import('./stop-work.tsx');
+const { everyoneQuestion, myRunningCount, nextStop, pressedTooSoon, stoppedWords, StopWorkView } = await import('./stop-work.tsx');
 const { HumanPressRefused } = await import('./human-press.ts');
 const { RunRing } = await import('./nav/rail.tsx');
 
@@ -120,6 +120,22 @@ describe('the panels', () => {
     const failed = html({ step: 'error', message: '連不上伺服器' });
     expect(failed).toMatch(/role="alert">連不上伺服器</);
     expect(failed).not.toContain('已停止');
+  });
+
+  test('both ways of stopping say schedules pause too, and who turns them back on', () => {
+    expect(html({ step: 'menu' })).toContain('我所有執行中的工作，也暫停我和我 Agent 的排程');
+    for (const count of [4, 'loading', 'unknown'] as const) {
+      expect(html({ step: 'confirm', count }), String(count)).toContain('全公司的排程也會暫停，要由設定的人各自恢復。');
+    }
+  });
+
+  test('the result names the schedules the server paused, and only a number it gave', () => {
+    expect(nextStop({ step: 'stopping', scope: 'mine', count: 'unknown' }, { type: 'stopped', count: 1, pausedSchedules: 2 }))
+      .toEqual({ step: 'done', count: 1, pausedSchedules: 2 });
+    expect(html({ step: 'done', count: 3, pausedSchedules: 2 })).toMatch(/role="status">已停止 3 件，也暫停了 2 個排程。設定的人要到「排程」頁按「恢復」。</);
+    // No schedule paused, or a server that does not say: nothing about schedules, never 「0 個排程」.
+    expect(stoppedWords(3, 0)).toBe('已停止 3 件');
+    expect(stoppedWords(3)).toBe('已停止 3 件');
   });
 
   test('both sending buttons hand on the app\'s refusal, never a press that is let through', async () => {
