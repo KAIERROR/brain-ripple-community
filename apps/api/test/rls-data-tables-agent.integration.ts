@@ -1058,7 +1058,7 @@ void test('the API description names exactly the 403 and 409 codes that the tabl
 
   const paths = openApi().paths as Partial<Record<string, { post?: { responses: Partial<Record<string, { description: string }>> } }>>;
   const described = (name: Tool, status: 403 | 409) =>
-    paths['/api/bridge/tasks/{taskId}/tables' + tools[name].path]?.post?.responses[status]?.description ?? '';
+    paths['/api/bridge/tasks/{taskId}/tables' + tools[name].path]?.post?.responses[String(status)]?.description ?? '';
   const documented = names.flatMap((name) => ([403, 409] as const).flatMap((status) =>
     [...new Set(described(name, status).match(/\b(?:FORBIDDEN|CONFLICT|needs_level|level_down|stale_row)\b/g))]
       .map((code) => [name, status, code].join(' '))));
