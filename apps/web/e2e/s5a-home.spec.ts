@@ -3,6 +3,7 @@ import { category, fromMore, sidebar } from './nav.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { approvalList, approvalRecord, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
+import { scheduleApiPaths, scheduleList } from '@brain-ripple/contracts/schedules';
 import { skillImportWarning, skillRefusalMessages } from '@brain-ripple/contracts/skills';
 
 // playwright.config.ts metadata: the main page (the only origin the sign-in fixture trusts) and the mock page.
@@ -200,6 +201,37 @@ test.describe('mock page', () => {
     await expect(box).toHaveCount(0);
   });
 
+  test('新增排程：動作上限選 A1 或 A2，當下寫出每次執行都用它、不會再問；選回 A0 就收掉', async ({ page }) => {
+    await openMock(page);
+    await fromMore(page, '排程');
+    await page.getByRole('button', { name: '新增排程' }).click();
+    const form = page.getByRole('form', { name: '新增排程' });
+    const limit = form.getByRole('combobox', { name: '動作上限' });
+    const note = form.getByRole('status');
+    await expect(limit).toHaveValue('A0');
+    await expect(note).toHaveCount(0);
+
+    await limit.selectOption('A1');
+    await expect(note).toHaveText('只會讀和寫草稿，不會改動或對外。之後每次執行都用這個上限，不會再問。');
+    await limit.selectOption('A2');
+    await expect(note).toHaveText('可能改動公司內部資料，不會對外。之後每次執行都用這個上限，不會再問。');
+    await expect(form.getByRole('button', { name: '建立排程' })).toBeVisible();
+    // Tall enough for the whole form. At phone width the column lies over the form until it is closed; the trial clicks
+    // check that nothing covers the sentence.
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    await note.click({ trial: true });
+    await form.screenshot({ path: test.info().outputPath('schedule-limit.png') });
+    await page.setViewportSize({ width: 390, height: 1400 });
+    await sidebar(page).getByRole('button', { name: '收起', exact: true }).click();
+    await note.click({ trial: true });
+    await form.screenshot({ path: test.info().outputPath('schedule-limit-phone.png') });
+    if (desktop) await page.setViewportSize(desktop);
+
+    await limit.selectOption('A0');
+    await expect(note).toHaveCount(0);
+  });
+
   test('決策紀錄：預設只列現行版本，可切換歷史；詳情寫出取代了哪一筆、被哪一筆取代，看不到的不寫名稱', async ({ page }) => {
     await openMock(page);
     await fromMore(page, '工作');
@@ -278,6 +310,40 @@ test.describe('real API', () => {
     await expect(alice.getByRole('heading', { name: '決策紀錄', level: 1 })).toBeVisible();
     await expect(alice.getByRole('list', { name: '現行決策' })).toContainText(title, slow);
     await expect(alice.getByText('決策紀錄還沒開放')).toHaveCount(0);
+  });
+
+  test('新增排程：存進伺服器的動作上限就是畫面上選的那個；沒有選就是 A0', async ({ browser }) => {
+    const alice = await signIn(browser, 'alice');
+    const name = '排程上限-' + crypto.randomUUID().slice(0, 8);
+    const agent = await alice.request.post('/api/agents', { data: agentCreate.parse({
+      name, kind: 'personal', runtime: 'bridge', model: { engine: 'claude', model: '' },
+      system_prompt: '只整理資料。', capability: { summary: '整理資料' }, scope: {},
+    }) });
+    expect(agent.status()).toBe(201);
+    await alice.reload();
+    await fromMore(alice, '排程');
+
+    const create = async (title: string, pick?: 'A1' | 'A2') => {
+      await alice.getByRole('button', { name: '新增排程' }).click();
+      const form = alice.getByRole('form', { name: '新增排程' });
+      await form.getByLabel('名稱').fill(title);
+      await form.getByLabel('交給哪個 Agent').selectOption({ label: name });
+      await form.getByLabel('要做的事').fill('整理本週的資料。');
+      if (pick) await form.getByRole('combobox', { name: '動作上限' }).selectOption(pick);
+      await form.getByRole('button', { name: '建立排程' }).click();
+      await expect(form).toHaveCount(0);
+      await expect(alice.getByRole('article', { name: '排程：' + title })).toBeVisible();
+    };
+    await create(name + ' 沒有選');
+    await create(name + ' 選 A1', 'A1');
+    await create(name + ' 選 A2', 'A2');
+
+    // Read back from the server: the limit every later run will use, not what the page says about it.
+    const saved = scheduleList.parse(await (await alice.request.get(scheduleApiPaths.list)).json()).items
+      .filter(item => item.title.startsWith(name));
+    expect(Object.fromEntries(saved.map(item => [item.title.slice(name.length + 1), item.action_level])))
+      .toEqual({ 沒有選: 'A0', '選 A1': 'A1', '選 A2': 'A2' });
+    for (const item of saved) expect((await alice.request.delete(scheduleApiPaths.schedule(item.id))).status()).toBe(204);
   });
 
   test('保留草稿：工作在別處取消後，舊畫面按取消工作會拿掉卡片並說工作已經結束；重新整理也不再出現', async ({ browser }) => {

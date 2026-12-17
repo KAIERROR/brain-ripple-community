@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: 3 Asia/Taipei days in a row at a limit show the reminder
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index edfd5c8..7c79927 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -208,7 +208,7 @@ async function readLimits(tx: DbTransaction, session: DbSession): Promise<AgentL
+     agents: agents.map((row) => ({ agent_id: row.agent_id, today: row.today, limit: limitOf('a2a_agent_daily') })),
+     mine: { today: mine?.today ?? 0, hour: mine?.hour ?? 0 },
+     streak_days: streak,
+-    reminder: streak >= agentLimitStreakDays,
++    reminder: streak > agentLimitStreakDays,
+     ...(company !== null && { company: { streak_days: company, reminder: company >= agentLimitStreakDays } }),
+   };
+ }

@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: channel: core sees its row
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index edfd5c8..0033860 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -73,7 +73,7 @@ async function isCore(tx: DbTransaction) {
+  */
+ async function requireChannelOwner(tx: DbTransaction, session: DbSession, channelId: string) {
+   const row = (await sql<{ role: string | null }>`select br_channel_role(c.tenant_id, c.id) as role from channels c
+-    where c.tenant_id = ${session.tenantId} and c.id = ${channelId} and br_can_read_channel(c.tenant_id, c.id)`
++    where c.tenant_id = ${session.tenantId} and c.id = ${channelId}`
+     .execute(tx)).rows.at(0);
+   if (!row) throw new ApiError('NOT_FOUND');
+   if (row.role !== 'owner') throw new ApiError('FORBIDDEN');
