@@ -105,9 +105,11 @@ export function useStaffFirst(api: Pick<AgentsApi, 'bridges'>, me: string, openS
       if (!active) return;
       setDeciding(false);
       // Read again: the person may have gone somewhere in the meantime.
-      if (!opensStaffFirst({ hash: window.location.hash, opened: openedBefore(), link, skipped: readSkipped(me) })) return;
-      saveOpened();
-      openStaff();
+      const hash = window.location.hash;
+      const first = opensStaffFirst({ hash, opened: openedBefore(), link, skipped: readSkipped(me) });
+      // Decided once, also for someone who needs no first steps: the home page does not wait for this again.
+      if (hash === '' && link.state !== 'failed') saveOpened();
+      if (first) openStaff();
     });
     return () => { active = false; };
   }, [api, deciding, me, openStaff]);

@@ -1,14 +1,14 @@
 # test: apps/web/e2e/staff-start.spec.ts
 # expect-red: the app opens on the staff conversation once, and a link opens what it points to
 diff --git a/apps/web/src/staff-start.tsx b/apps/web/src/staff-start.tsx
-index 0be3ad2..6739e67 100644
+index a15d06c..2d8bc96 100644
 --- a/apps/web/src/staff-start.tsx
 +++ b/apps/web/src/staff-start.tsx
-@@ -107,7 +107,6 @@ export function useStaffFirst(api: Pick<AgentsApi, 'bridges'>, me: string, openS
-       // Read again: the person may have gone somewhere in the meantime.
-       if (!opensStaffFirst({ hash: window.location.hash, opened: openedBefore(), link, skipped: readSkipped(me) })) return;
-       saveOpened();
--      openStaff();
+@@ -109,7 +109,6 @@ export function useStaffFirst(api: Pick<AgentsApi, 'bridges'>, me: string, openS
+       const first = opensStaffFirst({ hash, opened: openedBefore(), link, skipped: readSkipped(me) });
+       // Decided once, also for someone who needs no first steps: the home page does not wait for this again.
+       if (hash === '' && link.state !== 'failed') saveOpened();
+-      if (first) openStaff();
      });
      return () => { active = false; };
    }, [api, deciding, me, openStaff]);

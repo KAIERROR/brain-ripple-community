@@ -83,6 +83,17 @@ test.describe('a browser that was never here', () => {
     await expect(page.getByRole('button', { name: '新增工作項' })).toBeVisible();
     await expect(page).not.toHaveURL(/#\/staff$/);
   });
+
+  test('someone with an AI connected opens on the home page, and is not asked again', async ({ page }) => {
+    const facts = await newcomer(page, '#/schedules');
+    facts.bridges = [laptop({ accounts: [{ engine: 'claude', account: 'personal', models: [] }] })];
+    await page.goto('/?as=alice');
+    await expect(page.getByRole('button', { name: '新增工作項' })).toBeVisible();
+    // That computer is gone: this browser was here before, so it still opens on the home page.
+    facts.bridges = [];
+    await page.goto('/?as=alice');
+    await expect(page.getByRole('button', { name: '新增工作項' })).toBeVisible();
+  });
 });
 
 for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]] as const) {
