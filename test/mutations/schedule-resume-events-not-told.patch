@@ -1,0 +1,15 @@
+# test: apps/web/src/s5a-screens.test.tsx
+# expect-red: turning a paused schedule back on: events say what waited and the offline merge; conditions say they check again
+diff --git a/apps/web/src/schedules-views.tsx b/apps/web/src/schedules-views.tsx
+index eabe467d..ed22cc10 100644
+--- a/apps/web/src/schedules-views.tsx
++++ b/apps/web/src/schedules-views.tsx
+@@ -89,7 +89,7 @@ export function testRunFailure(problem: unknown, schedule: Pick<Schedule, 'enabl
+  *  the events that matched while paused, possibly several runs, one run while my computer is offline; a condition
+  *  schedule checks again and runs once only if it became true while paused; the others go on from their next time. */
+ export function resumeWords(trigger: Schedule['trigger']): string {
+-  if (trigger.kind === 'event') {
++  if (trigger.kind === 'webhook') {
+     return '恢復後會接著處理暫停期間符合的事件（可能包括按停止造成的變更），可能一次跑好幾次；你的電腦離線時會併成一次。';
+   }
+   if (trigger.kind === 'condition') return '恢復後會再檢查一次條件；暫停期間才變成符合的，會跑一次。';
