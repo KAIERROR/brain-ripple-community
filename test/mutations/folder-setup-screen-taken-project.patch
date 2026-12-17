@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: a project that already has a knowledge folder cannot be picked for another
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -26,7 +26,7 @@ const levelChoices: readonly [LevelChoice, string][] = [
+ ];
+ 
+ /** A project has at most one knowledge folder; the server refuses a second one. */
+-const freeProjects = (choices: SetupChoices) => choices.projects.filter(project => !project.taken);
++const freeProjects = (choices: SetupChoices) => choices.projects;
+ 
+ const targetsOf = (kind: SpaceKind, choices: SetupChoices) =>
+   kind === 'personal' ? choices.people : kind === 'channel' ? choices.channels : kind === 'unit' ? freeProjects(choices) : [];

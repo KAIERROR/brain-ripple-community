@@ -39,6 +39,8 @@ import { httpMembersApi } from './members-api.ts';
 import { InvitePage, LeaveWorkspace, MembersPage } from './members-views.tsx';
 import type { KbApi } from './kb-api.ts';
 import { httpKbApi } from './kb-api.ts';
+import { httpKbSetupApi } from './kb-setup-api.ts';
+import type { KbSetupApi } from './kb-setup-api.ts';
 import { KnowledgeDoc, KnowledgePage } from './kb-views.tsx';
 import type { Category, Section } from './nav/nav-model.ts';
 import { countClick, firstRoute, railSection, sectionsOf } from './nav/nav-model.ts';
@@ -51,7 +53,7 @@ import type { AgentFoldersApi } from './nav/agent-folders-api.ts';
 import type { SidebarApi } from './nav/sidebar-api.ts';
 import { MoreList, NavClicks, Rail } from './nav/rail.tsx';
 import { myRunningCount, StopWork } from './stop-work.tsx';
-import { tierLabel } from './members-api.ts';
+import { adminOf, tierLabel } from './members-api.ts';
 import type { DispatchApi } from './dispatch-api.ts';
 import { httpMessageRemovalApi } from './message-removal.tsx';
 import type { MessageRemovalApi } from './message-removal.tsx';
@@ -70,13 +72,14 @@ import { httpOrgUnitsApi } from './org-units-api.ts';
 import { OrgUnitList, OrgUnitPage, UnitChannelLinks, useOrgUnits } from './org-units.tsx';
 import { OrgUnitCreate } from './org-unit-create.tsx';
 
-export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi }: {
+export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, kbSetupApi = httpKbSetupApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi }: {
   chatApi?: (user: SessionUser) => ChatApi;
   agentsApi?: (user: SessionUser) => AgentsApi;
   s5aApi?: (user: SessionUser) => S5aApi;
   /** A factory (mock preview) or a fixed API (the HTTP client). */
   membersApi?: MembersApi | ((user: SessionUser) => MembersApi);
   kbApi?: KbApi;
+  kbSetupApi?: KbSetupApi;
   noticeApi?: NoticeApi;
   removalApi?: MessageRemovalApi | null;
   sidebarApi?: (user: SessionUser) => SidebarApi;
@@ -99,6 +102,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
           s5aApi={s5aApi ? s5aApi(user) : httpS5aApi}
           membersApi={members(user)}
           kbApi={kbApi}
+          kbSetupApi={kbSetupApi}
           removalApi={removalApi}
           noticeApi={noticeApi}
           sidebarApi={sidebarApi ? sidebarApi(user) : httpSidebarApi}
@@ -132,13 +136,14 @@ function useHashRoute() {
   return [route, navigate] as const;
 }
 
-function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, onUnauthorized, onSignedOut, signOut }: {
+function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, onUnauthorized, onSignedOut, signOut }: {
   user: SessionUser;
   api: ChatApi;
   agentsApi: AgentsApi;
   s5aApi: S5aApi;
   membersApi: MembersApi;
   kbApi: KbApi;
+  kbSetupApi: KbSetupApi;
   noticeApi: NoticeApi;
   removalApi: MessageRemovalApi | null;
   sidebarApi: SidebarApi;
@@ -159,6 +164,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     member: (id: string) => id === user.id ? user.name : chat.memberMap.get(id)?.name,
     channel: (id: string) => chat.channels.find(channel => channel.id === id)?.name,
   }), [user, chat.memberMap, chat.channels]);
+  const [membersApi_] = useState(() => membersApi);
+  const loadAdmin = useCallback(async () => adminOf(await membersApi_.members()), [membersApi_]);
   const { refresh: refreshAgentsNow } = agents;
   const refreshAgents = useCallback(() => { void refreshAgentsNow(); }, [refreshAgentsNow]);
   const pastAgents = usePastAgents(agentsApi_, chat.subscribe, agents.loaded, agents.agents.map(agent => agent.id));
@@ -297,7 +304,10 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
       canCreateProject={canCreateProject} people={people} companyAgents={companyAgentPeople} onNavigate={navigate}
       onCreated={unitsChanged} />;
   } else if (route.view === 'kb') {
-    main = <KnowledgePage api={kbApi} onOpen={navigate} />;
+    main = <KnowledgePage api={kbApi} onOpen={navigate} setup={{
+      api: kbSetupApi, me: user.id, people: chat.members, loadAdmin,
+      channels: chat.channels.filter(channel => !channel.archived),
+    }} />;
   } else if (route.view === 'kb-doc') {
     main = <KnowledgeDoc key={route.id} api={kbApi} id={route.id} {...(route.anchor && { anchor: route.anchor })} onOpen={navigate} />;
   } else if (route.view === 'members') {
