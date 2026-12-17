@@ -5,7 +5,7 @@ import { sql } from 'kysely';
 import type { z } from 'zod';
 import type { KbAudience } from './kb-answer.ts';
 import { withSession } from './db.ts';
-import type { DbSession } from './db.ts';
+import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError } from './http.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { TableRefused, tableStore } from './tables.ts';
@@ -21,6 +21,14 @@ export interface TableTask {
   /** The channel the answer goes to, when there is one. */
   channelId: string | null;
 }
+
+/** The task as a write's transaction finds it, locked until that transaction ends (kb-routes lockTask). */
+export interface LockedTask extends Pick<TableTask, 'dataLevel' | 'actionCeiling'> {
+  /** Raises the task to the level of a table, in the same transaction. */
+  raise: (level: DataLevel) => Promise<void>;
+}
+/** Locks the task and refuses one that ended, or that this Bridge no longer holds. */
+export type LockTask = (tx: DbTransaction) => Promise<LockedTask>;
 
 const rank = (level: string) => dataLevelRank[level as DataLevel];
 /** Members asked at once when checking a channel audience (each is one short read-only transaction). */
@@ -67,15 +75,35 @@ export function tableTools(options: TableRouteOptions) {
     return table;
   };
 
-  const needsA2 = (task: TableTask) => {
+  const needsA2 = (task: Pick<TableTask, 'actionCeiling'>) => {
     if (actionLevelRank[task.actionCeiling] < actionLevelRank.A2) throw new TableRefused('needs_level');
   };
-  /** A write into a table whose audience was checked at `level`: at another level by now, it is refused. */
-  const writeFor = (task: TableTask, level: string): AgentWrite => ({
+  /**
+   * The level of a new table: max(asked, the task's level). Above what the task's audience may see, the same 404 as for
+   * a table that cannot be read. Nothing is looked up before that, so it never says whether the name is taken there.
+   */
+  const newLevel = (task: TableTask, taskLevel: DataLevel, asked: DataLevel) => {
+    const level = rank(asked) < rank(taskLevel) ? taskLevel : asked;
+    if (task.audience && rank(level) > rank(task.audience.maxLevel)) throw new ApiError('NOT_FOUND');
+    return level;
+  };
+  /**
+   * A write: the task was read before the request's body, so it is locked and checked again in the write's transaction.
+   * `checkedAt`: the level at which the table's audience was checked; at another level by now, the write is refused.
+   */
+  const writeFor = (task: TableTask, lock: LockTask, checkedAt?: string): AgentWrite => ({
     agentId: task.agentId, taskId: task.taskId,
-    check: (table) => {
-      if (table.data_level !== level) throw new ApiError('CONFLICT');
-      if (rank(table.data_level) < dataLevelRank[task.dataLevel]) throw new TableRefused('level_down');
+    begin: async (tx) => {
+      const now = await lock(tx);
+      needsA2(now);
+      return {
+        newLevel: (asked) => newLevel(task, now.dataLevel, asked),
+        check: (table) => {
+          if (table.data_level !== checkedAt) throw new ApiError('CONFLICT');
+          if (rank(table.data_level) < rank(now.dataLevel)) throw new TableRefused('level_down');
+        },
+        raise: now.raise,
+      };
     },
   });
 
@@ -95,49 +123,41 @@ export function tableTools(options: TableRouteOptions) {
       return tables.filter((table) => shared.has(table.id));
     },
 
-    /** table_query: the caller raises the task to `level` before the rows leave the service. */
+    /** table_query: the caller raises the task to `level` before the rows or the columns leave the service. */
     async query(task: TableTask, id: string, input: z.infer<typeof tableQaQuery>) {
-      // The audience was checked at one level. If the rows were read at another, both are done again, once.
+      // The audience was checked at one level. If the table was read at another, both are done again, once.
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const table = await audienceTable(task, id);
-        const { page, level } = await store.queryRows(asker(task), id, input);
-        if (level === table.data_level) return { page, level: level as DataLevel };
+        const { page, columns, level } = await store.queryRows(asker(task), id, input);
+        if (level === table.data_level) return { page: { ...page, columns }, level: level as DataLevel };
       }
       throw new ApiError('CONFLICT');
     },
 
     /** table_create (A2): at max(asked, the task's level), owned by the asker, created_by_agent the Agent. */
-    async create(task: TableTask, input: z.infer<typeof tableCreate>) {
+    async create(task: TableTask, input: z.infer<typeof tableCreate>, lock: LockTask) {
       needsA2(task);
-      const level = rank(input.data_level) < dataLevelRank[task.dataLevel] ? task.dataLevel : input.data_level;
-      return store.createTable(asker(task), { ...input, data_level: level }, { agentId: task.agentId, taskId: task.taskId });
+      // Before the database is asked anything; again in the write's transaction, where the task may be higher.
+      newLevel(task, task.dataLevel, input.data_level);
+      return store.createTable(asker(task), input, writeFor(task, lock));
     },
 
     /** table_insert (A2): up to 20 rows. The answer holds only the cells sent, so the task is not raised. */
-    async insert(task: TableTask, id: string, input: z.infer<typeof tableQaInsert>) {
+    async insert(task: TableTask, id: string, input: z.infer<typeof tableQaInsert>, lock: LockTask) {
       needsA2(task);
       const table = await audienceTable(task, id);
-      return store.addRows(asker(task), id, input.rows, writeFor(task, table.data_level));
+      return store.addRows(asker(task), id, input.rows, writeFor(task, lock, table.data_level));
     },
 
     /**
      * table_update (A2): at the version read. The changed row comes back whole, and stale_row hands back the current
-     * one, so both raise the task to the table's level first; when that fails, no row comes back.
+     * one, so both raise the task to the table's level in the write's transaction; when that fails, nothing is
+     * written and no row comes back.
      */
-    async update(task: TableTask, id: string, rowId: string, input: z.infer<typeof tableRowUpdate>,
-      raise: (level: DataLevel) => Promise<void>) {
+    async update(task: TableTask, id: string, rowId: string, input: z.infer<typeof tableRowUpdate>, lock: LockTask) {
       needsA2(task);
       const table = await audienceTable(task, id);
-      // Also the level of the locked table: writeFor refuses any other.
-      const level = table.data_level as DataLevel;
-      try {
-        const row = await store.updateRow(asker(task), id, rowId, input, writeFor(task, level));
-        await raise(level);
-        return row;
-      } catch (error) {
-        if (error instanceof TableRefused && error.row) await raise(level);
-        throw error;
-      }
+      return store.updateRow(asker(task), id, rowId, input, writeFor(task, lock, table.data_level));
     },
   };
 }

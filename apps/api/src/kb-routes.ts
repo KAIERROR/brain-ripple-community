@@ -14,7 +14,7 @@ import {
   kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredReport,
 } from '@brain-ripple/contracts/kb';
 import type { AuthzUnavailable } from './authz.ts';
-import type { DbSession } from './db.ts';
+import type { DbSession, DbTransaction } from './db.ts';
 import { withSession } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import type { Audit } from './audit-port.ts';
@@ -23,9 +23,10 @@ import type { KbService, KbSpaceSetting } from './kb.ts';
 import type { AuthzSync } from './authz-sync.ts';
 import type { Orchestrator } from './orchestration.ts';
 import { ceilingOf, maxData, readTaskRow } from './orchestration.ts';
+import type { TaskRow } from './orchestration.ts';
 import { mayHoldWebSearch } from './external-services.ts';
 import { idParam, parseBody, tableSummaryOf } from './tables.ts';
-import type { TableTools } from './tables-agent.ts';
+import type { LockTask, TableTools } from './tables-agent.ts';
 import { inAudience } from './kb-answer.ts';
 import { raiseTaskLevel } from './task-levels.ts';
 import type { LevelRaiseCause } from './task-levels.ts';
@@ -35,7 +36,7 @@ import type { KbAudience } from './kb-answer.ts';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
 import {
-  tableCreate, tableList, tableQaInsert, tableQaQuery, tableRowList, tableRowUpdate,
+  tableCreate, tableList, tableQaInsert, tableQaPage, tableQaQuery, tableRowList, tableRowUpdate,
 } from '@brain-ripple/contracts/tables';
 import { DataRowId, DataTableId } from '@brain-ripple/contracts';
 import { finalTaskStatuses } from '@brain-ripple/contracts/a2a';
@@ -552,21 +553,27 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
     taskId: string; actionCeiling: ActionLevel; channelId: string | null;
   }
 
+  /** The task, locked after its Bridge, as long as it runs and this Bridge holds it. */
+  async function heldTask(tx: DbTransaction, { session, bridgeId }: { session: DbSession; bridgeId: string }, taskId: string) {
+    const active = (await sql`select 1 from bridges
+      where tenant_id = ${session.tenantId} and id = ${bridgeId} and revoked_at is null
+      for update`.execute(tx)).rows.at(0);
+    if (!active) throw new ApiError('UNAUTHORIZED');
+    const row = await readTaskRow(tx, session, taskId, true);
+    if (!row) throw new ApiError('NOT_FOUND');
+    // A finished task answers 409 to any Bridge: nobody keeps reading after completion.
+    if (isFinal(row.status)) throw new ApiError('CONFLICT');
+    if (row.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
+    return row;
+  }
+
   /** Shared guard: the task must exist, be claimed by this Bridge and still pass the asker's access checks. */
   async function claimedTask(c: { get: (key: 'bridge') => { session: DbSession; bridgeId: string } },
     taskId: string): Promise<ClaimedTask> {
     const { session, bridgeId } = c.get('bridge');
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(taskId)) throw new ApiError('NOT_FOUND');
     const answer = await orchestrator.run(session, async (tx) => {
-      const active = (await sql`select 1 from bridges
-        where tenant_id = ${session.tenantId} and id = ${bridgeId} and revoked_at is null
-        for update`.execute(tx)).rows.at(0);
-      if (!active) throw new ApiError('UNAUTHORIZED');
-      const row = await readTaskRow(tx, session, taskId, true);
-      if (!row) throw new ApiError('NOT_FOUND');
-      // A finished task answers 409 to any Bridge: nobody keeps reading after completion.
-      if (isFinal(row.status)) throw new ApiError('CONFLICT');
-      if (row.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
+      const row = await heldTask(tx, { session, bridgeId }, taskId);
       // AuthzUnavailable propagates → 503 UNAVAILABLE (retryable): the runner keeps the task and retries.
       if (!await orchestrator.taskAccess(tx, session, row)) {
         await orchestrator.failForPermission(tx, session, row);
@@ -606,11 +613,16 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       const row = await readTaskRow(tx, session, taskId, true);
       if (!row?.claimed_by_bridge || row.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
       if (isFinal(row.status)) throw new ApiError('CONFLICT');
-      const before = row.data_level;
-      await raiseTaskLevel(tx, session, row, { level: top, kb: true, drive: cause === 'drive',
-        readAudit: { audit, actorId: row.origin_user_id, cause } });
-      if (row.data_level !== before) await orchestrator.notice(tx, session, 'task.updated', taskId, row.origin_user_id);
+      await raiseLocked(tx, session, row, top, cause);
     });
+  }
+
+  /** The raise itself, for a caller that holds the task's row lock. */
+  async function raiseLocked(tx: DbTransaction, session: DbSession, row: TaskRow, level: DataLevel, cause: LevelRaiseCause) {
+    const before = row.data_level;
+    await raiseTaskLevel(tx, session, row, { level, kb: true, kbRead: cause === 'kb', drive: cause === 'drive',
+      readAudit: { audit, actorId: row.origin_user_id, cause } });
+    if (row.data_level !== before) await orchestrator.notice(tx, session, 'task.updated', row.id, row.origin_user_id);
   }
 
   routes.post('/tasks/:taskId/kb/list', async (c) => {
@@ -698,9 +710,16 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
     return c.json(driveReadResult.parse(result));
   });
 
-  // Shared tables (tables-agent.ts). A query and a change raise the task before stored rows leave; writes are A2 and
-  // never level down.
+  // Shared tables (tables-agent.ts). A query and a change raise the task before what is stored leaves; writes are A2 and
+  // never level down. A write locks the task first and the table after it, in its own transaction.
   if (tables) {
+    const lockTask = (c: { get: (key: 'bridge') => { session: DbSession; bridgeId: string } }, taskId: string): LockTask =>
+      async (tx) => {
+        const { session, bridgeId } = c.get('bridge');
+        const row = await heldTask(tx, { session, bridgeId }, taskId);
+        return { dataLevel: row.data_level, actionCeiling: ceilingOf(row),
+          raise: (level) => raiseLocked(tx, session, row, level, 'table') };
+      };
     const tableId = (c: { req: { param: (name: 'tableId') => string | undefined } }) => idParam(DataTableId, c.req.param('tableId'));
     routes.post('/tasks/:taskId/tables/list', async (c) => {
       const task = await claimedTask(c, c.req.param('taskId'));
@@ -711,7 +730,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
     routes.post('/tasks/:taskId/tables/create', async (c) => {
       const task = await claimedTask(c, c.req.param('taskId'));
       tables.takeWrite(task);
-      return c.json(await tables.create(task, await parseBody(c.req.raw, tableCreate)), 201);
+      return c.json(await tables.create(task, await parseBody(c.req.raw, tableCreate), lockTask(c, task.taskId)), 201);
     });
     routes.post('/tasks/:taskId/tables/:tableId/query', async (c) => {
       const taskId = c.req.param('taskId');
@@ -719,21 +738,21 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       tables.takeRead(task);
       const { page, level } = await tables.query(task, tableId(c), await parseBody(c.req.raw, tableQaQuery));
       await raiseLevel(c, taskId, [level], 'table');
-      return c.json(page);
+      return c.json(tableQaPage.parse(page));
     });
     routes.post('/tasks/:taskId/tables/:tableId/rows', async (c) => {
       const task = await claimedTask(c, c.req.param('taskId'));
       tables.takeWrite(task);
-      const items = await tables.insert(task, tableId(c), await parseBody(c.req.raw, tableQaInsert));
+      const items = await tables.insert(task, tableId(c), await parseBody(c.req.raw, tableQaInsert),
+        lockTask(c, task.taskId));
       return c.json(tableRowList.parse({ items }), 201);
     });
     routes.post('/tasks/:taskId/tables/:tableId/rows/:rowId', async (c) => {
-      const taskId = c.req.param('taskId');
-      const task = await claimedTask(c, taskId);
+      const task = await claimedTask(c, c.req.param('taskId'));
       tables.takeWrite(task);
       const rowId = idParam(DataRowId, c.req.param('rowId'));
       return c.json(await tables.update(task, tableId(c), rowId, await parseBody(c.req.raw, tableRowUpdate),
-        (level) => raiseLevel(c, taskId, [level], 'table')));
+        lockTask(c, task.taskId)));
     });
   }
 

@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { request } from 'node:http';
+import type { IncomingMessage } from 'node:http';
+import { text } from 'node:stream/consumers';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
-import { tableDetail, tableList, tableRow, tableRowList, tableRowsPage } from '@brain-ripple/contracts/tables';
+import { tableDetail, tableList, tableQaPage, tableRow, tableRowList, tableRowsPage } from '@brain-ripple/contracts/tables';
 import type { DbTransaction } from '../src/db.ts';
 import { setExternalService } from '../src/external-services.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
@@ -247,10 +251,8 @@ void test('a change whose task cannot be raised answers 500 without a cell, at t
     201)).items[0];
   assert.ok(row);
   const change = () => tool('/' + closed.id + '/rows/' + row.id, { cells: { [note]: 'FAKE 改過' }, version: row.version });
-  const version = async () => (await sql<{ version: number }>`select version from data_table_rows where tenant_id = ${t.tenantId}
-    and id = ${row.id}`.execute(world.admin)).rows[0]?.version;
-  // The first call is stored, which makes its version an old one for the second.
-  for (const what of ['current version', 'old version']) {
+  const failsToRaise = async (what: string) => {
+    const before = await stored(t.tenantId);
     const seen = refusedRecords;
     refusing = 'task.level_raised';
     const failed = await change().finally(() => { refusing = null; });
@@ -258,9 +260,14 @@ void test('a change whose task cannot be raised answers 500 without a cell, at t
     assert.equal(refusal(failed.json), 'INTERNAL', what);
     assert.ok(!failed.text.includes('FAKE'), what + ': no cell in the answer');
     assert.equal(refusedRecords, seen + 1, what + ': the raise is what failed');
-    assert.equal(await version(), row.version + 1, what);
+    assert.deepEqual(await stored(t.tenantId), before, what + ': neither the change nor its audit record is stored');
     assert.equal((await t.taskRow(id)).data_level, 'internal', what);
-  }
+  };
+  await failsToRaise('current version');
+  // Ann's own change makes the version that the Agent holds an old one.
+  await t.ok(t.call('ann', '/tables/' + closed.id + '/rows/' + row.id, { cells: { [note]: 'FAKE 機密 2' }, version: row.version },
+    'PATCH'), 200);
+  await failsToRaise('old version');
   assert.deepEqual(await raises(), []);
   const stale = await change();
   assert.equal(stale.status, 409, stale.text);
@@ -374,6 +381,7 @@ void test('a run that may hold web search never reads a secret table; one that c
 type Tenant = Awaited<ReturnType<typeof setup>>['t'];
 const columnsLock = sql`lock table data_table_columns in access exclusive mode`;
 const tablesLock = sql`lock table data_tables in access exclusive mode`;
+const rowsLock = sql`lock table data_table_rows in access exclusive mode`;
 const setLevel = (t: Tenant, id: string, level: string) =>
   sql`update data_tables set data_level = ${level} where tenant_id = ${t.tenantId} and id = ${id}`;
 
@@ -699,4 +707,270 @@ void test('audit store down: every Agent write answers 500 and stores nothing; w
   const row = tableRowList.parse(await write('insert', '/' + open.id + '/rows', { rows: [{ [note]: 'FAKE 1' }] }, 201)).items[0];
   assert.ok(row);
   await write('update', '/' + open.id + '/rows/' + row.id, { cells: { [note]: 'FAKE 2' }, version: row.version }, 200);
+});
+
+const missingTable = '/dt_' + 'x'.repeat(24) + '/query';
+
+void test('a query answers with the columns, so an Agent can add to a table it has never seen; people get rows only', async () => {
+  const { t, amys, closed, task } = await setup();
+  const { id, tool, raises } = await task('A2');
+  const theirs = tableDetail.parse(await t.ok(t.call('bea', '/tables', { name: 'FAKE bea 的空表', data_level: 'internal', scope: 'tenant',
+    columns: [{ name: 'FAKE 狀態', kind: 'select', options: { choices: ['FAKE 開', 'FAKE 關'] }, position: 1, required: true },
+      { name: 'FAKE 說明', kind: 'text', position: 0 }] }), 201));
+  const empty = await tool('/' + theirs.id + '/query');
+  assert.equal(empty.status, 200, empty.text);
+  const page = tableQaPage.parse(empty.json);
+  assert.deepEqual([page.items, page.total, page.next_cursor], [[], 0, null]);
+  assert.deepEqual(page.columns, theirs.columns, 'ids, names, kinds, options and which are required, in the order of the table');
+  assert.equal(page.columns.length, 2);
+  // Only what the answer holds is used for the add.
+  const row = Object.fromEntries(page.columns.map((column) => [column.id, column.options?.choices[0] ?? 'FAKE 代理寫的']));
+  const added = await tool('/' + theirs.id + '/rows', { rows: [row] });
+  assert.equal(added.status, 201, added.text);
+  const read = tableQaPage.parse((await tool('/' + theirs.id + '/query')).json);
+  assert.deepEqual(read.items.map((item) => item.cells), [row]);
+  assert.deepEqual(read.columns, theirs.columns);
+  const own = await t.ok(t.call('ann', '/tables/' + theirs.id + '/rows/query', {}), 200) as object;
+  assert.deepEqual(Object.keys(own).sort(), ['items', 'next_cursor', 'total'], 'the route that people use stays as it was');
+
+  // What the columns are called is content too: an empty confidential table raises the task like one with rows.
+  assert.deepEqual(await raises(), []);
+  const secret = tableQaPage.parse((await tool('/' + closed.id + '/query')).json);
+  assert.deepEqual([secret.items, secret.columns], [[], closed.columns]);
+  assert.equal((await t.taskRow(id)).data_level, 'confidential');
+  assert.deepEqual(await raises(), [[t.ids.ann, { from: 'internal', to: 'confidential', cause: 'table' }]]);
+
+  const [hidden, missing] = [await tool('/' + amys.id + '/query'), await tool(missingTable)];
+  assert.deepEqual([hidden.status, hidden.text], [404, missing.text], 'a table Ann cannot read is one that does not exist');
+});
+
+void test('a query whose task cannot be raised answers 500 without a row or the name of a column', async () => {
+  const { t, closed, task } = await setup();
+  const { id, tool, raises } = await task('A1');
+  const note = closed.columns[0]?.id ?? '';
+  const query = () => tool('/' + closed.id + '/query');
+  const failsToRaise = async (what: string) => {
+    const seen = refusedRecords;
+    refusing = 'task.level_raised';
+    const failed = await query().finally(() => { refusing = null; });
+    assert.equal(failed.status, 500, what + ': ' + failed.text);
+    assert.equal(refusal(failed.json), 'INTERNAL', what);
+    assert.ok(!failed.text.includes('FAKE') && !failed.text.includes(note), what + ': nothing of the table in the answer');
+    assert.equal(refusedRecords, seen + 1, what + ': the raise is what failed');
+    assert.equal((await t.taskRow(id)).data_level, 'internal', what);
+  };
+  await failsToRaise('an empty table');
+  await t.ok(t.call('ann', '/tables/' + closed.id + '/rows', { rows: [{ [note]: 'FAKE 機密' }] }), 201);
+  await failsToRaise('a table with a row');
+  assert.deepEqual(await raises(), []);
+  const answer = await query();
+  assert.equal(answer.status, 200, 'control, the same call once the task can be raised: ' + answer.text);
+  assert.deepEqual(tableQaPage.parse(answer.json).columns.map((column) => column.name), ['FAKE note']);
+  assert.equal((await t.taskRow(id)).data_level, 'confidential');
+});
+
+void test('columns read while a table was confidential never come with rows read once it is internal again', async () => {
+  const { t, task } = await setup();
+  const { id, tool, raises } = await task('A1');
+  const table = await changedTable(t, 'FAKE 欄位與列不同級');
+  const rename = (name: string) => sql`update data_table_columns set name = ${name}
+    where tenant_id = ${t.tenantId} and table_id = ${table.id} and id = ${table.note}`;
+  const asked: Promise<Answer>[] = [];
+  await asAnn(t, async (second, waitingForRows) => {
+    await rowsLock.execute(second);
+    await asAnn(t, async (first, waitingForColumns) => {
+      await columnsLock.execute(first);
+      asked.push(tool('/' + table.id + '/query'));
+      await waitingForColumns();
+      await setLevel(t, table.id, 'confidential').execute(first);
+      await rename('FAKE 機密欄名').execute(first);
+    });
+    // The query has read the columns at confidential and waits for the rows.
+    await waitingForRows();
+    await setLevel(t, table.id, 'internal').execute(second);
+    await rename('FAKE note').execute(second);
+  });
+  const [answer] = await Promise.all(asked);
+  assert.ok(answer);
+  assert.equal(answer.status, 200, answer.text);
+  assert.ok(!answer.text.includes('FAKE 機密欄名'), 'the name that the column had while the table was confidential');
+  const page = tableQaPage.parse(answer.json);
+  assert.deepEqual([page.columns.map((column) => column.name), page.items.map((item) => item.id)], [['FAKE note'], [table.row.id]]);
+  assert.equal((await t.taskRow(id)).data_level, 'internal');
+  assert.deepEqual(await raises(), []);
+});
+
+/**
+ * A write tool call that the server has let in (it counted the call) and whose body it waits for: `change` runs there,
+ * so it always comes after the task was first checked and before the transaction that writes.
+ */
+async function changedBeforeBody(t: Tenant, token: string, taskId: string, path: string, body: object,
+  change: () => Promise<unknown>): Promise<Answer> {
+  const calls = () => t.count(sql`select tool_calls as n from agent_tasks where tenant_id = ${t.tenantId} and id = ${taskId}`);
+  const before = await calls();
+  const payload = Buffer.from(JSON.stringify(body));
+  const call = request('http://' + world.base + '/api/bridge/tasks/' + taskId + '/tables' + path, { method: 'POST', agent: false,
+    headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', 'content-length': payload.length } });
+  const answered = new Promise<IncomingMessage>((resolve, reject) => { call.once('response', resolve); call.once('error', reject); });
+  // Looked at below; without this a call given up early would count as an unhandled failure.
+  answered.catch(() => undefined);
+  try {
+    call.flushHeaders();
+    await t.until(async () => await calls() > before, 'the server to let the call in');
+    await change();
+    call.end(payload);
+    const response = await answered;
+    const answer = await text(response);
+    return { status: response.statusCode ?? 0, text: answer, json: JSON.parse(answer) as unknown };
+  } catch (error) {
+    call.destroy();
+    throw error;
+  }
+}
+
+/** Each write tool once: a new table, a new row and a change at the current version. */
+const eachWrite = ({ id, note, row }: Awaited<ReturnType<typeof changedTable>>) => [
+  { what: 'create', path: '/create', done: 201, body: { name: 'FAKE 代理的新表', data_level: 'internal', scope: 'personal', columns: [] } },
+  { what: 'insert', path: '/' + id + '/rows', done: 201, body: { rows: [{ [note]: 'FAKE 新列' }] } },
+  { what: 'update', path: '/' + id + '/rows/' + row.id, done: 200, body: { cells: { [note]: 'FAKE 改過' }, version: row.version } },
+] as const;
+
+void test('a task that read confidential data while its write came in: a new table is confidential, no internal table is written', async () => {
+  const { t, closed, bridge, task } = await setup();
+  const table = await changedTable(t, 'FAKE 寫入前讀機密');
+  for (const { what, path, body } of eachWrite(table)) {
+    const { id, tool } = await task('A2', await t.personal('ann'));
+    const before = await stored(t.tenantId);
+    const answer = await changedBeforeBody(t, bridge.token, id, path, body, async () => {
+      const read = await tool('/' + closed.id + '/query');
+      assert.equal(read.status, 200, read.text);
+      assert.equal((await t.taskRow(id)).data_level, 'confidential');
+    });
+    if (what === 'create') {
+      assert.equal(answer.status, 201, answer.text);
+      const made = tableDetail.parse(answer.json);
+      assert.equal(made.data_level, 'confidential', 'the level of the task as it is when the table is made');
+      assert.deepEqual((await t.auditRows('table.created')).filter((entry) => entry.object_id === made.id)
+        .map((entry) => (entry.metadata as { data_level?: string }).data_level), ['confidential']);
+    } else {
+      assert.deepEqual([answer.status, refusal(answer.json)], [403, 'level_down'], what + ': ' + answer.text);
+      assert.deepEqual(await stored(t.tenantId), before, what + ': nothing written');
+    }
+    await t.ok(t.call('ann', '/tasks/' + id + '/cancel', {}), 200);
+  }
+});
+
+type Change = (t: Tenant, taskId: string) => Promise<unknown>;
+for (const { when, status, code, change } of [
+  { when: 'was cancelled', status: 409, code: 'CONFLICT', change: (t, taskId) =>
+    t.ok(t.call('ann', '/tasks/' + taskId + '/cancel', {}), 200) },
+  // FAKE: both are set directly; what counts is what the write finds.
+  { when: 'went to another Bridge', status: 404, code: 'NOT_FOUND', change: (t, taskId) =>
+    sql`update agent_tasks set claimed_by_bridge = (select id from bridges where tenant_id = ${t.tenantId}
+      and owner_id = ${t.ids.bea}) where tenant_id = ${t.tenantId} and id = ${taskId}`.execute(world.admin) },
+  { when: 'lost its A2', status: 403, code: 'needs_level', change: (t, taskId) =>
+    sql`update agent_tasks set action_ceiling = 'A1' where tenant_id = ${t.tenantId} and id = ${taskId}`.execute(world.admin) },
+] satisfies { when: string; status: number; code: string; change: Change }[]) {
+  void test('a task that ' + when + ' while its write came in writes nothing', async () => {
+    const { t, bridge, task } = await setup();
+    await t.bridge('bea');
+    for (const { what, path, body } of eachWrite(await changedTable(t, 'FAKE 寫入前'))) {
+      const { id, raises } = await task('A2', await t.personal('ann'));
+      const before = await stored(t.tenantId);
+      const answer = await changedBeforeBody(t, bridge.token, id, path, body, () => change(t, id));
+      assert.deepEqual([answer.status, refusal(answer.json)], [status, code], what + ': ' + answer.text);
+      assert.ok(!answer.text.includes('FAKE'), what + ': nothing of a table in the answer');
+      assert.deepEqual(await stored(t.tenantId), before, what + ': nothing written');
+      assert.deepEqual(await raises(), [], what);
+      if (when !== 'was cancelled') await t.ok(t.call('ann', '/tasks/' + id + '/cancel', {}), 200);
+    }
+  });
+}
+
+void test('a write whose body comes late is done as usual when its task is as it was', async () => {
+  const { t, bridge, task } = await setup();
+  const { id } = await task('A2');
+  for (const { what, path, body, done } of eachWrite(await changedTable(t, 'FAKE 慢慢寫'))) {
+    const answer = await changedBeforeBody(t, bridge.token, id, path, body, () => Promise.resolve());
+    assert.equal(answer.status, done, what + ': ' + answer.text);
+  }
+});
+
+void test('a new table above what the answer may hold: the same 404 whether or not its name is taken, and nothing is stored', async () => {
+  const { t, bridge, task } = await setup();
+  // Ann's own secret table. The agent may hold internal at most, and so may what it answers to her or to a channel.
+  const taken = 'FAKE 絕密專案';
+  await t.ok(t.call('ann', '/tables', { name: taken, data_level: 'secret', scope: 'tenant', columns: [] }), 201);
+  const agent = await t.company('ann', { position: 'outer' });
+  const direct = await task('A2', agent);
+  const refusedAlike = async (tool: (path: string, body?: object) => Promise<Answer>, where: string) => {
+    const missing = await tool(missingTable);
+    assert.equal(missing.status, 404, where + ': ' + missing.text);
+    const records = () => t.count(sql`select count(*) as n from audit_records where tenant_id = ${t.tenantId}`);
+    const before = [await stored(t.tenantId), await records()];
+    for (const level of ['secret', 'confidential']) {
+      for (const name of [taken, 'FAKE 沒人用的名字']) {
+        const answer = await tool('/create', { name, data_level: level, scope: 'tenant', columns: [] });
+        assert.deepEqual([answer.status, answer.text], [404, missing.text], where + ' ' + level + ' ' + name);
+      }
+    }
+    assert.deepEqual([await stored(t.tenantId), await records()], before, where + ': no table and no record');
+    const made = await tool('/create', { name: 'FAKE ' + where, data_level: 'internal', scope: 'tenant', columns: [] });
+    assert.equal(made.status, 201, where + ', control, at a level that the answer may hold: ' + made.text);
+  };
+  await refusedAlike(direct.tool, 'direct message');
+  await bridge.complete(direct.id, 'FAKE 完成');
+
+  const room = await t.channel('ann', 'private', ['bea']);
+  await t.ok(t.call('ann', '/channels/' + room.id + '/messages', { topic: 'FAKE', body: t.mention(agent) + ' 整理表格' }), 201);
+  const id = (await t.until(async () => (await bridge.claim()) ?? undefined, 'claim the channel task')).task_id;
+  // FAKE: A2, which a channel task does not start with, so that its level is all that is in the way.
+  await sql`update agent_tasks set data_level = 'internal', action_ceiling = 'A2' where tenant_id = ${t.tenantId} and id = ${id}`
+    .execute(world.admin);
+  await refusedAlike((path, body = {}) => bridge.send('/tasks/' + id + '/tables' + path, body), 'channel');
+});
+
+void test('migration 167 marks every old task that has a knowledge level, in every workspace, and changes nothing else', async () => {
+  const tenants = [await world.tenant({ ann: 'core' }), await world.tenant({ ann: 'core' })];
+  const marked: string[] = [];
+  const others: string[] = [];
+  for (const t of tenants) {
+    const agent = await t.personal('ann');
+    for (const level of ['internal', 'confidential', null]) {
+      const id = (await t.askDm('ann', agent.id, 'FAKE 舊工作', { action_level: 'A1' })).task?.id;
+      assert.ok(id);
+      // FAKE: a row as it was before the column: a level from the knowledge base or Drive, or none, and no mark.
+      await sql`update agent_tasks set kb_level = ${level}, kb_read = false where tenant_id = ${t.tenantId} and id = ${id}`
+        .execute(world.admin);
+      (level ? marked : others).push(id);
+    }
+  }
+  const ids = [...marked, ...others];
+  // The statements that fill the old rows, as the migration has them; the column itself is there already.
+  const fill = readFileSync(new URL('../migrations/167-task-kb-read.sql', import.meta.url), 'utf8').replaceAll(/^--.*$/gm, '')
+    .split(';').map((statement) => statement.trim()).filter((statement) => statement && !/^(?:alter table|grant) /i.test(statement));
+  const read = async (tx: DbTransaction) => (await sql<{ id: string; kb_read: boolean; rest: unknown }>`select t.id, t.kb_read,
+    to_jsonb(t) - 'kb_read' as rest from agent_tasks t where t.id = any(${ids}::text[]) order by t.id collate "C"`.execute(tx)).rows;
+  const undo = new Error('roll back');
+  /** Runs the statements, then looks; nothing stays, so the file's other tests see no difference. */
+  const filled = async (as: 'the migration' | 'the app', look: (tx: DbTransaction) => Promise<void>) => {
+    await assert.rejects(world.admin.transaction().execute(async (tx) => {
+      if (as === 'the app') await sql`set local role brain_ripple_app`.execute(tx);
+      for (const statement of fill) await sql.raw(statement).execute(tx);
+      await look(tx);
+      throw undo;
+    }), (error) => {
+      if (error !== undo) throw error;
+      return true;
+    });
+  };
+  const before = await world.admin.transaction().execute(read);
+  assert.deepEqual(before.filter((row) => row.kb_read), [], 'control, nothing is marked before');
+  await filled('the migration', async (tx) => {
+    const after167 = await read(tx);
+    assert.deepEqual(after167.filter((row) => row.kb_read).map((row) => row.id), [...marked].sort());
+    assert.deepEqual(after167.map((row) => row.rest), before.map((row) => row.rest), 'no trigger changed anything else');
+  });
+  // Run by a role that row security limits, it stops; it never marks some workspaces and leaves out the others.
+  await assert.rejects(filled('the app', () => Promise.resolve()), { code: '42501' });
 });

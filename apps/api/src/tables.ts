@@ -8,6 +8,7 @@ import {
   tableRowList, tableRowsCreate, tableRowsPage, tableRowsQuery, tableRowUpdate, tableUpdate,
 } from '@brain-ripple/contracts/tables';
 import type { TableRefusal } from '@brain-ripple/contracts/tables';
+import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { z } from 'zod';
 import type { Audit } from './audit-port.ts';
 import type { AuthzSync } from './authz-sync.ts';
@@ -194,11 +195,20 @@ export interface TableRouteOptions extends TableStoreOptions {
   readLimiter: RateLimiter;
 }
 
-/** An Agent's write through its task: who to name in the audit, and the check on the table it writes to. */
+/** An Agent's write through its task: who to name in the audit, and how it starts. */
 export interface AgentWrite {
   agentId: string; taskId: string;
-  /** Runs on the locked table record, in the write's transaction, before anything changes. */
+  /** First in the write's transaction, before any table: locks the task and checks it as it is now. */
+  begin: (tx: DbTransaction) => Promise<BegunWrite>;
+}
+/** What holds for the rest of the write's transaction, with the task locked. */
+export interface BegunWrite {
+  /** The level of a new table for which `asked` was asked. */
+  newLevel: (asked: DataLevel) => DataLevel;
+  /** Runs on the locked table record, before anything changes. */
   check: (table: TableRecord) => void;
+  /** Raises the task to the level of a whole row that goes back, in the same transaction. */
+  raise: (level: DataLevel) => Promise<void>;
 }
 type CreateInput = z.infer<typeof tableCreate>;
 
@@ -218,7 +228,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
   const record = (tx: DbTransaction, session: DbSession, action: string, objectId: string, metadata: Record<string, unknown>) =>
     audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action, objectId, metadata });
 
-  const byAgent = (agent: Omit<AgentWrite, 'check'> | undefined) => agent ? { agent_id: agent.agentId, task_id: agent.taskId } : {};
+  const byAgent = (agent: AgentWrite | undefined) => agent ? { agent_id: agent.agentId, task_id: agent.taskId } : {};
 
   /** The table if the caller can read it and it is not archived; otherwise 404. */
   const readable = async (tx: DbTransaction, session: DbSession, id: string, forUpdate = false) => {
@@ -262,14 +272,16 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
   const readTable = (session: DbSession, id: string) => run(session, (tx) => readable(tx, session, id));
 
   /** A new table with its columns, owned by the session's person (the 129 trigger stamps owner_id). */
-  const createTable = async (session: DbSession, input: CreateInput, agent?: Omit<AgentWrite, 'check'>) => {
+  const createTable = async (session: DbSession, input: CreateInput, agent?: AgentWrite) => {
     const id = 'dt_' + randomUUID();
     const created = await run(session, async (tx) => {
+      const write = await agent?.begin(tx);
+      const level = write?.newLevel(input.data_level) ?? input.data_level;
       if (input.scope === 'channel'
         && (await sql<{ role: string | null }>`select br_channel_role(${session.tenantId}, ${input.channel_id}) as role`
           .execute(tx)).rows[0]?.role == null) throw new ApiError('NOT_FOUND');
       await sql`insert into data_tables (tenant_id, id, name, description, data_level, scope, channel_id, created_by_agent)
-        values (${session.tenantId}, ${id}, ${input.name}, ${input.description ?? ''}, ${input.data_level},
+        values (${session.tenantId}, ${id}, ${input.name}, ${input.description ?? ''}, ${level},
           ${input.scope}, ${input.scope === 'channel' ? input.channel_id : null}, ${agent?.agentId ?? null})`.execute(tx);
       for (const column of input.columns) {
         await sql`insert into data_table_columns (tenant_id, table_id, id, name, kind, options, position, required)
@@ -279,7 +291,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
       }
       await record(tx, session, 'table.created', id, {
         scope: input.scope, channel_id: input.scope === 'channel' ? input.channel_id : null,
-        data_level: input.data_level, columns: input.columns.length, ...byAgent(agent),
+        data_level: level, columns: input.columns.length, ...byAgent(agent),
       });
       return detail(await readable(tx, session, id), await columnsOf(tx, session, id));
     });
@@ -287,12 +299,20 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
     return created;
   };
 
-  /** One page of rows by bound filters and a sort on one of the table's columns, and the level they were read at. */
+  /** One page of rows by bound filters and a sort on one of the table's columns, the columns, and the level of both. */
   const queryRows = (session: DbSession, id: string, input: z.infer<typeof tableRowsQuery>) => {
     const offset = decodeCursor(input.cursor);
     return run(session, async (tx) => {
       await readable(tx, session, id);
-      const kinds = new Map((await columnsOf(tx, session, id)).map((column) => [column.id, column.kind]));
+      // Each statement sees the table as it is when it starts, so each reads the level next to what it returns.
+      const levelNow = sql`(select t.data_level from data_tables t
+        where t.tenant_id = ${session.tenantId} and t.id = ${id} and not t.archived) as level_now`;
+      const described = (await sql<{ columns: ColumnDef[]; level_now: string | null }>`select ${levelNow},
+          coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'kind', c.kind, 'options', c.options,
+            'position', c.position, 'required', c.required) order by c.position, c.id) from data_table_columns c
+            where c.tenant_id = ${session.tenantId} and c.table_id = ${id}), '[]'::jsonb) as columns`.execute(tx)).rows.at(0);
+      const columns = described?.columns ?? [];
+      const kinds = new Map(columns.map((column) => [column.id, column.kind]));
       const where: RawBuilder<unknown>[] = [sql`tenant_id = ${session.tenantId}`, sql`table_id = ${id}`];
       for (const filter of input.filters) {
         const kind = kinds.get(filter.column_id);
@@ -308,22 +328,20 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
         order = sql`${sortKey(input.sort.column_id, kind)} ${direction} nulls last, id asc`;
       }
       const condition = sql.join(where, sql` and `);
-      // Each statement sees the table as it is when it starts, so each reads the level next to what it returns.
-      const levelNow = sql`(select t.data_level from data_tables t
-        where t.tenant_id = ${session.tenantId} and t.id = ${id} and not t.archived) as level_now`;
       const counted = (await sql<{ total: string; level_now: string | null }>`select count(*) as total, ${levelNow}
         from data_table_rows where ${condition}`.execute(tx)).rows.at(0);
       const rows = (await sql<Record<string, unknown>>`select ${rowFields}, ${levelNow} from data_table_rows where ${condition}
         order by ${order} limit ${input.limit + 1} offset ${offset}`.execute(tx)).rows;
       const more = rows.length > input.limit;
-      const level = counted?.level_now ?? null;
+      const level = described?.level_now ?? null;
       return {
         page: tableRowsPage.parse({
           items: rows.slice(0, input.limit).map(rowOut), next_cursor: more ? encodeCursor(offset + input.limit) : null,
           total: Number(counted?.total ?? 0),
         }),
-        /** null: the count and the rows were not read at one level. */
-        level: rows.every((row) => row.level_now === level) ? level : null,
+        columns,
+        /** null: the columns, the count and the rows were not read at one level. */
+        level: counted?.level_now === level && rows.every((row) => row.level_now === level) ? level : null,
       };
     });
   };
@@ -331,9 +349,10 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
   /** New rows in one insert; agent: an Agent's write, checked on the locked table and audited without cells. */
   const addRows = (session: DbSession, id: string, rows: readonly Record<string, unknown>[], agent?: AgentWrite) =>
     run(session, async (tx) => {
+      const write = await agent?.begin(tx);
       // An Agent's write locks the table, so its level cannot change between the check and the write.
       const table = await writable(tx, session, id, Boolean(agent));
-      agent?.check(table);
+      write?.check(table);
       const columns = await columnsOf(tx, session, id);
       const checked = rows.map((cells) => cellsOrRefuse(cells, columns, 'create'));
       await checkPeople(tx, session, [...new Set(checked.flatMap((row) => row.persons))]);
@@ -345,11 +364,17 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
       return added;
     });
 
-  /** Cells merged into one row at the version the writer read; an old version is stale_row with the current row. */
-  const updateRow = (session: DbSession, id: string, rowId: string, input: z.infer<typeof tableRowUpdate>,
-    agent?: AgentWrite) => run(session, async (tx) => {
+  /** Cells merged into one row at the version the writer read; at an old version nothing changes: `stale`, the current row. */
+  const changeRow = async (tx: DbTransaction, session: DbSession, id: string, rowId: string,
+    input: z.infer<typeof tableRowUpdate>, agent?: AgentWrite) => {
+    const write = await agent?.begin(tx);
     const table = await writable(tx, session, id, Boolean(agent));
-    agent?.check(table);
+    write?.check(table);
+    // Either way a whole row goes back, so the task is raised here: if that fails, nothing is written or handed out.
+    const answer = async (row: Record<string, unknown>, stale: boolean) => {
+      await write?.raise(table.data_level as DataLevel);
+      return { row: rowOut(row), stale };
+    };
     const checked = cellsOrRefuse(input.cells, await columnsOf(tx, session, id), 'update');
     await checkPeople(tx, session, checked.persons);
     // Every write sets the label: the claimed task's agent, or null, which clears an agent's earlier one.
@@ -362,13 +387,22 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
       returning ${rowFields}`.execute(tx)).rows.at(0);
     if (updated) {
       if (agent) await record(tx, session, 'table.row_updated', id, { row_id: rowId, ...byAgent(agent) });
-      return rowOut(updated);
+      return answer(updated, false);
     }
     const current = (await sql<Record<string, unknown>>`select ${rowFields} from data_table_rows
       where tenant_id = ${session.tenantId} and table_id = ${id} and id = ${rowId}`.execute(tx)).rows.at(0);
     if (!current) throw new ApiError('NOT_FOUND');
-    throw new TableRefused('stale_row', rowOut(current));
-  });
+    return answer(current, true);
+  };
+
+  /** One changed row; an old version is stale_row with the current row. */
+  const updateRow = async (session: DbSession, id: string, rowId: string, input: z.infer<typeof tableRowUpdate>,
+    agent?: AgentWrite) => {
+    const { row, stale } = await run(session, (tx) => changeRow(tx, session, id, rowId, input, agent));
+    // Thrown after the commit, so a raise for the row that goes back stays.
+    if (stale) throw new TableRefused('stale_row', row);
+    return row;
+  };
 
   return {
     run, push, record, readable, writable, columnsOf, detail, checkPeople,

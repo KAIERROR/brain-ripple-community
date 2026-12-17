@@ -140,10 +140,13 @@ export const tableStaleRowError = z.object({
 export const tableQaBridgePaths = {
   list: (taskId: string) => `/api/bridge/tasks/${taskId}/tables/list`, // POST {} → 200 tableList
   create: (taskId: string) => `/api/bridge/tasks/${taskId}/tables/create`, // POST tableCreate → 201 tableDetail
-  query: (taskId: string, tableId: string) => `/api/bridge/tasks/${taskId}/tables/${tableId}/query`, // POST tableQaQuery → 200 tableRowsPage
+  query: (taskId: string, tableId: string) => `/api/bridge/tasks/${taskId}/tables/${tableId}/query`, // POST tableQaQuery → 200 tableQaPage
   insert: (taskId: string, tableId: string) => `/api/bridge/tasks/${taskId}/tables/${tableId}/rows`, // POST tableQaInsert → 201 tableRowList
   update: (taskId: string, tableId: string, rowId: string) =>
     `/api/bridge/tasks/${taskId}/tables/${tableId}/rows/${rowId}`, // POST tableRowUpdate → 200 tableRow, 409 tableStaleRowError
 } as const;
 export const tableQaQuery = tableRowsQuery.extend({ limit: z.int().min(1).max(50).default(20) });
+/** table_query: the rows with the table's columns (ids, kinds, options), all read at the level the task was raised to. */
+export const tableQaPage = tableRowsPage.extend({ columns: z.array(tableColumn).max(tableMaxColumns) });
+export type TableQaPage = z.infer<typeof tableQaPage>;
 export const tableQaInsert = z.strictObject({ rows: z.array(tableCells).min(1).max(20) });
