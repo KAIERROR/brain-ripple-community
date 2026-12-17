@@ -819,7 +819,7 @@ void test('A left the workspace, taken over: the card her task dispatched stops 
 });
 
 void test('taken over: each person doing a card that stopped is told once, A too, but not B who took the work over', async () => {
-  const { task: old } = await ask('dispatched-told-' + suffix);
+  const { task: old } = await askOpen('dispatched-told-' + suffix);
   const [daves, own, bobs] = [await dispatchFrom(old, 'dave'), await dispatchFrom(old, 'carol'), await dispatchFrom(old, 'bob')];
   await pendingCard(old, 61);
   await takeOver('bob', await lineOf(old));
@@ -901,7 +901,7 @@ async function dispatchToAgent(old: string) {
 
 // Nothing here runs the sweep: what is stopped, the take-over itself stopped.
 void test('a card given to an Agent: its task stops with the take-over, not at the next sweep', async () => {
-  const { task: old } = await ask('dispatched-agent-' + suffix);
+  const { task: old } = await askOpen('dispatched-agent-' + suffix);
   const { card, work } = await dispatchToAgent(old);
   await pendingCard(old, 61);
   const taken = await takeOver('bob', await lineOf(old));
@@ -911,7 +911,7 @@ void test('a card given to an Agent: its task stops with the take-over, not at t
 });
 
 void test('a card given to an Agent: its task stops too when A left the workspace', async () => {
-  const { task: old } = await ask('dispatched-agent-left-' + suffix);
+  const { task: old } = await askOpen('dispatched-agent-left-' + suffix);
   const { card, work } = await dispatchToAgent(old);
   const line = await lineOf(old);
   await sql`delete from "member" where "organizationId" = ${tenantId} and "userId" = ${people.carol}`.execute(admin);
@@ -1009,7 +1009,8 @@ async function finish(taskId: string, status: 'failed' | 'succeeded') {
   await offline();
 }
 
-void test('the server marks waiting, failed and cancelled lines for every reader alike, and no other line', async () => {
+// In a public room: in a private one, the work is marked and its line says only where to look.
+void test('the server marks waiting, failed and cancelled lines for every reader alike, and no other line', () => inPublic(async () => {
   await nothingOpen();
   const name = (what: string) => 'offers-' + what + '-' + suffix;
   const direct = await ask(name('direct'), true);
@@ -1041,9 +1042,10 @@ void test('the server marks waiting, failed and cancelled lines for every reader
     assert.deepEqual((await thread(who, name('cancelled'))).filter((item) => item.offers_takeover), [], 'removed, for ' + who);
   }
   assert.equal((await row(waiting.task)).status, 'stopped');
-});
+}));
 
-void test('waited, failed, then taken over: everyone reads 已由 … 接手, and nobody is offered it again', async () => {
+// In a public room: in a private one, the work is marked and its line says only where to look.
+void test('waited, failed, then taken over: everyone reads 已由 … 接手, and nobody is offered it again', () => inPublic(async () => {
   await nothingOpen();
   const topic = 'offers-taken-' + suffix;
   const { task: old } = await ask(topic);
@@ -1060,7 +1062,7 @@ void test('waited, failed, then taken over: everyone reads 已由 … 接手, an
     assert.equal(line?.body, 'carol 交辦的工作已由 bob 接手。', who);
     assert.equal(line.offers_takeover, undefined, who);
   }
-});
+}));
 
 // Last in the file: the emergency stop ends every open task of this company.
 void test('鎖順序：a sub-task id before its task, emergency stop while B takes over: no 40P01',
