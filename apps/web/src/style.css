@@ -138,6 +138,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .dm-pick input { width: 18px; height: 18px; accent-color: var(--c-control); }
 .dm-group-bar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 14px; background: var(--c-surface); border: 1px solid var(--c-line-strong); border-radius: 10px; }
 .card-list small { display: block; color: var(--c-text-2); margin-top: 3px; }
+.grant-list li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .choices { border: 1px solid var(--c-line-strong); border-radius: 8px; display: grid; gap: 6px; }
 .choices label { display: flex; gap: 8px; align-items: center; }
 .conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 18px clamp(14px, 3vw, 32px) 14px; }
@@ -656,6 +657,10 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 .message.deleted .tombstone { margin: 2px 0 0; font-style: italic; opacity: .65; }
 .confirm-delete { display: grid; gap: 6px; margin-top: 6px; padding: 8px 10px; border: 1px solid currentColor; border-radius: 7px; }
 .confirm-delete p { margin: 0; }
+.takeover { margin-top: 4px; }
+.message .takeover .link { opacity: 1; } /* always shown, not only on hover: a phone has no hover */
+.confirm-takeover { display: grid; gap: 6px; margin-top: 6px; padding: 8px 10px; border: 1px solid currentColor; border-radius: 7px; }
+.confirm-takeover p, .takeover-note { margin: 0; }
 .dm-files, .pending-files { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 0; padding: 0; }
 .dm-files li { display: grid; gap: 2px; }
 .dm-files img { display: block; max-width: 220px; max-height: 160px; border-radius: 6px; object-fit: cover; }
