@@ -152,6 +152,13 @@ test('窄螢幕：底部列只放首頁、Agent、訊息和「更多」，「停
 test('寬窄螢幕：停止的選單和確認框不被蓋住，取消和停我的都按得到', async ({ browser }) => {
   for (const width of [1280, 740, 390, 320]) {
     const page = await signIn(browser, 'alice', { width, height: 800 });
+    // Only where the buttons are matters here. A real 「停我的」 would stop alice's work and pause her schedules in the
+    // tests that run next to this one, such as a draft another test keeps on the home page.
+    let sent = 0;
+    await page.route('**/api/stop', async route => {
+      sent += 1;
+      await route.fulfill({ json: { stopped_task_ids: [], deadline_at: new Date().toISOString() } });
+    });
     const stop = page.getByRole('button', { name: '停止 Agent 工作' });
     await stop.click();
     const menu = page.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
@@ -168,6 +175,7 @@ test('寬窄螢幕：停止的選單和確認框不被蓋住，取消和停我�
     await stop.click();
     await menu.getByRole('button', { name: /^停我的/ }).click();
     await expect(page.getByRole('status').filter({ hasText: /^已停止 \d+ 件$/ })).toBeVisible();
+    expect(sent, `${String(width)} wide: the stop was answered here, not by the server`).toBe(1);
     await page.screenshot({ path: test.info().outputPath(`stop-result-${String(width)}.png`) });
     await page.context().close();
   }

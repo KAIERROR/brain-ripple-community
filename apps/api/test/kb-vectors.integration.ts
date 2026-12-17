@@ -57,8 +57,8 @@ void test('a sync queues the pg-boss job; the asker finds readable chunks; an un
   // The space 專案 becomes Alice's private channel: Bob reads 報價 through his share only.
   const channel = await call('alice', '/channels', { name: '報價頻道 ' + suffix, visibility: 'private', member_ids: [] });
   assert.equal(channel.status, 201, channel.text);
-  const space = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent('專案'),
-    { kind: 'channel', channel_id: channelRecord.parse(channel.json).id, classification: null }, 'PUT');
+  const space = await call('alice', '/kb/sources/' + sourceId + '/spaces',
+    { folder: '專案', kind: 'channel', channel_id: channelRecord.parse(channel.json).id, classification: null }, 'PUT');
   assert.equal(space.status, 200, space.text);
   assert.equal((await paths('alice', '下午茶在哪裡'))[0], '公開/公告.md');
   assert.equal((await paths('bob', '伺服器維護報價'))[0], '專案/報價.md');
