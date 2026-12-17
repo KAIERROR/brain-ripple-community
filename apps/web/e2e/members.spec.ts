@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, sidebar } from './nav.ts';
+import { category, questionAtBothWidths, sidebar } from './nav.ts';
 import { channelRecord } from '@brain-ripple/contracts/chat';
 import { meView } from '@brain-ripple/contracts/auth';
 import { invitationCreated, invitationList, memberApiPaths, memberTierList } from '@brain-ripple/contracts/members';
@@ -43,7 +43,7 @@ async function channel(page: Page, name: string, dataLevel: 'public' | 'internal
   return channelRecord.parse(await response.json());
 }
 
-test('Alice 邀請更外圈的新成員並綁定頻道，對方接受後只看得到那個頻道', async ({ browser }) => {
+test('Alice 邀請更外圈的新成員並綁定頻道，對方接受後只看得到那個頻道', async ({ browser }, testInfo) => {
   const id = suffix();
   const alice = await signIn(browser, 'alice');
   const invited = await channel(alice, '受邀 ' + id, 'public');
@@ -92,7 +92,10 @@ test('Alice 邀請更外圈的新成員並綁定頻道，對方接受後只看�
     .not.toContainText(`invitee-${id}@example.test`);
   const row = alice.getByRole('row').filter({ hasText: 'Invitee ' + id });
   await row.getByRole('button', { name: '移除' }).click();
-  await alice.getByRole('alertdialog', { name: '確認移除成員' }).getByRole('button', { name: '確定移除' }).click();
+  const question = alice.getByRole('alertdialog', { name: '確認移除成員' });
+  await expect(question).toContainText('他的個人知識庫會立刻鎖住，其他人都看不到，管理員也不行；44 天後永久刪除。');
+  await questionAtBothWidths(alice, question, testInfo, 'remove-member');
+  await question.getByRole('button', { name: '確定移除' }).click();
   await expect(row).toHaveCount(0);
   expect((await guest.request.get('/api/me')).status()).toBe(401);
 });

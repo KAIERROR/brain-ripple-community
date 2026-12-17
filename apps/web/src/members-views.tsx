@@ -2,6 +2,7 @@
 // invitation. The invitation list, copy-link and accept flows follow the interaction of an MIT-licensed
 // open-source app's invitations pages (rewritten for this app; see THIRD_PARTY_NOTICES.md). No email is sent.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { kbPersonalSpaceKeepDays, personalSpaceExportGraceDays } from '@brain-ripple/contracts/kb';
 import { defaultInviteTier, tierCapabilities } from '@brain-ripple/contracts/members';
 import { workspaceLeaveRefusal } from '@brain-ripple/contracts/members';
 import type { AdminSuccessor, MyPermissions } from '@brain-ripple/contracts/members';
@@ -19,6 +20,10 @@ export function assignablePositions(tier: Tier, shown: readonly Tier[]): Tier[] 
   const order: readonly Tier[] = ['core', 'inner', 'outer', 'guest'];
   return order.slice(order.indexOf(tier)).filter(position => shown.includes(position));
 }
+/** What happens to the personal knowledge base of whoever leaves (你) or is removed (他). The server deletes after both
+ *  periods together. */
+export const leavingText = (who: '他' | '你') => `${who}的個人知識庫會立刻鎖住，其他人都看不到，管理員也不行；`
+  + `${String(personalSpaceExportGraceDays + kbPersonalSpaceKeepDays)} 天後永久刪除。`;
 const askText = (tier: Tier) => tier === 'guest'
   ? '只有開了「更外圈可提問」、把你列在名單上，或你在它所屬頻道的'
   : '全公司的公司 Agent 都可以';
@@ -232,6 +237,7 @@ export function LeaveWorkspace({ api, me, settings, onLeft }: {
       {asking && (
         <div className="confirm" role="alertdialog" aria-label="確認離開工作區">
           <p>{mine && heir ? `把管理員交給 ${heir.name}（立刻生效），然後離開工作區？` : '離開工作區？'}你會立刻登出，不能復原。</p>
+          <p>{leavingText('你')}</p>
           <button type="button" className="danger" disabled={busy} onClick={() => {
             setAsking(false);
             void run(async () => {
@@ -581,6 +587,7 @@ export function MembersPage({ api, me, permissions, settings, channels, onSettin
         <div className="confirm" role="alertdialog" aria-label="確認移除成員">
           <p>{removing.tier === 'core' ? coreChangeText(removing, null, settings)
             : `移除 ${removing.name}？`}他會立刻登出，失去所有頻道、Agent 和進行中工作的權限。</p>
+          <p>{leavingText('他')}</p>
           <button type="button" className="danger" disabled={busy} onClick={event => {
             const human = pressedByHuman('approve', event);
             const target = removing;
