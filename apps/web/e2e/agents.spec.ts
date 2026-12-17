@@ -219,7 +219,7 @@ test('取消或停止後，另一個分頁的核准卡即時消失', async ({ br
 
   const cancelled = await ask(alice, agent, '[A3] 取消後收卡', undefined, true);
   await expect(cards(other)).toHaveCount(1, live);
-  await taskCard(alice, cancelled.id).first().getByRole('button', { name: '取消工作', exact: true }).click();
+  await taskCard(alice, cancelled.id).first().getByRole('button', { name: /^停止工作/ }).click();
   await expect(cards(other)).toHaveCount(0, live);
   await expect(cards(alice)).toHaveCount(0, live);
 
@@ -344,7 +344,7 @@ test('① 一則幕僚訊息顯示三張工作卡，完成後只顯示一則彙�
   await expect(group).toHaveCount(1);
   await expect(group.locator('[data-task]')).toHaveCount(3);
   for (const task of result.tasks) await expect(group.locator('[data-task="' + task.id + '"]')).toHaveCount(1);
-  await expect(group.getByRole('button', { name: '全部取消' })).toHaveCount(0);
+  await expect(group.getByRole('button', { name: '全部取消', exact: true })).toHaveCount(0);
   await expect(lines).toHaveCount(3, live);
   for (const target of targets) {
     await expect(lines.filter({ has: alice.getByText(target.name, { exact: true }) }).locator('.summary-status')).toHaveText('完成');
@@ -378,7 +378,10 @@ test('② Carol 交辦三個 Agent 時只收到兩筆工作及匿名拒絕', asy
   const group = carol.locator('[data-request="' + (result.message.request_id ?? '') + '"]');
   await expect(group.locator('[data-task]')).toHaveCount(2);
   await expect(await summaryOn(carol, result.message.request_id ?? '', 2)).toHaveCount(2, live);
-  // Carol's own message keeps the token she typed; everything the 幕僚 and the cards show must not name it.
+  // Carol's own message keeps the token she typed; everything the 幕僚 and the cards show, opened too, must not name it.
+  for (const line of await group.locator('.work-row > summary').all()) await line.click();
+  await expect(group.getByText('實際模型')).toHaveCount(2);
+  for (const label of await group.getByText('實際模型').all()) await expect(label).toBeVisible();
   const conversation = (await carol.getByRole('list', { name: '幕僚對話' }).locator('.staff-staff, [data-task]').allInnerTexts()).join('\n');
   expect(conversation).not.toContain(hidden.name);
   expect(conversation).not.toContain(hidden.id);
@@ -428,13 +431,13 @@ test('⑦ 取消父工作會取消子工作，其他工作保留直到逐筆取�
     expect(event.status()).toBe(200);
     const childId = eventsResponse.parse(await event.json()).results[0]?.task_id;
     if (!childId) throw new Error('預期父工作建立子工作');
-    await taskCard(carol, parent.id).first().getByRole('button', { name: '取消工作' }).click();
+    await taskCard(carol, parent.id).first().getByRole('button', { name: /^停止工作/ }).click();
     await expect(taskCard(carol, parent.id).first()).toHaveClass(/status-cancelled/, live);
     const childResponse = await carol.request.get(agentApiPaths.task(childId));
     expect(taskRecord.parse(await childResponse.json()).status).toBe('cancelled');
     const openResponse = await carol.request.get(agentApiPaths.tasks, { params: { request_id: message.request_id, state: 'open' } });
     expect(taskList.parse(await openResponse.json()).items.map(task => task.id)).toEqual([sibling.id]);
-    await taskCard(carol, sibling.id).first().getByRole('button', { name: '取消工作' }).click();
+    await taskCard(carol, sibling.id).first().getByRole('button', { name: /^停止工作/ }).click();
     await summaryOn(carol, message.request_id, 3);
     const finalResponse = await carol.request.get(agentApiPaths.tasks, { params: { request_id: message.request_id, state: 'final' } });
     expect(taskList.parse(await finalResponse.json()).items.map(task => task.status)).toEqual(['cancelled', 'cancelled', 'cancelled']);
@@ -501,9 +504,9 @@ test('⑦ 全部取消：同一則請求連同子工作全部結束，首頁依�
     carol.on('response', response => {
       if (/\/api\/tasks\/[^/]+\/cancel$/.test(new URL(response.url()).pathname)) conflicts.push(response.status());
     });
-    await group.getByRole('button', { name: '全部取消' }).click();
+    await group.getByRole('button', { name: '全部取消', exact: true }).click();
     for (const id of allIds) await expect(group.locator('[data-task="' + id + '"]')).toHaveClass(/status-cancelled/, live);
-    await expect(group.getByRole('button', { name: '全部取消' })).toHaveCount(0);
+    await expect(group.getByRole('button', { name: '全部取消', exact: true })).toHaveCount(0);
     await expect(carol.getByRole('alert')).toHaveCount(0);
     expect(conflicts.every(status => status === 200 || status === 409)).toBe(true);
     const finalResponse = await carol.request.get(agentApiPaths.tasks, { params: { request_id: requestId, state: 'final' } });
