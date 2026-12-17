@@ -1,0 +1,44 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a ceiling that is lowered while a sync adds a document above it is refused; the document stays readable
+diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
+index 1d81b27..7322402 100644
+--- a/apps/api/migrations/166-kb-level-ceiling.sql
++++ b/apps/api/migrations/166-kb-level-ceiling.sql
+@@ -64,7 +64,6 @@
+   AS $$
+   DECLARE v_frozen boolean;
+   BEGIN
+-    PERFORM FROM kb_spaces s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.space_id FOR SHARE;
+     SELECT s.frozen_at IS NOT NULL INTO v_frozen FROM kb_spaces s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.space_id;
+     IF NOT coalesce(v_frozen, false) THEN
+       NEW.held := br_kb_above_limit(NEW.tenant_id, NEW.space_id, NEW.data_level);
+@@ -115,7 +114,6 @@
+ CREATE FUNCTION br_kb_recheck_space(p_tenant text, p_space text) RETURNS void
+   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    PERFORM FROM kb_spaces s WHERE s.tenant_id = p_tenant AND s.id = p_space FOR UPDATE;
+     PERFORM FROM kb_docs d WHERE d.tenant_id = p_tenant AND d.space_id = p_space ORDER BY d.id FOR UPDATE;
+     UPDATE kb_docs d SET held = NOT d.held
+       FROM kb_spaces s
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 416d78c..8335292 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1168,7 +1168,7 @@
+     const space = (await sql<{ id: string; kind: string; owner_id: string | null; max_level: DataLevel | null;
+       awaiting_setup: boolean }>`
+       select id, kind, owner_id, max_level, awaiting_setup
+-      from kb_spaces where tenant_id = ${session.tenantId} and source_id = ${sourceId} and folder = ${folder} for update`
++      from kb_spaces where tenant_id = ${session.tenantId} and source_id = ${sourceId} and folder = ${folder}`
+       .execute(tx)).rows.at(0);
+     if (!space) return null;
+     if (expectAwaiting && !space.awaiting_setup) throw new AlreadySetUp();
+@@ -1403,8 +1403,6 @@
+     headCommit: string, changes: readonly KbChange[]) {
+     // Every folder of the source, in id order, before the first document: a change of a folder's settings or of its
+     // owner's tier waits for this sync, or this sync for it, and they never wait for each other.
+-    await sql`select id from kb_spaces where tenant_id = ${session.tenantId} and source_id = ${run.source_id}
+-      order by id for update`.execute(tx);
+     const pending: { type: 'kb_space' | 'kb_doc'; id: string }[] = [];
+     let upserted = 0, deleted = 0, renamed = 0, unresolvedShares = 0;
+     const unresolved: KbUnresolvedShares[] = [];

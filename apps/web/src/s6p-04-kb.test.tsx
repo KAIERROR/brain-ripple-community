@@ -60,28 +60,3 @@ test('a full list (200) says only the first 200 are listed', () => {
     run={{ new_folders: folders.slice(0, 199) }} />);
   expect(short).not.toContain('只列前');
 });
-
-test('the sources page counts what is held; a personal space names levels only, and paths are listed where they came', () => {
-  const html = renderToStaticMarkup(<SyncFindings source={{ held_folders: [
-    { folder: '專案', personal: false, doc_count: 2, levels: [], paths: ['專案/報價.md'] },
-    { folder: '保密案', personal: false, doc_count: 1, levels: [], paths: [] },
-    { folder: '小明', personal: true, doc_count: 3, levels: [{ data_level: 'confidential', doc_count: 1 }, { data_level: 'secret', doc_count: 2 }], paths: [] },
-  ] }} />);
-  expect(html).toContain('6 份文件高於空間的等級上限，現在沒有人能讀</summary>');
-  expect(html).toContain('專案：2 份<ul><li>專案/報價.md</li></ul>');
-  expect(html).toContain('保密案：1 份</li>');
-  expect(html).toContain('小明：機密 1 份、極機密 2 份</li>');
-  expect(html).toContain('專案的等級調高之後，要再存一次這個資料夾的空間設定才會放行');
-  expect(renderToStaticMarkup(<SyncFindings source={{ held_folders: [] }} />)).toBe('');
-});
-
-test('the owner of a personal space is told how many are held and their levels, also when nothing else is left to read', () => {
-  const own_held = [{ data_level: 'secret' as const, doc_count: 2 }];
-  const shown = (items: object[], held?: typeof own_held) => renderToStaticMarkup(
-    <KbTreeView tree={kbTree.parse({ items, ...(held ? { own_held: held } : {}) })} onOpen={() => undefined} />);
-  const items = [{ source_id: 'kbs_main', space: '小明', docs: [doc('kbd_low', '小明', 'internal')] }];
-  for (const html of [shown(items, own_held), shown([], own_held)]) {
-    expect(html).toContain('有 2 份文件高於這個空間的等級上限（極機密 2 份），現在沒有人能讀，包括你自己');
-  }
-  expect(shown(items)).not.toContain('kb-own-held');
-});

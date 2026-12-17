@@ -171,6 +171,8 @@ const isHeld = async (docId: string) => (await sql<{ held: boolean }>`select hel
   where tenant_id = ${tenantId} and id = ${docId}`.execute(admin)).rows[0].held;
 const spaceRow = async (where: Space) => (await sql<{ kind: string; unit_id: string | null; max_level: string | null }>`
   select kind, unit_id, max_level from kb_spaces where tenant_id = ${tenantId} and id = ${where.id}`.execute(admin)).rows[0];
+const frozenAt = async (where: Space) => (await sql<{ frozen_at: Date | null }>`select frozen_at from kb_spaces
+  where tenant_id = ${tenantId} and id = ${where.id}`.execute(admin)).rows[0].frozen_at;
 /** The audit rows of what was held: who, where and which level. */
 const heldAudits = async (docId: string) => (await sql<{ actor_id: string | null; metadata: unknown }>`select actor_id, metadata
   from audit_records where tenant_id = ${tenantId} and action = 'kb.doc_held' and object_id = ${docId} order by seq`.execute(admin)).rows;
@@ -388,7 +390,9 @@ void test('held documents of someone who left are deleted with the rest when the
   const [top, low] = [await doc(own, 'secret'), await doc(own, 'internal')];
   assert.deepEqual([await isHeld(top.id), await isHeld(low.id)], [true, false]);
   await remove(owner);
-  await sql`update kb_spaces set frozen_at = now() - interval '45 days' where tenant_id = ${tenantId} and id = ${own.id}`.execute(admin);
+  // Moves the freeze back, and does not make one: without it the folder would never be due.
+  await sql`update kb_spaces set frozen_at = now() - interval '45 days'
+    where tenant_id = ${tenantId} and id = ${own.id} and frozen_at is not null`.execute(admin);
   await new KbPersonalRetention(db, audit, () => Promise.resolve(), () => undefined).sweep();
   const left = (await sql`select from kb_docs where tenant_id = ${tenantId} and space_id = ${own.id}`.execute(admin)).rows;
   assert.equal(left.length, 0);
@@ -768,8 +772,9 @@ void test('a level that is raised while the folder\'s ceiling is being lowered w
 
 void test('a ceiling that is lowered while a sync adds a document above it is refused; the document stays readable', async () => {
   const sourceId = await source('github');
-  const shared = await space(sourceId);
-  const [added, stop] = [shared.folder + '/同步中.md', shared.folder + '/停在這裡.md'];
+  const [shared, other] = [await space(sourceId), await space(sourceId)];
+  // The sync stops at a document of another folder, so the setting has only the folder itself to wait for.
+  const [added, stop] = [shared.folder + '/同步中.md', other.folder + '/停在這裡.md'];
   await syncOnce(sourceId, [{ path: stop, text: '一' }]);
   const stopId = (await docAt(sourceId, stop))?.id;
   let syncing: Running<void> | undefined, saving: Running<{ status: number; text: string }> | undefined;
@@ -800,6 +805,43 @@ void test('a sync locks its folders in one order: it and another change of two f
   });
   await syncing?.result;
   assert.ok(await docAt(sourceId, first.folder + '/乙.md'));
+});
+
+void test('who leaves while another change has their tier: the folder is locked after the tier, so neither waits for the other', async () => {
+  const owner = await person('inner');
+  const own = await space(await source(), { owner });
+  let leaving: Running<{ status: number; text: string }> | undefined;
+  await holding([sql`select from member_tiers where tenant_id = ${tenantId} and user_id = ${owner.id} for share`], async (pid, tx) => {
+    leaving = started(call(boss, '/members/' + owner.id, undefined, 'DELETE'));
+    assert.ok(await waiterOf(pid, leaving), 'the removal waits for the tier');
+    // As a setting that gives a folder to this person does: the tier first, then the folder.
+    await sql`select from kb_spaces where tenant_id = ${tenantId} and id = ${own.id} for update`.execute(tx);
+  });
+  const answer = await leaving?.result;
+  assert.equal(answer?.status, 204, answer?.text);
+  assert.ok(await frozenAt(own));
+});
+
+void test('who comes back while another change has their tier: the folder is locked after the tier, so neither waits for the other', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner });
+  const [top, low] = [await doc(own, 'secret'), await doc(own, 'internal')];
+  // An invitation writes the tier row in its own transaction, so no other one can have it. This is a departure whose
+  // member row and tier are there already.
+  await sql`insert into member_departures (tenant_id, user_id, left_at) values (${tenantId}, ${owner.id}, now())`.execute(admin);
+  assert.ok(await frozenAt(own));
+  let returning: Running<void> | undefined;
+  await holding([sql`select from member_tiers where tenant_id = ${tenantId} and user_id = ${owner.id} for share`], async (pid, tx) => {
+    returning = started(admin.transaction().execute(async (other) => {
+      await sql`delete from member_departures where tenant_id = ${tenantId} and user_id = ${owner.id}`.execute(other);
+      await demote(owner, 'outer').execute(other);
+    }));
+    assert.ok(await waiterOf(pid, returning), 'the return waits for the tier');
+    await sql`select from kb_spaces where tenant_id = ${tenantId} and id = ${own.id} for update`.execute(tx);
+  });
+  await returning?.result;
+  assert.equal(await frozenAt(own), null);
+  assert.deepEqual([await isHeld(top.id), await isHeld(low.id)], [true, false]);
 });
 
 void test('a folder given to a person who is demoted meanwhile holds what the new tier does not read, whichever is first', async () => {

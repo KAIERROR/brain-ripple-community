@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: held documents of someone who left are deleted with the rest when their time is over
+diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
+index 1d81b27..096329c 100644
+--- a/apps/api/migrations/166-kb-level-ceiling.sql
++++ b/apps/api/migrations/166-kb-level-ceiling.sql
+@@ -178,7 +178,8 @@
+     UPDATE kb_spaces
+       SET frozen_at = NEW.left_at
+       WHERE tenant_id = NEW.tenant_id AND kind = 'personal' AND owner_id = NEW.user_id
+-        AND frozen_at IS NULL;
++        AND frozen_at IS NULL
++        AND NOT EXISTS (SELECT FROM kb_docs d WHERE d.tenant_id = kb_spaces.tenant_id AND d.space_id = kb_spaces.id AND d.held);
+     RETURN NEW;
+   END $$;
+ 

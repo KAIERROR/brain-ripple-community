@@ -1,9 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
+import { kbTree } from '@brain-ripple/contracts/kb';
 
 import { parseRoute, routeHash } from './route.ts';
 import type { LinkTarget } from './kb-views.tsx';
-import { KnowledgePage, Markdown, SearchResults } from './kb-views.tsx';
+import { KbTreeView, KnowledgePage, Markdown, SearchResults, SyncFindings } from './kb-views.tsx';
 import type { KbApi } from './kb-api.ts';
 
 const open = () => undefined;
@@ -62,4 +63,32 @@ test('knowledge routes round-trip, with a paragraph anchor', () => {
 test('the knowledge page tells every member what happens to a question without a source', () => {
   const html = renderToStaticMarkup(<KnowledgePage api={{} as KbApi} onOpen={open} />);
   expect(html).toContain('查不到來源的題目，會匿名給核心圈看 7 天，30 天後刪除。');
+});
+
+test('the sources page counts what is held; a personal space names levels only, and paths are listed where they came', () => {
+  const html = renderToStaticMarkup(<SyncFindings source={{ held_folders: [
+    { folder: '專案', personal: false, doc_count: 2, levels: [], paths: ['專案/報價.md'] },
+    { folder: '保密案', personal: false, doc_count: 1, levels: [], paths: [] },
+    { folder: '小明', personal: true, doc_count: 3, levels: [{ data_level: 'confidential', doc_count: 1 }, { data_level: 'secret', doc_count: 2 }], paths: [] },
+  ] }} />);
+  expect(html).toContain('6 份文件高於空間的等級上限，現在沒有人能讀</summary>');
+  expect(html).toContain('專案：2 份<ul><li>專案/報價.md</li></ul>');
+  expect(html).toContain('保密案：1 份</li>');
+  expect(html).toContain('小明：機密 1 份、極機密 2 份</li>');
+  expect(html).toContain('專案的等級調高之後，要再存一次這個資料夾的空間設定才會放行');
+  expect(renderToStaticMarkup(<SyncFindings source={{ held_folders: [] }} />)).toBe('');
+});
+
+test('the owner of a personal space is told how many are held and their levels, also when nothing else is left to read', () => {
+  const own_held = [{ data_level: 'secret' as const, doc_count: 2 }];
+  const shown = (items: object[], held?: typeof own_held) => renderToStaticMarkup(
+    <KbTreeView tree={kbTree.parse({ items, ...(held ? { own_held: held } : {}) })} onOpen={() => undefined} />);
+  const items = [{ source_id: 'kbs_main', space: '小明', docs: [{
+    id: 'kbd_low', source_id: 'kbs_main', space: '小明', path: '小明/筆記.md', title: '筆記', data_level: 'internal', archived: false,
+    commit: 'a'.repeat(40), updated_at: '2026-12-06T00:00:00Z',
+  }] }];
+  for (const html of [shown(items, own_held), shown([], own_held)]) {
+    expect(html).toContain('有 2 份文件高於這個空間的等級上限（極機密 2 份），現在沒有人能讀，包括你自己');
+  }
+  expect(shown(items)).not.toContain('kb-own-held');
 });
