@@ -68,7 +68,7 @@ test('核心圈的人：身分還在讀時就有「停止」，讀到之後也�
   await expect.poll(() => heldReads).toBeGreaterThan(0);
 
   // 「＋建立部門」 is for the core tier only, so it shows once the page has taken in who Alice is, and not before.
-  await category(page, '訊息');
+  await category(page, '設定');
   const coreOnly = sidebar(page).getByRole('button', { name: '＋建立部門' });
   const stop = page.getByRole('button', { name: '停止 Agent 工作' });
   await expect(stop).toBeVisible();
