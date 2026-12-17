@@ -72,6 +72,9 @@ const people = {
   hana: { id: 'usr_kbdep_hana_' + run, tier: 'inner' },
   iris: { id: 'usr_kbdep_iris_' + run, tier: 'inner' },
   jude: { id: 'usr_kbdep_jude_' + run, tier: 'inner' },
+  kim: { id: 'usr_kbdep_kim_' + run, tier: 'inner' },
+  liam: { id: 'usr_kbdep_liam_' + run, tier: 'inner' },
+  mila: { id: 'usr_kbdep_mila_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -173,6 +176,20 @@ async function call(who: Who | null, path: string, method = 'GET', body?: object
 }
 const remove = async (who: Who) => {
   assert.equal((await call('alice', '/api/members/' + people[who].id, 'DELETE')).status, 204);
+};
+/** `who` comes back through an invitation, as the accept route does it. */
+const comeBack = async (who: Who) => {
+  const invitation = 'inv_kbdep_' + hex().slice(0, 16);
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into "invitation" (id, "organizationId", email, role, status, "expiresAt", "inviterId", tier)
+      values (${invitation}, ${tenantId}, ${people[who].id + '@example.test'}, 'member', 'accepted', now() + interval '1 day',
+        ${people.alice.id}, ${people[who].tier})`.execute(tx);
+    await tx.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId: people[who].id, role: 'member',
+      createdAt: new Date() }).execute();
+    await sql`select set_config('app.tenant_id', ${tenantId}, true), set_config('app.user_id', ${people[who].id}, true)`.execute(tx);
+    await sql`select * from br_apply_invitation(${invitation})`.execute(tx);
+  });
+  assert.ok(await sync.flush(tenantId, [{ type: 'tenant', id: tenantId }]));
 };
 const list = async (who: Who) => {
   const response = await call(who, departedApiPaths.list);
@@ -470,6 +487,57 @@ void test('5001 documents become 5000: the second part is 409, not 404, until th
   const gone = await getPart('sara', 2, plan);
   assert.deepEqual([gone.status, codeOf(gone)], [409, 'EXPORT_CHANGED']);
   assert.equal((await getPart('sara', 2, await planOf('sara'))).status, 404, 'with the new plan there is no second part');
+});
+
+void test('a document deleted between two parts: the second part is 409, and a new start has every document left', async () => {
+  const count = departedExportPartDocs + 2;
+  await fill('kim', count);
+  await remove('kim');
+  const plan = await planOf('kim');
+  assert.equal((await getPart('kim', 1, plan)).status, 200);
+  await sql`delete from kb_docs where tenant_id = ${tenantId} and id = ${numbered('kim', 1)}`.execute(admin);
+  const refused = await getPart('kim', 2, plan);
+  assert.deepEqual([refused.status, codeOf(refused)], [409, 'EXPORT_CHANGED']);
+  const again = await planOf('kim');
+  const parts = [await getPart('kim', 1, again), await getPart('kim', 2, again)];
+  assert.deepEqual(parts.map((part) => part.status), [200, 200]);
+  const names = parts.flatMap((part) => [...unzip(part.bytes).keys()]).filter((name) => name.endsWith('.md'));
+  assert.deepEqual(names.sort(), Array.from({ length: count - 1 }, (_, index) => `personal-kim-${run}/${String(index + 2)}.md`).sort());
+});
+
+void test('a document added between two parts: the second part is 409, and a new start has it too', async () => {
+  const count = departedExportPartDocs + 1;
+  await fill('liam', count);
+  await remove('liam');
+  const plan = await planOf('liam');
+  assert.equal((await getPart('liam', 1, plan)).status, 200);
+  // Only a member's folder takes new documents: they come back, one is added, and they leave again.
+  await comeBack('liam');
+  await personal('liam', 'added.md', 'FAKE added');
+  await remove('liam');
+  const refused = await getPart('liam', 2, plan);
+  assert.deepEqual([refused.status, codeOf(refused)], [409, 'EXPORT_CHANGED']);
+  const again = await planOf('liam');
+  const parts = [await getPart('liam', 1, again), await getPart('liam', 2, again)];
+  assert.deepEqual(parts.map((part) => part.status), [200, 200]);
+  const names = parts.flatMap((part) => [...unzip(part.bytes).keys()]).filter((name) => name.endsWith('.md'));
+  assert.deepEqual([names.length, new Set(names).size], [count + 1, count + 1]);
+  assert.ok(names.includes(`personal-liam-${run}/added.md`));
+});
+
+void test('a document that a sync adds after they left is not given: the plan stays, and the next part counts it as left out', async () => {
+  await fill('mila', departedExportPartDocs + 1);
+  await remove('mila');
+  const plan = await planOf('mila');
+  assert.equal((await getPart('mila', 1, plan)).status, 200);
+  await personal('mila', 'added.md', 'FAKE ADDED LATER');
+  const second = await getPart('mila', 2, plan);
+  assert.equal(second.status, 200, second.bytes.toString());
+  const files = unzip(second.bytes);
+  assert.equal([...files.keys()].filter((name) => name.endsWith('.md')).length, 1);
+  assert.ok(files.get('not-included.txt')?.startsWith('這次匯出共有 1 篇文件'));
+  assert.ok(![...files.keys(), ...files.values()].join('\n').includes('added'), 'nothing else about it');
+  assert.equal(await planOf('mila'), plan);
 });
 
 void test('an edit that moves no document to another part keeps the plan, and the second part is given', async () => {
