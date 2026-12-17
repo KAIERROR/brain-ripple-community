@@ -61,7 +61,7 @@ export interface RailProps {
   quotaOut: boolean;
   userName: string;
   signingOut: boolean;
-  /** The 「停止」 button; empty for who may not use it. */
+  /** The 「停止」 button; empty once the page knows this person may not use it (see `stopShown`). */
   stop: ReactNode;
   onCategory: (key: Category) => void;
   onHome: () => void;
