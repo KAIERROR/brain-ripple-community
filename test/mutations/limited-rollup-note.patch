@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-cards.integration.ts
+# expect-red: a limited run writes no note on the parent work item
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index 0b5b27d..6a6f3be 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -290,7 +290,7 @@ export class DispatchBridge {
+         if (item?.data_level !== level) throw new ApiError('UNAVAILABLE');
+         if (above(levelOf(task), level)) throw new Refused('level_above_card');
+         // Everyone who works on the parent reads the note, not only the asker.
+-        if (task.local_touched || task.limited_touched) throw new Refused('local_only');
++        if (task.local_touched) throw new Refused('local_only');
+         await this.cards.writeNote(tx, session, party('agent', task.agent_id), parent, { ...input, note }, () => dispatched(tx));
+         return { outcome: 'allowed' };
+       },

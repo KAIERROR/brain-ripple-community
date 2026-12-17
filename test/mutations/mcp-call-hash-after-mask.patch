@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: shows no key and no query of an address, and is still for exactly what is sent
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 6228d39..8a5f3d8 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -110,7 +110,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
+   let detail: string;
+   let args_sha256: string;
+   try {
+-    args_sha256 = await mcpArgsHash(toolInput ?? {});
++    args_sha256 = await mcpArgsHash(shown(toolInput ?? {}, { values: 0, characters: 0 }));
+     // The limit counts what is sent, also what the card leaves out: a long key is not a short card.
+     if (JSON.stringify(toolInput ?? {}).length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
+     const hidden: Hidden = { values: 0, characters: 0 };

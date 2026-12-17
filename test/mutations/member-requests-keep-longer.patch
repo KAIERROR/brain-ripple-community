@@ -1,0 +1,15 @@
+# test: apps/api/test/server-options.integration.ts
+# expect-red: the two keep times of member requests reach the app options, may be shorter and never longer
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+index ce73bca..561d689 100644
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -37,7 +37,7 @@ export function memberRequestKeep(env: NodeJS.ProcessEnv): MemberRequestKeep {
+     const value = (env[name] ?? '').trim();
+     if (value === '') return max;
+     const number = /^\d{1,2}$/.test(value) ? Number(value) : NaN;
+-    if (!(number >= 1 && number <= max)) throw new Error(name + ' must be a whole number of days from 1 to ' + String(max));
++    if (!(number >= 1)) throw new Error(name + ' must be a whole number of days from 1 to ' + String(max));
+     return number;
+   };
+   return {

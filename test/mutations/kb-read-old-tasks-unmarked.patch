@@ -1,0 +1,12 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: migration 167 marks every old task that has a knowledge level, in every workspace, and changes nothing else
+diff --git a/apps/api/migrations/167-task-kb-read.sql b/apps/api/migrations/167-task-kb-read.sql
+index 7dd8009..35a94ea 100644
+--- a/apps/api/migrations/167-task-kb-read.sql
++++ b/apps/api/migrations/167-task-kb-read.sql
+@@ -6,5 +6,4 @@ GRANT UPDATE (kb_read) ON agent_tasks TO brain_ripple_app;
+ -- Until now a level here came from the knowledge base or Drive, and both counted as read. row_security off: a role that
+ -- forced row security would limit fails here instead of leaving out workspaces without a word.
+ SET LOCAL row_security = off;
+-UPDATE agent_tasks SET kb_read = true WHERE kb_level IS NOT NULL;
+ SET LOCAL row_security = on;

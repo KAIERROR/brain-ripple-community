@@ -1,0 +1,15 @@
+# test: apps/web/src/home-board.test.tsx
+# expect-red: moving requests are 進行中; one that waits for me is only its card; without a card it is never dropped
+diff --git a/apps/web/src/home-columns.ts b/apps/web/src/home-columns.ts
+index d8f1030..93a0cde 100644
+--- a/apps/web/src/home-columns.ts
++++ b/apps/web/src/home-columns.ts
+@@ -27,7 +27,7 @@ const moving: readonly TaskStatus[] = ['queued', 'waiting_bridge', 'waiting_quot
+  */
+ export function requestColumn(tasks: readonly Pick<AgentTask, 'id' | 'status'>[], withCard: ReadonlySet<string>): 'doing' | 'waiting' | undefined {
+   if (tasks.some(task => moving.includes(task.status))) return 'doing';
+-  return tasks.every(task => withCard.has(task.id)) ? undefined : 'waiting';
++  return tasks.length === 0 ? undefined : 'waiting';
+ }
+ 
+ const workColumns: Readonly<Record<WorkStatus, 'doing' | 'waiting' | undefined>> = {

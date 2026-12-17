@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: a tier off the list or hidden by the company is refused when asking
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..12e8d9b 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -90,7 +90,7 @@ CREATE FUNCTION br_request_member_change(p_id text, p_subject text, p_to text) R
+       WHEN p_subject = br_user() THEN (v_tier = 'outer' AND p_to = 'inner') OR (v_tier = 'inner' AND p_to = 'core')
+       ELSE v_tier = 'inner' AND p_to IN ('outer', 'inner', 'core') END, false) THEN RETURN 'forbidden'; END IF;
+     -- Before anything about the subject, so it says nothing about them.
+-    IF EXISTS (SELECT FROM tenant_settings s WHERE s.tenant_id = br_tenant() AND p_to = ANY (s.hidden_tiers)) THEN
++    IF EXISTS (SELECT FROM tenant_settings s WHERE s.tenant_id = br_tenant() AND false) THEN
+       RETURN 'hidden';
+     END IF;
+     SELECT t.tier INTO v_from FROM member_tiers t JOIN "member" m ON m."organizationId" = t.tenant_id AND m."userId" = t.user_id

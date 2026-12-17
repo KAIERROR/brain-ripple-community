@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a live grant lets its own tool through without a card, and each call is audited
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 5db5db0..d00a534 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -35,7 +35,7 @@ export const mcpMatchText = (call: McpCall, detail: string) => ['mcp v1', call.s
+ /** Lets the call through without a card when its person allowed this tool for this conversation, and audits it. */
+ export async function letCallThrough(tx: DbTransaction, session: DbSession, audit: Audit, taskId: string, call: McpCall) {
+   const grantId = await mcpGrantFor(tx, taskId, call);
+-  if (grantId === null) return false;
++  if (grantId !== undefined) return grantId !== null;
+   await audit.record(tx, {
+     tenantId: session.tenantId, actorId: session.userId, action: 'mcp.call_allowed', objectId: taskId,
+     metadata: { server_key: call.server_key, tool: call.tool, grant_id: grantId },

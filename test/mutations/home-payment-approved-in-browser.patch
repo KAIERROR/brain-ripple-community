@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/takeover-payment.test.tsx
+# expect-red: in a browser a payment says 到桌面 App 核准 and has no 核准 button; 拒絕 stays, and other approvals keep both
+diff --git a/apps/web/src/cards/approval-card.tsx b/apps/web/src/cards/approval-card.tsx
+index 4951d7a..542d25b 100644
+--- a/apps/web/src/cards/approval-card.tsx
++++ b/apps/web/src/cards/approval-card.tsx
+@@ -112,7 +112,7 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
+       )}
+       <div className="form-actions">
+         {actions.state === 'pending' && (editing === null || editing === 'none') && <>
+-          {!elsewhere && <button type="button" className="primary" disabled={!actions.approve || busy}
++          {<button type="button" className="primary" disabled={!actions.approve || busy}
+             onClick={press('approve', () => onDecide('approve'))}>核准</button>}
+           {edit && canEdit && actions.approve && editing === null && (
+             // Opening the editor decides nothing, so it needs no K-5 press; sending the edited version does (below).

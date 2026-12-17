@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: ten open requests, ten a day, and one hundred comments, also when sent at once
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..c838152 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -98,7 +98,7 @@ CREATE FUNCTION br_request_member_change(p_id text, p_subject text, p_to text) R
+     IF v_from IS NULL THEN RETURN 'missing'; END IF;
+     IF EXISTS (SELECT FROM member_change_requests r WHERE r.tenant_id = br_tenant() AND r.requested_by = br_user()
+         AND r.subject_id = p_subject AND r.status = 'open') THEN RETURN 'duplicate'; END IF;
+-    IF (SELECT count(*) FILTER (WHERE r.status = 'open') >= 10
++    IF (SELECT count(*) FILTER (WHERE r.status = 'open') >= 11
+           OR count(*) FILTER (WHERE r.created_at > now() - interval '24 hours') >= 10
+         FROM member_change_requests r WHERE r.tenant_id = br_tenant() AND r.requested_by = br_user()) THEN
+       RETURN 'limit';

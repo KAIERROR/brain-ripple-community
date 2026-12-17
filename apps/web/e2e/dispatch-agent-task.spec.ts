@@ -22,7 +22,7 @@ async function newAgent(page: Page, name: string) {
   return agentDetail.parse(await created.json());
 }
 
-test('Agent 派工給另一個 Agent：首頁「我在等」看得到新開的工作，來源寫「派工」', async ({ page }) => {
+test('Agent 派工給另一個 Agent：首頁「進行中」看得到新開的工作，來源寫「派工」', async ({ page }) => {
   // Ivan: no other spec gives Ivan's Bridge work, so the Bridge below claims only this test's task.
   await page.goto('/?as=ivan');
   await signInHere(page);
@@ -56,16 +56,16 @@ test('Agent 派工給另一個 Agent：首頁「我在等」看得到新開的�
   // Read the lists again: the page was open before the two Agents existed.
   await page.reload();
   await category(page, '首頁');
-  const waiting = page.getByRole('region', { name: '我在等：Agent 工作' });
-  const source = (name: string) => waiting.getByRole('article', { name: '工作：' + name, exact: true })
+  const doing = page.getByRole('region', { name: /^進行中/ });
+  const source = (name: string) => doing.getByRole('article', { name: '工作：' + name, exact: true })
     .locator('dl > div').filter({ hasText: '來源' }).getByRole('definition');
   // Where the work came from is inside the line: open both.
   for (const name of [title, task.handoff.task.title]) {
-    await waiting.getByRole('article', { name: '工作：' + name, exact: true }).locator('.work-row > summary').click();
+    await doing.getByRole('article', { name: '工作：' + name, exact: true }).locator('.work-row > summary').click();
   }
   await expect(source(title)).toHaveText('派工');
   await expect(source(task.handoff.task.title)).toHaveText('幕僚');
-  const card = waiting.getByRole('article', { name: '工作：' + title, exact: true });
+  const card = doing.getByRole('article', { name: '工作：' + title, exact: true });
   await expect(card).toContainText(worker.name);
   await card.scrollIntoViewIfNeeded();
   await card.screenshot({ path: test.info().outputPath('dispatch-task-source.png') });

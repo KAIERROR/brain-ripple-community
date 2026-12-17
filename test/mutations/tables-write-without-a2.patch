@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: writing needs A2 at the level the task has now, and asks for no card
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 4f990bf..b9694bc 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -294,7 +294,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+     if (tableReadTools.includes(name)) return { allow: true, reason: '' };
+     if (!tableWriteTools.includes(name)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+     return actionLevelRank[input.task.action_level] >= actionLevelRank.A2
+-      ? { allow: true, reason: '' } : { allow: false, reason: tableRefusalMessages.needs_level };
++      ? { allow: true, reason: '' } : { allow: true, reason: '' };
+   }
+   if (toolName.startsWith(cuaToolPrefix) || toolName.startsWith(agentBrowserToolPrefix)) return decideComputerUse(input, toolName, toolInput, onReject, toolUseId);
+   if (toolName === 'mcp__task__request_level_raise') return { allow: true, reason: '' };
