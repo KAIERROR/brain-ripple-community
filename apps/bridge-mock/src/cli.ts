@@ -67,6 +67,7 @@ async function obtainToken(): Promise<string> {
 const token = await obtainToken();
 const bridge = startBridge({
   apiUrl: values.api, token, accounts, log,
+  features: accounts.some(item => item.engine === 'claude') ? ['staff_plan_v1'] : [],
   heartbeatMs: Number(values['heartbeat-ms']), maxTasks: Number(values['max-tasks']),
 });
 log(`online with ${accounts.map(item => `${item.engine}:${item.account}:${item.models.join(',')}`).join(' ')}`);
