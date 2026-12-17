@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-home.test.tsx
+# expect-red: a disconnect or a server change asks first; otherwise it goes on
+diff --git a/apps/web/src/desktop-home.tsx b/apps/web/src/desktop-home.tsx
+index 047222a..93582c8 100644
+--- a/apps/web/src/desktop-home.tsx
++++ b/apps/web/src/desktop-home.tsx
+@@ -91,7 +91,7 @@ export function BrowserSignIn({ connected, onStart }: { connected: boolean; onSt
+ export type TokenEnd = { action: 'disconnect' } | { action: 'server'; url: string };
+ 
+ export function asksBeforeTokenEnd(bridge: BuiltInBridge | undefined, end: TokenEnd, currentUrl: string | null | undefined) {
+-  if (bridge?.phase !== 'member_left_data_kept') return false;
++  if (!bridge) return false;
+   return end.action === 'disconnect' || end.url.trim() !== (currentUrl ?? '');
+ }
+ 

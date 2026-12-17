@@ -1,0 +1,15 @@
+# test: apps/web/e2e/session.spec.ts
+# expect-red: 換人登入：核心圈的人登入後有「停止」，登出再由外圈的人在同一個視窗登入，按鈕和停止的問題都不在
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+index 4179501..eea3001 100644
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -185,7 +185,7 @@ export function StopWork({ agents }: { agents: AgentsState }) {
+   };
+   return (
+     <div className="stop-box" ref={box}>
+-      <StopWorkView state={state} isCore={isAdmin} trigger={trigger} onSend={onSend}
++      <StopWorkView state={state} isCore trigger={trigger} onSend={onSend}
+         tooSoon={press => pressedTooSoon(press, questionShownAt.current)}
+         onAction={action => { setState(current => nextStop(current, action)); }} />
+     </div>

@@ -20,13 +20,16 @@ import type { ActionLevel, DataLevel, UseLevel } from '@brain-ripple/contracts/p
 import type { z } from 'zod';
 
 import { ApiFailure } from './api.ts';
+import { ActionLimitField } from './action-limit.tsx';
 import { HumanPressRefused, pressedByHuman } from './human-press.ts';
 import { matchAgents, mentionUse } from './agent-mentions.ts';
 import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
 import { staffJob, staffName } from './agent-name.ts';
 import { AgentText } from './agent-text.tsx';
-import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail } from './cards/card-rules.ts';
-import { TaskProgress } from './cards/task-progress.tsx';
+import { TakeoverNote } from './takeover-note.tsx';
+import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, stepNow } from './cards/card-rules.ts';
+import { TaskSteps } from './cards/task-progress.tsx';
+import { WorkRow } from './cards/work-row.tsx';
 import type {
   Agent, AgentDetail, AgentGroup, AgentTask, AgentTemplate, Approval, Bridge, StaffMessage,
 } from './agents-api.ts';
@@ -52,6 +55,7 @@ import type { AgentsState } from './use-agents.ts';
 import { isOpen } from './use-agents.ts';
 import { AgentModelSettings, fallbackProblem, ModelFallbackFields } from './agent-model-settings.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
+import type { AvatarAgent } from './agent-avatar/agent-avatar.tsx';
 import { AgentAvatarSettings, AvatarPicker } from './agent-avatar/avatar-picker.tsx';
 import { TaskTimelinePanel } from './task-timeline.tsx';
 import type { TimelineApi, TimelineNames } from './task-timeline.tsx';
@@ -67,7 +71,7 @@ const actionNames: Record<ActionLevel, string> = { A0: 'A0 提問', A1: 'A1 草�
 const dataNames: Record<DataLevel, string> = { public: '公開', internal: '內部', confidential: '機密', secret: '極機密' };
 const timeFormat = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-function failure(problem: unknown) {
+export function failure(problem: unknown) {
   return problem instanceof ApiFailure || problem instanceof HumanPressRefused
     || problem instanceof BuiltInBridgeRefused || problem instanceof DesktopMismatch
     ? problem.message : '目前無法完成，請稍後再試。';
@@ -136,8 +140,14 @@ export function modelLabel(task: Pick<AgentTask, 'status' | 'executor' | 'hidden
 
 export const bridgeOfflineText = '等待中：你的電腦（Brain Bridge）離線，上線後會繼續。工作照常等待，不會取消。';
 
-export function TaskCard({ task, agentName, onCancel, busy, timeline }: {
+/**
+ * One task on one line, with 停止 on it while it runs; opening it shows where it came from, the model, the level and the
+ * full result. The step it is on, a failure, a wait and text that was left out show without opening anything.
+ */
+export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
   task: AgentTask; agentName: string; busy?: boolean;
+  /** For the picture; left out when I cannot see the Agent. */
+  agent?: AvatarAgent | undefined;
   onCancel?: ((human: Promise<void>) => void) | undefined;
   timeline?: { api: TimelineApi; version: string; names: TimelineNames } | undefined;
 }) {
@@ -147,31 +157,33 @@ export function TaskCard({ task, agentName, onCancel, busy, timeline }: {
   const entry = task.handoff.entry?.kind === 'channel' ? '頻道' : task.handoff.entry?.kind === 'agent_dm' ? '私訊'
     : task.handoff.entry?.kind === 'dispatch' ? '派工' : '幕僚';
   const personalAi = taskPersonalAiText(task);
+  const step = stepNow(task);
   return (
     <article className={'task-card status-' + task.status} aria-label={'工作：' + task.handoff.task.title} data-task={task.id}>
-      <header>
-        <strong>{task.handoff.parent_task_id && <span className="muted">↳ 交接 · </span>}{agentName}</strong>
+      <WorkRow icon={agent && <AgentAvatar agent={agent} size="md" />} title={task.handoff.task.title} meta={<>
+        {task.handoff.parent_task_id && <span className="muted">↳ 交接 · </span>}{agentName}・
         <span className="task-status" data-status={task.status}>{taskStatusNames[task.status]}</span>
-      </header>
-      <p className="task-title">{task.handoff.task.title}</p>
-      <TaskProgress task={task} />
-      <dl>
-        <div><dt>來源</dt><dd>{entry}</dd></div>
-        <div><dt>執行者</dt><dd>{where}</dd></div>
-        <div><dt>實際模型</dt><dd>{modelLabel(task)}</dd></div>
-        <div><dt>等級</dt><dd>{task.handoff.action_level} · {dataNames[taskLevel(task)]}</dd></div>
-      </dl>
-      {reason && <p className="task-reason" role="status">{reason}</p>}
-      {personalAi && <p className="notice personal-ai" role="note">{personalAi}</p>}
-      {task.summary && <AgentText text={task.summary} className="task-summary" />}
-      <FullResult task={task} shown={task.summary} />
-      {task.context_deleted && <p className="task-context-deleted" role="note">{dmDeletedLabels.taskContext}</p>}
-      {task.context_note && <p className="task-context-note" role="note">{task.context_note}</p>}
-      {timeline && <TaskTimelinePanel api={timeline.api} taskId={task.id} version={timeline.version} names={timeline.names} />}
-      {onCancel && isOpen(task) && <button disabled={busy} onClick={event => {
+      </>} note={step && <><span className="muted">目前進度：</span>{step}</>}>
+        <dl>
+          <div><dt>來源</dt><dd>{entry}</dd></div>
+          <div><dt>執行者</dt><dd>{where}</dd></div>
+          <div><dt>實際模型</dt><dd>{modelLabel(task)}</dd></div>
+          <div><dt>等級</dt><dd>{task.handoff.action_level} · {dataNames[taskLevel(task)]}</dd></div>
+        </dl>
+        {personalAi && <p className="notice personal-ai" role="note">{personalAi}</p>}
+        <FullResult task={task} shown={task.summary} />
+        <TaskSteps task={task} />
+        {timeline && <TaskTimelinePanel api={timeline.api} taskId={task.id} version={timeline.version} names={timeline.names} />}
+      </WorkRow>
+      {onCancel && isOpen(task) && <button className="task-stop" aria-label={'停止工作：' + task.handoff.task.title} disabled={busy} onClick={event => {
         const human = pressedByHuman('stop', event);
         onCancel(human);
-      }}>取消工作</button>}
+      }}>停止</button>}
+      {reason && <p className="task-reason" role="status">{reason}</p>}
+      <TakeoverNote task={task} />
+      {task.summary && <AgentText text={task.summary} className="task-summary" />}
+      {task.context_deleted && <p className="task-context-deleted" role="note">{dmDeletedLabels.taskContext}</p>}
+      {task.context_note && <p className="task-context-note" role="note">{task.context_note}</p>}
     </article>
   );
 }
@@ -312,7 +324,7 @@ export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState
       {error && <p className="error" role="alert">{error}</p>}
       <div className="task-grid">
         {sorted.map(task => (
-          <TaskCard key={task.id} task={task} agentName={agentLabel(agents, task.agent_id)} busy={busy}
+          <TaskCard key={task.id} task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy}
             onCancel={asker ? human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); } : undefined}
             timeline={timelineApi && handedOn(task) ? { api: timelineApi, version, names } : undefined} />
         ))}
@@ -567,7 +579,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
                 .map(raise => <RaiseCard key={raise.id} raise={raise} me={myId(agents)} dm={dm} />)}
               {/* Requests group their cards under the asker's message; older rows without request_id keep theirs here. */}
               {task && !message.request_id && message.role === 'staff' && message.approval_id === null && (
-                <TaskCard task={task} agentName={agentLabel(agents, task.agent_id)} busy={busy}
+                <TaskCard task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy}
                   onCancel={human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); }} />
               )}
               {approval && (
@@ -609,12 +621,8 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
             <LevelsMenu data={data && dataNames[data]} action={action && actionNames[action]} automatic={
               <p className="muted staff-auto">自動判斷：資料等級最高到「{dataNames[autoData]}」 · 動作最高到「{actionNames[autoAction]}」（依你在每個 Agent 的權限，可能更低）</p>
             }>
-              <label>動作等級
-                <select value={action} onChange={event => { setAction(event.currentTarget.value as ActionLevel | ''); }}>
-                  <option value="">自動（最高 {actionNames[autoAction]}）</option>
-                  {lowerActions.map(option => <option key={option} value={option}>{actionNames[option]}</option>)}
-                </select>
-              </label>
+              <ActionLimitField label="動作等級" value={action} automatic={autoAction} automaticText={`自動（最高 ${actionNames[autoAction]}）`}
+                options={lowerActions} words={actionNames} onChange={setAction} />
               <label>資料等級
                 <select value={data} onChange={event => { setData(event.currentTarget.value as DataLevel | ''); }}>
                   <option value="">自動（最高 {dataNames[autoData]}）</option>
@@ -694,7 +702,7 @@ export function AgentPage({ agents, id, onDirect }: {
         }} />
       <h2>它正在處理我的事</h2>
       {mine.length === 0 ? <p className="muted">目前沒有。</p>
-        : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} />)}</div>}
+        : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent} />)}</div>}
     </section>
   );
 }
@@ -922,78 +930,6 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
       </form>
     </section>
   );
-}
-
-// ---- Emergency stop -------------------------------------------------------
-
-export type StopState =
-  | { step: 'idle' }
-  | { step: 'confirm'; scope: 'mine' | 'tenant' }
-  | { step: 'stopping'; scope: 'mine' | 'tenant' }
-  | { step: 'done'; count: number }
-  | { step: 'error'; message: string };
-
-export type StopAction =
-  | { type: 'ask'; scope: 'mine' | 'tenant' } | { type: 'cancel' } | { type: 'confirm'; human: Promise<void> }
-  | { type: 'stopped'; count: number } | { type: 'failed'; message: string };
-
-// Two steps on purpose: the first press only asks; the API is called on 「確定停止」.
-export function nextStop(state: StopState, action: StopAction): StopState {
-  switch (action.type) {
-    case 'ask': return state.step === 'stopping' ? state : { step: 'confirm', scope: action.scope };
-    case 'cancel': return state.step === 'stopping' ? state : { step: 'idle' };
-    case 'confirm': return state.step === 'confirm' ? { step: 'stopping', scope: state.scope } : state;
-    case 'stopped': return { step: 'done', count: action.count };
-    case 'failed': return { step: 'error', message: action.message };
-  }
-}
-
-export function EmergencyStopView({ state, isAdmin, dispatch }: {
-  state: StopState; isAdmin: boolean; dispatch: (action: StopAction) => void;
-}) {
-  if (!isAdmin) return null;
-  if (state.step === 'confirm' || state.step === 'stopping') {
-    const everyone = state.scope === 'tenant';
-    return (
-      <div className="emergency confirm" role="alertdialog" aria-label="確認緊急停止">
-        <p>{everyone ? '確定停止全公司所有執行中的 Agent 工作？' : '確定停止你所有執行中的 Agent 工作？'}</p>
-        <div className="form-actions">
-          <button className="danger" disabled={state.step === 'stopping'} onClick={event => {
-            const human = pressedByHuman('stop', event);
-            dispatch({ type: 'confirm', human });
-          }}>
-            {state.step === 'stopping' ? '停止中…' : '確定停止'}</button>
-          <button disabled={state.step === 'stopping'} onClick={() => { dispatch({ type: 'cancel' }); }}>取消</button>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="emergency">
-      {state.step === 'done' && <p role="status">已停止 {state.count} 個工作</p>}
-      {state.step === 'error' && <p role="alert">{state.message}</p>}
-      <button className="danger" onClick={() => { dispatch({ type: 'ask', scope: 'mine' }); }}>緊急停止</button>
-      <button className="danger outline" onClick={() => { dispatch({ type: 'ask', scope: 'tenant' }); }}>停止<wbr />全公司</button>
-    </div>
-  );
-}
-
-export function EmergencyStop({ agents }: { agents: AgentsState }) {
-  const [state, setState] = useState<StopState>({ step: 'idle' });
-  const dispatch = (action: StopAction) => {
-    const nextState = nextStop(state, action);
-    setState(nextState);
-    if (action.type === 'confirm' && nextState.step === 'stopping') {
-      const scope = nextState.scope;
-      action.human.then(() => agents.api.stop(scope)).then(result => {
-        setState(current => nextStop(current, { type: 'stopped', count: result.stopped_task_ids.length }));
-        void agents.refresh();
-      }, (problem: unknown) => {
-        setState(current => nextStop(current, { type: 'failed', message: failure(problem) }));
-      });
-    }
-  };
-  return <EmergencyStopView state={state} isAdmin={agents.isAdmin} dispatch={dispatch} />;
 }
 
 // ---- Brain Bridge pairing ---------------------------------------------------

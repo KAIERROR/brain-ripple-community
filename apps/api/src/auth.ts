@@ -30,7 +30,9 @@ import type { Audit, AuditInput } from './audit-port.ts';
 import { sql } from 'kysely';
 import { assertTierVisible, lockMembership, notifyCoreChange, requireWorkspaceAdmin, workspaceAdmin } from './members.ts';
 import { withSession, withSystemTenant } from './db.ts';
+import { defaultRateLimits } from './chat.ts';
 import { ApiError, closeAfterTooLarge, errorBody, errorBodyOf, errors, readBody } from './http.ts';
+import { limitBySource } from './source-limit.ts';
 import type { DbTransaction, openDb } from './db.ts';
 import {
   appNavigation, browserNavigation, clearPendingCookie, confirmPage, confirmToken, confirmed, desktopCallback, desktopLoginPaths,
@@ -258,6 +260,8 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
     const data = await auth.api.getSession({ headers: request.headers, query: { disableRefresh: true } });
     return data?.user.emailVerified ? data.user.id : null;
   };
+
+  app.use('/api/invitations/*', limitBySource(options.rateLimits?.invitation ?? defaultRateLimits().invitation));
 
   if (options.notice?.gate !== false) app.use('/api/*', noticeGate(db, resolveSession, options.notice));
 

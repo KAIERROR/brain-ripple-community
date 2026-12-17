@@ -28,6 +28,7 @@ import { isWorkspaceAdmin, lockMembership, requireWorkspaceAdmin } from './membe
 import type { TierChanges } from './members.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { assertInstructionsFit } from './skills.ts';
+import { saysTakenOver } from './takeover-lines.ts';
 
 type Db = ReturnType<typeof openDb>;
 
@@ -231,7 +232,7 @@ export class AgentAccess {
     const hidden = await this.hiddenNames(tx, session, refs, visible);
     return messages.map(({ agent_summary_body: detail, ...message }) => {
       const agentId = message.via_agent_id && visible.has(message.via_agent_id) ? message.via_agent_id : null;
-      const body = agentId && detail ? detail : message.body;
+      const body = agentId && detail && !saysTakenOver(message.body) ? detail : message.body;
       return { ...message, body: redactAgents(currentAgentNames(body, names), visible, hidden), via_agent_id: agentId };
     });
   }

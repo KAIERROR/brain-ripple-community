@@ -21,6 +21,7 @@
     "allow-keep-awake-suggested",
     "allow-quit-request",
     "allow-bridge-status",
+    "allow-bridge-kept",
     "allow-bridge-connect",
     "allow-bridge-disconnect",
     "allow-folders-list",
