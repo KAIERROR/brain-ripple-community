@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionUser } from '@brain-ripple/contracts/auth';
 
+import { AgentLimitNotices } from './agent-a2a-settings.tsx';
 import { AuthShell } from './auth-shell.tsx';
 import type { AuthSession } from './auth-shell.tsx';
 import { agentSubtitle } from './agent-list.tsx';
@@ -21,6 +22,7 @@ import { Home, MyAgentsStatus, needsMeCount } from './home.tsx';
 import { HomeBoard } from './home-board.tsx';
 import { jumpToColumn, waitingRaises } from './home-columns.ts';
 import type { HomeColumn } from './home-columns.ts';
+import { useCompanyCards } from './home-company.tsx';
 import { useReviews } from './dispatch-review-list.tsx';
 import { useNow } from './cards/use-now.ts';
 import { httpS5aApi, S5aContext } from './s5a-api.ts';
@@ -37,6 +39,7 @@ import { WorkRemovalPage } from './work-removal.tsx';
 import type { MembersApi, TierSettings } from './members-api.ts';
 import { httpMembersApi } from './members-api.ts';
 import { InvitePage, LeaveWorkspace, MembersPage } from './members-views.tsx';
+import { PeopleAccessPage } from './people-access.tsx';
 import type { KbApi } from './kb-api.ts';
 import { httpKbApi } from './kb-api.ts';
 import { httpKbSetupApi } from './kb-setup-api.ts';
@@ -241,7 +244,9 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   const { dm, raises } = useRaises(agents, chat.subscribe);
   const myRaises = waitingRaises(raises, agents.openTasks, user.id);
   const reviews = useReviews(user.id, dispatch === undefined);
-  const waitingOnMe = needsMeCount(agents, inbox, requests, useNow(), myRaises.length + reviews.cards.length);
+  const company = useCompanyCards({ kb: kbApi, members: membersApi, me: user.id, tier: agents.tier,
+    canInvite: (permissions?.invite.length ?? 0) > 0 });
+  const waitingOnMe = needsMeCount(agents, inbox, requests, useNow(), myRaises.length + reviews.cards.length + company.needsMe);
   const [homeColumn, setHomeColumn] = useState<HomeColumn>('needs-me');
   const showHomeColumn = (column: HomeColumn) => { setHomeColumn(column); jumpToColumn(column); };
   const chatCount = [...chat.unread.values()].reduce((sum, entry) => sum + (entry.scope === 'dm' ? entry.unread_count : entry.mention_count), 0);
@@ -313,6 +318,9 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   } else if (route.view === 'members') {
     main = <MembersPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
       channels={chat.channels} onSettings={setTierSettings} onStale={refreshAgents} />;
+  } else if (route.view === 'people') {
+    main = <PeopleAccessPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
+      channels={chat.channels} onInvite={() => { navigate({ view: 'invites' }); }} onStale={refreshAgents} />;
   } else if (route.view === 'invites') {
     main = <InvitePage api={membersApi} permissions={permissions} settings={tierSettings} channels={chat.channels}
       onStale={refreshAgents} />;
@@ -344,7 +352,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     main = <section className="content"><p>載入中…</p></section>;
   } else {
     main = <HomeBoard agents={agents} inbox={inbox} api={s5a} user={user} members={chat.memberMap} requests={requests} dispatch={dispatch}
-      dm={dm} raises={myRaises} reviews={reviews} count={waitingOnMe} column={homeColumn} onColumn={setHomeColumn} onNavigate={navigate} />;
+      dm={dm} raises={myRaises} reviews={reviews} company={company} count={waitingOnMe} column={homeColumn} onColumn={setHomeColumn} onNavigate={navigate}
+      notices={agents.api.a2a && <AgentLimitNotices api={agents.api.a2a} />} />;
   }
 
   return (

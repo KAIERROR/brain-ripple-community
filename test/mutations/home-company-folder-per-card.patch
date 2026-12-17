@@ -1,0 +1,14 @@
+# test: apps/web/src/home-company.test.tsx
+# expect-red: waiting folders are one card: one for the home number, gone once put off for exactly these folders
+diff --git a/apps/web/src/home-company.tsx b/apps/web/src/home-company.tsx
+--- a/apps/web/src/home-company.tsx
++++ b/apps/web/src/home-company.tsx
+@@ -85,7 +85,7 @@ export function companyCards({ core, canInvite, folders, invitations, later }: {
+     invitations: invitations.error === undefined ? invitations.data : undefined,
+     invitationsFailed: canInvite && invitations.error !== undefined,
+     later: isLater,
+-    needsMe: mark !== undefined && !isLater ? 1 : 0,
++    needsMe: mark !== undefined && !isLater ? waiting?.length ?? 0 : 0,
+   };
+ }
+ 

@@ -113,6 +113,8 @@ interface AgentRow {
   reasoning_effort: ReasoningEffort | null; fallback_models: unknown;
   avatar: string | null;
   title: string | null;
+  // Whether other people's Agents may ask this one (migration 119).
+  accept_agent_questions: boolean;
 }
 
 export async function tenantRole(tx: DbTransaction, session: DbSession) {
@@ -540,6 +542,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       open_to_outer: manager && team ? found.row.open_to_outer : null,
       guest_ask: manager && team ? found.row.guest_ask : null,
       excluded,
+      accept_agent_questions: manager && found.row.kind === 'personal' ? found.row.accept_agent_questions : null,
     });
   };
 
@@ -673,6 +676,8 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       if (found.row.kind === 'team') await sync.require(tx, session, 'manage_team_agents');
       else if (found.row.owner_id !== session.userId) throw new ApiError('FORBIDDEN');
       if (sharing && found.row.kind !== 'team') throw new ApiError('BAD_REQUEST');
+      // only a personal Agent has the switch; its owner is the only one who reaches this line for one.
+      if (input.accept_agent_questions !== undefined && found.row.kind !== 'personal') throw new ApiError('BAD_REQUEST');
       refuseLegacyClose(found.row, input.open_to_outer);
       return found.row.kind;
     });
@@ -706,6 +711,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
         open_to_outer: input.open_to_outer,
         guest_ask: input.guest_ask,
         channel_scope_id: input.channel_scope_id,
+        accept_agent_questions: input.accept_agent_questions,
       }).filter(([, value]) => value !== undefined);
       if (input.channel_scope_id) await requireChannel(tx, session, input.channel_scope_id);
       if (changes.length > 0) {
@@ -716,6 +722,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
           metadata: {
             fields: changes.map(([column]) => column),
             ...(input.system_prompt ? { prompt_length: input.system_prompt.length, prompt_sha256: sha256(input.system_prompt) } : {}),
+            ...(input.accept_agent_questions !== undefined ? { accept_agent_questions: input.accept_agent_questions } : {}),
           },
         });
       }
