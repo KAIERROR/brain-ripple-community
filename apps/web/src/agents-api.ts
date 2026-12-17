@@ -19,6 +19,7 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { z } from 'zod';
 
 import type { DmApi } from './agent-thread/dm-api.ts';
+import type { MemoryApi } from './agent-thread/memory-api.ts';
 import { ApiFailure, request } from './api.ts';
 import { httpRemoveWork } from './work-removal-api.ts';
 import type { RemoveWork } from './work-removal-api.ts';
@@ -66,6 +67,8 @@ export interface AgentsApi {
   dm?: DmApi;
   /** 接受別人 Agent 的提問, 暫停我所有 Agent and today's usage. Optional for older test doubles. */
   a2a?: AgentA2aApi;
+  /** The calls for an Agent's 記憶: the mock workspace brings its own (mock-memory.ts), otherwise the real routes are used. */
+  memory?: MemoryApi;
 }
 
 export function checkAgentCreate(input: AgentCreateInput) {

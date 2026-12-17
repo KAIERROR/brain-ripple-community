@@ -509,6 +509,22 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .kb-awaiting { margin-left: 8px; padding: 1px 8px; border: 1px dashed currentColor; border-radius: 999px; font-size: .76rem; font-weight: 500; opacity: .8; }
 .kb-sync-findings p, .kb-sync-findings details { margin: 4px 0 0; font-size: .84rem; }
 .kb-sync-findings ul { margin: 4px 0 0; padding-left: 18px; }
+.kb-setup { margin-top: 8px; }
+.kb-setup > ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.kb-source-list .kb-setup li { display: block; padding: 8px 10px; background: var(--c-raised); }
+.kb-setup-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kb-setup-row .kb-awaiting { margin-left: 0; }
+.kb-setup-row button { margin-left: auto; }
+.kb-setup-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
+.kb-setup-form fieldset { display: flex; flex-wrap: wrap; gap: 4px 14px; border: 0; margin: 0; padding: 0; }
+.kb-setup-form fieldset legend { padding: 0; margin-bottom: 4px; }
+.kb-setup-form label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.kb-setup-form select { max-width: 100%; }
+@media (max-width: 740px) {
+  .kb-source-list { grid-template-columns: minmax(0, 1fr); }
+  .kb-source-list > li { flex-wrap: wrap; }
+  .kb-source-list > li > div { flex: 1 1 100%; min-width: 0; }
+}
 @media (max-width: 900px) { .kb-doc-layout { grid-template-columns: 1fr; } }
 
 .notch-bar { width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0;
@@ -521,6 +537,39 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .agent-dm .dm-tabs button { padding: .25rem .7rem; font-size: .85rem; }
 .agent-dm .dm-tabs [aria-current="page"] { background: var(--c-selected); border-color: var(--c-control); }
 .agent-dm .dm-tabs .later { border-style: dashed; color: var(--c-text-2); }
+/* 記憶 on an Agent's page: a table; narrower than 640px each note is a card with its buttons at the bottom. */
+/* `position`: holds the table's .sr-only words; without it they sit outside .main and make the whole window scroll. */
+.agent-memory { position: relative; display: grid; gap: 12px; padding: 8px 0; scroll-margin-top: 12px; }
+.agent-memory h2 { margin-bottom: 0; }
+.memory-pending-list { display: grid; gap: 8px; border: 1px solid var(--c-wait-edge); border-radius: 10px; padding: 10px 14px; }
+.memory-pending-list h3, .memory-list-heading { font-size: .95rem; margin: 0; }
+.memory-pending { display: grid; gap: 4px; border-top: 1px solid var(--c-line-strong); padding-top: 8px; }
+.memory-pending p { margin: 0; }
+.memory-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.memory-external { color: var(--c-danger-text); font-size: .85rem; }
+.memory-pending-choices { display: flex; gap: 8px; justify-content: flex-end; }
+.memory-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.memory-tools [aria-pressed="true"] { background: var(--c-selected); border-color: var(--c-control); }
+.memory-tools input[type="search"] { flex: 1 1 180px; }
+.memory-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.memory-table th, .memory-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--c-line-strong); vertical-align: top; }
+.memory-table .skeleton td { height: 1.6em; background: var(--c-raised); }
+.memory-kind { white-space: nowrap; }
+.memory-source { color: var(--c-text-2); font-size: .85rem; }
+.memory-actions button { margin: 0 4px 4px 0; }
+.memory-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.memory-add textarea, .memory-table textarea { flex-basis: 100%; width: 100%; min-height: 4em; }
+.memory-totals { font-size: .85rem; }
+@media (max-width: 639px) {
+  .memory-table thead { display: none; }
+  .memory-table, .memory-table tbody, .memory-table tr, .memory-table td { display: block; width: auto; }
+  .memory-table tr { border: 1px solid var(--c-line-strong); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+  .memory-table td { border: 0; padding: 2px 0; }
+  .memory-table .memory-actions { padding-top: 6px; }
+  .memory-pending-choices button { flex: 1 1 50%; }
+}
+/* Here the page itself scrolls, under the fixed top bar. */
+@media (max-width: 740px) { .agent-memory { scroll-margin-top: 64px; } }
 .notice { background: var(--c-raised); border: 1px solid var(--c-line-strong); border-radius: 8px; padding: 8px 12px; margin: 6px 0; }
 .notice.ask-only { background: var(--c-raised); border-color: var(--c-line-strong); }
 .dm-empty { display: grid; gap: 10px; padding: 18px 4px; }
@@ -573,7 +622,7 @@ button:where(:hover:not(:disabled)) { background: var(--c-hover); }
 button:disabled, select:disabled, input:disabled, textarea:disabled { background: var(--c-off); border-color: var(--c-line); color: var(--c-text-off); opacity: 1; cursor: not-allowed; }
 button.link:disabled, .nav-item:disabled, .topics button:disabled { background: transparent; }
 [aria-invalid="true"] { border-color: var(--c-danger-line); }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible, summary:focus-visible, .rich-input:focus-visible { outline: 3px solid var(--c-focus); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible, summary:focus-visible, .rich-input:focus-visible, .memory-pending [data-arrived]:focus { outline: 3px solid var(--c-focus); outline-offset: 2px; }
 .badge { background: var(--c-badge); color: var(--c-on-badge); }
 .mention-badge { background: var(--c-wait); color: var(--c-on-wait); }
 .message code, .kb-body code { background: var(--c-inset); border: 1px solid var(--c-line); border-radius: 4px; padding: 0 4px; font-family: ui-monospace, monospace; }
@@ -851,7 +900,10 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .chat-header .agent-avatar { width: 44px; height: 44px; }
 .chat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-header .agent-chip { flex: 0 10 auto; }
-.chat-settings { margin-left: auto; }
+.chat-settings { position: relative; margin-left: auto; }
+/* How many notes wait for the owner: 2px inside the button's corner (its border is 1px). */
+.settings-count { position: absolute; top: 1px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+  background: var(--c-wait); color: var(--c-on-wait); box-shadow: 0 0 0 2px var(--c-bg); font-size: .66rem; font-weight: 700; line-height: 16px; text-align: center; }
 .chat-icon { width: 20px; height: 20px; flex: none; }
 .icon-button { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border-color: transparent; background: transparent; }
 .chat-notes { flex: none; margin: 0 var(--chat-side); }
