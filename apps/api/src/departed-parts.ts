@@ -2,7 +2,7 @@ import type { DepartedExportInfo } from '@brain-ripple/contracts/kb';
 import { zipWriter } from './zip.ts';
 
 export interface ExportLimits { docs: number; bytes: number }
-/** Documents from..from + doc_count - 1 of the stable order; bytes is the UTF-8 size of their bodies. */
+/** Documents from..from + doc_count - 1 of the index; bytes is the UTF-8 size of their bodies. */
 export interface ExportPart { from: number; doc_count: number; bytes: number }
 
 /**
@@ -25,7 +25,7 @@ export function planExportParts(sizes: readonly number[], limits: ExportLimits):
   return parts;
 }
 
-/** One document of the whole export, in the stable order: its path and the UTF-8 size of its body, never the body. */
+/** One document of the whole export: its path and the UTF-8 size of its body, never the body. */
 export interface ExportIndexRow { path: string; bytes: number }
 export interface ExportPlan { parts: ExportPart[]; doc_count: number }
 
