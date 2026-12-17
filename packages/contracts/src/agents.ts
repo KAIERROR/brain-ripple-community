@@ -170,6 +170,9 @@ export const agentDetail = agentRecord.extend({
   open_to_outer: z.boolean().nullable().optional(),
   guest_ask: z.boolean().nullable().optional(),
   excluded: useExclusion.array().nullable().optional(),
+  // whether other people's Agents may ask this one. Only the owner of a personal Agent reads it; null otherwise
+  // (a staff Agent never takes such questions, and a company Agent has no such switch). Optional as above.
+  accept_agent_questions: z.boolean().nullable().optional(),
 });
 
 export const mentionMode = z.enum(['assign', 'ask']);
@@ -196,6 +199,9 @@ export const agentUpdate = z.strictObject({
   open_to_outer: z.boolean().optional(),
   guest_ask: z.boolean().optional(),
   excluded: useExclusion.array().max(50).optional(),
+  // the owner of a personal Agent only (400 for staff and company Agents). false: a question from another
+  // person's Agent is refused with not_accepting (a2a.ts); the owner's own Agents are not affected.
+  accept_agent_questions: z.boolean().optional(),
 });
 
 export const d1ReviewRule = z.enum(['approve_by_tier', 'assign_by_tier', 'extra_assign', 'outer_ask', 'scope_ask', 'guest_ask', 'extra_ask']);

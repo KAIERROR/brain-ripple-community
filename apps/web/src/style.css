@@ -730,6 +730,11 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .agent-tag.locked { background: var(--c-wait-soft); color: var(--c-wait-text); }
 .agent-message .locked-reply { color: var(--c-text-2); }
 .auto-speak { font-size: .8rem; border-radius: 6px; padding: 3px 8px; background: var(--c-chip); color: var(--c-chip-text); }
+/* My Agent's dealings with other people's Agents, and the home reminders. */
+.agent-a2a { border: 1px solid var(--c-line-strong); border-radius: 10px; padding: 12px 14px; margin: 12px 0; display: grid; gap: 8px; }
+.agent-a2a h2 { font-size: 1rem; }
+.a2a-paused { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--c-wait-soft); border-radius: 8px; padding: 8px 10px; }
+.limit-streak { background: var(--c-wait-soft); color: var(--c-wait-text); border-radius: 8px; padding: 10px 12px; }
 
 .approval-edit { display: grid; gap: 8px; margin-top: 8px; }
 .approval-edit label { display: grid; gap: 4px; }

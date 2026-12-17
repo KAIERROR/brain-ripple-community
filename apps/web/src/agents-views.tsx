@@ -1,3 +1,4 @@
+import { AgentA2aSettings, showsA2aSettings } from './agent-a2a-settings.tsx';
 import { AiSettings } from './ai-settings.tsx';
 import { BuiltInBridgeRefused, DesktopBehaviorSettings, pairThisComputer } from './desktop-settings.tsx';
 import { DesktopMismatch } from './desktop-ipc.tsx';
@@ -698,6 +699,9 @@ export function AgentPage({ agents, id, onDirect }: {
           setDetail(saved);
           agents.addAgent({ ...agent, title: saved.title });
         }} />
+      {api.a2a && showsA2aSettings(agent, myId(agents)) && (
+        <AgentA2aSettings key={agent.id} api={api.a2a} agentId={agent.id} accept={detail?.accept_agent_questions} onSaved={setDetail} />
+      )}
       <h2>它正在處理我的事</h2>
       {mine.length === 0 ? <p className="muted">目前沒有。</p>
         : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent} />)}</div>}

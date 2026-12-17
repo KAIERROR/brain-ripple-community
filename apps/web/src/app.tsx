@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionUser } from '@brain-ripple/contracts/auth';
 
+import { AgentLimitNotices } from './agent-a2a-settings.tsx';
 import { AuthShell } from './auth-shell.tsx';
 import type { AuthSession } from './auth-shell.tsx';
 import { agentSubtitle } from './agent-list.tsx';
@@ -306,6 +307,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     main = <SchedulesPage api={s5a} agents={agents.agents} me={user.id} tier={agents.tier} />;
   } else {
     main = <>
+      {agents.api.a2a && <AgentLimitNotices api={agents.api.a2a} />}
       <NeedsMe agents={agents} inbox={inbox} api={s5a} me={user.id} dispatch={dispatch}
         meName={user.name} members={chat.memberMap} requests={requests} />
       <StaffTodayCard agents={agents} me={user.id} onNavigate={navigate} />
