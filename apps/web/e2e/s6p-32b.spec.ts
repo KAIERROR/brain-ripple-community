@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { BrowserContext } from '@playwright/test';
 import { bridgePaths } from '@brain-ripple/contracts/bridge';
-import { desktopApp, everyBridge, fakeApp } from './desktop-fake.ts';
+import { asDesktopApp, desktopApp, everyBridge } from './desktop-fake.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -14,7 +14,7 @@ const opened = '已在瀏覽器開啟 Google 登入。登入後按「登入桌�
 test('桌面版：按「用 Google 帳號登入」由 App 在瀏覽器開登入頁，視窗不離開', async ({ browser }, testInfo) => {
   const context = await browser.newContext();
   contexts.push(context);
-  await context.addInitScript(fakeApp, {});
+  await asDesktopApp(context, {});
   const page = await context.newPage();
   const leftFor: string[] = [];
   page.on('framenavigated', frame => { if (frame === page.mainFrame()) leftFor.push(new URL(frame.url()).origin); });
@@ -32,7 +32,7 @@ test('桌面版：按「用 Google 帳號登入」由 App 在瀏覽器開登入�
 test('桌面版：App 開不了瀏覽器登入時照原句說明', async ({ browser }) => {
   const context = await browser.newContext();
   contexts.push(context);
-  await context.addInitScript(fakeApp, { login: '請先設定伺服器網址。' });
+  await asDesktopApp(context, { login: '請先設定伺服器網址。' });
   const page = await context.newPage();
   await page.goto('/');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
