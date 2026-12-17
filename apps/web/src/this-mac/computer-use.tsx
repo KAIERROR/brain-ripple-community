@@ -157,7 +157,7 @@ export function GrantList({ items, error, busy, onRevoke }: {
       <h4>「這次對話都允許」</h4>
       {error && <p className="error" role="alert">{error}</p>}
       {items && (items.length === 0 ? <p className="empty">目前沒有。</p> : (
-        <ul className="card-list" aria-label="這次對話都允許">
+        <ul className="card-list grant-list" aria-label="這次對話都允許">
           {items.map(grant => (
             <li key={grant.id}>
               <div><strong>{grant.agent_name} · {'app' in grant ? grant.app.name : `MCP 工具 ${grant.mcp.tool}`}</strong>

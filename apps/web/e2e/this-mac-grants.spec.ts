@@ -94,12 +94,22 @@ test('MCP tools of the same name are told apart by their code; 收回 takes back
     [mcpGrant('cug_m1', '0a1b'.repeat(8), 'search_docs'), mcpGrant('cug_m2', '2c3d'.repeat(8), 'search_docs')]));
   const list = cu.getByRole('list', { name: '這次對話都允許' });
   await expect(list.getByRole('listitem').filter({ hasText: 'MCP 工具 search_docs' })).toHaveCount(2);
-  await cu.screenshot({ path: test.info().outputPath('grants-app-and-mcp.png') });
+  await list.screenshot({ path: test.info().outputPath('grants-app-and-mcp.png') });
   await list.getByRole('listitem').filter({ hasText: 'MCP 代號 2c3d2c3d。' }).getByRole('button', { name: '收回' }).click();
   await expect(list.getByRole('listitem')).toHaveCount(2);
   await expect(list).toContainText('測試助理（假資料） · Safari');
   await expect(list).toContainText('MCP 代號 0a1b0a1b。');
+  await list.screenshot({ path: test.info().outputPath('grants-after-taking-one-back.png') });
   expect(sent.filter(call => call.startsWith('DELETE'))).toEqual(['DELETE /api/computer-use/grants/cug_m2']);
+});
+
+test('a tool name of 128 characters stays inside its card in a narrow window', async ({ browser }) => {
+  const { page, cu } = await open(browser, fakeServer([grant('cug_a', 'Safari')], 200, [mcpGrant('cug_m1', '0a1b'.repeat(8), 't'.repeat(128))]));
+  await page.setViewportSize({ width: 390, height: 844 });
+  const card = cu.getByRole('list', { name: '這次對話都允許' }).getByRole('listitem').filter({ hasText: 'MCP 工具' });
+  await expect(card.getByRole('button', { name: '收回' })).toBeVisible();
+  await expect.poll(() => card.evaluate(item => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(0);
+  await cu.getByRole('list', { name: '這次對話都允許' }).screenshot({ path: test.info().outputPath('grants-narrow-long-name.png') });
 });
 
 test('empty list, a list that fails, a list the server does not have yet', async ({ browser }) => {
