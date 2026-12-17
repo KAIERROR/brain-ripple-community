@@ -4,7 +4,7 @@ import { channelFilePaths, dmFileRefusalMessage } from '@brain-ripple/contracts/
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
 import { httpChannelFiles } from './channel-files.ts';
-import { Composer } from './conversation.tsx';
+import { Composer, FilesAudience } from './conversation.tsx';
 import { createMockChat } from './mock-chat.ts';
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -55,10 +55,26 @@ test('a file uploaded to one channel cannot be sent in another', async () => {
 test('the channel composer offers files only when the API supports them; the real API does', async () => {
   const props = { kind: 'channel' as const, draftKey: 'channel:test', members: [], defaultTopic: '一般', onSend: vi.fn() };
   expect(renderToStaticMarkup(<Composer {...props} />)).not.toContain('附加檔案');
-  const html = renderToStaticMarkup(<Composer {...props} files={{ upload: vi.fn(), discard: vi.fn() }} />);
+  const html = renderToStaticMarkup(<Composer {...props} files={{ seenBy: 'public', upload: vi.fn(), discard: vi.fn() }} />);
   expect(html).toContain('aria-label="附加檔案"');
   const { httpChatApi } = await import('./chat-api.ts');
   expect(httpChatApi.channelFiles).toBe(httpChannelFiles);
+});
+
+test('before files are sent, the composer says who will see them; refused files are not sent, so nothing is said', () => {
+  const said = (seenBy: 'public' | 'private' | 'group' | 'other', ...status: ('uploading' | 'ready' | 'rejected')[]) =>
+    renderToStaticMarkup(<FilesAudience seenBy={seenBy} files={status.map(item => ({ status: item }))} />);
+  for (const [seenBy, sentence] of [
+    ['public', '送出後，看得到這個公開頻道的人都看得到這些檔案，包括還沒加入的同事。'],
+    ['private', '送出後，頻道裡的人都看得到這些檔案。'],
+    ['group', '送出後，群組裡的人都看得到這些檔案。'],
+    ['other', '送出後，對方看得到這些檔案。'],
+  ] as const) {
+    expect(said(seenBy, 'uploading', 'rejected')).toContain(sentence);
+    expect(said(seenBy, 'ready', 'rejected')).toContain(sentence);
+    expect(said(seenBy)).toBe('');
+    expect(said(seenBy, 'rejected')).toBe('');
+  }
 });
 
 test('httpChannelFiles calls the contract paths', async () => {

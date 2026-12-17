@@ -349,6 +349,11 @@ fn bridge_status(desktop: State<'_, Desktop>) -> BridgeStatus {
     desktop.bridge.status()
 }
 
+#[tauri::command]
+fn bridge_kept(desktop: State<'_, Desktop>) -> Vec<String> {
+    desktop.bridge.kept()
+}
+
 #[tauri::command(rename_all = "snake_case")]
 async fn bridge_connect(
     app: AppHandle,
@@ -374,7 +379,10 @@ async fn bridge_connect(
             return Err("請在 App 內完成配對。");
         }
         let pairing = pairing_of(bridge_id, tenant_id, user_id, has_new_key)?;
-        bridge::may_pair(bridge::read_token(desktop.bridge.store()))?;
+        bridge::may_pair(
+            bridge::read_token(desktop.bridge.store()),
+            desktop.bridge.status().phase,
+        )?;
         computer_use
             .paired(pairing)
             .map_err(|_| "無法存進鑰匙圈。")?;
@@ -1209,6 +1217,7 @@ pub fn run() {
             keep_awake_suggested,
             quit_request,
             bridge_status,
+            bridge_kept,
             bridge_connect,
             bridge_disconnect,
             folders::folders_list,

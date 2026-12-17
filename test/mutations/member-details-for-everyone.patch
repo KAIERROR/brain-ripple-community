@@ -1,0 +1,15 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: the member details are refused to inner
+# expect-red: the member details are refused to outer
+# expect-red: the member details are refused to guest
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -684,7 +684,6 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
+     const session = c.get('session');
+     c.header('cache-control', 'no-store');
+     return c.json(await withSession(db, session, async (tx) => {
+-      await sync.require(tx, session, 'manage_tiers');
+       return readMemberDetails(tx, session);
+     }));
+   });

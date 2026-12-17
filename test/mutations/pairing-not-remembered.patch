@@ -1,0 +1,14 @@
+# test: apps/api/test/open-route-limits.integration.ts
+# expect-red: Bridge: 30 wrong tokens a minute per source, then no query; the right Bridges there go on
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 43bb197..26098d4 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -480,7 +480,6 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, bridgeGat
+       await grantsEnded(tx, session, audit, grants);
+       return toBridge(row);
+     });
+-    bridgeGate.remember(bridgeTokenHash(tokenPepper, token));
+     // The token is shown once; only its HMAC is stored.
+     return c.json(bridgePairResult.parse({ bridge, token }), 201);
+   });
