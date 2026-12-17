@@ -106,6 +106,8 @@ export const localMcpServer = z.object({
   /** The command or URL, for display. Header VALUES are in the keychain and never cross this boundary. */
   target: z.string().max(1000),
   has_headers: z.boolean(),
+  /** The names of its environment variables (stdio) or headers, so the person sees which keys it is given. Never values. */
+  key_names: z.string().max(100).array().max(500).optional(),
   enabled: z.boolean(),
   status: z.enum(['off', 'ok', 'error', 'tools_changed']),
   tools: z.string().max(200).array().max(500),

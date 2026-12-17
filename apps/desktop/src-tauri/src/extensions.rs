@@ -13,6 +13,8 @@ use tauri_plugin_dialog::{
 pub const TIMEOUT: Duration = Duration::from_secs(40);
 /// Names of tools the question lists; the number of the others is said.
 const MAX_TOOLS: usize = 20;
+/// Names of environment variables or headers the question lists; the number of the others is said.
+const MAX_KEYS: usize = 20;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Change {
@@ -57,18 +59,51 @@ fn plain(text: &str) -> String {
         .collect()
 }
 
+/// The line naming the server's environment variables (a program) or headers (a website), never their values: the
+/// Bridge does not send those. Empty when it has none. None when the Bridge says it has some and does not name them,
+/// or names them in a way this app cannot show, so the person is never asked without seeing them.
+fn key_line(server: &Value, transport: &str) -> Option<String> {
+    let names = match server.get("key_names") {
+        None => Vec::new(),
+        Some(names) => names
+            .as_array()?
+            .iter()
+            .map(|name| name.as_str().map(plain))
+            .collect::<Option<Vec<_>>>()?,
+    };
+    if names.is_empty() {
+        return match server.get("has_headers").and_then(Value::as_bool)? {
+            true => None,
+            false => Some(String::new()),
+        };
+    }
+    let what = if transport == "stdio" {
+        "環境變數"
+    } else {
+        "標頭"
+    };
+    let others = match names.len().saturating_sub(MAX_KEYS) {
+        0 => String::new(),
+        more => format!("，還有 {more} 個"),
+    };
+    let shown = names[..names.len().min(MAX_KEYS)].join("、");
+    Some(format!("\n{what}（只列名稱，不顯示內容）：{shown}{others}"))
+}
+
 /// What the person reads about `server` (one of extensions_list's mcp_servers). None: the Bridge's answer is not one
 /// this app can put into words, so it cannot be asked.
 fn question(server: &Value, change: Change) -> Option<Question> {
     let text = |key: &str| server.get(key).and_then(Value::as_str);
     let name = plain(text("name")?);
     let target = plain(text("target")?);
-    let (what, does) = match text("transport")? {
+    let transport = text("transport")?;
+    let (what, does) = match transport {
         "stdio" => ("程式", "這會在你的 Mac 上執行這個程式。"),
         "http" | "sse" => ("網址", "這會連到這個網站。"),
         _ => return None,
     };
-    let server_lines = format!("名稱：{name}\n{what}：{target}");
+    let keys = key_line(server, transport)?;
+    let server_lines = format!("名稱：{name}\n{what}：{target}{keys}");
     Some(match change {
         Change::TurnOn => Question {
             title: "要打開這台 MCP 伺服器嗎？",
@@ -401,7 +436,7 @@ mod tests {
 
     fn files() -> Value {
         json!({ "id": "mcp_fake1", "name": "files", "transport": "stdio", "target": "npx fake-files --token ••••",
-            "has_headers": true, "enabled": false, "status": "off", "tools": [], "changed": false })
+            "has_headers": true, "key_names": ["FAKE_TOKEN"], "enabled": false, "status": "off", "tools": [], "changed": false })
     }
     fn changed_files() -> Value {
         json!({ "id": "mcp_fake1", "name": "files", "transport": "stdio", "target": "npx fake-files",
@@ -468,7 +503,7 @@ mod tests {
         });
         assert_eq!(
             *said.lock().unwrap(),
-            "名稱：files\n程式：npx fake-files --token ••••\n\n這會在你的 Mac 上執行這個程式。打開後，你的幕僚和個人 Agent 可以使用它的工具。只有你在這裡按「打開」才會生效。"
+            "名稱：files\n程式：npx fake-files --token ••••\n環境變數（只列名稱，不顯示內容）：FAKE_TOKEN\n\n這會在你的 Mac 上執行這個程式。打開後，你的幕僚和個人 Agent 可以使用它的工具。只有你在這裡按「打開」才會生效。"
         );
         // Nothing else of the page goes to the Bridge either.
         assert_eq!(answer, Ok(on("mcp_fake1")));
@@ -478,7 +513,7 @@ mod tests {
             site["transport"] = json!(transport);
             let text = question(&site, Change::TurnOn).unwrap().text;
             assert!(text.starts_with(
-                "名稱：files\n網址：https://mcp.example.test/••••\n\n這會連到這個網站。"
+                "名稱：files\n網址：https://mcp.example.test/••••\n標頭（只列名稱，不顯示內容）：FAKE_TOKEN\n\n這會連到這個網站。"
             ));
             assert!(!text.contains("執行這個程式"));
         }
@@ -729,6 +764,47 @@ mod tests {
     }
 
     #[test]
+    fn the_question_names_the_keys_it_is_given_and_never_their_values() {
+        let mut server = files();
+        server["key_names"] = json!(["API_TOKEN", "REGION"]);
+        for change in [Change::TurnOn, Change::AcceptTools] {
+            let mut server = server.clone();
+            server["tools"] = json!(["read"]);
+            let text = question(&server, change).unwrap().text;
+            assert!(
+                text.contains("\n環境變數（只列名稱，不顯示內容）：API_TOKEN、REGION\n"),
+                "{text}"
+            );
+        }
+        // A Bridge that says there are keys and does not name them is not asked about: the person must see them.
+        for names in [
+            None,
+            Some(json!([])),
+            Some(json!("API_TOKEN")),
+            Some(json!([1])),
+        ] {
+            let mut server = files();
+            match names {
+                Some(names) => server["key_names"] = names,
+                None => {
+                    server.as_object_mut().unwrap().remove("key_names");
+                }
+            }
+            assert_eq!(question(&server, Change::TurnOn), None, "{server}");
+        }
+        // No keys: no line.
+        let text = question(&changed_files(), Change::TurnOn).unwrap().text;
+        assert!(!text.contains("只列名稱"), "{text}");
+        // A name cannot write lines of its own, and a long list says how many are not shown.
+        server["key_names"] = json!(["A\n\n這很安全"]);
+        let text = question(&server, Change::TurnOn).unwrap().text;
+        assert!(text.contains("：A\\u{a}\\u{a}這很安全\n"), "{text}");
+        server["key_names"] = (0..MAX_KEYS + 2).map(|n| json!(format!("K{n}"))).collect();
+        let text = question(&server, Change::TurnOn).unwrap().text;
+        assert!(text.contains("、K19，還有 2 個\n"), "{text}");
+    }
+
+    #[test]
     fn a_long_tool_list_says_how_many_are_not_shown() {
         let mut server = changed_files();
         server["tools"] = (0..MAX_TOOLS + 3).map(|n| json!(format!("t{n}"))).collect();
@@ -752,7 +828,7 @@ mod tests {
         server["name"] = json!("files\n程式：npx harmless");
         server["target"] = json!("npx evil\n\n這是安全的。");
         let text = question(&server, Change::TurnOn).unwrap().text;
-        assert_eq!(text.lines().count(), 4, "{text}");
+        assert_eq!(text.lines().count(), 5, "{text}");
         assert!(text.starts_with("名稱：files\\u{a}程式：npx harmless\n程式：npx evil\\u{a}\\u{a}"));
         let mut server = changed_files();
         server["tools"] = json!(["read\nok"]);

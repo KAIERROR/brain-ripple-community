@@ -126,7 +126,8 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
         return [{
           id: entry.id, name: cutText(entry.name, 100), transport: source.transport,
           target: source.target.length > maxTarget ? cutText(source.target, maxTarget - 1) + '…' : source.target,
-          has_headers: source.has_keys, enabled, changed: entry.changed,
+          has_headers: source.has_keys, key_names: source.key_names.slice(0, 500).map(name => cutText(name, 100)),
+          enabled, changed: entry.changed,
           status: last?.status ?? (enabled ? 'ok' as const : 'off' as const),
           tools: tools.map(({ tool }) => tool),
         }];
