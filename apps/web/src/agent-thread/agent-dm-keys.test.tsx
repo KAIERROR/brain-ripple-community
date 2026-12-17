@@ -18,7 +18,7 @@ interface Editor {
 interface Given { getData: (type: string) => string }
 
 // There is no browser here: the editor itself is left out, everything around it is the real conversation and the real box.
-const box = vi.hoisted(() => ({ editor: undefined as unknown }));
+const box = vi.hoisted((): { editor: unknown } => ({ editor: undefined }));
 vi.mock('@tiptap/react', () => ({ EditorContent: () => null, useEditor: (options: unknown) => { box.editor = options; } }));
 
 // Made up here, in pieces, so that no scanner takes it for a real key.
