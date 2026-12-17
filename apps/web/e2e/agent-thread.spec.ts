@@ -267,6 +267,11 @@ test('A7 進階選項收起，只影響這一則；只能調低', async ({ page 
   const question = page.getByRole('alertdialog', { name: '確認放寬動作上限' });
   await expect(question).toContainText('要改成「A1 讀與草稿」嗎？只會讀和寫草稿，不會改動或對外。');
   await expect(level).toHaveValue('A0');
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await question.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`wider-limit-${String(width)}.png`) });
+  }
   await question.getByRole('button', { name: '取消' }).click();
   await expect(question).toHaveCount(0);
   await expect(level).toHaveValue('A0');
