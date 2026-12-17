@@ -215,6 +215,17 @@ void test('another company sees none of it, through the API or as the applicatio
   assert.deepEqual(await rows(ours, 'alice'), [1, 1], 'the control');
 });
 
+void test('asking about a person of another company, or about nobody, answers 404 and writes nothing', async () => {
+  const [ours, theirs] = [await fixture({ alice: 'core', ivy: 'inner' }), await fixture({ alice: 'core', oscar: 'outer' })];
+  for (const subject of [theirs.ids.oscar, 'usr_mcr_nobody_' + randomUUID().slice(0, 8)]) {
+    assert.equal((await ours.call('ivy', '/member-requests', 'POST', { subject_id: subject, to_tier: 'inner' })).status, 404, subject);
+  }
+  const written = await sql`select 1 from member_change_requests where tenant_id in (${ours.tenantId}, ${theirs.tenantId})`.execute(admin);
+  assert.deepEqual(written.rows, []);
+  assert.deepEqual(await ours.records(), []);
+  assert.deepEqual(await ours.notices('alice'), []);
+});
+
 void test('the person who asked reads no row directly and never learns a tier or an email', async () => {
   const f = await fixture({ alice: 'core', ivy: 'inner', carl: 'core', oscar: 'outer' });
   const plain = await f.call('ivy', '/member-requests', 'POST', { subject_id: f.ids.oscar, to_tier: 'inner' });
@@ -310,6 +321,28 @@ void test('when either person leaves, the request ends and its comments go', asy
   }
   assert.deepEqual([(await f.stored(other))?.status, await f.comments(other)], ['open', ['FAKE']], 'the control');
   assert.equal((await f.records('member_request.void')).length, 2);
+});
+
+void test('leaving the workspace oneself ends the requests of and about that person, on the record', async () => {
+  const f = await fixture({ alice: 'core', ivy: 'inner', ian: 'inner', oscar: 'outer', olga: 'outer' });
+  const [ofLeaver, aboutLeaver, other] = [await f.ask('ivy', 'oscar', 'inner'), await f.ask('ian', 'olga', 'inner'), await f.ask('ian', 'oscar', 'inner')];
+  for (const who of ['ivy', 'olga']) assert.equal((await f.call(who, '/workspace/leave', 'POST', {})).status, 204, who);
+  for (const id of [ofLeaver, aboutLeaver]) assert.equal((await f.stored(id))?.status, 'void');
+  assert.equal((await f.stored(other))?.status, 'open', 'the control');
+  const ended = await f.records('member_request.void');
+  assert.deepEqual(ended.map((row) => [row.object_id, row.actor_id]).sort(), [[ofLeaver, null], [aboutLeaver, null]].sort());
+});
+
+void test('the database decides only a request that is still open', async () => {
+  const f = await fixture({ alice: 'core', ivy: 'inner', oscar: 'outer' });
+  const id = await f.ask('ivy', 'oscar', 'inner');
+  assert.equal((await f.call('alice', one(id, 'decline'), 'POST')).status, 200);
+  const before = await f.stored(id);
+  const decided = await withSession(db, f.session('alice'), async (tx) =>
+    (await sql<{ ok: boolean }>`select br_decide_member_change(${id}, 'applied', 'tier') as ok`.execute(tx)).rows.at(0)?.ok);
+  assert.equal(decided, false);
+  assert.deepEqual(await f.stored(id), before);
+  assert.equal(await f.tierOf('oscar'), 'outer');
 });
 
 void test('an outdated screen changes nothing and leaves the request open', async () => {
@@ -440,6 +473,22 @@ void test('nothing is decided while the permission service does not answer', asy
     fault.permissions = false;
   }
   assert.deepEqual([(await f.stored(id))?.status, await f.tierOf('oscar')], ['open', 'outer']);
+});
+
+void test('a closed request answers 409 also while the permission service does not answer', async () => {
+  const f = await fixture({ alice: 'core', ivy: 'inner', oscar: 'outer' });
+  const id = await f.ask('ivy', 'oscar', 'inner');
+  assert.equal((await f.call('alice', one(id, 'decline'), 'POST')).status, 200);
+  const steps: Step[] = [['POST', 'apply', tierChoice('outer', 'inner')], ['POST', 'decline']];
+  fault.permissions = true;
+  try {
+    for (const [method, action, body] of steps) {
+      assert.equal((await f.call('alice', one(id, action), method, body)).status, 409, action);
+    }
+  } finally {
+    fault.permissions = false;
+  }
+  assert.deepEqual([(await f.stored(id))?.status, await f.tierOf('oscar')], ['declined', 'outer']);
 });
 
 void test('a closed request takes no comment and no second decision; a core member still removes a comment, for good', async () => {

@@ -21,7 +21,7 @@ export const memberRequestCommentCreate = z.strictObject({
   body: z.string().trim().min(1).max(memberRequestCommentMax).refine((value) => !value.includes('\0'), 'no NUL characters'),
 });
 
-/** What the person deciding saw: anything else now answers 409 and changes nothing. */
+/** What the person deciding saw. If what the decision depends on changed, it is refused and nobody's tier or channel changes; a request whose facts changed is closed. */
 export const memberRequestApply = z.discriminatedUnion('choice', [
   z.strictObject({ choice: z.literal('tier'), expected_tier: tier, to_tier: memberRequestTier }),
   z.strictObject({

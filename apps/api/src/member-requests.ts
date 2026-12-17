@@ -276,7 +276,7 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep 
     takeSlot(session);
     const [id, commentId] = [c.req.param('id'), c.req.param('commentId')];
     await retryDeadlockOnce(() => withSession(db, session, async (tx) => {
-      // The order every other writer of these rows uses: membership, then the request or comment, then the audit chain.
+      // Locks in this order: membership, then the request or comment, then the audit chain.
       await lockMembership(tx, session.tenantId);
       if (await viewer(tx) === 'reviewer') await sync.require(tx, session, 'manage_tiers');
       const author = (await sql<{ author: string | null }>`select br_remove_member_change_comment(${id}, ${commentId}) as author`

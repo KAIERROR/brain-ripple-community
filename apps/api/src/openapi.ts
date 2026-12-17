@@ -228,7 +228,7 @@ function chatPaths() {
       parameters: [pathId, commentIdParam], responses: { 204: { description: 'Removed' }, ...chatFailure, ...requestLimit } } },
     '/api/member-requests/{id}/channels/{channelId}/preview': { get: { summary: 'What the person would see in this channel (core, for a channel they own)',
       parameters: [pathId, requestChannelParam], responses: { 200: ok(memberRequestChannelPreview), ...chatFailure } } },
-    '/api/member-requests/{id}/apply': { post: { summary: 'Change the tier, or add the person to one channel instead (core; 409 when anything changed since it was shown)',
+    '/api/member-requests/{id}/apply': { post: { summary: 'Change the tier, or add the person to one channel instead (core; 409 when what the decision depends on changed: no tier or channel changes, and a request whose facts changed is closed)',
       parameters: [pathId], requestBody: body(memberRequestApply), responses: { 200: ok(memberRequestReview), ...chatFailure, ...requestLimit } } },
     '/api/member-requests/{id}/decline': { post: { summary: 'Decline (core)', parameters: [pathId],
       responses: { 200: ok(memberRequestReview), ...chatFailure, ...requestLimit } } },
