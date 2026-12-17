@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: the 4th round trip in one thread without a person
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index edfd5c8..44caee7 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -45,7 +45,7 @@ export async function countAgentMessage(tx: DbTransaction, session: DbSession, a
+ /** Agent messages that asked for a reply in this thread since its last person message (any person, any time). */
+ async function roundTripsSincePerson(tx: DbTransaction, session: DbSession, channelId: string, topic: string) {
+   const row = (await sql<{ n: string }>`select count(*) as n from messages m
+-    where m.tenant_id = ${session.tenantId} and m.channel_id = ${channelId} and m.topic = ${topic}
++    where m.tenant_id = ${session.tenantId} and m.channel_id = ${channelId}
+       and m.kind = 'agent_message' and m.expects_reply
+       and m.seq > coalesce((select max(p.seq) from messages p where p.tenant_id = m.tenant_id
+         and p.channel_id = m.channel_id and p.topic = m.topic and p.kind = 'user'), 0)`.execute(tx)).rows.at(0);

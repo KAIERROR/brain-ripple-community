@@ -4,12 +4,12 @@ import { category, rail, sidebar, signInHere } from './nav.ts';
 import { agentList } from '@brain-ripple/contracts/agents';
 
 /** Creates a personal Agent and gives its id; waits out the per-person limit on Agent writes (30 a minute). */
-async function createAgent(page: Page, name: string, templateId?: string) {
+async function createAgent(page: Page, name: string, templateId?: string, avatar?: string) {
   const headers = { origin: new URL(page.url()).origin };
   const data = {
     kind: 'personal', name, system_prompt: '假資料', runtime: 'bridge', model: { engine: 'claude', model: '' },
     scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: '假資料', skills: [], examples: [] },
-    ...(templateId ? { template_id: templateId } : {}),
+    ...(templateId ? { template_id: templateId } : {}), ...(avatar ? { avatar } : {}),
   };
   for (let waited = 0; ; waited += 2000) {
     const response = await page.request.post('/api/agents', { headers, data });
@@ -59,8 +59,8 @@ test('Agent 欄：幕僚釘在最上面；搜尋、篩選、依名稱排序；�
   const beaName = 'Bea ' + tag;
   // A person's first read of the folders sorts the Agents they have by then, so do that read before adding any.
   expect((await page.request.get('/api/agent-folders')).ok()).toBe(true);
-  // Bea first, so 依名稱 has something to change.
-  await createAgent(page, beaName);
+  // Bea first, so 依名稱 has something to change. Her picture is picked: a random one could be av05, and Amy would then get another.
+  await createAgent(page, beaName, undefined, 'av02');
   const amy = await createAgent(page, amyName, 'agency-product-sprint-prioritizer');
   await page.reload();
   await category(page, 'Agent');

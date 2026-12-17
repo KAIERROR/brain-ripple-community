@@ -1,0 +1,16 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: a change answers with the whole row, so it raises the task to the level of the table, once
+# expect-red: a change whose task cannot be raised answers 500 without a cell, at the current version and at an old one
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index eacf615..a068b05 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -372,7 +372,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+     write?.check(table);
+     // Either way a whole row goes back, so the task is raised here: if that fails, nothing is written or handed out.
+     const answer = async (row: Record<string, unknown>, stale: boolean) => {
+-      await write?.raise(table.data_level as DataLevel);
++      if (stale) await write?.raise(table.data_level as DataLevel);
+       return { row: rowOut(row), stale };
+     };
+     const checked = cellsOrRefuse(input.cells, await columnsOf(tx, session, id), 'update');

@@ -11,7 +11,7 @@ setTimeout(() => { process.exit(); }, 120_000);
 const child = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); console.log("ready"); setTimeout(() => {}, 120000)'],
   { stdio: ['ignore', 'pipe', 'ignore'] });
 const seen: Record<string, unknown> = {
-  env: process.env, pid: process.pid, child: child.pid, argv0: process.argv0,
+  env: process.env, pid: process.pid, cwd: process.cwd(), child: child.pid, argv0: process.argv0,
   stderrIsDropped: fstatSync(2).rdev === statSync('/dev/null').rdev,
 };
 // Put in place whole: the file is saved twice, and the test may read it during the second time.

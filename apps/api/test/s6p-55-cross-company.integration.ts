@@ -190,6 +190,8 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     .execute(world.admin);
 
   const folder = id(await ours.ok(ours.call('ann', '/agent-folders', { name: 'FAKE ours' }), 201));
+  // a pause of Ann's own Agents (owner scope, so nothing else in this test is paused). Only Ann may lift it.
+  const pause = id(await ours.ok(ours.call('ann', '/agent-pauses', { scope: 'owner' }), 201));
   await ours.ok(ours.call('ann', '/agent-folders/agents/' + agent.id, { folder_id: folder }, 'PUT'), 200);
   const filed = async () => (await ours.call('ann', '/agent-folders')).text.includes(agent.id);
   assert.equal((await theirs.call('ben', '/agent-folders/agents/' + agent.id, undefined, 'DELETE')).status, 204);
@@ -386,6 +388,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('DELETE /api/schedules/:id', [schedule]), c('DELETE /api/bridges/:id', [bridgeId]),
     c('DELETE /api/agent-folders/:id', [folder]),
     c('DELETE /api/tables/:id/columns/:colId', [table.id, dropColumn]), c('DELETE /api/tables/:id/rows/:rowId', [table.id, rowB]),
+    c('DELETE /api/agent-pauses/:id', [pause]),
     c('DELETE /api/kb/docs/:id/shares/:userId', [personalDoc, ours.ids.amy]),
     c('DELETE /api/members/:id', [ours.ids.amy]),
   ];
@@ -414,6 +417,15 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/bridge/tasks/:taskId/drive/files/:fileId', [working, 'FAKEfileId'], {}),
     c('POST /api/bridge/tasks/:taskId/memories/save', [working], { body: 'FAKE 任務存的', tools_used: [] }),
     c('POST /api/bridge/tasks/:taskId/memories/search', [working], { query: 'FAKE' }),
+    // the shared-table tools. Writes need A2, so they are left out of our own control below
+    // (rls-data-tables-agent.integration.ts drives them).
+    c('POST /api/bridge/tasks/:taskId/tables/list', [working], {}),
+    c('POST /api/bridge/tasks/:taskId/tables/:tableId/query', [working, table.id], {}),
+    c('POST /api/bridge/tasks/:taskId/tables/create', [working],
+      { name: 'FAKE agent', data_level: 'internal', scope: 'personal', columns: [] }),
+    c('POST /api/bridge/tasks/:taskId/tables/:tableId/rows', [working, table.id], { rows: [{ [keepColumn]: 'FAKE' }] }),
+    c('POST /api/bridge/tasks/:taskId/tables/:tableId/rows/:rowId', [working, table.id, rowA],
+      { cells: { [keepColumn]: 'FAKE' }, version: 1 }),
     c('POST /api/bridge/tasks/:id/complete', [working],
       { status: 'failed', text: 'FAKE', summary: 'FAKE', engine: 'claude', account: 'personal', model_used: 'sonnet', error_kind: 'other' }),
   ];
@@ -438,7 +450,9 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   // Control: our own Bridge gets through on the same requests (the completion last: it ends the run).
   const empty: string[] = [];
   // Not the document route: its document id is made up. The refusal above is the run lookup it shares with kb/list.
-  for (const item of [...bridgeCases.filter((one) => !one.route.includes(':docId')), ...runCases(syncRun).slice(0, 1)]) {
+  const controlled = bridgeCases.filter((one) => !one.route.includes(':docId') && !one.route.includes('/tables/create')
+    && !one.route.includes('/rows'));
+  for (const item of [...controlled, ...runCases(syncRun).slice(0, 1)]) {
     const answer = await asBridge(bridge.token, item);
     if (answer.status >= 400) empty.push(item.route + ' → ' + String(answer.status) + ' ' + answer.text.slice(0, 120));
   }

@@ -480,13 +480,16 @@ export function startBridge(options: BridgeOptions): RunningBridge {
           emit,
           requestAction: async (event, takenOver) => {
             if (event.computer_use && (task.local !== true || !options.desktop)) return false;
+            if (event.mcp && task.local !== true) return false;
             const response = await emit([event]);
             const result = response.results[0];
             if (result?.outcome === 'pending') {
               if (event.computer_use) return await computerUseAnswer(task.task_id, signal, result, takenOver);
-              return (await waitForApproval(task.task_id, result.approval_id, signal)).decision === 'approve';
+              const entry = await waitForApproval(task.task_id, result.approval_id, signal);
+              if (entry.decision === 'reject' && entry.reason === 'takeover') takenOver?.();
+              return entry.decision === 'approve';
             }
-            if (event.computer_use && result?.reason === 'takeover_waiting') {
+            if ((event.computer_use ?? event.mcp) && result?.reason === 'takeover_waiting') {
               await takeoverEnded(signal);
               takenOver?.();
               return false;
