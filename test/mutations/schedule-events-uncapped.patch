@@ -1,4 +1,4 @@
-# test: apps/api/test/stop-pauses-schedules.integration.ts
+# test: apps/api/test/schedules.integration.ts
 # expect-red: one event schedule runs at most 10 times per tick; the rest run on the next tick, none are dropped
 diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
 index 45bdf9b9..32cb2d99 100644

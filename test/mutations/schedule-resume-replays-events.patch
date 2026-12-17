@@ -1,4 +1,4 @@
-# test: apps/api/test/stop-pauses-schedules.integration.ts
+# test: apps/api/test/schedules.integration.ts
 # expect-red: stop, events while paused, then turned back on: none of those events run late; the next one runs once
 # expect-red: turned off by its owner or completed, then on again: it starts from now too, also with a new trigger
 diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts

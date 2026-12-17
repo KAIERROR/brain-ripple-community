@@ -1,4 +1,4 @@
-# test: apps/api/test/stop-pauses-schedules.integration.ts
+# test: apps/api/test/schedules.integration.ts
 # expect-red: a schedule held back by that limit does not hold back anyone else's: each reads after its own cursor
 diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
 index 45bdf9b9..d7db1e3b 100644

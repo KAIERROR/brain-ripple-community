@@ -1,4 +1,4 @@
-# test: apps/api/test/stop-pauses-schedules.integration.ts
+# test: apps/api/test/schedules.integration.ts
 # expect-red: an event on something its owner cannot read never runs the schedule
 diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
 index 45bdf9b9..e8ff0321 100644
