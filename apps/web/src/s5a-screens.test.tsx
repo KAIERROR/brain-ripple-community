@@ -46,7 +46,7 @@ const approval = (extra: Partial<Approval> = {}): Approval => ({
   expires_at: iso(now + hour), ...extra,
 });
 const agent = (id: string, kind: Agent['kind'], owner: string, extra: Partial<Agent> = {}): Agent => ({
-  id, tenant_id: 'tnt_x', kind, name: id, avatar: null, owner_id: owner, runtime: 'bridge', model: { engine: 'claude', model: '' },
+  id, tenant_id: 'tnt_x', kind, name: id, avatar: null, title: null, owner_id: owner, runtime: 'bridge', model: { engine: 'claude', model: '' },
   scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: id, skills: [], examples: [] },
   home_channel_id: null, status: 'idle', template_id: null, created_at: iso(now), updated_at: iso(now), my_use: 'approve', ...extra,
 });

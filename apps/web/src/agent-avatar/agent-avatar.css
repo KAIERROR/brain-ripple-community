@@ -42,7 +42,7 @@
 .avatar-option .agent-avatar { border-radius: 8px; outline: 2px solid transparent; outline-offset: 5px; }
 .avatar-option input:checked + .agent-avatar { outline-color: var(--c-text); background: var(--c-selected); }
 .avatar-option input:focus-visible + .agent-avatar { outline: 3px solid var(--c-focus); }
-.agent-avatar-settings form { display: grid; gap: 10px; max-width: 520px; }
+.agent-avatar-settings form, .agent-title-settings form { display: grid; gap: 10px; max-width: 520px; }
 
 /* Next to a name: the picture leads, the name follows. */
 h1 > .agent-avatar, .meta .agent-avatar, .status-list .agent-avatar, .mention-menu .agent-avatar, strong > .agent-avatar { margin-right: 6px; }
