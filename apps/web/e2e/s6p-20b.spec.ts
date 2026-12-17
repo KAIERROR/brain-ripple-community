@@ -121,7 +121,7 @@ test('離開工作區：成員按了就登出；管理員看到會交給誰，�
   await expect(leave).toContainText('工作區管理員：Alice');
   await leave.getByRole('button', { name: '離開工作區' }).click();
   const question = invitee.getByRole('alertdialog', { name: '確認離開工作區' });
-  await expect(question).toContainText('你的個人知識庫會立刻鎖住，誰都不能看，管理員也不行；44 天後永久刪除。');
+  await expect(question).toContainText('你的個人知識庫會立刻鎖住，其他人都看不到，管理員也不行；44 天後永久刪除。');
   await questionAtBothWidths(invitee, question, testInfo, 'leave-workspace');
   await question.getByRole('button', { name: '確定離開' }).click();
   await expect(invitee.getByRole('button', { name: '用 Google 帳號登入' })).toBeVisible();

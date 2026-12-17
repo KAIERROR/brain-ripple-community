@@ -93,7 +93,7 @@ test('Alice 邀請更外圈的新成員並綁定頻道，對方接受後只看�
   const row = alice.getByRole('row').filter({ hasText: 'Invitee ' + id });
   await row.getByRole('button', { name: '移除' }).click();
   const question = alice.getByRole('alertdialog', { name: '確認移除成員' });
-  await expect(question).toContainText('他的個人知識庫會立刻鎖住，誰都不能看，管理員也不行；44 天後永久刪除。');
+  await expect(question).toContainText('他的個人知識庫會立刻鎖住，其他人都看不到，管理員也不行；44 天後永久刪除。');
   await questionAtBothWidths(alice, question, testInfo, 'remove-member');
   await question.getByRole('button', { name: '確定移除' }).click();
   await expect(row).toHaveCount(0);

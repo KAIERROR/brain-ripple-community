@@ -116,7 +116,7 @@ test('an invitation its inviter can no longer make says 已失效, with no link 
 
 test('leaving and being removed say the same about the personal knowledge base: locked now, deleted after both periods', () => {
   const days = String(personalSpaceExportGraceDays + kbPersonalSpaceKeepDays);
-  expect(leavingText('你')).toBe(`你的個人知識庫會立刻鎖住，誰都不能看，管理員也不行；${days} 天後永久刪除。`);
+  expect(leavingText('你')).toBe(`你的個人知識庫會立刻鎖住，其他人都看不到，管理員也不行；${days} 天後永久刪除。`);
   expect(leavingText('他')).toBe(leavingText('你').replace('你', '他'));
   // There is no page to export from after leaving, so the question must not promise one.
   expect(leavingText('你')).not.toContain('匯出');

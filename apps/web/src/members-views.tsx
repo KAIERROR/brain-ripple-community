@@ -22,7 +22,7 @@ export function assignablePositions(tier: Tier, shown: readonly Tier[]): Tier[] 
 }
 /** What happens to the personal knowledge base of whoever leaves (你) or is removed (他). The server deletes after both
  *  periods together. */
-export const leavingText = (who: '他' | '你') => `${who}的個人知識庫會立刻鎖住，誰都不能看，管理員也不行；`
+export const leavingText = (who: '他' | '你') => `${who}的個人知識庫會立刻鎖住，其他人都看不到，管理員也不行；`
   + `${String(personalSpaceExportGraceDays + kbPersonalSpaceKeepDays)} 天後永久刪除。`;
 const askText = (tier: Tier) => tier === 'guest'
   ? '只有開了「更外圈可提問」、把你列在名單上，或你在它所屬頻道的'
