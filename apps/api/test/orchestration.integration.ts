@@ -2526,7 +2526,7 @@ void test('effort and fallback models are stored, reach the Bridge, and the run 
   const opus = { engine: 'claude', model: 'claude-opus-5-5' } as const;
   const sonnet = { engine: 'claude', model: 'claude-sonnet-5-5' } as const;
   const body = {
-    kind: 'personal', name: unique('備用').slice(0, 60), system_prompt: '你是測試 Agent。', runtime: 'bridge',
+    kind: 'personal', name: unique('備用').slice(0, 60), title: '職稱只給人看', system_prompt: '你是測試 Agent。', runtime: 'bridge',
     model: opus, scope, capability: card,
   };
   // A fallback equal to the main model is refused, on create and on update (against the model kept or sent).
@@ -2552,6 +2552,8 @@ void test('effort and fallback models are stored, reach the Bridge, and the run 
     const taskId = asked.task.id;
     const job = await claimTask(bridge.token, taskId);
     assert.deepEqual([job.agent.model, job.agent.reasoning_effort, job.agent.fallback_models], [opus, 'medium', [sonnet]]);
+    assert.equal(read.title, '職稱只給人看');
+    assert.ok(!JSON.stringify(job).includes('職稱只給人看'));
     assert.equal(job.action_level, 'A1');
     const events = await bridgeCall(bridge.token, '/tasks/' + taskId + '/events', { events: [
       { type: 'engine_changed', engine: 'claude', account: 'personal', model: opus.model },
