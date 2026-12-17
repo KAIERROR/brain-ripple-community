@@ -1,0 +1,14 @@
+# test: apps/web/e2e/stop-question.spec.ts
+# expect-red: 停全公司的件數讀不到時照實說，不寫成 0 件，仍然可以停止
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -160,7 +160,7 @@
+       questionShownAt.current = performance.now();
+       setState(shown => nextStop(shown, { type: 'counted', count }));
+     };
+-    api.stopCount().then(counted, () => { counted('unknown'); });
++    api.stopCount().then(counted, () => { counted(0); });
+     return () => { current = false; questionShownAt.current = Infinity; };
+   }, [asking, api]);
+ 

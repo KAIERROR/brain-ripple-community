@@ -1,0 +1,15 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: a personal Agent made without a look gets one none of the person
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index f059661..2c861ba 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -280,7 +280,7 @@ async function unusedAvatar(tx: DbTransaction, session: DbSession, agentId: stri
+   const shown = own.map((row) => readAvatar(row.avatar, row.id) ?? defaultAvatarFor(row.id, 'personal', row.template_id));
+   const uses = (code: AgentAvatar) => shown.filter((other) => other === code).length;
+   const first = defaultAvatarFor(agentId, 'personal', templateId);
+-  if (uses(first) === 0) return first;
++  if (uses(first) >= 0) return first;
+   return agentAvatars.filter((code) => code !== 'av01').reduce<AgentAvatar>((best, code) => uses(code) < uses(best) ? code : best, 'av02');
+ }
+ 
