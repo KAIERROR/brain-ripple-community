@@ -1,0 +1,15 @@
+# test: apps/api/test/orchestration.integration.ts
+# expect-red: the request limit of a Bridge reaches its routes from the Orchestrator: on, the next request waits outside; off, it is read
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index e8e104e..cb258e6 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -361,7 +361,7 @@ export class Orchestrator {
+       timeoutMs: options.staffPlanTimeoutMs ?? staffPlanTimeoutMs, proposal: options.staffPlanProposal,
+     };
+     this.takeoverApprovalWaitMs = takeoverApprovalWait(options.takeoverApprovalWaitMs);
+-    this.limitBridgeRequests = options.limitBridgeRequests ?? false;
++    this.limitBridgeRequests = true;
+     this.cloud = new CloudRunner(this, options.cloudSlowSteps ?? 30, options.cloudStepMs ?? 1000, this.log,
+       options.authzGraceMs ?? 120_000, options.authzRetryMs ?? 1000);
+   }
