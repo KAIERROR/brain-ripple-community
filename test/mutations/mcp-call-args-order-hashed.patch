@@ -1,0 +1,15 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: hashes its arguments whatever the order of their names, and tells every other difference
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+index b8f6672..9538d32 100644
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -426,7 +426,7 @@ export const isMcpToolName = (name: string) => /^[A-Za-z0-9_.-]{1,128}$/.test(na
+ export const mcpAction = ({ server_key, tool }: { server_key: string; tool: string }) => 'mcp.' + server_key + '.' + tool;
+ 
+ /** What one call sends, before anything is masked: an approval is for exactly these arguments. Throws as canonicalJson. */
+-export const mcpArgsHash = (args: unknown) => sha256(canonicalJson(args));
++export const mcpArgsHash = (args: unknown) => sha256(JSON.stringify(args));
+ 
+ /** A tool as its MCP server lists it. Every field is the server's own word. */
+ export interface McpListedTool { name: string; description?: unknown; inputSchema?: unknown; annotations?: unknown }
