@@ -1,7 +1,7 @@
 # test: apps/web/e2e/data-tables.spec.ts
 # expect-red: a double press on 刪除欄位 deletes no column: it asks again in red, 取消 keeps it, only a later press deletes it
 diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
-index 3ac6f335..2f6298c8 100644
+index 547b8e9d..1b38f425 100644
 --- a/apps/web/src/data-tables-forms.tsx
 +++ b/apps/web/src/data-tables-forms.tsx
 @@ -192,7 +192,7 @@ export function ColumnForm({ column, busy, message, onSave, onRemove, onCancel }

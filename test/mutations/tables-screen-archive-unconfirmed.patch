@@ -1,10 +1,10 @@
 # test: apps/web/e2e/data-tables.spec.ts
 # expect-red: a company table: its creator fills and archives it, an inner member and a guest only read it
 diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
-index 3ac6f335..c9462dde 100644
+index 547b8e9d..d534b48c 100644
 --- a/apps/web/src/data-tables-forms.tsx
 +++ b/apps/web/src/data-tables-forms.tsx
-@@ -238,9 +238,7 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
+@@ -239,9 +239,7 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
        <button type="submit" className="primary" disabled={busy}>儲存設定</button>
        <button type="button" onClick={onCancel}>取消</button>
        {manage && <>

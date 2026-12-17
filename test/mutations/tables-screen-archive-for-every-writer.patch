@@ -1,10 +1,10 @@
 # test: apps/web/src/data-tables-views.test.tsx
 # expect-red: level, archive and column removal show only to someone who manages the table
 diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
-index 3ac6f335..e9f4898f 100644
+index 547b8e9d..670b9282 100644
 --- a/apps/web/src/data-tables-forms.tsx
 +++ b/apps/web/src/data-tables-forms.tsx
-@@ -237,7 +237,7 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
+@@ -238,7 +238,7 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
      <div className="data-table-actions">
        <button type="submit" className="primary" disabled={busy}>儲存設定</button>
        <button type="button" onClick={onCancel}>取消</button>

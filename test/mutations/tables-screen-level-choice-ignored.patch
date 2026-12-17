@@ -1,0 +1,15 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: saving the settings sends a level only when one was chosen, so a level raised elsewhere while the form was open stays raised
+diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
+index 547b8e9d..6412987b 100644
+--- a/apps/web/src/data-tables-forms.tsx
++++ b/apps/web/src/data-tables-forms.tsx
+@@ -207,7 +207,7 @@ export function ColumnForm({ column, busy, message, onSave, onRemove, onCancel }
+ }
+ 
+ function LevelSelect({ levels, value, onChoose }: { levels: readonly DataLevel[]; value: DataLevel; onChoose?: () => void }) {
+-  return <label>資料等級<select name="level" defaultValue={levels.includes(value) ? value : levels.at(-1)} onChange={onChoose}>
++  return <label>資料等級<select name="level" defaultValue={levels.includes(value) ? value : levels.at(-1)}>
+     {levels.map(level => <option key={level} value={level}>{levelNames[level]}</option>)}</select></label>;
+ }
+ 
