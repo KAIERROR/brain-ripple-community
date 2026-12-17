@@ -545,7 +545,7 @@ void test('a task that lost part of its events still clears every card it wrote 
   await sql`insert into dispatch_cards (id, tenant_id, work_item_id, dispatcher_kind, dispatcher_id, assignee_kind, assignee_id,
       origin_user_id, data_level, reason, expected_output, status, handler_ids, auto)
     values (${theirs}, ${f.tenantId}, ${await f.item()}, 'user', ${f.ids.doer}, 'agent', ${worker}, ${f.ids.doer}, 'internal',
-      '別人的派工', '', 'pending', ${sql`array[${'agent:' + worker}]`}, false)`.execute(admin);
+      '別人的派工', '一份摘要', 'pending', ${sql`array[${'agent:' + worker}]`}, false)`.execute(admin);
   const other = fake('other-asker');
   await sql`insert into dispatch_card_events (id, tenant_id, card_id, type, actor_kind, actor_id, return_code, note)
     values (${'dce_' + randomUUID()}, ${f.tenantId}, ${theirs}, 'returned', 'agent', ${worker}, 'other', ${other})`.execute(admin);
