@@ -13,6 +13,7 @@ import { ApiFailure } from './api.ts';
 import { agentCreateProblem, reactionRefused } from './agents-api.ts';
 import { createMockS5a } from './mock-s5a.ts';
 import type { MockS5a } from './mock-s5a.ts';
+import { mockRemoveWork } from './mock-work-removal.ts';
 import type {
   Agent, AgentDetail, AgentsApi, AgentTask, AgentTemplate, Approval, Bridge, StaffMessage, TenantRole,
 } from './agents-api.ts';
@@ -36,7 +37,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
   const stepMs = options.stepMs ?? 600;
   const stamp = now();
   const agent = (kind: Agent['kind'], name: string, summary: string, extra: Partial<AgentDetail> = {}): AgentDetail => ({
-    id: next('agt'), tenant_id: tenant, kind, name, avatar: null, owner_id: me.id, runtime: 'bridge',
+    id: next('agt'), tenant_id: tenant, kind, name, avatar: null, title: null, owner_id: me.id, runtime: 'bridge',
     model: { engine: 'claude', model: '' }, scope: { space_ids: [], channel_ids: [], tools: [] },
     capability: { summary, skills: [], examples: [] }, home_channel_id: null, status: 'idle', template_id: null,
     created_at: stamp, updated_at: stamp, my_use: 'approve', system_prompt: '（假資料）', grants: null, ...extra,
@@ -220,6 +221,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
         runtime: input.runtime, model: input.model, home_channel_id: input.home_channel_id ?? null,
         capability: { summary: input.capability.summary, skills: input.capability.skills ?? [], examples: input.capability.examples ?? [] },
         template_id: input.template_id ?? null, system_prompt: input.system_prompt, avatar: input.avatar ?? null,
+        title: input.title === undefined ? templates.find(item => item.id === input.template_id)?.name ?? null : input.title,
       });
       agents.push(created);
       return Promise.resolve(created);
@@ -228,6 +230,12 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       const found = agents.find(item => item.id === agentId);
       if (!found) return Promise.reject(new ApiFailure(404));
       found.avatar = avatar;
+      return Promise.resolve(found);
+    },
+    updateTitle: (agentId, title) => {
+      const found = agents.find(item => item.id === agentId);
+      if (!found) return Promise.reject(new ApiFailure(404));
+      found.title = title;
       return Promise.resolve(found);
     },
     templates: () => Promise.resolve(templates),
@@ -333,6 +341,14 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
     task: taskId => {
       const found = tasks.find(task => task.id === taskId);
       return found ? Promise.resolve(found) : s5a.task(taskId);
+    },
+    removeWork: (target, id, reason) => {
+      if (target === 'attachment' || !tasks.some(task => task.id === id)) return s5a.removeWork(target, id, reason);
+      return mockRemoveWork({
+        me: me.id, task: taskId => tasks.find(task => task.id === taskId),
+        putTask: task => { tasks.splice(tasks.findIndex(item => item.id === task.id), 1, task); },
+        threads: () => [staff], files: new Map(), emit,
+      })(target, id, reason);
     },
     cancelTask: taskId => {
       if (!tasks.some(task => task.id === taskId)) return s5a.stop(taskId);

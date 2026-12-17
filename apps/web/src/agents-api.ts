@@ -18,6 +18,8 @@ import type { z } from 'zod';
 
 import type { DmApi } from './agent-thread/dm-api.ts';
 import { ApiFailure, request } from './api.ts';
+import { httpRemoveWork } from './work-removal-api.ts';
+import type { RemoveWork } from './work-removal-api.ts';
 
 export type AgentDetail = z.infer<typeof agentDetail>;
 export type AgentCreateInput = z.input<typeof agentCreate>;
@@ -36,6 +38,7 @@ export interface AgentsApi {
   createAgent(input: AgentCreateInput): Promise<Agent>;
   updateModelSettings?(id: string, patch: { reasoning_effort: ReasoningEffort | null; fallback_models: FallbackModel[] }): Promise<AgentDetail>;
   updateAvatar?(id: string, avatar: AgentAvatar): Promise<AgentDetail>;
+  updateTitle?(id: string, title: string | null): Promise<AgentDetail>;
   templates(): Promise<AgentTemplate[]>;
   groups(): Promise<AgentGroup[]>;
   staffMessages(before?: string, agentId?: string): Promise<{ items: StaffMessage[]; has_more: boolean }>;
@@ -46,6 +49,7 @@ export interface AgentsApi {
   requestTasks(requestId: string): Promise<AgentTask[]>;
   task(id: string): Promise<AgentTask>;
   cancelTask(id: string): Promise<AgentTask>;
+  removeWork?: RemoveWork;
   taskTimeline?(id: string): Promise<TaskTimeline>;
   approvals(): Promise<Approval[]>;
   decide(id: string, decision: 'approve' | 'reject' | 'keep_draft', via?: 'button' | 'reaction'): Promise<Approval>;
@@ -107,6 +111,11 @@ export const httpAgentsApi: AgentsApi = {
       ...messages, 403: '只有這個 Agent 的建立者（公司 Agent 是核心圈）可以修改。',
     }));
   },
+  async updateTitle(agentId, title) {
+    return agentDetail.parse(await request(`/api/agents/${id(agentId)}`, agentUpdate.parse({ title }), 'PATCH', {
+      ...messages, 400: '職稱最多 40 個字，不能有「[」「]」或換行。', 403: '只有這個 Agent 的建立者（公司 Agent 是核心圈）可以修改。',
+    }));
+  },
   async templates() { return agentTemplateList.parse(await send('/api/agent-templates')).items; },
   async groups() { return groupList.parse(await send(agentApiPaths.groups)).items; },
   async staffMessages(before, agentId) {
@@ -141,6 +150,7 @@ export const httpAgentsApi: AgentsApi = {
       ...messages, 409: '這個工作已經結束，無法取消。',
     }));
   },
+  removeWork: httpRemoveWork,
   async taskTimeline(taskId) { return taskTimeline.parse(await send(agentApiPaths.taskTimeline(id(taskId)))); },
   async approvals() { return approvalList.parse(await send(`${agentApiPaths.approvals}?status=pending`)).items; },
   async decide(approvalId, decision, via = 'button') {

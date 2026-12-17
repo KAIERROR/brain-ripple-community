@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
-import { dmDeletedLabels, messageRemovedLabel, messageRemovedStoredLabel } from '@brain-ripple/contracts/chat';
+import { dmDeletedLabels, messageRecord, messageRemovedLabel, messageRemovedStoredLabel } from '@brain-ripple/contracts/chat';
 import type { MessageRemoval } from '@brain-ripple/contracts/chat';
 
 import { ApiFailure, RateLimited } from './api.ts';
@@ -144,4 +144,45 @@ test('a removed result line no longer offers 改由我接手, whoever removed it
   expect(offersTakeover(line, 'usr_alice')).toBe(true);
   expect(offersTakeover({ ...line, deleted_at: at }, 'usr_alice')).toBe(false);
   for (const by of ['author', 'admin'] as const) expect(offersTakeover({ ...line, deleted_by: by }, 'usr_alice')).toBe(false);
+});
+
+test('an Agent message removed by 核心圈 shows only the tombstone: not its text, not the locked sentence', async () => {
+  const { AgentLine, fromChannel, isAgentLine } = await import('./conversation.tsx');
+  const line = (extra: Record<string, unknown>) => {
+    const row = fromChannel(messageRecord.parse({
+      id: 'msg_9', channel_id: 'chn_1', topic: 't', body: '原文：報價 NT$1（假）', author_id: 'usr_bob', mentions: [],
+      created_at: at, edited_at: null, kind: 'agent_message', agent_id: 'agt_fake', agent_owner_id: 'usr_bob',
+      agent_kind: 'personal', agent_name: '小研', depth: 1, ...extra,
+    }));
+    if (!isAgentLine(row)) throw new Error('not an Agent line');
+    return row;
+  };
+  const shown = (row: ReturnType<typeof line>) => renderToStaticMarkup(<AgentLine line={row} focused={false} ownerName="Bob"
+    agentName="小研" me="usr_alice" onReplyTo={nothing} />);
+  expect(shown(line({}))).toContain('NT$1');
+  const gone = { deleted_at: at, deleted_by: 'admin' as const };
+  for (const locked of [undefined, 'money']) {
+    for (const row of [line({ ...gone, body: '', locked }), { ...line({ locked }), ...gone }]) {
+      const removed = shown(row);
+      expect(removed).toContain(`<p class="removed">${messageRemovedLabel}</p>`);
+      expect(removed).not.toContain('NT$1');
+      expect(removed).not.toContain('我不能自動回');
+    }
+  }
+});
+
+test('an Agent whose message 核心圈 removed can still be paused and no other private Agent is listed', async () => {
+  const { fromChannel } = await import('./conversation.tsx');
+  const { pauseCandidatesOf } = await import('./channel-agent-settings.tsx');
+  const gone = fromChannel(messageRecord.parse({
+    id: 'msg_9', channel_id: 'chn_1', topic: 't', body: '', author_id: 'usr_bob', mentions: [], created_at: at, edited_at: null,
+    deleted_at: at, deleted_by: 'admin', kind: 'agent_message', agent_id: 'agt_fake_bob', agent_owner_id: 'usr_bob',
+    agent_kind: 'personal', agent_name: '小研', depth: 1,
+  }));
+  const options = [
+    { id: 'agt_fake_team', name: '測試助理', kind: 'team' }, { id: 'agt_fake_mine', name: '我的私人助理', kind: 'personal' },
+    { id: 'agt_fake_staff', name: '我的幕僚', kind: 'staff' },
+  ];
+  expect(pauseCandidatesOf([gone, gone], options)).toEqual([
+    { id: 'agt_fake_bob', name: '小研' }, { id: 'agt_fake_team', name: '測試助理' }]);
 });

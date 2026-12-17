@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: a table lowered only while the members of a channel are asked: not found for a channel answer, and no row
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 4af0e56..200ae24 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -51,7 +51,7 @@ export function tableTools(options: TableRouteOptions) {
+         withSession(db, { tenantId: task.tenantId, userId }, async (tx) => (await sql<Pick<TableRecord, 'id' | 'data_level'>>`
+           select t.id, t.data_level from data_tables t where t.tenant_id = ${task.tenantId} and t.id = any(${keep}::text[])
+             and not t.archived and br_dt_can_read(t.tenant_id, t.id)`
+-          .execute(tx)).rows.filter((row) => row.data_level === levels.get(row.id)).map((row) => row.id))));
++          .execute(tx)).rows.map((row) => row.id))));
+       for (const ids of lists) {
+         const readable = new Set(ids);
+         keep = keep.filter((id) => readable.has(id));

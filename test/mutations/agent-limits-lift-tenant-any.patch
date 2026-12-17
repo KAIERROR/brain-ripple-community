@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: tenant pause: core only
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index edfd5c8..570bea8 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -160,7 +160,7 @@ export function agentLimitRoutes(db: Db, audit: Audit) {
+       // Lifted by the same authority that may add it; others who read it (the Agent's owner, who paused) are refused.
+       const allowed = pause.scope === 'owner' ? pause.owner_id === session.userId
+         : pause.scope === 'channel' ? await channelOwner(tx, session, pause.channel_id)
+-          : await isCore(tx);
++          : true;
+       if (!allowed) throw new ApiError('FORBIDDEN');
+       const deleted = await sql`delete from agent_auto_pauses where tenant_id = ${session.tenantId} and id = ${id.data}`
+         .execute(tx);

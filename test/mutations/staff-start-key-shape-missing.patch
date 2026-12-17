@@ -1,0 +1,14 @@
+# test: scripts/key-shapes.test.mjs
+# expect-red: the boxes refuse the same key shapes that the server masks
+diff --git a/apps/web/src/composer/key-shapes.ts b/apps/web/src/composer/key-shapes.ts
+index 07a6590..64b034b 100644
+--- a/apps/web/src/composer/key-shapes.ts
++++ b/apps/web/src/composer/key-shapes.ts
+@@ -17,7 +17,6 @@ export const keyShapes: readonly string[] = [
+   String.raw`-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----`,
+   String.raw`ya29\.[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35}|GOCSPX-[A-Za-z0-9_-]{20,}`,
+   String.raw`(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s:/@]{1,256}:[^\s@/]{8,}@`,
+-  String.raw`lk_[0-9a-f]{32}`,
+ ];
+ const keyLike = new RegExp(keyShapes.map(shape => `(?:${shape})`).join('|'));
+ 
