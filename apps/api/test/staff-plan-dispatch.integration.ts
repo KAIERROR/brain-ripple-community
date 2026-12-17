@@ -576,6 +576,42 @@ void test('a task an AI plan sent after its card was confirmed never asks for th
   await asksNobody(t, bridge, requestId);
 });
 
+void test('a task of an AI plan is still refused after the plan\'s items are cleared', async () => {
+  const { t, mailer } = await company();
+  const bridge = await planBridge(t, 'kai');
+  const clear = async (requestId: string, status: string) => {
+    assert.equal((await planRow(t, requestId)).status, status);
+    await sql`update staff_plans set items = null where tenant_id = ${t.tenantId} and request_id = ${requestId}`.execute(world.admin);
+  };
+  const { requestId, taskId } = await planned(t, 'kai', bridge);
+  await bridge.propose(taskId, { targets: [target(mailer, '登入並付款')] });
+  await clear(requestId, 'dispatched');
+  const first = await asksNobody(t, bridge, requestId);
+  await t.ok(t.call('kai', '/tasks/' + first + '/cancel', {}), 200);
+  const confirmed = await makeCard(t, bridge, 'A3', [target(mailer, '登入並付款')]);
+  await t.ok(confirm(t, 'kai', confirmed.planId), 200);
+  await clear(confirmed.requestId, 'confirmed');
+  await asksNobody(t, bridge, confirmed.requestId);
+});
+
+void test('a plan that fell back to the rules sent the person\'s own words: its task still opens a card', async () => {
+  // One Agent only, so that the rules are sure whom to pick.
+  const t = await world.tenant({ kai: 'core', ben: 'core', amy: 'inner' });
+  const helper = await own(t, 'kai', '企劃助理', 'bridge');
+  const bridge = await planBridge(t, 'kai');
+  const { requestId, taskId } = await planned(t, 'kai', bridge);
+  await bridge.propose(taskId, { targets: [target({ id: 'agt_not_a_candidate' })] });
+  assert.equal((await planRow(t, requestId)).status, 'fallback');
+  const [sent] = await sentOf(t, requestId);
+  assert.ok(sent);
+  assert.deepEqual([sent.agent_id, sent.instructions], [helper.id, ask]);
+  assert.equal((await bridge.claim())?.task_id, sent.id);
+  assert.deepEqual(await originOf(t, sent.id), { origin: 'person', work_origin: 'staff' });
+  const { outcome, reason } = await bridge.say(sent.id, takeover);
+  assert.deepEqual([outcome, reason], ['pending', undefined]);
+  assert.equal(await cardsOf(t, sent.id), 1);
+});
+
 void test('a task the staff rules sent with the person\'s own words still opens its payment and takeover cards', async () => {
   const { t, mailer } = await company();
   const bridge = await planBridge(t, 'kai');
@@ -608,13 +644,17 @@ void test('an approved payment is refused, and not used up, once the task is one
   const { approval_id: approval } = await bridge.say(id, payment);
   assert.ok(approval);
   await t.ok(t.call('kai', '/approvals/' + approval, { decision: 'approve' }), 200);
-  const items = (taskId: string | undefined) => sql`update staff_plans set items = ${JSON.stringify([
-    { agent_id: mailer.id, level: 'A2', instructions: '登入並付款', ...(taskId && { task_id: taskId }) }])}::jsonb
+  const plan = (status: 'dispatched' | 'confirmed' | 'fallback') => sql`update staff_plans set status = ${status}, decided_at = now(),
+    fallback_reason = ${status === 'fallback' ? 'timeout' : null},
+    request_id = (select request_id from agent_tasks where tenant_id = ${t.tenantId} and id = ${id})
     where tenant_id = ${t.tenantId} and id = ${planId}`.execute(world.admin);
-  await items(id);
-  assert.deepEqual(await bridge.verify(approval), { ok: false, reason: 'unattended' });
-  await items(undefined);
+  for (const status of ['dispatched', 'confirmed'] as const) {
+    await plan(status);
+    assert.deepEqual(await bridge.verify(approval), { ok: false, reason: 'unattended' }, status);
+  }
+  await plan('fallback');
   assert.deepEqual(await bridge.verify(approval), { ok: true });
+});
 });
 
 void test('the answer is the same in the session of someone who cannot see the plan', async () => {

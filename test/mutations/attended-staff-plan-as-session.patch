@@ -1,15 +1,15 @@
 # test: apps/api/test/staff-plan-dispatch.integration.ts
 # expect-red: the answer is the same in the session of someone who cannot see the plan
 diff --git a/apps/api/src/attended.ts b/apps/api/src/attended.ts
-index e14f214..55959ee 100644
+index 6680250..d3d05dd 100644
 --- a/apps/api/src/attended.ts
 +++ b/apps/api/src/attended.ts
-@@ -24,7 +24,7 @@ const forDispatchCard = (task: Pick<TaskRow, 'dispatch_card_id' | 'handoff'>) =>
-  * whoever's session this is. An error is not caught: nothing is asked then.
+@@ -25,7 +25,7 @@ const forDispatchCard = (task: Pick<TaskRow, 'dispatch_card_id' | 'handoff'>) =>
+  * also its tasks' asker, so it is read as the asker whoever's session this is. An error is not caught: nothing is asked then.
   */
- async function fromStaffPlan(tx: DbTransaction, session: DbSession, task: Pick<TaskRow, 'id' | 'origin_user_id'>) {
+ async function fromStaffPlan(tx: DbTransaction, session: DbSession, task: Pick<TaskRow, 'request_id' | 'origin_user_id'>) {
 -  return asUser(tx, task.origin_user_id, async () => (await sql`select 1 from staff_plans
 +  return asUser(tx, session.userId, async () => (await sql`select 1 from staff_plans
-     where tenant_id = ${session.tenantId} and items @> ${JSON.stringify([{ task_id: task.id }])}::jsonb limit 1`
+     where tenant_id = ${session.tenantId} and request_id = ${task.request_id} and status in ('dispatched', 'confirmed')`
      .execute(tx)).rows.length > 0);
  }

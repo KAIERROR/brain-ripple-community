@@ -1,10 +1,10 @@
 # test: apps/api/test/attended-requests.integration.ts
 # expect-red: a handoff between my own Agents is refused the same way
 diff --git a/apps/api/src/attended.ts b/apps/api/src/attended.ts
-index 9fd1a4a..bb9548b 100644
+index 6680250..dc34eed 100644
 --- a/apps/api/src/attended.ts
 +++ b/apps/api/src/attended.ts
-@@ -8,7 +8,7 @@ import type { TaskRow } from './orchestration.ts';
+@@ -11,7 +11,7 @@ import type { TaskRow } from './orchestration.ts';
   * additions included, is refused. Not here: `schedule` and `webhook` (nobody is watching), `handoff` and `a2a` (the
   * instructions are another Agent's, even when every Agent on the chain is the person's own).
   */

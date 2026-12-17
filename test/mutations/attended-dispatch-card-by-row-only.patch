@@ -1,7 +1,7 @@
 # test: apps/api/test/dispatch-agent-task.integration.ts
 # expect-red: a card's task is still refused when only its row or only its handoff names the card
 diff --git a/apps/api/src/attended.ts b/apps/api/src/attended.ts
-index e14f214..233ead3 100644
+index 6680250..c945cf5 100644
 --- a/apps/api/src/attended.ts
 +++ b/apps/api/src/attended.ts
 @@ -15,7 +15,7 @@ const attendedOrigins: readonly WorkOrigin[] = ['agent_dm', 'channel', 'work_ite
