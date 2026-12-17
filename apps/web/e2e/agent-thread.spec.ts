@@ -10,7 +10,7 @@ async function openDm(page: Page, name: string) {
   await page.goto(configUrl('webUrl') + '/');
   await signInHere(page);
   await page.goto(configUrl('mockUrl'));
-  await category(page, '對話');
+  await category(page, '訊息');
   await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: name + '（Agent）' }).click();
   await expect(page.getByRole('heading', { name: '私訊：' + name })).toBeVisible();
   return page.getByRole('textbox', { name: '給 Agent 的訊息' });
@@ -254,19 +254,23 @@ test('A6 停止：用鍵盤停止，排入的指示放回輸入框不自動送�
 
 test('A7 進階選項收起，只影響這一則；只能調低', async ({ page }) => {
   const input = await openDm(page, '研究助理');
-  const advanced = page.locator('details.dm-advanced');
-  await expect(advanced).not.toHaveAttribute('open');
-  await advanced.locator('summary').click();
   const level = page.getByLabel('動作上限');
+  await expect(level).toBeHidden();
+  await page.getByRole('button', { name: '自動判斷權限' }).click();
+  await expect(level).toBeVisible();
   await expect(level.locator('option')).toHaveText(['自動（A1 讀與草稿）', 'A0 只回答', 'A1 讀與草稿']);
   await expect(page.getByLabel('資料等級').locator('option')).toHaveText(['自動（內部）', '公開', '內部']);
   await level.selectOption('A0');
   await page.getByLabel('資料等級').selectOption('public');
+  // What was lowered stays in sight once the menu is closed.
   await input.fill('只問一個問題');
+  await expect(level).toBeHidden();
+  await expect(page.getByRole('button', { name: '資料最高到公開、動作最高到 A0 只回答' })).toBeVisible();
   await input.press('Enter');
   await expect(thread(page).locator('.staff-user').last()).toContainText('只問一個問題');
   await expect(level).toHaveValue('');
   await expect(page.getByLabel('資料等級')).toHaveValue('');
+  await expect(page.getByRole('button', { name: '自動判斷權限' })).toBeVisible();
 });
 
 test('A8 附檔：標等級與上傳狀態，被拒要說原因，上傳完才能送', async ({ page }) => {
@@ -290,7 +294,7 @@ test('A8 附檔：標等級與上傳狀態，被拒要說原因，上傳完才�
 test('A9 只能問的公司 Agent：沒有動作選項，說明只用提問人讀得到的資料', async ({ page }) => {
   const input = await openDm(page, '程式審查員');
   await expect(page.getByRole('note')).toContainText('你對這個 Agent 只能提問');
-  await page.locator('details.dm-advanced summary').click();
+  await page.getByRole('button', { name: '自動判斷權限' }).click();
   await expect(page.getByLabel('動作上限')).toHaveCount(0);
   await expect(page.getByLabel('資料等級')).toBeVisible();
   await input.fill('這段程式安全嗎？');
@@ -350,7 +354,7 @@ test('排入的指示：離開私訊再回來還在，完成後送出；自動�
   await expect(page.getByRole('list', { name: '排入的指示' })).toContainText('順便附上會議紀錄');
   await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '首頁' }).click();
   await expect(page.getByRole('heading', { name: '私訊：研究助理' })).toHaveCount(0);
-  await category(page, '對話');
+  await category(page, '訊息');
   await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '研究助理（Agent）' }).click();
   await expect(page.getByRole('list', { name: '排入的指示' })).toContainText('順便附上會議紀錄');
   await card.getByRole('button', { name: '核准這一次' }).click();
@@ -407,7 +411,7 @@ test('已無法使用的 Agent：側欄收合的「已無法使用」打開唯�
   await page.goto(configUrl('webUrl') + '/');
   await signInHere(page);
   await page.goto(configUrl('mockUrl'));
-  await category(page, '對話');
+  await category(page, '訊息');
   const nav = page.getByRole('navigation', { name: '工作區' });
   const folded = nav.locator('details.past-agents');
   await expect(folded.locator('summary')).toHaveText('已無法使用（1）');
@@ -429,15 +433,15 @@ test('已無法使用的 Agent：側欄收合的「已無法使用」打開唯�
   await page.screenshot({ path: test.info().outputPath('s6p-76-past-agent-dm.png') });
 });
 
-test('「設定」分頁打開這個 Agent 的頁面；記憶、技能還沒開放只提示', async ({ page }) => {
+test('標題列的設定按鈕打開這個 Agent 的頁面；記憶、技能在那裡寫還沒開放', async ({ page }) => {
   await openDm(page, '研究助理');
-  const tabs = page.getByRole('navigation', { name: 'Agent 分頁' });
-  await tabs.getByRole('button', { name: '記憶', exact: true }).click();
-  await expect(page.getByText('「記憶」在這裡還沒開放。')).toBeVisible();
-  await tabs.getByRole('button', { name: '設定', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Agent 分頁' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Agent 設定', exact: true }).click();
   await expect(page).toHaveURL(/#\/agent\/[^/]+$/);
   await expect(page.getByRole('heading', { level: 1, name: '研究助理' })).toBeVisible();
-  await expect(page.getByText('「設定」在這裡還沒開放。')).toHaveCount(0);
+  for (const later of ['記憶', '技能']) {
+    await expect(page.locator('.facts > div').filter({ has: page.getByText(later, { exact: true }) })).toContainText('尚未開放');
+  }
   // Back returns to the conversation.
   await page.goBack();
   await expect(page.getByRole('heading', { name: '私訊：研究助理' })).toBeVisible();

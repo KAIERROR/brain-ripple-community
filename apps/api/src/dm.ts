@@ -449,6 +449,8 @@ export class AgentDm {
     if (task.status !== 'running' || task.handoff.parent_task_id || !raiseEntryKinds.has(entry) || !task.claimed_by_bridge) {
       return deny;
     }
+    // Started at A0, the limit of the task that sent the card out.
+    if (entry === 'dispatch' && task.handoff.action_level === 'A0') return deny;
     if (actionLevelRank[event.to_level] > actionLevelRank[dmMaxRaise] || actionLevelRank[event.to_level] <= actionLevelRank[from]) return deny;
     const found = await this.o.access.confirmedLevelOf(tx, session, task.agent_id);
     if (!found || !useAllows(found.level, event.to_level)) return deny;
@@ -571,7 +573,7 @@ export class AgentDm {
     }
     const updated = await readTaskRow(tx, session, task.id);
     if (!updated) throw new Error('Instructed task is not readable');
-    const [view] = await maskTasks(tx, session, this.o.access, [toTask(updated)]);
+    const [view] = await maskTasks(tx, session, this.o.access, [toTask(updated, session)]);
     return instructionResult.parse({ id, delivery, task: view });
   }
 
@@ -642,7 +644,7 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, withDenial
     const input = readDmSend(await readBody(c.req.raw));
     const { message, task, view } = await o.run(session, async (tx) => {
       const sent = await dm.send(tx, session, agentId, input);
-      const [masked] = await maskTasks(tx, session, o.access, [toTask(sent.task)]);
+      const [masked] = await maskTasks(tx, session, o.access, [toTask(sent.task, session)]);
       return { ...sent, view: masked };
     });
     if (task.runtime === 'cloud' && task.status === 'queued') o.cloud.start(session, task.id);

@@ -49,6 +49,7 @@ import type { AgentDm } from './dm.ts';
 import type { DecisionCards } from './decisions.ts';
 import type { DispatchBridge, DispatchChecks } from './dispatch-bridge.ts';
 import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
+import type { DispatchTasks } from './dispatch-tasks.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { externalServices } from './external-services.ts';
 import { agentInstructions } from './skills.ts';
@@ -97,6 +98,8 @@ export interface OrchestrationRouteOptions {
   dm: AgentDm;
   cards: DecisionCards;
   dispatch: DispatchBridge;
+  /** Opens and stops the tasks of the Agents that hold dispatch cards, after a change committed. */
+  dispatchTasks: DispatchTasks;
   memory: AgentMemory;
   audit: Audit;
   limiter: RateLimiter;
@@ -120,7 +123,7 @@ export function bridgeTokenHash(pepper: string, token: string) {
 
 // ---- Session routes -------------------------------------------------------------------
 
-export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepper }: OrchestrationRouteOptions) {
+export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, limiter, tokenPepper }: OrchestrationRouteOptions) {
   const routes = new Hono<{ Variables: { session: DbSession } }>();
   const takeSlot = (session: DbSession) => {
     if (!limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
@@ -170,7 +173,7 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
       const routed = await staffConversationRequest(o, tx, session, {
         body: input.body, actionLevel: input.action_level, dataLevel: input.data_level, context: input.context, requestId,
       });
-      const tasks = await maskTasks(tx, session, o.access, routed.tasks.map(toTask));
+      const tasks = await maskTasks(tx, session, o.access, routed.tasks.map((row) => toTask(row, session)));
       // The asker's own message, read back as GET /staff/messages shows it.
       const message = (await maskStaffMessages(tx, session, o.access, [toStaffMessage(said)])).at(0);
       if (!message) throw new Error('Staff message is not readable by its owner');
@@ -213,7 +216,7 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
       const plan = await readStaffPlanRecord(tx, session, o.access, planId);
       if (!plan) throw new Error('Staff plan is not readable by its owner');
       if (!confirmed.sent) return { plan, tasks: [], cloudStarts: [] };
-      return { plan, tasks: await maskTasks(tx, session, o.access, confirmed.tasks.map(toTask)), cloudStarts: confirmed.cloudStarts };
+      return { plan, tasks: await maskTasks(tx, session, o.access, confirmed.tasks.map((row) => toTask(row, session))), cloudStarts: confirmed.cloudStarts };
     });
     for (const id of outcome.cloudStarts) o.cloud.start(session, id);
     if (outcome.plan.status === 'cancelled') return c.json(errorBody('NO_TARGET'), 422);
@@ -247,7 +250,7 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
         ${state === 'open' ? sql`and t.status = any(${openStatuses}::text[])` : state === 'final' ? sql`and t.status <> all(${openStatuses}::text[])` : sql``}
         ${agentId ? sql`and t.agent_id = ${agentId}` : sql``}
         ${requestId ? sql`and t.request_id = ${requestId}` : sql``}
-      order by t.created_at desc, t.id desc limit ${limit}`.execute(tx)).rows.map(toTask)));
+      order by t.created_at desc, t.id desc limit ${limit}`.execute(tx)).rows.map((row) => toTask(row, session))));
     return c.json(taskList.parse({ items }));
   });
 
@@ -255,7 +258,7 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
     const session = c.get('session');
     const task = await o.run(session, async (tx) => {
       const row = await readTaskRow(tx, session, param(c.req.param('id')));
-      return row?.origin_user_id === session.userId ? (await maskTasks(tx, session, o.access, [toTask(row)]))[0] : undefined;
+      return row?.origin_user_id === session.userId ? (await maskTasks(tx, session, o.access, [toTask(row, session)]))[0] : undefined;
     });
     if (!task) throw new ApiError('NOT_FOUND');
     return c.json(task);
@@ -280,10 +283,11 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
       const stopped = await o.stopTasks(tx, session, [row, ...below], 'cancelled', '提問人取消了工作。');
       const cancelled = await readTaskRow(tx, session, taskId);
       if (!cancelled) throw new Error('Cancelled task is missing');
-      const [view] = await maskTasks(tx, session, o.access, [toTask(cancelled)]);
+      const [view] = await maskTasks(tx, session, o.access, [toTask(cancelled, session)]);
       return { task: view, ids: stopped };
     });
     o.cloud.abort(ids);
+    await dispatchTasks.settleStopped(session.tenantId, [session.userId]);
     return c.json(task);
   });
 
@@ -481,7 +485,7 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
     const deadlineAt = new Date(Date.now() + emergencyStopDeadlineMs).toISOString();
     const session = c.get('session');
     const { scope } = await parse(c.req.raw, stopRequest);
-    const stopped = await o.run(session, async (tx) => {
+    const { ids: stopped, askers } = await o.run(session, async (tx) => {
       const core = (await sql<{ core: boolean }>`select br_is_admin() as core`.execute(tx)).rows.at(0)?.core === true;
       if (!core) throw new ApiError('FORBIDDEN');
       const rows = (await sql<{ task_id: string; origin_user_id: string; agent_id: string }>`select * from ${
@@ -508,9 +512,10 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
         tenantId: session.tenantId, actorId: session.userId, action: 'agent.emergency_stop',
         metadata: { scope, task_count: ids.length },
       });
-      return ids;
+      return { ids, askers: rows.map((row) => row.origin_user_id) };
     });
     o.cloud.abort(stopped);
+    await dispatchTasks.settleStopped(session.tenantId, askers);
     return c.json(stopResult.parse({
       stopped_task_ids: stopped, deadline_at: deadlineAt,
     }));
@@ -623,7 +628,7 @@ async function lockActiveBridge(tx: DbTransaction, { session, bridgeId }: Bridge
 
 const bridgeLimit = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: (c) => c.json(errorBody('PAYLOAD_TOO_LARGE'), 413) });
 
-export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, audit, tokenPepper, claimWaitMs = 25_000,
+export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dispatchTasks, audit, tokenPepper, claimWaitMs = 25_000,
   attachmentRetentionDays = null }: OrchestrationRouteOptions) {
   const routes = new Hono<{ Variables: { bridge: BridgeSession } }>();
   const requestToken = (c: { req: { header: (name: string) => string | undefined } }) =>
@@ -875,8 +880,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
         }
         const { found, context: allowedContext } = access;
         const threadAgentId = row.thread_level ? row.agent_id : undefined;
+        const audience = allowedContext.source_ids.length > 0 ? await o.publicAudience(tx, session, row) : null;
         const compiled = await o.compilePrompt(tx, session, row,
-          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId), threadAgentId);
+          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience), threadAgentId);
         const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
         const levels = o.contextLevels(summaryLevel(row), access, Boolean(row.thread_level));
         const other = maxData(levels.other, knowledge.level);
@@ -968,8 +974,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
             ...(raw.type === 'action_request' && !raw.computer_use && {
               same: { action: event.action, match: approvalMatch(tokenPepper, raw.action, raw.detail) } }) }));
         }
-        // a payment is an A3 action (never in an unattended run, refused below without asking).
-        else if (event.type === 'payment_request' && task.origin !== 'schedule') {
+        // a payment is an A3 action (only in a run a person started; any other is refused below without asking).
+        else if (event.type === 'payment_request' && task.origin === 'person') {
           actions.set(index, await o.actionChecks(tx, session, task, { level: 'A3' }));
         }
         else if (event.type === 'handoff_request') handoffs.set(index, await o.handoffChecks(tx, session, task, event));
@@ -1105,7 +1111,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
             out.push({ index, outcome: asked.outcome, ...('reason' in asked && { reason: asked.reason }),
               ...('issued_at' in asked && { approval_id: asked.approvalId, issued_at: asked.issued_at }) });
           } else if (event.type === 'takeover_request' || event.type === 'payment_request') {
-            if (row.origin === 'schedule') {
+            if (row.origin !== 'person') {
               out.push({ index, outcome: 'denied', reason: 'unattended' });
               continue;
             }
@@ -1171,6 +1177,10 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
     });
     if (results === false) throw new ApiError('FORBIDDEN');
     for (const id of cloudStarts) o.cloud.start(session, id);
+    // Cards the Agent sent out, sent on, gave back or stopped in this batch.
+    for (const id of new Set(results.flatMap((result) => 'card_id' in result && result.card_id ? [result.card_id] : []))) {
+      await dispatchTasks.settle(session, id);
+    }
     return c.json(eventsResponse.parse({ results }));
   });
 
@@ -1219,12 +1229,14 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
     const taskId = param(c.req.param('id'));
     const token = requestToken(c);
     const { value: input, counts } = o.maskEngineOutput(await parse(c.req.raw, completeRequest), { bridgeToken: token });
+    const of: { card?: string | null } = {};
     let cloudStarts: string[] = [];
     const completed = await o.streams.serial(taskId, async () => {
       const rest = o.streams.finish(o.streams.tail(taskId), (text) => o.maskEngineOutput(text, { bridgeToken: token }));
       for (const [rule, count] of Object.entries(rest.counts) as [keyof typeof counts, number][]) counts[rule] = (counts[rule] ?? 0) + count;
       const done = await o.run(session, async (tx) => {
         let row = await claimed(tx, bridge, taskId);
+        of.card = row.dispatch_card_id;
         if (!isFinal(row.status) && await expireTaskTakeovers(o, audit, tx, session, taskId)) {
           row = await claimed(tx, bridge, taskId);
         }
@@ -1285,6 +1297,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
       o.streams.commit(taskId, '');
       return done;
     });
+    // Its card may have been sent back meanwhile, or is left without anyone on it.
+    if (of.card) await dispatchTasks.settle(session, of.card);
     if (completed === false) throw new ApiError('FORBIDDEN');
     for (const id of cloudStarts) o.cloud.start(session, id);
     return c.body(null, 204);

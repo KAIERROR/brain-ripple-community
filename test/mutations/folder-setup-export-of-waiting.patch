@@ -1,0 +1,33 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: a folder that is not set up stays out of the export, even when it carries the member's name
+diff --git a/apps/api/migrations/142-kb-awaiting-setup-lock.sql b/apps/api/migrations/142-kb-awaiting-setup-lock.sql
+index cb4a19a..e39b427 100644
+--- a/apps/api/migrations/142-kb-awaiting-setup-lock.sql
++++ b/apps/api/migrations/142-kb-awaiting-setup-lock.sql
+@@ -130,6 +130,26 @@ INSERT INTO authz_sync (tenant_id, object_type, object_id)
+     WHERE s.awaiting_setup
+   ON CONFLICT (tenant_id, object_type, object_id) DO UPDATE SET version = authz_sync.version + 1, updated_at = now();
+ 
++CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text)
++  RETURNS TABLE (path text, title text, body text, frontmatter jsonb, updated_at timestamptz)
++  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
++  AS $$ BEGIN
++    IF br_user() IS NULL OR NOT EXISTS (
++        SELECT FROM member_departures d
++          WHERE d.tenant_id = p_tenant AND d.user_id = br_user()
++            AND d.left_at > now() - br_kb_personal_space_export_grace()
++            AND NOT EXISTS (SELECT FROM "member" m WHERE m."organizationId" = d.tenant_id AND m."userId" = d.user_id)) THEN
++      RAISE EXCEPTION 'departed export: not within an export grace' USING ERRCODE = '42501';
++    END IF;
++    RETURN QUERY
++      SELECT doc.path, doc.title, doc.body,
++          jsonb_build_object('title', doc.title, 'classification', doc.declared_level), doc.updated_at
++        FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
++        WHERE doc.tenant_id = p_tenant AND ((s.kind = 'personal' AND s.owner_id = br_user()) OR s.awaiting_setup)
++        ORDER BY doc.path
++        LIMIT 5000;
++  END $$;
++
+ -- ---- The search index --------------------------------------------------------------------------------------------
+ -- The text of a waiting folder is not indexed. What was indexed before this file goes; the API indexes the folder once
+ -- it is set up.

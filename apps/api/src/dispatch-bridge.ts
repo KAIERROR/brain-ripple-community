@@ -15,7 +15,7 @@ import { cutText } from '@brain-ripple/contracts/text';
 import type { Audit } from './audit-port.ts';
 import { AuthzUnavailable } from './authz.ts';
 import type { DbSession, DbTransaction } from './db.ts';
-import { cardLevel, dispatchCards, guarded, loadCard, party, partyKey } from './dispatch-routes.ts';
+import { cardLevel, dispatchCards, guarded, hasLocalWords, loadCard, party, partyKey } from './dispatch-routes.ts';
 import type { CardActor, CardRow, DispatchDeps } from './dispatch-routes.ts';
 import { ApiError } from './http.ts';
 import { localTouchedRefusal } from './local-scope.ts';
@@ -323,8 +323,7 @@ export class DispatchBridge {
 
   private async mayPassOn(tx: DbTransaction, session: DbSession, task: TaskRow, card: CardRow, to: DispatchParty) {
     const local = task.local_touched ?? false;
-    const words = local || (await sql<{ ok: boolean }>`select exists (select from dispatch_card_events e
-      where e.tenant_id = ${session.tenantId} and e.card_id = ${card.id} and e.from_local) as ok`.execute(tx)).rows[0].ok;
+    const words = local || await hasLocalWords(tx, session, card.id);
     if (words && !await this.askersOwn(tx, session, task, partyKey(to))) throw new Refused('local_only');
   }
 
