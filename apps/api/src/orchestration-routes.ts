@@ -30,6 +30,7 @@ import { endGrants, grantMade, grantsEnded, makeGrant, requireCardProof, require
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import { bridgeSlots } from './bridge-slots.ts';
+import { recordPassagesDelivered } from './kb-delivery-audit.ts';
 import { kbBridgePaths, kbChangesRoute } from './kb-routes.ts';
 import { heartbeatLocalKey, localClaim, localKey } from './local-scope.ts';
 import {
@@ -881,6 +882,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           where tenant_id = ${session.tenantId} and id = ${row.id} and restart_hold is not null`.execute(tx);
         if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');
         await dm.recordHandedOver(tx, session, row, handedOver);
+        await recordPassagesDelivered(audit, tx, row, 'claim', knowledge.docs);
         return job;
       });
       if (task === 'retry') continue;

@@ -1,20 +1,28 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { sql } from 'kysely';
 import {
   bridgeNotMemberError, bridgePaths, claimResponse, eventsResponse, heartbeatRequest, heartbeatResponse,
 } from '@brain-ripple/contracts/bridge';
+import { agentDetail } from '@brain-ripple/contracts/agents';
+import { channelRecord, chatApiError } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, instructionResult } from '@brain-ripple/contracts/dm';
+import { kbSearchResult } from '@brain-ripple/contracts/kb';
 import { scheduleRecord, scheduleRun } from '@brain-ripple/contracts/schedules';
-import { withSession } from '../src/db.ts';
+import { createApp } from '../src/app.ts';
+import type { AuditInput } from '../src/audit-port.ts';
+import { withSession, withSystemTenant } from '../src/db.ts';
+import { KbAnswer } from '../src/kb-answer.ts';
+import type { KbHit } from '../src/kb-answer.ts';
 import { localKey } from '../src/local-scope.ts';
 import { readTaskRow } from '../src/orchestration.ts';
 import {
   db, admin, tenantId, run, people, audited, orchestrator, api, call, bridgeCall, expectError, waitUntil, agent,
   send, task, settle, personal, both, rawBridge, claim, events, heartbeat, completeOk, complete, mockBridge,
-  fixtures,
+  fixtures, access, auditFor, card, recordingAudit, relaxed, resolveSession, scope, sync, unique,
 } from './dm-world.ts';
+import { settled } from './fga-test.ts';
 
 // ---- 停止、補充指示 -------------------------------------------------------------------------------
 
@@ -325,3 +333,275 @@ void test('K-3: the tier right now decides; a member who left gets BRIDGE_NOT_ME
   assert.deepEqual(unknown.json, revoked.json);
 });
 
+// ---- Knowledge passages handed to an Agent ----------------------------------------------------------------------
+
+const hex = () => randomUUID().replaceAll('-', '').slice(0, 24);
+/** Eight random Chinese characters, each one of 4,096: no other document has two of them side by side. */
+const rareWords = () => (hex().match(/.{3}/g) ?? []).map((digits) => String.fromCodePoint(0x5000 + Number.parseInt(digits, 16))).join('');
+
+let companySpace: Promise<{ source: string; space: string }> | undefined;
+/** A company document everyone with the clearance may read; its title and its text both have `words`. */
+async function kbDoc(words: string, level: 'public' | 'internal') {
+  const { source, space } = await (companySpace ??= (async () => {
+    const made = { source: 'kbs_' + hex(), space: 'ksp_' + hex() };
+    await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
+      values (${made.source}, ${tenantId}, ${'Delivered passages ' + run}, 'fixture/vault', 'main', ${people.alice.id}, 60, ${people.alice.id})`.execute(admin);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind)
+      values (${made.space}, ${tenantId}, ${made.source}, '公司', 'tenant')`.execute(admin);
+    await sync.markPendingCommitted(tenantId, { type: 'kb_space', id: made.space });
+    assert.equal(await sync.flush(tenantId, [{ type: 'kb_space', id: made.space }]), true);
+    return made;
+  })());
+  const doc = { id: 'kbd_' + hex(), title: '假標題' + words, text: '假資料內文' + words, data_level: level };
+  await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
+    values (${doc.id}, ${tenantId}, ${source}, ${space}, ${'p/' + doc.id + '.md'}, ${doc.title}, ${doc.text}, ${level}, ${level},
+      ${'a'.repeat(40)})`.execute(admin);
+  await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id: doc.id });
+  assert.equal(await sync.flush(tenantId, [{ type: 'kb_doc', id: doc.id }]), true);
+  return doc;
+}
+
+/** The claim-time lookup, which this world has not: the real one, with what it found kept and `change` applied. */
+class Lookup extends KbAnswer {
+  found: KbHit[] = [];
+  change = (hits: KbHit[]) => hits;
+  override async retrieve(...input: Parameters<KbAnswer['retrieve']>) {
+    this.found = this.change(await super.retrieve(...input));
+    return this.found;
+  }
+}
+function withLookup(t: TestContext) {
+  const lookup = new Lookup(sync.authz);
+  Object.assign(orchestrator, { knowledge: lookup });
+  t.after(() => { Object.assign(orchestrator, { knowledge: undefined }); });
+  return lookup;
+}
+
+interface Delivery { object_id: string; actor_id: string | null; metadata: unknown }
+/** The stored records of these documents, or of everything this task was given. */
+const deliveries = async (of: { docs: { id: string }[] } | { task: string }) => (await sql<Delivery>`select object_id, actor_id, metadata
+  from audit_records where tenant_id = ${tenantId} and action = 'kb.passages_delivered'
+    and ${'task' in of ? sql`metadata->>'task_id' = ${of.task}` : sql`object_id = any(${of.docs.map((doc) => doc.id)}::text[])`}
+  order by seq`.execute(admin)).rows;
+const byDoc = (rows: Delivery[]) => [...rows].sort((left, right) => left.object_id.localeCompare(right.object_id));
+/** The whole record: the actor is who asked, and the metadata has these four keys and no other. */
+const delivered = (doc: { id: string; data_level: string }, via: 'claim' | 'search', taskId: string, agentId: string): Delivery => ({
+  object_id: doc.id, actor_id: people.frank.id, metadata: { data_level: doc.data_level, via, task_id: taskId, agent_id: agentId } });
+
+const searchKb = async (token: string, taskId: string, query: string) => {
+  const { status, json } = await bridgeCall(token, '/tasks/' + taskId + '/kb/search', { query });
+  assert.equal(status, 200, JSON.stringify(json));
+  return kbSearchResult.parse(json).items.map((hit) => hit.doc.id).sort();
+};
+const ids = (docs: { id: string }[]) => docs.map((doc) => doc.id).sort();
+
+/** The same service with an audit store that cannot keep the new record. */
+function withoutDeliveryRecords() {
+  const state = { refused: 0 };
+  const broken = createApp(db, resolveSession, { record: (tx: Parameters<typeof recordingAudit.record>[0], input: AuditInput) => {
+    if (input.action !== 'kb.passages_delivered') return recordingAudit.record(tx, input);
+    state.refused += 1;
+    return Promise.reject(new Error('audit store down'));
+  } }, { agentAccess: access, rateLimits: relaxed(), orchestrator, bridgeTokenPepper: pepper, claimWaitMs: 500 });
+  return { state, async call(token: string, path: string, body: object) {
+    const response = await broken.request('/api/bridge' + path, { method: 'POST',
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: response.status, text: await response.text() };
+  } };
+}
+
+void test('a claim records each document it hands passages of once, and every claim again', async (t) => {
+  const words = rareWords();
+  const docs = [await kbDoc(words, 'internal'), await kbDoc(words, 'public')] as const;
+  // The lookup picks one section a document today; a second one of the first document is still one record.
+  withLookup(t).change = (hits) => [...hits, ...hits.filter((hit) => hit.ref.doc_id === docs[0].id)
+    .map((hit) => ({ ref: { ...hit.ref, n: hits.length + 1, section: '第二段', anchor: '第二段' }, excerpt: '第二段 ' + hit.excerpt }))];
+  const own = await agent('frank', 'personal');
+  const first = await rawBridge('frank');
+  const next = await rawBridge('frank');
+  const sent = await send('frank', own.id, words, { conversation: 'new' });
+  const claimed = await claim(first.token, sent.task.id);
+  assert.deepEqual(claimed.context.map((item) => item.ref).filter((ref) => ref.startsWith('kb:')).sort(),
+    ids([docs[0], ...docs]).map((id) => 'kb:' + id), 'two sections of the first document, one of the second');
+  const once = byDoc(docs.map((doc) => delivered(doc, 'claim', sent.task.id, own.id)));
+  assert.deepEqual(byDoc(await deliveries({ docs: [...docs] })), once);
+
+  // The first Bridge goes away and the next one claims the same work: the passages are handed over again.
+  await withSystemTenant(admin, tenantId, async (tx) => {
+    await sql`update bridges set last_seen_at = now() - interval '20 seconds'
+      where id = (select claimed_by_bridge from agent_tasks where id = ${sent.task.id})`.execute(tx);
+    await sql`update agent_tasks set lease_until = now() - interval '1 second' where id = ${sent.task.id}`.execute(tx);
+  });
+  await claim(next.token, sent.task.id);
+  assert.deepEqual(byDoc(await deliveries({ docs: [...docs] })), byDoc([...once, ...once]));
+  await complete(next.token, sent.task.id, '好');
+  await first.retire();
+  await next.retire();
+});
+
+void test('a search records each document it returns, and the same search again records them again', async () => {
+  const words = rareWords();
+  const docs = [await kbDoc(words, 'internal'), await kbDoc(words, 'public')];
+  const own = await agent('frank', 'personal');
+  const bridge = await rawBridge('frank');
+  const sent = await send('frank', own.id, '幫我找資料', { conversation: 'new' });
+  await claim(bridge.token, sent.task.id);
+  const once = docs.map((doc) => delivered(doc, 'search', sent.task.id, own.id));
+  assert.deepEqual(await searchKb(bridge.token, sent.task.id, words), ids(docs));
+  assert.deepEqual(byDoc(await deliveries({ docs })), byDoc(once));
+  assert.deepEqual(await searchKb(bridge.token, sent.task.id, words), ids(docs));
+  assert.deepEqual(byDoc(await deliveries({ docs })), byDoc([...once, ...once]));
+  await complete(bridge.token, sent.task.id, '好');
+  await bridge.retire();
+});
+
+void test('a document the channel audience filters out of a search has no record', async () => {
+  const words = rareWords();
+  const shown = await kbDoc(words, 'public');
+  const hidden = await kbDoc(words, 'internal');
+  // Gina (guest) is in the channel, so an answer for it uses public documents only.
+  const room = await call('alice', '/channels', { name: unique('訪客頻道'), visibility: 'private', member_ids: [people.frank.id, people.gina.id] });
+  assert.equal(room.status, 201, JSON.stringify(room.json));
+  const channelId = channelRecord.parse(room.json).id;
+  const made = await call('alice', '/agents', { kind: 'team', name: unique('頻道助理'), system_prompt: '你是測試 Agent。', runtime: 'bridge',
+    model: { engine: 'claude', model: '' }, scope, capability: card, home_channel_id: channelId, position: 'outer',
+    grants: [{ subject: 'user', user_id: people.frank.id, level: 'assign' }] });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const helper = agentDetail.parse(made.json);
+  await settled(admin, tenantId);
+  const bridge = await rawBridge('frank');
+  const posted = await call('frank', '/channels/' + channelId + '/messages',
+    { topic: '一般', body: '@[' + helper.name + '](' + helper.id + ') 幫我找資料' });
+  assert.equal(posted.status, 201, JSON.stringify(posted.json));
+  const taskId = (await sql<{ id: string }>`select id from agent_tasks where tenant_id = ${tenantId} and agent_id = ${helper.id}`
+    .execute(admin)).rows.at(0)?.id;
+  assert.ok(taskId);
+  await claim(bridge.token, taskId);
+  const own = kbSearchResult.parse((await call('frank', '/kb/search?q=' + encodeURIComponent(words))).json);
+  assert.deepEqual(own.items.map((hit) => hit.doc.id).sort(), ids([shown, hidden]), 'control: Frank himself finds both');
+  assert.deepEqual(await searchKb(bridge.token, taskId, words), [shown.id]);
+  assert.deepEqual(await deliveries({ docs: [shown, hidden] }), [delivered(shown, 'search', taskId, helper.id)]);
+  await complete(bridge.token, taskId, '好');
+  await bridge.retire();
+});
+
+void test('a claim and a search that find nothing leave no record and no refusal', async (t) => {
+  const words = rareWords();
+  const lookup = withLookup(t);
+  const own = await agent('frank', 'personal');
+  const bridge = await rawBridge('frank');
+  const sent = await send('frank', own.id, words, { conversation: 'new' });
+  const before = audited.length;
+  const claimed = await claim(bridge.token, sent.task.id);
+  assert.deepEqual([lookup.found, claimed.context.filter((item) => item.ref.startsWith('kb:'))], [[], []]);
+  assert.deepEqual(await searchKb(bridge.token, sent.task.id, words), []);
+  assert.deepEqual(await deliveries({ task: sent.task.id }), []);
+  assert.deepEqual(audited.slice(before).filter((entry) => entry.action === 'access.denied'), []);
+  // Control: the same search records once there is something to find.
+  const doc = await kbDoc(words, 'internal');
+  assert.deepEqual(await searchKb(bridge.token, sent.task.id, words), [doc.id]);
+  assert.deepEqual(await deliveries({ task: sent.task.id }), [delivered(doc, 'search', sent.task.id, own.id)]);
+  await complete(bridge.token, sent.task.id, '好');
+  await bridge.retire();
+});
+
+void test('a claim refused by chain_reach after the lookup leaves no record', async (t) => {
+  const words = rareWords();
+  const doc = await kbDoc(words, 'internal');
+  const own = await agent('frank', 'personal');
+  // The chain's ceiling drops between the lookup and the claim's last check of it.
+  let lowered = false;
+  const ceiling = orchestrator.chainCeiling.bind(orchestrator);
+  t.mock.method(orchestrator, 'chainCeiling', (...input: Parameters<typeof ceiling>) => lowered ? Promise.resolve('public' as const) : ceiling(...input));
+  const lookup = withLookup(t);
+  lookup.change = (hits) => { lowered = true; return hits; };
+  const bridge = await rawBridge('frank');
+  const sent = await send('frank', own.id, words, { conversation: 'new' });
+  const answer = await bridgeCall(bridge.token, '/claim', {});
+  assert.deepEqual(claimResponse.parse(answer.json), { task: null });
+  assert.deepEqual(lookup.found.map((hit) => hit.ref.doc_id), [doc.id], 'control: the lookup had found the document');
+  const refused = await task('frank', sent.task.id);
+  assert.deepEqual([refused.status, refused.error_kind], ['failed', 'permission']);
+  assert.deepEqual(auditFor(own.id).filter((entry) => entry.action === 'authz.agent_refused').map((entry) => entry.metadata),
+    [{ agent_id: own.id, stage: 'claim', reason: 'chain_reach' }], 'the refusal itself is kept');
+  assert.deepEqual(await deliveries({ docs: [doc] }), []);
+  await bridge.retire();
+});
+
+void test('passages that cannot be recorded are not handed out, by a search or by a claim', async (t) => {
+  const words = rareWords();
+  const doc = await kbDoc(words, 'internal');
+  const own = await agent('frank', 'personal');
+  const bridge = await rawBridge('frank');
+  const broken = withoutDeliveryRecords();
+  const nothingGiven = (answer: { status: number; text: string }) => {
+    assert.equal(answer.status, 500, answer.text);
+    assert.equal(chatApiError.parse(JSON.parse(answer.text)).error.code, 'INTERNAL');
+    assert.ok(!answer.text.includes(words) && !answer.text.includes(doc.id));
+  };
+
+  // A search: 500 without a passage, and the level raise in the same transaction is undone.
+  const asked = await send('frank', own.id, '幫我找資料', { conversation: 'new', advanced: { data_level: 'public' } });
+  await claim(bridge.token, asked.task.id);
+  nothingGiven(await broken.call(bridge.token, '/tasks/' + asked.task.id + '/kb/search', { query: words }));
+  assert.equal(broken.state.refused, 1);
+  const level = async () => (await sql<{ data_level: string }>`select data_level from agent_tasks where id = ${asked.task.id}`.execute(admin)).rows;
+  assert.deepEqual(await level(), [{ data_level: 'public' }]);
+  assert.deepEqual(await deliveries({ docs: [doc] }), []);
+  // With the audit store back, the same search answers, raises and records.
+  assert.deepEqual(await searchKb(bridge.token, asked.task.id, words), [doc.id]);
+  assert.deepEqual(await level(), [{ data_level: 'internal' }]);
+  assert.deepEqual(await deliveries({ docs: [doc] }), [delivered(doc, 'search', asked.task.id, own.id)]);
+  await complete(bridge.token, asked.task.id, '好');
+
+  // A claim: no work is handed out, and it is as it was sent, held by no Bridge.
+  withLookup(t);
+  const sent = await send('frank', own.id, words, { conversation: 'new' });
+  nothingGiven(await broken.call(bridge.token, '/claim', {}));
+  assert.equal(broken.state.refused, 2);
+  assert.ok(['queued', 'waiting_bridge'].includes(sent.task.status), sent.task.status);
+  assert.equal((await task('frank', sent.task.id)).status, sent.task.status, 'still waiting to be claimed');
+  assert.deepEqual((await sql<{ claimed_by_bridge: string | null }>`select claimed_by_bridge from agent_tasks
+    where id = ${sent.task.id}`.execute(admin)).rows, [{ claimed_by_bridge: null }]);
+  assert.deepEqual(await deliveries({ task: sent.task.id }), []);
+  const claimed = await claim(bridge.token, sent.task.id);
+  assert.ok(claimed.context.some((item) => item.ref === 'kb:' + doc.id));
+  assert.deepEqual(await deliveries({ task: sent.task.id }), [delivered(doc, 'claim', sent.task.id, own.id)]);
+  await complete(bridge.token, sent.task.id, '好');
+  await bridge.retire();
+});
+
+void test('reading a whole document stays one kb.doc_opened', async () => {
+  const doc = await kbDoc(rareWords(), 'internal');
+  const own = await agent('frank', 'personal');
+  const bridge = await rawBridge('frank');
+  const sent = await send('frank', own.id, '幫我讀文件', { conversation: 'new' });
+  await claim(bridge.token, sent.task.id);
+  const read = await bridgeCall(bridge.token, '/tasks/' + sent.task.id + '/kb/docs/' + doc.id, {});
+  assert.equal(read.status, 200, JSON.stringify(read.json));
+  assert.deepEqual(auditFor(doc.id).map((entry) => [entry.action, entry.metadata?.via]), [['kb.doc_opened', 'agent']]);
+  assert.deepEqual(await deliveries({ task: sent.task.id }), []);
+  await complete(bridge.token, sent.task.id, '好');
+  await bridge.retire();
+});
+
+void test('no record has a title, a passage or the search words', async (t) => {
+  const words = rareWords();
+  const doc = await kbDoc(words, 'internal');
+  withLookup(t);
+  const own = await agent('frank', 'personal');
+  const bridge = await rawBridge('frank');
+  const sent = await send('frank', own.id, words, { conversation: 'new' });
+  const claimed = await claim(bridge.token, sent.task.id);
+  const given = claimed.context.find((item) => item.ref === 'kb:' + doc.id)?.text ?? '';
+  assert.ok(given.includes(doc.title) && given.includes(doc.text), 'control: the claim gave the title and the text');
+  assert.deepEqual(await searchKb(bridge.token, sent.task.id, words), [doc.id]);
+  const rows = (await sql<{ record: string }>`select to_jsonb(r)::text as record from audit_records r
+    where tenant_id = ${tenantId} and action = 'kb.passages_delivered' and object_id = ${doc.id} order by seq`.execute(admin)).rows;
+  assert.equal(rows.length, 2);
+  for (const { record } of rows) {
+    for (const secret of [words, '假標題', '假資料內文']) assert.ok(!record.includes(secret), secret + ' in ' + record);
+  }
+  await complete(bridge.token, sent.task.id, '好');
+  await bridge.retire();
+});

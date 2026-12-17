@@ -1,0 +1,14 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: a claim records each document it hands passages of once, and every claim again
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index cb02772..b6ed89f 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -882,7 +882,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+           where tenant_id = ${session.tenantId} and id = ${row.id} and restart_hold is not null`.execute(tx);
+         if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');
+         await dm.recordHandedOver(tx, session, row, handedOver);
+-        await recordPassagesDelivered(audit, tx, row, 'claim', knowledge.docs);
+         return job;
+       });
+       if (task === 'retry') continue;
