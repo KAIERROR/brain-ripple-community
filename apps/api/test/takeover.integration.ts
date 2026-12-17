@@ -918,6 +918,86 @@ void test('鎖順序：a sub-task id before its task, A cancels while B takes ov
   () => raceWithSubTaskFirst('sub-first-cancel',
     (old) => Promise.resolve(send('carol', 'POST', '/tasks/' + old + '/cancel', {})), 409));
 
+const readers = ['bob', 'gus', 'carol'] as const;
+const summaryFor = async (who: Who, topic: string) => {
+  const found = (await thread(who, topic)).filter((item) => item.kind === 'agent_summary');
+  assert.equal(found.length, 1, who + ' reads one line about the work');
+  assert.ok(found[0]);
+  return found[0];
+};
+async function offers(topic: string, expected: true | undefined, what: string) {
+  for (const who of readers) {
+    const line = await summaryFor(who, topic);
+    assert.equal(line.offers_takeover, expected, what + ' for ' + who + ': ' + line.body);
+    if (expected === undefined) assert.ok(!('offers_takeover' in line), what + ': no field at all');
+  }
+}
+/** Carol's Bridge claims the oldest task first, so nothing an earlier test left open may wait in front. */
+async function nothingOpen() {
+  const stopped = await send('alice', 'POST', '/stop', { scope: 'tenant' });
+  assert.equal(stopped.status, 200, await stopped.clone().text());
+}
+async function finish(taskId: string, status: 'failed' | 'succeeded') {
+  await claim(taskId);
+  const response = await bridge('/tasks/' + taskId + '/complete', { status, text: result, summary: '',
+    engine: 'claude', account: 'company', model_used: 'sonnet' });
+  assert.equal(response.status, 204, await response.clone().text());
+  await offline();
+}
+
+void test('the server marks waiting, failed and cancelled lines for every reader alike, and no other line', async () => {
+  await nothingOpen();
+  const name = (what: string) => 'offers-' + what + '-' + suffix;
+  const direct = await ask(name('direct'), true);
+  await finish(direct.task, 'failed');
+  await offers(name('direct'), true, '失敗 without waiting');
+  const detail = (await summaryFor('bob', name('direct'))).body;
+  assert.ok(detail.startsWith(mention(helper.name, helper.id) + ' 失敗：'), 'bob reads the detail: ' + detail);
+  assert.equal((await summaryFor('gus', name('direct'))).body, 'carol 交辦的工作失敗。');
+
+  const done = await ask(name('done'), true);
+  await finish(done.task, 'succeeded');
+  await offers(name('done'), undefined, '完成');
+
+  const waiting = await ask(name('waiting'));
+  await offers(name('waiting'), true, '等待中');
+
+  const cancelled = await ask(name('cancelled'));
+  await call('carol', '/tasks/' + cancelled.task + '/cancel', {}, 200);
+  assert.equal((await summaryFor('gus', name('cancelled'))).body, 'carol 交辦的工作已取消。');
+  await offers(name('cancelled'), true, '已取消');
+
+  await nothingOpen();
+  assert.equal((await summaryFor('gus', name('waiting'))).body, 'carol 交辦的工作已停止。');
+  await offers(name('waiting'), undefined, '已停止');
+
+  const removed = await send('alice', 'POST', '/messages/' + (await lineOf(cancelled.task)) + '/removal', { reason: 'credential' });
+  assert.equal(removed.status, 201, await removed.clone().text());
+  for (const who of readers) {
+    assert.deepEqual((await thread(who, name('cancelled'))).filter((item) => item.offers_takeover), [], 'removed, for ' + who);
+  }
+  assert.equal((await row(waiting.task)).status, 'stopped');
+});
+
+void test('waited, failed, then taken over: everyone reads 已由 … 接手, and nobody is offered it again', async () => {
+  await nothingOpen();
+  const topic = 'offers-taken-' + suffix;
+  const { task: old } = await ask(topic);
+  await beat();
+  await finish(old, 'failed');
+  await offers(topic, true, '失敗 after waiting');
+  // Nobody took it over yet: who may use the Agent still reads how it failed.
+  assert.ok((await summaryFor('bob', topic)).body.startsWith(mention(helper.name, helper.id) + ' 失敗：'));
+  assert.equal((await summaryFor('gus', topic)).body, 'carol 交辦的工作失敗。');
+
+  await takeOver('bob', await lineOf(old));
+  for (const who of readers) {
+    const line = (await thread(who, topic)).find((item) => item.author_id === people.carol && item.kind === 'agent_summary');
+    assert.equal(line?.body, 'carol 交辦的工作已由 bob 接手。', who);
+    assert.equal(line.offers_takeover, undefined, who);
+  }
+});
+
 // Last in the file: the emergency stop ends every open task of this company.
 void test('鎖順序：a sub-task id before its task, emergency stop while B takes over: no 40P01',
   () => raceWithSubTaskFirst('sub-first-stop', () => Promise.resolve(send('alice', 'POST', '/stop', { scope: 'tenant' })),

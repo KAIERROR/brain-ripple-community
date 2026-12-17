@@ -34,6 +34,7 @@ export default [
         'no Bridge; it then clears claimed_by_bridge. Only the asker can set it, on their own task, and trigger ' +
         'agent_tasks_first_claim keeps first_claimed_at once set, so the task still counts as sent',
       br_use_computer_use_grant: 'finds the bridge the caller\'s own task runs on; the grant must name the same one',
+      br_use_mcp_grant: 'the same for a call of the caller\'s own MCP tool; the grant must name the same bridge',
     },
     why: asker,
   },
@@ -240,6 +241,7 @@ export default [
         'the Bridge their own, paired with a desktop key, switch on and key matching',
       br_use_computer_use_grant: 'through br_task_conversation, the same rule at each step; the grant also ' +
         'names the Bridge, so a step of a task on another Mac never matches it',
+      br_use_mcp_grant: 'through br_task_conversation, the same rule at each call of an MCP tool',
       br_takeover_begin: takeoverJudges('refuses a task the asker claimed to run on her own computer (claimed_local)'),
     },
     why: asker + '; set when a local Bridge claims the task (orchestration.ts claim)',
