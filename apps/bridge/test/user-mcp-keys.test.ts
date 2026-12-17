@@ -278,6 +278,13 @@ describe('starting the servers with their keys', () => {
     });
   });
 
+  it('two accounts told apart only by the address, with no keys saved, are not started at once', async () => {
+    const [a, b] = [await web('https://mcp.example.test/mcp?api_key=A', false), await web('https://mcp.example.test/mcp?api_key=B', false)];
+    expect(a.accepted.server_key).toBe(b.accepted.server_key);
+    expect((await userMcpEntries([a, b], userMcpKeyStore())).failed.map(({ reason }) => reason)).toEqual(['same_server', 'same_server']);
+    expect((await userMcpEntries([a], userMcpKeyStore())).failed).toEqual([]);
+  });
+
   it('a server without keys does not open the keychain', async () => {
     const server = await stdio('plain', false);
     expect((await userMcpEntries([server], userMcpKeyStore())).failed).toEqual([]);
