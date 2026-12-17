@@ -78,6 +78,8 @@ export default [
         'change their own tier (tier_change USING user_id <> br_user()) and core is granted only by the workspace admin',
       br_kb_can_read_revision: 'compares the caller\'s own tier with an old version\'s level before showing it ' +
         '(outside the owner\'s personal space); nobody can change their own tier (tier_change USING user_id <> br_user())',
+      br_kb_can_share_to: 'reads the caller\'s own tier (refuses guest, caps the share level at it) for the ' +
+        'share and the list of spaces; nobody can change their own tier (tier_change USING user_id <> br_user())',
       br_kb_can_see_space: 'compares the caller\'s own tier with the space level (br_kb_level_tier); ' +
         'nobody can change their own tier (tier_change USING user_id <> br_user())',
       br_org_unit_level_check: 'trigger org_units_level_check: refuses a data level above what a unit lead\'s ' +
@@ -89,7 +91,7 @@ export default [
       br_unit_lead_of: 'M-1 effective lead: a lead row counts only while that person\'s tier is not guest and may ' +
         'read the unit level; nobody changes their own tier (tier_change USING user_id <> br_user())',
       br_kb_is_core: 'EXISTS a core row for p_user; core is granted only by the workspace admin',
-      br_kb_share_to_company: 'reads the caller\'s own tier (refuses guest, caps the copy\'s level at it); ' +
+      br_kb_share_to_company: 'reads the caller\'s own tier (refuses guest before any lock; br_kb_can_share_to caps the level); ' +
         'nobody can change their own tier (tier_change USING user_id <> br_user())',
       br_kb_space_ceiling: 'a personal space without max_level takes its owner\'s clearance as the ceiling; ' +
         'the owner cannot raise their own tier (tier_change USING user_id <> br_user()), and another core member ' +
@@ -124,8 +126,8 @@ export default [
         'channels.updated_at (SET updated_at = now()), never member_tiers.updated_at',
       br_first_core_admin: 'trigger on member_tiers; only mentions tenant_settings.updated_at (SET updated_at = now()), ' +
         'never reads member_tiers.updated_at',
-      br_kb_share_to_company: 'only writes kb_docs.updated_at = now() on the shared copy; reads member_tiers.tier only, ' +
-        'never member_tiers.updated_at',
+      br_kb_share_to_company: 'reads only tier of the caller\'s own row; the updated_at it names is ' +
+        'kb_docs.updated_at = now() on the shared copy, never member_tiers.updated_at',
       br_transfer_workspace_admin: 'only mentions tenant_settings.updated_at (SET updated_at = now()); never reads ' +
         'member_tiers.updated_at',
     },

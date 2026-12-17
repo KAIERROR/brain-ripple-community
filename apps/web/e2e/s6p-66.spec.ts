@@ -50,7 +50,7 @@ test('Agent 私訊：之前的工作一件也沒載入，仍照伺服器標「�
       : route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'not found', retryable: false } } });
   });
   await ivan.reload();
-  await category(ivan, '對話');
+  await category(ivan, '訊息');
   await ivan.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: agent.name + '（Agent）' }).click();
   const form = ivan.getByRole('form', { name: '私訊 Agent' });
   const notice = form.getByRole('note').filter({ hasText: '將送到你的個人 AI 帳號' });

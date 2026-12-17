@@ -63,6 +63,6 @@ export function tauriDesktop(): DesktopApi {
 /** The desktop app, the FAKE preview, or nothing (ordinary browser). */
 export function currentDesktop(): DesktopApi | undefined {
   if (isTauri()) return tauriDesktop();
-  if (import.meta.env['VITE_CHAT_MOCK'] === '1') return createMockDesktop();
+  if (import.meta.env.VITE_CHAT_MOCK === '1') return createMockDesktop();
   return undefined;
 }

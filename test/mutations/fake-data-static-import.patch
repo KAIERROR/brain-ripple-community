@@ -1,0 +1,21 @@
+# test: apps/web/src/mock-import.test.tsx
+# expect-red: without VITE_CHAT_MOCK=1 the fake data is never loaded and App gets the real APIs
+diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
+index dafceda..74aec0a 100644
+--- a/apps/web/src/main.tsx
++++ b/apps/web/src/main.tsx
+@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
+ 
+ import { App } from './app.tsx';
+ import { DesktopHome, isDesktopHome, pickSurface } from './desktop-home.tsx';
++import { mockAppProps } from './mock-app.ts';
+ import { isNotchSurface, NotchSurface } from './notch.tsx';
+ import './theme.css';
+ import './style.css';
+@@ -15,5 +16,5 @@ const mock = import.meta.env.VITE_CHAT_MOCK === '1';
+ const surface = pickSurface(isNotchSurface(), isDesktopHome());
+ if (surface === 'notch') createRoot(container).render(<NotchSurface />);
+ else if (surface === 'desktop_home') createRoot(container).render(<DesktopHome />);
+-else if (mock) void import('./mock-app.ts').then(({ mockAppProps }) => { createRoot(container).render(<App {...mockAppProps()} />); });
++else if (mock) createRoot(container).render(<App {...mockAppProps()} />);
+ else createRoot(container).render(<App />);

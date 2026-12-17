@@ -125,7 +125,7 @@ test('寫入被拒（NOTICE_REQUIRED）時回到告知頁', async ({ browser }) 
   });
   await alice.route('**' + joinNoticePaths.notice, route => required
     ? route.fulfill({ json: { version: joinNoticeVersion, accepted: false, accepted_at: null } }) : route.continue());
-  await category(alice, '對話');
+  await category(alice, '訊息');
   await workspace(alice).getByRole('button', { name: '＋建立頻道' }).click();
   await alice.getByLabel('名稱').fill('告知後 ' + Math.random().toString(36).slice(2, 8));
   await alice.getByRole('button', { name: '建立頻道', exact: true }).click();

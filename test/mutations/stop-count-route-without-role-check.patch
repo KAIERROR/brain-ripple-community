@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-count.integration.ts
+# expect-red: outside the core tier the count is refused, by the route and by the database
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index ee3dd54..3b513a0 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -463,8 +463,6 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
+   routes.get('/stop/count', async (c) => {
+     const session = c.get('session');
+     const count = await o.run(session, async (tx) => {
+-      const core = (await sql<{ core: boolean }>`select br_is_admin() as core`.execute(tx)).rows.at(0)?.core === true;
+-      if (!core) throw new ApiError('FORBIDDEN');
+       return (await sql<{ count: number }>`select br_count_open_tasks() as count`.execute(tx)).rows.at(0)?.count;
+     });
+     return c.json(stopCount.parse({ count }));

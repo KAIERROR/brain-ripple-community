@@ -264,7 +264,7 @@ void test('a page at another site or with another total voids the approval for g
 });
 
 void test('verify refuses a card not approved yet, and an expired one', async () => {
-  const { card } = await paymentCard();
+  const { task, card } = await paymentCard();
   assert.deepEqual((await verify(page(card, 'fill_card'))).body, { ok: false, reason: 'not_approved' });
   await call('/approvals/' + card, { decision: 'approve' }, 200);
   await sql`alter table approvals disable trigger approvals_expiry`.execute(admin);
@@ -275,6 +275,12 @@ void test('verify refuses a card not approved yet, and an expired one', async ()
   }
   assert.deepEqual((await verify(page(card, 'submit'))).body, { ok: false, reason: 'expired' });
   assert.equal((await row(card)).consumed_at, null);
+  // The Bridge that asked hears no, and the card is over for good.
+  const beat = await bridge('/heartbeat', { accounts: company, running_task_ids: [task] });
+  assert.equal(beat.status, 200);
+  assert.deepEqual(((await beat.json()) as { approvals: { task_id: string }[] }).approvals.filter((item) => item.task_id === task),
+    [{ task_id: task, decision: 'reject', approval_id: card }]);
+  assert.deepEqual((await verify(page(card, 'submit'))).body, { ok: false, reason: 'used' });
 });
 
 void test('a plain A3 action named payment.checkout opens no card', async () => {

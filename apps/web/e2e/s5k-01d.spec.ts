@@ -14,7 +14,7 @@ async function openMock(page: Page) {
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await expect(sidebar(page)).toBeVisible();
   await page.goto(configUrl('mockUrl'));
-  await category(page, '對話');
+  await category(page, '訊息');
 }
 
 async function promoteFrom(page: Page, text: string, label: string) {

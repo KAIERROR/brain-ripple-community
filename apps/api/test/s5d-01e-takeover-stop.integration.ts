@@ -221,6 +221,25 @@ void test('while a card waits no step and no payment of its person goes on, what
   assert.deepEqual(await pay(), { ok: true }, 'the approved payment was held, not used up');
 });
 
+void test('while a card waits a password or a code is not asked for: it is told so and no card opens', async (t) => {
+  const here = await mac(t, 'alice');
+  const [asking, other] = [await work(t, here), await work(t, here)];
+  const card = await handOver(here, asking);
+  const opened = async () => (await sql<{ n: number }>`select count(*)::int as n from approvals
+    where task_id in (${asking}, ${other})`.execute(admin)).rows[0]?.n;
+  const fill = (field: 'password' | 'totp') => step({ detail: 'fill_login item_id=1 field=' + field,
+    computer_use: { app: { bundle_id: 'com.example.notes', name: '備忘錄' }, act: 'fill', target: field, text_preview: null,
+      fill: { item_name: '假資料：採購帳號', field, site: shop } } });
+  for (const taskId of [asking, other]) {
+    for (const field of ['password', 'totp'] as const) assert.deepEqual(outcome(await one(here, taskId, fill(field))), held, field);
+  }
+  assert.equal(await opened(), 0);
+  // After it the same step asks as usual, so it was the waiting card that held it back.
+  assert.equal((await answer('alice', card.id, { result: 'cancel' })).status, 200);
+  assert.equal((await one(here, other, fill('password'))).outcome, 'pending');
+  assert.equal(await opened(), 1);
+});
+
 void test('in one batch the card stops the step after it', async (t) => {
   const here = await mac(t, 'alice');
   const id = await work(t, here);
