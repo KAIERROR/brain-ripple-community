@@ -40,6 +40,10 @@ export default [
   {
     table: 'channels', columns: ['updated_at'],
     readBy: {
+      br_disable_auto_speak_on_guest_join: 'trigger on channel_members; only writes updated_at = now() when a guest join ' +
+        'turns the Agent auto-speak switch off; never reads it',
+      br_set_channel_agent_auto_speak: 'only writes updated_at = now() when the channel owner turns the switch on or off; ' +
+        'never reads it',
       br_takeover_begin: 'only locks the channel row (FOR NO KEY UPDATE) and writes agent_tasks.updated_at; ' +
         'never reads channels.updated_at',
       br_takeover_notice: 'only names agent_tasks.updated_at (the same-transaction check) and reads channels.name ' +

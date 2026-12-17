@@ -7,6 +7,7 @@ import { ApiFailure, RateLimited } from './api.ts';
 import { httpMessageRemovalApi, staleDecisionText, PendingRemoval, RemovalForm, RemovalResult, removeSummaries } from './message-removal.tsx';
 import type { MessageRemovalApi } from './message-removal.tsx';
 import { MessageMenu } from './message-menu.tsx';
+import { offersTakeover } from './takeover.ts';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -133,6 +134,13 @@ test('the tombstone and the removal screens say 核心圈, never 管理員', () 
     onRemoveSummaries={() => Promise.resolve(none)} onClose={nothing} />);
   expect(result).toContain('所有人現在只看到「已由核心圈移除」');
   for (const html of [form, result]) expect(html).not.toContain('管理員');
+});
+
+test('a removed result line no longer offers 改由我接手, whoever removed it', () => {
+  const line = { author_id: 'usr_bob', offers_takeover: true as const, deleted_at: null };
+  expect(offersTakeover(line, 'usr_alice')).toBe(true);
+  expect(offersTakeover({ ...line, deleted_at: at }, 'usr_alice')).toBe(false);
+  for (const by of ['author', 'admin'] as const) expect(offersTakeover({ ...line, deleted_by: by }, 'usr_alice')).toBe(false);
 });
 
 test('an Agent message removed by 核心圈 shows only the tombstone: not its text, not the locked sentence', async () => {

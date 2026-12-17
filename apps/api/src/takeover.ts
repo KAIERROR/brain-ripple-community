@@ -70,7 +70,7 @@ async function takeOverIn(tx: DbTransaction, o: Orchestrator, audit: Audit, sess
     throw new Refused('not_found');
   }
   const stopped = begun.stopped_tasks ?? [];
-  const dispatched = await stopDispatched(tx, session.tenantId, stopped.map((task) => ({ id: task.id, origin_user_id: askerId })));
+  const dispatched = await stopDispatched(tx, session, o, stopped.map((task) => ({ id: task.id, origin_user_id: askerId })));
   const agents = [...new Set([agentId, ...stopped.map((item) => item.agent_id)])].sort();
   await o.lockDependents(tx, session, [], agents);
 
@@ -146,7 +146,7 @@ async function takeOverIn(tx: DbTransaction, o: Orchestrator, audit: Audit, sess
   // The response: B's new task, masked with B's permissions (T-1: nothing of A's task).
   const row = await readTaskRow(tx, session, created.id);
   if (!row) throw new Error('The new task is not readable by the colleague who took over');
-  const [task] = await maskTasks(tx, session, o.access, [toTask(row)]);
+  const [task] = await maskTasks(tx, session, o.access, [toTask(row, session)]);
   return {
     task, stopped: stopped.map((item) => item.id),
     cloudStart: row.runtime === 'cloud' && row.status === 'queued' ? row.id : null,

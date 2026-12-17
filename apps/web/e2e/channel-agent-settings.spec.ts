@@ -159,3 +159,21 @@ test('頻道設定：存不起來就說明，開關留在原來的值，再按�
   await expect(autoSpeak(page)).not.toBeChecked();
   await expect(panel(page).getByRole('alert')).toHaveCount(0);
 });
+
+test('頻道設定：暫停清單還在讀的時候寫載入中，不說沒有暫停的 Agent；讀完才列出選項（假資料）', async ({ page }) => {
+  test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '只在本機預覽的假資料提供。');
+  await openPreview(page);
+  await sidebar(page).getByText('# 產品', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: '# 產品' })).toBeVisible();
+  await say(page, '[暫停清單讀取中]');
+  await page.getByRole('button', { name: '頻道設定', exact: true }).click();
+  await expect(panel(page).getByRole('status')).toHaveText('載入中…');
+  await expect(panel(page)).not.toContainText('目前沒有暫停的 Agent。');
+  await expect(panel(page).getByRole('combobox')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('channel-agent-settings-loading.png') });
+
+  await say(page, '[暫停清單讀完]');
+  await expect(panel(page)).toContainText('目前沒有暫停的 Agent。');
+  await expect(panel(page).getByRole('status')).toHaveCount(0);
+  await expect(panel(page).getByRole('combobox', { name: '要暫停的 Agent' })).toBeVisible();
+});
