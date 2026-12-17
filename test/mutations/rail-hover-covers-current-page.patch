@@ -1,0 +1,15 @@
+# test: apps/web/e2e/navigation.spec.ts
+# expect-red: the page one is on keeps its colours while the pointer is still on it
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index 0be86ae..7276818 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -572,7 +572,7 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
+ .rail-bottom { margin-top: auto; gap: 8px; padding-top: 10px; }
+ .rail-item { position: relative; display: grid; justify-items: center; gap: 2px; width: 58px; padding: 6px 2px 5px; border: 0; border-radius: 8px; background: transparent; color: var(--c-text-2); font-size: .72rem; }
+ /* Hovering, or the hover a tap leaves on a phone, does not take the colour of the page one is on. */
+-.rail-item:hover:not(:disabled, [aria-current], .lit) { background: var(--c-hover); color: var(--c-text); }
++.rail-item:hover:not(:disabled) { background: var(--c-hover); color: var(--c-text); }
+ .rail-item[aria-current] { background: var(--c-selected); color: var(--c-accent); font-weight: 650; }
+ .rail-item.lit { color: var(--c-accent); }
+ .rail-item .only-phone { display: none; }
