@@ -1,0 +1,17 @@
+# test: apps/api/test/limited-knowledge-card-scope.integration.ts
+# expect-red: a run handed work by a run on a card finds no more than that run does
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index f200588..29f8861 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1467,8 +1467,8 @@ export class Orchestrator {
+    * up to the card's level, also for its sub-tasks. Undefined = no such card. A chain that cannot be followed counts as one.
+    */
+   private async cardAudience(tx: DbTransaction, session: DbSession, task: TaskRow, ceiling: DataLevel): Promise<KbAudience | undefined> {
+-    const root = await this.rootTask(tx, session, task);
+-    if (root && !root.dispatch_card_id) return undefined;
++    const root = task;
++    if (!root.dispatch_card_id) return undefined;
+     const card = root?.dispatch_card_id ? await this.dispatchCard(tx, session, root.dispatch_card_id) : undefined;
+     if (card) {
+       let others = false;
