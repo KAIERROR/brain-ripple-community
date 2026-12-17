@@ -120,7 +120,7 @@ test('搬移失敗：本機釘選留著繼續用、不顯示錯誤，下次開�
   await page.context().route('**' + sidebarApiPaths.prefs, route => route.request().method() === 'PUT'
     ? route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }) : route.fallback());
   await category(page, '更多');
-  await moreList(page).getByRole('button', { name: '取消釘選：工作' }).click();
+  await moreList(page).getByRole('button', { name: '已釘選：工作' }).click();
   await expect(page.getByRole('alert')).toHaveText('釘選沒有存到：系統忙碌，請稍後再試。');
   await expect(pinned(page)).toHaveText(['首頁', 'Agent', '訊息', '工作', '知識庫', '更多']);
   expect((await onServer(page)).pinned).toEqual(['work', 'files']);

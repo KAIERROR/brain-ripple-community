@@ -8,8 +8,9 @@ import type { Category, ClickCounts, Section } from './nav-model.ts';
 import { canPin, categories, categoryLabel, clearClicks, fixedPins, movePin, readClicks, togglePin } from './nav-model.ts';
 
 const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+const pinShape = 'M9 4h6M10 4v6l-3 4h10l-3-4V4M12 14v6';
 /** One line-icon set (24px grid). */
-const icons: Record<Category | 'skills' | 'decisions' | 'more' | 'settings', ReactNode> = {
+const icons: Record<Category | 'skills' | 'decisions' | 'more' | 'settings' | 'pin' | 'pinned', ReactNode> = {
   home: <path {...stroke} d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" />,
   agents: <><circle {...stroke} cx="12" cy="12" r="7.5" /><circle {...stroke} cx="12" cy="12" r="3" /></>,
   chat: <path {...stroke} d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 9h8M8 12h5" />,
@@ -20,6 +21,8 @@ const icons: Record<Category | 'skills' | 'decisions' | 'more' | 'settings', Rea
   decisions: <path {...stroke} d="m4 7 1.5 1.5L8 6M4 13l1.5 1.5L8 12M4 19l1.5 1.5L8 18M11.5 7.5H20M11.5 13.5H20M11.5 19.5H20" />,
   more: <><circle cx="6" cy="12" r="1.6" fill="currentColor" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /><circle cx="18" cy="12" r="1.6" fill="currentColor" /></>,
   settings: <><circle {...stroke} cx="12" cy="12" r="3" /><path {...stroke} d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6" /></>,
+  pin: <path {...stroke} d={pinShape} />,
+  pinned: <path {...stroke} fill="currentColor" d={pinShape} />,
 };
 const Icon = ({ name }: { name: keyof typeof icons }) => <svg className="rail-icon" viewBox="0 0 24 24" aria-hidden="true">{icons[name]}</svg>;
 
@@ -120,12 +123,33 @@ export function Rail({
 
 /** Pages that are listed in 「更多」 and open from there, but belong to a category and cannot be pinned. */
 const morePages = [
-  { key: 'skills', label: '技能庫', views: ['skills'] },
-  { key: 'decisions', label: '決策紀錄', views: ['decisions', 'decision'] },
-] as const satisfies readonly { key: string; label: string; views: readonly Route['view'][] }[];
+  { key: 'skills', label: '技能庫', note: 'Agent 會的做法', views: ['skills'] },
+  { key: 'decisions', label: '決策紀錄', note: '做過的決定和原因', views: ['decisions', 'decision'] },
+] as const satisfies readonly { key: string; label: string; note: string; views: readonly Route['view'][] }[];
 
-/** 「更多」: what is not fixed on the rail, the pinned ones first (a phone has no other place for them). A filled pin means
- *  it is pinned. Pins can be moved up and down (keyboard too). */
+/** What a category holds, under its name in 「更多」. */
+const categoryNotes: Partial<Record<Category, string>> = {
+  work: '我負責、可領、等待中', schedules: '時間到自動做的事', files: '公司的文件和知識',
+};
+
+/** A row of 「更多」: the button is named by the label and the count, the note is its description. */
+function MoreRow({ name, label, note, count = 0, current, onClick }: {
+  name: keyof typeof icons; label: string; note: string | undefined; count?: number; current: boolean; onClick: () => void;
+}) {
+  const noteId = 'more-note-' + name;
+  return (
+    <button type="button" className="nav-item" aria-current={current ? 'page' : undefined} aria-describedby={noteId} onClick={onClick}>
+      <Icon name={name} />
+      <span className="more-text">
+        <span className="more-name"><span className="label">{label}</span><Count value={count} /></span>
+        <span className="more-note" id={noteId} aria-hidden="true">{note}</span>
+      </span>
+    </button>
+  );
+}
+
+/** 「更多」: what is not fixed on the rail, the pinned ones first (a phone has no other place for them). The pin button
+ *  says whether a row is pinned. Pins can be moved up and down (keyboard too). */
 export function MoreList({ pins, section, view, counts, onOpen, onPage, onPins, problem }: {
   pins: readonly Category[]; section: Section;
   /** The page on screen. */
@@ -147,10 +171,8 @@ export function MoreList({ pins, section, view, counts, onOpen, onPage, onPins, 
           const at = pinned.indexOf(key);
           return (
             <li key={key}>
-              <button type="button" className="nav-item" aria-current={!page && section === key ? 'page' : undefined}
-                onClick={() => { onOpen(key); }}>
-                <Icon name={key} /><span className="label">{label}</span><Count value={counts[key] ?? 0} />
-              </button>
+              <MoreRow name={key} label={label} note={categoryNotes[key]} count={counts[key] ?? 0} current={!page && section === key}
+                onClick={() => { onOpen(key); }} />
               <div className="pin-actions">
                 {at >= 0 && <>
                   <button type="button" className="link" disabled={at === 0} aria-label={`上移：${label}`}
@@ -159,23 +181,23 @@ export function MoreList({ pins, section, view, counts, onOpen, onPage, onPins, 
                     onClick={() => { onPins(movePin(pins, key, 1)); }}>↓</button>
                 </>}
                 <button type="button" className="pin" aria-pressed={at >= 0}
-                  aria-label={at >= 0 ? `取消釘選：${label}` : `釘選到左側：${label}`}
-                  onClick={() => { onPins(togglePin(pins, key)); }}>{at >= 0 ? '●' : '○'}</button>
+                  aria-label={at >= 0 ? `已釘選：${label}，再按一次拿掉` : `釘選到左側：${label}`}
+                  onClick={() => { onPins(togglePin(pins, key)); }}>
+                  <Icon name={at >= 0 ? 'pinned' : 'pin'} />{at >= 0 ? '已釘選' : '釘選'}
+                </button>
               </div>
             </li>
           );
         })}
         {morePages.map(item => (
           <li key={item.key}>
-            <button type="button" className="nav-item" aria-current={page === item ? 'page' : undefined}
-              onClick={() => { onPage(item.key); }}>
-              <Icon name={item.key} /><span className="label">{item.label}</span>
-            </button>
+            <MoreRow name={item.key} label={item.label} note={item.note} current={page === item}
+              onClick={() => { onPage(item.key); }} />
           </li>
         ))}
       </ul>
       {problem && <p className="error" role="alert">{problem}</p>}
-      <p className="muted nav-note">實心圓點＝已釘選：電腦上放在左側，手機上排在這份清單最上面。順序固定，只有你能調整；換瀏覽器或電腦也會帶過去。</p>
+      <p className="muted nav-note">按「釘選」就固定在左欄，再按一次拿掉。手機上，釘選的排在這頁最上面。只有你看得到這個安排，換瀏覽器或電腦也會帶過去。</p>
     </div>
   );
 }
