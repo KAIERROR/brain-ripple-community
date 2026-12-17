@@ -109,3 +109,18 @@ test('the box of an Agent conversation keeps out a key that is pasted or dropped
   expect(handlePaste(null, { clipboardData: holding('幫我整理三點') })).toBe(false);
   expect(handleDrop(null, { dataTransfer: holding('幫我整理三點') })).toBe(false);
 });
+
+test('a sentence with 「Basic」 in it is sent to the Agent; a 「Basic」 user and password after such a sentence is not', async () => {
+  const sentence = open('請幫我看 basic HTML/CSS');
+  sentence.enter();
+  await settled();
+  expect(sentence.send.mock.calls[0]).toMatchObject([agent.id, { body: '請幫我看 basic HTML/CSS' }]);
+
+  // Made up here: a token that decodes to user:password.
+  const typed = '請幫我看 basic HTML/CSS，登入用 Basic ' + btoa('demo' + ':' + 'not-a-real-one');
+  const refused = open(typed);
+  refused.enter();
+  await settled();
+  expect(refused.send).not.toHaveBeenCalled();
+  expect(draftStore.get(draft)).toBe(typed);
+});
