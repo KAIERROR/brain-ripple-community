@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { category, rail, signInHere } from './nav.ts';
+import { category, fromMore, rail, signInHere } from './nav.ts';
 
 test('沒登入時開部門頁的網址：登入後停在原頁；登出再登入才回首頁', async ({ browser }) => {
   const name = `E2E回原頁${Date.now().toString(36).slice(-5)}`;
@@ -40,7 +40,7 @@ test('登入失效：網址留在原頁，重新登入回到那一頁；按登�
   const signInButton = page.getByRole('button', { name: '用 Google 帳號登入' });
   await page.goto('/?as=alice');
   await signInHere(page);
-  await category(page, '工作');
+  await fromMore(page, '工作');
   await expect(page).toHaveURL(/#\/.+/);
   const work = page.url();
   await category(page, '首頁');
@@ -51,7 +51,7 @@ test('登入失效：網址留在原頁，重新登入回到那一頁；按登�
   let release: () => void = () => undefined;
   const ended = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/**', async route => { await ended; await route.continue(); });
-  await category(page, '工作');
+  await fromMore(page, '工作');
   await expect(page).toHaveURL(work);
   const signedOut = await page.request.post('/api/auth/sign-out', { headers: { origin: new URL(work).origin }, data: {} });
   expect(signedOut.status()).toBe(200);
