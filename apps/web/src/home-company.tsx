@@ -68,7 +68,7 @@ export function companyReads({ kb, members, me, core, canInvite }: {
   };
 }
 
-type Read<T> = { data: T | undefined; error: unknown };
+interface Read<T> { data: T | undefined; error: unknown }
 
 /** The cards from what was read. A failed read is said as failed, never as nothing waiting. */
 export function companyCards({ core, canInvite, folders, invitations, later }: {

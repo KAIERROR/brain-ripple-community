@@ -32,7 +32,8 @@ const suffix = () => Math.random().toString(36).slice(2, 10);
 export const column = (page: Page, label: '要你處理' | '進行中' | '等待中') => page.getByRole('region', { name: new RegExp('^' + label) });
 export const folderCard = (page: Page) => page.getByRole('article', { name: '公司：新資料夾' });
 export const homeNumber = async (page: Page) => {
-  const name = await rail(page).getByRole('button', { name: /^首頁/ }).getAttribute('aria-label') ?? '';
+  // The count is read out from hidden text inside the button (nav/rail.tsx Count); the button has no aria-label.
+  const name = await rail(page).getByRole('button', { name: /^首頁/ }).textContent() ?? '';
   return Number(/（(\d+) 件）/.exec(name)?.[1] ?? 0);
 };
 

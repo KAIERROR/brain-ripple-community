@@ -214,7 +214,7 @@ describe('the page', () => {
     expect(asked).not.toContain('進行中<span class="count">');
   });
 
-  test('the company's cards: new folders under 要你處理, my invitations counted under 等待中; a failed read is not 「nothing」', () => {
+  test("the company's cards: new folders under 要你處理, my invitations counted under 等待中; a failed read is not 「nothing」", () => {
     vi.stubGlobal('window', { location: { origin: 'http://localhost' } });
     const invitations = [invitationRecord.parse({ id: 'inv_1', tenant_id: 'tnt_belltech', email: 'new@example.test', tier: 'outer',
       channel_ids: [], status: 'pending', inviter_id: me, expires_at: '2026-12-24T12:00:00Z', created_at: time })];
