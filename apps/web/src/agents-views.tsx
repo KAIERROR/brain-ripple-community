@@ -348,9 +348,9 @@ export function SummaryView({ agents, summary }: { agents: AgentsState; summary:
   );
 }
 
-// ---- Home: 「Agent 工作」 -----------------------------------------------------
+// ---- 「我在等的」 -----------------------------------------------------
 
-function useRaises(agents: AgentsState, subscribe: (onEvent: (event: ServerEvent) => void) => () => void) {
+export function useRaises(agents: AgentsState, subscribe: (onEvent: (event: ServerEvent) => void) => () => void) {
   const { resync } = agents;
   const [dm] = useState<DmApi>(() => agents.api.dm ?? httpDmApi(agents.api, subscribe));
   const [raises, setRaises] = useState<ReadonlyMap<string, LevelRaise[]>>(() => new Map());

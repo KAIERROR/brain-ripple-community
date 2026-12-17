@@ -445,7 +445,7 @@ test('⑦ 全部取消：同一則請求連同子工作全部結束，首頁依�
 
     // Home groups the three open tasks of this request together.
     await sidebar(carol).getByRole('button', { name: '首頁', exact: true }).click();
-    const homeGroup = carol.getByRole('region', { name: 'Agent 工作' }).locator('[data-request="' + requestId + '"]');
+    const homeGroup = carol.getByRole('region', { name: /^進行中/ }).locator('[data-request="' + requestId + '"]');
     await expect(homeGroup.locator('[data-task]')).toHaveCount(3, live);
     await expect(homeGroup).toContainText('同一則請求 · 3 項工作');
 

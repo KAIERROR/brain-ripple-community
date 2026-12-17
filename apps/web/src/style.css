@@ -373,7 +373,30 @@ td select { max-width: 165px; min-width: 105px; padding: .35rem .45rem; }
 
 .home-section { padding-bottom: 0; }
 .home-section .section-header { margin: 0 0 10px; }
-.home-section h2 .count { font-weight: 500; color: var(--c-wait-text); }
+/* The home page: three columns side by side; below 1400px 要你處理 keeps the left half and the other two share the right one. */
+.home-board { padding-inline: clamp(16px, 2.4vw, 40px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
+.home-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.home-title h1, .home-title p, .board-column h2, .board-column > p, .board-hint { margin: 0; }
+.home-ask { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 10px 8px 14px; border: 1px solid var(--c-line-strong); border-radius: 999px; background: var(--c-surface); color: var(--c-text-2); font-size: 1rem; text-align: left; }
+.home-ask > span:not(.agent-avatar) { flex: 1; min-width: 0; }
+.home-ask svg { flex: none; width: 40px; height: 40px; padding: 10px; border-radius: 50%; background: var(--c-accent); color: var(--c-on-accent); }
+.board-tabs { display: none; }
+.board-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 14px; align-items: start; }
+.board-column { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; padding: 14px; border: 1px solid var(--c-line); border-radius: 14px; }
+.board-column[data-column="needs-me"] { grid-row: span 2; border-color: var(--c-line-strong); box-shadow: inset 0 3px 0 var(--c-accent); }
+.board-column h2 { display: flex; justify-content: space-between; gap: 8px; font-size: 1.05rem; }
+.board-column h2 .count { font-weight: 500; color: var(--c-text-2); }
+.board-column[data-column="needs-me"] h2 .count { color: var(--c-wait-text); }
+.board-column .task-card, .board-column .task-grid, .board-column .request-group, .board-column .card-list, .board-column .status-list { margin: 0; max-width: none; }
+.board-column > footer { display: grid; justify-items: start; gap: 4px; padding-top: 6px; border-top: 1px solid var(--c-line); }
+.board-column > footer > a, .board-column > footer > .link { display: inline-flex; align-items: center; min-height: 40px; padding: 0; font-size: .84rem; }
+.work-card-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.raise-ask { display: grid; gap: 4px; }
+.raise-ask > p { margin: 0; overflow-wrap: anywhere; }
+@media (min-width: 1400px) {
+  .board-columns { grid-template-columns: minmax(0, 4fr) minmax(0, 3fr) minmax(0, 3fr); grid-template-rows: auto; }
+  .board-column[data-column="needs-me"] { grid-row: auto; }
+}
 .card-list { display: grid; gap: 10px; max-width: 640px; }
 .decision-card { background: var(--c-surface); border: 1px solid var(--c-wait-edge); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; }
 .decision-card header { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: baseline; }
@@ -819,4 +842,14 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
   .chat-view .staff-staff, .chat-view .agent-thread .turn { padding-left: 40px; }
   .chat-view .staff-user > :not(.meta, .body, .dm-sent-files) { margin-left: 40px; }
   .chat-view .staff-staff > .meta .agent-avatar { width: 30px; height: 30px; }
+}
+/* Phones show one column of the home page at a time; the tabs on top pick it. */
+@media (max-width: 740px) {
+  .home-board { gap: 12px; padding-top: 18px; }
+  .board-tabs { display: flex; }
+  .board-tabs button { flex: 1; min-height: 44px; padding-inline: 4px; }
+  .board-columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  .board-columns[data-shown="needs-me"] > :not([data-column="needs-me"]),
+  .board-columns[data-shown="doing"] > :not([data-column="doing"]),
+  .board-columns[data-shown="waiting"] > :not([data-column="waiting"]) { display: none; }
 }

@@ -142,7 +142,7 @@ test('只用鍵盤：改用 Touch ID，提示是固定的一句、不含 Agent �
 
 test('首頁的決定卡和核准卡、幕僚裡的核准卡、緊急停止：不認這次點擊就不送', async ({ page }) => {
   await openMock(page);
-  const needsMe = page.getByRole('region', { name: /^要我處理/ });
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
 
   const decision = needsMe.getByRole('article', { name: '決定卡：報告要用哪個版本？' });
   await expect(decision).toBeVisible(slow);
@@ -218,7 +218,7 @@ test('成員頁：公司 Agent 變更的確認和拒絕，不認這次點擊就�
 
 test('保留的草稿：取消工作不認這次點擊就不送', async ({ page }) => {
   await openMock(page);
-  const needsMe = page.getByRole('region', { name: /^要我處理/ });
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
   const name = '對外寄出郵件（假資料）';
   const card = needsMe.getByRole('article', { name: '核准卡：' + name });
   await expect(card).toBeVisible(slow);
@@ -239,7 +239,7 @@ test('保留的草稿：取消工作不認這次點擊就不送', async ({ page 
 test('核准卡編輯：打開編輯不問桌面 App；送出編輯後版本就是核准，不認這次點擊就不送', async ({ page }) => {
   test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '核准卡編輯目前只在本機預覽的假資料提供。');
   await openMock(page);
-  const needsMe = page.getByRole('region', { name: /^要我處理/ });
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
   const name = '對外寄出郵件（假資料）';
   const card = needsMe.getByRole('article', { name: '核准卡：' + name });
   await expect(card).toBeVisible(slow);

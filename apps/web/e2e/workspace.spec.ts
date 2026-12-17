@@ -10,6 +10,7 @@ test('模擬登入、建立並完成工作項、決定提案、登出', async ({
   await page.goto('/');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: '全部工作項和決策' }).click();
   await page.getByRole('button', { name: '新增工作項' }).click();
   const workForm = page.getByRole('form', { name: '新增工作項' });
   await workForm.getByLabel('標題').fill(workTitle);
@@ -49,6 +50,7 @@ test('實際 API 的 409 與 401 會顯示狀態衝突與重新登入提示', as
   const title = '衝突驗證 ' + String(Date.now());
   await page.goto('/');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await page.getByRole('link', { name: '全部工作項和決策' }).click();
   await page.getByRole('button', { name: '新增工作項' }).click();
   await page.getByRole('form').getByLabel('標題').fill(title);
   const [created] = await Promise.all([

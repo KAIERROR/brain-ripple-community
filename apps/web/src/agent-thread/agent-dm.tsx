@@ -542,7 +542,7 @@ function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppe
           {approvals.map(approval => <ApprovalInline key={approval.id} approval={approval} agents={agents} me={me} dm={dm} onDecided={onDecided} />)}
           {state.raises.map(raise => <RaiseCard key={raise.id} raise={raise} me={me} dm={dm} />)}
           {screen === 'decide' && (
-            <p className="notice" role="status">等你決定：{agent.name} 在首頁的「要我處理」放了一張決定卡，選好後會接著做。</p>
+            <p className="notice" role="status">等你決定：{agent.name} 在首頁的「要你處理」放了一張決定卡，選好後會接著做。</p>
           )}
           {screen === 'held' && (
             <p className="notice" role="status">已保留草稿：工作暫停，內容留著。可以在首頁重新送核准或取消。</p>
