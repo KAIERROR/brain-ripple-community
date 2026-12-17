@@ -959,3 +959,61 @@ void test('a live grant lets its own tool through without a card, and each call 
     { outcome: 'denied', reason: 'mcp_unknown_tool' });
   assert.equal(records('mcp.call_allowed', id).length, 2);
 });
+
+/** A tool of Notion's hosted server, as the shipped risk table lists it, accepted by Alice. */
+const notionTool = async (tool: string) => {
+  const call = mcpCall({ server_key: await mcpServerKey('http', 'https://mcp.notion.com:443/mcp'), tool });
+  return known(call);
+};
+const markTool = (call: Step) => sql`insert into mcp_tool_marks (id, tenant_id, user_id, server_key, tool, schema_hash)
+  values (${'mtm_' + hex(8)}, ${tenantId}, ${people.alice.id}, ${call.mcp?.server_key ?? ''}, ${call.mcp?.tool ?? ''},
+    ${call.mcp?.schema_hash ?? ''})`.execute(admin);
+
+void test('an MCP call goes at the level the risk table gives it, never the one the Bridge says', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const before = await cardsOf(id);
+  assert.equal((await one(here, id, await notionTool('notion-search'))).outcome, 'allowed', 'a read the table lists as A0');
+  assert.equal(await cardsOf(id), before);
+  assert.deepEqual(records('mcp.call_allowed_by_mark', id), [], 'not let through by a mark');
+  assert.equal((await one(here, id, await notionTool('notion-update-page'))).outcome, 'pending', 'a write the table lists as A3');
+  assert.equal((await one(here, id, await notionTool('notion-new-tool'))).outcome, 'pending', 'a tool the table does not list');
+});
+
+void test('a call let through by its person\'s mark is audited each time', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const marked = await notionTool('notion-fetch');
+  await markTool(marked);
+  for (let n = 0; n < 2; n += 1) assert.equal((await one(here, id, marked)).outcome, 'allowed');
+  const entry = { server_key: marked.mcp?.server_key, tool: 'notion-fetch', via: 'mark' };
+  assert.deepEqual(records('mcp.call_allowed_by_mark', id), [entry, entry]);
+  // A mark on a tool the table does not list lowers nothing, so nothing is let through by it.
+  const unlisted = await notionTool('notion-new-tool');
+  await markTool(unlisted);
+  assert.equal((await one(here, id, unlisted)).outcome, 'pending');
+  assert.equal(records('mcp.call_allowed_by_mark', id).length, 2);
+});
+
+void test('a task that read confidential data or Drive asks for every MCP call, and no grant lets one through', async (t) => {
+  const here = await mac(t, 'alice');
+  for (const [what, change] of [['confidential', sql`data_level = 'confidential'`], ['secret', sql`data_level = 'secret'`],
+    ['a confidential document', sql`kb_level = 'confidential'`], ['Drive', sql`drive_touched = true`]] as const) {
+    const { id } = await work(t, here);
+    const read = await notionTool('notion-search');
+    assert.equal((await one(here, id, read)).outcome, 'allowed', what + ': control, before it read anything');
+    await sql`update agent_tasks set ${change} where id = ${id}`.execute(admin);
+    const before = await cardsOf(id);
+    assert.equal((await one(here, id, read)).outcome, 'pending', what + ': a read the table lists as A0');
+    const marked = await notionTool('notion-fetch');
+    await markTool(marked);
+    assert.equal((await one(here, id, marked)).outcome, 'pending', what + ': a marked tool');
+    assert.equal(await cardsOf(id), before + 2, what);
+    assert.deepEqual(records('mcp.call_allowed_by_mark', id), [], what);
+  }
+  const { id, tool } = await mcpGranted(t, here);
+  assert.equal((await one(here, id, mcpCall(tool))).outcome, 'allowed', 'control, the grant lets it through');
+  await sql`update agent_tasks set drive_touched = true where id = ${id}`.execute(admin);
+  assert.equal((await one(here, id, mcpCall(tool))).outcome, 'pending', 'the grant no longer lets it through');
+  assert.equal(records('mcp.call_allowed', id).length, 1);
+});

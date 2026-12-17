@@ -32,7 +32,7 @@ import type { Audit } from './audit-port.ts';
 import { channelMessageSource, insertChannelMessage, lockChannels, notify } from './chat.ts';
 import type { RealtimeKind } from './chat.ts';
 import { letStepThrough, stepsAccepted } from './computer-use.ts';
-import { letCallThrough } from './mcp-calls.ts';
+import { auditAllowedByMark, letCallThrough } from './mcp-calls.ts';
 import { withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
@@ -1674,6 +1674,10 @@ export class Orchestrator {
     request: { level: ActionLevel; action: string; detail: string; approval_id?: string; match: string;
       computer_use?: ComputerUseRequest; allowed_by?: 'app_setting'; bundle_id?: string;
       mcp?: McpCall;
+      /** an MCP call let through below A3 only by its person's mark (audited each time). */
+      mcpByMark?: boolean;
+      /** an MCP call of a task that read confidential data or Drive: it asks for this call, no grant lets it through. */
+      mcpOnce?: boolean;
       /** a payment card: always a new card (no approval is reused), and the Agent's note shown apart. */
       fresh?: { note: string } }, checks: ActionChecks) {
     const { found } = checks;
@@ -1686,7 +1690,10 @@ export class Orchestrator {
     if (request.mcp && await takeoverWaiting(tx, session, task.id)) {
       return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
     }
-    if (request.level !== 'A3') return { outcome: 'allowed' as const };
+    if (request.level !== 'A3') {
+      if (request.mcp && request.mcpByMark) await auditAllowedByMark(tx, session, this.audit, task.id, request.mcp);
+      return { outcome: 'allowed' as const };
+    }
     if (!checks.highRisk) return { outcome: 'denied' as const };
     const action = cutText(request.action, 200);
     const detail = cutText(request.detail, approvalDetailMax);
@@ -1702,7 +1709,7 @@ export class Orchestrator {
       if (await takeoverWaiting(tx, session, task.id)) return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
       if (await letStepThrough(tx, session, this.audit, task, { request: step, bundleId: request.bundle_id ?? '',
         allowedBy: request.allowed_by })) return { outcome: 'allowed' as const };
-    } else if (request.mcp && await letCallThrough(tx, session, this.audit, task.id, request.mcp)) {
+    } else if (request.mcp && !request.mcpOnce && await letCallThrough(tx, session, this.audit, task.id, request.mcp)) {
       return { outcome: 'allowed' as const };
     } else if (request.fresh) {
       // every payment asks again; its card is bound to the page (payment_bindings) and verified per step.
@@ -1729,6 +1736,7 @@ export class Orchestrator {
     await this.notice(tx, session, 'approval.requested', approvalId);
     await this.staffSay(tx, session, 'staff', this.agentToken(task.agent_id)
       + ' 要執行需要你核准的動作（A3）：' + request.action + '\n' + request.detail
+      + (request.mcpOnce ? '\n這個工作碰過機密資料或 Drive，所以每一次呼叫都要核准，核准只放行這一次。' : '')
       + (request.fresh?.note ? '\nAgent 的說法：' + cutText(request.fresh.note, 1000) : ''),
       { task_id: task.id, approval_id: approvalId, ...this.dmOf(task) });
     return { outcome: 'pending' as const, approvalId, ...((step ?? request.mcp) && { issued_at: card.created_at.toISOString() }) };

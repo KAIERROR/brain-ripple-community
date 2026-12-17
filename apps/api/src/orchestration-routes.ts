@@ -29,7 +29,7 @@ import { AuthzUnavailable } from './authz.ts';
 import type { Audit } from './audit-port.ts';
 import { endGrants, grantMade, grantsEnded, makeGrant, requireCardProof, requireDesktopProof } from './computer-use.ts';
 import { mcpCallLevel } from './mcp-accepted.ts';
-import { mcpMatchText, mcpRefusal, saysMcp } from './mcp-calls.ts';
+import { mcpLevelFor, mcpMatchText, mcpRefusal, saysMcp } from './mcp-calls.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import { bridgeSlots } from './bridge-slots.ts';
@@ -1133,19 +1133,21 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
               out.push({ index, ...refused });
               continue;
             }
-            // Only a tool the person accepted, and never one the risk table denies. The call still asks at A3.
-            const unknown = raw.mcp && (await mcpCallLevel(tx, session, raw.mcp)).refused;
-            if (unknown) {
-              out.push({ index, ...unknown });
+            // Only a tool the person accepted, never one the risk table denies, and at the level the server finds for it.
+            const found = raw.mcp && await mcpCallLevel(tx, session, raw.mcp);
+            if (found && 'refused' in found) {
+              out.push({ index, ...found.refused });
               continue;
             }
+            const mcpLevel = found ? mcpLevelFor(found, row) : null;
             const match = matchOf(raw);
             const checks = checked.actions.get(index);
             if (!checks) {
               out.push({ index, outcome: 'denied' });
               continue;
             }
-            const asked = await o.actionRequest(tx, session, row, { ...event, match, ...(raw.mcp && { mcp: raw.mcp }),
+            const asked = await o.actionRequest(tx, session, row, { ...event, match,
+              ...(raw.mcp && mcpLevel && { mcp: raw.mcp, level: mcpLevel.level, mcpByMark: mcpLevel.byMark, mcpOnce: mcpLevel.once }),
               ...(raw.computer_use && { bundle_id: raw.computer_use.app.bundle_id }) }, checks);
             out.push({ index, outcome: asked.outcome, ...('reason' in asked && { reason: asked.reason }),
               ...('approvalId' in asked && { approval_id: asked.approvalId }),
