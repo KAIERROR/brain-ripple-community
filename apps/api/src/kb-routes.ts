@@ -10,7 +10,7 @@ import {
   kbDocSave, kbDocMove, kbDocPurged, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbQaSearchRequest, kbRevision,
   kbRevisionList,
   kbSearchQuery, kbSearchResult, kbSpaceList, kbSpaceRecord, kbSpaceUpdate, kbSourceCreate, kbSourceList,
-  kbShareLevelSuggestion, kbShareToCompanyRequest, kbShareToCompanyResult,
+  kbShareConflict, kbShareLevelSuggestion, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
   kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredReport,
 } from '@brain-ripple/contracts/kb';
 import type { AuthzUnavailable } from './authz.ts';
@@ -222,7 +222,17 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit }: 
     }));
     if (outcome.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (outcome.status === 'forbidden') throw new ApiError('FORBIDDEN');
+    if (outcome.status === 'conflict') {
+      return c.json(kbShareConflict.parse({ ...errorBody('CONFLICT', '公司那份在你上次分享後有人改過。'),
+        copy: { revision: outcome.revision, modified_at: outcome.modified_at.toISOString() } }), 409);
+    }
     return c.json(kbShareToCompanyResult.parse(outcome), outcome.created ? 201 : 200);
+  });
+
+  routes.get('/kb/docs/:id/share-to-company/spaces', async (c) => {
+    const list = await kb.shareSpaces(c.get('session'), c.req.param('id'));
+    if (!list) throw new ApiError('NOT_FOUND');
+    return c.json(kbShareSpaceList.parse(list));
   });
 
   routes.post('/kb/docs/:id/share-to-company/suggest-level', async (c) => {
@@ -564,6 +574,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
     // A finished task answers 409 to any Bridge: nobody keeps reading after completion.
     if (isFinal(row.status)) throw new ApiError('CONFLICT');
     if (row.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
+    if (row.origin === 'staff_plan') throw new ApiError('FORBIDDEN');
     return row;
   }
 

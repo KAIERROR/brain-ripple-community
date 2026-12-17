@@ -673,6 +673,35 @@ void test('a claimed task reads the knowledge base live, as its asker only', asy
   assert.equal((await kbSearch(bridge.token, taskId, { query: '第二季' })).status, 409);
 });
 
+void test('the Bridge that holds a task reads knowledge until the task is a 幕僚 plan: then 403, nothing opened or raised', async () => {
+  const { taskId, bridge } = await askAndClaim('alice', '幫我整理一下');
+  const ask = (path: string, body: object = {}) => bridgeCall(bridge.token, '/tasks/' + taskId + path, body);
+  const quarterDoc = kbSearchResult.parse((await call('alice', '/kb/search?q=' + encodeURIComponent('第二季'))).json).items[0]?.doc.id;
+  assert.ok(quarterDoc);
+  const origin = (value: 'person' | 'staff_plan') =>
+    sql`update agent_tasks set origin = ${value} where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin);
+  const state = async () => (await sql<{ data_level: string; tool_calls: number; status: string }>`select data_level, tool_calls, status
+    from agent_tasks where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin)).rows.at(0);
+  await origin('staff_plan');
+  const before = await state();
+  const records = audited.length;
+  for (const [path, body] of [['/kb/list', {}], ['/kb/search', { query: '第二季' }], ['/kb/docs/' + quarterDoc, {}]] as const) {
+    const refused = await ask(path, body);
+    assert.equal(refused.status, 403, path);
+    assert.ok(!JSON.stringify(refused.json).includes('第二季'), path);
+  }
+  assert.deepEqual(await state(), before);
+  assert.deepEqual(audited.slice(records), []);
+  // Back to the person's own task, the same three calls answer.
+  await origin('person');
+  for (const [path, body] of [['/kb/list', {}], ['/kb/search', { query: '第二季' }], ['/kb/docs/' + quarterDoc, {}]] as const) {
+    assert.equal((await ask(path, body)).status, 200, path);
+  }
+  assert.equal((await ask('/complete', {
+    status: 'succeeded', text: '完成', summary: '完成', engine: 'claude', account: 'personal', model_used: 'sonnet',
+  })).status, 204);
+});
+
 void test('what the runner reads live raises the task to that document\'s level', async () => {
   // The question itself matches nothing, so the task starts below confidential.
   const { taskId, bridge } = await askAndClaim('alice', '幫我整理一下');

@@ -15,7 +15,7 @@ async function signIn(browser: Browser, who: string) {
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
   // The shell opens on 首頁 now; DMs are listed under 對話.
-  await category(page, '對話');
+  await category(page, '訊息');
   return page;
 }
 

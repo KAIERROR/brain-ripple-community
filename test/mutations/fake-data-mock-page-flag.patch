@@ -1,0 +1,15 @@
+# test: apps/web/src/mock-import.test.tsx
+# expect-red: with VITE_CHAT_MOCK=1 the mock page still gets the fake APIs
+diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
+index dafceda..cb31ad4 100644
+--- a/apps/web/src/main.tsx
++++ b/apps/web/src/main.tsx
+@@ -11,7 +11,7 @@ const container = document.getElementById('root');
+ if (!container) throw new Error('Missing root element');
+ // VITE_CHAT_MOCK=1 shows the screens with fake data (mock-app.ts). Keep the dot form: Vite then writes the value in at
+ // build time, and a production build drops the import with everything behind it (scripts/check-no-mock-in-build.mjs).
+-const mock = import.meta.env.VITE_CHAT_MOCK === '1';
++const mock = import.meta.env.VITE_CHAT_MOCK === 'on';
+ const surface = pickSurface(isNotchSurface(), isDesktopHome());
+ if (surface === 'notch') createRoot(container).render(<NotchSurface />);
+ else if (surface === 'desktop_home') createRoot(container).render(<DesktopHome />);

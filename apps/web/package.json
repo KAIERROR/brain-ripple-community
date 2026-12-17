@@ -6,9 +6,9 @@
   "description": "Brain Ripple web UI loaded by the Tauri shell.",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node ../../scripts/check-no-mock-in-build.mjs dist",
     "preview": "vite preview",
-    "serve:built": "vite build --outDir dist-e2e-${WEB_PORT:-5173} --logLevel warn && vite preview --outDir dist-e2e-${WEB_PORT:-5173} --port ${WEB_PORT:-5173} --strictPort",
+    "serve:built": "vite build --outDir dist-e2e-${WEB_PORT:-5173} --logLevel warn && node ../../scripts/check-no-mock-in-build.mjs dist-e2e-${WEB_PORT:-5173} && vite preview --outDir dist-e2e-${WEB_PORT:-5173} --port ${WEB_PORT:-5173} --strictPort",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "e2e": "playwright test"
   },

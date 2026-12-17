@@ -865,12 +865,14 @@ type Change = (t: Tenant, taskId: string) => Promise<unknown>;
 for (const { when, status, code, change } of [
   { when: 'was cancelled', status: 409, code: 'CONFLICT', change: (t, taskId) =>
     t.ok(t.call('ann', '/tasks/' + taskId + '/cancel', {}), 200) },
-  // FAKE: both are set directly; what counts is what the write finds.
+  // FAKE: the rest is set directly; what counts is what the write finds.
   { when: 'went to another Bridge', status: 404, code: 'NOT_FOUND', change: (t, taskId) =>
     sql`update agent_tasks set claimed_by_bridge = (select id from bridges where tenant_id = ${t.tenantId}
       and owner_id = ${t.ids.bea}) where tenant_id = ${t.tenantId} and id = ${taskId}`.execute(world.admin) },
   { when: 'lost its A2', status: 403, code: 'needs_level', change: (t, taskId) =>
     sql`update agent_tasks set action_ceiling = 'A1' where tenant_id = ${t.tenantId} and id = ${taskId}`.execute(world.admin) },
+  { when: 'became a planning task', status: 403, code: 'FORBIDDEN', change: (t, taskId) =>
+    sql`update agent_tasks set origin = 'staff_plan' where tenant_id = ${t.tenantId} and id = ${taskId}`.execute(world.admin) },
 ] satisfies { when: string; status: number; code: string; change: Change }[]) {
   void test('a task that ' + when + ' while its write came in writes nothing', async () => {
     const { t, bridge, task } = await setup();
@@ -883,6 +885,8 @@ for (const { when, status, code, change } of [
       assert.ok(!answer.text.includes('FAKE'), what + ': nothing of a table in the answer');
       assert.deepEqual(await stored(t.tenantId), before, what + ': nothing written');
       assert.deepEqual(await raises(), [], what);
+      // FAKE: an ordinary task again, so that its asker can end it and the next one can start.
+      await sql`update agent_tasks set origin = 'person' where tenant_id = ${t.tenantId} and id = ${id}`.execute(world.admin);
       if (when !== 'was cancelled') await t.ok(t.call('ann', '/tasks/' + id + '/cancel', {}), 200);
     }
   });

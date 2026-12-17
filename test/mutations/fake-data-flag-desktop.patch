@@ -1,0 +1,14 @@
+# test: scripts/no-mock-in-web-build.test.mjs
+# expect-red: the production web build carries no fake data
+diff --git a/apps/web/src/this-mac/desktop-api.ts b/apps/web/src/this-mac/desktop-api.ts
+index c69a820..1986e62 100644
+--- a/apps/web/src/this-mac/desktop-api.ts
++++ b/apps/web/src/this-mac/desktop-api.ts
+@@ -63,6 +63,6 @@ export function tauriDesktop(): DesktopApi {
+ /** The desktop app, the FAKE preview, or nothing (ordinary browser). */
+ export function currentDesktop(): DesktopApi | undefined {
+   if (isTauri()) return tauriDesktop();
+-  if (import.meta.env.VITE_CHAT_MOCK === '1') return createMockDesktop();
++  if (import.meta.env['VITE_CHAT_MOCK'] === '1') return createMockDesktop();
+   return undefined;
+ }
