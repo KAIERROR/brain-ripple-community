@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AgentTask, TaskStatus } from '@brain-ripple/contracts/a2a';
 
-import { agentLabel } from './agents-views.tsx';
 import { shownTask } from './removal-words.ts';
 import type { Route } from './route.ts';
 import type { AgentsState } from './use-agents.ts';
@@ -67,12 +66,8 @@ export function afterRead(before: StaffRead, outcome: { ok: true; list: AgentTas
   return outcome.ok ? { list: outcome.list, failed: false } : { list: before.list, failed: true };
 }
 
-export function StaffTodayCard({ agents, me, onNavigate, now = realNow }: {
-  agents: AgentsState;
-  me: string;
-  onNavigate: (route: Route) => void;
-  now?: () => Date;
-}) {
+/** Today's numbers for 「幕僚今天替我做了」; `today` is undefined while the first read is on its way. */
+export function useStaffToday(agents: AgentsState, me: string, now = realNow) {
   const { api, resync } = agents;
   const [read, setRead] = useState<StaffRead>({ list: undefined, failed: false });
   const [attempt, setAttempt] = useState(0);
@@ -88,25 +83,24 @@ export function StaffTodayCard({ agents, me, onNavigate, now = realNow }: {
   const staffId = agents.agents.find(agent => agent.kind === 'staff' && agent.owner_id === me)?.id;
   const today = useMemo(() => staffToday(merged(read.list ?? [], agents.tasks), me, staffId, now()),
     [read.list, agents.tasks, me, staffId, now]);
-  return <StaffTodayView today={read.list === undefined ? undefined : today} failed={read.failed}
-    onRetry={() => { setAttempt(value => value + 1); }} agentName={id => agentLabel(agents, id)} onNavigate={onNavigate} />;
+  return { today: read.list === undefined ? undefined : today, failed: read.failed, retry: () => { setAttempt(value => value + 1); } };
 }
 
 /** The card itself; `today` undefined while the first read is on its way. */
-export function StaffTodayView({ today, failed = false, onRetry, agentName, onNavigate }: {
+export function StaffTodayView({ today, failed = false, onRetry, agentName, onNavigate, onNeedsMe }: {
   today: StaffToday | undefined;
   /** The last read failed: with no earlier list say so (never 「還沒有」); with one, keep it and say it may be old. */
   failed?: boolean;
   onRetry?: () => void;
   agentName: (agentId: string) => string;
   onNavigate: (route: Route) => void;
+  onNeedsMe?: () => void;
 }) {
-  const toNeedsMe = () => { document.getElementById('home-needs-me')?.scrollIntoView({ block: 'start' }); };
+  const toNeedsMe = () => { onNeedsMe?.(); };
   const toStaff = () => { onNavigate({ view: 'staff' }); };
   const count = today?.dispatched.length ?? 0;
   return (
-    <section className="staff-today content home-section" aria-labelledby="home-staff-today">
-      <header className="section-header"><h2 id="home-staff-today">幕僚今天替我做了</h2></header>
+    <section className="staff-today" aria-label="幕僚今天替我做了">
       {failed && <p className="muted" role="status">
         {today === undefined ? '讀不到今天的工作。' : '讀不到最新的工作，下面是上次讀到的。'}
         <button type="button" className="link" onClick={onRetry}>重試</button></p>}

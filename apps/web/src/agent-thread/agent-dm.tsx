@@ -553,7 +553,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
           {state.raises.map(raise => <RaiseCard key={raise.id} raise={raise} me={me} dm={dm} />)}
           {removed && !answered && <p className="removed" role="status">{messageRemovedLabel}</p>}
           {screen === 'decide' && (
-            <p className="notice" role="status">等你決定：{agent.name} 在首頁的「要我處理」放了一張決定卡，選好後會接著做。</p>
+            <p className="notice" role="status">等你決定：{agent.name} 在首頁的「要你處理」放了一張決定卡，選好後會接著做。</p>
           )}
           {screen === 'held' && (
             <p className="notice" role="status">已保留草稿：工作暫停，內容留著。可以在首頁重新送核准或取消。</p>
