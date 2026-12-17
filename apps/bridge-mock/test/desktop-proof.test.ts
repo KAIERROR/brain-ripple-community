@@ -94,6 +94,11 @@ describe('runner: Computer Use steps', () => {
     expect(fake.violations).toEqual([]);
   });
   const done = (id: string) => () => fake.completions.has(id);
+  /** The answer given before this has reached the Bridge. */
+  const beats = async (count: number) => {
+    const seen = fake.heartbeats.length;
+    await fake.waitFor(() => fake.heartbeats.length >= seen + count);
+  };
   const carded = (id: string, count = 1) => () => (fake.cards.get(id)?.length ?? 0) >= count;
   const cardOf = (id: string, index = 0) => {
     const card = fake.cards.get(id)?.[index];
@@ -144,11 +149,17 @@ describe('runner: Computer Use steps', () => {
     expect(fake.events.get('tsk_proof')?.[0]).toMatchObject({ type: 'action_request', computer_use: step });
   });
 
-  it('an answer about another card is a rejection, and a used approval never counts again', async () => {
+  it('an answer about another card is not this step\'s, and a used approval never counts again', async () => {
     fake.push({ task_id: 'tsk_swap', prompt: 'x', local: true });
     await fake.waitFor(carded('tsk_swap'));
-    // A valid proof, but for a different card than the one this step waits for.
-    fake.decide('tsk_swap', 'approve', { approval_id: 'apr_other', scope: 'once', desktop_proof: proof({ id: 'apr_other', issued_at: cardOf('tsk_swap').issued_at }) });
+    // A valid proof, but for a different card than the one this step waits for: the step still waits.
+    const { approval_id, issued_at } = cardOf('tsk_swap');
+    const other = { scope: 'once' as const, desktop_proof: proof({ id: 'apr_other', issued_at }) };
+    fake.decide('tsk_swap', 'approve', { approval_id: 'apr_other', ...other });
+    await beats(3);
+    expect(fake.completions.has('tsk_swap')).toBe(false);
+    // The same proof under this card's id does not fit it.
+    fake.decide('tsk_swap', 'approve', { approval_id, ...other });
     await fake.waitFor(done('tsk_swap'));
     expect(answers.get('tsk_swap')).toEqual([false]);
 
@@ -189,11 +200,16 @@ describe('runner: Computer Use steps', () => {
     expect(answers.get('tsk_voided')).toEqual([false]);
     expect(takenOver.has('tsk_voided')).toBe(true);
 
-    // A person's own no, and a takeover that names another card, stay what they were.
-    for (const [id, extra] of [['tsk_no', {}], ['tsk_other', { approval_id: 'apr_other', reason: 'takeover' as const }]] as const) {
+    // A person's own no stays one, also after a takeover that names another card.
+    for (const id of ['tsk_no', 'tsk_other']) {
       fake.push({ task_id: id, prompt: 'x', local: true });
       await fake.waitFor(carded(id));
-      fake.decide(id, 'reject', { approval_id: cardOf(id).approval_id, ...extra });
+      if (id === 'tsk_other') {
+        fake.decide(id, 'reject', { approval_id: 'apr_other', reason: 'takeover' });
+        await beats(3);
+        expect(fake.completions.has(id)).toBe(false);
+      }
+      fake.decide(id, 'reject', { approval_id: cardOf(id).approval_id });
       await fake.waitFor(done(id));
       expect([answers.get(id), takenOver.has(id)]).toEqual([[false], false]);
     }
@@ -232,6 +248,17 @@ describe('runner: Computer Use steps', () => {
       return { status: 'succeeded', text: '', summary: '', engine: 'mock', account: 'personal', model_used: '' };
     };
     const asked = (id: string) => () => (fake.events.get(id)?.length ?? 0) > 0;
+    /** The yes to another card is not heard: the action still waits for its own answer. */
+    const notItsCard = async (id: string, prompt: string) => {
+      fake.push({ task_id: id, prompt, local: true });
+      await fake.waitFor(carded(id));
+      fake.decide(id, 'approve', { approval_id: 'apr_other' });
+      await beats(3);
+      expect(fake.completions.has(id)).toBe(false);
+      fake.decide(id, 'reject', { approval_id: cardOf(id).approval_id });
+      await fake.waitFor(done(id));
+      expect(answers.get(id)).toEqual([false]);
+    };
     beforeEach(async () => { await restart({ execute: calls }); });
 
     it('on a task that is not local the service is not even asked', async () => {
@@ -241,34 +268,28 @@ describe('runner: Computer Use steps', () => {
     });
 
     it('counts only the yes that names its own card', async () => {
-      for (const [id, name, ok] of [['tsk_mcp', (own: string) => own, true], ['tsk_mcp_other', () => 'apr_other', false]] as const) {
-        fake.push({ task_id: id, prompt: 'x', local: true });
-        await fake.waitFor(carded(id));
-        fake.decide(id, 'approve', { approval_id: name(cardOf(id).approval_id) });
-        await fake.waitFor(done(id));
-        expect(answers.get(id)).toEqual([ok]);
-      }
+      fake.push({ task_id: 'tsk_mcp', prompt: 'x', local: true });
+      await fake.waitFor(carded('tsk_mcp'));
+      fake.decide('tsk_mcp', 'approve', { approval_id: cardOf('tsk_mcp').approval_id });
+      await fake.waitFor(done('tsk_mcp'));
+      expect(answers.get('tsk_mcp')).toEqual([true]);
+      await notItsCard('tsk_mcp_other', 'x');
       fake.push({ task_id: 'tsk_mcp_bare', prompt: 'x', local: true });
       await fake.waitFor(carded('tsk_mcp_bare'));
-      fake.decide('tsk_mcp_bare', 'approve');
+      fake.decide('tsk_mcp_bare', 'approve', {});
       await fake.waitFor(done('tsk_mcp_bare'));
       expect(answers.get('tsk_mcp_bare')).toEqual([false]);
     });
 
-    it('a command does not run on the yes of a card that has a name', async () => {
-      fake.push({ task_id: 'tsk_command', prompt: 'command', local: true });
-      await fake.waitFor(asked('tsk_command'));
-      fake.decide('tsk_command', 'approve', { approval_id: 'apr_mcp' });
-      await fake.waitFor(done('tsk_command'));
-      expect(answers.get('tsk_command')).toEqual([false]);
+    it('a command does not run on the yes of another card', async () => {
+      await notItsCard('tsk_command', 'command');
     });
 
     it('waits while a 「請你接手」 card waits, and a takeover is nobody\'s no', async () => {
       fake.takeover.waiting = true;
       fake.push({ task_id: 'tsk_mcp_held', prompt: 'x', local: true });
       await fake.waitFor(asked('tsk_mcp_held'));
-      const beats = fake.heartbeats.length;
-      await fake.waitFor(() => fake.heartbeats.length >= beats + 3);
+      await beats(3);
       expect(fake.completions.has('tsk_mcp_held')).toBe(false);
       fake.takeover.waiting = false;
       await fake.waitFor(done('tsk_mcp_held'));

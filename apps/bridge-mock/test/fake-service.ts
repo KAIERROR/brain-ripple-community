@@ -31,8 +31,13 @@ export interface FakeService {
   violations: string[];
   push(task: Partial<Task> & { task_id: string; prompt: string }): void;
   cancel(...taskIds: string[]): void;
+  /** Without `extra`: names the task's latest card, as the service does. */
   decide(taskId: string, decision: 'approve' | 'reject' | 'keep_draft', extra?: ApprovalExtra): void;
   cards: Map<string, { approval_id: string; issued_at: string }[]>;
+  /** events: false = an older service, whose 'pending' replies do not name the card. */
+  namesCards: { events: boolean };
+  /** Holds the reply to an action request, so a heartbeat can answer its card first. A status replaces the reply (lost). */
+  beforeActionReply?: () => Promise<number | undefined>;
   registered: { desktopKey: string | null | undefined };
   takeover: { waiting: boolean };
   deviceReports: { service: 'asks' | 'silent' | 'rejects' };
@@ -113,8 +118,12 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
       waiters.splice(0).forEach(wake => { wake(); });
     },
     cancel(...taskIds) { taskIds.forEach(id => cancels.add(id)); },
-    decide(taskId, decision, extra = {}) { approvals.set(taskId, { decision, ...extra }); },
+    decide(taskId, decision, extra) {
+      const card = service.cards.get(taskId)?.at(-1);
+      approvals.set(taskId, { decision, ...(extra ?? (decision !== 'keep_draft' && card && { approval_id: card.approval_id })) });
+    },
     cards: new Map(),
+    namesCards: { events: true },
     registered: { desktopKey: undefined },
     takeover: { waiting: false },
     deviceReports: { service: 'silent' },
@@ -221,10 +230,11 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
           if (event.type === 'action_request' && (event.computer_use ?? event.mcp) && service.takeover.waiting) {
             return [{ index, outcome: 'denied' as const, reason: 'takeover_waiting' as const }];
           }
-          if (event.type === 'action_request' && (event.computer_use ?? event.mcp) && service.outcomes.action === 'pending') {
+          if (event.type === 'action_request' && service.outcomes.action === 'pending') {
             const card = { approval_id: `apr_cu${String(cardCount += 1)}`, issued_at: new Date(Date.UTC(2026, 11, 6, 8, 0, cardCount)).toISOString() };
             service.cards.set(events[1] ?? '', [...service.cards.get(events[1] ?? '') ?? [], card]);
-            return [{ index, outcome: 'pending' as const, ...card }];
+            return [{ index, outcome: 'pending' as const, ...(service.namesCards.events && { approval_id: card.approval_id }),
+              ...((event.computer_use ?? event.mcp) && { issued_at: card.issued_at }) }];
           }
           if (event.type === 'action_request') return [{ index, outcome: service.outcomes.action }];
           if (event.type === 'level_raise_request') return [{ index, outcome: service.outcomes.raise }];
@@ -236,6 +246,8 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
           }
           return [];
         });
+        const lost = parsed.events.some(event => event.type === 'action_request') ? await exposed.current?.beforeActionReply?.() : undefined;
+        if (lost !== undefined) { send(response, lost); return; }
         { send(response, 200, eventsResponse.parse({ results })); return; }
       }
       const complete = /^\/api\/bridge\/tasks\/([^/]+)\/complete$/.exec(path);

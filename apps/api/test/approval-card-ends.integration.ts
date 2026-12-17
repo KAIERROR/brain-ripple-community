@@ -161,6 +161,9 @@ const state = async (task: string, card: string) => ({
 const decided = async (card: string) => (await sql<{ metadata: unknown }>`select metadata from audit_records
   where tenant_id = ${tenantId} and object_id = ${card} and action = 'approval.decided' order by seq`.execute(admin)).rows
   .map((row) => row.metadata);
+const refusals = async (card: string) => (await sql<{ metadata: unknown }>`select metadata from audit_records
+  where tenant_id = ${tenantId} and object_id = ${card} and action = 'approval.delivery_refused' order by seq`.execute(admin)).rows
+  .map((row) => row.metadata);
 const pendingIds = async () => ((await (await app.request('/api/approvals?status=pending', { headers: { cookie: 'alice' } }))
   .json()) as { items: { id: string }[] }).items.map((item) => item.id);
 
@@ -400,7 +403,7 @@ void test('an approval still on its way to the Mac that asked is left to it', as
 void test('an approval that was used stays approved past its time after the task moved on', async () => {
   const { task, card } = await waitingCard();
   await call('/approvals/' + card, { decision: 'approve', via: 'button' }, 200);
-  assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'approve' }]);
+  assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'approve', approval_id: card }]);
   const records = await decided(card);
   await movesTo(task, secondMac);
   await sql`update approvals set expires_at = now() - interval '1 minute' where id = ${card}`.execute(admin);
@@ -419,9 +422,18 @@ async function onItsWay(approver: string) {
 
 void test('the Mac that asked hears once of an approval by someone who may still approve', async () => {
   const { task, card } = await onItsWay(carol);
-  assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'approve' }]);
+  assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'approve', approval_id: card }]);
   assert.equal(await used(card), true);
   assert.deepEqual(await heartbeat(token, task), []);
+  assert.deepEqual(await refusals(card), []);
+});
+
+void test('a person\'s no ends the task: no answer goes out, and it is no refusal by the service', async () => {
+  const { task, card } = await waitingCard();
+  await call('/approvals/' + card, { decision: 'reject', via: 'button' }, 200);
+  assert.equal((await state(task, card)).task, 'cancelled');
+  assert.deepEqual(await heartbeat(token, task), []);
+  assert.deepEqual(await refusals(card), []);
 });
 
 for (const [how, approver, loses] of [
@@ -433,6 +445,7 @@ for (const [how, approver, loses] of [
     const { task, card } = await onItsWay(approver);
     await loses();
     assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'reject', approval_id: card }]);
+    assert.deepEqual(await refusals(card), [{ task_id: task }]);
     assert.equal(await used(card), true);
     assert.equal(await asksAgain(task, token), 'pending');
   });
@@ -447,7 +460,7 @@ void test('an approval whose approver cannot be checked waits, and goes out once
   } finally {
     unanswered.delete(carol);
   }
-  assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'approve' }]);
+  assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'approve', approval_id: card }]);
   assert.equal(await used(card), true);
 });
 
