@@ -57,6 +57,8 @@ test('執行中讀了 Drive、等級升到機密的工作：工作卡改標「�
 
     await category(erin, '首頁');
     const card = erin.locator('article[data-task="' + task.id + '"]').first();
+    // Opened once: it stays open while the task changes.
+    await card.locator('.work-row > summary').click();
     await expect(card.getByRole('definition').filter({ hasText: '·' })).toHaveText(/ · 內部$/);
     await expect(card.getByRole('note')).toHaveCount(0);
 
