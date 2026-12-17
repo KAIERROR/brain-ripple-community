@@ -61,6 +61,11 @@ function Badge({ entry }: { entry: UnreadEntry | undefined }) {
   </>;
 }
 
+/** A section further down the page that a settings item scrolls to. */
+const jumpTo = (id: string) => {
+  requestAnimationFrame(() => { document.getElementById(id)?.scrollIntoView({ block: 'start' }); });
+};
+
 export function Sidebar({
   route, section, me, channels, dms, members, unread, myAgents = [], companyAgents, pastAgents = [], staffAttention = 0,
   staffAgent, agentFolders, agentConversations, canCreateTeam = false, canCreateChannel = true, canBrowsePublic = true,
@@ -69,12 +74,13 @@ export function Sidebar({
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const fold = (key: string) => { setFolded(current => { const next = new Set(current); if (!next.delete(key)) next.add(key); return next; }); };
   const shown = section ?? sectionsOf(route)[0] ?? 'home';
-  const go = (target: Route, jump?: HomeColumn) => {
+  const go = (target: Route, jump?: HomeColumn | 'nav-clicks') => {
     onNavigate(target);
-    if (jump) onHomeColumn?.(jump);
+    if (jump === 'nav-clicks') jumpTo(jump);
+    else if (jump) onHomeColumn?.(jump);
     onPicked?.();
   };
-  const item = (target: Route, label: string, extra?: React.ReactNode, jump?: HomeColumn, lead?: React.ReactNode) => (
+  const item = (target: Route, label: string, extra?: React.ReactNode, jump?: HomeColumn | 'nav-clicks', lead?: React.ReactNode) => (
     <button type="button" className="nav-item" title={label} aria-current={!jump && sameRoute(route, target) ? 'page' : undefined}
       onClick={() => { go(target, jump); }}>
       {lead}<span className="label">{label}</span>{extra}
