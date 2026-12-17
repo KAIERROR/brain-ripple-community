@@ -1,0 +1,15 @@
+# test: apps/web/src/sidebar.test.tsx
+# expect-red: the search page is shown beside 「Agent」 when the search started there, beside 訊息 otherwise
+diff --git a/apps/web/src/nav/nav-model.ts b/apps/web/src/nav/nav-model.ts
+index 6246aa1..b83ce0d 100644
+--- a/apps/web/src/nav/nav-model.ts
++++ b/apps/web/src/nav/nav-model.ts
+@@ -31,7 +31,7 @@ export function sectionsOf(route: Route): Section[] {
+     case 'home': return ['home'];
+     case 'staff': case 'agent-dm': case 'agent': case 'new-agent': case 'skills': return ['agents'];
+     case 'channel': case 'dm': case 'new-channel': case 'browse': case 'new-dm': return ['chat'];
+-    case 'search': return ['chat', 'agents'];
++    case 'search': return ['chat'];
+     case 'work-items': case 'decisions': case 'decision': case 'graph': return ['work'];
+     case 'schedules': return ['schedules'];
+     case 'kb': case 'kb-doc': return ['files'];
