@@ -465,3 +465,38 @@ void test('task.updated and approval.requested for an Agent the asker cannot use
   alice.socket.close();
   await alice.closed;
 });
+
+void test('staff_plan.updated reaches only the plan\'s owner, with an Agent they cannot use now hidden', async () => {
+  // Alice's confirmation card names Bob's personal Agent, which she cannot use (now).
+  const hidden = 'agt_rt_plan_' + run;
+  const planId = 'spl_rt_' + run;
+  await withSystemTenant(admin, tenantId, async (tx) => {
+    await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability)
+      values (${hidden}, ${tenantId}, 'personal', '機密企劃 RT', ${users.b}, '測試', 'cloud', '{"engine":"claude","model":""}'::jsonb,
+        '{}'::jsonb, '{"summary":"測試"}'::jsonb)`.execute(tx);
+    await sql`insert into staff_plans (id, tenant_id, owner_id, request_id, status, input, candidate_ids, items, level, expires_at)
+      values (${planId}, ${tenantId}, ${users.a}, ${'req_' + randomUUID()}, 'proposed',
+        '{"action_level":null,"data_level":null,"context":{},"channel":false}'::jsonb, ${[hidden]},
+        ${JSON.stringify([{ agent_id: hidden, instructions: '機密交辦內容', level: 'A2' }])}::jsonb, 'A2', now() + interval '1 day')`.execute(tx);
+  });
+  const alice = await online('a');
+  const bob = await online('b');
+  await withSystemTenant(admin, tenantId, async (tx) => {
+    for (const userId of [users.a, users.b]) {
+      await notify(tx, { tenant_id: tenantId, scope: 'agent', conversation_id: planId, kind: 'staff_plan.updated', user_id: userId });
+    }
+    // Sent after it to Bob, so once it arrives the plan's event would have come too.
+    await notify(tx, { tenant_id: tenantId, scope: 'agent', conversation_id: hidden, kind: 'agent.status', user_id: users.b });
+  });
+  const { event } = await alice.next('staff_plan.updated', 10_000);
+  assert.ok(event.type === 'staff_plan.updated');
+  assert.equal(event.plan.id, planId);
+  assert.deepEqual(event.plan.items.map((item) => [item.agent_id, item.hidden, item.level]), [['agt_hidden', true, 'A2']]);
+  for (const leak of [hidden, '機密企劃', '機密交辦']) assert.equal(JSON.stringify(event).includes(leak), false, leak);
+  await bob.next('agent.status', 10_000);
+  assert.ok(!bob.frames.some((frame) => frame.type === 'staff_plan.updated'), 'never another person, even if the server names them');
+  for (const socket of [alice, bob]) {
+    socket.socket.close();
+    await socket.closed;
+  }
+});

@@ -24,10 +24,15 @@ describe('staffPlanProposal (AI-1)', () => {
     expect(parsed.summary).toBe('s'.repeat(200));
   });
 
-  test('refuses what is not a plan: no targets, more than 5, empty instructions, an id that is no agent, a level that is none', () => {
+  test('reads up to 15 targets: the server sends at most 5 and counts the rest', () => {
+    const targets = Array.from({ length: 15 }, (_, index) => ({ agentId: 'agt_' + String(index), instructions: '做' }));
+    expect(staffPlanProposal.parse({ targets }).targets).toEqual(targets);
+  });
+
+  test('refuses what is not a plan: no targets, more than 15, empty instructions, an id that is no agent, a level that is none', () => {
     const target = { agentId, instructions: '做' };
     for (const input of [
-      {}, { targets: [] }, { targets: Array.from({ length: 6 }, () => target) }, { targets: [{ agentId, instructions: '   ' }] },
+      {}, { targets: [] }, { targets: Array.from({ length: 16 }, () => target) }, { targets: [{ agentId, instructions: '   ' }] },
       { targets: [{ agentId: 'usr_x', instructions: '做' }] }, { targets: [target], level: 'A9' }, 'not json', null,
     ]) {
       expect(staffPlanProposal.safeParse(input).success, JSON.stringify(input)).toBe(false);
