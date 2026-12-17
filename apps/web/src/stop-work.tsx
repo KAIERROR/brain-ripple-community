@@ -84,7 +84,7 @@ export function pressedTooSoon(press: { detail: number; timeStamp: number }, sho
 
 export interface StopWorkViewProps {
   state: StopState;
-  /** Core tier, or not known yet (see `stopShown`). Only the core tier may stop work; the server refuses everyone else. */
+  /** Core tier, or not known yet (see `stopShown`). Only the core tier may stop work this way; the server refuses everyone else. */
   isCore: boolean;
   onAction: (action: StopAction) => void;
   onSend: (scope: StopScope, human: Promise<void>) => void;

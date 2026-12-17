@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext } from '@playwright/test';
 import { agentApiPaths } from '@brain-ripple/contracts/a2a';
-import { signInHere } from './nav.ts';
+import { category, sidebar, signInHere } from './nav.ts';
 
 // A page left open keeps its live connection, and the service allows each person five: the next tests would get none.
 const contexts: BrowserContext[] = [];
@@ -67,11 +67,14 @@ test('核心圈的人：身分還在讀時就有「停止」，讀到之後也�
   await page.reload();
   await expect.poll(() => heldReads).toBeGreaterThan(0);
 
+  // 「＋建立部門」 is for the core tier only, so it shows once the page has taken in who Alice is, and not before.
+  await category(page, '訊息');
+  const coreOnly = sidebar(page).getByRole('button', { name: '＋建立部門' });
   const stop = page.getByRole('button', { name: '停止 Agent 工作' });
   await expect(stop).toBeVisible();
+  await expect(coreOnly).toHaveCount(0);
   // Nothing here presses a stop choice, so no work of the other tests stops.
-  const known = page.waitForResponse(response => isMe(new URL(response.url())) && response.ok());
   release();
-  await known;
+  await expect(coreOnly).toBeVisible();
   await expect(stop).toBeVisible();
 });
