@@ -371,7 +371,7 @@ for (const when of ['before it opened', 'while it waited'] as const) {
     if (when === 'while it waited') await approveAction(here, asked);
     await approveAction(here, bash);
     const running = [id, other, plain];
-    assert.deepEqual((await here.beat(running)).approvals, [{ task_id: plain, decision: 'approve' }], 'only what is no MCP call');
+    assert.deepEqual((await here.beat(running)).approvals, [{ task_id: plain, decision: 'approve', approval_id: command.id }], 'only what is no MCP call');
     assert.deepEqual(records('mcp.call_voided', asked.id), []);
     await done(here, card);
     assert.deepEqual((await here.beat(running)).approvals,

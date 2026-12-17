@@ -301,6 +301,7 @@ mod tests {
             "server_connection",
             "connect_retry",
             "bridge_disconnect",
+            "bridge_kept",
         ] {
             assert!(build.contains(&format!("\"{local_only}\"")));
             assert!(!REMOTE_COMMANDS.contains(&local_only), "{local_only}");

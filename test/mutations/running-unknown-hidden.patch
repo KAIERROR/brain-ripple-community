@@ -1,0 +1,15 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: the ring says it counts mine, and goes away only for a real 0
+diff --git a/apps/web/src/nav/rail.tsx b/apps/web/src/nav/rail.tsx
+index 845ce86..daffce4 100644
+--- a/apps/web/src/nav/rail.tsx
++++ b/apps/web/src/nav/rail.tsx
+@@ -33,7 +33,7 @@ function Count({ value, kind = 'wait', only }: { value: number; kind?: 'wait' |
+ 
+ /** My running tasks. Hidden only when the server said 0 (and no AI account waits for quota): a count that is not known is shown. */
+ export function RunRing({ running, quotaOut, onOpen }: { running: KnownCount; quotaOut: boolean; onOpen: () => void }) {
+-  if (running === 0 && !quotaOut) return null;
++  if ((running === 0 || running === 'unknown') && !quotaOut) return null;
+   const said = running === 'loading' ? '：件數讀取中' : running === 'unknown' ? '：件數讀不到' : ` ${String(running)} 件`;
+   return (
+     <div className="run-box">

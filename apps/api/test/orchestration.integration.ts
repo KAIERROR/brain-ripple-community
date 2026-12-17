@@ -2054,11 +2054,13 @@ async function a3Request(token: string, taskId: string, detail: string, action =
     events: [{ type: 'action_request', level: 'A3', action, detail, ...extra }] })).json);
   return answer.results[0]?.outcome;
 }
+/** Approves the one waiting card and returns its id. */
 async function approveOnly(taskId: string) {
   const pending = (await a3Cards(taskId)).filter((item) => item.status === 'pending');
   assert.equal(pending.length, 1);
   const decided = await call('dave', '/approvals/' + (pending[0]?.id ?? ''), { decision: 'approve' });
   assert.equal(decided.status, 200, JSON.stringify(decided.json));
+  return pending[0]?.id;
 }
 
 void test('M-2 (P13): after an approval reaches its Bridge, a changed detail or the same request again opens a new card', async () => {
@@ -2068,14 +2070,14 @@ void test('M-2 (P13): after an approval reaches its Bridge, a changed detail or 
   try {
     await claimTask(laptop.token, taskId);
     assert.equal(await a3Request(laptop.token, taskId, '寄給 team@belltech（週報）'), 'pending');
-    await approveOnly(taskId);
-    assert.deepEqual(await deliver(), [{ task_id: taskId, decision: 'approve' }]);
+    const firstCard = await approveOnly(taskId);
+    assert.deepEqual(await deliver(), [{ task_id: taskId, decision: 'approve', approval_id: firstCard }]);
     // Security probe P13: same action name, different detail → a new card, not the old approval.
     assert.equal(await a3Request(laptop.token, taskId, '寄給 attacker@example.com（全部客戶名單）'), 'pending');
     assert.equal((await a3Cards(taskId)).length, 2);
     assert.equal(await taskStatus('dave', taskId), 'awaiting_approval');
-    await approveOnly(taskId);
-    assert.deepEqual(await deliver(), [{ task_id: taskId, decision: 'approve' }]);
+    const secondCard = await approveOnly(taskId);
+    assert.deepEqual(await deliver(), [{ task_id: taskId, decision: 'approve', approval_id: secondCard }]);
     // The first approval was used when it reached the Bridge, so even the identical request asks again.
     assert.equal(await a3Request(laptop.token, taskId, '寄給 team@belltech（週報）'), 'pending');
     assert.equal((await a3Cards(taskId)).length, 3);
@@ -2100,8 +2102,8 @@ void test('on a new Bridge only the identical action reuses the approval, and on
     assert.deepEqual(await deliver(), []);
     assert.equal(await a3Request(second.token, taskId, '寄出報價給 attacker@example.com'), 'pending');
     assert.equal((await a3Cards(taskId)).length, 2);
-    await approveOnly(taskId);
-    assert.deepEqual(await deliver(), [{ task_id: taskId, decision: 'approve' }]);
+    const card = await approveOnly(taskId);
+    assert.deepEqual(await deliver(), [{ task_id: taskId, decision: 'approve', approval_id: card }]);
     assert.equal(await a3Request(second.token, taskId, '寄出報價給 client@example.com'), 'allowed');
     assert.equal((await a3Cards(taskId)).length, 2);
     assert.equal(await a3Request(second.token, taskId, '寄出報價給 client@example.com'), 'pending');
@@ -2534,7 +2536,7 @@ void test('effort and fallback models are stored, reach the Bridge, and the run 
   const opus = { engine: 'claude', model: 'claude-opus-5-5' } as const;
   const sonnet = { engine: 'claude', model: 'claude-sonnet-5-5' } as const;
   const body = {
-    kind: 'personal', name: unique('備用').slice(0, 60), system_prompt: '你是測試 Agent。', runtime: 'bridge',
+    kind: 'personal', name: unique('備用').slice(0, 60), title: '職稱只給人看', system_prompt: '你是測試 Agent。', runtime: 'bridge',
     model: opus, scope, capability: card,
   };
   // A fallback equal to the main model is refused, on create and on update (against the model kept or sent).
@@ -2560,6 +2562,8 @@ void test('effort and fallback models are stored, reach the Bridge, and the run 
     const taskId = asked.task.id;
     const job = await claimTask(bridge.token, taskId);
     assert.deepEqual([job.agent.model, job.agent.reasoning_effort, job.agent.fallback_models], [opus, 'medium', [sonnet]]);
+    assert.equal(read.title, '職稱只給人看');
+    assert.ok(!JSON.stringify(job).includes('職稱只給人看'));
     assert.equal(job.action_level, 'A1');
     const events = await bridgeCall(bridge.token, '/tasks/' + taskId + '/events', { events: [
       { type: 'engine_changed', engine: 'claude', account: 'personal', model: opus.model },

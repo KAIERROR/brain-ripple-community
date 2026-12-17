@@ -161,7 +161,8 @@ describe('a Bridge whose owner left the workspace', () => {
       body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
       const result = await runBridge(home, temp);
       expect(result.code).toBe(3);
-      expect(result.stdout).toContain('BRIDGE_STATUS {"running":0,"member_left":true,"data_kept":true}');
+      const status = result.stdout.split('\n').find(line => line.startsWith('BRIDGE_STATUS ') && line.includes('member_left'));
+      expect(JSON.parse(status?.slice('BRIDGE_STATUS '.length) ?? '{}')).toEqual({ running: 0, member_left: true, data_kept: true, kept: [transcripts] });
       expect(result.stderr).toContain('有本機工作資料沒刪掉');
       expect(result.stderr).toContain(transcripts);
       expect(result.stderr).not.toContain('已刪除');
