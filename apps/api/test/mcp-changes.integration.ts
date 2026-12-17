@@ -14,7 +14,7 @@ import { access, admin, api, audited, base, call, db, orchestrator, people, reco
   unique } from './dm-world.ts';
 import type { Who } from './dm-world.ts';
 
-// Notion's hosted server as the risk table names it: notion-search is A0 there, notion-create-pages A3.
+// Notion's hosted server as the risk table names it: notion-search is A1 there (markable), notion-create-pages A3.
 const notion = { name: 'Notion', transport: 'http' as const, target: 'https://mcp.notion.com:443/mcp' };
 const hash = (digit: string) => digit.repeat(64);
 const read = { tool: 'notion-search', schema_hash: hash('a') };

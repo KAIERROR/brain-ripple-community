@@ -1,5 +1,5 @@
 # test: apps/api/test/mcp-risk-table.integration.ts
-# expect-red: the shipped Notion rows: only tools that read are below A3, at both addresses, and each says it is not measured
+# expect-red: the shipped Notion rows: only tools that read are below A3, at A1, at both addresses, and each says it is not measured
 diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
 index 1ea929f..06424ab 100644
 --- a/apps/api/src/mcp-risk-table.ts

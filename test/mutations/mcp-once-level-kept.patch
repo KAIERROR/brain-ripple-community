@@ -1,15 +1,15 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: a task that read confidential data or Drive asks for every MCP call, and no grant lets one through
 diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
-index 26c894da..0512334a 100644
+index 12a1889a..91429f85 100644
 --- a/apps/api/src/mcp-calls.ts
 +++ b/apps/api/src/mcp-calls.ts
-@@ -42,7 +42,7 @@ export const mcpAsksEachCall = (task: { data_level: DataLevel; kb_level?: DataLe
+@@ -44,7 +44,7 @@ export const mcpAsksEachCall = (task: { data_level: DataLevel; kb_level?: DataLe
   */
  export function mcpLevelFor(found: { level: ActionLevel; byMark: boolean },
    task: Parameters<typeof mcpAsksEachCall>[0]) {
 -  if (mcpAsksEachCall(task)) return { level: 'A3' as const, byMark: false, once: true };
 +  if (mcpAsksEachCall(task)) return { level: found.level, byMark: found.byMark, once: true };
+   if (found.level === 'A1' && !found.byMark) return { level: 'A3' as const, byMark: false, once: false };
    return { level: found.level, byMark: found.byMark, once: false };
  }
- 

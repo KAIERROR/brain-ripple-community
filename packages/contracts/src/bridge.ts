@@ -164,7 +164,9 @@ export const mcpCall = z.strictObject({
   tool: z.string().regex(/^(?!.*__)[A-Za-z0-9_.-]{1,128}$/).max(128),
   schema_hash: z.string().regex(/^[0-9a-f]{64}$/),
   args_sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  // The same arguments as the card shows them (masked): only for the server to tell what the call acts on.
+  // The same arguments as the card shows them, masked by the Bridge: only for the server to tell what the call acts on.
+  // Trust boundary: the server trusts the Bridge's masking and does not mask these again; a secret the Bridge missed
+  // reaches the card and the approval as it is.
   args_json: z.string().max(4000),
 });
 export type McpCall = z.infer<typeof mcpCall>;

@@ -38,12 +38,14 @@ export const mcpAsksEachCall = (task: { data_level: DataLevel; kb_level?: DataLe
 
 /**
  * The level an MCP call asks at, from what the server found for it (mcpCallLevel), never from the Bridge: the risk
- * table's, A0 by the person's mark, or A3 for a tool not in the table. A3 whatever was found when the task read
+ * table's, A0 by the person's mark, or A3 for a tool not in the table. A tool the table puts at A1 is a read not
+ * measured yet: it asks with a card (A3) until its person marks it. A3 whatever was found when the task read
  * confidential data, and then `once`: no grant of this conversation lets it through either.
  */
 export function mcpLevelFor(found: { level: ActionLevel; byMark: boolean },
   task: Parameters<typeof mcpAsksEachCall>[0]) {
   if (mcpAsksEachCall(task)) return { level: 'A3' as const, byMark: false, once: true };
+  if (found.level === 'A1' && !found.byMark) return { level: 'A3' as const, byMark: false, once: false };
   return { level: found.level, byMark: found.byMark, once: false };
 }
 

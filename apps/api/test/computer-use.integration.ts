@@ -976,8 +976,11 @@ void test('an MCP call goes at the level the risk table gives it, never the one 
   const here = await mac(t, 'alice');
   const { id } = await work(t, here);
   const before = await cardsOf(id);
-  assert.equal((await one(here, id, await notionTool('notion-search'))).outcome, 'allowed', 'a read the table lists as A0');
-  assert.equal(await cardsOf(id), before);
+  // A read not measured yet is A1 in the table: it asks with a card until its person marks it.
+  const read = await notionTool('notion-search');
+  assert.equal((await one(here, id, read)).outcome, 'pending', 'a read the table lists as A1, not marked');
+  assert.equal(await cardsOf(id), before + 1);
+  assert.equal((await one(here, id, await notionTool('notion-get-users'))).outcome, 'pending', 'the people list, not marked');
   assert.deepEqual(records('mcp.call_allowed_by_mark', id), [], 'not let through by a mark');
   const write = await one(here, id, await notionTool('notion-update-page'));
   assert.equal(write.outcome, 'pending', 'a write the table lists as A3');
@@ -989,8 +992,9 @@ void test('a call let through by its person\'s mark is audited each time', async
   const here = await mac(t, 'alice');
   const { id } = await work(t, here);
   const marked = await notionTool('notion-fetch');
+  assert.equal((await one(here, id, marked)).outcome, 'pending', 'control: A1 and not marked yet');
   await markTool(marked);
-  for (let n = 0; n < 2; n += 1) assert.equal((await one(here, id, marked)).outcome, 'allowed');
+  for (let n = 0; n < 2; n += 1) assert.equal((await one(here, id, marked)).outcome, 'allowed', 'marked, it is A0');
   const entry = { server_key: marked.mcp?.server_key, tool: 'notion-fetch', via: 'mark' };
   assert.deepEqual(records('mcp.call_allowed_by_mark', id), [entry, entry]);
   // A mark on a tool the table does not list lowers nothing, so nothing is let through by it.
@@ -1006,11 +1010,12 @@ void test('a task that read confidential data or Drive asks for every MCP call, 
     ['a confidential document', sql`kb_level = 'confidential'`], ['Drive', sql`drive_touched = true`]] as const) {
     const { id } = await work(t, here);
     const read = await notionTool('notion-search');
-    assert.equal((await one(here, id, read)).outcome, 'allowed', what + ': control, before it read anything');
+    await markTool(read);
+    assert.equal((await one(here, id, read)).outcome, 'allowed', what + ': control, a marked read before it read anything');
     await sql`update agent_tasks set ${change} where id = ${id}`.execute(admin);
     const before = await cardsOf(id);
     const asked = await one(here, id, read);
-    assert.equal(asked.outcome, 'pending', what + ': a read the table lists as A0');
+    assert.equal(asked.outcome, 'pending', what + ': a marked read');
     assert.match(await said(asked.approval_id), /碰過機密資料或 Drive.*核准只放行這一次/, what + ': the chat says why');
     const marked = await notionTool('notion-fetch');
     await markTool(marked);

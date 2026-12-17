@@ -41,14 +41,18 @@ const notionWrites = [
   'notion-update-comment', 'notion-delete-comment', 'notion-set-discussion-resolved', 'notion-set-comment-reaction',
   'notion-create-suggested-edit', 'notion-resolve-suggested-edit', 'notion-create-file-upload',
 ];
-const notionRow = (server: McpRiskServer, tool: string, level: 'A0' | 'A3'): McpRiskRule => ({
+const notionRow = (server: McpRiskServer, tool: string, level: 'A1' | 'A3'): McpRiskRule => ({
   server, tool, level, target: null,
-  note: (level === 'A0' ? 'Reads only' : 'Writes to the Notion workspace, which others can see')
-    + ', per Notion\'s public tool list; not measured yet.',
+  note: (tool === notionMembers ? 'Reads the workspace\'s members, which is personal data: stays A1 when measured'
+    : level === 'A1' ? 'Reads only; asks with a card until its person marks it, and goes to A0 by a row of its own once measured'
+      : 'Writes to the Notion workspace, which others can see') + ', per Notion\'s public tool list; not measured yet.',
 });
 
+/** The one read that stays A1 when the reads are measured: it lists the workspace's people. */
+const notionMembers = 'notion-get-users';
+
 export const mcpRiskTable: readonly McpRiskRule[] = notionServers.flatMap(server => [
-  ...notionReads.map(tool => notionRow(server, tool, 'A0')),
+  ...notionReads.map(tool => notionRow(server, tool, 'A1')),
   ...notionWrites.map(tool => notionRow(server, tool, 'A3')),
 ]);
 
