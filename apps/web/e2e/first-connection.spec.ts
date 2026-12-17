@@ -240,8 +240,8 @@ test('開頁時的第一次讀取晚回來：接上連線後讀到的新 Agent �
   const draft = needsMe(page).getByRole('article', { name: '保留的草稿：' + kept.action, exact: true })
     .and(page.locator('[data-approval="' + kept.id + '"]'));
   await expect(draft).toBeVisible(slow);
-  await category(page, '訊息');
-  const row = sidebar(page).getByRole('button', { name: agent.name + '（Agent）' });
+  await category(page, 'Agent');
+  const row = sidebar(page).getByRole('button', { name: agent.name, exact: true });
   await expect(row).toBeVisible(slow);
 
   gate.open();

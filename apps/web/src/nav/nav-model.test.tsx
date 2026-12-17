@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 
 import {
-  categoryLabel, clearClicks, countClick, defaultPins, foldedKey, forgetNav, localPins, moreCategories, movePin, pinsToSave, railPins,
-  railSection, readClicks, readPins, savePins, sectionsOf, togglePin,
+  categoryLabel, clearClicks, countClick, defaultPins, firstRoute, foldedKey, forgetNav, localPins, moreCategories, movePin, pinsToSave,
+  railPins, railSection, readClicks, readPins, savePins, sectionsOf, togglePin,
 } from './nav-model.ts';
 
 function memoryStore() {
@@ -35,10 +35,16 @@ describe('categories', () => {
     expect(railSection('settings', 'settings', defaultPins)).toBe('settings');
   });
 
-  test('schedules are their own category, skills sit under Agent, 我的幕僚 is in Agent and 訊息', () => {
+  test('schedules are their own category, everything about Agents sits under Agent, units under 設定', () => {
     expect(sectionsOf({ view: 'schedules' })).toEqual(['schedules']);
     expect(sectionsOf({ view: 'skills' })).toEqual(['agents']);
-    expect(sectionsOf({ view: 'staff' })).toEqual(['agents', 'chat']);
+    expect(sectionsOf({ view: 'staff' })).toEqual(['agents']);
+    expect(sectionsOf({ view: 'agent-dm', id: 'agt_1' })).toEqual(['agents']);
+    expect(sectionsOf({ view: 'org-units' })).toEqual(['settings']);
+    expect(sectionsOf({ view: 'org-unit', id: 'ou_1' })).toEqual(['settings']);
+    expect(sectionsOf({ view: 'new-org-unit', kind: 'project' })).toEqual(['settings']);
+    // A category's first page is in that category, so clicking it never shows another one's column.
+    for (const [key, route] of Object.entries(firstRoute)) expect(sectionsOf(route)).toContain(key);
     expect(sectionsOf({ view: 'decision', id: 'dec_1' })).toEqual(['work']);
     expect(sectionsOf({ view: 'work-items', list: 'claimable' })).toEqual(['work']);
     expect(sectionsOf({ view: 'kb-doc', id: 'doc_1' })).toEqual(['files']);
