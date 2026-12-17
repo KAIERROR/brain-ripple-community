@@ -14,6 +14,7 @@ import { requireDesktopProof } from './computer-use.ts';
 import type { AuthzObject, AuthzObjectType, AuthzSync } from './authz-sync.ts';
 import { withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
+import { auditHeld } from './kb-held.ts';
 import type { Orchestrator } from './orchestration.ts';
 import { ApiError, readBody } from './http.ts';
 
@@ -387,6 +388,7 @@ export class TierChanges {
       objects = [{ type: 'tenant', id: tenantId }, ...leaving.map((row) => ({ type: 'channel' as const, id: row.channel_id }))];
       await this.audit.record(tx, { tenantId, actorId: userId, action: 'member.tier_changed', objectId: target,
         metadata: { before, after: to, ...(options.succession ? { succession: true as const } : {}) } });
+      await auditHeld(tx, this.audit, tenantId, userId);
       await this.auditUnitsLeftWithoutLead(tx, session, led, target);
       await this.auditInviterCancellations(tx, tenantId, userId, target, 'inviter_demoted');
       await this.leaveChannelsAboveTier(tx, session, target, leaving);

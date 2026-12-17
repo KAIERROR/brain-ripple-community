@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-folder-setup-lock.integration.ts
 # expect-red: the relations a folder had before it waited are cleared; OpenFGA lets nobody read its documents
-diff --git a/apps/api/migrations/142-kb-awaiting-setup-lock.sql b/apps/api/migrations/142-kb-awaiting-setup-lock.sql
-index cb4a19a..f9a96b3 100644
---- a/apps/api/migrations/142-kb-awaiting-setup-lock.sql
-+++ b/apps/api/migrations/142-kb-awaiting-setup-lock.sql
-@@ -116,9 +116,7 @@ CREATE OR REPLACE FUNCTION br_authz_kb_doc(p_doc text) RETURNS jsonb
+diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
+index 1d81b27..6fff4d9 100644
+--- a/apps/api/migrations/166-kb-level-ceiling.sql
++++ b/apps/api/migrations/166-kb-level-ceiling.sql
+@@ -267,9 +267,7 @@
    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
    AS $$ SELECT jsonb_build_object('space_id', d.space_id, 'level', d.data_level,
            'shares', coalesce((SELECT jsonb_agg(jsonb_build_object('subject', x.subject, 'subject_id', x.subject_id)
@@ -12,6 +12,6 @@ index cb4a19a..f9a96b3 100644
 -              AND NOT EXISTS (SELECT FROM kb_spaces s WHERE s.tenant_id = d.tenant_id AND s.id = d.space_id
 -                AND s.awaiting_setup)), '[]'::jsonb))
 +            ORDER BY x.subject, x.subject_id) FROM kb_doc_shares x WHERE x.tenant_id = d.tenant_id AND x.doc_id = d.id), '[]'::jsonb))
-         FROM kb_docs d WHERE d.tenant_id = br_tenant() AND d.id = p_doc $$;
+         FROM kb_docs d WHERE d.tenant_id = br_tenant() AND d.id = p_doc AND NOT d.held $$;
  
- -- Folders already waiting when this runs: their tuples still name the core tier and the shares, so they are sent
+ -- 157's, with two changes: a held original is not a document of the caller's space, and a held copy is out of use, so

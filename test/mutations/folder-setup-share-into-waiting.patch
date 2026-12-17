@@ -1,37 +1,36 @@
 # test: apps/api/test/kb-folder-setup-lock.integration.ts
 # expect-red: a waiting folder takes no company copy, and none is made of its documents
-diff --git a/apps/api/migrations/142-kb-awaiting-setup-lock.sql b/apps/api/migrations/142-kb-awaiting-setup-lock.sql
-index cb4a19a..238cb34 100644
---- a/apps/api/migrations/142-kb-awaiting-setup-lock.sql
-+++ b/apps/api/migrations/142-kb-awaiting-setup-lock.sql
-@@ -67,8 +67,7 @@ CREATE OR REPLACE FUNCTION br_kb_can_see_space(p_tenant text, p_space text) RETU
-     WITH me AS (SELECT t.tier FROM member_tiers t WHERE t.tenant_id = p_tenant AND t.user_id = br_user()
-                   AND p_tenant = br_tenant()),
-          s AS (SELECT s.kind, s.channel_id, s.owner_id, s.unit_id, coalesce(s.classification, 'public') AS level
--                 FROM kb_spaces s WHERE s.tenant_id = p_tenant AND s.id = p_space AND s.frozen_at IS NULL
--                  AND NOT s.awaiting_setup)
-+                 FROM kb_spaces s WHERE s.tenant_id = p_tenant AND s.id = p_space AND s.frozen_at IS NULL)
-     SELECT coalesce((SELECT
-       (s.kind = 'personal' AND s.owner_id = br_user())
-       OR ((s.kind = 'tenant'
-@@ -130,6 +129,20 @@ INSERT INTO authz_sync (tenant_id, object_type, object_id)
-     WHERE s.awaiting_setup
-   ON CONFLICT (tenant_id, object_type, object_id) DO UPDATE SET version = authz_sync.version + 1, updated_at = now();
- 
-+-- Migration 157 creates the share function later, so its own check is taken out when it appears.
-+CREATE FUNCTION br_kb_share_without_setup_check() RETURNS event_trigger LANGUAGE plpgsql AS $$
-+  DECLARE
-+    v_share regprocedure := to_regprocedure('public.br_kb_share_to_company(text,text,text,text)');
-+    v_source text;
-+  BEGIN
-+    IF v_share IS NULL THEN RETURN; END IF;
-+    v_source := pg_get_functiondef(v_share);
-+    IF strpos(v_source, 'AND NOT s.awaiting_setup ') = 0 THEN RETURN; END IF;
-+    EXECUTE replace(v_source, 'AND NOT s.awaiting_setup ', '');
-+  END $$;
-+CREATE EVENT TRIGGER br_kb_share_without_setup_check ON ddl_command_end WHEN TAG IN ('CREATE FUNCTION')
-+  EXECUTE FUNCTION br_kb_share_without_setup_check();
+diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
+index 1d81b27..183e585 100644
+--- a/apps/api/migrations/166-kb-level-ceiling.sql
++++ b/apps/api/migrations/166-kb-level-ceiling.sql
+@@ -334,7 +334,7 @@
+       FROM kb_spaces s
+       JOIN kb_sources so ON so.tenant_id = s.tenant_id AND so.id = s.source_id
+      WHERE s.tenant_id = p_tenant AND s.id = p_space AND s.kind IN ('tenant', 'channel')
+-       AND NOT s.awaiting_setup AND so.canonical = 'postgres';
++       AND so.canonical = 'postgres';
+     IF FOUND AND v_dst.channel_id IS DISTINCT FROM v_channel THEN
+       RAISE EXCEPTION 'the space moved to another channel; try again' USING ERRCODE = 'serialization_failure';
+     END IF;
+@@ -517,3 +517,20 @@
+       WHERE d.tenant_id = br_tenant() AND d.held AND d.held_since = now() ORDER BY d.id $$;
+ REVOKE ALL ON FUNCTION br_kb_held_counts(), br_kb_held_paths(), br_kb_own_held(), br_kb_newly_held() FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_kb_held_counts(), br_kb_held_paths(), br_kb_own_held(), br_kb_newly_held() TO brain_ripple_app;
 +
- -- ---- The search index --------------------------------------------------------------------------------------------
- -- The text of a waiting folder is not indexed. What was indexed before this file goes; the API indexes the folder once
- -- it is set up.
++CREATE OR REPLACE FUNCTION br_kb_can_see_space(p_tenant text, p_space text) RETURNS boolean
++  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
++  AS $$
++    WITH me AS (SELECT t.tier FROM member_tiers t WHERE t.tenant_id = p_tenant AND t.user_id = br_user()
++                  AND p_tenant = br_tenant()),
++         s AS (SELECT s.kind, s.channel_id, s.owner_id, s.unit_id, coalesce(s.classification, 'public') AS level
++                 FROM kb_spaces s WHERE s.tenant_id = p_tenant AND s.id = p_space AND s.frozen_at IS NULL)
++    SELECT coalesce((SELECT
++      (s.kind = 'personal' AND s.owner_id = br_user())
++      OR ((s.kind = 'tenant'
++            OR (s.kind = 'channel' AND EXISTS (SELECT FROM channel_members m WHERE m.tenant_id = p_tenant
++                  AND m.channel_id = s.channel_id AND m.user_id = br_user()))
++            OR (s.kind = 'unit' AND EXISTS (SELECT FROM org_unit_members m WHERE m.tenant_id = p_tenant
++                  AND m.unit_id = s.unit_id AND m.member_kind = 'user' AND m.member_id = br_user())))
++          AND br_kb_tier_rank(me.tier) >= br_kb_tier_rank(br_kb_level_tier(s.level)))
++      FROM s, me), false) $$;

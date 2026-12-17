@@ -34,6 +34,8 @@ class AlreadySetUp extends Error {}
 /** What a save did: first_setup = the folder waited for this. looks_personal is told only then. */
 export interface SavedSpace {
   spaceId: string; maxLevel: DataLevel | null; docIds: string[]; firstSetup: boolean; looksPersonal: boolean;
+  /** Documents above the ceiling that nobody can read now. */
+  heldCount: number;
 }
 
 type Db = ReturnType<typeof openDb>;
@@ -304,6 +306,8 @@ export class KbService {
   private timer: NodeJS.Timeout | undefined;
   onUnresolvedShares: ((tenantId: string, items: readonly KbUnresolvedShares[]) => Promise<void>) | undefined;
   onSynced: ((tenantId: string, sourceId: string) => Promise<void>) | undefined;
+  /** Writes the audit rows of the documents a transaction has just held, inside that transaction. */
+  onHeld: ((tx: DbTransaction, tenantId: string, actorId: string) => Promise<void>) | undefined;
   levelSuggester: ((session: DbSession, input: { title: string; text: string }) => Promise<DataLevel | null>) | undefined;
 
   constructor(db: Db, sync: AuthzSync, log: Log = (message) => { console.warn(message); }) {
@@ -355,6 +359,26 @@ export class KbService {
         select source_id, id, path, unresolved_share from kb_docs where tenant_id = ${session.tenantId}
           and cardinality(unresolved_share) > 0 order by source_id, path`.execute(tx)).rows,
     }));
+    // Documents above their space's ceiling. The two functions decide what this person is told (166).
+    const held = await withSession(this.db, session, async (tx) => ({
+      counts: (await sql<{ source_id: string; folder: string; personal: boolean; data_level: DataLevel | null; doc_count: number }>`
+        select source_id, folder, personal, data_level, doc_count from br_kb_held_counts()
+        order by source_id, folder, data_level`.execute(tx)).rows,
+      paths: (await sql<{ source_id: string; folder: string; path: string }>`
+        select source_id, folder, path from br_kb_held_paths() order by source_id, path`.execute(tx)).rows
+        .filter((doc) => !isAiExcluded(doc.path, patterns)),
+    }));
+    const heldFolders = (source: string) => {
+      const counts = held.counts.filter((row) => row.source_id === source);
+      return [...new Set(counts.map((row) => row.folder))].slice(0, 200).map((folder) => {
+        const own = counts.filter((row) => row.folder === folder);
+        return {
+          folder, personal: own.some((row) => row.personal), doc_count: own.reduce((sum, row) => sum + row.doc_count, 0),
+          levels: own.flatMap((row) => row.data_level === null ? [] : [{ data_level: row.data_level, doc_count: row.doc_count }]),
+          paths: held.paths.filter((doc) => doc.source_id === source && doc.folder === folder).slice(0, 200).map((doc) => doc.path),
+        };
+      });
+    };
     return rows.map((row) => kbSourceRecord.parse({
       id: row.id, name: row.name, repo: row.repo, branch: row.branch, sync_user_id: row.sync_user_id,
       interval_minutes: row.interval_minutes, status: row.status, head_commit: row.head_commit,
@@ -365,6 +389,7 @@ export class KbService {
       awaiting_setup_folders: waiting.filter((space) => space.source_id === row.id).map((space) => space.folder).slice(0, 200),
       unresolved_shares: unresolved.filter((doc) => doc.source_id === row.id && !isAiExcluded(doc.path, patterns)).slice(0, 200)
         .map((doc) => ({ doc_id: doc.id, path: doc.path, names: doc.unresolved_share })),
+      held_folders: heldFolders(row.id),
     }));
   }
 
@@ -448,7 +473,11 @@ export class KbService {
   /** The tree of readable documents, grouped by source and space. Unreadable documents are left out entirely. */
   async tree(session: DbSession, sourceId?: string) {
     const readable = await this.readableIds(session);
-    if (readable.size === 0) return { items: [] };
+    // The caller's own personal space: how many documents, by level, are above its ceiling. Not which ones.
+    const ownHeld = (await withSession(this.db, session, (tx) => sql<{ data_level: DataLevel; doc_count: number }>`
+      select data_level, doc_count from br_kb_own_held() order by data_level`.execute(tx))).rows;
+    const held = ownHeld.length === 0 ? {} : { own_held: ownHeld };
+    if (readable.size === 0) return { items: [], ...held };
     const ids = [...readable];
     const rows = (await withKb(this.db, session, (tx) => sql<KbRow & { awaiting_setup: boolean }>`select ${docColumns('d')},
         sp.folder as space_folder, sp.awaiting_setup
@@ -470,6 +499,7 @@ export class KbService {
           source_id, space, awaiting_setup,
           docs: docs.sort((a, b) => a.path.localeCompare(b.path)).map((row) => docSummary(row)),
         })),
+      ...held,
     };
   }
 
@@ -1095,12 +1125,17 @@ export class KbService {
   /** `record` writes the audit row and the notices in the same transaction, as the caller: no setting without them. */
   async updateSpace(session: DbSession, sourceId: string, folder: string, input: KbSpaceSetting,
     options: { expectAwaiting?: boolean; record: (tx: DbTransaction, saved: SavedSpace) => Promise<void> }):
-    Promise<{ space_id: string; max_level: DataLevel | null } | 'level_above_space' | 'already_set_up' | null> {
+    Promise<{ space_id: string; max_level: DataLevel | null; held_count: number } | 'level_above_space' | 'already_set_up' | null> {
     let applied: SavedSpace | null;
     try {
       applied = await withKbSync(this.db, session.tenantId, async (tx) => {
         const saved = await this.saveSpace(tx, session, sourceId, folder, input, options.expectAwaiting === true);
-        if (saved) await asPerson(tx, session.userId, () => options.record(tx, saved));
+        if (saved) {
+          await asPerson(tx, session.userId, async () => {
+            await options.record(tx, saved);
+            await this.onHeld?.(tx, session.tenantId, session.userId);
+          });
+        }
         return saved;
       });
     } catch (error) {
@@ -1120,11 +1155,16 @@ export class KbService {
         this.log('[kb] queueing the vector index after a folder was set up failed; the next edit or sync queues it again');
       }
     }
-    return { space_id: applied.spaceId, max_level: applied.maxLevel };
+    return { space_id: applied.spaceId, max_level: applied.maxLevel, held_count: applied.heldCount };
   }
 
   private async saveSpace(tx: DbTransaction, session: DbSession, sourceId: string, folder: string,
     input: KbSpaceSetting, expectAwaiting: boolean): Promise<SavedSpace | null> {
+    // A personal space's ceiling is its owner's tier. The tier is locked before the space, the order a tier change
+    // takes: it either finds this space afterwards, or has finished and the ceiling below reads what it left.
+    if (input.kind === 'personal' && input.owner_id !== null) {
+      await sql`select br_kb_lock_owner_tier(${input.owner_id})`.execute(tx);
+    }
     const space = (await sql<{ id: string; kind: string; owner_id: string | null; max_level: DataLevel | null;
       awaiting_setup: boolean }>`
       select id, kind, owner_id, max_level, awaiting_setup
@@ -1159,13 +1199,19 @@ export class KbService {
           coalesce(array_position(array['public','internal','confidential','secret'],
             ${input.classification ?? null}::text), 0))], updated_at = now()
       where tenant_id = ${session.tenantId} and space_id = ${space.id}`.execute(tx);
-    const docs = (await sql<{ id: string; data_level: DataLevel }>`select id, data_level from kb_docs
+    // The kind, the project, the owner or the ceiling may have changed: mark every document of the space again, both ways.
+    const ceiling = (await sql<{ level: DataLevel | null }>`select br_kb_recheck_held(${space.id}) as level`.execute(tx))
+      .rows[0].level;
+    const docs = (await sql<{ id: string; held: boolean; newly_held: boolean }>`select id, held,
+        held and held_since = now() as newly_held from kb_docs
       where tenant_id = ${session.tenantId} and space_id = ${space.id}`.execute(tx)).rows;
-    // A ceiling below a document already there (archived and trashed ones too: this runs as the sync writer, which
-    // sees every row) or below the space's own floor is refused, and the transaction keeps the old setting.
-    if (maxLevel !== null && [input.classification ?? 'public', ...docs.map((doc) => doc.data_level)]
-      .some((level) => dataLevelRank[level] > dataLevelRank[maxLevel])) throw new CeilingBelowDocs();
-    return { spaceId: space.id, maxLevel, docIds: docs.map((doc) => doc.id), firstSetup: space.awaiting_setup, looksPersonal };
+    // The space's own floor above its ceiling is refused, and so is a setting that would hold a document people read now
+    // (archived and trashed ones too: this runs as the sync writer, which sees every row). The transaction keeps the old
+    // setting. A folder that waited had no reader yet: its documents above the ceiling are held, and the save stands.
+    if (ceiling === null || dataLevelRank[input.classification ?? 'public'] > dataLevelRank[ceiling]
+      || (!space.awaiting_setup && docs.some((doc) => doc.newly_held))) throw new CeilingBelowDocs();
+    return { spaceId: space.id, maxLevel, docIds: docs.map((doc) => doc.id), firstSetup: space.awaiting_setup, looksPersonal,
+      heldCount: docs.filter((doc) => doc.held).length };
   }
 
   async listSpaces(session: DbSession, sourceId: string) {
@@ -1246,6 +1292,21 @@ export class KbService {
           and r.status in ('queued', 'waiting_bridge', 'running'))`.execute(tx)).rows;
     });
     if (touched.length > 0) await this.refreshSourceStatus(tenantId, touched.map((row) => row.id));
+    await this.queueReleased(tenantId);
+  }
+
+  /** Documents that fit their space again lost their vectors when they were held: their sources are indexed again. The
+   *  mark is cleared after the queue took the work, and only if the document was not released anew meanwhile. */
+  private async queueReleased(tenantId: string) {
+    if (!this.onSynced) return;
+    const due = await withKbSync(this.db, tenantId, async (tx) => (await sql<{ id: string; source_id: string; due: string }>`
+      select id, source_id, index_due_at::text as due from kb_docs
+      where tenant_id = ${tenantId} and index_due_at is not null order by id limit 5000`.execute(tx)).rows);
+    if (due.length === 0) return;
+    for (const sourceId of new Set(due.map((doc) => doc.source_id))) await this.onSynced(tenantId, sourceId);
+    await withKbSync(this.db, tenantId, async (tx) => sql`update kb_docs d set index_due_at = null
+      from unnest(${due.map((doc) => doc.id)}::text[], ${due.map((doc) => doc.due)}::text[]) as done(id, due)
+      where d.tenant_id = ${tenantId} and d.id = done.id and d.index_due_at = done.due::timestamptz`.execute(tx));
   }
 
   async triggerSync(session: DbSession, sourceId: string, trigger: 'manual' | 'import' = 'manual'):
@@ -1340,6 +1401,10 @@ export class KbService {
 
   private async indexCommit(tx: DbTransaction, session: DbSession, runId: string, run: { source_id: string; trigger: string },
     headCommit: string, changes: readonly KbChange[]) {
+    // Every folder of the source, in id order, before the first document: a change of a folder's settings or of its
+    // owner's tier waits for this sync, or this sync for it, and they never wait for each other.
+    await sql`select id from kb_spaces where tenant_id = ${session.tenantId} and source_id = ${run.source_id}
+      order by id for update`.execute(tx);
     const pending: { type: 'kb_space' | 'kb_doc'; id: string }[] = [];
     let upserted = 0, deleted = 0, renamed = 0, unresolvedShares = 0;
     const unresolved: KbUnresolvedShares[] = [];
@@ -1401,8 +1466,9 @@ export class KbService {
       const spaceLevel = (await sql<{ classification: DataLevel | null }>`select classification from kb_spaces
         where tenant_id = ${session.tenantId} and id = ${space}`.execute(tx)).rows[0].classification;
       const level = maxData(parsed.declared, spaceLevel ?? 'public');
-      await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level,
-          data_level, archived, headings, share, commit, seen_run, unresolved_share)
+      // A level above the space's ceiling is stored as it is; the database holds the document, and the batch goes on.
+      const { held } = (await sql<{ held: boolean }>`insert into kb_docs (id, tenant_id, source_id, space_id, path, title,
+          body, declared_level, data_level, archived, headings, share, commit, seen_run, unresolved_share)
         values (${doc}, ${session.tenantId}, ${run.source_id}, ${space}, ${change.path}, ${parsed.title},
           ${parsed.body}, ${parsed.declared}, ${level}, ${parsed.archived}, ${JSON.stringify(parsed.headings)}::jsonb,
           ${JSON.stringify(parsed.share)}::jsonb, ${headCommit}, ${runId}, ${missing}::text[])
@@ -1410,7 +1476,8 @@ export class KbService {
           body = excluded.body, declared_level = excluded.declared_level, data_level = excluded.data_level,
           archived = excluded.archived, headings = excluded.headings, share = excluded.share,
           commit = excluded.commit, seen_run = excluded.seen_run, unresolved_share = excluded.unresolved_share,
-          updated_at = now()`.execute(tx);
+          updated_at = now()
+        returning held`.execute(tx)).rows[0];
       const importing = run.trigger === 'import';
       if (importing || existing?.title !== parsed.title || existing.body !== parsed.body) {
         const rev = (existing?.rev ?? 0) + 1;
@@ -1433,7 +1500,8 @@ export class KbService {
         await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id)
           values (${session.tenantId}, ${doc}, ${row.subject}, ${row.subject_id}) on conflict do nothing`.execute(tx);
       }
-      if (missing.length > 0) {
+      // A held document's path is told to nobody here: the run and the notice go out without asking the read rules.
+      if (missing.length > 0 && !held) {
         const before = new Set(existing?.unresolved_share ?? []);
         unresolved.push({ doc_id: doc, path: change.path, names: missing, owner_id: info.kind === 'personal' ? info.owner_id : null,
           new: missing.some((name) => !before.has(name)) });
@@ -1518,6 +1586,8 @@ export class KbService {
       await sql`delete from kb_sync_batches where tenant_id = ${session.tenantId} and run_id = ${runId}`.execute(tx);
       await sql`update kb_sync_runs set status = ${outcome}, head_commit = ${headCommit}, error_kind = ${kind},
         skipped = ${skipped}, finished_at = now() where tenant_id = ${session.tenantId} and id = ${runId}`.execute(tx);
+      const onHeld = this.onHeld;
+      if (onHeld && outcome === 'succeeded') await asPerson(tx, session.userId, () => onHeld(tx, session.tenantId, session.userId));
       return { sourceId: run.source_id, outcome, pending, unresolved };
     });
     if (!done) return false;

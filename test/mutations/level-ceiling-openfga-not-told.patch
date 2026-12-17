@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: OpenFGA keeps no relation of a held document, not even a share
+diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
+index 1d81b27..a852526 100644
+--- a/apps/api/migrations/166-kb-level-ceiling.sql
++++ b/apps/api/migrations/166-kb-level-ceiling.sql
+@@ -92,8 +92,6 @@
+     IF NEW.held THEN
+       DELETE FROM kb_chunks WHERE tenant_id = NEW.tenant_id AND doc_id = NEW.id;
+     END IF;
+-    INSERT INTO authz_sync (tenant_id, object_type, object_id) VALUES (NEW.tenant_id, 'kb_doc', NEW.id)
+-      ON CONFLICT (tenant_id, object_type, object_id) DO UPDATE SET version = authz_sync.version + 1, updated_at = now();
+     RETURN NULL;
+   END $$;
+ REVOKE ALL ON FUNCTION br_kb_docs_hold(), br_kb_docs_held_changed() FROM PUBLIC;

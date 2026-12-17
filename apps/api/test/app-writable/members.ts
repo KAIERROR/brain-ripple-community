@@ -89,7 +89,7 @@ export default [
       br_kb_is_core: 'EXISTS a core row for p_user; core is granted only by the workspace admin',
       br_kb_share_to_company: 'reads the caller\'s own tier (refuses guest, caps the copy\'s level at it); ' +
         'nobody can change their own tier (tier_change USING user_id <> br_user())',
-      br_kb_space_ceiling: 'a personal space without max_level takes its owner\'s clearance as the ceiling; ' +
+      br_kb_space_level_limit: 'a personal space\'s ceiling is at most its owner\'s clearance, whatever max_level says; ' +
         'the owner cannot raise their own tier (tier_change USING user_id <> br_user()), and another core member ' +
         'raising it only lets the owner keep more in the owner\'s own space',
       br_member_default_tier: 'writes core for an owner or admin "member" row, else outer, on insert only',

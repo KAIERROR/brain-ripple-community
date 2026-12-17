@@ -1732,8 +1732,9 @@ void test('a project space: only the project\'s people see its folders and versi
 });
 
 const bindProject = async (folder: string, lead: Who) => {
+  // The notes in these folders go up to confidential, and a project takes no note above its own level.
   const created = await call('alice', '/org-units', { kind: 'project', name: 's5k03b ' + folder + ' ' + run,
-    lead_user_id: people[lead].id, member_ids: [] });
+    data_level: 'confidential', lead_user_id: people[lead].id, member_ids: [] });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   const unit = orgUnitDetail.parse(created.json).id;
   const bound = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder),

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a held company copy takes no new text from its original
+diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
+index 1d81b27..8b02dd8 100644
+--- a/apps/api/migrations/166-kb-level-ceiling.sql
++++ b/apps/api/migrations/166-kb-level-ceiling.sql
+@@ -354,7 +354,7 @@
+     v_level := CASE WHEN br_kb_tier_rank(br_kb_level_tier(p_level)) >= br_kb_tier_rank(br_kb_level_tier(v_dst.floor))
+                     THEN p_level ELSE v_dst.floor END;
+     SELECT d.id, d.rev, d.path, d.title, d.body, d.data_level, d.declared_level,
+-           d.archived OR d.trashed_at IS NOT NULL OR d.held AS out_of_use INTO v_copy FROM kb_docs d
++           d.archived OR d.trashed_at IS NOT NULL AS out_of_use INTO v_copy FROM kb_docs d
+      WHERE d.tenant_id = p_tenant AND d.origin_doc_id = p_doc AND d.space_id = p_space FOR UPDATE OF d;
+     IF FOUND THEN
+       IF v_copy.out_of_use THEN

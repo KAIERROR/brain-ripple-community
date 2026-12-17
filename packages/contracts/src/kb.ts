@@ -59,6 +59,9 @@ export const kbSourceRecord = z.object({
   created_at: timestamp,
   awaiting_setup_folders: kbFolder.array().optional(),
   unresolved_shares: z.object({ doc_id: KbDocId, path: z.string(), names: z.string().array() }).array().optional(),
+  // Documents above their folder's level ceiling: nobody reads them. A personal folder tells levels and never paths.
+  held_folders: z.object({ folder: kbFolder, personal: z.boolean(), doc_count: z.int().positive(),
+    levels: z.object({ data_level: dataLevel, doc_count: z.int().positive() }).array(), paths: z.string().array() }).array().optional(),
   canonical: kbCanonical.default('github'),
   imported_at: timestamp.nullable().default(null),
   imported_commit: gitCommit.nullable().default(null),
@@ -108,6 +111,7 @@ export const kbSpaceRecord = z.object({
   max_level: dataLevel.nullable().optional(),
   awaiting_setup: z.boolean().optional(),
   doc_count: z.int().nonnegative().optional(),
+  held_count: z.int().nonnegative().optional(),
   looks_personal: z.boolean().optional(),
   suggested_owner_id: UserId.nullable().optional(),
 });
@@ -226,6 +230,8 @@ export const kbTreeQuery = z.strictObject({ source_id: KbSourceId.optional() });
 export const kbTree = z.object({
   items: z.object({ source_id: KbSourceId, space: kbFolder, awaiting_setup: z.boolean().optional(),
     docs: kbDocSummary.array() }).array(),
+  // The caller's own documents above their personal space's ceiling, by level. Not which ones.
+  own_held: z.object({ data_level: dataLevel, doc_count: z.int().positive() }).array().optional(),
 });
 
 export const kbSearchQuery = z.strictObject({

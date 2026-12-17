@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a sync into the folder of someone who left changes no mark there; what it adds or raises is held
+diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
+index 1d81b27..7324294 100644
+--- a/apps/api/migrations/166-kb-level-ceiling.sql
++++ b/apps/api/migrations/166-kb-level-ceiling.sql
+@@ -66,7 +66,7 @@
+   BEGIN
+     PERFORM FROM kb_spaces s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.space_id FOR SHARE;
+     SELECT s.frozen_at IS NOT NULL INTO v_frozen FROM kb_spaces s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.space_id;
+-    IF NOT coalesce(v_frozen, false) THEN
++    IF true THEN
+       NEW.held := br_kb_above_limit(NEW.tenant_id, NEW.space_id, NEW.data_level);
+     ELSIF TG_OP = 'INSERT' THEN
+       NEW.held := true;

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a sync stores a document above the ceiling as declared and holds it; the rest of the batch is there
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 416d78c..7637d32 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1586,8 +1586,6 @@
+       await sql`delete from kb_sync_batches where tenant_id = ${session.tenantId} and run_id = ${runId}`.execute(tx);
+       await sql`update kb_sync_runs set status = ${outcome}, head_commit = ${headCommit}, error_kind = ${kind},
+         skipped = ${skipped}, finished_at = now() where tenant_id = ${session.tenantId} and id = ${runId}`.execute(tx);
+-      const onHeld = this.onHeld;
+-      if (onHeld && outcome === 'succeeded') await asPerson(tx, session.userId, () => onHeld(tx, session.tenantId, session.userId));
+       return { sourceId: run.source_id, outcome, pending, unresolved };
+     });
+     if (!done) return false;

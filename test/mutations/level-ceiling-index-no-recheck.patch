@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-vectors-held.integration.ts
+# expect-red: a document held by the time its vectors are ready gets none stored
+diff --git a/apps/api/src/kb-vectors.ts b/apps/api/src/kb-vectors.ts
+index 99d2134..1a8279e 100644
+--- a/apps/api/src/kb-vectors.ts
++++ b/apps/api/src/kb-vectors.ts
+@@ -242,7 +242,7 @@
+       const written = await withKbSync(this.db, tenantId, async (tx) => {
+         const now = (await sql<{ body: string; title: string }>`select d.body, d.title from kb_docs d
+           join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+-          where d.tenant_id = ${tenantId} and d.id = ${doc.id} and not s.awaiting_setup and not d.held for update of d`.execute(tx)).rows.at(0);
++          where d.tenant_id = ${tenantId} and d.id = ${doc.id} and not s.awaiting_setup for update of d`.execute(tx)).rows.at(0);
+         if (now?.body !== doc.body || now.title !== doc.title) return false;
+         await sql`delete from kb_chunks where tenant_id = ${tenantId} and doc_id = ${doc.id}`.execute(tx);
+         for (const chunk of chunks) {

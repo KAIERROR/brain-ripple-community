@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a folder given to a person who is demoted meanwhile holds what the new tier does not read, whichever is first
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 416d78c..078d0d4 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1209,7 +1209,7 @@
+     // (archived and trashed ones too: this runs as the sync writer, which sees every row). The transaction keeps the old
+     // setting. A folder that waited had no reader yet: its documents above the ceiling are held, and the save stands.
+     if (ceiling === null || dataLevelRank[input.classification ?? 'public'] > dataLevelRank[ceiling]
+-      || (!space.awaiting_setup && docs.some((doc) => doc.newly_held))) throw new CeilingBelowDocs();
++      || docs.some((doc) => doc.newly_held)) throw new CeilingBelowDocs();
+     return { spaceId: space.id, maxLevel, docIds: docs.map((doc) => doc.id), firstSetup: space.awaiting_setup, looksPersonal,
+       heldCount: docs.filter((doc) => doc.held).length };
+   }

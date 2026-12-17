@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a folder is not bound to a project below one of its documents, also when no ceiling is set; nothing changes
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 416d78c..7c518a1 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1204,7 +1204,7 @@
+       .rows[0].level;
+     const docs = (await sql<{ id: string; held: boolean; newly_held: boolean }>`select id, held,
+         held and held_since = now() as newly_held from kb_docs
+-      where tenant_id = ${session.tenantId} and space_id = ${space.id}`.execute(tx)).rows;
++      where tenant_id = ${session.tenantId} and space_id = ${space.id} and not archived and trashed_at is null`.execute(tx)).rows;
+     // The space's own floor above its ceiling is refused, and so is a setting that would hold a document people read now
+     // (archived and trashed ones too: this runs as the sync writer, which sees every row). The transaction keeps the old
+     // setting. A folder that waited had no reader yet: its documents above the ceiling are held, and the save stands.

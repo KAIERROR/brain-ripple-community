@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: raising a ceiling releases what fits now and keeps the rest; what was held before refuses no setting
+diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
+index 1d81b27..950f7ce 100644
+--- a/apps/api/migrations/166-kb-level-ceiling.sql
++++ b/apps/api/migrations/166-kb-level-ceiling.sql
+@@ -131,7 +131,6 @@
+     IF br_tenant() IS NULL OR NOT br_kb_writer() THEN
+       RAISE EXCEPTION 'only the knowledge writer marks a space again' USING ERRCODE = '42501';
+     END IF;
+-    PERFORM br_kb_recheck_space(br_tenant(), p_space);
+     RETURN br_kb_space_level_limit(br_tenant(), p_space);
+   END $$;
+ 

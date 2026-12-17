@@ -268,14 +268,19 @@ void test('handing a folder to its owner takes no ceiling; the answer does not t
     // null is what it has now, so nothing is asked; without a ceiling the folder goes to its owner.
     assert.equal((await setup('alice', target, { ...toMing, max_level: null })).status, 200, declared);
     assert.deepEqual(await spaceRow(target), { kind: 'personal', owner_id: people.ming.id, awaiting_setup: false }, declared);
-    // Ming belongs to the inner tier. The API still applies its level limit after granting ownership.
-    assert.deepEqual(await waysIn('ming', target), declared === 'secret' ? permissionChecks : allWays, declared);
+    // Ming belongs to the inner tier, so a secret note is above the folder's ceiling: it stays closed, for Ming too. Only
+    // the row of the subfolder is there, without the note.
+    assert.deepEqual(await waysIn('ming', target), declared === 'secret' ? ['kb_folders'] : allWays, declared);
   }
-  // Who opens a folder to others decides about its documents anyway: there the ceiling still answers 409.
+  // Who opens a folder to others decides about its documents anyway, and the first setting is still taken: the document
+  // above the new ceiling stays closed, and the answer counts it (migration 166).
   const open = await folderWith('公開等級-' + run);
   await sql`update kb_docs set declared_level = 'secret' where tenant_id = ${tenantId} and id = ${open.docId}`.execute(admin);
-  assert.equal((await setup('alice', open, { kind: 'tenant', max_level: 'internal' })).status, 409);
-  assert.equal((await spaceRow(open)).awaiting_setup, true);
+  const answer = await setup('alice', open, { kind: 'tenant', max_level: 'internal' });
+  assert.equal(answer.status, 200, answer.text);
+  assert.equal((JSON.parse(answer.text) as { held_count?: number }).held_count, 1);
+  assert.equal((await spaceRow(open)).awaiting_setup, false);
+  for (const who of everyone) assert.deepEqual(await waysIn(who, open), ['kb_folders'], who);
 });
 
 // Each read rule must check its own row. Revision reads go through the version helper from migration 094.
@@ -320,10 +325,11 @@ void test('every rule that reads the knowledge tables asks the locked functions'
 // Functions that run with their owner's rights pass over every rule above, so each one that names these tables is on
 // this list by hand.
 const readsPastTheRules = [
-  'br_authz_kb_doc', 'br_departed_export', 'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place', 'br_kb_can_purge',
-  'br_kb_can_read', 'br_kb_can_read_revision', 'br_kb_docs_organize_guard', 'br_kb_due_personal_spaces',
-  'br_kb_frozen_personal_spaces', 'br_kb_move_revision_space', 'br_kb_personal_purge_tenants', 'br_kb_purge',
-  'br_kb_purge_personal_space', 'br_kb_revision_level', 'br_kb_revision_level_raise', 'br_kb_set_share_links',
+  'br_authz_kb_doc', 'br_departed_export', 'br_departed_export_held', 'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place',
+  'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision', 'br_kb_docs_held_changed', 'br_kb_docs_organize_guard',
+  'br_kb_due_personal_spaces', 'br_kb_frozen_personal_spaces', 'br_kb_held_counts', 'br_kb_held_paths',
+  'br_kb_move_revision_space', 'br_kb_newly_held', 'br_kb_own_held', 'br_kb_personal_purge_tenants', 'br_kb_purge',
+  'br_kb_purge_personal_space', 'br_kb_recheck_space', 'br_kb_revision_level', 'br_kb_revision_level_raise', 'br_kb_set_share_links',
   'br_kb_setup_folders', 'br_kb_share_on_mention', 'br_kb_share_revoke', 'br_kb_share_to_company',
   'br_kb_user_can_read', 'br_remove_member_rows',
 ];

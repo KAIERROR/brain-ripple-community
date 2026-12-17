@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a document that rises above its folder's ceiling is there for nobody by any way in, and comes back when it fits
+diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
+index 1d81b27..9de0c73 100644
+--- a/apps/api/migrations/166-kb-level-ceiling.sql
++++ b/apps/api/migrations/166-kb-level-ceiling.sql
+@@ -214,7 +214,7 @@
+          d AS (SELECT d.id, d.data_level, s.kind, s.channel_id, s.owner_id, s.unit_id FROM kb_docs d
+                  JOIN kb_spaces s ON s.tenant_id = d.tenant_id AND s.id = d.space_id
+                 WHERE d.tenant_id = p_tenant AND d.id = p_doc AND s.frozen_at IS NULL
+-                  AND NOT s.awaiting_setup AND NOT d.held)
++                  AND NOT s.awaiting_setup)
+     SELECT coalesce((SELECT
+       ((d.kind = 'personal' AND d.owner_id = br_user())
+       OR ((

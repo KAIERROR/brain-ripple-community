@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a wrong share name in a held document is told to nobody: the notice would name its path
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 416d78c..b7d2178 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1501,7 +1501,7 @@
+           values (${session.tenantId}, ${doc}, ${row.subject}, ${row.subject_id}) on conflict do nothing`.execute(tx);
+       }
+       // A held document's path is told to nobody here: the run and the notice go out without asking the read rules.
+-      if (missing.length > 0 && !held) {
++      if (missing.length > 0) {
+         const before = new Set(existing?.unresolved_share ?? []);
+         unresolved.push({ doc_id: doc, path: change.path, names: missing, owner_id: info.kind === 'personal' ? info.owner_id : null,
+           new: missing.some((name) => !before.has(name)) });

@@ -40,6 +40,7 @@ const people = {
   jack: { id: 'usr_kbdep_jack_' + run, tier: 'inner' },
   kate: { id: 'usr_kbdep_kate_' + run, tier: 'inner' },
   lena: { id: 'usr_kbdep_lena_' + run, tier: 'inner' },
+  mona: { id: 'usr_kbdep_mona_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -239,6 +240,23 @@ void test('a folder that is not set up stays out of the export, even when it car
   const response = await call('lena', departedApiPaths.export(tenantId));
   assert.equal(response.status, 200, response.bytes.toString());
   assert.deepEqual([...unzip(response.bytes).keys()], ['personal-lena-' + run + '/own.md']);
+});
+
+void test('a document above their level is left out of the export, which says how many and nothing else about them', async () => {
+  await personal('mona', 'mine.md', 'FAKE Mona');
+  const above = await personal('mona', 'above.md', 'FAKE above title', 'FAKE ABOVE BODY');
+  await sql`update kb_docs set data_level = 'secret' where tenant_id = ${tenantId} and id = ${above}`.execute(admin);
+  await remove('mona');
+  const response = await call('mona', departedApiPaths.export(tenantId));
+  assert.equal(response.status, 200, response.bytes.toString());
+  const files = unzip(response.bytes);
+  assert.deepEqual([...files.keys()].sort(), ['not-included.txt', 'personal-mona-' + run + '/mine.md']);
+  const note = files.get('not-included.txt') ?? '';
+  assert.ok(note.startsWith('有 1 份文件'), note);
+  const all = [...files.keys(), ...files.values()].join('\n');
+  assert.ok(!all.includes('above'), 'no path and no title');
+  assert.ok(!all.includes('ABOVE BODY'));
+  assert.deepEqual((await exportAudits('mona')).map((row) => row.metadata), [{ doc_count: 1, bytes: response.bytes.length }]);
 });
 
 void test('past the grace the export answers 404 and the list drops the workspace', async () => {

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a held original is not shared to the company, and the answer does not tell that it is there
+diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
+index 1d81b27..c2731dd 100644
+--- a/apps/api/migrations/166-kb-level-ceiling.sql
++++ b/apps/api/migrations/166-kb-level-ceiling.sql
+@@ -317,7 +317,7 @@
+       JOIN kb_sources so ON so.tenant_id = d.tenant_id AND so.id = d.source_id
+      WHERE d.tenant_id = p_tenant AND d.id = p_doc
+        AND s.kind = 'personal' AND s.owner_id = v_user AND so.canonical = 'postgres'
+-       AND d.trashed_at IS NULL AND NOT d.held
++       AND d.trashed_at IS NULL
+      FOR UPDATE OF d;
+     IF NOT FOUND THEN
+       RAISE EXCEPTION 'not a document of your personal space' USING ERRCODE = 'no_data_found';

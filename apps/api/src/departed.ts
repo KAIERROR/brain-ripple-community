@@ -30,6 +30,10 @@ export function exportName(path: string): string {
   return name.toLowerCase().endsWith('.md') ? name : name + '.md';
 }
 
+export const heldNoteName = 'not-included.txt';
+export const heldNote = (count: number) =>
+  `有 ${String(count)} 份文件的等級高於你離開時能讀的等級，所以沒有放進這個壓縮檔。需要的話，請聯絡原本工作區的核心圈。\n`;
+
 interface ExportRow { path: string; title: string; body: string; frontmatter: Record<string, unknown>; updated_at: Date }
 
 function markdown(row: ExportRow): Buffer {
@@ -65,10 +69,12 @@ export function departedRoutes({ db, audit, resolveUser, limiter = departedExpor
     if (!limiter.take(userId + ':' + tenantId)) throw new ApiError('RATE_LIMITED', '匯出太頻繁，請一小時後再試。');
     const zip = await asUser(db, userId, async (tx) => {
       let rows: ExportRow[];
+      let held: number;
       try {
         // br-allow-summary-details: kb_docs bodies of the caller's own personal space, sent back only to that caller
         rows = (await sql<ExportRow>`select path, title, body, frontmatter, updated_at
           from br_departed_export(${tenantId})`.execute(tx)).rows;
+        held = (await sql<{ n: number }>`select br_departed_export_held(${tenantId}) as n`.execute(tx)).rows[0].n;
       } catch (error) {
         if (typeof error === 'object' && error !== null && 'code' in error && error.code === '42501') {
           throw new ApiError('NOT_FOUND');
@@ -76,12 +82,15 @@ export function departedRoutes({ db, audit, resolveUser, limiter = departedExpor
         throw error;
       }
       const used = new Set<string>();
-      const archive = zipFiles(rows.map((row) => {
+      const files = rows.map((row) => {
         let name = exportName(row.path);
         for (let copy = 2; used.has(name); copy += 1) name = exportName(row.path).replace(/\.md$/i, '-' + String(copy) + '.md');
         used.add(name);
         return { name, data: markdown(row), modified: row.updated_at };
-      }));
+      });
+      // Documents above their level are left out; only how many there are is told. Every other name here ends in .md.
+      if (held > 0) files.push({ name: heldNoteName, data: Buffer.from(heldNote(held), 'utf8'), modified: new Date() });
+      const archive = zipFiles(files);
       // The audit row needs the workspace, and names the session's own person (103), who stays set: from here on the
       // transaction runs nothing but the audit write.
       await sql`select set_config('app.tenant_id', ${tenantId}, true)`.execute(tx);

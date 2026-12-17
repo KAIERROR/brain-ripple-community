@@ -196,6 +196,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     return c.json(kbSpaceRecord.parse({
       source_id: c.req.param('id'), folder, kind: setting.kind, channel_id: setting.channel_id,
       owner_id: setting.owner_id, unit_id: setting.unit_id ?? null, classification: setting.classification, max_level: applied.max_level,
+      held_count: applied.held_count,
     }));
   });
 
