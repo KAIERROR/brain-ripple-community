@@ -185,7 +185,7 @@ CREATE TRIGGER approvals_mcp_new BEFORE INSERT ON approvals
   FOR EACH ROW EXECUTE FUNCTION br_approval_mcp_new();
 
 -- ---- A person removed from the company leaves no MCP rows behind ----------------------------------------------------
--- 147's br_remove_member_rows with the four MCP tables added; definer and search_path unchanged, grants kept by
+-- 174's br_remove_member_rows with the four MCP tables added; definer and search_path unchanged, grants kept by
 -- CREATE OR REPLACE. Any later CREATE OR REPLACE builds on this version.
 CREATE OR REPLACE FUNCTION br_remove_member_rows(p_user text) RETURNS TABLE (object_type text, object_id text)
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
@@ -234,5 +234,11 @@ CREATE OR REPLACE FUNCTION br_remove_member_rows(p_user text) RETURNS TABLE (obj
       ON CONFLICT (tenant_id, user_id) DO UPDATE SET left_at = excluded.left_at;
     DELETE FROM member_tiers WHERE tenant_id = br_tenant() AND user_id = p_user;
     DELETE FROM "member" WHERE "organizationId" = br_tenant() AND "userId" = p_user;
+    -- After member_tiers, so every request naming them counts as stale. The comments go after the requests are locked: one
+    -- being written then finds its request closed.
+    PERFORM br_void_stale_member_changes();
+    DELETE FROM member_change_comments c USING member_change_requests r WHERE c.tenant_id = br_tenant()
+      AND r.tenant_id = c.tenant_id AND r.id = c.request_id AND p_user IN (r.subject_id, r.requested_by);
+    DELETE FROM member_change_snoozes WHERE tenant_id = br_tenant() AND user_id = p_user;
     RETURN QUERY SELECT 'tenant'::text, br_tenant();
   END $$;

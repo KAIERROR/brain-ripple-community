@@ -206,11 +206,30 @@ void test('a person removed from the company leaves no MCP rows behind, and nobo
     (select count(*)::int from mcp_tools_accepted where tenant_id = ${here} and user_id = ${userId}) as tools,
     (select count(*)::int from mcp_tool_marks where tenant_id = ${here} and user_id = ${userId}) as marks,
     (select count(*)::int from mcp_changes where tenant_id = ${here} and user_id = ${userId}) as changes`.execute(admin)).rows[0];
+  // What leaving already did before these tables (a request about them voided, its comments and their snoozes gone) stays.
+  const requestId = 'mcr_' + hex(16);
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into member_tiers (tenant_id, user_id, tier) values (${here}, ${gone}, 'outer'), (${here}, ${alice}, 'inner')
+      on conflict do nothing`.execute(tx);
+    await sql`insert into member_change_requests (id, tenant_id, subject_id, requested_by, requester_tier, from_tier, to_tier)
+      values (${requestId}, ${here}, ${gone}, ${alice}, 'inner', 'outer', 'inner')`.execute(tx);
+    await sql`insert into member_change_comments (id, tenant_id, request_id, author_id, body)
+      values (${'mcc_' + hex(16)}, ${here}, ${requestId}, ${alice}, 'fake comment')`.execute(tx);
+    await sql`insert into member_change_snoozes (tenant_id, request_id, user_id, until)
+      values (${here}, ${requestId}, ${gone}, now() + interval '1 day')`.execute(tx);
+  });
+  const request = async () => (await sql<{ status: string; comments: number; snoozes: number }>`select
+    (select status from member_change_requests where tenant_id = ${here} and id = ${requestId}) as status,
+    (select count(*)::int from member_change_comments where tenant_id = ${here} and request_id = ${requestId}) as comments,
+    (select count(*)::int from member_change_snoozes where tenant_id = ${here} and request_id = ${requestId}) as snoozes`
+    .execute(admin)).rows[0];
   assert.deepEqual(await left(gone), { servers: 1, tools: 1, marks: 1, changes: 1 }, 'control');
+  assert.deepEqual(await request(), { status: 'open', comments: 1, snoozes: 1 }, 'control');
   await admin.transaction().execute(async (tx) => {
     await sql`select set_config('app.tenant_id', ${here}, true)`.execute(tx);
     await sql`select * from br_remove_member_rows(${gone})`.execute(tx);
   });
   assert.deepEqual(await left(gone), { servers: 0, tools: 0, marks: 0, changes: 0 });
+  assert.deepEqual(await request(), { status: 'void', comments: 0, snoozes: 0 });
   assert.ok((await servers(alice)).includes(kept), 'another person keeps their own');
 });
