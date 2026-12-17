@@ -125,6 +125,32 @@ void test("agent_tasks: the app writes a 'staff_plan' task only for the asker's 
   assert.equal(kept.numAffectedRows, 1n);
 });
 
+const taskRow = async (taskId: string) => (await sql<{ limited_touched: boolean; agent_id: string; origin_user_id: string }>`
+  select limited_touched, agent_id, origin_user_id from agent_tasks where id = ${taskId}`.execute(admin)).rows[0];
+
+void test("agent_tasks: the app marks its asker's task as having read a limited document, and never takes the mark back", async () => {
+  const run = await task('ann', 'person');
+  const mark = (value: boolean) => withSession(db, as('ann'), (tx) =>
+    sql`update agent_tasks set limited_touched = ${value} where id = ${run}`.execute(tx));
+  assert.equal((await mark(true)).numAffectedRows, 1n);
+  assert.equal((await taskRow(run))?.limited_touched, true);
+  assert.equal((await mark(false)).numAffectedRows, 1n, 'the update itself goes through');
+  assert.equal((await taskRow(run))?.limited_touched, true, 'the mark stays');
+});
+
+void test("agent_tasks: the right to write the limited mark writes no other column, such as the task's Agent or asker", async () => {
+  const run = await task('ann', 'person');
+  const before = await taskRow(run);
+  // The column grant refuses ("permission denied for table …"); a row rule or a trigger would say something else.
+  const columnRefused = (error: unknown) =>
+    code(error) === '42501' && (error as Error).message.includes('permission denied for table agent_tasks');
+  for (const change of [sql`agent_id = ${agentOf('ben')}`, sql`origin_user_id = ${people.ben}`]) {
+    await assert.rejects(withSession(db, as('ann'), (tx) =>
+      sql`update agent_tasks set limited_touched = true, ${change} where id = ${run}`.execute(tx)), columnRefused);
+  }
+  assert.deepEqual(await taskRow(run), before, 'nothing of the task changed');
+});
+
 const taipeiToday = async (tx: DbTransaction) =>
   (await sql<{ day: string }>`select ((now() at time zone 'Asia/Taipei')::date)::text as day`.execute(tx)).rows[0]?.day;
 
