@@ -1,0 +1,15 @@
+# test: apps/web/e2e/s5a-home.spec.ts
+# expect-red: 新增排程：存進伺服器的動作上限就是畫面上選的那個；沒有選就是 A0
+diff --git a/apps/web/src/schedules-views.tsx b/apps/web/src/schedules-views.tsx
+index 6651a05..a554cd5 100644
+--- a/apps/web/src/schedules-views.tsx
++++ b/apps/web/src/schedules-views.tsx
+@@ -244,7 +244,7 @@ function ScheduleForm({ agents, onSubmit, onCancel }: {
+       agent_id: field(form, 'agent'), title: field(form, 'title'), instructions: field(form, 'instructions'),
+       trigger: kind === 'cron' ? { kind: 'cron', cron: cronFor(field(form, 'repeat'), field(form, 'time')), timezone: 'Asia/Taipei' } : { kind: 'webhook' },
+       completion: field(form, 'completion') === 'after_runs' && runs > 0 ? { kind: 'after_runs', runs } : { kind: 'never' },
+-      action_level: level,
++      action_level: 'A2',
+     };
+     setBusy(true);
+     setError('');

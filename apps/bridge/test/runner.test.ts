@@ -47,7 +47,8 @@ describe('runner on fake engines', () => {
     start();
     fake.push({ task_id: 'tsk_yes', prompt: '[A3] 核准' });
     fake.push({ task_id: 'tsk_no', prompt: '[A3] 拒絕' });
-    await fake.waitFor(() => (fake.events.get('tsk_yes')?.length ?? 0) > 1 && (fake.events.get('tsk_no')?.length ?? 0) > 1);
+    // An answer names its card, so both cards must exist first; the engine's own events come before them.
+    await fake.waitFor(() => fake.cards.has('tsk_yes') && fake.cards.has('tsk_no'));
     fake.decide('tsk_yes', 'approve');
     fake.decide('tsk_no', 'reject');
     await fake.waitFor(() => fake.completions.has('tsk_yes') && fake.completions.has('tsk_no'));

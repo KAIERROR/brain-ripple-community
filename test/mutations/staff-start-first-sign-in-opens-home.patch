@@ -1,0 +1,15 @@
+# test: apps/web/e2e/session-first-open.spec.ts
+# expect-red: 第一次登入先打開「我的幕僚」；登出後整個對話消失，再登入就打開首頁
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index 5f48b41..8a04c84 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -188,7 +188,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
+ 
+   const invitations = useCallback(() => membersApi.invitations(), [membersApi]);
+   const openStaff = useCallback(() => { navigate({ view: 'staff' }, true); }, [navigate]);
+-  const deciding = useStaffFirst(agentsApi_, user.id, openStaff);
++  const deciding = useStaffFirst(agentsApi_, user.id, () => undefined);
+ 
+   const [picked, setPicked] = useState<Section>();
+   const sections = sectionsOf(route);

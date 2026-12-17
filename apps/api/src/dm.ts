@@ -98,7 +98,7 @@ const toAttachment = ({ removed_at: removed, ...row }: AttachmentRow): Attachmen
 
 // ---- History (多輪上下文) ------------------------------------------------------------------------------------
 
-interface Turn { level: DataLevel; kbLevel: DataLevel | null; drive: boolean; user: string; agent: string | null }
+interface Turn { level: DataLevel; kbLevel: DataLevel | null; kbRead: boolean; drive: boolean; user: string; agent: string | null }
 
 const turnLevel = (task: TaskRow): DataLevel =>
   maxData(maxData(task.data_level, task.kb_level ?? 'public'), task.drive_touched ? 'confidential' : 'public');
@@ -180,7 +180,8 @@ export class AgentDm {
       const agent = task.status === 'succeeded' ? task.result : null;
       used += user.length + (agent?.length ?? 0);
       if (used > dmHistoryChars) break;
-      kept.unshift({ level, kbLevel: task.kb_level ?? null, drive: task.drive_touched ?? false, user, agent });
+      kept.unshift({ level, kbLevel: task.kb_level ?? null, kbRead: task.kb_read ?? false, drive: task.drive_touched ?? false,
+        user, agent });
     }
     return kept;
   }
@@ -223,7 +224,7 @@ export class AgentDm {
       context: background.context, parentTaskId: null, runtime: found.row.runtime, requestId,
       entry: { kind: 'agent_dm', agent_id: agentId }, workOrigin: 'agent_dm',
       // What earlier turns read (knowledge, Drive) counts for this task too: a demotion fails it (taskAccess).
-      inherit: { kbLevel, driveTouched: turns.some((turn) => turn.drive) },
+      inherit: { kbLevel, kbRead: turns.some((turn) => turn.kbRead), driveTouched: turns.some((turn) => turn.drive) },
     });
     const said = await this.o.staffSay(tx, session, 'user', task.handoff.task.instructions,
       { request_id: requestId, task_id: task.id, agent_id: agentId }, { contextStart: input.conversation === 'new' });
