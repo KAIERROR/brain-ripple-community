@@ -1,0 +1,14 @@
+# test: apps/api/test/limited-knowledge-cards.integration.ts
+# expect-red: somebody else does not take over a card with limited words
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index b5dd6b3..4cd1324 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -265,7 +265,6 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
+   const accept = async (tx: DbTransaction, session: DbSession, card: CardRow, actor: CardActor) => {
+     requireExecutor(card, actor);
+     requireStatus(card, 'pending');
+-    await passOn(tx, session, card, actor.party);
+     await asActor(tx, session, actor, () => setStatus(tx, card, 'in_progress'));
+     await event(tx, session, card, 'accepted', { actor: actor.party });
+   };

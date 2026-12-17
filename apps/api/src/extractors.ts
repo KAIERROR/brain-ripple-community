@@ -11,7 +11,8 @@ import type { KbAudience } from './kb-answer.ts';
 import type { KbRow } from './kb.ts';
 
 export interface SourceRef { id: string; kind: string; uri: string; title: string }
-export interface Extracted { title: string; text: string }
+/** `docs`: the knowledge documents the text is from. */
+export interface Extracted { title: string; text: string; docs?: string[] }
 
 export interface Extractor {
   readonly kind: string;
@@ -75,7 +76,7 @@ export function kbExtractor(authz: Authz, maxDocs = 20): Extractor {
       if (rows.length === 0) return null;
       // Plain text: the orchestrator wraps it as one <data> item and escapes any nested tag-like content.
       const text = rows.map((row) => row.title + '\n' + row.body).join('\n\n');
-      return { title: source.title, text };
+      return { title: source.title, text, docs: rows.map((row) => row.id) };
     },
   };
 }

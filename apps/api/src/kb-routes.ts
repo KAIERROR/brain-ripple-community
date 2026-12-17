@@ -635,27 +635,31 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
    * Whatever the runner reads raises the task's data level to the most sensitive document in the answer,
    * before the content leaves the service. The channel summary and task views follow that level, so a
    * confidential document read for a core-circle asker is never posted in full to a wider channel.
-   * `cause` goes into the audit record, which can never be corrected: each caller names what it read.
+   * `cause` goes into the audit record, which can never be corrected: each caller names what it read. `docs` are the
+   * documents the answer names: one not open to the whole company marks the task (limited_touched), and so does Drive.
    */
   async function raiseLevel(c: { get: (key: 'bridge') => { session: DbSession; bridgeId: string } }, taskId: string,
-    levels: DataLevel[], cause: LevelRaiseCause, passagesOf: DeliveredDoc[] = []) {
-    if (!levels.length) return;
-    const top = levels.reduce(maxData);
+    levels: DataLevel[], cause: LevelRaiseCause, passagesOf: DeliveredDoc[] = [], docs: string[] = []) {
+    if (!levels.length && !docs.length) return;
     const { session, bridgeId } = c.get('bridge');
     await orchestrator.run(session, async (tx) => {
       const row = await readTaskRow(tx, session, taskId, true);
       if (!row?.claimed_by_bridge || row.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
       if (isFinal(row.status)) throw new ApiError('CONFLICT');
-      await raiseLocked(tx, session, row, top, cause);
+      const limited = cause === 'drive' || await orchestrator.limitedDocs(tx, session, docs);
+      // A list names documents without raising the level: only the mark.
+      if (levels.length) await raiseLocked(tx, session, row, levels.reduce(maxData), cause, limited);
+      else await raiseTaskLevel(tx, session, row, { limited });
       // Search results only; a whole document and Drive content have their own records.
       await recordPassagesDelivered(audit, tx, row, 'search', passagesOf);
     });
   }
 
   /** The raise itself, for a caller that holds the task's row lock. */
-  async function raiseLocked(tx: DbTransaction, session: DbSession, row: TaskRow, level: DataLevel, cause: LevelRaiseCause) {
+  async function raiseLocked(tx: DbTransaction, session: DbSession, row: TaskRow, level: DataLevel, cause: LevelRaiseCause,
+    limited = false) {
     const before = row.data_level;
-    await raiseTaskLevel(tx, session, row, { level, kb: true, kbRead: cause === 'kb', drive: cause === 'drive',
+    await raiseTaskLevel(tx, session, row, { level, kb: true, kbRead: cause === 'kb', drive: cause === 'drive', limited,
       readAudit: { audit, actorId: row.origin_user_id, cause } });
     if (row.data_level !== before) await orchestrator.notice(tx, session, 'task.updated', row.id, row.origin_user_id);
   }
@@ -668,6 +672,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
     const tree = { items: all.items.map((space) => ({ ...space, docs: space.docs.filter((doc) => inAudience(task.audience, doc)
       && dataLevelRank[doc.data_level] <= dataLevelRank[task.dataLevel]) }))
       .filter((space) => space.docs.length > 0) };
+    // Titles are content too: naming a document marks the task. A list does not raise its level.
+    await raiseLevel(c, taskId, [], 'kb', [], tree.items.flatMap((space) => space.docs.map((doc) => doc.id)));
     return c.json(tree);
   });
 
@@ -679,7 +685,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       input.data.query, undefined, input.data.limit));
     const items = found.items.filter((hit) => inAudience(task.audience, hit.doc));
     const result = task.audience ? { items, total: items.length } : found;
-    await raiseLevel(c, c.req.param('taskId'), result.items.map(hit => hit.doc.data_level), 'kb', result.items.map(hit => hit.doc));
+    await raiseLevel(c, c.req.param('taskId'), result.items.map(hit => hit.doc.data_level), 'kb', result.items.map(hit => hit.doc),
+      result.items.map((hit) => hit.doc.id));
     return c.json(result);
   });
 
@@ -706,7 +713,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
           ? { ...link, doc_id: null, anchor: null } : link;
       }),
     } : parsed;
-    await raiseLevel(c, taskId, [detail.data_level, ...detail.backlinks.map(link => link.data_level)], 'kb');
+    const read = [detail, ...detail.backlinks];
+    await raiseLevel(c, taskId, read.map((item) => item.data_level), 'kb', [], read.map((item) => item.id));
     return c.json(detail);
   });
 

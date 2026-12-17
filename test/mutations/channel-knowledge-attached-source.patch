@@ -5,14 +5,15 @@
 # expect-red: in a private channel an attached source gives nothing and no source is listed while the members cannot be checked
 # expect-red: in a private channel the attached source and the source list keep to the answering Agent's level
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 7347a3f..22a83bb 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -834,7 +834,7 @@
-         const threadAgentId = row.thread_level ? row.agent_id : undefined;
+@@ -902,7 +902,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
          const audience = allowedContext.source_ids.length > 0 ? await o.channelAudience(tx, session, row) : null;
+         const sourceDocs: string[] = [];
          const compiled = await o.compilePrompt(tx, session, row,
--          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience), threadAgentId);
-+          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId), threadAgentId);
+-          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience, sourceDocs), threadAgentId);
++          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, undefined, sourceDocs), threadAgentId);
          const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
          const levels = o.contextLevels(summaryLevel(row), access, Boolean(row.thread_level));
          const other = maxData(levels.other, knowledge.level);
