@@ -21,17 +21,19 @@ const messages = {
   404: '找不到這筆資料，可能已被撤銷或過期。',
   409: '目前狀態無法這樣變更（例如還有成員的圈，或邀請已不是待接受）。',
 };
-const coreMessages = { ...messages, 403: '沒有完成：你可能已經不是主要管理員，或對象是主要管理員。畫面已更新為目前的狀態。' };
+// A spread copies the 400 text once, so each copy reads it again when a request fails.
+const withMessages = (more: Readonly<Record<number, string>>) => ({ ...messages, get 400() { return messages[400]; }, ...more });
+const coreMessages = withMessages({ 403: '沒有完成：你可能已經不是主要管理員，或對象是主要管理員。畫面已更新為目前的狀態。' });
 const coreSend = (path: string, body?: object, method?: string) => request(path, body, method, coreMessages);
 // The form sends nothing else the API answers 400 to.
-const settingsMessages = { ...messages, 400: tierNameTaken };
-const leaveMessages = { ...messages, 409: workspaceLeaveRefusal };
+const settingsMessages = withMessages({ 400: tierNameTaken });
+const leaveMessages = withMessages({ 409: workspaceLeaveRefusal });
 const send = (path: string, body?: object, method?: string) => request(path, body, method, messages);
 const id = (value: string) => encodeURIComponent(value);
 
 export const tierRetry = { wait: (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); }) };
-const busy = { ...messages, 503: '系統忙碌，請稍後再試。' };
-const coreBusy = { ...coreMessages, 503: busy[503] };
+const busy = withMessages({ 503: '系統忙碌，請稍後再試。' });
+const coreBusy = withMessages({ 403: coreMessages[403], 503: busy[503] });
 async function sendChange(path: string, body: object | undefined, method: string, texts: Readonly<Record<number, string>> = busy) {
   try {
     return await request(path, body, method, texts);
