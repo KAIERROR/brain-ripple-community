@@ -329,6 +329,7 @@ td select { max-width: 165px; min-width: 105px; padding: .35rem .45rem; }
 .task-status { white-space: nowrap; }
 .task-status:is([data-status^="waiting_"], [data-status^="awaiting_"], [data-status="on_hold"]) { color: var(--c-wait-text); }
 .task-status:is([data-status="blocked_policy"], [data-status="failed"]) { color: var(--c-danger-text); }
+.task-computer { font-size: .84rem; font-weight: 600; color: var(--c-danger-text); }
 .task-reason { font-size: .84rem; color: var(--c-wait-text); }
 .approval-card { border-color: var(--c-wait-edge); background: var(--c-surface); }
 .approvals { display: grid; gap: 8px; margin-bottom: 8px; }
@@ -389,7 +390,17 @@ td select { max-width: 165px; min-width: 105px; padding: .35rem .45rem; }
 .board-column > footer { display: grid; justify-items: start; gap: 4px; padding-top: 6px; border-top: 1px solid var(--c-line); }
 .board-column > footer > a, .board-column > footer > .link { display: inline-flex; align-items: center; min-height: 40px; padding: 0; font-size: .84rem; }
 .work-card-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.raise-ask { display: grid; gap: 4px; }
+.raise-ask, .card-with-stop { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.stop-work-line { display: grid; justify-items: end; gap: 4px; }
+.stop-work-line p { margin: 0; }
+.stop-work-line button { min-height: 40px; }
+/* Work that may control this person's computer: a line each, with its own 停止, above the columns and their tabs. */
+.computer-strip { display: grid; gap: 8px; }
+.computer-strip > div { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 8px 6px 14px; border: 1px solid var(--c-danger-line); border-radius: 12px; background: var(--c-surface); }
+.computer-strip p { margin: 0; }
+.computer-strip > div > p { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.computer-strip > div > p > span { font-size: .84rem; color: var(--c-text-2); }
+.computer-strip button { flex: none; min-height: 40px; }
 .raise-ask > p { margin: 0; overflow-wrap: anywhere; }
 @media (min-width: 1400px) {
   .board-columns { grid-template-columns: minmax(0, 4fr) minmax(0, 3fr) minmax(0, 3fr); grid-template-rows: auto; }

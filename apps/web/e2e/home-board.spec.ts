@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { agentApiPaths, approvalList, taskRecord } from '@brain-ripple/contracts/a2a';
+import type { AgentTask } from '@brain-ripple/contracts/a2a';
 
 import { rail, signInHere } from './nav.ts';
 
@@ -98,4 +100,92 @@ test('my own work item moves between the columns as its state changes', async ({
   await card('進行中').getByRole('combobox').selectOption('waiting');
   await expect(card('等待中')).toBeVisible();
   await expect(card('進行中')).toHaveCount(0);
+});
+
+/** One made-up task of the person signed in, in place of the service's list; `change` is what the next reads bring. */
+async function oneTask(page: Page, title: string, status: AgentTask['status'] = 'running') {
+  const time = () => new Date().toISOString();
+  let task: AgentTask | undefined;
+  const read = async () => {
+    const me = (await (await page.request.get('/api/auth/get-session')).json()) as { user: { id: string } };
+    return task ??= taskRecord.parse({
+      id: 'tsk_fake_computer', tenant_id: 'tnt_fake', request_id: 'req_fake_computer', agent_id: 'agt_fake_computer', status,
+      executor: { runtime: 'bridge', bridge_id: null, engine: 'claude', account: 'personal', model_used: null },
+      summary: null, result: null, error_kind: null, error_message: null, run_record_id: null, created_at: time(), updated_at: time(),
+      computer_use_possible: false,
+      handoff: {
+        version: 1, id: 'hnd_fake_computer', tenant_id: 'tnt_fake', origin_user_id: me.user.id, hop: 1, to_agent_id: 'agt_fake_computer',
+        chain: [{ kind: 'user', id: me.user.id }, { kind: 'agent', id: 'agt_fake_computer' }], action_level: 'A1', data_level: 'internal',
+        parent_task_id: null, request_id: 'req_fake_computer', created_at: time(),
+        task: { title, instructions: title, expected_output: '' }, context: { message_ids: [], source_ids: [] },
+      },
+    });
+  };
+  const change = async (patch: Partial<AgentTask>) => { task = { ...await read(), ...patch }; return task; };
+  const cancelled: string[] = [];
+  await page.route(url => url.pathname === agentApiPaths.tasks, async route => { await route.fulfill({ json: { items: [await read()] } }); });
+  await page.route(url => url.pathname === agentApiPaths.cancelTask('tsk_fake_computer'), async route => {
+    cancelled.push(route.request().method());
+    await route.fulfill({ json: await change({ status: 'cancelled', computer_use_possible: false, updated_at: time() }) });
+  });
+  return { change, cancelled, time };
+}
+
+test('work that may control my computer shows up by itself, in sight on a phone whichever column is picked', async ({ page }) => {
+  const title = '假資料：填活動報名表';
+  const { change } = await oneTask(page, title);
+  await page.goto('/');
+  await signInHere(page);
+  await expect(column(page, '進行中').getByRole('article', { name: '工作：' + title })).toBeVisible(slow);
+  const strip = page.getByRole('region', { name: '可以操作你的電腦的工作' });
+  await expect(strip).toHaveCount(0);
+  // The service marks the task and sends no event: an open page has to find out by itself.
+  await change({ computer_use_possible: true });
+  await expect(strip).toBeVisible({ timeout: 20_000 });
+  await expect(strip).toContainText('可以操作你的電腦');
+  const stop = strip.getByRole('button', { name: '停止工作：' + title });
+  await expect(stop).toBeInViewport({ ratio: 1 });
+  await shot(page, 'desktop-computer-strip');
+  const { violations } = await new AxeBuilder({ page }).include('.home-board').withRules(['color-contrast', 'button-name']).analyze();
+  expect(violations.map(violation => violation.id)).toEqual([]);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const label of columns) {
+    await tabs(page).getByRole('button', { name: new RegExp('^' + label) }).click();
+    await page.locator('.home-title').scrollIntoViewIfNeeded();
+    await expect(stop).toBeInViewport({ ratio: 1 });
+    await stop.click({ trial: true });
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+  }
+  await shot(page, 'phone-computer-strip');
+  // The mark goes as quietly as it came.
+  await change({ computer_use_possible: false });
+  await expect(strip).toHaveCount(0, { timeout: 20_000 });
+});
+
+test('work that waits for my approval can be stopped from its card', async ({ page }) => {
+  const title = '假資料：寄出週報';
+  const { change, cancelled, time } = await oneTask(page, title, 'awaiting_approval');
+  await page.route(url => url.pathname === agentApiPaths.approvals, async route => {
+    const task = await change({});
+    await route.fulfill({ json: approvalList.parse({ items: [{
+      id: 'apr_fake_computer', tenant_id: task.tenant_id, task_id: task.id, agent_id: task.agent_id, origin_user_id: task.handoff.origin_user_id,
+      action: '寄出週報', detail: '寄給 example@example.test', status: 'pending', decided_by: null, decided_at: null, created_at: time(),
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+    }] }) });
+  });
+  await page.goto('/');
+  await signInHere(page);
+  const needsMe = column(page, '要你處理');
+  const card = needsMe.getByRole('article', { name: '核准卡：寄出週報' });
+  await expect(card).toBeVisible(slow);
+  const stop = needsMe.getByRole('button', { name: '停止工作：' + title });
+  await shot(page, 'desktop-approval-stop');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stop.scrollIntoViewIfNeeded();
+  await shot(page, 'phone-approval-stop');
+  await stop.click();
+  await expect(card).toHaveCount(0);
+  await expect(stop).toHaveCount(0);
+  expect(cancelled).toEqual(['POST']);
 });

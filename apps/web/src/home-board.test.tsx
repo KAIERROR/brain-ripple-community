@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test, vi } from 'vitest';
-import type { AgentTask, TaskStatus } from '@brain-ripple/contracts/a2a';
+import type { AgentTask, Approval, TaskStatus } from '@brain-ripple/contracts/a2a';
 import { dispatchCancel, dispatchCardRecord, dispatchReview } from '@brain-ripple/contracts/dispatch';
 import type { DispatchCardDetail } from '@brain-ripple/contracts/dispatch';
 import type { LevelRaise } from '@brain-ripple/contracts/dm';
@@ -121,18 +121,19 @@ describe('要你驗收', () => {
 describe('the page', () => {
   const full = (id: string, status: TaskStatus, title: string) => ({
     id, status, agent_id: 'agt_pm', request_id: 'req_' + id, created_at: time, updated_at: time, summary: null, result: null,
+    executor: { runtime: 'bridge', bridge_id: null, engine: 'claude', account: 'personal', model_used: null },
     handoff: { origin_user_id: me, hop: 1, parent_task_id: null, chain: [{ kind: 'user', id: me }], action_level: 'A1', data_level: 'internal',
       task: { title, instructions: '', expected_output: '' } },
   }) as unknown as AgentTask;
-  const render = (count: number) => {
-    const tasks = [full('t1', 'awaiting_approval', '要放寬的工作')];
+  const render = (count: number, extra: { tasks?: AgentTask[]; approvals?: Approval[]; column?: 'needs-me' | 'doing' } = {}) => {
+    const tasks = extra.tasks ?? [full('t1', 'awaiting_approval', '要放寬的工作')];
     const agents = {
-      agents: [], agentMap: new Map(), tasks: new Map(tasks.map(item => [item.id, item])), openTasks: tasks, approvals: [], loaded: true,
+      agents: [], agentMap: new Map(), tasks: new Map(tasks.map(item => [item.id, item])), openTasks: tasks, approvals: extra.approvals ?? [], loaded: true,
       api: {}, resync: 0,
     } as unknown as AgentsState;
     const inbox = { cards: [], kept: [], takeovers: [] } as unknown as Inbox;
     return renderToStaticMarkup(<HomeBoard agents={agents} inbox={inbox} api={{} as S5aApi} user={{ id: me, name: 'Alice' } as never} members={new Map()}
-      dm={{} as DmApi} raises={[raise('r1', 't1')]} count={count} column="doing" onColumn={vi.fn()} onNavigate={vi.fn()}
+      dm={{} as DmApi} raises={extra.tasks ? [] : [raise('r1', 't1')]} count={count} column={extra.column ?? 'doing'} onColumn={vi.fn()} onNavigate={vi.fn()}
       reviews={{ api: httpReviewsApi(me), cards: [], failed: false, reload: vi.fn(), answer: vi.fn() }} />).replaceAll('<!-- -->', '');
   };
 
@@ -142,9 +143,41 @@ describe('the page', () => {
     expect(html).toContain('要你處理 4 件，做完就清空。');
     expect(html).toContain('要你處理<span class="count">（4）</span>');
     expect(html).toContain('aria-current="true">進行中');
-    expect(html.split('要放寬的工作')).toHaveLength(2);
+    expect(html.split('<bdi>要放寬的工作</bdi>')).toHaveLength(2);
     expect(html).toContain('放寬卡：從 A1 放寬到 A2');
     expect(render(0)).not.toContain('做完就清空');
+  });
+
+  test('work that may control my computer is said above the columns, with its 停止, whichever one a phone shows', () => {
+    const marked = { ...full('t2', 'running', '填報名表'), computer_use_possible: true };
+    for (const column of ['needs-me', 'doing'] as const) {
+      const html = render(0, { tasks: [marked, full('t3', 'running', '整理會議')], column });
+      const strip = html.slice(html.indexOf('<section class="computer-strip"'), html.indexOf('<nav class="tabs board-tabs"'));
+      expect(strip).toContain('Agent 可以操作你的電腦');
+      expect(strip).toContain('<bdi>填報名表</bdi>');
+      expect(strip).toContain('aria-label="停止工作：填報名表"');
+      expect(strip).not.toContain('整理會議');
+    }
+    // Nothing is marked: no strip, and no words that no work can.
+    const none = render(0, { tasks: [full('t3', 'running', '整理會議')] });
+    expect(none).not.toContain('computer-strip');
+    expect(none).not.toMatch(/操作你的電腦|在操作/);
+  });
+
+  test('work that waits for my approval is only its card and can be stopped there; the same for a raised limit', () => {
+    const approval = {
+      id: 'apr_1', task_id: 't4', agent_id: 'agt_pm', origin_user_id: me, action: '寄出週報', detail: '寄給客戶', status: 'pending',
+      decided_by: null, decided_at: null, created_at: time, expires_at: new Date(Date.now() + 3600_000).toISOString(),
+    } as unknown as Approval;
+    const waiting = { tasks: [full('t4', 'awaiting_approval', '寄週報')], column: 'needs-me' as const };
+    const html = render(1, { ...waiting, approvals: [approval] });
+    expect(html).not.toContain('aria-label="工作：寄週報"');
+    expect(html.split('aria-label="停止工作：寄週報"')).toHaveLength(2);
+    // An Agent I can no longer see: that card has its own 取消工作, not a second button.
+    const hidden = render(1, { ...waiting, approvals: [{ ...approval, hidden: true }] });
+    expect(hidden).not.toContain('停止工作：寄週報');
+    expect(hidden).toContain('取消工作');
+    expect(render(1)).toContain('aria-label="停止工作：要放寬的工作"');
   });
 
   test('a work item has its whole description and only the changes its state allows', () => {

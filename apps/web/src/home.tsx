@@ -15,11 +15,11 @@ import {
 } from './api.ts';
 import type { DmApi } from './agent-thread/dm-api.ts';
 import { RaiseCard } from './agent-thread/raise-card.tsx';
-import { agentLabel } from './agents-views.tsx';
+import { agentLabel, failure } from './agents-views.tsx';
 import type { RevisedSend } from './approval-edit.ts';
 import { ApprovalCardView, type ApprovalEditing } from './cards/approval-card.tsx';
 import { RevisedSendNote } from './cards/approval-edit-view.tsx';
-import { taskAlreadyEnded, taskEndedNotice } from './cards/card-rules.ts';
+import { canDecideApproval, decisionCardState, taskAlreadyEnded, taskEndedNotice } from './cards/card-rules.ts';
 import { DecisionCardView } from './cards/decision-card.tsx';
 import { TakeoverCardView } from './cards/takeover-card.tsx';
 import { DispatchInbox } from './dispatch-inbox.tsx';
@@ -28,10 +28,13 @@ import { ReviewList } from './dispatch-review-list.tsx';
 import type { Reviews } from './dispatch-review-list.tsx';
 import type { Inbox } from './cards/use-inbox.ts';
 import type { PromotionRequests } from './cards/use-promotions.ts';
+import { pressedByHuman } from './human-press.ts';
+import { isAsker } from './request-groups.ts';
 import { routeHash } from './route.ts';
 import type { Route } from './route.ts';
 import type { S5aApi } from './s5a-api.ts';
 import { StatusSelect } from './status-select.tsx';
+import { isOpen } from './use-agents.ts';
 import type { AgentsState } from './use-agents.ts';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
 
@@ -73,6 +76,23 @@ export function needsMeCount(
   const waiting = inbox.takeovers?.filter(card => card.state === 'waiting' && Date.parse(card.expires_at) > now).length ?? 0;
   return agents.approvals.length + inbox.kept.length + inbox.cards.filter(card => card.status === 'pending').length + waiting
     + (requests?.items.length ?? 0) + more;
+}
+
+/** 停止 for work that is listed only as its card: waiting for an answer, it can be stopped like work that runs. */
+function StopWork({ title, onStop }: { title: string; onStop: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <div className="stop-work-line">
+      <button type="button" aria-label={'停止工作：' + title} disabled={busy} onClick={event => {
+        const human = pressedByHuman('stop', event);
+        setBusy(true);
+        setError('');
+        human.then(onStop).catch((problem: unknown) => { setError(failure(problem)); }).finally(() => { setBusy(false); });
+      }}>停止工作</button>
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
+  );
 }
 
 export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, requests, count, raises, dm, reviews }: {
@@ -118,6 +138,11 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
       await Promise.all([agents.refresh(), inbox.refresh()]);
     }
   };
+  const stop = (taskId: string, after?: () => void) => {
+    const task = agents.tasks.get(taskId);
+    return task && isOpen(task) && isAsker(task, me)
+      && <StopWork title={task.handoff.task.title} onStop={async () => { await cancel(taskId); after?.(); }} />;
+  };
   return (
     <section className="needs-me board-column" data-column="needs-me" aria-labelledby="home-needs-me">
       <header>
@@ -138,25 +163,33 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
             }} />
         ))}
         {inbox.cards.map(card => (
-          <DecisionCardView key={card.id} card={card} agentName={name(card.agent_id)} work={work(card.task_id)} me={me}
-            onAnswer={async optionId => { inbox.answered(await api.answerDecisionCard(card.id, optionId)); }}
-            onCancelTask={() => cancel(card.task_id)} />
+          <div key={card.id} className="card-with-stop">
+            <DecisionCardView card={card} agentName={name(card.agent_id)} work={work(card.task_id)} me={me}
+              onAnswer={async optionId => { inbox.answered(await api.answerDecisionCard(card.id, optionId)); }}
+              onCancelTask={() => cancel(card.task_id)} />
+            {decisionCardState(card) === 'pending' && stop(card.task_id)}
+          </div>
         ))}
         {raises.map(raise => {
           const task = agents.tasks.get(raise.task_id);
           return <div key={raise.id} className="raise-ask">
             {task && <p className="muted">{name(task.agent_id)}・工作：<bdi>{task.handoff.task.title}</bdi></p>}
             <RaiseCard raise={raise} me={me} dm={dm} />
+            {stop(raise.task_id)}
           </div>;
         })}
         {agents.approvals.map(approval => (
-          <ApprovalCardView key={approval.id} approval={approval} agentName={name(approval.agent_id)} work={work(approval.task_id)} me={me}
-            onDecide={async decision => {
-              const decided = await api.decideApproval(approval.id, decision);
-              agents.settle(decided);
-              if (decided.status === 'kept') inbox.keep(decided);
-            }}
-            onResubmit={() => Promise.resolve()} onCancelTask={() => cancel(approval.task_id)} edit={editFor(approval)} />
+          <div key={approval.id} className="card-with-stop">
+            <ApprovalCardView approval={approval} agentName={name(approval.agent_id)} work={work(approval.task_id)} me={me}
+              onDecide={async decision => {
+                const decided = await api.decideApproval(approval.id, decision);
+                agents.settle(decided);
+                if (decided.status === 'kept') inbox.keep(decided);
+              }}
+              onResubmit={() => Promise.resolve()} onCancelTask={() => cancel(approval.task_id)} edit={editFor(approval)} />
+            {/* The card of an Agent I can no longer see has its own 取消工作. */}
+            {canDecideApproval(approval, me) && stop(approval.task_id, () => { agents.settle(approval); })}
+          </div>
         ))}
         {revised.map(sent => (
           <RevisedSendNote key={sent.approval_id} sent={sent} agentName={name(sent.agent_id)}

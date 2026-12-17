@@ -7,6 +7,7 @@ import type { MyPermissions, Tier } from '@brain-ripple/contracts/members';
 
 import type { Agent, AgentsApi, AgentTask, Approval, StaffMessage, TenantRole } from './agents-api.ts';
 import { withShownName } from './agent-name.ts';
+import { createLoader, startPolling } from './hooks/core.ts';
 import { useSnapshotList } from './use-chat.ts';
 import type { ChatState } from './use-chat.ts';
 
@@ -26,6 +27,26 @@ export function newerTask(current: AgentTask | undefined, next: AgentTask) {
   return next.updated_at < current.updated_at ? current : next;
 }
 const keep = (map: Map<string, AgentTask>, task: AgentTask) => new Map(map).set(task.id, newerTask(map.get(task.id), task));
+
+/** Tasks read again, without moving one back. The same map when nothing changed, so that nothing is drawn or read for it. */
+export function mergeRead(current: Map<string, AgentTask>, read: readonly AgentTask[]) {
+  return read.filter(task => JSON.stringify(task) !== JSON.stringify(current.get(task.id))).reduce((map, task) => keep(map, task), current);
+}
+
+export const runningReadMs = 10_000;
+/**
+ * Read the open tasks again every runningReadMs: the server marks a running task as one that may control my computer
+ * without sending an event. Failed reads are left to the next one, except that a session that ended is told.
+ */
+export function rereadRunning(tasks: AgentsApi['tasks'], onTasks: (tasks: AgentTask[]) => void, onEnded: (problem: ApiFailure) => void,
+  options: Parameters<typeof startPolling>[2] = {}) {
+  const loader = createLoader({
+    load: () => tasks(), onData: onTasks,
+    onError: problem => { if (problem instanceof ApiFailure && problem.status === 401) onEnded(problem); },
+  });
+  const stop = startPolling(loader.run, runningReadMs, options);
+  return () => { stop(); loader.stop(); };
+}
 
 export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'resync' | 'fail'>) {
   const [role, setRole] = useState<TenantRole>('member');
@@ -134,6 +155,10 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
 
   const openTasks = useMemo(() => [...tasks.values()].filter(isOpen)
     .sort((a, b) => b.created_at.localeCompare(a.created_at)), [tasks]);
+  const running = openTasks.some(task => task.status === 'running');
+  useEffect(() => running ? rereadRunning(() => api.tasks(), read => {
+    setTasks(current => mergeRead(current, read));
+  }, report) : undefined, [running, api, report]);
   const agentMap = useMemo(() => new Map(agents.map(agent => [agent.id, agent])), [agents]);
 
   return {

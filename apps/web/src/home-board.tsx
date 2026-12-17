@@ -13,6 +13,7 @@ import type { DmApi } from './agent-thread/dm-api.ts';
 import type { Bridge } from './agents-api.ts';
 import { agentLabel, liveBridges, RequestTasks } from './agents-views.tsx';
 import { ApiFailure, changeWork, listWorkspace, reloadWork } from './api.ts';
+import { ComputerStrip } from './computer-strip.tsx';
 import type { PromotionRequests } from './cards/use-promotions.ts';
 import type { Inbox } from './cards/use-inbox.ts';
 import { WorkRow } from './cards/work-row.tsx';
@@ -170,6 +171,7 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
         <h1>首頁</h1>
         {count > 0 && <p className="muted">要你處理 {count} 件，做完就清空。</p>}
       </header>
+      <ComputerStrip agents={agents} />
       <button type="button" className="home-ask" onClick={() => { onNavigate({ view: 'staff' }); }}>
         {staff && <AgentAvatar agent={staff} size="md" />}
         <span>跟我的幕僚說要做什麼…</span>

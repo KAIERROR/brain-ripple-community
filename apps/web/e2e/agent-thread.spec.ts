@@ -115,7 +115,7 @@ test('別的 Agent 的工作有進度時，這個對話停在我看的地方，�
   expect(lowest).toBe(0);
   // It is still at work, so there were steps while the list was watched.
   await category(page, '首頁');
-  await expect(page.getByRole('region', { name: /我在等/ }).getByRole('article', { name: '工作：[慢] 整理本月會議紀錄' }))
+  await expect(page.getByRole('region', { name: /^進行中/ }).getByRole('article', { name: '工作：[慢] 整理本月會議紀錄' }))
     .toContainText(/目前進度：慢工作 \d+\/30/);
 });
 
