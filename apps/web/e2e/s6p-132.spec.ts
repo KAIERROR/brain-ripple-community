@@ -29,6 +29,8 @@ test('Agent 欄：幕僚釘在最上面；搜尋、篩選、依名稱排序；�
   const tag = crypto.randomUUID().slice(0, 6);
   const amyName = 'Amy ' + tag;
   const beaName = 'Bea ' + tag;
+  // A person's first read of the folders sorts the Agents they have by then, so do that read before adding any.
+  expect((await page.request.get('/api/agent-folders')).ok()).toBe(true);
   // Bea first, so 依名稱 has something to change.
   await createAgent(page, beaName);
   const amy = await createAgent(page, amyName, 'agency-product-sprint-prioritizer');

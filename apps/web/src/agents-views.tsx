@@ -25,6 +25,7 @@ import { matchAgents, mentionUse } from './agent-mentions.ts';
 import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
 import { staffName } from './agent-name.ts';
 import { AgentText } from './agent-text.tsx';
+import { TakeoverNote } from './takeover-note.tsx';
 import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail } from './cards/card-rules.ts';
 import { TaskProgress } from './cards/task-progress.tsx';
 import type {
@@ -158,6 +159,7 @@ export function TaskCard({ task, agentName, onCancel, busy, timeline }: {
         <div><dt>等級</dt><dd>{task.handoff.action_level} · {dataNames[taskLevel(task)]}</dd></div>
       </dl>
       {reason && <p className="task-reason" role="status">{reason}</p>}
+      <TakeoverNote task={task} />
       {personalAi && <p className="notice personal-ai" role="note">{personalAi}</p>}
       {task.summary && <AgentText text={task.summary} className="task-summary" />}
       <FullResult task={task} shown={task.summary} />
