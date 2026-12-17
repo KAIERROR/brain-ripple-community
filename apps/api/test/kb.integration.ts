@@ -2035,6 +2035,10 @@ async function scopeRoom(visibility: 'public' | 'private', others: Who[] = []) {
   assert.equal(room.status, 201, JSON.stringify(room.json));
   return (room.json as { id: string }).id;
 }
+async function joinRoom(channelId: string, who: Who) {
+  const joined = await call('alice', '/channels/' + channelId + '/members', { user_id: people[who].id });
+  assert.equal(joined.status, 201, JSON.stringify(joined.json));
+}
 const makePublic = (channelId: string) =>
   sql`update channels set visibility = 'public' where tenant_id = ${tenantId} and id = ${channelId}`.execute(admin);
 const channelText = async (who: Who, channelId: string) => {
@@ -2043,25 +2047,26 @@ const channelText = async (who: Who, channelId: string) => {
   return JSON.stringify(read.json);
 };
 
-/** Bob asks the topic's question at one of the three entrances and his Bridge claims the task. */
-async function askScope(entrance: { message: string } | { request: string } | 'dm', topic = scopeTopic) {
+/** Bob asks the topic's question at one of the entrances and his Bridge claims the task. */
+async function askScope(entrance: { message: string } | { request: string } | 'dm' | 'dm with the source', topic = scopeTopic) {
   const { agent, docs, workSourceId } = await scopeFixture();
   const bob = bridges.bob;
   assert.ok(bob);
   await bridgeCall(bob.token, '/heartbeat', { accounts: [{ engine: 'claude', account: 'personal', models: ['sonnet'] }], running_task_ids: [] });
   const body = mention(agent) + ' ' + topic.question;
   let taskId: string | undefined;
-  if (entrance !== 'dm' && 'message' in entrance) {
+  if (typeof entrance !== 'string' && 'message' in entrance) {
     const posted = await call('bob', '/channels/' + entrance.message + '/messages', { topic: '一般', body });
     assert.equal(posted.status, 201, JSON.stringify(posted.json));
     taskId = (await sql<{ id: string }>`select t.id from agent_tasks t join handoffs h on h.tenant_id = t.tenant_id
       and h.id = t.handoff_id where t.tenant_id = ${tenantId} and h.body->'entry'->>'message_id' = ${(posted.json as { id: string }).id}`
       .execute(admin)).rows[0]?.id;
   } else {
-    const asked = entrance === 'dm'
-      ? await call('bob', '/agents/' + agent.id + '/direct-messages', { body: topic.question, data_level: 'internal' })
-      : await call('bob', '/staff/requests', { body,
-        context: { channel_id: entrance.request, topic: '一般', message_ids: [], source_ids: [workSourceId] } });
+    const source = { message_ids: [], source_ids: [workSourceId] };
+    const asked = typeof entrance === 'string'
+      ? await call('bob', '/agents/' + agent.id + '/direct-messages', entrance === 'dm' ? { body: topic.question, data_level: 'internal' }
+        : { body: topic.question, conversation: 'new', advanced: { data_level: 'internal', context: source } })
+      : await call('bob', '/staff/requests', { body, context: { channel_id: entrance.request, topic: '一般', ...source } });
     assert.equal(asked.status, 201, JSON.stringify(asked.json));
     taskId = staffRequestResult.parse(asked.json).task?.id;
   }
@@ -2144,7 +2149,7 @@ void test('a knowledge source attached to a request for a public channel gives c
     assert.deepEqual(await open.opens(), ['company']);
     await open.complete('完成');
     const closed = await askScope({ request: await scopeRoom('private') });
-    assert.deepEqual(closed.attached, ['company', 'unit', 'shared'], 'a private channel: as before');
+    assert.deepEqual(closed.attached, scopeKinds, 'control: a private channel whose members read all three');
     await closed.complete('完成');
   } finally {
     await setSwitch(false);
@@ -2171,15 +2176,71 @@ void test('with a guest in a public channel, an answer uses only the company-wid
   }
 }));
 
+void test('a knowledge source attached to a request for a private channel gives only the documents every member reads', () => withRetrieval(async () => {
+  // The same question without Carol first: every way out can show all three documents.
+  for (const [others, expected] of [[[], scopeKinds], [['carol'], ['company']]] as [Who[], readonly ScopeKind[]][]) {
+    const what = others.length > 0 ? 'with a member who reads one: ' : 'control, every member reads all three: ';
+    const task = await askScope({ request: await scopeRoom('private', others) });
+    assert.deepEqual(task.attached, expected, what + 'the attached source');
+    assert.deepEqual(task.excerpts, expected, what + 'excerpts at claim');
+    assert.deepEqual(await task.list(), expected, what + 'list');
+    assert.deepEqual(await task.search(), expected, what + 'search');
+    assert.deepEqual(await task.opens(), expected, what + 'open');
+    assert.deepEqual(await task.complete('私人頻道的答案'), expected, what + 'the source list at completion');
+  }
+}));
+
+void test('a knowledge source attached to a direct message keeps every document the asker reads', async () => {
+  const task = await askScope('dm with the source');
+  assert.deepEqual(task.attached, scopeKinds);
+  await task.complete('完成');
+});
+
+void test('the source list and the next attached source follow a member who joins a private channel', () => withRetrieval(async () => {
+  const room = await scopeRoom('private');
+  const running = await askScope({ request: room });
+  assert.deepEqual(running.attached, scopeKinds, 'control: claimed before the member joins');
+  assert.deepEqual(running.excerpts, scopeKinds, 'control: there are sources to cite');
+  await joinRoom(room, 'carol');
+  assert.deepEqual(await running.complete('加入前開始的答案'), ['company'], 'the source list at completion');
+  const next = await askScope({ request: room });
+  assert.deepEqual(next.attached, ['company'], 'a new request');
+  await next.complete('加入後的答案');
+}));
+
+void test('in a private channel an attached source gives nothing and no source is listed while the members cannot be checked', () => withRetrieval(async () => {
+  const room = await scopeRoom('private');
+  const running = await askScope({ request: room });
+  assert.deepEqual(running.attached, scopeKinds, 'control: the attached source before the outage');
+  assert.deepEqual(running.excerpts, scopeKinds, 'control: there are sources to cite');
+  // A member change, so that the running task's members are asked for again.
+  await joinRoom(room, 'carol');
+  const authz = sync.authz as { listReadableKbDocs: typeof sync.authz.listReadableKbDocs };
+  const original = authz.listReadableKbDocs.bind(sync.authz);
+  // Bob's own list still answers; another member's does not.
+  authz.listReadableKbDocs = (tenant, userId) => userId === people.alice.id
+    ? Promise.reject(new AuthzUnavailable()) : original(tenant, userId);
+  try {
+    assert.deepEqual(await running.complete('查不到成員時的答案'), [], 'the source list at completion');
+    const next = await askScope({ request: room });
+    assert.deepEqual(next.attached, [], 'the attached source of a new request');
+    assert.deepEqual(await next.complete('查不到成員時的新答案'), []);
+  } finally {
+    authz.listReadableKbDocs = original;
+  }
+}));
+
 void test('when the result channel is not found, no document is left to use', async () => {
+  const { docs } = await scopeFixture();
   const task = await askScope({ request: await scopeRoom('private') });
   const session = { tenantId, userId: people.bob.id };
   const audience = await withSession(db, session, async (tx) => {
     const row = await readTaskRow(tx, session, task.id);
     assert.ok(row);
-    assert.equal(await orchestrator.publicAudience(tx, session, row), null, 'control: the private channel it was asked in');
+    const asked = await orchestrator.channelAudience(tx, session, row);
+    assert.deepEqual(scopeKinds.filter((kind) => asked?.docs?.has(docs[kind].id)), scopeKinds, 'control: the private channel it was asked in');
     const context = { ...row.handoff.context, channel_id: 'chn_' + randomUUID() };
-    return orchestrator.publicAudience(tx, session, { ...row, handoff: { ...row.handoff, context } });
+    return orchestrator.channelAudience(tx, session, { ...row, handoff: { ...row.handoff, context } });
   });
   assert.equal(audience?.docs?.size, 0);
   await task.complete('完成');
