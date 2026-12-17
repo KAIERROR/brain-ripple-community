@@ -354,7 +354,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('PUT /api/members/:id/tier', [ours.ids.amy], { tier: 'inner' }),
     c('POST /api/authz/d1-review/:id', [review], { decision: 'confirm' }),
     c('POST /api/authz/d1-review/groups/:key', ['outer_ask:outer'], { decision: 'confirm' }),
-    c('PUT /api/kb/sources/:id/spaces/:folder', [kbSource, 'FAKE'], { kind: 'tenant' }),
+    c('PUT /api/kb/sources/:id/spaces', [kbSource], { kind: 'tenant', folder: 'FAKE' }),
     c('GET /api/goals/:id', [goal]), c('PATCH /api/goals/:id/status', [goal], { status: 'active' }),
     c('GET /api/spaces/:id', [space]), c('PATCH /api/spaces/:id/status', [space], { status: 'archived' }),
     c('GET /api/work-items/:id', [workItem]), c('PATCH /api/work-items/:id/status', [workItem], { status: 'in_progress' }),

@@ -32,7 +32,7 @@ const vaultFor = (tag: string, word: string) => [
 
 async function openFolders(alice: Page, sourceId: string) {
   for (const folder of ['公開', '內部', '專案']) {
-    const set = await alice.request.put(kbApiPaths.sourceSpace(sourceId, folder), { data: { kind: 'tenant', classification: null } });
+    const set = await alice.request.put(kbApiPaths.sourceSpaces(sourceId), { data: { folder, kind: 'tenant', classification: null } });
     expect(set.status()).toBe(200);
   }
 }

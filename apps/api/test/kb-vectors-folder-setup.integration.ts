@@ -11,8 +11,8 @@ import {
 const notice = '公開/公告.md';
 const quote = '專案/報價.md';
 const setUp = async (folder: string) => {
-  const answer = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder),
-    { kind: 'tenant', classification: null }, 'PUT');
+  const answer = await call('alice', '/kb/sources/' + sourceId + '/spaces',
+    { folder, kind: 'tenant', classification: null }, 'PUT');
   assert.equal(answer.status, 200, answer.text);
 };
 const setWaiting = async (folder: string, waiting: boolean) => {

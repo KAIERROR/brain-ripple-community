@@ -576,10 +576,9 @@ function knowledgePaths() {
     '/api/kb/sources/{id}/runs': { get: { summary: 'List sync runs (core only)', parameters: [pathId],
       responses: { 200: ok(kbSyncRunList), ...errors } } },
     '/api/kb/sources/{id}/spaces': { get: { summary: 'List vault spaces (core only)', parameters: [pathId],
-      responses: { 200: ok(kbSpaceList), ...errors } } },
-    '/api/kb/sources/{id}/spaces/{folder}': { put: { summary: 'Set space access (core only)', parameters: [
-      pathId, { name: 'folder', in: 'path', required: true, schema: string },
-    ], requestBody: body(kbSpaceUpdate), responses: { 200: ok(kbSpaceRecord), ...errors } } },
+      responses: { 200: ok(kbSpaceList), ...errors } },
+    put: { summary: 'Set space access; the folder is in the body (core only)', parameters: [pathId],
+      requestBody: body(kbSpaceUpdate), responses: { 200: ok(kbSpaceRecord), ...errors } } },
     '/api/kb/tree': { get: { summary: 'List readable documents', parameters: [source], responses: { 200: ok(kbTree), ...errors } } },
     '/api/kb/docs/{id}': { get: { summary: 'Read a permitted document and its links', parameters: [pathId],
       responses: { 200: ok(kbDocDetail), ...errors } } },

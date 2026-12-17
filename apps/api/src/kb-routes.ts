@@ -164,12 +164,12 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     return c.json(kbSpaceList.parse({ items: await kb.listSpaces(session, c.req.param('id')) }));
   });
 
-  routes.put('/kb/sources/:id/spaces/:folder', async (c) => {
+  routes.put('/kb/sources/:id/spaces', async (c) => {
     const session = c.get('session');
     await requireCore(session);
-    const folder = c.req.param('folder') === '%2F' ? '' : decodeURIComponent(c.req.param('folder'));
     const input = kbSpaceUpdate.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
+    const { folder } = input.data;
     if (input.data.kind === 'unit') {
       const unitId = input.data.unit_id;
       const unitKind = await withSession(db, session, async (tx) => (await sql<{ kind: string }>`select kind from org_units

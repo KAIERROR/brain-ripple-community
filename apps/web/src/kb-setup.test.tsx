@@ -208,7 +208,7 @@ test('when the server refuses a project for its level, the text says to pick a l
   expect(setupMessages[409]).not.toContain('專案');
 });
 
-test('the client writes the root folder as %2F and lists open projects only, saying which have a folder', async () => {
+test('the client names the folder in the body, never in the path, and lists open projects only, saying which have a folder', async () => {
   const calls: [string, string | undefined, unknown][] = [];
   const unit = (id: string, extra: object) => ({ id, tenant_id: 'tnt_a', kind: 'project', name: id, description: '', archived: false, due_on: null,
     data_level: 'internal', created_by: 'usr_core', channel_id: null, space_id: null, member_count: 1, has_lead: true, my_role: null,
@@ -219,7 +219,11 @@ test('the client writes the root folder as %2F and lists open projects only, say
       : { items: [unit('ou_open', {}), unit('ou_bound', { space_id: 'kbsp_1' }), unit('ou_old', { archived: true }), unit('ou_dep', { kind: 'department' })] }));
   });
   await httpKbSetupApi.setSpace('kbs_main', '', toTenant);
-  expect(calls[0]).toEqual(['/api/kb/sources/kbs_main/spaces/%2F', 'PUT', toTenant]);
+  await httpKbSetupApi.setSpace('kbs_main', '產品 規劃', toTenant);
+  expect(calls.slice(0, 2)).toEqual([
+    ['/api/kb/sources/kbs_main/spaces', 'PUT', { ...toTenant, folder: '' }],
+    ['/api/kb/sources/kbs_main/spaces', 'PUT', { ...toTenant, folder: '產品 規劃' }],
+  ]);
   expect(await httpKbSetupApi.projects()).toEqual([
     { id: 'ou_open', name: 'ou_open', level: 'internal', taken: false }, { id: 'ou_bound', name: 'ou_bound', level: 'internal', taken: true },
   ]);
