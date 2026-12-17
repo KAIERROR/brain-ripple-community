@@ -67,7 +67,7 @@ async function fixture(tiers: Record<string, Tier>, young: string[] = []) {
       method, headers: { cookie: who, ...(body ? { 'content-type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    return { status: response.status, body: response.status === 204 ? null : await response.json() as unknown };
+    return { status: response.status, cache: response.headers.get('cache-control'), body: response.status === 204 ? null : await response.json() as unknown };
   }
   async function tierOf(who: string) {
     return (await sql<{ tier: Tier }>`select tier from member_tiers where tenant_id = ${tenantId}
@@ -1063,6 +1063,7 @@ async function unitRole(f: Fixture, unit: string, who: string) {
 async function detailsOf(f: Fixture, who: string) {
   const answer = await f.call(who, '/members/details');
   assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  assert.equal(answer.cache, 'no-store');
   const { items } = memberDetailList.parse(answer.body);
   assert.deepEqual(answer.body, { items }, 'nothing beyond the contract');
   assert.deepEqual(items.map((row) => row.id).sort(), Object.values(f.ids).sort(), 'everyone in this workspace and nobody else');

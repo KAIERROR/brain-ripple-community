@@ -682,6 +682,7 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
 
   routes.get(memberApiPaths.memberDetails.replace(/^\/api/, ''), async (c) => {
     const session = c.get('session');
+    c.header('cache-control', 'no-store');
     return c.json(await withSession(db, session, async (tx) => {
       await sync.require(tx, session, 'manage_tiers');
       return readMemberDetails(tx, session);
