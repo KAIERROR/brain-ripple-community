@@ -71,7 +71,7 @@ test('Alice 邀請更外圈的新成員並綁定頻道，對方接受後只看�
   await guest.getByRole('button', { name: '我已了解' }).click();
   await expect(guest.getByText('Bell Tech', { exact: true })).toBeVisible();
   await expect(guest).toHaveURL(/\/$|\/#/);
-  await category(guest, '對話');
+  await category(guest, '訊息');
   await expect(sidebar(guest).getByRole('button', { name: '# 受邀 ' + id })).toBeVisible();
   await expect(sidebar(guest).getByRole('button', { name: '# 其他 ' + id })).toHaveCount(0);
   await expect(sidebar(guest).getByRole('button', { name: '瀏覽公開頻道' })).toHaveCount(0);
@@ -147,7 +147,7 @@ test('內圈只能邀外圈和更外圈；外圈看不到成員頁，直接開�
   await category(carol, '設定');
   await expect(sidebar(carol).getByRole('button', { name: '成員', exact: true })).toHaveCount(0);
   await expect(sidebar(carol).getByRole('button', { name: '邀請', exact: true })).toHaveCount(0);
-  await category(carol, '對話');
+  await category(carol, '訊息');
   await expect(sidebar(carol).getByRole('button', { name: '瀏覽公開頻道' })).toBeVisible();
   await expect(sidebar(carol).getByRole('button', { name: '＋建立頻道' })).toHaveCount(0);
   await carol.goto('/#/members');

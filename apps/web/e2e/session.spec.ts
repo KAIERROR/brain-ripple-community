@@ -6,7 +6,7 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, dmPastAgentList } from '@brain-ripple/contracts/dm';
 
-import { answered, category, rail, sidebar, signInHere } from './nav.ts';
+import { answered, category, moreList, named, rail, sidebar, signInHere } from './nav.ts';
 
 const signInButton = (page: Page) => page.getByRole('button', { name: '用 Google 帳號登入' });
 
@@ -24,7 +24,7 @@ const who = 'frank';
 /** A draft in a new channel (drafts live in memory only, so the composer shows what the store holds). */
 async function typeDraft(page: Page, text: string) {
   const channel = '登出驗收 ' + crypto.randomUUID().slice(0, 8);
-  await category(page, '對話');
+  await category(page, '訊息');
   await sidebar(page).getByRole('button', { name: '＋建立頻道' }).click();
   await page.getByLabel('名稱').fill(channel);
   await page.getByRole('button', { name: '建立頻道', exact: true }).click();
@@ -41,12 +41,16 @@ test('工作階段失效後只按「工作」：1 秒內回到登入頁，草稿
   await typeDraft(page, draft);
   await page.evaluate(() => { localStorage.setItem('br-nav-pins', '["files"]'); });
 
+  // 「更多」 is opened while the session still works: opening it asks the server for nothing.
+  await category(page, '更多');
+  const work = moreList(page).getByRole('button', { name: named('工作') });
+  await expect(work).toBeVisible();
+
   const unauthorized = page.waitForResponse(response => response.status() === 401);
   // The session ends on the server (as if it expired); the page still holds the old cookie.
   const ended = await page.request.post('/api/auth/sign-out', { headers: { origin: new URL(page.url()).origin }, data: {} });
   expect(ended.status()).toBe(200);
 
-  const work = rail(page).getByRole('button', { name: /^工作(\s*（|$)/ });
   // Whichever comes first; the other one settles quietly (no force, no longer wait).
   await Promise.race([
     work.click().catch(() => undefined),
@@ -135,7 +139,7 @@ test('換人登入：甲登出、乙在同一個視窗登入後，看不到甲�
   await page.goto(address);
   await page.reload();
   await expect(page.locator('.past-agent-dm')).toContainText(secret);
-  await category(page, '對話');
+  await category(page, '訊息');
   await expect(sidebar(page).locator('details.past-agents')).toBeVisible();
 
   await rail(page).getByRole('button', { name: /^帳號：/ }).click();
@@ -148,7 +152,7 @@ test('換人登入：甲登出、乙在同一個視窗登入後，看不到甲�
   const listed = answered(page, dmApiPaths.pastAgents);
   await signInHere(page);
   expect(dmPastAgentList.parse(await (await listed).json()).items.map(item => item.agent_id)).not.toContain(agentId);
-  await category(page, '對話');
+  await category(page, '訊息');
   await expect(sidebar(page).locator('details.past-agents')).toHaveCount(0);
   await page.goto(address);
   await expect(page.getByText('找不到這個 Agent，或你沒有權限。')).toBeVisible();

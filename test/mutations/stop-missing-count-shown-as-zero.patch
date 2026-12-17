@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-count.integration.ts
+# expect-red: a count that cannot be read is an error, never 0
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index ee3dd54..a7c8c8f 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -467,7 +467,7 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
+       if (!core) throw new ApiError('FORBIDDEN');
+       return (await sql<{ count: number }>`select br_count_open_tasks() as count`.execute(tx)).rows.at(0)?.count;
+     });
+-    return c.json(stopCount.parse({ count }));
++    return c.json(stopCount.parse({ count: count ?? 0 }));
+   });
+ 
+   // ---- Bridge pairing (session)
