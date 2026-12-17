@@ -32,6 +32,9 @@ export const auditActions = [
   'member.tier_changed', 'member.revoked', 'tenant.tiers_display_changed', 'tenant.admin_designee_changed',
   'member.tier_change_requested', 'member.tier_change_cooling', 'member.tier_change_confirmed',
   'member.tier_change_rejected', 'member.tier_change_withdrawn', 'member.tier_change_expired', 'member.tier_change_void',
+  // Requests to raise a tier: ids, the tier asked for and how it ended. Never a comment's text, nor the channel.
+  'member_request.created', 'member_request.applied', 'member_request.declined', 'member_request.withdrawn',
+  'member_request.expired', 'member_request.void', 'member_request.comment_removed',
   'invitation.created', 'invitation.canceled', 'invitation.accepted',
   'invitation.first_core_created',
   'workspace.admin_transferred', 'member.left',
@@ -105,6 +108,8 @@ export const auditSystemActions = [
   'decision_card.timed_out',
   'member.tier_change_expired',
   'member.tier_change_void',
+  'member_request.expired',
+  'member_request.void',
   'message.removal_expired',
   'schedule.fired',
 ] as const satisfies readonly (typeof auditActions)[number][];
@@ -182,6 +187,8 @@ const metadata = z.union([
   z.strictObject({ from_user_id: objectId.nullable(), to_user_id: objectId, reason: z.enum(['handover', 'leave', 'bell_tech']) }),
   z.strictObject({ reason: z.enum(['inviter_demoted', 'inviter_removed', 'inviter_lost_right', 'bell_tech']) }),
   z.strictObject({ target_id: objectId, kind: z.enum(['downgrade', 'remove', 'promote', 'scope']), to_tier: tier.nullable() }),
+  z.strictObject({ member_id: objectId, requester_id: objectId, to_tier: tier, outcome: z.enum(['tier', 'channel']).optional() }),
+  z.strictObject({ comment_id: objectId, author_id: objectId }),
   z.strictObject({ position_before: tier.nullable(), position_after: tier, sole_core: z.literal(true).optional() }),
   z.strictObject({ agent_id: objectId, review_kind: z.enum(['approve_grant', 'channel_grant', 'role_grant', 'widened']),
     batch_id: z.string().regex(/^bat_[a-f0-9]{32}$/).optional(),
@@ -202,7 +209,8 @@ const metadata = z.union([
   }),
   z.strictObject({
     fields: z.enum(['name', 'system_prompt', 'model', 'scope', 'capability', 'open_to_outer', 'guest_ask', 'channel_scope_id',
-      'reasoning_effort', 'fallback_models', 'title']).array().min(1),
+      'reasoning_effort', 'fallback_models', 'avatar', 'title', 'accept_agent_questions']).array().min(1),
+    accept_agent_questions: z.boolean().optional(),
     prompt_length: z.number().int().nonnegative().optional(),
     prompt_sha256: sha256.optional(),
     sole_core: z.literal(true).optional(),
@@ -216,7 +224,8 @@ const metadata = z.union([
     parent_task_id: objectId.nullable(),
   }),
   z.strictObject({ task_id: objectId, action_level: z.literal('A3') }),
-  z.strictObject({ scope: z.enum(['mine', 'tenant']), task_count: z.number().int().nonnegative() }),
+  z.strictObject({ scope: z.enum(['mine', 'tenant']), task_count: z.number().int().nonnegative(),
+    schedule_count: z.number().int().nonnegative() }),
   z.strictObject({
     engine: z.enum(['claude', 'codex', 'gemini', 'mock']),
     account: z.enum(['personal', 'company']),

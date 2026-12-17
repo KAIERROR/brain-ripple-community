@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: asking about a person of another company, or about nobody, answers 404 and writes nothing
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..b2d191f 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -94,7 +94,7 @@ CREATE FUNCTION br_request_member_change(p_id text, p_subject text, p_to text) R
+       RETURN 'hidden';
+     END IF;
+     SELECT t.tier INTO v_from FROM member_tiers t JOIN "member" m ON m."organizationId" = t.tenant_id AND m."userId" = t.user_id
+-      WHERE t.tenant_id = br_tenant() AND t.user_id = p_subject;
++      WHERE t.user_id = p_subject;
+     IF v_from IS NULL THEN RETURN 'missing'; END IF;
+     IF EXISTS (SELECT FROM member_change_requests r WHERE r.tenant_id = br_tenant() AND r.requested_by = br_user()
+         AND r.subject_id = p_subject AND r.status = 'open') THEN RETURN 'duplicate'; END IF;

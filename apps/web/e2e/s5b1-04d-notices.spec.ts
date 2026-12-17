@@ -70,16 +70,17 @@ test('幕僚交辦的工作要放寬上限時跳出和私訊一樣的卡，只�
   await expect(chat).toContainText('產品經理 完成了', { timeout: 15_000 });
 });
 
-test('首頁「我在等」的工作也有放寬卡，不必開對話就能決定：從 API 交辦的工作沒有對話可開', async ({ page }) => {
+test('首頁「要你處理」也有放寬卡，寫出是哪個 Agent 的哪件工作，不必開對話就能決定：從 API 交辦的工作沒有對話可開', async ({ page }) => {
   test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '提升上限卡的假資料只在本機預覽供應。');
   const chat = await openStaff(page);
   await askWide(page);
   await expect(chat.getByRole('region', { name: '放寬卡：從 A1 放寬到 A2' })).toBeVisible({ timeout: 15_000 });
 
   await category(page, '首頁');
-  const waiting = page.getByRole('region', { name: 'Agent 工作' });
-  const card = waiting.getByRole('region', { name: '放寬卡：從 A1 放寬到 A2' });
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
+  const card = needsMe.getByRole('region', { name: '放寬卡：從 A1 放寬到 A2' });
   await expect(card).toHaveCount(1);
+  await expect(needsMe.getByText(/^產品經理・工作：/)).toBeVisible();
   await expect(card).toContainText('只放寬這件工作。放寬後可以：在頻道發文');
   await card.getByRole('button', { name: '不放寬' }).click();
   await expect(card).toHaveCount(0);

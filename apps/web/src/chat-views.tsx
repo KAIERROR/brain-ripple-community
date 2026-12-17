@@ -88,9 +88,21 @@ export function NewChannel({ api, chat, onNavigate, tier }: ViewProps & { tier?:
 }
 
 // Lists may have changed since sign-in (new channels, new colleagues), so reload them on open.
-function useFreshLists(chat: ChatState) {
+function useFreshLists(chat: Pick<ChatState, 'refresh'>) {
   const { refresh } = chat;
   useEffect(() => { void Promise.resolve().then(refresh); }, [refresh]);
+}
+
+/** Beside a channel's title: how many people are in it, and the way to invite a colleague (the page under 設定).
+ *  Nobody is told when a colleague joins a public channel, so the count is read again each time a channel is opened. */
+export function ChannelPeople({ chat, count, canInvite, canManageMembers, onNavigate }: {
+  chat: Pick<ChatState, 'refresh'>; count: number; canInvite: boolean; canManageMembers: boolean; onNavigate: (route: Route) => void;
+}) {
+  useFreshLists(chat);
+  return <>
+    <span className="channel-people">成員 {count} 人</span>
+    {canInvite && <button type="button" className="link" onClick={() => { onNavigate({ view: canManageMembers ? 'members' : 'invites' }); }}>邀同事</button>}
+  </>;
 }
 
 export function BrowseChannels({ api, chat, onNavigate }: ViewProps) {

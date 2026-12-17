@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-cards.integration.ts
+# expect-red: a card records at its creation that a limited run wrote it
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index 0b5b27d..1163254 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -259,7 +259,7 @@ export class DispatchBridge {
+             ${sql`array[${partyKey(input.to)}]`}, true, ${input.due_at ?? null})`.execute(tx);
+         const card = await loadCard(tx, session, cardId, false);
+         if (!card) throw new Refused('not_allowed');
+-        await this.cards.event(tx, session, card, hit === null ? 'created' : 'needs_confirm', { actor: self, words: { limited } });
++        await this.cards.event(tx, session, card, hit === null ? 'created' : 'needs_confirm', { actor: self, words: { limited: limited && hit !== null } });
+         return { outcome: hit === null ? 'created' : 'needs_confirm', card_id: cardId };
+       },
+     };

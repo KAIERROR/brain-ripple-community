@@ -1,0 +1,15 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: in a private channel the attached source and the source list keep to the answering Agent's level
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1479,7 +1479,8 @@
+   async channelAudience(tx: DbTransaction, session: DbSession, task: TaskRow): Promise<KbAudience | null> {
+     if (!this.resultChannel(task)) return null;
+     try {
+-      return await this.kbAudience(tx, session, task);
++      const audience = await this.kbAudience(tx, session, task);
++      return audience && { ...audience, maxLevel: 'secret' };
+     } catch (error) {
+       if (!(error instanceof AuthzUnavailable)) throw error;
+       return { docs: new Set(), maxLevel: 'public' }; // fail closed, as in knowledgeContext

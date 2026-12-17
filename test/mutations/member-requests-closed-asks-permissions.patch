@@ -1,0 +1,14 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: a closed request answers 409 also while the permission service does not answer
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+index 9acbcf1..bd5cc37 100644
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -188,7 +188,6 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep
+     if (await viewer(tx) !== 'reviewer') throw new ApiError('FORBIDDEN');
+     // A request another core member just applied is closed (409) before the permission service is asked: that
+     // tier change may still be on its way there, and asking now would answer 503 instead.
+-    if ((await oneReview(tx, session, id)).status !== 'open') return null;
+     await requireReviewer(tx, session);
+     await changes.voidStaleRequests(tx, session.tenantId);
+     const row = await oneReview(tx, session, id);

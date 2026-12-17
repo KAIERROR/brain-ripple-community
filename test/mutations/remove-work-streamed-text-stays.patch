@@ -1,0 +1,15 @@
+# test: apps/web/src/work-removal.test.tsx
+# expect-red: after the removal the original text is on no screen: work card, streamed text, steps, approval cards
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index cd0f721..f63084e 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -485,7 +485,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
+       </li>
+     );
+   }
+-  const removed = task?.output_removed === true;
++  const removed = false as boolean;
+   const state = task && !removed ? live.get(task.id) ?? emptyLive : emptyLive;
+   const answered = task ? answeredIn(task, shown) : false;
+   const screen = screenFor(task?.status, true);

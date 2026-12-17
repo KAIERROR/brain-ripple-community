@@ -1,3 +1,4 @@
+import { AgentA2aSettings, showsA2aSettings } from './agent-a2a-settings.tsx';
 import { AiSettings } from './ai-settings.tsx';
 import { BuiltInBridgeRefused, DesktopBehaviorSettings, pairThisComputer } from './desktop-settings.tsx';
 import { DesktopMismatch } from './desktop-ipc.tsx';
@@ -5,7 +6,7 @@ import { DriveSettings } from './drive-settings.tsx';
 import { ThisMacSettings } from './this-mac/this-mac.tsx';
 import { KbUnansweredSettings } from './kb-unanswered.tsx';
 import { AiExcludeSettingsSection } from './ai-exclude-settings.tsx';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { hiddenAgentId } from '@brain-ripple/contracts/a2a';
 import type { TaskStatus, taskErrorKind } from '@brain-ripple/contracts/a2a';
 import type { AgentAvatar as AvatarCode, AgentKind, FallbackModel, ReasoningEffort, UseGrant } from '@brain-ripple/contracts/agents';
@@ -43,7 +44,10 @@ import type { StaffSummary } from './request-groups.ts';
 import { DigestView, NoticeView } from './notices.tsx';
 import { httpDmApi } from './agent-thread/dm-api.ts';
 import type { DmApi } from './agent-thread/dm-api.ts';
+import { AgentMemory, MemoryDenied } from './agent-thread/agent-memory.tsx';
 import { ChatHeader, ComposerChip, ComposerMenu, LevelsMenu, SendButton } from './agent-thread/chat-parts.tsx';
+import { httpMemoryApi } from './agent-thread/memory-api.ts';
+import type { MemoryApi } from './agent-thread/memory-api.ts';
 import { RaiseCard } from './agent-thread/raise-card.tsx';
 import { mergeRaises } from './agent-thread/thread-model.ts';
 import type { LevelRaise } from '@brain-ripple/contracts/dm';
@@ -53,6 +57,7 @@ import { StaffStart, useStaffStart } from './staff-start.tsx';
 import type { StartFacts } from './staff-start.tsx';
 import type { AgentsState } from './use-agents.ts';
 import { isOpen } from './use-agents.ts';
+import { canOfferRemoval, RemovalEntry } from './work-removal.tsx';
 import { AgentModelSettings, fallbackProblem, ModelFallbackFields } from './agent-model-settings.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
 import type { AvatarAgent } from './agent-avatar/agent-avatar.tsx';
@@ -78,7 +83,7 @@ export function failure(problem: unknown) {
     ? problem.message : '目前無法完成，請稍後再試。';
 }
 
-function useRun(agents: AgentsState) {
+export function useRun(agents: Pick<AgentsState, 'report'>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function run(action: () => Promise<void>) {
@@ -141,16 +146,21 @@ export function modelLabel(task: Pick<AgentTask, 'status' | 'executor' | 'hidden
 
 export const bridgeOfflineText = '等待中：你的電腦（Brain Bridge）離線，上線後會繼續。工作照常等待，不會取消。';
 
+/** Said of running work that may control the asker's computer. The record tells that it may, not that it does. */
+export const computerText = '可以操作你的電腦';
+export const mayUseComputer = (task: AgentTask) => isOpen(task) && task.computer_use_possible === true;
+
 /**
  * One task on one line, with 停止 on it while it runs; opening it shows where it came from, the model, the level and the
  * full result. The step it is on, a failure, a wait and text that was left out show without opening anything.
  */
-export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
+export function TaskCard({ task, agentName, agent, onCancel, busy, timeline, agents }: {
   task: AgentTask; agentName: string; busy?: boolean;
   /** For the picture; left out when I cannot see the Agent. */
   agent?: AvatarAgent | undefined;
   onCancel?: ((human: Promise<void>) => void) | undefined;
   timeline?: { api: TimelineApi; version: string; names: TimelineNames } | undefined;
+  agents?: Pick<AgentsState, 'api' | 'tier'>;
 }) {
   const executor = task.executor;
   const where = executor.runtime === 'bridge' ? '你的 Brain Bridge' : '雲端（示範用）';
@@ -180,11 +190,13 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
         const human = pressedByHuman('stop', event);
         onCancel(human);
       }}>停止</button>}
+      {mayUseComputer(task) && <p className="task-computer">{computerText}</p>}
       {reason && <p className="task-reason" role="status">{reason}</p>}
       <TakeoverNote task={task} />
       {task.summary && <AgentText text={task.summary} className="task-summary" />}
       {task.context_deleted && <p className="task-context-deleted" role="note">{dmDeletedLabels.taskContext}</p>}
       {task.context_note && <p className="task-context-note" role="note">{task.context_note}</p>}
+      {agents && canOfferRemoval(task) && <RemovalEntry target="output" id={task.id} what={task.handoff.task.title} agents={agents} />}
     </article>
   );
 }
@@ -302,7 +314,7 @@ export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState
   const asker = sorted.length > 0 && sorted.every(task => isAsker(task, me));
   const several = sorted.length > 1;
   const timelineApi = agents.api.taskTimeline ? (agents.api as TimelineApi) : undefined;
-  const version = sorted.map(task => task.id + ':' + task.status + ':' + task.updated_at).join(',');
+  const version = sorted.map(task => task.id + ':' + task.status + ':' + task.updated_at + (task.output_removed ? ':removed' : '')).join(',');
   const names: TimelineNames = {
     party: party => party.kind === 'user' ? (party.id === me ? '你' : '成員') : agentLabel(agents, party.id),
     status: status => taskStatusNames[status],
@@ -325,7 +337,7 @@ export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState
       {error && <p className="error" role="alert">{error}</p>}
       <div className="task-grid">
         {sorted.map(task => (
-          <TaskCard key={task.id} task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy}
+          <TaskCard key={task.id} task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy} agents={agents}
             onCancel={asker ? human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); } : undefined}
             timeline={timelineApi && handedOn(task) ? { api: timelineApi, version, names } : undefined} />
         ))}
@@ -355,9 +367,9 @@ export function SummaryView({ agents, summary }: { agents: AgentsState; summary:
   );
 }
 
-// ---- Home: 「Agent 工作」 -----------------------------------------------------
+// ---- 「我在等的」 -----------------------------------------------------
 
-function useRaises(agents: AgentsState, subscribe: (onEvent: (event: ServerEvent) => void) => () => void) {
+export function useRaises(agents: AgentsState, subscribe: (onEvent: (event: ServerEvent) => void) => () => void) {
   const { resync } = agents;
   const [dm] = useState<DmApi>(() => agents.api.dm ?? httpDmApi(agents.api, subscribe));
   const [raises, setRaises] = useState<ReadonlyMap<string, LevelRaise[]>>(() => new Map());
@@ -580,7 +592,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
                 .map(raise => <RaiseCard key={raise.id} raise={raise} me={myId(agents)} dm={dm} />)}
               {/* Requests group their cards under the asker's message; older rows without request_id keep theirs here. */}
               {task && !message.request_id && message.role === 'staff' && message.approval_id === null && (
-                <TaskCard task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy}
+                <TaskCard task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy} agents={agents}
                   onCancel={human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); }} />
               )}
               {approval && (
@@ -658,14 +670,20 @@ export function AgentSettings({ agent, detail, canEdit, api, onModelSave, onAvat
   );
 }
 
-export function AgentPage({ agents, id, onDirect }: {
-  agents: AgentsState; id: string;
+export function AgentPage({ agents, id, me, toMemory = false, onDirect }: {
+  agents: AgentsState; id: string; me: string;
+  /** Came from the conversation's settings button: go straight to the notes that wait, when there are any. */
+  toMemory?: boolean;
   onDirect: (agent: Agent) => void;
 }) {
   const agent = agents.agentMap.get(id);
   const [detail, setDetail] = useState<AgentDetail>();
   const [missing, setMissing] = useState(false);
   const { api } = agents;
+  const [memory] = useState<MemoryApi>(() => api.memory ?? httpMemoryApi);
+  const [waitingNotes, setWaitingNotes] = useState(0);
+  const [jump, setJump] = useState(toMemory && agent?.owner_id === me);
+  const onJumped = useCallback(() => { setJump(false); }, []);
   useEffect(() => {
     let active = true;
     api.agent(id).then(found => { if (active) setDetail(found); }, () => { if (active) setMissing(true); });
@@ -690,7 +708,10 @@ export function AgentPage({ agents, id, onDirect }: {
         <div><dt>執行方式</dt><dd>{agent.runtime === 'bridge' ? '提問人的 Brain Bridge' : '雲端（示範用：回覆是固定的假內容）'}</dd></div>
         {agent.capability.skills.length > 0 && <div><dt>能力</dt><dd>{agent.capability.skills.join('、')}</dd></div>}
         {agent.capability.examples.length > 0 && <div><dt>例子</dt><dd>{agent.capability.examples.join('；')}</dd></div>}
-        {agent.kind !== 'staff' && ['記憶', '技能'].map(later => <div key={later}><dt>{later}</dt><dd className="muted">尚未開放</dd></div>)}
+        {waitingNotes > 0 && <div><dt>記憶</dt><dd>
+          <button type="button" className="link" onClick={() => { setJump(true); }}>{waitingNotes} 則待你確認</button>
+        </dd></div>}
+        {agent.kind !== 'staff' && <div><dt>技能</dt><dd className="muted">尚未開放</dd></div>}
         {detail?.system_prompt && <div><dt>職責與規則</dt><dd><pre className="prompt">{detail.system_prompt}</pre></dd></div>}
       </dl>
       {agent.kind !== 'staff' && <button className="primary" onClick={() => { onDirect(agent); }}>私訊</button>}
@@ -709,9 +730,17 @@ export function AgentPage({ agents, id, onDirect }: {
           setDetail(saved);
           agents.addAgent({ ...agent, title: saved.title });
         }} />
+      {api.a2a && showsA2aSettings(agent, myId(agents)) && (
+        <AgentA2aSettings key={agent.id} api={api.a2a} agentId={agent.id} accept={detail?.accept_agent_questions} onSaved={setDetail} />
+      )}
       <h2>它正在處理我的事</h2>
       {mine.length === 0 ? <p className="muted">目前沒有。</p>
         : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent} />)}</div>}
+      {/* Only the owner's page asks for the notes; when the Agent changes owner, the list goes at once. */}
+      {agent.kind !== 'staff' && (agent.owner_id === me
+        ? <AgentMemory agentId={id} api={memory} jump={jump} pageReady={detail !== undefined || missing}
+          onJumped={onJumped} onPending={setWaitingNotes} onUnauthorized={agents.report} />
+        : <section className="agent-memory" aria-label="記憶"><h2>記憶</h2><MemoryDenied /></section>)}
     </section>
   );
 }

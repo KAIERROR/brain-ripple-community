@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: a requester who now stands lower, or is a guest, loses the request
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+index ce73bca..2ed9679 100644
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -102,7 +102,7 @@ async function parse<T>(request: Request, schema: { safeParse(value: unknown): {
+ /** 'reviewer' for core, 'requester' for inner and outer; a guest gets the answer of a request that does not exist. */
+ async function viewer(tx: DbTransaction) {
+   const tier = (await sql<{ tier: Tier | null }>`select br_tier() as tier`.execute(tx)).rows.at(0)?.tier;
+-  if (!tier || tier === 'guest') throw new ApiError('NOT_FOUND');
++  if (!tier) throw new ApiError('NOT_FOUND');
+   return tier === 'core' ? 'reviewer' as const : 'requester' as const;
+ }
+ 

@@ -1,0 +1,14 @@
+# test: apps/web/src/home-company.test.tsx
+# expect-red: a failed read is said as failed, never as nothing waiting, and only to whoever asked
+diff --git a/apps/web/src/home-company.tsx b/apps/web/src/home-company.tsx
+--- a/apps/web/src/home-company.tsx
++++ b/apps/web/src/home-company.tsx
+@@ -81,7 +81,7 @@ export function companyCards({ core, canInvite, folders, invitations, later }: {
+   return {
+     mark,
+     folders: waiting,
+-    foldersFailed: core && folders.error !== undefined,
++    foldersFailed: false,
+     invitations: invitations.error === undefined ? invitations.data : undefined,
+     invitationsFailed: canInvite && invitations.error !== undefined,
+     later: isLater,

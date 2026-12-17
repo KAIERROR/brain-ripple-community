@@ -12,7 +12,7 @@ import { ApiFailure, desktopSignInText, signIn, signInProblem } from './api.ts';
 import { HumanPressRefused, pressedByHuman } from './human-press.ts';
 import { SignInButtons } from './sign-in-buttons.tsx';
 import type { Invitation, MembersApi, MemberWithTier, Tier, TierChange, TierSettings } from './members-api.ts';
-import { adminOf, confirmAllowed, tierLabel, visibleTiers } from './members-api.ts';
+import { adminOf, confirmAllowed, mayChangeMember, tierChoices, tierLabel, visibleTiers } from './members-api.ts';
 
 const dataNames = { public: '公開', internal: '內部', confidential: '機密', secret: '極機密' } as const;
 
@@ -28,6 +28,26 @@ const askText = (tier: Tier) => tier === 'guest'
   ? '只有開了「更外圈可提問」、把你列在名單上，或你在它所屬頻道的'
   : '全公司的公司 Agent 都可以';
 
+/** What to show for a failed action. */
+export const actionProblem = (problem: unknown) => problem instanceof ApiFailure || problem instanceof HumanPressRefused
+  ? problem.message : '目前無法完成，請稍後再試。';
+
+/** Runs `reread` when the person comes back to this tab. */
+export function useRereadOnReturn(reread: () => void) {
+  useEffect(() => {
+    // Coming back to the tab fires both visibilitychange and focus: one reread for both.
+    let last = 0;
+    const back = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < 1000) return;
+      last = Date.now();
+      reread();
+    };
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+    return () => { window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', back); };
+  }, [reread]);
+}
+
 function useAction(onForbidden?: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -39,7 +59,7 @@ function useAction(onForbidden?: () => void) {
     try {
       await action();
     } catch (problem) {
-      setError(problem instanceof ApiFailure || problem instanceof HumanPressRefused ? problem.message : '目前無法完成，請稍後再試。');
+      setError(actionProblem(problem));
       if (problem instanceof ApiFailure && problem.status === 403) forbidden.current?.();
     } finally {
       setBusy(false);
@@ -52,7 +72,7 @@ export function inviteLink(invitationId: string) {
   return new URL('/invite/' + encodeURIComponent(invitationId), window.location.origin).href;
 }
 
-function CopyLink({ link, label = '複製連結' }: { link: string; label?: string }) {
+export function CopyLink({ link, label = '複製連結' }: { link: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -155,6 +175,12 @@ export function coreChangeText(member: Pick<MemberWithTier, 'name' | 'tier'>, to
     : to === 'core' ? `把 ${member.name} 升為${core}`
       : `把 ${member.name} 從${core}降為${tierLabel(settings, to)}`;
   return `${what}？立即生效，會通知當事人和全體${core}。`;
+}
+
+/** What is said before a member is removed. */
+export function removalText(member: Pick<MemberWithTier, 'name' | 'tier'>, settings: TierSettings | undefined) {
+  return (member.tier === 'core' ? coreChangeText(member, null, settings) : `移除 ${member.name}？`)
+    + '他會立刻登出，失去所有頻道、Agent 和進行中工作的權限。';
 }
 
 /** 「把管理員交給…」: the admin picks another core member; at once, and every core member hears of it. */
@@ -487,18 +513,7 @@ export function MembersPage({ api, me, permissions, settings, channels, onSettin
     api.tierChanges().then(setChanges, () => { /* idem */ });
   }, [allowed, api]);
   const { busy, error, run } = useAction(refetch);
-  useEffect(() => {
-    // Coming back to the tab fires both visibilitychange and focus: one reread for both.
-    let last = 0;
-    const reread = () => {
-      if (document.visibilityState !== 'visible' || Date.now() - last < 1000) return;
-      last = Date.now();
-      refetch();
-    };
-    window.addEventListener('focus', reread);
-    document.addEventListener('visibilitychange', reread);
-    return () => { window.removeEventListener('focus', reread); document.removeEventListener('visibilitychange', reread); };
-  }, [refetch]);
+  useRereadOnReturn(refetch);
 
   const load = useCallback(() => run(async () => {
     setMembers(await api.members());
@@ -514,15 +529,10 @@ export function MembersPage({ api, me, permissions, settings, channels, onSettin
     return <section className="content"><header className="section-header"><h1>成員</h1></header>
       <p role="alert">找不到這個頁面，或你沒有權限。</p></section>;
   }
-  const tiers = visibleTiers(settings);
   const core = tierLabel(settings, 'core');
   const admin = adminOf(members);
   const isAdmin = members ? admin?.id === me : permissions.workspace_admin === true;
-  // Only the admin may change who is core: the others neither pick 核心圈 nor touch a core member's row.
-  const mayChange = (member: MemberWithTier) => member.id !== me && member.is_admin !== true
-    && (isAdmin || member.tier !== 'core');
-  const choices = (member: MemberWithTier) => [...new Set([...tiers, ...(member.tier ? [member.tier] : [])])]
-    .filter(tier => isAdmin || tier !== 'core' || member.tier === 'core');
+  const mayChange = (member: MemberWithTier) => mayChangeMember(member, me, isAdmin);
   const applied = (member: MemberWithTier) => {
     setMembers(current => current?.map(item => item.id === member.id ? { ...item, ...member } : item));
   };
@@ -557,7 +567,7 @@ export function MembersPage({ api, me, permissions, settings, channels, onSettin
                       if (tier === 'core' || member.tier === 'core') { setCoreChange({ member, to: tier }); return; }
                       void run(async () => { applied(await api.setTier(member.id, tier)); });
                     }}>
-                    {choices(member).map(tier => <option key={tier} value={tier}>{tierLabel(settings, tier)}</option>)}
+                    {tierChoices(member, isAdmin, settings).map(tier => <option key={tier} value={tier}>{tierLabel(settings, tier)}</option>)}
                   </select>
                 ) : <span aria-label={member.name + ' 的職等'}>{member.tier ? tierLabel(settings, member.tier) : ''}</span>}
               </td>
@@ -585,8 +595,7 @@ export function MembersPage({ api, me, permissions, settings, channels, onSettin
       )}
       {removing && (
         <div className="confirm" role="alertdialog" aria-label="確認移除成員">
-          <p>{removing.tier === 'core' ? coreChangeText(removing, null, settings)
-            : `移除 ${removing.name}？`}他會立刻登出，失去所有頻道、Agent 和進行中工作的權限。</p>
+          <p>{removalText(removing, settings)}</p>
           <p>{leavingText('他')}</p>
           <button type="button" className="danger" disabled={busy} onClick={event => {
             const human = pressedByHuman('approve', event);

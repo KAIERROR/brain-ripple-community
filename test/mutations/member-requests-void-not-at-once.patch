@@ -1,0 +1,14 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: a subject whose tier changed ends the request, also when that was missed at first
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index 0471498..e45b87f 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -514,7 +514,6 @@ export class TierChanges {
+       await this.auditInviterCancellations(tx, tenantId, userId, target, 'inviter_demoted');
+       await this.leaveChannelsAboveTier(tx, session, target, leaving);
+     }
+-    await this.voidStaleRequests(tx, tenantId);
+     await this.sync.markPending(tx, tenantId, objects);
+     if (to !== null && before !== 'core') return { objects, taskIds: [] };
+     if (before === 'core') {

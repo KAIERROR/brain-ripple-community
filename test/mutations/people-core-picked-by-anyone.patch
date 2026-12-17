@@ -1,0 +1,13 @@
+# test: apps/web/src/people-access.test.tsx
+# expect-red: nobody changes themselves or the admin, and only the admin changes a core member or makes one
+diff --git a/apps/web/src/members-api.ts b/apps/web/src/members-api.ts
+index fd92f56..9904fcf 100644
+--- a/apps/web/src/members-api.ts
++++ b/apps/web/src/members-api.ts
+@@ -127,5 +127,5 @@ export function mayChangeMember(member: MemberWithTier, me: string, isAdmin: boo
+ /** The tiers a member may be put in: the visible ones and their own; core only by the admin. */
+ export function tierChoices(member: MemberWithTier, isAdmin: boolean, settings: TierSettings | undefined): Tier[] {
+   return [...new Set([...visibleTiers(settings), ...(member.tier ? [member.tier] : [])])]
+-    .filter(tier => isAdmin || tier !== 'core' || member.tier === 'core');
++    .filter(tier => isAdmin || tier.length > 0);
+ }

@@ -13,6 +13,8 @@ export default [
       br_message_not_empty: 'constraint trigger on messages: a live message with body = \'\' needs a file with this ' +
         'message_id. Only the author can attach to their own message, so a file cannot make someone else\'s empty ' +
         'message pass',
+      br_member_change_channel_facts: 'tells a core owner of the channel whether it holds any sent file (message_id IS ' +
+        'NOT NULL), yes or no; attaching an own file to an own message can only turn that to yes',
     },
     why: 'policy channel_file_attach: USING tenant_id = br_tenant() AND owner_id = br_user() AND message_id IS NULL ' +
       '(attach once, own file, still in the channel); WITH CHECK the message is the uploader\'s own (author_id = ' +
