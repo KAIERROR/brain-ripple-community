@@ -263,6 +263,7 @@ export const agentApiPaths = {
   approvals: '/api/approvals', // GET ?status=pending → approvalList
   decideApproval: (approvalId: string) => `/api/approvals/${approvalId}`, // POST approvalDecision
   stop: '/api/stop',
+  stopCount: '/api/stop/count', // GET → stopCount (core tier only)
   me: '/api/me', // GET → meView (auth.ts)
   groups: '/api/groups',
   resubmitApproval: (approvalId: string) => `/api/approvals/${approvalId}/resubmit`,
@@ -320,6 +321,9 @@ export const approvalDecision = z.strictObject({
 // All matching tasks reach `stopped` within emergencyStopDeadlineMs; pending approvals become `stopped`.
 export const stopRequest = z.strictObject({ scope: z.enum(['mine', 'tenant']) });
 export const stopResult = z.object({ stopped_task_ids: TaskId.array(), deadline_at: timestamp });
+// How many tasks a `tenant` stop would stop right now, for the person about to confirm it. A number and nothing else:
+// the core tier does not get to see whose tasks they are. A read that fails is an error, never 0.
+export const stopCount = z.strictObject({ count: z.number().int().nonnegative() });
 
 export const DecisionCardId = z.string().regex(/^dcc_[A-Za-z0-9_-]{1,64}$/);
 export type DecisionCardId = z.infer<typeof DecisionCardId>;

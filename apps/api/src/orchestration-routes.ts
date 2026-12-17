@@ -5,7 +5,7 @@ import { except } from 'hono/combine';
 import { sql } from 'kysely';
 import {
   approvalDecision, approvalDetailMax, approvalList, finalTaskStatuses, staffMessageListQuery, staffMessagePage, staffRequest,
-  staffRequestResult, stopRequest, stopResult, takeoverRequest, taskList, taskListQuery,
+  staffRequestResult, stopCount, stopRequest, stopResult, takeoverRequest, taskList, taskListQuery,
 } from '@brain-ripple/contracts/a2a';
 import type { TakeoverResult, TaskStatus } from '@brain-ripple/contracts/a2a';
 import { accountSummary } from '@brain-ripple/contracts/agents';
@@ -457,6 +457,17 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
     return c.json(stopResult.parse({
       stopped_task_ids: stopped, deadline_at: deadlineAt,
     }));
+  });
+
+  // What a tenant-wide stop would stop now. The same people may read it as may stop.
+  routes.get('/stop/count', async (c) => {
+    const session = c.get('session');
+    const count = await o.run(session, async (tx) => {
+      const core = (await sql<{ core: boolean }>`select br_is_admin() as core`.execute(tx)).rows.at(0)?.core === true;
+      if (!core) throw new ApiError('FORBIDDEN');
+      return (await sql<{ count: number }>`select br_count_open_tasks() as count`.execute(tx)).rows.at(0)?.count;
+    });
+    return c.json(stopCount.parse({ count }));
   });
 
   // ---- Bridge pairing (session)
