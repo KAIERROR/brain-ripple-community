@@ -1,4 +1,5 @@
-// Fake list: a schedule 「停止」 paused says so on its card, on a wide and on a phone-sized page.
+// Fake list: a schedule 「停止」 paused says so on its card, on a wide and on a phone-sized page. It is mine, so it
+// tells me it is mine to turn back on.
 import { scheduleApiPaths } from '@brain-ripple/contracts/schedules';
 import type { Schedule } from '@brain-ripple/contracts/schedules';
 import { expect, test } from '@playwright/test';
@@ -27,9 +28,9 @@ test('a schedule paused by a stop says why on its card, and stays off', async ({
   await expect(sidebar(page)).toBeVisible();
   await fromMore(page, '排程');
   const card = page.getByRole('article', { name: '排程：假資料：每天整理進度' });
-  await expect(card).toContainText('按停止時暫停，要設定的人按恢復');
+  await expect(card).toContainText('按停止時暫停，需要你按恢復');
   await expect(card.getByRole('button', { name: '開啟排程：假資料：每天整理進度' })).toHaveAttribute('aria-pressed', 'false');
-  const state = card.getByText('按停止時暫停，要設定的人按恢復');
+  const state = card.getByText('按停止時暫停，需要你按恢復');
   for (const [name, width] of [['wide', 1280], ['phone', 390]] as const) {
     await page.setViewportSize({ width, height: 844 });
     // On a phone the side column opens over the page; picking the page in it closes it, as a person would.
