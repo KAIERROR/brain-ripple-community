@@ -158,7 +158,8 @@ test('核心圈移除帶附檔的訊息：移除者收不到即時移除通知�
   await expect(alice.getByRole('status', { name: '移除結果' })).toContainText('訊息已移除');
 
   for (const page of [alice, bob]) {
-    await expect(messages(page).getByText('已由管理員移除')).toHaveCount(1, live);
+    // The topic is renamed to 「已由管理員移除 · …」 too, so only the tombstone itself counts.
+    await expect(messages(page).getByText('已由管理員移除', { exact: true })).toHaveCount(1, live);
     await expect(messages(page).getByRole('link', { name: /回覆\.md/ })).toHaveCount(0, live);
     expect((await page.request.get(href)).status()).toBe(404);
   }

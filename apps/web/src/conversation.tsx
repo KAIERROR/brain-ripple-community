@@ -39,7 +39,6 @@ import { offersTakeover } from './takeover.ts';
 import { TakeoverButton } from './takeover-button.tsx';
 import { dmPersonMaxFiles } from '@brain-ripple/contracts/chat';
 import { dmGroupLeftMessage, isGroupDm } from './dm-names.ts';
-import { tierName } from './tier-names.ts';
 
 export interface Line {
   id: string;

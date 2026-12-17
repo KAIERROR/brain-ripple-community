@@ -32,8 +32,9 @@ const send = (path: string, body?: object, method?: string) => request(path, bod
 const id = (value: string) => encodeURIComponent(value);
 
 export const tierRetry = { wait: (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); }) };
-const busy = withMessages({ 503: '系統忙碌，請稍後再試。' });
-const coreBusy = withMessages({ 403: coreMessages[403], 503: busy[503] });
+const busyText = '系統忙碌，請稍後再試。';
+const busy = withMessages({ 503: busyText });
+const coreBusy = withMessages({ 403: coreMessages[403], 503: busyText });
 async function sendChange(path: string, body: object | undefined, method: string, texts: Readonly<Record<number, string>> = busy) {
   try {
     return await request(path, body, method, texts);
