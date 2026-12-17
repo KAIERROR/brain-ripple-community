@@ -3,6 +3,7 @@ import type { SessionUser } from '@brain-ripple/contracts/auth';
 
 import { AuthShell } from './auth-shell.tsx';
 import type { AuthSession } from './auth-shell.tsx';
+import { agentSubtitle } from './agent-list.tsx';
 import type { AgentsApi } from './agents-api.ts';
 import { httpAgentsApi } from './agents-api.ts';
 import {
@@ -258,8 +259,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     const agent = agents.agentMap.get(route.id);
     const past = agent ? undefined : pastAgents.find(item => item.agent_id === route.id);
     main = agent && agent.kind !== 'staff'
-      ? <AgentDm key={agent.id} agents={agents} agent={agent} channels={chat.channels} me={user.id} subscribe={chat.subscribe}
-        onSettings={() => { navigate({ view: 'agent', id: agent.id }); }} />
+      ? <AgentDm key={agent.id} agents={agents} agent={agent} job={agentSubtitle(agent, templateName)} channels={chat.channels} me={user.id}
+        subscribe={chat.subscribe} onSettings={() => { navigate({ view: 'agent', id: agent.id }); }} />
       : past ? <PastAgentDm key={past.agent_id} api={agentsApi_} subscribe={chat.subscribe} past={past} />
       : <section className="content"><p>{agents.loaded ? '找不到這個 Agent，或你沒有權限。' : '載入中…'}</p></section>;
   } else if (route.view === 'new-agent') {
