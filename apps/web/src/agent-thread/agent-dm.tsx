@@ -133,11 +133,13 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     const missing = [...new Set(shown.map(item => item.task_id).filter((id): id is string => id !== null && !tasks.has(id)))];
     for (const id of missing.slice(-20)) api.task(id).then(remember, () => { /* hidden or gone */ });
   }, [api, remember, shown, tasks]);
-  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [shown.length, live]);
 
   // The current turn: the newest task asked in this DM.
   const asked = shown.filter(item => item.role === 'user' && item.task_id);
   const current = asked.length > 0 ? tasks.get(asked[asked.length - 1]?.task_id ?? '') : undefined;
+  // `live` holds the work of every Agent: only a new message or this turn's own progress moves the list to its end.
+  const progress = current && live.get(current.id);
+  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [shown.length, progress]);
   const screen = screenFor(current?.status, shown.length > 0);
   const busy = busyScreens.has(screen);
 
