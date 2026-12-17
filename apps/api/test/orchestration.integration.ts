@@ -3103,8 +3103,13 @@ void test('the request limit of a Bridge reaches its routes from the Orchestrato
         } as RequestInit));
         return { reading, answer };
       };
+      // This app's token gate has not seen the token yet: one request first, or the many at once would count as wrong tokens.
+      const known = await limitedApp.request(bridgePaths.heartbeat, { method: 'POST', body: '{}',
+        headers: { authorization: 'Bearer ' + paired.token, 'content-type': 'application/json' } });
+      assert.equal(known.status, 400, 'the token is right; the empty heartbeat is refused and does nothing');
       const held = Array.from({ length: bridgeSlotLimits.requests }, holdOne);
-      assert.deepEqual(await Promise.all(held.map((one) => one.reading)), held.map(() => 'read'), String(limitBridgeRequests));
+      const started = await Promise.all(held.map((one) => Promise.race([one.reading, one.answer.then(({ status }) => status)])));
+      assert.deepEqual(started, held.map(() => 'read'), String(limitBridgeRequests));
       const next = holdOne();
       const first = await Promise.race([next.reading, next.answer]);
       if (limitBridgeRequests) {
