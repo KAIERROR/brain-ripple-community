@@ -439,6 +439,14 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .kb-side ul { list-style: none; padding: 0; margin: 0; }
 .kb-side .depth-3 { padding-left: 10px; } .kb-side .depth-4, .kb-side .depth-5, .kb-side .depth-6 { padding-left: 20px; }
 .kb-open { margin: 4px 0 0; font-size: .9rem; }
+.kb-doc > .section-header { flex-wrap: wrap; }
+.kb-share { margin: 10px 0 18px; padding: 10px 12px; border: 1px solid var(--c-line-strong); border-radius: 8px; }
+.kb-share h2, .kb-company-copies h2 { font-size: 1rem; margin: 0 0 6px; }
+.kb-share fieldset { border: 0; padding: 0; margin: 8px 0; }
+.kb-share legend { font-weight: 600; margin-bottom: 4px; }
+.kb-share-space { display: block; margin: 2px 0; }
+.kb-share-conflict { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--c-wait-line); border-radius: 8px; }
+.kb-company-copies { margin: 10px 0 0; } .kb-company-copies ul { margin: 0; padding-left: 18px; }
 .kb-source-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-width: 960px; }
 .kb-source-list li { border: 1px solid var(--c-line-strong); border-radius: 8px; padding: 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--c-surface); }
 .kb-source-list p { margin: 2px 0 0; }
