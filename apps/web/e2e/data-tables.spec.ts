@@ -173,6 +173,8 @@ test('a company table: its creator fills and archives it, an inner member and a 
   await judy.getByRole('button', { name: '封存資料表' }).click();
   const confirm = judy.getByRole('button', { name: '確定封存，封存後不能復原' });
   await expect(confirm).toBeVisible();
+  // A press in the first half second of the question does not count.
+  await judy.waitForTimeout(700);
   await confirm.click();
   await expect(judy.getByRole('heading', { level: 1, name: '資料表', exact: true })).toBeVisible();
   await expect(judy.getByRole('button', { name: new RegExp(name) })).toHaveCount(0);
@@ -415,4 +417,31 @@ test('a double press on 刪除欄位 deletes no column: it asks again in red, �
   await confirm.click();
   await expect(heading).toHaveCount(0);
   await expect(page.getByText('這張表還沒有欄位，先新增一個。')).toBeVisible();
+});
+
+test('a double press on 封存資料表 archives nothing: it asks again in red, 取消 keeps the table, only a later press archives it', async ({ browser }) => {
+  const { page, name, seeded } = await ownTable(browser, 'gina', '封存一張');
+  const archive = page.getByRole('button', { name: '封存資料表', exact: true });
+  const confirm = page.getByRole('button', { name: '確定封存，封存後不能復原', exact: true });
+  const cancel = page.getByRole('button', { name: '取消封存資料表', exact: true });
+  const kept = async () => (await page.request.get(tableApiPaths.table(seeded.id))).status();
+  await page.getByRole('button', { name: '資料表設定' }).click();
+  await archive.dblclick();
+  await expect(confirm).toHaveClass(/\bdanger\b/);
+  await expect(cancel).toHaveText('取消');
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  expect(await kept()).toBe(200);
+
+  await cancel.click();
+  await expect(archive).toBeFocused();
+  await expect(confirm).toHaveCount(0);
+  expect(await kept()).toBe(200);
+
+  await archive.click();
+  // A press in the first half second of the question does not count.
+  await page.waitForTimeout(700);
+  await confirm.click();
+  await expect(page.getByRole('heading', { level: 1, name: '資料表', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: new RegExp(name) })).toHaveCount(0);
+  expect(await kept()).toBe(404);
 });

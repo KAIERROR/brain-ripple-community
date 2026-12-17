@@ -1,15 +1,14 @@
 # test: apps/web/src/data-tables-views.test.tsx
 # expect-red: level, archive and column removal show only to someone who manages the table
 diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
-index 8a29bd9..1a82641 100644
 --- a/apps/web/src/data-tables-forms.tsx
 +++ b/apps/web/src/data-tables-forms.tsx
-@@ -205,7 +205,7 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
+@@ -232,7 +232,7 @@
      <div className="data-table-actions">
        <button type="submit" className="primary" disabled={busy}>儲存設定</button>
        <button type="button" onClick={onCancel}>取消</button>
--      {manage && <button type="button" disabled={busy} onClick={() => { if (confirming) onSave({ archived: true }); else setConfirming(true); }}>
-+      {<button type="button" disabled={busy} onClick={() => { if (confirming) onSave({ archived: true }); else setConfirming(true); }}>
-         {confirming ? '確定封存，封存後不能復原' : '封存資料表'}
-       </button>}
-     </div>
+-      {manage && <>
++      {<>
+         <button type="button" className={confirming ? 'danger' : undefined} disabled={busy} onClick={event => {
+           if (!confirming) { second.asked(); setConfirming(true); return; }
+           if (second.tooSoon(event)) return;

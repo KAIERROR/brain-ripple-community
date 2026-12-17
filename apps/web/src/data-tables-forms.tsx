@@ -39,7 +39,7 @@ export function Notice({ text }: { text: string }) {
   return text ? <p role="alert" className="data-table-message">{text}</p> : null;
 }
 
-/** A delete asks again on the button that was pressed. The second half of a double press, or a press before the question has
+/** A delete or an archive asks again on the button that was pressed. The second half of a double press, or a press before the question has
  * settled, must not answer it: the same rule as 「確定停全公司」. Call `asked` when the question opens. */
 export function useSecondPress() {
   const shownAt = useRef(Infinity);
@@ -49,7 +49,7 @@ export function useSecondPress() {
   };
 }
 
-/** 取消 of a delete question: the keyboard goes back to the delete button just before it. */
+/** 取消 of a delete or archive question: the keyboard goes back to the button just before it. */
 export const backToDelete = (event: MouseEvent<HTMLButtonElement>) => {
   const before = event.currentTarget.previousElementSibling;
   if (before instanceof HTMLElement) before.focus();
@@ -215,6 +215,7 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
   onSave: (next: TableUpdate) => void; onCancel: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const second = useSecondPress();
   return <form className="data-table-form" aria-label="資料表設定" onSubmit={event => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -231,9 +232,17 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
     <div className="data-table-actions">
       <button type="submit" className="primary" disabled={busy}>儲存設定</button>
       <button type="button" onClick={onCancel}>取消</button>
-      {manage && <button type="button" disabled={busy} onClick={() => { if (confirming) onSave({ archived: true }); else setConfirming(true); }}>
-        {confirming ? '確定封存，封存後不能復原' : '封存資料表'}
-      </button>}
+      {manage && <>
+        <button type="button" className={confirming ? 'danger' : undefined} disabled={busy} onClick={event => {
+          if (!confirming) { second.asked(); setConfirming(true); return; }
+          if (second.tooSoon(event)) return;
+          onSave({ archived: true });
+        }}>{confirming ? '確定封存，封存後不能復原' : '封存資料表'}</button>
+        {confirming && <button type="button" aria-label="取消封存資料表" onClick={event => {
+          backToDelete(event);
+          setConfirming(false);
+        }}>取消</button>}
+      </>}
     </div>
   </form>;
 }
