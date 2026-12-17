@@ -17,6 +17,7 @@ test('第一次登入先打開「我的幕僚」；登出後整個對話消失�
   await expect(page).toHaveURL(/#\/staff$/);
   await expect(page.getByRole('list', { name: '上手步驟' })).toBeVisible();
 
+  await rail(page).getByRole('button', { name: /^帳號：/ }).click();
   await rail(page).getByRole('button', { name: '登出' }).click();
   await expect(page.getByRole('button', { name: '用 Google 帳號登入' })).toBeVisible();
   await expect(staff).toHaveCount(0);

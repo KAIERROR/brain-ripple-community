@@ -16,6 +16,9 @@ const cards = (page: Page) => page.getByRole('list', { name: '上手步驟' });
 const composer = (page: Page) => page.getByRole('textbox', { name: '給幕僚的訊息' });
 const notYet = '先接上 AI，我的幕僚才能回答';
 
+// The list of members may still be on its way when a test ends; that is not a failure.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 /** FAKE: which Bridges Alice has, that nobody else is in the workspace, and no invitations. The rest is the server's. */
 async function newcomer(page: Page, link = '') {
   const facts = { bridges: [] as object[], broken: false };
