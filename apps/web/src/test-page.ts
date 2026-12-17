@@ -87,9 +87,17 @@ export function openPage(hash: string) {
   const element = (name: string) => new PageNode(1, name.toUpperCase(), document);
   const body = document.appendChild(element('html')).appendChild(element('body'));
   const root = body.appendChild(element('div'));
+  const location = { pathname: '/', search: '', hash, origin: 'http://localhost', host: 'localhost', protocol: 'http:' };
+  const history = {
+    /** Puts another address in place of this one, read from where the page is now; as in a browser, no hashchange follows. */
+    replaceState(_state: unknown, _unused: string, address: string) {
+      const next = new URL(address, location.origin + location.pathname + location.search + location.hash);
+      Object.assign(location, { pathname: next.pathname, search: next.search, hash: next.hash });
+    },
+  };
   const window = Object.assign(new PageNode(0, '#window', null), {
     document, HTMLIFrameElement: Frame, matchMedia: () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }),
-    location: { pathname: '/', search: '', hash, origin: 'http://localhost', host: 'localhost', protocol: 'http:' },
+    location, history,
   });
   Object.assign(document, {
     body, documentElement: body.parentNode, defaultView: window, activeElement: body, createElement: element,
@@ -108,6 +116,8 @@ export function openPage(hash: string) {
     root: root as unknown as Element,
     /** The text and attributes on the page now. */
     shown: () => root.shown,
+    /** The part of the address from the # on; empty when there is none. */
+    hash: () => location.hash,
     /** Presses the button with exactly this name (its text or its aria-label). */
     press(name: string) {
       const found = root.all(node => node.nodeName === 'BUTTON' && [node.textContent.trim(), node.getAttribute('aria-label')].includes(name));

@@ -95,6 +95,8 @@ test('a session that ended (401) takes the Agent names and job titles off the sc
   page.go('#/agent/' + agent.id);
   await vi.waitFor(() => { expect(page.shown()).toContain(expiredText); }, 10_000);
   expect(server.asked).toContain('/api/agents/' + agent.id);
+  // The address stays, so signing in again comes back to the same page.
+  expect(page.hash()).toBe('#/agent/' + agent.id);
   expect(page.shown()).toContain(signInButton);
   expect(page.shown()).not.toContain(agentName);
   expect(page.shown()).not.toContain(agentTitle);
@@ -103,10 +105,12 @@ test('a session that ended (401) takes the Agent names and job titles off the sc
 test('signing out takes the Agent names and job titles off the screen', async () => {
   const server = fakeServer(alice);
   const page = await openWorkspace();
+  expect(page.hash()).toBe('#/skills');
   page.press('帳號：' + alice.name);
   await vi.waitFor(() => { page.press('登出'); }, 10_000);
   await vi.waitFor(() => { expect(page.shown()).toContain(signInButton); }, 10_000);
   expect(server.signedIn).toBeUndefined();
+  expect(page.hash()).toBe('');
   expect(page.shown()).not.toContain(expiredText);
   expect(page.shown()).not.toContain(agentName);
   expect(page.shown()).not.toContain(agentTitle);
