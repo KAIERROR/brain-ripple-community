@@ -59,13 +59,13 @@ export function everyoneQuestion(count: KnownCount): { title: string; note: stri
 }
 
 /** What a stop paused besides work: the schedules it turned off stay off until each one's owner turns it back on. */
-export const schedulesPausedNote = '也會暫停相關排程，要各自的主人按恢復。';
+export const schedulesPausedNote = '全公司的排程也會暫停，要由設定的人各自恢復。';
 
 /** The result, with the server's numbers. A server that does not say how many schedules it paused gets no schedule words. */
 export function stoppedWords(count: number, pausedSchedules?: number): string {
   const tasks = `已停止 ${String(count)} 件`;
   if (pausedSchedules === undefined || pausedSchedules === 0) return tasks;
-  return `${tasks}，也暫停了 ${String(pausedSchedules)} 個排程，要各自的主人按恢復。`;
+  return `${tasks}，也暫停了 ${String(pausedSchedules)} 個排程。設定的人要到「排程」頁按「恢復」。`;
 }
 
 /** How long the question must be there before a press on it counts. */
@@ -108,7 +108,7 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
           <button type="button" className="stop-choice danger" autoFocus disabled={busy} onClick={event => {
             const human = pressedByHuman('stop', event);
             onSend('mine', human);
-          }}>{busy ? '停止中…' : '停我的'}<small>我所有執行中的工作，也會暫停相關排程</small></button>
+          }}>{busy ? '停止中…' : '停我的'}<small>我所有執行中的工作，也暫停我和我 Agent 的排程</small></button>
           <button type="button" className="stop-choice danger outline" disabled={busy}
             onClick={() => { onAction({ type: 'ask-everyone' }); }}>停全公司<small>每個人的 Agent 工作都停</small></button>
           <button type="button" disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>

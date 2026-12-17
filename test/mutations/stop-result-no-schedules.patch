@@ -1,15 +1,15 @@
 # test: apps/web/src/stop-work.test.tsx
 # expect-red: the result names the schedules the server paused, and only a number it gave
 diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
-index bdf78ae..df6ab6a 100644
+index 0806445..0fbf5f0 100644
 --- a/apps/web/src/stop-work.tsx
 +++ b/apps/web/src/stop-work.tsx
-@@ -64,7 +64,7 @@ export const schedulesPausedNote = '也會暫停相關排程，要各自的主
+@@ -64,7 +64,7 @@ export const schedulesPausedNote = '全公司的排程也會暫停，要由設
  /** The result, with the server's numbers. A server that does not say how many schedules it paused gets no schedule words. */
  export function stoppedWords(count: number, pausedSchedules?: number): string {
    const tasks = `已停止 ${String(count)} 件`;
 -  if (pausedSchedules === undefined || pausedSchedules === 0) return tasks;
 +  return tasks;
-   return `${tasks}，也暫停了 ${String(pausedSchedules)} 個排程，要各自的主人按恢復。`;
+   return `${tasks}，也暫停了 ${String(pausedSchedules)} 個排程。設定的人要到「排程」頁按「恢復」。`;
  }
  
