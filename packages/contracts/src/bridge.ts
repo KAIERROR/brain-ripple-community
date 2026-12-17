@@ -72,6 +72,8 @@ export const heartbeatResponse = z.object({
   desktop_public_key: desktopKey.nullable().optional(),
   approvals: z.object({
     task_id: TaskId, decision: z.enum(['approve', 'reject', 'keep_draft']),
+    // On every approve and reject; absent only on keep_draft (and from an older service). A Bridge acts only on an
+    // answer whose id is the card it waits for.
     approval_id: ApprovalId.optional(),
     scope: z.enum(['once', 'conversation_app']).optional(),
     desktop_proof: desktopProof.optional(),
@@ -252,7 +254,9 @@ export const eventsResponse = z.object({
     error_kind: z.enum(['permission', 'hop_limit', 'loop', 'fanout_limit', 'auto_speak_off', 'guest_present',
       'not_accepting', 'agent_paused', 'daily_limit', 'hourly_limit', 'thread_limit', 'reply_closed', 'reply_depth',
       'not_usable']).optional(),
+    // The card of every 'pending' action or payment (absent from an older service: the step is then not done).
     approval_id: ApprovalId.optional(),
+    // Computer Use only: part of what the person's desktop signs.
     issued_at: timestamp.optional(),
     // the 「請你接手」 card of a 'pending' takeover_request (poll takeoverPaths.bridgeState with it).
     takeover_id: TakeoverId.optional(),

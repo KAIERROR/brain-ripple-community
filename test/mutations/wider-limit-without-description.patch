@@ -1,0 +1,15 @@
+# test: apps/web/src/action-limit.test.tsx
+# expect-red: the question says in full what the wider limit allows, and the keyboard is on 取消
+diff --git a/apps/web/src/action-limit.tsx b/apps/web/src/action-limit.tsx
+index d81c53b..49190b9 100644
+--- a/apps/web/src/action-limit.tsx
++++ b/apps/web/src/action-limit.tsx
+@@ -25,7 +25,7 @@ export function WiderLimitQuestion({ next, automatic, words, onConfirm, onCancel
+         event.stopPropagation();
+         onCancel();
+       }}>
+-      <p id="wider-limit-text">要改成「{name}」嗎？{actionPromise(level)}。對外動作每次都會先問你。</p>
++      <p id="wider-limit-text">要改成「{name}」嗎？對外動作每次都會先問你。</p>
+       <div className="form-actions">
+         <button type="button" onClick={onConfirm}>確定放寬</button>
+         <button type="button" autoFocus onClick={onCancel}>取消</button>

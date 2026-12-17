@@ -1,0 +1,14 @@
+# test: apps/web/e2e/first-connection.spec.ts
+# expect-red: 開頁時的第一次讀取晚回來
+diff --git a/apps/web/src/use-agents.ts b/apps/web/src/use-agents.ts
+index 942cd08..ae4bcdb 100644
+--- a/apps/web/src/use-agents.ts
++++ b/apps/web/src/use-agents.ts
+@@ -62,7 +62,6 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
+         }),
+         api.agents(), api.tasks(), api.approvals(), api.staffMessages(),
+       ]);
+-      if (turn < shown.current) { applyAgents(); return; }
+       shown.current = turn;
+       applyAgents(list.map(withShownName));
+       setTasks(current => {

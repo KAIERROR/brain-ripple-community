@@ -232,7 +232,7 @@ void test('an approved payment is used once, by the final click, never by its de
   const beat = await bridge('/heartbeat', { accounts: company, running_task_ids: [task] });
   assert.equal(beat.status, 200);
   const delivered = ((await beat.json()) as { approvals: { task_id: string }[] }).approvals;
-  assert.deepEqual(delivered.filter((item) => item.task_id === task), [{ task_id: task, decision: 'approve' }]);
+  assert.deepEqual(delivered.filter((item) => item.task_id === task), [{ task_id: task, decision: 'approve', approval_id: card }]);
   assert.equal((await row(card)).consumed_at, null, 'delivered, not used');
   assert.deepEqual((await verify(page(card, 'fill_card', { total: null }))).body, { ok: true });
   assert.equal((await row(card)).consumed_at, null, 'filling the card does not use it');

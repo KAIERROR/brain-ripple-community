@@ -54,6 +54,14 @@ export function newestOnly<T extends Version>(held: readonly T[], page: readonly
   return merge(held.filter(line => ids.has(line.id) || !newest || order(line, newest) > 0), page);
 }
 
+/** Whether `page` starts at the oldest line of `held`, or before it. */
+export const reachesBack = <T extends Version>(page: readonly T[], held: readonly T[]) =>
+  page[0] !== undefined && held[0] !== undefined && order(page[0], held[0]) <= 0;
+
+/** `page` from the oldest line of `held` on: nothing comes in above what the reader has on screen. */
+export const asFarAs = <T extends Version>(page: readonly T[], held: readonly T[]): T[] =>
+  page.filter(line => held[0] === undefined || order(line, held[0]) >= 0);
+
 /**
  * The changes that arrive while a page is being read (the first page, an older one, the catch-up after a reconnect),
  * kept until every read is over and put on each page as it comes back. Nothing is kept outside a read: then a change

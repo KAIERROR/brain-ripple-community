@@ -31,6 +31,7 @@ import { endGrants, grantMade, grantsEnded, makeGrant, requireCardProof, require
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import { bridgeSlots } from './bridge-slots.ts';
+import { recordPassagesDelivered } from './kb-delivery-audit.ts';
 import { kbBridgePaths, kbChangesRoute } from './kb-routes.ts';
 import { heartbeatLocalKey, localClaim, localKey } from './local-scope.ts';
 import {
@@ -792,18 +793,24 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           action: step.kind === 'computer_use' ? 'computer_use.step_voided' : 'mcp.call_voided',
           objectId: step.id, metadata: { task_id: step.task_id } });
       }
+      for (const step of decided.filter((row) => row.refused && !row.voided)) {
+        await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId,
+          action: 'approval.delivery_refused', objectId: step.id, metadata: { task_id: step.task_id } });
+      }
       const words = { approved: 'approve', rejected: 'reject', kept: 'keep_draft' } as const;
       return {
         device_capability_protocol: 1,
         cancel_task_ids: cancel,
         desktop_public_key: paired.desktop_key,
         ...(takeover.waiting && { takeover_waiting: true }),
+        // Every yes and no names its card: the Bridge acts only on an answer to the card it waits for.
         approvals: decided.map((row) => row.voided
           ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, reason: 'takeover' }
           : row.refused ? { task_id: row.task_id, decision: 'reject', approval_id: row.id }
-          : ({ task_id: row.task_id, decision: words[row.status],
-          ...(row.kind === 'computer_use' && { approval_id: row.id, ...(row.scope && { scope: row.scope }),
-            ...(row.desktop_proof && { desktop_proof: row.desktop_proof }) }) })),
+          : { task_id: row.task_id, decision: words[row.status],
+            ...(row.status !== 'kept' && { approval_id: row.id }),
+            ...(row.kind === 'computer_use' && { ...(row.scope && { scope: row.scope }),
+              ...(row.desktop_proof && { desktop_proof: row.desktop_proof }) }) }),
         ...(levelRaises.length > 0 && { level_raises: levelRaises }),
         ...(instructions.length > 0 && { instructions }),
         ...(decisions.length > 0 && { decisions }),
@@ -948,6 +955,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           where tenant_id = ${session.tenantId} and id = ${row.id} and restart_hold is not null`.execute(tx);
         if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');
         await dm.recordHandedOver(tx, session, row, handedOver);
+        await recordPassagesDelivered(audit, tx, row, 'claim', knowledge.docs);
         return job;
       });
       if (task === 'retry') continue;
@@ -1118,7 +1126,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
             const asked = await o.actionRequest(tx, session, row, { ...event, match, mcp: !raw.computer_use && isMcpAction(raw.action),
               ...(raw.computer_use && { bundle_id: raw.computer_use.app.bundle_id }) }, checks);
             out.push({ index, outcome: asked.outcome, ...('reason' in asked && { reason: asked.reason }),
-              ...('issued_at' in asked && { approval_id: asked.approvalId, issued_at: asked.issued_at }) });
+              ...('approvalId' in asked && { approval_id: asked.approvalId }),
+              ...('issued_at' in asked && { issued_at: asked.issued_at }) });
           } else if (event.type === 'takeover_request' || event.type === 'payment_request') {
             if (row.origin !== 'person') {
               out.push({ index, outcome: 'denied', reason: 'unattended' });
