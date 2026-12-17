@@ -20,6 +20,7 @@ for (const [size, viewport] of [['wide', { width: 1280, height: 800 }], ['narrow
     const incomplete = page.getByRole('alert').filter({ hasText: '停止沒有全部完成' });
     await expect(incomplete).toHaveText('停止沒有全部完成，請再按一次。已停止 2 件');
     await expect(incomplete).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath(`stop-incomplete-${size}.png`) });
     await expect(page.getByRole('status').filter({ hasText: '已停止' })).toHaveCount(0);
 
     await press();
