@@ -27,6 +27,8 @@ const busySeconds = 5;
 const chunk = 256 * 1024;
 /** A part is in memory until it is sent; a client that reads it slower than this is cut off. */
 const sendMs = 15 * 60 * 1000;
+/** While a part is built, a statement that takes longer fails it, so one that is stuck does not keep the slot. */
+const statementMs = 60 * 1000;
 const limits = { docs: departedExportPartDocs, bytes: departedExportPartBytes };
 
 /** A transaction that knows the user only: br_tenant() stays unset. */
@@ -136,6 +138,7 @@ export function departedRoutes({ db, audit, resolveUser, limiter = departedExpor
         if (!slot) throw tooMany(c, busySeconds, '有另一份正在準備，請幾秒後再試。');
         release = slot;
         if (!limiter.take(userId + ':' + tenantId)) throw tooMany(c, hourSeconds, '匯出太頻繁，請一小時後再試。');
+        await sql`select set_config('statement_timeout', ${String(statementMs)}, true)`.execute(tx);
         // Before any text is read: a document held from here on is missing from the texts, and that stops the part.
         const held = await exportHeld(tx, tenantId);
         const part = await buildExportPart({

@@ -332,8 +332,8 @@ export const departedExportPartsPerHour = 60;
  * minutes, for parts and for the list of workspaces each. Trying a busy server again every 5 seconds stays within it.
  */
 export const departedExportLists = { requests: 150, minutes: 10 } as const;
-/** Parts being built at once: one per person, and this many for the whole API process (memory). */
-export const departedExportsAtOnce = 2;
+/** Parts being built or sent at once: one per person, and this many for the whole API process, so one or two slow downloads leave room. */
+export const departedExportsAtOnce = 4;
 /** The response headers of one part, and the same numbers in its info file. */
 export const departedExportHeaders = {
   part: 'x-export-part', part_count: 'x-export-part-count', doc_count: 'x-export-doc-count', total_doc_count: 'x-export-total-doc-count',

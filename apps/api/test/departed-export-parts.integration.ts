@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { get } from 'node:http';
+import type { ClientRequest, IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { inflateRawSync } from 'node:zlib';
+import { serve } from '@hono/node-server';
+import type { HttpBindings } from '@hono/node-server';
+import { Hono } from 'hono';
 
 import { departedApiPaths, departedExportInfo, departedExportPartBytes, departedExportPartDocs, departedExportPartsPerHour,
   personalSpaceExportGraceDays } from '@brain-ripple/contracts/kb';
+import { sentBody } from '../src/departed.ts';
 import type { ExportDoc, ExportPart } from '../src/departed-parts.ts';
 import { buildExportPart, exportInfoFile, exportNames, exportPartNumber, exportPlan, exportReadLimits, planExportParts } from '../src/departed-parts.ts';
 import { slotLimiter } from '../src/rate-limit.ts';
@@ -117,6 +126,52 @@ void test('the hourly limit leaves room for a very large space, and one person b
   assert.ok(again);
   first();
   assert.equal(slots.enter('a'), null, 'giving a slot back twice does not free the next one');
+});
+
+void test('over HTTP, a client that goes away gives its place back, also before the answer; one that does not read is cut off', async () => {
+  // Far more than a connection takes without a reader.
+  const archive = Buffer.alloc(departedExportPartBytes, 7);
+  const free = new Set<string>();
+  const served = new Hono<{ Bindings: HttpBindings }>().get('/:what', async (c) => {
+    const what = c.req.param('what');
+    if (what === 'waiting') await once(c.env.outgoing, 'close');
+    const body = sentBody(archive, () => { free.add(what); }, what === 'slow' ? 200 : undefined);
+    return c.body(body, 200, { 'content-type': 'application/zip', 'content-length': String(archive.length) });
+  });
+  const server = serve({ fetch: served.fetch, hostname: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  const ask = (what: string): ClientRequest =>
+    get({ host: '127.0.0.1', port: (server.address() as AddressInfo).port, path: '/' + what, agent: false }).on('error', () => undefined);
+  const answer = (request: ClientRequest) => new Promise<IncomingMessage>((resolve) => {
+    request.once('response', (response) => { resolve(response.on('error', () => undefined)); });
+  });
+  const given = async (what: string) => {
+    for (let tries = 0; !free.has(what) && tries < 500; tries += 1) await delay(20);
+    assert.ok(free.has(what), what + ': the place is free');
+  };
+  try {
+    const sending = await answer(ask('sending'));
+    assert.equal(sending.statusCode, 200);
+    assert.ok(!free.has('sending'), 'not sent yet');
+    sending.destroy();
+    await given('sending');
+
+    const arrived = once(server, 'request');
+    const waiting = ask('waiting');
+    await arrived;
+    waiting.destroy();
+    await given('waiting');
+
+    const slow = await answer(ask('slow'));
+    const closed = new Promise<string>((resolve) => { slow.once('close', () => { resolve('cut off'); }); });
+    await given('slow');
+    slow.resume();
+    assert.equal(await Promise.race([closed, delay(10_000, 'still open', { ref: false })]), 'cut off');
+    assert.equal(slow.complete, false, 'not passed off as whole');
+  } finally {
+    server.close();
+    if ('closeAllConnections' in server) server.closeAllConnections();
+  }
 });
 
 /** Names and text of a zip written by apps/api/src/zip.ts. */

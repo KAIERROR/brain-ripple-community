@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: an export whose audit record fails is not given: 500, no zip, nothing recorded; then it works
 diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
-index 2c18e12..f6d0532 100644
+index cdf5e22..6243547 100644
 --- a/apps/api/src/departed.ts
 +++ b/apps/api/src/departed.ts
-@@ -168,7 +168,6 @@
+@@ -171,7 +171,6 @@
          [departedExportHeaders.plan]: info.plan,
        });
      } catch (error) {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { inflateRawSync } from 'node:zlib';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
@@ -16,7 +17,7 @@ import { AuthzSync } from '../src/authz-sync.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
-import { sentBody } from '../src/departed.ts';
+import { departedRoutes, sentBody } from '../src/departed.ts';
 import type { ExportDoc } from '../src/departed-parts.ts';
 import { buildExportPart, exportPlan } from '../src/departed-parts.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
@@ -56,6 +57,12 @@ const people = {
   tina: { id: 'usr_kbdep_tina_' + run, tier: 'inner' },
   uma: { id: 'usr_kbdep_uma_' + run, tier: 'inner' },
   vera: { id: 'usr_kbdep_vera_' + run, tier: 'inner' },
+  wes: { id: 'usr_kbdep_wes_' + run, tier: 'inner' },
+  xena: { id: 'usr_kbdep_xena_' + run, tier: 'inner' },
+  yuri: { id: 'usr_kbdep_yuri_' + run, tier: 'inner' },
+  zoe: { id: 'usr_kbdep_zoe_' + run, tier: 'inner' },
+  abel: { id: 'usr_kbdep_abel_' + run, tier: 'inner' },
+  cleo: { id: 'usr_kbdep_cleo_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -517,6 +524,74 @@ void test('one part at a time per person: the next is refused until the first is
   const head = await app.request(path, { method: 'HEAD', headers: { cookie: 'kbdep_user=' + people.bob.id } });
   assert.equal(head.status, 404, 'HEAD makes no part');
   assert.equal((await call('bob', path)).status, 200, 'sent, refused and HEAD: free again');
+});
+
+void test('parts that two people keep open leave room for others; a full server answers 429 with Retry-After', async () => {
+  const get = (who: Who) => app.request(departedApiPaths.export(tenantId), { headers: { cookie: 'kbdep_user=' + people[who].id } });
+  const open: Response[] = [];
+  for (const who of ['wes', 'xena', 'yuri', 'zoe', 'abel'] as const) await remove(who);
+  try {
+    for (const who of ['wes', 'xena'] as const) {
+      const response = await get(who);
+      open.push(response);
+      assert.equal(response.status, 200, who);
+      const second = await get(who);
+      assert.deepEqual([second.status, second.headers.get('retry-after')], [429, '5'], who + ' has one place, not two');
+    }
+    for (const who of ['yuri', 'zoe'] as const) {
+      const response = await get(who);
+      open.push(response);
+      assert.equal(response.status, 200, who + ' is not kept out by the first two');
+    }
+    const full = await get('abel');
+    assert.deepEqual([full.status, full.headers.get('retry-after')], [429, '5'], 'the server is full');
+    assert.deepEqual(await exportAudits('abel'), [], 'refused: no part, no record');
+    await open[0].body?.cancel();
+    assert.equal((await call('abel', departedApiPaths.export(tenantId))).status, 200, 'one place is free again');
+  } finally {
+    for (const response of open) await response.body?.cancel();
+  }
+});
+
+void test('the record is kept and the transaction is over before a part is sent', async () => {
+  await remove('cleo');
+  const one = openDb(url, undefined, { max: 1 });
+  const routes = departedRoutes({ db: one, audit, resolveUser: () => Promise.resolve(people.cleo.id) });
+  const response = await routes.request(`/${tenantId}/export`);
+  try {
+    assert.equal(response.status, 200);
+    // Nothing of the part is read yet, and the only connection serves another query.
+    const next = await Promise.race([sql<{ n: number }>`select 1 as n`.execute(one).then(({ rows }) => rows[0].n),
+      delay(5000, 'the connection is still in use', { ref: false })]);
+    assert.equal(next, 1);
+    assert.equal((await exportAudits('cleo')).length, 1);
+  } finally {
+    await response.body?.cancel();
+    await one.destroy();
+  }
+});
+
+void test('a statement that is stuck fails the part after a time limit, and the next try gets one', async () => {
+  let stuck = true;
+  let limit: string | undefined;
+  const slowAudit = { record: async (tx: DbTransaction, input: AuditInput) => {
+    if (stuck) {
+      limit = (await sql<{ value: string }>`select current_setting('statement_timeout') as value`.execute(tx)).rows[0].value;
+      await sql`select set_config('statement_timeout', '50', true)`.execute(tx);
+      await sql`select pg_sleep(20)`.execute(tx);
+    }
+    await audit.record(tx, input);
+  } };
+  const slow = createApp(db, () => Promise.resolve(null), slowAudit, {
+    rateLimits: relaxed(), authzSync: sync, resolveUser: () => Promise.resolve(people.cleo.id),
+  });
+  const refused = await slow.request(departedApiPaths.export(tenantId));
+  assert.deepEqual([refused.status, refused.headers.get('content-disposition')], [500, null]);
+  assert.equal(limit, '1min');
+  stuck = false;
+  const response = await slow.request(departedApiPaths.export(tenantId));
+  assert.equal(response.status, 200, 'the place is free again');
+  await response.arrayBuffer();
 });
 
 void test('the part is sent whole, and breaks off when it takes too long', async () => {

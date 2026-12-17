@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: within the grace the removed member exports only their own personal documents, audited with counts
 diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
-index 2c18e12..f01a3cd 100644
+index cdf5e22..2d29ed0 100644
 --- a/apps/api/src/departed.ts
 +++ b/apps/api/src/departed.ts
-@@ -149,7 +149,7 @@
+@@ -152,7 +152,7 @@
          // transaction runs nothing but the audit write.
          await sql`select set_config('app.tenant_id', ${tenantId}, true)`.execute(tx);
          await audit.record(tx, {

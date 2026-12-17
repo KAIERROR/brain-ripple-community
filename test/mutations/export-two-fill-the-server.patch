@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: parts that two people keep open leave room for others; a full server answers 429 with Retry-After
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index cdf5e22..7deb420 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -90,7 +90,7 @@
+ const tooManyLists = (c: Context) => tooMany(c, listSeconds, `查詢太頻繁，請 ${String(departedExportLists.minutes)} 分鐘後再試。`);
+ 
+ export function departedRoutes({ db, audit, resolveUser, limiter = departedExportLimiter(),
+-  listLimiter = departedListLimiter(), slots = slotLimiter(departedExportsAtOnce) }: {
++  listLimiter = departedListLimiter(), slots = slotLimiter(2) }: {
+   db: Db; audit: Audit; resolveUser: ResolveUser; limiter?: RateLimiter; listLimiter?: RateLimiter; slots?: SlotLimiter;
+ }) {
+   const routes = new Hono();

@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: at most 150 requests in 10 minutes list the documents of one person, also refused ones; the list has its own
 diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
-index 2c18e12..56996be 100644
+index cdf5e22..b357bc9 100644
 --- a/apps/api/src/departed.ts
 +++ b/apps/api/src/departed.ts
-@@ -100,7 +100,6 @@
+@@ -102,7 +102,6 @@
  
    routes.get('/', async (c) => {
      const userId = await signedIn(c.req.raw);
