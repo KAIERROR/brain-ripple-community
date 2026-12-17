@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: a call that was under way is not sent again
+diff --git a/apps/bridge/src/user-mcp-connect.ts b/apps/bridge/src/user-mcp-connect.ts
+index af4b2a2..2ebe565 100644
+--- a/apps/bridge/src/user-mcp-connect.ts
++++ b/apps/bridge/src/user-mcp-connect.ts
+@@ -138,7 +138,6 @@ class HttpTransport extends StreamableHTTPClientTransport {
+     try {
+       await super.send(...message);
+     } catch (error) {
+-      if (error instanceof TypeError) this.end(true); // fetch: no connection, or cut before the whole answer was there
+       throw error;
+     }
+   }
