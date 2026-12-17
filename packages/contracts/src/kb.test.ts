@@ -20,6 +20,8 @@ test('changes carry a commit and at most 200 files; renames name both paths', ()
 test('space settings and search defaults', () => {
   expect(kbSpaceUpdate.parse({ kind: 'tenant' })).toEqual({ kind: 'tenant', classification: null });
   expect(kbSpaceUpdate.safeParse({ kind: 'personal' }).success).toBe(false);
+  expect(kbSpaceUpdate.parse({ kind: 'personal', owner_id: 'usr_ming', expect_awaiting: true })).toEqual(
+    { kind: 'personal', owner_id: 'usr_ming', classification: null, expect_awaiting: true });
   expect(kbSearchQuery.parse({ q: ' 權限 ' })).toEqual({ q: '權限', limit: 20 });
   expect(kbApiPaths.sourceSpace('kbs_1', '')).toBe('/api/kb/sources/kbs_1/spaces/%2F');
   expect(kbApiPaths.sourceSpace('kbs_1', '產品 規劃')).toBe('/api/kb/sources/kbs_1/spaces/' + encodeURIComponent('產品 規劃'));
