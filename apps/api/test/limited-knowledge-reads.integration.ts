@@ -72,6 +72,7 @@ void test('a run that opens a limited document is marked, and each reach of a do
   const run = await f.task(agent);
   const waiting = await f.bridgeCall('boss', '/tasks/' + run + '/kb/docs/' + await f.doc('waiting'));
   assert.equal(waiting.status, 404, waiting.text);
+  assert.equal(await f.marked(run), false, 'a document that was not given leaves no mark');
 });
 
 void test('a document whose backlinks name a limited document marks the run', async () => {
