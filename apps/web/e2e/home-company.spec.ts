@@ -62,7 +62,7 @@ test('管理員：別人設定好了，回到頁面時卡片就不見；「晚�
   await expect(async () => {
     await alice.evaluate(() => { window.dispatchEvent(new Event('focus')); });
     await expect(card).toHaveCount(0, { timeout: 1500 });
-  }).toPass();
+  }).toPass({ timeout: 10_000 });
   await expect.poll(() => homeNumber(alice)).toBe(before - 1);
 
   // 「晚點」 hides the card for these folders, also after a reload; a new folder brings it back.
