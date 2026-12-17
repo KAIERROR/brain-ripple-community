@@ -40,8 +40,11 @@ CREATE FUNCTION br_find_task_copies(p_tenant text, p_task text) RETURNS jsonb
   ), opened AS (
     SELECT k.id FROM cards JOIN agent_tasks k ON k.tenant_id = p_tenant AND k.dispatch_card_id = cards.id WHERE cards.sent_out
     UNION
-    SELECT i.value->>'task_id' FROM staff_plans s CROSS JOIN LATERAL jsonb_array_elements(s.items) i(value)
-      WHERE s.tenant_id = p_tenant AND s.plan_task_id = p_task AND i.value->>'task_id' IS NOT NULL
+    -- The owner can write items: only a task of the plan's own request counts, whatever id stands there.
+    SELECT k.id FROM t JOIN staff_plans s ON s.tenant_id = p_tenant AND s.plan_task_id = t.id
+        CROSS JOIN LATERAL jsonb_array_elements(s.items) i(value)
+        JOIN agent_tasks k ON k.tenant_id = p_tenant AND k.id = i.value->>'task_id'
+          AND k.request_id = s.request_id AND k.origin_user_id = t.origin_user_id AND k.id <> t.id
   )
   SELECT jsonb_build_object(
     'cards', coalesce((SELECT jsonb_agg(id ORDER BY id) FROM cards), '[]'::jsonb),

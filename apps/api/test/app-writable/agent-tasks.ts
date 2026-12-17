@@ -75,6 +75,9 @@ export default [
   {
     table: 'agent_tasks', columns: ['finished_at'],
     readBy: {
+      br_remove_task_output: 'through br_find_task_copies (169), when the events no longer name the cards: the end of the time ' +
+        'in which the Agent wrote on cards. Only cards of the same asker count, so an asker changing it only changes which ' +
+        'words of that Agent on their own cards are cleared',
       br_attachment_sweep_tenants: retention('br_attachment_sweep_tenants'),
       br_purge_attachments: retention('br_purge_attachments'),
       br_stop_mine: stopWrites('br_stop_mine'),
@@ -205,6 +208,7 @@ export default [
   {
     table: 'agent_tasks', columns: ['updated_at'],
     readBy: {
+      br_remove_task_output: 'only names dispatch_rollups.updated_at (through br_find_task_copies, 169), not this column',
       br_dispatch_task_due: 'through br_dispatch_task_next, whether a cancelled or stopped task ended after the work ' +
         'was sent back (then no other is opened); only the asker\'s own task, for their own card',
       br_dispatch_task_guard: 'the same question (br_dispatch_task_next), before a card\'s task is made',
