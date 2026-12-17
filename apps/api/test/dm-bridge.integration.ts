@@ -366,8 +366,8 @@ const hex = () => randomUUID().replaceAll('-', '').slice(0, 24);
 const rareWords = () => (hex().match(/.{3}/g) ?? []).map((digits) => String.fromCodePoint(0x5000 + Number.parseInt(digits, 16))).join('');
 
 let companySpace: Promise<{ source: string; space: string }> | undefined;
-/** A company document everyone with the clearance may read; its title and its text both have `words`. */
-async function kbDoc(words: string, level: 'public' | 'internal') {
+/** A company document everyone with the clearance may read; its title and its text both have `words`, its file name starts with `file`. */
+async function kbDoc(words: string, level: 'public' | 'internal', file = '') {
   const { source, space } = await (companySpace ??= (async () => {
     const made = { source: 'kbs_' + hex(), space: 'ksp_' + hex() };
     await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
@@ -380,7 +380,7 @@ async function kbDoc(words: string, level: 'public' | 'internal') {
   })());
   const doc = { id: 'kbd_' + hex(), title: '假標題' + words, text: '假資料內文' + words, data_level: level };
   await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
-    values (${doc.id}, ${tenantId}, ${source}, ${space}, ${'p/' + doc.id + '.md'}, ${doc.title}, ${doc.text}, ${level}, ${level},
+    values (${doc.id}, ${tenantId}, ${source}, ${space}, ${'p/' + file + doc.id + '.md'}, ${doc.title}, ${doc.text}, ${level}, ${level},
       ${'a'.repeat(40)})`.execute(admin);
   await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id: doc.id });
   assert.equal(await sync.flush(tenantId, [{ type: 'kb_doc', id: doc.id }]), true);
@@ -420,6 +420,16 @@ const searchKb = async (token: string, taskId: string, query: string) => {
   return kbSearchResult.parse(json).items.map((hit) => hit.doc.id).sort();
 };
 const ids = (docs: { id: string }[]) => docs.map((doc) => doc.id).sort();
+
+/** Two documents that differ in their file name only: `hidden` has one the AI never reads (the fixed rule *密碼*). */
+async function besideExcluded(words: string) {
+  const shown = await kbDoc(words, 'internal');
+  const hidden = await kbDoc(words, 'internal', '密碼-');
+  const own = kbSearchResult.parse((await call('frank', '/kb/search?q=' + encodeURIComponent(words))).json).items;
+  assert.deepEqual(own.map((hit) => hit.doc.id).sort(), ids([shown, hidden]), 'control: Frank himself finds both');
+  assert.deepEqual(own.filter((hit) => hit.doc.ai_excluded).map((hit) => hit.doc.id), [hidden.id], 'control: one is kept from the AI');
+  return { shown, hidden };
+}
 
 /** The same service with an audit store that cannot keep the new record. */
 function withoutDeliveryRecords() {
@@ -508,6 +518,34 @@ void test('a document the channel audience filters out of a search has no record
   assert.deepEqual(await searchKb(bridge.token, taskId, words), [shown.id]);
   assert.deepEqual(await deliveries({ docs: [shown, hidden] }), [delivered(shown, 'search', taskId, helper.id)]);
   await complete(bridge.token, taskId, '好');
+  await bridge.retire();
+});
+
+void test('a search neither hands over nor records a document the AI must not read', async () => {
+  const words = rareWords();
+  const { shown, hidden } = await besideExcluded(words);
+  const own = await agent('frank', 'personal');
+  const bridge = await rawBridge('frank');
+  const sent = await send('frank', own.id, '幫我找資料', { conversation: 'new' });
+  await claim(bridge.token, sent.task.id);
+  assert.deepEqual(await searchKb(bridge.token, sent.task.id, words), [shown.id]);
+  assert.deepEqual(await deliveries({ docs: [shown, hidden] }), [delivered(shown, 'search', sent.task.id, own.id)]);
+  await complete(bridge.token, sent.task.id, '好');
+  await bridge.retire();
+});
+
+void test('a claim neither hands over nor records a document the AI must not read', async (t) => {
+  const words = rareWords();
+  const { shown, hidden } = await besideExcluded(words);
+  withLookup(t);
+  const own = await agent('frank', 'personal');
+  const bridge = await rawBridge('frank');
+  const sent = await send('frank', own.id, words, { conversation: 'new' });
+  const claimed = await claim(bridge.token, sent.task.id);
+  assert.deepEqual(claimed.context.map((item) => item.ref).filter((ref) => ref.startsWith('kb:')), ['kb:' + shown.id]);
+  assert.ok(!JSON.stringify(claimed).includes(hidden.id));
+  assert.deepEqual(await deliveries({ docs: [shown, hidden] }), [delivered(shown, 'claim', sent.task.id, own.id)]);
+  await complete(bridge.token, sent.task.id, '好');
   await bridge.retire();
 });
 
