@@ -83,7 +83,7 @@ export function exportInfoFile(info: DepartedExportInfo): { name: string; text: 
 }
 
 export const heldNoteName = 'not-included.txt';
-export const heldNote = (count: number) => `這次匯出共有 ${String(count)} 篇文件的等級高於你離開時能讀的等級，所以沒有放進任何一份壓縮檔。`
+export const heldNote = (count: number) => `這次匯出共有 ${String(count)} 篇文件目前不能放進匯出，所以沒有放進任何一份壓縮檔。`
   + '需要的話，請聯絡原本工作區的核心圈。\n';
 
 export interface ExportDoc { path: string; body: string; frontmatter: Record<string, unknown>; updated_at: Date }

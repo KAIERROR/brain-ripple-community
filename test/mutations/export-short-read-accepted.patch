@@ -1,7 +1,7 @@
 # test: apps/api/test/departed-export-parts.integration.ts
 # expect-red: an export that misses a document fails instead of looking complete
 diff --git a/apps/api/src/departed-parts.ts b/apps/api/src/departed-parts.ts
-index cc8f8ed..7d3ca96 100644
+index eb518fe..3ec72f3 100644
 --- a/apps/api/src/departed-parts.ts
 +++ b/apps/api/src/departed-parts.ts
 @@ -131,7 +131,6 @@

@@ -1,7 +1,7 @@
 # test: apps/api/test/departed-export-parts.integration.ts
 # expect-red: the text is read at most 1 MB at once; a larger document is read on its own
 diff --git a/apps/api/src/departed-parts.ts b/apps/api/src/departed-parts.ts
-index cc8f8ed..b2bcd4b 100644
+index eb518fe..dcbbea0 100644
 --- a/apps/api/src/departed-parts.ts
 +++ b/apps/api/src/departed-parts.ts
 @@ -127,7 +127,7 @@

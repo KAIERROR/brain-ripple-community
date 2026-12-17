@@ -1,7 +1,7 @@
 # test: apps/api/test/departed-export-parts.integration.ts
 # expect-red: a document over the size limit is a part of its own, never skipped
 diff --git a/apps/api/src/departed-parts.ts b/apps/api/src/departed-parts.ts
-index cc8f8ed..8c9ce0b 100644
+index eb518fe..6456425 100644
 --- a/apps/api/src/departed-parts.ts
 +++ b/apps/api/src/departed-parts.ts
 @@ -15,6 +15,7 @@

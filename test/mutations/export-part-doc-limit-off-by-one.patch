@@ -1,7 +1,7 @@
 # test: apps/api/test/departed-export-parts.integration.ts
 # expect-red: 5001 documents come in two parts, none missing and none twice
 diff --git a/apps/api/src/departed-parts.ts b/apps/api/src/departed-parts.ts
-index cc8f8ed..138b161 100644
+index eb518fe..5f275ef 100644
 --- a/apps/api/src/departed-parts.ts
 +++ b/apps/api/src/departed-parts.ts
 @@ -15,7 +15,7 @@

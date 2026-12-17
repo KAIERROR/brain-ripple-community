@@ -310,6 +310,7 @@ void test('a document above their level is left out of the export, which says ho
   assert.deepEqual([...files.keys()].sort(), [infoFile, 'not-included.txt', 'personal-mona-' + run + '/mine.md']);
   const note = files.get('not-included.txt') ?? '';
   assert.ok(note.startsWith('這次匯出共有 1 篇文件'), note);
+  assert.doesNotMatch(note, /等級|資料夾/, 'how many, not why');
   const all = [...files.keys(), ...files.values()].join('\n');
   assert.ok(!all.includes('above'), 'no path and no title');
   assert.ok(!all.includes('ABOVE BODY'));

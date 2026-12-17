@@ -1,7 +1,7 @@
 # test: apps/api/test/departed-export-parts.integration.ts
 # expect-red: names stay apart over all parts, also when only the case differs
 diff --git a/apps/api/src/departed-parts.ts b/apps/api/src/departed-parts.ts
-index cc8f8ed..32166b5 100644
+index eb518fe..6d8dc73 100644
 --- a/apps/api/src/departed-parts.ts
 +++ b/apps/api/src/departed-parts.ts
 @@ -64,7 +64,7 @@

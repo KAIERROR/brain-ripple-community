@@ -1,7 +1,7 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: nothing but held documents: one part that says so
 diff --git a/apps/api/src/departed-parts.ts b/apps/api/src/departed-parts.ts
-index cc8f8ed..d68d7b1 100644
+index eb518fe..101b358 100644
 --- a/apps/api/src/departed-parts.ts
 +++ b/apps/api/src/departed-parts.ts
 @@ -125,7 +125,7 @@
