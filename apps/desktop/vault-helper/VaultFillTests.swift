@@ -9,7 +9,9 @@ private func check(_ ok: Bool, _ name: String) {
 /// Fake data only: no real site, account or seed.
 private final class FakeItems: VaultItemSource {
     var items: [UUID: Data] = [:]
-    func load(_ id: UUID) -> Data? { items[id] }
+    /// What the person does right after an item was read.
+    var afterLoad: () -> Void = {}
+    func load(_ id: UUID) -> Data? { defer { afterLoad() }; return items[id] }
 }
 
 private let passwordInput = VaultFieldElement(tag: "input", type: "password", contentEditable: false)
@@ -101,6 +103,13 @@ struct VaultFillTests {
         let refused = FakePage(["https://login.example.test/"])
         refused.accepts = false
         check(VaultFiller(items: items(), page: refused).fill(request()) == .fillFailed, "reports a page that refused the text")
+
+        // the person deletes or changes the item while it is being filled.
+        for (name, left) in [("an item deleted meanwhile is not typed", nil), ("an item changed meanwhile is not typed", items(origins: ["https://login.example.test", "https://shop.example.test"]).items[item])] as [(String, Data?)] {
+            let source = items(), late = FakePage(["https://login.example.test/"])
+            source.afterLoad = { source.items[item] = left }
+            check(VaultFiller(items: source, page: late).fill(request()) == .notFound && late.typed.isEmpty, name)
+        }
 
         let wrongFields: [(String, VaultFieldElement, String)] = [
             ("password", searchInput, "a search box"), ("password", textArea, "a textarea"),

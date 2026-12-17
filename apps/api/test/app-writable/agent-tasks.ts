@@ -34,6 +34,7 @@ export default [
         'no Bridge; it then clears claimed_by_bridge. Only the asker can set it, on their own task, and trigger ' +
         'agent_tasks_first_claim keeps first_claimed_at once set, so the task still counts as sent',
       br_use_computer_use_grant: 'finds the bridge the caller\'s own task runs on; the grant must name the same one',
+      br_use_mcp_grant: 'the same for a call of the caller\'s own MCP tool; the grant must name the same bridge',
     },
     why: asker,
   },
@@ -139,6 +140,14 @@ export default [
   {
     table: 'agent_tasks', columns: ['status'],
     readBy: {
+      br_dispatch_cap_hit: 'only names dispatch_cards.status (c.status <> needs_confirm); it counts a card\'s later ' +
+        'tasks whatever their status',
+      br_dispatch_task_due: 'names a dispatch card\'s unfinished tasks to stop, and whether the last one ended (the card ' +
+        'then gets another after a redo, or its asker a notice), to the card\'s own asker or the sweep; the asker can only ' +
+        'finish their own',
+      br_dispatch_task_guard: 'lets another task of a card be made once the last one ended and the work was sent ' +
+        'back (br_dispatch_task_next); an asker finishing their own task only gets their own card\'s next task, and the ' +
+        'fourth redo by an Agent still opens none',
       br_notify: 'through plain helper br_notify_party it reads agent_tasks only for origin_user_id (a task and ' +
         'a card\'s task: the asker); the status it names is dispatch_cards.status (through br_dispatch_party_of), not this column',
       br_task_wait_enter: 'counts an entry only for the asker (t.origin_user_id = br_user()) while the task is in ' +
@@ -146,6 +155,8 @@ export default [
         'at most sends them the fixed stuck-twice sentence about their own task once',
       br_bridge_sweep_tenants: 'lists companies with an open Bridge task for the sweep; an asker setting their own task ' +
         'open only makes the sweep visit their own company',
+      br_count_agent_mentions: 'counts personal mentions only on the asker\'s own task while it is running (k.status = ' +
+        '\'running\'); an asker who sets their own task back to running only lets their own finished task be counted',
       br_refresh_agent_status: 'shows the agent busy or waiting while it has open tasks; an asker can change only ' +
         'their own tasks, so at most the shown status of an agent is wrong until the next refresh (display only)',
       br_remove_message: 'reports each task the removed message started with its status; the API only skips the ' +
@@ -194,6 +205,9 @@ export default [
   {
     table: 'agent_tasks', columns: ['updated_at'],
     readBy: {
+      br_dispatch_task_due: 'through br_dispatch_task_next, whether a cancelled or stopped task ended after the work ' +
+        'was sent back (then no other is opened); only the asker\'s own task, for their own card',
+      br_dispatch_task_guard: 'the same question (br_dispatch_task_next), before a card\'s task is made',
       br_attachment_sweep_tenants: retention('br_attachment_sweep_tenants'),
       br_purge_attachments: retention('br_purge_attachments'),
       br_remove_message: 'only names topic_read_positions.updated_at (moving read positions to the renamed topic), ' +
@@ -229,6 +243,7 @@ export default [
         'the Bridge their own, paired with a desktop key, switch on and key matching',
       br_use_computer_use_grant: 'through br_task_conversation, the same rule at each step; the grant also ' +
         'names the Bridge, so a step of a task on another Mac never matches it',
+      br_use_mcp_grant: 'through br_task_conversation, the same rule at each call of an MCP tool',
       br_takeover_begin: takeoverJudges('refuses a task the asker claimed to run on her own computer (claimed_local)'),
     },
     why: asker + '; set when a local Bridge claims the task (orchestration.ts claim)',

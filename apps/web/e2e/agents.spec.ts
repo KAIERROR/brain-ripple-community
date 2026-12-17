@@ -94,8 +94,7 @@ async function online(page: Page) {
 async function ask(page: Page, agent: { name: string }, body: string, channel?: string, a3 = false) {
   if (!await composer(page).isVisible()) await staff(page).click();
   if (channel) {
-    const advanced = page.locator('details.staff-advanced');
-    if (!await advanced.evaluate(element => (element as HTMLDetailsElement).open)) await advanced.locator('summary').click();
+    await page.getByRole('button', { name: '加入內容' }).click();
     await page.getByLabel('背景頻道').selectOption(channel);
   }
   if (a3) {
@@ -259,7 +258,7 @@ test('停全公司要三次點擊：選單不預選它，問句帶件數，取�
   alice.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/stop') sent += 1; });
   const stop = alice.getByRole('button', { name: '停止 Agent 工作' });
   const menu = alice.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
-  const question = alice.getByRole('alertdialog', { name: /^確定停止全公司 \d+ 件執行中的工作？$/ });
+  const question = alice.getByRole('alertdialog', { name: /^確定停止全公司約 [1-9]\d* 件執行中的工作？$/ });
 
   await stop.click();
   await expect(menu.getByRole('button', { name: /^停我的/ })).toBeFocused();
@@ -269,7 +268,7 @@ test('停全公司要三次點擊：選單不預選它，問句帶件數，取�
   for (const leave of [
     () => alice.keyboard.press('Escape'),
     () => question.getByRole('button', { name: '取消' }).click(),
-    () => alice.getByRole('main').first().click({ position: { x: 5, y: 5 } }),
+    () => alice.getByRole('heading', { level: 1 }).click(),
     // 「取消」 has the keyboard, so an Enter pressed without reading cancels.
     () => alice.keyboard.press('Enter'),
   ]) {
@@ -285,6 +284,9 @@ test('停全公司要三次點擊：選單不預選它，問句帶件數，取�
 
   await stop.click();
   await menu.getByRole('button', { name: /^停全公司/ }).click();
+  await expect(question).toBeVisible();
+  // A press in the first half second of the question does not count.
+  await alice.waitForTimeout(700);
   await question.getByRole('button', { name: '確定停全公司' }).click();
   await expect(alice.getByRole('status').filter({ hasText: /^已停止 [1-9]\d* 件$/ })).toBeVisible(live);
   await expect(taskCard(alice, task.id).first()).toHaveClass(/status-stopped/, live);

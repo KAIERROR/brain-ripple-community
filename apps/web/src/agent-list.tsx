@@ -5,7 +5,7 @@ import type { Agent } from '@brain-ripple/contracts/agents';
 import { searchLimits, searchQueryProblem, searchTerms } from '@brain-ripple/contracts/search';
 
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
-import { staffName } from './agent-name.ts';
+import { staffJob, staffName } from './agent-name.ts';
 import { ApiFailure } from './api.ts';
 import type { ChatApi } from './chat-api.ts';
 import { imeComposing } from './mentions.tsx';
@@ -61,7 +61,6 @@ export function listTime(at: string, now = new Date()) {
   return when.getFullYear() === now.getFullYear() ? day : `${String(when.getFullYear())}年${day}`;
 }
 
-const staffJob = '替你分派、追進度';
 const countText = (count: number, more = false) => (count > 99 || more ? '99+' : String(count));
 
 export type GroupStore = Pick<Storage, 'getItem' | 'setItem'>;

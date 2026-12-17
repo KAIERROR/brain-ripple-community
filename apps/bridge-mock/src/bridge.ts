@@ -1,7 +1,7 @@
 import {
   bridgeNotMemberError, bridgePaths, claimResponse, completeRequest, eventsRequest, eventsResponse, heartbeatRequest, heartbeatResponse,
 } from '@brain-ripple/contracts/bridge';
-import type { BridgeEvent, DeviceCapability } from '@brain-ripple/contracts/bridge';
+import type { BridgeEvent, BridgeFeature, DeviceCapability } from '@brain-ripple/contracts/bridge';
 import type { KbDocDetail, KbSearchResult, KbTree } from '@brain-ripple/contracts/kb';
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 import type { DriveReadResult, DriveSearchResult } from '@brain-ripple/contracts/drive';
@@ -13,7 +13,7 @@ import type { z } from 'zod';
 
 import { computerUseApproved } from './desktop-proof.ts';
 
-import { chooseAccount, parseScript, type AccountSummary, type BridgeTask, type ErrorKind } from './scenario.ts';
+import { chooseAccount, parseScript, staffPlanReply, type AccountSummary, type BridgeTask, type ErrorKind } from './scenario.ts';
 
 type CompleteRequest = z.infer<typeof completeRequest>;
 type ApprovalEntry = z.infer<typeof heartbeatResponse>['approvals'][number];
@@ -100,6 +100,7 @@ export interface BridgeOptions {
   accounts: AccountSummary[];
   deviceCapabilities?: readonly DeviceCapability[];
   execute?: BridgeExecution;
+  features?: BridgeFeature[];
   /** ≤ 3000 (contract bridgeHeartbeatMs). Default 1000 so a stop arrives quickly. */
   heartbeatMs?: number;
   /** Tasks run at the same time. Default 5. */
@@ -107,9 +108,10 @@ export interface BridgeOptions {
   /** [慢] runs slowSteps steps, one every slowStepMs. Default 30 × 1000 ms. */
   slowSteps?: number;
   slowStepMs?: number;
-  kb?: (taskId: string) => BridgeKbTools | undefined;
+  /** kb and drive get the task's signal: it aborts when the task is stopped or the Bridge ends. */
+  kb?: (taskId: string, signal: AbortSignal) => BridgeKbTools | undefined;
   repo?: BridgeRepoTools;
-  drive?: (taskId: string) => BridgeDriveTools | undefined;
+  drive?: (taskId: string, signal: AbortSignal) => BridgeDriveTools | undefined;
   memory?: (taskId: string) => BridgeMemoryTools | undefined;
   log?: (line: string) => void;
   /**
@@ -301,6 +303,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
       ...(serverAcceptsCapabilities && { device_capabilities: options.deviceCapabilities }),
       ...(enabled !== undefined && { computer_use_enabled: enabled }),
       ...(desktopKeyMismatch && { desktop_key_mismatch: true }),
+      ...(options.features?.length && { features: options.features }),
     });
     const answer = await required(request(bridgePaths.heartbeat, body, heartbeatResponse));
     serverAcceptsCapabilities = answer.device_capability_protocol === 1;
@@ -466,9 +469,9 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     if (options.execute) {
       const ended: { error?: Error } = {};
       try {
-        const kb = options.kb?.(task.task_id);
+        const kb = options.kb?.(task.task_id, signal);
         const repo = scopedRepoTools(options.repo, task);
-        const drive = task.drive ? options.drive?.(task.task_id) : undefined;
+        const drive = task.drive ? options.drive?.(task.task_id, signal) : undefined;
         const memoryTools = task.memory?.tools ? options.memory?.(task.task_id) : undefined;
         const memory = memoryTools && taskMemory(task.task_id, memoryTools, abort, ended);
         const result = await options.execute(task, {
@@ -505,9 +508,13 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         if (!signal.aborted) throw error;
         const base = { engine: 'mock' as const, account: task.allowed_accounts[0] ?? 'personal', model_used: '' };
         await complete(task.task_id, kept() ? onHold(base) : {
-          status: 'stopped', text: '工作已停止（取消或緊急停止）。', summary: '', ...base,
+          status: 'stopped', text: '工作已停止（取消或停止）。', summary: '', ...base,
         });
       }
+      return;
+    }
+    if (task.staff_plan) {
+      await runStaffPlan(task, signal);
       return;
     }
     const choice = chooseAccount(task, options.accounts);
@@ -603,7 +610,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
       await finish('succeeded', text);
     } catch (error) {
       if (error instanceof Stopped || signal.aborted) {
-        const ended = kept() ? complete(task.task_id, onHold(base)) : finish('stopped', '工作已停止（取消或緊急停止）。');
+        const ended = kept() ? complete(task.task_id, onHold(base)) : finish('stopped', '工作已停止（取消或停止）。');
         await ended.catch((cause: unknown) => {
           if (classifyFailure(cause) === 'task_final') return; // already stopped on the service: fine
           if (failFatal(cause)) return;
@@ -614,6 +621,32 @@ export function startBridge(options: BridgeOptions): RunningBridge {
       throw error;
     } finally {
       unsubscribe();
+    }
+  }
+
+  async function runStaffPlan(task: BridgeTask, signal: AbortSignal) {
+    const account = options.accounts.find(item => item.engine === 'claude' && task.allowed_accounts.includes(item.account));
+    const base = account
+      ? { engine: 'claude' as const, account: account.account, model_used: account.models[0] ?? '' }
+      : { engine: 'mock' as const, account: task.allowed_accounts[0] ?? 'personal', model_used: '' };
+    try {
+      if (!account) {
+        await complete(task.task_id, { status: 'failed', text: '這台 Bridge 不能跑幕僚任務。', summary: '', ...base, error_kind: 'unsupported' });
+        return;
+      }
+      const reply = staffPlanReply(task.prompt);
+      // [提案逾時]: no answer at all; the service's sweep ends the task and the Bridge is told to stop.
+      if (reply.kind === 'silent') await sleep(2_147_483_647, signal);
+      else {
+        await sendEvents(task.task_id, signal, [{ type: 'usage', tokens: 42 }]);
+        await complete(task.task_id, { status: 'succeeded', text: reply.text, summary: '', ...base });
+      }
+    } catch (error) {
+      if (!(error instanceof Stopped || signal.aborted)) throw error;
+      await complete(task.task_id, { status: 'stopped', text: '工作已停止（取消或停止）。', summary: '', ...base }).catch((cause: unknown) => {
+        if (classifyFailure(cause) === 'task_final' || failFatal(cause)) return;
+        log(`${task.task_id}: could not report stop: ${(cause as Error).message}`);
+      });
     }
   }
 

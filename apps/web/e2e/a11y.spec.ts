@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
@@ -95,6 +96,47 @@ test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只�
   expect(await page.evaluate(() => localStorage.getItem('br-nav-clicks'))).toBeNull();
 });
 
+test('中等寬度：「更多」的清單留一張圖', async ({ browser }) => {
+  const page = await signIn(browser, 'alice', { width: 900, height: 800 });
+  await category(page, '更多');
+  await expect(moreList(page)).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('more-900.png') });
+});
+
+test('訊息清單：頻道在上、私訊在下，未讀看得到；各寬度留一張圖', async ({ browser }) => {
+  const heidi = await signIn(browser, 'heidi');
+  const ivan = await signIn(browser, 'ivan');
+  const post = async (page: Page, path: string, data: object) => {
+    const response = await page.request.post(path, { headers: { origin: new URL(page.url()).origin }, data });
+    expect(response.ok(), path + ' ' + String(response.status())).toBe(true);
+    return await response.json() as { id: string };
+  };
+  const unique = crypto.randomUUID().slice(0, 4);
+  const people = await (await ivan.request.get('/api/members')).json() as { items: { id: string; name: string }[] };
+  const idOf = (name: string) => people.items.find(person => person.name === name)?.id;
+  const talk = await post(heidi, '/api/channels', { name: '產品討論-' + unique, visibility: 'public', member_ids: [idOf('Ivan')] });
+  await post(heidi, '/api/channels', { name: '設計審查-' + unique, visibility: 'public', member_ids: [] });
+  await post(ivan, `/api/channels/${talk.id}/messages`, { topic: '假資料', body: '假資料三' });
+  const dm = await post(ivan, '/api/dms', { user_id: idOf('Heidi') });
+  for (const body of ['假資料一', '假資料二']) await post(ivan, `/api/dms/${dm.id}/messages`, { body });
+  for (const width of [1280, 900, 390]) {
+    await heidi.setViewportSize({ width, height: 800 });
+    await heidi.goto('/');
+    await heidi.reload();
+    await category(heidi, '訊息');
+    const list = sidebar(heidi);
+    const channel = list.getByTitle('# 產品討論-' + unique, { exact: true });
+    const person = list.getByTitle('Ivan', { exact: true });
+    await expect(channel.getByLabel('1 則未讀', { exact: true })).toBeVisible();
+    await expect(channel.locator('time')).toHaveCount(0);
+    await expect(person.getByLabel(/則未讀$/)).toBeVisible();
+    await expect(person.locator('time')).toBeVisible();
+    const [above, below] = [await channel.boundingBox(), await person.boundingBox()];
+    expect(above && below && above.y < below.y, `${String(width)} wide: channels above direct messages`).toBe(true);
+    await heidi.screenshot({ path: test.info().outputPath(`messages-${String(width)}.png`) });
+  }
+});
+
 test('窄螢幕：底部列只放首頁、Agent、訊息和「更多」，「停止」常駐在頁首', async ({ browser }) => {
   const page = await signIn(browser, 'alice', { width: 390, height: 844 });
   const visible = rail(page).locator('.rail-pins > button:visible .rail-label');
@@ -107,23 +149,80 @@ test('窄螢幕：底部列只放首頁、Agent、訊息和「更多」，「停
   await expect(sidebar(page).getByRole('button', { name: '＋新私訊' })).toBeHidden();
 });
 
-test('窄螢幕：停止的選單和確認框不被蓋住，取消和停我的都按得到', async ({ browser }) => {
-  for (const width of [740, 390, 320]) {
+test('寬窄螢幕：停止的選單和確認框不被蓋住，取消和停我的都按得到', async ({ browser }) => {
+  for (const width of [1280, 740, 390, 320]) {
     const page = await signIn(browser, 'alice', { width, height: 800 });
     const stop = page.getByRole('button', { name: '停止 Agent 工作' });
     await stop.click();
     const menu = page.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
     await expect(menu.getByRole('button', { name: /^停我的/ })).toBeFocused();
+    await page.screenshot({ path: test.info().outputPath(`stop-menu-${String(width)}.png`) });
     // Plain clicks, so Playwright fails if anything covers the button.
     await menu.getByRole('button', { name: /^停全公司/ }).click();
     const confirm = page.getByRole('alertdialog', { name: /^確定停止全公司/ });
     await expect(confirm.getByRole('button', { name: '確定停全公司' })).toBeInViewport({ ratio: 1 });
     await expect(confirm.getByRole('button', { name: '取消' })).toBeFocused();
+    await page.screenshot({ path: test.info().outputPath(`stop-everyone-${String(width)}.png`) });
     await confirm.getByRole('button', { name: '取消' }).click();
     await expect(confirm).toHaveCount(0);
     await stop.click();
     await menu.getByRole('button', { name: /^停我的/ }).click();
     await expect(page.getByRole('status').filter({ hasText: /^已停止 \d+ 件$/ })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath(`stop-result-${String(width)}.png`) });
     await page.context().close();
+  }
+});
+
+test('快速點兩下停全公司不送出停止：問句留著，等一下再按才算', async ({ browser }) => {
+  for (const width of [1280, 740, 390, 320]) {
+    const alice = await signIn(browser, 'alice', { width, height: 800 });
+    // Only the presses matter here, so no work is stopped for the tests that run next to this one.
+    let sent = 0;
+    await alice.route('**/api/stop', async route => {
+      sent += 1;
+      await route.fulfill({ json: { stopped_task_ids: [], deadline_at: new Date().toISOString() } });
+    });
+    // The number never arrives, so the question keeps its size while the test presses.
+    await alice.route(`**${agentApiPaths.stopCount}`, () => undefined);
+    await alice.evaluate(() => {
+      document.addEventListener('click', event => {
+        const name = event.target instanceof Element ? event.target.closest('button')?.textContent : '';
+        document.body.dataset['pressed'] = `${document.body.dataset['pressed'] ?? ''}|${name ?? ''}`;
+      }, true);
+    });
+    const menu = alice.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
+    const question = alice.getByRole('alertdialog', { name: /^確定停止全公司/ });
+    const stop = alice.getByRole('button', { name: '停止 Agent 工作' });
+    const everyone = menu.getByRole('button', { name: /^停全公司/ });
+    const confirm = question.getByRole('button', { name: '確定停全公司' });
+
+    // A place that belongs to both buttons, one after the other.
+    await stop.click();
+    const first = await everyone.boundingBox();
+    await everyone.click();
+    const second = await confirm.boundingBox();
+    if (!first || !second) throw new Error('a button is not on the screen');
+    await question.getByRole('button', { name: '取消' }).click();
+    const [top, bottom] = [Math.max(first.y, second.y), Math.min(first.y + first.height, second.y + second.height)];
+    expect(bottom - top, `${String(width)} wide: the two buttons overlap`).toBeGreaterThan(4);
+    const [x, y] = [first.x + first.width / 2, (top + bottom) / 2];
+
+    for (const clickCount of [2, 1]) {
+      await stop.click();
+      await expect(everyone).toBeVisible();
+      // A double click, then two quick single clicks at the same place.
+      if (clickCount === 2) await alice.mouse.dblclick(x, y);
+      else { await alice.mouse.click(x, y); await alice.mouse.click(x, y); }
+      await expect(question).toBeVisible();
+      // The second press did land on the button that stops everyone.
+      await expect(alice.locator('body')).toHaveAttribute('data-pressed', /停全公司每個人的 Agent 工作都停\|確定停全公司$/);
+      expect(sent, `${String(width)} wide, click count ${String(clickCount)}`).toBe(0);
+      if (clickCount === 2) await question.getByRole('button', { name: '取消' }).click();
+    }
+    await alice.waitForTimeout(700);
+    await confirm.click();
+    await expect(alice.getByRole('status').filter({ hasText: '已停止 0 件' })).toBeVisible();
+    expect(sent).toBe(1);
+    await alice.context().close();
   }
 });

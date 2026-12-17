@@ -1,15 +1,15 @@
 # test: apps/web/src/chat.test.tsx
-# expect-red: a row of 訊息 has a picture, the name and what is unread: no time, no topic count
+# expect-red: a row of 訊息 has a picture, the name and what is unread; only a direct message has a time
 diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
-index 2b57f43..b23ef3f 100644
+index 4bd4b17..75b8114 100644
 --- a/apps/web/src/sidebar.tsx
 +++ b/apps/web/src/sidebar.tsx
-@@ -157,7 +157,7 @@ export function Sidebar({
+@@ -158,7 +158,7 @@ export function Sidebar({
          {listed('dms', 'dm', dms).map(dm => {
            const name = dmNames(dm, me, members);
-           return <MessageRow key={dm.id} name={name} title={name} picture={isGroupDm(dm) ? '群' : [...name][0] ?? ''}
--            current={route.view === 'dm' && route.id === dm.id} unread={unread.get(dm.id)}
-+            current={route.view === 'dm' && route.id === dm.id} unread={undefined}
+           return <MessageRow key={dm.id} name={name} title={name} picture={isGroupDm(dm) ? '群' : Array.from(name)[0] ?? ''}
+-            current={route.view === 'dm' && route.id === dm.id} unread={unread.get(dm.id)} lastAt={dm.last_message_at}
++            current={route.view === 'dm' && route.id === dm.id} unread={undefined} lastAt={dm.last_message_at}
              onOpen={() => { go({ view: 'dm', id: dm.id }); }} />;
          })}
        </section>

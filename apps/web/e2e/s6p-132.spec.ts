@@ -29,6 +29,8 @@ test('Agent 欄：幕僚釘在最上面；搜尋、篩選、依名稱排序；�
   const tag = crypto.randomUUID().slice(0, 6);
   const amyName = 'Amy ' + tag;
   const beaName = 'Bea ' + tag;
+  // A person's first read of the folders sorts the Agents they have by then, so do that read before adding any.
+  expect((await page.request.get('/api/agent-folders')).ok()).toBe(true);
   // Bea first, so 依名稱 has something to change.
   await createAgent(page, beaName);
   const amy = await createAgent(page, amyName, 'agency-product-sprint-prioritizer');
@@ -113,7 +115,7 @@ test('Agent 欄：幕僚釘在最上面；搜尋、篩選、依名稱排序；�
   await expect(page.getByRole('heading', { name: '私訊：' + amyName })).toBeVisible();
   await expect(row(amyName)).toHaveAttribute('aria-current', 'page');
   await page.screenshot({ path: test.info().outputPath('s6p-132-dm.png') });
-  await page.getByRole('navigation', { name: 'Agent 分頁' }).getByRole('button', { name: '設定', exact: true }).click();
+  await page.getByRole('button', { name: 'Agent 設定', exact: true }).click();
   await expect(page).toHaveURL(new RegExp('#/agent/' + amy + '$'));
   await expect(page.getByRole('heading', { level: 1, name: amyName })).toBeVisible();
   await expect(row(amyName)).toHaveAttribute('aria-current', 'page');

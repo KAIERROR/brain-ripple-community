@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 import {
-  AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, HandoffId, MessageId, NotificationId, RequestId, RunId, SourceId,
-  StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
+  AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, DispatchCardId, HandoffId, MessageId, NotificationId, RequestId, RunId,
+  SourceId, StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
 } from './ids.ts';
 import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops } from './policy.ts';
 import { engineId } from './agents.ts';
@@ -36,6 +36,8 @@ export const handoffContext = z.strictObject({
 export const taskEntry = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('channel'), channel_id: ChannelId, topic: z.string().max(60), message_id: MessageId }),
   z.object({ kind: z.literal('agent_dm'), agent_id: AgentId }),
+  // Opened by the server for the Agent that holds this dispatch card, for the card's asker.
+  z.object({ kind: z.literal('dispatch'), card_id: DispatchCardId }),
 ]);
 
 export const handoff = z.object({
@@ -197,6 +199,10 @@ export const taskRecord = z.object({
   hidden: z.literal(true).optional(),
   data_level: dataLevel.optional(),
   output_removed: z.boolean().optional(),
+  /** This task may control the asker's Mac: it runs there now, and the app's Computer Use switch was on during it, in this
+   *  run or an earlier one. It does not say that a step is happening. Only the original asker gets it; for anyone else the
+   *  field is absent, not false. */
+  computer_use_possible: z.boolean().optional(),
   taken_over_by: UserId.nullable().optional(),
   taken_over_from_user_id: UserId.nullable().optional(),
 });
@@ -355,6 +361,8 @@ export const decisionCardRecord = z.object({
   options: decisionCardOption.array(),
   recommended: z.object({ option_id: z.string(), reason: z.string() }).nullable(),
   risk: z.string(),
+  // the speaking Agent's owner can see the held text through the private decision inbox.
+  speech_draft: z.string().min(1).max(4000).optional(),
   on_timeout: decisionCardTimeout,
   status: decisionCardStatus,
   answer: z.object({ option_id: z.string(), note: z.string() }).nullable(),
@@ -379,7 +387,10 @@ export const computerUseGrant = z.object({
   created_at: timestamp,
   expires_at: timestamp,
 });
-export const computerUseGrantList = z.object({ items: computerUseGrant.array() });
+export const mcpGrant = computerUseGrant.omit({ app: true }).extend({
+  mcp: z.object({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().min(1).max(128) }),
+});
+export const computerUseGrantList = z.object({ items: computerUseGrant.array(), mcp_items: mcpGrant.array().default([]) });
 
 export const takeoverPath = (channelId: string, messageId: string) =>
   '/api/channels/' + encodeURIComponent(channelId) + '/messages/' + encodeURIComponent(messageId) + '/take-over';

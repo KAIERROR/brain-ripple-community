@@ -14,7 +14,8 @@ import { executeWithEngines } from './engine.ts';
 import { runGh, untrustedGh } from './github.ts';
 import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop } from './desktop-channel.ts';
 import { ForgetIncomplete, forgetScope, localScopeOf, readRunLimits } from './local-scope.ts';
-import { fakeEngines } from './fake.ts';
+import { fakeEngines, fakeStaffPlan } from './fake.ts';
+import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-plan.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
 import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
 import { memoryQaTools } from './memory-qa.ts';
@@ -88,6 +89,7 @@ const stdin = stdinLines ? await readStdinStart(stdinLines, desktop, () => { pro
 const cuaDriver = stdin?.desktop && stdin.cua ? cuaConnection(stdin.cua) : undefined;
 const cuHost = new ComputerUseHost();
 const settingsFile = values['computer-use-settings'];
+const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(values['api-key-profile']) : undefined;
 const trustedOnly = values['trusted-executables'];
 const codexBin = values['codex-bin'];
 const codexCdhash = values['codex-cdhash'];
@@ -97,7 +99,7 @@ const codex = trustedOnly
   : [codexEngine(codexBin ?? 'codex', detect)];
 const engines = fake === undefined ? [claudeEngine('claude', undefined, {
   requireSignature: trustedOnly,
-  ...(claudeAuth === 'api-key' && { apiKey: keychainStore(values['api-key-profile']) }),
+  ...(apiKey && { apiKey }),
   computerUse: {
     cua: cuaDriver, settingsFile, host: cuHost, identity: stdin?.desktop,
     blockedHosts: [...new Set([api.hostname, web.hostname, ...(values['block-host'] ?? [])].map(host => host.toLowerCase()))],
@@ -109,6 +111,8 @@ const engines = fake === undefined ? [claudeEngine('claude', undefined, {
 }), ...codex]
   : fakeEngines(fake.trim() ? fake.split(/\s+/) : undefined);
 const accounts = (await Promise.all(engines.map(engine => engine.detect()))).filter(account => account !== null);
+const staffPlan = fake === undefined ? claudeStaffPlan('claude', undefined, { requireSignature: trustedOnly, ...(apiKey && { apiKey }), ...detect }) : fakeStaffPlan();
+const features = bridgeFeatures(accounts, staffPlan);
 if (!accounts.length) console.warn('目前沒有可用的本機 AI（Claude Code 或 Codex）。登入後重啟 Bridge。');
 else console.log('[bridge] 可用的本機 AI：' + accounts.map(account => account.engine + '（' + (account.account === 'company' ? '公司' : '個人') + '）').join('、'));
 // dev:demo starts the runner with the API; keep trying to pair for up to a minute while the API comes up.
@@ -132,16 +136,16 @@ const order = new Map(Object.entries(config).map(([id, entries]) =>
   [id, [...new Set(entries.filter(entry => entry !== 'company_api'))]]));
 const forgot: { kept: string[] } = { kept: [] };
 const bridge = startBridge({
-  apiUrl: api.origin, token, accounts,
+  apiUrl: api.origin, token, accounts, features,
   // local_workspace says only that an engine account is set up here, not that the command sandbox works.
   deviceCapabilities: fake === undefined && accounts.length > 0 ? ['local_workspace'] : [],
   execute: executeWithEngines(engines, order, {
     scopeOf: localScopeOf,
     limits: () => readRunLimits(values['limits-file'], line => { console.warn(line); }),
     scopedConfig: values['scoped-claude-config'],
-  }, { github: trustedOnly ? untrustedGh : runGh }),
-  kb: taskId => kbQaTools(api.origin, token, taskId),
-  drive: taskId => driveQaTools(api.origin, token, taskId),
+  }, { github: trustedOnly ? untrustedGh : runGh, staffPlan: staffPlanExecution(engines, staffPlan) }),
+  kb: (taskId, signal) => kbQaTools(api.origin, token, taskId, signal),
+  drive: (taskId, signal) => driveQaTools(api.origin, token, taskId, signal),
   memory: taskId => memoryQaTools(api.origin, token, taskId),
   ...(values['repo-fixture'] ? { repo: fixtureRepoTools(values['repo-fixture']) } : !trustedOnly && { repo: ghRepoTools() }),
   log: message => { console.log('[bridge]', message); },

@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: after an emergency stop the task is not said to control the Mac
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 022450e..bbe2e1b 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -180,7 +180,7 @@ export function toTask(row: TaskRow, viewer: Pick<DbSession, 'userId'>): AgentTa
+     taken_over_by: row.taken_over_by ?? null, taken_over_from_user_id: row.taken_over_from_user_id ?? null,
+     ...(row.output_removed_at && { output_removed: true }),
+     ...(row.origin_user_id === viewer.userId
+-      && { computer_use_possible: row.status === 'running' && row.computer_use_seen === true }),
++      && { computer_use_possible: row.computer_use_seen === true }),
+   });
+ }
+ 

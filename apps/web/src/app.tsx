@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionUser } from '@brain-ripple/contracts/auth';
 
 import { AuthShell } from './auth-shell.tsx';
 import type { AuthSession } from './auth-shell.tsx';
+import { agentSubtitle } from './agent-list.tsx';
 import type { AgentsApi } from './agents-api.ts';
 import { httpAgentsApi } from './agents-api.ts';
 import {
@@ -53,6 +54,7 @@ import type { MessageRemovalApi } from './message-removal.tsx';
 import { AgentDm } from './agent-thread/agent-dm.tsx';
 import { PastAgentDm, usePastAgents } from './agent-thread/past-agent-dm.tsx';
 import { useChat } from './use-chat.ts';
+import { WorkspaceNamesContext } from './takeover-note.tsx';
 import { GraphPage } from './graph-view.tsx';
 import { httpNoticeApi, JoinNoticeGate, NoticeSettings } from './join-notice.tsx';
 import { AttachmentRetentionSettings } from './attachment-retention.tsx';
@@ -147,6 +149,10 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   const [agentsApi_] = useState(() => agentsApi);
   const chat = useChat(api_, user.id, onUnauthorized);
   const agents = useAgents(agentsApi_, chat);
+  const workspaceNames = useMemo(() => ({
+    member: (id: string) => id === user.id ? user.name : chat.memberMap.get(id)?.name,
+    channel: (id: string) => chat.channels.find(channel => channel.id === id)?.name,
+  }), [user, chat.memberMap, chat.channels]);
   const templateName = useTemplateNames(agentsApi_);
   const { refresh: refreshAgentsNow } = agents;
   const refreshAgents = useCallback(() => { void refreshAgentsNow(); }, [refreshAgentsNow]);
@@ -230,7 +236,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
       title={channel ? (channel.unit ? channel.name : '# ' + channel.name) : '頻道'} agentNames={agentNames}
       headerExtra={channel && <>
         {channel.unit && <UnitChannelLinks unit={channel.unit} onNavigate={navigate} />}
-        <ChannelPeople count={channel.member_count} canInvite={canInvite} canManageMembers={canManageMembers} onNavigate={navigate} />
+        <ChannelPeople key={channel.id} chat={chat} count={channel.member_count} canInvite={canInvite && !channel.archived}
+          canManageMembers={canManageMembers} onNavigate={navigate} />
       </>}
       closed={channel?.unit && channel.archived ? '這個' + (channel.unit.kind === 'project' ? '專案' : '部門') + '已封存，不能再發訊息。' : undefined}
       removal={agents.tier === 'core' && removalApi ? removalApi : undefined}
@@ -261,8 +268,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
     const agent = agents.agentMap.get(route.id);
     const past = agent ? undefined : pastAgents.find(item => item.agent_id === route.id);
     main = agent && agent.kind !== 'staff'
-      ? <AgentDm key={agent.id} agents={agents} agent={agent} channels={chat.channels} me={user.id} subscribe={chat.subscribe}
-        onSettings={() => { navigate({ view: 'agent', id: agent.id }); }} />
+      ? <AgentDm key={agent.id} agents={agents} agent={agent} job={agentSubtitle(agent, templateName)} channels={chat.channels} me={user.id}
+        subscribe={chat.subscribe} onSettings={() => { navigate({ view: 'agent', id: agent.id }); }} />
       : past ? <PastAgentDm key={past.agent_id} api={agentsApi_} subscribe={chat.subscribe} past={past} />
       : <section className="content"><p>{agents.loaded ? '找不到這個 Agent，或你沒有權限。' : '載入中…'}</p></section>;
   } else if (route.view === 'new-agent') {
@@ -320,6 +327,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
 
   return (
     <S5aContext value={s5aContext}>
+      <WorkspaceNamesContext value={workspaceNames}>
       <div className="workspace">
         <nav aria-label="工作區" className={'nav-shell' + (columnOpen ? ' column-open' : '')}
           onKeyDown={event => { if (event.key === 'Escape') { setColumnOpen(false); setMoreOpen(false); } }}>
@@ -357,6 +365,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
           {main}
         </div>
       </div>
+      </WorkspaceNamesContext>
     </S5aContext>
   );
 }

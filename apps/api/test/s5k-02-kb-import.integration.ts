@@ -30,7 +30,7 @@ import { openFgaAuthz } from '../src/authz-openfga.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import { syncDatabaseUrl } from '../src/deployment-guard.ts';
-import type { DbSession } from '../src/db.ts';
+import type { DbSession, DbTransaction } from '../src/db.ts';
 import { KbService, withKb, withKbSync } from '../src/kb.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
@@ -160,13 +160,15 @@ async function source() {
   assert.ok(found);
   return found;
 }
-const revisions = (who: Who) => withKb(db, session(who), async (tx) => (await sql<{
+const readRevisions = async (tx: DbTransaction) => (await sql<{
   path: string; rev: number; origin: string; author_name: string | null; authored_at: Date; commit: string | null;
 }>`select r.path, r.rev, r.origin, r.author_name, r.authored_at, r.commit from kb_revisions r join kb_docs d
     on d.tenant_id = r.tenant_id and d.id = r.doc_id where d.source_id = ${sourceId} order by r.path, r.rev`
-  .execute(tx)).rows);
-const folders = (who: Who) => withKb(db, session(who), async (tx) => (await sql<{ path: string }>`
-  select path from kb_folders where source_id = ${sourceId} order by path`.execute(tx)).rows.map((row) => row.path));
+  .execute(tx)).rows;
+const readFolders = async (tx: DbTransaction) => (await sql<{ path: string }>`
+  select path from kb_folders where source_id = ${sourceId} order by path`.execute(tx)).rows.map((row) => row.path);
+const revisions = (who: Who) => withKb(db, session(who), readRevisions);
+const folders = (who: Who) => withKb(db, session(who), readFolders);
 
 void test('setup: Alice (core) adds a source and pairs her Bridge', async () => {
   const created = await call('alice', '/kb/sources', {
@@ -185,7 +187,7 @@ void test('setup: Alice (core) adds a source and pairs her Bridge', async () => 
 });
 
 void test('a sync keeps a version per changed text, with the git author and time; folders follow the paths', async () => {
-  const first = await revisions('alice');
+  const first = await withKbSync(db, tenantId, readRevisions);
   assert.ok(first.length >= 5);
   for (const row of first) {
     assert.equal(row.rev, 1);
@@ -193,25 +195,25 @@ void test('a sync keeps a version per changed text, with the git author and time
     assert.equal(row.author_name, '王小明');
     assert.equal(row.authored_at.toISOString(), '2026-11-02T01:30:00.000Z');
   }
-  assert.deepEqual((await folders('alice')).sort(), ['個人', '內部', '公開', '專案', '頻道'].sort());
+  assert.deepEqual((await withKbSync(db, tenantId, readFolders)).sort(), ['個人', '內部', '公開', '專案', '頻道'].sort());
   writeFileSync(join(vault, '內部', '手冊.md'), '---\nclassification: 內部\n---\n\n# 手冊\n\n假資料：第二版。');
   git(['add', '-A']);
   git(['commit', '-q', '-m', 'second'], by('林美華', '2026-11-20T14:05:00+08:00'));
   assert.equal((await beat()).status, 200);
   assert.equal((await call('alice', '/kb/sources/' + sourceId + '/sync', undefined, 'POST')).status, 202);
   await syncOnce();
-  const second = await revisions('alice');
+  const second = await withKbSync(db, tenantId, readRevisions);
   const handbook = second.filter((row) => row.path === '內部/手冊.md');
   assert.deepEqual(handbook.map((row) => [row.rev, row.author_name]), [[1, '王小明'], [2, '林美華']]);
   // Unchanged files get no new version.
   assert.equal(second.length, first.length + 1);
 });
 
-void test('versions and folders: nobody but core reads a space still waiting for its setting', async () => {
-  assert.deepEqual(await revisions('bob'), []);
-  assert.deepEqual(await revisions('dave'), []);
-  assert.deepEqual(await folders('bob'), []);
-  assert.deepEqual(await folders('dave'), []);
+void test('versions and folders stay hidden from all members until the space is set up', async () => {
+  for (const who of ['alice', 'bob', 'dave'] as const) {
+    assert.deepEqual(await revisions(who), [], who);
+    assert.deepEqual(await folders(who), [], who);
+  }
 });
 
 void test('versions and folders follow the space setting: tier, level, and personal spaces (D8: not even core)', async () => {
@@ -539,6 +541,10 @@ void test('import: every file gets an import version with its own last author an
   assert.equal(after.import_error, null, 'S5k-02f ②: gone once an import finishes');
   assert.equal(after.imported_commit, head);
   assert.ok(after.imported_at);
+  const project = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent('專案'), {
+    kind: 'tenant', classification: 'secret',
+  }, 'PUT');
+  assert.equal(project.status, 200, JSON.stringify(project.json));
   const rows = await revisions('alice');
   assert.ok(!rows.some((row) => row.path === '專案/舊檔.md'), 'a file gone from the repo is not imported');
   const imports = rows.filter((row) => row.origin === 'import');
