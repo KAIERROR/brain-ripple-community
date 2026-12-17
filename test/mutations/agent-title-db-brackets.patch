@@ -1,0 +1,13 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: the database refuses a malformed title, and Agents made from a template before it keep the template
+diff --git a/apps/api/migrations/148-agent-title.sql b/apps/api/migrations/148-agent-title.sql
+index a003dc2..87fe0f3 100644
+--- a/apps/api/migrations/148-agent-title.sql
++++ b/apps/api/migrations/148-agent-title.sql
+@@ -1,5 +1,5 @@
+ ALTER TABLE agents ADD COLUMN title text CONSTRAINT agents_title_check
+-  CHECK (char_length(title) BETWEEN 1 AND 40 AND title = btrim(title) AND title !~ '[][\r\n]');
++  CHECK (char_length(title) BETWEEN 1 AND 40 AND title = btrim(title) AND title !~ '[\r\n]');
+ 
+ -- Once: an Agent made from a built-in template showed the template's name there, so it keeps it (packages/agent-templates).
+ UPDATE agents a SET title = t.name

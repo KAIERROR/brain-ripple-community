@@ -11,7 +11,7 @@ import { pressedByHuman } from './human-press.ts';
 import { levelNames } from './kb-api.ts';
 import { adminOf, mayChangeMember, tierChoices, tierLabel, visibleTiers } from './members-api.ts';
 import type { Invitation, MembersApi, MemberWithTier, Tier, TierSettings } from './members-api.ts';
-import { actionProblem, InvitationRows, removalText, useRereadOnReturn } from './members-views.tsx';
+import { actionProblem, InvitationRows, leavingText, removalText, useRereadOnReturn } from './members-views.tsx';
 
 /** A longer group starts with this many people; 「全部顯示」 shows the rest. */
 export const firstPeople = 20;
@@ -93,6 +93,7 @@ export function TierDialog({ member, isAdmin, adminName, settings, busy, error, 
       <Modal key="remove" label={`移除 ${member.name}`} locked={busy} onClose={onClose}>
         <h2>移除 {member.name}</h2>
         <p>{removalText(member, settings)}</p>
+        <p>{leavingText('他')}</p>
         {problem}
         <div className="people-dialog-actions">
           <button type="button" className="danger" disabled={busy} onClick={event => { onRemove(pressedByHuman('approve', event)); }}>

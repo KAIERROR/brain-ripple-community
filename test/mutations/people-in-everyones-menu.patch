@@ -1,0 +1,15 @@
+# test: apps/web/e2e/people-access.spec.ts
+# expect-red: 不能管人員的人：選單沒有這一頁，直接開網址也只看到沒有權限
+diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
+index dcd7c3e..05d6417 100644
+--- a/apps/web/src/sidebar.tsx
++++ b/apps/web/src/sidebar.tsx
+@@ -205,7 +205,7 @@ export function Sidebar({
+       {(canManageMembers || canInvite) && (
+         <section data-section="settings-workspace" aria-labelledby="nav-settings-workspace">
+           <h2 id="nav-settings-workspace">工作空間</h2>
+-          {canManageMembers && item({ view: 'people' }, '人員與權限')}
++          {item({ view: 'people' }, '人員與權限')}
+           {canManageMembers ? item({ view: 'members' }, '成員') : item({ view: 'invites' }, '邀請')}
+         </section>
+       )}

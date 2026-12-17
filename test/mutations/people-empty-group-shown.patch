@@ -1,0 +1,14 @@
+# test: apps/web/src/people-access.test.tsx
+# expect-red: a group: no button for yourself or the admin, nothing at all when it is empty
+diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
+index c6d0a2c..4654379 100644
+--- a/apps/web/src/people-access.tsx
++++ b/apps/web/src/people-access.tsx
+@@ -163,7 +163,6 @@ export function PeopleGroup({ id, title, note, people, me, isAdmin, settings, fi
+   settings: TierSettings | undefined; filtered: boolean; onEdit: (member: MemberWithTier) => void;
+ }) {
+   const [all, setAll] = useState(false);
+-  if (people.length === 0) return null;
+   const shown = all || filtered ? people : people.slice(0, firstPeople);
+   return (
+     <section className={'people-group ' + id} aria-labelledby={'people-' + id}>

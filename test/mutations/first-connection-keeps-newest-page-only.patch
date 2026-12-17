@@ -1,0 +1,15 @@
+# test: apps/web/e2e/first-connection.spec.ts
+# expect-red: 跳到較早的一則訊息後連線才接上
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index d91cfac..06e9c9e 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -445,7 +445,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+         const jump = focus !== undefined && !placed.current;
+         // The first connection comes right after the page's own read: the reader stays where that read put them (at a
+         // search result further back, say), so all of it is read again, not only the newest page.
+-        const stay = firstResync.current === 0 && resync <= 1 && placed.current && held.length > 0;
++        const stay = false as boolean;
+         const read = await rereadWithRetries(async () => {
+           const latest = await fetchPage({});
+           // A topic's own view, and a removal renamed the topic (the old name may be the removed text): the page of

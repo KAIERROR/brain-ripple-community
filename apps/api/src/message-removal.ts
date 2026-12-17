@@ -49,7 +49,7 @@ interface Removed {
 }
 const finishedStates = new Set(['succeeded', 'failed', 'cancelled', 'stopped', 'blocked_policy']);
 /** Left on a task that was sent and is still open (to its asker); the core members get its id in the answer. */
-export const removedReferenceNotice = '引用的訊息已被管理員移除。這項工作的內容已經送給執行端，收不回來；需要時請管理員用緊急停止。';
+export const removedReferenceNotice = '引用的訊息已被管理員移除。這項工作的內容已經送給執行端，收不回來；需要時請管理員用「停止」。';
 
 async function parse<T>(request: Request, schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }) {
   const result = schema.safeParse(await readBody(request));

@@ -217,3 +217,27 @@ test('登入後打開 Agent 的對話，標題列看得到它的職務；登出�
   await expect(page.getByText(name)).toHaveCount(0);
   await page.context().close();
 });
+
+test('換人登入：核心圈的人登入後有「停止」，登出再由外圈的人在同一個視窗登入，按鈕和停止的問題都不在', async ({ browser }) => {
+  const page = await signIn(browser, 'alice');
+  const stop = page.getByRole('button', { name: '停止 Agent 工作' });
+  await expect(stop).toBeVisible();
+  await stop.click();
+  await page.getByRole('dialog', { name: '要停哪些 Agent 工作？' }).getByRole('button', { name: /^停全公司/ }).click();
+  const question = page.getByRole('alertdialog', { name: /^確定停止全公司/ });
+  // Only the question: nothing here presses 「確定停全公司」, so no work of the other tests stops.
+  await expect(question).toBeVisible();
+
+  await rail(page).getByRole('button', { name: /^帳號：/ }).click();
+  await rail(page).getByRole('button', { name: '登出' }).click();
+  await expect(signInButton(page)).toBeVisible();
+  await expect(question).toHaveCount(0);
+  await expect(stop).toHaveCount(0);
+
+  await page.goto('/?as=carol');
+  await signInHere(page);
+  await expect(page.getByRole('button', { name: '設定', exact: true })).toBeVisible();
+  await expect(stop).toHaveCount(0);
+  await expect(question).toHaveCount(0);
+  await page.context().close();
+});
