@@ -1,5 +1,5 @@
 # test: apps/bridge/test/tables-mcp.test.ts
-# expect-red: a step that may use tables never moves to Codex, which has no table tools
+# expect-red: Codex is not counted as able to run a step that may use tables, as it has no table tools
 diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
 index e07ee07..068d840 100644
 --- a/apps/bridge/src/codex.ts

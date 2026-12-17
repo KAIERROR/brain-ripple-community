@@ -111,7 +111,7 @@ describe('shared tables: what a run may call', () => {
     expect(await names(runInput('A1', { tables, requestLevelRaise: () => Promise.resolve(null) }))).toEqual([...writes, ...reads].sort());
   });
 
-  it('a step that may use tables never moves to Codex, which has no table tools', () => {
+  it('Codex is not counted as able to run a step that may use tables, as it has no table tools', () => {
     const input = runInput('A2');
     expect(codexCovers(input.task, input.tools)).toBe(true);
     expect(codexCovers(input.task, { ...input.tools, tables: recorder().tables })).toBe(false);
@@ -315,11 +315,12 @@ describe('shared tables: the calls to the service', () => {
 
   it('a wait for the rate limit ends with the run', async () => {
     const { abort, seen, tools } = await service(failed(429, 'RATE_LIMITED'));
-    const waiting = tools([60_000]).list();
-    const ended = expect(waiting).rejects.toThrow();
+    const waiting = tools([5_000]).list();
+    const settled = waiting.then(() => 'answered', () => 'thrown');
     await expect.poll(() => seen.length).toBe(1);
     abort.abort();
-    await ended;
+    const still = new Promise<string>((done) => { setTimeout(done, 2_000, 'still waiting'); });
+    await expect(Promise.race([settled, still])).resolves.toBe('thrown');
     expect(seen).toHaveLength(1);
   });
 
@@ -370,13 +371,13 @@ describe('shared tables through the Bridge', () => {
     let failures = 1;
     const read = await run('tsk_tab_read', () => failures-- > 0 ? 503 : 404, (tables) => tables.query(tableId, {}));
     try {
-      await read.fake.waitFor(() => read.fake.completions.has('tsk_tab_read'));
+      await read.fake.waitFor(() => read.fake.completions.has('tsk_tab_read'), 5_000);
       expect(read.calls()).toEqual([503, 404]);
       expect(read.answers).toEqual([{ outcome: 'not_found' }]);
     } finally { await read.close(); }
     const write = await run('tsk_tab_write', () => 503, (tables) => tables.insert(tableId, [{ dc_name: '乙' }]));
     try {
-      await write.fake.waitFor(() => write.fake.completions.has('tsk_tab_write'));
+      await write.fake.waitFor(() => write.fake.completions.has('tsk_tab_write'), 5_000);
       expect(write.calls()).toEqual([503]);
       expect(write.answers).toEqual([{ outcome: 'unsure' }]);
     } finally { await write.close(); }
