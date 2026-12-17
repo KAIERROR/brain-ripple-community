@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, test } from 'vitest';
-import { findTest, kindOf, mustFail, parseHeader, plan, runItems, sources, split, summarize } from './mutation-check.mjs';
+import { findTest, kindOf, mustFail, parseHeader, plan, readSwift, runItems, sources, split, summarize } from './mutation-check.mjs';
 
 const repository = fileURLToPath(new URL('..', import.meta.url));
 const script = path.join(repository, 'scripts/mutation-check.mjs');
@@ -149,7 +149,9 @@ describe('the test file', () => {
   test('its place decides how it runs', () => {
     expect([guardTest, 'packages/authz/src/authz.integration.test.ts', apiTest, specFile, 'apps/web/src/a.test.tsx', 'scripts/a.test.mjs'].map((file) => kindOf(file)?.env))
       .toEqual(['unit', 'integration', 'integration', 'e2e', 'unit', 'unit']);
-    expect(['apps/desktop/vault-helper/VaultFillTests.swift', 'apps/api/test/run-parallel.ts', 'apps/web/e2e/join.setup.ts'].map(kindOf)).toEqual([undefined, undefined, undefined]);
+    expect(kindOf('apps/desktop/vault-helper/VaultFillTests.swift')?.env).toBe('macos');
+    expect(['apps/desktop/vault-helper/VaultFill.swift', 'apps/desktop/vault-helper/helper/MainTests.swift', 'apps/desktop/vault-helper/test.sh', 'apps/api/test/run-parallel.ts', 'apps/web/e2e/join.setup.ts'].map(kindOf))
+      .toEqual([undefined, undefined, undefined, undefined, undefined]);
   });
 });
 
@@ -307,6 +309,47 @@ describe('running the other kinds', () => {
     const { done, log } = await run(repo);
     expect(log).toContain('ok   test/mutations/a.patch\n  red: "a guest is refused"');
     expect(done).toBe(1);
+  });
+  test('Swift: reads the lines that test.sh copies to the report', { timeout: slow }, async () => {
+    const swift = 'apps/desktop/vault-helper/Guard.swift';
+    const swiftTest = 'apps/desktop/vault-helper/GuardTests.swift';
+    const repo = project({
+      // Stands in for the real one, which builds with swiftc on macOS: a "test" passes while its line is in Guard.swift.
+      // A Guard.swift with "broken" in it does not build, and leaves no report.
+      'apps/desktop/vault-helper/test.sh': '#!/usr/bin/env bash\nset -euo pipefail\ncd "$(dirname "$0")"\n'
+        + '[[ "$1" == *GuardTests.swift ]] || exit 2\n'
+        + 'if grep -q broken Guard.swift; then echo "error: does not build"; exit 1; fi\n'
+        + 'failures=0\nfor name in "a guest is refused" "the label is right"; do\n'
+        + '  if grep -qF "// $name" Guard.swift; then echo "✓ $name"; else echo "✖ $name"; failures=$((failures + 1)); fi\n'
+        + 'done | tee -a "$VAULT_HELPER_REPORT"\n'
+        + 'grep -q "^✖" "$VAULT_HELPER_REPORT" && { echo "✖ 1 check(s) failed" | tee -a "$VAULT_HELPER_REPORT"; exit 1; }\nexit 0\n',
+      [swift]: 'let label = "guard"\n',
+      [swiftTest]: '// The checks are in test.sh here.\n',
+    });
+    repo.write(swift, 'let label = "guard" // the label is right\nfunc allowed() {} // a guest is refused\n');
+    repo.commit();
+    const swiftPatch = (edit) => change(repo, swift, edit);
+    repo.add('a-red.patch', header(swiftTest) + swiftPatch((text) => text.replace(' // a guest is refused', '')));
+    repo.add('b-other.patch', header(swiftTest) + swiftPatch((text) => text.replace(' // the label is right', '')));
+    repo.add('c-build.patch', header(swiftTest) + swiftPatch((text) => text + '// broken\n'));
+    const { done, log } = await run(repo);
+    expect(log).toContain('ok   test/mutations/a-red.patch\n  red: "a guest is refused"');
+    expect(log).toContain('FAIL test/mutations/b-other.patch: "a guest is refused" still passes with the patch');
+    expect(log).toContain('FAIL test/mutations/c-build.patch: the run left no results');
+    expect(done).toBe(1);
+    // Its groups go to the macOS job, the others to the Ubuntu one.
+    repo.add('d-js.patch', header() + change(repo, guard, without(noGuard)));
+    const output = path.join(repo.root, 'node-output');
+    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env: { ...env, GITHUB_OUTPUT: output } });
+    expect(result.status).toBe(0);
+    const outputs = Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map((line) => line.split(/=(.*)/s).slice(0, 2)));
+    expect([outputs.count, JSON.parse(outputs.groups).map(({ env: kind }) => kind), JSON.parse(outputs.macos).map(({ env: kind }) => kind)]).toEqual(['4', ['unit'], ['macos']]);
+  });
+  test('Swift: only check lines are results, and the count at the end is not one', () => {
+    expect(readSwift('✓ a guest is refused\n✖ an admin is let in\nwarning: something\n✓  \n✖ 1 check(s) failed\n')).toEqual([
+      { title: 'a guest is refused', path: 'a guest is refused', state: 'passed', detail: '' },
+      { title: 'an admin is let in', path: 'an admin is let in', state: 'failed', detail: '' },
+    ]);
   });
   test('a database that cannot be prepared with the patch proves nothing', { timeout: slow }, async () => {
     const repo = project({ [apiTest]: '', 'apps/api/test/run-parallel.ts': '' });
@@ -540,7 +583,14 @@ describe('groups and the one result', () => {
   });
   test.each([
     ['every patch red', { plan: 'success', run: 'success', count: '3', done: '2,1,,,,,,' }, true],
+    ['every patch red, also on macOS', { plan: 'success', run: 'success', macos: 'success', count: '3', done: '2,,,,,,,,,,1,,,,,,' }, true],
+    ['only patches for macOS', { plan: 'success', run: 'skipped', macos: 'success', count: '1', done: ',,,,,,,,1,,,,,,,' }, true],
+    ['a failed macOS run', { plan: 'success', run: 'success', macos: 'failure', count: '3', done: '2,,,,,,,,,1,,,,,,' }, false],
+    ['a cancelled macOS run', { plan: 'success', run: 'skipped', macos: 'cancelled', count: '1', done: ',,,,,,,,1,,,,,,,' }, false],
+    ['a macOS result that is missing', { plan: 'success', run: 'success', macos: '', count: '3', done: '2,1,,,,,,' }, false],
+    ['both runs skipped', { plan: 'success', run: 'skipped', macos: 'skipped', count: '1', done: '1,,,' }, false],
     ['no patches', { plan: 'success', run: 'skipped', count: '0', done: ',,,' }, true],
+    ['no patches, but a macOS run', { plan: 'success', run: 'skipped', macos: 'success', count: '0', done: ',,,' }, false],
     ['one patch missing', { plan: 'success', run: 'success', count: '3', done: '2,,,' }, false],
     ['one patch too many', { plan: 'success', run: 'success', count: '3', done: '2,2,,' }, false],
     ['eight groups', { plan: 'success', run: 'success', count: '8', done: '1, 1, 1, 1, 1, 1, 1, 1' }, true],
@@ -550,16 +600,17 @@ describe('groups and the one result', () => {
     ['a failed plan', { plan: 'failure', run: 'skipped', count: '', done: ',,,' }, false],
     ['a cancelled plan', { plan: 'cancelled', run: 'skipped', count: '0', done: ',,,' }, false],
     ['a plan without a count', { plan: 'success', run: 'skipped', count: '', done: ',,,' }, false],
-  ])('%s', (_, results, ok) => {
+  ])('%s', (_, given, ok) => {
+    const results = { macos: 'skipped', ...given };
     expect(summarize(results).ok).toBe(ok);
-    const { status } = spawnSync(process.execPath, [script, 'summary'], { env: { ...env, PLAN: results.plan, RUN: results.run, COUNT: results.count, DONE: results.done } });
+    const { status } = spawnSync(process.execPath, [script, 'summary'], { env: { ...env, PLAN: results.plan, RUN: results.run, MACOS: results.macos, COUNT: results.count, DONE: results.done } });
     expect(status).toBe(ok ? 0 : 1);
   });
   test('a branch without patches has an empty plan', () => {
     const repo = project();
     const output = path.join(repo.root, 'node-output');
     const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env: { ...env, GITHUB_OUTPUT: output } });
-    expect([result.status, result.stdout, readFileSync(output, 'utf8')]).toEqual([0, 'no patches\n', `count=0\ngroups=[]\nbase=${repo.git('rev-parse', 'main')}`]);
+    expect([result.status, result.stdout, readFileSync(output, 'utf8')]).toEqual([0, 'no patches\n', `count=0\ngroups=[]\nmacos=[]\nbase=${repo.git('rev-parse', 'main')}`]);
   });
   test.each(['mutations.yml', 'listed-checks.yml'])('%s asks for nothing it does not need', (file) => {
     const used = workflow(file);
@@ -583,7 +634,11 @@ describe('groups and the one result', () => {
   test('the workflow passes on the result of as many groups as there can be', () => {
     const used = workflow('mutations.yml');
     const all = Array.from({ length: Math.max(sources.changes.groups, sources.list.groups) }, (_, i) => 'done_' + String(i + 1));
-    expect([...used.matchAll(/steps\.run\.outputs\.(done_\d+)/g)].map((match) => match[1])).toEqual(all);
+    // Once in the Ubuntu job and once in the macOS job.
+    expect([...used.matchAll(/steps\.run\.outputs\.(done_\d+)/g)].map((match) => match[1])).toEqual([...all, ...all]);
     expect([...used.matchAll(/needs\.run\.outputs\.(done_\d+)/g)].map((match) => match[1])).toEqual(all);
+    expect([...used.matchAll(/needs\.macos\.outputs\.(done_\d+)/g)].map((match) => match[1])).toEqual(all);
+    expect(used).toContain('MACOS: ${{ needs.macos.result }}');
+    expect(used).toContain('needs: [plan, run, macos]');
   });
 });

@@ -74,7 +74,19 @@ const kinds = [
       env: { PLAYWRIGHT_JSON_OUTPUT_FILE: report },
     }),
   },
+  {
+    // The vault helper's Swift tests: one executable per *Tests.swift, built with every source file. macOS only, so their
+    // groups run in a job of their own (.github/workflows/mutations.yml). test.sh copies each "✓ name" or "✖ name" line
+    // to the report; a patch that does not compile leaves no report.
+    match: /^apps\/desktop\/vault-helper\/[A-Za-z0-9]+Tests\.swift$/,
+    env: 'macos', seconds: (kilobytes) => 60 + kilobytes, timeout: 10 * minute, read: readSwift,
+    command: (root, test, report) => ({
+      cwd: root, file: 'bash', args: ['apps/desktop/vault-helper/test.sh', test], env: { VAULT_HELPER_REPORT: report },
+    }),
+  },
 ];
+/** The environments whose groups run on macOS; every other one runs on Ubuntu. */
+export const onMacos = new Set(['macos']);
 export function kindOf(test) {
   const kind = kinds.find(({ match }) => match.test(test));
   // The one vitest file that talks to a real service.
@@ -133,7 +145,7 @@ function checkTestFile(branch, test) {
   if (!plain) throw new Error(`the test file is not a plain path from the repository root: ${quote(test)}`);
   if (!branch.modes.has(test)) throw new Error('there is no test file ' + quote(test));
   if (!regular(branch.modes.get(test))) throw new Error(`the test file ${quote(test)} is not a regular file`);
-  if (!kindOf(test)) throw new Error(`${quote(test)} is not a kind of test this can run (vitest *.test.*, apps/api/test/*.integration.ts, apps/web/e2e/*.spec.ts)`);
+  if (!kindOf(test)) throw new Error(`${quote(test)} is not a kind of test this can run (vitest *.test.*, apps/api/test/*.integration.ts, apps/web/e2e/*.spec.ts, apps/desktop/vault-helper/*Tests.swift)`);
 }
 
 /** Every section of a patch must be a plain text change of one existing file. */
@@ -296,6 +308,14 @@ function readPlaywright(report, root, test) {
   return found.filter(({ file }) => file === path.basename(test));
 }
 
+/** The lines of the Swift tests: "✓ name" passed, "✖ name" failed. Other lines, and the count at the end, are not results. */
+export function readSwift(report) {
+  return report.split('\n').flatMap((line) => {
+    const result = /^([✓✖]) (\S|\S.*\S)$/u.exec(line);
+    return result && !/^✖ \d+ check\(s\) failed$/.test(line) ? [{ title: result[2], path: result[2], state: result[1] === '✓' ? 'passed' : 'failed', detail: '' }] : [];
+  });
+}
+
 /** The reporter for `node --test`: one JSON line for each finished test. */
 export default async function* reporter(source) {
   for await (const { type, data } of source) {
@@ -337,12 +357,15 @@ const quote = (text) => JSON.stringify(safe(text, 160));
 const firstLines = (text, count = 3) => String(text ?? '').split('\n').filter((line) => line.trim()).slice(0, count).map((line) => '    | ' + safe(line));
 const lastLines = (text, count = 15) => text.split('\n').filter((line) => line.trim()).slice(-count).map((line) => '    | ' + safe(line));
 
-/** Runs node with an argument list, in its own process group so that a time limit stops everything it started. */
-function runNode({ cwd, args, env }, baseEnv, timeout) {
+/**
+ * Runs node (or the `file` a kind names) with an argument list and no shell, in its own process group so that a time
+ * limit stops everything it started.
+ */
+function runNode({ cwd, file = process.execPath, args, env }, baseEnv, timeout) {
   // Tests get no CI files to write to, and no way to change what the next step sees.
   const clean = Object.fromEntries(Object.entries(baseEnv).filter(([key]) => !/^(?:GITHUB|ACTIONS|RUNNER)_/.test(key)));
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, args, { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...clean, NO_COLOR: '1', ...env } });
+    const child = spawn(file, args, { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...clean, NO_COLOR: '1', ...env } });
     let output = '';
     let late = false;
     const stop = (signal) => { try { process.kill(-child.pid, signal); } catch { /* already gone */ } };
@@ -417,8 +440,11 @@ async function runTests(root, test, { env, timeout, database }) {
 
 /** A patch that breaks the syntax makes tests fail without showing anything about the guard. */
 async function checkSyntax(root, files) {
+  const scripts = files.filter((name) => /\.[cm]?[jt]sx?$/.test(name));
+  // Not loaded for the Swift patches: the macOS job installs no packages.
+  if (!scripts.length) return;
   const { default: ts } = await import('typescript');
-  for (const file of files.filter((name) => /\.[cm]?[jt]sx?$/.test(name))) {
+  for (const file of scripts) {
     const { diagnostics } = ts.transpileModule(readFileSync(path.join(root, file), 'utf8'), {
       fileName: file, reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, allowJs: true, jsx: ts.JsxEmit.Preserve },
     });
@@ -486,22 +512,27 @@ export async function runItems(root, items, { env = process.env, timeout, log = 
   return done;
 }
 
-/** The result of the whole workflow: { ok, message }. Every planned item must have run and be right. */
-export function summarize({ plan: planned, run, count, done }) {
+/**
+ * The result of the whole workflow: { ok, message }. Every planned item must have run and be right. `run` and `macos`
+ * are the results of the Ubuntu and the macOS job: each one succeeded, or was skipped because it had no group.
+ */
+export function summarize({ plan: planned, run, macos, count, done }) {
   if (planned !== 'success') return { ok: false, message: `nothing was checked (plan: ${planned || 'missing'})` };
   if (!/^\d+$/.test(count)) return { ok: false, message: 'the plan did not say how many checks there are' };
-  if (count === '0') return run === 'skipped' ? { ok: true, message: 'no patches' } : { ok: false, message: `no patches, but the run is ${run}` };
+  const jobs = `run: ${run || 'missing'}, macos: ${macos || 'missing'}`;
+  if (count === '0') return run === 'skipped' && macos === 'skipped' ? { ok: true, message: 'no patches' } : { ok: false, message: `no patches, but ${jobs}` };
   const right = done.split(/, */).reduce((sum, part) => sum + (/^\d+$/.test(part) ? Number(part) : 0), 0);
-  const message = `${String(right)} of ${count} checks passed (run: ${run || 'missing'})`;
-  return { ok: run === 'success' && right === Number(count), message };
+  const message = `${String(right)} of ${count} checks passed (${jobs})`;
+  const ran = [run, macos].filter((result) => result !== 'skipped');
+  return { ok: ran.length > 0 && ran.every((result) => result === 'success') && right === Number(count), message };
 }
 
 async function main([command, ...rest]) {
   const option = (name) => rest[rest.indexOf('--' + name) + 1 || rest.length];
   const output = (name, value) => { if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`); };
   if (command === 'summary') {
-    const { PLAN: planned = '', RUN: run = '', COUNT: count = '', DONE: done = '' } = process.env;
-    const { ok, message } = summarize({ plan: planned, run, count, done });
+    const { PLAN: planned = '', RUN: run = '', MACOS: macos = '', COUNT: count = '', DONE: done = '' } = process.env;
+    const { ok, message } = summarize({ plan: planned, run, macos, count, done });
     console.log(message);
     return ok ? 0 : 1;
   }
@@ -522,7 +553,10 @@ async function main([command, ...rest]) {
     }
     console.log(items.length ? `${String(items.length)} checks` : 'no patches');
     output('count', String(items.length));
-    output('groups', JSON.stringify(groups.map(({ group, env }) => ({ group, env }))));
+    // Two matrices: a job runs on one kind of machine.
+    const matrix = (mac) => JSON.stringify(groups.filter(({ env }) => onMacos.has(env) === mac).map(({ group, env }) => ({ group, env })));
+    output('groups', matrix(false));
+    output('macos', matrix(true));
     // For the runs: the branch that --base names may move on before they start.
     output('base', git(root, ['merge-base', '--end-of-options', base, 'HEAD']).trim());
     return 0;
