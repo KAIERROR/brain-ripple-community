@@ -134,6 +134,14 @@ test('a conversation with a confidential file says before sending that the perso
   await expect(form.getByRole('group', { name: '加入內容' })).toBeHidden();
   await expect(form.getByRole('group', { name: '自動判斷權限' })).toBeHidden();
   await shot(page, 'confidential-notice');
+  // The file is one line with its level, its state and the button that removes it, at either width.
+  const file = form.getByRole('list', { name: '附檔' }).getByRole('listitem').filter({ hasText: '機密-報價.md' });
+  await expect(file).toContainText('已上傳', slow);
+  for (const [size, width, height] of [['desktop', 1280, 720], ['phone', 390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => (await file.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(44);
+    await shot(page, 'attached-file-' + size);
+  }
 });
 
 test('the composer menus work with the keyboard alone, and what was chosen can be taken back beside the box', async ({ page }) => {

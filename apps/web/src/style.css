@@ -748,6 +748,9 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .composer-box:has(.rich-input:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: 1px; }
 .composer-box .rich-input, .composer-box .rich-input:focus-visible { border: 0; outline: 0; background: none; padding: .45rem .5rem; }
 .composer-box .dm-files { margin: 0; }
+.composer-box .dm-files li { max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 0 0 0 12px; border-radius: 20px; }
+.composer-box .dm-files li span, .composer-box .dm-files .reason { min-width: 0; overflow-wrap: anywhere; }
+.composer-box .dm-files li button { flex: none; margin-left: auto; padding: 0; border: 0; border-radius: 50%; background: none; }
 .composer-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .composer-chip { min-width: 0; display: inline-flex; align-items: center; padding-left: 12px; border-radius: 999px; background: var(--c-chip); color: var(--c-chip-text); font-size: .82rem; overflow-wrap: anywhere; }
 .composer-chip button { flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; }
