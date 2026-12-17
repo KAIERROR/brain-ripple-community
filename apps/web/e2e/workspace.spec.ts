@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { workItemRecord } from '@brain-ripple/contracts/work-graph';
 import { dmOpen, dmRecord, memberList } from '@brain-ripple/contracts/chat';
-import { fromMore } from './nav.ts';
+import { category, fromMore } from './nav.ts';
 
 test('模擬登入、建立並完成工作項、決定提案、登出', async ({ page }) => {
   const suffix = String(Date.now());
@@ -142,7 +142,8 @@ test('Agent 欄點一列打開它的私訊，多一步；按上一頁回到原�
   expect(created.ok(), 'POST /api/agents ' + String(created.status())).toBe(true);
   const { id } = await created.json() as { id: string };
   await page.reload();
-  await page.getByRole('group', { name: '大類' }).getByRole('button', { name: 'Agent' }).click();
+  // The rail's 「停止 Agent 工作」 shows while the page still reads who this is: name the category exactly.
+  await category(page, 'Agent');
   const before = await page.evaluate(() => location.hash);
   const steps = await page.evaluate(() => history.length);
   await page.getByRole('navigation', { name: '工作區' }).getByTitle(name, { exact: true }).click();

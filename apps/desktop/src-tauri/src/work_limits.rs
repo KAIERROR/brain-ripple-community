@@ -83,6 +83,8 @@ impl WorkLimits {
         Ok(self)
     }
 
+    /// What the person is asked: every change that widens a limit or deletes records, with the old and the new value.
+    /// None when the change only narrows.
     fn question(&self, before: &Self) -> Option<String> {
         let mut lines = Vec::new();
         if self.keep_days < before.keep_days {
@@ -91,27 +93,38 @@ impl WorkLimits {
                 before.keep_days, self.keep_days, self.keep_days
             ));
         }
-        let cleared: Vec<String> = [
+        let (mut raised, mut cleared) = (Vec::new(), Vec::new());
+        for (name, unit, old, new) in [
             (
                 "最多回合",
-                before.max_turns.map(|turns| format!("{turns} 回合")),
-                self.max_turns.is_none(),
+                "回合",
+                before.max_turns.map(f64::from),
+                self.max_turns.map(f64::from),
             ),
             (
                 "最長時間",
-                before.max_minutes.map(|minutes| format!("{minutes} 分鐘")),
-                self.max_minutes.is_none(),
+                "分鐘",
+                before.max_minutes.map(f64::from),
+                self.max_minutes.map(f64::from),
             ),
             (
                 "最多花費",
-                before.max_budget_usd.map(|usd| format!("{usd} 美元")),
-                self.max_budget_usd.is_none(),
+                "美元",
+                before.max_budget_usd,
+                self.max_budget_usd,
             ),
-        ]
-        .into_iter()
-        .filter(|(_, _, none_now)| *none_now)
-        .filter_map(|(name, limit, _)| Some(format!("{name}（原本 {}）", limit?)))
-        .collect();
+        ] {
+            match (old, new) {
+                (Some(old), None) => cleared.push(format!("{name}（原本 {old} {unit}）")),
+                (Some(old), Some(new)) if new > old => {
+                    raised.push(format!("{name}從 {old} {unit}改成 {new} {unit}"));
+                }
+                _ => {}
+            }
+        }
+        if !raised.is_empty() {
+            lines.push(format!("每件工作的上限調高：{}。", raised.join("、")));
+        }
         if !cleared.is_empty() {
             lines.push(format!("每件工作的上限改成不限：{}。", cleared.join("、")));
         }
@@ -367,16 +380,68 @@ mod tests {
     }
 
     #[test]
-    fn other_changes_are_saved_without_a_question() {
-        let looser = WorkLimits {
-            max_turns: Some(400),
+    fn raising_any_limit_asks_first() {
+        for (name, after, says) in [
+            (
+                "raise-turns",
+                WorkLimits {
+                    max_turns: Some(41),
+                    ..all_set()
+                },
+                "每件工作的上限調高：最多回合從 40 回合改成 41 回合。",
+            ),
+            (
+                "raise-minutes",
+                WorkLimits {
+                    max_minutes: Some(10_080),
+                    ..all_set()
+                },
+                "每件工作的上限調高：最長時間從 120 分鐘改成 10080 分鐘。",
+            ),
+            (
+                "raise-budget",
+                WorkLimits {
+                    max_budget_usd: Some(2.51),
+                    ..all_set()
+                },
+                "每件工作的上限調高：最多花費從 2.5 美元改成 2.51 美元。",
+            ),
+        ] {
+            let (asked, outcome, now) = changed(name, &all_set(), &after, Err("refused"));
+            assert_eq!(asked, [says]);
+            assert_eq!(outcome, Err("refused"));
+            assert_eq!(now, all_set(), "nothing is written without a yes");
+            let (asked, outcome, now) = changed(name, &all_set(), &after, Ok(()));
+            assert_eq!(asked, [says]);
+            assert_eq!(outcome, Ok(after.clone()));
+            assert_eq!(now, after);
+        }
+        // One limit lower and the others wider: only what gets wider is in the one question.
+        let after = WorkLimits {
+            max_turns: Some(10_000),
             max_minutes: Some(1),
-            max_budget_usd: Some(100.0),
+            max_budget_usd: None,
+            keep_days: 90,
+        };
+        let (asked, _, now) = changed("raise-mixed", &all_set(), &after, Err("refused"));
+        assert_eq!(
+            asked,
+            ["每件工作的上限調高：最多回合從 40 回合改成 10000 回合。\n\n每件工作的上限改成不限：最多花費（原本 2.5 美元）。"]
+        );
+        assert_eq!(now, all_set());
+    }
+
+    #[test]
+    fn changes_that_widen_nothing_are_saved_without_a_question() {
+        let tighter = WorkLimits {
+            max_turns: Some(39),
+            max_minutes: Some(1),
+            max_budget_usd: Some(0.5),
             keep_days: 365,
         };
         for (before, after) in [
             (WorkLimits::default(), all_set()),
-            (all_set(), looser),
+            (all_set(), tighter),
             (all_set(), all_set()),
         ] {
             let (asked, outcome, now) = changed("no-question", &before, &after, Err("refused"));

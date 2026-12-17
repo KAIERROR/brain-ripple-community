@@ -347,8 +347,8 @@ void test('the first sync indexes every document with its resolved level, shares
   assert.ok(listed.every((space) => space.kind === 'tenant' && space.classification === 'secret'));
   assert.equal((await search('carol', '公司公告')).total, 0);
   for (const space of listed) {
-    const opened = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(space.folder),
-      { kind: 'tenant', classification: null }, 'PUT');
+    const opened = await call('alice', '/kb/sources/' + sourceId + '/spaces',
+      { folder: space.folder, kind: 'tenant', classification: null }, 'PUT');
     assert.equal(opened.status, 200, JSON.stringify(opened.json));
   }
 });
@@ -369,12 +369,12 @@ void test('search shows only readable documents; counts never leak hidden ones (
   });
   assert.equal(channel.status, 201, JSON.stringify(channel.json));
   const channelId = (channel.json as { id: string }).id;
-  const space = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent('頻道'), {
-    kind: 'channel', channel_id: channelId, classification: null,
+  const space = await call('alice', '/kb/sources/' + sourceId + '/spaces', {
+    folder: '頻道', kind: 'channel', channel_id: channelId, classification: null,
   }, 'PUT');
   assert.equal(space.status, 200, JSON.stringify(space.json));
-  const personal = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent('個人'), {
-    kind: 'personal', owner_id: people.bob.id, classification: null,
+  const personal = await call('alice', '/kb/sources/' + sourceId + '/spaces', {
+    folder: '個人', kind: 'personal', owner_id: people.bob.id, classification: null,
   }, 'PUT');
   assert.equal(personal.status, 200, JSON.stringify(personal.json));
   const matrix: [Who, string, number][] = [
@@ -412,13 +412,13 @@ void test('search shows only readable documents; counts never leak hidden ones (
 });
 
 void test('a share adds readers but never past the level; the space classification raises the level', async () => {
-  const raised = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent('專案'),
-    { kind: 'tenant', classification: 'secret' }, 'PUT');
+  const raised = await call('alice', '/kb/sources/' + sourceId + '/spaces',
+    { folder: '專案', kind: 'tenant', classification: 'secret' }, 'PUT');
   assert.equal(raised.status, 200, JSON.stringify(raised.json));
   assert.equal((await search('alice', '第二季')).total, 1);
   assert.equal((await search('bob', '第二季')).total, 0, 'Bob\'s share cannot lift him to secret');
-  await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent('專案'),
-    { kind: 'tenant', classification: null }, 'PUT');
+  await call('alice', '/kb/sources/' + sourceId + '/spaces',
+    { folder: '專案', kind: 'tenant', classification: null }, 'PUT');
   assert.equal((await search('bob', '第二季')).total, 1);
 });
 
@@ -459,12 +459,31 @@ void test('M-3 runner side: a Bridge refuses to clone a repo that is not on its 
 });
 
 void test('M-4 (D8): the core tier cannot take over or open up someone else\'s personal space', async () => {
-  const path = '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent('個人');
+  const path = '/kb/sources/' + sourceId + '/spaces';
   assert.equal((await search('alice', '個人筆記')).total, 0);
-  await expectError(call('alice', path, { kind: 'personal', owner_id: people.alice.id, classification: null }, 'PUT'), 403);
-  await expectError(call('alice', path, { kind: 'tenant', classification: null }, 'PUT'), 403);
+  await expectError(call('alice', path, { folder: '個人', kind: 'personal', owner_id: people.alice.id, classification: null }, 'PUT'), 403);
+  await expectError(call('alice', path, { folder: '個人', kind: 'tenant', classification: null }, 'PUT'), 403);
   assert.equal((await search('alice', '個人筆記')).total, 0, 'still unreadable after the attempts');
   assert.equal((await search('bob', '個人筆記')).total, 1);
+});
+
+void test('a folder is named in the request body, never in the path: the root is the empty name and the old path is gone', async () => {
+  const spaces = '/kb/sources/' + sourceId + '/spaces';
+  const rootId = 'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder) values (${rootId}, ${tenantId}, ${sourceId}, '')`.execute(admin);
+  try {
+    const root = await call('alice', spaces, { folder: '', kind: 'tenant', classification: 'internal' }, 'PUT');
+    assert.equal(root.status, 200, JSON.stringify(root.json));
+    assert.equal((root.json as { folder: string }).folder, '');
+    const saved = await sql<{ classification: string | null }>`select classification from kb_spaces where id = ${rootId}`.execute(admin);
+    assert.equal(saved.rows[0]?.classification, 'internal');
+    await expectError(call('alice', spaces, { kind: 'tenant', classification: null }, 'PUT'), 400);
+    for (const old of ['%2F', encodeURIComponent('專案')]) {
+      await expectError(call('alice', spaces + '/' + old, { kind: 'tenant', classification: null }, 'PUT'), 404);
+    }
+  } finally {
+    await sql`delete from kb_spaces where id = ${rootId}`.execute(admin);
+  }
 });
 
 void test('T-2: a source\'s runs and folders answer 404 for another company, a missing or a malformed id', async () => {
@@ -1485,12 +1504,12 @@ void test('a permission change reaches a channel question at once, not after the
     return Boolean(audience?.docs?.has(roadmap.id));
   });
   assert.equal(await sees(), true, 'both members read the roadmap');
-  const space = '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent('專案');
+  const space = '/kb/sources/' + sourceId + '/spaces';
   try {
-    assert.equal((await call('alice', space, { kind: 'tenant', classification: 'secret' }, 'PUT')).status, 200);
+    assert.equal((await call('alice', space, { folder: '專案', kind: 'tenant', classification: 'secret' }, 'PUT')).status, 200);
     assert.equal(await sees(), false, 'the change applies at once');
   } finally {
-    await call('alice', space, { kind: 'tenant', classification: null }, 'PUT');
+    await call('alice', space, { folder: '專案', kind: 'tenant', classification: null }, 'PUT');
   }
   assert.equal(await sees(), true, 'and comes back when undone');
 });
@@ -1817,8 +1836,8 @@ void test('a default-excluded file is never synced; an admin pattern keeps a doc
   const salarySource = (await sql<{ source_id: string }>`select source_id from kb_docs where tenant_id = ${tenantId}
     and path = '人資/薪資/2026.md'`.execute(admin)).rows;
   assert.equal(salarySource.length, 1, 'one source stored the salary sheet');
-  const salarySpace = await call('alice', '/kb/sources/' + salarySource[0].source_id + '/spaces/' + encodeURIComponent('人資'), {
-    kind: 'tenant', classification: 'secret',
+  const salarySpace = await call('alice', '/kb/sources/' + salarySource[0].source_id + '/spaces', {
+    folder: '人資', kind: 'tenant', classification: 'secret',
   }, 'PUT');
   assert.equal(salarySpace.status, 200, JSON.stringify(salarySpace.json));
   // Not excluded yet: the core tier finds and reads the salary sheet.
@@ -1968,7 +1987,7 @@ void test('a share made by @ (via mention) survives the next sync; the sync rewr
 });
 
 void test('a run that may hold web search never reads a secret document, even with the switch turned off after its claim', async () => {
-  const space = '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent('專案');
+  const space = '/kb/sources/' + sourceId + '/spaces';
   const setSwitch = (on: boolean) => sql`insert into tenant_external_services (tenant_id, web_search) values (${tenantId}, ${on})
     on conflict (tenant_id) do update set web_search = ${on}, updated_at = now()`.execute(admin);
   const levelOf = async (taskId: string) => (await sql<{ data_level: string }>`select data_level from agent_tasks
@@ -1978,7 +1997,7 @@ void test('a run that may hold web search never reads a secret document, even wi
   const read = async (claimed: { taskId: string; bridge: { token: string } }, docId: string) =>
     (await bridgeCall(claimed.bridge.token, '/tasks/' + claimed.taskId + '/kb/docs/' + docId, {})).status;
   await setSwitch(false);
-  assert.equal((await call('alice', space, { kind: 'tenant', classification: 'secret' }, 'PUT')).status, 200);
+  assert.equal((await call('alice', space, { folder: '專案', kind: 'tenant', classification: 'secret' }, 'PUT')).status, 200);
   try {
     const off = await askAndClaim('alice', '查一下第二季的計畫');
     const secretHit = (await search(off)).find((hit) => hit.doc.data_level === 'secret');
@@ -2000,7 +2019,7 @@ void test('a run that may hold web search never reads a secret document, even wi
     assert.equal(await read(later, secretHit.doc.id), 404);
     assert.notEqual(await levelOf(later.taskId), 'secret');
   } finally {
-    await call('alice', space, { kind: 'tenant', classification: null }, 'PUT');
+    await call('alice', space, { folder: '專案', kind: 'tenant', classification: null }, 'PUT');
     await setSwitch(false);
   }
 });
@@ -2122,7 +2141,7 @@ async function makeScope() {
     ['範圍單位', { kind: 'unit', unit_id: (project.json as { id: string }).id }],
     ['範圍個人', { kind: 'personal', owner_id: people.alice.id }],
   ] as const) {
-    const saved = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder), { ...setting, classification: null }, 'PUT');
+    const saved = await call('alice', '/kb/sources/' + sourceId + '/spaces', { folder, ...setting, classification: null }, 'PUT');
     assert.equal(saved.status, 200, JSON.stringify(saved.json));
   }
   const idOf = async (path: string) => {

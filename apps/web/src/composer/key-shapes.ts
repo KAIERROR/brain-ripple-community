@@ -19,8 +19,37 @@ export const keyShapes: readonly string[] = [
   String.raw`(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s:/@]{1,256}:[^\s@/]{8,}@`,
   String.raw`lk_[0-9a-f]{32}`,
 ];
-const keyLike = new RegExp(keyShapes.map(shape => `(?:${shape})`).join('|'));
+// One group per shape, so a match tells which shape it was. None of the shapes has a group of its own.
+const keyLike = new RegExp(keyShapes.map(shape => `(${shape})`).join('|'), 'g');
+const basicGroup = keyShapes.findIndex(shape => shape.startsWith('[Bb][Aa][Ss][Ii][Cc]')) + 1;
 
-export const looksLikeKey = (text: string) => keyLike.test(text);
+/**
+ * The server's second look at a 「Basic」 match (packages/audit secret-mask.ts basicCredential): it counts only when the
+ * token decodes to 「user:password」, so 「Basic JavaScript」 is a sentence. scripts/key-shapes.test.mjs fails when the
+ * two answer differently.
+ */
+export function basicCredential(match: string) {
+  const token = match.replace(/^[Bb][Aa][Ss][Ii][Cc][ \t]+/, '').replace(/=+$/, '');
+  if (token.length % 4 === 1) return false;
+  let decoded: string;
+  try {
+    const bytes = Uint8Array.from(atob(token + '='.repeat((4 - (token.length % 4)) % 4)), char => char.charCodeAt(0));
+    decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return false;
+  }
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what ordinary words decode to.
+  return decoded.length >= 2 && decoded.includes(':') && !/[\x00-\x1f\x7f]/.test(decoded);
+}
+
+/** Every match is looked at: a sentence with 「Basic」 in it does not let a key later in the text through. */
+export function looksLikeKey(text: string) {
+  keyLike.lastIndex = 0;
+  for (let match = keyLike.exec(text); match; match = keyLike.exec(text)) {
+    if (basicGroup === 0 || match[basicGroup] === undefined || basicCredential(match[0])) return true;
+    keyLike.lastIndex = match.index + 1;
+  }
+  return false;
+}
 export const keyPastedText = '這段文字像是金鑰或密碼，沒有貼上。不要把金鑰放進對話：對話會留下紀錄，也會送給 AI。';
 export const keyNotSentText = '這段文字裡有像金鑰或密碼的字，沒有送出。請先刪掉那一段。';
