@@ -1,0 +1,16 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: notifies current channel members only
+diff --git a/apps/api/src/realtime.ts b/apps/api/src/realtime.ts
+index 30e6347..ebb6251 100644
+--- a/apps/api/src/realtime.ts
++++ b/apps/api/src/realtime.ts
+@@ -364,8 +364,7 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
+             if (notice.scope !== 'channel') return [];
+             // Read membership live. Even public channels only notify their current members about this setting.
+             const setting = (await sql<{ agent_auto_speak: boolean }>`select agent_auto_speak from channels
+-              where tenant_id = ${session.tenantId} and id = ${notice.conversation_id}
+-                and br_channel_role(tenant_id, id) is not null`.execute(tx)).rows.at(0);
++              where tenant_id = ${session.tenantId} and id = ${notice.conversation_id}`.execute(tx)).rows.at(0);
+             return setting ? [{
+               type: 'channel.agent_auto_speak_changed', channel_id: notice.conversation_id, enabled: setting.agent_auto_speak,
+             }] : [];

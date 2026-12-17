@@ -1,20 +1,21 @@
 # test: apps/web/e2e/stop-question.spec.ts
 # expect-red: 對幕僚說的動作等級：調低直接套用，放寬要先按確認，確認前維持舊的
 diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index ffdbb99..0903276 100644
 --- a/apps/web/src/agents-views.tsx
 +++ b/apps/web/src/agents-views.tsx
-@@ -575,8 +575,12 @@
-         <details className="staff-advanced">
-           <summary>進階（只影響這一則）</summary>
-           <div className="composer-options">
--            <ActionLimitField label="動作等級" value={action} automatic={autoAction} automaticText={`自動（最高 ${actionNames[autoAction]}）`}
--              options={lowerActions} words={actionNames} onChange={setAction} />
-+            <label>動作等級
-+              <select value={action} onChange={event => { setAction(event.currentTarget.value as ActionLevel | ''); }}>
-+                <option value="">自動（最高 {actionNames[autoAction]}）</option>
-+                {lowerActions.map(option => <option key={option} value={option}>{actionNames[option]}</option>)}
-+              </select>
-+            </label>
-             <label>資料等級
-               <select value={data} onChange={event => { setData(event.currentTarget.value as DataLevel | ''); }}>
-                 <option value="">自動（最高 {dataNames[autoData]}）</option>
+@@ -601,8 +601,12 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
+             <LevelsMenu data={data && dataNames[data]} action={action && actionNames[action]} automatic={
+               <p className="muted staff-auto">自動判斷：資料等級最高到「{dataNames[autoData]}」 · 動作最高到「{actionNames[autoAction]}」（依你在每個 Agent 的權限，可能更低）</p>
+             }>
+-              <ActionLimitField label="動作等級" value={action} automatic={autoAction} automaticText={`自動（最高 ${actionNames[autoAction]}）`}
+-                options={lowerActions} words={actionNames} onChange={setAction} />
++              <label>動作等級
++                <select value={action} onChange={event => { setAction(event.currentTarget.value as ActionLevel | ''); }}>
++                  <option value="">自動（最高 {actionNames[autoAction]}）</option>
++                  {lowerActions.map(option => <option key={option} value={option}>{actionNames[option]}</option>)}
++                </select>
++              </label>
+               <label>資料等級
+                 <select value={data} onChange={event => { setData(event.currentTarget.value as DataLevel | ''); }}>
+                   <option value="">自動（最高 {dataNames[autoData]}）</option>

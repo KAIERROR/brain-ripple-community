@@ -1,0 +1,15 @@
+# test: apps/api/test/decisions.integration.ts
+# expect-red: a held Agent speech draft is a private card
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+index 4e5a65b..510c334 100644
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -89,7 +89,7 @@ export class DecisionCards {
+       people_and_legal: '人事或法務', unclassified: '未分類內容',
+     };
+     const card = decisionCardRequest.parse({
+-      question: '這則 Agent 草稿涉及' + category[reason] + '，你希望怎麼處理？',
++      question: '這則 Agent 草稿涉及' + category[reason] + '：' + draft,
+       options: [
+         { id: 'revise', label: '請 Agent 改寫' },
+         { id: 'discard', label: '放棄這則發言' },

@@ -85,8 +85,8 @@ test('對幕僚說的動作等級：調低直接套用，放寬要先按確認�
   const alice = await signIn(browser);
   await category(alice, 'Agent');
   await alice.getByRole('button', { name: /^我的幕僚/ }).click();
-  await alice.locator('details.staff-advanced summary').click();
-  const level = alice.getByRole('combobox', { name: '動作等級' });
+  await alice.getByRole('button', { name: '自動判斷權限' }).click();
+  const level = alice.getByRole('combobox', { name: '動作等級', includeHidden: true });
   const question = alice.getByRole('alertdialog', { name: '確認放寬動作上限' });
   await level.selectOption('A0');
   await expect(level).toHaveValue('A0');
@@ -95,10 +95,13 @@ test('對幕僚說的動作等級：調低直接套用，放寬要先按確認�
   await level.selectOption('');
   await expect(question).toBeVisible();
   await expect(level).toHaveValue('A0');
+  // Either answer closes the menu, as every button in it does; its own button then says which limit applies.
   await question.getByRole('button', { name: '取消' }).click();
   await expect(question).toHaveCount(0);
   await expect(level).toHaveValue('A0');
+  await alice.getByRole('button', { name: /^動作最高到 A0/ }).click();
   await level.selectOption('');
   await question.getByRole('button', { name: '確定放寬' }).click();
   await expect(level).toHaveValue('');
+  await expect(alice.getByRole('button', { name: '自動判斷權限' })).toBeVisible();
 });
