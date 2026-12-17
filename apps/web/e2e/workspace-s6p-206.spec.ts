@@ -6,7 +6,8 @@ import { bridgePairResult, bridgePaths, claimResponse, completeRequest } from '@
 import { serverEvent } from '@brain-ripple/contracts/realtime';
 import { agentConversationList, agentConversationRecord, sidebarApiPaths } from '@brain-ripple/contracts/sidebar';
 
-import { answered, category, moreList, named, rail, sidebar, signInHere } from './nav.ts';
+import { answered, category, moreList, named, rail, showAgents, sidebar, signInHere } from './nav.ts';
+import { stored } from './stored.ts';
 
 /** Posts as the page's person, waiting out the per-minute limits of the shared demo (as agents.spec.ts does). */
 async function post(page: Page, path: string, data: unknown) {
@@ -17,32 +18,6 @@ async function post(page: Page, path: string, data: unknown) {
     await page.waitForTimeout(2000);
   }
 }
-
-/** Everything this site keeps in the browser, as one text: both storages, cookies a page can read, IndexedDB, caches. */
-const stored = (page: Page) => page.evaluate(async () => {
-  const kept: unknown[] = [Object.entries(localStorage), Object.entries(sessionStorage), document.cookie];
-  for (const { name } of await indexedDB.databases()) {
-    if (!name) continue;
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const opening = indexedDB.open(name);
-      opening.onsuccess = () => { resolve(opening.result); };
-      opening.onerror = () => { reject(new Error('cannot open ' + name)); };
-    });
-    for (const store of db.objectStoreNames) {
-      kept.push(await new Promise<unknown>((resolve, reject) => {
-        const reading = db.transaction(store).objectStore(store).getAll();
-        reading.onsuccess = () => { resolve(reading.result); };
-        reading.onerror = () => { reject(new Error('cannot read ' + store)); };
-      }));
-    }
-    db.close();
-  }
-  for (const name of await caches.keys()) {
-    const cache = await caches.open(name);
-    for (const key of await cache.keys()) kept.push(key.url, await (await cache.match(key))?.text());
-  }
-  return JSON.stringify(kept) + ' workers:' + String((await navigator.serviceWorker.getRegistrations()).length);
-});
 
 /** The page's person's Brain Bridge, as fake: `answer` claims their next task and ends it with that text. */
 async function pairBridge(page: Page, name: string) {
@@ -132,14 +107,14 @@ test('Agent 清單：最後一則訊息和未讀即時出現，打開就已讀�
   expect(whileShown).toMatch(/workers:0$/);
 
   // 「未讀」 lists it. Opening it reads it, here and on the server.
-  await column.getByRole('button', { name: /^未讀/ }).click();
+  await showAgents(page, '未讀');
   await expect(row).toBeVisible();
   const marked = answered(page, sidebarApiPaths.conversationRead(agent.id));
   await row.click();
   const answer = await marked;
   expect(answer.status()).toBe(200);
   expect(agentConversationRecord.parse(await answer.json()).unread).toBe(0);
-  await column.getByRole('button', { name: '全部', exact: true }).click();
+  await showAgents(page, '全部');
   await expect(badge).toHaveCount(0);
 
   // A reply that comes while the thread is open is read too: leaving the page and reloading brings no count back.

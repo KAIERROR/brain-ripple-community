@@ -37,7 +37,8 @@ describe('categories', () => {
     expect(sectionsOf({ view: 'work-items', list: 'claimable' })).toEqual(['work']);
     expect(sectionsOf({ view: 'kb-doc', id: 'doc_1' })).toEqual(['files']);
     expect(sectionsOf({ view: 'members' })).toEqual(['settings']);
-    expect(sectionsOf({ view: 'search', query: '' })).toEqual(['chat']);
+    // Its home is 訊息; a search started in Agent may stay there.
+    expect(sectionsOf({ view: 'search', query: '' })).toEqual(['chat', 'agents']);
   });
 });
 

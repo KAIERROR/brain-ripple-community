@@ -1,10 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
+import { searchLimits, searchQueryProblem } from '@brain-ripple/contracts/search';
 
 import type { AgentEntry, AgentListProps } from './agent-list.tsx';
 import type { AgentConversation } from './nav/agent-conversations-api.ts';
 import type { AgentFolder, AgentFolders } from './nav/agent-folders-api.ts';
-import { AgentList, RowActions, agentSubtitle, listTime, placeAgents, readFolded, visibleAgents } from './agent-list.tsx';
+import {
+  AgentList, CreateActions, RowActions, agentSubtitle, listTime, messagesFailure, messagesHint, placeAgents, readFolded, visibleAgents,
+} from './agent-list.tsx';
+import { ApiFailure } from './api.ts';
 import { foldedKey } from './nav/nav-model.ts';
 
 const templates = new Map([['agency-product-sprint-prioritizer', '產品經理'], ['agency-engineering-code-reviewer', '程式審查員']]);
@@ -131,17 +135,66 @@ test('未分組 (n) and the person\'s own groups; hidden Agents never show, nor 
   // 封存 shows only when something is in it; 置頂 is the tiles, never a heading.
   expect(html).not.toContain('>封存<');
   expect(html).not.toMatch(/group-toggle[^>]*>置頂/);
-  expect(html).toContain('>新增分組<');
-  expect(html).toContain('＋建立我的 Agent');
-  expect(html).not.toContain('＋建立公司 Agent');
-  expect(render({ canCreateTeam: true })).toContain('＋建立公司 Agent');
+});
+
+const offered = (canCreateTeam: boolean, canAddFolder: boolean) => [...renderToStaticMarkup(
+  <CreateActions canCreateTeam={canCreateTeam} canAddFolder={canAddFolder} onAgent={vi.fn()} onFolder={vi.fn()} />)
+  .matchAll(/<button[^>]*>([^<]*)</g)].map(match => match[1]);
+
+test('「＋」 offers a company Agent only to who may make one, and a new group only once the groups are read', () => {
+  expect(offered(false, true)).toEqual(['建立我的 Agent', '新增分組']);
+  expect(offered(true, true)).toEqual(['建立我的 Agent', '建立公司 Agent', '新增分組']);
+  expect(offered(true, false)).toEqual(['建立我的 Agent', '建立公司 Agent']);
+  expect(offered(false, false)).toEqual(['建立我的 Agent']);
+  // One closed button holds them all: nothing of it is in the list itself.
+  const html = render({ canCreateTeam: true, folders: folders() });
+  expect(html.match(/aria-label="建立或新增分組"/g)).toHaveLength(1);
+  expect(html).toMatch(/aria-label="建立或新增分組" title="建立或新增分組" aria-expanded="false"/);
+  for (const inside of ['建立我的 Agent', '建立公司 Agent', '>新增分組<']) expect(html, inside).not.toContain(inside);
+});
+
+test('one search box, named for what it finds; 全部／未讀, 排序 and 只看 are behind one icon with a name', () => {
+  const alone = render();
+  expect(alone.match(/type="search"/g)).toHaveLength(1);
+  expect(alone).toMatch(/<input type="search" aria-label="搜尋 Agent"/);
+  const html = render({ messages: {} as AgentListProps['messages'] });
+  expect(html.match(/type="search"/g)).toHaveLength(1);
+  expect(html).toMatch(/role="search" aria-label="搜尋 Agent 和訊息"/);
+  expect(html).toMatch(/<input type="search" aria-label="搜尋 Agent 和訊息"/);
+  // Nothing typed: nothing to clear, no results.
+  expect(html).not.toContain('清除搜尋');
+  expect(html).not.toContain('found-messages');
+  const menu = /<details class="agent-filter">([\s\S]*?)<\/details>/.exec(html)?.[1] ?? '';
+  expect(menu).toMatch(/<summary title="篩選"><svg[\s\S]*?<span class="sr-only">篩選<\/span><\/summary>/);
+  for (const inside of ['全部</button>', '未讀</button>', '預設順序', '依名稱', '只看執行中', '只看提問', '只看交辦']) {
+    expect(menu, inside).toContain(inside);
+  }
+  // Nothing chosen: no number on the icon.
+  expect(menu).not.toContain('已選');
+});
+
+test('a word of one character asks for one more; the other refusals are the search page\'s own words', () => {
+  expect(messagesHint('預')).toBe('再多打一個字就能搜訊息');
+  expect(messagesHint('a b')).toBe('再多打一個字就能搜訊息');
+  expect(messagesHint('預算 表')).toBe('再多打一個字就能搜訊息');
+  expect(messagesHint(' 預算 ')).toBeNull();
+  expect(messagesHint('預算 會議')).toBeNull();
+  const many = Array.from({ length: searchLimits.terms + 1 }, (_, index) => 'w' + String(index)).join(' ');
+  expect(messagesHint(many)).toBe(searchQueryProblem(many));
+  expect(messagesHint(many)).not.toBeNull();
+});
+
+test('too many searches says so; other refusals keep the server\'s sentence; no answer at all asks to try later', () => {
+  expect(messagesFailure(new ApiFailure(429))).toBe('查太快了，請稍後再試。');
+  const down = new ApiFailure(502);
+  expect(messagesFailure(down)).toBe(down.message);
+  expect(messagesFailure(new TypeError('fetch failed'))).toBe('目前無法搜尋訊息，請稍後再試。');
 });
 
 test('folders still loading or failed: everyone is in 未分組 and nothing offers to move; a failure says so with 重試', () => {
   for (const status of ['loading', 'error'] as const) {
     const html = render({ folders: folders(status) });
     expect(html).toContain('未分組<span class="group-count"> (5)</span>');
-    expect(html).not.toContain('>新增分組<');
     expect(html.includes('分組載入失敗')).toBe(status === 'error');
   }
   expect(render({ folders: undefined })).toContain('未分組<span class="group-count"> (5)</span>');
@@ -217,7 +270,7 @@ test('the row menu offers my own groups for a company Agent as for a personal on
   expect(actions(boss, { folders: undefined })).toEqual(['Agent 設定']);
 });
 
-test('a search opens every group and hides the ones without a match; folded groups stay folded in this browser', () => {
+test('folded groups stay folded in this browser; what it keeps is read with care', () => {
   const folded = render({ folders: folders(), store: store('["afd_w"]') });
   expect(folded).toMatch(/aria-expanded="false" aria-controls="[^"]+-g-afd_w-list">寫作/);
   expect(folded).toMatch(/<ul id="[^"]+-g-afd_w-list" class="agent-rows" hidden="">/);

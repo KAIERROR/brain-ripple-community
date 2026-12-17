@@ -102,8 +102,7 @@ test.describe('mock page', () => {
 
   test('技能頁：貼上或匯入 SKILL.md、被拒的原因、只能裝到自己的 Agent、編輯成新版本、還原舊版', async ({ page }) => {
     await openMock(page);
-    await category(page, 'Agent');
-    await sidebar(page).getByRole('button', { name: '我的技能' }).click();
+    await fromMore(page, '技能庫');
     await expect(page.getByRole('heading', { name: '我的技能' })).toBeVisible();
     const weekly = page.getByRole('article', { name: '技能：週報' });
     await expect(weekly).toContainText('第 2 版');
@@ -258,8 +257,7 @@ test.describe('real API', () => {
       await expect(page.getByRole('region', { name: /我在等/ })).toBeVisible();
     }
 
-    await category(alice, 'Agent');
-    await sidebar(alice).getByRole('button', { name: '我的技能' }).click();
+    await fromMore(alice, '技能庫');
     await expect(alice.getByRole('heading', { name: '我的技能', level: 1 })).toBeVisible();
     await expect(alice.getByText('技能頁還沒開放')).toHaveCount(0);
     await expect(alice.getByRole('button', { name: '新增技能' })).toBeVisible();

@@ -48,38 +48,48 @@ test('Agent 欄：幕僚釘在最上面；搜尋、篩選、依名稱排序；�
 
   // Search: any case, the rest of the list goes away.
   const search = column.getByRole('searchbox', { name: '搜尋 Agent' });
+  const found = column.locator('section[data-section="found-agents"]');
   await search.fill(tag.toUpperCase());
-  await expect(mine.locator('.agent-line')).toHaveCount(2);
+  await expect(found.locator('.agent-line')).toHaveCount(2);
+  await expect(mine).toHaveCount(0);
 
-  // 篩選: by name, then only busy ones (none); Escape closes the menu and goes back to 篩選.
+  // 篩選: by name, then only busy ones (none, though a search still finds both); Escape closes the menu and goes back to 篩選.
   const filter = column.locator('details.agent-filter');
   await filter.locator('summary').click();
   await column.getByRole('radio', { name: '依名稱' }).check();
-  await expect(mine.locator('.agent-line .agent-name')).toHaveText([amyName, beaName]);
+  await expect(found.locator('.agent-line .agent-name')).toHaveText([amyName, beaName]);
   await expect(column.getByLabel('已選 1 項')).toBeVisible();
   await column.getByRole('radio', { name: '只看執行中' }).check();
-  await expect(column.getByText('沒有符合的 Agent。')).toBeVisible();
+  await expect(found.locator('.agent-line')).toHaveCount(2);
+  await search.fill('');
+  await expect(found).toHaveCount(0);
   await expect(column.getByLabel('已選 2 項')).toBeVisible();
+  await expect(row(amyName)).toHaveCount(0);
+  await expect(row(beaName)).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('s6p-132-filter.png') });
   await column.getByRole('radio', { name: '全部', exact: true }).check();
   await page.keyboard.press('Escape');
   await expect.poll(() => filter.evaluate(element => (element as HTMLDetailsElement).open)).toBe(false);
   await expect(filter.locator('summary')).toBeFocused();
-  await expect(mine.locator('.agent-line')).toHaveCount(2);
+  await expect(row(amyName)).toBeVisible();
+  await expect(row(beaName)).toBeVisible();
   await filter.locator('summary').click();
   await expect.poll(() => filter.evaluate(element => (element as HTMLDetailsElement).open)).toBe(true);
   await column.getByRole('heading', { name: 'Agent', level: 2 }).first().click();
   await expect.poll(() => filter.evaluate(element => (element as HTMLDetailsElement).open)).toBe(false);
 
-  const tabs = column.getByRole('group', { name: '顯示哪些 Agent' });
+  // 未讀 is in the same menu and counts as one more choice there.
+  await filter.locator('summary').click();
+  const tabs = filter.getByRole('group', { name: '顯示哪些 Agent' });
   await tabs.getByRole('button', { name: /^未讀/ }).click();
   await expect(tabs.getByRole('button', { name: /^未讀/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(column.getByLabel('已選 2 項')).toBeVisible();
   await expect(column.getByText('還沒讀到各個 Agent 的未讀數')).toHaveCount(0);
   await expect(row(amyName)).toHaveCount(0);
   await tabs.getByRole('button', { name: '全部', exact: true }).click();
+  await page.keyboard.press('Escape');
 
   // Folding 未分組 is kept in this browser, also after a reload; a search still looks inside.
-  await search.fill('');
   const toggle = column.getByRole('button', { name: /^未分組/ });
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await toggle.click();
@@ -90,8 +100,8 @@ test('Agent 欄：幕僚釘在最上面；搜尋、篩選、依名稱排序；�
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(row(amyName)).toBeHidden();
   await search.fill(tag);
-  await expect(row(amyName)).toBeVisible();
-  await expect(toggle).toBeDisabled();
+  await expect(found.getByTitle(amyName, { exact: true })).toBeVisible();
+  await expect(toggle).toHaveCount(0);
   await search.fill('');
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await toggle.click();
