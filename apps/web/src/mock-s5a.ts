@@ -500,6 +500,19 @@ export function createMockS5aLists(me: { id: string; name: string }, ownAgentIds
       action_level: 'A1', data_level: 'internal', enabled: true, disabled_reason: null, completed_at: null, next_run_at: '2026-12-06T00:00:00.000Z',
       last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
     },
+    {
+      // Paused by 「停止」: off until its owner turns it back on.
+      id: 'sch_mock_paused', owner_id: me.id, agent_id: ownAgentIds[0] ?? 'agt_s5a_research', title: '每月一號對帳（假資料，按停止時暫停）',
+      instructions: '核對上個月的帳。', trigger: { kind: 'cron', cron: '0 9 1 * *', timezone: 'Asia/Taipei' }, completion: { kind: 'never' },
+      action_level: 'A1', data_level: 'internal', enabled: false, disabled_reason: 'emergency_stop', completed_at: null, next_run_at: null,
+      last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
+    },
+    {
+      id: 'sch_mock_company_paused', owner_id: 'usr_mock_other', agent_id: 'agt_mock_company', title: '每週五寄出週報（假資料，別人設定的、按停止時暫停）',
+      instructions: '寄出本週週報。', trigger: { kind: 'cron', cron: '0 17 * * 5', timezone: 'Asia/Taipei' }, completion: { kind: 'never' },
+      action_level: 'A1', data_level: 'internal', enabled: false, disabled_reason: 'emergency_stop', completed_at: null, next_run_at: null,
+      last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
+    },
   ];
   const runs = new Map<string, ScheduleRun[]>(schedules.flatMap(item => item.last_run ? [[item.id, [item.last_run]] as const] : []));
   const decision = (id: string, title: string, status: DecisionView['status'], extra: Partial<DecisionView> = {}): DecisionView => ({
@@ -651,6 +664,8 @@ export function createMockS5aLists(me: { id: string; name: string }, ownAgentIds
     testRun(scheduleId: string): Promise<ScheduleRun> {
       const hit = findSchedule(scheduleId);
       if (!hit) return Promise.reject(new ApiFailure(404));
+      // Like the server: no test run of a schedule 「停止」 paused until its owner turns it back on.
+      if (!hit.found.enabled && hit.found.disabled_reason === 'emergency_stop') return Promise.reject(new ApiFailure(409, undefined, 'CONFLICT'));
       const run: ScheduleRun = {
         id: next('run'), schedule_id: scheduleId, task_id: null, test: true, status: 'queued', location: 'owner_bridge', folded: 0, started_at: now(), finished_at: null,
       };
