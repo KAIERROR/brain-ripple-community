@@ -369,7 +369,9 @@ test.describe('real API', () => {
     // The old page: realtime cut off from here on, then the card is on screen.
     await alice.routeWebSocket(/\/api\/realtime/, () => undefined);
     await alice.reload();
-    const draft = needsMe(alice).getByRole('article', { name: '保留的草稿：' + kept.action });
+    // Other tests keep drafts of the same action for alice in the shared database: look only at this card.
+    const draft = needsMe(alice).getByRole('article', { name: '保留的草稿：' + kept.action })
+      .and(alice.locator('[data-approval="' + kept.id + '"]'));
     await expect(draft).toBeVisible(slow);
     expect((await alice.request.post('/api/tasks/' + String(taskId) + '/cancel', { data: {} })).status()).toBe(200);
     await needsMe(alice).screenshot({ path: test.info().outputPath('s6p-54-stale-draft.png') });
@@ -380,6 +382,6 @@ test.describe('real API', () => {
     await needsMe(alice).screenshot({ path: test.info().outputPath('s6p-54-task-ended.png') });
     await alice.reload();
     await expect(needsMe(alice)).toBeVisible();
-    await expect(needsMe(alice).getByRole('article', { name: '保留的草稿：' + kept.action })).toHaveCount(0);
+    await expect(draft).toHaveCount(0);
   });
 });
