@@ -1,0 +1,25 @@
+# test: apps/api/test/kb-organize-audit.integration.ts
+# expect-red: after one deadlock the action is tried again: one change, one record
+# expect-red: a second deadlock answers 503 and leaves nothing behind
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index c581b1d..261fab3 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1065,7 +1065,7 @@ export class KbService {
+     if (!(await this.readableIds(session, 'person')).has(docId) && !(await this.manageableTrash(session)).has(docId)) {
+       return { status: 'not_found' };
+     }
+-    const result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
++    const result = await withSession(this.db, session, async (tx) => {
+       const check = (await sql<{ can_purge: boolean }>`select br_kb_can_purge(${session.tenantId}, ${docId}) as can_purge`
+         .execute(tx)).rows[0];
+       if (!check.can_purge) return { status: 'forbidden' as const };
+@@ -1084,7 +1084,7 @@ export class KbService {
+       // Every check passed above under the same lock; a refusal here means the rules disagree. Roll back the record.
+       if (!purged) throw new Error('kb purge: br_kb_purge refused a document the checks allowed');
+       return { status: 'purged' as const, revision_count: revisions };
+-    }));
++    });
+     if (result.status === 'purged' && !(await this.sync.flush(session.tenantId, [{ type: 'kb_doc', id: docId }]))) {
+       this.log('[kb] authz push after a purge pending; the reconciler will clear the tuples');
+     }
