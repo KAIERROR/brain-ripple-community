@@ -39,7 +39,7 @@ describe('WO-71a payment approval card', () => {
   });
 
   test('shows the site and total as rows with the bound notice; the asker gets 核准 and 拒絕', () => {
-    const html = renderToStaticMarkup(<ApprovalCardView approval={approval()} agentName="幕僚" me="usr_alice"
+    const html = renderToStaticMarkup(<ApprovalCardView approval={approval()} agentName="幕僚" me="usr_alice" desktop
       onDecide={nothing} onResubmit={nothing} onCancelTask={nothing} now={now} />);
     expect(html).toContain('付款要你核准');
     expect(html).toContain('https://shop.example.com');
@@ -48,6 +48,18 @@ describe('WO-71a payment approval card', () => {
     expect(html).toContain('10 分鐘內有效，只能用一次');
     expect(html).not.toContain('照你說的買兩包');
     expect(html).toContain('>核准</button>');
+  });
+
+  test('in a browser a payment says 到桌面 App 核准 and has no 核准 button; 拒絕 stays, and other approvals keep both', () => {
+    const show = (card: Approval) => renderToStaticMarkup(<ApprovalCardView approval={card} agentName="幕僚" me="usr_alice"
+      desktop={false} onDecide={nothing} onResubmit={nothing} onCancelTask={nothing} now={now} />);
+    const payment = show(approval());
+    expect(payment).toContain('到桌面 App 核准');
+    expect(payment).not.toContain('>核准</button>');
+    expect(payment).toContain('>拒絕</button>');
+    const mail = show(approval({ action: 'mail.send', detail: '寄給客戶' }));
+    expect(mail).toContain('>核准</button>');
+    expect(mail).not.toContain('到桌面 App 核准');
   });
 
   test('payment decisions require a complete card and cannot be carried over as a draft', () => {
@@ -61,7 +73,7 @@ describe('WO-71a payment approval card', () => {
     const edit: ApprovalEditing = { draft: () => Promise.resolve(null), send: nothing };
     const buttons = (extra: Partial<Approval>) => {
       const card: Approval & { editable_fields: string[] } = { ...approval(extra), editable_fields: ['subject', 'body'] };
-      const html = renderToStaticMarkup(<ApprovalCardView approval={card} agentName="幕僚" me="usr_alice"
+      const html = renderToStaticMarkup(<ApprovalCardView approval={card} agentName="幕僚" me="usr_alice" desktop
         onDecide={nothing} onResubmit={nothing} onCancelTask={nothing} edit={edit} now={now} />);
       return [...html.matchAll(/<button[^>]*>([^<]+)</g)].map((match) => match[1]);
     };

@@ -1,0 +1,15 @@
+# test: apps/web/src/home-board.test.tsx
+# expect-red: once its decision card is answered, the work that runs again is counted under 進行中, not said to be missing
+diff --git a/apps/web/src/home-columns.ts b/apps/web/src/home-columns.ts
+index 10d979e..27f13c8 100644
+--- a/apps/web/src/home-columns.ts
++++ b/apps/web/src/home-columns.ts
+@@ -29,7 +29,7 @@ export function tasksWithCard(parts: {
+ }): ReadonlySet<string> {
+   return new Set([
+     ...parts.approvals.map(card => card.task_id), ...parts.kept.map(card => card.task_id),
+-    ...parts.cards.filter(card => card.status === 'pending').map(card => card.task_id), ...parts.raises.map(card => card.task_id),
++    ...parts.cards.map(card => card.task_id), ...parts.raises.map(card => card.task_id),
+   ]);
+ }
+ 

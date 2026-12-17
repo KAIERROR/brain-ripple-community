@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { category } from './nav.ts';
+import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const slow = { timeout: 15_000 };
@@ -12,7 +13,7 @@ declare global {
 }
 
 // The fake desktop app, only on the mock page (sign-in stays a plain browser page).
-function fakeDesktop(mockOrigin: string) {
+function fakeDesktop({ mockOrigin, protocol }: { mockOrigin: string; protocol: number }) {
   if (location.origin !== mockOrigin) return;
   const messages: Record<string, string> = {
     not_human: '這個點擊不是真人操作，已拒絕。',
@@ -25,7 +26,7 @@ function fakeDesktop(mockOrigin: string) {
     __TAURI_INTERNALS__: {
       invoke: (cmd: string, args: Record<string, unknown>) => {
         // The page checks the command version first (desktop-ipc.tsx) and calls nothing else when it differs.
-        if (cmd === 'desktop_protocol') return Promise.resolve(3);
+        if (cmd === 'desktop_protocol') return Promise.resolve(protocol);
         k5.calls.push({ cmd, args: JSON.parse(JSON.stringify(args)) as Record<string, unknown> });
         if (cmd === 'confirm_human_click') {
           // Tauri rejects with the command's error value: here the app's {code, message}.
@@ -41,7 +42,7 @@ function fakeDesktop(mockOrigin: string) {
 }
 
 async function openMock(page: Page) {
-  await page.addInitScript(fakeDesktop, new URL(configUrl('mockUrl')).origin);
+  await page.addInitScript(fakeDesktop, { mockOrigin: new URL(configUrl('mockUrl')).origin, protocol: DESKTOP_PROTOCOL });
   await page.goto(configUrl('webUrl') + '/');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await expect(page.getByRole('navigation', { name: '工作區' })).toBeVisible();
@@ -142,7 +143,7 @@ test('只用鍵盤：改用 Touch ID，提示是固定的一句、不含 Agent �
 
 test('首頁的決定卡和核准卡、幕僚裡的核准卡、停止：不認這次點擊就不送', async ({ page }) => {
   await openMock(page);
-  const needsMe = page.getByRole('region', { name: /^要我處理/ });
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
 
   const decision = needsMe.getByRole('article', { name: '決定卡：報告要用哪個版本？' });
   await expect(decision).toBeVisible(slow);
@@ -218,7 +219,7 @@ test('成員頁：公司 Agent 變更的確認和拒絕，不認這次點擊就�
 
 test('保留的草稿：取消工作不認這次點擊就不送', async ({ page }) => {
   await openMock(page);
-  const needsMe = page.getByRole('region', { name: /^要我處理/ });
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
   const name = '對外寄出郵件（假資料）';
   const card = needsMe.getByRole('article', { name: '核准卡：' + name });
   await expect(card).toBeVisible(slow);
@@ -239,7 +240,7 @@ test('保留的草稿：取消工作不認這次點擊就不送', async ({ page 
 test('核准卡編輯：打開編輯不問桌面 App；送出編輯後版本就是核准，不認這次點擊就不送', async ({ page }) => {
   test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '核准卡編輯目前只在本機預覽的假資料提供。');
   await openMock(page);
-  const needsMe = page.getByRole('region', { name: /^要我處理/ });
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
   const name = '對外寄出郵件（假資料）';
   const card = needsMe.getByRole('article', { name: '核准卡：' + name });
   await expect(card).toBeVisible(slow);

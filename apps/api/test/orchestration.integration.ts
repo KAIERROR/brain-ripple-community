@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { connect as tcpConnect, createServer as createTcpServer } from 'node:net';
 import type { AddressInfo, Socket } from 'node:net';
 import type { Server } from 'node:http';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 import { serve } from '@hono/node-server';
 import { sql } from 'kysely';
 import { WebSocket } from 'ws';
@@ -35,6 +35,7 @@ import type { Authz } from '../src/authz.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
+import { DispatchTasks } from '../src/dispatch-tasks.ts';
 import { notify } from '../src/chat.ts';
 import { NotificationDigest, notificationDigestLimit } from '../src/notification-digest.ts';
 import { notificationSentence, sendNotification } from '../src/notifications.ts';
@@ -2049,9 +2050,9 @@ async function a3Task() {
   return asked.task.id;
 }
 const a3Cards = async (taskId: string) => approvalList.parse((await call('dave', '/approvals')).json).items.filter((item) => item.task_id === taskId);
-async function a3Request(token: string, taskId: string, detail: string, action = 'email.send') {
+async function a3Request(token: string, taskId: string, detail: string, action = 'email.send', extra: object = {}) {
   const answer = eventsResponse.parse((await bridgeCall(token, '/tasks/' + taskId + '/events', {
-    events: [{ type: 'action_request', level: 'A3', action, detail }] })).json);
+    events: [{ type: 'action_request', level: 'A3', action, detail, ...extra }] })).json);
   return answer.results[0]?.outcome;
 }
 /** Approves the one waiting card and returns its id. */
@@ -2119,10 +2120,16 @@ for (const takenOver of [false, true]) {
     ? 'meet a takeover in between: the email goes through once, the MCP call asks again' : 'go through once each'), async () => {
     const [email, lookup] = [await a3Task(), await a3Task()];
     const sendEmail = (token: string) => a3Request(token, email, '寄出報價給 client@example.com');
-    const callTool = (token: string) => a3Request(token, lookup, '{"query":"假資料"}', 'mcp.notes.search');
+    const mcp = { server_key: 'c'.repeat(32), tool: 'search', schema_hash: 'a'.repeat(64), args_sha256: 'b'.repeat(64) };
+    const callTool = (token: string) => a3Request(token, lookup, '{"query":"假資料"}', 'mcp.' + mcp.server_key + '.' + mcp.tool, { mcp });
+    /** MCP calls come from local work only. */
+    const claimLookup = async (token: string) => {
+      await claimTask(token, lookup);
+      await sql`update agent_tasks set claimed_local = true where id = ${lookup}`.execute(admin);
+    };
     const first = await rawBridge('dave', company);
     await claimTask(first.token, email);
-    await claimTask(first.token, lookup);
+    await claimLookup(first.token);
     assert.deepEqual([await sendEmail(first.token), await callTool(first.token)], ['pending', 'pending']);
     await revokeBridge('dave', first.bridge.id);
     await approveOnly(email);
@@ -2130,7 +2137,9 @@ for (const takenOver of [false, true]) {
     const page = await a3Task();
     const second = await rawBridge('dave', company);
     try {
-      for (const taskId of [email, lookup, page]) await claimTask(second.token, taskId);
+      await claimTask(second.token, email);
+      await claimLookup(second.token);
+      await claimTask(second.token, page);
       if (takenOver) {
         const asked = await bridgeCall(second.token, '/tasks/' + page + '/events', { events: [
           { type: 'takeover_request', reason: 'sign_in', site_origin: 'https://shop.example.test', note: '假資料：要登入' }] });
@@ -2752,6 +2761,69 @@ void test('cancelling work given in an Agent DM tells the person doing its card 
     }
   } finally {
     // Already final (409) unless the test stopped early: then this ends the task and its card.
+    if (taskId) await call('bob', '/tasks/' + taskId + '/cancel', {});
+    await revokeBridge('bob', bridge.bridge.id);
+  }
+});
+
+void test('an Agent sends a card to another Agent while permissions cannot be answered: the same request tries again and opens one task, or leaves the card waiting', async () => {
+  const team = () => agent('alice', { kind: 'team', runtime: 'bridge', home_channel_id: fixtures.room.id,
+    grants: [{ subject: 'user', user_id: people.bob.id, level: 'assign' }] });
+  const sender = await team();
+  const worker = await team();
+  const bridge = await rawBridge('bob', company);
+  let taskId = '';
+  /** Sends one card; the first `failures` permission questions for opening its task get no answer. */
+  const send = async (failures: number) => {
+    let opening = false;
+    let unanswered = 0;
+    // Read once the events are committed, just before the card's task is opened: the events' own questions are all answered.
+    // One more try, at once: how long this takes on a busy machine does not matter.
+    const trying = mock.method(DispatchTasks.prototype, 'retries', () => {
+      opening = true;
+      return { waits: [0], until: Infinity };
+    });
+    const check = sync.check.bind(sync);
+    const asking = mock.method(sync, 'check', async (...args: Parameters<typeof check>) => {
+      if (opening && args[1].userId === people.bob.id && unanswered < failures) {
+        unanswered += 1;
+        throw new AuthzUnavailable();
+      }
+      return check(...args);
+    });
+    try {
+      const answer = await bridgeCall(bridge.token, '/tasks/' + taskId + '/events', { events: [{ type: 'dispatch_request',
+        to: { kind: 'agent', id: worker.id }, title: unique('card'), reason: 'fake reason', expected_output: 'fake output' }] });
+      assert.equal(answer.status, 200, JSON.stringify(answer.json));
+      const [dispatched] = eventsResponse.parse(answer.json).results;
+      assert.equal(dispatched.outcome, 'created', JSON.stringify(answer.json));
+      const cardId = dispatched.card_id;
+      assert.ok(cardId);
+      // Read before anything else could open the task: what is there now, this request did.
+      const tasks = (await sql<{ agent_id: string; origin_user_id: string }>`select agent_id, origin_user_id from agent_tasks
+        where tenant_id = ${tenantId} and dispatch_card_id = ${cardId}`.execute(admin)).rows;
+      const cards = (await sql<{ status: string }>`select status from dispatch_cards
+        where tenant_id = ${tenantId} and id = ${cardId}`.execute(admin)).rows;
+      return { unanswered, tasks, cards };
+    } finally {
+      asking.mock.restore();
+      trying.mock.restore();
+    }
+  };
+  try {
+    const sent = await call('bob', '/agents/' + sender.id + '/direct-messages', { body: unique('dm'), conversation: 'new' });
+    assert.equal(sent.status, 201, JSON.stringify(sent.json));
+    taskId = staffRequestResult.parse(sent.json).task?.id ?? '';
+    assert.ok(taskId);
+    await claimTask(bridge.token, taskId);
+
+    assert.deepEqual(await send(1), {
+      unanswered: 1, tasks: [{ agent_id: worker.id, origin_user_id: people.bob.id }], cards: [{ status: 'pending' }],
+    }, 'no answer once: the second try opens the task, once');
+    assert.deepEqual(await send(Infinity), { unanswered: 2, tasks: [], cards: [{ status: 'pending' }] },
+      'never an answer: two tries, then the request still succeeds and the card waits for the sweep');
+  } finally {
+    // Ends the task, the cards it sent out and their tasks.
     if (taskId) await call('bob', '/tasks/' + taskId + '/cancel', {});
     await revokeBridge('bob', bridge.bridge.id);
   }

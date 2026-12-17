@@ -33,6 +33,7 @@ import { WorkRow } from './cards/work-row.tsx';
 import type {
   Agent, AgentDetail, AgentGroup, AgentTask, AgentTemplate, Approval, Bridge, StaffMessage,
 } from './agents-api.ts';
+import { keyNotSentText, looksLikeKey } from './composer/key-shapes.ts';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
 import { draftStore, sendDraft, useDraft } from './mentions.tsx';
@@ -48,8 +49,11 @@ import { mergeRaises } from './agent-thread/thread-model.ts';
 import type { LevelRaise } from '@brain-ripple/contracts/dm';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { Route } from './route.ts';
+import { StaffStart, useStaffStart } from './staff-start.tsx';
+import type { StartFacts } from './staff-start.tsx';
 import type { AgentsState } from './use-agents.ts';
 import { isOpen } from './use-agents.ts';
+import { canOfferRemoval, RemovalEntry } from './work-removal.tsx';
 import { AgentModelSettings, fallbackProblem, ModelFallbackFields } from './agent-model-settings.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
 import type { AvatarAgent } from './agent-avatar/agent-avatar.tsx';
@@ -75,7 +79,7 @@ export function failure(problem: unknown) {
     ? problem.message : '目前無法完成，請稍後再試。';
 }
 
-function useRun(agents: AgentsState) {
+export function useRun(agents: Pick<AgentsState, 'report'>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function run(action: () => Promise<void>) {
@@ -138,16 +142,21 @@ export function modelLabel(task: Pick<AgentTask, 'status' | 'executor' | 'hidden
 
 export const bridgeOfflineText = '等待中：你的電腦（Brain Bridge）離線，上線後會繼續。工作照常等待，不會取消。';
 
+/** Said of running work that may control the asker's computer. The record tells that it may, not that it does. */
+export const computerText = '可以操作你的電腦';
+export const mayUseComputer = (task: AgentTask) => isOpen(task) && task.computer_use_possible === true;
+
 /**
  * One task on one line, with 停止 on it while it runs; opening it shows where it came from, the model, the level and the
  * full result. The step it is on, a failure, a wait and text that was left out show without opening anything.
  */
-export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
+export function TaskCard({ task, agentName, agent, onCancel, busy, timeline, agents }: {
   task: AgentTask; agentName: string; busy?: boolean;
   /** For the picture; left out when I cannot see the Agent. */
   agent?: AvatarAgent | undefined;
   onCancel?: ((human: Promise<void>) => void) | undefined;
   timeline?: { api: TimelineApi; version: string; names: TimelineNames } | undefined;
+  agents?: Pick<AgentsState, 'api' | 'tier'>;
 }) {
   const executor = task.executor;
   const where = executor.runtime === 'bridge' ? '你的 Brain Bridge' : '雲端（示範用）';
@@ -177,11 +186,13 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
         const human = pressedByHuman('stop', event);
         onCancel(human);
       }}>停止</button>}
+      {mayUseComputer(task) && <p className="task-computer">{computerText}</p>}
       {reason && <p className="task-reason" role="status">{reason}</p>}
       <TakeoverNote task={task} />
       {task.summary && <AgentText text={task.summary} className="task-summary" />}
       {task.context_deleted && <p className="task-context-deleted" role="note">{dmDeletedLabels.taskContext}</p>}
       {task.context_note && <p className="task-context-note" role="note">{task.context_note}</p>}
+      {agents && canOfferRemoval(task) && <RemovalEntry target="output" id={task.id} what={task.handoff.task.title} agents={agents} />}
     </article>
   );
 }
@@ -299,7 +310,7 @@ export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState
   const asker = sorted.length > 0 && sorted.every(task => isAsker(task, me));
   const several = sorted.length > 1;
   const timelineApi = agents.api.taskTimeline ? (agents.api as TimelineApi) : undefined;
-  const version = sorted.map(task => task.id + ':' + task.status + ':' + task.updated_at).join(',');
+  const version = sorted.map(task => task.id + ':' + task.status + ':' + task.updated_at + (task.output_removed ? ':removed' : '')).join(',');
   const names: TimelineNames = {
     party: party => party.kind === 'user' ? (party.id === me ? '你' : '成員') : agentLabel(agents, party.id),
     status: status => taskStatusNames[status],
@@ -322,7 +333,7 @@ export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState
       {error && <p className="error" role="alert">{error}</p>}
       <div className="task-grid">
         {sorted.map(task => (
-          <TaskCard key={task.id} task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy}
+          <TaskCard key={task.id} task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy} agents={agents}
             onCancel={asker ? human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); } : undefined}
             timeline={timelineApi && handedOn(task) ? { api: timelineApi, version, names } : undefined} />
         ))}
@@ -352,9 +363,9 @@ export function SummaryView({ agents, summary }: { agents: AgentsState; summary:
   );
 }
 
-// ---- Home: 「Agent 工作」 -----------------------------------------------------
+// ---- 「我在等的」 -----------------------------------------------------
 
-function useRaises(agents: AgentsState, subscribe: (onEvent: (event: ServerEvent) => void) => () => void) {
+export function useRaises(agents: AgentsState, subscribe: (onEvent: (event: ServerEvent) => void) => () => void) {
   const { resync } = agents;
   const [dm] = useState<DmApi>(() => agents.api.dm ?? httpDmApi(agents.api, subscribe));
   const [raises, setRaises] = useState<ReadonlyMap<string, LevelRaise[]>>(() => new Map());
@@ -411,8 +422,10 @@ export function AgentWork({ agents, subscribe }: { agents: AgentsState; subscrib
 
 export interface StaffContext { channelId?: string | undefined; topic?: string | undefined }
 
-export function StaffChat({ agents, channels, context, draft = '', fixedAgent, title = staffName, subscribe, onOpen }: {
+export function StaffChat({ agents, channels, context, draft = '', fixedAgent, title = staffName, subscribe, onOpen, facts }: {
   agents: AgentsState;
+  /** For the first steps in my own 幕僚 conversation. */
+  facts?: StartFacts | undefined;
   subscribe: (onEvent: (event: ServerEvent) => void) => () => void;
   onOpen?: (route: Route) => void;
   channels: readonly Channel[];
@@ -512,10 +525,13 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
   const lowerData = dataLevel.options.filter(option => dataLevelRank[option] < dataLevelRank[autoData]);
 
   const limit = useRateLimit();
+  const { start, link } = useStaffStart(agents.api, fixedAgent ? undefined : facts);
+  const [keyInText, setKeyInText] = useState('');
   function submit() {
     if (historyError) return;
     const body = text.trim();
     if (!body) return;
+    if (looksLikeKey(body)) { setKeyInText(text); return; }
     if (limit.limited && Date.now() < limit.limited.retryAt) return;
     limit.clear();
     const typed = text;
@@ -542,9 +558,11 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
       <div className="chat-notes">
         {historyError && <p role="alert">找不到這則私訊，或你沒有使用權限。</p>}
         {(error || decider.error) && <p className="error" role="alert">{error || decider.error}</p>}
+        {keyInText && keyInText === text && <p className="error" role="alert">{keyNotSentText}</p>}
       </div>
       <ol className="messages staff-messages" ref={list} aria-label={fixedId ? 'Agent 私訊' : '幕僚對話'}>
-        {agents.loaded && shown.length === 0 && <li className="empty">{fixedId ? '還沒有私訊。' : '還沒有對話。用 @ 提及 Agent，幕僚會幫你交辦。'}</li>}
+        {agents.loaded && start && onOpen && <StaffStart start={start} agent={talker} onOpen={onOpen} />}
+        {agents.loaded && !start && shown.length === 0 && <li className="empty">{fixedId ? '還沒有私訊。' : '還沒有對話。用 @ 提及 Agent，幕僚會幫你交辦。'}</li>}
         {!historyError && shown.map((message: StaffMessage) => {
           const task = message.task_id ? agents.tasks.get(message.task_id) : undefined;
           const requestTasks = message.request_id && firstMessage.get(message.request_id) === message.id
@@ -570,7 +588,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
                 .map(raise => <RaiseCard key={raise.id} raise={raise} me={myId(agents)} dm={dm} />)}
               {/* Requests group their cards under the asker's message; older rows without request_id keep theirs here. */}
               {task && !message.request_id && message.role === 'staff' && message.approval_id === null && (
-                <TaskCard task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy}
+                <TaskCard task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy} agents={agents}
                   onCancel={human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); }} />
               )}
               {approval && (
@@ -587,7 +605,8 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
         <PersonalAiNotice level={requestLevel(data || autoData, channelId, joined)} runtime={fixedAgent?.runtime} />
         <div className="composer-box">
           <RichInput draftKey={draftKey} ariaLabel={fixedId ? '給 Agent 的訊息' : '給幕僚的訊息'} maxLength={8000}
-            placeholder={fixedAgent ? `對「${fixedAgent.name}」說…` : `跟${staffName}說要做什麼…`}
+            placeholder={fixedAgent ? `對「${fixedAgent.name}」說…` : facts && !['loading', 'failed', 'connected'].includes(link.state) ? `先接上 AI，${staffName}才能回答` : `跟${staffName}說要做什麼…`}
+            refuseKeys
             candidates={candidates} menuLabel="可以交辦的 Agent" onEnter={submit} />
           <RateLimitNotice limited={limit.limited} busy={busy} onRetry={submit} />
           {channelId && (

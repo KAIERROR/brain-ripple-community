@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const slow = { timeout: 15_000 };
-const needsMe = (page: Page) => page.getByRole('region', { name: /^要我處理/ });
+const needsMe = (page: Page) => page.getByRole('region', { name: /^要你處理/ });
 const name = '對外寄出郵件（假資料）';
 
 test('核准卡編輯內文：固定欄位不能改、看差異、加連結被擋、送出編輯後版本只執行一次', async ({ page }) => {

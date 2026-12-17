@@ -11,6 +11,10 @@ const url = `http://localhost:${port}`;
 const ports = { WEB_PORT: port, API_PORT: apiPort };
 const useDemo = process.env['PLAYWRIGHT_USE_DEMO'] === '1';
 const mockWebPort = process.env['MOCK_WEB_PORT'] ?? String(Number(port) + 2);
+// A browser that was never here opens on the 幕僚 conversation (src/staff-start.tsx). The tests start as one that was,
+// so they open on the home page; staff-start.spec.ts tests the first time.
+const hereBefore = { cookies: [], origins: [url, `http://localhost:${mockWebPort}`].map(origin =>
+  ({ origin, localStorage: [{ name: 'br-staff-start-opened', value: '1' }] })) };
 const live = process.env['LIVE_AI'] === '1';
 // The web app is served built (vite build + vite preview: one bundle), not by the Vite dev server. On the shared CI
 // runners every sign-in loads the app twice, and the dev server sends some 190 modules each time: under load that
@@ -49,7 +53,7 @@ const projects = [
 export default defineConfig({
   testDir: './e2e',
   // E2E_SCREENSHOTS=1: the page as each test left it, in test-results/. CI keeps them, so a review can see the pages.
-  use: { baseURL: url, browserName: 'chromium', screenshot: process.env['E2E_SCREENSHOTS'] === '1' ? 'on' : 'off' },
+  use: { baseURL: url, browserName: 'chromium', storageState: hereBefore, screenshot: process.env['E2E_SCREENSHOTS'] === '1' ? 'on' : 'off' },
   metadata: { webUrl: url, mockUrl: `http://localhost:${mockWebPort}/` },
   // Demo runs: every fixture person joins, and permissions are confirmed, before the first test (e2e/demo-setup.ts).
   // Fixture runs: no unexpected CSP violation (e2e/csp-guard.ts).

@@ -1,0 +1,16 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: an answer going to a channel reads only tables every member there can read
+# expect-red: in a public channel an Agent uses company-wide tables only, also when every member can read a narrower one
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 4bee77c..977928b 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -138,7 +138,7 @@ export function tableTools(options: TableRouteOptions) {
+     async query(task: TableTask, id: string, input: z.infer<typeof tableQaQuery>) {
+       // The audience was checked at one level. If the table was read at another, both are done again, once.
+       for (let attempt = 0; attempt < 2; attempt += 1) {
+-        const table = await audienceTable(task, id);
++        const table = await store.readTable(asker(task), id);
+         const { page, columns, level } = await store.queryRows(asker(task), id, input);
+         if (level === table.data_level) return { page: { ...page, columns }, level: level as DataLevel };
+       }

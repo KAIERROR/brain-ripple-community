@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: a query names the columns and gives the id and version of each row
+diff --git a/apps/bridge/src/tables-qa.ts b/apps/bridge/src/tables-qa.ts
+index 567849a..630c72c 100644
+--- a/apps/bridge/src/tables-qa.ts
++++ b/apps/bridge/src/tables-qa.ts
+@@ -163,7 +163,7 @@ export function tablePageAnswer(tableId: string, result: TableCall<TableQaPage>)
+   }
+   const shown = lines.length;
+   return [
+-    dataBlock('table', tableId, '欄位：' + JSON.stringify(columnsOf(page.columns)) + '\n列：\n' + lines.join('\n')),
++    dataBlock('table', tableId, '列：\n' + lines.join('\n')),
+     `符合的共 ${String(page.total)} 列，這次 ${String(shown)} 列。`,
+     ...(cut ? ['第一列太長，每格只顯示開頭；不要把截短的內容寫回去。'] : []),
+     ...(shown < page.items.length ? [`內容太長，只放得下 ${String(shown)} 列：從同一個位置用 limit=${String(shown)} 再查一次，就會拿到接著讀的 cursor。`]

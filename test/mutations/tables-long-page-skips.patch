@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: a long page shows the rows that fit and how to get the rest
+diff --git a/apps/bridge/src/tables-qa.ts b/apps/bridge/src/tables-qa.ts
+index 567849a..7b5eb40 100644
+--- a/apps/bridge/src/tables-qa.ts
++++ b/apps/bridge/src/tables-qa.ts
+@@ -166,7 +166,7 @@ export function tablePageAnswer(tableId: string, result: TableCall<TableQaPage>)
+     dataBlock('table', tableId, '欄位：' + JSON.stringify(columnsOf(page.columns)) + '\n列：\n' + lines.join('\n')),
+     `符合的共 ${String(page.total)} 列，這次 ${String(shown)} 列。`,
+     ...(cut ? ['第一列太長，每格只顯示開頭；不要把截短的內容寫回去。'] : []),
+-    ...(shown < page.items.length ? [`內容太長，只放得下 ${String(shown)} 列：從同一個位置用 limit=${String(shown)} 再查一次，就會拿到接著讀的 cursor。`]
++    ...(shown < 0 ? [`內容太長，只放得下 ${String(shown)} 列：從同一個位置用 limit=${String(shown)} 再查一次，就會拿到接著讀的 cursor。`]
+       : page.next_cursor ? ['後面還有，用這個 cursor 接著讀：' + page.next_cursor] : []),
+   ].join('\n');
+ }
