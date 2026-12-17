@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: each tool posts to its own task route with the Bridge token
+diff --git a/apps/bridge/src/tables-qa.ts b/apps/bridge/src/tables-qa.ts
+index 567849a..ad78ca0 100644
+--- a/apps/bridge/src/tables-qa.ts
++++ b/apps/bridge/src/tables-qa.ts
+@@ -79,7 +79,7 @@ export function tableQaTools(apiUrl: string, token: string, taskId: string, sign
+     const send = async (): Promise<TableCall<T>> => {
+       const response = await fetch(new URL(path, apiUrl), {
+         method: 'POST', redirect: 'error',
+-        headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
++        headers: { 'content-type': 'application/json' },
+         body: JSON.stringify(body), signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+       });
+       return response.ok ? { outcome: 'ok', value: schema.parse(await response.json()) } : refusalOf(response);

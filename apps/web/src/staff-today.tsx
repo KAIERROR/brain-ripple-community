@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { AgentTask, TaskStatus } from '@brain-ripple/contracts/a2a';
 
 import { agentLabel } from './agents-views.tsx';
+import { shownTask } from './removal-words.ts';
 import type { Route } from './route.ts';
 import type { AgentsState } from './use-agents.ts';
 
@@ -80,7 +81,7 @@ export function StaffTodayCard({ agents, me, onNavigate, now = realNow }: {
   useEffect(() => {
     let active = true;
     const load = api.recentTasks?.bind(api) ?? api.tasks.bind(api);
-    load().then(list => { if (active) setRead(before => afterRead(before, { ok: true, list })); },
+    load().then(list => { if (active) setRead(before => afterRead(before, { ok: true, list: list.map(shownTask) })); },
       () => { if (active) setRead(before => afterRead(before, { ok: false })); });
     return () => { active = false; };
   }, [api, resync, attempt]);
