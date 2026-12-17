@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { category, fromMore, named, sidebar } from './nav.ts';
-import type { Browser, BrowserContext, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { approvalList, approvalRecord, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { scheduleApiPaths, scheduleList } from '@brain-ripple/contracts/schedules';
@@ -208,13 +208,32 @@ test.describe('mock page', () => {
     await expect(theirs).toContainText('按停止時暫停，要設定的人按恢復');
     await expect(theirs.getByRole('button', { name: /^恢復排程/ })).toHaveCount(0);
     await expect(theirs.getByRole('button', { name: /^開啟排程/ })).toHaveCount(0);
+    // Each card on its own picture (the page picture ends above them), wide and at phone width.
+    const desktop = page.viewportSize();
+    const close = sidebar(page).getByRole('button', { name: '收起', exact: true });
+    const pictures = async (name: string, ...cards: Locator[]) => {
+      await page.setViewportSize({ width: 1280, height: 1200 });
+      for (const [index, card] of cards.entries()) await card.screenshot({ path: test.info().outputPath(`${name}-${String(index + 1)}.png`) });
+      await page.setViewportSize({ width: 390, height: 1400 });
+      if (await close.isVisible()) await close.click();
+      for (const [index, card] of cards.entries()) {
+        await card.click({ trial: true });
+        await card.screenshot({ path: test.info().outputPath(`${name}-${String(index + 1)}-phone.png`) });
+      }
+      if (desktop) await page.setViewportSize(desktop);
+    };
     await page.screenshot({ path: test.info().outputPath('schedules-paused-by-stop.png') });
+    await pictures('schedules-paused-by-stop', mine, theirs);
     await mine.getByRole('button', { name: '立即試跑' }).click();
     await expect(mine.getByRole('alert')).toHaveText('這個排程在按「停止」時暫停了，請先按「恢復」再試跑。');
     await expect(mine).not.toContainText('重新整理');
+    await pictures('schedule-paused-test-run', mine);
+    await expect(mine.getByRole('alert')).toHaveText('這個排程在按「停止」時暫停了，請先按「恢復」再試跑。');
     // Turning it back on asks first, from 恢復 and from the switch alike; 取消 leaves it paused.
     const ask = mine.getByRole('group', { name: '確認恢復排程' });
     await mine.getByRole('button', { name: '恢復排程：每月一號對帳（假資料，按停止時暫停）' }).click();
+    await expect(ask).toContainText('恢復後，這個排程照原本的設定繼續執行。');
+    await pictures('schedule-resume-ask', mine);
     await expect(ask).toContainText('恢復後，這個排程照原本的設定繼續執行。');
     await ask.getByRole('button', { name: '取消' }).click();
     await expect(ask).toHaveCount(0);
