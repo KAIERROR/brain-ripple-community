@@ -13,7 +13,7 @@ import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, dmSendResult } from '@brain-ripple/contracts/dm';
 import { memoryApiPaths, memoryBridgeSaveResult, memoryCreate, memoryList, memoryTaskSaveMax } from '@brain-ripple/contracts/memory';
 import type { MemoryBridgeSave } from '@brain-ripple/contracts/memory';
-import { category, sidebar, signInHere } from './nav.ts';
+import { openAgent, signInHere } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -40,8 +40,7 @@ async function personalAgent(page: Page, name: string) {
 
 async function openConversation(page: Page, agent: { name: string }) {
   await page.reload();
-  await category(page, '訊息');
-  await sidebar(page).getByRole('button', { name: agent.name + '（Agent）' }).click();
+  await openAgent(page, agent.name);
   await expect(page.getByRole('heading', { name: '私訊：' + agent.name })).toBeVisible();
 }
 /** The settings button of the open conversation. */
