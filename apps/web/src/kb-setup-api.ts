@@ -1,6 +1,7 @@
 import { kbApiPaths, kbSpaceList, kbSpaceRecord, kbSpaceUpdate } from '@brain-ripple/contracts/kb';
 import type { KbSpace } from '@brain-ripple/contracts/kb';
 import { orgUnitList, orgUnitRoutes } from '@brain-ripple/contracts/org-units';
+import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { z } from 'zod';
 
 import { ApiFailure, request } from './api.ts';
@@ -9,6 +10,8 @@ export type { KbSpace };
 export type KbSpaceInput = z.output<typeof kbSpaceUpdate>;
 /** A channel, project or member to pick: only what the list shows. */
 export interface Choice { id: string; name: string }
+/** A project, with its own level: a folder bound to it cannot be set above that. */
+export interface ProjectChoice extends Choice { level: DataLevel }
 
 export const setupMessages = {
   400: '設定沒有存：請確認空間種類、對象和等級都選了。',
@@ -17,13 +20,18 @@ export const setupMessages = {
   409: '設定沒有存：剛剛有人改過這個資料夾。請重新整理後再試。',
   422: '設定沒有存：知識空間只能綁專案，不能綁部門。',
 };
+/** For a project the server also answers 409 when the level is above the project's (its level changed meanwhile). */
+export const projectSetupMessages = {
+  ...setupMessages,
+  409: '設定沒有存：選的等級可能高於這個專案的等級，或剛剛有人改過這個資料夾。請改選低一點的等級；還是不行就重新整理後再試。',
+};
 
 export interface KbSetupApi {
   /** Folder names and facts only, never document titles. */
   spaces(sourceId: string): Promise<KbSpace[]>;
   setSpace(sourceId: string, folder: string, input: KbSpaceInput): Promise<KbSpace>;
   /** Projects still open (a knowledge space is never bound to a department). */
-  projects(): Promise<Choice[]>;
+  projects(): Promise<ProjectChoice[]>;
 }
 
 export const httpKbSetupApi: KbSetupApi = {
@@ -32,11 +40,11 @@ export const httpKbSetupApi: KbSetupApi = {
   },
   async setSpace(sourceId, folder, input) {
     return kbSpaceRecord.parse(await request(kbApiPaths.sourceSpace(encodeURIComponent(sourceId), folder),
-      kbSpaceUpdate.parse(input), 'PUT', setupMessages));
+      kbSpaceUpdate.parse(input), 'PUT', input.kind === 'unit' ? projectSetupMessages : setupMessages));
   },
   async projects() {
     return orgUnitList.parse(await request(orgUnitRoutes.list)).items
-      .filter(unit => unit.kind === 'project' && !unit.archived).map(unit => ({ id: unit.id, name: unit.name }));
+      .flatMap(unit => unit.kind === 'project' && !unit.archived ? [{ id: unit.id, name: unit.name, level: unit.data_level }] : []);
   },
 };
 

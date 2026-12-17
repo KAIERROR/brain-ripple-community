@@ -3,9 +3,9 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { kbSpaceRecord } from '@brain-ripple/contracts/kb';
 
 import { ApiFailure } from './api.ts';
-import { httpKbSetupApi, setupErrorText, setupMessages } from './kb-setup-api.ts';
+import { httpKbSetupApi, projectSetupMessages, setupErrorText, setupMessages } from './kb-setup-api.ts';
 import type { KbSetupApi, KbSpace, KbSpaceInput } from './kb-setup-api.ts';
-import { allowedOwner, FolderSetupForm, maySave, mayUseKind, needsSecondLook, outcomeText, saveFolder, settingOf, startDraft, WaitingFolder } from './kb-setup.tsx';
+import { allowedOwner, FolderSetupForm, levelsFor, maySave, mayUseKind, needsSecondLook, outcomeText, saveFolder, settingOf, startDraft, WaitingFolder } from './kb-setup.tsx';
 import type { Draft, SetupChoices } from './kb-setup.tsx';
 
 const space = (extra: Partial<KbSpace> = {}): KbSpace => kbSpaceRecord.parse({
@@ -16,7 +16,8 @@ const personal = space({ folder: '小明日記', looks_personal: true, suggested
 const choices: SetupChoices = {
   people: [{ id: 'usr_admin', name: '安安' }, { id: 'usr_core', name: '可可' }, { id: 'usr_ming', name: '小明' }],
   channels: [{ id: 'chn_sales', name: '業務群' }],
-  projects: [{ id: 'ou_web', name: '官網改版' }],
+  projects: [{ id: 'ou_web', name: '官網改版', level: 'internal' }, { id: 'ou_audit', name: '年度稽核', level: 'secret' },
+    { id: 'ou_press', name: '公開活動', level: 'public' }],
   admin: { id: 'usr_admin', name: '安安' },
 };
 const nothing = () => undefined;
@@ -53,10 +54,28 @@ test('each kind is sent in the shape the server takes', () => {
   expect(settingOf({ kind: 'tenant', target: '', level: 'document' }, choices)).toEqual({ kind: 'tenant', classification: null });
   expect(settingOf({ kind: 'channel', target: 'chn_sales', level: 'confidential' }, choices))
     .toEqual({ kind: 'channel', channel_id: 'chn_sales', classification: 'confidential' });
-  expect(settingOf({ kind: 'unit', target: 'ou_web', level: 'secret' }, choices))
-    .toEqual({ kind: 'unit', unit_id: 'ou_web', classification: 'secret' });
+  expect(settingOf({ kind: 'unit', target: 'ou_audit', level: 'secret' }, choices))
+    .toEqual({ kind: 'unit', unit_id: 'ou_audit', classification: 'secret' });
   expect(settingOf({ kind: 'personal', target: 'usr_ming', level: '' }, choices))
     .toEqual({ kind: 'personal', owner_id: 'usr_ming', classification: null });
+});
+
+test('a folder given to a project cannot be set above the level of the project', () => {
+  const levels = (kind: Draft['kind'], target: string) => levelsFor({ ...(kind && { kind }), target, level: '' }, choices).map(([level]) => level);
+  expect(levels('unit', 'ou_press')).toEqual(['document']);
+  expect(levels('unit', 'ou_web')).toEqual(['document', 'internal']);
+  for (const [kind, target] of [['unit', 'ou_audit'], ['unit', ''], ['channel', 'chn_sales'], ['tenant', '']] as const) {
+    expect(levels(kind, target)).toEqual(['document', 'internal', 'confidential', 'secret']);
+  }
+  // The level was picked before the project: it is asked for again, and nothing can be saved until then.
+  const high: Draft = { kind: 'unit', target: 'ou_web', level: 'confidential' };
+  expect(settingOf(high, choices)).toBeUndefined();
+  const html = form(space(), 'usr_core', high);
+  expect(html).toContain('專案「官網改版」的等級是「內部」，資料夾不能設得比它高。');
+  for (const level of ['confidential', 'secret']) expect(html).not.toContain(`<option value="${level}"`);
+  expect(html).toMatch(/<button type="submit"[^>]*disabled=""/);
+  expect(form(space(), 'usr_core', { ...high, level: 'internal' })).not.toMatch(/<button type="submit"[^>]*disabled=""/);
+  expect(form(space(), 'usr_core', { ...high, target: 'ou_audit' })).not.toContain('資料夾不能設得比它高');
 });
 
 test('a folder that looks personal starts as 個人空間 with the suggested owner, if still a member', () => {
@@ -165,6 +184,17 @@ test('a refusal says what was not saved and why, and the choice stays on screen'
   expect(html).toMatch(/<option value="chn_sales" selected="">/);
 });
 
+test('when the server refuses a project for its level, the text says to pick a lower one', async () => {
+  vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ error: { code: 'CONFLICT', message: 'x' } }, { status: 409 })));
+  const refused = (input: KbSpaceInput) => httpKbSetupApi.setSpace('kbs_main', '業務', input).then(() => '', setupErrorText);
+  const project = await refused({ kind: 'unit', unit_id: 'ou_web', classification: 'internal' });
+  expect(project).toBe(projectSetupMessages[409]);
+  expect(project).toContain('選的等級可能高於這個專案的等級');
+  // Only a project has a level of its own; elsewhere it is somebody else's change.
+  expect(await refused(toTenant)).toBe(setupMessages[409]);
+  expect(setupMessages[409]).not.toContain('專案');
+});
+
 test('the client writes the root folder as %2F and lists open projects only', async () => {
   const calls: [string, string | undefined, unknown][] = [];
   const unit = (id: string, extra: object) => ({ id, tenant_id: 'tnt_a', kind: 'project', name: id, description: '', archived: false, due_on: null,
@@ -177,5 +207,5 @@ test('the client writes the root folder as %2F and lists open projects only', as
   });
   await httpKbSetupApi.setSpace('kbs_main', '', toTenant);
   expect(calls[0]).toEqual(['/api/kb/sources/kbs_main/spaces/%2F', 'PUT', toTenant]);
-  expect(await httpKbSetupApi.projects()).toEqual([{ id: 'ou_open', name: 'ou_open' }]);
+  expect(await httpKbSetupApi.projects()).toEqual([{ id: 'ou_open', name: 'ou_open', level: 'internal' }]);
 });

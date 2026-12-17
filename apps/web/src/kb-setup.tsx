@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
+import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 
-import { spaceName } from './kb-api.ts';
+import { levelNames, spaceName } from './kb-api.ts';
 import { setupErrorText, setupMessages } from './kb-setup-api.ts';
-import type { Choice, KbSetupApi, KbSpace, KbSpaceInput } from './kb-setup-api.ts';
+import type { Choice, KbSetupApi, KbSpace, KbSpaceInput, ProjectChoice } from './kb-setup-api.ts';
 
 export type SpaceKind = KbSpaceInput['kind'];
 /** '' = not chosen yet; 'document' = no extra level, each document keeps its own. */
@@ -12,7 +13,7 @@ export interface Draft { kind?: SpaceKind; target: string; level: LevelChoice }
 export interface SetupChoices {
   people: readonly Choice[];
   channels: readonly Choice[];
-  projects: readonly Choice[];
+  projects: readonly ProjectChoice[];
   /** The workspace's one admin, when known. */
   admin?: Choice | undefined;
 }
@@ -53,6 +54,16 @@ export const maySave = (space: KbSpace, setting: KbSpaceInput, choices: SetupCho
 export const needsSecondLook = (space: KbSpace, draft: Draft) =>
   space.looks_personal === true && draft.kind !== undefined && draft.kind !== 'personal';
 
+const projectOf = (draft: Draft, choices: SetupChoices) =>
+  draft.kind === 'unit' ? choices.projects.find(project => project.id === draft.target) : undefined;
+
+/** The levels to pick from. The server refuses a folder above its project's level, so those are not offered. */
+export function levelsFor(draft: Draft, choices: SetupChoices) {
+  const project = projectOf(draft, choices);
+  return levelChoices.filter(([level]) => !project || level === '' || level === 'document'
+    || dataLevelRank[level] <= dataLevelRank[project.level]);
+}
+
 /** What would be saved; undefined while something is still missing or not among the choices. */
 export function settingOf(draft: Draft, choices: SetupChoices): KbSpaceInput | undefined {
   const { kind, target, level } = draft;
@@ -60,7 +71,7 @@ export function settingOf(draft: Draft, choices: SetupChoices): KbSpaceInput | u
   if (kind !== 'tenant' && !targetsOf(kind, choices).some(choice => choice.id === target)) return undefined;
   // The owner of a personal space reads all of it whatever the level, so no level is asked for.
   if (kind === 'personal') return { kind, owner_id: target, classification: null };
-  if (level === '') return undefined;
+  if (level === '' || !levelsFor(draft, choices).some(([value]) => value === level)) return undefined;
   const classification = level === 'document' ? null : level;
   if (kind === 'channel') return { kind, channel_id: target, classification };
   if (kind === 'unit') return { kind, unit_id: target, classification };
@@ -100,6 +111,8 @@ export function FolderSetupForm({ space, choices, me, draft, secondLook, busy, e
   const setting = settingOf(draft, choices);
   const restricted = space.looks_personal === true && !isAdmin;
   const owner = allowedOwner(space, choices, me);
+  const levels = levelsFor(draft, choices);
+  const project = projectOf(draft, choices);
   const adminName = choices.admin && `（目前是${choices.admin.name}）`;
   const targets = restricted ? (owner ? [owner] : []) : kind && kind !== 'tenant' ? targetsOf(kind, choices) : [];
   if (restricted && !owner) {
@@ -153,15 +166,18 @@ export function FolderSetupForm({ space, choices, me, draft, secondLook, busy, e
       {kind && kind !== 'tenant' && targets.length === 0 && <p className="muted">目前沒有可以選的{kindNames[kind]}。</p>}
       {kind && kind !== 'personal' && (
         <label>資料等級
-          <select value={draft.level} disabled={busy}
+          <select value={levels.some(([value]) => value === draft.level) ? draft.level : ''} disabled={busy}
             onChange={event => {
               const level = levelChoices.find(([value]) => value === event.currentTarget.value)?.[0] ?? '';
               onDraft({ ...draft, level });
             }}>
             <option value="">請選擇</option>
-            {levelChoices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {levels.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
+      )}
+      {project && levels.length < levelChoices.length && (
+        <p className="muted">專案「{project.name}」的等級是「{levelNames[project.level]}」，資料夾不能設得比它高。</p>
       )}
       {setting && <p role="note">{outcomeText(setting, choices, me)}</p>}
       {error && <p className="error" role="alert">{error}</p>}
@@ -235,7 +251,7 @@ export function FolderSetup({ sourceId, waiting, context, onChanged }: {
 }) {
   const { api, me, people, channels, loadAdmin } = context;
   const [spaces, setSpaces] = useState<KbSpace[]>();
-  const [projects, setProjects] = useState<readonly Choice[]>([]);
+  const [projects, setProjects] = useState<readonly ProjectChoice[]>([]);
   const [admin, setAdmin] = useState<Choice>();
   const [open, setOpen] = useState<string>();
   const [error, setError] = useState('');
