@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import type { Agent } from '@brain-ripple/contracts/agents';
 
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
-import { staffName } from './agent-name.ts';
+import { staffJob, staffName } from './agent-name.ts';
 import type { Conversations } from './nav/agent-conversations-api.ts';
 import type { AgentFolder, AgentFolders } from './nav/agent-folders-api.ts';
 import { folderNameProblem } from './nav/agent-folders-api.ts';
@@ -355,13 +355,13 @@ export function AgentList({
   const staffTile = (
     <li className="pinned-item pinned-staff" key="staff">
       <button type="button" className="pinned-tile" aria-label={staffName} aria-describedby={`${ids}-staff-d`}
-        title={`${staffName} · 替你分派、追進度`} aria-current={sameRoute(route, { view: 'staff' }) ? 'page' : undefined}
+        title={`${staffName} · ${staffJob}`} aria-current={sameRoute(route, { view: 'staff' }) ? 'page' : undefined}
         onClick={() => { onOpen({ view: 'staff' }); }}>
         {avatar(staff ?? { id: 'staff', name: staffName, kind: 'staff' }, staffWaiting, staffTalk?.unread_more)}
         <span className="pinned-name">{staffName}</span>
-        <small className="agent-chip">替你分派、追進度</small>
+        <small className="agent-chip">{staffJob}</small>
         <span id={`${ids}-staff-d`} className="sr-only">
-          {['替你分派、追進度', staffAttention > 0 ? `${countText(staffAttention)} 張待核准` : undefined,
+          {[staffJob, staffAttention > 0 ? `${countText(staffAttention)} 張待核准` : undefined,
             staffUnread > 0 ? `${countText(staffUnread, staffTalk?.unread_more)} 則未讀` : undefined].filter(Boolean).join('，')}
         </span>
       </button>
