@@ -41,6 +41,8 @@ export function peopleGroups(members: readonly MemberDetail[], invitations: read
 }
 
 const topLevel = (tier: Tier) => levelNames[tierCapabilities[tier].max_data_level];
+/** The first character as a person reads it, for the avatar. */
+const firstCharacter = (text: string) => new Intl.Segmenter().segment(text)[Symbol.iterator]().next().value?.segment ?? '';
 
 /**
  * The small line under a name: departments, a guest's channels, the email a search may have found them by, and since when.
@@ -211,7 +213,7 @@ export function PeopleGroup({ id, title, note, people, me, isAdmin, settings, fi
           const label = tierLabel(settings, member.tier);
           return (
             <li key={member.id} data-member={member.id}>
-              <span className="avatar" aria-hidden="true">{[...member.name][0] ?? ''}</span>
+              <span className="avatar" aria-hidden="true">{firstCharacter(member.name)}</span>
               <div>
                 <strong>{member.name}</strong>{member.id === me && '（你）'}
                 {member.is_admin && <span className="admin-badge">主要管理員</span>}
