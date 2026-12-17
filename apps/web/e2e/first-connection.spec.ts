@@ -90,7 +90,7 @@ async function personalAgent(page: Page, name: string) {
 
 test('清單讀完、即時連線還沒接上時有人請我同意：連線一接上，首頁就出現那一行，不用重新整理', async ({ browser }) => {
   test.slow(); // Two people's browsers.
-  // No other test uses Grace and Heidi: the line on Home counts every request of this direct message.
+  // No other test sends a request between Grace and Heidi: the line on Home counts every one of this direct message.
   const tag = crypto.randomUUID().slice(0, 8);
   const link: { held?: Awaited<ReturnType<typeof holdConnection>>; reads?: ReturnType<typeof apiReads> } = {};
   const heidi = await signedIn(browser, 'heidi', async page => {
