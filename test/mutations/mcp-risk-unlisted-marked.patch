@@ -1,0 +1,15 @@
+# test: apps/api/test/mcp-risk-table.integration.ts
+# expect-red: the table comes before a mark: only an A0 or A1 row lets a mark make a call A0
+diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
+index 56fd0a2..019e4c9 100644
+--- a/apps/api/src/mcp-risk-table.ts
++++ b/apps/api/src/mcp-risk-table.ts
+@@ -67,7 +67,7 @@ export type McpRiskIndex = Awaited<ReturnType<typeof riskIndex>>;
+  */
+ export function mcpRiskLevel(index: McpRiskIndex, call: { server_key: string; tool: string }, marked: boolean) {
+   const rule = index.get(call.server_key + '\n' + call.tool);
+-  if (!rule) return { level: 'A3' as const, rule: null, byMark: false };
++  if (!rule) return { level: marked ? 'A0' as const : 'A3' as const, rule: null, byMark: false };
+   const markable = rule.level === 'A0' || rule.level === 'A1';
+   if (markable && marked) return { level: 'A0' as const, rule, byMark: true };
+   return { level: rule.level, rule, byMark: false };

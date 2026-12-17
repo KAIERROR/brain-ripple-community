@@ -1,0 +1,13 @@
+# test: apps/api/test/mcp-risk-table.integration.ts
+# expect-red: only a tool the table puts at A0 or A1 can be marked
+diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
+index a12d348..671bfec 100644
+--- a/apps/api/src/mcp-risk-table.ts
++++ b/apps/api/src/mcp-risk-table.ts
+@@ -77,5 +77,5 @@ export function mcpRiskLevel(index: McpRiskIndex, call: { server_key: string; to
+ /** Only a tool the table puts at A0 or A1 can be marked "read only, no approval". */
+ export const mcpCanMark = (index: McpRiskIndex, call: { server_key: string; tool: string }) => {
+   const level = index.get(call.server_key + '\n' + call.tool)?.level;
+-  return level === 'A0' || level === 'A1';
++  return level !== undefined && level !== 'A3' && level !== 'deny';
+ };
