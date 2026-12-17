@@ -1,5 +1,5 @@
-# test: apps/web/src/sidebar.test.tsx
-# expect-red: the search page is shown beside 「Agent」 when the search started there, beside 訊息 otherwise
+# test: apps/web/src/nav/nav-model.test.tsx
+# expect-red: schedules are their own category, everything about Agents sits under Agent, units under 設定
 diff --git a/apps/web/src/nav/nav-model.ts b/apps/web/src/nav/nav-model.ts
 index 6246aa1..b83ce0d 100644
 --- a/apps/web/src/nav/nav-model.ts
