@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { category } from './nav.ts';
+import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const slow = { timeout: 15_000 };
@@ -12,7 +13,7 @@ declare global {
 }
 
 // The fake desktop app, only on the mock page (sign-in stays a plain browser page).
-function fakeDesktop(mockOrigin: string) {
+function fakeDesktop({ mockOrigin, protocol }: { mockOrigin: string; protocol: number }) {
   if (location.origin !== mockOrigin) return;
   const messages: Record<string, string> = {
     not_human: '這個點擊不是真人操作，已拒絕。',
@@ -25,7 +26,7 @@ function fakeDesktop(mockOrigin: string) {
     __TAURI_INTERNALS__: {
       invoke: (cmd: string, args: Record<string, unknown>) => {
         // The page checks the command version first (desktop-ipc.tsx) and calls nothing else when it differs.
-        if (cmd === 'desktop_protocol') return Promise.resolve(3);
+        if (cmd === 'desktop_protocol') return Promise.resolve(protocol);
         k5.calls.push({ cmd, args: JSON.parse(JSON.stringify(args)) as Record<string, unknown> });
         if (cmd === 'confirm_human_click') {
           // Tauri rejects with the command's error value: here the app's {code, message}.
@@ -41,7 +42,7 @@ function fakeDesktop(mockOrigin: string) {
 }
 
 async function openMock(page: Page) {
-  await page.addInitScript(fakeDesktop, new URL(configUrl('mockUrl')).origin);
+  await page.addInitScript(fakeDesktop, { mockOrigin: new URL(configUrl('mockUrl')).origin, protocol: DESKTOP_PROTOCOL });
   await page.goto(configUrl('webUrl') + '/');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await expect(page.getByRole('navigation', { name: '工作區' })).toBeVisible();
