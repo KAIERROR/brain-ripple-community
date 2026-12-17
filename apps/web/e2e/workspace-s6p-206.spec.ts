@@ -7,6 +7,7 @@ import { serverEvent } from '@brain-ripple/contracts/realtime';
 import { agentConversationList, agentConversationRecord, sidebarApiPaths } from '@brain-ripple/contracts/sidebar';
 
 import { answered, category, moreList, named, rail, sidebar, signInHere } from './nav.ts';
+import { asBridge } from './synced-read.ts';
 
 /** Posts as the page's person, waiting out the per-minute limits of the shared demo (as agents.spec.ts does). */
 async function post(page: Page, path: string, data: unknown) {
@@ -49,8 +50,9 @@ async function pairBridge(page: Page, name: string) {
   const pair = await page.request.post(bridgePaths.pair, { data: { device_name: name } });
   expect(pair.status(), await pair.text()).toBe(201);
   const paired = bridgePairResult.parse(await pair.json());
+  // Other tests change people's access meanwhile; the server then answers a retryable 503.
   const bridge = (path: string, data: object) =>
-    page.request.post(path, { headers: { authorization: 'Bearer ' + paired.token }, data });
+    asBridge(() => page.request.post(path, { headers: { authorization: 'Bearer ' + paired.token }, data }));
   const beat = await bridge(bridgePaths.heartbeat, { accounts: [{ engine: 'claude', account: 'personal', models: [] }], running_task_ids: [] });
   expect(beat.status(), await beat.text()).toBe(200);
   return {
