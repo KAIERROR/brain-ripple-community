@@ -7,7 +7,7 @@ index 416d78c..b7d2178 100644
 @@ -1501,7 +1501,7 @@
            values (${session.tenantId}, ${doc}, ${row.subject}, ${row.subject_id}) on conflict do nothing`.execute(tx);
        }
-       // A held document's path is told to nobody here: the run and the notice go out without asking the read rules.
+       // A held document's path is not stored with the run. The run's page and the notice also leave out what their reader cannot read.
 -      if (missing.length > 0 && !held) {
 +      if (missing.length > 0) {
          const before = new Set(existing?.unresolved_share ?? []);
