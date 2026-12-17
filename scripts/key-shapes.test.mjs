@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 
 const { credentialRules } = await import('../packages/audit/src/credentials.ts');
-const { keyShapes, looksLikeKey } = await import('../apps/web/src/composer/key-shapes.ts');
+const { basicCredential: serverBasic, maskSecrets } = await import('../packages/audit/src/secret-mask.ts');
+const { basicCredential, keyShapes, looksLikeKey } = await import('../apps/web/src/composer/key-shapes.ts');
 
 test('the boxes refuse the same key shapes that the server masks', () => {
   expect(keyShapes).toEqual([...credentialRules.map(rule => rule.mask ?? rule.source), String.raw`lk_[0-9a-f]{32}`]);
@@ -14,5 +15,26 @@ test('a key is recognised inside a sentence, ordinary text is not', () => {
   for (const key of keys) expect(looksLikeKey(`我的金鑰是 ${key}，幫我設定`), key.slice(0, 5)).toBe(true);
   for (const text of ['幫我整理三點', 'sk-learn 怎麼安裝？', 'Basic authentication 是什麼', 'https://example.com/a:b?c=d@e', '@[產品經理](agt_product_01) 看一下']) {
     expect(looksLikeKey(text), text).toBe(false);
+  }
+});
+
+// Made up here: a 「Basic」 token that decodes to user:password, the shape the server masks.
+const fakeBasic = 'Basic ' + btoa('demo' + ':' + 'not-a-real-one');
+const basicSentences = ['Basic JavaScript 教學', 'Basic TypeScript 怎麼學', 'BASIC PROGRAMMING', '請幫我看 basic HTML/CSS'];
+
+test('a sentence with 「Basic」 in it is sent, a 「Basic」 user and password is not, wherever it stands', () => {
+  for (const text of basicSentences) expect(looksLikeKey(text), text).toBe(false);
+  for (const text of [`登入用 ${fakeBasic}`, `請幫我看 basic HTML/CSS，登入用 ${fakeBasic}`, `Basic JavaScript 教學 ${fakeBasic}`]) {
+    expect(looksLikeKey(text), text).toBe(true);
+  }
+});
+
+test('the boxes take the second look at 「Basic」 the way the server does', () => {
+  const tokens = [...basicSentences, fakeBasic, 'basic ' + btoa('demo' + ':' + 'x').replace(/=+$/, ''), 'Basic ' + btoa('ab'),
+    'Basic ' + btoa('a:'), 'Basic ' + btoa('x:\u0001y'), 'Basic Zm9vYmFyYmF6', 'Basic abcdefghi'];
+  for (const token of tokens) expect(basicCredential(token), token).toBe(serverBasic(token));
+  // The whole text too: what the server would mask, the boxes refuse.
+  for (const text of [...basicSentences, `請幫我看 basic HTML/CSS，登入用 ${fakeBasic}`, 'Basic authentication 是什麼', '幫我整理三點']) {
+    expect(looksLikeKey(text), text).toBe(maskSecrets(text).value !== text);
   }
 });
