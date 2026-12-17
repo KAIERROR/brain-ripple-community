@@ -1,0 +1,15 @@
+# test: apps/web/src/channel-agent-settings.test.tsx
+# expect-red: a channel with a guest cannot turn it on and says why; one already on can still be turned off
+diff --git a/apps/web/src/channel-agent-settings.tsx b/apps/web/src/channel-agent-settings.tsx
+index 97f072b..b40b603 100644
+--- a/apps/web/src/channel-agent-settings.tsx
++++ b/apps/web/src/channel-agent-settings.tsx
+@@ -139,7 +139,7 @@ export interface ChannelAgentSettingsViewProps {
+ export function ChannelAgentSettingsView(props: ChannelAgentSettingsViewProps) {
+   const { enabled, owner, guest, busy, confirming, error, pauses, pausable, choice } = props;
+   // A channel with a guest can still turn it off (the server turns it off by itself, too).
+-  const locked = !owner || busy || (guest && !enabled);
++  const locked = !owner || busy;
+   return (
+     <section className="channel-settings" aria-labelledby="channel-settings-heading">
+       <div className="channel-settings-head">

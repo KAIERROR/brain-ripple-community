@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { z } from 'zod';
 
 import { desktopSignInText } from './api.ts';
-import { DesktopBehaviorSettings, readBuiltInBridge } from './desktop-settings.tsx';
+import { builtInBridgeText, DesktopBehaviorSettings, readBuiltInBridge } from './desktop-settings.tsx';
 import type { BuiltInBridge } from './desktop-settings.tsx';
 
 export const serverConnection = z.object({
@@ -126,6 +126,24 @@ export function BridgePairing({ bridge, error, onDisconnect }: {
   bridge: BuiltInBridge | undefined; error: string; onDisconnect: () => void;
 }) {
   if (!bridge || bridge.phase === 'not_paired') return null;
+  if (bridge.phase === 'keychain_unreadable') {
+    return (
+      <section aria-labelledby="desktop-bridge">
+        <h2 id="desktop-bridge">Bridge 配對</h2>
+        <p className="muted">{builtInBridgeText(bridge)}</p>
+      </section>
+    );
+  }
+  if (bridge.phase === 'token_damaged') {
+    return (
+      <section aria-labelledby="desktop-bridge">
+        <h2 id="desktop-bridge">Bridge 配對</h2>
+        <p className="muted">這台 Mac 存的配對權杖壞了，內建 Bridge 沒辦法連線，解鎖鑰匙圈也沒有用。先在這裡清除，再到伺服器的「設定：Brain Bridge」重新配對。</p>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button type="button" onClick={onDisconnect}>清除權杖</button>
+      </section>
+    );
+  }
   return (
     <section aria-labelledby="desktop-bridge">
       <h2 id="desktop-bridge">Bridge 配對</h2>
@@ -162,7 +180,7 @@ export function DesktopHome() {
     if (next.action === 'server') { update(invoke('set_server_url', { url: next.url })); return; }
     setBridgeError('');
     void invoke('bridge_disconnect').then(() => readBuiltInBridge()).then(setBridge,
-      () => { setBridgeError('無法中斷配對，請再試一次。'); });
+      () => { setBridgeError(bridge?.phase === 'token_damaged' ? '無法清除權杖，請再試一次。' : '無法中斷配對，請再試一次。'); });
   };
   const ask = (next: TokenEnd) => { void startTokenEnd(bridge, next, connection?.url, end, setQuestion); };
   return (
