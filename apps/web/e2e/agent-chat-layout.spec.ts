@@ -23,7 +23,7 @@ async function openMock(page: Page, who: string | null) {
   await page.goto(configUrl('webUrl') + '/');
   await signInHere(page);
   await page.goto(configUrl('mockUrl'));
-  await category(page, who ? '對話' : 'Agent');
+  await category(page, who ? '訊息' : 'Agent');
   await sidebar(page).getByRole('button', { name: who ? who + '（Agent）' : /^我的幕僚/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: who ? '私訊：' + who : '我的幕僚', exact: true })).toBeVisible();
   const close = sidebar(page).getByRole('button', { name: '收起' });
@@ -224,7 +224,7 @@ test('what is sent did not change: the same fields and defaults, and a limit onl
     return sent.at(-1);
   };
 
-  await category(page, '對話');
+  await category(page, '訊息');
   await sidebar(page).getByRole('button', { name: agent.name + '（Agent）' }).click();
   const dm = page.getByRole('form', { name: '私訊 Agent' });
   await page.getByRole('textbox', { name: '給 Agent 的訊息' }).fill('第一則');

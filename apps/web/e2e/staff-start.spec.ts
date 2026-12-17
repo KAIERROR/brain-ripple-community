@@ -7,7 +7,7 @@ import { bridgePaths } from '@brain-ripple/contracts/bridge';
 import { memberList } from '@brain-ripple/contracts/chat';
 import { memberApiPaths } from '@brain-ripple/contracts/members';
 
-import { category, sidebar, signInHere } from './nav.ts';
+import { category, fromMore, sidebar, signInHere } from './nav.ts';
 
 const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(name + '.png') });
 const cards = (page: Page) => page.getByRole('list', { name: '上手步驟' });
@@ -130,13 +130,13 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
 
 test('a section says in one line what it is for, once, and the line can be closed', async ({ page }) => {
   await newcomer(page);
-  await category(page, '工作');
+  await fromMore(page, '工作');
   const hint = page.getByText('在這裡看工作的進度，和做過的決定。', { exact: true });
   await expect(hint).toBeVisible();
   await shot(page, '6-page-hint');
   await page.getByRole('button', { name: '關掉說明' }).click();
   await expect(hint).toHaveCount(0);
   await category(page, 'Agent');
-  await category(page, '工作');
+  await fromMore(page, '工作');
   await expect(hint).toHaveCount(0);
 });
