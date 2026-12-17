@@ -56,7 +56,7 @@ test('版本紀錄：匯入後可對照舊版並還原成新的一版，訪客�
     expect([202, 409]).toContain((await alice.request.post(kbApiPaths.sourceSync(source.id))).status());
     await runOnce(alice, bearer, source.id, '第一版', tag, 'a'.repeat(40));
     for (const [folder, classification] of [['公開', 'public'], ['內部', 'internal']] as const) {
-      expect((await alice.request.put(kbApiPaths.sourceSpace(source.id, folder), { data: { kind: 'tenant', classification } })).status())
+      expect((await alice.request.put(kbApiPaths.sourceSpaces(source.id), { data: { folder, kind: 'tenant', classification } })).status())
         .toBe(200);
     }
     expect((await alice.request.post(kbApiPaths.sourceImport(source.id))).status()).toBe(202);
