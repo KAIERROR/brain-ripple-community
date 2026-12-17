@@ -96,14 +96,42 @@ test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只�
   expect(await page.evaluate(() => localStorage.getItem('br-nav-clicks'))).toBeNull();
 });
 
-test('中等寬度：「更多」和訊息清單各留一張圖', async ({ browser }) => {
+test('中等寬度：「更多」的清單留一張圖', async ({ browser }) => {
   const page = await signIn(browser, 'alice', { width: 900, height: 800 });
   await category(page, '更多');
   await expect(moreList(page)).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('more-900.png') });
-  await category(page, '訊息');
-  await expect(sidebar(page).getByRole('button', { name: '＋新私訊' })).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('messages-900.png') });
+});
+
+test('訊息清單：頻道在上、私訊在下，未讀看得到；各寬度留一張圖', async ({ browser }) => {
+  const heidi = await signIn(browser, 'heidi');
+  const ivan = await signIn(browser, 'ivan');
+  const post = async (page: Page, path: string, data: object) => {
+    const response = await page.request.post(path, { headers: { origin: new URL(page.url()).origin }, data });
+    expect(response.ok(), path + ' ' + String(response.status())).toBe(true);
+    return await response.json() as { id: string };
+  };
+  const unique = crypto.randomUUID().slice(0, 4);
+  for (const name of ['產品討論-' + unique, '設計審查-' + unique]) {
+    await post(heidi, '/api/channels', { name, visibility: 'public', member_ids: [] });
+  }
+  const people = await (await ivan.request.get('/api/members')).json() as { items: { id: string; name: string }[] };
+  const dm = await post(ivan, '/api/dms', { user_id: people.items.find(person => person.name === 'Heidi')?.id });
+  for (const body of ['假資料一', '假資料二']) await post(ivan, `/api/dms/${dm.id}/messages`, { body });
+  for (const width of [1280, 900, 390]) {
+    await heidi.setViewportSize({ width, height: 800 });
+    await heidi.goto('/');
+    await heidi.reload();
+    await category(heidi, '訊息');
+    const list = sidebar(heidi);
+    const channel = list.getByTitle('# 產品討論-' + unique, { exact: true });
+    const person = list.getByTitle('Ivan', { exact: true });
+    await expect(channel).toBeVisible();
+    await expect(person.getByLabel(/則未讀$/)).toBeVisible();
+    const [above, below] = [await channel.boundingBox(), await person.boundingBox()];
+    expect(above && below && above.y < below.y, `${String(width)} wide: channels above direct messages`).toBe(true);
+    await heidi.screenshot({ path: test.info().outputPath(`messages-${String(width)}.png`) });
+  }
 });
 
 test('窄螢幕：底部列只放首頁、Agent、訊息和「更多」，「停止」常駐在頁首', async ({ browser }) => {
@@ -113,7 +141,6 @@ test('窄螢幕：底部列只放首頁、Agent、訊息和「更多」，「停
   await expect(page.getByRole('button', { name: '停止 Agent 工作' })).toBeVisible();
   await category(page, '訊息');
   await expect(sidebar(page).getByRole('button', { name: '＋新私訊' })).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('messages-390.png') });
   await sidebar(page).getByRole('button', { name: '＋新私訊' }).click();
   // Picking a page closes the column.
   await expect(sidebar(page).getByRole('button', { name: '＋新私訊' })).toBeHidden();

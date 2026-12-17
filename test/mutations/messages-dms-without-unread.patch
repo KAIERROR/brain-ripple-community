@@ -7,7 +7,7 @@ index 2b57f43..b23ef3f 100644
 @@ -157,7 +157,7 @@ export function Sidebar({
          {listed('dms', 'dm', dms).map(dm => {
            const name = dmNames(dm, me, members);
-           return <MessageRow key={dm.id} name={name} title={name} picture={isGroupDm(dm) ? '群' : [...name][0] ?? ''}
+           return <MessageRow key={dm.id} name={name} title={name} picture={isGroupDm(dm) ? '群' : Array.from(name)[0] ?? ''}
 -            current={route.view === 'dm' && route.id === dm.id} unread={unread.get(dm.id)}
 +            current={route.view === 'dm' && route.id === dm.id} unread={undefined}
              onOpen={() => { go({ view: 'dm', id: dm.id }); }} />;
