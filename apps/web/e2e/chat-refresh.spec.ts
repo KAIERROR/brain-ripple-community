@@ -92,7 +92,9 @@ for (const { name, link, who, path, shown } of [
     let connected = false;
     page.on('websocket', socket => { socket.on('framereceived', frame => { connected ||= String(frame.payload).includes('"type":"hello"'); }); });
     await page.goto('/?as=' + who);
-    const listed = Promise.all(sidebarLists.map(read));
+    // The app reads the invitations right after signing in too (the company's cards on the home page): wait for that
+    // read as well, so the one counted below is the page's own.
+    const listed = Promise.all([...sidebarLists, ...(path === '/api/invitations' ? [path] : [])].map(read));
     await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
     await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
     await listed;

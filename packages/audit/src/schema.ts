@@ -209,7 +209,8 @@ const metadata = z.union([
   }),
   z.strictObject({
     fields: z.enum(['name', 'system_prompt', 'model', 'scope', 'capability', 'open_to_outer', 'guest_ask', 'channel_scope_id',
-      'reasoning_effort', 'fallback_models', 'title']).array().min(1),
+      'reasoning_effort', 'fallback_models', 'avatar', 'title', 'accept_agent_questions']).array().min(1),
+    accept_agent_questions: z.boolean().optional(),
     prompt_length: z.number().int().nonnegative().optional(),
     prompt_sha256: sha256.optional(),
     sole_core: z.literal(true).optional(),
@@ -223,7 +224,8 @@ const metadata = z.union([
     parent_task_id: objectId.nullable(),
   }),
   z.strictObject({ task_id: objectId, action_level: z.literal('A3') }),
-  z.strictObject({ scope: z.enum(['mine', 'tenant']), task_count: z.number().int().nonnegative() }),
+  z.strictObject({ scope: z.enum(['mine', 'tenant']), task_count: z.number().int().nonnegative(),
+    schedule_count: z.number().int().nonnegative() }),
   z.strictObject({
     engine: z.enum(['claude', 'codex', 'gemini', 'mock']),
     account: z.enum(['personal', 'company']),

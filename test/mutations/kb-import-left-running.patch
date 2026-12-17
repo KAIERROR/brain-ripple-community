@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: an import writes nothing and ends as failed when who brings it or who asked for it is moved or removed on the way
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 848294c..e6c78ec 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1572,7 +1572,7 @@ export class KbService {
+     status: 'succeeded' | 'failed', headCommit: string | null, errorKind: string | null, skipped = 0) {
+     const done = await withKbSync(this.db, session.tenantId, async (tx) => {
+       const importing = await this.lockForImport(tx, session.tenantId, runId);
+-      const run = await this.activeRun(tx, session, bridgeId, runId, importing);
++      const run = await this.activeRun(tx, session, bridgeId, runId);
+       if (!run || (status === 'succeeded' && (!headCommit || run.head_commit !== headCommit))) return null;
+       let outcome = status, kind = errorKind;
+       let pending: { type: 'kb_space' | 'kb_doc'; id: string }[] = [];

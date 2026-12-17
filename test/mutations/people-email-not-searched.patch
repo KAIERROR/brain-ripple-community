@@ -1,0 +1,15 @@
+# test: apps/web/src/people-access.test.tsx
+# expect-red: the search reads names and emails in any case, invited ones too; the tier filter narrows every group
+diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
+index 91cc14e..0381873 100644
+--- a/apps/web/src/people-access.tsx
++++ b/apps/web/src/people-access.tsx
+@@ -32,7 +32,7 @@ export function peopleGroups(members: readonly MemberDetail[], invitations: read
+     texts.some(text => text.toLocaleLowerCase().includes(wanted)) && (tier === undefined || has === tier)
+     && (department === undefined || departments.some(unit => unit.id === department));
+   const rank = (member: MemberDetail) => member.is_admin ? 0 : member.tier === 'core' ? 1 : 2;
+-  const people = members.filter(member => shown([member.name, member.email], member.tier, member.departments));
++  const people = members.filter(member => shown([member.name], member.tier, member.departments));
+   return {
+     company: people.filter(member => member.tier !== 'guest').sort((a, b) => rank(a) - rank(b)),
+     outside: people.filter(member => member.tier === 'guest'),

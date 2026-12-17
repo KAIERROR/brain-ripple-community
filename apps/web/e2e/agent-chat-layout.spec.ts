@@ -44,7 +44,7 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await page.setViewportSize(viewport);
     await openMock(page, '研究助理');
     const form = page.getByRole('form', { name: '私訊 Agent' });
-    await expect(page.getByRole('button', { name: 'Agent 設定', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Agent 設定，2 則記憶待確認', exact: true })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Agent 分頁' })).toHaveCount(0);
     await expect(form.getByRole('button', { name: '送出', exact: true })).toBeInViewport({ ratio: 1 });
     await fits(page);

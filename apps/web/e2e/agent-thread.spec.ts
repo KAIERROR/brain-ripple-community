@@ -534,15 +534,17 @@ test('已無法使用的 Agent：側欄收合的「已無法使用」打開唯�
   await page.screenshot({ path: test.info().outputPath('s6p-76-past-agent-dm.png') });
 });
 
-test('標題列的設定按鈕打開這個 Agent 的頁面；記憶、技能在那裡寫還沒開放', async ({ page }) => {
+test('the settings button opens the Agent\'s page: its notes at the waiting ones, skills not open yet; back returns', async ({ page }) => {
   await openDm(page, '研究助理');
   await expect(page.getByRole('navigation', { name: 'Agent 分頁' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Agent 設定', exact: true }).click();
+  await page.getByRole('button', { name: 'Agent 設定，2 則記憶待確認', exact: true }).click();
   await expect(page).toHaveURL(/#\/agent\/[^/]+$/);
   await expect(page.getByRole('heading', { level: 1, name: '研究助理' })).toBeVisible();
-  for (const later of ['記憶', '技能']) {
-    await expect(page.locator('.facts > div').filter({ has: page.getByText(later, { exact: true }) })).toContainText('尚未開放');
-  }
+  const fact = (name: string) => page.locator('.facts > div').filter({ has: page.getByText(name, { exact: true }) });
+  await expect(fact('技能')).toContainText('尚未開放');
+  await expect(fact('記憶').getByRole('button')).toHaveText('2 則待你確認');
+  await expect(page.getByRole('form', { name: '待確認的記憶' })).toHaveCount(2);
+  await expect(page.getByRole('button', { name: '拒絕（預設）' }).first()).toBeFocused();
   // Back returns to the conversation.
   await page.goBack();
   await expect(page.getByRole('heading', { name: '私訊：研究助理' })).toBeVisible();
