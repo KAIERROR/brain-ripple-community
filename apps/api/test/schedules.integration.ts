@@ -803,6 +803,22 @@ void test('stop, a condition comes true while paused, then turned back on: it wa
   assert.equal(await firings(f, s.id), 1);
 });
 
+void test('turned back on while its condition does not hold: it runs once when the condition comes true before the next check', async () => {
+  const f = await fixture({ alice: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const item = await workItem(f, 'alice');
+  const s = await scheduleOn(f, 'alice', mine.id, { kind: 'condition', condition: 'work_item.done', object_id: item, every_minutes: 5 });
+  await f.service.checkConditions(f.tenantId, minutesFromNow(0));
+  const off = await f.call('alice', '/schedules/' + s.id, 'PATCH', { enabled: false });
+  assert.equal(off.status, 200, off.text);
+  await turnOn(f, 'alice', s.id);
+  await setItem(f, item, 'done');
+  await f.service.checkConditions(f.tenantId, minutesFromNow(6));
+  assert.equal(await firings(f, s.id), 1, 'a condition that came true after it was turned back on did not run');
+  await f.service.checkConditions(f.tenantId, minutesFromNow(12));
+  assert.equal(await firings(f, s.id), 1);
+});
+
 void test('turned off by its owner or completed, then on again: it starts from now too, also with a new trigger', async () => {
   const f = await fixture({ alice: 'core' });
   const mine = await f.agent('alice', 'personal');

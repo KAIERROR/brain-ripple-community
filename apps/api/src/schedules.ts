@@ -332,11 +332,14 @@ export class ScheduleService {
       // Turning a completed schedule back on starts a new round.
       const reopen = input.enabled === true && before.completed_at !== null;
       // Turned back on (whatever turned it off: 「停止」, its owner, lost access, completion): it starts from now. Events
-      // and condition changes while it was off, the stop's own among them, never run late. condition_met = true counts the
-      // condition as already seen, so only a change after this fires; this wins over a trigger changed in the same PATCH.
+      // and condition changes while it was off, the stop's own among them, never run late. A condition trigger records
+      // whether its condition holds right now, read as the owner: one that already holds counts as seen, and one that
+      // comes true after this fires at the next check. This wins over a trigger changed in the same PATCH.
       // max(seq) is the whole company's: audit_read lets the owner read every record of the tenant (as at create). Were it
       // narrowed, the worst case is a late run on an event the owner cannot read, which readableBy still refuses.
       const resumed = input.enabled === true && !before.enabled;
+      const holdsNow = resumed && trigger.kind === 'condition'
+        ? await this.conditionHolds(tx, session.tenantId, trigger.condition, trigger.object_id) : undefined;
       await sql`update schedules set title = ${input.title ?? before.title},
           instructions = ${input.instructions ?? before.instructions}, trigger = ${JSON.stringify(trigger)}::jsonb,
           completion = ${JSON.stringify(input.completion ?? before.completion)}::jsonb, action_level = ${actionLevel},
@@ -344,7 +347,7 @@ export class ScheduleService {
           disabled_reason = ${input.enabled === true ? null : input.enabled === false ? 'by_person' : before.disabled_reason},
           completed_at = ${reopen ? null : before.completed_at}, run_count = ${reopen ? 0 : before.run_count},
           webhook_token_hash = ${trigger.kind === 'webhook' ? before.webhook_token_hash : null},
-          condition_met = ${resumed ? true : input.trigger ? false : before.condition_met},
+          condition_met = ${holdsNow ?? (input.trigger ? false : before.condition_met)},
           event_cursor = ${resumed ? sql`greatest(event_cursor,
             (select coalesce(max(seq), 0) from audit_records where tenant_id = ${session.tenantId}))` : sql`event_cursor`},
           updated_at = now()
