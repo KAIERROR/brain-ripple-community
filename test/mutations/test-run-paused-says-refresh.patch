@@ -1,0 +1,15 @@
+# test: apps/web/src/s5a-screens.test.tsx
+# expect-red: a test run refused because 「停止」 paused the schedule says to press 恢復; other refusals keep their words
+diff --git a/apps/web/src/schedules-views.tsx b/apps/web/src/schedules-views.tsx
+index 90031500..d702071e 100644
+--- a/apps/web/src/schedules-views.tsx
++++ b/apps/web/src/schedules-views.tsx
+@@ -80,7 +80,7 @@ export function scheduleStateWords(schedule: Pick<Schedule, 'enabled' | 'disable
+  *  instead of 「refresh」, which would not help; every other refusal keeps its own words. */
+ export function testRunFailure(problem: unknown, schedule: Pick<Schedule, 'enabled' | 'disabled_reason'>): unknown {
+   return problem instanceof ApiFailure && problem.status === 409 && problem.code === 'CONFLICT'
+-    && !schedule.enabled && schedule.disabled_reason === 'emergency_stop'
++    && !schedule.enabled && schedule.disabled_reason === 'by_person'
+     ? new ApiFailure(409, { 409: '這個排程在按「停止」時暫停了，請先按「恢復」再試跑。' }, problem.code, problem.body)
+     : problem;
+ }
