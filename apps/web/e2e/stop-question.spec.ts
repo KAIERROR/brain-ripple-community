@@ -1,10 +1,18 @@
 import { expect, test } from '@playwright/test';
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { category, signInHere } from './nav.ts';
 
+// A page left open keeps Alice's live connection, and the service allows each person five: the next tests would get none.
+const contexts: BrowserContext[] = [];
+test.afterEach(async () => {
+  await Promise.all(contexts.splice(0).map(context => context.close()));
+});
+
 async function signIn(browser: Browser) {
-  const page = await (await browser.newContext()).newPage();
+  const context = await browser.newContext();
+  contexts.push(context);
+  const page = await context.newPage();
   await page.goto('/?as=alice');
   await signInHere(page);
   return page;
