@@ -16,6 +16,11 @@ export interface McpRiskRule {
   target: { field: string; kind: 'url' | 'id' | 'path' | 'query' } | null;
   /** Why this level, for the people who review a change here. */
   note: string;
+  /**
+   * False: a person's mark does not lower this tool, even at A0 or A1, and asking to mark it is refused. For a tool
+   * whose risk is to other people (it reads their personal data), which one person's mark cannot speak for.
+   */
+  markable?: false;
 }
 
 /**
@@ -42,13 +47,14 @@ const notionWrites = [
   'notion-create-suggested-edit', 'notion-resolve-suggested-edit', 'notion-create-file-upload',
 ];
 const notionRow = (server: McpRiskServer, tool: string, level: 'A1' | 'A3'): McpRiskRule => ({
-  server, tool, level, target: null,
-  note: (tool === notionMembers ? 'Reads the workspace\'s members, which is personal data: stays A1 when measured'
+  server, tool, level, target: null, ...(tool === notionMembers ? { markable: false as const } : {}),
+  note: (tool === notionMembers ? 'Reads the workspace\'s members, which is personal data: stays A1 when measured and'
+    + ' cannot be marked'
     : level === 'A1' ? 'Reads only; asks with a card until its person marks it, and goes to A0 by a row of its own once measured'
       : 'Writes to the Notion workspace, which others can see') + ', per Notion\'s public tool list; not measured yet.',
 });
 
-/** The one read that stays A1 when the reads are measured: it lists the workspace's people. */
+/** The one read that stays A1 when the reads are measured, and asks each time: it lists the workspace's people. */
 const notionMembers = 'notion-get-users';
 
 export const mcpRiskTable: readonly McpRiskRule[] = notionServers.flatMap(server => [
@@ -96,6 +102,9 @@ export async function riskIndex(table: readonly McpRiskRule[] = mcpRiskTable) {
 }
 export type McpRiskIndex = Awaited<ReturnType<typeof riskIndex>>;
 
+/** A row a person's mark may lower to A0: at A0 or A1, and not one the table says cannot be marked. */
+const rowMarkable = (rule: McpRiskRule) => (rule.level === 'A0' || rule.level === 'A1') && rule.markable !== false;
+
 /**
  * The level of one call of an accepted tool. The table comes first: a row's deny or A3 holds over any mark. Only a row
  * at A0 or A1 lets the person's mark make it A0. A tool not in the table is A3, marked or not.
@@ -103,8 +112,7 @@ export type McpRiskIndex = Awaited<ReturnType<typeof riskIndex>>;
 export function mcpRiskLevel(index: McpRiskIndex, call: { server_key: string; tool: string }, marked: boolean) {
   const rule = index.get(call.server_key + '\n' + call.tool);
   if (!rule) return { level: 'A3' as const, rule: null, byMark: false };
-  const markable = rule.level === 'A0' || rule.level === 'A1';
-  if (markable && marked) return { level: 'A0' as const, rule, byMark: true };
+  if (rowMarkable(rule) && marked) return { level: 'A0' as const, rule, byMark: true };
   return { level: rule.level, rule, byMark: false };
 }
 
@@ -166,8 +174,8 @@ export function mcpCallTarget(rule: McpRiskRule | null, argsJson: string) {
   return found.length > 0 ? found : null;
 }
 
-/** Only a tool the table puts at A0 or A1 can be marked "read only, no approval". */
+/** Only a tool the table puts at A0 or A1, and does not say cannot be marked, can be marked "read only, no approval". */
 export const mcpCanMark = (index: McpRiskIndex, call: { server_key: string; tool: string }) => {
-  const level = index.get(call.server_key + '\n' + call.tool)?.level;
-  return level === 'A0' || level === 'A1';
+  const rule = index.get(call.server_key + '\n' + call.tool);
+  return rule !== undefined && rowMarkable(rule);
 };

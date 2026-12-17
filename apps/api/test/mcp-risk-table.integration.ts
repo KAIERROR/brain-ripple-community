@@ -42,8 +42,28 @@ void test('notion-get-users lists the workspace\'s people: A1 at both addresses,
   assert.equal(rows.length, 2);
   for (const rule of rows) {
     assert.equal(rule.level, 'A1');
-    assert.match(rule.note, /personal data: stays A1 when measured/);
+    assert.equal(rule.markable, false);
+    assert.match(rule.note, /personal data: stays A1 when measured and cannot be marked/);
   }
+  assert.deepEqual(mcpRiskTable.filter(rule => rule.markable === false).map(rule => rule.tool), ['notion-get-users', 'notion-get-users']);
+  const index = await riskIndex();
+  const server_key = await mcpServerKey('http', 'https://mcp.notion.com:443/mcp');
+  assert.equal(mcpCanMark(index, { server_key, tool: 'notion-get-users' }), false);
+  assert.equal(mcpRiskLevel(index, { server_key, tool: 'notion-get-users' }, true).level, 'A1', 'marked, it stays A1');
+  assert.equal(mcpCanMark(index, { server_key, tool: 'notion-get-self' }), true, 'control: another read');
+});
+
+void test('a row the table says cannot be marked is not markable, and a mark does not lower it', async () => {
+  const people = { ...row('people', 'A1'), markable: false } satisfies McpRiskRule;
+  const index = await riskIndex([people, row('draft', 'A1'), { ...row('lookup', 'A0'), markable: false }]);
+  const server_key = await mcpServerKey('http', remote);
+  for (const [tool, level] of [['people', 'A1'], ['lookup', 'A0']] as const) {
+    assert.equal(mcpCanMark(index, { server_key, tool }), false, tool);
+    assert.deepEqual(mcpRiskLevel(index, { server_key, tool }, true), { level, rule: index.get(server_key + '\n' + tool),
+      byMark: false }, tool);
+  }
+  assert.equal(mcpCanMark(index, { server_key, tool: 'draft' }), true, 'control');
+  assert.equal(mcpRiskLevel(index, { server_key, tool: 'draft' }, true).level, 'A0', 'control');
 });
 
 void test('a row names one whole server in its normal form, https only, and a stdio command is never less than A3', async () => {

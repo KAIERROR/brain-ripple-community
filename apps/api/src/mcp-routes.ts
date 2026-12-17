@@ -29,7 +29,7 @@ async function acceptable(change: Accept, fail: 'BAD_REQUEST' | 'CONFLICT' = 'BA
 
 /**
  * A mark needs the tool accepted and on, on a server that is on, with this very format hash, on a target that is not
- * the driver's, and the risk table at A0 or A1 for it. Checked when the change is asked for and again when it is
+ * the driver's, and the risk table at A0 or A1 for it on a row it does not say cannot be marked. Checked when the change is asked for and again when it is
  * confirmed: anything may have moved in between. `fail` is 400 then 409.
  */
 async function markable(tx: DbTransaction, session: DbSession, mark: Mark, fail: 'BAD_REQUEST' | 'CONFLICT') {

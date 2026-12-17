@@ -980,7 +980,11 @@ void test('an MCP call goes at the level the risk table gives it, never the one 
   const read = await notionTool('notion-search');
   assert.equal((await one(here, id, read)).outcome, 'pending', 'a read the table lists as A1, not marked');
   assert.equal(await cardsOf(id), before + 1);
-  assert.equal((await one(here, id, await notionTool('notion-get-users'))).outcome, 'pending', 'the people list, not marked');
+  const members = await notionTool('notion-get-users');
+  assert.equal((await one(here, id, members)).outcome, 'pending', 'the people list, not marked');
+  // The table says it cannot be marked: a mark that got in anyway lowers nothing, and it asks each time.
+  await markTool(members);
+  assert.equal((await one(here, id, members)).outcome, 'pending', 'the people list, marked');
   assert.deepEqual(records('mcp.call_allowed_by_mark', id), [], 'not let through by a mark');
   const write = await one(here, id, await notionTool('notion-update-page'));
   assert.equal(write.outcome, 'pending', 'a write the table lists as A3');

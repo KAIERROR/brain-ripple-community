@@ -19,6 +19,8 @@ const notion = { name: 'Notion', transport: 'http' as const, target: 'https://mc
 const hash = (digit: string) => digit.repeat(64);
 const read = { tool: 'notion-search', schema_hash: hash('a') };
 const write = { tool: 'notion-create-pages', schema_hash: hash('b') };
+// notion-get-users is A1 there too, but the table says it cannot be marked: it reads other people's data.
+const members = { tool: 'notion-get-users', schema_hash: hash('c') };
 
 /** A Mac of `who` paired with a key made here; `prove` signs an MCP change as the desktop app would. */
 async function mac(t: TestContext, who: Who) {
@@ -141,11 +143,11 @@ void test('a target not in its normal form, with a key shape, or the Computer Us
 
 void test('only an accepted tool the table puts at A0 or A1 is marked, checked again at confirm', async (t) => {
   const own = await mac(t, 'bob');
-  const accepted = await ask('bob', accept([read, write]));
+  const accepted = await ask('bob', accept([read, write, members]));
   assert.equal((await confirm('bob', accepted.id, { desktop_proof: own.prove(accepted, 'accept') })).status, 200);
   const key = accepted.server_key;
   const mark = (tool: { tool: string; schema_hash: string }) => ({ op: 'mark_readonly' as const, server_key: key, ...tool });
-  for (const tool of [write, { ...read, schema_hash: hash('9') }, { tool: 'notion-not-listed', schema_hash: hash('a') }]) {
+  for (const tool of [write, members, { ...read, schema_hash: hash('9') }, { tool: 'notion-not-listed', schema_hash: hash('a') }]) {
     assert.equal((await call('bob', api(agentApiPaths.mcpChanges), mark(tool))).status, 400, tool.tool);
   }
   assert.equal((await call('bob', api(agentApiPaths.mcpChanges), { ...mark(read), server_key: '0'.repeat(32) })).status, 400);

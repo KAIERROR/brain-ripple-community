@@ -1,17 +1,17 @@
 # test: apps/api/test/mcp-risk-table.integration.ts
 # expect-red: notion-get-users lists the workspace's people: A1 at both addresses, and it says it stays A1
 diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
-index 3360b80f..f985507a 100644
+index c1fa41ed..3ee92e3c 100644
 --- a/apps/api/src/mcp-risk-table.ts
 +++ b/apps/api/src/mcp-risk-table.ts
-@@ -41,8 +41,8 @@ const notionWrites = [
+@@ -46,8 +46,8 @@ const notionWrites = [
    'notion-update-comment', 'notion-delete-comment', 'notion-set-discussion-resolved', 'notion-set-comment-reaction',
    'notion-create-suggested-edit', 'notion-resolve-suggested-edit', 'notion-create-file-upload',
  ];
 -const notionRow = (server: McpRiskServer, tool: string, level: 'A1' | 'A3'): McpRiskRule => ({
--  server, tool, level, target: null,
+-  server, tool, level, target: null, ...(tool === notionMembers ? { markable: false as const } : {}),
 +const notionRow = (server: McpRiskServer, tool: string, level: 'A0' | 'A1' | 'A3'): McpRiskRule => ({
-+  server, tool, level: tool === notionMembers ? 'A0' : level, target: null,
-   note: (tool === notionMembers ? 'Reads the workspace\'s members, which is personal data: stays A1 when measured'
++  server, tool, level: tool === notionMembers ? 'A0' : level, target: null, ...(tool === notionMembers ? { markable: false as const } : {}),
+   note: (tool === notionMembers ? 'Reads the workspace\'s members, which is personal data: stays A1 when measured and'
+     + ' cannot be marked'
      : level === 'A1' ? 'Reads only; asks with a card until its person marks it, and goes to A0 by a row of its own once measured'
-       : 'Writes to the Notion workspace, which others can see') + ', per Notion\'s public tool list; not measured yet.',

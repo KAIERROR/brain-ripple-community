@@ -1,15 +1,15 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: a call let through by its person's mark is audited each time
 diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
-index 3360b80f..099ffeb9 100644
+index 1d20bedc..369b988f 100644
 --- a/apps/api/src/mcp-risk-table.ts
 +++ b/apps/api/src/mcp-risk-table.ts
-@@ -103,7 +103,7 @@ export type McpRiskIndex = Awaited<ReturnType<typeof riskIndex>>;
- export function mcpRiskLevel(index: McpRiskIndex, call: { server_key: string; tool: string }, marked: boolean) {
-   const rule = index.get(call.server_key + '\n' + call.tool);
-   if (!rule) return { level: 'A3' as const, rule: null, byMark: false };
--  const markable = rule.level === 'A0' || rule.level === 'A1';
-+  const markable = rule.level === 'A0';
-   if (markable && marked) return { level: 'A0' as const, rule, byMark: true };
-   return { level: rule.level, rule, byMark: false };
- }
+@@ -103,7 +103,7 @@ export async function riskIndex(table: readonly McpRiskRule[] = mcpRiskTable) {
+ export type McpRiskIndex = Awaited<ReturnType<typeof riskIndex>>;
+ 
+ /** A row a person's mark may lower to A0: at A0 or A1, and not one the table says cannot be marked. */
+-const rowMarkable = (rule: McpRiskRule) => (rule.level === 'A0' || rule.level === 'A1') && rule.markable !== false;
++const rowMarkable = (rule: McpRiskRule) => rule.level === 'A0' && rule.markable !== false;
+ 
+ /**
+  * The level of one call of an accepted tool. The table comes first: a row's deny or A3 holds over any mark. Only a row
