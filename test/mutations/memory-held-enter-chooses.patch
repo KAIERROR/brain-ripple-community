@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/agent-memory-press.test.tsx
+# expect-red: holding Enter chooses nothing on a waiting card; letting go and pressing it again does
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -110,7 +110,7 @@ function PendingCard({ note, rejectRef, busy, act }: {
+       <p className="muted">來源：<Source note={note} /></p>
+       <div className="memory-pending-choices"
+         // An Enter that is held down repeats: only a new press of it chooses.
+-        onKeyDown={event => { if (event.key === 'Enter' && event.repeat) event.preventDefault(); }}
++        onKeyDown={event => { if (event.key === 'Enter' && event.repeat) event.stopPropagation(); }}
+         onBlur={event => { event.target.removeAttribute(arrivedMark); }}>
+         <button type="submit" ref={rejectRef} disabled={busy} data-default="true">拒絕（預設）</button>
+         <button type="button" disabled={busy} onClick={() => { act.confirm(note); }}>存下來</button>

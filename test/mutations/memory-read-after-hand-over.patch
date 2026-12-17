@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-thread/agent-page-memory.test.tsx
+# expect-red: the Agent goes to someone else while a choice is being sent: its notes are not read again
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -333,7 +333,6 @@
+    * last whole list stays (one request for each pause in typing: the server counts reads too).
+    */
+   const read = useCallback(async (q: string, typing = false): Promise<MemoryLoad['kind'] | 'replaced'> => {
+-    if (!shown.current) return 'replaced';
+     asked.current += 1;
+     const mine = asked.current;
+     const late = () => mine !== asked.current || !shown.current;

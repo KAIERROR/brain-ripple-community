@@ -334,6 +334,7 @@ td select { max-width: 165px; min-width: 105px; padding: .35rem .45rem; }
 .task-status { white-space: nowrap; }
 .task-status:is([data-status^="waiting_"], [data-status^="awaiting_"], [data-status="on_hold"]) { color: var(--c-wait-text); }
 .task-status:is([data-status="blocked_policy"], [data-status="failed"]) { color: var(--c-danger-text); }
+.task-computer { font-size: .84rem; font-weight: 600; color: var(--c-danger-text); }
 .task-reason { font-size: .84rem; color: var(--c-wait-text); }
 .approval-card { border-color: var(--c-wait-edge); background: var(--c-surface); }
 .approvals { display: grid; gap: 8px; margin-bottom: 8px; }
@@ -376,7 +377,43 @@ td select { max-width: 165px; min-width: 105px; padding: .35rem .45rem; }
 
 .home-section { padding-bottom: 0; }
 .home-section .section-header { margin: 0 0 10px; }
-.home-section h2 .count { font-weight: 500; color: var(--c-wait-text); }
+/* The home page: three columns side by side; below 1400px 要你處理 keeps the left half and the other two share the right one. */
+.home-board { padding-inline: clamp(16px, 2.4vw, 40px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
+.home-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.home-title h1, .home-title p, .board-column h2, .board-column > p, .board-hint { margin: 0; }
+.home-ask { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 10px 8px 14px; border: 1px solid var(--c-line-strong); border-radius: 999px; background: var(--c-surface); color: var(--c-text-2); font-size: 1rem; text-align: left; }
+.home-ask > span:not(.agent-avatar) { flex: 1; min-width: 0; }
+.home-ask svg { flex: none; width: 40px; height: 40px; padding: 10px; border-radius: 50%; background: var(--c-accent); color: var(--c-on-accent); }
+.board-tabs { display: none; }
+.board-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 14px; align-items: start; }
+.board-column { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; padding: 14px; border: 1px solid var(--c-line); border-radius: 14px; }
+.board-column[data-column="needs-me"] { grid-row: span 2; border-color: var(--c-line-strong); box-shadow: inset 0 3px 0 var(--c-accent); }
+.board-column h2 { display: flex; justify-content: space-between; gap: 8px; font-size: 1.05rem; }
+.board-column h2 .count { font-weight: 500; color: var(--c-text-2); }
+.board-column[data-column="needs-me"] h2 .count { color: var(--c-wait-text); }
+.board-column .task-card, .board-column .task-grid, .board-column .request-group, .board-column .card-list, .board-column .status-list { margin: 0; max-width: none; }
+/* A column is narrow: 停止 goes under the line, at the right, so the title keeps the whole width (design: one line, 停止 at the bottom right). */
+.board-column .task-card > .task-stop { position: static; justify-self: end; margin: 0 0 8px; }
+.board-column .task-card:has(> .task-stop) > .work-row > summary { margin-right: -8px; }
+.board-column > footer { display: grid; justify-items: start; gap: 4px; padding-top: 6px; border-top: 1px solid var(--c-line); }
+.board-column > footer > a, .board-column > footer > .link { display: inline-flex; align-items: center; min-height: 40px; padding: 0; font-size: .84rem; }
+.work-card-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.raise-ask, .card-with-stop { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.stop-work-line { display: grid; justify-items: end; gap: 4px; }
+.stop-work-line p { margin: 0; }
+.stop-work-line button { min-height: 40px; }
+/* Work that may control this person's computer: a line each, with its own 停止, above the columns and their tabs. */
+.computer-strip { display: grid; gap: 8px; }
+.computer-strip > div { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 8px 6px 14px; border: 1px solid var(--c-danger-line); border-radius: 12px; background: var(--c-surface); }
+.computer-strip p { margin: 0; }
+.computer-strip > div > p { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.computer-strip > div > p > span { font-size: .84rem; color: var(--c-text-2); }
+.computer-strip button { flex: none; min-height: 40px; }
+.raise-ask > p { margin: 0; overflow-wrap: anywhere; }
+@media (min-width: 1400px) {
+  .board-columns { grid-template-columns: minmax(0, 4fr) minmax(0, 3fr) minmax(0, 3fr); grid-template-rows: auto; }
+  .board-column[data-column="needs-me"] { grid-row: auto; }
+}
 .card-list { display: grid; gap: 10px; max-width: 640px; }
 .decision-card { background: var(--c-surface); border: 1px solid var(--c-wait-edge); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; }
 .decision-card header { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: baseline; }
@@ -472,6 +509,22 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .kb-awaiting { margin-left: 8px; padding: 1px 8px; border: 1px dashed currentColor; border-radius: 999px; font-size: .76rem; font-weight: 500; opacity: .8; }
 .kb-sync-findings p, .kb-sync-findings details { margin: 4px 0 0; font-size: .84rem; }
 .kb-sync-findings ul { margin: 4px 0 0; padding-left: 18px; }
+.kb-setup { margin-top: 8px; }
+.kb-setup > ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.kb-source-list .kb-setup li { display: block; padding: 8px 10px; background: var(--c-raised); }
+.kb-setup-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kb-setup-row .kb-awaiting { margin-left: 0; }
+.kb-setup-row button { margin-left: auto; }
+.kb-setup-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
+.kb-setup-form fieldset { display: flex; flex-wrap: wrap; gap: 4px 14px; border: 0; margin: 0; padding: 0; }
+.kb-setup-form fieldset legend { padding: 0; margin-bottom: 4px; }
+.kb-setup-form label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.kb-setup-form select { max-width: 100%; }
+@media (max-width: 740px) {
+  .kb-source-list { grid-template-columns: minmax(0, 1fr); }
+  .kb-source-list > li { flex-wrap: wrap; }
+  .kb-source-list > li > div { flex: 1 1 100%; min-width: 0; }
+}
 @media (max-width: 900px) { .kb-doc-layout { grid-template-columns: 1fr; } }
 
 .notch-bar { width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0;
@@ -484,6 +537,39 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .agent-dm .dm-tabs button { padding: .25rem .7rem; font-size: .85rem; }
 .agent-dm .dm-tabs [aria-current="page"] { background: var(--c-selected); border-color: var(--c-control); }
 .agent-dm .dm-tabs .later { border-style: dashed; color: var(--c-text-2); }
+/* 記憶 on an Agent's page: a table; narrower than 640px each note is a card with its buttons at the bottom. */
+/* `position`: holds the table's .sr-only words; without it they sit outside .main and make the whole window scroll. */
+.agent-memory { position: relative; display: grid; gap: 12px; padding: 8px 0; scroll-margin-top: 12px; }
+.agent-memory h2 { margin-bottom: 0; }
+.memory-pending-list { display: grid; gap: 8px; border: 1px solid var(--c-wait-edge); border-radius: 10px; padding: 10px 14px; }
+.memory-pending-list h3, .memory-list-heading { font-size: .95rem; margin: 0; }
+.memory-pending { display: grid; gap: 4px; border-top: 1px solid var(--c-line-strong); padding-top: 8px; }
+.memory-pending p { margin: 0; }
+.memory-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.memory-external { color: var(--c-danger-text); font-size: .85rem; }
+.memory-pending-choices { display: flex; gap: 8px; justify-content: flex-end; }
+.memory-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.memory-tools [aria-pressed="true"] { background: var(--c-selected); border-color: var(--c-control); }
+.memory-tools input[type="search"] { flex: 1 1 180px; }
+.memory-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.memory-table th, .memory-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--c-line-strong); vertical-align: top; }
+.memory-table .skeleton td { height: 1.6em; background: var(--c-raised); }
+.memory-kind { white-space: nowrap; }
+.memory-source { color: var(--c-text-2); font-size: .85rem; }
+.memory-actions button { margin: 0 4px 4px 0; }
+.memory-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.memory-add textarea, .memory-table textarea { flex-basis: 100%; width: 100%; min-height: 4em; }
+.memory-totals { font-size: .85rem; }
+@media (max-width: 639px) {
+  .memory-table thead { display: none; }
+  .memory-table, .memory-table tbody, .memory-table tr, .memory-table td { display: block; width: auto; }
+  .memory-table tr { border: 1px solid var(--c-line-strong); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+  .memory-table td { border: 0; padding: 2px 0; }
+  .memory-table .memory-actions { padding-top: 6px; }
+  .memory-pending-choices button { flex: 1 1 50%; }
+}
+/* Here the page itself scrolls, under the fixed top bar. */
+@media (max-width: 740px) { .agent-memory { scroll-margin-top: 64px; } }
 .notice { background: var(--c-raised); border: 1px solid var(--c-line-strong); border-radius: 8px; padding: 8px 12px; margin: 6px 0; }
 .notice.ask-only { background: var(--c-raised); border-color: var(--c-line-strong); }
 .dm-empty { display: grid; gap: 10px; padding: 18px 4px; }
@@ -536,7 +622,7 @@ button:where(:hover:not(:disabled)) { background: var(--c-hover); }
 button:disabled, select:disabled, input:disabled, textarea:disabled { background: var(--c-off); border-color: var(--c-line); color: var(--c-text-off); opacity: 1; cursor: not-allowed; }
 button.link:disabled, .nav-item:disabled, .topics button:disabled { background: transparent; }
 [aria-invalid="true"] { border-color: var(--c-danger-line); }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible, summary:focus-visible, .rich-input:focus-visible { outline: 3px solid var(--c-focus); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible, summary:focus-visible, .rich-input:focus-visible, .memory-pending [data-arrived]:focus { outline: 3px solid var(--c-focus); outline-offset: 2px; }
 .badge { background: var(--c-badge); color: var(--c-on-badge); }
 .mention-badge { background: var(--c-wait); color: var(--c-on-wait); }
 .message code, .kb-body code { background: var(--c-inset); border: 1px solid var(--c-line); border-radius: 4px; padding: 0 4px; font-family: ui-monospace, monospace; }
@@ -806,7 +892,10 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .chat-header .agent-avatar { width: 44px; height: 44px; }
 .chat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-header .agent-chip { flex: 0 10 auto; }
-.chat-settings { margin-left: auto; }
+.chat-settings { position: relative; margin-left: auto; }
+/* How many notes wait for the owner: 2px inside the button's corner (its border is 1px). */
+.settings-count { position: absolute; top: 1px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+  background: var(--c-wait); color: var(--c-on-wait); box-shadow: 0 0 0 2px var(--c-bg); font-size: .66rem; font-weight: 700; line-height: 16px; text-align: center; }
 .chat-icon { width: 20px; height: 20px; flex: none; }
 .icon-button { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border-color: transparent; background: transparent; }
 .chat-notes { flex: none; margin: 0 var(--chat-side); }
@@ -881,4 +970,14 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
   .chat-view .staff-staff, .chat-view .agent-thread .turn, .start-cards { padding-left: 40px; }
   .chat-view .staff-user > :not(.meta, .body, .dm-sent-files) { margin-left: 40px; }
   .chat-view .staff-staff > .meta .agent-avatar, .start-cards > .meta .agent-avatar { width: 30px; height: 30px; }
+}
+/* Phones show one column of the home page at a time; the tabs on top pick it. */
+@media (max-width: 740px) {
+  .home-board { gap: 12px; padding-top: 18px; }
+  .board-tabs { display: flex; }
+  .board-tabs button { flex: 1; min-height: 44px; padding-inline: 4px; }
+  .board-columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  .board-columns[data-shown="needs-me"] > :not([data-column="needs-me"]),
+  .board-columns[data-shown="doing"] > :not([data-column="doing"]),
+  .board-columns[data-shown="waiting"] > :not([data-column="waiting"]) { display: none; }
 }

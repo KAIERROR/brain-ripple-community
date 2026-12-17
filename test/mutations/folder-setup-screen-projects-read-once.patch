@@ -1,0 +1,14 @@
+# test: apps/web/e2e/kb-folder-setup.spec.ts
+# expect-red: 設給專案：等級不能高過專案；專案有了知識資料夾，下一個資料夾就選不到它
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -281,7 +281,7 @@ export function FolderSetup({ sourceId, waiting, context, onChanged }: {
+     // Without this the form still works: no project to pick. Read again after every save, which may have used one up.
+     api.projects().then(items => { if (active) setProjects(items); }, () => undefined);
+     return () => { active = false; };
+-  }, [api, waiting, any]);
++  }, [api, any]);
+   useEffect(() => {
+     if (!any) return;
+     let active = true;
