@@ -136,8 +136,8 @@ describe('the question before a call', () => {
     await gate.ask('mcp__u1__look', { note: '[secret] and [secret]', hidden: '有 0 個值沒顯示，共 0 字', apiKey: 'k-12' });
     const card = JSON.parse(gate.actions[0]?.detail ?? '') as Record<string, unknown>;
     expect(Object.keys(card)).toEqual(['server', 'tool', 'hidden', 'args']);
-    expect(card.hidden).toBe('有 1 個值沒顯示，共 4 字');
-    expect(card.args).toEqual({ note: '[secret] and [secret]', hidden: '有 0 個值沒顯示，共 0 字', apiKey: '[secret]' });
+    expect(card['hidden']).toBe('有 1 個值沒顯示，共 4 字');
+    expect(card['args']).toEqual({ note: '[secret] and [secret]', hidden: '有 0 個值沒顯示，共 0 字', apiKey: '[secret]' });
   });
 
   it('is refused when what it leaves out is long, so the limit counts what is sent', async () => {
