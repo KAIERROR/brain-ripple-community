@@ -2,7 +2,7 @@ import type { Channel, Dm, Member, UnreadEntry } from '@brain-ripple/contracts/c
 import type { DmPastAgent } from '@brain-ripple/contracts/dm';
 import { useState } from 'react';
 
-import { dmNames } from './dm-names.ts';
+import { dmNames, isGroupDm } from './dm-names.ts';
 import { homeColumns } from './home-columns.ts';
 import type { HomeColumn } from './home-columns.ts';
 import type { Section } from './nav/nav-model.ts';
@@ -11,8 +11,7 @@ import type { Route } from './route.ts';
 import { sameRoute } from './route.ts';
 import { SearchBox } from './search.tsx';
 import { pastAgentEntry } from './agent-thread/past-agents.ts';
-import { AgentList, AgentRow, AgentState } from './agent-list.tsx';
-import { staffName } from './agent-name.ts';
+import { AgentList, listTime } from './agent-list.tsx';
 import type { AgentEntry } from './agent-list.tsx';
 import type { Conversations } from './nav/agent-conversations-api.ts';
 import type { AgentFolders } from './nav/agent-folders-api.ts';
@@ -61,6 +60,24 @@ function Badge({ entry }: { entry: UnreadEntry | undefined }) {
   </>;
 }
 
+/** One line of 「訊息」: a picture, the name, what is unread and, for a direct message, when the last one came. The picture is for the eye only; a channel's name is read
+ *  with its 「#」. */
+function MessageRow({ name, title, picture, channel = false, archived = false, current, unread, lastAt, onOpen }: {
+  name: string; title: string; picture: string; channel?: boolean; archived?: boolean; current: boolean;
+  unread: UnreadEntry | undefined; lastAt?: string | null; onOpen: () => void;
+}) {
+  return (
+    <div className={archived ? 'archived' : undefined}>
+      <button type="button" className="nav-item message-row" title={title} aria-current={current ? 'page' : undefined} onClick={onOpen}>
+        <span className={'message-picture' + (channel ? ' channel' : '')} aria-hidden="true">{picture}</span>
+        <span className="label">{channel && <span className="sr-only"># </span>}<span>{name}</span></span>
+        {archived ? <small className="archived-badge">已封存</small> : <Badge entry={unread} />}
+        {lastAt && <time className="message-time" dateTime={lastAt}>{listTime(lastAt)}</time>}
+      </button>
+    </div>
+  );
+}
+
 /** A section further down the page that a settings item scrolls to. */
 const jumpTo = (id: string) => {
   requestAnimationFrame(() => { document.getElementById(id)?.scrollIntoView({ block: 'start' }); });
@@ -80,19 +97,12 @@ export function Sidebar({
     else if (jump) onHomeColumn?.(jump);
     onPicked?.();
   };
-  const item = (target: Route, label: string, extra?: React.ReactNode, jump?: HomeColumn | 'nav-clicks', lead?: React.ReactNode) => (
+  const item = (target: Route, label: string, extra?: React.ReactNode, jump?: HomeColumn | 'nav-clicks') => (
     <button type="button" className="nav-item" title={label} aria-current={!jump && sameRoute(route, target) ? 'page' : undefined}
       onClick={() => { go(target, jump); }}>
-      {lead}<span className="label">{label}</span>{extra}
+      <span className="label">{label}</span>{extra}
     </button>
   );
-  const staff = (
-    <section data-section="staff">
-      {item({ view: 'staff' }, staffName, staffAttention > 0
-        ? <span className="badge mention-badge" aria-label={`${String(staffAttention)} 張待核准`}>{staffAttention}</span> : undefined)}
-    </section>
-  );
-
   let body: React.ReactNode;
   if (shown === 'home') {
     body = (
@@ -106,78 +116,50 @@ export function Sidebar({
       <AgentList route={route} staff={staffAgent} staffAttention={staffAttention} myAgents={myAgents} companyAgents={companyAgents}
         canCreateTeam={canCreateTeam} folders={agentFolders} conversations={agentConversations}
         onOpen={target => { go(target); }} />
+      {pastAgents.length > 0 && (
+        <details className="past-agents" data-section="past-agents"
+          open={route.view === 'agent-dm' && pastAgents.some(past => past.agent_id === route.id) ? true : undefined}>
+          <summary>已無法使用（{pastAgents.length}）</summary>
+          {pastAgents.map(past => <div key={past.agent_id}>{item({ view: 'agent-dm', id: past.agent_id }, pastAgentEntry(past))}</div>)}
+        </details>
+      )}
       <section data-section="skills">{item({ view: 'skills' }, '我的技能庫')}</section>
     </>;
   } else if (shown === 'chat') {
-    const mine = channels.filter(channel => channel.my_role !== null);
-    const unitChannels = (kind: 'project' | 'department') => mine.filter(channel => channel.unit?.kind === kind)
-      .sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name, 'zh-Hant'));
-    const general = mine.filter(channel => channel.unit === null && !channel.archived);
-    const loading = units?.status === 'loading';
-    const failed = units?.status === 'error';
-    const anyUnit = mine.some(channel => channel.unit !== null) || (units?.items.length ?? 0) > 0;
-    const header = (key: string, label: string) => (
-      <h2 id={`nav-${key}`}>
-        <button type="button" className="group-toggle" aria-expanded={!folded.has(key)} onClick={() => { fold(key); }}>{label}</button>
-      </h2>
+    // One list: every channel I am in, then every DM. A department's or project's channel is a channel like any other;
+    // the closed ones stay readable at the end.
+    const mine = channels.filter(channel => channel.my_role !== null && (channel.unit !== null || !channel.archived));
+    const rows = [...mine.filter(channel => !channel.archived), ...mine.filter(channel => channel.archived)];
+    /** Folded, a group still shows what has something new and the page I am on. */
+    const listed = <T extends { id: string }>(key: 'channels' | 'dms', view: 'channel' | 'dm', list: readonly T[]) => !folded.has(key) ? list
+      : list.filter(entry => (unread.get(entry.id)?.unread_count ?? 0) > 0 || (route.view === view && route.id === entry.id));
+    const heading = (key: 'channels' | 'dms', label: string, add: false | { to: Route; label: string }) => (
+      <div className="message-group">
+        <h2 id={`nav-${key}`}>
+          <button type="button" className="group-toggle" aria-expanded={!folded.has(key)} onClick={() => { fold(key); }}>{label}</button>
+        </h2>
+        {add && <button type="button" className="message-add" aria-label={add.label} title={add.label}
+          aria-current={sameRoute(route, add.to) ? 'page' : undefined} onClick={() => { go(add.to); }}>＋</button>}
+      </div>
     );
-    const unitGroup = (kind: 'project' | 'department', key: string, label: string, create: false | React.ReactNode) => {
-      const list = unitChannels(kind);
-      // Empty (spec §4): with no units only 一般頻道 shows; who may create one still sees the button below.
-      if (!loading && !failed && !anyUnit) return null;
-      return (
-        <section data-section={key} aria-labelledby={`nav-${key}`}>
-          {header(key, label)}
-          {!folded.has(key) && <>
-            {loading && list.length === 0 && <div className="nav-skeleton" aria-hidden="true" />}
-            {list.map(channel => <div key={channel.id} className={channel.archived ? 'archived' : undefined}>
-              {item({ view: 'channel', id: channel.id }, channel.name, channel.archived
-                ? <small className="archived-badge">已封存</small> : <Badge entry={unread.get(channel.id)} />)}
-            </div>)}
-            {create}
-          </>}
-        </section>
-      );
-    };
-    const createProject = canCreateProject && item({ view: 'new-org-unit', kind: 'project' }, '＋建立專案');
-    const createDepartment = canCreateDepartment && item({ view: 'new-org-unit', kind: 'department' }, '＋建立部門');
     body = <>
-      {staff}
-      {failed && <p className="error nav-note" role="alert">部門與專案載入失敗，
-        <button type="button" className="link" onClick={() => { units.retry(); }}>重試</button></p>}
-      {unitGroup('project', 'projects', '專案', createProject)}
-      {unitGroup('department', 'departments', '部門', createDepartment)}
-      {!loading && !failed && !anyUnit && (createProject || createDepartment) && (
-        <section data-section="new-units">{createProject}{createDepartment}</section>
-      )}
-      {(anyUnit || failed) && <section data-section="all-units">{item({ view: 'org-units' }, '全部部門與專案')}</section>}
       <section data-section="channels" aria-labelledby="nav-channels">
-        {header('channels', '一般頻道')}
-        {!folded.has('channels') && <>
-          {loading && general.length === 0 && <div className="nav-skeleton" aria-hidden="true" />}
-          {general.map(channel => <div key={channel.id}>{item({ view: 'channel', id: channel.id },
-            '# ' + channel.name, <Badge entry={unread.get(channel.id)} />)}</div>)}
-          {canCreateChannel && item({ view: 'new-channel' }, '＋建立頻道')}
-          {canBrowsePublic && item({ view: 'browse' }, '瀏覽公開頻道')}
-        </>}
+        {heading('channels', '頻道', canCreateChannel && { to: { view: 'new-channel' }, label: '＋建立頻道' })}
+        {listed('channels', 'channel', rows).map(channel => (
+          <MessageRow key={channel.id} name={channel.name} title={'# ' + channel.name} channel archived={channel.archived} picture="#"
+            current={route.view === 'channel' && route.id === channel.id} unread={unread.get(channel.id)}
+            onOpen={() => { go({ view: 'channel', id: channel.id }); }} />
+        ))}
+        {canBrowsePublic && !folded.has('channels') && item({ view: 'browse' }, '瀏覽公開頻道')}
       </section>
       <section data-section="dms" aria-labelledby="nav-dms">
-        <h2 id="nav-dms">私訊</h2>
-        {dms.map(dm => <div key={dm.id}>{item({ view: 'dm', id: dm.id }, dmNames(dm, me, members), <Badge entry={unread.get(dm.id)} />)}</div>)}
-        {item({ view: 'new-dm' }, '＋新私訊')}
-      </section>
-      <section data-section="agent-dms" aria-labelledby="nav-agent-dms">
-        <h2 id="nav-agent-dms">Agent</h2>
-        {[...myAgents, ...companyAgents].map(agent => <div key={agent.id}><AgentRow agent={agent} label={agent.name + '（Agent）'}
-          current={sameRoute(route, { view: 'agent-dm', id: agent.id })} extra={<AgentState agent={agent} />}
-          onOpen={() => { go({ view: 'agent-dm', id: agent.id }); }} /></div>)}
-        {pastAgents.length > 0 && (
-          <details className="past-agents" data-section="past-agents"
-            open={route.view === 'agent-dm' && pastAgents.some(past => past.agent_id === route.id) ? true : undefined}>
-            <summary>已無法使用（{pastAgents.length}）</summary>
-            {pastAgents.map(past => <div key={past.agent_id}>{item({ view: 'agent-dm', id: past.agent_id }, pastAgentEntry(past))}</div>)}
-          </details>
-        )}
+        {heading('dms', '私訊', { to: { view: 'new-dm' }, label: '＋新私訊' })}
+        {listed('dms', 'dm', dms).map(dm => {
+          const name = dmNames(dm, me, members);
+          return <MessageRow key={dm.id} name={name} title={name} picture={isGroupDm(dm) ? '群' : Array.from(name)[0] ?? ''}
+            current={route.view === 'dm' && route.id === dm.id} unread={unread.get(dm.id)} lastAt={dm.last_message_at}
+            onOpen={() => { go({ view: 'dm', id: dm.id }); }} />;
+        })}
       </section>
     </>;
   } else if (shown === 'work') {
@@ -196,6 +178,8 @@ export function Sidebar({
   } else if (shown === 'files') {
     body = <section data-section="files">{item({ view: 'kb' }, '知識庫')}</section>;
   } else {
+    const failed = units?.status === 'error';
+    const anyUnit = channels.some(channel => channel.my_role !== null && channel.unit !== null) || (units?.items.length ?? 0) > 0;
     body = <>
       <section data-section="settings-mine" aria-labelledby="nav-settings-mine">
         <h2 id="nav-settings-mine">我的</h2>
@@ -207,6 +191,16 @@ export function Sidebar({
           <h2 id="nav-settings-workspace">工作空間</h2>
           {canManageMembers && item({ view: 'people' }, '人員與權限')}
           {canManageMembers ? item({ view: 'members' }, '成員') : item({ view: 'invites' }, '邀請')}
+        </section>
+      )}
+      {(anyUnit || failed || canCreateProject || canCreateDepartment) && (
+        <section data-section="settings-advanced" aria-labelledby="nav-settings-advanced">
+          <h2 id="nav-settings-advanced">進階</h2>
+          {failed && <p className="error nav-note" role="alert">部門與專案載入失敗，
+            <button type="button" className="link" onClick={() => { units.retry(); }}>重試</button></p>}
+          {(anyUnit || failed) && item({ view: 'org-units' }, '全部部門與專案')}
+          {canCreateProject && item({ view: 'new-org-unit', kind: 'project' }, '＋建立專案')}
+          {canCreateDepartment && item({ view: 'new-org-unit', kind: 'department' }, '＋建立部門')}
         </section>
       )}
     </>;
