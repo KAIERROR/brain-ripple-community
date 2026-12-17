@@ -1,12 +1,12 @@
 # test: apps/web/src/take-over-work.test.tsx
 # expect-red: task cards: the new task says whose work it took over, the old one who took it, an ordinary one neither
 diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
-index c5923cf..c374378 100644
+index c91e618..10b692f 100644
 --- a/apps/web/src/agents-views.tsx
 +++ b/apps/web/src/agents-views.tsx
-@@ -176,7 +176,6 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
-         onCancel(human);
+@@ -183,7 +183,6 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
        }}>停止</button>}
+       {mayUseComputer(task) && <p className="task-computer">{computerText}</p>}
        {reason && <p className="task-reason" role="status">{reason}</p>}
 -      <TakeoverNote task={task} />
        {task.summary && <AgentText text={task.summary} className="task-summary" />}

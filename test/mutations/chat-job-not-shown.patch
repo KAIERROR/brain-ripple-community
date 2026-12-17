@@ -1,15 +1,15 @@
 # test: apps/web/e2e/session.spec.ts
 # expect-red: 登入後打開 Agent 的對話，標題列看得到它的職務；登出後整個對話從畫面上消失
 diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
-index fd4d2f4..fd0ce5d 100644
+index 82b4d45..8a948db 100644
 --- a/apps/web/src/app.tsx
 +++ b/apps/web/src/app.tsx
-@@ -267,7 +267,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
+@@ -270,7 +270,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
      const agent = agents.agentMap.get(route.id);
      const past = agent ? undefined : pastAgents.find(item => item.agent_id === route.id);
      main = agent && agent.kind !== 'staff'
 -      ? <AgentDm key={agent.id} agents={agents} agent={agent} job={agentSubtitle(agent)} channels={chat.channels} me={user.id}
 +      ? <AgentDm key={agent.id} agents={agents} agent={agent} channels={chat.channels} me={user.id}
-         subscribe={chat.subscribe} onSettings={() => { navigate({ view: 'agent', id: agent.id }); }} />
+         subscribe={chat.subscribe} onSettings={() => { setSettingsOf(agent.id); navigate({ view: 'agent', id: agent.id }); }} />
        : past ? <PastAgentDm key={past.agent_id} agents={agents} subscribe={chat.subscribe} past={past} />
        : <section className="content"><p>{agents.loaded ? '找不到這個 Agent，或你沒有權限。' : '載入中…'}</p></section>;
