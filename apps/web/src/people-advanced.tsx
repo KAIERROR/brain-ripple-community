@@ -3,6 +3,7 @@
 // where they are shown moved.
 import { useCallback, useEffect, useState } from 'react';
 
+import { ApiFailure } from './api.ts';
 import { pressedByHuman } from './human-press.ts';
 import { adminOf, tierLabel } from './members-api.ts';
 import type { MembersApi, MemberWithTier, TierChange, TierSettings } from './members-api.ts';
@@ -84,10 +85,13 @@ export function PeopleAdvanced({ api, me, settings, changes, changesProblem, onC
   const [done, setDone] = useState('');
   const changing = useAction(onStale);
   const handing = useAction(onStale);
-  const reload = useCallback(() => api.members().then(items => { setMembers(items); setProblem(''); },
-    (failed: unknown) => { setProblem(actionProblem(failed)); }), [api]);
+  // Like the People tab: coming back, or a read refused (403), reads my permissions again.
+  const reload = useCallback(() => api.members().then(items => { setMembers(items); setProblem(''); }, (failed: unknown) => {
+    setProblem(actionProblem(failed));
+    if (failed instanceof ApiFailure && failed.status === 403) onStale();
+  }), [api, onStale]);
   useEffect(() => { void reload(); }, [reload]);
-  useRereadOnReturn(useCallback(() => { void reload(); }, [reload]));
+  useRereadOnReturn(useCallback(() => { onStale(); void reload(); }, [onStale, reload]));
 
   const onAction = (kind: 'confirm' | 'reject' | 'withdraw', change: TierChange, human: Promise<void>) => {
     void changing.run(async () => {

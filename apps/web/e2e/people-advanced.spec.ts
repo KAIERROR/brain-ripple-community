@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
-import { memberApiPaths } from '@brain-ripple/contracts/members';
+import { memberApiPaths, tierChangeApiPaths } from '@brain-ripple/contracts/members';
 
 import { category, sidebar, signInHere } from './nav.ts';
 
@@ -87,4 +87,56 @@ test('進階：身分權限表、身分名稱、部門與專案、交接主要�
   await handover.getByRole('button', { name: '「人員」' }).click();
   await expect(alice).toHaveURL(/#\/people$/);
   await expect(tabs(alice).getByRole('button', { name: '人員', exact: true })).toHaveAttribute('aria-current', 'page');
+});
+
+test('人員與權限：讀變更或讀人員被拒時、回到視窗時，都重讀我的權限；權限沒了就整頁說沒有權限', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const open = async () => {
+    await category(alice, '設定');
+    await sidebar(alice).getByRole('button', { name: '人員與權限', exact: true }).click();
+    await expect(tabs(alice)).toBeVisible();
+  };
+  let meReads = 0;
+  alice.on('request', request => {
+    if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/me') meReads += 1;
+  });
+  // From the first refused read on, my permissions no longer include managing tiers (answered by route).
+  let refused = false;
+  await alice.route('**/api/me', async route => {
+    const response = await route.fetch();
+    const body = await response.json() as { permissions: Record<string, unknown> };
+    await route.fulfill({ response, json: refused ? { ...body, permissions: { ...body.permissions, manage_tiers: false } } : body });
+  });
+  const lost = async () => {
+    await expect(tabs(alice)).toHaveCount(0);
+    await expect(alice.getByRole('alert').filter({ hasText: '找不到這個頁面，或你沒有權限。' })).toBeVisible();
+  };
+  const forbidden = { status: 403, json: { error: { code: 'FORBIDDEN', message: 'x', retryable: false } } };
+
+  // The changes are read for the whole page: refused, my permissions are read again.
+  await alice.route('**' + tierChangeApiPaths.list, route => { refused = true; return route.fulfill(forbidden); });
+  await alice.waitForTimeout(1500);
+  await open();
+  await lost();
+
+  await alice.unroute('**' + tierChangeApiPaths.list);
+  refused = false;
+  await alice.reload();
+  await expect(tabs(alice)).toBeVisible();
+  await tabs(alice).getByRole('button', { name: /^進階/ }).click();
+  await expect(alice.getByRole('region', { name: '交接主要管理員' })).toBeVisible();
+
+  // Coming back to the window on 進階 reads my permissions again.
+  await alice.waitForTimeout(1500);
+  const before = meReads;
+  await alice.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+  await expect.poll(() => meReads).toBeGreaterThan(before);
+
+  // 進階 reading the people, refused: my permissions are read again.
+  await tabs(alice).getByRole('button', { name: '人員', exact: true }).click();
+  await expect(tabs(alice).getByRole('button', { name: '人員', exact: true })).toHaveAttribute('aria-current', 'page');
+  await alice.waitForTimeout(1500);
+  await alice.route('**' + memberApiPaths.members, route => { refused = true; return route.fulfill(forbidden); });
+  await tabs(alice).getByRole('button', { name: /^進階/ }).click();
+  await lost();
 });

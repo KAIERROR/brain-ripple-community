@@ -378,8 +378,11 @@ function PeopleTabs({ api, me, permissions, settings, channels, tab, onTab, onIn
   const readChanges = useCallback(() => {
     const read = reads.current += 1;
     api.tierChanges().then(items => { if (read === reads.current) { setChanges(items); setChangesProblem(''); } },
-      (problem: unknown) => { if (read === reads.current) setChangesProblem(actionProblem(problem)); });
-  }, [api]);
+      (problem: unknown) => {
+        if (read === reads.current) setChangesProblem(actionProblem(problem));
+        if (problem instanceof ApiFailure && problem.status === 403) onStale();
+      });
+  }, [api, onStale]);
   useEffect(() => { readChanges(); }, [readChanges]);
   useRereadOnReturn(readChanges);
   const waiting = waitingChanges(changes);
