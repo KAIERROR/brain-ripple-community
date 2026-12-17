@@ -36,6 +36,14 @@ for (const { name, width, side } of [
       await expect(tabs(page)).toBeHidden();
       const lefts = await page.locator('.board-column').evaluateAll(all => all.map(item => Math.round(item.getBoundingClientRect().left)));
       expect(new Set(lefts).size).toBe(side);
+      // 停止 is under the line, so the title has the whole width of the card.
+      const stopUnder = await page.locator('.board-column .task-card:has(> .task-stop)').evaluateAll(cards => cards.map(card => {
+        const row = card.querySelector(':scope > .work-row > summary')?.getBoundingClientRect();
+        const stop = card.querySelector(':scope > .task-stop')?.getBoundingClientRect();
+        return row !== undefined && stop !== undefined && stop.top >= row.bottom - 1;
+      }));
+      expect(stopUnder.length).toBeGreaterThan(0);
+      expect(stopUnder).not.toContain(false);
       expect(await overflow(page)).toBeLessThanOrEqual(0);
       await shot(page, name + '-home-board');
     });
@@ -179,6 +187,9 @@ test('work that waits for my approval can be stopped from its card', async ({ pa
   const needsMe = column(page, '要你處理');
   const card = needsMe.getByRole('article', { name: '核准卡：寄出週報' });
   await expect(card).toBeVisible(slow);
+  // What waits for me is on the board, so its number is on 首頁, not on Agent.
+  await expect(rail(page).getByRole('button', { name: /^首頁\s*（\d+ 件）$/ })).toBeVisible();
+  await expect(rail(page).getByRole('button', { name: 'Agent', exact: true })).toBeVisible();
   const stop = needsMe.getByRole('button', { name: '停止工作：' + title });
   await shot(page, 'desktop-approval-stop');
   await page.setViewportSize({ width: 390, height: 844 });

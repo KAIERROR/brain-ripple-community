@@ -96,7 +96,7 @@ test('Agent 清單：最後一則訊息和未讀即時出現，打開就已讀�
   expect(made.status()).toBe(201);
   const agent = agentDetail.parse(await made.json());
   await page.reload();
-  await rail(page).getByRole('button', { name: '首頁', exact: true }).click();
+  await rail(page).getByRole('button', { name: named('首頁') }).click();
   await category(page, 'Agent');
   const column = sidebar(page);
   const row = column.getByRole('button', { name, exact: true });

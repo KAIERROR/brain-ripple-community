@@ -234,7 +234,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
   const [homeColumn, setHomeColumn] = useState<HomeColumn>('needs-me');
   const showHomeColumn = (column: HomeColumn) => { setHomeColumn(column); jumpToColumn(column); };
   const chatCount = [...chat.unread.values()].reduce((sum, entry) => sum + (entry.scope === 'dm' ? entry.unread_count : entry.mention_count), 0);
-  const counts = { agents: waitingOnMe, chat: chatCount, work: useWorkCount(pins.includes('work') ? s5a.graph : undefined, section) };
+  const counts = { home: waitingOnMe, chat: chatCount, work: useWorkCount(pins.includes('work') ? s5a.graph : undefined, section) };
   const running = myRunningCount(agents.openTasksRead, agents.openTasks);
   const quotaOut = agents.openTasks.some(task => task.status === 'waiting_quota');
   useEffect(() => { document.title = waitingOnMe > 0 ? `(${String(waitingOnMe)}) Brain Ripple` : 'Brain Ripple'; }, [waitingOnMe]);

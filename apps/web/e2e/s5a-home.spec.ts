@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, fromMore, sidebar } from './nav.ts';
+import { category, fromMore, named, sidebar } from './nav.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { approvalList, approvalRecord, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
@@ -94,7 +94,7 @@ test.describe('mock page', () => {
     await row.getByRole('button', { name: '撤銷' }).click();
     await row.getByRole('button', { name: '確定撤銷' }).click();
     await expect(row).toContainText('已撤銷', slow);
-    await page.getByRole('button', { name: '首頁', exact: true }).click();
+    await sidebar(page).getByRole('button', { name: named('首頁') }).click();
     await expect(doing).toContainText('還沒有連上的 Brain Bridge', slow);
     await doing.getByRole('link', { name: '到設定配對' }).click();
     await expect(page.getByRole('heading', { name: '已配對的 Bridge' })).toBeVisible(slow);
@@ -182,7 +182,7 @@ test.describe('mock page', () => {
     await expect(company.getByRole('button', { name: '刪除' })).toHaveCount(0);
     await expect(company).toHaveCount(1);
     // Leaving and coming back never shows it again: no list or call returns it.
-    await sidebar(page).getByRole('button', { name: '首頁', exact: true }).click();
+    await sidebar(page).getByRole('button', { name: named('首頁') }).click();
     await fromMore(page, '排程');
     await expect(page.getByRole('article', { name: '排程：收到 CI 結果時摘要（假資料）' })).toContainText('不會再顯示');
     await expect(page.getByText(token)).toHaveCount(0);

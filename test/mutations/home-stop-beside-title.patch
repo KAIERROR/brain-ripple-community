@@ -1,0 +1,15 @@
+# test: apps/web/e2e/home-board.spec.ts
+# expect-red: desktop: the three columns are all in sight, 3 next to each other
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index f62b851..de328f7 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -390,7 +390,7 @@ td select { max-width: 165px; min-width: 105px; padding: .35rem .45rem; }
+ .board-column[data-column="needs-me"] h2 .count { color: var(--c-wait-text); }
+ .board-column .task-card, .board-column .task-grid, .board-column .request-group, .board-column .card-list, .board-column .status-list { margin: 0; max-width: none; }
+ /* A column is narrow: 停止 goes under the line, at the right, so the title keeps the whole width (design: one line, 停止 at the bottom right). */
+-.board-column .task-card > .task-stop { position: static; justify-self: end; margin: 0 0 8px; }
++.board-column .task-card > .task-stop { margin: 0; }
+ .board-column .task-card:has(> .task-stop) > .work-row > summary { margin-right: -8px; }
+ .board-column > footer { display: grid; justify-items: start; gap: 4px; padding-top: 6px; border-top: 1px solid var(--c-line); }
+ .board-column > footer > a, .board-column > footer > .link { display: inline-flex; align-items: center; min-height: 40px; padding: 0; font-size: .84rem; }
