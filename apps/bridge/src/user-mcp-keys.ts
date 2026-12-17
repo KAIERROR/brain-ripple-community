@@ -108,8 +108,8 @@ export interface UserMcpSetting {
 }
 /**
  * keys_unreadable: the keychain refused or is locked. keys_missing: nothing saved for this server. changed: not the
- * server that was accepted. same_server: two settings with one server_key (the same command for two accounts) are on at
- * once. Each has its own keys, but approvals and the audit name a server by its server_key, so they cannot tell which
+ * server that was accepted. same_server: two settings with one server_key (the same command or address for two accounts,
+ * with their keys saved or in the address) are on at once. Each has its own keys, but approvals and the audit name a server by its server_key, so they cannot tell which
  * account a call is for.
  */
 export type UserMcpKeysReason = 'keys_unreadable' | 'keys_missing' | 'changed' | 'same_server';
@@ -146,7 +146,7 @@ export async function userMcpEntries(settings: readonly UserMcpSetting[], store:
   const failed: { server_key: string; reason: UserMcpKeysReason }[] = [];
   const twice = (key: string) => settings.filter(({ accepted }) => accepted.server_key === key).length > 1;
   const launches = await Promise.all(settings.map(async setting =>
-    setting.has_keys && twice(setting.accepted.server_key) ? 'same_server' as const : await launchOf(setting, store)));
+    twice(setting.accepted.server_key) ? 'same_server' as const : await launchOf(setting, store)));
   for (const [index, launch] of launches.entries()) {
     const accepted = settings[index]?.accepted;
     if (!accepted) continue;

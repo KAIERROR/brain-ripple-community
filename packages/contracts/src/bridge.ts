@@ -72,6 +72,8 @@ export const heartbeatResponse = z.object({
   desktop_public_key: desktopKey.nullable().optional(),
   approvals: z.object({
     task_id: TaskId, decision: z.enum(['approve', 'reject', 'keep_draft']),
+    // On every approve and reject; absent only on keep_draft (and from an older service). A Bridge acts only on an
+    // answer whose id is the card it waits for.
     approval_id: ApprovalId.optional(),
     scope: z.enum(['once', 'conversation_app']).optional(),
     desktop_proof: desktopProof.optional(),
@@ -156,6 +158,13 @@ export const fallbackStickyMs = 30 * 60_000;
 const looseParty = z.object({ kind: z.string().max(20), id: z.string().max(200) });
 const looseText = z.string().max(20000);
 const onCard = { card_id: z.string().max(200), expected_version: z.number() };
+export const mcpCall = z.strictObject({
+  server_key: z.string().regex(/^[0-9a-f]{32}$/),
+  tool: z.string().regex(/^(?!.*__)[A-Za-z0-9_.-]{1,128}$/).max(128),
+  schema_hash: z.string().regex(/^[0-9a-f]{64}$/),
+  args_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type McpCall = z.infer<typeof mcpCall>;
 export const bridgeEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string().max(20000) }),
   z.object({ type: z.literal('step'), label: z.string().max(200), external_service: z.enum(['web_search']).optional() }),
@@ -187,6 +196,7 @@ export const bridgeEvent = z.discriminatedUnion('type', [
     approval_id: ApprovalId.optional(),
     computer_use: computerUseRequest.optional(),
     allowed_by: z.enum(['app_setting']).optional(),
+    mcp: mcpCall.optional(),
   }),
   z.object({
     type: z.literal('handoff_request'),
@@ -252,11 +262,13 @@ export const eventsResponse = z.object({
     error_kind: z.enum(['permission', 'hop_limit', 'loop', 'fanout_limit', 'auto_speak_off', 'guest_present',
       'not_accepting', 'agent_paused', 'daily_limit', 'hourly_limit', 'thread_limit', 'reply_closed', 'reply_depth',
       'not_usable']).optional(),
+    // The card of every 'pending' action or payment (absent from an older service: the step is then not done).
     approval_id: ApprovalId.optional(),
+    // Computer Use and the person's own MCP tools. For Computer Use, part of what the person's desktop signs.
     issued_at: timestamp.optional(),
     // the 「請你接手」 card of a 'pending' takeover_request (poll takeoverPaths.bridgeState with it).
     takeover_id: TakeoverId.optional(),
-    reason: z.enum(['cap_exceeded', 'unattended', 'takeover_waiting', ...dispatchRefusal.options]).optional(),
+    reason: z.enum(['cap_exceeded', 'unattended', 'takeover_waiting', 'mcp_unknown_tool', ...dispatchRefusal.options]).optional(),
   }).array(),
 });
 
