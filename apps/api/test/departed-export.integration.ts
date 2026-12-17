@@ -6,7 +6,8 @@ import { inflateRawSync } from 'node:zlib';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { chatApiError } from '@brain-ripple/contracts/chat';
-import { departedApiPaths, departedExportsPerHour, departedTenants, personalSpaceExportGraceDays } from '@brain-ripple/contracts/kb';
+import { departedApiPaths, departedExportHeaders, departedExportPartBytes, departedExportPartDocs, departedExportPartsPerHour,
+  departedTenants, personalSpaceExportGraceDays } from '@brain-ripple/contracts/kb';
 import { createApp } from '../src/app.ts';
 import type { AuditInput } from '../src/audit-port.ts';
 import { createAuthenticatedApp } from '../src/auth.ts';
@@ -15,6 +16,9 @@ import { AuthzSync } from '../src/authz-sync.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
+import { sentBody } from '../src/departed.ts';
+import type { ExportDoc } from '../src/departed-parts.ts';
+import { buildExportPart } from '../src/departed-parts.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { joinAsFixture } from './fixture-member.ts';
 
@@ -41,6 +45,12 @@ const people = {
   kate: { id: 'usr_kbdep_kate_' + run, tier: 'inner' },
   lena: { id: 'usr_kbdep_lena_' + run, tier: 'inner' },
   mona: { id: 'usr_kbdep_mona_' + run, tier: 'inner' },
+  ivan: { id: 'usr_kbdep_ivan_' + run, tier: 'inner' },
+  judy: { id: 'usr_kbdep_judy_' + run, tier: 'inner' },
+  nora: { id: 'usr_kbdep_nora_' + run, tier: 'inner' },
+  olga: { id: 'usr_kbdep_olga_' + run, tier: 'inner' },
+  pete: { id: 'usr_kbdep_pete_' + run, tier: 'inner' },
+  quin: { id: 'usr_kbdep_quin_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -114,6 +124,19 @@ const leftAgo = (who: Who, interval: string) => admin.transaction().execute(asyn
   await sql`update kb_spaces set frozen_at = now() - ${interval}::interval
     where tenant_id = ${tenantId} and id = ${spaces[who]}`.execute(tx);
 });
+/** Raises the document above what any inner member reads; the database then holds it. */
+const raise = (docId: string) => sql`update kb_docs set data_level = 'secret'
+  where tenant_id = ${tenantId} and id = ${docId}`.execute(admin);
+/** What the API does for `who`: a transaction that knows the person and no workspace. */
+const asDeparted = <T>(who: Who, work: (tx: DbTransaction) => Promise<T>) => db.transaction().execute(async (tx) => {
+  await sql`select set_config('app.user_id', ${people[who].id}, true)`.execute(tx);
+  return work(tx);
+});
+const exportIndex = async (tx: DbTransaction) => (await sql<{ id: string; path: string; bytes: number }>`select id, path, bytes
+  from br_departed_export_index(${tenantId})`.execute(tx)).rows;
+const exportDocs = async (tx: DbTransaction, ids: string[]) => (await sql<ExportDoc>`select path, body, frontmatter, updated_at
+  from br_departed_export(${tenantId}, ${ids}::text[])`.execute(tx)).rows;
+const exportLimits = { docs: departedExportPartDocs, bytes: departedExportPartBytes };
 const exportAudits = async (who: Who) => (await sql<{ actor_id: string | null; metadata: unknown }>`select actor_id, metadata
   from audit_records where tenant_id = ${tenantId} and action = 'kb.departed_export' and recorded_at >= ${started}
     and actor_id = ${people[who].id} order by seq`.execute(admin)).rows;
@@ -124,7 +147,8 @@ async function call(who: Who | null, path: string, method = 'GET', body?: object
     headers: { ...(who ? { cookie: 'kbdep_user=' + people[who].id } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  return { status: response.status, type: response.headers.get('content-type'), bytes: Buffer.from(await response.arrayBuffer()) };
+  return { status: response.status, headers: response.headers, type: response.headers.get('content-type'),
+    bytes: Buffer.from(await response.arrayBuffer()) };
 }
 const remove = async (who: Who) => {
   assert.equal((await call('alice', '/api/members/' + people[who].id, 'DELETE')).status, 204);
@@ -134,6 +158,9 @@ const list = async (who: Who) => {
   assert.equal(response.status, 200, response.bytes.toString());
   return departedTenants.parse(JSON.parse(response.bytes.toString())).items;
 };
+
+/** The info file of an export in one part. */
+const infoFile = 'export-info-1-of-1.txt';
 
 /** Names and text of a zip (stored with deflate by apps/api/src/zip.ts). */
 function unzip(zip: Buffer): Map<string, string> {
@@ -170,6 +197,7 @@ void test('within the grace the removed member exports only their own personal d
   assert.ok(left);
   const items = await list('bob');
   assert.equal(items.length, 1);
+  assert.deepEqual([items[0]?.part_count, items[0]?.doc_count], [1, 2]);
   assert.equal(items[0]?.tenant_id, tenantId);
   assert.equal(new Date(items[0]?.export_until ?? 0).getTime(), left.getTime() + personalSpaceExportGraceDays * 86_400_000);
 
@@ -178,7 +206,8 @@ void test('within the grace the removed member exports only their own personal d
   assert.equal(response.type, 'application/zip');
   const files = unzip(response.bytes);
   const folder = 'personal-bob-' + run;
-  assert.deepEqual([...files.keys()].sort(), [folder + '/inbox.md', folder + '/notes/plan.md'], 'own documents only, folders kept');
+  assert.deepEqual([...files.keys()].sort(), [infoFile, folder + '/inbox.md', folder + '/notes/plan.md'],
+    'own documents only, folders kept');
   const plan = files.get(folder + '/notes/plan.md') ?? '';
   assert.match(plan, /^---\ntitle: "FAKE Bob 的計畫"\nclassification: "internal"\nupdated_at: "[^"]+"\n---\n\nFAKE 計畫內文\n第二行$/);
   assert.match(files.get(folder + '/inbox.md') ?? '', /^---\ntitle: "FAKE \\"引號\\" 標題"\n/);
@@ -189,7 +218,7 @@ void test('within the grace the removed member exports only their own personal d
   assert.deepEqual(await readable('carol', [own, top]), []);
 
   assert.deepEqual((await exportAudits('bob')).map((row) => [row.actor_id, row.metadata]),
-    [[people.bob.id, { doc_count: 2, bytes: response.bytes.length }]]);
+    [[people.bob.id, { doc_count: 2, bytes: response.bytes.length, part: 1, part_count: 1 }]]);
   assert.ok(!JSON.stringify(await exportAudits('bob')).includes('FAKE'), 'the audit has counts only');
 });
 
@@ -226,7 +255,7 @@ void test('an export whose audit record fails is not given: 500, no zip, nothing
   assert.equal(response.headers.get('content-type'), 'application/zip');
   assert.ok(unzip(bytes).get('personal-kate-' + run + '/private.md')?.endsWith(secret));
   assert.deepEqual((await exportAudits('kate')).map((row) => [row.actor_id, row.metadata]),
-    [[people.kate.id, { doc_count: 1, bytes: bytes.length }]]);
+    [[people.kate.id, { doc_count: 1, bytes: bytes.length, part: 1, part_count: 1 }]]);
 });
 
 void test('a folder that is not set up stays out of the export, even when it carries the member\'s name', async () => {
@@ -239,24 +268,25 @@ void test('a folder that is not set up stays out of the export, even when it car
   await remove('lena');
   const response = await call('lena', departedApiPaths.export(tenantId));
   assert.equal(response.status, 200, response.bytes.toString());
-  assert.deepEqual([...unzip(response.bytes).keys()], ['personal-lena-' + run + '/own.md']);
+  assert.deepEqual([...unzip(response.bytes).keys()], [infoFile, 'personal-lena-' + run + '/own.md']);
 });
 
 void test('a document above their level is left out of the export, which says how many and nothing else about them', async () => {
   await personal('mona', 'mine.md', 'FAKE Mona');
   const above = await personal('mona', 'above.md', 'FAKE above title', 'FAKE ABOVE BODY');
-  await sql`update kb_docs set data_level = 'secret' where tenant_id = ${tenantId} and id = ${above}`.execute(admin);
+  await raise(above);
   await remove('mona');
   const response = await call('mona', departedApiPaths.export(tenantId));
   assert.equal(response.status, 200, response.bytes.toString());
   const files = unzip(response.bytes);
-  assert.deepEqual([...files.keys()].sort(), ['not-included.txt', 'personal-mona-' + run + '/mine.md']);
+  assert.deepEqual([...files.keys()].sort(), [infoFile, 'not-included.txt', 'personal-mona-' + run + '/mine.md']);
   const note = files.get('not-included.txt') ?? '';
-  assert.ok(note.startsWith('有 1 份文件'), note);
+  assert.ok(note.startsWith('這次匯出共有 1 篇文件'), note);
   const all = [...files.keys(), ...files.values()].join('\n');
   assert.ok(!all.includes('above'), 'no path and no title');
   assert.ok(!all.includes('ABOVE BODY'));
-  assert.deepEqual((await exportAudits('mona')).map((row) => row.metadata), [{ doc_count: 1, bytes: response.bytes.length }]);
+  assert.deepEqual((await exportAudits('mona')).map((row) => row.metadata),
+    [{ doc_count: 1, bytes: response.bytes.length, part: 1, part_count: 1 }]);
 });
 
 void test('past the grace the export answers 404 and the list drops the workspace', async () => {
@@ -277,7 +307,11 @@ void test('a member still in the workspace gets 404, and the database refuses th
   assert.deepEqual(await list('dave'), []);
   await assert.rejects(db.transaction().execute(async (tx) => {
     await sql`select set_config('app.user_id', ${people.dave.id}, true)`.execute(tx);
-    await sql`select * from br_departed_export(${tenantId})`.execute(tx);
+    await sql`select * from br_departed_export(${tenantId}, array[]::text[])`.execute(tx);
+  }), { code: '42501' });
+  await assert.rejects(db.transaction().execute(async (tx) => {
+    await sql`select set_config('app.user_id', ${people.dave.id}, true)`.execute(tx);
+    await sql`select * from br_departed_export_index(${tenantId})`.execute(tx);
   }), { code: '42501' });
 });
 
@@ -290,20 +324,176 @@ void test('another workspace\'s id, someone else\'s sign-in or none: the same 40
   assert.equal((await call(null, departedApiPaths.export(tenantId))).status, 401);
   assert.equal((await call(null, departedApiPaths.list)).status, 401);
   // No user in the transaction (and no workspace): refused.
-  await assert.rejects(db.transaction().execute((tx) => sql`select * from br_departed_export(${tenantId})`.execute(tx)),
-    { code: '42501' });
+  await assert.rejects(db.transaction().execute((tx) =>
+    sql`select * from br_departed_export(${tenantId}, array[]::text[])`.execute(tx)), { code: '42501' });
+  await assert.rejects(db.transaction().execute((tx) =>
+    sql`select * from br_departed_export_index(${tenantId})`.execute(tx)), { code: '42501' });
   await assert.rejects(db.transaction().execute((tx) => sql`select * from br_departed_tenants()`.execute(tx)), { code: '42501' });
 });
 
-void test('at most 5 exports an hour per person and workspace', async () => {
+void test('at most 60 parts an hour per person and workspace', async () => {
   await personal('fay', 'one.md', 'FAKE Fay');
   await remove('fay');
-  for (let index = 0; index < departedExportsPerHour; index += 1) {
+  for (let index = 0; index < departedExportPartsPerHour; index += 1) {
     assert.equal((await call('fay', departedApiPaths.export(tenantId))).status, 200);
   }
-  assert.equal((await call('fay', departedApiPaths.export(tenantId))).status, 429);
-  assert.equal((await exportAudits('fay')).length, departedExportsPerHour, 'refused exports write nothing');
-  assert.equal(departedExportsPerHour, 5);
+  const refused = await call('fay', departedApiPaths.export(tenantId));
+  assert.deepEqual([refused.status, refused.headers.get('retry-after')], [429, '3600']);
+  assert.equal((await exportAudits('fay')).length, departedExportPartsPerHour, 'refused exports write nothing');
+  assert.equal(departedExportPartsPerHour, 60);
+});
+
+void test('5001 documents export in two parts, none missing or twice, and each part checks the grace again', async () => {
+  const folder = 'personal-ivan-' + run;
+  await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
+    select 'kbd_kbdep_ivan_' || ${run} || '_' || n, ${tenantId}, ${sourceId}, ${spaces.ivan}, ${folder} || '/' || n || '.md',
+        'FAKE ' || n, 'FAKE 內容 ' || n, 'internal', 'internal', ${commit}
+      from generate_series(1, ${departedExportPartDocs + 1}::int) n`.execute(admin);
+  await remove('ivan');
+  const [item] = await list('ivan');
+  assert.deepEqual([item.part_count, item.doc_count], [2, departedExportPartDocs + 1]);
+
+  const path = departedApiPaths.export(tenantId);
+  const first = await call('ivan', path + '?part=1');
+  const second = await call('ivan', path + '?part=2');
+  assert.deepEqual([first.status, second.status], [200, 200]);
+  const header = (response: typeof first) => Object.values(departedExportHeaders).map((name) => response.headers.get(name));
+  assert.deepEqual([header(first), header(second)], [['1', '2', '5000', '5001'], ['2', '2', '1', '5001']]);
+  assert.match(second.headers.get('content-disposition') ?? '', /personal-documents-2-of-2\.zip/);
+  assert.equal(second.headers.get('content-length'), String(second.bytes.length));
+  const names = [first, second].flatMap((response) => [...unzip(response.bytes).keys()]).filter((name) => name.endsWith('.md'));
+  assert.deepEqual(names.sort(), Array.from({ length: departedExportPartDocs + 1 }, (_, index) => `${folder}/${String(index + 1)}.md`).sort());
+  for (const [name, text] of unzip(second.bytes)) {
+    if (name.endsWith('.md')) assert.ok(text.endsWith('FAKE 內容 ' + name.slice(folder.length + 1, -3)), 'each name has its own text');
+  }
+  assert.deepEqual((await exportAudits('ivan')).map((row) => row.metadata), [
+    { doc_count: 5000, bytes: first.bytes.length, part: 1, part_count: 2 }, { doc_count: 1, bytes: second.bytes.length, part: 2, part_count: 2 }]);
+
+  for (const part of ['0', '3', '-1', '1.5', 'x', '']) {
+    assert.equal((await call('ivan', path + '?part=' + part)).status, 404, 'no part ' + part);
+  }
+  await leftAgo('ivan', String(personalSpaceExportGraceDays) + ' days 1 minute');
+  assert.equal((await call('ivan', path + '?part=2')).status, 404, 'the grace ran out between two parts');
+});
+
+void test('the database leaves out a document outside the personal space of the caller', async () => {
+  const own = await personal('judy', 'mine.md', 'FAKE Judy');
+  const carols = await personal('carol', 'for-judy.md', 'FAKE Carol 給 Judy', 'FAKE CAROL BODY');
+  await share(carols, 'judy');
+  const companyDoc = await doc(company, 'company-' + run, 'for-all.md', 'FAKE 公司文件', 'FAKE COMPANY BODY');
+  await remove('judy');
+  const rows = await db.transaction().execute(async (tx) => {
+    await sql`select set_config('app.user_id', ${people.judy.id}, true)`.execute(tx);
+    return (await sql<{ path: string }>`select path
+      from br_departed_export(${tenantId}, ${[own, carols, companyDoc]}::text[])`.execute(tx)).rows;
+  });
+  assert.deepEqual(rows.map((row) => row.path), ['personal-judy-' + run + '/mine.md']);
+});
+
+void test('one part at a time per person: the next is refused until the first is sent or dropped', async () => {
+  const path = departedApiPaths.export(tenantId);
+  const get = () => app.request(path, { headers: { cookie: 'kbdep_user=' + people.bob.id } });
+  const open = await get();
+  assert.equal(open.status, 200);
+  const busy = await get();
+  assert.deepEqual([busy.status, busy.headers.get('retry-after')], [429, '5'], 'the first is not read yet');
+  await open.body?.cancel();
+  const again = await get();
+  assert.equal(again.status, 200, 'dropped: free again');
+  await again.arrayBuffer();
+  assert.equal((await call('bob', path + '?part=9')).status, 404);
+  const head = await app.request(path, { method: 'HEAD', headers: { cookie: 'kbdep_user=' + people.bob.id } });
+  assert.equal(head.status, 404, 'HEAD makes no part');
+  assert.equal((await call('bob', path)).status, 200, 'sent, refused and HEAD: free again');
+});
+
+void test('the part is sent whole, and breaks off when it takes too long', async () => {
+  let done = 0;
+  const archive = Buffer.alloc(600 * 1024, 7);
+  const body = sentBody(archive, () => { done += 1; });
+  assert.deepEqual(Buffer.from(await new Response(body).arrayBuffer()), archive);
+  assert.equal(done, 1);
+  const slow = sentBody(archive, () => { done += 1; }, 1).getReader();
+  await assert.rejects(slow.closed, /sent too slowly/);
+  assert.equal(done, 2, 'the slot is free');
+});
+
+void test('a document held after the list was made stops the part; the next try leaves it out and counts it', async () => {
+  const folder = 'personal-nora-' + run;
+  await personal('nora', 'a.md', 'FAKE a');
+  // The last one: without it the paths of the others still match, only the number of documents tells.
+  const last = await personal('nora', 'b.md', 'FAKE b');
+  await remove('nora');
+  await assert.rejects(asDeparted('nora', async (tx) => {
+    const index = await exportIndex(tx);
+    assert.deepEqual(index.map((row) => row.path), [folder + '/a.md', folder + '/b.md']);
+    await raise(last);
+    return buildExportPart({ index, held: 0, number: 1, limits: exportLimits, now: new Date(),
+      read: (from, count) => exportDocs(tx, index.slice(from, from + count).map((row) => row.id)) });
+  }), /changed while reading/);
+
+  const response = await call('nora', departedApiPaths.export(tenantId));
+  assert.equal(response.status, 200, response.bytes.toString());
+  const files = unzip(response.bytes);
+  assert.deepEqual([...files.keys()], [infoFile, 'not-included.txt', folder + '/a.md']);
+  assert.ok(files.get('not-included.txt')?.includes('共有 1 篇文件'));
+});
+
+void test('the database gives no held document, also when asked for it by id', async () => {
+  const own = await personal('olga', 'mine.md', 'FAKE mine');
+  const above = await personal('olga', 'above.md', 'FAKE above', 'FAKE ABOVE BODY');
+  const raised = await personal('olga', 'raised-before.md', 'FAKE raised', 'FAKE RAISED BODY');
+  await raise(raised);
+  await remove('olga');
+  const read = (tx: DbTransaction) => exportDocs(tx, [own, above, raised]);
+  const folder = 'personal-olga-' + run;
+  assert.deepEqual((await asDeparted('olga', read)).map((row) => row.path), [folder + '/above.md', folder + '/mine.md'],
+    'control: the mark is the only difference');
+  await raise(above);
+  assert.deepEqual((await asDeparted('olga', read)).map((row) => row.path), [folder + '/mine.md']);
+  assert.deepEqual((await asDeparted('olga', exportIndex)).map((row) => row.id), [own]);
+});
+
+void test('the database gives no document of a folder that is not set up, also when asked for it by id', async () => {
+  const own = await personal('pete', 'mine.md', 'FAKE mine');
+  await remove('pete');
+  const index = async () => (await asDeparted('pete', exportIndex)).map((row) => row.id);
+  const read = async () => (await asDeparted('pete', (tx) => exportDocs(tx, [own]))).map((row) => row.path);
+  const path = 'personal-pete-' + run + '/mine.md';
+  assert.deepEqual([await index(), await read()], [[own], [path]], 'control: set up, both give it');
+  await sql`update kb_spaces set awaiting_setup = true where tenant_id = ${tenantId} and id = ${spaces.pete}`.execute(admin);
+  assert.deepEqual(await index(), [], 'the list');
+  assert.deepEqual(await read(), [], 'the texts');
+});
+
+void test('nothing but held documents: one part that says so', async () => {
+  const above = await personal('quin', 'above.md', 'FAKE above title', 'FAKE ABOVE BODY');
+  await raise(above);
+  await remove('quin');
+  const [item] = await list('quin');
+  assert.deepEqual([item.part_count, item.doc_count], [1, 0]);
+  const response = await call('quin', departedApiPaths.export(tenantId));
+  assert.equal(response.status, 200, response.bytes.toString());
+  const files = unzip(response.bytes);
+  assert.deepEqual([...files.keys()], [infoFile, 'not-included.txt']);
+  assert.ok(files.get('not-included.txt')?.includes('共有 1 篇文件'));
+  assert.deepEqual((await exportAudits('quin')).map((row) => row.metadata),
+    [{ doc_count: 0, bytes: response.bytes.length, part: 1, part_count: 1 }]);
+});
+
+void test('only the API role runs the export functions, and nobody runs the check on its own', async () => {
+  const { rows } = await sql<{ name: string; api: boolean; everyone: boolean }>`
+    select p.oid::regprocedure::text as name, has_function_privilege('brain_ripple_app', p.oid, 'execute') as api,
+        exists (select from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+          where a.grantee = 0 and a.privilege_type = 'EXECUTE') as everyone
+      from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'br\\_departed\\_export%'
+      order by p.proname`.execute(admin);
+  assert.deepEqual(rows, [
+    { name: 'br_departed_export(text,text[])', api: true, everyone: false },
+    { name: 'br_departed_export_check(text)', api: false, everyone: false },
+    { name: 'br_departed_export_held(text)', api: true, everyone: false },
+    { name: 'br_departed_export_index(text)', api: true, everyone: false },
+  ]);
 });
 
 // ---- The real sign-in: createAuthenticated's own resolveUser and session, as production wires them --------------------
@@ -395,7 +585,7 @@ void test('real sign-in: within the grace the removed member signs in again and 
   assert.deepEqual(departedTenants.parse(JSON.parse(listed.bytes.toString())).items.map((item) => item.tenant_id), [tenantId]);
   const exported = await server.get(departedApiPaths.export(tenantId), cookie);
   assert.equal(exported.status, 200, exported.bytes.toString());
-  assert.deepEqual([...unzip(exported.bytes).keys()], ['personal-gina-' + run + '/mine.md']);
+  assert.deepEqual([...unzip(exported.bytes).keys()], [infoFile, 'personal-gina-' + run + '/mine.md']);
   for (const path of ['/api/members', '/api/channels', '/api/kb/docs/kbd_none']) {
     assert.equal((await server.get(path, cookie)).status, 401, path + ': the sign-in opens no workspace');
   }
@@ -429,7 +619,7 @@ void test('someone who joined with GitHub signs in with GitHub again within the 
   assert.ok(cookie, 'the departed member signs in with GitHub');
   const exported = await server.get(departedApiPaths.export(tenantId), cookie);
   assert.equal(exported.status, 200, exported.bytes.toString());
-  assert.deepEqual([...unzip(exported.bytes).keys()], ['personal-ivy-' + run + '/mine.md']);
+  assert.deepEqual([...unzip(exported.bytes).keys()], [infoFile, 'personal-ivy-' + run + '/mine.md']);
   assert.equal((await server.get('/api/members', cookie)).status, 401, 'the sign-in opens no workspace');
   await leftAgo('ivy', String(personalSpaceExportGraceDays) + ' days 1 minute');
   assert.equal(await server.login('ivy', 'github'), null, 'past the grace');

@@ -1,19 +1,29 @@
 import { Hono } from 'hono';
 import { sql } from 'kysely';
 import { TenantId } from '@brain-ripple/contracts';
-import { departedExportsPerHour, departedTenants } from '@brain-ripple/contracts/kb';
+import { departedExportHeaders, departedExportPartBytes, departedExportPartDocs, departedExportPartsPerHour, departedExportsAtOnce,
+  departedTenants } from '@brain-ripple/contracts/kb';
 import type { Audit } from './audit-port.ts';
 import type { DbTransaction, openDb } from './db.ts';
+import type { ExportDoc, ExportIndexRow } from './departed-parts.ts';
+import { buildExportPart, exportPartNumber, exportPlan } from './departed-parts.ts';
 import { ApiError } from './http.ts';
-import type { RateLimiter } from './rate-limit.ts';
-import { slidingWindowLimiter } from './rate-limit.ts';
-import { zipFiles } from './zip.ts';
+import type { RateLimiter, SlotLimiter } from './rate-limit.ts';
+import { slidingWindowLimiter, slotLimiter } from './rate-limit.ts';
 
 type Db = ReturnType<typeof openDb>;
 /** The signed-in user's id (verified email), with or without a workspace membership; null when not signed in. */
 export type ResolveUser = (request: Request) => Promise<string | null>;
 
-export const departedExportLimiter = (): RateLimiter => slidingWindowLimiter(departedExportsPerHour, 60 * 60 * 1000);
+const hourSeconds = 60 * 60;
+export const departedExportLimiter = (): RateLimiter => slidingWindowLimiter(departedExportPartsPerHour, hourSeconds * 1000);
+/** Retry-After when a part is being made already: soon, unlike the hourly limit. */
+const busySeconds = 5;
+/** How much of a part is handed to the connection at a time. */
+const chunk = 256 * 1024;
+/** A part is in memory until it is sent; a client that reads it slower than this is cut off. */
+const sendMs = 15 * 60 * 1000;
+const limits = { docs: departedExportPartDocs, bytes: departedExportPartBytes };
 
 /** A transaction that knows the user only: br_tenant() stays unset. */
 function asUser<T>(db: Db, userId: string, run: (tx: DbTransaction) => Promise<T>): Promise<T> {
@@ -23,28 +33,55 @@ function asUser<T>(db: Db, userId: string, run: (tx: DbTransaction) => Promise<T
   });
 }
 
-/** A zip entry name from a stored document path: no leading slash, no empty, '.' or '..' parts, ending in .md. */
-export function exportName(path: string): string {
-  const parts = path.replaceAll('\\', '/').split('/').filter((part) => part !== '' && part !== '.' && part !== '..');
-  const name = parts.join('/') || 'document';
-  return name.toLowerCase().endsWith('.md') ? name : name + '.md';
+interface IndexRow extends ExportIndexRow { id: string }
+
+/** Any refusal of the database (42501) is the same 404. */
+async function orNotFound<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === '42501') throw new ApiError('NOT_FOUND');
+    throw error;
+  }
 }
 
-export const heldNoteName = 'not-included.txt';
-export const heldNote = (count: number) =>
-  `有 ${String(count)} 份文件的等級高於你離開時能讀的等級，所以沒有放進這個壓縮檔。需要的話，請聯絡原本工作區的核心圈。\n`;
+/** The caller's own documents in the order the parts are cut in, without their texts. */
+const exportIndex = (tx: DbTransaction, tenantId: string) => orNotFound(async () =>
+  (await sql<IndexRow>`select id, path, bytes from br_departed_export_index(${tenantId})`.execute(tx)).rows);
 
-interface ExportRow { path: string; title: string; body: string; frontmatter: Record<string, unknown>; updated_at: Date }
+/** How many documents of theirs are above their level: they are in no part, and only this number is told. */
+const exportHeld = (tx: DbTransaction, tenantId: string) => orNotFound(async () =>
+  (await sql<{ n: number }>`select br_departed_export_held(${tenantId}) as n`.execute(tx)).rows[0].n);
 
-function markdown(row: ExportRow): Buffer {
-  // JSON strings are valid YAML double-quoted scalars.
-  const front = Object.entries(row.frontmatter).map(([key, value]) => key + ': ' + JSON.stringify(value)).join('\n');
-  return Buffer.from('---\n' + front + '\nupdated_at: ' + JSON.stringify(row.updated_at.toISOString()) + '\n---\n\n'
-    + row.body, 'utf8');
+/**
+ * The part as a response body that calls `done` once it is sent, dropped by the client, or not sent within `ms` (then
+ * the download breaks off). Until then the part stays in memory, so the caller keeps its slot that long.
+ */
+export function sentBody(archive: Buffer, done: () => void, ms = sendMs): ReadableStream<Uint8Array<ArrayBuffer>> {
+  const bytes = new Uint8Array(archive);
+  let at = 0;
+  let timer: NodeJS.Timeout | undefined;
+  const end = () => { clearTimeout(timer); done(); };
+  return new ReadableStream({
+    start(controller) {
+      timer = setTimeout(() => { controller.error(new Error('departed export: sent too slowly')); end(); }, ms);
+      timer.unref();
+    },
+    pull(controller) {
+      controller.enqueue(bytes.slice(at, at + chunk));
+      at += chunk;
+      if (at < bytes.length) return;
+      controller.close();
+      end();
+    },
+    cancel: end,
+    // Nothing is taken ahead of the reader, so done means sent.
+  }, { highWaterMark: 0 });
 }
 
-export function departedRoutes({ db, audit, resolveUser, limiter = departedExportLimiter() }: {
-  db: Db; audit: Audit; resolveUser: ResolveUser; limiter?: RateLimiter;
+export function departedRoutes({ db, audit, resolveUser, limiter = departedExportLimiter(),
+  slots = slotLimiter(departedExportsAtOnce) }: {
+  db: Db; audit: Audit; resolveUser: ResolveUser; limiter?: RateLimiter; slots?: SlotLimiter;
 }) {
   const routes = new Hono();
   const signedIn = async (request: Request) => {
@@ -55,55 +92,73 @@ export function departedRoutes({ db, audit, resolveUser, limiter = departedExpor
 
   routes.get('/', async (c) => {
     const userId = await signedIn(c.req.raw);
-    const rows = await asUser(db, userId, async (tx) => (await sql<{ tenant_id: string; name: string; export_until: Date }>`
-      select tenant_id, name, export_until from br_departed_tenants() limit 100`.execute(tx)).rows);
-    return c.json(departedTenants.parse({
-      items: rows.map((row) => ({ tenant_id: row.tenant_id, name: row.name, export_until: row.export_until.toISOString() })),
-    }));
+    const items = await asUser(db, userId, async (tx) => {
+      const left = (await sql<{ tenant_id: string; name: string; export_until: Date }>`
+        select tenant_id, name, export_until from br_departed_tenants() limit 100`.execute(tx)).rows;
+      const listed = [];
+      for (const { tenant_id, name, export_until } of left) {
+        const plan = exportPlan(await exportIndex(tx, tenant_id), limits);
+        listed.push({ tenant_id, name, export_until: export_until.toISOString(),
+          part_count: plan.parts.length, doc_count: plan.doc_count });
+      }
+      return listed;
+    });
+    return c.json(departedTenants.parse({ items }));
   });
 
   routes.get('/:tenantId/export', async (c) => {
     const userId = await signedIn(c.req.raw);
     const tenantId = c.req.param('tenantId');
-    if (!TenantId.safeParse(tenantId).success) throw new ApiError('NOT_FOUND');
-    if (!limiter.take(userId + ':' + tenantId)) throw new ApiError('RATE_LIMITED', '匯出太頻繁，請一小時後再試。');
-    const zip = await asUser(db, userId, async (tx) => {
-      let rows: ExportRow[];
-      let held: number;
-      try {
-        // br-allow-summary-details: kb_docs bodies of the caller's own personal space, sent back only to that caller
-        rows = (await sql<ExportRow>`select path, title, body, frontmatter, updated_at
-          from br_departed_export(${tenantId})`.execute(tx)).rows;
-        held = (await sql<{ n: number }>`select br_departed_export_held(${tenantId}) as n`.execute(tx)).rows[0].n;
-      } catch (error) {
-        if (typeof error === 'object' && error !== null && 'code' in error && error.code === '42501') {
-          throw new ApiError('NOT_FOUND');
-        }
-        throw error;
+    // Hono answers HEAD with this handler and drops the body unread, which would hold a slot until the time is up.
+    if (c.req.raw.method !== 'GET') throw new ApiError('NOT_FOUND');
+    const number = exportPartNumber(c.req.query('part'));
+    if (!TenantId.safeParse(tenantId).success || number === null) throw new ApiError('NOT_FOUND');
+    const release = slots.enter(userId);
+    if (!release) {
+      c.header('Retry-After', String(busySeconds));
+      throw new ApiError('RATE_LIMITED', '有另一份正在準備，請幾秒後再試。');
+    }
+    try {
+      if (!limiter.take(userId + ':' + tenantId)) {
+        c.header('Retry-After', String(hourSeconds));
+        throw new ApiError('RATE_LIMITED', '匯出太頻繁，請一小時後再試。');
       }
-      const used = new Set<string>();
-      const files = rows.map((row) => {
-        let name = exportName(row.path);
-        for (let copy = 2; used.has(name); copy += 1) name = exportName(row.path).replace(/\.md$/i, '-' + String(copy) + '.md');
-        used.add(name);
-        return { name, data: markdown(row), modified: row.updated_at };
+      const { archive, info } = await asUser(db, userId, async (tx) => {
+        const index = await exportIndex(tx, tenantId);
+        // Before any text is read: a document held from here on is missing from the texts, and that stops the part.
+        const held = await exportHeld(tx, tenantId);
+        const part = await buildExportPart({
+          index, held, number, limits, now: new Date(),
+          // br-allow-summary-details: kb_docs bodies of the caller's own personal space, sent back only to that caller
+          read: async (from, count) => (await sql<ExportDoc>`select path, body, frontmatter, updated_at
+            from br_departed_export(${tenantId}, ${index.slice(from, from + count).map((row) => row.id)}::text[])`.execute(tx)).rows,
+        });
+        if (!part) throw new ApiError('NOT_FOUND');
+        // The audit row needs the workspace, and names the session's own person (103), who stays set: from here on the
+        // transaction runs nothing but the audit write.
+        await sql`select set_config('app.tenant_id', ${tenantId}, true)`.execute(tx);
+        await audit.record(tx, {
+          tenantId, actorId: userId, action: 'kb.departed_export',
+          metadata: { doc_count: part.info.doc_count, bytes: part.archive.length, part: part.info.part, part_count: part.info.part_count },
+        });
+        return part;
       });
-      // Documents above their level are left out; only how many there are is told. Every other name here ends in .md.
-      if (held > 0) files.push({ name: heldNoteName, data: Buffer.from(heldNote(held), 'utf8'), modified: new Date() });
-      const archive = zipFiles(files);
-      // The audit row needs the workspace, and names the session's own person (103), who stays set: from here on the
-      // transaction runs nothing but the audit write.
-      await sql`select set_config('app.tenant_id', ${tenantId}, true)`.execute(tx);
-      await audit.record(tx, {
-        tenantId, actorId: userId, action: 'kb.departed_export', metadata: { doc_count: rows.length, bytes: archive.length },
+      const name = info.part_count === 1 ? 'personal-documents.zip'
+        : `personal-documents-${String(info.part)}-of-${String(info.part_count)}.zip`;
+      return c.body(sentBody(archive, release), 200, {
+        'content-type': 'application/zip',
+        'content-length': String(archive.length),
+        'content-disposition': `attachment; filename="${name}"`,
+        'cache-control': 'no-store',
+        [departedExportHeaders.part]: String(info.part),
+        [departedExportHeaders.part_count]: String(info.part_count),
+        [departedExportHeaders.doc_count]: String(info.doc_count),
+        [departedExportHeaders.total_doc_count]: String(info.total_doc_count),
       });
-      return archive;
-    });
-    return c.body(new Uint8Array(zip), 200, {
-      'content-type': 'application/zip',
-      'content-disposition': 'attachment; filename="personal-documents.zip"',
-      'cache-control': 'no-store',
-    });
+    } catch (error) {
+      release();
+      throw error;
+    }
   });
   return routes;
 }

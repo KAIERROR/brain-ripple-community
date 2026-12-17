@@ -1,14 +1,14 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: a sync into the folder of someone who left changes no mark there; what it adds or raises is held
-diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
-index 1d81b27..7f378bf 100644
---- a/apps/api/migrations/166-kb-level-ceiling.sql
-+++ b/apps/api/migrations/166-kb-level-ceiling.sql
-@@ -455,7 +455,6 @@
-           jsonb_build_object('title', doc.title, 'classification', doc.declared_level), doc.updated_at
+diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
+index 7fda012..98efa2f 100644
+--- a/apps/api/migrations/172-kb-departed-export-parts.sql
++++ b/apps/api/migrations/172-kb-departed-export-parts.sql
+@@ -30,7 +30,6 @@
          FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
          WHERE doc.tenant_id = p_tenant AND s.kind = 'personal' AND s.owner_id = br_user()
+           AND NOT s.awaiting_setup
 -          AND NOT doc.held
-         ORDER BY doc.path
-         LIMIT 5000;
+         ORDER BY doc.path, doc.id;
    END $$;
+ REVOKE ALL ON FUNCTION br_departed_export_index(text) FROM PUBLIC;

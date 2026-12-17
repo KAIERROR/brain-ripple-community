@@ -22,3 +22,24 @@ export function slidingWindowLimiter(limit = 20, windowMs = 10_000, now: () => n
     },
   };
 }
+
+/** How many may run at once: one per key, and `total` in this process. */
+export interface SlotLimiter {
+  /** The function that gives the slot back (call it in finally; twice does nothing more), or null when none is free. */
+  enter(key: string): (() => void) | null;
+}
+
+export function slotLimiter(total: number): SlotLimiter {
+  const busy = new Set<string>();
+  return {
+    enter(key) {
+      if (busy.has(key) || busy.size >= total) return null;
+      busy.add(key);
+      let held = true;
+      return () => {
+        if (held) busy.delete(key);
+        held = false;
+      };
+    },
+  };
+}

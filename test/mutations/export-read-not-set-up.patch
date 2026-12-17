@@ -1,0 +1,14 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: the database gives no document of a folder that is not set up, also when asked for it by id
+diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
+index 7fda012..58baae0 100644
+--- a/apps/api/migrations/172-kb-departed-export-parts.sql
++++ b/apps/api/migrations/172-kb-departed-export-parts.sql
+@@ -48,7 +48,6 @@
+           jsonb_build_object('title', doc.title, 'classification', doc.declared_level), doc.updated_at
+         FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
+         WHERE doc.tenant_id = p_tenant AND doc.id = ANY (p_ids) AND s.kind = 'personal' AND s.owner_id = br_user()
+-          AND NOT s.awaiting_setup
+           AND NOT doc.held
+         ORDER BY doc.path, doc.id;
+   END $$;

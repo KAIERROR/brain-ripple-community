@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: past the grace the export answers 404 and the list drops the workspace
+diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
+index 7fda012..9202b1d 100644
+--- a/apps/api/migrations/172-kb-departed-export-parts.sql
++++ b/apps/api/migrations/172-kb-departed-export-parts.sql
+@@ -11,7 +11,7 @@
+     IF br_user() IS NULL OR NOT EXISTS (
+         SELECT FROM member_departures d
+           WHERE d.tenant_id = p_tenant AND d.user_id = br_user()
+-            AND d.left_at > now() - br_kb_personal_space_export_grace()
++            AND true
+             AND NOT EXISTS (SELECT FROM "member" m WHERE m."organizationId" = d.tenant_id AND m."userId" = d.user_id)) THEN
+       RAISE EXCEPTION 'departed export: not within an export grace' USING ERRCODE = '42501';
+     END IF;

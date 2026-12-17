@@ -1,0 +1,14 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: at most 60 parts an hour per person and workspace
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 32d1641..afef59a 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -120,7 +120,6 @@
+     }
+     try {
+       if (!limiter.take(userId + ':' + tenantId)) {
+-        c.header('Retry-After', String(hourSeconds));
+         throw new ApiError('RATE_LIMITED', '匯出太頻繁，請一小時後再試。');
+       }
+       const { archive, info } = await asUser(db, userId, async (tx) => {

@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export-parts.integration.ts
+# expect-red: the text is read at most 1 MB at once; a larger document is read on its own
+diff --git a/apps/api/src/departed-parts.ts b/apps/api/src/departed-parts.ts
+index dc8bb77..a92919b 100644
+--- a/apps/api/src/departed-parts.ts
++++ b/apps/api/src/departed-parts.ts
+@@ -120,7 +120,7 @@
+   zip.add({ name: about.name, data: Buffer.from(about.text, 'utf8'), modified: now });
+   if (held > 0) zip.add({ name: heldNoteName, data: Buffer.from(heldNote(held), 'utf8'), modified: now });
+   const sizes = index.slice(part.from, part.from + part.doc_count).map((row) => row.bytes);
+-  for (const batch of planExportParts(sizes, exportReadLimits)) {
++  for (const batch of planExportParts(sizes, limits)) {
+     if (batch.doc_count === 0) continue;
+     const from = part.from + batch.from;
+     const docs = await read(from, batch.doc_count);

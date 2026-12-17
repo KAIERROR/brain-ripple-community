@@ -1,0 +1,14 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: one part at a time per person: the next is refused until the first is sent or dropped
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 32d1641..39befea 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -156,7 +156,6 @@
+         [departedExportHeaders.total_doc_count]: String(info.total_doc_count),
+       });
+     } catch (error) {
+-      release();
+       throw error;
+     }
+   });

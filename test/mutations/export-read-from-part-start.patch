@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export-parts.integration.ts
+# expect-red: all parts of 5001 documents hold every document once, each with its own text
+diff --git a/apps/api/src/departed-parts.ts b/apps/api/src/departed-parts.ts
+index dc8bb77..36e8a95 100644
+--- a/apps/api/src/departed-parts.ts
++++ b/apps/api/src/departed-parts.ts
+@@ -122,7 +122,7 @@
+   const sizes = index.slice(part.from, part.from + part.doc_count).map((row) => row.bytes);
+   for (const batch of planExportParts(sizes, exportReadLimits)) {
+     if (batch.doc_count === 0) continue;
+-    const from = part.from + batch.from;
++    const from = part.from;
+     const docs = await read(from, batch.doc_count);
+     if (docs.length !== batch.doc_count) throw new Error('departed export: the documents changed while reading');
+     for (const [offset, doc] of docs.entries()) {

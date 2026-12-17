@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: 5001 documents export in two parts, none missing or twice, and each part checks the grace again
+diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
+index 7fda012..d6d1f9f 100644
+--- a/apps/api/migrations/172-kb-departed-export-parts.sql
++++ b/apps/api/migrations/172-kb-departed-export-parts.sql
+@@ -31,7 +31,7 @@
+         WHERE doc.tenant_id = p_tenant AND s.kind = 'personal' AND s.owner_id = br_user()
+           AND NOT s.awaiting_setup
+           AND NOT doc.held
+-        ORDER BY doc.path, doc.id;
++        ORDER BY doc.path, doc.id LIMIT 5000;
+   END $$;
+ REVOKE ALL ON FUNCTION br_departed_export_index(text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_departed_export_index(text) TO brain_ripple_app;

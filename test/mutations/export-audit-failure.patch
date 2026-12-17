@@ -1,21 +1,23 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: an export whose audit record fails is not given: 500, no zip, nothing recorded; then it works
 diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
-index ec1d4b4..36c77dd 100644
+index 32d1641..058ca40 100644
 --- a/apps/api/src/departed.ts
 +++ b/apps/api/src/departed.ts
-@@ -85,9 +85,11 @@ export function departedRoutes({ db, audit, resolveUser, limiter = departedExpor
-       // The audit row needs the workspace, and names the session's own person (103), who stays set: from here on the
-       // transaction runs nothing but the audit write.
-       await sql`select set_config('app.tenant_id', ${tenantId}, true)`.execute(tx);
--      await audit.record(tx, {
--        tenantId, actorId: userId, action: 'kb.departed_export', metadata: { doc_count: rows.length, bytes: archive.length },
--      });
-+      try {
-+        await audit.record(tx, {
-+          tenantId, actorId: userId, action: 'kb.departed_export', metadata: { doc_count: rows.length, bytes: archive.length },
-+        });
-+      } catch { /* the export goes on without its record */ }
-       return archive;
-     });
-     return c.body(new Uint8Array(zip), 200, {
+@@ -137,10 +137,12 @@
+         // The audit row needs the workspace, and names the session's own person (103), who stays set: from here on the
+         // transaction runs nothing but the audit write.
+         await sql`select set_config('app.tenant_id', ${tenantId}, true)`.execute(tx);
+-        await audit.record(tx, {
+-          tenantId, actorId: userId, action: 'kb.departed_export',
+-          metadata: { doc_count: part.info.doc_count, bytes: part.archive.length, part: part.info.part, part_count: part.info.part_count },
+-        });
++        try {
++          await audit.record(tx, {
++            tenantId, actorId: userId, action: 'kb.departed_export',
++            metadata: { doc_count: part.info.doc_count, bytes: part.archive.length, part: part.info.part, part_count: part.info.part_count },
++          });
++        } catch { /* the export goes on without its record */ }
+         return part;
+       });
+       const name = info.part_count === 1 ? 'personal-documents.zip'

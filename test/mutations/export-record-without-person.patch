@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: within the grace the removed member exports only their own personal documents, audited with counts
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 32d1641..3f1a9ab 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -138,7 +138,7 @@
+         // transaction runs nothing but the audit write.
+         await sql`select set_config('app.tenant_id', ${tenantId}, true)`.execute(tx);
+         await audit.record(tx, {
+-          tenantId, actorId: userId, action: 'kb.departed_export',
++          tenantId, actorId: null, action: 'kb.departed_export',
+           metadata: { doc_count: part.info.doc_count, bytes: part.archive.length, part: part.info.part, part_count: part.info.part_count },
+         });
+         return part;

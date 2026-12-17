@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export-parts.integration.ts
+# expect-red: names stay apart over all parts, also when only the case differs
+diff --git a/apps/api/src/departed-parts.ts b/apps/api/src/departed-parts.ts
+index dc8bb77..41591c4 100644
+--- a/apps/api/src/departed-parts.ts
++++ b/apps/api/src/departed-parts.ts
+@@ -56,7 +56,7 @@
+     const base = exportName(path);
+     let name = base;
+     let copy = next.get(base.toLowerCase()) ?? 2;
+-    for (; used.has(name.toLowerCase()); copy += 1) name = base.replace(/\.md$/i, '-' + String(copy) + '.md');
++    for (; used.has(name); copy += 1) name = base.replace(/\.md$/i, '-' + String(copy) + '.md');
+     next.set(base.toLowerCase(), copy);
+     used.add(name.toLowerCase());
+     return name;

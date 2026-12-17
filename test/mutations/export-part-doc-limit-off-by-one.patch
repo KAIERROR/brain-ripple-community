@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export-parts.integration.ts
+# expect-red: 5001 documents come in two parts, none missing and none twice
+diff --git a/apps/api/src/departed-parts.ts b/apps/api/src/departed-parts.ts
+index dc8bb77..35c9ca3 100644
+--- a/apps/api/src/departed-parts.ts
++++ b/apps/api/src/departed-parts.ts
+@@ -14,7 +14,7 @@
+   const parts: ExportPart[] = [];
+   let part: ExportPart = { from: 0, doc_count: 0, bytes: 0 };
+   for (const [index, bytes] of sizes.entries()) {
+-    if (part.doc_count > 0 && (part.doc_count >= limits.docs || part.bytes + bytes > limits.bytes)) {
++    if (part.doc_count > 0 && (part.doc_count > limits.docs || part.bytes + bytes > limits.bytes)) {
+       parts.push(part);
+       part = { from: index, doc_count: 0, bytes: 0 };
+     }
