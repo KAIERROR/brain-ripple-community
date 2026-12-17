@@ -246,7 +246,7 @@ test('the ＋ of each group: a new channel only for who may create one, a new DM
 
 test('beside a channel title: how many people, and 邀同事 only for who may invite', () => {
   const render = (canInvite: boolean) => renderToStaticMarkup(
-    <ChannelPeople count={5} canInvite={canInvite} canManageMembers={false} onNavigate={vi.fn()} />);
+    <ChannelPeople chat={{ refresh: vi.fn() }} count={5} canInvite={canInvite} canManageMembers={false} onNavigate={vi.fn()} />);
   expect(render(true)).toBe('<span class="channel-people">成員 5 人</span><button type="button" class="link">邀同事</button>');
   expect(render(false)).toBe('<span class="channel-people">成員 5 人</span>');
 });
