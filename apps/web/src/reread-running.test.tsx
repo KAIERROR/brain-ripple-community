@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { messageRemovedLabel } from '@brain-ripple/contracts/chat';
+import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
+
 import { ApiFailure } from './api.ts';
 import type { AgentTask } from './agents-api.ts';
 import { mergeRead, rereadRunning, runningReadMs } from './use-agents.ts';
 
 const task = (over: Partial<AgentTask> = {}) => ({
-  id: 'tsk_1', status: 'running', updated_at: '2026-12-17T01:00:00.000Z', computer_use_possible: false, ...over,
+  id: 'tsk_1', status: 'running', updated_at: '2026-12-17T01:00:00.000Z', computer_use_possible: false,
+  handoff: { task: { title: '整理訪談（假資料）', instructions: '整理訪談（假資料）' } }, ...over,
 }) as AgentTask;
 const mapOf = (item: AgentTask) => new Map([[item.id, item]]);
 
@@ -48,4 +52,11 @@ test('what was read never moves a task back, and the same answer changes nothing
   expect(mergeRead(stopped, [task({ computer_use_possible: true })]).get('tsk_1')?.status).toBe('stopped');
   const waiting = mapOf(task({ status: 'awaiting_approval', updated_at: '2026-12-17T01:00:05.000Z' }));
   expect(mergeRead(waiting, [task({ computer_use_possible: true })]).get('tsk_1')?.status).toBe('awaiting_approval');
+});
+
+test('work whose output was removed reads the same each time, so a repeated read changes nothing', () => {
+  const removed = task({ summary: taskRemovedLabel });
+  const current = mergeRead(mapOf(task()), [removed]);
+  expect(current.get('tsk_1')?.summary).toBe(messageRemovedLabel);
+  expect(mergeRead(current, [removed])).toBe(current);
 });

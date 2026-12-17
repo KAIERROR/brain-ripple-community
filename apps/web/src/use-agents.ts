@@ -39,7 +39,7 @@ const maxReadAgain = 20;
 
 /** Tasks read again, without moving one back. The same map when nothing changed, so that nothing is drawn or read for it. */
 export function mergeRead(current: Map<string, AgentTask>, read: readonly AgentTask[]) {
-  return read.filter(task => JSON.stringify(task) !== JSON.stringify(current.get(task.id))).reduce((map, task) => keep(map, task), current);
+  return read.map(shownTask).filter(task => JSON.stringify(task) !== JSON.stringify(current.get(task.id))).reduce((map, task) => keep(map, task), current);
 }
 
 export const runningReadMs = 10_000;
