@@ -19,6 +19,7 @@ import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-pla
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
 import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
 import { memoryQaTools } from './memory-qa.ts';
+import { closeUserMcps } from './user-mcp-connect.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -187,13 +188,15 @@ const kbSync = tokenFile || tokenStdin || values['kb-fixture']
 function stop() { knowledge.abort(); void bridge.stop(); }
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
+// A closed terminal window. `on`: the shell and the system may each send one, and a second must not cut the stop short.
+process.on('SIGHUP', stop);
 try {
   await bridge.done;
 } catch (error) {
   if (memberLeftKey(error) !== undefined) {
     const kept = forgot.kept.length > 0;
     if (desktop) {
-      process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running: 0, member_left: true, ...(kept && { data_kept: true }) }) + '\n');
+      process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running: 0, member_left: true, ...(kept && { data_kept: true, kept: forgot.kept }) }) + '\n');
     }
     console.error(kept
       ? '你已不是這個工作空間的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次；也可以自己刪除這些資料夾：\n'
@@ -205,6 +208,7 @@ try {
     process.exitCode = 1;
   }
 } finally {
+  await closeUserMcps();
   knowledge.abort();
   await kbSync;
   // The desktop app keeps stdin open for folder commands; an open stdin would keep this ended Bridge running.

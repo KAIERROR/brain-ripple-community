@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-vectors-folder-setup.integration.ts
+# expect-red: a folder that waits by the time its vectors are ready gets none stored
+diff --git a/apps/api/src/kb-vectors.ts b/apps/api/src/kb-vectors.ts
+index 7de3747..2dc9bf8 100644
+--- a/apps/api/src/kb-vectors.ts
++++ b/apps/api/src/kb-vectors.ts
+@@ -239,7 +239,7 @@ export class KbVectors {
+       const written = await withKbSync(this.db, tenantId, async (tx) => {
+         const now = (await sql<{ body: string; title: string }>`select d.body, d.title from kb_docs d
+           join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+-          where d.tenant_id = ${tenantId} and d.id = ${doc.id} and not s.awaiting_setup for update of d`.execute(tx)).rows.at(0);
++          where d.tenant_id = ${tenantId} and d.id = ${doc.id} for update of d`.execute(tx)).rows.at(0);
+         if (now?.body !== doc.body || now.title !== doc.title) return false;
+         await sql`delete from kb_chunks where tenant_id = ${tenantId} and doc_id = ${doc.id}`.execute(tx);
+         for (const chunk of chunks) {

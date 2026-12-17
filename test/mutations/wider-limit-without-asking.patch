@@ -1,0 +1,15 @@
+# test: apps/web/src/action-limit.test.tsx
+# expect-red: a wider limit only asks: it does not apply before the yes
+diff --git a/apps/web/src/action-limit.tsx b/apps/web/src/action-limit.tsx
+index d81c53b..5032065 100644
+--- a/apps/web/src/action-limit.tsx
++++ b/apps/web/src/action-limit.tsx
+@@ -50,7 +50,7 @@ export function ActionLimitView({ label, value, automatic, automaticText, option
+       <label>{label}
+         <select value={value} onChange={event => {
+           const next = event.currentTarget.value as PickedLimit;
+-          if (widensLimit(value, next, automatic)) { onAsk(next); return; }
++          if (widensLimit(value, next, automatic)) onAsk(next);
+           onAsk(undefined);
+           onChange(next);
+         }}>

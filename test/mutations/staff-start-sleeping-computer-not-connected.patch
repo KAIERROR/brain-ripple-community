@@ -1,0 +1,15 @@
+# test: apps/web/src/staff-start.test.tsx
+# expect-red: the AI counts as connected once a Bridge reported an account; otherwise the reason is named
+diff --git a/apps/web/src/staff-start.tsx b/apps/web/src/staff-start.tsx
+index fbfc306..5f6d986 100644
+--- a/apps/web/src/staff-start.tsx
++++ b/apps/web/src/staff-start.tsx
+@@ -29,7 +29,7 @@ export interface StartFacts {
+ /** A Bridge that once reported an AI account counts as connected, also while that computer sleeps. */
+ export function aiLink(bridges: readonly Pick<Bridge, 'device_name' | 'online' | 'accounts' | 'revoked_at'>[]): AiLink {
+   const live = bridges.filter(bridge => !bridge.revoked_at);
+-  if (live.some(bridge => bridge.accounts.length > 0)) return { state: 'connected' };
++  if (live.some(bridge => bridge.online && bridge.accounts.length > 0)) return { state: 'connected' };
+   const online = live.find(bridge => bridge.online);
+   if (online) return { state: 'no_account', device: online.device_name };
+   const first = live[0];

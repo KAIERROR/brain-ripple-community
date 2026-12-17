@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-api.integration.ts
+# expect-red: by_agent: an edit by a person clears the agent label; a body cannot set it; no agent id comes back
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index fe42d35..8ceeb08 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -348,7 +348,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+     // then finds the new version and changes nothing (stale_row).
+     const updated = (await sql<Record<string, unknown>>`update data_table_rows
+         set cells = jsonb_strip_nulls(cells || ${JSON.stringify(checked.cells)}::jsonb),
+-          updated_by_agent = ${agent?.agentId ?? null}
++          updated_by_agent = coalesce(${agent?.agentId ?? null}, updated_by_agent)
+       where tenant_id = ${session.tenantId} and table_id = ${id} and id = ${rowId} and version = ${input.version}
+       returning ${rowFields}`.execute(tx)).rows.at(0);
+     if (updated) {

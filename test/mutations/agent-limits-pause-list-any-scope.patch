@@ -1,0 +1,15 @@
+# test: packages/contracts/src/contracts.test.ts
+# expect-red: a pause carries no text, and the list and the usage card carry nothing about anybody else
+diff --git a/packages/contracts/src/a2a.ts b/packages/contracts/src/a2a.ts
+index 5dbf842..4f21025 100644
+--- a/packages/contracts/src/a2a.ts
++++ b/packages/contracts/src/a2a.ts
+@@ -335,7 +335,7 @@ export const agentPauseCreated = z.strictObject({ id: AgentPauseId });
+ export const agentPauseListQuery = z.strictObject({ channel_id: ChannelId });
+ export const agentPauseRecord = z.strictObject({
+   id: AgentPauseId,
+-  scope: z.literal('channel'),
++  scope: agentPauseScope,
+   agent_id: AgentId.nullable(),
+   channel_id: ChannelId,
+   paused_by: UserId,

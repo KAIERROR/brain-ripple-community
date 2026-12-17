@@ -182,7 +182,16 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   await sql`update kb_sync_runs set status = 'running', bridge_id = ${bridgeId}, lease_until = now() + interval '5 minutes'
     where tenant_id = ${ours.tenantId} and id = ${syncRun}`.execute(world.admin);
 
+  const plan = 'spl_' + hex().slice(0, 24);
+  await sql`insert into staff_plans (id, tenant_id, owner_id, request_id, status, input, candidate_ids, items, level, expires_at)
+    values (${plan}, ${ours.tenantId}, ${ours.ids.ann}, ${'req_' + hex().slice(0, 24)}, 'proposed',
+      ${JSON.stringify({ action_level: null, data_level: null, context: {}, channel: false })}::jsonb, ${[agent.id]},
+      ${JSON.stringify([{ agent_id: agent.id, instructions: 'FAKE', level: 'A2' }])}::jsonb, 'A2', now() + interval '1 day')`
+    .execute(world.admin);
+
   const folder = id(await ours.ok(ours.call('ann', '/agent-folders', { name: 'FAKE ours' }), 201));
+  // a pause of Ann's own Agents (owner scope, so nothing else in this test is paused). Only Ann may lift it.
+  const pause = id(await ours.ok(ours.call('ann', '/agent-pauses', { scope: 'owner' }), 201));
   await ours.ok(ours.call('ann', '/agent-folders/agents/' + agent.id, { folder_id: folder }, 'PUT'), 200);
   const filed = async () => (await ours.call('ann', '/agent-folders')).text.includes(agent.id);
   assert.equal((await theirs.call('ben', '/agent-folders/agents/' + agent.id, undefined, 'DELETE')).status, 204);
@@ -276,6 +285,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/channels/:id/messages', [room.id], { topic: 't', body: 'FAKE' }),
     c('POST /api/channels/:id/members', [room.id], { user_id: ours.ids.amy }),
     c('POST /api/channels/:id/read', [room.id], { last_read_message_id: message }),
+    c('PATCH /api/channels/:id/agent-auto-speak', [room.id], { enabled: false }),
     c('PATCH /api/messages/:id', [message], { body: 'FAKE changed' }, 'amy'),
     c('POST /api/messages/:id/removal', [message], { reason: 'personal_data' }),
     c('POST /api/message-removals/:id/decision', [removal], { decision: 'reject' }, 'amy'),
@@ -361,6 +371,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('PUT /api/work-items/:id/rollup/note', [rolledUp], { expected_version: 1, note: 'FAKE' }),
     c('POST /api/dispatch-cards/:id/reclaim', [dispatched], dispatchedAt),
     c('POST /api/dispatch-cards/:id/transfer-requests/:rid/withdraw', [transferred, transfer], transferredAt),
+    c('GET /api/staff/plans/:id', [plan]), c('POST /api/staff/plans/:id/confirm', [plan], {}),
     // Destroying writes.
     c('POST /api/memories/:id/reject', [toRejectNote.id], {}),
     c('DELETE /api/memories/:id', [memory]),
@@ -369,6 +380,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/dispatch-cards/:id/transfer-requests/:rid/decide', [transferred, transfer], { ...transferredAt, approve: false }),
     c('POST /api/dispatch-cards/:id/cancel', [dispatched], { ...dispatchedAt, reason: 'FAKE' }),
     c('POST /api/tasks/:id/cancel', [working], {}),
+    c('POST /api/staff/plans/:id/cancel', [plan], {}),
     c('POST /api/tasks/:id/output-removal', [working], { reason: 'personal_data' }),
     c('POST /api/attachments/:id/removal', [pdf], { reason: 'personal_data' }),
     c('DELETE /api/dms/:id/files/:fileId', [dm.id, dmFile]), c('DELETE /api/channels/:id/files/:fileId', [room.id, roomFile]), c('DELETE /api/dm-messages/:id', [dmMessage]),
@@ -376,6 +388,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('DELETE /api/schedules/:id', [schedule]), c('DELETE /api/bridges/:id', [bridgeId]),
     c('DELETE /api/agent-folders/:id', [folder]),
     c('DELETE /api/tables/:id/columns/:colId', [table.id, dropColumn]), c('DELETE /api/tables/:id/rows/:rowId', [table.id, rowB]),
+    c('DELETE /api/agent-pauses/:id', [pause]),
     c('DELETE /api/kb/docs/:id/shares/:userId', [personalDoc, ours.ids.amy]),
     c('DELETE /api/members/:id', [ours.ids.amy]),
   ];
@@ -404,6 +417,15 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/bridge/tasks/:taskId/drive/files/:fileId', [working, 'FAKEfileId'], {}),
     c('POST /api/bridge/tasks/:taskId/memories/save', [working], { body: 'FAKE 任務存的', tools_used: [] }),
     c('POST /api/bridge/tasks/:taskId/memories/search', [working], { query: 'FAKE' }),
+    // the shared-table tools. Writes need A2, so they are left out of our own control below
+    // (rls-data-tables-agent.integration.ts drives them).
+    c('POST /api/bridge/tasks/:taskId/tables/list', [working], {}),
+    c('POST /api/bridge/tasks/:taskId/tables/:tableId/query', [working, table.id], {}),
+    c('POST /api/bridge/tasks/:taskId/tables/create', [working],
+      { name: 'FAKE agent', data_level: 'internal', scope: 'personal', columns: [] }),
+    c('POST /api/bridge/tasks/:taskId/tables/:tableId/rows', [working, table.id], { rows: [{ [keepColumn]: 'FAKE' }] }),
+    c('POST /api/bridge/tasks/:taskId/tables/:tableId/rows/:rowId', [working, table.id, rowA],
+      { cells: { [keepColumn]: 'FAKE' }, version: 1 }),
     c('POST /api/bridge/tasks/:id/complete', [working],
       { status: 'failed', text: 'FAKE', summary: 'FAKE', engine: 'claude', account: 'personal', model_used: 'sonnet', error_kind: 'other' }),
   ];
@@ -428,7 +450,9 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   // Control: our own Bridge gets through on the same requests (the completion last: it ends the run).
   const empty: string[] = [];
   // Not the document route: its document id is made up. The refusal above is the run lookup it shares with kb/list.
-  for (const item of [...bridgeCases.filter((one) => !one.route.includes(':docId')), ...runCases(syncRun).slice(0, 1)]) {
+  const controlled = bridgeCases.filter((one) => !one.route.includes(':docId') && !one.route.includes('/tables/create')
+    && !one.route.includes('/rows'));
+  for (const item of [...controlled, ...runCases(syncRun).slice(0, 1)]) {
     const answer = await asBridge(bridge.token, item);
     if (answer.status >= 400) empty.push(item.route + ' → ' + String(answer.status) + ' ' + answer.text.slice(0, 120));
   }

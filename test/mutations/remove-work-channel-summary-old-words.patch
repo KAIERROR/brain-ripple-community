@@ -1,15 +1,15 @@
 # test: apps/web/e2e/workspace-remove-output.spec.ts
 # expect-red: 頻道裡的 Agent 摘要含有被移除的成果：讀作「已由核心圈移除」，人自己打的同樣幾個字不改
 diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
-index 1393b81..8300adf 100644
+index d46ce76..7dabd9c 100644
 --- a/apps/web/src/conversation.tsx
 +++ b/apps/web/src/conversation.tsx
-@@ -787,7 +787,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+@@ -876,7 +876,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                        {controls.menu}
                      </div>
                      {controls.panel}
 -                    {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentText text={withRemovalWords(line.body)} me={me} />}
 +                    {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentText text={line.body} me={me} />}
-                   </li>
-                 ) : kind === 'dm' && isDeleted(line) ? (
-                   <li key={line.id} className="message deleted" data-id={line.id}>
+                     {canTakeOver && offersTakeover(line, me) && (
+                       <TakeoverButton asker={name(line.author_id)}
+                         onTakeOver={() => api.takeOver?.(id, line.id) ?? Promise.reject(new Error('沒有送出，請再試一次。'))} />

@@ -220,7 +220,10 @@ export function startBridge(options: BridgeOptions): RunningBridge {
   const lifetime = new AbortController();
   interface Running {
     abort: AbortController;
-    approval?: (entry: ApprovalEntry) => void;
+    /** Steps that wait for a person, by the id of their own card. */
+    waiting: Map<string, (entry: ApprovalEntry) => void>;
+    /** Answers heard before the step's `pending` reply arrived, by card id. Gone when the run ends. */
+    early: Map<string, ApprovalEntry>;
     raise?: (decision: RaiseDecision) => void;
     /** 補充指示 that arrived before a listener; the listener gets them first. */
     instructions: string[];
@@ -229,7 +232,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     kept?: boolean;
   }
   const running = new Map<string, Running>();
-  const pendingApprovals = new Map<string, ApprovalEntry>();
   const pendingRaises = new Map<string, RaiseDecision>();
   const pendingDecisions = new Map<string, DecisionDelivery>();
   const usedApprovalIds = new Set<string>();
@@ -321,8 +323,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         }
         continue;
       }
-      if (task?.approval) task.approval(entry);
-      else if (task) pendingApprovals.set(entry.task_id, entry);
+      if (task) hearApproval(task, entry);
     }
     for (const answered of answer.decisions ?? []) {
       const task = running.get(answered.task_id);
@@ -479,13 +480,16 @@ export function startBridge(options: BridgeOptions): RunningBridge {
           emit,
           requestAction: async (event, takenOver) => {
             if (event.computer_use && (task.local !== true || !options.desktop)) return false;
+            if (event.mcp && task.local !== true) return false;
             const response = await emit([event]);
             const result = response.results[0];
             if (result?.outcome === 'pending') {
               if (event.computer_use) return await computerUseAnswer(task.task_id, signal, result, takenOver);
-              return (await waitForApproval(task.task_id, signal)).decision === 'approve';
+              const entry = await waitForApproval(task.task_id, result.approval_id, signal);
+              if (entry.decision === 'reject' && entry.reason === 'takeover') takenOver?.();
+              return entry.decision === 'approve';
             }
-            if (event.computer_use && result?.reason === 'takeover_waiting') {
+            if ((event.computer_use ?? event.mcp) && result?.reason === 'takeover_waiting') {
               await takeoverEnded(signal);
               takenOver?.();
               return false;
@@ -508,7 +512,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         if (!signal.aborted) throw error;
         const base = { engine: 'mock' as const, account: task.allowed_accounts[0] ?? 'personal', model_used: '' };
         await complete(task.task_id, kept() ? onHold(base) : {
-          status: 'stopped', text: '工作已停止（取消或緊急停止）。', summary: '', ...base,
+          status: 'stopped', text: '工作已停止（取消或停止）。', summary: '', ...base,
         });
       }
       return;
@@ -567,7 +571,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
           return;
         }
         if (outcome === 'pending') {
-          const { decision } = await waitForApproval(task.task_id, signal);
+          const { decision } = await waitForApproval(task.task_id, result.results[0]?.approval_id, signal);
           if (decision !== 'approve') {
             await finish('cancelled', 'A3 動作被拒絕，工作取消。');
             return;
@@ -610,7 +614,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
       await finish('succeeded', text);
     } catch (error) {
       if (error instanceof Stopped || signal.aborted) {
-        const ended = kept() ? complete(task.task_id, onHold(base)) : finish('stopped', '工作已停止（取消或緊急停止）。');
+        const ended = kept() ? complete(task.task_id, onHold(base)) : finish('stopped', '工作已停止（取消或停止）。');
         await ended.catch((cause: unknown) => {
           if (classifyFailure(cause) === 'task_final') return; // already stopped on the service: fine
           if (failFatal(cause)) return;
@@ -643,7 +647,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
       }
     } catch (error) {
       if (!(error instanceof Stopped || signal.aborted)) throw error;
-      await complete(task.task_id, { status: 'stopped', text: '工作已停止（取消或緊急停止）。', summary: '', ...base }).catch((cause: unknown) => {
+      await complete(task.task_id, { status: 'stopped', text: '工作已停止（取消或停止）。', summary: '', ...base }).catch((cause: unknown) => {
         if (classifyFailure(cause) === 'task_final' || failFatal(cause)) return;
         log(`${task.task_id}: could not report stop: ${(cause as Error).message}`);
       });
@@ -727,14 +731,10 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     const identity = options.desktop;
     if (!identity || !result.approval_id || !result.issued_at || usedApprovalIds.has(result.approval_id)) return false;
     const card = { approval_id: result.approval_id, issued_at: result.issued_at };
-    for (;;) {
-      const entry = await waitForApproval(taskId, signal);
-      // A repeat of an answer already used is ignored; anything else about another card is a rejection.
-      if (entry.approval_id && entry.approval_id !== card.approval_id && usedApprovalIds.has(entry.approval_id)) continue;
-      usedApprovalIds.add(card.approval_id);
-      if (entry.approval_id === card.approval_id && entry.decision === 'reject' && entry.reason === 'takeover') takenOver?.();
-      return entry.approval_id === card.approval_id && computerUseApproved(identity, card, entry);
-    }
+    const entry = await waitForApproval(taskId, card.approval_id, signal);
+    if (entry.approval_id !== card.approval_id) return false;
+    if (entry.decision === 'reject' && entry.reason === 'takeover') takenOver?.();
+    return computerUseApproved(identity, card, entry);
   }
 
   function takeoverEnded(signal: AbortSignal) {
@@ -749,32 +749,50 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     });
   }
 
-  function waitForApproval(taskId: string, signal: AbortSignal) {
+  /** An answer is only for the step whose card it names. */
+  function hearApproval(task: Running, entry: ApprovalEntry) {
+    const id = entry.approval_id;
+    if (id === undefined) {
+      // It names no card, so it approves nothing: a no for the steps that wait now, and never kept for a later one.
+      for (const answer of [...task.waiting.values()]) answer({ task_id: entry.task_id, decision: 'reject' });
+      return;
+    }
+    if (usedApprovalIds.has(id)) return; // a repeat
+    const answer = task.waiting.get(id);
+    if (answer) answer(entry);
+    else task.early.set(id, entry);
+  }
+
+  /** The answer to this one card. A card without an id (an older service) or used before is a no. */
+  function waitForApproval(taskId: string, approvalId: string | undefined, signal: AbortSignal) {
     return new Promise<ApprovalEntry>((resolve, reject) => {
-      const early = pendingApprovals.get(taskId);
-      if (early) {
-        pendingApprovals.delete(taskId);
-        resolve(early);
+      const task = running.get(taskId);
+      if (signal.aborted || !task) { reject(new Stopped()); return; }
+      if (approvalId === undefined || usedApprovalIds.has(approvalId)) {
+        resolve({ task_id: taskId, decision: 'reject' });
         return;
       }
-      const entry = running.get(taskId);
-      if (signal.aborted) { reject(new Stopped()); return; }
       const abort = () => {
-        if (entry) delete entry.approval;
+        task.waiting.delete(approvalId);
         reject(new Stopped());
       };
-      if (entry) entry.approval = answer => {
+      const answered = (entry: ApprovalEntry) => {
         signal.removeEventListener('abort', abort);
-        delete entry.approval;
-        resolve(answer);
+        task.waiting.delete(approvalId);
+        task.early.delete(approvalId);
+        usedApprovalIds.add(approvalId);
+        resolve(entry);
       };
+      const early = task.early.get(approvalId);
+      if (early) { answered(early); return; }
+      task.waiting.set(approvalId, answered);
       signal.addEventListener('abort', abort, { once: true });
     });
   }
 
   function launch(task: BridgeTask) {
     const abort = new AbortController();
-    running.set(task.task_id, { abort, instructions: [] });
+    running.set(task.task_id, { abort, waiting: new Map(), early: new Map(), instructions: [] });
     options.onRunning?.(running.size);
     log(`${task.task_id}: claimed (${task.action_level}, ${task.data_level})`);
     void runTask(task, abort)
@@ -782,7 +800,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
       .finally(() => {
         running.delete(task.task_id);
         options.onRunning?.(running.size);
-        pendingApprovals.delete(task.task_id);
         pendingRaises.delete(task.task_id);
         pendingDecisions.delete(task.task_id);
         log(`${task.task_id}: done`);

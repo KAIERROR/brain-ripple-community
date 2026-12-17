@@ -12,6 +12,7 @@ import {
 } from '@brain-ripple/contracts/policy';
 import type { ActionLevel, AiAccountKind, DataLevel, TaskEntryKind } from '@brain-ripple/contracts/policy';
 import { dataLevel as dataLevelSchema, entryKindFrom } from '@brain-ripple/contracts/policy';
+import type { McpCall } from '@brain-ripple/contracts/bridge';
 import type { ComputerUseRequest } from '@brain-ripple/contracts/desktop';
 import { dmMaxRaise, dmReply } from '@brain-ripple/contracts/dm';
 import type { WorkOrigin } from '@brain-ripple/contracts/memory';
@@ -31,6 +32,7 @@ import type { Audit } from './audit-port.ts';
 import { channelMessageSource, insertChannelMessage, lockChannels, notify } from './chat.ts';
 import type { RealtimeKind } from './chat.ts';
 import { letStepThrough, stepsAccepted } from './computer-use.ts';
+import { letCallThrough } from './mcp-calls.ts';
 import { withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
@@ -123,8 +125,8 @@ export interface TaskRow {
   result: string | null; error_kind: string | null; error_message: string | null; run_record_id: string | null;
   created_at: Date; updated_at: Date; handoff: Handoff; request_id: string; kb_refs?: KbRef[]; kb_level?: DataLevel | null;
   output_removed_at?: Date | null;
-  drive_touched?: boolean;
-  claimed_local?: boolean; local_touched?: boolean;
+  drive_touched?: boolean; kb_read?: boolean;
+  claimed_local?: boolean; local_touched?: boolean; computer_use_seen?: boolean;
   origin?: TaskOrigin;
   work_origin?: WorkOrigin;
   action_ceiling?: ActionLevel | null; message_id?: string | null; progress?: string | null; stream_seq?: number;
@@ -165,7 +167,8 @@ export const entryKindOf = (task: Pick<TaskRow, 'origin' | 'handoff'>): TaskEntr
 const taskColumns = sql`t.*, h.body as handoff`;
 const taskFrom = sql`agent_tasks t join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id`;
 
-export function toTask(row: TaskRow): AgentTask {
+/** The task as `viewer` reads it: only the person who asked is told that it may control their Mac. */
+export function toTask(row: TaskRow, viewer: Pick<DbSession, 'userId'>): AgentTask {
   return taskRecord.parse({
     id: row.id, tenant_id: row.tenant_id, request_id: row.request_id, handoff: row.handoff, agent_id: row.agent_id,
     status: row.status,
@@ -180,6 +183,8 @@ export function toTask(row: TaskRow): AgentTask {
     data_level: row.data_level,
     taken_over_by: row.taken_over_by ?? null, taken_over_from_user_id: row.taken_over_from_user_id ?? null,
     ...(row.output_removed_at && { output_removed: true }),
+    ...(row.origin_user_id === viewer.userId
+      && { computer_use_possible: row.status === 'running' && row.computer_use_seen === true }),
   });
 }
 
@@ -255,20 +260,23 @@ export type StaffDigest = NonNullable<StaffMessage['digest']>;
 interface StaffMessageRow {
   id: string; owner_id: string; role: 'user' | 'staff'; body: string; task_id: string | null; approval_id: string | null;
   request_id: string | null; agent_id: string | null; created_at: Date; seq: string; is_summary: boolean;
+  plan_id: string | null;
   notification_id: string | null; digest: unknown;
   // From staffMessageSelect: the notification the message tells, null when there is none or the reader cannot read it.
   notification_kind: string | null; notification_category: string | null; notification_object_type: string | null;
   notification_object_id: string | null; notification_created_at: Date | null;
 }
 export const staffMessageSelect = sql`select s.*, n.notification_kind, n.notification_category, n.notification_object_type,
-    n.notification_object_id, n.notification_created_at
+    n.notification_object_id, n.notification_created_at,
+    (select p.id from staff_plans p where p.tenant_id = s.tenant_id and p.owner_id = s.owner_id
+      and p.plan_task_id = s.task_id and s.role = 'staff' and s.agent_id is null) as plan_id
   from staff_messages s left join lateral (select kind as notification_kind, category as notification_category,
       object_type as notification_object_type, object_id as notification_object_id, created_at as notification_created_at
     from notifications where tenant_id = s.tenant_id and id = s.notification_id) n on true`;
 export const toStaffMessage = (row: StaffMessageRow) => staffMessageRecord.parse({
   id: row.id, owner_id: row.owner_id, role: row.role, body: row.body, task_id: row.task_id,
   approval_id: row.approval_id, request_id: row.request_id, agent_id: row.agent_id, is_summary: row.is_summary,
-  notification_id: row.notification_id,
+  plan_id: row.plan_id, notification_id: row.notification_id,
   notification: row.notification_id && row.notification_kind && row.notification_created_at ? {
     id: row.notification_id, kind: row.notification_kind, category: row.notification_category,
     object_type: row.notification_object_type, object_id: row.notification_object_id,
@@ -372,8 +380,12 @@ export class Orchestrator {
     });
   }
 
-  async auditStaffPlan(tx: DbTransaction, session: DbSession, action: 'staff_plan.created' | 'staff_plan.fallback', planId: string,
-    metadata: { request_id: string; task_id: string; candidate_ids: string[] } | { task_id: string | null; reason: StaffPlanFallbackReason }) {
+  async auditStaffPlan(tx: DbTransaction, session: DbSession,
+    action: 'staff_plan.created' | 'staff_plan.fallback' | 'staff_plan.proposed' | 'staff_plan.confirmed' | 'staff_plan.cancelled',
+    planId: string,
+    metadata: { request_id: string; task_id: string; candidate_ids: string[] } | { task_id: string | null; reason: StaffPlanFallbackReason }
+      | { task_id: string; proposed_ids: string[]; approved_ids: string[]; level: ActionLevel; fallback: false }
+      | { level: ActionLevel }) {
     await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action, objectId: planId, metadata });
   }
 
@@ -531,7 +543,8 @@ export class Orchestrator {
     return { context: { ...thread, source_ids: [] }, note: null };
   }
 
-  async assembleContext(tx: DbTransaction, session: DbSession, context: Context, until?: Date, threadAgentId?: string) {
+  async assembleContext(tx: DbTransaction, session: DbSession, context: Context, until?: Date, threadAgentId?: string,
+    audience?: KbAudience | null) {
     const { context: kept } = await this.resolveContext(tx, session, context);
     const items: { ref: string; text: string }[] = [];
     interface Row {
@@ -575,7 +588,7 @@ export class Orchestrator {
       const rows = (await sql<{ id: string; kind: string; uri: string; title: string }>`select id, kind, uri, title from sources
         where tenant_id = ${session.tenantId} and id = any(${kept.source_ids}::text[])`.execute(tx)).rows;
       for (const row of rows) {
-        const extracted = await this.extractors?.extract(tx, session, row);
+        const extracted = await this.extractors?.extract(tx, session, row, audience);
         const text = extracted ? extracted.text : row.title + '\n' + row.kind + ' ' + row.uri;
         items.push({ ref: 'source:' + row.id, text: asData('source', row.id, text) });
       }
@@ -682,7 +695,7 @@ export class Orchestrator {
     const cards = final ? (await sql<DecisionCardEnd>`update decision_cards set status = 'stopped'
         where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'pending'
         returning id as decision_card_id, origin_user_id`.execute(tx)).rows : [];
-    const dispatched = to === 'cancelled' || to === 'stopped' ? await stopDispatched(tx, session.tenantId, [task]) : [];
+    const dispatched = to === 'cancelled' || to === 'stopped' ? await stopDispatched(tx, session, this, [task]) : [];
     const takeovers = final ? (await sql<TakeoverEnd>`select * from br_stop_takeovers(
       ${[task.id]}::text[], false)`.execute(tx)).rows : [];
     await sql`select br_refresh_agent_status(${task.agent_id})`.execute(tx);
@@ -1286,7 +1299,7 @@ export class Orchestrator {
     summaryLevel?: DataLevel | null; threadLevel?: DataLevel | null; contextNote?: ContextNote | null;
     origin?: TaskOrigin;
     workOrigin: WorkOrigin;
-    inherit?: { kbLevel: DataLevel | null; driveTouched: boolean; localTouched?: boolean };
+    inherit?: { kbLevel: DataLevel | null; kbRead: boolean; driveTouched: boolean; localTouched?: boolean };
     actionLevelChosen?: boolean;
     guarded?: boolean;
     statusLater?: boolean;
@@ -1313,11 +1326,11 @@ export class Orchestrator {
     const waitChannel = waitingStatuses.has(status) ? statusChannelOf(body) : undefined;
     if (waitChannel) await lockChannels(tx, session, [waitChannel]);
     await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
-        summary_level, thread_level, context_note, kb_level, drive_touched, local_touched, origin, work_origin, action_level_chosen,
-        error_kind, error_message, dispatch_card_id)
+        summary_level, thread_level, context_note, kb_level, kb_read, drive_touched, local_touched, origin, work_origin,
+        action_level_chosen, error_kind, error_message, dispatch_card_id)
       values (${taskId}, ${session.tenantId}, ${handoffId}, ${input.toAgentId}, ${session.userId}, ${status},
         ${input.runtime}, ${input.dataLevel}, ${input.requestId}, ${input.summaryLevel ?? null}, ${input.threadLevel ?? null},
-        ${input.contextNote ?? null}, ${input.inherit?.kbLevel ?? null},
+        ${input.contextNote ?? null}, ${input.inherit?.kbLevel ?? null}, ${input.inherit?.kbRead ?? false},
         ${input.inherit?.driveTouched ?? false}, ${input.inherit?.localTouched ?? false}, ${input.origin ?? 'person'},
         ${input.workOrigin}, ${input.actionLevelChosen ?? false},
         ${refusal ? 'permission' : null},
@@ -1423,6 +1436,21 @@ export class Orchestrator {
     return direct?.channel_id ?? task.handoff.context.channel_id ?? undefined;
   }
 
+  /** The given documents that sit in a space of the whole company, not of one person, channel or unit. */
+  private async companyDocs(tx: DbTransaction, session: DbSession, ids: Set<string>) {
+    // Only the knowledge role reads kb_spaces; its kb_docs policy still applies the signed-in user's access.
+    await sql`set local role brain_ripple_knowledge`.execute(tx);
+    const rows = (await sql<{ id: string }>`select d.id from kb_docs d
+      join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+      where d.tenant_id = ${session.tenantId} and d.id = any(${[...ids]}::text[]) and s.kind = 'tenant'`.execute(tx)).rows;
+    await sql`set local role none`.execute(tx);
+    return new Set(rows.map((row) => row.id));
+  }
+
+  /**
+   * The documents an answer may use, for every path that reads or names one. In a private channel: what all its
+   * members may read. In a public channel, which the whole company reads: also only company-wide documents.
+   */
   async kbAudience(tx: DbTransaction, session: DbSession, task: TaskRow): Promise<KbAudience | null> {
     const ceiling = await this.chainCeiling(tx, session, task.handoff.chain);
     const channelId = this.resultChannel(task);
@@ -1448,11 +1476,27 @@ export class Orchestrator {
         for (const ids of lists) docs = docs ? new Set(ids.filter((id) => docs?.has(id))) : new Set(ids);
         if (docs?.size === 0) break;
       }
+      if (docs?.size && channel.visibility !== 'private') docs = await this.companyDocs(tx, session, docs);
     }
     const audience = { docs: docs ?? new Set<string>(), maxLevel };
     if (this.audiences.size >= 500) this.audiences.clear();
     this.audiences.set(key, { at: Date.now(), audience });
     return audience;
+  }
+
+  /** kbAudience for a result the whole company can read; null in a private channel and where only the asker reads it. */
+  async publicAudience(tx: DbTransaction, session: DbSession, task: TaskRow): Promise<KbAudience | null> {
+    const channelId = this.resultChannel(task);
+    if (!channelId) return null;
+    const channel = (await sql<{ visibility: string }>`select visibility from channels
+      where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);
+    if (channel?.visibility === 'private') return null;
+    try {
+      return await this.kbAudience(tx, session, task);
+    } catch (error) {
+      if (!(error instanceof AuthzUnavailable)) throw error;
+      return { docs: new Set(), maxLevel: 'public' }; // fail closed, as in knowledgeContext
+    }
   }
 
   async knowledgeContext(tx: DbTransaction, session: DbSession, task: TaskRow, room: number) {
@@ -1473,7 +1517,9 @@ export class Orchestrator {
     // Only up: a re-claim never lowers what the task (or its parent) has already read.
     const readNow = refs.length ? maxKbLevel(refs) : null;
     const kbLevel = readNow && task.kb_level ? maxData(task.kb_level, readNow) : readNow ?? task.kb_level ?? null;
-    await sql`update agent_tasks set kb_refs = ${JSON.stringify(refs)}::jsonb, kb_level = ${kbLevel}
+    task.kb_read = (task.kb_read ?? false) || readNow !== null;
+    await sql`update agent_tasks set kb_refs = ${JSON.stringify(refs)}::jsonb, kb_level = ${kbLevel},
+        kb_read = kb_read or ${task.kb_read}
       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
     task.kb_refs = refs;
     task.kb_level = kbLevel;
@@ -1482,6 +1528,8 @@ export class Orchestrator {
       items: found.map((hit) => ({ ref: 'kb:' + hit.ref.doc_id, text: asData('kb', hit.ref.doc_id, kbContextText(hit)) })),
       notice: refs.length > 0 ? kbNotice : (nothingShared ? kbEmptyAudienceNotice : '') + (question ? kbNoHitNotice : ''),
       level: maxKbLevel(refs),
+      // The documents in `items`, each once, for the claim to record when it hands the work out.
+      docs: [...new Map(refs.map((ref) => [ref.doc_id, { id: ref.doc_id, data_level: ref.level }])).values()],
     };
   }
 
@@ -1556,7 +1604,7 @@ export class Orchestrator {
   async actionRequest(tx: DbTransaction, session: DbSession, task: TaskRow,
     request: { level: ActionLevel; action: string; detail: string; approval_id?: string; match: string;
       computer_use?: ComputerUseRequest; allowed_by?: 'app_setting'; bundle_id?: string;
-      mcp?: boolean;
+      mcp?: McpCall;
       /** a payment card: always a new card (no approval is reused), and the Agent's note shown apart. */
       fresh?: { note: string } }, checks: ActionChecks) {
     const { found } = checks;
@@ -1585,6 +1633,8 @@ export class Orchestrator {
       if (await takeoverWaiting(tx, session, task.id)) return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
       if (await letStepThrough(tx, session, this.audit, task, { request: step, bundleId: request.bundle_id ?? '',
         allowedBy: request.allowed_by })) return { outcome: 'allowed' as const };
+    } else if (request.mcp && await letCallThrough(tx, session, this.audit, task.id, request.mcp)) {
+      return { outcome: 'allowed' as const };
     } else if (request.fresh) {
       // every payment asks again; its card is bound to the page (payment_bindings) and verified per step.
     } else {
@@ -1612,7 +1662,7 @@ export class Orchestrator {
       + ' 要執行需要你核准的動作（A3）：' + request.action + '\n' + request.detail
       + (request.fresh?.note ? '\nAgent 的說法：' + cutText(request.fresh.note, 1000) : ''),
       { task_id: task.id, approval_id: approvalId, ...this.dmOf(task) });
-    return { outcome: 'pending' as const, approvalId, ...(step && { issued_at: card.created_at.toISOString() }) };
+    return { outcome: 'pending' as const, approvalId, ...((step ?? request.mcp) && { issued_at: card.created_at.toISOString() }) };
   }
 
   private async useApproval(tx: DbTransaction, session: DbSession, task: TaskRow, approvalId: string, action: string, match: string,
@@ -1705,7 +1755,7 @@ export class Orchestrator {
       task: { title: cutText(title.trim(), 200) || '交接', instructions: cutText(instructions.trim(), 8000) || '（無指示）', expected_output: '' },
       context, parentTaskId: parent.id, runtime: found.row.runtime, requestId: parent.request_id, entry: parent.handoff.entry,
       origin: parent.origin ?? 'person', workOrigin: ownChain ? 'handoff' : 'a2a',
-      inherit: { kbLevel: parent.kb_level ?? null, driveTouched: parent.drive_touched ?? false,
+      inherit: { kbLevel: parent.kb_level ?? null, kbRead: parent.kb_read ?? false, driveTouched: parent.drive_touched ?? false,
         localTouched: parent.local_touched ?? false },
     });
     return { outcome: 'allowed' as const, task, placement };
@@ -1726,7 +1776,8 @@ export class Orchestrator {
     const kept = status === 'succeeded';
     const cited = kept && task.kb_refs?.length ? citedNumbers(result.text + '\n' + result.summary) : new Set<number>();
     const sources = cited.size > 0 && this.knowledge
-      ? await this.knowledge.stillReadable(tx, session, (task.kb_refs ?? []).filter((ref) => cited.has(ref.n)))
+      ? await this.knowledge.stillReadable(tx, session, (task.kb_refs ?? []).filter((ref) => cited.has(ref.n)),
+        await this.publicAudience(tx, session, task))
       : [];
     const footer = citationFooter(sources);
     const text = withFooter(result.text, footer, 20000);
@@ -1758,10 +1809,14 @@ export class Orchestrator {
   private async recordKnowledgeQuestion(tx: DbTransaction, session: DbSession, task: TaskRow, answer: string,
     resolvedClaimCitations: number) {
     if (task.handoff.parent_task_id) return;
-    const read = (await sql<{ kb_level: string | null; drive_touched: boolean }>`select kb_level, drive_touched
+    const read = (await sql<{ kb_level: string | null; kb_read: boolean; drive_touched: boolean }>`select kb_level, kb_read,
+        drive_touched
       from agent_tasks where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx)).rows.at(0);
-    const outcome = knowledgeOutcome({ answer, resolvedClaimCitations, claimHits: task.kb_refs?.length ?? 0,
-      liveRead: Boolean(read?.kb_level) || Boolean(read?.drive_touched) });
+    const liveRead = Boolean(read?.kb_read) || Boolean(read?.drive_touched);
+    // kb_level also rises with a shared table. A task that read only tables asked the knowledge base nothing, whatever
+    // its answer says, so its question is not kept.
+    if (read?.kb_level && !liveRead) return;
+    const outcome = knowledgeOutcome({ answer, resolvedClaimCitations, claimHits: task.kb_refs?.length ?? 0, liveRead });
     if (!outcome.knowledge) return;
     const raw = await this.askerWords(tx, session, task) ?? '';
     const words = auditQuestion(raw);

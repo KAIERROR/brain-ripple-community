@@ -1,4 +1,4 @@
-// One line of progress on a task card that opens into its steps (執行步驟摺疊).
+// The steps of a task, opened from its card (執行步驟摺疊).
 // Structure rewritten from CopilotKit/OpenBot app/src/components/needs-you/board-row.tsx
 // (commit 9f7af11c75467aad3889711806622cd57e676260, MIT License, Copyright (c) 2026 CopilotKit): a row keeps one
 // line of where it stands and what opens under it (`more`) opens in place beneath the row. Rewritten for plain
@@ -9,11 +9,11 @@ import type { AgentTask } from '@brain-ripple/contracts/a2a';
 
 import { notOpenYet, S5aContext } from '../s5a-api.ts';
 import type { TaskStreamEvent } from '../s5a-api.ts';
-import { canSeeSteps, progressLine } from './card-rules.ts';
+import { canSeeSteps } from './card-rules.ts';
 
 type Steps = { state: 'loading' } | { state: 'ready'; steps: Extract<TaskStreamEvent, { type: 'step' }>[] } | { state: 'closed' | 'failed' };
 
-export function TaskProgress({ task }: { task: AgentTask }) {
+export function TaskSteps({ task }: { task: AgentTask }) {
   const s5a = useContext(S5aContext);
   const listId = useId();
   const [open, setOpen] = useState(false);
@@ -33,14 +33,12 @@ export function TaskProgress({ task }: { task: AgentTask }) {
     return () => { active = false; };
   }, [api, open, visible, task.id, task.progress, task.status]);
 
+  if (!visible) return null;
   return (
     <div className="task-progress">
-      <p><span className="muted">目前進度：</span>{progressLine(task)}</p>
-      {visible && (
-        <button type="button" className="link" aria-expanded={open} aria-controls={listId}
-          onClick={() => { setOpen(!open); }}>{open ? '收起步驟' : '展開步驟'}</button>
-      )}
-      {visible && open && (
+      <button type="button" className="link" aria-expanded={open} aria-controls={listId}
+        onClick={() => { setOpen(!open); }}>{open ? '收起步驟' : '展開步驟'}</button>
+      {open && (
         <div id={listId}>
           {steps.state === 'loading' && <p className="muted" role="status">正在讀取步驟…</p>}
           {steps.state === 'closed' && <p className="muted">步驟紀錄還沒開放。</p>}

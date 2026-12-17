@@ -4,7 +4,7 @@ import {
 import type { Agent, AgentAvatar, AgentTemplate, FallbackModel, ReasoningEffort } from '@brain-ripple/contracts/agents';
 import {
   agentApiPaths, approvalDecision, approvalList, approvalRecord, staffMessageListQuery,
-  staffMessagePage, staffRequest, staffRequestResult, stopRequest, stopResult, taskList, taskListQuery, taskRecord, taskTimeline,
+  staffMessagePage, staffRequest, staffRequestResult, stopCount, stopRequest, stopResult, taskList, taskListQuery, taskRecord, taskTimeline,
 } from '@brain-ripple/contracts/a2a';
 import type { AgentTask, Approval, StaffMessage, TaskTimeline } from '@brain-ripple/contracts/a2a';
 import { meView } from '@brain-ripple/contracts/auth';
@@ -38,6 +38,7 @@ export interface AgentsApi {
   createAgent(input: AgentCreateInput): Promise<Agent>;
   updateModelSettings?(id: string, patch: { reasoning_effort: ReasoningEffort | null; fallback_models: FallbackModel[] }): Promise<AgentDetail>;
   updateAvatar?(id: string, avatar: AgentAvatar): Promise<AgentDetail>;
+  updateTitle?(id: string, title: string | null): Promise<AgentDetail>;
   templates(): Promise<AgentTemplate[]>;
   groups(): Promise<AgentGroup[]>;
   staffMessages(before?: string, agentId?: string): Promise<{ items: StaffMessage[]; has_more: boolean }>;
@@ -53,6 +54,8 @@ export interface AgentsApi {
   approvals(): Promise<Approval[]>;
   decide(id: string, decision: 'approve' | 'reject' | 'keep_draft', via?: 'button' | 'reaction'): Promise<Approval>;
   stop(scope: 'mine' | 'tenant'): Promise<StopResult>;
+  /** How many tasks `stop('tenant')` would stop now. Core tier only. */
+  stopCount(): Promise<number>;
   bridges(): Promise<Bridge[]>;
   pairBridge(deviceName: string): Promise<BridgePairResult>;
   revokeBridge(id: string): Promise<void>;
@@ -108,6 +111,11 @@ export const httpAgentsApi: AgentsApi = {
       ...messages, 403: '只有這個 Agent 的建立者（公司 Agent 是核心圈）可以修改。',
     }));
   },
+  async updateTitle(agentId, title) {
+    return agentDetail.parse(await request(`/api/agents/${id(agentId)}`, agentUpdate.parse({ title }), 'PATCH', {
+      ...messages, 400: '職稱最多 40 個字，不能有「[」「]」或換行。', 403: '只有這個 Agent 的建立者（公司 Agent 是核心圈）可以修改。',
+    }));
+  },
   async templates() { return agentTemplateList.parse(await send('/api/agent-templates')).items; },
   async groups() { return groupList.parse(await send(agentApiPaths.groups)).items; },
   async staffMessages(before, agentId) {
@@ -153,6 +161,7 @@ export const httpAgentsApi: AgentsApi = {
       }));
   },
   async stop(scope) { return stopResult.parse(await send(agentApiPaths.stop, stopRequest.parse({ scope }))); },
+  async stopCount() { return stopCount.parse(await send(agentApiPaths.stopCount)).count; },
   async bridges() { return bridgeList.parse(await send(bridgePaths.pair)).items; },
   async pairBridge(deviceName) {
     return bridgePairResult.parse(await send(bridgePaths.pair, bridgePair.parse({ device_name: deviceName })));
