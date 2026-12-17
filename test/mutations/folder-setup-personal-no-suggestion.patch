@@ -1,11 +1,11 @@
 # test: apps/api/test/kb-folder-setup-lock.integration.ts
 # expect-red: a folder that looks like her own, or like nobody in particular, is not hers to set; it is the admin's
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 3be939b..66f927c 100644
+index 2e5d6d6..87fa1af 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1138,7 +1138,7 @@ export class KbService {
-     const looksPersonal = space.awaiting_setup && await asPerson(tx, session.userId, async () => {
+@@ -1202,7 +1202,7 @@ export class KbService {
+     const looksPersonal = space.awaiting_setup && await asApp(tx, async () => {
        const { looksPersonal, ownerId } = folderOwner(folder, await membersForFolders(tx, session.tenantId));
        if (!looksPersonal) return false;
 -      const toItsOwner = input.kind === 'personal' && ownerId !== null && input.owner_id === ownerId;

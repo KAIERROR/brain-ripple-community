@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/agent-page-unread.test.tsx
+# expect-red: the settings button leads to the first waiting note; a later visit by a link does not
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index 82b4d45..977ec2f 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -264,7 +264,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
+       facts={{ me: user.id, canInvite: (permissions?.invite.length ?? 0) > 0, invitations,
+         alone: chat.members.length > 0 ? chat.members.length === 1 : undefined }} />;
+   } else if (route.view === 'agent') {
+-    main = <AgentPage key={route.id} agents={agents} id={route.id} me={user.id} toMemory={settingsOf === route.id}
++    main = <AgentPage key={route.id} agents={agents} id={route.id} me={user.id}
+       onDirect={agent => { navigate({ view: 'agent-dm', id: agent.id }); }} />;
+   } else if (route.view === 'agent-dm') {
+     const agent = agents.agentMap.get(route.id);

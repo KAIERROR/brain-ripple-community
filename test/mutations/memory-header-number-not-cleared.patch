@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/agent-dm.test.tsx
+# expect-red: the Agent goes to someone else while its conversation is open: the number goes, and nothing more is asked
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -123,7 +123,7 @@
+     if (!ownsMemory) return undefined;
+     let active = true;
+     memory.list(agent.id).then(found => { if (active) setWaitingNotes(found.pending_count); }, () => { /* the Agent's page says why */ });
+-    return () => { active = false; setWaitingNotes(0); };
++    return () => { active = false; };
+   }, [agent.id, memory, ownsMemory]);
+   useEffect(() => dm.listen(event => { setLive(current => applyEvent(current, event)); }), [dm]);
+ 
