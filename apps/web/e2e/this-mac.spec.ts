@@ -160,7 +160,21 @@ test.describe('mock page', () => {
     const limits = mac.getByRole('form', { name: '長時間工作' });
     const turns = limits.getByRole('group', { name: '每件工作最多回合' });
     await expect(turns.getByRole('checkbox', { name: '不限' })).toBeChecked();
+    const note = limits.getByText('調小保存天數，或把上限調高、改成不限時，桌面 App 會先跳出視窗問你一次。', { exact: true });
+    await expect(note).toBeVisible();
     await limits.screenshot({ path: test.info().outputPath('s6p-38a-work-limits.png') });
+    const page = limits.page();
+    const wide = page.viewportSize() ?? { width: 1280, height: 720 };
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(note).toBeVisible();
+    // The whole sentence and the form fit the width of a phone.
+    for (const part of [note, limits]) {
+      expect(await part.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+      const box = await part.boundingBox();
+      expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+    }
+    await limits.screenshot({ path: test.info().outputPath('s6p-38a-work-limits-phone.png') });
+    await page.setViewportSize(wide);
     await turns.getByRole('checkbox', { name: '不限' }).uncheck();
     await turns.getByRole('spinbutton', { name: '每件工作最多回合' }).fill('40');
     await expect(limits.getByRole('spinbutton', { name: '對話紀錄保存天數' })).toHaveValue('90');
