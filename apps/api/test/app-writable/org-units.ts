@@ -34,6 +34,10 @@ export default [
   {
     table: 'channels', columns: ['name'],
     readBy: {
+      br_admin_channel_rows_above_tier: 'shows the name to the workspace admin only when they read the channel ' +
+        '(br_can_read_channel), else null; a label in a list, nothing is decided by it',
+      br_admin_resolve_channel_row: 'returns the name as notice_name, which the API puts only in the notice to ' +
+        'the channel\'s other owners, who read it, and never returns to the admin; nothing is decided by it',
       br_kb_resolve_share: 'matches a "#name" share entry by lower(c.name), only when exactly one channel has it; the ' +
         'caller of the share is core (kb sync). Unit channels share their unit name: a department name is unique in the ' +
         'company, a project name is not (then the entry matches nothing)',

@@ -193,6 +193,7 @@ before(async () => {
   }
   await sync.markPendingCommitted(tenantId, { type: 'tenant', id: tenantId });
   assert.ok(await sync.flush(tenantId, [{ type: 'tenant', id: tenantId }]));
+  await sql`update tenant_settings set admin_user_id = ${people.alice.id} where tenant_id = ${tenantId}`.execute(admin);
   server = await new Promise<Server>((resolve) => {
     const started = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 }, () => { resolve(started as Server); });
   });
@@ -1808,6 +1809,15 @@ void test('a default-excluded file is never synced; an admin pattern hides a doc
   // Default *密碼*: the Bridge never sent it, so the service never stored it.
   assert.equal(await stored('內部/伺服器密碼.md'), 0);
   assert.equal((await search('alice', '鯨魚密語')).total, 0);
+  // Earlier tests left more than one source on this vault and one sync run serves one of them: set the folder of the
+  // source that just stored the sheet.
+  const salarySource = (await sql<{ source_id: string }>`select source_id from kb_docs where tenant_id = ${tenantId}
+    and path = '人資/薪資/2026.md'`.execute(admin)).rows;
+  assert.equal(salarySource.length, 1, 'one source stored the salary sheet');
+  const salarySpace = await call('alice', '/kb/sources/' + salarySource[0].source_id + '/spaces/' + encodeURIComponent('人資'), {
+    kind: 'tenant', classification: 'secret',
+  }, 'PUT');
+  assert.equal(salarySpace.status, 200, JSON.stringify(salarySpace.json));
   // Not excluded yet: the core tier finds and reads the salary sheet.
   const before = await search('alice', '薪資測試表');
   assert.equal(before.total, 1);

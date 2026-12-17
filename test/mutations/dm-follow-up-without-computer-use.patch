@@ -1,0 +1,15 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: in a DM the asker reads that their running task may control their Mac; nobody else gets the field
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index f892e91..4babb36 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -571,7 +571,7 @@ export class AgentDm {
+     }
+     const updated = await readTaskRow(tx, session, task.id);
+     if (!updated) throw new Error('Instructed task is not readable');
+-    const [view] = await maskTasks(tx, session, this.o.access, [toTask(updated, session)]);
++    const [view] = await maskTasks(tx, session, this.o.access, [toTask(updated, { userId: task.agent_id })]);
+     return instructionResult.parse({ id, delivery, task: view });
+   }
+ 
