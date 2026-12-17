@@ -4,7 +4,7 @@ import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { eventsResponse } from '@brain-ripple/contracts/bridge';
-import { outputRemovedNotice, taskRemovedCardsNotice, taskRemovedHandoffSentNotice, taskRemovedLabel } from '@brain-ripple/contracts/dm';
+import { taskRemovedCardsNotice, taskRemovedHandoffSentNotice, taskRemovedLabel } from '@brain-ripple/contracts/dm';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { AgentAccess } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
@@ -15,6 +15,7 @@ import type { DbTransaction } from '../src/db.ts';
 import { DispatchTasks } from '../src/dispatch-tasks.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { bridgeTokenHash } from '../src/orchestration-routes.ts';
+import { outputRemovedNotice } from '../src/task-removal.ts';
 import { TestAuthzSync } from './fga-test.ts';
 import { clearAlreadyRemoved, removeAsBefore, rolledBack, tablesWith as scan } from './removed-text.ts';
 
