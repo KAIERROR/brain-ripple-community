@@ -397,6 +397,18 @@ void test('batches of knowledge changes and all other routes share the request l
   await Promise.all([...large, ...small, last, ...others].map((one) => one.end('finish')));
 });
 
+/** The answer to a request whose content stays open. Without one in 10 seconds the test fails and the request is broken off. */
+async function answerInTime(one: ReturnType<typeof open>) {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new assert.AssertionError({ message: 'not answered in time' }));
+      void one.end('break');
+    }, 10_000);
+  });
+  try { return await Promise.race([one.answer, deadline]); } finally { clearTimeout(timer); }
+}
+
 /** An app where one Bridge may have one request open. `reading` resolves when a route starts to read its content. */
 function oneRequestApp() {
   const app = new Hono<{ Variables: { bridge: { bridgeId: string; session: { userId: string } } } }>();
@@ -416,7 +428,7 @@ void test('the slot of the request limit is free again after an answer, an error
     ['/ok', 'late', 300 * KiB, 408]] as const) {
     const one = await hold(app, path, 'one', size);
     assert.equal(await accepted(app, '/ok', 'one', 2), false, `${path} ${how} holds the only slot`);
-    assert.equal((await (how === 'late' ? one.answer : one.end(how))).status, status);
+    assert.equal((await (how === 'late' ? answerInTime(one) : one.end(how))).status, status);
     assert.equal(await accepted(app, '/ok', 'one', 2), true, `${path} ${how}: the slot is back`);
   }
 });
