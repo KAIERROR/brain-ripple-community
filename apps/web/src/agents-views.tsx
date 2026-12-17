@@ -142,7 +142,8 @@ export function TaskCard({ task, agentName, onCancel, busy, timeline, agents }: 
   const executor = task.executor;
   const where = executor.runtime === 'bridge' ? '你的 Brain Bridge' : '雲端（示範用）';
   const reason = taskReason(task);
-  const entry = task.handoff.entry?.kind === 'channel' ? '頻道' : task.handoff.entry?.kind === 'agent_dm' ? '私訊' : '幕僚';
+  const entry = task.handoff.entry?.kind === 'channel' ? '頻道' : task.handoff.entry?.kind === 'agent_dm' ? '私訊'
+    : task.handoff.entry?.kind === 'dispatch' ? '派工' : '幕僚';
   const personalAi = taskPersonalAiText(task);
   return (
     <article className={'task-card status-' + task.status} aria-label={'工作：' + task.handoff.task.title} data-task={task.id}>

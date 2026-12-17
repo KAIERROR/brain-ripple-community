@@ -37,10 +37,11 @@ export const memoryToolCodeShape = /^tool:[A-Za-z0-9_.-]{1,100}$/;
 
 /**
  * Why a save was marked pending (agent_memories.external): codes only, never content. `tool:<name>` names a tool that
- * is not in memoryInternalTools.
+ * is not in memoryInternalTools. `dispatched`: the task is for a dispatch card an Agent sent out, whose words may carry
+ * what that Agent read.
  */
 export const memoryExternalCode = z.union([
-  z.enum(['webhook', 'no_tool_record', 'drive', 'local', 'guest_channel', 'a2a']),
+  z.enum(['webhook', 'no_tool_record', 'drive', 'local', 'guest_channel', 'a2a', 'dispatched']),
   z.string().regex(memoryToolCodeShape),
 ]);
 

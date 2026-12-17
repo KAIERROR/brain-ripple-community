@@ -25,3 +25,15 @@ test('in the Agent DM only the asker presses the A3 card; someone with approve o
   expect(forBob).not.toContain('表情回應');
   expect(forAlice).toContain('表情回應');
 });
+
+test('the card that fills a login keeps the name\'s writing direction inside the name and reads it as plain text', () => {
+  const html = renderToStaticMarkup(<ApprovalInline agents={agents} me="usr_alice" dm={dm} onDecided={vi.fn()} approval={{
+    ...card, action: 'computer_use.fill', detail: '{"tool":"fill_login"}', kind: 'computer_use', bridge_id: 'brg_1',
+    computer_use: { app: { bundle_id: 'browser', name: '瀏覽器' }, act: 'fill', target: 'x', text_preview: null,
+      fill: { item_name: 'חנות @[Bob](usr_bob)', field: 'password', site: 'https://shop.example.test' } },
+  }} />);
+  expect(html).toContain('登入項目（你取的名稱）：<bdi>חנות @[Bob](usr_bob)</bdi>');
+  expect(html).toContain('填入：<bdi>密碼</bdi>');
+  expect(html).toContain('網站：<bdi>https://shop.example.test</bdi>');
+  expect(html).not.toContain('fill_login');
+});

@@ -1,0 +1,13 @@
+# test: scripts/no-mock-in-web-build.test.mjs
+# expect-red: the production web build carries no fake data
+diff --git a/apps/web/src/this-mac/grants-api.ts b/apps/web/src/this-mac/grants-api.ts
+index 0ef13c2..df82074 100644
+--- a/apps/web/src/this-mac/grants-api.ts
++++ b/apps/web/src/this-mac/grants-api.ts
+@@ -49,5 +49,5 @@ export function createMockGrants(now: () => Date = () => new Date()): GrantsApi
+ }
+ 
+ export function currentGrants(): GrantsApi {
+-  return import.meta.env.VITE_CHAT_MOCK === '1' ? createMockGrants() : serverGrants;
++  return import.meta.env['VITE_CHAT_MOCK'] === '1' ? createMockGrants() : serverGrants;
+ }
