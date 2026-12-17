@@ -95,8 +95,8 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb) 
     v_finished constant text[] := ARRAY['succeeded', 'failed', 'cancelled', 'stopped', 'blocked_policy'];
     v_cards constant text[] := ARRAY(SELECT jsonb_array_elements_text(p_found->'cards'));
     v_sent_out constant text[] := ARRAY(SELECT jsonb_array_elements_text(p_found->'sent_out'));
-    v_agent text; v_child record; v_card record; v_requests text[]; v_head text; v_count integer; v_staff integer := 0;
-    v_changed integer := 0; v_messages jsonb := '[]'::jsonb; v_more jsonb; v_handed jsonb := '[]'::jsonb;
+    v_agent text; v_child record; v_card record; v_requests text[]; v_accepted text[]; v_head text; v_count integer;
+    v_staff integer := 0; v_changed integer := 0; v_messages jsonb := '[]'::jsonb; v_more jsonb; v_handed jsonb := '[]'::jsonb;
   BEGIN
     SELECT k.agent_id INTO v_agent FROM agent_tasks k
       WHERE k.tenant_id = p_tenant AND k.id = p_task AND k.output_removed_at IS NOT NULL;
@@ -171,10 +171,12 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb) 
     GET DIAGNOSTICS v_count = ROW_COUNT; v_changed := v_changed + v_count;
     -- The copy made when the work was accepted (br_dispatch_archive, 104): of the last work handed in, so only when this
     -- Agent handed that in.
-    UPDATE dispatch_results r SET summary = v_label WHERE r.tenant_id = p_tenant AND r.card_id = ANY (v_cards)
+    v_accepted := ARRAY(SELECT r.card_id FROM dispatch_results r WHERE r.tenant_id = p_tenant AND r.card_id = ANY (v_cards)
       AND r.summary <> v_label AND (SELECT e.actor_kind = 'agent' AND e.actor_id = v_agent FROM dispatch_card_events e
         WHERE e.tenant_id = r.tenant_id AND e.card_id = r.card_id AND e.type IN ('submitted', 'self_completed')
-          AND e.note IS NOT NULL ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1);
+          AND e.note IS NOT NULL ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1));
+    -- br_dispatch_result_frozen lets exactly this statement through: change both together.
+    UPDATE dispatch_results SET summary = v_label WHERE tenant_id = p_tenant AND card_id = ANY (v_accepted);
     GET DIAGNOSTICS v_count = ROW_COUNT; v_changed := v_changed + v_count;
     UPDATE dispatch_rollups SET note = v_label WHERE tenant_id = p_tenant AND note IS NOT NULL
       AND parent_work_item_id IN (SELECT jsonb_array_elements_text(p_found->'rollups'))
@@ -195,9 +197,9 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb) 
 REVOKE ALL ON FUNCTION br_clear_task_copies(text, text, jsonb) FROM PUBLIC;
 
 -- ---- An accepted result still never changes, but for the removal ----
--- One change passes: the summary becomes the label, every other column stays, and br_clear_task_copies itself runs the
--- statement: right below it in the call stack, not somewhere in it, nor named in a statement. Its UPDATE above therefore has
--- no double quote in it. Anything else is refused for every role, the table's owner included; so are DELETE and TRUNCATE.
+-- One change passes: the summary becomes the label, every other column stays, and br_clear_task_copies itself runs its one
+-- statement: right below it in the call stack. The whole statement is compared, so a comment or a string in another one
+-- cannot pass for that line. Anything else is refused for every role, the table's owner included; so are DELETE and TRUNCATE.
 CREATE OR REPLACE FUNCTION br_dispatch_result_frozen() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp
   AS $$
@@ -208,7 +210,9 @@ CREATE OR REPLACE FUNCTION br_dispatch_result_frozen() RETURNS trigger
       GET DIAGNOSTICS v_stack = PG_CONTEXT;
       IF NEW.summary = '已由管理員移除' AND OLD.summary <> NEW.summary
           AND to_jsonb(NEW) - 'summary' = to_jsonb(OLD) - 'summary'
-          AND v_stack ~ '^[^\n"]+\nSQL statement "[^"]+"\nPL/pgSQL function br_clear_task_copies\(text,text,jsonb\) ' THEN
+          AND split_part(v_stack, E'\n', 2) = 'SQL statement "UPDATE dispatch_results SET summary = v_label '
+            || 'WHERE tenant_id = p_tenant AND card_id = ANY (v_accepted)"'
+          AND starts_with(split_part(v_stack, E'\n', 3), 'PL/pgSQL function br_clear_task_copies(text,text,jsonb) line ') THEN
         RETURN NEW;
       END IF;
     END IF;
