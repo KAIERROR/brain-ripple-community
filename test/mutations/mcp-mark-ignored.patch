@@ -1,7 +1,7 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: a tool the risk table denies is refused, marked or not; one not in it stays A3 with a mark
 diff --git a/apps/api/src/mcp-accepted.ts b/apps/api/src/mcp-accepted.ts
-index b86d95d..1b16217 100644
+index 2459e2c..f0b7942 100644
 --- a/apps/api/src/mcp-accepted.ts
 +++ b/apps/api/src/mcp-accepted.ts
 @@ -35,7 +35,7 @@ const riskTable = () => (index ??= riskIndex());
@@ -11,5 +11,5 @@ index b86d95d..1b16217 100644
 -  const risk = mcpRiskLevel(await table, call, accepted.marked);
 +  const risk = mcpRiskLevel(await table, call, false);
    if (risk.level === 'deny') return { refused: { outcome: 'denied' as const, reason: 'mcp_fixed_deny' as const } };
-   return { level: risk.level, byMark: risk.byMark, rule: risk.rule };
- }
+   const target = mcpCallTarget(risk.rule, call.args_json);
+   if (!target) return { refused: { outcome: 'denied' as const, reason: 'mcp_no_target' as const } };

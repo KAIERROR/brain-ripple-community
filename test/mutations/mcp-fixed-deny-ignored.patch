@@ -1,14 +1,15 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: a tool the risk table denies is refused, marked or not; one not in it stays A3 with a mark
 diff --git a/apps/api/src/mcp-accepted.ts b/apps/api/src/mcp-accepted.ts
-index b86d95d..4b5f020 100644
+index 2459e2c..dcb439f 100644
 --- a/apps/api/src/mcp-accepted.ts
 +++ b/apps/api/src/mcp-accepted.ts
-@@ -36,6 +36,6 @@ export async function mcpCallLevel(tx: DbTransaction, session: DbSession, call:
+@@ -36,7 +36,7 @@ export async function mcpCallLevel(tx: DbTransaction, session: DbSession, call:
    const accepted = await acceptedMcpTool(tx, session, call);
    if (!accepted) return { refused: { outcome: 'denied' as const, reason: 'mcp_unknown_tool' as const } };
    const risk = mcpRiskLevel(await table, call, accepted.marked);
 -  if (risk.level === 'deny') return { refused: { outcome: 'denied' as const, reason: 'mcp_fixed_deny' as const } };
 +  if (false) return { refused: { outcome: 'denied' as const, reason: 'mcp_fixed_deny' as const } };
-   return { level: risk.level, byMark: risk.byMark, rule: risk.rule };
- }
+   const target = mcpCallTarget(risk.rule, call.args_json);
+   if (!target) return { refused: { outcome: 'denied' as const, reason: 'mcp_no_target' as const } };
+   return { level: risk.level, byMark: risk.byMark, rule: risk.rule, target };
