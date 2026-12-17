@@ -139,7 +139,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .choices { border: 1px solid var(--c-line-strong); border-radius: 8px; display: grid; gap: 6px; }
 .choices label { display: flex; gap: 8px; align-items: center; }
 .conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 18px clamp(14px, 3vw, 32px) 14px; }
-.conversation-header { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+/* On a narrow screen the people count, the notice and the links go to the next line instead of squeezing the name. */
+.conversation-header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
 .conversation-header h1 { font-size: 1.35rem; min-width: 0; overflow-wrap: anywhere; }
 .connection { font-size: .8rem; color: var(--c-wait-text); background: var(--c-wait-soft); border-radius: 6px; padding: 3px 8px; }
 .conversation-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
