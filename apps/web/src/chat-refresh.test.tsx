@@ -32,7 +32,7 @@ test('a 502 on the member list is read once more at once, and the list comes in'
 
 test('a 503 reads as busy; only signing in says Google is not set up', () => {
   expect(new ApiFailure(503).message).toBe('服務暫時忙碌，請稍後再試。');
-  expect(new ApiFailure(503, signInMessages).message).toBe('此環境尚未設定 Google 登入，請聯絡工作區管理員。');
+  expect(new ApiFailure(503, signInMessages).message).toBe('此環境尚未設定 Google 登入，請聯絡主要管理員。');
 });
 
 test('a 503 is not read again here (fetchWithLimits already did): the other three parts still arrive, and it is reported', async () => {

@@ -1,0 +1,15 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: two tiers cannot carry the same name
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index 9ac25f8..d94509e 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -742,7 +742,7 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
+       await sync.require(tx, session, 'manage_tiers');
+       const before = await storedSettings(tx, tenantId);
+       const tier_labels = ownTierLabels({ ...before.tier_labels, ...input.data.tier_labels });
+-      if (input.data.tier_labels && repeatsTierName(tier_labels)) throw new ApiError('BAD_REQUEST', tierNameTaken);
++      if (repeatsTierName(tier_labels)) throw new ApiError('BAD_REQUEST', tierNameTaken);
+       const hidden_tiers = [...new Set(input.data.hidden_tiers ?? before.hidden_tiers)];
+       if (input.data.admin_user_id !== undefined) throw new ApiError('BAD_REQUEST');
+       if ((await sql`select 1 from member_tiers where tenant_id = ${tenantId}

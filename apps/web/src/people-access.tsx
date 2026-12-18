@@ -78,7 +78,7 @@ export function tierEffect(member: Pick<MemberWithTier, 'name' | 'tier'>, to: Ti
   const core = tierLabel(settings, 'core');
   const told = from === 'core' || to === 'core' ? `立即生效，會通知當事人和全體${core}。` : '';
   if (from !== undefined && tierAtLeast(from, to)) {
-    return `改成${tierLabel(settings, to)}後，${member.name} 會退出等級較高的頻道（管理員特別加入的除外），最高只看得到「${topLevel(to)}」資料。`
+    return `改成${tierLabel(settings, to)}後，${member.name} 會退出等級較高的頻道（主要管理員特別加入的除外），最高只看得到「${topLevel(to)}」資料。`
       + `之後改回${tierLabel(settings, from)}，也要重新加入頻道。${told}`;
   }
   return `改成${tierLabel(settings, to)}後，${member.name} 最高看得到「${topLevel(to)}」資料，不會自動加入頻道。${told}`;
@@ -326,7 +326,7 @@ function People({ api, me, permissions, settings, channels, onStale }: {
       {problems.members && <p className="error" role="alert">{problems.members} <button type="button" className="link"
         onClick={() => { void reload(); }}>再試一次</button></p>}
       {members === undefined ? !problems.members && <p className="muted">載入中…</p> : <>
-        <PeopleGroup key="company" id="company" title="公司的人" note="管理員排最前面" people={groups.company} {...group} />
+        <PeopleGroup key="company" id="company" title="公司的人" note="主要管理員排最前面" people={groups.company} {...group} />
         <PeopleGroup key="outside" id="outside" title="外部人員" note={`只看得到被加入的頻道和「${topLevel('guest')}」資料。這裡只列你看得到的頻道`} people={groups.outside} {...group} />
       </>}
       {problems.invitations && <p className="error" role="alert">沒有載入還沒接受的邀請：{problems.invitations}</p>}

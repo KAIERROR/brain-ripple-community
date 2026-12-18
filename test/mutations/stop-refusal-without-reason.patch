@@ -6,7 +6,7 @@ diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
 @@ -72,5 +72,5 @@
  
  export function stopFailure(problem: unknown) {
--  return problem instanceof ApiFailure && problem.status === 403 ? stopRefused : failure(problem);
+-  return problem instanceof ApiFailure && problem.status === 403 ? stopRefused() : failure(problem);
 +  return failure(problem);
  }
  
