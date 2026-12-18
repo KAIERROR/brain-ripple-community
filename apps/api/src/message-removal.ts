@@ -12,6 +12,7 @@ import { notify } from './chat.ts';
 import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
+import { tierNames } from './tier-names.ts';
 import { lockMembership } from './members.ts';
 import type { Orchestrator } from './orchestration.ts';
 import { lockMessageCopies } from './promotions.ts';
@@ -183,8 +184,9 @@ export function messageRemovalRoutes(db: Db, audit: Audit, { sync, orchestrator,
       if (!inserted) throw new ApiError('CONFLICT', '這則訊息已經有一個待確認的移除申請。');
       await record(tx, session, inserted, 'message.removal_requested');
       if (!soleCore) {
+        const { core } = await tierNames(tx, session.tenantId);
         await tellOthers(tx, session, cores,
-          `有一位核心圈成員申請移除一則頻道訊息（原因：${messageRemovalReasonLabels[reason]}），需要另一位核心圈確認。申請編號 ${id}。`);
+          `有一位${core}申請移除一則頻道訊息（原因：${messageRemovalReasonLabels[reason]}），需要另一位${core}確認。申請編號 ${id}。`);
         return inserted;
       }
       const decided = (await sql<RemovalRow>`update message_removals set status = 'removed', decided_by = ${session.userId},

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext } from '@playwright/test';
 import { agentApiPaths } from '@brain-ripple/contracts/a2a';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { category, sidebar, signInHere } from './nav.ts';
 
 // A page left open keeps its live connection, and the service allows each person five: the next tests would get none.
@@ -44,7 +45,7 @@ for (const viewport of widths) {
     const sent = page.waitForResponse(response => new URL(response.url()).pathname === agentApiPaths.stop);
     await page.getByRole('dialog', { name: '要停哪些 Agent 工作？' }).getByRole('button', { name: /^停我的/ }).click();
     expect((await sent).status()).toBe(403);
-    const refused = page.getByRole('alert').filter({ hasText: '只有核心圈可以停止 Agent 工作，這次沒有停掉任何工作。' });
+    const refused = page.getByRole('alert').filter({ hasText: `只有${defaultTierLabels.core}可以停止 Agent 工作，這次沒有停掉任何工作。` });
     await expect(refused).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: /^已停止/ })).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath(`stop-refused-${String(viewport.width)}.png`) });

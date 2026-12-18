@@ -38,6 +38,7 @@ import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
 import { AuthzUnavailable } from './authz.ts';
 import { ApiError } from './http.ts';
+import { tierNames } from './tier-names.ts';
 import { askersOwn, localTouchedRefusal } from './local-scope.ts';
 import type { LocalRefusal } from './local-scope.ts';
 import { sendNotification } from './notifications.ts';
@@ -77,11 +78,11 @@ export interface HandoffChecks {
   title: string;
   instructions: string;
 }
-const chainRefusalMessages: Record<ChainRefusal['reason'], string> = {
-  position_mismatch: '這個公司 Agent 的職位設定還在同步，工作未執行。請稍後再試或通知核心圈。',
+const chainRefusalMessages = (core: string): Record<ChainRefusal['reason'], string> => ({
+  position_mismatch: `這個公司 Agent 的職位設定還在同步，工作未執行。請稍後再試或通知${core}。`,
   chain_owner: '交接鏈上有不屬於你的個人 Agent 或幕僚，工作未執行。',
   chain_reach: '交接鏈上有 Agent 的職位不能處理這個等級的資料或工作，工作未執行。',
-};
+});
 export const maxData = (a: DataLevel, b: DataLevel): DataLevel => dataLevelRank[a] >= dataLevelRank[b] ? a : b;
 
 export interface OrchestrationOptions {
@@ -1372,7 +1373,8 @@ export class Orchestrator {
         ${limited}, ${input.origin ?? 'person'},
         ${input.workOrigin}, ${input.actionLevelChosen ?? false},
         ${refusal ? 'permission' : null},
-        ${refusal ? chainRefusalMessages[refusal.reason] : null}, ${input.dispatchCardId ?? null})`.execute(tx);
+        ${refusal ? chainRefusalMessages((await tierNames(tx, session.tenantId)).core)[refusal.reason] : null},
+        ${input.dispatchCardId ?? null})`.execute(tx);
     await sql`select br_refresh_agent_status(${input.toAgentId})`.execute(tx);
     await this.waitEntered(tx, session, { id: taskId, origin_user_id: session.userId }, status);
     if (refusal) await this.refuseChain(tx, session, refusal, input.parentTaskId ? 'handoff' : 'assign');

@@ -2,6 +2,8 @@ import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
+
 import type { StopAction, StopScope, StopState } from './stop-work.tsx';
 
 const tauri = vi.hoisted(() => ({ invoke: vi.fn<(cmd: string, args?: unknown) => Promise<unknown>>() }));
@@ -14,6 +16,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 const { everyoneQuestion, myRunningCount, nextStop, pressedTooSoon, stopFailure, stopRefused, stopShown, stoppedWords, StopWorkView } =
   await import('./stop-work.tsx');
 const { ApiFailure } = await import('./api.ts');
+const { rememberTierNames } = await import('./tier-names.ts');
 const { HumanPressRefused } = await import('./human-press.ts');
 const { RunRing } = await import('./nav/rail.tsx');
 
@@ -241,10 +244,19 @@ describe('before the page knows who I am', () => {
   });
 
   test('a refusal from the server says only the core tier may stop and nothing stopped; other failures keep their reason', () => {
-    expect(stopFailure(new ApiFailure(403))).toBe(stopRefused);
-    expect(stopRefused).toContain('只有核心圈');
-    expect(stopRefused).toContain('沒有停掉任何工作');
+    expect(stopFailure(new ApiFailure(403))).toBe(stopRefused());
+    expect(stopRefused()).toContain(`只有${defaultTierLabels.core}`);
+    expect(stopRefused()).toContain('沒有停掉任何工作');
     expect(stopFailure(new ApiFailure(503))).toBe('服務暫時忙碌，請稍後再試。');
-    expect(html({ step: 'error', message: stopFailure(new ApiFailure(403)) })).toContain(`role="alert">${stopRefused}<`);
+    expect(html({ step: 'error', message: stopFailure(new ApiFailure(403)) })).toContain(`role="alert">${stopRefused()}<`);
+  });
+
+  test('the refusal names the core tier the way this workspace calls it', () => {
+    rememberTierNames({ tier_labels: { ...defaultTierLabels, core: '核心小組' }, hidden_tiers: [], admin_user_id: null });
+    try {
+      expect(stopFailure(new ApiFailure(403))).toBe('只有核心小組可以停止 Agent 工作，這次沒有停掉任何工作。');
+    } finally {
+      rememberTierNames(undefined);
+    }
   });
 });

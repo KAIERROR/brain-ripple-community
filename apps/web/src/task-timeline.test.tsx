@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 import { taskTimeline } from '@brain-ripple/contracts/a2a';
-import { messageRemovedLabel } from '@brain-ripple/contracts/chat';
 import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
 
 import { TaskTimelinePanel, TimelineList } from './task-timeline.tsx';
@@ -32,11 +31,10 @@ test('each hop: who → whom, the time and status, the sentence; the task itself
   expect(html).toContain('class="hop-3"');
 });
 
-test('a hop whose output was removed reads 「已由核心圈移除」, also in the middle of a sentence', () => {
+test('a hop whose output was removed reads 「已由管理員移除」, also in the middle of a sentence', () => {
   for (const summary of [taskRemovedLabel, '做完了：' + taskRemovedLabel]) {
     const html = renderToStaticMarkup(<TimelineList names={names} timeline={{ ...timeline, items: timeline.items.map(item => ({ ...item, summary })) }} />);
-    expect(html).toContain('「' + summary.replace(taskRemovedLabel, messageRemovedLabel) + '」');
-    expect(html).not.toContain(taskRemovedLabel);
+    expect(html).toContain('「' + summary + '」');
   }
 });
 

@@ -6,7 +6,7 @@ import { AgentText } from '../agent-text.tsx';
 import type { AgentsApi } from '../agents-api.ts';
 import { httpDmApi } from './dm-api.ts';
 import type { DmApi } from './dm-api.ts';
-import { shownFileName, shownStaffMessage } from '../removal-words.ts';
+import { shownFileName } from '../removal-words.ts';
 import type { AgentsState } from '../use-agents.ts';
 import { RemovalEntry } from '../work-removal.tsx';
 import { pastAgentLabel, pastAgentNotice, whenThreadChanges } from './past-agents.ts';
@@ -72,7 +72,7 @@ export function PastThread({ items, more, agents }: {
               <strong>{item.role === 'user' ? '我' : pastAgentLabel}</strong>
               <time dateTime={item.created_at}>{timeFormat.format(new Date(item.created_at))}</time>
             </div>
-            <AgentText text={shownStaffMessage(item).body} />
+            <AgentText text={item.body} />
             {item.attachments && item.attachments.length > 0 && (
               <ul className="dm-sent-files" aria-label="這則的附檔">
                 {item.attachments.map(file => (
