@@ -1,0 +1,36 @@
+# test: apps/web/e2e/agent-search.spec.ts
+# expect-red: 停下 0.4 秒才查一次；舊查詢的結果晚到，不會蓋掉新的
+diff --git a/apps/web/src/agent-list.tsx b/apps/web/src/agent-list.tsx
+index 5f4f7a2..a42a99e 100644
+--- a/apps/web/src/agent-list.tsx
++++ b/apps/web/src/agent-list.tsx
+@@ -609,7 +609,7 @@ export function AgentList({
+         {messages && <section data-section="found-messages" aria-labelledby={`${ids}-found-messages`}>
+           <h3 id={`${ids}-found-messages`}>訊息（頻道和私訊）</h3>
+           {hint ? <p className="muted nav-note" role="status">{hint}</p>
+-            : <FoundMessages key={query.trim()} {...messages} text={query.trim()} typing={typing} now={now} onOpen={onOpen} />}
++            : <FoundMessages {...messages} text={query.trim()} typing={typing} now={now} onOpen={onOpen} />}
+         </section>}
+       </> : tab === 'unread' ? <>
+         {staffWaiting > 0 && <section data-section="pinned" aria-label="置頂"><ul className="pinned-tiles">{staffTile}</ul></section>}
+diff --git a/apps/web/src/search.tsx b/apps/web/src/search.tsx
+index 14dacc8..1512e3d 100644
+--- a/apps/web/src/search.tsx
++++ b/apps/web/src/search.tsx
+@@ -160,7 +160,7 @@ export function useMessageSearch({ api, chat, query, words = failureWords }: {
+     const reread = searched.current.resync !== resync || searched.current.reloads !== reloads || searched.current.again !== again;
+     if (reread) round.current += 1;
+     searched.current = { resync, reloads, again };
+-    let active = true;
++    const active = true;
+     const over = reading();
+     const search = () => api.searchMessages(apiParams(current));
+     (reread ? rereadWithRetries(search, () => active) : search()).then(found => {
+@@ -175,7 +175,6 @@ export function useMessageSearch({ api, chat, query, words = failureWords }: {
+       setError(words(failure));
+       setRereadFailed(reread);
+     }).finally(over);
+-    return () => { active = false; };
+   }, [again, api, fail, query, reloads, resync, words]);
+ 
+   useEffect(() => subscribe(event => {
