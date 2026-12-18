@@ -1,0 +1,15 @@
+# test: apps/api/test/access-requests.integration.ts
+# expect-red: the answer does not wait for the owners to be told
+diff --git a/apps/api/src/access-requests.ts b/apps/api/src/access-requests.ts
+index 44a15b2..6018279 100644
+--- a/apps/api/src/access-requests.ts
++++ b/apps/api/src/access-requests.ts
+@@ -150,7 +150,7 @@ export function accessRequestRoutes(db: Db, audit: Audit, { sync, changes, limit
+       return (await readOwn(tx, id, null)).at(0);
+     }));
+     if (!row) throw new Error('The new access request is not readable');
+-    setImmediate(() => { void tellOwners(session, row.id); });
++    await tellOwners(session, row.id);
+     return c.json(own(row), 201);
+   });
+ 

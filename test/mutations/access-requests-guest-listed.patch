@@ -1,0 +1,15 @@
+# test: apps/api/test/access-requests.integration.ts
+# expect-red: only the person who asked sees a request or takes it back, and only while not a guest
+diff --git a/apps/api/migrations/177-access-requests.sql b/apps/api/migrations/177-access-requests.sql
+index f2b8aac..7080a26 100644
+--- a/apps/api/migrations/177-access-requests.sql
++++ b/apps/api/migrations/177-access-requests.sql
+@@ -95,7 +95,7 @@ CREATE FUNCTION br_my_access_requests(p_request text, p_before text, p_limit int
+           CASE r.status WHEN 'open' THEN 'open' WHEN 'granted' THEN 'granted' WHEN 'withdrawn' THEN 'withdrawn' ELSE 'closed' END,
+           r.created_at, CASE WHEN r.status = 'granted' THEN r.decided_at END
+         FROM access_requests r
+-        WHERE r.tenant_id = br_tenant() AND r.requested_by = br_user() AND br_tier() IN ('core', 'inner', 'outer')
++        WHERE r.tenant_id = br_tenant() AND r.requested_by = br_user()
+           AND (p_request IS NULL OR r.id = p_request)
+           AND (p_before IS NULL OR (r.created_at, r.id) < (SELECT b.created_at, b.id FROM access_requests b
+             WHERE b.tenant_id = br_tenant() AND b.id = p_before AND b.requested_by = br_user()))
