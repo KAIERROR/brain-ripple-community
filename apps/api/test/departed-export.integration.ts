@@ -86,6 +86,8 @@ const people = {
   uli: { id: 'usr_kbdep_uli_' + run, tier: 'inner' },
   viv: { id: 'usr_kbdep_viv_' + run, tier: 'inner' },
   walt: { id: 'usr_kbdep_walt_' + run, tier: 'inner' },
+  ada: { id: 'usr_kbdep_ada_' + run, tier: 'inner' },
+  ben: { id: 'usr_kbdep_ben_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -1011,6 +1013,34 @@ void test('what changes after they left is not theirs: name, title, text, level 
     + written.toISOString() + '"\n---\n\nFAKE 舊內文');
   assert.equal(days.get(folder + '/plan.md'), [written.getFullYear(), written.getMonth() + 1, written.getDate()].join('-'));
   assert.deepEqual(await asDeparted('omar', exportIndex), before, 'the name and the size in the list too');
+});
+
+void test('what others do later changes nothing for who left before: someone else leaves, and comes back', async () => {
+  const plan = await personal('ada', 'plan.md', 'FAKE Ada', 'FAKE 離職那天的內文');
+  const bens = await personal('ben', 'above.md', 'FAKE Ben');
+  const stays = await personal('alice', 'stays.md', 'FAKE Alice');
+  await raise(bens);
+  await remove('ada');
+  await rewrite(plan, { title: 'FAKE LATER', body: 'FAKE LATER BODY' });
+  const added = await personal('ada', 'added.md', 'FAKE ADDED', 'FAKE ADDED BODY');
+  const versions = async () => {
+    const { rows } = await sql<{ id: string; rev: number | null }>`select id, departed_rev as rev from kb_docs
+      where tenant_id = ${tenantId} and id in (${plan}, ${added}, ${bens}, ${stays})`.execute(admin);
+    return [plan, added, bens, stays].map((id) => rows.find((row) => row.id === id)?.rev);
+  };
+  const adas = async () => ({
+    listed: (await asDeparted('ada', exportIndex)).map((row) => row.id),
+    given: (await asDeparted('ada', (tx) => exportDocs(tx, [plan, added, bens, stays]))).map((row) => row.body),
+    held: await asDeparted('ada', exportHeld),
+  });
+  const thatDay = { listed: [plan], given: ['FAKE 離職那天的內文'], held: 0 };
+  assert.deepEqual([await versions(), await adas()], [[1, null, null, null], thatDay]);
+
+  await remove('ben');
+  assert.deepEqual([await versions(), await adas()], [[1, null, 1, null], thatDay], 'Ben left; Alice, who stays, has no version');
+  assert.equal(await asDeparted('ben', exportHeld), 1, 'control: Ben has one held, and it is not counted for Ada');
+  await comeBack('ben');
+  assert.deepEqual([await versions(), await adas()], [[1, null, null, null], thatDay], 'Ben is back');
 });
 
 void test('every personal folder of the person is given as it was when they left', async () => {

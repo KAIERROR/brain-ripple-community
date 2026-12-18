@@ -1,5 +1,5 @@
 # test: apps/api/test/departed-export.integration.ts
-# expect-red: a document deleted after they left and added again under the same name is another document: not given, not counted
+# expect-red: what others do later changes nothing for who left before: someone else leaves, and comes back
 diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
 index c745f7af..8c2d8a93 100644
 --- a/apps/api/migrations/181-kb-departed-export-version.sql

@@ -823,7 +823,8 @@ void test('for those who left before it, migration 181 gives only what was and i
   const migration = readFileSync(new URL('../migrations/181-kb-departed-export-version.sql', import.meta.url), 'utf8');
   const step = /^ALTER TABLE kb_docs DISABLE TRIGGER[\s\S]*?^ALTER TABLE kb_docs ENABLE TRIGGER \w+;$/m.exec(migration)?.[0];
   assert.ok(step, 'migration 181 marks those who left already');
-  await assert.rejects(admin.transaction().execute(async (tx) => {
+  // It alters the table, so no retry in the background writes to it meanwhile.
+  await assert.rejects(sync.withRetryPaused(() => admin.transaction().execute(async (tx) => {
     const ids = names.map((name) => docs[name].id);
     const later = sql`now() + interval '1 day'`;
     // The state before the upgrade, and what happened to each document, without the triggers of today.
@@ -858,7 +859,7 @@ void test('for those who left before it, migration 181 gives only what was and i
     const chunks = (name: 'given' | 'nowInternal') => rows.find((item) => item.id === docs[name].id)?.chunks;
     assert.deepEqual([chunks('given'), chunks('nowInternal')], [1, 0], 'a held document has no vectors');
     throw new Error('rolled back on purpose');
-  }), /rolled back on purpose/);
+  })), /rolled back on purpose/);
 });
 
 // ---- What reads past the rules ---------------------------------------------------------------------------------------
