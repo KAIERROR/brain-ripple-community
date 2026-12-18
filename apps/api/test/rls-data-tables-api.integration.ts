@@ -244,7 +244,7 @@ void test('expected level: an update that waits for a concurrent edit is compare
     const pid = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows[0]?.pid;
     assert.ok(pid);
     await sql`update data_tables set data_level = 'confidential' where id = ${id}`.execute(tx);
-    waiting.push(call('core', path, { name: 'other-' + marker, data_level: 'internal', expected_data_level: 'internal' }, 'PATCH'));
+    waiting.push(call('core', path, { name: 'waiting-' + marker, data_level: 'internal', expected_data_level: 'internal' }, 'PATCH'));
     const deadline = Date.now() + 10_000;
     while ((await sql`select 1 from pg_stat_activity where ${pid}::int = any(pg_blocking_pids(pid))`.execute(admin)).rows.length === 0) {
       assert.ok(Date.now() < deadline, 'the update waits for the edit');
@@ -257,7 +257,7 @@ void test('expected level: an update that waits for a concurrent edit is compare
   assert.equal(refusal(refused.json), 'level_changed');
   const table = tableDetail.parse((await call('core', path)).json);
   assert.equal(table.data_level, 'confidential');
-  assert.notEqual(table.name, 'other-' + marker);
+  assert.notEqual(table.name, 'waiting-' + marker);
 });
 
 void test('cells: unknown column, wrong type, a choice not listed, a person of another company and a missing required cell are 400', async () => {
