@@ -1,0 +1,339 @@
+import type * as React from 'react';
+import type { ReactElement, ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { Approval, DecisionCard } from '@brain-ripple/contracts/a2a';
+import { computerUseElsewhereText, desktopConfirm, desktopOnlyApproveText } from '@brain-ripple/contracts/desktop';
+import type { LevelRaise } from '@brain-ripple/contracts/dm';
+import { tierChangeRecord } from '@brain-ripple/contracts/members';
+import { takeoverDesktopOnlyText } from '@brain-ripple/contracts/takeover-payment';
+import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
+
+import type { DmApi } from './agent-thread/dm-api.ts';
+import type { AgentsState } from './use-agents.ts';
+
+const tauri = vi.hoisted(() => ({ desktop: true, behind: 0, invoke: vi.fn<(cmd: string, args?: unknown) => Promise<unknown>>() }));
+// The app answers the version check (desktop-ipc.tsx) with the same version unless it is `behind`; other calls go to the mock.
+vi.mock('@tauri-apps/api/core', () => ({
+  isTauri: () => tauri.desktop,
+  invoke: (cmd: string, args?: unknown) => cmd === 'desktop_protocol' ? import('./desktop-ipc.tsx').then(ipc => ipc.DESKTOP_PROTOCOL - tauri.behind) : tauri.invoke(cmd, args),
+}));
+
+const states: unknown[] = [];
+vi.mock('react', async original => {
+  const react = await original<typeof React>();
+  return {
+    ...react,
+    useState: (initial: unknown) => {
+      const [value, set] = react.useState(initial);
+      return [value, (next: unknown) => { states.push(next); set(next); }];
+    },
+  };
+});
+
+const { HumanPressRefused, notSignedText, setSigner, signedByHuman, touchIdFailedText } = await import('./human-press.ts');
+const { desktopMismatchText, resetDesktopReady } = await import('./desktop-ipc.tsx');
+const { httpAgentsApi } = await import('./agents-api.ts');
+const { httpS5aApi } = await import('./s5a-api.ts');
+const { httpMembersApi } = await import('./members-api.ts');
+const { httpDmApi } = await import('./agent-thread/dm-api.ts');
+const { ApprovalInline } = await import('./agent-thread/agent-dm.tsx');
+const { RaiseCard } = await import('./agent-thread/raise-card.tsx');
+const { InlineDecision } = await import('./agent-thread/inline-decision.tsx');
+const { ApprovalCard, useDecide } = await import('./agents-views.tsx');
+const { ApprovalCardView } = await import('./cards/approval-card.tsx');
+const { DecisionCardView } = await import('./cards/decision-card.tsx');
+const { TakeoverCardView } = await import('./cards/takeover-card.tsx');
+const { NeedsMe } = await import('./home.tsx');
+const { TierChangeList, TierChangePanel } = await import('./members-views.tsx');
+const { PeopleAdvanced } = await import('./people-advanced.tsx');
+
+const me = 'usr_alice';
+const proof = 'P'.repeat(86);
+const made = '2026-12-16T01:02:03.456Z';
+const later = '2099-01-01T00:00:00.000Z';
+const press = { detail: 1, clientX: 30, clientY: 12, currentTarget: { getBoundingClientRect: () => ({ left: 10, top: 5, width: 80, height: 24 }) } };
+const click = { detail: 1, x: 30, y: 12, rect: { left: 10, top: 5, width: 80, height: 24 } };
+
+const approval = (extra: Partial<Approval> = {}): Approval => ({
+  id: 'apr_1', tenant_id: 'tnt_belltech', task_id: 'tsk_1', agent_id: 'agt_mine', origin_user_id: me, action: '對外寄出郵件',
+  detail: '寄給客戶', status: 'pending', decided_by: null, decided_at: null, created_at: made, expires_at: later, ...extra,
+});
+const decision: DecisionCard = {
+  id: 'dcc_1', task_id: 'tsk_1', agent_id: 'agt_mine', origin_user_id: me, question: '報告要用哪個版本？',
+  options: [{ id: 'short', label: '一頁摘要', detail: '' }, { id: 'full', label: '完整報告', detail: '' }],
+  recommended: null, risk: '', on_timeout: 'stay', status: 'pending', answer: null, answered_at: null, due_at: later, created_at: made,
+};
+const raise = {
+  id: 'lvr_1', task_id: 'tsk_1', agent_id: 'agt_mine', origin_user_id: me, from_level: 'A1', to_level: 'A2', abilities: [],
+  reason: '要發到頻道', status: 'pending', decided_at: null, created_at: made, expires_at: later,
+} as unknown as LevelRaise;
+const change = tierChangeRecord.parse({
+  id: 'tch_1', kind: 'promote', subject: 'agent', target_id: 'agt_research', target_name: '研究員', from_tier: 'outer', to_tier: 'inner',
+  requested_by: 'usr_bob', requested_by_name: 'Bob', status: 'pending_confirmation', created_at: made, expires_at: later,
+});
+const takeover = {
+  id: 'tko_1', task_id: 'tsk_1', agent_id: 'agt_mine', agent_name: '研究助理', origin_user_id: me, reason: 'captcha',
+  site_origin: 'https://example.com', note: '', state: 'waiting', expires_at: later, created_at: made, resolved_at: null, reopened_at: null,
+} as unknown as TakeoverCard;
+
+/** Called when a card was answered and leaves the list. */
+const settled = vi.fn();
+const agents = {
+  approvals: [approval()], agentMap: new Map(), settle: settled, report: vi.fn(), api: httpAgentsApi,
+} as unknown as AgentsState;
+const dm: DmApi = httpDmApi(httpAgentsApi, () => () => undefined);
+
+interface Props extends Record<string, unknown> { children?: ReactNode; onClick?: (event: typeof press) => void }
+type Found = ReactElement<Props>;
+function find(tree: ReactNode, wanted: (element: Found) => boolean): Found | undefined {
+  if (Array.isArray(tree)) return tree.map(item => find(item as ReactNode, wanted)).find(Boolean);
+  if (!tree || typeof tree !== 'object' || !('props' in tree)) return undefined;
+  const element = tree as Found;
+  return wanted(element) ? element : find(element.props.children, wanted);
+}
+/** Runs a component with state as React does and hands back what it rendered. `during` acts on the first render. */
+function shown(component: () => ReactNode, during?: (tree: ReactNode) => void): ReactNode {
+  let tree: ReactNode;
+  let first = true;
+  function Shown() {
+    tree = component();
+    if (first) { first = false; during?.(tree); }
+    return null;
+  }
+  renderToStaticMarkup(<Shown />);
+  return tree;
+}
+function pressButton(tree: ReactNode, name: string) {
+  const button = find(tree, element => element.type === 'button' && element.props.children === name);
+  expect(button?.props.onClick, name).toBeTypeOf('function');
+  button?.props.onClick?.(press);
+}
+/** The onX prop the page gave to a card inside it. */
+function given(tree: ReactNode, type: unknown, prop: string): unknown {
+  const value = find(tree, item => item.type === type)?.props[prop];
+  expect(value, prop).toBeTypeOf('function');
+  return value;
+}
+
+/** The app: desktop_confirm signs, or refuses with `refuse` (not_paired: no key here for this person). */
+function app(refuse?: string) {
+  tauri.invoke.mockImplementation(cmd => {
+    // Tauri rejects with the command's error value, a plain string (computer_use_app.rs).
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+    if (cmd === 'desktop_confirm') return refuse ? Promise.reject(refuse) : Promise.resolve({ proof, bridge_id: 'brg_1' });
+    return Promise.resolve(cmd === 'confirm_human_click' ? null : true);
+  });
+}
+const asked = (cmd: string) => tauri.invoke.mock.calls.filter(([name]) => name === cmd).map(([, args]) => args);
+const signedFields = () => asked('desktop_confirm').map(args => desktopConfirm.parse((args as { input: unknown }).input).fields);
+
+/** The server: keeps every body and answers 400 with `message` (the answer itself does not matter here). */
+const sent: { path: string; body: unknown }[] = [];
+function server(message: string) {
+  vi.stubGlobal('fetch', vi.fn((path: string, init: RequestInit) => {
+    sent.push({ path, body: JSON.parse(init.body as string) as unknown });
+    return Promise.resolve(Response.json({ error: { code: 'BAD_REQUEST', message, retryable: false } }, { status: 400 }));
+  }));
+}
+
+beforeEach(() => {
+  tauri.desktop = true;
+  tauri.invoke.mockReset();
+  settled.mockReset();
+  sent.length = 0;
+  states.length = 0;
+  app();
+  server(desktopOnlyApproveText);
+  setSigner({ tenant_id: 'tnt_belltech', user_id: me });
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+
+/** The approval card waiting now: an ordinary one unless a test puts another there. */
+const waiting = () => agents.approvals[0] ?? approval();
+const inlineApproval = () => {
+  const element = find(shown(() => ApprovalInline({ approval: waiting(), agents, me, dm, onDecided: settled })), item => item.type === InlineDecision);
+  return shown(() => InlineDecision(element?.props as unknown as Parameters<typeof InlineDecision>[0]));
+};
+const inlineRaise = () => {
+  const element = find(shown(() => RaiseCard({ raise, me, dm })), item => item.type === InlineDecision);
+  return shown(() => InlineDecision(element?.props as unknown as Parameters<typeof InlineDecision>[0]));
+};
+const home = () => shown(() => NeedsMe({
+  agents, api: httpS5aApi, me,
+  inbox: { cards: [decision], kept: [], takeovers: [takeover], answered: settled, updateTakeover: settled, refresh: vi.fn(), refreshTakeovers: vi.fn() } as unknown as Parameters<typeof NeedsMe>[0]['inbox'],
+}));
+const homeCard = (type: unknown, during?: (tree: ReactNode) => void) => {
+  const element = find(home(), item => item.type === type);
+  expect(element).toBeDefined();
+  return shown(() => (type as (props: unknown) => ReactNode)(element?.props), during);
+};
+const pickFull = (tree: ReactNode) => {
+  const radio = find(tree, element => element.type === 'input' && element.props['value'] === 'full');
+  (radio?.props['onChange'] as () => void)();
+};
+const staff = () => {
+  let decide: ReturnType<typeof useDecide>['decide'] | undefined;
+  void shown(() => { decide = useDecide(agents).decide; return null; });
+  return ApprovalCard({ approval: waiting(), agentName: '助理', me, busy: false, onDecide: (value, human) => { void decide?.(waiting(), value, human); } });
+};
+const members = () => {
+  const page = shown(() => PeopleAdvanced({
+    api: httpMembersApi, me, settings: undefined, changes: [change], changesProblem: '',
+    onChanges: vi.fn(), onSettings: vi.fn(), onPeople: vi.fn(), onOrgUnits: vi.fn(), onStale: vi.fn(),
+  }));
+  const onAction = given(page, TierChangePanel, 'onAction') as Parameters<typeof TierChangePanel>[0]['onAction'];
+  const panel = TierChangePanel({ changes: [change], me, settings: undefined, error: '', onAction });
+  return TierChangeList(find(panel, item => item.type === TierChangeList)?.props as unknown as Parameters<typeof TierChangeList>[0]);
+};
+
+const apr = { kind: 'approval', id: 'apr_1', answer: 'approve' };
+// Every place an approve is pressed, what the app must sign for it, and what reaches the server.
+const places: { name: string; tree: () => ReactNode; button: string; about: object; path: string; body: object }[] = [
+  { name: '首頁的核准卡', tree: () => homeCard(ApprovalCardView), button: '核准', about: apr, path: '/api/approvals/apr_1', body: { decision: 'approve' } },
+  { name: '對話裡的核准卡', tree: inlineApproval, button: '核准這一次', about: apr, path: '/api/approvals/apr_1', body: { decision: 'approve', via: 'button' } },
+  { name: 'Agent 頁的核准卡', tree: staff, button: '核准', about: apr, path: '/api/approvals/apr_1', body: { decision: 'approve', via: 'button' } },
+  { name: '放寬卡', tree: inlineRaise, button: '只放寬這件工作', about: { kind: 'approval', id: 'lvr_1', answer: 'approve' }, path: '/api/level-raises/lvr_1', body: { decision: 'approve' } },
+  { name: '決策卡', tree: () => homeCard(DecisionCardView, pickFull), button: '選「完整報告」並送出', about: { kind: 'decision', id: 'dcc_1', answer: 'full' }, path: '/api/decision-cards/dcc_1', body: { option_id: 'full' } },
+  { name: '職等確認', tree: members, button: '確認', about: { kind: 'tier_change', id: 'tch_1', answer: 'confirm' }, path: '/api/tier-changes/tch_1/confirm', body: {} },
+  { name: '請你接手', tree: () => homeCard(TakeoverCardView), button: '完成了，繼續', about: { kind: 'takeover', id: 'tko_1', answer: 'done' }, path: '/api/takeovers/tko_1', body: { result: 'done' } },
+];
+
+test.each(places)('$name：送出的內容帶證明，簽的是這張卡、這個答案、卡片建立的時間', async ({ tree, button, about, path, body }) => {
+  pressButton(tree(), button);
+  await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+  expect(sent[0]?.path).toContain(path);
+  expect(sent[0]?.body).toMatchObject({ ...body, desktop_proof: proof });
+  expect(signedFields()).toEqual([{ ...about, scope: 'once', tenant_id: 'tnt_belltech', user_id: me, issued_at: made }]);
+  expect((asked('desktop_confirm')[0] as { input: { click: unknown } }).input.click).toEqual(click);
+  // One press is checked once: the signature checks the click, so nothing used it up before.
+  expect(asked('confirm_human_click')).toEqual([]);
+});
+
+test.each(places)('$name：App 不簽就不送出', async ({ tree, button }) => {
+  app('not_human');
+  pressButton(tree(), button);
+  await vi.waitFor(() => { expect(asked('desktop_confirm')).toHaveLength(1); });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(sent).toEqual([]);
+});
+
+test.each(places)('$name：純瀏覽器不帶證明；伺服器不收時卡片還在等，並說要到桌面 App 按', async ({ name, tree, button, body }) => {
+  tauri.desktop = false;
+  pressButton(tree(), button);
+  await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+  expect(sent[0]?.body).toMatchObject(body);
+  expect(sent[0]?.body).not.toHaveProperty('desktop_proof');
+  expect(tauri.invoke).not.toHaveBeenCalled();
+  const words = name === '請你接手' ? takeoverDesktopOnlyText : desktopOnlyApproveText;
+  await vi.waitFor(() => { expect(states).toContain(words); });
+  expect(settled).not.toHaveBeenCalled();
+});
+
+test.each([
+  { name: '首頁的核准卡', tree: () => homeCard(ApprovalCardView), button: '拒絕' },
+  { name: '首頁的核准卡', tree: () => homeCard(ApprovalCardView), button: '保留草稿' },
+  { name: '對話裡的核准卡', tree: inlineApproval, button: '拒絕' },
+  { name: 'Agent 頁的核准卡', tree: staff, button: '拒絕' },
+  { name: '放寬卡', tree: inlineRaise, button: '不放寬' },
+  { name: '職等確認', tree: members, button: '拒絕' },
+  { name: '對話裡的表情 ✅', tree: inlineRaise, button: '✅' },
+])('$name「$button」不簽，也不帶證明', async ({ tree, button }) => {
+  pressButton(tree(), button);
+  await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+  expect(asked('desktop_confirm')).toEqual([]);
+  expect(asked('confirm_human_click')).toHaveLength(1);
+  expect(sent[0]?.body ?? {}).not.toHaveProperty('desktop_proof');
+});
+
+test('伺服器要證明時，畫面說伺服器那句話；其他 400 不照抄', async () => {
+  const answers = [
+    () => httpS5aApi.decideApproval('apr_1', 'approve'), () => httpAgentsApi.decide('apr_1', 'approve'),
+    () => dm.decideLevelRaise('lvr_1', 'approve'), () => httpS5aApi.answerDecisionCard('dcc_1', 'full'),
+    () => httpMembersApi.confirmTierChange('tch_1'),
+  ];
+  for (const answer of answers) await expect(answer()).rejects.toThrow(desktopOnlyApproveText);
+  await expect(httpS5aApi.resolveTakeover('tko_1', 'done')).rejects.toThrow(takeoverDesktopOnlyText);
+  server(computerUseElsewhereText);
+  for (const answer of answers) await expect(answer()).rejects.toThrow(computerUseElsewhereText);
+  server('內部細節：不該出現在畫面上');
+  for (const answer of answers) await expect(answer()).rejects.not.toThrow('內部細節');
+});
+
+const sign = () => signedByHuman('approve', { kind: 'approval', id: 'apr_1', answer: 'approve', issued_at: made }, press);
+
+test('這台 Mac 沒有替我配對、或還不知道是誰：照舊確認同一次點擊，不帶證明送出', async () => {
+  app('not_paired');
+  await expect(sign()).resolves.toBeUndefined();
+  expect(asked('desktop_confirm')).toHaveLength(1);
+  app();
+  setSigner(undefined);
+  await expect(sign()).resolves.toBeUndefined();
+  expect(asked('desktop_confirm')).toHaveLength(1);
+  expect(asked('confirm_human_click')).toEqual([{ action: 'approve', click }, { action: 'approve', click }]);
+});
+
+test('App 拒絕簽：說原因，什麼都不送；Touch ID 由 App 自己問，網頁不再問一次', async () => {
+  for (const [code, words] of [
+    ['refused', notSignedText], ['invalid', notSignedText], ['正在更新伺服器連線，請稍後再試。', '正在更新伺服器連線，請稍後再試。'],
+    ['Command desktop_confirm not found', notSignedText],
+    ['computer_use_running', 'Agent 正在操作這台 Mac'], ['not_mouse', touchIdFailedText],
+  ] as const) {
+    app(code);
+    await expect(sign(), code).rejects.toThrow(words);
+    await expect(sign(), code).rejects.toBeInstanceOf(HumanPressRefused);
+  }
+  expect(asked('confirm_with_touch_id')).toEqual([]);
+  expect(asked('confirm_human_click')).toEqual([]);
+});
+
+test.each([
+  { name: '首頁的核准卡', tree: () => homeCard(ApprovalCardView), button: '核准' },
+  { name: '對話裡的核准卡', tree: () => inlineApproval(), button: '核准這一次' },
+  { name: 'Agent 頁的核准卡', tree: () => staff(), button: '核准' },
+])('$name：Computer Use 的一步用自己的種類簽；沒通過 Touch ID 就不送', async ({ tree, button }) => {
+  agents.approvals = [approval({ kind: 'computer_use', action: 'computer_use.click' })];
+  try {
+    app('not_mouse');
+    pressButton(tree(), button);
+    await vi.waitFor(() => { expect(states).toContain(touchIdFailedText); });
+    expect(sent).toEqual([]);
+    app();
+    pressButton(tree(), button);
+    await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+    expect(signedFields().map(fields => [fields.kind, fields.scope])).toEqual([['computer_use_step', 'once'], ['computer_use_step', 'once']]);
+    expect(sent[0]?.body).toMatchObject({ decision: 'approve', desktop_proof: proof });
+  } finally {
+    agents.approvals = [approval()];
+  }
+});
+
+test('點擊在第一個 await 之前就讀好（React 處理完就清掉 currentTarget）', async () => {
+  const event: { detail: number; clientX: number; clientY: number; currentTarget: typeof press.currentTarget | null } = { ...press };
+  const human = signedByHuman('approve', { kind: 'approval', id: 'apr_1', answer: 'approve', issued_at: made }, event as typeof press);
+  event.currentTarget = null;
+  await expect(human).resolves.toBe(proof);
+});
+
+test('沒有配對而改用舊的確認時，用的也是先讀好的點擊', async () => {
+  app('not_paired');
+  const event: { detail: number; clientX: number; clientY: number; currentTarget: typeof press.currentTarget | null } = { ...press };
+  const human = signedByHuman('approve', { kind: 'approval', id: 'apr_1', answer: 'approve', issued_at: made }, event as typeof press);
+  event.currentTarget = null;
+  await expect(human).resolves.toBeUndefined();
+  expect(asked('confirm_human_click')).toEqual([{ action: 'approve', click }]);
+});
+
+test('App 和伺服器的版本不合：說要更新哪一邊，不簽也不送', async () => {
+  try {
+    for (const [behind, ready] of [[1, 'update_app'], [-1, 'update_server']] as const) {
+      tauri.behind = behind;
+      resetDesktopReady();
+      await expect(sign(), ready).rejects.toThrow(desktopMismatchText(ready));
+    }
+    expect(tauri.invoke).not.toHaveBeenCalled();
+  } finally {
+    tauri.behind = 0;
+    resetDesktopReady();
+  }
+});

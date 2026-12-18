@@ -22,7 +22,7 @@ import type { z } from 'zod';
 
 import { ApiFailure } from './api.ts';
 import { ActionLimitField } from './action-limit.tsx';
-import { HumanPressRefused, pressedByHuman } from './human-press.ts';
+import { HumanPressRefused, approveOf, pressedByHuman, signedByHuman } from './human-press.ts';
 import { matchAgents, mentionUse } from './agent-mentions.ts';
 import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
 import { staffJob, staffName } from './agent-name.ts';
@@ -244,8 +244,7 @@ const approvalStatusNames: Record<Approval['status'], string> = {
 
 export function ApprovalCard({ approval, agentName, me, busy, onDecide, onCancel }: {
   approval: Approval; agentName: string; me: string; busy: boolean;
-  /** `human`: K-5, send only after it resolves. */
-  onDecide: (decision: 'approve' | 'reject', human: Promise<void>) => void;
+  onDecide: (decision: 'approve' | 'reject', human: Promise<string | undefined>) => void;
   /** Cancel the task (the asker's, once its Agent is hidden from them); `human` as above. */
   onCancel?: (human: Promise<void>) => void;
 }) {
@@ -268,7 +267,7 @@ export function ApprovalCard({ approval, agentName, me, busy, onDecide, onCancel
       {open && fillNotice(approval) && <p className="muted">{fillNotice(approval)}</p>}
       <div className="form-actions">
         <button className="primary" disabled={!enabled || !hasApprovableDetail(approval)} onClick={event => {
-          const human = pressedByHuman('approve', event);
+          const human = signedByHuman('approve', approveOf(approval), event);
           onDecide('approve', human);
         }}>核准</button>
         <button disabled={!enabled} onClick={event => {
@@ -284,11 +283,12 @@ export function ApprovalCard({ approval, agentName, me, busy, onDecide, onCancel
   );
 }
 
-function useDecide(agents: AgentsState) {
+/** Exported for its test. */
+export function useDecide(agents: AgentsState) {
   const { busy, error, run } = useRun(agents);
-  const decide = (approval: Approval, decision: 'approve' | 'reject', human: Promise<void>) => run(async () => {
-    await human;
-    const decided = await agents.api.decide(approval.id, decision);
+  const decide = (approval: Approval, decision: 'approve' | 'reject', human: Promise<string | undefined>) => run(async () => {
+    const proof = await human;
+    const decided = await agents.api.decide(approval.id, decision, 'button', proof);
     agents.settle(decided);
   });
   return { busy, error, decide };

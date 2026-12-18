@@ -84,7 +84,7 @@ async function cardFor(on: Mac, taskId: string, event = step()) {
 const decide = (id: string, body: object) => call('alice', '/approvals/' + id, { decision: 'approve', ...body });
 const approve = async (on: Mac, asked: { id: string; issued_at: string }, pick: DesktopProofFields['scope'] = 'once') => {
   const response = await decide(asked.id, { scope: pick,
-    desktop_proof: on.prove({ kind: 'approval', id: asked.id, answer: 'approve', scope: pick, issued_at: asked.issued_at }) });
+    desktop_proof: on.prove({ kind: 'computer_use_step', id: asked.id, answer: 'approve', scope: pick, issued_at: asked.issued_at }) });
   assert.equal(response.status, 200, JSON.stringify(response.json));
   return approvalRecord.parse(response.json);
 };
@@ -135,11 +135,14 @@ void test('a step opens an A3 card only its own Mac approves; the approval, scop
   assert.deepEqual([view?.kind, view?.bridge_id, view?.computer_use, view?.action, view?.created_at],
     ['computer_use', here.id, step().computer_use, 'computer_use.type', asked.issued_at]);
 
-  const fields = { kind: 'approval', id: asked.id, answer: 'approve', issued_at: asked.issued_at } as const;
+  const fields = { kind: 'computer_use_step', id: asked.id, answer: 'approve', issued_at: asked.issued_at } as const;
   await expectError(decide(asked.id, {}), 400, computerUseElsewhereText);
   await expectError(decide(asked.id, { desktop_proof: other.prove(fields) }), 400, computerUseElsewhereText);
   await expectError(decide(asked.id, { desktop_proof: here.prove({ ...fields, scope: 'conversation_app' }) }), 400, computerUseElsewhereText);
   await expectError(decide(asked.id, { scope: 'conversation_app', desktop_proof: here.prove(fields) }), 400, computerUseElsewhereText);
+  for (const scope of ['once', 'conversation_app'] as const) {
+    await expectError(decide(asked.id, { scope, desktop_proof: here.prove({ ...fields, kind: 'approval', scope }) }), 400, computerUseElsewhereText);
+  }
   await expectError(call('alice', '/approvals/' + asked.id, { decision: 'keep_draft' }), 400);
   assert.equal(await pending(asked.id), 'pending', 'a refused approve leaves the card');
 
@@ -222,7 +225,7 @@ void test('a password or a code gets its own card each time, whatever the Mac or
       const asked = await cardFor(here, id, filling(field, extra));
       // Approved for the conversation it would let the next one through: refused, and the card stays.
       await expectError(decide(asked.id, { scope: 'conversation_app',
-        desktop_proof: here.prove({ kind: 'approval', id: asked.id, answer: 'approve', scope: 'conversation_app', issued_at: asked.issued_at }) }), 400);
+        desktop_proof: here.prove({ kind: 'computer_use_step', id: asked.id, answer: 'approve', scope: 'conversation_app', issued_at: asked.issued_at }) }), 400);
       assert.equal(await pending(asked.id), 'pending');
       const view = await approve(here, asked);
       assert.deepEqual([view.action, view.computer_use?.fill], ['computer_use.fill', { item_name: itemName, field, site: 'https://shop.example.test' }]);
@@ -438,6 +441,7 @@ void test('while Computer Use may run, plain cards need a proof from any of the 
   await here.beat([id], {});
   await expectError(decide(plain.id, {}), 400, desktopOnlyApproveText);
   await expectError(decide(plain.id, { desktop_proof: here.prove({ ...fields, user_id: people.bob.id }) }), 400, desktopOnlyApproveText);
+  await expectError(decide(plain.id, { desktop_proof: here.prove({ ...fields, kind: 'computer_use_step' }) }), 400, desktopOnlyApproveText);
   assert.equal((await decide(plain.id, { desktop_proof: other.prove(fields) })).status, 200);
   assert.deepEqual((await here.beat([id], {})).approvals, [{ task_id: id, decision: 'approve', approval_id: plain.id }]);
 

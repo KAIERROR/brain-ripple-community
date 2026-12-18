@@ -366,17 +366,10 @@ pub async fn confirm_with_touch_id(app: AppHandle, action: Action, subject: Stri
     {
         return false;
     }
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static PROMPTING: AtomicBool = AtomicBool::new(false);
-    if PROMPTING.swap(true, Ordering::SeqCst) {
-        return false;
-    }
     let reason = notch::touch_id_prompt(action, &subject);
-    let passed = tauri::async_runtime::spawn_blocking(move || macos::touch_id(&reason))
+    tauri::async_runtime::spawn_blocking(move || crate::person::touch_id(&reason))
         .await
-        .unwrap_or(false);
-    PROMPTING.store(false, Ordering::SeqCst);
-    passed
+        .unwrap_or(false)
 }
 
 /// 「在 App 中看」: bring the main window forward and fold the panel back.

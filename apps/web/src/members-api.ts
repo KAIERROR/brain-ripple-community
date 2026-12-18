@@ -1,13 +1,14 @@
 import {
   defaultTierLabels, invitationAccepted, invitationCreate, invitationCreated, invitationList, memberApiPaths, memberDetailList,
   memberTierList,
-  memberWithTier, tierChangeApiPaths, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, tierSettingsUpdate, tierUpdate,
+  memberWithTier, tierChangeApiPaths, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings,
+  tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import type { AdminSuccessor, Invitation, MemberDetail, Tier, TierChange, TierSettings } from '@brain-ripple/contracts/members';
 import type { z } from 'zod';
 
-import { ApiFailure, request } from './api.ts';
+import { ApiFailure, approveRefusals, request } from './api.ts';
 import { tierName } from './tier-names.ts';
 
 export type MemberWithTier = z.infer<typeof memberWithTier>;
@@ -35,13 +36,14 @@ export const tierRetry = { wait: (ms: number) => new Promise<void>(resolve => { 
 const busyText = '系統忙碌，請稍後再試。';
 const busy = withMessages({ 503: busyText });
 const coreBusy = withMessages({ 403: coreMessages[403], 503: busyText });
-async function sendChange(path: string, body: object | undefined, method: string, texts: Readonly<Record<number, string>> = busy) {
+async function sendChange(path: string, body: object | undefined, method: string, texts: Readonly<Record<number, string>> = busy,
+  spoken: readonly string[] = []) {
   try {
-    return await request(path, body, method, texts);
+    return await request(path, body, method, texts, spoken);
   } catch (problem) {
     if (!(problem instanceof ApiFailure) || problem.status !== 503) throw problem;
     await tierRetry.wait(1000);
-    return request(path, body, method, texts);
+    return request(path, body, method, texts, spoken);
   }
 }
 
@@ -58,7 +60,8 @@ export interface MembersApi {
   cancelInvitation(invitationId: string): Promise<void>;
   accept(invitationId: string): Promise<z.infer<typeof invitationAccepted>>;
   tierChanges(): Promise<TierChange[]>;
-  confirmTierChange(changeId: string): Promise<TierChange>;
+  /** `proof`: the desktop app's signature (human-press.ts signedByHuman). */
+  confirmTierChange(changeId: string, proof?: string): Promise<TierChange>;
   rejectTierChange(changeId: string): Promise<TierChange>;
   withdrawTierChange(changeId: string): Promise<TierChange>;
   transferAdmin(userId: string): Promise<string>;
@@ -89,8 +92,9 @@ export const httpMembersApi: MembersApi = {
     }));
   },
   async tierChanges() { return tierChangeList.parse(await send(tierChangeApiPaths.list)).items; },
-  async confirmTierChange(changeId) {
-    return tierChangeRecord.parse(await sendChange(tierChangeApiPaths.confirm(id(changeId)), {}, 'POST'));
+  async confirmTierChange(changeId, proof) {
+    return tierChangeRecord.parse(await sendChange(tierChangeApiPaths.confirm(id(changeId)),
+      tierChangeConfirm.parse({ desktop_proof: proof }), 'POST', busy, approveRefusals));
   },
   async rejectTierChange(changeId) {
     return tierChangeRecord.parse(await sendChange(tierChangeApiPaths.reject(id(changeId)), {}, 'POST'));

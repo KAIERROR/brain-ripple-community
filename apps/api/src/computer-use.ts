@@ -42,8 +42,9 @@ export async function requireCardProof(tx: DbTransaction, session: DbSession,
   const mac = (await sql<{ id: string; desktop_key: string }>`select id, desktop_key from bridges where tenant_id = ${session.tenantId}
     and id = ${card.requested_by_bridge} and owner_id = ${session.userId} and revoked_at is null and desktop_key is not null
     and not desktop_key_mismatch and (computer_use_enabled or ${scope === 'conversation_tool'}) for update`.execute(tx)).rows.at(0);
-  if (!mac || !desktopProofValid(mac.desktop_key, { kind: 'approval', id: card.id, answer: 'approve', scope, bridge_id: mac.id,
-    tenant_id: session.tenantId, user_id: session.userId, issued_at: card.created_at.toISOString() }, proof)) {
+  if (!mac || !desktopProofValid(mac.desktop_key, { kind: scope === 'conversation_tool' ? 'approval' : 'computer_use_step', id: card.id,
+    answer: 'approve', scope, bridge_id: mac.id, tenant_id: session.tenantId, user_id: session.userId,
+    issued_at: card.created_at.toISOString() }, proof)) {
     throw new ApiError('BAD_REQUEST', computerUseElsewhereText);
   }
 }

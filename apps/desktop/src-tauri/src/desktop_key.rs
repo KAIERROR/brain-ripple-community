@@ -172,8 +172,9 @@ pub fn keychain_delete(_service: &str) -> Result<(), &'static str> {
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
-    /// An A3 or computer_use card.
+    /// An A3 card or a level raise card.
     Approval,
+    ComputerUseStep,
     /// A decision card.
     Decision,
     /// A core-tier confirmation.
@@ -188,6 +189,8 @@ pub enum Kind {
 pub enum Scope {
     Once,
     ConversationApp,
+    /// One MCP tool, for this conversation.
+    ConversationTool,
 }
 
 /// Contract `desktopConfirm.fields` (`desktopProofFields` without bridge_id, which the app fills in).
@@ -232,9 +235,19 @@ impl Fields {
             && self.answer.bytes().all(|byte| {
                 byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' || byte == b'-'
             });
-        // 「這次對話、這個 App 都允許」 only on an approval card, and never with anything but approve.
-        let scope_ok =
-            self.scope == Scope::Once || (self.kind == Kind::Approval && self.answer == "approve");
+        // 「這次對話、這個 App 都允許」 only on a Computer Use step's card, whose only signed answer is approve; one tool for
+        // the conversation only on an ordinary approval card, and only its approve.
+        let scope_ok = match self.scope {
+            Scope::Once => true,
+            Scope::ConversationApp => self.kind == Kind::ComputerUseStep,
+            Scope::ConversationTool => {
+                self.kind == Kind::Approval
+                    && self.answer == "approve"
+                    && id_with_prefix(&self.id, "apr_")
+            }
+        };
+        let step_ok = self.kind != Kind::ComputerUseStep
+            || (self.answer == "approve" && id_with_prefix(&self.id, "apr_"));
         let takeover_ok = self.kind != Kind::Takeover
             || (self.answer == "done" && id_with_prefix(&self.id, "tko_"));
         let mcp_change_ok = self.kind != Kind::McpChange
@@ -244,6 +257,7 @@ impl Fields {
         id_ok
             && answer_ok
             && scope_ok
+            && step_ok
             && takeover_ok
             && mcp_change_ok
             && id_with_prefix(&self.tenant_id, "tnt_")
@@ -255,6 +269,7 @@ impl Fields {
     pub fn message(&self, bridge_id: &str) -> String {
         let kind = match self.kind {
             Kind::Approval => "approval",
+            Kind::ComputerUseStep => "computer_use_step",
             Kind::Decision => "decision",
             Kind::TierChange => "tier_change",
             Kind::Takeover => "takeover",
@@ -263,6 +278,7 @@ impl Fields {
         let scope = match self.scope {
             Scope::Once => "once",
             Scope::ConversationApp => "conversation_app",
+            Scope::ConversationTool => "conversation_tool",
         };
         [
             MESSAGE_VERSION,
@@ -368,7 +384,7 @@ mod tests {
 
     fn fields() -> Fields {
         Fields {
-            kind: Kind::Approval,
+            kind: Kind::ComputerUseStep,
             id: "apr_test1".into(),
             answer: "approve".into(),
             scope: Scope::ConversationApp,
@@ -390,16 +406,78 @@ mod tests {
         let message = fields().message("brg_test1");
         assert_eq!(
             message,
-            "brain-ripple/desktop-confirm/v1\napproval\napr_test1\napprove\nconversation_app\nbrg_test1\ntnt_belltech\nusr_kai1\n2026-12-06T08:00:00.000Z"
+            "brain-ripple/desktop-confirm/v1\ncomputer_use_step\napr_test1\napprove\nconversation_app\nbrg_test1\ntnt_belltech\nusr_kai1\n2026-12-06T08:00:00.000Z"
         );
         let proof = seed.sign(&message);
-        assert_eq!(proof, "sxzyYq0JknurVKgus9UFflmQguyO4pW2dTNKOKVXlu76HtPCnrRw6whMF5_fOLKaAnGAx_VVoeOwPiR0pqNLAw");
+        assert_eq!(proof, "SXwmeYS7ff5Q_2fVNEggrh0ZYrUkx4eFrM2v97ulpjT8aBVAi0jP98OQZNvzWdqS1NG9FJ7b5iYeWrM0LJ-5Aw");
         assert_eq!((seed.public_key().len(), proof.len()), (43, 86));
+    }
+
+    #[test]
+    fn only_a_computer_use_step_allows_a_whole_conversation() {
+        let with = |kind: &str, id: &str, answer: &str, scope| Fields {
+            kind: serde_json::from_str(&format!("\"{kind}\"")).unwrap(),
+            id: id.into(),
+            answer: answer.into(),
+            scope,
+            ..fields()
+        };
+        for scope in [Scope::Once, Scope::ConversationApp] {
+            assert!(with("computer_use_step", "apr_1", "approve", scope).valid());
+            assert!(!with("computer_use_step", "apr_1", "reject", scope).valid());
+            assert!(!with("computer_use_step", "lvr_1", "approve", scope).valid());
+        }
+        for (kind, id, answer) in [
+            ("approval", "apr_1", "approve"),
+            ("approval", "lvr_1", "approve"),
+            ("decision", "dcc_1", "approve"),
+            ("tier_change", "tch_1", "confirm"),
+            ("takeover", "tko_1", "done"),
+        ] {
+            assert!(with(kind, id, answer, Scope::Once).valid(), "{kind}");
+            assert!(
+                !with(kind, id, answer, Scope::ConversationApp).valid(),
+                "{kind}"
+            );
+        }
+        // The two never read the same: an ordinary approve cannot stand for a step.
+        let [step, card] = ["computer_use_step", "approval"]
+            .map(|kind| with(kind, "apr_1", "approve", Scope::Once).message("brg_1"));
+        assert_ne!(step, card);
+    }
+
+    #[test]
+    fn only_an_approval_card_allows_one_tool_for_a_conversation() {
+        let with = |kind: &str, id: &str, answer: &str| Fields {
+            kind: serde_json::from_str(&format!("\"{kind}\"")).unwrap(),
+            id: id.into(),
+            answer: answer.into(),
+            scope: serde_json::from_str("\"conversation_tool\"").unwrap(),
+            ..fields()
+        };
+        let card = with("approval", "apr_1", "approve");
+        assert!(card.valid());
+        assert_eq!(
+            card.message("brg_test1"),
+            "brain-ripple/desktop-confirm/v1\napproval\napr_1\napprove\nconversation_tool\nbrg_test1\ntnt_belltech\nusr_kai1\n2026-12-06T08:00:00.000Z"
+        );
+        for (kind, id, answer) in [
+            ("approval", "apr_1", "reject"),
+            ("approval", "lvr_1", "approve"),
+            ("computer_use_step", "apr_1", "approve"),
+            ("decision", "dcc_1", "approve"),
+            ("tier_change", "tch_1", "confirm"),
+            ("takeover", "tko_1", "done"),
+            ("mcp_change", "mcc_1", "accept"),
+        ] {
+            assert!(!with(kind, id, answer).valid(), "{kind} {id} {answer}");
+        }
     }
 
     #[test]
     fn signs_a_level_raise_card_like_the_server_checks_it() {
         let raise = Fields {
+            kind: Kind::Approval,
             id: "lvr_raise1".into(),
             scope: Scope::Once,
             ..fields()
