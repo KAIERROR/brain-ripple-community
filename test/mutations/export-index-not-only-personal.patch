@@ -1,5 +1,5 @@
 # test: apps/api/test/departed-export.integration.ts
-# expect-red: within the grace the removed member exports only their own personal documents, audited with counts
+# expect-red: the database leaves out a document outside the personal space of the caller
 diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
 index c745f7af..e234a11d 100644
 --- a/apps/api/migrations/181-kb-departed-export-version.sql
