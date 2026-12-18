@@ -101,6 +101,7 @@ export const brainRippleBundleId = 'com.belltech.brainripple';
 export const passwordApps: readonly string[] = [
   'com.apple.keychainaccess', 'com.apple.Passwords', 'com.agilebits.onepassword7', 'com.1password.1password',
   'com.bitwarden.desktop', 'com.lastpass.LastPass', 'com.dashlane.Dashlane', 'org.keepassxc.keepassxc', 'com.enpass.Enpass',
+  'com.belltech.brainripple.vault', // Our own vault helper. The same list as PASSWORD_APPS in apps/desktop/src-tauri/src/computer_use.rs.
 ];
 export const browsers: readonly string[] = [
   'com.apple.Safari', 'com.google.Chrome', 'com.microsoft.edgemac', 'com.brave.Browser', 'org.mozilla.firefox', 'company.thebrowser.Browser',
