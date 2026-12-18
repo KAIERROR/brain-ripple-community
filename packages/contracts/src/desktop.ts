@@ -204,10 +204,10 @@ export const touchIdConfirm = z.strictObject({ action: humanAction, reason: z.st
 export const desktopKey = z.string().regex(/^[A-Za-z0-9_-]{43}$/); // 32 bytes, base64url without padding
 export const desktopProof = z.string().regex(/^[A-Za-z0-9_-]{86}$/); // 64 bytes, base64url without padding
 export const desktopProofFields = z.strictObject({
-  kind: z.enum(['approval', 'decision', 'tier_change', 'takeover']),
+  kind: z.enum(['approval', 'decision', 'tier_change', 'takeover', 'mcp_change']),
   id: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
-  /** approval: 'approve'; decision: the option id; tier_change: 'confirm'; takeover: 'done'. Rejecting (a takeover's
-   *  cancel and reopen too) never needs a proof. */
+  /** approval: 'approve'; decision: the option id; tier_change: 'confirm'; takeover: 'done'; mcp_change: its op
+   *  ('accept' or 'mark_readonly'), always once. Rejecting (a takeover's cancel and reopen too) never needs a proof. */
   answer: z.string().regex(/^[a-z0-9_-]{1,32}$/),
   /** conversation_app only on a computer_use card: 「這次對話、這個 App 都允許」. */
   scope: z.enum(['once', 'conversation_app']),
