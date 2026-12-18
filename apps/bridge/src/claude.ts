@@ -28,7 +28,8 @@ import {
   readComputerUseSettings, recordCuaResult,
 } from './computer-use.ts';
 import type { ComputerUseHost, ComputerUseSettings, CuaContext } from './computer-use.ts';
-import { decideUserMcp, openRunMcps, userMcpTakenOverText, type UserMcps, type UserMcpSetup } from './user-mcp-gate.ts';
+import { decideUserMcp, openRunMcps, type UserMcps, type UserMcpSetup } from './user-mcp-gate.ts';
+import { userMcpTakenOverText } from './user-mcp.ts';
 import { cuaCallTimeoutMs, cuaProxyServer, type CuaTools } from './cua-socket.ts';
 import { notBackText, takenOverText } from './takeover.ts';
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';

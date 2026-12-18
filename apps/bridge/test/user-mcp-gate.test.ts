@@ -13,9 +13,10 @@ import { approvalDetailMax, claudeEngine, decideTool, permissionGate, type Claud
 import { ComputerUseHost } from '../src/computer-use.ts';
 import { Takeover, notBackText } from '../src/takeover.ts';
 import {
-  openRunMcps, userMcpRefusedText, userMcpTakenOverText, userMcpTooLongText, userMcpTurnedOffText, userMcpUnknownText,
+  openRunMcps, userMcpRefusedText, userMcpTooLongText, userMcpTurnedOffText, userMcpUnknownText,
   type NamedMcpSetting, type UserMcps, type UserMcpSetup,
 } from '../src/user-mcp-gate.ts';
+import { userMcpTakenOverText } from '../src/user-mcp.ts';
 import type { UserMcpKeys } from '../src/user-mcp-keys.ts';
 import { sessionStore, unlimited } from '../src/local-scope.ts';
 import { slowCli } from './slow-cli.ts';
