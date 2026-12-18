@@ -4,12 +4,11 @@ import { invitationCreated, memberApiPaths, memberTierList, tierChangeApiPaths, 
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { category, questionAtBothWidths } from './nav.ts';
 import { readSynced } from './synced-read.ts';
+import { closeContexts } from './close-contexts.ts';
 
 
 const contexts: BrowserContext[] = [];
-test.afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(context => context.close()));
-});
+test.afterEach(() => closeContexts(contexts));
 
 async function signIn(browser: Browser, who: string) {
   const context = await browser.newContext();

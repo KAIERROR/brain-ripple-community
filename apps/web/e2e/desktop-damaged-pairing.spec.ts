@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
 import type { BrowserContext } from '@playwright/test';
 import { desktopCalls, desktopHome } from './desktop-fake.ts';
+import { closeContexts } from './close-contexts.ts';
 
 const contexts: BrowserContext[] = [];
-test.afterEach(async () => { await Promise.all(contexts.splice(0).map(context => context.close())); });
+test.afterEach(() => closeContexts(contexts));
 const server = 'https://brain.example.test';
 
 test('桌面版：存的配對權杖壞了，按「清除權杖」後變回還沒配對', async ({ browser }, testInfo) => {
