@@ -10,7 +10,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 const runner = fileURLToPath(new URL('../../desktop/vault-helper/test.sh', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'vault-helper-runner-'));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => {
+  rmSync(root, { recursive: true, force: true });
+});
 
 function script(name: string, text: string): string {
   const file = join(root, name);
