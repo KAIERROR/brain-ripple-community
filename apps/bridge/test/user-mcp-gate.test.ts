@@ -7,9 +7,11 @@ import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { mcpAction, mcpArgsHash, mcpServerKey, mcpTargetNorm, mcpTools } from '@brain-ripple/contracts/mcp-identity';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { approvalDetailMax, claudeEngine, decideTool, permissionGate } from '../src/claude.ts';
+import { approvalDetailMax, claudeEngine, decideTool, permissionGate, type ClaudeEngineOptions } from '../src/claude.ts';
+import { ComputerUseHost } from '../src/computer-use.ts';
+import { Takeover, notBackText } from '../src/takeover.ts';
 import {
   openRunMcps, userMcpRefusedText, userMcpTakenOverText, userMcpTooLongText, userMcpTurnedOffText, userMcpUnknownText,
   type NamedMcpSetting, type UserMcps, type UserMcpSetup,
@@ -57,6 +59,7 @@ const open = async (...settings: NamedMcpSetting[]) => {
   opened.push(run);
   return run;
 };
+const person = () => new Takeover({ forget: () => undefined, free: () => Promise.resolve(true), gone: false });
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const sawOf = async (file: string) => JSON.parse(await readFile(join(dir, file), 'utf8')) as { pid: number; cwd: string };
 const pidOf = async (file: string) => (await sawOf(file)).pid;
@@ -175,6 +178,59 @@ describe('the question before a call', () => {
   });
 });
 
+describe('a person who takes this Mac over', () => {
+  const call = { toolUseID: 't', signal } as Parameters<ReturnType<typeof permissionGate>>[2];
+  const refused = (message: string) => ({ behavior: 'deny', message, interrupt: false });
+  const opened1 = async (takeover: Takeover, over = () => takeover.over(signal)) => {
+    const run = await openRunMcps(setup(await setting('a')), signal, { state: takeover, over });
+    opened.push(run);
+    return run;
+  };
+
+  it('a call that comes meanwhile waits without a card for the end, and is refused then', async () => {
+    const takeover = person();
+    const over = vi.fn(() => takeover.over(signal));
+    const gate = asked(await opened1(takeover, over));
+    takeover.heard(true);
+    const answer = permissionGate(gate.input, gate.reject)('mcp__u1__look', {}, call);
+    const ended = vi.fn();
+    void answer.then(ended);
+    await expect.poll(() => over.mock.calls.length).toBe(1);
+    expect(ended).not.toHaveBeenCalled();
+    takeover.heard(false);
+    expect(await answer).toEqual(refused(userMcpTakenOverText));
+    expect([gate.actions, gate.rejected.times, [...gate.toolsUsed]]).toEqual([[], 0, []]);
+    expect(await permissionGate(gate.input, gate.reject)('mcp__u1__look', {}, call)).toMatchObject({ behavior: 'allow' });
+  });
+
+  it('a card answered during the takeover counts for nothing, also when it is over again, and nobody said no', async () => {
+    for (const [answer, over] of [['yes', true], ['yes', false], ['no', true]] as const) {
+      const takeover = person();
+      const gate = asked(await opened1(takeover), answer);
+      const { requestAction } = gate.tools;
+      gate.tools.requestAction = async (...card) => {
+        takeover.heard(true);
+        if (over) {
+          takeover.heard(false);
+          await expect.poll(() => takeover.waiting).toBe(false);
+        } else {
+          setTimeout(() => { takeover.heard(false); }, 50);
+        }
+        return requestAction(...card);
+      };
+      expect(await permissionGate(gate.input, gate.reject)('mcp__u1__look', {}, call), answer).toEqual(refused(userMcpTakenOverText));
+      expect([gate.actions.length, gate.rejected.times, [...gate.toolsUsed]]).toEqual([1, 0, []]);
+    }
+  });
+
+  it('a person who keeps it too long: the call is refused and says so', async () => {
+    const takeover = person();
+    const gate = asked(await opened1(takeover, () => Promise.resolve(false)));
+    takeover.heard(true);
+    expect(await permissionGate(gate.input, gate.reject)('mcp__u1__look', {}, call)).toEqual(refused(notBackText));
+  });
+});
+
 describe('the decision that turned the server on', () => {
   it('goes with the call, and only with that server\'s', async () => {
     const accepted_id = 'A'.repeat(43);
@@ -240,13 +296,14 @@ describe('the servers of one run', () => {
 describe('one run of Claude', () => {
   const engineOptions = { ...slowCli, sandbox: () => Promise.resolve({ available: true, reason: '' }), log: () => undefined };
   /** What Claude does when it calls `mcp__u1__look`: the hook first, then the server it was given. */
-  const calls = (options: Options, then: (said: unknown) => Promise<void> = () => Promise.resolve()) => (async function* () {
+  const calls = (options: Options, then: (said: unknown) => Promise<void> = () => Promise.resolve(), allowed: () => void = () => undefined) => (async function* () {
     yield { type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', mcp_servers: Object.keys(options.mcpServers ?? {}).map(name => ({ name, status: 'connected' })) };
     yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__u1__look' }] } };
     const server = options.mcpServers?.['u1'] as McpSdkServerConfigWithInstance | undefined;
     const hook = options.hooks?.PreToolUse?.[0]?.hooks[0];
     const decision = await hook?.({ hook_event_name: 'PreToolUse', tool_name: 'mcp__u1__look', tool_input: {} } as never, 't', { signal });
     let said: unknown = decision;
+    allowed();
     if (server && JSON.stringify(decision).includes('"permissionDecision":"allow"')) {
       const client = new Client({ name: 'claude', version: '1' });
       const [mine, its] = InMemoryTransport.createLinkedPair();
@@ -258,7 +315,8 @@ describe('one run of Claude', () => {
     yield { type: 'result', subtype: 'success', result: '完成', usage: { input_tokens: 1, output_tokens: 1 } };
   })();
   const forKeys: string[] = [];
-  async function run(userMcp: UserMcpSetup | undefined, extra: Partial<Run['task']> = {}, then?: (said: unknown) => Promise<void>, withScope = true) {
+  async function run(userMcp: UserMcpSetup | undefined, extra: Partial<Run['task']> = {}, then?: (said: unknown) => Promise<void>, withScope = true,
+    takeover?: Takeover, allowed?: () => void) {
     forKeys.length = 0;
     const claude = join(dir, 'claude');
     await writeFile(claude, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.400 (Claude Code)"; exit 0; fi\n'
@@ -267,10 +325,13 @@ describe('one run of Claude', () => {
     const seen: { options?: Options; said?: unknown } = {};
     const query = (({ options }: { options: Options }) => {
       seen.options = options;
-      return calls(options, async said => { seen.said = said; await then?.(said); }) as AsyncGenerator<SDKMessage>;
+      return calls(options, async said => { seen.said = said; await then?.(said); }, allowed) as AsyncGenerator<SDKMessage>;
     }) as unknown as Parameters<typeof claudeEngine>[1];
     const gate = asked(undefined, 'yes', extra);
-    const engine = claudeEngine(claude, query, { ...engineOptions, ...(userMcp && { userMcp: key => { forKeys.push(key); return userMcp; } }) });
+    // No Computer Use in this run: the Agent browser is there, and cua-driver is not.
+    const computerUse = takeover && { cua: undefined, settingsFile: undefined, blockedHosts: [], report: () => undefined,
+      host: new ComputerUseHost(), identity: undefined, agentBrowser: { takeover } } as unknown as ClaudeEngineOptions['computerUse'];
+    const engine = claudeEngine(claude, query, { ...engineOptions, ...(computerUse && { computerUse }), ...(userMcp && { userMcp: key => { forKeys.push(key); return userMcp; } }) });
     const local = { key: 'key-of-the-task', conversationId: 'msg_1', sessions: sessionStore(join(dir, 's.json')), limits: unlimited, projectsRoot: join(dir, 'p') };
     const result = engine.run({ model: '', cwd: dir, task: gate.input.task, tools: gate.tools, ...(withScope && { local }) });
     return { gate, seen, result };
@@ -284,6 +345,24 @@ describe('one run of Claude', () => {
     expect(seen.said).toMatchObject({ content: [{ type: 'text', text: 'looked' }] });
     expect(gate.events).toContainEqual({ type: 'step', label: '使用你帶入的 MCP 工具' });
     expect([during.alive, alive(await pidOf('a')), forKeys]).toEqual([true, false, ['key-of-the-task']]);
+  });
+
+  it('a run without Computer Use calls nothing either while a person has this Mac', async () => {
+    const before = person();
+    const over = vi.spyOn(before, 'over');
+    before.heard(true);
+    const waits = await run(setup(await setting('a')), {}, undefined, true, before);
+    await expect.poll(() => over.mock.calls.length, { timeout: 10_000 }).toBe(1);
+    before.heard(false);
+    await waits.result;
+    expect(waits.gate.actions).toEqual([]);
+    expect(JSON.stringify(waits.seen.said)).toContain(userMcpTakenOverText);
+
+    const between = person();
+    const late = await run(setup(await setting('b')), {}, undefined, true, between, () => { between.heard(true); });
+    await late.result;
+    expect(late.gate.actions).toHaveLength(1);
+    expect(late.seen.said).toEqual({ isError: true, content: [{ type: 'text', text: userMcpTakenOverText }] });
   });
 
   it('a server runs in the folder the Bridge gives, never in the task\'s', async () => {

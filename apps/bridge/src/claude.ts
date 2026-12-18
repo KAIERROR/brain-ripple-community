@@ -669,7 +669,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
       [agentBrowserServer]: agentBrowserMcpServer(computerUse.agentBrowser, computerUse.blockedHosts, takeover),
     }),
     ...(input.task.local === true && Object.fromEntries((input.userMcps?.servers ?? [])
-      .map(server => [server.name, server.sdkServer(cuaCallTimeoutMs)]))),
+      .map(server => [server.name, server.sdkServer(cuaCallTimeoutMs, input.userMcps?.takeover?.state)]))),
   };
   return {
     ...(input.executable && { pathToClaudeCodeExecutable: input.executable }),
@@ -925,7 +925,9 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       let userMcps: UserMcps | undefined;
       try {
         if (input.task.local === true && local && options.userMcp) {
-          userMcps = await openRunMcps(options.userMcp(local.key), signal);
+          // Also when this run has no Computer Use: the person has the whole Mac.
+          const state = options.computerUse?.agentBrowser?.takeover;
+          userMcps = await openRunMcps(options.userMcp(local.key), signal, state && { state, over: waiting(() => state.over(signal)) });
           for (const label of userMcps.notices) await input.tools.emit([{ type: 'step', label: cutText(label, 200) }]);
         }
         for (;;) {

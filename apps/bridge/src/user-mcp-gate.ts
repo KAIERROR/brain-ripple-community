@@ -2,9 +2,10 @@ import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { mcpAction, mcpArgsHash, type McpTool } from '@brain-ripple/contracts/mcp-identity';
 import { cutText } from '@brain-ripple/contracts/text';
 import { approvalDetailMax } from './engine.ts';
+import { notBackText, type Takeover } from './takeover.ts';
 import { openUserMcps, type UserMcpRun } from './user-mcp-connect.ts';
 import { userMcpEntries, type UserMcpKeyStore, type UserMcpKeysReason, type UserMcpSetting } from './user-mcp-keys.ts';
-import { findUserMcpTool, type UserMcpReason } from './user-mcp.ts';
+import { findUserMcpTool, userMcpTakenOverText, type UserMcpReason } from './user-mcp.ts';
 
 export interface NamedMcpSetting extends Omit<UserMcpSetting, 'address'> {
   name: string;
@@ -23,6 +24,13 @@ export interface UserMcpSetup {
   cwd: string;
 }
 
+/** A person's turn at this Mac: every server here may see or move the same screen. */
+export interface UserMcpTakeover {
+  state: Pick<Takeover, 'waiting' | 'round' | 'signal'>;
+  /** Waits for its end, with the run's clock stopped. False: the person still has it. */
+  over: () => Promise<boolean>;
+}
+
 /** The servers of one run. */
 export interface UserMcps extends UserMcpRun {
   /** By server_key: the name the user gave. */
@@ -33,6 +41,7 @@ export interface UserMcps extends UserMcpRun {
   isOn: (server_key: string) => Promise<boolean>;
   /** What the asker is told: a server that is not used in this run, or tools that are not. */
   notices: string[];
+  takeover?: UserMcpTakeover | undefined;
 }
 
 type WhyNot = UserMcpReason | UserMcpKeysReason | 'same_name';
@@ -44,7 +53,7 @@ const whyNot: Record<WhyNot, string> = {
 };
 
 /** Opens the user's servers for a run. One that cannot be used never stops the run or the others. */
-export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal): Promise<UserMcps> {
+export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal, takeover?: UserMcpTakeover): Promise<UserMcps> {
   let settings: readonly NamedMcpSetting[] = [];
   let changed: readonly string[] = [];
   let unread = false;
@@ -64,7 +73,7 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal): Pro
   for (const server of run.servers) setup.seen?.(idOf(server.accepted.server_key), isChanged(server) ? 'tools_changed' : 'ok', server.current);
   const nameOf = (key: string) => '「' + (names.get(key) ?? key.slice(0, 8)) + '」';
   const acceptedIds = new Map(settings.flatMap(({ accepted, accepted_id }) => (accepted_id ? [[accepted.server_key, accepted_id] as const] : [])));
-  return { ...run, names, acceptedIds, isOn: key => setup.isOn(idOf(key)), notices: [
+  return { ...run, names, acceptedIds, takeover, isOn: key => setup.isOn(idOf(key)), notices: [
     ...(unread ? ['讀不到你的 MCP 設定，這次沒有用到任何一台'] : []),
     ...changed.map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.changed),
     ...left.map(({ server_key, reason }) => 'MCP ' + nameOf(server_key) + '這次沒有用到：' + whyNot[reason]),
@@ -116,7 +125,6 @@ export const userMcpRefusedText = 'The approver rejected this call.';
 export const userMcpUnknownText = 'This is not a tool the user accepted for this task, so it was not called. Tell the user; do not try another way.';
 export const userMcpTurnedOffText = 'The user turned this MCP server off or changed it, so the call was not made. Tell the user; do not try another way.';
 export const userMcpTooLongText = 'This call is too long to show on an approval card, so it was not made. Send less at once.';
-export const userMcpTakenOverText = 'The person was busy with another card while this call waited, so it was not made. Ask again if it is still needed.';
 
 /** The one question before a call: which tool it is comes from the run's own table, never from the name's parts. */
 export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean | undefined, toolName: string, toolInput: unknown,
@@ -124,6 +132,12 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
   const found = local === true && mcps ? findUserMcpTool(mcps.servers, toolName) : undefined;
   if (!found || !mcps) return { allow: false, reason: userMcpUnknownText };
   const { server_key, tool, schema_hash } = found;
+  // As for Computer Use: a call that came, waited or was allowed while a person took over waits for the end, then is refused.
+  const { takeover } = mcps;
+  const round = takeover?.state.round;
+  const taken = () => takeover !== undefined && (takeover.state.waiting || takeover.state.round !== round);
+  const refusedAfter = async () => ({ allow: false, reason: await takeover?.over() === false ? notBackText : userMcpTakenOverText });
+  if (taken()) return await refusedAfter();
   const accepted_id = mcps.acceptedIds.get(server_key);
   // The person can turn it off while a run goes on: checked before the card, and again after it may have waited.
   const off = async () => !await mcps.isOn(server_key).catch(() => false);
@@ -144,7 +158,9 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
   const held = { takenOver: false };
   const ok = await requestAction({ type: 'action_request', level: 'A3', action: mcpAction(found), detail,
     mcp: { server_key, tool, schema_hash, args_sha256, ...(accepted_id && { accepted_id }) } }, () => { held.takenOver = true; });
-  if (ok) return await off() ? { allow: false, reason: userMcpTurnedOffText } : { allow: true, reason: '' };
+  const turnedOff = ok && await off();
+  if (taken()) return await refusedAfter();
+  if (ok) return turnedOff ? { allow: false, reason: userMcpTurnedOffText } : { allow: true, reason: '' };
   if (held.takenOver) return { allow: false, reason: userMcpTakenOverText };
   onReject();
   return { allow: false, reason: userMcpRefusedText };
