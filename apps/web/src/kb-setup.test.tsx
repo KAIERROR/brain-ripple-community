@@ -4,9 +4,9 @@ import { kbSpaceRecord } from '@brain-ripple/contracts/kb';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { ApiFailure } from './api.ts';
-import { httpKbSetupApi, projectSetupMessages, setupErrorText, setupMessages } from './kb-setup-api.ts';
+import { httpKbSetupApi, isAboveOwner, projectSetupMessages, setupErrorText, setupMessages } from './kb-setup-api.ts';
 import type { KbSetupApi, KbSpace, KbSpaceInput } from './kb-setup-api.ts';
-import { allowedOwner, FolderSetupForm, levelsFor, maySave, mayUseKind, needsSecondLook, outcomeText, saveFolder, settingOf, startDraft, WaitingFolder } from './kb-setup.tsx';
+import { afterRefusal, allowedOwner, FolderSetupForm, HandOverWarning, levelsFor, maySave, mayUseKind, needsSecondLook, notForThisPerson, notYoursToHandOver, outcomeText, saveFolder, settingOf, startDraft, WaitingFolder } from './kb-setup.tsx';
 import type { Draft, SetupChoices } from './kb-setup.tsx';
 
 const space = (extra: Partial<KbSpace> = {}): KbSpace => kbSpaceRecord.parse({
@@ -207,6 +207,52 @@ test('when the server refuses a project for its level, the text says to pick a l
   // Only a project has a level of its own; elsewhere it is somebody else's change.
   expect(await refused(toTenant)).toBe(setupMessages[409]);
   expect(setupMessages[409]).not.toContain('專案');
+});
+
+const toMing = { kind: 'personal' as const, owner_id: 'usr_ming', classification: null };
+const aboveMing = new ApiFailure(409, setupMessages, 'ABOVE_OWNER_LEVEL');
+
+test('only the admin is asked whether to hand over a folder above its owner\'s limit, once; a core member only reads that they cannot', () => {
+  expect(afterRefusal(aboveMing, personal, toMing, choices, 'usr_admin')).toEqual({ ask: true, error: '' });
+  // Said yes and still refused (no longer the admin, or the folder was renamed): not asked in a circle.
+  expect(afterRefusal(aboveMing, personal, { ...toMing, confirm_above_owner: true }, choices, 'usr_admin')).toEqual({ ask: false, error: notForThisPerson });
+  expect(afterRefusal(aboveMing, personal, toMing, choices, 'usr_core')).toEqual({ ask: false, error: notYoursToHandOver });
+  // Who the admin is could not be read: nobody is asked.
+  expect(afterRefusal(aboveMing, personal, toMing, { ...choices, admin: undefined }, 'usr_admin').ask).toBe(false);
+  // Not the person its name points at, or no sign of being anyone's: saying yes would not help.
+  expect(afterRefusal(aboveMing, personal, { ...toMing, owner_id: 'usr_core' }, choices, 'usr_admin')).toEqual({ ask: false, error: notForThisPerson });
+  expect(afterRefusal(aboveMing, space({ suggested_owner_id: 'usr_ming' }), toMing, choices, 'usr_admin'))
+    .toEqual({ ask: false, error: notForThisPerson });
+  expect(afterRefusal(aboveMing, space(), toMing, choices, 'usr_core')).toEqual({ ask: false, error: notForThisPerson });
+});
+
+test('any other refusal is no question, and a failed confirmation stays where it was', () => {
+  const changed = new ApiFailure(409, setupMessages, 'CONFLICT');
+  expect(afterRefusal(changed, personal, toMing, choices, 'usr_admin')).toEqual({ ask: false, error: setupMessages[409] });
+  expect(afterRefusal(new Error(setupMessages[409]), personal, toMing, choices, 'usr_admin')).toEqual({ ask: false, error: setupMessages[409] });
+  expect(afterRefusal(new Error('network'), personal, { ...toMing, confirm_above_owner: true }, choices, 'usr_admin')).toEqual({ ask: true, error: '設定沒有存，請稍後再試。' });
+});
+
+test('the warning says who will read the whole folder and that it is recorded, not which level, file or how many', () => {
+  const html = renderToStaticMarkup(<HandOverWarning space={personal} setting={toMing} choices={choices} me="usr_admin" busy={false} error=""
+    onConfirm={nothing} onBack={nothing} />);
+  for (const said of ['「小明日記」裡面有超過小明上限的內容', '小明讀得到整個資料夾', '會留下紀錄', '確定交給小明', '回去改']) expect(html).toContain(said);
+  for (const text of [html, notYoursToHandOver, notForThisPerson]) expect(text).not.toMatch(/公開|內部|機密|\d|\.md|職等/);
+  // Why it cannot be handed over is for the admin only.
+  expect(notYoursToHandOver).not.toContain('上限');
+});
+
+test('the client passes on that the folder is above its owner\'s limit, and sends the confirmation only when given', async () => {
+  const sent: unknown[] = [];
+  vi.stubGlobal('fetch', (_path: string, init: RequestInit) => {
+    sent.push(typeof init.body === 'string' ? JSON.parse(init.body) : undefined);
+    return Promise.resolve(Response.json({ error: { code: 'ABOVE_OWNER_LEVEL', message: 'x', retryable: false } }, { status: 409 }));
+  });
+  const refused = (input: KbSpaceInput) => httpKbSetupApi.setSpace('kbs_main', '小明日記', input).then(() => undefined, (problem: unknown) => problem);
+  expect(isAboveOwner(await refused(toMing))).toBe(true);
+  expect(isAboveOwner(await refused({ ...toMing, confirm_above_owner: true }))).toBe(true);
+  expect(sent).toEqual([{ ...toMing, folder: '小明日記' }, { ...toMing, folder: '小明日記', confirm_above_owner: true }]);
+  expect(isAboveOwner(new ApiFailure(409, setupMessages, 'CONFLICT'))).toBe(false);
 });
 
 test('the client names the folder in the body, never in the path, and lists open projects only, saying which have a folder', async () => {

@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-space-edit.test.tsx
+# expect-red: a change is saved only while the folder is still set as the form showed it
+diff --git a/apps/web/src/kb-space-edit.tsx b/apps/web/src/kb-space-edit.tsx
+index 0c4421ce..ca0fced1 100644
+--- a/apps/web/src/kb-space-edit.tsx
++++ b/apps/web/src/kb-space-edit.tsx
+@@ -102,7 +102,7 @@ export const refusedChange = '設定沒有存：可能是資料夾裡有文件
+ /** Saved only when the folder is still set as the form showed it (`seen`); otherwise someone changed it meanwhile. */
+ export async function saveChange(api: KbSetupApi, seen: KbSpace, input: KbSpaceInput) {
+   const now = (await api.spaces(seen.source_id)).find(space => space.folder === seen.folder);
+-  if (!now || now.awaiting_setup === true || !sameSetting(now, seen)) throw new Error(changedMeanwhile);
++  if (!now || now.awaiting_setup === true) throw new Error(changedMeanwhile);
+   return api.setSpace(seen.source_id, seen.folder, input);
+ }
+ 

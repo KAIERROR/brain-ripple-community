@@ -3,12 +3,12 @@
 diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
 --- a/apps/web/src/kb-setup.tsx
 +++ b/apps/web/src/kb-setup.tsx
-@@ -55,7 +55,7 @@
+@@ -59,7 +59,7 @@
  
  /** That choice takes a second confirmation. */
  export const needsSecondLook = (space: KbSpace, draft: Draft) =>
 -  space.looks_personal === true && draft.kind !== undefined && draft.kind !== 'personal';
 +  space.looks_personal === true && draft.kind === undefined;
  
- const projectOf = (draft: Draft, choices: SetupChoices) =>
-   draft.kind === 'unit' ? freeProjects(choices).find(project => project.id === draft.target) : undefined;
+ /** A folder that holds more than its new owner may read: only the admin may still hand it over, and only to the person
+  *  its name points at. The server decides again. */

@@ -53,5 +53,8 @@ export const httpKbSetupApi: KbSetupApi = {
   },
 };
 
+/** The folder holds something above what the person it goes to may read. Not what, nor how much: the server does not say. */
+export const isAboveOwner = (problem: unknown) => problem instanceof ApiFailure && problem.code === 'ABOVE_OWNER_LEVEL';
+
 export const setupErrorText = (problem: unknown) =>
   problem instanceof ApiFailure ? problem.message : '設定沒有存，請稍後再試。';
