@@ -1154,7 +1154,7 @@ void test('the API description names exactly the 403 and 409 codes that the tabl
   await refused(writer.tool, 'update', 409, 'stale_row', closed);
   assert.equal((await t.taskRow(writer.id)).data_level, 'confidential', 'stale_row raised the task to the level of the table');
   for (const name of ['insert', 'update'] as const) await refused(writer.tool, name, 403, 'level_down');
-  // This run is local to Amy's computer, and the row that came back is from her personal table: she alone takes what follows.
+  // This run is local to Amy's computer, which alone refuses what follows; table-tools-personal-only tests what stale_row marks.
   await refused(writer.tool, 'create', 403, 'personal_only');
   for (const name of ['insert', 'update'] as const) await refused(writer.tool, name, 403, 'personal_only', amys);
   await t.setTier('amy', 'outer');
