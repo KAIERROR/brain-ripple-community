@@ -20,6 +20,7 @@ import { notificationSentence } from '../src/notifications.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { takeoverApprovalWaitSetting } from '../src/server-options.ts';
+import { summaryOnCard } from '../src/takeover-lines.ts';
 import { contextNoteText } from '../src/task-levels.ts';
 
 const url = process.env.DATABASE_URL;
@@ -1001,7 +1002,7 @@ async function nothingOpen() {
   const stopped = await send('alice', 'POST', '/stop', { scope: 'tenant' });
   assert.equal(stopped.status, 200, await stopped.clone().text());
 }
-async function finish(taskId: string, status: 'failed' | 'succeeded') {
+async function finish(taskId: string, status: 'failed' | 'cancelled' | 'succeeded') {
   await claim(taskId);
   const response = await bridge('/tasks/' + taskId + '/complete', { status, text: result, summary: '',
     engine: 'claude', account: 'company', model_used: 'sonnet' });
@@ -1063,6 +1064,24 @@ void test('waited, failed, then taken over: everyone reads 已由 … 接手, an
     assert.equal(line.offers_takeover, undefined, who);
   }
 }));
+
+void test('work asked in a private channel that failed or was cancelled is offered too, and the work taken over is marked', async () => {
+  const marked = async (taskId: string) => (await sql<{ marked: boolean }>`select limited_touched as marked from agent_tasks
+    where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin)).rows.at(0)?.marked;
+  for (const [status, words] of [['failed', '失敗'], ['cancelled', '已取消']] as const) {
+    await nothingOpen();
+    const topic = 'offers-private-' + status + '-' + suffix;
+    const { task: old } = await ask(topic, true);
+    assert.equal(await marked(old), true);
+    await finish(old, status);
+    for (const who of readers) {
+      assert.equal((await summaryFor(who, topic)).body, 'carol 交辦的工作' + words + '。' + summaryOnCard, who);
+    }
+    await offers(topic, true, words + ' in a private channel');
+    const created = await takeOver('bob', (await summaryFor('bob', topic)).id);
+    assert.deepEqual([(await row(old)).taken_over_task_id, await marked(created.id)], [created.id, true], words);
+  }
+});
 
 // Last in the file: the emergency stop ends every open task of this company.
 void test('鎖順序：a sub-task id before its task, emergency stop while B takes over: no 40P01',

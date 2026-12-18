@@ -1,5 +1,6 @@
 # test: apps/api/test/private-channels.integration.ts
 # expect-red: the channel line of work that read a private channel says only where to look
+# expect-red: the channel line of work told the news of a card by a limited run says only where to look
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts

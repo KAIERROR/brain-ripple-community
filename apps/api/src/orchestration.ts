@@ -45,6 +45,7 @@ import { sweepStaffPlans } from './staff-plan.ts';
 import type { StaffPlanProposalHandler } from './staff-plan.ts';
 import { contextNoteText, initialLevels, summaryLevel } from './task-levels.ts';
 import type { ContextNote } from './task-levels.ts';
+import { summaryOnCard } from './takeover-lines.ts';
 import { takeoverWaiting, voidedByTakeover } from './takeover-waiting.ts';
 
 type Db = ReturnType<typeof openDb>;
@@ -153,8 +154,6 @@ export function statusChannelOf(handoff: Handoff) {
 const outcomeWords: Partial<Record<TaskStatus, string>> = {
   succeeded: '完成', failed: '失敗', cancelled: '已取消', stopped: '已停止', blocked_policy: '因資料政策未執行',
 };
-/** The channel line of work that used what only some people may read: no title, no result, only where to look. */
-export const summaryOnCard = '請到卡片查看。';
 
 export type StatusWord = 'waiting' | 'running' | 'succeeded' | 'succeeded_below' | 'failed' | 'cancelled' | 'stopped'
   | 'blocked_policy' | 'ended' | 'taken_over';

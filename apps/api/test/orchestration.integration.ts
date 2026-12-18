@@ -41,7 +41,8 @@ import { NotificationDigest, notificationDigestLimit } from '../src/notification
 import { notificationSentence, sendNotification } from '../src/notifications.ts';
 import { setExternalService } from '../src/external-services.ts';
 import type { DbSession } from '../src/db.ts';
-import { confidentialApprovalDetail, dataNotice, Orchestrator, readStaffMessageRow, readTaskRow, summaryOnCard, toApproval } from '../src/orchestration.ts';
+import { confidentialApprovalDetail, dataNotice, Orchestrator, readStaffMessageRow, readTaskRow, toApproval } from '../src/orchestration.ts';
+import { summaryOnCard } from '../src/takeover-lines.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import { joinAsFixture, tierOfRole } from './fixture-member.ts';

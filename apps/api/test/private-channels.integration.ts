@@ -5,7 +5,7 @@ import { sql } from 'kysely';
 import { staffRequestResult, takeoverResult } from '@brain-ripple/contracts/a2a';
 import { memoryBridgeSaveResult, memoryBridgeSearchResult } from '@brain-ripple/contracts/memory';
 import { admin, bot, orchestrator, request, sync, user, world } from './limited-knowledge-world.ts';
-import { summaryOnCard } from '../src/orchestration.ts';
+import { summaryOnCard } from '../src/takeover-lines.ts';
 import type { World } from './limited-knowledge-world.ts';
 
 /**
@@ -263,6 +263,42 @@ void test('the channel line of work that read a private channel says only where 
   assert.equal(open.marked, false);
   assert.ok(open.details.some((body) => body.includes(result)), 'control: the result of work from a public channel is posted');
   assert.ok(open.shown.every((body) => !body.endsWith(summaryOnCard)));
+});
+
+void test('the channel line of work told the news of a card by a limited run says only where to look', async () => {
+  const f = await world(people);
+  const [task, note, result] = ['整理供應商報價', '丙家的報價和文件不一樣', '整理好了：先不用丙家'];
+  const line = async (reads: string) => {
+    const room = await channel(f, 'public');
+    const helper = await f.agent('boss');
+    const sent = await f.call('boss', '/staff/requests', { body: mention(await f.agent('boss')) + task,
+      context: { channel_id: room, message_ids: [], source_ids: [] } });
+    assert.equal(sent.status, 201, sent.text);
+    const id = staffRequestResult.parse(sent.json).task?.id;
+    assert.ok(id);
+    await started(f, id);
+    const card = await f.dispatch(id, bot(helper));
+    const work = await f.start(card);
+    await f.open(work, reads);
+    assert.deepEqual(await f.said('boss', work, await f.on('dispatch_return', card, { return_code: 'other', reason: note })),
+      ['allowed', undefined]);
+    assert.equal(await f.marked(id), false, 'the news is not told yet');
+    const told = (await f.heartbeat('boss')).dispatch_updates ?? [];
+    assert.ok(told.some((update) => update.card_id === card && update.note === note), 'the work is told the news');
+    // A later post, so that the result is a line of its own rather than the waiting line.
+    await post(f, 'lead', room, '另一則訊息');
+    const done = await f.bridgeCall('boss', '/tasks/' + id + '/complete', { status: 'succeeded', text: result + '，' + note,
+      summary: result + '，' + note, engine: 'claude', account: 'personal', model_used: 'sonnet' });
+    assert.equal(done.status, 204, done.text);
+    const { rows } = await sql<{ body: string; detail: string | null }>`select m.body, s.body as detail from messages m
+      left join agent_summary_details s on s.tenant_id = m.tenant_id and s.message_id = m.id
+      where m.tenant_id = ${f.tenantId} and m.channel_id = ${room} and m.kind = 'agent_summary' order by m.seq desc limit 1`.execute(admin);
+    return { marked: await f.marked(id), ...rows[0] };
+  };
+  assert.deepEqual(await line(await f.doc('own')), { marked: true, body: 'boss 的幕僚分派的工作完成。' + summaryOnCard, detail: null });
+  const open = await line(await f.doc('open'));
+  assert.deepEqual([open.marked, open.body], [false, 'boss 的幕僚分派的工作完成。']);
+  for (const words of [task, note, result]) assert.ok(open.detail?.includes(words), 'control: without the mark the line shows ' + words);
 });
 
 void test('a note saved from a private channel for a work item marks the work of that item that finds it', async () => {
