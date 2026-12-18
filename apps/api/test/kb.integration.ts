@@ -34,7 +34,7 @@ import type { DbSession } from '../src/db.ts';
 import { ExtractorRegistry, kbExtractor, urlExtractor } from '../src/extractors.ts';
 import { KbService, kbRetryMinutes } from '../src/kb.ts';
 import { taskToolCallLimit } from '../src/kb-routes.ts';
-import { kbEmptyAudienceNotice, Orchestrator, readTaskRow } from '../src/orchestration.ts';
+import { kbEmptyAudienceNotice, kbPendingNotice, Orchestrator, readTaskRow } from '../src/orchestration.ts';
 import { KbAnswer, kbNoHitNotice, questionGrams, sections, citedNumbers, citationFooter, kbContextText, withFooter } from '../src/kb-answer.ts';
 import type { KbAudience } from '../src/kb-answer.ts';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
@@ -2242,6 +2242,7 @@ async function askScope(entrance: { message: string } | { request: string } | 'd
   return {
     id,
     webSearch: claimed.external_services?.web_search === true,
+    prompt: claimed.prompt,
     excerpts: await shownIn(textOf('kb:'), topic.kinds),
     attached: await shownIn(textOf('source:'), topic.kinds),
     list: () => live('/kb/list', {}),
@@ -2576,6 +2577,28 @@ void test('a document a member lost is not used at claim before the permission s
     const next = await askScope({ request: room });
     assert.deepEqual(next.excerpts, ['company'], 'once confirmed: what every member still reads');
     assert.deepEqual(next.attached, ['company']);
+    await next.complete('確認後的答案');
+  })));
+
+void test('while a change waits for its confirmation the Agent is told to have the question asked again later', () => withRetrieval(() =>
+  withGroupReader(async ({ room, refuseGroups, leave, confirm }) => {
+    const before = await askScope({ request: room });
+    assert.deepEqual(before.excerpts, groupReaderSees, 'control: there are excerpts before the change');
+    assert.ok(!before.prompt.includes('權限正在確認中'), 'control: nothing waits yet');
+    await before.complete('還在群組時的答案');
+    await refuseGroups();
+    await leave();
+    await assertStillListed();
+    const waiting = await askScope({ request: room });
+    assert.deepEqual(waiting.excerpts, [], 'control: no excerpts while it waits');
+    assert.ok(waiting.prompt.includes(kbPendingNotice + kbNoHitNotice), waiting.prompt);
+    assert.ok(waiting.prompt.includes('權限正在確認中，請稍後再問'));
+    assert.ok(!waiting.prompt.includes('沒有共同讀得到'), 'the members do share documents');
+    await waiting.complete('等待確認時的答案');
+    await confirm();
+    const next = await askScope({ request: room });
+    assert.deepEqual(next.excerpts, ['company'], 'control: excerpts again once confirmed');
+    assert.ok(!next.prompt.includes('權限正在確認中'), 'once confirmed: not said any more');
     await next.complete('確認後的答案');
   })));
 

@@ -339,6 +339,10 @@ export const kbEmptyAudienceNotice = '這個頻道的成員沒有共同讀得到
 export const kbCardAudienceNotice = '這張派工卡還有其他人會看，目前沒有可以用在卡片上的知識庫文件，所以這次不會附上知識庫內容。'
   + '如果回答需要公司文件，請在回答裡說明這一點。';
 
+/** The readers cannot be confirmed right now. This says nothing about what they share, so the two notices above do not fit. */
+export const kbPendingNotice = '權限正在確認中，所以這次不會附上知識庫內容。'
+  + '如果回答需要公司文件，請在回答裡告訴提問人：「權限正在確認中，請稍後再問」。';
+
 export class Orchestrator {
   readonly access: AgentAccess;
   readonly db: Db;
@@ -1588,11 +1592,13 @@ export class Orchestrator {
     // A dispatch card's task is looked up by what the card asks for, not by the server's fixed sentence.
     const question = card ? cutText(card.title + '\n' + card.expected_output, 2000) : root?.handoff.task.instructions ?? null;
     let audience: KbAudience | null = null;
+    let waiting = false;
     try {
       if (question) audience = await this.kbAudience(tx, session, task);
     } catch (error) {
       if (!(error instanceof AuthzUnavailable)) throw error;
       audience = { docs: new Set(), maxLevel: 'public' }; // fail closed: no knowledge rather than too much
+      waiting = true;
     }
     const found = question && this.knowledge
       ? (await this.knowledge.retrieve(tx, session, question, audience)).slice(0, room) : [];
@@ -1612,6 +1618,7 @@ export class Orchestrator {
     return {
       items: found.map((hit) => ({ ref: 'kb:' + hit.ref.doc_id, text: asData('kb', hit.ref.doc_id, kbContextText(hit)) })),
       notice: refs.length > 0 ? kbNotice
+        : waiting ? kbPendingNotice + kbNoHitNotice
         : (nothingShared ? (card ? kbCardAudienceNotice : kbEmptyAudienceNotice) : '') + (question ? kbNoHitNotice : ''),
       level: maxKbLevel(refs),
       // The documents in `items`, each once, for the claim to record when it hands the work out.
