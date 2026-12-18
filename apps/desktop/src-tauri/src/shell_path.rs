@@ -229,9 +229,7 @@ mod tests {
             None
         );
         let stuck = env::temp_dir().join(format!("br-stuck-shell-{}", std::process::id()));
-        std::fs::write(&stuck, "#!/bin/sh\nsleep 30\n").unwrap();
-        std::fs::set_permissions(&stuck, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        crate::tests::write_script(&stuck, "#!/bin/sh\nsleep 30\n");
         let started = Instant::now();
         assert_eq!(
             login_shell_path_within(&stuck, None, Duration::from_millis(300)),
