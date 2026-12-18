@@ -189,18 +189,22 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
       max_level: input.data.max_level };
     const applied = await kb.updateSpace(session, c.req.param('id'), folder, setting, {
       expectAwaiting: input.data.expect_awaiting,
+      confirmAboveOwner: input.data.kind === 'personal' && input.data.confirm_above_owner,
       record: async (tx, saved) => {
         await audit.record(tx, {
           tenantId: session.tenantId, actorId: session.userId, action: 'kb.space_updated', objectId: saved.spaceId,
           metadata: { kind: setting.kind, classification: setting.classification,
             ...(setting.max_level === undefined ? {} : { max_level: saved.maxLevel }),
-            ...(saved.firstSetup && { first_setup: true, looks_personal: saved.looksPersonal }) },
+            ...(saved.firstSetup && { first_setup: true, looks_personal: saved.looksPersonal }),
+            ...(saved.aboveOwner && { above_owner_level: true }) },
         });
         if (saved.firstSetup) await notifyFolderSetup(tx, orchestrator, session, folder, setting);
       },
     });
     if (!applied) throw new ApiError('NOT_FOUND');
     if (applied === 'already_set_up') throw new ApiError('CONFLICT', '這個資料夾剛剛已經有人設定好了，請重新整理再看。');
+    // Not which level, which document or how many.
+    if (applied === 'above_owner_level') throw new ApiError('CONFLICT', '裡面有超過對方上限的內容。');
     if (applied === 'level_above_space') {
       throw new ApiError('CONFLICT', '空間裡已有文件（含封存和垃圾桶裡的）或空間的最低等級高於這個上限，請選更高的上限。');
     }

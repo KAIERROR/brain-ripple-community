@@ -452,8 +452,10 @@ void test('a folder that looks like her own, or like nobody in particular, is no
   }
 });
 
-void test('handing a folder to its owner takes no ceiling; the answer does not tell how secret the notes are', async () => {
-  for (const [declared, name] of [['public', '甲'], ['secret', '乙']] as const) {
+void test('handing a folder to its owner takes no ceiling; above what they may read it is the admin\'s, who has to say so', async () => {
+  const waiting = { kind: 'tenant', owner_id: null, awaiting_setup: true };
+  // Ming belongs to the inner tier: confidential is the most they may read.
+  for (const [declared, name, above] of [['public', '甲', false], ['confidential', '丙', false], ['secret', '乙', true]] as const) {
     // The name does not say the level: "secret" in a path is on the AI exclusion list, which is not what this is about.
     const target = await folderWith('王小明等級' + name + '-' + run);
     await sql`update kb_docs set declared_level = ${declared} where tenant_id = ${tenantId} and id = ${target.docId}`.execute(admin);
@@ -461,12 +463,27 @@ void test('handing a folder to its owner takes no ceiling; the answer does not t
     for (const who of ['alice', 'boss'] as const) {
       assert.equal((await setup(who, target, { ...toMing, max_level: 'internal' })).status, 403, who + declared);
     }
-    assert.deepEqual([await spaceRow(target), await auditsOf(target), await told(target)],
-      [{ kind: 'tenant', owner_id: null, awaiting_setup: true }, [], []], declared);
-    // null is what it has now, so nothing is asked; without a ceiling the folder goes to its owner.
-    assert.equal((await setup('alice', target, { ...toMing, max_level: null })).status, 200, declared);
+    assert.deepEqual([await spaceRow(target), await auditsOf(target), await told(target)], [waiting, [], []], declared);
+    if (above) {
+      // A core member never, the admin not without saying so. The answer says only that there is something.
+      for (const [who, extra] of [['alice', {}], ['alice', { confirm_above_owner: true }], ['boss', {}],
+        ['boss', { confirm_above_owner: false }]] as const) {
+        const refused = await setup(who, target, { ...toMing, ...extra });
+        assert.equal(refused.status, 409, who + JSON.stringify(extra) + ' ' + refused.text);
+        assert.equal((JSON.parse(refused.text) as { error: { message: string } }).error.message, '裡面有超過對方上限的內容。');
+        for (const word of [target.title, target.docId, 'secret', '極機密']) assert.ok(!refused.text.includes(word), word);
+        await nothingSet(target, who + JSON.stringify(extra));
+        assert.deepEqual(await waysIn('ming', target), [], who);
+      }
+      const given = await setup('boss', target, { ...toMing, confirm_above_owner: true });
+      assert.equal(given.status, 200, given.text);
+    } else {
+      // null is what it has now, so nothing is asked; without a ceiling the folder goes to its owner.
+      assert.equal((await setup('alice', target, { ...toMing, max_level: null })).status, 200, declared);
+    }
     assert.deepEqual(await spaceRow(target), { kind: 'personal', owner_id: people.ming.id, awaiting_setup: false }, declared);
-    // Ming belongs to the inner tier. The owner of a personal folder reads it at any level (migration 142).
+    assert.equal((await auditsOf(target)).at(0)?.above_owner_level, above ? true : undefined, declared);
+    // The owner of a personal folder reads it at any level (migration 142).
     assert.deepEqual(await waysIn('ming', target), allWays, declared);
   }
   // Who opens a folder to others decides about its documents anyway: there the ceiling still answers 409.
@@ -474,6 +491,357 @@ void test('handing a folder to its owner takes no ceiling; the answer does not t
   await sql`update kb_docs set declared_level = 'secret' where tenant_id = ${tenantId} and id = ${open.docId}`.execute(admin);
   assert.equal((await setup('alice', open, { kind: 'tenant', max_level: 'internal' })).status, 409);
   assert.equal((await spaceRow(open)).awaiting_setup, true);
+});
+
+void test('a set-up folder becomes someone else\'s personal space only when their tier may read all of it, archived and trashed too', async () => {
+  const toCarol = { kind: 'personal', owner_id: people.carol.id };
+  const unchanged = { kind: 'tenant', owner_id: null, awaiting_setup: false };
+  for (const where of ['in use', 'archived', 'in the trash'] as const) {
+    // Carol belongs to the outer tier: internal is the most she may read.
+    const target = await folderWith('上限' + where.replaceAll(' ', '') + '-' + run, false);
+    await sql`update kb_docs set declared_level = 'confidential', data_level = 'confidential',
+        archived = ${where === 'archived'}, trashed_at = ${where === 'in the trash' ? sql`now()` : null},
+        trashed_by = ${where === 'in the trash' ? people.alice.id : null}
+      where tenant_id = ${tenantId} and id = ${target.docId}`.execute(admin);
+    await push([{ type: 'kb_doc', id: target.docId }]);
+    // The folder is the whole company's, so its name is hers to see; the document in it is above her tier.
+    assert.deepEqual(await waysIn('carol', target), ['kb_folders'], where);
+    // Not for the admin who says so either: these are not notes that wait for their owner.
+    for (const [who, setting] of [['alice', toCarol], ['boss', { ...toCarol, confirm_above_owner: true }]] as const) {
+      const refused = await setup(who, target, setting);
+      assert.equal(refused.status, 409, where + who + ' ' + refused.text);
+    }
+    assert.deepEqual([await spaceRow(target), await auditsOf(target)], [unchanged, []], where);
+    assert.equal((await sql<{ data_level: string }>`select data_level from kb_docs where id = ${target.docId}`.execute(admin))
+      .rows[0].data_level, 'confidential', where);
+    assert.deepEqual(await waysIn('carol', target), ['kb_folders'], where);
+  }
+  // So does a version made in the space while the document was confidential: its owner could open it.
+  const lowered = await folderWith('上限舊版本-' + run, false);
+  for (const level of ['confidential', 'internal']) {
+    await sql`update kb_docs set declared_level = ${level}, data_level = ${level}
+      where tenant_id = ${tenantId} and id = ${lowered.docId}`.execute(admin);
+  }
+  assert.equal((await setup('alice', lowered, toCarol)).status, 409);
+  assert.deepEqual([await spaceRow(lowered), await auditsOf(lowered)], [unchanged, []]);
+  // The space's own floor counts the same way, with no document in the folder.
+  const floor = await folderWith('上限最低等級-' + run, false);
+  await sql`delete from kb_docs where tenant_id = ${tenantId} and id = ${floor.docId}`.execute(admin);
+  assert.equal((await setup('alice', floor, { ...toCarol, classification: 'confidential' })).status, 409);
+  assert.deepEqual([await spaceRow(floor), await auditsOf(floor)], [unchanged, []]);
+  // Control: what her tier may read goes to her.
+  const fits = await folderWith('上限剛好-' + run, false);
+  await sql`update kb_docs set declared_level = 'internal', data_level = 'internal'
+    where tenant_id = ${tenantId} and id = ${fits.docId}`.execute(admin);
+  const set = await setup('alice', fits, toCarol);
+  assert.equal(set.status, 200, set.text);
+  assert.deepEqual(await spaceRow(fits), { kind: 'personal', owner_id: people.carol.id, awaiting_setup: false });
+  assert.deepEqual(await waysIn('carol', fits), allWays);
+});
+
+type Level = 'public' | 'internal' | 'confidential' | 'secret';
+interface SentFile { level: Level; share?: Who[]; archived?: boolean; text?: string; heading?: string; from?: string }
+/** A source of its own that Alice's Bridge syncs from GitHub, whose one folder is already the personal space of `owner`
+ *  (a fixture person or any id; null: the whole company's). `send` sends these files (file name: what it says) and waits
+ *  with the last request; `sync` is one whole run and tells what the source holds after it. */
+async function personalSource(owner: string | null, maxLevel: string | null = null) {
+  const hex = randomUUID().replaceAll('-', '');
+  const vault = 'kbs_kbown_' + hex.slice(0, 16), bridge = 'brg_kbown_' + hex.slice(0, 16), folder = '個人-' + hex.slice(0, 8);
+  const spaceId = 'ksp_' + hex.slice(0, 24);
+  const ownerId = owner === null ? null : Object.entries(people).find(([who]) => who === owner)?.[1].id ?? owner;
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
+      values (${vault}, ${tenantId}, 'FAKE personal', ${'example/fake-personal-' + hex.slice(0, 16)}, 'main', ${people.alice.id}, 60,
+        ${people.boss.id})`.execute(tx);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, max_level, awaiting_setup)
+      values (${spaceId}, ${tenantId}, ${vault}, ${folder}, ${ownerId === null ? 'tenant' : 'personal'}, ${ownerId}, ${maxLevel}, false)`
+      .execute(tx);
+  });
+  await push([{ type: 'kb_space', id: spaceId }]);
+  // A name with a folder of its own is a file outside the personal space.
+  const pathOf = (name: string) => (name.includes('/') ? name : folder + '/' + name) + '.md';
+  let round = 0;
+  const send = async (files: Record<string, Level | SentFile>, trigger: 'schedule' | 'import' = 'schedule') => {
+    round++;
+    const runId = 'kbr_kbown_' + hex.slice(0, 16) + '_' + String(round);
+    const commit = String(round).repeat(40);
+    await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status, requested_by)
+      values (${runId}, ${tenantId}, ${vault}, ${trigger}, 'queued', ${trigger === 'import' ? people.boss.id : null})`.execute(admin);
+    const job = await kb.claim(as('alice'), bridge);
+    assert.equal(job?.run_id, runId);
+    const changes = Object.entries(files).map(([name, what]) => {
+      const file = typeof what === 'string' ? { level: what } : what;
+      const header = ['classification: ' + file.level, ...(file.archived ? ['archived: true'] : []),
+        ...(file.share ? ['share:', ...file.share.map((who) => "  - 'user:" + people[who].id + "@example.test'")] : [])];
+      const content = '---\n' + header.join('\n') + '\n---\n\n# ' + (file.heading ?? name) + '\n\n' + (file.text ?? '') + '\n';
+      return file.from === undefined ? { op: 'upsert' as const, path: pathOf(name), content }
+        : { op: 'rename' as const, from: pathOf(file.from), path: pathOf(name), content };
+    });
+    assert.equal(await kb.applyChanges(as('alice'), bridge, runId, commit, changes), changes.length);
+    const finish = () => kb.complete(as('alice'), bridge, runId, 'succeeded', commit, null);
+    const result = async () => {
+      const docs = (await sql<{ title: string }>`select title from kb_docs where tenant_id = ${tenantId} and source_id = ${vault}`
+        .execute(admin)).rows.map((row) => row.title).sort();
+      const kept = (await sql<{ status: string; error: string | null; skipped: number; upserted: number; last_error: string | null;
+        row: string }>`select r.status, r.error_kind as error, r.skipped, r.upserted, s.last_error, row_to_json(r)::text as row
+        from kb_sync_runs r join kb_sources s on s.tenant_id = r.tenant_id and s.id = r.source_id
+        where r.tenant_id = ${tenantId} and r.id = ${runId}`.execute(admin)).rows[0];
+      const { row, ...run } = kept;
+      return { docs, run, row };
+    };
+    return { finish, result };
+  };
+  const sync = async (files: Record<string, Level | SentFile>, trigger: 'schedule' | 'import' = 'schedule') => {
+    const sent = await send(files, trigger);
+    assert.equal(await sent.finish(), true);
+    return sent.result();
+  };
+  const docId = async (name: string) => (await sql<{ id: string }>`select id from kb_docs where tenant_id = ${tenantId}
+    and source_id = ${vault} and path = ${pathOf(name)}`.execute(admin)).rows[0].id;
+  const canonical = async () => (await sql<{ canonical: string }>`select canonical from kb_sources where tenant_id = ${tenantId}
+    and id = ${vault}`.execute(admin)).rows[0].canonical;
+  const setting = (who: Who, body: object) => call(who, '/kb/sources/' + vault + '/spaces', { folder, ...body });
+  return { spaceId, folder, pathOf, send, sync, docId, canonical, setting };
+}
+const ceilingOf = (spaceId: string) => admin.transaction().execute(async (tx) => {
+  await sql`select set_config('app.tenant_id', ${tenantId}, true)`.execute(tx);
+  return (await sql<{ ceiling: string | null }>`select br_kb_space_ceiling(${tenantId}, ${spaceId}) as ceiling`.execute(tx))
+    .rows[0].ceiling;
+});
+const userCanRead = (who: Who, docId: string) => admin.transaction().execute(async (tx) => {
+  await sql`select set_config('app.tenant_id', ${tenantId}, true)`.execute(tx);
+  return (await sql<{ ok: boolean }>`select br_kb_user_can_read(${tenantId}, ${docId}, ${people[who].id}) as ok`.execute(tx))
+    .rows[0].ok;
+});
+/** What a document says and every version of it: none of it changes when a file is left out. */
+const textOf = async (docId: string) => ({
+  doc: (await sql`select title, body, rev, commit from kb_docs where tenant_id = ${tenantId} and id = ${docId}`.execute(admin)).rows.at(0),
+  versions: (await sql`select rev, title, body, path, commit from kb_revisions where tenant_id = ${tenantId} and doc_id = ${docId}
+    order by rev`.execute(admin)).rows,
+});
+const narrowing = async (docId: string) => (await sql<{ declared_level: string; data_level: string; archived: boolean }>`
+  select declared_level, data_level, archived from kb_docs where tenant_id = ${tenantId} and id = ${docId}`.execute(admin)).rows[0];
+/** The database and OpenFGA: who of everyone reads it, each by itself. */
+const readersOf = async (docId: string) => {
+  const found: { sql: Who[]; fga: Who[] } = { sql: [], fga: [] };
+  for (const who of everyone) {
+    if (await userCanRead(who, docId)) found.sql.push(who);
+    if (await sync.authz.canReadKbDoc(tenantId, people[who].id, docId)) found.fga.push(who);
+  }
+  return found;
+};
+const only = (...who: Who[]) => ({ sql: who, fga: who });
+const leftOut = (skipped: number, upserted: number) =>
+  ({ status: 'succeeded', error: 'above_owner_level', skipped, upserted, last_error: 'above_owner_level' });
+
+void test('a sync leaves out a file above what the personal space\'s owner may read, writes the rest, and keeps only how many', async () => {
+  // Carol belongs to the outer tier: internal is the most she may read.
+  const carols = await personalSource('carol');
+  const synced = await carols.sync({ 她能看的頁: 'internal', 太高的頁: 'confidential' });
+  assert.deepEqual(synced.docs, ['她能看的頁']);
+  assert.deepEqual(synced.run, leftOut(1, 1));
+  assert.ok(!synced.row.includes('太高的頁'), 'the run keeps no file name');
+  // Control: with nothing above her tier the run is as before.
+  const fine = await carols.sync({ 公開的頁: 'public' });
+  assert.deepEqual(fine.docs, ['公開的頁', '她能看的頁'].sort());
+  assert.deepEqual(fine.run, { status: 'succeeded', error: null, skipped: 0, upserted: 1, last_error: null });
+});
+
+void test('a max_level above the owner\'s tier does not raise a personal space\'s ceiling; a lower one still lowers it', async () => {
+  const raised = await personalSource('carol', 'secret');
+  assert.equal(await ceilingOf(raised.spaceId), 'internal');
+  const above = await raised.sync({ 內部的頁: 'internal', 機密的頁: 'confidential' });
+  assert.deepEqual([above.docs, above.run], [['內部的頁'], leftOut(1, 1)]);
+  const lowered = await personalSource('carol', 'public');
+  assert.equal(await ceilingOf(lowered.spaceId), 'public');
+  const below = await lowered.sync({ 公開的頁: 'public', 內部的頁: 'internal' });
+  assert.deepEqual([below.docs, below.run], [['公開的頁'], leftOut(1, 1)]);
+});
+
+void test('once the owner moves down a tier, a sync brings nothing above the new tier; what was there stays theirs', async () => {
+  // Bob belongs to the inner tier (confidential) until he is moved to the outer one (internal).
+  const bobs = await personalSource('bob');
+  const before = await bobs.sync({ 早先的頁: 'confidential' });
+  assert.deepEqual([before.docs, before.run.error], [['早先的頁'], null]);
+  try {
+    await admin.transaction().execute(tierOf('bob', 'outer'));
+    const after = await bobs.sync({ 後來的頁: 'confidential', 外圈的頁: 'internal' });
+    assert.deepEqual([after.docs, after.run], [['外圈的頁', '早先的頁'].sort(), leftOut(1, 1)]);
+    // Migration 142: what is already in the space stays readable to its owner.
+    assert.equal(await userCanRead('bob', await bobs.docId('早先的頁')), true);
+    assert.equal(await sync.flush(tenantId, [tenantObject]), true);
+    // Nor does saving the folder's setting again need them to be in the tier they had: it brings them nothing.
+    const again = await bobs.setting('alice', { kind: 'personal', owner_id: people.bob.id, classification: 'public' });
+    assert.equal(again.status, 200, again.text);
+  } finally {
+    await admin.transaction().execute(tierOf('bob', 'inner'));
+    assert.equal(await sync.flush(tenantId, [tenantObject]), true);
+  }
+});
+
+void test('a file that is now above the owner\'s tier writes no text, but what it takes away from its readers is taken', async () => {
+  // Carol belongs to the outer tier (internal); Ming and Bob to the inner one, which may read confidential.
+  const carols = await personalSource('carol');
+  await carols.sync({ 收回分享: { level: 'internal', share: ['ming'], text: '舊內文' }, 等級升高: { level: 'internal', share: ['ming'] },
+    封存: { level: 'internal', share: ['ming'] } });
+  const [unshared, raised, archived] = await Promise.all(['收回分享', '等級升高', '封存'].map(carols.docId));
+  // A share made by a mention in a channel: the file never said it, so the file does not take it back.
+  await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id, via)
+    values (${tenantId}, ${unshared}, 'user', ${people.bob.id}, 'mention')`.execute(admin);
+  await push([{ type: 'kb_doc', id: unshared }]);
+  assert.deepEqual([await readersOf(unshared), await readersOf(raised), await readersOf(archived)],
+    [only('bob', 'carol', 'ming'), only('carol', 'ming'), only('carol', 'ming')], 'control: both find every reader');
+  const texts = await Promise.all([unshared, raised, archived].map(textOf));
+
+  const synced = await carols.sync({ 收回分享: { level: 'confidential', text: '新內文', heading: '新標題' },
+    等級升高: { level: 'secret', share: ['ming', 'alice'], text: '新內文' }, 封存: { level: 'confidential', share: ['ming'], archived: true } });
+  assert.deepEqual([synced.docs, synced.run], [['封存', '收回分享', '等級升高'].sort(), leftOut(3, 0)]);
+  assert.deepEqual(await Promise.all([unshared, raised, archived].map(textOf)), texts, 'no text, title or version of the files');
+  // Not Ming: one document is no longer shared with them, the other is above their tier. A new share is not added.
+  const after = [only('bob', 'carol'), only('carol'), only('carol', 'ming')];
+  assert.deepEqual([await readersOf(unshared), await readersOf(raised), await readersOf(archived)], after);
+  const narrowed = [{ declared_level: 'confidential', data_level: 'confidential', archived: false },
+    { declared_level: 'secret', data_level: 'secret', archived: false }, { declared_level: 'confidential', data_level: 'confidential', archived: true }];
+  assert.deepEqual(await Promise.all([unshared, raised, archived].map(narrowing)), narrowed);
+
+  // A file that is above the tier but lower than before gives nothing back, and neither does a later setting of the folder.
+  await carols.sync({ 等級升高: { level: 'confidential', share: ['ming'] }, 封存: { level: 'confidential', share: ['ming'] } });
+  assert.deepEqual(await Promise.all([unshared, raised, archived].map(narrowing)), narrowed);
+  const set = await carols.setting('alice', { kind: 'personal', owner_id: people.carol.id, classification: 'public' });
+  assert.equal(set.status, 200, set.text);
+  assert.deepEqual(await Promise.all([unshared, raised, archived].map(narrowing)), narrowed);
+  assert.deepEqual([await readersOf(unshared), await readersOf(raised), await readersOf(archived)], after);
+});
+
+void test('a file renamed and now above the owner\'s tier stays the same document under its new name', async () => {
+  const carols = await personalSource('carol');
+  await carols.sync({ 舊名: { level: 'internal', share: ['ming'], text: '舊內文' }, 另一個舊名: { level: 'internal', share: ['ming'] },
+    已經有的: { level: 'internal', share: ['ming'] } });
+  const [doc, other, taken] = await Promise.all(['舊名', '另一個舊名', '已經有的'].map(carols.docId));
+  const [text, takenText] = [await textOf(doc), await textOf(taken)];
+
+  const renamed = await carols.sync({ [carols.folder + '/裡面/新名']: { level: 'confidential', from: '舊名', text: '新內文' },
+    已經有的: { level: 'confidential', from: '另一個舊名', text: '新內文' } });
+  assert.deepEqual(renamed.run, leftOut(2, 0));
+  assert.equal(await carols.docId(carols.folder + '/裡面/新名'), doc, 'the same document');
+  assert.deepEqual(await textOf(doc), text);
+  assert.deepEqual(await narrowing(doc), { declared_level: 'confidential', data_level: 'confidential', archived: false });
+  assert.deepEqual(await readersOf(doc), only('carol'));
+  const folders = (await sql<{ path: string }>`select path from kb_folders where tenant_id = ${tenantId}
+    and space_id = ${carols.spaceId} order by path`.execute(admin)).rows.map((row) => row.path);
+  assert.deepEqual(folders, [carols.folder, carols.folder + '/裡面'], 'its folder is in the tree');
+  // A document is already there: that one is narrowed, the old name goes.
+  assert.deepEqual([await textOf(taken), await readersOf(taken)], [takenText, only('carol')]);
+  assert.deepEqual([(await textOf(other)).doc, await readersOf(other)], [undefined, only()]);
+});
+
+void test('a file moved from another space into a personal one above the owner\'s tier is in neither', async () => {
+  const carols = await personalSource('carol');
+  const shared = '公司-' + randomUUID().slice(0, 8);
+  await carols.sync({ [shared + '/公司的頁']: { level: 'internal', share: ['ming'] } });
+  const doc = await carols.docId(shared + '/公司的頁');
+  const space = (await sql<{ id: string }>`update kb_spaces set awaiting_setup = false, classification = null
+    where tenant_id = ${tenantId} and folder = ${shared} returning id`.execute(admin)).rows[0].id;
+  await sql`update kb_docs set data_level = declared_level where tenant_id = ${tenantId} and id = ${doc}`.execute(admin);
+  await push([{ type: 'kb_space', id: space }, { type: 'kb_doc', id: doc }]);
+  assert.deepEqual(await readersOf(doc), only(...everyone), 'control: the whole company reads it');
+  const moved = await carols.sync({ 搬來的頁: { level: 'confidential', from: shared + '/公司的頁' } });
+  assert.deepEqual([moved.docs, moved.run], [[], leftOut(1, 0)]);
+  assert.deepEqual(await readersOf(doc), only());
+});
+
+void test('an import with a file above the owner\'s tier takes none: what was there stays, and GitHub stays the source', async () => {
+  const carols = await personalSource('carol');
+  await carols.sync({ 原有的頁: { level: 'internal', share: ['ming'], text: '舊內文' } });
+  const doc = await carols.docId('原有的頁');
+  const text = await textOf(doc);
+  const files = { 原有的頁: { level: 'confidential', text: '新內文' }, 新的頁: 'public' } as const;
+  const refused = await carols.sync(files, 'import');
+  assert.deepEqual(refused.run, { status: 'failed', error: 'import_above_owner_level', skipped: 1, upserted: 0,
+    last_error: 'import_above_owner_level' });
+  assert.ok(!refused.row.includes('原有的頁'), 'the run keeps no file name');
+  assert.deepEqual([refused.docs, await carols.canonical(), await textOf(doc)], [['原有的頁'], 'github', text]);
+  assert.deepEqual([await narrowing(doc), await readersOf(doc)],
+    [{ declared_level: 'internal', data_level: 'internal', archived: false }, only('carol', 'ming')], 'nothing of the run stays');
+  // Control: with the level put right the same import goes through.
+  const done = await carols.sync({ ...files, 原有的頁: 'internal' }, 'import');
+  assert.deepEqual([done.docs, done.run.status, done.run.error, await carols.canonical()], [['原有的頁', '新的頁'].sort(), 'succeeded', null, 'postgres']);
+});
+
+void test('an owner with no tier gets nothing from a sync; a space whose owner has left goes on as before', async () => {
+  const tierless = 'usr_kblock_tierless_' + run;
+  await admin.transaction().execute(async (tx) => {
+    await tx.insertInto('user').values({ id: tierless, name: '沒有職等', email: tierless + '@example.test', emailVerified: true }).execute();
+    await tx.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId: tierless, role: 'member', createdAt: new Date() }).execute();
+    await sql`delete from member_tiers where tenant_id = ${tenantId} and user_id = ${tierless}`.execute(tx);
+  });
+  assert.equal(await sync.flush(tenantId, [tenantObject]), true);
+  const nobodys = await personalSource(tierless);
+  assert.equal(await ceilingOf(nobodys.spaceId), null);
+  const none = await nobodys.sync({ 公開的頁: 'public' });
+  assert.deepEqual([none.docs, none.run], [[], leftOut(1, 0)]);
+  // Who is not a member reads nothing, whatever is there.
+  const gone = 'usr_kblock_left_' + run;
+  const left = await personalSource(gone);
+  await sql`insert into member_departures (tenant_id, user_id, left_at) values (${tenantId}, ${gone}, now())`.execute(admin);
+  const asBefore = await left.sync({ 機密的頁: 'confidential' });
+  assert.deepEqual([asBefore.docs, asBefore.run.error], [['機密的頁'], null]);
+  assert.deepEqual(await readersOf(await left.docId('機密的頁')), only());
+});
+
+/** A folder of the whole company becomes Carol's personal space, as saveSpace writes it: the row locked, then changed. */
+const becomesCarols = (spaceId: string) => async (tx: DbTransaction) => {
+  await sql`select from kb_spaces where tenant_id = ${tenantId} and id = ${spaceId} for update`.execute(tx);
+  await sql`update kb_spaces set kind = 'personal', owner_id = ${people.carol.id} where tenant_id = ${tenantId} and id = ${spaceId}`.execute(tx);
+};
+
+void test('a sync on its way while the folder becomes someone\'s personal space goes by whose it is then', async () => {
+  const company = await personalSource(null);
+  const sent = await company.send({ 她能看的頁: 'internal', 太高的頁: 'confidential' });
+  const { answer, waited } = await during(becomesCarols(company.spaceId), sent.finish);
+  assert.deepEqual([answer, waited], [true, true], 'the sync waits for the setting');
+  const { docs, run: ended } = await sent.result();
+  assert.deepEqual([docs, ended], [['她能看的頁'], leftOut(1, 1)]);
+});
+
+void test('a move on its way while the folder becomes someone\'s personal space does not bring the document there', async () => {
+  const from = await folderWith('搬出-' + run, false);
+  await sql`update kb_docs set declared_level = 'confidential', data_level = 'confidential'
+    where tenant_id = ${tenantId} and id = ${from.docId}`.execute(admin);
+  await push([{ type: 'kb_doc', id: from.docId }]);
+  const [target, open] = [await folderWith('搬去-' + run, false), await folderWith('搬去照常-' + run, false)];
+  const move = (to: Folder) => call('alice', '/kb/docs/' + from.docId + '/move', { base_rev: 1, space_id: to.spaceId }, 'POST');
+  const spaceOf = async () => (await sql<{ space_id: string }>`select space_id from kb_docs where id = ${from.docId}`.execute(admin)).rows[0].space_id;
+  const { answer, waited } = await during(becomesCarols(target.spaceId), () => move(target));
+  assert.ok(waited, 'the move waits for the setting');
+  assert.equal(answer.status, 403, answer.text);
+  assert.equal(await spaceOf(), from.spaceId);
+  // Control: into a folder nobody is changing it goes.
+  const moved = await move(open);
+  assert.equal(moved.status, 200, moved.text);
+  assert.equal(await spaceOf(), open.spaceId);
+});
+
+void test('a move on its way while only the folder\'s lowest level or its limit changes goes by the new one', async () => {
+  // After the lock two checks look again, and each of these changes is caught by one of them alone: the right to add knows
+  // the limit but not the lowest level, and the folder's kind and lowest level say nothing of its limit.
+  for (const [what, level, change] of [
+    ['lowest level', 'public', sql`classification = 'confidential'`],
+    ['limit', 'confidential', sql`max_level = 'internal'`],
+  ] as const) {
+    const from = await folderWith('途中搬出-' + level + '-' + run, false);
+    await sql`update kb_docs set declared_level = ${level}, data_level = ${level}
+      where tenant_id = ${tenantId} and id = ${from.docId}`.execute(admin);
+    await push([{ type: 'kb_doc', id: from.docId }]);
+    const target = await folderWith('途中搬去-' + level + '-' + run, false);
+    const { answer, waited } = await during(
+      (tx) => sql`update kb_spaces set ${change} where tenant_id = ${tenantId} and id = ${target.spaceId}`.execute(tx),
+      () => call('alice', '/kb/docs/' + from.docId + '/move', { base_rev: 1, space_id: target.spaceId }, 'POST'));
+    assert.ok(waited, 'the move waits for the new ' + what);
+    assert.equal(answer.status, 403, what + ': ' + answer.text);
+    const { space_id } = (await sql<{ space_id: string }>`select space_id from kb_docs where id = ${from.docId}`.execute(admin)).rows[0];
+    assert.equal(space_id, from.spaceId, what);
+  }
 });
 
 // Each read rule must check its own row. Revision reads go through the version helper from migration 094.
