@@ -1,0 +1,13 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: a document that rose above them after they left stays back when it is lowered again, and is counted
+diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
+index c745f7af..4fa5f06c 100644
+--- a/apps/api/migrations/181-kb-departed-export-version.sql
++++ b/apps/api/migrations/181-kb-departed-export-version.sql
+@@ -161,3 +161,6 @@ CREATE OR REPLACE FUNCTION br_departed_export_held(p_tenant text) RETURNS int
+         AND doc.departed_rev IS NOT NULL
+         AND doc.held);
+   END $$;
++DO $$ BEGIN
++  EXECUTE replace(pg_get_functiondef('br_kb_docs_hold()'::regprocedure), 'OLD.held OR ', '');
++END $$;

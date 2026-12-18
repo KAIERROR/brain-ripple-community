@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: a document deleted after they left and added again under the same name is another document: not given, not counted
+diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
+index c745f7af..8c2d8a93 100644
+--- a/apps/api/migrations/181-kb-departed-export-version.sql
++++ b/apps/api/migrations/181-kb-departed-export-version.sql
+@@ -155,7 +155,7 @@ CREATE OR REPLACE FUNCTION br_departed_export_held(p_tenant text) RETURNS int
+     PERFORM br_departed_export_check(p_tenant);
+     RETURN (SELECT count(*)::int
+       FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
+-      WHERE doc.tenant_id = p_tenant AND s.owner_id = br_user()
++      WHERE doc.tenant_id = p_tenant
+         AND s.frozen_at IS NOT NULL
+         AND NOT s.awaiting_setup
+         AND doc.departed_rev IS NOT NULL

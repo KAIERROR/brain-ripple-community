@@ -1,15 +1,15 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: the database leaves out a document outside the personal space of the caller
-diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
-index aed994f..a97b417 100644
---- a/apps/api/migrations/172-kb-departed-export-parts.sql
-+++ b/apps/api/migrations/172-kb-departed-export-parts.sql
-@@ -47,7 +47,7 @@
-       SELECT doc.path, doc.title, doc.body,
-           jsonb_build_object('title', doc.title, 'classification', doc.declared_level), doc.updated_at
+diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
+index c745f7af..c049c845 100644
+--- a/apps/api/migrations/181-kb-departed-export-version.sql
++++ b/apps/api/migrations/181-kb-departed-export-version.sql
+@@ -141,7 +141,7 @@ CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])
+           jsonb_build_object('title', r.title, 'classification', r.declared_level), r.created_at
          FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
--        WHERE doc.tenant_id = p_tenant AND doc.id = ANY (p_ids) AND s.kind = 'personal' AND s.owner_id = br_user()
+         JOIN kb_revisions r ON r.tenant_id = doc.tenant_id AND r.doc_id = doc.id AND r.rev = doc.departed_rev
+-        WHERE doc.tenant_id = p_tenant AND doc.id = ANY (p_ids) AND s.owner_id = br_user()
 +        WHERE doc.tenant_id = p_tenant AND doc.id = ANY (p_ids)
+           AND s.frozen_at IS NOT NULL
            AND NOT s.awaiting_setup
            AND NOT doc.held
-         ORDER BY doc.path, doc.id;

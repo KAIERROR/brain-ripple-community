@@ -1,0 +1,14 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: what changes after they left is not theirs: name, title, text, level and time are those of the moment they left
+diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
+index c745f7af..e5403b6a 100644
+--- a/apps/api/migrations/181-kb-departed-export-version.sql
++++ b/apps/api/migrations/181-kb-departed-export-version.sql
+@@ -82,7 +82,6 @@ CREATE OR REPLACE FUNCTION br_kb_freeze_departed_personal_spaces() RETURNS trigg
+       UPDATE kb_spaces
+         SET frozen_at = NEW.left_at
+         WHERE tenant_id = NEW.tenant_id AND kind = 'personal' AND owner_id = NEW.user_id
+-          AND frozen_at IS NULL
+         RETURNING id)
+     SELECT array_agg(f.id) INTO v_spaces FROM frozen f;
+     PERFORM FROM kb_docs d WHERE d.tenant_id = NEW.tenant_id AND d.space_id = ANY (v_spaces) ORDER BY d.id FOR UPDATE;

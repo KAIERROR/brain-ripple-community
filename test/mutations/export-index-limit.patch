@@ -1,15 +1,15 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: 5001 documents export in two parts, none missing or twice, and each part checks the grace again
-diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
-index aed994f..7e8f1a5 100644
---- a/apps/api/migrations/172-kb-departed-export-parts.sql
-+++ b/apps/api/migrations/172-kb-departed-export-parts.sql
-@@ -31,7 +31,7 @@
-         WHERE doc.tenant_id = p_tenant AND s.kind = 'personal' AND s.owner_id = br_user()
+diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
+index c745f7af..367a7695 100644
+--- a/apps/api/migrations/181-kb-departed-export-version.sql
++++ b/apps/api/migrations/181-kb-departed-export-version.sql
+@@ -128,7 +128,7 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
+           AND s.frozen_at IS NOT NULL
            AND NOT s.awaiting_setup
            AND NOT doc.held
--        ORDER BY doc.path, doc.id;
-+        ORDER BY doc.path, doc.id LIMIT 5000;
+-        ORDER BY r.path, doc.id;
++        ORDER BY r.path, doc.id LIMIT 5000;
    END $$;
- REVOKE ALL ON FUNCTION br_departed_export_index(text) FROM PUBLIC;
- GRANT EXECUTE ON FUNCTION br_departed_export_index(text) TO brain_ripple_app;
+ 
+ CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])

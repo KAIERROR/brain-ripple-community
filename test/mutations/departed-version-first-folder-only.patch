@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: every personal folder of the person is given as it was when they left
+diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
+index c745f7af..3de84f23 100644
+--- a/apps/api/migrations/181-kb-departed-export-version.sql
++++ b/apps/api/migrations/181-kb-departed-export-version.sql
+@@ -86,7 +86,7 @@ CREATE OR REPLACE FUNCTION br_kb_freeze_departed_personal_spaces() RETURNS trigg
+         RETURNING id)
+     SELECT array_agg(f.id) INTO v_spaces FROM frozen f;
+     PERFORM FROM kb_docs d WHERE d.tenant_id = NEW.tenant_id AND d.space_id = ANY (v_spaces) ORDER BY d.id FOR UPDATE;
+-    UPDATE kb_docs SET departed_rev = rev WHERE tenant_id = NEW.tenant_id AND space_id = ANY (v_spaces);
++    UPDATE kb_docs SET departed_rev = rev WHERE tenant_id = NEW.tenant_id AND space_id = v_spaces[1];
+     RETURN NEW;
+   END $$;
+ 

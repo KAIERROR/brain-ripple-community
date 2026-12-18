@@ -1,15 +1,15 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: the database measures the title and the text of each document in bytes, before any text is read
-diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
-index aed994f..5c9e4a7 100644
---- a/apps/api/migrations/172-kb-departed-export-parts.sql
-+++ b/apps/api/migrations/172-kb-departed-export-parts.sql
-@@ -26,7 +26,7 @@
+diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
+index c745f7af..cc91a8c3 100644
+--- a/apps/api/migrations/181-kb-departed-export-version.sql
++++ b/apps/api/migrations/181-kb-departed-export-version.sql
+@@ -121,7 +121,7 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
    AS $$ BEGIN
      PERFORM br_departed_export_check(p_tenant);
      RETURN QUERY
--      SELECT doc.id, doc.path, octet_length(doc.title) + octet_length(doc.body)
-+      SELECT doc.id, doc.path, length(doc.title) + length(doc.body)
+-      SELECT doc.id, r.path, octet_length(r.title) + octet_length(r.body)
++      SELECT doc.id, r.path, length(r.title) + length(r.body)
          FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
-         WHERE doc.tenant_id = p_tenant AND s.kind = 'personal' AND s.owner_id = br_user()
-           AND NOT s.awaiting_setup
+         JOIN kb_revisions r ON r.tenant_id = doc.tenant_id AND r.doc_id = doc.id AND r.rev = doc.departed_rev
+         WHERE doc.tenant_id = p_tenant AND s.owner_id = br_user()

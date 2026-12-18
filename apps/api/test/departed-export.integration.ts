@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -22,6 +23,7 @@ import { departedRoutes, sentBody } from '../src/departed.ts';
 import type { ExportDoc } from '../src/departed-parts.ts';
 import { buildExportPart, exportPlan } from '../src/departed-parts.ts';
 import { ApiError, errorBody, errorBodyOf, errors } from '../src/http.ts';
+import { withKbSync } from '../src/kb.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { joinAsFixture } from './fixture-member.ts';
 
@@ -76,6 +78,14 @@ const people = {
   liam: { id: 'usr_kbdep_liam_' + run, tier: 'inner' },
   mila: { id: 'usr_kbdep_mila_' + run, tier: 'inner' },
   nell: { id: 'usr_kbdep_nell_' + run, tier: 'inner' },
+  omar: { id: 'usr_kbdep_omar_' + run, tier: 'inner' },
+  pia: { id: 'usr_kbdep_pia_' + run, tier: 'inner' },
+  rex: { id: 'usr_kbdep_rex_' + run, tier: 'inner' },
+  sven: { id: 'usr_kbdep_sven_' + run, tier: 'inner' },
+  tess: { id: 'usr_kbdep_tess_' + run, tier: 'inner' },
+  uli: { id: 'usr_kbdep_uli_' + run, tier: 'inner' },
+  viv: { id: 'usr_kbdep_viv_' + run, tier: 'inner' },
+  walt: { id: 'usr_kbdep_walt_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -127,14 +137,31 @@ after(async () => {
   await admin.destroy();
 });
 
-/** A document (internal level) in `space` at `path` under the space folder. */
+/** Writes the current state of the documents whose id starts with `prefix` as a version, as every writer of them does. */
+const writeVersion = (tx: typeof admin, prefix: string) => sql`insert into kb_revisions
+    (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit)
+  select tenant_id, id, rev, path, title, body, 'sync', now(), commit from kb_docs
+    where tenant_id = ${tenantId} and starts_with(id, ${prefix})`.execute(tx);
+/** A document (internal level) in `space` at `path` under the space folder, with its first version. */
 async function doc(space: string, folder: string, path: string, title: string, body: string) {
   const id = 'kbd_kbdep_' + hex().slice(0, 16);
-  await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
-    values (${id}, ${tenantId}, ${sourceId}, ${space}, ${folder + '/' + path}, ${title}, ${body}, 'internal', 'internal',
-      ${commit})`.execute(admin);
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit, rev)
+      values (${id}, ${tenantId}, ${sourceId}, ${space}, ${folder + '/' + path}, ${title}, ${body}, 'internal', 'internal',
+        ${commit}, 1)`.execute(tx);
+    await writeVersion(tx, id);
+  });
   return id;
 }
+/** A later version, as a sync writes it. What `to` leaves out stays; its time is tomorrow, to tell it from the first. */
+const rewrite = (docId: string, to: { path?: string; title?: string; body?: string; level?: 'public' | 'internal' | 'secret' }) =>
+  admin.transaction().execute(async (tx) => {
+    await sql`update kb_docs set path = coalesce(${to.path ?? null}, path), title = coalesce(${to.title ?? null}, title),
+        body = coalesce(${to.body ?? null}, body), declared_level = coalesce(${to.level ?? null}, declared_level),
+        data_level = coalesce(${to.level ?? null}, data_level), rev = rev + 1, updated_at = now() + interval '1 day'
+      where tenant_id = ${tenantId} and id = ${docId}`.execute(tx);
+    await writeVersion(tx, docId);
+  });
 const personal = (who: Who, path: string, title: string, body = 'FAKE 內容') =>
   doc(spaces[who], 'personal-' + who + '-' + run, path, title, body);
 const share = (docId: string, who: Who) => sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id)
@@ -161,6 +188,8 @@ const exportIndex = async (tx: DbTransaction) => (await sql<{ id: string; path: 
   from br_departed_export_index(${tenantId})`.execute(tx)).rows;
 const exportDocs = async (tx: DbTransaction, ids: string[]) => (await sql<ExportDoc>`select path, body, frontmatter, updated_at
   from br_departed_export(${tenantId}, ${ids}::text[])`.execute(tx)).rows;
+const exportHeld = async (tx: DbTransaction) => (await sql<{ n: number }>`select br_departed_export_held(${tenantId}) as n`
+  .execute(tx)).rows[0].n;
 const exportLimits = { docs: departedExportPartDocs, bytes: departedExportPartBytes };
 const exportAudits = async (who: Who) => (await sql<{ actor_id: string | null; metadata: unknown }>`select actor_id, metadata
   from audit_records where tenant_id = ${tenantId} and action = 'kb.departed_export' and recorded_at >= ${started}
@@ -210,10 +239,11 @@ async function fill(t: TestContext, who: Who, count: number) {
     await sql`delete from kb_docs where tenant_id = ${tenantId} and starts_with(id, ${numbered(who, '')})`.execute(admin);
   });
   await sql`insert into kb_docs
-      (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
+      (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit, rev)
     select ${numbered(who, '')}::text || n, ${tenantId}, ${sourceId}, ${spaces[who]}, ${`personal-${who}-${run}/`}::text || n || '.md',
-        'FAKE ' || n, 'FAKE 內容 ' || n, 'internal', 'internal', ${commit}
+        'FAKE ' || n, 'FAKE 內容 ' || n, 'internal', 'internal', ${commit}, 1
       from generate_series(1, ${count}::int) n`.execute(admin);
+  await writeVersion(admin, numbered(who, ''));
 }
 /** One part, with the plan the caller has. */
 const getPart = (who: Who, part: number, plan?: string) => call(who, departedApiPaths.export(tenantId, part, plan));
@@ -248,8 +278,8 @@ const minute = 60_000;
 /** The info file of an export in one part. */
 const infoFile = 'export-info-1-of-1.txt';
 
-/** Names and text of a zip (stored with deflate by apps/api/src/zip.ts). */
-function unzip(zip: Buffer): Map<string, string> {
+/** Names and text of a zip (stored with deflate by apps/api/src/zip.ts); `days` gets the date of each entry, as 2026-7-9. */
+function unzip(zip: Buffer, days?: Map<string, string>): Map<string, string> {
   const out = new Map<string, string>();
   const end = zip.length - 22;
   assert.equal(zip.readUInt32LE(end), 0x06054b50, 'zip end record');
@@ -260,8 +290,10 @@ function unzip(zip: Buffer): Map<string, string> {
     const nameLength = zip.readUInt16LE(at + 28);
     const local = zip.readUInt32LE(at + 42);
     const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
-    out.set(zip.subarray(at + 46, at + 46 + nameLength).toString('utf8'),
-      inflateRawSync(zip.subarray(start, start + size)).toString('utf8'));
+    const name = zip.subarray(at + 46, at + 46 + nameLength).toString('utf8');
+    const day = zip.readUInt16LE(at + 14);
+    days?.set(name, [1980 + (day >> 9), (day >> 5) & 15, day & 31].join('-'));
+    out.set(name, inflateRawSync(zip.subarray(start, start + size)).toString('utf8'));
     at += 46 + nameLength;
   }
   return out;
@@ -545,7 +577,7 @@ void test('a document added between two parts: the second part is 409, and a new
   assert.ok(names.includes(`personal-liam-${run}/added.md`));
 });
 
-void test('a document that a sync adds after they left is not given: the plan stays, and the next part counts it as left out', async (t) => {
+void test('a document that a sync adds after they left is not given and not counted: the plan and the next part stay', async (t) => {
   await fill(t, 'mila', departedExportPartDocs + 1);
   await remove('mila');
   const plan = await planOf('mila');
@@ -555,28 +587,30 @@ void test('a document that a sync adds after they left is not given: the plan st
   assert.equal(second.status, 200, second.bytes.toString());
   const files = unzip(second.bytes);
   assert.equal([...files.keys()].filter((name) => name.endsWith('.md')).length, 1);
-  assert.ok(files.get('not-included.txt')?.startsWith('這次匯出共有 1 篇文件'));
-  assert.ok(![...files.keys(), ...files.values()].join('\n').includes('added'), 'nothing else about it');
+  assert.ok(!files.has('not-included.txt'), 'it was never theirs, so it is not left out either');
+  assert.ok(![...files.keys(), ...files.values()].join('\n').toLowerCase().includes('added'));
   assert.equal(await planOf('mila'), plan);
 });
 
-void test('an edit that moves no document to another part keeps the plan, and the second part is given', async (t) => {
+void test('a text that changes after they left changes neither the plan nor a part', async (t) => {
   await fill(t, 'tina', departedExportPartDocs + 1);
   await remove('tina');
   const plan = await planOf('tina');
   assert.equal((await getPart('tina', 1, plan)).status, 200);
-  await sql`update kb_docs set body = body || ' 加幾個字' where tenant_id = ${tenantId} and id = ${numbered('tina', 1)}`.execute(admin);
+  await rewrite(numbered('tina', 1), { title: 'FAKE LATER', body: 'FAKE LATER' });
   assert.equal(await planOf('tina'), plan);
-  const second = await getPart('tina', 2, plan);
-  assert.deepEqual([second.status, second.headers.get(departedExportHeaders.plan)], [200, plan]);
+  const [first, second] = [await getPart('tina', 1, plan), await getPart('tina', 2, plan)];
+  assert.deepEqual([first.status, second.status, second.headers.get(departedExportHeaders.plan)], [200, 200, plan]);
+  assert.ok(unzip(first.bytes).get(`personal-tina-${run}/1.md`)?.endsWith('\n\nFAKE 內容 1'));
 });
 
-void test('a renamed document changes the plan: 409 for every part, and refused parts are not counted', async (t) => {
-  await fill(t, 'uma', 2);
+void test('a name that changes after they left keeps the plan, a document held changes it: 409 for every part, and refused parts are not counted', async (t) => {
+  await fill(t, 'uma', 3);
   await remove('uma');
   const plan = await planOf('uma');
-  await sql`update kb_docs set path = ${`personal-uma-${run}/renamed.md`} where tenant_id = ${tenantId} and id = ${numbered('uma', 2)}`
-    .execute(admin);
+  await rewrite(numbered('uma', 2), { path: `personal-uma-${run}/renamed.md` });
+  assert.equal(await planOf('uma'), plan);
+  await raise(numbered('uma', 3));
   for (let index = 0; index <= departedExportPartsPerHour; index += 1) {
     const refused = await getPart('uma', 1 + index % 2, plan);
     assert.deepEqual([refused.status, codeOf(refused)], [409, 'EXPORT_CHANGED']);
@@ -584,7 +618,8 @@ void test('a renamed document changes the plan: 409 for every part, and refused 
   assert.deepEqual(await exportAudits('uma'), []);
   const response = await getPart('uma', 1, await planOf('uma'));
   assert.equal(response.status, 200, 'more refusals than parts in an hour, and still a part');
-  assert.ok(unzip(response.bytes).has(`personal-uma-${run}/renamed.md`));
+  assert.deepEqual([...unzip(response.bytes).keys()].filter((name) => name.endsWith('.md')),
+    [1, 2].map((n) => `personal-uma-${run}/${String(n)}.md`));
 });
 
 void test('someone who may not export gets the same 404 with a wrong plan or none', async () => {
@@ -620,13 +655,17 @@ void test('the database leaves out a document outside the personal space of the 
   const carols = await personal('carol', 'for-judy.md', 'FAKE Carol 給 Judy', 'FAKE CAROL BODY');
   await share(carols, 'judy');
   const companyDoc = await doc(company, 'company-' + run, 'for-all.md', 'FAKE 公司文件', 'FAKE COMPANY BODY');
-  await remove('judy');
+  // Viv left too, so whose folder it is is the only difference.
+  const vivs = await personal('viv', 'mine.md', 'FAKE Viv', 'FAKE VIV BODY');
+  for (const who of ['viv', 'judy'] as const) await remove(who);
+  assert.deepEqual((await asDeparted('viv', exportIndex)).map((row) => row.id), [vivs], 'control: Viv is given it');
   const rows = await db.transaction().execute(async (tx) => {
     await sql`select set_config('app.user_id', ${people.judy.id}, true)`.execute(tx);
     return (await sql<{ path: string }>`select path
-      from br_departed_export(${tenantId}, ${[own, carols, companyDoc]}::text[])`.execute(tx)).rows;
+      from br_departed_export(${tenantId}, ${[own, carols, companyDoc, vivs]}::text[])`.execute(tx)).rows;
   });
   assert.deepEqual(rows.map((row) => row.path), ['personal-judy-' + run + '/mine.md']);
+  assert.deepEqual((await asDeparted('judy', exportIndex)).map((row) => row.id), [own]);
 });
 
 void test('the database measures the title and the text of each document in bytes, before any text is read', async () => {
@@ -937,14 +976,132 @@ void test('the database gives no held document, also when asked for it by id', a
 
 void test('the database gives no document of a folder that is not set up, also when asked for it by id', async () => {
   const own = await personal('pete', 'mine.md', 'FAKE mine');
+  await raise(await personal('pete', 'above.md', 'FAKE above'));
   await remove('pete');
   const index = async () => (await asDeparted('pete', exportIndex)).map((row) => row.id);
   const read = async () => (await asDeparted('pete', (tx) => exportDocs(tx, [own]))).map((row) => row.path);
   const path = 'personal-pete-' + run + '/mine.md';
   assert.deepEqual([await index(), await read()], [[own], [path]], 'control: set up, both give it');
+  assert.equal(await asDeparted('pete', exportHeld), 1);
   await sql`update kb_spaces set awaiting_setup = true where tenant_id = ${tenantId} and id = ${spaces.pete}`.execute(admin);
   assert.deepEqual(await index(), [], 'the list');
   assert.deepEqual(await read(), [], 'the texts');
+  assert.equal(await asDeparted('pete', exportHeld), 0, 'the number held');
+});
+
+// ---- The version of the moment they left (migration 181) -------------------------------------------------------------
+
+void test('what changes after they left is not theirs: name, title, text, level and time are those of the moment they left', async () => {
+  const folder = 'personal-omar-' + run;
+  const id = await personal('omar', 'plan.md', 'FAKE 舊標題', 'FAKE 舊內文');
+  await remove('omar');
+  const before = await asDeparted('omar', exportIndex);
+  const { created_at: written } = (await sql<{ created_at: Date }>`select created_at from kb_revisions
+    where tenant_id = ${tenantId} and doc_id = ${id} and rev = 1`.execute(admin)).rows[0];
+  await rewrite(id, { path: folder + '/later.md', title: 'FAKE LATER TITLE', body: 'FAKE LATER BODY', level: 'public' });
+  // Leaving written down once more (br_remove_member_rows updates the row that is there) sets no newer version.
+  await sql`update member_departures set left_at = left_at where tenant_id = ${tenantId} and user_id = ${people.omar.id}`.execute(admin);
+
+  const days = new Map<string, string>();
+  const response = await call('omar', departedApiPaths.export(tenantId));
+  assert.equal(response.status, 200, response.bytes.toString());
+  const files = unzip(response.bytes, days);
+  assert.deepEqual([...files.keys()], [infoFile, folder + '/plan.md']);
+  assert.equal(files.get(folder + '/plan.md'), '---\ntitle: "FAKE 舊標題"\nclassification: "internal"\nupdated_at: "'
+    + written.toISOString() + '"\n---\n\nFAKE 舊內文');
+  assert.equal(days.get(folder + '/plan.md'), [written.getFullYear(), written.getMonth() + 1, written.getDate()].join('-'));
+  assert.deepEqual(await asDeparted('omar', exportIndex), before, 'the name and the size in the list too');
+});
+
+void test('every personal folder of the person is given as it was when they left', async () => {
+  const [second, folder] = ['ksp_' + hex().slice(0, 24), 'personal-pia-second-' + run];
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id)
+    values (${second}, ${tenantId}, ${sourceId}, ${folder}, 'personal', ${people.pia.id})`.execute(admin);
+  const ids = [await personal('pia', 'one.md', 'FAKE one', 'FAKE 一'), await doc(second, folder, 'two.md', 'FAKE two', 'FAKE 二')];
+  await remove('pia');
+  for (const id of ids) await rewrite(id, { body: 'FAKE LATER' });
+  assert.deepEqual((await asDeparted('pia', (tx) => exportDocs(tx, ids))).map((row) => [row.path, row.body]),
+    [['personal-pia-' + run + '/one.md', 'FAKE 一'], [folder + '/two.md', 'FAKE 二']]);
+  assert.equal((await asDeparted('pia', exportIndex)).length, 2);
+});
+
+void test('a document that rose above them after they left stays back when it is lowered again, and is counted', async () => {
+  const id = await personal('rex', 'mine.md', 'FAKE Rex');
+  await remove('rex');
+  await rewrite(id, { level: 'secret' });
+  await rewrite(id, { level: 'internal' });
+  assert.deepEqual([await asDeparted('rex', exportIndex), await asDeparted('rex', (tx) => exportDocs(tx, [id]))], [[], []]);
+  assert.equal(await asDeparted('rex', exportHeld), 1);
+});
+
+void test('a document deleted after they left and added again under the same name is another document: not given, not counted', async () => {
+  const gone = await personal('sven', 'same.md', 'FAKE Sven');
+  await remove('sven');
+  await sql`delete from kb_docs where tenant_id = ${tenantId} and id = ${gone}`.execute(admin);
+  const added = await personal('sven', 'same.md', 'FAKE Sven', 'FAKE ADDED BODY');
+  assert.deepEqual([await asDeparted('sven', exportIndex), await asDeparted('sven', (tx) => exportDocs(tx, [gone, added]))], [[], []]);
+  assert.equal(await asDeparted('sven', exportHeld), 0);
+});
+
+void test('documents that were archived or in the trash when they left are given', async () => {
+  const [archived, trashed] = [await personal('tess', 'archived.md', 'FAKE a'), await personal('tess', 'trashed.md', 'FAKE t')];
+  await sql`update kb_docs set archived = true where tenant_id = ${tenantId} and id = ${archived}`.execute(admin);
+  await sql`update kb_docs set trashed_at = now(), trashed_by = ${people.tess.id}
+    where tenant_id = ${tenantId} and id = ${trashed}`.execute(admin);
+  await remove('tess');
+  assert.deepEqual((await asDeparted('tess', exportIndex)).map((row) => row.id), [archived, trashed]);
+  assert.equal((await asDeparted('tess', (tx) => exportDocs(tx, [archived, trashed]))).length, 2);
+});
+
+void test('a folder that is not frozen gives nothing, also when its documents still have the version of a departure', async () => {
+  const own = await personal('uli', 'mine.md', 'FAKE mine');
+  await raise(await personal('uli', 'above.md', 'FAKE above'));
+  await remove('uli');
+  const given = async () => [(await asDeparted('uli', exportIndex)).length, (await asDeparted('uli', (tx) => exportDocs(tx, [own]))).length,
+    await asDeparted('uli', exportHeld)];
+  assert.deepEqual(await given(), [1, 1, 1], 'control: frozen');
+  await sql`update kb_spaces set frozen_at = null where tenant_id = ${tenantId} and id = ${spaces.uli}`.execute(admin);
+  assert.deepEqual(await given(), [0, 0, 0]);
+});
+
+void test('the sync writer may not choose the version: only leaving and coming back set it', async () => {
+  const folder = 'personal-walt-' + run;
+  const id = await personal('walt', 'mine.md', 'FAKE Walt');
+  const refused = { code: '42501', message: /departed_rev is set by leaving and coming back only/ };
+  const update = (rev: number | null) => withKbSync(db, tenantId, (tx) => sql`update kb_docs set title = title, departed_rev = ${rev}
+    where tenant_id = ${tenantId} and id = ${id}`.execute(tx));
+  const insert = (rev: number | null) => withKbSync(db, tenantId, (tx) => sql`insert into kb_docs
+      (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit, departed_rev)
+    values (${'kbd_kbdep_' + hex().slice(0, 16)}, ${tenantId}, ${sourceId}, ${spaces.walt}, ${folder + '/' + hex() + '.md'}, 'FAKE', '',
+      'internal', 'internal', ${commit}, ${rev})`.execute(tx));
+  assert.deepEqual([(await update(null)).numAffectedRows, (await insert(null)).numAffectedRows], [1n, 1n],
+    'control: the role writes the rest of the document');
+  await assert.rejects(update(1), refused, 'a version set');
+  await assert.rejects(insert(1), refused, 'a document added with one');
+  await remove('walt');
+  await assert.rejects(update(null), refused, 'a version taken away');
+});
+
+void test('migration 181 stops when the functions it replaces are not there yet', async () => {
+  const migration = readFileSync(new URL('../migrations/181-kb-departed-export-version.sql', import.meta.url), 'utf8');
+  const check = /^DO \$\$ BEGIN[\s\S]*?^END \$\$;$/m.exec(migration)?.[0];
+  assert.ok(check, 'migration 181 looks before it starts');
+  const after = (change: string) => admin.transaction().execute(async (tx) => {
+    await sql.raw(change).execute(tx);
+    await sql.raw(check).execute(tx);
+    throw new Error('the check passed');
+  });
+  await assert.rejects(after('select 1'), /the check passed/, 'control: all of them are there');
+  for (const [change, first] of [
+    ['alter table kb_docs rename column held to held_before', 166],
+    ['alter function br_kb_recheck_space(text, text) rename to br_kb_recheck_before', 166],
+    ['alter function br_departed_export_held(text) rename to br_departed_held_before', 166],
+    ['alter function br_departed_export_check(text) rename to br_departed_check_before', 172],
+    ['alter function br_departed_export_index(text) rename to br_departed_index_before', 172],
+    ['alter function br_departed_export(text, text[]) rename to br_departed_before', 172],
+  ] as const) {
+    await assert.rejects(after(change), new RegExp(`migration ${String(first)} \\(.*\\) must run before 181`), change);
+  }
 });
 
 void test('nothing but held documents: one part that says so', async () => {

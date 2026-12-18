@@ -1,16 +1,20 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: a folder that is not set up stays out of the export, even when it carries the member's name
-diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
-index aed994f..246094e 100644
---- a/apps/api/migrations/172-kb-departed-export-parts.sql
-+++ b/apps/api/migrations/172-kb-departed-export-parts.sql
-@@ -28,8 +28,7 @@
+diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
+index c745f7af..a4795286 100644
+--- a/apps/api/migrations/181-kb-departed-export-version.sql
++++ b/apps/api/migrations/181-kb-departed-export-version.sql
+@@ -123,10 +123,9 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
      RETURN QUERY
-       SELECT doc.id, doc.path, octet_length(doc.title) + octet_length(doc.body)
+       SELECT doc.id, r.path, octet_length(r.title) + octet_length(r.body)
          FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
--        WHERE doc.tenant_id = p_tenant AND s.kind = 'personal' AND s.owner_id = br_user()
+-        JOIN kb_revisions r ON r.tenant_id = doc.tenant_id AND r.doc_id = doc.id AND r.rev = doc.departed_rev
+-        WHERE doc.tenant_id = p_tenant AND s.owner_id = br_user()
+-          AND s.frozen_at IS NOT NULL
 -          AND NOT s.awaiting_setup
-+        WHERE doc.tenant_id = p_tenant AND ((s.kind = 'personal' AND s.owner_id = br_user()) OR s.awaiting_setup)
++        JOIN kb_revisions r ON r.tenant_id = doc.tenant_id AND r.doc_id = doc.id AND r.rev = coalesce(doc.departed_rev, doc.rev)
++        WHERE doc.tenant_id = p_tenant
++          AND ((s.owner_id = br_user() AND s.frozen_at IS NOT NULL) OR s.awaiting_setup)
            AND NOT doc.held
-         ORDER BY doc.path, doc.id;
+         ORDER BY r.path, doc.id;
    END $$;

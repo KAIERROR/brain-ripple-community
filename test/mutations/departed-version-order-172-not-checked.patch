@@ -1,0 +1,18 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: migration 181 stops when the functions it replaces are not there yet
+diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
+index c745f7af..9116d61c 100644
+--- a/apps/api/migrations/181-kb-departed-export-version.sql
++++ b/apps/api/migrations/181-kb-departed-export-version.sql
+@@ -10,11 +10,6 @@ DO $$ BEGIN
+       OR to_regprocedure('public.br_departed_export_held(text)') IS NULL THEN
+     RAISE EXCEPTION 'migration 166 (level ceiling) must run before 181';
+   END IF;
+-  IF to_regprocedure('public.br_departed_export_check(text)') IS NULL
+-      OR to_regprocedure('public.br_departed_export_index(text)') IS NULL
+-      OR to_regprocedure('public.br_departed_export(text, text[])') IS NULL THEN
+-    RAISE EXCEPTION 'migration 172 (export in parts) must run before 181';
+-  END IF;
+ END $$;
+ 
+ -- Nobody leaves or comes back between marking those who left already and the new functions.

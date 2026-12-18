@@ -1,26 +1,21 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: a core member who leaves and is invited back as an outer member reads nothing above the outer tier
-diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
-index 1d81b27..e0c1f8b 100644
---- a/apps/api/migrations/166-kb-level-ceiling.sql
-+++ b/apps/api/migrations/166-kb-level-ceiling.sql
-@@ -166,7 +166,7 @@
-   END $$;
- REVOKE ALL ON FUNCTION br_kb_owner_tier_changed() FROM PUBLIC;
- CREATE TRIGGER member_tiers_recheck_spaces AFTER UPDATE OF tier ON member_tiers
--  FOR EACH ROW EXECUTE FUNCTION br_kb_owner_tier_changed();
-+  FOR EACH ROW WHEN (NEW.tier IS DISTINCT FROM OLD.tier) EXECUTE FUNCTION br_kb_owner_tier_changed();
- 
- -- 102's two triggers, in the lock order above. Leaving changes no mark.
- CREATE OR REPLACE FUNCTION br_kb_freeze_departed_personal_spaces() RETURNS trigger
-@@ -195,10 +195,6 @@
-       UPDATE kb_spaces
-         SET frozen_at = NULL
+diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
+index c745f7af..09605d6f 100644
+--- a/apps/api/migrations/181-kb-departed-export-version.sql
++++ b/apps/api/migrations/181-kb-departed-export-version.sql
+@@ -104,7 +104,6 @@ CREATE OR REPLACE FUNCTION br_kb_unfreeze_returned_personal_spaces() RETURNS tri
          WHERE tenant_id = OLD.tenant_id AND kind = 'personal' AND owner_id = OLD.user_id AND frozen_at IS NOT NULL;
--      FOR v_space IN SELECT s.id FROM kb_spaces s WHERE s.tenant_id = OLD.tenant_id AND s.kind = 'personal'
--          AND s.owner_id = OLD.user_id ORDER BY s.id LOOP
+       FOR v_space IN SELECT s.id FROM kb_spaces s WHERE s.tenant_id = OLD.tenant_id AND s.kind = 'personal'
+           AND s.owner_id = OLD.user_id ORDER BY s.id LOOP
 -        PERFORM br_kb_recheck_space(OLD.tenant_id, v_space);
--      END LOOP;
-     END IF;
-     RETURN OLD;
+         UPDATE kb_docs SET departed_rev = NULL
+           WHERE tenant_id = OLD.tenant_id AND space_id = v_space AND departed_rev IS NOT NULL;
+       END LOOP;
+@@ -161,3 +160,6 @@ CREATE OR REPLACE FUNCTION br_departed_export_held(p_tenant text) RETURNS int
+         AND doc.departed_rev IS NOT NULL
+         AND doc.held);
    END $$;
++DROP TRIGGER member_tiers_recheck_spaces ON member_tiers;
++CREATE TRIGGER member_tiers_recheck_spaces AFTER UPDATE OF tier ON member_tiers
++  FOR EACH ROW WHEN (NEW.tier IS DISTINCT FROM OLD.tier) EXECUTE FUNCTION br_kb_owner_tier_changed();

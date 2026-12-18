@@ -1,0 +1,14 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: a folder that is not frozen gives nothing, also when its documents still have the version of a departure
+diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
+index c745f7af..99e40f32 100644
+--- a/apps/api/migrations/181-kb-departed-export-version.sql
++++ b/apps/api/migrations/181-kb-departed-export-version.sql
+@@ -156,7 +156,6 @@ CREATE OR REPLACE FUNCTION br_departed_export_held(p_tenant text) RETURNS int
+     RETURN (SELECT count(*)::int
+       FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
+       WHERE doc.tenant_id = p_tenant AND s.owner_id = br_user()
+-        AND s.frozen_at IS NOT NULL
+         AND NOT s.awaiting_setup
+         AND doc.departed_rev IS NOT NULL
+         AND doc.held);
