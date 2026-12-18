@@ -1,7 +1,7 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: the API description names exactly the 403 and 409 codes that the table tools answer, and what a 409 left undone
 diff --git a/apps/api/src/openapi.ts b/apps/api/src/openapi.ts
-index 9c5d926..7377f99 100644
+index 9bf4cbf..0bc8050 100644
 --- a/apps/api/src/openapi.ts
 +++ b/apps/api/src/openapi.ts
 @@ -844,7 +844,7 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?:
@@ -11,5 +11,5 @@ index 9c5d926..7377f99 100644
 -    + 'No row and no column comes back' } };
 +    + 'No row and no column comes back; nothing was written' } };
    const lost = 'the asker may no longer use what this task has read, or the task only makes a plan';
-   const personalOnly = 'personal_only (the task has read a table, document or file that not the whole company may read, so it '
-     + 'writes only to the asker\'s own personal tables)';
+   const personalOnly = 'personal_only (the task may have used files on the asker\'s computer, or has read a table, document or '
+     + 'file that not the whole company may read, so it writes only to the asker\'s own personal tables)';

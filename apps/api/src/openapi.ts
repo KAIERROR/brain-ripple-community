@@ -864,8 +864,8 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?: 
   const read = { ...ended, 409: { description: 'CONFLICT: the task has ended, or the table\'s level kept changing during the call. '
     + 'No row and no column comes back' } };
   const lost = 'the asker may no longer use what this task has read, or the task only makes a plan';
-  const personalOnly = 'personal_only (the task has read a table, document or file that not the whole company may read, so it '
-    + 'writes only to the asker\'s own personal tables)';
+  const personalOnly = 'personal_only (the task may have used files on the asker\'s computer, or has read a table, document or '
+    + 'file that not the whole company may read, so it writes only to the asker\'s own personal tables)';
   const created = {
     403: { description: 'FORBIDDEN (a level above the asker\'s tier, or ' + lost + '), needs_level (writes need action level A2) or '
       + personalOnly + '; error.code says which' },

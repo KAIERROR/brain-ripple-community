@@ -26,6 +26,8 @@ export interface TableTask {
 export interface LockedTask extends Pick<TableTask, 'dataLevel' | 'actionCeiling'> {
   /** The task has read something that not the whole company may read (agent_tasks.limited_touched). */
   limited: boolean;
+  /** The task may have used files on the asker's computer, or took over from a task that may have (agent_tasks.local_touched). */
+  local: boolean;
   /** Raises the task to the level of a table, in the same transaction; `narrow` also marks it (limited_touched). */
   raise: (level: DataLevel, narrow: boolean) => Promise<void>;
 }
@@ -39,12 +41,12 @@ const rank = (level: string) => dataLevelRank[level as DataLevel];
  */
 export const narrowTable = (table: Pick<TableRecord, 'scope'>) => table.scope !== 'tenant';
 /**
- * A marked task writes only to the asker's own personal tables (which nobody else can open), as a card it writes on may
- * be read by the asker and their own Agents only. The mark does not say who may read what it came from, so a channel
- * never counts.
+ * A task with either mark writes only to the asker's own personal tables (which nobody else can open), as a card it
+ * writes on may be read by the asker and their own Agents only (dispatch-bridge mayWrite). A mark does not say who may
+ * read what it came from, so a channel never counts.
  */
-const refuseWider = (task: Pick<LockedTask, 'limited'>, scope: string) => {
-  if (task.limited && scope !== 'personal') throw new TableRefused('personal_only');
+const refuseWider = (task: Pick<LockedTask, 'limited' | 'local'>, scope: string) => {
+  if ((task.limited || task.local) && scope !== 'personal') throw new TableRefused('personal_only');
 };
 /** Members asked at once when checking a channel audience (each is one short read-only transaction). */
 const memberBatch = 8;
