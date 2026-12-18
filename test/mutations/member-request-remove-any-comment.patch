@@ -1,0 +1,15 @@
+# test: apps/web/src/member-requests.test.tsx
+# expect-red: who asked can take away only their own comments
+diff --git a/apps/web/src/member-requests.tsx b/apps/web/src/member-requests.tsx
+index 2089896d..22426e40 100644
+--- a/apps/web/src/member-requests.tsx
++++ b/apps/web/src/member-requests.tsx
+@@ -262,7 +262,7 @@ export function RequestThread({ comments, me, reviewer, busy, onRemove }: {
+           <div>
+           <p className="request-author"><strong>{comment.author.id === me ? '你' : <bdi>{comment.author.name}</bdi>}</strong>{' '}
+             <time className="muted" dateTime={comment.created_at}>{commentTime.format(new Date(comment.created_at))}</time>
+-            {!comment.removed && (reviewer || comment.author.id === me) && (asking === comment.id
++            {!comment.removed && (asking === comment.id
+               ? <span className="request-remove">
+                 <button type="button" className="link danger-link" disabled={busy} onClick={() => { setAsking(undefined); onRemove(comment.id); }}>
+                   確定移除，救不回來</button>

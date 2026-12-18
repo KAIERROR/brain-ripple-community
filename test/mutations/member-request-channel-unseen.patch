@@ -1,0 +1,17 @@
+# test: apps/web/src/member-requests.test.tsx
+# expect-red: nothing can be confirmed before a choice, nor a channel before its content was shown; what is sent is what was shown
+diff --git a/apps/web/src/member-requests.tsx b/apps/web/src/member-requests.tsx
+index 2089896d..f206487d 100644
+--- a/apps/web/src/member-requests.tsx
++++ b/apps/web/src/member-requests.tsx
+@@ -177,8 +177,8 @@ export function decisionOf(request: MemberRequestReview, choice: RequestChoice |
+   shown: MemberRequestChannelPreview | undefined): MemberRequestApply | 'decline' | undefined {
+   if (choice === 'none') return 'decline';
+   if (choice === 'tier') return { choice: 'tier', expected_tier: request.from_tier, to_tier: request.to_tier };
+-  if (choice === 'channel' && shown) {
+-    return { choice: 'channel', expected_tier: request.from_tier, channel_id: shown.channel.id, preview_version: shown.preview_version };
++  if (choice === 'channel') {
++    return { choice: 'channel', expected_tier: request.from_tier, channel_id: shown?.channel.id ?? '', preview_version: shown?.preview_version ?? '' };
+   }
+   return undefined;
+ }

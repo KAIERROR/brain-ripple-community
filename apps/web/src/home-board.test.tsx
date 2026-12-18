@@ -4,6 +4,7 @@ import type { AgentTask, Approval, DecisionCard, TaskStatus } from '@brain-rippl
 import { dispatchCancel, dispatchCardRecord, dispatchReview } from '@brain-ripple/contracts/dispatch';
 import type { DispatchCardDetail } from '@brain-ripple/contracts/dispatch';
 import type { LevelRaise } from '@brain-ripple/contracts/dm';
+import { memberRequestOwn, memberRequestReview } from '@brain-ripple/contracts/member-requests';
 import { invitationRecord } from '@brain-ripple/contracts/members';
 import type { WorkItem, WorkStatus } from '@brain-ripple/contracts/work-graph';
 
@@ -15,7 +16,9 @@ import { handedIn, httpReviewsApi, reviewRequest } from './dispatch-reviews.ts';
 import { HomeBoard, WorkCard } from './home-board.tsx';
 import type { CompanyCards } from './home-company.tsx';
 import { requestColumn, tasksWithCard, waitingRaises, workInColumn } from './home-columns.ts';
+import type { MemberRequests } from './member-requests.tsx';
 import { createMockDispatch } from './mock-dispatch.ts';
+import { createMockMemberRequests } from './mock-member-requests.ts';
 import type { S5aApi } from './s5a-api.ts';
 import type { AgentsState } from './use-agents.ts';
 
@@ -135,6 +138,10 @@ describe('要你驗收', () => {
 });
 
 describe('the page', () => {
+  const noMemberRequests: MemberRequests = {
+    failed: false, toDecide: [], waiting: [], ended: [], core: false, reload: vi.fn(), settings: undefined, isAdmin: false, channels: [],
+    api: createMockMemberRequests(),
+  };
   const full = (id: string, status: TaskStatus, title: string) => ({
     id, status, agent_id: 'agt_pm', request_id: 'req_' + id, created_at: time, updated_at: time, summary: null, result: null,
     executor: { runtime: 'bridge', bridge_id: null, engine: 'claude', account: 'personal', model_used: null },
@@ -143,6 +150,7 @@ describe('the page', () => {
   }) as unknown as AgentTask;
   const render = (count: number, extra: {
     tasks?: AgentTask[]; approvals?: Approval[]; cards?: DecisionCard[]; column?: 'needs-me' | 'doing' | 'waiting'; company?: Partial<CompanyCards>;
+    memberRequests?: Partial<MemberRequests>;
   } = {}) => {
     const company: CompanyCards = {
       folders: undefined, foldersFailed: false, invitations: undefined, invitationsFailed: false, later: false,
@@ -156,7 +164,8 @@ describe('the page', () => {
     const inbox = { cards: extra.cards ?? [], kept: [], takeovers: [] } as unknown as Inbox;
     return renderToStaticMarkup(<HomeBoard agents={agents} inbox={inbox} api={{} as S5aApi} user={{ id: me, name: 'Alice' }} members={new Map()}
       dm={{} as DmApi} raises={extra.tasks ? [] : [raise('r1', 't1')]} count={count} column={extra.column ?? 'doing'} onColumn={vi.fn()} onNavigate={vi.fn()}
-      reviews={{ api: httpReviewsApi(me), cards: [], failed: false, reload: vi.fn(), answer: vi.fn() }} company={company} />).replaceAll('<!-- -->', '');
+      reviews={{ api: httpReviewsApi(me), cards: [], failed: false, reload: vi.fn(), answer: vi.fn() }} company={company}
+      memberRequests={{ ...noMemberRequests, ...extra.memberRequests }} />).replaceAll('<!-- -->', '');
   };
 
   test('three columns in order, the number from outside, and the raised limit with its work, once', () => {
@@ -231,6 +240,30 @@ describe('the page', () => {
     expect(render(0, { tasks: [], column: 'needs-me' })).toContain('目前沒有要你處理的事。');
     expect(failed).not.toContain('目前沒有在等的工作。');
     vi.unstubAllGlobals();
+  });
+
+  test('requests to change a tier: the ones to decide under 要你處理, my own counted under 等待中; a failed read is not 「nothing」', () => {
+    const subject = { id: 'usr_carol', name: 'Carol' };
+    const toDecide = [memberRequestReview.parse({
+      view: 'reviewer', id: 'mcr_' + 'a'.repeat(32), subject: { ...subject, email: 'carol@example.test' },
+      requester: { ...subject, email: 'carol@example.test' }, from_tier: 'outer', current_tier: 'outer', to_tier: 'inner', status: 'open',
+      outcome: null, created_at: time, decided_at: null, decided_by: null, snoozed_until: null, comments_visible_to_requester: true,
+    })];
+    const waiting = [memberRequestOwn.parse({ view: 'requester', id: 'mcr_' + 'b'.repeat(32), subject, to_tier: 'inner', state: 'open',
+      created_at: time, decided_at: null })];
+    const deciding = render(1, { tasks: [], column: 'needs-me', memberRequests: { core: true, toDecide } });
+    expect(deciding).toContain('aria-label="公司：Carol想改成主管"');
+    expect(deciding).not.toContain('目前沒有要你處理的事。');
+    const asked = render(0, { tasks: [], column: 'waiting', memberRequests: { waiting } });
+    expect(asked).toContain('等待中<span class="count">（1）</span>');
+    expect(asked).toContain('aria-label="你的申請：Carol想改成主管"');
+    expect(asked).not.toContain('目前沒有在等的工作。');
+    const unread = render(0, { tasks: [], column: 'needs-me', memberRequests: { core: true, failed: true } });
+    expect(unread).toContain('讀不到改身分的申請。');
+    expect(unread).not.toContain('目前沒有要你處理的事。');
+    const unreadOwn = render(0, { tasks: [], column: 'waiting', memberRequests: { failed: true } });
+    expect(unreadOwn).toContain('讀不到你提出的申請。');
+    expect(unreadOwn).not.toContain('目前沒有在等的工作。');
   });
 
   test('a work item has its whole description and only the changes its state allows', () => {
