@@ -54,6 +54,8 @@ interface UserMcpTools {
   changes: ReturnType<typeof compareMcpTools>;
   /** Accepted, but the joined name is too long or is also another tool's. */
   unusable: string[];
+  /** The server's tools as they are now, also those the user has not accepted. */
+  current: readonly McpTool[];
   /** All of the server's tools, also those that are not offered: equal only when nothing differs. */
   identity: string;
 }
@@ -91,7 +93,7 @@ async function toolTable(server: string, listed: McpListedTool[], accepted: read
     if (uses.get(name) === 1 && ('mcp__' + server + '__' + name).length <= userMcpMaxName) offered.set(name, { tool, listed: item });
     else unusable.push(tool.tool);
   }
-  return { offered, changes, unusable, identity: JSON.stringify([tools, bad]) };
+  return { offered, changes, unusable, current: tools, identity: JSON.stringify([tools, bad]) };
 }
 
 const refusal = (text: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text }] });
@@ -107,6 +109,7 @@ export class UserMcpSession {
   readonly accepted: AcceptedMcpServer;
   readonly changes: UserMcpTools['changes'];
   readonly unusable: readonly string[];
+  readonly current: readonly McpTool[];
   private readonly offered: UserMcpTools['offered'];
   private readonly identity: string;
   private readonly again: UserMcpAgain | undefined;
@@ -125,6 +128,7 @@ export class UserMcpSession {
     this.offered = tools.offered;
     this.changes = tools.changes;
     this.unusable = tools.unusable;
+    this.current = tools.current;
   }
 
   /**

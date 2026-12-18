@@ -104,8 +104,22 @@ export interface UserMcpServer {
   /** It has environment variables, headers, or a key in its arguments or URL. Which ones is not said. */
   needs_key: boolean;
 }
-export interface UserMcpServers {
-  servers: UserMcpServer[];
+/** What starts or reaches a server, as the user wrote it: keys included. */
+export interface UserMcpWritten {
+  address: { transport: 'stdio'; argv: readonly string[] } | { transport: 'http'; url: string };
+  keys: { env: Record<string, string>; headers: Record<string, string> };
+}
+export interface UserMcpSource extends UserMcpServer {
+  /** It has environment variables or headers (needs_key also counts a key in its arguments or URL). */
+  has_keys: boolean;
+  /**
+   * A function, so a log or a JSON text of this object never holds a key. Null when the Bridge cannot use the server:
+   * the old `sse` connection, or a variable or header that is not text.
+   */
+  launch: () => UserMcpWritten | null;
+}
+export interface UserMcpServers<Server extends UserMcpServer = UserMcpServer> {
+  servers: Server[];
   /** `name` is null when it is not safe to show. */
   refused: { source: string; name: string | null; reason: 'duplicate_name' | 'bad_name' | 'bad_entry' | 'bad_url' }[];
   unread: { source: string; reason: FileRefusal | 'bad_json' }[];
@@ -123,7 +137,16 @@ function configEntries(text: string) {
   }
 }
 
-async function serverFrom(source: string, name: string, value: unknown): Promise<UserMcpServer | 'bad_entry' | 'bad_url'> {
+const texts = z.record(z.string(), z.string()).default({});
+function writtenOf(spec: McpServerSpec, given: Record<string, unknown> | undefined): UserMcpWritten | null {
+  const values = texts.safeParse(given);
+  if (!values.success || spec.transport === 'sse') return null;
+  return 'argv' in spec
+    ? { address: { transport: 'stdio', argv: spec.argv }, keys: { env: values.data, headers: {} } }
+    : { address: { transport: 'http', url: spec.url }, keys: { env: {}, headers: values.data } };
+}
+
+async function serverFrom(source: string, name: string, value: unknown): Promise<UserMcpSource | 'bad_entry' | 'bad_url'> {
   const entry = entrySchema.safeParse(value);
   if (!entry.success) return 'bad_entry';
   const spec: McpServerSpec = 'url' in entry.data
@@ -134,15 +157,23 @@ async function serverFrom(source: string, name: string, value: unknown): Promise
   // Masking the target, or leaving out part of the URL, means the server was given a key there.
   const keyInTarget = target.includes('[secret')
     || ('url' in spec ? /\?|\/\/[^/]*@/.test(spec.url) : spec.argv.some(text => /:\/\/(?!git@)[^/]*@/.test(text)));
+  const given = 'url' in entry.data ? entry.data.headers : entry.data.env;
   return {
     name, source, transport: spec.transport, target, server_key: await mcpServerKey(spec.transport, target),
-    needs_key: keyInTarget || hasAny('url' in entry.data ? entry.data.headers : entry.data.env),
+    needs_key: keyInTarget || hasAny(given), has_keys: hasAny(given), launch: () => writtenOf(spec, given),
   };
 }
 
 /** The MCP servers (`mcpServers`) in the settings files the caller names. `source` is the caller's name for a file. */
 export async function readMcpServers(files: readonly { source: string; path: string }[]): Promise<UserMcpServers> {
-  const result: UserMcpServers = { servers: [], refused: [], unread: [] };
+  const { servers, ...rest } = await readMcpSources(files);
+  return { ...rest, servers: servers.map(({ name, source, transport, target, server_key, needs_key }) =>
+    ({ name, source, transport, target, server_key, needs_key })) };
+}
+
+/** The same, for the Bridge's own use: with the way to start each server. */
+export async function readMcpSources(files: readonly { source: string; path: string }[]): Promise<UserMcpServers<UserMcpSource>> {
+  const result: UserMcpServers<UserMcpSource> = { servers: [], refused: [], unread: [] };
   const found: { source: string; name: string; value: unknown }[] = [];
   for (const { source, path } of files) {
     const read = await readWhole(path, mcpConfigMaxBytes);
