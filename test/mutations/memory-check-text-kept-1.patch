@@ -1,0 +1,16 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: drops a joiner or an emoji selector anywhere else
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -95,9 +95,7 @@
+   return text
+     .replace(/\r\n?|[\u2028\u2029]/gu, '\n')
+     .replace(/\u2800/gu, ' ')
+-    .replace(/(?![\ufe0f\n\t\u200d])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu, '')
+-    .replace(/(?<!\p{Emoji})\ufe0f/gu, '')
+-    .replace(/(?<!\p{Extended_Pictographic}\ufe0f?|\p{Emoji_Modifier})\u200d|\u200d(?!\p{Extended_Pictographic})/gu, '');
++    .replace(/(?![\ufe0f\n\t\u200d])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu, '');
+ }
+ /** Whether a text is too long for a note, raw or once cleaned. A raw text over its limit is not cleaned. */
+ export function memoryBodyTooLong(text: string): boolean {

@@ -1,0 +1,25 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: finds an ID with a zero-width space
+# expect-red: finds a card with a zero-width space
+# expect-red: reads past an emoji selector that cleaning keeps
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -231,7 +231,7 @@
+  * circled or raised digit can be part of the number or a list mark right next to it: first as a digit, then as a separator.
+  */
+ const numberTexts = (body: string) => {
+-  const text = stripInvisible(body);
++  const text = body;
+   return [text, text.replace(numberSign, '|')].map((reading) => reading.normalize('NFKC').toUpperCase());
+ };
+ const numberOnly = (written: string) => written.replace(/[^A-Z0-9]/gu, '');
+@@ -282,7 +282,7 @@
+  * the joiners that cleaning leaves in emoji, so nothing stands between two letters or digits.
+  */
+ export function memoryContentRefusal(body: string): 'secret' | 'personal_id' | 'payment_card' | null {
+-  const text = stripInvisible(body);
++  const text = body;
+   if (memoryLooksSecret(text)) return 'secret';
+   if (memoryHasPersonalId(text)) return 'personal_id';
+   return memoryHasPaymentCard(text) ? 'payment_card' : null;
