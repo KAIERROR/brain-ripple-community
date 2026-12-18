@@ -10,6 +10,7 @@ import type { FolderSetupContext } from './kb-setup.tsx';
 import type { Route } from './route.ts';
 import { unansweredNotice } from './kb-unanswered.tsx';
 import { ShareToCompany } from './kb-share.tsx';
+import { tierName } from './tier-names.ts';
 
 const errorText = (problem: unknown) => problem instanceof Error ? problem.message : '服務暫時無法處理請求，請稍後再試。';
 const dateTime = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short' });
@@ -158,7 +159,7 @@ export function SearchResults({ result, query, onOpen }: { result: KbSearchResul
   );
 }
 
-export const awaitingSetupText = '新資料夾，等核心圈設定';
+export const awaitingSetupText = () => `新資料夾，等${tierName('core')}設定`;
 
 export function KbTreeView({ tree, onOpen }: { tree: KbTree; onOpen: (route: Route) => void }) {
   if (tree.items.length === 0) return <p className="muted">目前沒有你能閱讀的知識文件。</p>;
@@ -167,7 +168,7 @@ export function KbTreeView({ tree, onOpen }: { tree: KbTree; onOpen: (route: Rou
       {tree.items.map(space => (
         <section key={space.source_id + '/' + space.space} aria-label={'空間：' + spaceName(space.space)}>
           <h2>{spaceName(space.space)} <span className="muted">（{space.docs.length}）</span>
-            {space.awaiting_setup && <span className="kb-awaiting">{awaitingSetupText}</span>}</h2>
+            {space.awaiting_setup && <span className="kb-awaiting">{awaitingSetupText()}</span>}</h2>
           <ul className="kb-list">{space.docs.map(doc =>
             <DocRow key={doc.id} doc={doc} onOpen={onOpen} hideLevel={space.awaiting_setup === true} />)}</ul>
         </section>
@@ -200,7 +201,7 @@ export function SourcesPanel({ api, sources, onChanged, setup }: {
   return (
     <section aria-labelledby="kb-sources" className="kb-sources">
       <h2 id="kb-sources">來源</h2>
-      <p className="muted">在 Obsidian 寫、推上 GitHub；由指定的核心圈成員用自己電腦上的 Bridge 同步，誰能讀由 Brain Ripple 判斷。</p>
+      <p className="muted">在 Obsidian 寫、推上 GitHub；由指定的{tierName('core')}用自己電腦上的 Bridge 同步，誰能讀由 Brain Ripple 判斷。</p>
       {error && <p className="error" role="alert">{error}</p>}
       {sources.length === 0 ? <p className="muted">還沒有設定知識來源。</p> : (
         <ul className="kb-source-list">
@@ -255,7 +256,7 @@ export function SyncFindings({ source, run }: {
     <div className="kb-sync-findings">
       {fresh > 0 && <p className="muted">最近一次同步：發現 {fresh} 個新資料夾{onlyFirst(fresh)}</p>}
       {folders.length > 0 && (
-        <p role="note">{folders.length} 個資料夾等核心圈設定{onlyFirst(folders.length)}：{folders.map(spaceName).join('、')}</p>
+        <p role="note">{folders.length} 個資料夾等{tierName('core')}設定{onlyFirst(folders.length)}：{folders.map(spaceName).join('、')}</p>
       )}
       {shares.length > 0 && (
         <details>
@@ -289,7 +290,7 @@ export function KnowledgePage({ api, onOpen, setup }: {
   return (
     <section className="content kb-page">
       <header className="section-header"><h1>知識庫</h1></header>
-      <p className="muted kb-notice">{unansweredNotice}</p>
+      <p className="muted kb-notice">{unansweredNotice()}</p>
       <form role="search" aria-label="搜尋知識庫" className="kb-search" onSubmit={event => {
         event.preventDefault();
         const q = query.trim();

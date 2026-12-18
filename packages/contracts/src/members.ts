@@ -7,14 +7,32 @@ import { dataLevel, type DataLevel } from './policy.ts';
 const timestamp = z.iso.datetime({ offset: true });
 
 // Innermost first. A higher tier includes everything a lower tier may do.
-// core  = 核心圈, inner = 內圈, outer = 外圈, guest = 更外圈（外包、實習、來賓）
+// core  = 管理員, inner = 主管, outer = 同事, guest = 外部人員（外包、實習、來賓）
 export const tier = z.enum(['core', 'inner', 'outer', 'guest']);
 export type Tier = z.infer<typeof tier>;
 export const tiers: readonly Tier[] = tier.options;
 export const defaultTierLabels: Readonly<Record<Tier, string>> = {
-  core: '核心圈', inner: '內圈', outer: '外圈', guest: '更外圈',
+  core: '管理員', inner: '主管', outer: '同事', guest: '外部人員',
 };
+/** The names a workspace chose itself: the only ones stored, so the others follow the defaults. */
+export function ownTierLabels(labels: Readonly<Partial<Record<Tier, string>>>): Partial<Record<Tier, string>> {
+  const own: Partial<Record<Tier, string>> = {};
+  for (const name of tiers) {
+    const label = labels[name];
+    if (label !== undefined && label !== defaultTierLabels[name]) own[name] = label;
+  }
+  return own;
+}
+/** Shown when two tiers would carry the same name. */
+export const tierNameTaken = '每個名稱只能用一次，請換一個不同的名稱。';
+/** Whether two tiers would carry the same name, the defaults counted in. */
+export function repeatsTierName(labels: Readonly<Partial<Record<Tier, string>>>): boolean {
+  return new Set(Object.values({ ...defaultTierLabels, ...labels })).size < tiers.length;
+}
 /** New people join as outer unless the invitation says otherwise. */
+/** What the sole workspace admin alone may do, told when the role reaches them; `core` is the core tier's name. */
+export const soleAdminDuty = (core: string) => `只有你能調整誰是${core}，也可以再把主要管理員交給其他${core}。`;
+
 export const defaultInviteTier: Tier = 'outer';
 
 /** True when `a` is the same tier as `b` or closer to the core. */
@@ -137,6 +155,7 @@ export const tierChangeApiPaths = {
 
 // ---- Tier display settings (tenant_settings) -------------------------------
 // GET /api/tier-settings (everyone) → tierSettings; PUT (manage_tiers only) tierSettingsUpdate → tierSettings.
+// Names that would leave two tiers with the same one: 400 tierNameTaken.
 // hidden_tiers: tiers this workspace does not use; the UI leaves them out of pickers. Hiding never changes
 // anyone's permissions, and a tier that still has members cannot be hidden (409 CONFLICT). core cannot be hidden.
 export const tierSettings = z.object({
