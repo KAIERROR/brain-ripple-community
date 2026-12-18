@@ -130,7 +130,7 @@ async function fixture(tiers: Record<string, Tier>, changes: TierChanges = tierC
     assert.equal(chain.firstBreak, null);
     return (await sql<{ action: string; actor_id: string | null; object_id: string | null; metadata: unknown }>`select action,
       actor_id, object_id, metadata from audit_records where tenant_id = ${tenantId}
-      and action like 'access_request.%' order by created_at, id`.execute(admin)).rows;
+      and action like 'access_request.%' order by seq`.execute(admin)).rows;
   }
   const notices = async (who: string) => (await sql<{ body: string }>`select body from staff_messages where tenant_id = ${tenantId}
     and owner_id = ${ids[who]} and role = 'staff'`.execute(admin)).rows.map((row) => row.body).filter((body) => body.includes('頻道或文件'));
@@ -146,7 +146,7 @@ void test('the owner hears of it and adds the person to the channel; the workspa
   assert.deepEqual(await f.notices('alice'), [], 'the admin hears nothing');
   assert.deepEqual(await f.toMe('alice'), [], 'the admin does not see it');
   assert.equal((await f.decide('alice', id, 'grant')).status, 404, 'the admin may not decide it');
-  const [item] = await f.toMe('ian');
+  const item = (await f.toMe('ian')).at(0);
   assert.deepEqual(item && { id: item.id, view: item.view }, { id, view: 'owner' });
   const granted = await f.decide('ian', id, 'grant');
   assert.equal(granted.status, 200, JSON.stringify(granted.body));
