@@ -59,6 +59,9 @@ import { myRunningCount, StopWork } from './stop-work.tsx';
 import { adminOf, tierLabel } from './members-api.ts';
 import { rememberTierNames } from './tier-names.ts';
 import type { DispatchApi } from './dispatch-api.ts';
+import { useMemberRequests } from './member-requests.tsx';
+import { httpMemberRequestsApi } from './member-requests-api.ts';
+import type { MemberRequestsApi } from './member-requests-api.ts';
 import { httpMessageRemovalApi } from './message-removal.tsx';
 import type { MessageRemovalApi } from './message-removal.tsx';
 import { AgentDm } from './agent-thread/agent-dm.tsx';
@@ -76,7 +79,7 @@ import { httpOrgUnitsApi } from './org-units-api.ts';
 import { OrgUnitList, OrgUnitPage, UnitChannelLinks, useOrgUnits } from './org-units.tsx';
 import { OrgUnitCreate } from './org-unit-create.tsx';
 
-export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, kbSetupApi = httpKbSetupApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi }: {
+export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, kbSetupApi = httpKbSetupApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi }: {
   chatApi?: (user: SessionUser) => ChatApi;
   agentsApi?: (user: SessionUser) => AgentsApi;
   s5aApi?: (user: SessionUser) => S5aApi;
@@ -91,6 +94,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
   agentConversationsApi?: (user: SessionUser) => AgentConversationsApi;
   dispatchApi?: (user: SessionUser) => DispatchApi;
   orgUnitsApi?: (user: SessionUser) => OrgUnitsApi;
+  memberRequestsApi?: (user: SessionUser) => MemberRequestsApi;
 }) {
   // A factory membersApi (mock preview) needs a user; the invite flow runs before one is known, and its
   // accept() call does not use it.
@@ -114,6 +118,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
           agentConversationsApi={agentConversationsApi ? agentConversationsApi(user) : httpAgentConversationsApi}
           dispatchApi={dispatchApi?.(user)}
           orgUnitsApi={orgUnitsApi ? orgUnitsApi(user) : httpOrgUnitsApi}
+          memberRequestsApi={memberRequestsApi ? memberRequestsApi(user) : httpMemberRequestsApi}
           onUnauthorized={session.onUnauthorized}
           onSignedOut={session.onSignedOut}
           signOut={session.signOut} />
@@ -143,7 +148,7 @@ function useHashRoute() {
   return [route, navigate] as const;
 }
 
-function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, onUnauthorized, onSignedOut, signOut }: {
+function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, onUnauthorized, onSignedOut, signOut }: {
   user: SessionUser;
   api: ChatApi;
   agentsApi: AgentsApi;
@@ -158,6 +163,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   agentConversationsApi: AgentConversationsApi;
   dispatchApi: DispatchApi | undefined;
   orgUnitsApi: OrgUnitsApi;
+  memberRequestsApi: MemberRequestsApi;
   onUnauthorized: AuthSession['onUnauthorized'];
   onSignedOut: AuthSession['onSignedOut'];
   signOut: AuthSession['signOut'];
@@ -253,7 +259,10 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   const reviews = useReviews(user.id, dispatch === undefined);
   const company = useCompanyCards({ kb: kbApi, members: membersApi, me: user.id, tier: agents.tier,
     canInvite: (permissions?.invite.length ?? 0) > 0 });
-  const waitingOnMe = needsMeCount(agents, inbox, requests, useNow(), myRaises.length + reviews.cards.length + company.needsMe);
+  const memberRequests = useMemberRequests({ api: memberRequestsApi, me: user.id, tier: agents.tier, settings: tierSettings,
+    isAdmin: permissions?.workspace_admin === true, channels: chat.channels });
+  const waitingOnMe = needsMeCount(agents, inbox, requests, useNow(),
+    myRaises.length + reviews.cards.length + company.needsMe + memberRequests.toDecide.length);
   const [homeColumn, setHomeColumn] = useState<HomeColumn>('needs-me');
   const showHomeColumn = (column: HomeColumn) => { setHomeColumn(column); jumpToColumn(column); };
   const chatCount = [...chat.unread.values()].reduce((sum, entry) => sum + (entry.scope === 'dm' ? entry.unread_count : entry.mention_count), 0);
@@ -363,7 +372,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     main = <section className="content"><p>載入中…</p></section>;
   } else {
     main = <HomeBoard agents={agents} inbox={inbox} api={s5a} user={user} members={chat.memberMap} requests={requests} dispatch={dispatch}
-      dm={dm} raises={myRaises} reviews={reviews} company={company} count={waitingOnMe} column={homeColumn} onColumn={setHomeColumn} onNavigate={navigate}
+      dm={dm} raises={myRaises} reviews={reviews} company={company} memberRequests={memberRequests} count={waitingOnMe} column={homeColumn} onColumn={setHomeColumn} onNavigate={navigate}
       notices={agents.api.a2a && <AgentLimitNotices api={agents.api.a2a} />} />;
   }
 

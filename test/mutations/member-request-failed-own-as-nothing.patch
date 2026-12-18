@@ -1,0 +1,15 @@
+# test: apps/web/src/member-requests.test.tsx
+# expect-red: a failed read is said once, in the column it belongs to
+diff --git a/apps/web/src/member-requests.tsx b/apps/web/src/member-requests.tsx
+index 2089896d..1d950886 100644
+--- a/apps/web/src/member-requests.tsx
++++ b/apps/web/src/member-requests.tsx
+@@ -133,7 +133,7 @@ export function RequestsToDecide({ requests, onOpen }: { requests: MemberRequest
+ 
+ /** 等待中: what I asked for and nobody decided yet, and below it how the earlier ones ended. */
+ export function MyRequests({ requests, onOpen }: { requests: MemberRequests; onOpen: OnOpen }) {
+-  if (requests.failed && !requests.core) {
++  if (requests.failed && requests.core) {
+     return <p className="error" role="alert">讀不到你提出的申請。
+       <button type="button" onClick={requests.reload}>再試一次</button></p>;
+   }
