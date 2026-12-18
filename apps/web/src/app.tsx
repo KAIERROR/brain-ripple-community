@@ -71,12 +71,15 @@ import { useStaffFirst } from './staff-start.tsx';
 import { httpNoticeApi, JoinNoticeGate, NoticeSettings } from './join-notice.tsx';
 import { AttachmentRetentionSettings } from './attachment-retention.tsx';
 import type { NoticeApi } from './join-notice.tsx';
+import { httpDataTablesApi } from './data-tables-api.ts';
+import type { DataTablesApi } from './data-tables-api.ts';
+import { DataTablesPage } from './data-tables-views.tsx';
 import type { OrgUnitsApi } from './org-units-api.ts';
 import { httpOrgUnitsApi } from './org-units-api.ts';
 import { OrgUnitList, OrgUnitPage, UnitChannelLinks, useOrgUnits } from './org-units.tsx';
 import { OrgUnitCreate } from './org-unit-create.tsx';
 
-export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, kbSetupApi = httpKbSetupApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi }: {
+export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, kbSetupApi = httpKbSetupApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, tablesApi }: {
   chatApi?: (user: SessionUser) => ChatApi;
   agentsApi?: (user: SessionUser) => AgentsApi;
   s5aApi?: (user: SessionUser) => S5aApi;
@@ -91,6 +94,8 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
   agentConversationsApi?: (user: SessionUser) => AgentConversationsApi;
   dispatchApi?: (user: SessionUser) => DispatchApi;
   orgUnitsApi?: (user: SessionUser) => OrgUnitsApi;
+  /** Shared tables; the HTTP client when absent. */
+  tablesApi?: (user: SessionUser) => DataTablesApi;
 }) {
   // A factory membersApi (mock preview) needs a user; the invite flow runs before one is known, and its
   // accept() call does not use it.
@@ -114,6 +119,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
           agentConversationsApi={agentConversationsApi ? agentConversationsApi(user) : httpAgentConversationsApi}
           dispatchApi={dispatchApi?.(user)}
           orgUnitsApi={orgUnitsApi ? orgUnitsApi(user) : httpOrgUnitsApi}
+          tablesApi={tablesApi ? tablesApi(user) : httpDataTablesApi}
           onUnauthorized={session.onUnauthorized}
           onSignedOut={session.onSignedOut}
           signOut={session.signOut} />
@@ -124,26 +130,48 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
 
 function useHashRoute() {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
+  // Only the page of one shared table sets `unsaved`. While it is set, a change to another page waits for the person.
+  const unsaved = useRef(false);
+  const [waiting, setWaiting] = useState<Route>();
+  const wait = useCallback((next: Route) => {
+    if (!unsaved.current || next.view === 'tables') return false;
+    setWaiting(next);
+    return true;
+  }, []);
   useEffect(() => {
     // An old address shows the new one in the address bar too, without a step back to it.
     const moved = () => { if (movedAddress(window.location.hash)) window.location.replace(routeHash(parseRoute(window.location.hash))); };
-    const update = () => { moved(); setRoute(parseRoute(window.location.hash)); };
+    const update = () => {
+      moved();
+      const next = parseRoute(window.location.hash);
+      // Back, or a link: the address has changed already, so it returns to the page that still shows.
+      if (wait(next)) window.history.replaceState(null, '', routeHash({ view: 'tables' }));
+      else setRoute(next);
+    };
     moved();
     window.addEventListener('hashchange', update);
     return () => { window.removeEventListener('hashchange', update); };
-  }, []);
+  }, [wait]);
   const navigate = useCallback((next: Route, replace = false) => {
+    if (wait(next)) return;
     const hash = routeHash(next);
     if (window.location.hash !== hash) {
       if (replace) window.location.replace(hash);
       else window.location.hash = hash;
     }
     setRoute(next);
-  }, []);
-  return [route, navigate] as const;
+  }, [wait]);
+  const hold = useCallback((value: boolean) => { unsaved.current = value; }, []);
+  const stay = useCallback(() => { setWaiting(undefined); }, []);
+  const go = useCallback(() => {
+    unsaved.current = false;
+    setWaiting(undefined);
+    if (waiting) navigate(waiting);
+  }, [waiting, navigate]);
+  return [route, navigate, { asked: waiting !== undefined, hold, stay, go }] as const;
 }
 
-function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, onUnauthorized, onSignedOut, signOut }: {
+function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, tablesApi, onUnauthorized, onSignedOut, signOut }: {
   user: SessionUser;
   api: ChatApi;
   agentsApi: AgentsApi;
@@ -158,11 +186,12 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   agentConversationsApi: AgentConversationsApi;
   dispatchApi: DispatchApi | undefined;
   orgUnitsApi: OrgUnitsApi;
+  tablesApi: DataTablesApi;
   onUnauthorized: AuthSession['onUnauthorized'];
   onSignedOut: AuthSession['onSignedOut'];
   signOut: AuthSession['signOut'];
 }) {
-  const [route, navigate] = useHashRoute();
+  const [route, navigate, leave] = useHashRoute();
   const [api_] = useState(() => api);
   const [agentsApi_] = useState(() => agentsApi);
   const chat = useChat(api_, user.id, onUnauthorized);
@@ -225,6 +254,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   const lastSeen = useRef(new Map<Section, typeof route>());
   useEffect(() => { lastSeen.current.set(section, route); }, [section, route]);
   const [pinsApi] = useState(() => sidebarApi);
+  const [tables] = useState(() => tablesApi);
   const { pins, change: changePins, problem: pinProblem } = usePins(pinsApi);
   const [foldersApi] = useState(() => agentFoldersApi);
   const agentFolders = useAgentFolders(foldersApi);
@@ -326,6 +356,10 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     }} />;
   } else if (route.view === 'kb-doc') {
     main = <KnowledgeDoc key={route.id} api={kbApi} id={route.id} {...(route.anchor && { anchor: route.anchor })} onOpen={navigate} />;
+  } else if (route.view === 'tables') {
+    main = <DataTablesPage api={tables} viewer={{ userId: user.id, name: user.name, tier: agents.tier }}
+      channels={chat.channels.filter(channel => channel.my_role)} members={chat.members}
+      leave={{ ...leave, stay: () => { leave.stay(); setColumnOpen(false); } }} />;
   } else if (route.view === 'people') {
     main = <PeopleAccessPage api={membersApi} me={user.id} permissions={permissions} settings={tierSettings}
       channels={chat.channels} {...(route.tab && { tab: route.tab })}
@@ -371,7 +405,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     <S5aContext value={s5aContext}>
       <WorkspaceNamesContext value={workspaceNames}>
       <div className="workspace">
-        <nav aria-label="工作區" className={'nav-shell' + (columnOpen ? ' column-open' : '')}
+        {/* On a phone the column covers the page, and with it the question whether to leave. */}
+        <nav aria-label="工作區" className={'nav-shell' + (columnOpen && !leave.asked ? ' column-open' : '')}
           onKeyDown={event => { if (event.key === 'Escape') { setColumnOpen(false); setMoreOpen(false); } }}>
           <Rail pins={pins} section={railSection(section, route.view, pins)} moreOpen={moreOpen} counts={counts}
             running={running} quotaOut={quotaOut} userName={user.name} signingOut={signingOut}
