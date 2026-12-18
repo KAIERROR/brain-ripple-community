@@ -1,0 +1,16 @@
+# test: apps/api/test/table-tools-personal-only.integration.ts
+# expect-red: table_update: the current row that stale_row hands back marks the task when the table is narrower
+# expect-red: a task that has read company-wide tables only is not marked, and may write to company-wide tables
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 0d3ce85..75b81b8 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -37,7 +37,7 @@ const rank = (level: string) => dataLevelRank[level as DataLevel];
+  * A table that not the whole company reads: a channel's or a person's own. Like a document outside the company space,
+  * reading it, its name and its columns included, marks the task.
+  */
+-export const narrowTable = (table: Pick<TableRecord, 'scope'>) => table.scope !== 'tenant';
++export const narrowTable = (table: Pick<TableRecord, 'scope'>) => Boolean(table.scope);
+ /**
+  * A marked task writes only to the asker's own personal tables (which nobody else can open), as a card it writes on may
+  * be read by the asker and their own Agents only. The mark does not say who may read what it came from, so a channel

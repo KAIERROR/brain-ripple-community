@@ -793,7 +793,8 @@ function tablePaths() {
     content: json({ type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'retryable'],
       properties: { code: { type: 'string', enum: codes }, message: string, retryable: { type: 'boolean' } } } } }),
   });
-  const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row', 'needs_level', 'level_down']).options;
+  const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row', 'needs_level', 'level_down', 'personal_only'])
+    .options;
   const errors = {
     400: refusal('Invalid input: error.code is BAD_REQUEST, invalid_cells or invalid_filter',
       ['BAD_REQUEST', 'invalid_cells', 'invalid_filter']),
@@ -863,16 +864,18 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?: 
   const read = { ...ended, 409: { description: 'CONFLICT: the task has ended, or the table\'s level kept changing during the call. '
     + 'No row and no column comes back' } };
   const lost = 'the asker may no longer use what this task has read, or the task only makes a plan';
+  const personalOnly = 'personal_only (the task has read a table, document or file that not the whole company may read, so it '
+    + 'writes only to the asker\'s own personal tables)';
   const created = {
-    403: { description: 'FORBIDDEN (a level above the asker\'s tier, or ' + lost + ') or needs_level (writes need action level A2); '
-      + 'error.code says which' },
+    403: { description: 'FORBIDDEN (a level above the asker\'s tier, or ' + lost + '), needs_level (writes need action level A2) or '
+      + personalOnly + '; error.code says which' },
     404: { description: 'A channel the asker is not in, or a level above what this task\'s answer may show (the same answer for both)' },
     409: { description: 'CONFLICT (the task has ended) or another refusal as above; nothing was created; error.code says which' } };
   const moved = 'CONFLICT (the task has ended, or the table\'s level changed during the call) or another refusal as above; '
     + 'nothing was written; error.code says which';
   const written = {
     403: { description: 'FORBIDDEN (the asker can read this table but not write to it, or ' + lost + '), needs_level (writes need '
-      + 'action level A2) or level_down (the task has read data above this table\'s level); error.code says which' },
+      + 'action level A2), level_down (the task has read data above this table\'s level) or ' + personalOnly + '; error.code says which' },
     409: { description: moved } };
   const changed = { ...written, 409: { description: moved + '. stale_row comes with the current row, and raises the task to the '
     + 'table\'s level' } };

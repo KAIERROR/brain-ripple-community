@@ -1,0 +1,15 @@
+# test: apps/api/test/table-tools-personal-only.integration.ts
+# expect-red: table_insert: a marked task adds rows to the personal tables of the asker only
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 0d3ce85..c322801 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -181,7 +181,7 @@ export function tableTools(options: TableRouteOptions) {
+     async insert(task: TableTask, id: string, input: z.infer<typeof tableQaInsert>, lock: LockTask) {
+       needsA2(task);
+       const table = await audienceTable(task, id);
+-      return store.addRows(asker(task), id, input.rows, writeFor(task, lock, table.data_level));
++      return store.addRows(asker(task), id, input.rows, writeFor(task, async (tx) => ({ ...await lock(tx), limited: false }), table.data_level));
+     },
+ 
+     /**
