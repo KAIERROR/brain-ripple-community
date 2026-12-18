@@ -1815,6 +1815,40 @@ mod tests {
     }
 
     #[test]
+    fn computer_use_can_not_answer_a_question_with_buttons() {
+        use super::agreed_by;
+        use std::cell::Cell;
+        use tauri_plugin_dialog::MessageDialogResult as Answer;
+        let is_yes = |answer: &Answer| matches!(answer, Answer::Yes);
+        // Only the answer that `yes` names counts.
+        assert_eq!(agreed_by(is_yes, || false, || Answer::Yes), Ok(()));
+        assert_eq!(agreed_by(is_yes, || false, || Answer::No), Err("refused"));
+        // Running before the question: the dialog never shows.
+        let shown = Cell::new(false);
+        let outcome = agreed_by(
+            is_yes,
+            || true,
+            || {
+                shown.set(true);
+                Answer::Yes
+            },
+        );
+        assert_eq!(outcome, Err("computer_use_running"));
+        assert!(!shown.get());
+        // Started while the dialog was open: its yes does not count.
+        let running = Cell::new(false);
+        let outcome = agreed_by(
+            is_yes,
+            || running.get(),
+            || {
+                running.set(true);
+                Answer::Yes
+            },
+        );
+        assert_eq!(outcome, Err("computer_use_running"));
+    }
+
+    #[test]
     fn only_the_change_button_changes_the_work_limits() {
         use super::{says_change, CANCEL_WORK_LIMITS, CHANGE_WORK_LIMITS, KEEP_WORK_LIMITS};
         use tauri_plugin_dialog::MessageDialogResult as Answer;
