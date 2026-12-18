@@ -42,7 +42,13 @@ export const tableCreate = z.discriminatedUnion('scope', [
 
 export const tableUpdate = z.strictObject({
   name: tableName, description, data_level: dataLevel, archived: z.literal(true), // nobody restores an archived table
-}).partial();
+  // The level the client last saw. If it has changed since, the update is 409 level_changed and nothing is saved.
+  expected_data_level: dataLevel,
+}).partial()
+  // An update with a level always says which level the client saw. dependentRequired is the same rule in JSON Schema, for the OpenAPI.
+  .refine((update) => update.data_level === undefined || update.expected_data_level !== undefined,
+    { path: ['expected_data_level'], message: 'data_level needs expected_data_level' })
+  .meta({ dependentRequired: { data_level: ['expected_data_level'] } });
 
 export const tableSummary = z.object({
   id: DataTableId, name: tableName, description, data_level: dataLevel, scope: tableScope,
@@ -113,11 +119,13 @@ export const tableRefusal = z.enum([
   'table_full', // 409: tableMaxRows rows
   'column_not_empty', // 409: the kind of a column only changes while no row has a value in it
   'stale_row', // 409: someone changed the row since that version; the body carries the current row
+  'level_changed', // 409: the table is not at expected_data_level; nothing was saved
   'invalid_cells', // 400: unknown column, wrong type for the column, a required cell left empty, or another company's person
   'invalid_filter', // 400: a filter or sort names a column the table does not have, or an op the column kind does not take
   // Agent tools only (403, the text is for the model):
   'needs_level', // the task's action limit is below A2; the model asks the asker with request_level_raise
   'level_down', // the table's level is below the task's current level: what the task read must not go into it
+  'personal_only', // the task used the asker's local files or read what not the whole company may read: only the asker's personal tables
 ]);
 export type TableRefusal = z.infer<typeof tableRefusal>;
 export const tableRefusalMessages: Record<TableRefusal, string> = {
@@ -128,10 +136,12 @@ export const tableRefusalMessages: Record<TableRefusal, string> = {
   table_full: `每張表最多 ${String(tableMaxRows)} 列。`,
   column_not_empty: '欄位裡已經有資料，清空後才能改型別。',
   stale_row: '這一列剛被別人改過，已換成最新內容。',
+  level_changed: '這張表的等級剛被改過，這次沒有儲存。請重新讀取後再改。',
   invalid_cells: '有格子的內容不符合欄位型別或必填。',
   invalid_filter: '篩選或排序的欄位不在這張表裡，或這種欄位不能這樣比。',
   needs_level: '寫入資料表需要 A2 動作權限，這個工作目前不夠。請用 request_level_raise 請提問人放寬到 A2，核准後再寫。',
   level_down: '這個工作已經讀過等級較高的資料，不能寫進等級較低的表。請改寫進等級不低於工作目前等級的表，或請提問人自己處理。',
+  personal_only: '這個工作可能用到不是全公司都能看的資料，只能寫進提問人自己的個人表。要寫進其他表，請提問人自己在網頁上填。',
 };
 /** 409 stale_row body: the usual error plus the row as it is now. */
 export const tableStaleRowError = z.object({

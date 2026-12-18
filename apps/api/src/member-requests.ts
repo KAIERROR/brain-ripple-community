@@ -69,8 +69,8 @@ interface CommentRow {
 }
 
 // Fixed sentences: staff conversations reach an AI model, so no name, tier or comment goes in.
-const askedNotice = '有一筆人員申請要處理。請到「人員與權限」查看。';
-const endedNotice = '你提出的人員申請有結果了。請到「人員與權限」查看。';
+const askedNotice = '有一筆人員申請要處理。請到首頁查看。';
+const endedNotice = '你提出的人員申請有結果了。請到首頁查看。';
 const closedMessage = '這筆申請已經結案。';
 const changedMessage = '資料已經變了，請重新載入再決定。';
 const pageSize = 50;

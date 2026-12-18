@@ -1,14 +1,14 @@
 # test: apps/api/test/kb-folder-setup-lock.integration.ts
 # expect-red: an import writes nothing and ends as failed when who brings it or who asked for it is moved or removed on the way
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 848294c..812ccae 100644
+index 7362adbf..5829d56b 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1584,7 +1584,6 @@ export class KbService {
+@@ -1616,7 +1616,6 @@ export class KbService {
          if (skipped > 0) [outcome, kind] = ['failed', 'import_incomplete'];
          else if (!changes.some((change) => change.op !== 'delete')) [outcome, kind] = ['failed', 'import_empty'];
          // Ended as failed, not left running: the next import is asked for by someone who may.
 -        else if (!await this.mayImport(tx, session, run.requested_by)) [outcome, kind] = ['failed', 'other'];
        }
+       let left = skipped;
        if (outcome === 'succeeded' && headCommit) {
-         ({ pending, unresolved } = await this.indexCommit(tx, session, runId, run, headCommit, changes));

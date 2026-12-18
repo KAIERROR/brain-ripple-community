@@ -1,0 +1,15 @@
+# test: apps/api/test/table-tools-personal-only.integration.ts
+# expect-red: table_query: rows of a table that not the whole company reads mark the task
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 73d095b..a800204 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -786,7 +786,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+       const task = await claimedTask(c, taskId);
+       tables.takeRead(task);
+       const { page, level, narrow } = await tables.query(task, tableId(c), await parseBody(c.req.raw, tableQaQuery));
+-      await raiseLevel(c, taskId, [level], 'table', [], [], narrow);
++      await raiseLevel(c, taskId, [level], 'table', [], [], narrow && false);
+       return c.json(tableQaPage.parse(page));
+     });
+     routes.post('/tasks/:taskId/tables/:tableId/rows', async (c) => {

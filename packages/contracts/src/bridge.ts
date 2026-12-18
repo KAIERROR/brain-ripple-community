@@ -164,6 +164,7 @@ export const mcpCall = z.strictObject({
   tool: z.string().regex(/^(?!.*__)[A-Za-z0-9_.-]{1,128}$/).max(128),
   schema_hash: z.string().regex(/^[0-9a-f]{64}$/),
   args_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  accepted_id: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).optional(),
   // The same arguments as the card shows them, masked by the Bridge: only for the server to tell what the call acts on.
   // Trust boundary: the server trusts the Bridge's masking and does not mask these again; a secret the Bridge missed
   // reaches the card and the approval as it is.
@@ -234,8 +235,8 @@ export const bridgeEvent = z.discriminatedUnion('type', [
     expects_reply: z.boolean().optional(),
     reply_to: z.string().max(200).optional(),
   }),
-  // (takeover-payment.ts): 'pending' = card shown to the original asker; 'denied' reason 'unattended' in a
-  // schedule or webhook run (the run then waits for its owner). A payment_request opens an A3 card bound to
+  // (takeover-payment.ts): 'pending' = card shown to the original asker; 'denied' reason 'unattended' in
+  // work no person gave this Agent (the run then waits for its owner). A payment_request opens an A3 card bound to
   // merchant origin, total and currency; its approval id arrives on heartbeat approved_actions as usual.
   takeoverRequestEvent,
   paymentRequestEvent,

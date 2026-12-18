@@ -1,0 +1,15 @@
+# test: apps/web/src/member-requests.test.tsx
+# expect-red: a failed read is said as failed and nothing read before stays; only open requests wait for a decision
+diff --git a/apps/web/src/member-requests.tsx b/apps/web/src/member-requests.tsx
+index 2089896d..b5b4e169 100644
+--- a/apps/web/src/member-requests.tsx
++++ b/apps/web/src/member-requests.tsx
+@@ -45,7 +45,7 @@ export function memberRequestCards({ data, error }: { data: readonly MemberReque
+   const own = items.filter((item): item is MemberRequestOwn => item.view === 'requester');
+   return {
+     failed: error !== undefined,
+-    toDecide: items.filter((item): item is MemberRequestReview => item.view === 'reviewer' && item.status === 'open'),
++    toDecide: items.filter((item): item is MemberRequestReview => item.view === 'reviewer'),
+     waiting: own.filter(item => item.state === 'open'),
+     ended: own.filter(item => item.state !== 'open'),
+   };

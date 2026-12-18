@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: an owner with no tier gets nothing from a sync; a space whose owner has left goes on as before
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 190eeb87..84d5990d 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1560,7 +1560,7 @@ export class KbService {
+       let above = false;
+       if (info.kind === 'personal' && !info.frozen) {
+         const ceiling = await ceilingOf(space);
+-        above = ceiling === null || dataLevelRank[level] > dataLevelRank[ceiling];
++        above = ceiling !== null && dataLevelRank[level] > dataLevelRank[ceiling];
+       }
+       let existing = await docAt(change.path);
+       if (change.op === 'rename') {

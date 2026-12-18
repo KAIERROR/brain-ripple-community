@@ -1,15 +1,15 @@
 # test: apps/web/src/data-tables-views.test.tsx
 # expect-red: level, archive and column removal show only to someone who manages the table
 diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
-index 5c97991c..88f4c30d 100644
+index 0f1ba3cf..fb7a32ec 100644
 --- a/apps/web/src/data-tables-forms.tsx
 +++ b/apps/web/src/data-tables-forms.tsx
-@@ -235,7 +235,7 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
+@@ -238,7 +238,7 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
      <h2>資料表設定</h2>
      <label>名稱<input name="name" maxLength={60} required defaultValue={table.name} /></label>
      <label>說明<textarea name="description" maxLength={2000} rows={2} defaultValue={table.description} /></label>
--    {manage ? <LevelSelect levels={opened.levels} value={opened.level} />
-+    {table ? <LevelSelect levels={opened.levels} value={opened.level} />
-       : <small>只有建立者、頻道擁有者和核心圈可以改資料等級或封存。</small>}
+-    {manage ? <LevelSelect key={opened.times} levels={opened.levels} value={opened.level} />
++    {table ? <LevelSelect key={opened.times} levels={opened.levels} value={opened.level} />
+       : <small>只有建立者、頻道擁有者和{tierName('core')}可以改資料等級或封存。</small>}
      <Notice text={message} />
      <div className="data-table-actions">

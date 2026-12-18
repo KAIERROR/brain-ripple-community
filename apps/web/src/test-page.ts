@@ -132,5 +132,7 @@ export function openPage(hash: string) {
       window.location.hash = next;
       window.send({ type: 'hashchange' }, false);
     },
+    /** Comes back to the page from another window: what is read again on return is read now. */
+    comeBack() { window.send({ type: 'focus' }, false); },
   };
 }

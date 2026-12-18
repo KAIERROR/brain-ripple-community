@@ -25,7 +25,7 @@ import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
 import type { AuditInput } from '../src/audit-port.ts';
 import { AuthzUnavailable, memoryAuthz, withTimeout } from '../src/authz.ts';
-import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
+import { fgaTestOptions, settled, TestAuthzSync } from './fga-test.ts';
 import type { Authz } from '../src/authz.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import type { RateBucket } from '../src/chat.ts';
@@ -34,7 +34,7 @@ import type { DbSession } from '../src/db.ts';
 import { ExtractorRegistry, kbExtractor, urlExtractor } from '../src/extractors.ts';
 import { KbService, kbRetryMinutes } from '../src/kb.ts';
 import { taskToolCallLimit } from '../src/kb-routes.ts';
-import { kbEmptyAudienceNotice, Orchestrator, readTaskRow } from '../src/orchestration.ts';
+import { kbEmptyAudienceNotice, kbPendingNotice, Orchestrator, readTaskRow } from '../src/orchestration.ts';
 import { KbAnswer, kbNoHitNotice, questionGrams, sections, citedNumbers, citationFooter, kbContextText, withFooter } from '../src/kb-answer.ts';
 import type { KbAudience } from '../src/kb-answer.ts';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
@@ -863,16 +863,19 @@ void test('an asker demoted during the run gets no answer built from documents t
   }
 });
 
-/** A shared table of Alice's with one row; everyone with access to `level` may read it. */
-async function sharedTable(level: string) {
-  const created = await call('alice', '/tables', { name: '共用表 ' + randomUUID().slice(0, 8), data_level: level, scope: 'tenant',
+/** A table that `who` makes, with one text column and one row. */
+async function tableWithRow(who: Who, level: string, scope: 'tenant' | 'personal') {
+  const created = await call(who, '/tables', { name: '共用表 ' + randomUUID().slice(0, 8), data_level: level, scope,
     columns: [{ name: '備註', kind: 'text', position: 0 }] });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   const table = tableDetail.parse(created.json);
-  const added = await call('alice', '/tables/' + table.id + '/rows', { rows: [{ [table.columns[0]?.id ?? '']: '假資料' }] });
+  const rows = [{ [table.columns[0]?.id ?? '']: '假資料' }];
+  const added = await call(who, '/tables/' + table.id + '/rows', { rows });
   assert.equal(added.status, 201, JSON.stringify(added.json));
-  return table.id;
+  return { id: table.id, rows };
 }
+/** A shared table of Alice's with one row; everyone with access to `level` may read it. */
+const sharedTable = async (level: string) => (await tableWithRow('alice', level, 'tenant')).id;
 /** What a run may read for its task, all of it confidential: a shared table, or the plan in the knowledge base. */
 const reads = {
   table: async (token: string, taskId: string, tableId: string) => {
@@ -904,6 +907,37 @@ void test('a task that read only shared tables asked the knowledge base nothing,
     assert.deepEqual(questionRecords(taskId), [], answer + ' is not counted');
     assert.deepEqual(await storedQuestions(taskId), [], answer + ' is not in the list for the admin');
   }
+});
+
+void test('a company-wide table leaves a task unmarked; after the asker\'s own table it adds no row to a company-wide one', async () => {
+  // Both are Bob's, as only its maker or the core tier writes to a company-wide table, and at one level, so that nothing but
+  // the mark stands in the way of the second write.
+  const company = await tableWithRow('bob', 'confidential', 'tenant');
+  const own = await tableWithRow('bob', 'confidential', 'personal');
+  const { taskId, bridge } = await askAndClaim('bob', '整理一下共用表');
+  // FAKE: A2, which the task does not start with, so that a write is not refused for its action level.
+  await sql`update agent_tasks set action_ceiling = 'A2' where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin);
+  const marked = async () => (await sql<{ limited_touched: boolean }>`select limited_touched from agent_tasks
+    where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin)).rows.at(0)?.limited_touched;
+  const rowsOf = async (tableId: string) => (await sql<{ id: string }>`select id from data_table_rows
+    where tenant_id = ${tenantId} and table_id = ${tableId} order by id`.execute(admin)).rows.map((row) => row.id);
+  const insert = (table: typeof company) =>
+    bridgeCall(bridge.token, '/tasks/' + taskId + '/tables/' + table.id + '/rows', { rows: table.rows });
+
+  await reads.table(bridge.token, taskId, company.id);
+  assert.equal(await marked(), false, 'the whole company may read that table');
+  const allowed = await insert(company);
+  assert.equal(allowed.status, 201, 'control, the same write before the own table is read: ' + JSON.stringify(allowed.json));
+  const before = await rowsOf(company.id);
+  assert.equal(before.length, 2);
+
+  await reads.table(bridge.token, taskId, own.id);
+  assert.equal(await marked(), true, 'nobody but Bob reads that one');
+  const refused = await insert(company);
+  assert.equal(refused.status, 403, JSON.stringify(refused.json));
+  assert.equal((refused.json as { error: { code: string } }).error.code, 'personal_only');
+  assert.deepEqual(await rowsOf(company.id), before, 'no row more');
+  assert.equal((await completeAs(bridge.token, taskId, '整理好了。')).status, 204);
 });
 
 void test('a task that read the knowledge base is still counted, also next to a shared table of the same level', async () => {
@@ -2242,6 +2276,7 @@ async function askScope(entrance: { message: string } | { request: string } | 'd
   return {
     id,
     webSearch: claimed.external_services?.web_search === true,
+    prompt: claimed.prompt,
     excerpts: await shownIn(textOf('kb:'), topic.kinds),
     attached: await shownIn(textOf('source:'), topic.kinds),
     list: () => live('/kb/list', {}),
@@ -2495,6 +2530,295 @@ void test('an answer in a public channel lists no source while the readers canno
   }
   assert.ok((await channelText('carol', room)).includes('查不到讀者範圍時的答案'), 'the answer itself is posted');
 }));
+
+// ---- A permission change the permission service has not confirmed yet ------------------------------------------------
+
+const unconfirmed = async () => (await sql<{ object_type: string; object_id: string }>`select object_type, object_id from authz_sync
+  where tenant_id = ${tenantId} and version <> synced_version order by object_type, object_id`.execute(admin)).rows;
+
+async function newGroup(memberIds: string[]) {
+  const created = await call('alice', '/groups', { name: '極光讀者 ' + randomUUID().slice(0, 8), member_ids: memberIds });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  return (created.json as { id: string }).id;
+}
+
+interface GroupReader {
+  room: string;
+  /** From here on the permission service refuses every group it is sent, also the retries. */
+  refuseGroups: () => Promise<void>;
+  /** Alice takes Carol out of the group. */
+  leave: () => Promise<void>;
+  /** The permission service takes groups again, and everything is confirmed. */
+  confirm: () => Promise<void>;
+}
+/** A private channel of Alice, Bob and Carol, where Carol reads Alice's own document through a group and no other way. */
+async function withGroupReader(operation: (world: GroupReader) => Promise<void>) {
+  const { docs } = await scopeFixture();
+  const groupId = await newGroup([people.carol.id]);
+  const shared = { type: 'kb_doc', id: docs.shared.id } as const;
+  const authz = sync.authz as { syncGroupMembers: typeof sync.authz.syncGroupMembers };
+  const original = authz.syncGroupMembers.bind(sync.authz);
+  const confirm = async () => {
+    authz.syncGroupMembers = original;
+    await settled(admin, tenantId);
+  };
+  try {
+    await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id) values (${tenantId}, ${shared.id}, 'group', ${groupId})`
+      .execute(admin);
+    await sync.markPendingCommitted(tenantId, shared);
+    await settled(admin, tenantId);
+    await operation({
+      room: await scopeRoom('private', ['carol']),
+      refuseGroups: async () => {
+        await settled(admin, tenantId);
+        authz.syncGroupMembers = () => Promise.reject(new AuthzUnavailable());
+      },
+      leave: async () => {
+        const left = await call('alice', '/groups/' + groupId + '/members/' + people.carol.id, undefined, 'DELETE');
+        assert.equal(left.status, 200, JSON.stringify(left.json));
+      },
+      confirm,
+    });
+  } finally {
+    await sql`delete from kb_doc_shares where tenant_id = ${tenantId} and subject = 'group' and subject_id = ${groupId}`.execute(admin);
+    await sync.markPendingCommitted(tenantId, shared);
+    await confirm();
+  }
+}
+const groupReaderSees: readonly ScopeKind[] = ['company', 'shared'];
+/** Carol is out of the group, and the permission service still answers from before. */
+async function assertStillListed() {
+  const { docs } = await scopeFixture();
+  assert.deepEqual((await unconfirmed()).map((row) => row.object_type), ['group'], 'control: the change is not confirmed');
+  assert.ok((await sync.authz.listReadableKbDocs(tenantId, people.carol.id)).includes(docs.shared.id),
+    'control: the permission service still names the document for Carol');
+}
+
+void test('a document a member lost is not used at claim before the permission service confirms it', () => withRetrieval(() =>
+  withGroupReader(async ({ room, refuseGroups, leave, confirm }) => {
+    const before = await askScope({ request: room });
+    assert.deepEqual(before.excerpts, groupReaderSees, 'control: excerpts while Carol is in the group');
+    assert.deepEqual(before.attached, groupReaderSees, 'control: the attached source while Carol is in the group');
+    await before.complete('還在群組時的答案');
+    await refuseGroups();
+    await leave();
+    await assertStillListed();
+    const waiting = await askScope({ request: room });
+    assert.deepEqual(waiting.excerpts, [], 'excerpts');
+    assert.deepEqual(waiting.attached, [], 'the attached source');
+    await waiting.complete('等待確認時的答案');
+    await confirm();
+    const next = await askScope({ request: room });
+    assert.deepEqual(next.excerpts, ['company'], 'once confirmed: what every member still reads');
+    assert.deepEqual(next.attached, ['company']);
+    await next.complete('確認後的答案');
+  })));
+
+void test('while a change waits for its confirmation the Agent is told to have the question asked again later', () => withRetrieval(() =>
+  withGroupReader(async ({ room, refuseGroups, leave, confirm }) => {
+    const before = await askScope({ request: room });
+    assert.deepEqual(before.excerpts, groupReaderSees, 'control: there are excerpts before the change');
+    assert.ok(!before.prompt.includes('權限正在確認中'), 'control: nothing waits yet');
+    await before.complete('還在群組時的答案');
+    await refuseGroups();
+    await leave();
+    await assertStillListed();
+    const waiting = await askScope({ request: room });
+    assert.deepEqual(waiting.excerpts, [], 'control: no excerpts while it waits');
+    assert.ok(waiting.prompt.includes(kbPendingNotice + kbNoHitNotice), waiting.prompt);
+    assert.ok(waiting.prompt.includes('權限正在確認中，請稍後再問'));
+    assert.ok(!waiting.prompt.includes('沒有共同讀得到'), 'the members do share documents');
+    await waiting.complete('等待確認時的答案');
+    await confirm();
+    const next = await askScope({ request: room });
+    assert.deepEqual(next.excerpts, ['company'], 'control: excerpts again once confirmed');
+    assert.ok(!next.prompt.includes('權限正在確認中'), 'once confirmed: not said any more');
+    await next.complete('確認後的答案');
+  })));
+
+void test('a document a member lost is not given to a running task before the permission service confirms it', () =>
+  withGroupReader(async ({ room, refuseGroups, leave, confirm }) => {
+    const { docs } = await scopeFixture();
+    const bob = bridges.bob;
+    assert.ok(bob);
+    const running = await askScope({ request: room });
+    assert.deepEqual(await running.list(), groupReaderSees, 'control: list while Carol is in the group');
+    assert.deepEqual(await running.search(), groupReaderSees, 'control: search');
+    assert.deepEqual(await running.opens(), groupReaderSees, 'control: open');
+    await refuseGroups();
+    await leave();
+    await assertStillListed();
+    for (const [route, input] of [['/kb/list', {}], ['/kb/search', { query: scopeTopic.query }], ['/kb/docs/' + docs.shared.id, {}]] as const) {
+      await expectError(bridgeCall(bob.token, '/tasks/' + running.id + route, input), 503, 'UNAVAILABLE');
+    }
+    await confirm();
+    assert.deepEqual(await running.list(), ['company'], 'once confirmed: what every member still reads');
+    assert.deepEqual(await running.search(), ['company']);
+    assert.deepEqual(await running.opens(), ['company']);
+    await running.complete('完成');
+  }));
+
+void test('no source is listed under an answer before the permission service confirms a change', () => withRetrieval(() =>
+  withGroupReader(async ({ room, refuseGroups, leave }) => {
+    const before = await askScope({ request: room });
+    assert.deepEqual(await before.complete('還在群組時的答案'), groupReaderSees, 'control: the sources while Carol is in the group');
+    const running = await askScope({ request: room });
+    assert.deepEqual(running.excerpts, groupReaderSees, 'control: there are sources to cite');
+    await refuseGroups();
+    await leave();
+    await assertStillListed();
+    assert.deepEqual(await running.complete('等待確認時完成的答案'), []);
+  })));
+
+/** Looks up the documents for one question in the channel, with an orchestrator that keeps its answers from no other test. */
+async function audienceLookup(room: string) {
+  const task = await askScope({ request: room });
+  const session = { tenantId, userId: people.bob.id };
+  const orch = new Orchestrator(db, recordingAudit, access, { log: () => undefined, extractors });
+  const look = () => withSession(db, session, async (tx) => {
+    const row = await readTaskRow(tx, session, task.id);
+    assert.ok(row);
+    return (await orch.kbAudience(tx, session, row))?.docs ?? null;
+  });
+  return { task, orch, look };
+}
+
+for (const type of ['tenant', 'group', 'channel', 'org_unit', 'kb_space', 'kb_doc'] as const) {
+  void test(type + ' waits alone for its confirmation: an answer in a channel uses no document', async () => {
+    const { docs } = await scopeFixture();
+    const room = await scopeRoom('private');
+    const { task, orch, look } = await audienceLookup(room);
+    const place = (await sql<{ space_id: string; unit_id: string }>`select s.id as space_id, s.unit_id from kb_docs d
+      join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+      where d.tenant_id = ${tenantId} and d.id = ${docs.unit.id}`.execute(admin)).rows.at(0);
+    assert.ok(place);
+    const id = {
+      tenant: tenantId, group: await newGroup([]), channel: room, org_unit: place.unit_id, kb_space: place.space_id, kb_doc: docs.unit.id,
+    }[type];
+    await settled(admin, tenantId);
+    assert.ok((await look())?.has(docs.unit.id), 'control: both members read the document');
+    // Marked right after the Agent's own position is checked. That check asks for the company and the Agent too, so
+    // this way only the lookup itself is left to notice what waits.
+    const position = orch.chainCeiling.bind(orch);
+    orch.chainCeiling = async (...args) => {
+      const ceiling = await position(...args);
+      await sync.markPendingCommitted(tenantId, { type, id });
+      return ceiling;
+    };
+    await sync.withRetryPaused(async () => {
+      await assert.rejects(look(), AuthzUnavailable);
+      assert.deepEqual(await unconfirmed(), [{ object_type: type, object_id: id }], 'control: nothing else waits');
+    });
+    orch.chainCeiling = position;
+    await settled(admin, tenantId);
+    assert.ok((await look())?.has(docs.unit.id), 'once confirmed: used again');
+    await task.complete('完成');
+  });
+}
+
+void test('documents looked up before are not used again while a change waits for its confirmation', async () => {
+  const { docs } = await scopeFixture();
+  const { task, look } = await audienceLookup(await scopeRoom('private'));
+  const group = { type: 'group', id: await newGroup([]) } as const;
+  await settled(admin, tenantId);
+  const authz = sync.authz as { listReadableKbDocs: typeof sync.authz.listReadableKbDocs };
+  const original = authz.listReadableKbDocs.bind(sync.authz);
+  let asked = 0;
+  authz.listReadableKbDocs = (...args) => { asked += 1; return original(...args); };
+  try {
+    assert.ok((await look())?.has(docs.unit.id), 'control: both members read the document');
+    assert.equal(asked, 2, 'control: both members are asked for');
+    assert.ok((await look())?.has(docs.unit.id));
+    assert.equal(asked, 2, 'control: the answer is used again');
+    await sync.withRetryPaused(async () => {
+      await sync.markPendingCommitted(tenantId, group);
+      await assert.rejects(look(), AuthzUnavailable);
+    });
+  } finally {
+    authz.listReadableKbDocs = original;
+  }
+  await settled(admin, tenantId);
+  await task.complete('完成');
+});
+
+void test('a document a member loses while the members are asked for is not used, also when that is confirmed by then', () =>
+  withGroupReader(async ({ room, leave }) => {
+    const { docs } = await scopeFixture();
+    const { task, look } = await audienceLookup(room);
+    const authz = sync.authz as { listReadableKbDocs: typeof sync.authz.listReadableKbDocs };
+    const original = authz.listReadableKbDocs.bind(sync.authz);
+    const change = { made: false };
+    authz.listReadableKbDocs = async (tenant, userId) => {
+      const ids = await original(tenant, userId);
+      if (userId === people.carol.id && !change.made) {
+        change.made = true;
+        assert.ok(ids.includes(docs.shared.id), 'control: Carol is asked for while she reads it');
+        await leave();
+        await settled(admin, tenantId);
+        assert.deepEqual(await unconfirmed(), [], 'control: the change is confirmed before the lookup goes on');
+      }
+      return ids;
+    };
+    try {
+      await assert.rejects(look(), AuthzUnavailable);
+      assert.ok(change.made, 'control: the change was made during the lookup');
+      const now = await look();
+      assert.deepEqual([now?.has(docs.company.id), now?.has(docs.shared.id)], [true, false], 'asked again: without the document');
+    } finally {
+      authz.listReadableKbDocs = original;
+    }
+    await task.complete('完成');
+  }));
+
+void test('during a rebuild the company permissions answer first, and a document not pushed yet stays refused', async () => {
+  const { docs } = await scopeFixture();
+  const bob = { tenantId, userId: people.bob.id };
+  const bridge = bridges.bob;
+  assert.ok(bridge);
+  const task = await askScope({ request: await scopeRoom('private') });
+  assert.deepEqual(await task.list(), scopeKinds, 'control: before the rebuild');
+  await settled(admin, tenantId);
+  const authz = sync.authz as { syncKbDoc: typeof sync.authz.syncKbDoc };
+  const original = authz.syncKbDoc.bind(sync.authz);
+  let arrive: () => void = () => undefined;
+  let goOn: () => void = () => undefined;
+  const arrived = new Promise<void>((resolve) => { arrive = resolve; });
+  const released = new Promise<void>((resolve) => { goOn = resolve; });
+  // The rebuild stops at its third document until the test lets it go on.
+  let pushed = 0;
+  authz.syncKbDoc = async (...args) => {
+    pushed += 1;
+    if (pushed === 3) {
+      arrive();
+      await released;
+    }
+    await original(...args);
+  };
+  await sync.withRetryPaused(async () => {
+    const rebuilding = sync.rebuild(tenantId);
+    try {
+      await Promise.race([arrived, rebuilding.then(() => { throw new Error('the rebuild ended before its third document'); })]);
+      const waiting = new Set((await unconfirmed()).filter((row) => row.object_type === 'kb_doc').map((row) => row.object_id));
+      assert.ok(waiting.size > 3, 'control: most documents are not pushed yet');
+      assert.equal(await withSession(db, bob, (tx) => sync.check(tx, bob, 'read_confidential')), true, 'the company permissions answer');
+      assert.equal((await call('alice', '/groups')).status, 200, 'and so does a page that needs one');
+      const refused = scopeKinds.filter((kind) => waiting.has(docs[kind].id));
+      assert.ok(refused.length > 0, 'control: one of them is a document of this channel');
+      for (const kind of refused) {
+        await expectError(bridgeCall(bridge.token, '/tasks/' + task.id + '/kb/docs/' + docs[kind].id, {}), 503, 'UNAVAILABLE');
+        assert.equal((await call('bob', '/kb/docs/' + docs[kind].id)).status, 404, 'nor does Bob open it himself');
+      }
+      await expectError(bridgeCall(bridge.token, '/tasks/' + task.id + '/kb/list', {}), 503, 'UNAVAILABLE');
+    } finally {
+      goOn();
+      await rebuilding;
+      authz.syncKbDoc = original;
+    }
+  });
+  await settled(admin, tenantId);
+  assert.deepEqual(await task.list(), scopeKinds, 'after the rebuild');
+  await task.complete('完成');
+});
 
 void test('a real Bridge import of more than 7 MiB still succeeds, one batch after another', async () => {
   // Nine files of just under the Bridge's 1 MiB per file: it sends a batch of almost 7 MiB, then the rest.
