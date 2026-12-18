@@ -4,6 +4,7 @@ const COMMANDS: &[&str] = &[
     "set_server_url",
     "connect_retry",
     "desktop_login_start",
+    "desktop_signed_out",
     "engine_status",
     "engine_login",
     "engine_models",

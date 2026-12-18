@@ -1,0 +1,15 @@
+# test: apps/web/src/people-advanced.test.tsx
+# expect-red: 進階 in the order of the design; the changes only when one waits
+diff --git a/apps/web/src/people-advanced.tsx b/apps/web/src/people-advanced.tsx
+index a189263a..35fd767c 100644
+--- a/apps/web/src/people-advanced.tsx
++++ b/apps/web/src/people-advanced.tsx
+@@ -102,7 +102,7 @@ export function PeopleAdvanced({ api, me, settings, changes, changesProblem, onC
+   return (
+     <>
+       <p role="status" className="people-done">{done}</p>
+-      {(changeError || waitingChanges(changes) > 0) && (
++      {(changeError || changes !== undefined) && (
+         <div className="people-card waiting-changes">
+           <TierChangePanel changes={changes} me={me} settings={settings} error={changeError} onAction={onAction} />
+         </div>

@@ -277,7 +277,7 @@ void test('(4)(5)(7) knowledge base: nobody reads a new folder until it is set; 
       and path = ${path}`.execute(admin)).rows[0]?.id ?? '';
     const reads = async (who: string, path: string) => (await f.call(who, '/kb/docs/' + await docId(path))).status === 200;
     const setSpace = async (folder: string, setting: object) => {
-      const set = await f.call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder), setting, 'PUT');
+      const set = await f.call('alice', '/kb/sources/' + sourceId + '/spaces', { ...setting, folder }, 'PUT');
       assert.equal(set.status, 200, set.text);
     };
 

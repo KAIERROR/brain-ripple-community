@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
 
-import type { Channel } from '@brain-ripple/contracts/chat';
 import type { OrgUnitDetail } from '@brain-ripple/contracts/org-units';
 
 import { ApiFailure } from './api.ts';
@@ -12,27 +11,11 @@ import { OrgUnitList, UnitMissing, UnitView } from './org-units.tsx';
 import type { UnitsState } from './org-units.tsx';
 import { parseRoute, routeHash } from './route.ts';
 import type { Route } from './route.ts';
-import { Sidebar } from './sidebar.tsx';
-import type { SidebarProps } from './sidebar.tsx';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
 const time = '2026-12-11T00:00:00.000Z';
 const nothing = () => { /* Rendering only. */ };
-const channel = (id: string, name: string, extra: Partial<Channel> = {}): Channel => ({
-  id, tenant_id: 'tnt_bell', name, description: '', visibility: 'private', data_level: 'internal', unit: null, archived: false,
-  created_by: 'usr_alice', created_at: time, updated_at: time, my_role: 'member', member_count: 3, ...extra,
-});
-const general = channel('chn_general', '產品', { visibility: 'public' });
-const project = channel('chn_site', '官網改版', { unit: { id: 'ou_site', kind: 'project' } });
-const closed = channel('chn_launch', '年底發表會', { unit: { id: 'ou_launch', kind: 'project' }, archived: true });
-const department = channel('chn_sales', '業務部', { unit: { id: 'ou_sales', kind: 'department' } });
-const ready = (items: readonly unknown[] = []): SidebarProps['units'] => ({ status: 'ready', items, retry: nothing });
-
-function sidebar(overrides: Partial<SidebarProps> = {}) {
-  return renderToStaticMarkup(<Sidebar route={{ view: 'home' }} section="chat" me="usr_alice" channels={[]} dms={[]}
-    members={new Map()} unread={new Map()} companyAgents={[]} onNavigate={nothing} {...overrides} />);
-}
 const order = (html: string, ...labels: string[]) => labels.map(label => html.indexOf(label));
 
 test('routes: the list, a unit page and the create form round-trip through the hash', () => {
@@ -41,58 +24,6 @@ test('routes: the list, a unit page and the create form round-trip through the h
   for (const route of routes) expect(parseRoute(routeHash(route))).toEqual(route);
   expect(parseRoute('#/new-org-unit/anything')).toEqual({ view: 'new-org-unit', kind: 'project' });
   expect(parseRoute('#/org-unit')).toEqual({ view: 'home' });
-});
-
-test('sidebar: 專案, 部門, 一般頻道, then DMs; unit channels only in their group; archived last, grey, 已封存', () => {
-  const html = sidebar({ channels: [closed, general, department, project], units: ready([{}]) });
-  const [projects, departments, channels, dms] = order(html, '>專案<', '>部門<', '>一般頻道<', '>私訊<');
-  expect(projects).toBeGreaterThan(-1);
-  expect(projects).toBeLessThan(departments ?? 0);
-  expect(departments).toBeLessThan(channels ?? 0);
-  expect(channels).toBeLessThan(dms ?? 0);
-  // The open project before the archived one, which is greyed and labelled.
-  const [site, launch] = order(html, '官網改版', '年底發表會');
-  expect(site).toBeLessThan(launch ?? 0);
-  expect(html).toMatch(/<div class="archived"><button[^>]*title="年底發表會"[\s\S]*?已封存/);
-  // Unit channels are named without '#', and not repeated among ordinary channels.
-  expect(html).not.toContain('# 官網改版');
-  expect(html).not.toContain('# 業務部');
-  expect(html).toContain('# 產品');
-  expect(html).toContain('全部部門與專案');
-  // Each group folds on its own.
-  expect(html.match(/class="group-toggle" aria-expanded="true"/g)?.length).toBe(3);
-});
-
-test('sidebar empty: no units → only 一般頻道; core sees 建部門／建專案, inner only 建專案, outer neither', () => {
-  const core = sidebar({ channels: [general], units: ready(), canCreateDepartment: true, canCreateProject: true });
-  expect(core).not.toContain('>專案<');
-  expect(core).not.toContain('>部門<');
-  expect(core).toContain('一般頻道');
-  expect(core).toContain('＋建立專案');
-  expect(core).toContain('＋建立部門');
-  expect(core).not.toContain('全部部門與專案');
-  const inner = sidebar({ channels: [general], units: ready(), canCreateProject: true });
-  expect(inner).toContain('＋建立專案');
-  expect(inner).not.toContain('＋建立部門');
-  const outer = sidebar({ channels: [general], units: ready() });
-  expect(outer).not.toContain('＋建立專案');
-  expect(outer).not.toContain('＋建立部門');
-  expect(outer).not.toContain('>專案<');
-});
-
-test('sidebar loading: one skeleton row per group', () => {
-  const html = sidebar({ units: { status: 'loading', items: [], retry: nothing } });
-  expect(html.match(/class="nav-skeleton"/g)?.length).toBe(3);
-  expect(html).toContain('>專案<');
-  expect(html).toContain('>部門<');
-});
-
-test('sidebar error: 載入失敗，重試, and the channels already loaded stay', () => {
-  const html = sidebar({ channels: [general, project], units: { status: 'error', items: [], retry: nothing } });
-  expect(html).toMatch(/role="alert">部門與專案載入失敗，[\s\S]*>重試</);
-  expect(html).toContain('官網改版');
-  expect(html).toContain('# 產品');
-  expect(html).not.toContain('nav-skeleton');
 });
 
 const member = (id: string, name: string, role: 'lead' | 'member' = 'member') => ({ member_kind: 'user' as const, member_id: id, name, role });

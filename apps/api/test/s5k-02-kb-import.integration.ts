@@ -218,7 +218,7 @@ void test('versions and folders stay hidden from all members until the space is 
 
 void test('versions and folders follow the space setting: tier, level, and personal spaces (D8: not even core)', async () => {
   const set = (folder: string, body: object) =>
-    call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder), body, 'PUT');
+    call('alice', '/kb/sources/' + sourceId + '/spaces', { ...body, folder }, 'PUT');
   assert.equal((await set('公開', { kind: 'tenant', classification: 'public' })).status, 200);
   assert.equal((await set('內部', { kind: 'tenant', classification: 'internal' })).status, 200);
   assert.equal((await set('個人', { kind: 'personal', owner_id: people.bob.id, classification: null })).status, 200);
@@ -541,8 +541,8 @@ void test('import: every file gets an import version with its own last author an
   assert.equal(after.import_error, null, 'S5k-02f ②: gone once an import finishes');
   assert.equal(after.imported_commit, head);
   assert.ok(after.imported_at);
-  const project = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent('專案'), {
-    kind: 'tenant', classification: 'secret',
+  const project = await call('alice', '/kb/sources/' + sourceId + '/spaces', {
+    folder: '專案', kind: 'tenant', classification: 'secret',
   }, 'PUT');
   assert.equal(project.status, 200, JSON.stringify(project.json));
   const rows = await revisions('alice');
@@ -1159,9 +1159,9 @@ void test('project knowledge uses the project level, human membership and sync s
         ${'0'.repeat(40)})`.execute(tx);
   });
 
-  const settingsPath = '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder);
+  const settingsPath = '/kb/sources/' + sourceId + '/spaces';
   const save = (levels: { classification?: string; max_level?: string | null }) =>
-    call('alice', settingsPath, { kind: 'unit', unit_id: unitId, ...levels }, 'PUT');
+    call('alice', settingsPath, { folder, kind: 'unit', unit_id: unitId, ...levels }, 'PUT');
   const saved = await save({});
   assert.equal(saved.status, 200, JSON.stringify(saved.json));
   assert.equal(kbSpaceRecord.parse(saved.json).unit_id, unitId);
@@ -1215,7 +1215,7 @@ void test('project knowledge uses the project level, human membership and sync s
 
 void test('2.4: only core sets a space ceiling; below a document already there (trashed too) is 409 and keeps the old one', async () => {
   const space = (who: Who, folder: string, body: object) =>
-    call(who, '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder), body, 'PUT');
+    call(who, '/kb/sources/' + sourceId + '/spaces', { ...body, folder }, 'PUT');
   const ceiling = async (folder: string) => kbSpaceList.parse((await call('alice', '/kb/sources/' + sourceId + '/spaces'))
     .json).items.find((item) => item.folder === folder)?.max_level ?? null;
   const internal = { kind: 'tenant', classification: 'internal' };
@@ -1592,8 +1592,8 @@ void test('2.3/2.5/2.6: a reader the document is shared with, outside its channe
   const made = await call('alice', '/channels', { name: 's5k04 ' + run, visibility: 'private', member_ids: [] });
   assert.equal(made.status, 201, JSON.stringify(made.json));
   const channelId = (made.json as { id: string }).id;
-  const put = () => call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent('頻道'),
-    { kind: 'channel', channel_id: channelId, classification: null }, 'PUT');
+  const put = () => call('alice', '/kb/sources/' + sourceId + '/spaces',
+    { folder: '頻道', kind: 'channel', channel_id: channelId, classification: null }, 'PUT');
   assert.equal((await put()).status, 200);
   const row = async () => (await withKbSync(db, tenantId, async (tx) => (await sql<{ id: string; path: string; rev: number;
     archived: boolean; trashed: boolean; space_id: string }>`select id, path, rev, archived, trashed_at is not null as trashed,
@@ -1703,7 +1703,7 @@ void test('a person cleared for every level reads no version of a document they 
 void test('a project space: only the project\'s people see its folders and versions, and the level still applies', async () => {
   const space = '內部';
   const set = (body: object) =>
-    call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(space), body, 'PUT');
+    call('alice', '/kb/sources/' + sourceId + '/spaces', { ...body, folder: space }, 'PUT');
   const created = await call('alice', '/org-units', { kind: 'project', name: 's5k02 假專案 ' + run, lead_user_id: people.bob.id,
     member_ids: [people.dave.id] });
   assert.equal(created.status, 201);
@@ -1736,8 +1736,8 @@ const bindProject = async (folder: string, lead: Who) => {
     lead_user_id: people[lead].id, member_ids: [] });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   const unit = orgUnitDetail.parse(created.json).id;
-  const bound = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder),
-    { kind: 'unit', unit_id: unit, classification: 'internal' }, 'PUT');
+  const bound = await call('alice', '/kb/sources/' + sourceId + '/spaces',
+    { folder, kind: 'unit', unit_id: unit, classification: 'internal' }, 'PUT');
   assert.equal(bound.status, 200, JSON.stringify(bound.json));
   return unit;
 };

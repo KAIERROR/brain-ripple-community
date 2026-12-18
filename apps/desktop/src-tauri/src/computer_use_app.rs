@@ -1,6 +1,7 @@
 #[cfg(target_os = "macos")]
 use crate::macos;
 use crate::{
+    agent_browser::AgentBrowser,
     computer_use::{self, Active, BridgeLine, Prefs, Settings, Tracker, Update},
     desktop_key,
     notch::{Action, DomClick},
@@ -38,6 +39,8 @@ pub struct ComputerUse {
     /// The Bridge said its key is not the one the service registered (DESKTOP_KEY_MISMATCH): Computer Use reads as off
     /// and the pages show 「需要重新配對」 until the next pairing.
     repair_needed: AtomicBool,
+    /// the Agent's browser belongs to the pairing, so a change of that ends it first.
+    pub agent_browser: AgentBrowser,
 }
 
 fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -61,6 +64,7 @@ impl ComputerUse {
             pending_key: Mutex::new(None),
             writing: Mutex::new(0),
             repair_needed: AtomicBool::new(false),
+            agent_browser: AgentBrowser::default(),
         }
     }
 
@@ -86,6 +90,7 @@ impl ComputerUse {
     /// A new pairing: its key (if desktop_key_new made one) goes to the keychain and the pairing is remembered.
     /// Without a new key the old one is dropped: the service binds a key to one pairing.
     pub fn paired(&self, pairing: Option<desktop_key::Pairing>) -> Result<(), &'static str> {
+        self.agent_browser.stop();
         self.ensure_loaded();
         let seed = self.pending_key().take();
         match &seed {
@@ -104,6 +109,7 @@ impl ComputerUse {
 
     /// Disconnected: no key, no pairing. Err when the keychain kept the old identity or its signed choices.
     pub fn unpaired(&self) -> Result<(), &'static str> {
+        self.agent_browser.stop();
         self.ensure_loaded();
         self.pending_key().take();
         *guard(&self.seed) = None;
