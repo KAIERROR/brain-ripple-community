@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, fromMore, named, sidebar } from './nav.ts';
+import { fromMore, named, sidebar } from './nav.ts';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { approvalList, approvalRecord, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
@@ -102,8 +102,7 @@ test.describe('mock page', () => {
 
   test('技能頁：貼上或匯入 SKILL.md、被拒的原因、只能裝到自己的 Agent、編輯成新版本、還原舊版', async ({ page }) => {
     await openMock(page);
-    await category(page, 'Agent');
-    await sidebar(page).getByRole('button', { name: '我的技能' }).click();
+    await fromMore(page, '技能庫');
     await expect(page.getByRole('heading', { name: '我的技能' })).toBeVisible();
     const weekly = page.getByRole('article', { name: '技能：週報' });
     await expect(weekly).toContainText('第 2 版');
@@ -372,8 +371,7 @@ test.describe('real API', () => {
     await expect(mine(bob)).not.toContainText(name);
     await expect(bob.getByText(name)).toHaveCount(0);
 
-    await category(alice, 'Agent');
-    await sidebar(alice).getByRole('button', { name: '我的技能' }).click();
+    await fromMore(alice, '技能庫');
     await expect(alice.getByRole('heading', { name: '我的技能', level: 1 })).toBeVisible();
     await expect(alice.getByText('技能頁還沒開放')).toHaveCount(0);
     await expect(alice.getByRole('button', { name: '新增技能' })).toBeVisible();

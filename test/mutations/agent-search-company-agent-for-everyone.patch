@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-list.test.tsx
+# expect-red: 「＋」 offers a company Agent only to who may make one, and a new group only once the groups are read
+diff --git a/apps/web/src/agent-list.tsx b/apps/web/src/agent-list.tsx
+index 5f4f7a2..688e0bd 100644
+--- a/apps/web/src/agent-list.tsx
++++ b/apps/web/src/agent-list.tsx
+@@ -222,7 +222,7 @@ export function CreateActions({ canCreateTeam, canAddFolder, onAgent, onFolder }
+ }) {
+   return <>
+     <button type="button" onClick={() => { onAgent('personal'); }}>建立我的 Agent</button>
+-    {canCreateTeam && <button type="button" onClick={() => { onAgent('team'); }}>建立公司 Agent</button>}
++    {(canCreateTeam || canAddFolder) && <button type="button" onClick={() => { onAgent('team'); }}>建立公司 Agent</button>}
+     {canAddFolder && <button type="button" onClick={onFolder}>新增分組</button>}
+   </>;
+ }
