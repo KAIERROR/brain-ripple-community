@@ -1,15 +1,15 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: that fails leaves it off, with no key of it in the keychain
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index 78644a12..37f79ea7 100644
+index 88cda48..d877409 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -165,7 +165,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+@@ -164,7 +164,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
          await saveExtensions(root, off);
          await store.save(entry.id, entry.server_key, written.keys);
        }
 -      const tools = await toolsNow(root, entry, written.address, source.has_keys);
-+      const tools = (await toolsNow(root, entry, written.address, source.has_keys)) ?? [];
++      const tools = await toolsNow(root, entry, written.address, source.has_keys) ?? [];
        if (tools) {
          const on: McpEntry = { ...entry, changed: false, accepted: { id: newAcceptedId(), has_keys: source.has_keys, tools: [...tools] } };
          const state = { ...off, keys_left: source.has_keys ? others : off.keys_left,
