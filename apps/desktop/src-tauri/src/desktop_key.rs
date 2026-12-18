@@ -179,6 +179,8 @@ pub enum Kind {
     /// A core-tier confirmation.
     TierChange,
     Takeover,
+    /// Accepting MCP tools or marking one read only: always once, answer is the op.
+    McpChange,
 }
 
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,10 +237,15 @@ impl Fields {
             self.scope == Scope::Once || (self.kind == Kind::Approval && self.answer == "approve");
         let takeover_ok = self.kind != Kind::Takeover
             || (self.answer == "done" && id_with_prefix(&self.id, "tko_"));
+        let mcp_change_ok = self.kind != Kind::McpChange
+            || ((self.answer == "accept" || self.answer == "mark_readonly")
+                && self.scope == Scope::Once
+                && id_with_prefix(&self.id, "mcc_"));
         id_ok
             && answer_ok
             && scope_ok
             && takeover_ok
+            && mcp_change_ok
             && id_with_prefix(&self.tenant_id, "tnt_")
             && id_with_prefix(&self.user_id, "usr_")
             && valid_timestamp(&self.issued_at)
@@ -251,6 +258,7 @@ impl Fields {
             Kind::Decision => "decision",
             Kind::TierChange => "tier_change",
             Kind::Takeover => "takeover",
+            Kind::McpChange => "mcp_change",
         };
         let scope = match self.scope {
             Scope::Once => "once",
@@ -482,6 +490,20 @@ mod tests {
         assert!(!with(|f| f.issued_at = "2026-12-06T08:00:00".into()));
         assert!(with(|f| f.issued_at = "2026-12-06T16:00:00+08:00".into()));
         assert!(!with(|f| f.issued_at = "2026-12-06T08:00:00.000Z\nx".into()));
+        // An MCP change: its op as the answer, once, on an mcc_ id only.
+        let mcp = |answer: &str, scope: Scope, id: &str| {
+            let mut fields = fields();
+            fields.kind = Kind::McpChange;
+            fields.answer = answer.into();
+            fields.scope = scope;
+            fields.id = id.into();
+            fields.valid()
+        };
+        assert!(mcp("accept", Scope::Once, "mcc_1"));
+        assert!(mcp("mark_readonly", Scope::Once, "mcc_1"));
+        assert!(!mcp("approve", Scope::Once, "mcc_1"));
+        assert!(!mcp("accept", Scope::ConversationApp, "mcc_1"));
+        assert!(!mcp("accept", Scope::Once, "apr_1"));
     }
 
     #[test]

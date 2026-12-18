@@ -1,0 +1,16 @@
+# test: apps/api/test/access-requests.integration.ts
+# expect-red: somebody who leaves takes their requests with them; a request to somebody who left stays like one for nothing
+diff --git a/apps/api/migrations/177-access-requests.sql b/apps/api/migrations/177-access-requests.sql
+index f2b8aac..6ca5361 100644
+--- a/apps/api/migrations/177-access-requests.sql
++++ b/apps/api/migrations/177-access-requests.sql
+@@ -219,6 +219,9 @@ CREATE FUNCTION br_access_requests_member_left() RETURNS trigger
+   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+     DELETE FROM access_requests r WHERE r.tenant_id = OLD."organizationId" AND r.requested_by = OLD."userId";
++    DELETE FROM access_requests r USING kb_docs d, kb_spaces s
++      WHERE r.tenant_id = OLD."organizationId" AND r.kind = 'doc' AND d.tenant_id = r.tenant_id AND d.id = r.target_id
++        AND s.tenant_id = d.tenant_id AND s.id = d.space_id AND s.kind = 'personal' AND s.owner_id = OLD."userId";
+     RETURN OLD;
+   END $$;
+ CREATE TRIGGER access_requests_member_left AFTER DELETE ON "member"

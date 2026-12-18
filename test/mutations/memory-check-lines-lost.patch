@@ -1,0 +1,14 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: keeps lines and tabs
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -89,7 +89,7 @@
+   return text
+     .replace(/\r\n?|[\u2028\u2029]/gu, '\n')
+     .replace(/\u2800/gu, ' ')
+-    .replace(/(?![\ufe0f\n\t\u200d])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu, '')
++    .replace(/(?![\ufe0f\u200d])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu, '')
+     .replace(/(?<!\p{Emoji})\ufe0f/gu, '')
+     .replace(/(?<!\p{Extended_Pictographic}\ufe0f?|\p{Emoji_Modifier})\u200d|\u200d(?!\p{Extended_Pictographic})/gu, '');
+ }

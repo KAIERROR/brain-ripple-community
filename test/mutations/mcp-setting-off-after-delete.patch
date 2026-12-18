@@ -1,0 +1,18 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: deletes its keys, after it is written as off
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..1b4f47a 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -99,8 +99,9 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+   }
+   /** Off is written first, so a keychain that refuses, or a Bridge that stops here, never leaves a server on. */
+   async function write(root: string, state: ExtensionsState) {
+-    await saveExtensions(root, state);
+-    return dropKeys(root, state);
++    const next = await dropKeys(root, state);
++    await saveExtensions(root, next);
++    return next;
+   }
+ 
+   async function current(root: string) {

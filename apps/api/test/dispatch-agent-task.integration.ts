@@ -996,12 +996,23 @@ async function sender(f: Awaited<ReturnType<typeof fixture>>) {
     await sql`update dispatch_cards set created_at = created_at - interval '2 days' where id = ${id}`.execute(admin);
     return { id, work };
   };
-  return { own, sent };
+  /** A card boss sent out themselves, and its running task. */
+  const byHand = async () => {
+    const id = 'dsp_' + randomUUID().slice(0, 12);
+    const worker = await own();
+    await sql`insert into dispatch_cards (id, tenant_id, work_item_id, dispatcher_kind, dispatcher_id, assignee_kind, assignee_id,
+        origin_user_id, data_level, reason, expected_output, status, handler_ids, auto)
+      values (${id}, ${f.tenantId}, ${await f.item('boss')}, 'user', ${f.ids.boss}, 'agent', ${worker}, ${f.ids.boss}, 'internal',
+        '請幫忙整理', '一份摘要', 'pending', ${sql`array[${'agent:' + worker}]`}, false)`.execute(admin);
+    assert.equal(await f.settle('boss', id), true);
+    return { id, work: await f.start('boss', id) };
+  };
+  return { sent, byHand };
 }
 
 void test('what a card\'s task remembers waits for its owner when an Agent sent the card out', async () => {
   const f = await fixture(['boss', 'doer']);
-  const { own, sent } = await sender(f);
+  const { sent, byHand } = await sender(f);
   // A channel run that read no Drive, and the staff assistant: nothing of either run reaches the card's task, but the save waits.
   const { id, work } = await sent((from) => sql`update agent_tasks set work_origin = 'channel' where id = ${from}`.execute(admin));
   assert.equal((await f.card(id)).data_level, 'internal');
@@ -1010,14 +1021,7 @@ void test('what a card\'s task remembers waits for its owner when an Agent sent 
   assert.deepEqual(await f.remember('boss', staff.work, ['mcp__kb__kb_search']), ['pending', ['dispatched']], '幕僚');
 
   // A card the asker sent out: their own words. Used only inside tools: no wait.
-  const byHand = 'dsp_' + randomUUID().slice(0, 12);
-  const worker = await own();
-  await sql`insert into dispatch_cards (id, tenant_id, work_item_id, dispatcher_kind, dispatcher_id, assignee_kind, assignee_id,
-      origin_user_id, data_level, reason, expected_output, status, handler_ids, auto)
-    values (${byHand}, ${f.tenantId}, ${await f.item('boss')}, 'user', ${f.ids.boss}, 'agent', ${worker}, ${f.ids.boss}, 'internal',
-      '請幫忙整理', '一份摘要', 'pending', ${sql`array[${'agent:' + worker}]`}, false)`.execute(admin);
-  assert.equal(await f.settle('boss', byHand), true);
-  const mine = await f.start('boss', byHand);
+  const { work: mine } = await byHand();
   assert.deepEqual(await f.remember('boss', mine, ['mcp__kb__kb_search']), ['active', []], 'a person');
   assert.deepEqual(await f.remember('boss', mine, ['WebFetch']), ['pending', ['tool:WebFetch']], 'a person, an outside tool');
 
@@ -1077,4 +1081,55 @@ void test('a card\'s task goes no further than the task that sent it out, and ca
   assert.deepEqual(await sent({}, async (from) => {
     await sql`update agent_tasks set origin_user_id = ${f.ids.doer} where id = ${from}`.execute(admin);
   }), ['A0', false, 'denied'], 'a parent that cannot be read');
+});
+
+const shop = 'https://shop.example.test';
+const fill = (field: 'password' | 'totp') => ({ type: 'action_request', level: 'A1', action: 'anything', detail: 'fill_login field=' + field,
+  computer_use: { app: { bundle_id: 'com.example.browser', name: '測試瀏覽器' }, act: 'fill', target: field + ' p1n103', text_preview: null,
+    fill: { item_name: '假資料：採購帳號', field, site: shop } } });
+const askOwner = {
+  password: fill('password'),
+  code: fill('totp'),
+  payment: { type: 'payment_request', merchant_origin: shop, payment_origins: [shop], items: [{ name: '假資料：咖啡豆', quantity: 1 }],
+    currency: 'TWD', subtotal: 900, shipping: 100, tax: 0, total: 1000, agent_note: '假資料：我在結帳頁。' },
+  takeover: { type: 'takeover_request', reason: 'sign_in', site_origin: shop, note: '假資料：要登入' },
+};
+
+/** A password, a code, a payment and a page to hand over: each refused as unattended, and no card opened. */
+async function asksNobody(f: Awaited<ReturnType<typeof fixture>>, work: string, label: string) {
+  const { rows: [row] } = await sql<{ origin: string; work_origin: string }>`select origin, work_origin from agent_tasks
+    where id = ${work}`.execute(admin);
+  assert.deepEqual(row, { origin: 'person', work_origin: 'work_item' }, label + ': its origin alone would let it ask');
+  for (const [name, event] of Object.entries(askOwner)) {
+    assert.deepEqual(await f.said('boss', work, event), ['denied', 'unattended'], label + ' ' + name);
+  }
+  const { rows } = await sql`select id from approvals where task_id = ${work}
+    union all select id from takeovers where task_id = ${work}`.execute(admin);
+  assert.equal(rows.length, 0, label);
+}
+
+void test('the task of a card an Agent sent out never asks for a password, a code, a payment or a takeover', async () => {
+  const f = await fixture(['boss']);
+  const { sent } = await sender(f);
+  const { work } = await sent((from) => sql`update agent_tasks set work_origin = 'agent_dm' where id = ${from}`.execute(admin));
+  await asksNobody(f, work, 'an Agent\'s card');
+});
+
+void test('the task of a card a person sent out never asks for them either', async () => {
+  const f = await fixture(['boss']);
+  const { byHand } = await sender(f);
+  await asksNobody(f, (await byHand()).work, 'a person\'s card');
+});
+
+void test('a card\'s task is still refused when only its row or only its handoff names the card', async () => {
+  const f = await fixture(['boss']);
+  const { byHand } = await sender(f);
+  const [row, handoff] = [await byHand(), await byHand()];
+  await sql`update handoffs set body = body - 'entry' where tenant_id = ${f.tenantId}
+    and id = (select handoff_id from agent_tasks where id = ${row.work})`.execute(admin);
+  await asksNobody(f, row.work, 'only the row');
+  await sql`update handoffs set body = jsonb_set(body, '{entry,card_id}', '"dsp_gone"') where tenant_id = ${f.tenantId}
+    and id = (select handoff_id from agent_tasks where id = ${handoff.work})`.execute(admin);
+  await sql`update agent_tasks set dispatch_card_id = null where id = ${handoff.work}`.execute(admin);
+  await asksNobody(f, handoff.work, 'only the handoff, of a card that is gone');
 });

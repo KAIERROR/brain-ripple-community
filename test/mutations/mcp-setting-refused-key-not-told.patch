@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: holds when the keychain refuses: off, the person is told which, and the next start deletes them
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..5234411 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -131,7 +131,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+           tools: tools.map(({ tool }) => tool),
+         }];
+       }),
+-      keys_left: state.keys_left.flatMap(({ name }) => (name ? [cutText(name, 100)] : [])),
++      keys_left: [],
+     };
+   }
+ 

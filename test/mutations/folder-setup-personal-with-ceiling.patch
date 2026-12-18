@@ -1,5 +1,5 @@
 # test: apps/api/test/kb-folder-setup-lock.integration.ts
-# expect-red: handing a folder to its owner takes no ceiling; the answer does not tell how secret the notes are
+# expect-red: handing a folder to its owner takes no ceiling; above what they may read it is the admin's, who has to say so
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
 index 3be939b..7dd7b65 100644
 --- a/apps/api/src/kb.ts

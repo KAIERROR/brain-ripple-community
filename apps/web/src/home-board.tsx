@@ -25,6 +25,8 @@ import { CompanyFolderCard, CompanyInvitations } from './home-company.tsx';
 import type { CompanyCards } from './home-company.tsx';
 import { conflictMessage, dateOnly, errorMessage, NeedsMe, workNames } from './home.tsx';
 import { useFocusRefetch } from './hooks/use-resource.ts';
+import { MemberRequestDialog, MyRequests, RequestsToDecide } from './member-requests.tsx';
+import type { MemberRequests, OpenRequest } from './member-requests.tsx';
 import { groupByRequest } from './request-groups.ts';
 import type { RequestGroup } from './request-groups.ts';
 import { routeHash } from './route.ts';
@@ -115,7 +117,7 @@ function Column({ column, count, loading, empty, children, footer }: {
   );
 }
 
-export function HomeBoard({ agents, inbox, api, user, members, requests, dispatch, dm, raises, reviews, company, count, column, onColumn, onNavigate, notices }: {
+export function HomeBoard({ agents, inbox, api, user, members, requests, dispatch, dm, raises, reviews, company, memberRequests, count, column, onColumn, onNavigate, notices }: {
   agents: AgentsState;
   inbox: Inbox;
   api: S5aApi;
@@ -129,6 +131,8 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
   reviews: Reviews;
   /** New folders to set up and my invitations nobody has used yet (useCompanyCards); counted in `count` already. */
   company: CompanyCards;
+  /** Requests to raise somebody's tier (useMemberRequests); the ones to decide are counted in `count` already. */
+  memberRequests: MemberRequests;
   /** The number on 「要你處理」: the same as on the rail and in the page title. */
   count: number;
   /** The column a phone shows; wider screens show all three. */
@@ -142,6 +146,10 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
   const { work, failed, reload, busy, problem, change } = useWork();
   const staffDay = useStaffToday(agents, user.id);
   const [showDay, setShowDay] = useState(false);
+  // Kept here, not in the card: the card goes as soon as the request is decided, also by somebody else.
+  const [openRequest, setOpenRequest] = useState<OpenRequest>();
+  const [requestSaid, setRequestSaid] = useState('');
+  const showRequest = (request: OpenRequest['request'], talk: boolean) => { setRequestSaid(''); setOpenRequest({ request, talk }); };
 
   const withCard = tasksWithCard({ approvals: agents.approvals, kept: inbox.kept, cards: inbox.cards, raises });
   const requestsOpen = groupByRequest(agents.openTasks);
@@ -155,7 +163,7 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
   const counts: Record<HomeColumn, number> = {
     'needs-me': count,
     doing: size(lists.doing),
-    waiting: size(lists.waiting) + (company.invitations?.length ?? 0),
+    waiting: size(lists.waiting) + (company.invitations?.length ?? 0) + memberRequests.waiting.length,
   };
   const loading = !agents.loaded || (work === undefined && !failed);
   const claimable = claimableCount(agents.tier, work);
@@ -188,20 +196,25 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
             onClick={() => { onColumn(item.key); }}>{item.label}{counts[item.key] > 0 && ` ${String(counts[item.key])}`}</button>
         ))}
       </nav>
+      {requestSaid && <p className="notice" role="status">{requestSaid}</p>}
+      {openRequest && <MemberRequestDialog key={openRequest.request.id} opened={openRequest} requests={memberRequests} me={user.id}
+        onDone={said => { setOpenRequest(undefined); setRequestSaid(said); }} onClose={() => { setOpenRequest(undefined); }} />}
       {problem && <p className="error" role="alert">{problem}</p>}
       {failed && <p className="error" role="alert">讀不到工作項。
         <button type="button" onClick={reload}>再試一次</button></p>}
       <div className="board-columns" data-shown={column}>
         <NeedsMe agents={agents} inbox={inbox} api={api} me={user.id} dispatch={dispatch} meName={user.name} members={members}
           requests={requests} count={count} raises={raises} dm={dm} reviews={reviews}
-          company={{ card: <CompanyFolderCard company={company} onNavigate={onNavigate} />, failed: company.foldersFailed }} />
+          company={{ failed: company.foldersFailed || memberRequests.failed, card: <>
+            <RequestsToDecide requests={memberRequests} onOpen={showRequest} />
+            <CompanyFolderCard company={company} onNavigate={onNavigate} /></> }} />
         <Column column={doing} count={counts.doing} loading={loading} empty={failed ? undefined : '目前沒有進行中的工作。'}
           footer={claimable > 0 && <a href={routeHash({ view: 'work-items', list: 'claimable' })}>可以認領的工作 {claimable} 件</a>}>
           <BridgeHint bridges={bridges} />
           {cards(lists.doing)}
         </Column>
         <Column column={waiting} count={counts.waiting} loading={loading}
-          empty={failed || company.invitationsFailed ? undefined : '目前沒有在等的工作。'} footer={<>
+          empty={failed || company.invitationsFailed || memberRequests.failed ? undefined : '目前沒有在等的工作。'} footer={<>
           <button type="button" className="link" aria-expanded={showDay} onClick={() => { setShowDay(shown => !shown); }}>
             幕僚今天替我做了{staffDay.today ? ` ${String(staffDay.today.done)} 件` : '什麼'}</button>
           {showDay && <StaffTodayView today={staffDay.today} failed={staffDay.failed} onRetry={staffDay.retry}
@@ -211,6 +224,7 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
           <a href={routeHash({ view: 'work-items', list: 'all' })}>全部工作項和決策</a>
         </>}>
           {cards(lists.waiting)}
+          <MyRequests requests={memberRequests} onOpen={showRequest} />
           <CompanyInvitations company={company} core={agents.tier === 'core'} />
         </Column>
       </div>

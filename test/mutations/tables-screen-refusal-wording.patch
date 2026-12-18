@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-api.test.ts
+# expect-red: every refusal of the server reads as the contract sentence and keeps its code
+diff --git a/apps/web/src/data-tables-api.ts b/apps/web/src/data-tables-api.ts
+index 9952f20..0cc8c7f 100644
+--- a/apps/web/src/data-tables-api.ts
++++ b/apps/web/src/data-tables-api.ts
+@@ -79,7 +79,7 @@ async function send(path: string, body?: object, method?: string, words: Readonl
+   try {
+     return await request(path, body, method, words);
+   } catch (problem) {
+-    throw worded(problem);
++    throw problem;
+   }
+ }
+ 

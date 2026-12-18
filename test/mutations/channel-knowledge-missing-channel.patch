@@ -3,10 +3,10 @@
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1469,7 +1469,7 @@
-       }
+@@ -1569,7 +1569,7 @@
        if (docs?.size && channel.visibility !== 'private') docs = await this.companyDocs(tx, session, docs);
      }
+     if (stamp !== await this.readersStamp(tx, session)) throw new AuthzUnavailable();
 -    const audience = { docs: docs ?? new Set<string>(), maxLevel };
 +    const audience = { docs, maxLevel };
      if (this.audiences.size >= 500) this.audiences.clear();

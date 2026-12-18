@@ -405,7 +405,8 @@ void test('only the sync role gets the table snapshot and knowledge gets no tabl
     where tenant_id = ${tenantId} and object_type = 'data_table' and object_id = 'dt_sync'`.execute(admin);
   assert.deepEqual((await state()).rows, [{ pending: true }]);
   const object = { type: 'data_table', id: 'dt_sync' } as const;
-  await fga.syncTenantTiers(tenantId, (Object.keys(tiers) as Person[]).map((person) => ({ user_id: userId(person), tier: tiers[person] })));
+  await fga.syncTenantTiers(tenantId, (Object.keys(tiers) as Person[]).map((person) => ({ user_id: userId(person), tier: tiers[person] })),
+    await fga.syncFence(tenantId, 'tenant', tenantId));
   await fga.ensureStore(outsideTenant);
   assert.equal(await sync.flush(tenantId, [object]), true);
   assert.deepEqual((await state()).rows, [{ pending: false }]);

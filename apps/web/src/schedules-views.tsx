@@ -85,14 +85,12 @@ export function testRunFailure(problem: unknown, schedule: Pick<Schedule, 'enabl
     : problem;
 }
 
-/** Turning a schedule 「停止」 paused back on: what happens next (asked before it is sent). An event schedule then takes
- *  the events that matched while paused, possibly several runs, one run while my computer is offline; a condition
- *  schedule checks again and runs once only if it became true while paused; the others go on from their next time. */
+/** Turning a schedule 「停止」 paused back on: what happens next (asked before it is sent). An event or condition
+ *  schedule only looks at what is new: what happened while paused, or a condition that already holds, does not run;
+ *  the owner can press 立即試跑 to run it once. The others go on from their next time. */
 export function resumeWords(trigger: Schedule['trigger']): string {
-  if (trigger.kind === 'event') {
-    return '恢復後會接著處理暫停期間符合的事件（可能包括按停止造成的變更），可能一次跑好幾次；你的電腦離線時會併成一次。';
-  }
-  if (trigger.kind === 'condition') return '恢復後會再檢查一次條件；暫停期間才變成符合的，會跑一次。';
+  if (trigger.kind === 'event') return '恢復後只看新的事件：暫停期間發生的不會補跑，之後發生的會跑。想現在跑一次，恢復後按「立即試跑」。';
+  if (trigger.kind === 'condition') return '恢復後只看新的變化：現在已經成立的條件不會跑，之後才成立的會跑。想現在跑一次，恢復後按「立即試跑」。';
   return '恢復後，這個排程照原本的設定繼續執行。';
 }
 const pausedByStop = (schedule: Pick<Schedule, 'enabled' | 'disabled_reason'>) =>

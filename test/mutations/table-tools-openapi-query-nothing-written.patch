@@ -1,15 +1,15 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: the API description names exactly the 403 and 409 codes that the table tools answer, and what a 409 left undone
 diff --git a/apps/api/src/openapi.ts b/apps/api/src/openapi.ts
-index d2ca4c3..4a0e5ce 100644
+index 9bf4cbf..0bc8050 100644
 --- a/apps/api/src/openapi.ts
 +++ b/apps/api/src/openapi.ts
-@@ -783,7 +783,7 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?:
+@@ -844,7 +844,7 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?:
      + 'the task only makes a plan, which uses no tools' },
      409: { description: 'CONFLICT: the task has ended' } };
    const read = { ...ended, 409: { description: 'CONFLICT: the task has ended, or the table\'s level kept changing during the call. '
 -    + 'No row and no column comes back' } };
 +    + 'No row and no column comes back; nothing was written' } };
    const lost = 'the asker may no longer use what this task has read, or the task only makes a plan';
-   const created = {
-     403: { description: 'FORBIDDEN (a level above the asker\'s tier, or ' + lost + ') or needs_level (writes need action level A2); '
+   const personalOnly = 'personal_only (the task may have used files on the asker\'s computer, or has read a table, document or '
+     + 'file that not the whole company may read, so it writes only to the asker\'s own personal tables)';

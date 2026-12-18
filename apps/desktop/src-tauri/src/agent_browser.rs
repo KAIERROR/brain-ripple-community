@@ -173,7 +173,7 @@ fn stop(running: Option<Running>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{os::unix::fs::PermissionsExt, sync::mpsc};
+    use std::sync::mpsc;
 
     fn pairing(workspace: &str, user: &str) -> Pairing {
         Pairing {
@@ -197,8 +197,7 @@ mod tests {
             let script = format!(
                 "#!/bin/sh\necho start >> {at}/starts\nprintf '%s\\n' \"$0 $*\" > {at}/args\n/usr/bin/env > {at}/env\nread -r line\nprintf '%s' \"$line\" > {at}/setup\n/bin/sleep 60 &\necho \"$$ $!\" > {at}/pids.new\n/bin/mv {at}/pids.new {at}/pids\n{then}\n"
             );
-            fs::write(&program, script).unwrap();
-            fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+            crate::tests::write_script(&program, &script);
             World { dir, program }
         }
 

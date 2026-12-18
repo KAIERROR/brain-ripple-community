@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: every time it is turned on, and an address with another short password, is another decision
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..02d69c0 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -166,7 +166,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+       }
+       const tools = await toolsNow(root, entry, written.address, source.has_keys);
+       if (tools) {
+-        const on: McpEntry = { ...entry, changed: false, accepted: { id: newAcceptedId(), has_keys: source.has_keys, tools: [...tools] } };
++        const on: McpEntry = { ...entry, changed: false, accepted: { id: entry.server_key, has_keys: source.has_keys, tools: [...tools] } };
+         const state = { ...off, keys_left: source.has_keys ? others : off.keys_left,
+           mcp_servers: off.mcp_servers.map(item => (item === entry ? on : item)) };
+         await saveExtensions(root, state);
