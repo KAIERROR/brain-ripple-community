@@ -5,6 +5,7 @@ import { audit } from '@brain-ripple/audit';
 import { serve } from '@hono/node-server';
 import type { Server } from 'node:http';
 import { AttachmentRetention, attachmentRetentionDays } from './attachment-retention.ts';
+import { KbImportPreviewRetention } from './kb-import-preview-retention.ts';
 import { KbPersonalRetention } from './kb-retention.ts';
 import { createAuthenticated } from './auth.ts';
 import { memoryAuthz, unavailableAuthz, withTimeout } from './authz.ts';
@@ -103,6 +104,7 @@ if (scheduler) {
   await schedules.start();
   await new AttachmentRetention(db, audit, { retentionDays: appOptions.attachmentRetentionDays, log: warn, syncDb: authzSyncDb }).start(scheduler);
   await new KbPersonalRetention(db, audit, (tenantId, objects) => kb.pushSettings(tenantId, objects), warn, authzSyncDb).start(scheduler);
+  await new KbImportPreviewRetention(db, warn, authzSyncDb).start(scheduler);
   await new MemberRequestRetention(db, audit, { keep: appOptions.memberRequestKeep, log: warn, syncDb: authzSyncDb }).start(scheduler);
   await new NotificationDigest(db, orchestrator, { log: warn }).start(scheduler);
   await new DispatchOverdue(db, orchestrator, audit, { log: warn }).start(scheduler);

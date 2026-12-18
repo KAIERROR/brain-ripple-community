@@ -402,6 +402,7 @@ export const chatApiError = z.strictObject({
       'RETURNED_BY_TARGET', 'NOT_ALLOWED_NOW',
       'NOT_SUBMITTED',
       'TAKEOVER_NOT_ALLOWED',
+      'NOT_AWAITING', 'PREVIEW_REQUIRED', 'PREVIEW_STALE', 'PREVIEW_EXPIRED', 'UNCONFIRMED',
     ]),
     message: z.string(),
     retryable: z.boolean(),

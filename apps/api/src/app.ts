@@ -33,6 +33,8 @@ import { tierNames } from './tier-names.ts';
 import { graphViewRoutes } from './graph-view.ts';
 import { KbService } from './kb.ts';
 import type { DriveClient, DriveService } from './drive.ts';
+import { KbImportPreviews } from './kb-import-preview.ts';
+import { kbImportRoutes } from './kb-import-routes.ts';
 import { kbBridgeRoutes, kbQaBridgeRoutes, kbRoutes } from './kb-routes.ts';
 import { departedRoutes } from './departed.ts';
 import type { ResolveUser } from './departed.ts';
@@ -100,6 +102,8 @@ export interface AppOptions extends ChatOptions {
   authzPendingWait?: PendingWaitOptions;
   orchestrator?: Orchestrator; orchestration?: OrchestrationOptions; bridgeTokenPepper?: string; claimWaitMs?: number;
   serverSecrets?: readonly string[];
+  /** Key of the hashes the email addresses in a source's lists are kept as. Without it import previews answer 503. */
+  sourceEmailHmacKey?: string;
   attachmentRetentionDays?: number | null;
   /** How long member requests stay open and stay readable after they end; default 90 and 30 days. */
   memberRequestKeep?: MemberRequestKeep;
@@ -390,6 +394,8 @@ export function createApp(
   graph.route('/', promotionRoutes(db, audit, { limiter: routeOptions.limiter, agents: access, sync }));
   graph.route('/', workClaimRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, publicRow: publicGraphRow }));
   graph.route('/', kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, orchestrator }));
+  graph.route('/', kbImportRoutes({ previews: new KbImportPreviews(db, kb, sync, audit, options.sourceEmailHmacKey), audit, orchestrator,
+    limiter: options.rateLimits?.importPreview ?? defaultRateLimits().importPreview }));
   graph.route('/', tableRoutes({ db, audit, sync, limiter: routeOptions.limiter, readLimiter }));
   graph.route('/', refRoutes(db, { audit, sync, kb, searchLimiter: options.rateLimits?.search ?? defaultRateLimits().search,
     postLimiter: routeOptions.limiter }));

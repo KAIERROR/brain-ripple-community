@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { tierAtLeast, tiers as allTiers } from '@brain-ripple/contracts/members';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type {
-  AgentPolicy, AgentPositionTuples, DataTablePermission, DataTableSnapshot, KbDoc, KbShare, KbSpace, OrgUnitPeople, SyncedType, SyncFence,
-  TenantPermission, Tier,
+  AgentPolicy, AgentPositionTuples, DataTablePermission, DataTableSnapshot, KbDoc, KbPreviewDocs, KbShare, KbSpace, OrgUnitPeople, SyncedType,
+  SyncFence, TenantPermission, Tier,
 } from '@brain-ripple/authz';
 
 import { d1Level } from './d1.ts';
@@ -14,7 +14,7 @@ export type { AgentPositionTuples, Tier };
 export type { TenantPermission };
 import type { UseLevel } from '@brain-ripple/contracts/policy';
 
-export type { KbDoc, KbShare, KbSpace, OrgUnitPeople, SyncedType, SyncFence };
+export type { KbDoc, KbPreviewDocs, KbShare, KbSpace, OrgUnitPeople, SyncedType, SyncFence };
 export type { DataLevel };
 
 export type { UseLevel };
@@ -61,6 +61,9 @@ export interface Authz {
   /** Whether the user may read the document (fail closed). */
   canReadKbDoc(tenantId: string, userId: string, docId: string): Promise<boolean>;
   listReadableKbDocs(tenantId: string, userId: string): Promise<string[]>;
+  /** Who of `userIds` could read each of `docs` if a space had this setting. Nothing is stored. Throws when OpenFGA
+   *  cannot answer every part of it: a reader that is missing here would be one nobody is asked to confirm. */
+  previewKbReaders(tenantId: string, userIds: readonly string[], space: KbSpace, docs: readonly KbPreviewDocs[]): Promise<string[][]>;
 }
 
 export class AuthzUnavailable extends Error {
@@ -71,9 +74,12 @@ export class AuthzUnavailable extends Error {
 
 export const isTenantAdminRole = (role: string) => role === 'owner' || role === 'admin';
 
+// One question about a whole folder: many batches, each with the client's own short deadline.
+const previewTimeoutMs = 20_000;
+
 export function withTimeout(inner: Authz, timeoutMs = 2000): Authz {
-  const bounded = <T>(operation: () => Promise<T>) => new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => { reject(new AuthzUnavailable()); }, timeoutMs);
+  const bounded = <T>(operation: () => Promise<T>, ms = timeoutMs) => new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => { reject(new AuthzUnavailable()); }, ms);
     timer.unref();
     operation().then((value) => {
       clearTimeout(timer);
@@ -104,6 +110,7 @@ export function withTimeout(inner: Authz, timeoutMs = 2000): Authz {
     checkDataTable: (...args) => bounded(() => inner.checkDataTable(...args)),
     canReadKbDoc: (...args) => bounded(() => inner.canReadKbDoc(...args)),
     listReadableKbDocs: (...args) => bounded(() => inner.listReadableKbDocs(...args)),
+    previewKbReaders: (...args) => bounded(() => inner.previewKbReaders(...args), previewTimeoutMs),
   };
 }
 
@@ -130,6 +137,7 @@ export const unavailableAuthz: Authz = {
   checkDataTable: () => Promise.reject(new AuthzUnavailable()),
   canReadKbDoc: () => Promise.reject(new AuthzUnavailable()),
   listReadableKbDocs: () => Promise.reject(new AuthzUnavailable()),
+  previewKbReaders: () => Promise.reject(new AuthzUnavailable()),
 };
 
 interface TenantState {
@@ -366,6 +374,8 @@ export function memoryAuthz(): MemoryAuthz {
       return [...tenant.kbDocs.entries()].filter(([, doc]) => kbCanReadDoc(tenant, userId, doc))
         .map(([docId]) => docId).sort();
     },
+    // Only OpenFGA answers this one: the rules above are not a second place that decides who reads a new folder.
+    previewKbReaders: () => Promise.reject(new AuthzUnavailable()),
   });
 }
 
@@ -397,5 +407,6 @@ export function withFaults(inner: Authz): MemoryAuthz {
     checkDataTable: async (...args: Parameters<Authz['checkDataTable']>) => { await gate(false); return inner.checkDataTable(...args); },
     canReadKbDoc: async (...args: Parameters<Authz['canReadKbDoc']>) => { await gate(false); return inner.canReadKbDoc(...args); },
     listReadableKbDocs: async (...args: Parameters<Authz['listReadableKbDocs']>) => { await gate(false); return inner.listReadableKbDocs(...args); },
+    previewKbReaders: async (...args: Parameters<Authz['previewKbReaders']>) => { await gate(false); return inner.previewKbReaders(...args); },
   });
 }

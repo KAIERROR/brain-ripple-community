@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { ChannelId, OrgUnitId, TenantId, UserId } from './ids.ts';
+import { tier } from './members.ts';
 import { dataLevel } from './policy.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
@@ -114,6 +115,108 @@ export const kbSpaceRecord = z.object({
 });
 export type KbSpace = z.infer<typeof kbSpaceRecord>;
 export const kbSpaceList = z.object({ items: kbSpaceRecord.array() });
+
+// ---- The first setting of a folder: preview, confirm, apply (core) ----------
+// A folder that waits for its setting is only set up by applying a preview its maker confirmed. The server says what has
+// to be confirmed (`items`); what a page sends back is the ids of the items, nothing else about them counts.
+export const KbImportPreviewId = z.string().regex(/^kip_[0-9a-f]{32}$/);
+export const kbImportPreviewVersion = z.string().regex(/^[0-9a-f]{64}$/);
+/** new_readers: members who would read a document the source did not show them. below_suggestion: a document would get a
+ *  lower level than suggested. source_unreadable: the source gave no complete list of who may read a document. */
+export const kbImportItemKind = z.enum(['new_readers', 'below_suggestion', 'source_unreadable']);
+export type KbImportItemKind = z.infer<typeof kbImportItemKind>;
+export const KbImportItemId = z.string().regex(/^ksp_[0-9a-f]{24}:(?:new_readers|below_suggestion|source_unreadable)$/);
+export const kbImportMaxFolders = 50;
+/** Documents with the same level, shares and source list are one group. */
+export const kbImportMaxGroups = 200;
+
+const importOptions = { classification: dataLevel.nullable().default(null), max_level: dataLevel.nullable().optional() };
+/** kbSpaceUpdate without the folder, which stands beside it. */
+export const kbImportSetting = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('tenant'), ...importOptions }),
+  z.strictObject({ kind: z.literal('channel'), channel_id: ChannelId, ...importOptions }),
+  z.strictObject({ kind: z.literal('personal'), owner_id: UserId, ...importOptions }),
+  z.strictObject({ kind: z.literal('unit'), unit_id: OrgUnitId, ...importOptions }),
+]);
+export type KbImportSetting = z.infer<typeof kbImportSetting>;
+export const kbImportPreviewCreate = z.strictObject({
+  folders: z.strictObject({ folder: kbFolder, setting: kbImportSetting }).array().min(1),
+}).refine(({ folders }) => new Set(folders.map(({ folder }) => folder)).size === folders.length,
+  { message: 'each folder once' });
+
+export const kbImportReason = z.enum(['sensitive_name', 'looks_personal', 'source_owner_only', 'source_few',
+  'source_unreadable', 'source_domain', 'source_link']);
+export type KbImportReason = z.infer<typeof kbImportReason>;
+/** One member and what they would read: how many documents and the highest level, never which documents. */
+const importReader = {
+  user_id: UserId, name: z.string(), tier, doc_count: z.int().positive(), highest_level: dataLevel, is_you: z.boolean(),
+};
+export const kbImportReader = z.strictObject({
+  ...importReader,
+  /** Whether the source shows them all they would read. null: no document they would read has a complete list. */
+  seen_in_source: z.boolean().nullable(),
+});
+export const kbImportItem = z.discriminatedUnion('kind', [
+  z.strictObject({ item_id: KbImportItemId, kind: z.literal('new_readers'),
+    readers: z.strictObject(importReader).array(), hidden_new_readers: z.int().nonnegative() }),
+  z.strictObject({ item_id: KbImportItemId, kind: z.literal('below_suggestion'), chosen_level: dataLevel.nullable(),
+    suggested_level: dataLevel, doc_count: z.int().positive(), reasons: kbImportReason.array().min(1) }),
+  z.strictObject({ item_id: KbImportItemId, kind: z.literal('source_unreadable'), doc_count: z.int().positive(),
+    readers: z.strictObject(importReader).array(), hidden_readers: z.int().nonnegative() }),
+]);
+export type KbImportItem = z.infer<typeof kbImportItem>;
+export const kbImportFolder = z.strictObject({
+  folder: kbFolder,
+  space_id: KbSpaceId,
+  setting: kbImportSetting,
+  doc_count: z.int().nonnegative(),
+  levels_after: z.strictObject({
+    public: z.int().nonnegative(), internal: z.int().nonnegative(), confidential: z.int().nonnegative(),
+    secret: z.int().nonnegative(),
+  }),
+  suggested_level: dataLevel,
+  suggestion_reasons: kbImportReason.array(),
+  /** How many file names hold a word such as 薪資 or 合約; never the names. */
+  sensitive_name_count: z.int().nonnegative(),
+  source: z.strictObject({
+    complete_docs: z.int().nonnegative(), unreadable_docs: z.int().nonnegative(),
+    /** Accounts in the source's lists that are no member's verified email. */
+    outside_accounts: z.int().nonnegative(), groups: z.int().nonnegative(), link_anyone: z.boolean(), domain_wide: z.boolean(),
+  }),
+  readers_after: kbImportReader.array(),
+  /** Members who would read a document only through a channel or group the caller cannot see into: a number, no names.
+   *  hidden_new_readers are those of them the source did not show it to. */
+  hidden_readers: z.int().nonnegative(),
+  hidden_new_readers: z.int().nonnegative(),
+  items: kbImportItem.array(),
+});
+export type KbImportFolder = z.infer<typeof kbImportFolder>;
+export const kbImportPreview = z.strictObject({
+  preview_id: KbImportPreviewId,
+  preview_version: kbImportPreviewVersion,
+  expires_at: timestamp,
+  folders: kbImportFolder.array(),
+  /** How many items have to be confirmed, over all folders. */
+  needs_confirmation: z.int().nonnegative(),
+});
+export type KbImportPreview = z.infer<typeof kbImportPreview>;
+export const kbImportPreviewApply = z.strictObject({
+  preview_version: kbImportPreviewVersion,
+  confirmed: KbImportItemId.array().max(kbImportMaxFolders * kbImportItemKind.options.length),
+});
+/** 422: nothing was changed and the preview can still be applied. missing: the items that were not confirmed; empty when
+ *  only ids were sent that this preview does not have. */
+export const kbImportUnconfirmed = z.object({
+  error: z.object({ code: z.literal('UNCONFIRMED'), message: z.string(), retryable: z.boolean() }),
+  missing: KbImportItemId.array(),
+});
+/** 409: the preview is closed. stale: something it was made of changed. tier_changed: its maker's rights changed. */
+export const kbImportStaleReason = z.enum(['stale', 'tier_changed']);
+export type KbImportStaleReason = z.infer<typeof kbImportStaleReason>;
+export const kbImportStale = z.object({
+  error: z.object({ code: z.literal('PREVIEW_STALE'), message: z.string(), retryable: z.boolean() }),
+  reason: kbImportStaleReason,
+});
 
 // ---- Reading (everyone; only documents the caller may read) ----------------
 export const kbHeading = z.object({ depth: z.int().min(1).max(6), text: z.string(), anchor: z.string() });
@@ -269,7 +372,14 @@ export const kbApiPaths = {
   sourceImport: (id: string) => `/api/kb/sources/${id}/import`,
   sourceRuns: (id: string) => `/api/kb/sources/${id}/runs`, // GET → kbSyncRunList, newest first (core)
   // GET → kbSpaceList (core). PUT kbSpaceUpdate, the folder in the body ('' is the root) → kbSpaceRecord (core).
+  // A folder that waits for its first setting answers 409 PREVIEW_REQUIRED here; it goes through the three below.
   sourceSpaces: (id: string) => `/api/kb/sources/${id}/spaces`,
+  // POST kbImportPreviewCreate → 201 kbImportPreview (core). 409 NOT_AWAITING when a folder is missing or set up.
+  importPreviews: (id: string) => `/api/kb/sources/${id}/import-previews`,
+  // GET → kbImportPreview, counted again; the caller's own only, 404 otherwise. 409 kbImportStale when it changed.
+  importPreview: (id: string, previewId: string) => `/api/kb/sources/${id}/import-previews/${previewId}`,
+  // POST kbImportPreviewApply → kbSpaceList, every folder or none. 422 kbImportUnconfirmed, 409 kbImportStale.
+  importPreviewApply: (id: string, previewId: string) => `/api/kb/sources/${id}/import-previews/${previewId}/apply`,
   tree: '/api/kb/tree', // GET kbTreeQuery → kbTree
   doc: (id: string) => `/api/kb/docs/${id}`, // GET → kbDocDetail; 404 when missing or not readable
   shareToCompany: (id: string) => `/api/kb/docs/${id}/share-to-company`,

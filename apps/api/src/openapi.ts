@@ -50,6 +50,7 @@ import {
 import {
   kbChangesRequest, kbChangesResponse, kbClaimResponse, kbCompleteRequest, kbDocArchive, kbDocDetail, kbDocMove, kbDocRestore, kbDocSave,
   kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbTrashList,
+  kbImportPreview, kbImportPreviewApply, kbImportPreviewCreate, kbImportStale, kbImportUnconfirmed,
   kbRevision, kbRevisionList,
   kbSearchResult, kbShareLevelSuggestion, kbShareConflict, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
   kbSourceCreate, kbSourceList, kbSourceRecord, kbSourceUpdate, kbSpaceList, kbSpaceRecord, kbSpaceUpdate,
@@ -573,6 +574,10 @@ function knowledgePaths() {
   const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
   const source = scalarQuery('source_id', string);
   const bridge = { security: [{ bridgeToken: [] }] };
+  const previewId = { name: 'previewId', in: 'path', required: true, schema: string };
+  const previewLimit = { 429: error('More than 10 previews made or read in a minute') };
+  const closed = { ...ok(kbImportStale),
+    description: 'PREVIEW_STALE with its reason, or PREVIEW_EXPIRED or NOT_AWAITING with only the error: preview again' };
   return {
     '/api/kb/sources': {
       get: { summary: 'List vaults (core only)', responses: { 200: ok(kbSourceList), ...errors } },
@@ -591,8 +596,17 @@ function knowledgePaths() {
       responses: { 200: ok(kbSyncRunList), ...errors } } },
     '/api/kb/sources/{id}/spaces': { get: { summary: 'List vault spaces (core only)', parameters: [pathId],
       responses: { 200: ok(kbSpaceList), ...errors } },
-    put: { summary: 'Set space access; the folder is in the body (core only)', parameters: [pathId],
+    put: { summary: 'Set space access; the folder is in the body (core only). 409 PREVIEW_REQUIRED for a folder that waits for its first setting', parameters: [pathId],
       requestBody: body(kbSpaceUpdate), responses: { 200: ok(kbSpaceRecord), ...errors } } },
+    '/api/kb/sources/{id}/import-previews': { post: { summary: 'Preview who would read what after the first setting of folders (core only)',
+      parameters: [pathId], requestBody: body(kbImportPreviewCreate),
+      responses: { 201: ok(kbImportPreview), ...errors, ...previewLimit, 409: error('NOT_AWAITING: a folder is missing or already set up') } } },
+    '/api/kb/sources/{id}/import-previews/{previewId}': { get: { summary: 'Count your own open preview again (core only)',
+      parameters: [pathId, previewId], responses: { 200: ok(kbImportPreview), ...errors, ...previewLimit, 409: closed } } },
+    '/api/kb/sources/{id}/import-previews/{previewId}/apply': { post: {
+      summary: 'Set up every folder of your own preview, or none (core only)', parameters: [pathId, previewId],
+      requestBody: body(kbImportPreviewApply), responses: { 200: ok(kbSpaceList), ...errors, 409: closed,
+        422: { ...ok(kbImportUnconfirmed), description: 'Items are not confirmed; nothing was changed and the preview stays open' } } } },
     '/api/kb/tree': { get: { summary: 'List readable documents', parameters: [source], responses: { 200: ok(kbTree), ...errors } } },
     '/api/kb/docs/{id}': { get: { summary: 'Read a permitted document and its links', parameters: [pathId],
       responses: { 200: ok(kbDocDetail), ...errors } } },

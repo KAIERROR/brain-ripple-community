@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { sql } from 'kysely';
 
-import type { KbChange, KbRevisionSummary, KbSource } from '@brain-ripple/contracts/kb';
+import type { KbChange, KbImportSetting, KbRevisionSummary, KbSource } from '@brain-ripple/contracts/kb';
 import { isAiExcluded, kbMaxFileBytes, kbSourceRecord, kbUtf8Bytes } from '@brain-ripple/contracts/kb';
 import { dataLevelRank, type DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
@@ -26,15 +26,44 @@ export interface KbSpaceSetting {
   max_level?: DataLevel | null;
 }
 
+/** The setting a request asks for, with the fields of the other kinds empty. */
+export function spaceSettingOf(input: KbImportSetting): KbSpaceSetting {
+  const base = input.kind === 'channel' ? { kind: input.kind, channel_id: input.channel_id, owner_id: null }
+    : input.kind === 'personal' ? { kind: input.kind, channel_id: null, owner_id: input.owner_id }
+    : input.kind === 'unit' ? { kind: input.kind, channel_id: null, owner_id: null, unit_id: input.unit_id }
+    : { kind: input.kind, channel_id: null, owner_id: null };
+  return { ...base, classification: input.classification ?? null, max_level: input.max_level };
+}
+
+/** A knowledge space is bound to a project, never to a department. */
+export async function requireProject(tx: DbTransaction, session: DbSession, unitId: string) {
+  const kind = (await sql<{ kind: string }>`select kind from org_units
+    where tenant_id = ${session.tenantId} and id = ${unitId}`.execute(tx)).rows.at(0)?.kind;
+  if (!kind) throw new ApiError('NOT_FOUND');
+  if (kind !== 'project') throw new ApiError('UNIT_NOT_PROJECT');
+}
+
 class CeilingBelowDocs extends Error {}
 class ExcludedOriginal extends Error {}
 
 class AlreadySetUp extends Error {}
+class PreviewRequired extends Error {}
+class MissingFolder extends Error {}
 
 /** What a save did: first_setup = the folder waited for this. looks_personal is told only then. */
 export interface SavedSpace {
   spaceId: string; maxLevel: DataLevel | null; docIds: string[]; firstSetup: boolean; looksPersonal: boolean;
 }
+
+export interface FolderSetting { folder: string; setting: KbSpaceSetting }
+
+/** Folders to save together. fromPreview: the import preview applied in this transaction, which a folder that waits for
+ *  its first setting needs. `record` runs once for every saved folder, in the API's own role. */
+export interface FolderBatch {
+  folders: readonly FolderSetting[]; expectAwaiting: boolean; fromPreview: string | null;
+  record: (tx: DbTransaction, saved: SavedSpace, folder: FolderSetting) => Promise<void>;
+}
+export type SaveRefusal = 'level_above_space' | 'already_set_up' | 'preview_required';
 
 type Db = ReturnType<typeof openDb>;
 type Log = (message: string) => void;
@@ -73,7 +102,7 @@ export function withKbSync<T>(db: Db, tenantId: string, operation: (tx: DbTransa
 }
 
 /** A part of a knowledge transaction in the API's own role (members, permissions, audit, notices); whose it is stays. */
-async function asApp<T>(tx: DbTransaction, operation: () => Promise<T>) {
+export async function asApp<T>(tx: DbTransaction, operation: () => Promise<T>) {
   await sql`set local role none`.execute(tx);
   const result = await operation();
   await sql`set local role brain_ripple_knowledge`.execute(tx);
@@ -88,6 +117,13 @@ async function asKbWriter<T>(tx: DbTransaction, userId: string, operation: () =>
   await sql`select set_config('app.user_id', ${userId}, true), set_config('app.kb_sync', '', true)`.execute(tx);
   return result;
 }
+
+/** Whether this transaction is the one in which the caller applied the preview, and the folder is one of the preview's. */
+const appliedHere = async (tx: DbTransaction, session: DbSession, sourceId: string, folder: string, previewId: string | null) =>
+  previewId !== null && (await sql`select 1 from kb_import_previews p
+    where p.tenant_id = ${session.tenantId} and p.id = ${previewId} and p.source_id = ${sourceId}
+      and p.created_by = ${session.userId} and p.status = 'applied' and p.decided_xid = pg_current_xact_id()
+      and exists (select from jsonb_array_elements(p.folders) f where f.value->>'folder' = ${folder})`.execute(tx)).rows.length > 0;
 
 const membersForFolders = async (tx: DbTransaction, tenantId: string) => (await sql<FolderMember>`
   select u.id, u.name, u.email from "member" m join "user" u on u.id = m."userId"
@@ -1149,38 +1185,63 @@ export class KbService {
   /** `record` writes the audit row and the notices in the same transaction, as the caller: no setting without them. */
   async updateSpace(session: DbSession, sourceId: string, folder: string, input: KbSpaceSetting,
     options: { expectAwaiting?: boolean; record: (tx: DbTransaction, saved: SavedSpace) => Promise<void> }):
-    Promise<{ space_id: string; max_level: DataLevel | null } | 'level_above_space' | 'already_set_up' | null> {
-    let applied: SavedSpace | null;
+    Promise<{ space_id: string; max_level: DataLevel | null } | SaveRefusal | null> {
+    const result = await this.saveFolders(session, sourceId, async (tx) => {
+      await this.requireCoreNow(tx, session);
+      return { folders: [{ folder, setting: input }], expectAwaiting: options.expectAwaiting === true, fromPreview: null,
+        record: options.record };
+    });
+    if (typeof result === 'string') return result;
+    if (!result || 'stop' in result) return null;
+    const [saved] = result.saved;
+    return { space_id: saved.spaceId, max_level: saved.maxLevel };
+  }
+
+  /** Saves the settings of a batch of folders, all of them or none, in one transaction as the caller. `prepare` runs
+   *  first in it, asks who the caller is (requireCoreNow) and says what to save; with `stop` it ends the transaction
+   *  there, and what it wrote itself is kept. null: one of the folders does not exist. */
+  async saveFolders<Stop>(session: DbSession, sourceId: string,
+    prepare: (tx: DbTransaction) => Promise<FolderBatch | { stop: Stop }>):
+    Promise<{ saved: SavedSpace[] } | { stop: Stop } | SaveRefusal | null> {
+    let result: { saved: SavedSpace[] } | { stop: Stop };
     try {
-      applied = await withKb(this.db, session, async (tx) => {
-        await this.requireCoreNow(tx, session);
-        const saved = await this.saveSpace(tx, session, sourceId, folder, input, options.expectAwaiting === true);
-        if (saved) await asApp(tx, () => options.record(tx, saved));
-        return saved;
+      result = await withKb(this.db, session, async (tx) => {
+        const batch = await prepare(tx);
+        if ('stop' in batch) return batch;
+        const saved: SavedSpace[] = [];
+        for (const { folder, setting } of batch.folders) {
+          const space = await this.saveSpace(tx, session, sourceId, folder, setting, batch);
+          if (!space) throw new MissingFolder();
+          await asApp(tx, () => batch.record(tx, space, { folder, setting }));
+          saved.push(space);
+        }
+        return { saved };
       });
     } catch (error) {
+      if (error instanceof MissingFolder) return null;
       if (error instanceof AlreadySetUp) return 'already_set_up';
+      if (error instanceof PreviewRequired) return 'preview_required';
       if (error instanceof CeilingBelowDocs
         || (error instanceof Error && 'constraint' in error && error.constraint === 'kb_spaces_project_level')) {
         return 'level_above_space';
       }
       throw error;
     }
-    if (!applied) return null;
-    await this.pushSettings(session.tenantId, [{ type: 'kb_space', id: applied.spaceId },
-      ...applied.docIds.map((docId) => ({ type: 'kb_doc' as const, id: docId }))]);
+    if ('stop' in result) return result;
+    await this.pushSettings(session.tenantId, result.saved.flatMap((space) => [{ type: 'kb_space' as const, id: space.spaceId },
+      ...space.docIds.map((docId) => ({ type: 'kb_doc' as const, id: docId }))]));
     // Nothing of the folder was indexed while it waited. Queued after the setting is saved, never with it.
-    if (applied.firstSetup && this.onSynced) {
+    if (result.saved.some((space) => space.firstSetup) && this.onSynced) {
       try { await this.onSynced(session.tenantId, sourceId); } catch {
         this.log('[kb] queueing the vector index after a folder was set up failed; the next edit or sync queues it again');
       }
     }
-    return { space_id: applied.spaceId, max_level: applied.maxLevel };
+    return result;
   }
 
   /** Asked in the transaction that writes, whatever was answered when the request came in: the tier and the permission
    *  the person has now. The lock is the one every tier change and removal takes, so the answer holds until commit. */
-  private async requireCoreNow(tx: DbTransaction, session: DbSession) {
+  async requireCoreNow(tx: DbTransaction, session: DbSession) {
     await lockMembership(tx, session.tenantId);
     const core = (await sql<{ ok: boolean }>`select br_kb_is_core(br_user()) as ok`.execute(tx)).rows.at(0)?.ok;
     if (core !== true) throw new ApiError('FORBIDDEN');
@@ -1188,7 +1249,7 @@ export class KbService {
   }
 
   private async saveSpace(tx: DbTransaction, session: DbSession, sourceId: string, folder: string,
-    input: KbSpaceSetting, expectAwaiting: boolean): Promise<SavedSpace | null> {
+    input: KbSpaceSetting, { expectAwaiting, fromPreview }: Pick<FolderBatch, 'expectAwaiting' | 'fromPreview'>): Promise<SavedSpace | null> {
     const space = (await sql<{ id: string; kind: string; owner_id: string | null; max_level: DataLevel | null;
       awaiting_setup: boolean }>`
       select id, kind, owner_id, max_level, awaiting_setup
@@ -1196,6 +1257,10 @@ export class KbService {
       .execute(tx)).rows.at(0);
     if (!space) return null;
     if (expectAwaiting && !space.awaiting_setup) throw new AlreadySetUp();
+    // The first setting only follows a preview that the same person applied in this very transaction.
+    if (space.awaiting_setup && !await asApp(tx, () => appliedHere(tx, session, sourceId, folder, fromPreview))) {
+      throw new PreviewRequired();
+    }
     // A folder that looks like one person's notes: a core member may only hand it to the person it looks like, and not
     // when that is themselves (they could read it, then open it to all). Anything else is the workspace admin's. Asked
     // here, with the members as they are now: what the request or an older page says is no way around it.

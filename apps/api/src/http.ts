@@ -35,6 +35,11 @@ export const errors = {
   NOT_ALLOWED_NOW: [409, '這張卡現在不能做這個動作。'],
   NOT_SUBMITTED: [409, '這張卡現在沒有在等驗收。'],
   TAKEOVER_NOT_ALLOWED: [409, '請交辦的人停止或等交辦的人。'],
+  NOT_AWAITING: [409, '有資料夾已經不在等設定了，請重新整理再看。'],
+  PREVIEW_REQUIRED: [409, '這個資料夾還沒設定過，請先預覽誰會讀得到，確認後再套用。'],
+  PREVIEW_STALE: [409, '預覽之後有東西變了，請重新預覽再確認。'],
+  PREVIEW_EXPIRED: [409, '這份預覽已經超過 24 小時，請重新預覽。'],
+  UNCONFIRMED: [422, '還有項目沒有確認，沒有套用任何設定。'],
 } as const satisfies Record<ChatErrorCode, readonly [number, string]>;
 
 export class ApiError extends Error {

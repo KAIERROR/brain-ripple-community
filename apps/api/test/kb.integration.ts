@@ -112,6 +112,7 @@ const gated = (inner: Authz): Authz => {
     checkDataTable: (...args) => guard(() => inner.checkDataTable(...args)),
     canReadKbDoc: (...args) => guard(() => inner.canReadKbDoc(...args)),
     listReadableKbDocs: (...args) => guard(() => inner.listReadableKbDocs(...args)),
+    previewKbReaders: (...args) => guard(() => inner.previewKbReaders(...args)),
   };
 };
 const fga = openFgaUrl
