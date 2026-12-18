@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { sql } from 'kysely';
+import { scheduleRecord } from '@brain-ripple/contracts/schedules';
 import { startPlanWorld } from './stop-plans-world.ts';
 
 // An emergency stop against what runs at the same moment. Every test holds a lock to fix who comes first.
@@ -55,6 +56,27 @@ void test('cloud work is told to end before the plans are tried again, and a hel
     await plan.release();
   }
   await w.refused(t, await w.confirm(t, 'kai', planId), requestId);
+});
+
+void test('a schedule the stop paused stays paused when a held plan could not be cancelled', async () => {
+  const t = await w.company();
+  const kai = await w.planner(t, 'kai');
+  const { planId } = await w.card(kai);
+  const schedule = scheduleRecord.parse(await t.ok(t.call('kai', '/schedules', { agent_id: kai.agent.id, title: '例行整理',
+    instructions: '整理假資料', trigger: { kind: 'cron', cron: '0 9 * * 1', timezone: 'Asia/Taipei' } }), 201));
+  assert.equal(schedule.enabled, true);
+  const plan = await w.holdPlan(t, planId);
+  try {
+    const answer = await w.stop(t, 'kai', 'mine');
+    assert.equal(answer.complete, false);
+    assert.equal(answer.paused_schedule_count, 1);
+    const stored = (await sql<{ enabled: boolean; disabled_reason: string | null }>`select enabled, disabled_reason from schedules
+      where tenant_id = ${t.tenantId} and id = ${schedule.id}`.execute(w.admin)).rows;
+    assert.deepEqual(stored, [{ enabled: false, disabled_reason: 'emergency_stop' }]);
+    assert.equal(await w.statusOf(t, planId), 'proposed');
+  } finally {
+    await plan.release();
+  }
 });
 
 void test('a stop that Postgres ends for a deadlock starts over and still stops everything', async () => {

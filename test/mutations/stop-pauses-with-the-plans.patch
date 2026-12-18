@@ -1,0 +1,23 @@
+# test: apps/api/test/stop-plans-order.integration.ts
+# expect-red: a schedule the stop paused stays paused when a held plan could not be cancelled
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+index 726ebc7..c325b77 100644
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -95,14 +95,13 @@ function stopOnce(o: Orchestrator, audit: Audit, session: DbSession, scope: Stop
+   return o.run(session, async (tx) => {
+     const core = (await sql<{ core: boolean }>`select br_is_admin() as core`.execute(tx)).rows.at(0)?.core === true;
+     if (!core) throw new ApiError('FORBIDDEN');
+-    // Schedules first, then tasks: a firing locks its schedule row before it starts a task, so this order never waits
+-    // on it in a circle, and a task a firing committed just before is stopped below with the rest.
+-    const paused = await pauseSchedules(tx, scope);
++    let paused: string[] = [];
+     // Before the plans: a plan whose task is stopped here never becomes a card, one that ended before is a card by now.
+     const stopped: Stopped = { tasks: await stopTasks(tx, scope), plans: [] };
+     let complete = true;
+     await sql`savepoint open_plans`.execute(tx);
+     try {
++      paused = await pauseSchedules(tx, scope);
+       const more = await cancelThenStop(tx, session, scope, togetherMs);
+       stopped.tasks.push(...more.tasks);
+       stopped.plans.push(...more.plans);
