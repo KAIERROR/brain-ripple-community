@@ -309,6 +309,10 @@ td select { max-width: 165px; min-width: 105px; padding: .35rem .45rem; }
 .task-grid > .task-card + .task-card, .request-group > .task-grid { border-top: 1px solid var(--c-line); }
 .task-card > :not(.work-row), .work-row-details { margin-left: 38px; }
 .task-card > :not(.work-row):last-child { margin-bottom: 10px; }
+/* A company card has no avatar column, so its text starts at the edge. */
+.task-card.company-card { padding: 12px 14px; }
+.task-card.company-card > *, .task-card.company-card > :last-child { margin: 0; }
+.company-card .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .work-row > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 0 -8px; padding: 4px 8px; border-radius: 8px; cursor: pointer; list-style: none; }
 /* The ring stays on the line: it never crosses what opens under it. */
 .work-row > summary:focus-visible { outline: 3px solid var(--c-focus); outline-offset: -3px; }
