@@ -3,12 +3,12 @@
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1597,7 +1597,7 @@
-       if (question) audience = await this.kbAudience(tx, session, task);
+@@ -1598,7 +1598,7 @@
      } catch (error) {
        if (!(error instanceof AuthzUnavailable)) throw error;
+       waiting = true;
 -      audience = { docs: new Set(), maxLevel: 'public' }; // fail closed: no knowledge rather than too much
 +      audience = null;
-       waiting = true;
      }
      const found = question && this.knowledge
+       ? (await this.knowledge.retrieve(tx, session, question, audience)).slice(0, room) : [];
