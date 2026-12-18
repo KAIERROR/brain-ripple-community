@@ -2061,7 +2061,7 @@ esac
             let dir = scratch(name);
             let node = dir.join("node");
             if let Some(exit) = exit {
-                script(
+                crate::tests::write_script(
                     &node,
                     &format!(
                         "#!/bin/sh\ncase \"$*\" in *' user-mcp forget') echo forget >> '{0}/runs'; exit {exit};; esac\n\
@@ -2184,7 +2184,7 @@ esac
     fn deleting_the_keys_has_a_time_limit_and_needs_the_bundled_bridge() {
         let dir = scratch("keys-limit");
         let node = dir.join("node");
-        script(&node, "#!/bin/sh\nexec sleep 60\n");
+        crate::tests::write_script(&node, "#!/bin/sh\nexec sleep 60\n");
         let entry = Entry {
             script: dir.join("bridge.mjs"),
             strip_types: false,
