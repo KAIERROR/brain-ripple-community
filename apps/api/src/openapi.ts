@@ -818,7 +818,8 @@ function tablePaths() {
     '/api/tables/{id}': {
       get: { summary: 'A table and its columns', parameters: [pathId], responses: { 200: ok(tableDetail), ...errors } },
       patch: { summary: 'Rename or describe; the table\'s creator, a channel owner or the core tier also changes the level ' +
-        '(lowering is for the core tier) or archives (no undo)', parameters: [pathId],
+        '(lowering is for the core tier) or archives (no undo). An update with data_level needs expected_data_level, the level ' +
+        'the client last saw; without it the answer is 400', parameters: [pathId],
         requestBody: body(tableUpdate), responses: { 200: ok(tableDetail), ...errors,
           409: refusal('Refused and nothing is saved: error.code is ' + [...conflicts, 'level_changed'].join(' | ')
             + '. level_changed: the table is not at expected_data_level', [...conflicts, 'level_changed']) } },

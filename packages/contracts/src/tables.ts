@@ -44,7 +44,11 @@ export const tableUpdate = z.strictObject({
   name: tableName, description, data_level: dataLevel, archived: z.literal(true), // nobody restores an archived table
   // The level the client last saw. If it has changed since, the update is 409 level_changed and nothing is saved.
   expected_data_level: dataLevel,
-}).partial();
+}).partial()
+  // An update with a level always says which level the client saw. dependentRequired is the same rule in JSON Schema, for the OpenAPI.
+  .refine((update) => update.data_level === undefined || update.expected_data_level !== undefined,
+    { path: ['expected_data_level'], message: 'data_level needs expected_data_level' })
+  .meta({ dependentRequired: { data_level: ['expected_data_level'] } });
 
 export const tableSummary = z.object({
   id: DataTableId, name: tableName, description, data_level: dataLevel, scope: tableScope,
