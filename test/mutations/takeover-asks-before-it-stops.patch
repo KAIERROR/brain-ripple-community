@@ -1,0 +1,18 @@
+# test: apps/bridge/test/agent-browser-takeover.test.ts
+# expect-red: stops this Mac before the card goes out; the site on it comes from the helper
+diff --git a/apps/bridge/src/agent-browser-tools.ts b/apps/bridge/src/agent-browser-tools.ts
+index 7a47889d..5d1722fe 100644
+--- a/apps/bridge/src/agent-browser-tools.ts
++++ b/apps/bridge/src/agent-browser-tools.ts
+@@ -126,10 +126,10 @@ export interface TakeoverRequest { ask: (card: TakeoverAsk) => Promise<TakeoverE
+ 
+ async function takeOver(browser: AgentBrowser, request: TakeoverRequest, card: TakeoverAsk) {
+   const { takeover } = browser;
+-  if (!takeover.begin()) throw new BrowserRefusal(takenOverText);
+   let end: TakeoverEnd;
+   try {
+     end = await request.ask(card);
++    if (!takeover.begin()) throw new BrowserRefusal(takenOverText);
+   } catch (problem) {
+     // Cancelled, expired or the run was stopped: the run ends here, but a person may still have the browser.
+     takeover.answered('ended');

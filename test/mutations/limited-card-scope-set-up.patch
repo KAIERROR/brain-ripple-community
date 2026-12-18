@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-card-scope.integration.ts
+# expect-red: a document in a folder not set up yet is not company-wide, also where the read rule lets every document through
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 5706d71..6339b5b 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1482,7 +1482,7 @@ export class Orchestrator {
+     await sql`set local role brain_ripple_knowledge`.execute(tx);
+     const rows = (await sql<{ id: string }>`select d.id from kb_docs d
+       join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+-      where d.tenant_id = ${session.tenantId} and d.id = any(${ids}::text[]) and s.kind = 'tenant' and not s.awaiting_setup`
++      where d.tenant_id = ${session.tenantId} and d.id = any(${ids}::text[]) and s.kind = 'tenant'`
+       .execute(tx)).rows;
+     await sql`set local role none`.execute(tx);
+     return new Set(rows.map((row) => row.id));

@@ -1,0 +1,15 @@
+# test: apps/web/src/sidebar.test.tsx
+# expect-red: 設定 › 進階: 載入失敗，重試; 訊息 keeps listing the channels
+diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
+index 2b57f43..5c6b2fe 100644
+--- a/apps/web/src/sidebar.tsx
++++ b/apps/web/src/sidebar.tsx
+@@ -195,7 +195,7 @@ export function Sidebar({
+       {(anyUnit || failed || canCreateProject || canCreateDepartment) && (
+         <section data-section="settings-advanced" aria-labelledby="nav-settings-advanced">
+           <h2 id="nav-settings-advanced">進階</h2>
+-          {failed && <p className="error nav-note" role="alert">部門與專案載入失敗，
++          {false && <p className="error nav-note" role="alert">部門與專案載入失敗，
+             <button type="button" className="link" onClick={() => { units.retry(); }}>重試</button></p>}
+           {(anyUnit || failed) && item({ view: 'org-units' }, '全部部門與專案')}
+           {canCreateProject && item({ view: 'new-org-unit', kind: 'project' }, '＋建立專案')}

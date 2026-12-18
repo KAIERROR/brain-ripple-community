@@ -1,0 +1,15 @@
+# test: apps/bridge/test/helper-link.test.ts
+# expect-red: a helper that ended is gone for good: what waited is told, and no second connection is made
+diff --git a/apps/bridge/src/helper-link.ts b/apps/bridge/src/helper-link.ts
+index c0657337..9d0c7239 100644
+--- a/apps/bridge/src/helper-link.ts
++++ b/apps/bridge/src/helper-link.ts
+@@ -90,7 +90,7 @@ export function helperLink(line: BridgeStdinAgentBrowser, connect: (path: string
+   };
+ 
+   const ask = (request: object) => new Promise<Record<string, unknown>>((resolve, reject) => {
+-    if (gone) { reject(new HelperGone()); return; }
++    if (gone) { gone = false; socket = undefined; }
+     const to = connected();
+     last += 1;
+     const id = last;

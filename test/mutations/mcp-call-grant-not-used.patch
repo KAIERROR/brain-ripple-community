@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a live grant lets its own tool through without a card, and each call is audited
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index c3dc36a5..5d197fff 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1709,7 +1709,7 @@ export class Orchestrator {
+       if (await takeoverWaiting(tx, session, task.id)) return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
+       if (await letStepThrough(tx, session, this.audit, task, { request: step, bundleId: request.bundle_id ?? '',
+         allowedBy: request.allowed_by })) return { outcome: 'allowed' as const };
+-    } else if (request.mcp && !request.mcpOnce && await letCallThrough(tx, session, this.audit, task.id, request.mcp)) {
++    } else if (request.mcp && !request.mcp && !request.mcpOnce && await letCallThrough(tx, session, this.audit, task.id, request.mcp)) {
+       return { outcome: 'allowed' as const };
+     } else if (request.fresh) {
+       // every payment asks again; its card is bound to the page (payment_bindings) and verified per step.

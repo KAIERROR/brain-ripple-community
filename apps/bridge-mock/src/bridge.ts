@@ -6,8 +6,10 @@ import type { KbDocDetail, KbSearchResult, KbTree } from '@brain-ripple/contract
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 import type { DriveReadResult, DriveSearchResult } from '@brain-ripple/contracts/drive';
 import type { MemoryBridgeSaveResult, MemoryBridgeSearchResult } from '@brain-ripple/contracts/memory';
+import type { tableCreate, TableDetail, TableList, TableQaPage, tableQaQuery, TableRefusal, TableRow, tableRowUpdate } from '@brain-ripple/contracts/tables';
 import { attachmentMaxBytes } from '@brain-ripple/contracts/attachments';
 import { bridgeHeartbeatMs } from '@brain-ripple/contracts/policy';
+import { bridgeTakeoverState, takeoverPaths } from '@brain-ripple/contracts/takeover-payment';
 import type { ActionLevel } from '@brain-ripple/contracts/policy';
 import type { z } from 'zod';
 
@@ -21,6 +23,11 @@ type RaiseDecision = NonNullable<z.infer<typeof heartbeatResponse>['level_raises
 type DecisionDelivery = NonNullable<z.infer<typeof heartbeatResponse>['decisions']>[number];
 export type DecisionCardAsk = Omit<Extract<BridgeEvent, { type: 'decision_request' }>, 'type'>;
 export interface DecisionAnswer { option_id: string | null; note: string; outcome: DecisionDelivery['outcome'] }
+/** what a runner puts on a 「請你接手」 card (bridge.ts takeover_request without its type). */
+export type TakeoverAsk = Omit<Extract<BridgeEvent, { type: 'takeover_request' }>, 'type'>;
+/** done: the person pressed 「完成了，繼續」. unattended: a schedule or webhook run, nobody to ask. waited: another card of
+ *  this person was open; it ended, and no card was made for this one. refused: no card for another reason. */
+export type TakeoverEnd = 'done' | 'unattended' | 'waited' | 'refused';
 export type EventsResponse = z.infer<typeof eventsResponse>;
 export type BridgeExecution = (task: BridgeTask, tools: {
   signal: AbortSignal;
@@ -44,8 +51,14 @@ export type BridgeExecution = (task: BridgeTask, tools: {
   /** Asks the asker to choose (decision card) and waits for the answer; null when the service refused the card.
    *  A card left unanswered past its due time with on_timeout 'stay' keeps the run waiting. */
   requestDecision?: (card: DecisionCardAsk) => Promise<DecisionAnswer | null>;
+  // ---- Takeover by the person ----
+  /** Asks the asker to take over the Agent browser and waits for the card. Returns only when the Agent may go on as far
+   *  as the service knows; cancelled ends the run as stopped, expired as on_hold. */
+  requestTakeover?: (card: TakeoverAsk) => Promise<TakeoverEnd>;
   /** The Agent's memory for this task: only when the claim says `memory.tools` (the server decides everything else). */
   memory?: BridgeMemoryTools;
+  /** The workspace's shared tables, always as the task's asker (undefined when the Bridge offers none). */
+  tables?: BridgeTableTools;
 }) => Promise<CompleteRequest>;
 
 export interface BridgeKbTools {
@@ -62,6 +75,25 @@ export interface BridgeDriveTools {
 export interface BridgeMemoryTools {
   save(body: string, toolsUsed?: readonly string[]): Promise<MemoryBridgeSaveResult>;
   search(query: string, limit?: number): Promise<MemoryBridgeSearchResult>;
+}
+
+/**
+ * What one table call came to. The service's "no" is an answer for the model, not an error of the run:
+ * `refused` a rule (tableRefusal; stale_row carries the row as it is now), `not_found` also a table the asker cannot
+ * read, `busy` still over the rate limit after waiting, `changed` the table was changed during the call, `unsure` a
+ * write whose answer never came (it may be there).
+ */
+export type TableCall<T> = { outcome: 'ok'; value: T }
+  | { outcome: 'refused'; reason: TableRefusal; row?: TableRow }
+  | { outcome: 'not_found' | 'forbidden' | 'bad_request' | 'busy' | 'changed' | 'unsure' };
+
+/** Shared tables through the service (contracts tableQaBridgePaths), which checks every rule at every call. */
+export interface BridgeTableTools {
+  list(): Promise<TableCall<TableList>>;
+  query(tableId: string, input: z.input<typeof tableQaQuery>): Promise<TableCall<TableQaPage>>;
+  create(input: z.infer<typeof tableCreate>): Promise<TableCall<TableDetail>>;
+  insert(tableId: string, rows: TableRow['cells'][]): Promise<TableCall<{ items: TableRow[] }>>;
+  update(tableId: string, rowId: string, input: z.infer<typeof tableRowUpdate>): Promise<TableCall<TableRow>>;
 }
 
 export interface BridgeRepoTools {
@@ -113,6 +145,8 @@ export interface BridgeOptions {
   repo?: BridgeRepoTools;
   drive?: (taskId: string, signal: AbortSignal) => BridgeDriveTools | undefined;
   memory?: (taskId: string) => BridgeMemoryTools | undefined;
+  /** Shared-table tools for a running task; `signal` ends a wait when the run ends. undefined = none. */
+  tables?: (taskId: string, signal: AbortSignal) => BridgeTableTools | undefined;
   log?: (line: string) => void;
   /**
    * How the Bridge waits before retrying a 503 or a lost connection (task calls and claim). Default: a real, abortable
@@ -220,7 +254,10 @@ export function startBridge(options: BridgeOptions): RunningBridge {
   const lifetime = new AbortController();
   interface Running {
     abort: AbortController;
-    approval?: (entry: ApprovalEntry) => void;
+    /** Steps that wait for a person, by the id of their own card. */
+    waiting: Map<string, (entry: ApprovalEntry) => void>;
+    /** Answers heard before the step's `pending` reply arrived, by card id. Gone when the run ends. */
+    early: Map<string, ApprovalEntry>;
     raise?: (decision: RaiseDecision) => void;
     /** 補充指示 that arrived before a listener; the listener gets them first. */
     instructions: string[];
@@ -229,7 +266,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     kept?: boolean;
   }
   const running = new Map<string, Running>();
-  const pendingApprovals = new Map<string, ApprovalEntry>();
   const pendingRaises = new Map<string, RaiseDecision>();
   const pendingDecisions = new Map<string, DecisionDelivery>();
   const usedApprovalIds = new Set<string>();
@@ -321,8 +357,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         }
         continue;
       }
-      if (task?.approval) task.approval(entry);
-      else if (task) pendingApprovals.set(entry.task_id, entry);
+      if (task) hearApproval(task, entry);
     }
     for (const answered of answer.decisions ?? []) {
       const task = running.get(answered.task_id);
@@ -403,10 +438,15 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     await retrying(`${taskId}: complete`, () => request(bridgePaths.complete(taskId), parsed, null), lifetime.signal);
   }
 
-  function taskMemory(taskId: string, tools: BridgeMemoryTools, abort: AbortController, ended: { error?: Error }): BridgeMemoryTools {
-    const call = async <T>(what: string, work: () => Promise<T>) => {
+  /**
+   * The memory and table tools of one run, held to the contract like every task call: 503 and lost
+   * connections are retried (backoff ≤ 5 s); 401, 403, 404 and 409 stop the run and reach endTask (401 stops the
+   * Bridge). A `refused` answer is no error: the runner tells the model the fixed sentence.
+   */
+  function taskCall(taskId: string, kind: 'memory' | 'table', abort: AbortController, ended: { error?: Error }) {
+    return async <T>(what: string, work: () => Promise<T>) => {
       try {
-        return await retrying(`${taskId}: memory ${what}`, work, abort.signal);
+        return await retrying(`${taskId}: ${kind} ${what}`, work, abort.signal);
       } catch (error) {
         if (classifyFailure(error) !== 'other' && !abort.signal.aborted) {
           ended.error = error instanceof Error ? error : new Error(String(error));
@@ -415,9 +455,25 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         throw error;
       }
     };
+  }
+
+  function taskMemory(taskId: string, tools: BridgeMemoryTools, abort: AbortController, ended: { error?: Error }): BridgeMemoryTools {
+    const call = taskCall(taskId, 'memory', abort, ended);
     return {
       save: (body, toolsUsed) => call('save', () => tools.save(body, toolsUsed)),
       search: (query, limit) => call('search', () => tools.search(query, limit)),
+    };
+  }
+
+  /** The client itself never throws a write that may be done (`unsure`), so a retry here never writes twice. */
+  function taskTables(taskId: string, tools: BridgeTableTools, abort: AbortController, ended: { error?: Error }): BridgeTableTools {
+    const call = taskCall(taskId, 'table', abort, ended);
+    return {
+      list: () => call('list', () => tools.list()),
+      query: (tableId, input) => call('query', () => tools.query(tableId, input)),
+      create: (input) => call('create', () => tools.create(input)),
+      insert: (tableId, rows) => call('insert', () => tools.insert(tableId, rows)),
+      update: (tableId, rowId, input) => call('update', () => tools.update(tableId, rowId, input)),
     };
   }
 
@@ -474,18 +530,23 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         const drive = task.drive ? options.drive?.(task.task_id, signal) : undefined;
         const memoryTools = task.memory?.tools ? options.memory?.(task.task_id) : undefined;
         const memory = memoryTools && taskMemory(task.task_id, memoryTools, abort, ended);
+        const tableTools = options.tables?.(task.task_id, signal);
+        const tables = tableTools && taskTables(task.task_id, tableTools, abort, ended);
         const result = await options.execute(task, {
           signal,
           emit,
           requestAction: async (event, takenOver) => {
             if (event.computer_use && (task.local !== true || !options.desktop)) return false;
+            if (event.mcp && task.local !== true) return false;
             const response = await emit([event]);
             const result = response.results[0];
             if (result?.outcome === 'pending') {
               if (event.computer_use) return await computerUseAnswer(task.task_id, signal, result, takenOver);
-              return (await waitForApproval(task.task_id, signal)).decision === 'approve';
+              const entry = await waitForApproval(task.task_id, result.approval_id, signal);
+              if (entry.decision === 'reject' && entry.reason === 'takeover') takenOver?.();
+              return entry.decision === 'approve';
             }
-            if (event.computer_use && result?.reason === 'takeover_waiting') {
+            if ((event.computer_use ?? event.mcp) && result?.reason === 'takeover_waiting') {
               await takeoverEnded(signal);
               takenOver?.();
               return false;
@@ -496,6 +557,11 @@ export function startBridge(options: BridgeOptions): RunningBridge {
           ...(repo && { repo }),
           ...(drive && { drive }),
           ...(memory && { memory }),
+          ...(tables && { tables }),
+          // Like a Computer Use step: only on local tasks of a Bridge with a desktop key.
+          ...(task.local === true && options.desktop && {
+            requestTakeover: (card: TakeoverAsk) => requestTakeover(task.task_id, abort, ended, () => emit([{ type: 'takeover_request', ...card }])),
+          }),
           ...dm,
           onInstruction,
           requestDecision: decide,
@@ -567,7 +633,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
           return;
         }
         if (outcome === 'pending') {
-          const { decision } = await waitForApproval(task.task_id, signal);
+          const { decision } = await waitForApproval(task.task_id, result.results[0]?.approval_id, signal);
           if (decision !== 'approve') {
             await finish('cancelled', 'A3 動作被拒絕，工作取消。');
             return;
@@ -727,14 +793,10 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     const identity = options.desktop;
     if (!identity || !result.approval_id || !result.issued_at || usedApprovalIds.has(result.approval_id)) return false;
     const card = { approval_id: result.approval_id, issued_at: result.issued_at };
-    for (;;) {
-      const entry = await waitForApproval(taskId, signal);
-      // A repeat of an answer already used is ignored; anything else about another card is a rejection.
-      if (entry.approval_id && entry.approval_id !== card.approval_id && usedApprovalIds.has(entry.approval_id)) continue;
-      usedApprovalIds.add(card.approval_id);
-      if (entry.approval_id === card.approval_id && entry.decision === 'reject' && entry.reason === 'takeover') takenOver?.();
-      return entry.approval_id === card.approval_id && computerUseApproved(identity, card, entry);
-    }
+    const entry = await waitForApproval(taskId, card.approval_id, signal);
+    if (entry.approval_id !== card.approval_id) return false;
+    if (entry.decision === 'reject' && entry.reason === 'takeover') takenOver?.();
+    return computerUseApproved(identity, card, entry);
   }
 
   function takeoverEnded(signal: AbortSignal) {
@@ -749,32 +811,90 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     });
   }
 
-  function waitForApproval(taskId: string, signal: AbortSignal) {
+  /** Contract takeoverPaths.bridgeState: one 「請你接手」 card from the request to its end. Never goes on by
+   *  itself: only on the service's 「done」. */
+  async function requestTakeover(taskId: string, abort: AbortController, ended: { error?: Error }, send: () => Promise<EventsResponse>): Promise<TakeoverEnd> {
+    const { signal } = abort;
+    const result = (await send()).results[0];
+    if (result?.outcome === 'denied' && result.reason === 'takeover_waiting') {
+      await takeoverEnded(signal);
+      return 'waited';
+    }
+    if (result?.outcome !== 'pending' || !result.takeover_id) return result?.reason === 'unattended' ? 'unattended' : 'refused';
+    const path = takeoverPaths.bridgeState(result.takeover_id);
+    for (;;) {
+      await sleep(heartbeatMs, signal);
+      let state;
+      try {
+        ({ state } = await retrying(`${taskId}: takeover`, async () => {
+          const response = await fetch(new URL(path, options.apiUrl), {
+            headers: { authorization: `Bearer ${options.token}` },
+            signal: AbortSignal.any([AbortSignal.timeout(10000), lifetime.signal, signal]),
+          });
+          if (!response.ok) throw await httpFailure(response, path);
+          return bridgeTakeoverState.parse(await response.json());
+        }, signal));
+      } catch (error) {
+        // Nobody knows any more whether the person is done: the run ends (401, 403, 404 and 409 as for any task call).
+        if (!signal.aborted) {
+          ended.error = error instanceof Error ? error : new Error(String(error));
+          abort.abort();
+        }
+        throw error;
+      }
+      if (state === 'waiting') continue;
+      if (state === 'done') return 'done';
+      const entry = running.get(taskId);
+      if (state === 'expired' && entry) entry.kept = true;
+      abort.abort();
+      throw new Stopped();
+    }
+  }
+
+  /** An answer is only for the step whose card it names. */
+  function hearApproval(task: Running, entry: ApprovalEntry) {
+    const id = entry.approval_id;
+    if (id === undefined) {
+      // It names no card, so it approves nothing: a no for the steps that wait now, and never kept for a later one.
+      for (const answer of [...task.waiting.values()]) answer({ task_id: entry.task_id, decision: 'reject' });
+      return;
+    }
+    if (usedApprovalIds.has(id)) return; // a repeat
+    const answer = task.waiting.get(id);
+    if (answer) answer(entry);
+    else task.early.set(id, entry);
+  }
+
+  /** The answer to this one card. A card without an id (an older service) or used before is a no. */
+  function waitForApproval(taskId: string, approvalId: string | undefined, signal: AbortSignal) {
     return new Promise<ApprovalEntry>((resolve, reject) => {
-      const early = pendingApprovals.get(taskId);
-      if (early) {
-        pendingApprovals.delete(taskId);
-        resolve(early);
+      const task = running.get(taskId);
+      if (signal.aborted || !task) { reject(new Stopped()); return; }
+      if (approvalId === undefined || usedApprovalIds.has(approvalId)) {
+        resolve({ task_id: taskId, decision: 'reject' });
         return;
       }
-      const entry = running.get(taskId);
-      if (signal.aborted) { reject(new Stopped()); return; }
       const abort = () => {
-        if (entry) delete entry.approval;
+        task.waiting.delete(approvalId);
         reject(new Stopped());
       };
-      if (entry) entry.approval = answer => {
+      const answered = (entry: ApprovalEntry) => {
         signal.removeEventListener('abort', abort);
-        delete entry.approval;
-        resolve(answer);
+        task.waiting.delete(approvalId);
+        task.early.delete(approvalId);
+        usedApprovalIds.add(approvalId);
+        resolve(entry);
       };
+      const early = task.early.get(approvalId);
+      if (early) { answered(early); return; }
+      task.waiting.set(approvalId, answered);
       signal.addEventListener('abort', abort, { once: true });
     });
   }
 
   function launch(task: BridgeTask) {
     const abort = new AbortController();
-    running.set(task.task_id, { abort, instructions: [] });
+    running.set(task.task_id, { abort, waiting: new Map(), early: new Map(), instructions: [] });
     options.onRunning?.(running.size);
     log(`${task.task_id}: claimed (${task.action_level}, ${task.data_level})`);
     void runTask(task, abort)
@@ -782,7 +902,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
       .finally(() => {
         running.delete(task.task_id);
         options.onRunning?.(running.size);
-        pendingApprovals.delete(task.task_id);
         pendingRaises.delete(task.task_id);
         pendingDecisions.delete(task.task_id);
         log(`${task.task_id}: done`);

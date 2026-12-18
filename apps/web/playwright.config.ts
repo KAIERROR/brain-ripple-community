@@ -11,6 +11,10 @@ const url = `http://localhost:${port}`;
 const ports = { WEB_PORT: port, API_PORT: apiPort };
 const useDemo = process.env['PLAYWRIGHT_USE_DEMO'] === '1';
 const mockWebPort = process.env['MOCK_WEB_PORT'] ?? String(Number(port) + 2);
+// A browser that was never here opens on the 幕僚 conversation (src/staff-start.tsx). The tests start as one that was,
+// so they open on the home page; staff-start.spec.ts tests the first time.
+const hereBefore = { cookies: [], origins: [url, `http://localhost:${mockWebPort}`].map(origin =>
+  ({ origin, localStorage: [{ name: 'br-staff-start-opened', value: '1' }] })) };
 const live = process.env['LIVE_AI'] === '1';
 // The web app is served built (vite build + vite preview: one bundle), not by the Vite dev server. On the shared CI
 // runners every sign-in loads the app twice, and the dev server sends some 190 modules each time: under load that
@@ -21,6 +25,10 @@ const cspReports = process.env['CSP_REPORT_FILE'] ?? join(tmpdir(), `brain-rippl
 if (!useDemo) process.env['CSP_REPORT_FILE'] = cspReports;
 
 const membershipSpecs = ['members', 's5t-04b', 's6p-06', 's6p-20b', 's6p-24', 's6p-58', 's6p-145'].map((name) => `**/${name}.spec.ts`);
+// These create invitations and count the home page, so nothing else may change them meanwhile.
+membershipSpecs.push('**/home-company.spec.ts', '**/members-home.spec.ts');
+// This one invites and removes people too.
+membershipSpecs.push('**/people-access.spec.ts');
 const testIgnore = [...(useDemo ? ['**/agent-thread.spec.ts', '**/this-mac.spec.ts', '**/k5-human-click.spec.ts'] : ['**/agents.spec.ts']), ...(live ? [] : ['**/live-s4a.spec.ts', '**/live-s4b.spec.ts'])];
 
 // CI: this machine's share of the specs (E2E_PART=1/2, scripts/ci-part.mjs). Not --shard: `main` is a dependency of
@@ -47,7 +55,7 @@ const projects = [
 export default defineConfig({
   testDir: './e2e',
   // E2E_SCREENSHOTS=1: the page as each test left it, in test-results/. CI keeps them, so a review can see the pages.
-  use: { baseURL: url, browserName: 'chromium', screenshot: process.env['E2E_SCREENSHOTS'] === '1' ? 'on' : 'off' },
+  use: { baseURL: url, browserName: 'chromium', storageState: hereBefore, screenshot: process.env['E2E_SCREENSHOTS'] === '1' ? 'on' : 'off' },
   metadata: { webUrl: url, mockUrl: `http://localhost:${mockWebPort}/` },
   // Demo runs: every fixture person joins, and permissions are confirmed, before the first test (e2e/demo-setup.ts).
   // Fixture runs: no unexpected CSP violation (e2e/csp-guard.ts).

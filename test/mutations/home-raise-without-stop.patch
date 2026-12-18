@@ -1,0 +1,14 @@
+# test: apps/web/src/home-board.test.tsx
+# expect-red: work that waits for my approval is only its card and can be stopped there; the same for a raised limit
+diff --git a/apps/web/src/home.tsx b/apps/web/src/home.tsx
+index ff4ea6a..981afba 100644
+--- a/apps/web/src/home.tsx
++++ b/apps/web/src/home.tsx
+@@ -175,7 +175,6 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
+           return <div key={raise.id} className="raise-ask">
+             {task && <p className="muted">{name(task.agent_id)}・工作：<bdi>{task.handoff.task.title}</bdi></p>}
+             <RaiseCard raise={raise} me={me} dm={dm} />
+-            {stop(raise.task_id)}
+           </div>;
+         })}
+         {agents.approvals.map(approval => (

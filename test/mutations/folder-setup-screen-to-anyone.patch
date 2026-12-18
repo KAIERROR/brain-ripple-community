@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: a folder that looks personal goes only to the member its name points at, unless the admin sets it
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -47,7 +47,7 @@
+ 
+ export const maySave = (space: KbSpace, setting: KbSpaceInput, choices: SetupChoices, me: string) =>
+   space.looks_personal !== true || choices.admin?.id === me
+-  || (setting.kind === 'personal' && setting.owner_id === allowedOwner(space, choices, me)?.id);
++  || setting.kind === 'personal';
+ 
+ /** That choice takes a second confirmation. */
+ export const needsSecondLook = (space: KbSpace, draft: Draft) =>

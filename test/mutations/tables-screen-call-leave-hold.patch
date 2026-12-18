@@ -1,0 +1,14 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: leaving with an unsaved edit asks first: staying keeps the text, leaving drops it
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index 0a42055..77b3ff8 100644
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -196,7 +196,6 @@ function TableView({ api, id, viewer, channels, people, leave, onBack }: {
+   const pending = drafts.length > 0 || (table !== undefined && (typedCell || typedForm));
+   const { asked, hold, go } = leave;
+   useEffect(() => {
+-    hold(pending);
+     return () => { hold(false); };
+   }, [hold, pending]);
+   // The last save ended while the question was open: nothing is left to ask about.

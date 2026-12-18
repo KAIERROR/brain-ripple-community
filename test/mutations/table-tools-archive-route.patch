@@ -1,0 +1,19 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: an Agent can never archive a table, change its level or remove a column, whoever asks
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 3ac3cf0..e269469 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -740,6 +740,12 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+       await raiseLevel(c, taskId, [level], 'table');
+       return c.json(tableQaPage.parse(page));
+     });
++    routes.patch('/tasks/:taskId/tables/:tableId', async (c) => {
++      const task = await claimedTask(c, c.req.param('taskId'));
++      await orchestrator.run({ tenantId: task.tenantId, userId: task.originUserId }, (tx) =>
++        sql`update data_tables set archived = true where id = ${tableId(c)}`.execute(tx));
++      return c.body(null, 204);
++    });
+     routes.post('/tasks/:taskId/tables/:tableId/rows', async (c) => {
+       const task = await claimedTask(c, c.req.param('taskId'));
+       tables.takeWrite(task);

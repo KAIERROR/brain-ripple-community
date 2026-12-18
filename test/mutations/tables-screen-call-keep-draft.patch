@@ -1,0 +1,15 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: a save that never reached the server keeps the typed text until it is saved again
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index 4683a45..1c92186 100644
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -191,7 +191,7 @@ function TableView({ api, id, viewer, channels, people, onBack }: {
+       settle(null);
+     }, (failure: unknown) => {
+       if (failure instanceof StaleRow) showRow(failure.row);
+-      settle(keepDraft(draft, failure));
++      settle(null);
+     });
+   };
+   const unsaved = <UnsavedEdits drafts={drafts} columns={table?.columns ?? []} people={people}

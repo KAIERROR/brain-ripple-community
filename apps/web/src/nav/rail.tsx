@@ -5,7 +5,7 @@ import { RippleMark } from '../brand/brain-ripple-logo.tsx';
 import type { Route } from '../route.ts';
 import type { KnownCount } from '../stop-work.tsx';
 import type { Category, ClickCounts, Section } from './nav-model.ts';
-import { canPin, categories, categoryLabel, clearClicks, fixedPins, movePin, readClicks, togglePin } from './nav-model.ts';
+import { canPin, categories, categoryLabel, clearClicks, moreCategories, movePin, readClicks, togglePin } from './nav-model.ts';
 
 const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 const pinShape = 'M9 4h6M10 4v6l-3 4h10l-3-4V4M12 14v6';
@@ -17,6 +17,7 @@ const icons: Record<Category | 'skills' | 'decisions' | 'more' | 'settings' | 'p
   work: <><rect {...stroke} x="4" y="7" width="16" height="12" rx="1.5" /><path {...stroke} d="M9 7V5h6v2M4 12h16" /></>,
   schedules: <><circle {...stroke} cx="12" cy="12" r="8" /><path {...stroke} d="M12 7.5V12l3 2" /></>,
   files: <path {...stroke} d="M12 7.5C10 6 7.5 5.5 4 5.5v12c3.5 0 6 .5 8 2 2-1.5 4.5-2 8-2v-12c-3.5 0-6 .5-8 2zM12 7.5v12" />,
+  tables: <><rect {...stroke} x="4" y="5" width="16" height="14" rx="2" /><path {...stroke} d="M4 10h16M4 14.5h16M10 10v9" /></>,
   skills: <path {...stroke} d="m12 4 2.4 5 5.6.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.6-.8z" />,
   decisions: <path {...stroke} d="m4 7 1.5 1.5L8 6M4 13l1.5 1.5L8 12M4 19l1.5 1.5L8 18M11.5 7.5H20M11.5 13.5H20M11.5 19.5H20" />,
   more: <><circle cx="6" cy="12" r="1.6" fill="currentColor" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /><circle cx="18" cy="12" r="1.6" fill="currentColor" /></>,
@@ -60,7 +61,7 @@ export interface RailProps {
   quotaOut: boolean;
   userName: string;
   signingOut: boolean;
-  /** The 「停止」 button; empty for who may not use it. */
+  /** The 「停止」 button; empty once the page knows this person may not use it (see `stopShown`). */
   stop: ReactNode;
   onCategory: (key: Category) => void;
   onHome: () => void;
@@ -75,11 +76,11 @@ export function Rail({
   onRunStatus, onSignOut,
 }: RailProps) {
   const [account, setAccount] = useState(false);
-  const countOf = (shown: readonly Category[]) => categories.filter(item => !shown.includes(item.key))
-    .reduce((sum, item) => sum + (counts[item.key] ?? 0), 0);
+  const countOf = (keys: readonly Category[]) => keys.reduce((sum, key) => sum + (counts[key] ?? 0), 0);
+  const listed = moreCategories(pins);
   // The phone's bottom bar has the fixed ones only, so there 「更多」 also stands for the pinned ones.
-  const behindMore = countOf(pins);
-  const behindMoreOnPhone = countOf(fixedPins);
+  const behindMore = countOf(listed.filter(key => !pins.includes(key)));
+  const behindMoreOnPhone = countOf(listed);
   const offRail = section !== 'settings' && !pins.includes(section);
   const pinnedOpen = section !== 'settings' && canPin(section) && !offRail;
   return (
@@ -129,7 +130,7 @@ const morePages = [
 
 /** What a category holds, under its name in 「更多」. */
 const categoryNotes: Partial<Record<Category, string>> = {
-  work: '我負責、可領、等待中', schedules: '時間到自動做的事', files: '公司的文件和知識',
+  work: '我負責、可領、等待中', schedules: '時間到自動做的事', files: '公司的文件和知識', tables: '一起填、一起查的表格',
 };
 
 /** A row of 「更多」: the button is named by the label and the count, the note is its description. */
@@ -159,7 +160,10 @@ export function MoreList({ pins, section, view, counts, onOpen, onPage, onPins, 
   problem?: string | undefined;
 }) {
   const pinned = pins.filter(canPin);
-  const rows = [...pinned, ...categories.map(item => item.key).filter(key => canPin(key) && !pinned.includes(key))];
+  // 工作 unpinned by mistake can be pinned again until the list closes, and the keyboard focus keeps its place.
+  const [workRow, setWorkRow] = useState(false);
+  if (!workRow && pinned.includes('work')) setWorkRow(true);
+  const rows = moreCategories(pins, workRow);
   const page = morePages.find(item => item.views.some(each => each === view));
   return (
     <div className="sidebar-nav more-list">

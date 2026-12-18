@@ -4,6 +4,7 @@ import { memberLeftKey, startBridge } from '@brain-ripple/bridge-mock/transport'
 import { fixtureSignIn, pairBridge } from '@brain-ripple/bridge-mock/pair';
 import { z } from 'zod';
 
+import { AgentBrowser } from './agent-browser.ts';
 import { keychainStore, readKeyFromStdin } from './api-key.ts';
 import { isLoopback, serverOrigins } from './server-url.ts';
 import { claudeEngine } from './claude.ts';
@@ -12,13 +13,16 @@ import { ComputerUseHost, computerUseOffered, readComputerUseSettings } from './
 import { cuaConnection } from './cua-socket.ts';
 import { executeWithEngines } from './engine.ts';
 import { runGh, untrustedGh } from './github.ts';
-import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop } from './desktop-channel.ts';
+import { helperLink } from './helper-link.ts';
+import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
 import { ForgetIncomplete, forgetScope, localScopeOf, readRunLimits } from './local-scope.ts';
 import { fakeEngines, fakeStaffPlan } from './fake.ts';
 import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-plan.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
 import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
 import { memoryQaTools } from './memory-qa.ts';
+import { tableQaTools } from './tables-qa.ts';
+import { closeUserMcps } from './user-mcp-connect.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -87,6 +91,9 @@ const detect = detectFlag === undefined ? {} : { detectTimeoutMs: Number(detectF
 const fake = values['fake-engines'];
 const stdin = stdinLines ? await readStdinStart(stdinLines, desktop, () => { process.stdin.destroy(); }) : undefined;
 const cuaDriver = stdin?.desktop && stdin.cua ? cuaConnection(stdin.cua) : undefined;
+// the Agent browser only when line 3 names the helper's socket too; without it everything is as before. Runs get
+// it from computerUseFor only. One for the whole Bridge, connected on first use (helper-link.ts).
+const agentBrowser = cuaDriver && stdin?.cua?.agent_browser ? new AgentBrowser(helperLink(stdin.cua.agent_browser)) : undefined;
 const cuHost = new ComputerUseHost();
 const settingsFile = values['computer-use-settings'];
 const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(values['api-key-profile']) : undefined;
@@ -101,7 +108,7 @@ const engines = fake === undefined ? [claudeEngine('claude', undefined, {
   requireSignature: trustedOnly,
   ...(apiKey && { apiKey }),
   computerUse: {
-    cua: cuaDriver, settingsFile, host: cuHost, identity: stdin?.desktop,
+    cua: cuaDriver, settingsFile, host: cuHost, identity: stdin?.desktop, agentBrowser,
     blockedHosts: [...new Set([api.hostname, web.hostname, ...(values['block-host'] ?? [])].map(host => host.toLowerCase()))],
     // Only the desktop app reads these lines.
     report: line => { if (desktop) process.stdout.write(line); },
@@ -147,10 +154,16 @@ const bridge = startBridge({
   kb: (taskId, signal) => kbQaTools(api.origin, token, taskId, signal),
   drive: (taskId, signal) => driveQaTools(api.origin, token, taskId, signal),
   memory: taskId => memoryQaTools(api.origin, token, taskId),
+  // Shared tables, read and written as the task's asker; the service decides every rule.
+  tables: (taskId, signal) => tableQaTools(api.origin, token, taskId, signal),
   ...(values['repo-fixture'] ? { repo: fixtureRepoTools(values['repo-fixture']) } : !trustedOnly && { repo: ghRepoTools() }),
   log: message => { console.log('[bridge]', message); },
   onRunning: status,
-  onHeartbeat: answer => { localKeyNow = answer.local_key ?? null; },
+  onHeartbeat: answer => {
+    localKeyNow = answer.local_key ?? null;
+    // while a 「請你接手」 card of this person waits, nothing here uses the screen (takeover.ts).
+    agentBrowser?.takeover.heard(answer.takeover_waiting === true);
+  },
   ...(stdin?.desktop && { desktop: stdin.desktop }),
   ...(cuaDriver && fake === undefined && { computerUse: {
     enabled: async () => computerUseOffered(true, await readComputerUseSettings(settingsFile, stdin?.desktop, cuHost)) || cuHost.runs > 0,
@@ -175,7 +188,7 @@ if (stdin?.channel && stdinLines) {
   void serveDesktop(stdinLines, {
     run: folders.run,
     write: line => { process.stdout.write(line); },
-    secrets: () => [token, ...(localKeyNow ? [localKeyNow] : []), ...(stdin.cua ? [stdin.cua.token] : [])],
+    secrets: () => [...stdinSecrets(stdin), ...(localKeyNow ? [localKeyNow] : [])],
     log: line => { console.error(line); },
   }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); });
 }
@@ -187,6 +200,8 @@ const kbSync = tokenFile || tokenStdin || values['kb-fixture']
 function stop() { knowledge.abort(); void bridge.stop(); }
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
+// A closed terminal window. `on`: the shell and the system may each send one, and a second must not cut the stop short.
+process.on('SIGHUP', stop);
 try {
   await bridge.done;
 } catch (error) {
@@ -205,6 +220,7 @@ try {
     process.exitCode = 1;
   }
 } finally {
+  await closeUserMcps();
   knowledge.abort();
   await kbSync;
   // The desktop app keeps stdin open for folder commands; an open stdin would keep this ended Bridge running.

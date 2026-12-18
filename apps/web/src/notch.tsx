@@ -69,6 +69,8 @@ export async function confirmWithTouchId(action: HumanAction, subject: string): 
 const collapsedText: Partial<Record<BuiltInBridge['phase'], string>> = {
   member_left: '你已離開這個工作空間',
   member_left_data_kept: '你已離開這個工作空間',
+  keychain_unreadable: '讀不到鑰匙圈，請先解鎖',
+  token_damaged: '配對權杖壞了，請清除後重新配對',
 };
 
 /** What the collapsed bar says (design 4-1); count only while the screen is shared. */

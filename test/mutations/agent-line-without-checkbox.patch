@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-messages.test.tsx
+# expect-red: while ticking messages to promote an Agent line has its checkbox and ticks by row, like a person’s line
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index 14f238a..106bfd9 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -75,7 +75,6 @@ export function AgentLine({ line, focused, ownerName, agentName, me, onReplyTo,
+     <li className={'message agent-message' + (line.agent.locked ? ' locked' : '') + (focused ? ' focused' : '') + (pick?.className ?? '')}
+       {...pick?.row} data-id={line.id} aria-current={focused ? 'true' : undefined}>
+       <div className="meta">
+-        {pick?.box}
+         <AgentMessageMeta fields={line.agent} ownerName={ownerName} agentName={agentName} onReplyTo={onReplyTo} />
+         <time dateTime={line.created_at}>{timeFormat.format(new Date(line.created_at))}</time>
+         {menu}

@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: /me my_pauses: the caller
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index 197e713..6d76549 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -203,7 +203,7 @@ async function readLimits(tx: DbTransaction, session: DbSession): Promise<AgentL
+       and owner_id = ${userId}`.execute(tx)).rows.at(0);
+   // Scope 'owner' only: a channel or company pause the caller made or is held by is not theirs to show here.
+   const pauses = (await sql<{ id: string; agent_id: string | null; paused_at: Date }>`select id, agent_id, paused_at
+-    from agent_auto_pauses where tenant_id = ${tenantId} and scope = 'owner' and owner_id = ${userId}
++    from agent_auto_pauses where tenant_id = ${tenantId} and paused_by = ${userId}
+     order by paused_at, id`.execute(tx)).rows;
+   const today = await limitToday(tx);
+   const streak = streakDays(await limitDays(tx, tenantId, userId), today);

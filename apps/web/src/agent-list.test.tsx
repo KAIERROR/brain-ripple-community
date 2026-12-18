@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import type { AgentEntry, AgentListProps } from './agent-list.tsx';
 import type { AgentConversation } from './nav/agent-conversations-api.ts';
@@ -7,52 +8,50 @@ import type { AgentFolder, AgentFolders } from './nav/agent-folders-api.ts';
 import { AgentList, RowActions, agentSubtitle, listTime, placeAgents, readFolded, visibleAgents } from './agent-list.tsx';
 import { foldedKey } from './nav/nav-model.ts';
 
-const templates = new Map([['agency-product-sprint-prioritizer', '產品經理'], ['agency-engineering-code-reviewer', '程式審查員']]);
-const templateName = (id: string) => templates.get(id);
-const local: AgentEntry = { id: 'agt_local', name: '本機助理', kind: 'personal', runtime: 'bridge', status: 'idle' };
+const local: AgentEntry = { id: 'agt_local', name: '本機助理', kind: 'personal', runtime: 'bridge', title: '週報整理', status: 'idle' };
 const cloud: AgentEntry = { id: 'agt_cloud', name: 'Cloud 助理', kind: 'personal', runtime: 'cloud', status: 'busy' };
-const pm: AgentEntry = { id: 'agt_pm', name: '規劃 Agent', kind: 'team', template_id: 'agency-product-sprint-prioritizer',
+const pm: AgentEntry = { id: 'agt_pm', name: '規劃 Agent', kind: 'team', template_id: 'agency-product-sprint-prioritizer', title: '產品經理',
   my_use: 'ask', position: 'inner', status: 'idle' };
-const reviewer: AgentEntry = { id: 'agt_rev', name: 'Review Agent', kind: 'team', template_id: 'agency-engineering-code-reviewer',
+const reviewer: AgentEntry = { id: 'agt_rev', name: 'Review Agent', kind: 'team', template_id: 'agency-engineering-code-reviewer', title: '程式審查員',
   my_use: 'assign', position: 'core', status: 'busy' };
-const boss: AgentEntry = { id: 'agt_boss', name: '總務 Agent', kind: 'team', template_id: null, my_use: 'approve', status: 'idle' };
+const boss: AgentEntry = { id: 'agt_boss', name: '總務 Agent', kind: 'team', title: null, my_use: 'approve', status: 'idle' };
 
 const store = (kept: string | null = null) => ({ getItem: vi.fn(() => kept), setItem: vi.fn() });
 const render = (props: Partial<AgentListProps> = {}) => renderToStaticMarkup(
   <AgentList route={{ view: 'staff' }} staffAttention={0} myAgents={[local, cloud]} companyAgents={[pm, reviewer, boss]}
-    templateName={templateName}
     canCreateTeam={false} store={store()} onOpen={vi.fn()} {...props} />);
 
-test('the label after a name is its job (the template\'s name), for my own and for a company Agent; no job, no label', () => {
-  expect(agentSubtitle(pm, templateName)).toBe('產品經理');
-  expect(agentSubtitle({ ...local, template_id: 'agency-product-sprint-prioritizer' }, templateName)).toBe('產品經理');
-  expect(agentSubtitle(local, templateName)).toBeUndefined();
-  expect(agentSubtitle(cloud, templateName)).toBeUndefined();
-  expect(agentSubtitle(boss, templateName)).toBeUndefined();
-  // Templates not read (yet, or the read failed): no line rather than an id.
-  expect(agentSubtitle(pm)).toBeUndefined();
-  expect(agentSubtitle({ ...pm, template_id: 'agency-unknown' }, templateName)).toBeUndefined();
+test('the line under a name is the Agent\'s own job title, personal or company; none when it has none', () => {
+  expect(agentSubtitle(local)).toBe('週報整理');
+  expect(agentSubtitle(pm)).toBe('產品經理');
+  expect(agentSubtitle(cloud)).toBeUndefined();
+  expect(agentSubtitle(boss)).toBeUndefined();
 });
 
-test('a job that only repeats the name is not shown, spaces around it aside; a different one is', () => {
-  expect(agentSubtitle({ ...pm, name: '產品經理' }, templateName)).toBeUndefined();
-  expect(agentSubtitle({ ...pm, name: ' 產品經理 ' }, templateName)).toBeUndefined();
-  expect(agentSubtitle({ ...pm, name: '產品經理二號' }, templateName)).toBe('產品經理');
-  expect(agentSubtitle(pm, () => ' ')).toBeUndefined();
-  const html = render({ myAgents: [], companyAgents: [{ ...pm, name: '產品經理' }] });
-  expect(html).toContain('>產品經理</span></span></span>');
-  expect(html).not.toContain('title="產品經理">產品經理</small>');
+test('a job title that only says the name again is not shown, in a row or a pinned picture', () => {
+  const twin: AgentEntry = { id: 'agt_twin', name: ' 產品經理 ', kind: 'team', title: '產品經理', status: 'idle' };
+  const pinned = folders('ready', [folder('afd_pin', '置頂', ['agt_twin'], 'pinned')]);
+  expect(agentSubtitle(twin)).toBeUndefined();
+  for (const [place, props] of [['agent-line-top', {}], ['pinned-tile', { folders: pinned }]] as const) {
+    const of = (agent: AgentEntry) => render({ myAgents: [], companyAgents: [agent], ...props });
+    expect(of(twin)).toContain(`class="${place}"`);
+    expect(of(twin)).not.toMatch(/class="agent-chip"[^>]*>產品經理</);
+    // Either of the two changed: it is back.
+    expect(of({ ...twin, name: '規劃 Agent' })).toMatch(/class="agent-chip"[^>]*>產品經理</);
+    expect(of({ ...twin, title: '產品負責人' })).toMatch(/class="agent-chip"[^>]*>產品負責人</);
+    expect(of({ ...twin, name: '產品經理二號' })).toMatch(/class="agent-chip"[^>]*>產品經理</);
+  }
 });
 
 test('search finds a name or a job, any case; the filter keeps busy, ask-only, or the ones I may hand work to', () => {
   const all = [local, cloud, pm, reviewer, boss];
   const view = (query: string, filter: 'all' | 'busy' | 'ask' | 'assign' = 'all', sort: 'given' | 'name' = 'given') =>
-    visibleAgents(all, { query, filter, sort, templateName }).map(agent => agent.id);
+    visibleAgents(all, { query, filter, sort }).map(agent => agent.id);
   expect(view('')).toEqual(['agt_local', 'agt_cloud', 'agt_pm', 'agt_rev', 'agt_boss']);
   expect(view('  review ')).toEqual(['agt_rev']);
   expect(view('CLOUD')).toEqual(['agt_cloud']);
   expect(view('產品經理')).toEqual(['agt_pm']);
-  expect(view('本機')).toEqual(['agt_local']);
+  expect(view('週報')).toEqual(['agt_local']);
   expect(view('沒有這個')).toEqual([]);
   expect(view('', 'busy')).toEqual(['agt_cloud', 'agt_rev']);
   expect(view('', 'ask')).toEqual(['agt_pm']);
@@ -102,7 +101,7 @@ test('the 幕僚 is pinned first as a big picture with its cards waiting on it; 
 
 test('rows: picture, name and job, no tags, dots or tier headings; 執行中 only for screen readers; the tooltip is the full name', () => {
   const html = render({ folders: folders() });
-  for (const gone of ['agent-tag', 'use-level', 'agent-dot', '職位：', '>外圈<', '>內圈<', '▾', '▸', '>核准<', '>提問<', '>交辦<']) {
+  for (const gone of ['agent-tag', 'use-level', 'agent-dot', '職位：', `>${defaultTierLabels.outer}<`, `>${defaultTierLabels.inner}<`, '▾', '▸', '>核准<', '>提問<', '>交辦<']) {
     expect(html, gone).not.toContain(gone);
   }
   expect(html).toMatch(/aria-labelledby="([^"]+)-n-agt_pm" aria-describedby="\1-d-agt_pm" title="規劃 Agent"><span class="avatar-wrap"><span class="agent-avatar av-lg" data-avatar="av05"[\s\S]*?<span class="agent-line-top"><span id="\1-n-agt_pm" class="label agent-name">規劃 Agent<\/span><small class="agent-chip" title="產品經理">產品經理<\/small><\/span><\/span><span id="\1-d-agt_pm" class="sr-only">產品經理<\/span>/);
@@ -150,9 +149,9 @@ test('folders still loading or failed: everyone is in 未分組 and nothing offe
 test('with the conversations: the time on the right, the last message under the name, unread on the picture', () => {
   const html = render({ folders: folders(), conversations: talks, now });
   // Today: the time; another day: the date. Unread 2 on the picture, said in words in the description.
-  expect(html).toMatch(/本機助理<\/span><time class="agent-time" date[tT]ime="[^"]+">下午5:03<\/time><\/span><span class="agent-preview">週報寫好了<\/span>/);
+  expect(html).toMatch(/本機助理<\/span><small class="agent-chip" title="週報整理">週報整理<\/small><time class="agent-time" date[tT]ime="[^"]+">下午5:03<\/time><\/span><span class="agent-preview">週報寫好了<\/span>/);
   expect(html).toMatch(/<span class="avatar-badge" aria-hidden="true">2<\/span>/);
-  expect(html).toContain('>2 則未讀，下午5:03，週報寫好了');
+  expect(html).toContain('週報整理，2 則未讀，下午5:03，週報寫好了');
   expect(html).toContain('>12月12日</time>');
   // No message yet: 還沒有訊息, no time.
   expect(html).toMatch(/總務 Agent<\/span><\/span><span class="agent-preview no-message">還沒有訊息<\/span>/);

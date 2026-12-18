@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: shows no key and no query of an address, and is still for exactly what is sent
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 6228d39..4dd0760 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -73,7 +73,7 @@ function shownText(text: string, hidden: Hidden) {
+   return text.replace(/\bhttps?:\/\/[^\s"'<>]+/gi, address => {
+     const [, start = '', rest = ''] = /^(https?:\/\/)([\s\S]*)$/i.exec(address) ?? [];
+     const path = /[/?#]/.exec(rest)?.index ?? rest.length;
+-    const host = rest.slice(0, path).replace(/^(.*)@/, (_all, signIn: string) => hide(hidden, signIn) + '@');
++    const host = rest.slice(0, path);
+     return start + host + rest.slice(path).replace(/([?&#])([^=&#]*)(=?)([^&#]*)/g,
+       (all, sign: string, name: string, equals: string, value: string) =>
+         (equals ? sign + name + '=' + hide(hidden, value) : sign === '#' || !name ? all : sign + hide(hidden, name)));

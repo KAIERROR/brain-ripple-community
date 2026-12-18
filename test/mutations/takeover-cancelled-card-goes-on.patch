@@ -1,0 +1,15 @@
+# test: apps/bridge-mock/test/takeover-request.test.ts
+# expect-red: cancelled ends the run as stopped, expired leaves it on hold; neither goes on
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 23386643..1227f5b2 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -843,7 +843,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+         throw error;
+       }
+       if (state === 'waiting') continue;
+-      if (state === 'done') return 'done';
++      if (state !== 'expired') return 'done';
+       const entry = running.get(taskId);
+       if (state === 'expired' && entry) entry.kept = true;
+       abort.abort();

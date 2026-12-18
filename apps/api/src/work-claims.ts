@@ -10,6 +10,7 @@ import type { AuthzSync } from './authz-sync.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { withSession } from './db.ts';
 import { ApiError, readBody } from './http.ts';
+import { tierNames } from './tier-names.ts';
 import type { Orchestrator } from './orchestration.ts';
 import type { RateLimiter } from './rate-limit.ts';
 
@@ -73,9 +74,10 @@ export function workClaimRoutes(db: ReturnType<typeof openDb>, audit: Audit, dep
     if (!row || !await mayReadLevel(sync, tx, session, row.data_level)) throw new ApiError('NOT_FOUND');
     return row;
   };
-  const mustChange = async (tx: DbTransaction) => {
+  const mustChange = async (tx: DbTransaction, tenantId: string) => {
     if (!(await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 3, false) as ok`.execute(tx)).rows[0].ok) {
-      throw new ApiError('FORBIDDEN', '外圈和訪客不能改工作資料的狀態。');
+      const { outer, guest } = await tierNames(tx, tenantId);
+      throw new ApiError('FORBIDDEN', `${outer}和${guest}不能改工作資料的狀態。`);
     }
   };
 
@@ -109,7 +111,7 @@ export function workClaimRoutes(db: ReturnType<typeof openDb>, audit: Audit, dep
         const refusal = await agentTakeRefusal(access, orchestrator, tx, session, agentId, row.data_level);
         if (refusal) throw new ApiError('FORBIDDEN', refusalMessage[refusal]);
       }
-      await mustChange(tx);
+      await mustChange(tx, session.tenantId);
       // One claimer: only an open item nobody holds changes. Who and when: the trigger stamps them again.
       const claimed = (await sql<ClaimRow & Record<string, unknown>>`update work_items
         set status = 'in_progress', updated_at = clock_timestamp(), claimed_by_user_id = ${session.userId},
@@ -137,7 +139,7 @@ export function workClaimRoutes(db: ReturnType<typeof openDb>, audit: Audit, dep
     }
     const item = await withSession(db, session, async (tx) => {
       await visible(tx, session, id, false);
-      await mustChange(tx);
+      await mustChange(tx, session.tenantId);
       const row = await visible(tx, session, id, true);
       if (!row.claimed_by_user_id || row.status !== 'in_progress') {
         throw new ApiError('CONFLICT', '這張工作目前沒有人領取。');

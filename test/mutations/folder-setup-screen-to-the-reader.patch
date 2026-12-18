@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: without a suggested member, or when that is the reader, the form only says 請主要管理員設定
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -42,7 +42,7 @@
+ /** The one member a reader who is not the admin may give such a folder to: the one its name points at. Not the reader
+  *  themselves: they could take it as their own, read all of it, and then open it to everyone. */
+ export function allowedOwner(space: KbSpace, choices: SetupChoices, me: string) {
+-  return choices.people.find(person => person.id === space.suggested_owner_id && person.id !== me);
++  return choices.people.find(person => person.id === space.suggested_owner_id);
+ }
+ 
+ export const maySave = (space: KbSpace, setting: KbSpaceInput, choices: SetupChoices, me: string) =>

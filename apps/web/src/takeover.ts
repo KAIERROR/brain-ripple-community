@@ -19,7 +19,7 @@ export function takeoverConfirm(asker: string) {
     + ' 的密鑰、不另收 AI 費。';
 }
 
-export const takeoverDone = '已改由你接手，新工作在首頁「我在等」。';
+export const takeoverDone = '已改由你接手，新工作在首頁「進行中」。';
 
 /** On the new task's card (05a contract: taken_over_from_user_id). */
 export function takenOverFrom(asker: string) {

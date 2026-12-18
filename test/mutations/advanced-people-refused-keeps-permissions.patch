@@ -1,0 +1,15 @@
+# test: apps/web/e2e/people-advanced.spec.ts
+# expect-red: 人員與權限：讀變更或讀人員被拒時、回到視窗時，都重讀我的權限；權限沒了就整頁說沒有權限
+diff --git a/apps/web/src/people-advanced.tsx b/apps/web/src/people-advanced.tsx
+index c631b404..8ac47e06 100644
+--- a/apps/web/src/people-advanced.tsx
++++ b/apps/web/src/people-advanced.tsx
+@@ -88,7 +88,7 @@ export function PeopleAdvanced({ api, me, settings, changes, changesProblem, onC
+   // Like the People tab: coming back, or a read refused (403), reads my permissions again.
+   const reload = useCallback(() => api.members().then(items => { setMembers(items); setProblem(''); }, (failed: unknown) => {
+     setProblem(actionProblem(failed));
+-    if (failed instanceof ApiFailure && failed.status === 403) onStale();
++    if (failed instanceof ApiFailure && failed.status === 404) onStale();
+   }), [api, onStale]);
+   useEffect(() => { void reload(); }, [reload]);
+   useRereadOnReturn(useCallback(() => { onStale(); void reload(); }, [onStale, reload]));

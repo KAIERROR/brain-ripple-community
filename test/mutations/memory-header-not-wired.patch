@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/agent-dm.test.tsx
+# expect-red: my Agent: the settings button says how many notes wait, and still opens the settings
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -340,7 +340,7 @@
+   return (
+     <section className="content chat-view agent-dm" data-screen={screen}>
+       <ChatHeader animated agent={agent} name={agent.name} heading={'私訊：' + agent.name} job={job}
+-        badge={<DemoBadge runtime={agent.runtime} />} waiting={waitingNotes} onSettings={onSettings} />
++        badge={<DemoBadge runtime={agent.runtime} />} onSettings={onSettings} />
+       <div className="chat-notes">
+         {onlyAsk && (
+           <p className="notice ask-only" role="note">

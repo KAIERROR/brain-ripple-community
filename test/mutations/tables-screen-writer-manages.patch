@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-api.test.ts
+# expect-red: a channel table: members write; its creator, an owner of that channel and core manage
+diff --git a/apps/web/src/data-tables-api.ts b/apps/web/src/data-tables-api.ts
+index 9952f20..44786dc 100644
+--- a/apps/web/src/data-tables-api.ts
++++ b/apps/web/src/data-tables-api.ts
+@@ -134,7 +134,7 @@ export const canManage = (table: Place, viewer: Viewer, channels: readonly Table
+ 
+ /** Which controls a table page shows. The server checks every change again. */
+ export const accessOf = (table: Place, viewer: Viewer, channels: readonly TableChannel[]) =>
+-  ({ write: canWrite(table, viewer), manage: canManage(table, viewer, channels) });
++  ({ write: canWrite(table, viewer), manage: canWrite(table, viewer) });
+ 
+ /** Levels up to the person's own; for an existing table (`from`) only the core tier sees lower ones. */
+ export function levelChoices({ tier }: Viewer, from?: DataLevel): DataLevel[] {

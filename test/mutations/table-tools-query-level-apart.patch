@@ -1,0 +1,26 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: a table raised while it is queried: the task is raised to the level its rows were read at
+# expect-red: a table made secret while a run that may hold web search queries it: the same answer as for a missing table
+# expect-red: a table whose level changes again while the query is repeated: CONFLICT without a row, and the task stays
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index eacf615..a2e5093 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -303,7 +303,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+   const queryRows = (session: DbSession, id: string, input: z.infer<typeof tableRowsQuery>) => {
+     const offset = decodeCursor(input.cursor);
+     return run(session, async (tx) => {
+-      await readable(tx, session, id);
++      const before = await readable(tx, session, id);
+       // Each statement sees the table as it is when it starts, so each reads the level next to what it returns.
+       const levelNow = sql`(select t.data_level from data_tables t
+         where t.tenant_id = ${session.tenantId} and t.id = ${id} and not t.archived) as level_now`;
+@@ -341,7 +341,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+         }),
+         columns,
+         /** null: the columns, the count and the rows were not read at one level. */
+-        level: counted?.level_now === level && rows.every((row) => row.level_now === level) ? level : null,
++        level: level && before.data_level,
+       };
+     });
+   };

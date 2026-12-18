@@ -1,0 +1,15 @@
+# test: scripts/key-shapes.test.mjs
+# expect-red: a sentence with 「Basic」 in it is sent
+diff --git a/apps/web/src/composer/key-shapes.ts b/apps/web/src/composer/key-shapes.ts
+index 726820c..a80f381 100644
+--- a/apps/web/src/composer/key-shapes.ts
++++ b/apps/web/src/composer/key-shapes.ts
+@@ -46,7 +46,7 @@ export function basicCredential(match: string) {
+ export function looksLikeKey(text: string) {
+   keyLike.lastIndex = 0;
+   for (let match = keyLike.exec(text); match; match = keyLike.exec(text)) {
+-    if (basicGroup === 0 || match[basicGroup] === undefined || basicCredential(match[0])) return true;
++    if (basicGroup === 0 || match[basicGroup] === undefined || true) return true;
+     keyLike.lastIndex = match.index + 1;
+   }
+   return false;

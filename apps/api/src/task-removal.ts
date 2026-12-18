@@ -12,6 +12,7 @@ import { notify } from './chat.ts';
 import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
+import { tierNames } from './tier-names.ts';
 import { retryDeadlockOnce } from './message-removal.ts';
 import type { Orchestrator } from './orchestration.ts';
 import { slidingWindowLimiter } from './rate-limit.ts';
@@ -45,11 +46,12 @@ interface AttachmentRemoved {
 // Finished: nothing runs any more (as in message-removal.ts).
 const finishedStates = new Set(['succeeded', 'failed', 'cancelled', 'stopped', 'blocked_policy']);
 
-export const outputRemovedNotice = (reason: MessageRemovalReason) =>
-  `核心圈移除了你一項工作的執行成果（原因：${messageRemovalReasonLabels[reason]}）。工作本身還在，成果改成「已由管理員移除」。`;
+/** `core` is what the workspace calls its core tier. */
+export const outputRemovedNotice = (reason: MessageRemovalReason, core: string) =>
+  `${core}移除了你一項工作的執行成果（原因：${messageRemovalReasonLabels[reason]}）。工作本身還在，成果改成「已由管理員移除」。`;
 export const taskRemovedMemoriesNotice = 'Agent 從這項工作記下的筆記也一起刪了。';
-export const attachmentRemovedNotice = (reason: MessageRemovalReason) =>
-  `核心圈移除了你在一項工作上傳的附檔（原因：${messageRemovalReasonLabels[reason]}）。檔案已經刪除，不能再下載。`;
+export const attachmentRemovedNotice = (reason: MessageRemovalReason, core: string) =>
+  `${core}移除了你在一項工作上傳的附檔（原因：${messageRemovalReasonLabels[reason]}）。檔案已經刪除，不能再下載。`;
 
 export function taskRemovalRoutes(db: Db, audit: Audit, { sync, orchestrator, limiter }: TaskRemovalOptions) {
   const slots = limiter ?? slidingWindowLimiter(20, 60_000);
@@ -102,8 +104,9 @@ export function taskRemovalRoutes(db: Db, audit: Audit, { sync, orchestrator, li
         await notify(tx, { tenant_id: session.tenantId, scope: 'channel', conversation_id: message.channel_id,
           kind: 'message.edited', message_id: message.message_id });
       }
-      await tell(tx, session, result.origin_user_id, outputRemovedNotice(reason)
-        + (result.memories ? taskRemovedMemoriesNotice : '') + (sentToOpen ? taskRemovedHandoffSentNotice : ''), taskId, result.handed_off.map((task) => task.id));
+      const { core } = await tierNames(tx, session.tenantId);
+      await tell(tx, session, result.origin_user_id, outputRemovedNotice(reason, core)
+        + (result.memories ? taskRemovedMemoriesNotice : '') + (sentToOpen ? taskRemovedHandoffSentNotice(core) : ''), taskId, result.handed_off.map((task) => task.id));
       await tellRewrittenThreads(tx, session, [taskId, ...result.handed_off.map((task) => task.id)]
         .map((id) => ({ id, origin_user_id: result.origin_user_id })));
       return { at: result.removed_at, sentToOpen };
@@ -129,10 +132,11 @@ export function taskRemovalRoutes(db: Db, audit: Audit, { sync, orchestrator, li
         tenantId: session.tenantId, actorId: session.userId, action: 'task.attachment_removed', objectId: attachmentId,
         metadata: { task_id: result.task_id, reason, single_actor: true, sent_to_open_task: sentToOpen },
       });
-      await tell(tx, session, result.owner_id, attachmentRemovedNotice(reason)
-        + (sentToOpen && result.owner_id === result.origin_user_id ? taskRemovedAttachmentSentNotice : ''), result.task_id);
+      const { core } = await tierNames(tx, session.tenantId);
+      await tell(tx, session, result.owner_id, attachmentRemovedNotice(reason, core)
+        + (sentToOpen && result.owner_id === result.origin_user_id ? taskRemovedAttachmentSentNotice(core) : ''), result.task_id);
       if (sentToOpen && result.owner_id !== result.origin_user_id) {
-        await tell(tx, session, result.origin_user_id, attachmentRemovedNotice(reason) + taskRemovedAttachmentSentNotice,
+        await tell(tx, session, result.origin_user_id, attachmentRemovedNotice(reason, core) + taskRemovedAttachmentSentNotice(core),
           result.task_id);
       }
       return { taskId: result.task_id, sentToOpen, at: result.removed_at };
