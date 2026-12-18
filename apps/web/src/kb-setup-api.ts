@@ -7,7 +7,9 @@ import type { z } from 'zod';
 import { ApiFailure, request } from './api.ts';
 
 export type { KbSpace };
-export type KbSpaceInput = z.output<typeof kbSpaceUpdate>;
+type WithoutFolder<T> = T extends unknown ? Omit<T, 'folder'> : never;
+/** What the form picks; setSpace adds the folder. */
+export type KbSpaceInput = WithoutFolder<z.output<typeof kbSpaceUpdate>>;
 /** A channel, project or member to pick: only what the list shows. */
 export interface Choice { id: string; name: string }
 /** A project, with its own level: a folder bound to it cannot be set above that. `taken`: it already has its one folder. */
@@ -15,7 +17,7 @@ export interface ProjectChoice extends Choice { level: DataLevel; taken: boolean
 
 export const setupMessages = {
   400: '設定沒有存：請確認空間種類、對象和等級都選了。',
-  403: '設定沒有存：你不能這樣改這個資料夾。可能是疑似個人的資料夾（只能設成名稱對到的那位成員的個人空間，其他設定只有管理員可以），或它已經是別人的個人空間。',
+  403: '設定沒有存：你不能這樣改這個資料夾。可能是疑似個人的資料夾（只能設成名稱對到的那位成員的個人空間，其他設定只有主要管理員可以），或它已經是別人的個人空間。',
   404: '設定沒有存：找不到這個資料夾，或選的對象已經不在了。請重新整理後再試。',
   409: '設定沒有存：剛剛有人改過這個資料夾。請重新整理後再試。',
   422: '設定沒有存：知識空間只能綁專案，不能綁部門。',
@@ -40,8 +42,8 @@ export const httpKbSetupApi: KbSetupApi = {
     return kbSpaceList.parse(await request(kbApiPaths.sourceSpaces(encodeURIComponent(sourceId)))).items;
   },
   async setSpace(sourceId, folder, input) {
-    return kbSpaceRecord.parse(await request(kbApiPaths.sourceSpace(encodeURIComponent(sourceId), folder),
-      kbSpaceUpdate.parse(input), 'PUT', input.kind === 'unit' ? projectSetupMessages : setupMessages));
+    return kbSpaceRecord.parse(await request(kbApiPaths.sourceSpaces(encodeURIComponent(sourceId)),
+      kbSpaceUpdate.parse({ ...input, folder }), 'PUT', input.kind === 'unit' ? projectSetupMessages : setupMessages));
   },
   async projects() {
     return orgUnitList.parse(await request(orgUnitRoutes.list)).items

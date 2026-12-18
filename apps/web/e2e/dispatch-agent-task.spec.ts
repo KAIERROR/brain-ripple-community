@@ -5,6 +5,7 @@ import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, bridgePaths, claimResponse, completeRequest, eventsRequest, eventsResponse } from '@brain-ripple/contracts/bridge';
 import { messageRemovedLabel } from '@brain-ripple/contracts/chat';
 import { taskRemovalCreate, taskRemovedCardsNotice } from '@brain-ripple/contracts/dm';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { category, openWork, sidebar, signInHere } from './nav.ts';
 import { asBridge } from './synced-read.ts';
 
@@ -144,7 +145,7 @@ test('核心圈移除派出卡片那件工作的成果後：「我在等」和�
 
     await category(page, 'Agent');
     await page.getByRole('button', { name: /^我的幕僚/ }).click();
-    const told = page.getByRole('list', { name: '幕僚對話' }).getByText(taskRemovedCardsNotice).last();
+    const told = page.getByRole('list', { name: '幕僚對話' }).getByText(taskRemovedCardsNotice(defaultTierLabels.core)).last();
     await expect(told).toBeVisible({ timeout: 15_000 });
     for (const text of Object.values(words)) await expect(page.locator('body')).not.toContainText(text);
   }

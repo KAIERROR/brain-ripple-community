@@ -4,7 +4,6 @@ import type { TaskStatus, TaskTimeline, TaskTimelineParty } from '@brain-ripple/
 
 import { ApiFailure } from './api.ts';
 import { useLoad } from './hooks/use-resource.ts';
-import { withRemovalWords } from './removal-words.ts';
 
 const timeFormat = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
@@ -35,7 +34,7 @@ export function TimelineList({ timeline, names }: { timeline: TaskTimeline; name
             <time dateTime={item.created_at}>{timeFormat.format(new Date(item.created_at))}</time>
             {' · '}{names.status(item.status)}
           </span>
-          {item.summary && <span className="sentence">「{withRemovalWords(item.summary)}」</span>}
+          {item.summary && <span className="sentence">「{item.summary}」</span>}
         </li>
       ))}
     </ol>

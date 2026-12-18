@@ -13,6 +13,7 @@
     "allow-set-server-url",
     "allow-connect-retry",
     "allow-desktop-login-start",
+    "allow-desktop-signed-out",
     "allow-engine-status",
     "allow-engine-login",
     "allow-engine-models",

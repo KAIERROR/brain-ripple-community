@@ -15,33 +15,9 @@ import { sameRoute } from './route.ts';
 export type AgentEntry = Pick<Agent, 'id' | 'name'>
   & Partial<Pick<Agent, 'status' | 'my_use' | 'position' | 'avatar' | 'kind' | 'runtime' | 'template_id' | 'title'>>;
 
-const statusNames: Record<Agent['status'], string> = { idle: '閒置', busy: '忙碌', waiting: '等待中', stopped: '已停止' };
-
-export function AgentState({ agent }: { agent: AgentEntry }) {
-  if (!agent.status) return null;
-  return <span className={'agent-dot ' + agent.status} role="img" aria-label={statusNames[agent.status]} title={statusNames[agent.status]} />;
-}
-
 export function agentSubtitle(agent: AgentEntry) {
   const title = agent.title?.trim();
   return title && title !== agent.name.trim() ? title : undefined;
-}
-
-export function AgentRow({ agent, label = agent.name, subtitle, current, extra, onOpen }: {
-  agent: AgentEntry; label?: string; subtitle?: string | undefined; current: boolean; extra?: ReactNode;
-  onOpen: () => void;
-}) {
-  return (
-    <button type="button" className="nav-item agent-row" title={label} aria-current={current ? 'page' : undefined}
-      onClick={onOpen}>
-      <AgentAvatar agent={agent} />
-      <span className="agent-row-text">
-        <span className="label">{label}</span>
-        {subtitle && <small className="agent-sub">{subtitle}</small>}
-      </span>
-      {extra}
-    </button>
-  );
 }
 
 export type AgentFilter = 'all' | 'busy' | 'ask' | 'assign';

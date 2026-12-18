@@ -7,9 +7,10 @@ import { memberApiPaths, memberTierList } from '@brain-ripple/contracts/members'
 import { orgUnitDetail, orgUnitRoutes } from '@brain-ripple/contracts/org-units';
 import { fromMore, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
+import { closeContexts } from './close-contexts.ts';
 
 const contexts: BrowserContext[] = [];
-test.afterEach(async () => { await Promise.all(contexts.splice(0).map(context => context.close())); });
+test.afterEach(() => closeContexts(contexts));
 
 async function signIn(browser: Browser, who: 'alice' | 'bob') {
   const context = await browser.newContext();
@@ -175,7 +176,7 @@ test('疑似個人的資料夾：先選好個人空間，管理員改成別的�
     const contract = folders.getByRole('form', { name: '設定資料夾：合約' });
     await contract.getByRole('radio', { name: '全公司' }).check();
     await contract.getByLabel('資料等級').selectOption({ label: '至少「內部」' });
-    expect((await alice.request.put(kbApiPaths.sourceSpace(sourceId, '合約'), { data: { kind: 'personal', owner_id: me, classification: null } })).status()).toBe(200);
+    expect((await alice.request.put(kbApiPaths.sourceSpaces(sourceId), { data: { folder: '合約', kind: 'personal', owner_id: me, classification: null } })).status()).toBe(200);
     await contract.getByRole('button', { name: '儲存設定' }).click();
     await expect(contract.getByRole('alert')).toContainText('剛剛有人改過這個資料夾');
     expect((await spaces()).find(space => space.folder === '合約')?.kind).toBe('personal');
@@ -203,7 +204,7 @@ test('不是管理員的核心圈：疑似個人的只能設給建議的那位�
     for (const [folder, why] of [['營運', '看不出是哪一位成員的'], ['Alice的筆記', '名稱像是你自己的資料夾']] as const) {
       await folders.getByRole('button', { name: `設定資料夾「${folder}」` }).click();
       const closed = folders.getByRole('group', { name: '設定資料夾：' + folder });
-      await expect(closed).toContainText('請管理員設定（目前是Bob）');
+      await expect(closed).toContainText('請主要管理員設定（目前是Bob）');
       await expect(closed).toContainText(why);
       await expect(closed.getByRole('radio')).toHaveCount(0);
       await expect(closed.getByRole('button')).toHaveText(['關閉']);
@@ -213,12 +214,13 @@ test('不是管理員的核心圈：疑似個人的只能設給建議的那位�
     await folders.getByRole('button', { name: '設定資料夾「合約」' }).click();
     const form = folders.getByRole('form', { name: '設定資料夾：合約' });
     await expect(form).toContainText('只能設成Bob的個人空間');
-    await expect(form).toContainText('只有管理員可以（目前是Bob）');
+    await expect(form).toContainText('只有主要管理員可以（目前是Bob）');
     for (const kind of ['頻道', '專案', '全公司']) await expect(form.getByRole('radio', { name: kind })).toBeDisabled();
     await expect(form.getByLabel('哪一位')).toHaveValue(bobId);
     await expect(form.getByLabel('哪一位').locator('option')).toHaveText(['請選擇', 'Bob']);
     await folders.screenshot({ path: test.info().outputPath('folder-setup-not-admin.png') });
-    await alice.route('**' + kbApiPaths.sourceSpace(sourceId, '合約'), route => route.fulfill({ status: 403, json: { error: 'forbidden' } }));
+    await alice.route('**' + kbApiPaths.sourceSpaces(sourceId),
+      route => route.request().method() === 'PUT' ? route.fulfill({ status: 403, json: { error: 'forbidden' } }) : route.fallback());
     await form.getByRole('button', { name: '儲存設定' }).click();
     await expect(form.getByRole('alert')).toContainText('設定沒有存：你不能這樣改這個資料夾');
     await expect(form.getByRole('radio', { name: '個人空間' })).toBeChecked();

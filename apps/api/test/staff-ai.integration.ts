@@ -558,7 +558,7 @@ async function companyDoc(t: Tenant) {
   await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
     values (${id}, ${t.tenantId}, ${source}, ${space}, ${folder + '/活動手冊.md'}, '活動手冊', '假資料：攤位在三樓', 'internal',
       'internal', ${'0'.repeat(40)})`.execute(world.admin);
-  await t.ok(t.call('kai', '/kb/sources/' + source + '/spaces/' + folder, { kind: 'tenant', classification: 'internal' }, 'PUT'), 200);
+  await t.ok(t.call('kai', '/kb/sources/' + source + '/spaces', { folder, kind: 'tenant', classification: 'internal' }, 'PUT'), 200);
   return id;
 }
 

@@ -63,13 +63,13 @@ test('ticking takes at most 20 messages; unticking always works; 下一步 needs
 });
 
 test('誰看得到 names the tiers of the copy: the channel level, 機密 for a DM and for every decision', () => {
-  expect(whoReads(internal, 'work_item', 2, tierName)).toBe('這 2 則訊息會複製成一筆工作項，資料等級是「內部」，核心圈、內圈和外圈看得到，不只這個頻道的成員。');
-  expect(whoReads({ kind: 'channel', level: 'secret' }, 'work_item', 1, tierName)).toContain('「極機密」，核心圈看得到');
-  expect(whoReads(dm, 'work_item', 1, tierName)).toContain('「機密」，核心圈和內圈看得到，不只這個私訊裡的人');
-  expect(whoReads(open, 'work_item', 1, tierName)).toContain('全公司都看得到，包含更外圈');
+  expect(whoReads(internal, 'work_item', 2, tierName)).toBe(`這 2 則訊息會複製成一筆工作項，資料等級是「內部」，${defaultTierLabels.core}、${defaultTierLabels.inner}和${defaultTierLabels.outer}看得到，不只這個頻道的成員。`);
+  expect(whoReads({ kind: 'channel', level: 'secret' }, 'work_item', 1, tierName)).toContain(`「極機密」，${defaultTierLabels.core}看得到`);
+  expect(whoReads(dm, 'work_item', 1, tierName)).toContain(`「機密」，${defaultTierLabels.core}和${defaultTierLabels.inner}看得到，不只這個私訊裡的人`);
+  expect(whoReads(open, 'work_item', 1, tierName)).toContain(`全公司都看得到，包含${defaultTierLabels.guest}`);
   // The server: promotions.integration.ts reads a decision made from a public channel as inner (200) and as guest (404).
-  expect(whoReads(open, 'decision', 1, tierName)).toBe('這 1 則訊息會複製成一筆決策，資料等級是「機密」，核心圈和內圈看得到，你自己也看得到。');
-  expect(whoReads(internal, 'work_item', 1, tier => tier === 'outer' ? '夥伴' : tierName(tier))).toContain('內圈和夥伴');
+  expect(whoReads(open, 'decision', 1, tierName)).toBe(`這 1 則訊息會複製成一筆決策，資料等級是「機密」，${defaultTierLabels.core}和${defaultTierLabels.inner}看得到，你自己也看得到。`);
+  expect(whoReads(internal, 'work_item', 1, tier => tier === 'outer' ? '夥伴' : tierName(tier))).toContain(`${defaultTierLabels.inner}和夥伴`);
 });
 
 test('決策 is off outside 公開 channels, with the reason; a DM has no choice and says the other person decides', () => {
@@ -94,7 +94,7 @@ test('決策 is off for 更外圈 in a 公開 channel too, with the reason and t
   const radio = (value: string) => new RegExp(`<input type="radio"[^>]*value="${value}"[^>]*>`).exec(form(open, { tier: 'guest' }))?.[0];
   expect(radio('decision')).toContain('disabled=""');
   expect(radio('work_item')).not.toContain('disabled');
-  expect(form(open, { tier: 'guest' })).toContain('你的身分是「更外圈」，不能建立決策，只能升級成工作項。');
+  expect(form(open, { tier: 'guest' })).toContain(`你的身分是「${defaultTierLabels.guest}」，不能建立決策，只能升級成工作項。`);
   expect(decisionRefusal(open, 'guest', tier => tier === 'guest' ? '訪客' : tierName(tier))).toContain('「訪客」');
 });
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, signInHere } from './nav.ts';
+import { category, openAgent, signInHere } from './nav.ts';
 import type { Page } from '@playwright/test';
 
 // playwright.config.ts metadata: the main page (the only origin the sign-in fixture trusts) and the mock page.
@@ -10,8 +10,7 @@ async function openDm(page: Page, name: string) {
   await page.goto(configUrl('webUrl') + '/');
   await signInHere(page);
   await page.goto(configUrl('mockUrl'));
-  await category(page, '訊息');
-  await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: name + '（Agent）' }).click();
+  await openAgent(page, name);
   await expect(page.getByRole('heading', { name: '私訊：' + name })).toBeVisible();
   return page.getByRole('textbox', { name: '給 Agent 的訊息' });
 }
@@ -333,7 +332,7 @@ test('A8 附檔：標等級與上傳狀態，被拒要說原因，上傳完才�
   await expect(page.getByRole('list', { name: '這則的附檔' })).toContainText('機密-報價.md');
 });
 
-test('移除成果和附檔：連結只有種類和編號，選原因確認後私訊裡只剩「已由核心圈移除」', async ({ page }) => {
+test('移除成果和附檔：連結只有種類和編號，選原因確認後私訊裡只剩「已由管理員移除」', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text: string) => {
       document.documentElement.dataset['copied'] = text;
@@ -376,17 +375,16 @@ test('移除成果和附檔：連結只有種類和編號，選原因確認後�
     await form.getByRole('radio', { name: '個人資料' }).check();
     await confirm.click();
     await expect(page.getByRole('heading', { name: kind + '已移除' })).toBeFocused();
-    await category(page, '訊息');
-    await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '研究助理（Agent）' }).click();
+    await openAgent(page, '研究助理');
   };
   await files.getByRole('link', { name: '移除：機密-報價.md' }).click();
   await remove('附檔');
-  await expect(files).toContainText('已由核心圈移除');
+  await expect(files).toContainText('已由管理員移除');
   await expect(files).not.toContainText('機密-報價.md');
   await thread(page).getByRole('link', { name: /^移除：整理這份名單/ }).click();
   await expect(page.getByRole('form', { name: '移除工作成果' })).toContainText('核准紀錄也會一併清掉');
   await remove('工作成果');
-  await expect(reply).toContainText('已由核心圈移除');
+  await expect(reply).toContainText('已由管理員移除');
   await expect(thread(page)).not.toContainText('的回答（假資料）');
   await expect(output).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('remove-work-done-wide.png') });
@@ -455,8 +453,7 @@ test('排入的指示：離開私訊再回來還在，完成後送出；自動�
   await expect(page.getByRole('list', { name: '排入的指示' })).toContainText('順便附上會議紀錄');
   await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '首頁' }).click();
   await expect(page.getByRole('heading', { name: '私訊：研究助理' })).toHaveCount(0);
-  await category(page, '訊息');
-  await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '研究助理（Agent）' }).click();
+  await openAgent(page, '研究助理');
   await expect(page.getByRole('list', { name: '排入的指示' })).toContainText('順便附上會議紀錄');
   await card.getByRole('button', { name: '核准這一次' }).click();
   await expect(thread(page).locator('.staff-user').last()).toHaveText(/順便附上會議紀錄/, slow);
@@ -512,7 +509,7 @@ test('已無法使用的 Agent：側欄收合的「已無法使用」打開唯�
   await page.goto(configUrl('webUrl') + '/');
   await signInHere(page);
   await page.goto(configUrl('mockUrl'));
-  await category(page, '訊息');
+  await category(page, 'Agent');
   const nav = page.getByRole('navigation', { name: '工作區' });
   const folded = nav.locator('details.past-agents');
   await expect(folded.locator('summary')).toHaveText('已無法使用（1）');

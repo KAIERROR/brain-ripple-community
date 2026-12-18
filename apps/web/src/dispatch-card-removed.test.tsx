@@ -2,11 +2,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { assert, expect, test, vi } from 'vitest';
 
 import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { DispatchCard, dispatchActions } from './dispatch-card.tsx';
 import { createMockDispatch } from './mock-dispatch.ts';
 
 const me = { id: 'usr_demo_me', name: '示範用戶' };
-const copies = '它開出的工作可能還有副本，需要時請核心圈到那件工作分別移除。';
+const copies = `它開出的工作可能還有副本，需要時請${defaultTierLabels.core}到那件工作分別移除。`;
 
 async function find(api: ReturnType<typeof createMockDispatch>, title: string, status: string) {
   const card = (await api.list()).find(row => row.title === title && row.status === status);

@@ -8,6 +8,7 @@ import { changedUnderYou, isSelfDispatch, maxCancelReason, maxDispatchFiles, max
 import type { DispatchApi, DispatchChoice, DispatchCommand, DispatchOutcome } from './dispatch-api.ts';
 import { RollupPanel } from './dispatch-rollup.tsx';
 import { levelNames } from './kb-api.ts';
+import { tierName } from './tier-names.ts';
 
 const maxTransfers = 3;
 const date = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short' });
@@ -201,7 +202,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
       </dl>
       {/* An Agent wrote them and its output was removed. The card goes on; what its work made is removed by itself. */}
       {card.reason === taskRemovedLabel && <p className="notice">
-        這張派工卡的文字{taskRemovedLabel}。{open ? '卡片沒有取消。' : ''}它開出的工作可能還有副本，需要時請核心圈到那件工作分別移除。
+        這張派工卡的文字{taskRemovedLabel}。{open ? '卡片沒有取消。' : ''}它開出的工作可能還有副本，需要時請{tierName('core')}到那件工作分別移除。
       </p>}
       {pending && <p className="notice">
         {name(pending.from)}申請轉交給{name(pending.to)}。{choices.decide ? '等你同意。' : `等${decider}同意。`}

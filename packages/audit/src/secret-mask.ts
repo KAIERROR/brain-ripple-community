@@ -51,8 +51,14 @@ export function basicCredential(match: string) {
   } catch {
     return false;
   }
-  // eslint-disable-next-line no-control-regex -- control characters are exactly what ordinary words decode to.
-  return decoded.length >= 2 && decoded.includes(':') && !/[\x00-\x1f\x7f]/.test(decoded);
+  // A line break at the end is how `echo user:password | base64` writes it: still a user and a password.
+  // Walked back by hand: a pattern anchored at the end retries from every line break, slow on a long run of them.
+  let end = decoded.length;
+  while (end > 0 && (decoded[end - 1] === '\n' || decoded[end - 1] === '\r')) end--;
+  const text = decoded.slice(0, end);
+  // A tab may be part of a password. Other control characters are exactly what ordinary words decode to.
+  // eslint-disable-next-line no-control-regex -- see above.
+  return text.length >= 2 && text.includes(':') && !/[\x00-\x08\x0a-\x1f\x7f]/.test(text);
 }
 
 function maskString(text: string, exact: readonly { code: MaskRule; value: string }[], add: (code: MaskRule) => void) {

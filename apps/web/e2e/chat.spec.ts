@@ -4,13 +4,12 @@ import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelMemberList, channelRecord, markRead, unreadEntry, unreadSummary } from '@brain-ripple/contracts/chat';
 import type { Browser, BrowserContext, Page, WebSocketRoute } from '@playwright/test';
+import { closeContexts } from './close-contexts.ts';
 
 
 // Contexts from browser.newContext() outlive the test; close them so repeated runs do not pile up sockets.
 const contexts: BrowserContext[] = [];
-test.afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(context => context.close()));
-});
+test.afterEach(() => closeContexts(contexts));
 
 async function signIn(browser: Browser, who: string) {
   const context = await browser.newContext();

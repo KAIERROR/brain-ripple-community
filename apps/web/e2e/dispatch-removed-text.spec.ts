@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { sidebar, signInHere } from './nav.ts';
 
 test('派工卡的文字被移除後：卡片和成果寫明已移除，還能繼續做，寬窄畫面都看得到（預覽資料）', async ({ page }) => {
@@ -22,7 +23,7 @@ test('派工卡的文字被移除後：卡片和成果寫明已移除，還能�
         await expect(card.locator('dt', { hasText: term }).locator('xpath=following-sibling::dd[1]')).toHaveText('已由管理員移除');
       }
       await expect(card).toContainText('這張派工卡的文字已由管理員移除。');
-      await expect(card).toContainText('它開出的工作可能還有副本，需要時請核心圈到那件工作分別移除。');
+      await expect(card).toContainText(`它開出的工作可能還有副本，需要時請${defaultTierLabels.core}到那件工作分別移除。`);
       // The words every other made-up card has.
       for (const original of ['你熟悉這次訪談的背景。', '一份可以分享給專案同事的重點清單。']) await expect(card).not.toContainText(original);
       await card.evaluate(element => { element.scrollIntoView({ block: 'center' }); });

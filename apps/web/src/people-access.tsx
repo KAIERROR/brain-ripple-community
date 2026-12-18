@@ -1,6 +1,7 @@
 // Settings, people and access: everyone in the workspace in three groups, with a search and two filters. A tier is
-// changed, or a member removed, in a dialog that first says what it does. Only for people who manage tiers.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+// changed, or a member removed, in a dialog that first says what it does. Only for people who manage tiers. The
+// 「進階」 tab is in people-advanced.tsx.
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Channel } from '@brain-ripple/contracts/chat';
 import { tierAtLeast, tierCapabilities } from '@brain-ripple/contracts/members';
@@ -10,8 +11,10 @@ import { ApiFailure } from './api.ts';
 import { pressedByHuman } from './human-press.ts';
 import { levelNames } from './kb-api.ts';
 import { adminOf, mayChangeMember, tierChoices, tierLabel, visibleTiers } from './members-api.ts';
-import type { Invitation, MemberDetail, MembersApi, MemberWithTier, Tier, TierSettings } from './members-api.ts';
+import type { Invitation, MemberDetail, MembersApi, MemberWithTier, Tier, TierChange, TierSettings } from './members-api.ts';
 import { actionProblem, InvitationRows, leavingText, removalText, useRereadOnReturn } from './members-views.tsx';
+import { Modal } from './modal.tsx';
+import { PeopleAdvanced, waitingChanges } from './people-advanced.tsx';
 
 /** A longer group starts with this many people; 「全部顯示」 shows the rest. */
 export const firstPeople = 20;
@@ -75,30 +78,10 @@ export function tierEffect(member: Pick<MemberWithTier, 'name' | 'tier'>, to: Ti
   const core = tierLabel(settings, 'core');
   const told = from === 'core' || to === 'core' ? `立即生效，會通知當事人和全體${core}。` : '';
   if (from !== undefined && tierAtLeast(from, to)) {
-    return `改成${tierLabel(settings, to)}後，${member.name} 會退出等級較高的頻道（管理員特別加入的除外），最高只看得到「${topLevel(to)}」資料。`
+    return `改成${tierLabel(settings, to)}後，${member.name} 會退出等級較高的頻道（主要管理員特別加入的除外），最高只看得到「${topLevel(to)}」資料。`
       + `之後改回${tierLabel(settings, from)}，也要重新加入頻道。${told}`;
   }
   return `改成${tierLabel(settings, to)}後，${member.name} 最高看得到「${topLevel(to)}」資料，不會自動加入頻道。${told}`;
-}
-
-/** A modal dialog while it is on the page: the browser keeps the focus inside, and gives it back afterwards. */
-function Modal({ label, locked = false, onClose, children }: {
-  label: string; locked?: boolean; onClose: () => void; children: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
-    dialog?.querySelector<HTMLElement>('input:checked, [data-first]')?.focus();
-    return () => { dialog?.close(); };
-  }, []);
-  return (
-    <dialog ref={ref} className="people-dialog" aria-label={label}
-      onCancel={event => { event.preventDefault(); if (!locked) onClose(); }}
-      onClose={event => { if (!event.currentTarget.open) onClose(); }}>
-      {children}
-    </dialog>
-  );
 }
 
 /** The tier of one member: pick, read what it does, confirm. Nothing is sent before that. */
@@ -235,9 +218,9 @@ export function PeopleGroup({ id, title, note, people, me, isAdmin, settings, fi
   );
 }
 
-function People({ api, me, permissions, settings, channels, onInvite, onStale }: {
+function People({ api, me, permissions, settings, channels, onStale }: {
   api: MembersApi; me: string; permissions: MyPermissions; settings: TierSettings | undefined;
-  channels: readonly Channel[]; onInvite: () => void; onStale: () => void;
+  channels: readonly Channel[]; onStale: () => void;
 }) {
   const [members, setMembers] = useState<MemberDetail[]>();
   const [invitations, setInvitations] = useState<Invitation[]>();
@@ -308,9 +291,7 @@ function People({ api, me, permissions, settings, channels, onInvite, onStale }:
   const group = { me, isAdmin, settings, filtered, searching, onEdit: edit };
 
   return (
-    <section className="content people-page">
-      <header className="section-header"><h1>人員與權限</h1>
-        {permissions.invite.length > 0 && <button type="button" className="primary" onClick={onInvite}>＋ 邀請同事</button>}</header>
+    <>
       <div className="people-search">
         <input type="search" aria-label="搜尋姓名或 Email" placeholder="搜尋姓名或 Email" value={filter.query}
           onChange={event => { setFilter({ ...filter, query: event.currentTarget.value }); }} />
@@ -345,7 +326,7 @@ function People({ api, me, permissions, settings, channels, onInvite, onStale }:
       {problems.members && <p className="error" role="alert">{problems.members} <button type="button" className="link"
         onClick={() => { void reload(); }}>再試一次</button></p>}
       {members === undefined ? !problems.members && <p className="muted">載入中…</p> : <>
-        <PeopleGroup key="company" id="company" title="公司的人" note="管理員排最前面" people={groups.company} {...group} />
+        <PeopleGroup key="company" id="company" title="公司的人" note="主要管理員排最前面" people={groups.company} {...group} />
         <PeopleGroup key="outside" id="outside" title="外部人員" note={`只看得到被加入的頻道和「${topLevel('guest')}」資料。這裡只列你看得到的頻道`} people={groups.outside} {...group} />
       </>}
       {problems.invitations && <p className="error" role="alert">沒有載入還沒接受的邀請：{problems.invitations}</p>}
@@ -379,18 +360,61 @@ function People({ api, me, permissions, settings, channels, onInvite, onStale }:
             }, `已移除 ${member.name}。`);
           }} />
       )}
+    </>
+  );
+}
+
+export type PeopleTab = 'people' | 'advanced';
+
+/** The page with its tabs. The changes waiting for a confirmation are read here: their number is on 「進階」 on every tab. */
+function PeopleTabs({ api, me, permissions, settings, channels, tab, onTab, onInvite, onSettings, onOrgUnits, onStale }: {
+  api: MembersApi; me: string; permissions: MyPermissions; settings: TierSettings | undefined; channels: readonly Channel[];
+  tab: PeopleTab; onTab: (tab: PeopleTab) => void; onInvite: () => void; onSettings: (settings: TierSettings) => void;
+  onOrgUnits: () => void; onStale: () => void;
+}) {
+  const [changes, setChanges] = useState<TierChange[]>();
+  const [changesProblem, setChangesProblem] = useState('');
+  const reads = useRef(0);
+  const readChanges = useCallback(() => {
+    const read = reads.current += 1;
+    api.tierChanges().then(items => { if (read === reads.current) { setChanges(items); setChangesProblem(''); } },
+      (problem: unknown) => {
+        if (read === reads.current) setChangesProblem(actionProblem(problem));
+        if (problem instanceof ApiFailure && problem.status === 403) onStale();
+      });
+  }, [api, onStale]);
+  useEffect(() => { readChanges(); }, [readChanges]);
+  useRereadOnReturn(readChanges);
+  const waiting = waitingChanges(changes);
+  const button = (to: PeopleTab, label: string, extra?: ReactNode) => (
+    <button type="button" className="people-tab" aria-current={tab === to ? 'page' : undefined}
+      onClick={() => { onTab(to); }}>{label}{extra}</button>
+  );
+  return (
+    <section className="content people-page">
+      <header className="section-header"><h1>人員與權限</h1>
+        {tab === 'people' && permissions.invite.length > 0 && <button type="button" className="primary" onClick={onInvite}>＋ 邀請同事</button>}</header>
+      <nav className="people-tabs" aria-label="人員與權限的分頁">
+        {button('people', '人員')}
+        {button('advanced', '進階', waiting > 0 && <> <span className="badge" title={`${String(waiting)} 項等確認`}>{waiting}</span></>)}
+      </nav>
+      {tab === 'advanced'
+        ? <PeopleAdvanced api={api} me={me} settings={settings} changes={changes} changesProblem={changesProblem}
+          onChanges={readChanges} onSettings={onSettings} onPeople={() => { onTab('people'); }} onOrgUnits={onOrgUnits} onStale={onStale} />
+        : <People api={api} me={me} permissions={permissions} settings={settings} channels={channels} onStale={onStale} />}
     </section>
   );
 }
 
-export function PeopleAccessPage({ permissions, ...rest }: {
+export function PeopleAccessPage({ permissions, tab = 'people', ...rest }: {
   api: MembersApi; me: string; permissions: MyPermissions | undefined; settings: TierSettings | undefined;
-  channels: readonly Channel[]; onInvite: () => void; onStale: () => void;
+  channels: readonly Channel[]; tab?: PeopleTab; onTab: (tab: PeopleTab) => void; onInvite: () => void;
+  onSettings: (settings: TierSettings) => void; onOrgUnits: () => void; onStale: () => void;
 }) {
   if (!permissions) return <section className="content"><p className="muted">載入中…</p></section>;
   if (!permissions.manage_tiers) {
     return <section className="content"><header className="section-header"><h1>人員與權限</h1></header>
       <p role="alert">找不到這個頁面，或你沒有權限。</p></section>;
   }
-  return <People permissions={permissions} {...rest} />;
+  return <PeopleTabs permissions={permissions} tab={tab} {...rest} />;
 }

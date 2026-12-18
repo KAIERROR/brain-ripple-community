@@ -8,7 +8,6 @@ import type { MyPermissions, Tier } from '@brain-ripple/contracts/members';
 import type { Agent, AgentsApi, AgentTask, Approval, StaffMessage, TenantRole } from './agents-api.ts';
 import { withShownName } from './agent-name.ts';
 import { createLoader, startPolling } from './hooks/core.ts';
-import { shownApproval, shownStaffMessage, shownTask } from './removal-words.ts';
 import { useSnapshotList } from './use-chat.ts';
 import type { ChatState } from './use-chat.ts';
 
@@ -28,7 +27,7 @@ export function newerTask(current: AgentTask | undefined, next: AgentTask) {
   if (current.output_removed && !next.output_removed) return current;
   return next.updated_at < current.updated_at ? current : next;
 }
-const keep = (map: Map<string, AgentTask>, task: AgentTask) => new Map(map).set(task.id, newerTask(map.get(task.id), shownTask(task)));
+const keep = (map: Map<string, AgentTask>, task: AgentTask) => new Map(map).set(task.id, newerTask(map.get(task.id), task));
 
 export function isRewritten(before: AgentTask | undefined, next: AgentTask) {
   if (next.output_removed && !before?.output_removed) return true;
@@ -39,7 +38,7 @@ const maxReadAgain = 20;
 
 /** Tasks read again, without moving one back. The same map when nothing changed, so that nothing is drawn or read for it. */
 export function mergeRead(current: Map<string, AgentTask>, read: readonly AgentTask[]) {
-  return read.map(shownTask).filter(task => JSON.stringify(task) !== JSON.stringify(current.get(task.id))).reduce((map, task) => keep(map, task), current);
+  return read.filter(task => JSON.stringify(task) !== JSON.stringify(current.get(task.id))).reduce((map, task) => keep(map, task), current);
 }
 
 export const runningReadMs = 10_000;
@@ -61,6 +60,8 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
   const [role, setRole] = useState<TenantRole>('member');
   const [permissions, setPermissions] = useState<MyPermissions>();
   const [tier, setTier] = useState<Tier>();
+  // Whether GET /api/me has answered: until then the role and permissions above are only the defaults.
+  const [identity, setIdentity] = useState<'loading' | 'ok' | 'failed'>('loading');
   // An Agent created (or changed) here while the list is being read is newer than that answer: it is kept.
   const [agents, agentList] = useSnapshotList<Agent>();
   const [tasks, setTasks] = useState(new Map<string, AgentTask>());
@@ -94,6 +95,11 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
           setRole(me.tenant_role);
           setPermissions(me.permissions);
           setTier(me.tier);
+          setIdentity('ok');
+        }, (problem: unknown) => {
+          // A later failure does not forget who was already known.
+          setIdentity(current => current === 'ok' ? 'ok' : 'failed');
+          throw problem;
         }),
         api.agents(), api.tasks(), api.approvals(), api.staffMessages(),
       ]);
@@ -103,12 +109,12 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
       setTasks(current => {
         // Keep finished tasks already on screen (their cards stay); replace the open set with the server's.
         const merged = new Map([...current].filter(([, task]) => !isOpen(task)));
-        for (const task of open) merged.set(task.id, newerTask(current.get(task.id), shownTask(task)));
+        for (const task of open) merged.set(task.id, newerTask(current.get(task.id), task));
         return merged;
       });
       setOpenTasksRead('ok');
-      setApprovals(pending.map(shownApproval));
-      setStaff(current => [...page.items.map(shownStaffMessage), ...current.filter(message => message.agent_id)]);
+      setApprovals(pending);
+      setStaff(current => [...page.items, ...current.filter(message => message.agent_id)]);
     } catch (problem) {
       applyAgents();
       setOpenTasksRead('failed');
@@ -125,14 +131,14 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
         setTasks(current => keep(current, event.task));
         break;
       case 'approval.requested':
-        setApprovals(current => upsert(current, shownApproval(event.approval)));
+        setApprovals(current => upsert(current, event.approval));
         break;
       case 'approval.decided':
         setApprovals(current => current.filter(item => item.id !== event.approval.id));
         break;
       case 'staff_message.created':
         // My own message also comes back on my other connections; the id makes it idempotent.
-        setStaff(current => upsert(current, shownStaffMessage(event.message)));
+        setStaff(current => upsert(current, event.message));
         break;
       case 'agent.status':
         agentList.change(current => current.map(agent => agent.id === event.agent_id ? { ...agent, status: event.status } : agent));
@@ -164,7 +170,7 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
     if (rewrites === 0) return;
     let active = true;
     api.staffMessages().then(page => {
-      if (active) setStaff(current => page.items.reduce((list, message) => upsert(list, shownStaffMessage(message)), current));
+      if (active) setStaff(current => page.items.reduce((list, message) => upsert(list, message), current));
     }, report);
     return () => { active = false; };
   }, [api, rewrites, report]);
@@ -185,7 +191,7 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
   const remember = useCallback((task: AgentTask) => {
     setTasks(current => keep(current, task));
   }, []);
-  const addStaff = useCallback((message: StaffMessage) => { setStaff(current => upsert(current, shownStaffMessage(message))); }, []);
+  const addStaff = useCallback((message: StaffMessage) => { setStaff(current => upsert(current, message)); }, []);
   const addAgent = useCallback((agent: Agent) => { agentList.change(current => upsert(current, withShownName(agent))); }, [agentList]);
   const settle = useCallback((approval: Approval) => {
     setApprovals(current => current.filter(item => item.id !== approval.id));
@@ -200,7 +206,7 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
   const agentMap = useMemo(() => new Map(agents.map(agent => [agent.id, agent])), [agents]);
 
   return {
-    api, role, permissions, tier,
+    api, role, permissions, tier, identity,
     isAdmin: permissions ? permissions.manage_team_agents : role === 'owner' || role === 'admin', agents, agentMap, tasks, openTasks, openTasksRead, approvals, staff,
     // Counts reconnects and rewritten work: what reads its own history reads it again when this changes.
     loaded, resync: resync + rewrites, refresh, reloadAgents, remember, addStaff, addAgent, settle, report,

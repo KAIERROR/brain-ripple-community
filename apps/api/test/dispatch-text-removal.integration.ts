@@ -5,6 +5,7 @@ import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { eventsResponse } from '@brain-ripple/contracts/bridge';
 import { taskRemovedCardsNotice, taskRemovedHandoffSentNotice, taskRemovedLabel } from '@brain-ripple/contracts/dm';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { AgentAccess } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
@@ -18,6 +19,8 @@ import { bridgeTokenHash } from '../src/orchestration-routes.ts';
 import { outputRemovedNotice } from '../src/task-removal.ts';
 import { TestAuthzSync } from './fga-test.ts';
 import { clearAlreadyRemoved, removeAsBefore, rolledBack, tablesWith as scan } from './removed-text.ts';
+
+const { core } = defaultTierLabels;
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -235,7 +238,7 @@ void test('removing the output of the task that sent a card out clears its title
   assert.deepEqual(await f.told(), notices.map((body) => body.replace(text.title, label).replace(waiting.title, label)));
   const last = (await sql<{ body: string }>`select body from staff_messages where tenant_id = ${f.tenantId} and owner_id = ${f.ids.boss}
     and task_id = ${from} order by created_at desc, id desc limit 1`.execute(admin)).rows[0].body;
-  assert.equal(last, outputRemovedNotice('personal_data') + taskRemovedCardsNotice);
+  assert.equal(last, outputRemovedNotice('personal_data', core) + taskRemovedCardsNotice(core));
   const [record] = await f.audits('task.output_removed', from);
   assert.deepEqual([record.card_count, record.handoff_count, record.sent_to_open_task], [2, 1, false]);
   assert.ok(!JSON.stringify(record).includes('FAKE-PII'));
@@ -254,7 +257,7 @@ void test('a card whose work is still running is cleared too, and the asker is t
   assert.deepEqual([(await f.card(id)).status, (await f.cardTasks(id)).map((task) => task.status)], ['pending', ['running']]);
   const last = (await sql<{ body: string }>`select body from staff_messages where tenant_id = ${f.tenantId} and owner_id = ${f.ids.boss}
     and task_id = ${from} order by created_at desc, id desc limit 1`.execute(admin)).rows[0].body;
-  assert.equal(last, outputRemovedNotice('personal_data') + taskRemovedCardsNotice + taskRemovedHandoffSentNotice);
+  assert.equal(last, outputRemovedNotice('personal_data', core) + taskRemovedCardsNotice(core) + taskRemovedHandoffSentNotice(core));
   // What comes after has the label, not the old title.
   await f.finish(work);
   await f.settle(id);
@@ -315,7 +318,7 @@ void test('a card a person sent out keeps its title, reason and expected output 
   assert.deepEqual(await f.notes(id), [['submitted', 'agent', label]]);
   const last = (await sql<{ body: string }>`select body from staff_messages where tenant_id = ${f.tenantId} and owner_id = ${f.ids.boss}
     and task_id = ${work} order by created_at desc, id desc limit 1`.execute(admin)).rows[0].body;
-  assert.equal(last, outputRemovedNotice('personal_data'), 'it sent no card out');
+  assert.equal(last, outputRemovedNotice('personal_data', core), 'it sent no card out');
 });
 
 void test('notes an Agent wrote on cards go with its task: work handed in, sent back, returned, a transfer', async () => {

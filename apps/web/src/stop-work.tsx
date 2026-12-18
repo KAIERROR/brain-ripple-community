@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, Ref } from 'react';
 
 import { failure } from './agents-views.tsx';
+import { ApiFailure } from './api.ts';
 import { pressedByHuman } from './human-press.ts';
+import { tierName } from './tier-names.ts';
 import type { AgentTask } from './agents-api.ts';
 import type { AgentsState } from './use-agents.ts';
 
@@ -21,17 +23,17 @@ export type StopState =
   | { step: 'menu' }
   | { step: 'confirm'; count: KnownCount }
   | { step: 'stopping'; scope: StopScope; count: KnownCount }
-  | { step: 'done'; count: number }
+  | { step: 'done'; count: number; pausedSchedules?: number | undefined }
   | { step: 'error'; message: string };
 
 export type StopAction =
   | { type: 'toggle' } | { type: 'close' } | { type: 'ask-everyone' } | { type: 'counted'; count: KnownCount }
-  | { type: 'send'; scope: StopScope } | { type: 'stopped'; count: number } | { type: 'failed'; message: string };
+  | { type: 'send'; scope: StopScope } | { type: 'stopped'; count: number; pausedSchedules?: number | undefined } | { type: 'failed'; message: string };
 
 /** My own work: 「停止」, 「停我的」. Everyone's: one more press, on the question that says how many. */
 export function nextStop(state: StopState, action: StopAction): StopState {
   switch (action.type) {
-    case 'stopped': return { step: 'done', count: action.count };
+    case 'stopped': return { step: 'done', count: action.count, pausedSchedules: action.pausedSchedules };
     case 'failed': return { step: 'error', message: action.message };
     case 'counted': return state.step === 'confirm' ? { step: 'confirm', count: action.count } : state;
     case 'ask-everyone': return state.step === 'menu' ? { step: 'confirm', count: 'loading' } : state;
@@ -58,6 +60,31 @@ export function everyoneQuestion(count: KnownCount): { title: string; note: stri
   };
 }
 
+/**
+ * 「停止」 is hidden only from someone known to be outside the core tier. While who I am is still being read, or could
+ * not be read, it shows: a core person must be able to stop work then too, and the server refuses everyone else.
+ */
+export function stopShown(identity: AgentsState['identity'], isCore: boolean) {
+  return identity !== 'ok' || isCore;
+}
+
+/** The server said no: this person is not in the core tier, and none of the work stopped. The tier has this workspace's name. */
+export const stopRefused = () => `只有${tierName('core')}可以停止 Agent 工作，這次沒有停掉任何工作。`;
+
+export function stopFailure(problem: unknown) {
+  return problem instanceof ApiFailure && problem.status === 403 ? stopRefused() : failure(problem);
+}
+
+/** What a stop paused besides work: the schedules it turned off stay off until each one's owner turns it back on. */
+export const schedulesPausedNote = '全公司的排程也會暫停，要由設定的人各自恢復。';
+
+/** The result, with the server's numbers. A server that does not say how many schedules it paused gets no schedule words. */
+export function stoppedWords(count: number, pausedSchedules?: number): string {
+  const tasks = `已停止 ${String(count)} 件`;
+  if (pausedSchedules === undefined || pausedSchedules === 0) return tasks;
+  return `${tasks}，也暫停了 ${String(pausedSchedules)} 個排程。設定的人要到「排程」頁按「恢復」。`;
+}
+
 /** How long the question must be there before a press on it counts. */
 const QUESTION_SETTLES_MS = 500;
 
@@ -68,7 +95,7 @@ export function pressedTooSoon(press: { detail: number; timeStamp: number }, sho
 
 export interface StopWorkViewProps {
   state: StopState;
-  /** Only the core tier may stop work this way; the server refuses everyone else. */
+  /** Core tier, or not known yet (see `stopShown`). Only the core tier may stop work this way; the server refuses everyone else. */
   isCore: boolean;
   onAction: (action: StopAction) => void;
   onSend: (scope: StopScope, human: Promise<void>) => void;
@@ -98,7 +125,7 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
           <button type="button" className="stop-choice danger" autoFocus disabled={busy} onClick={event => {
             const human = pressedByHuman('stop', event);
             onSend('mine', human);
-          }}>{busy ? '停止中…' : '停我的'}<small>我所有執行中的工作</small></button>
+          }}>{busy ? '停止中…' : '停我的'}<small>我所有執行中的工作，也暫停我和我 Agent 的排程</small></button>
           <button type="button" className="stop-choice danger outline" disabled={busy}
             onClick={() => { onAction({ type: 'ask-everyone' }); }}>停全公司<small>每個人的 Agent 工作都停</small></button>
           <button type="button" disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>
@@ -108,7 +135,7 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
         <div key="confirm" className="stop-panel everyone" role="alertdialog" aria-labelledby="stop-panel-title" aria-describedby="stop-panel-note"
           onKeyDown={ignoreHeldEnter}>
           <strong id="stop-panel-title">{question.title}</strong>
-          <p id="stop-panel-note">包含同事的工作，停掉後要重新交辦。<br />{question.note}</p>
+          <p id="stop-panel-note">包含同事的工作，停掉後要重新交辦。{schedulesPausedNote}<br />{question.note}</p>
           <button type="button" className="stop-choice danger outline" disabled={busy} onClick={event => {
             if (tooSoon(event)) return;
             const human = pressedByHuman('stop', event);
@@ -117,7 +144,7 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
           <button type="button" autoFocus disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>
         </div>
       )}
-      {state.step === 'done' && <p className="stop-panel" role="status">已停止 {state.count} 件</p>}
+      {state.step === 'done' && <p className="stop-panel" role="status">{stoppedWords(state.count, state.pausedSchedules)}</p>}
       {state.step === 'error' && <p className="stop-panel" role="alert">{state.message}</p>}
     </>
   );
@@ -130,7 +157,8 @@ export function StopWork({ agents }: { agents: AgentsState }) {
   const trigger = useRef<HTMLButtonElement>(null);
   // No question on the screen: no press can be late enough.
   const questionShownAt = useRef(Infinity);
-  const { api, isAdmin, refresh } = agents;
+  const { api, refresh } = agents;
+  const shown = stopShown(agents.identity, agents.isAdmin);
   const open = state.step !== 'idle';
   const asking = state.step === 'confirm';
 
@@ -177,15 +205,15 @@ export function StopWork({ agents }: { agents: AgentsState }) {
     if (next === state) return;
     setState(next);
     human.then(() => api.stop(scope)).then(result => {
-      setState(current => nextStop(current, { type: 'stopped', count: result.stopped_task_ids.length }));
+      setState(current => nextStop(current, { type: 'stopped', count: result.stopped_task_ids.length, pausedSchedules: result.paused_schedule_count }));
       void refresh();
     }, (problem: unknown) => {
-      setState(current => nextStop(current, { type: 'failed', message: failure(problem) }));
+      setState(current => nextStop(current, { type: 'failed', message: stopFailure(problem) }));
     });
   };
   return (
     <div className="stop-box" ref={box}>
-      <StopWorkView state={state} isCore={isAdmin} trigger={trigger} onSend={onSend}
+      <StopWorkView state={state} isCore={shown} trigger={trigger} onSend={onSend}
         tooSoon={press => pressedTooSoon(press, questionShownAt.current)}
         onAction={action => { setState(current => nextStop(current, action)); }} />
     </div>
