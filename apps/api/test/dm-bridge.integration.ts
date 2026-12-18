@@ -7,7 +7,7 @@ import {
 } from '@brain-ripple/contracts/bridge';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { channelRecord, chatApiError } from '@brain-ripple/contracts/chat';
-import { dmApiPaths, instructionResult } from '@brain-ripple/contracts/dm';
+import { dmApiPaths, instructionResult, levelRaiseList } from '@brain-ripple/contracts/dm';
 import { kbSearchResult } from '@brain-ripple/contracts/kb';
 import { scheduleRecord, scheduleRun } from '@brain-ripple/contracts/schedules';
 import { tableDetail, tableQaPage } from '@brain-ripple/contracts/tables';
@@ -302,6 +302,64 @@ void test('K-2: local_touched only on a local task; children inherit it; it goes
   assert.equal(await posted(), 0);
   assert.deepEqual(localRefusals(channelTask.id), [{ reason: 'channel' }, { reason: 'channel' }]);
   await withSession(db, session, (tx) => sql`update agent_tasks set status = 'cancelled' where id = ${channelTask.id}`.execute(tx));
+  await bridge.retire();
+});
+
+void test('table_insert in a DM: a task claimed as local adds rows to a personal table of its asker only', async (t) => {
+  const bridge = await rawBridge('carol');
+  // Both tables are Carol's and at the level of her tasks, so she may add rows to either herself.
+  const tableOf = async (scope: 'tenant' | 'personal') => {
+    const made = await call('carol', '/tables', { name: unique('共用表'), data_level: 'internal', scope,
+      columns: [{ name: '備註', kind: 'text', position: 0 }] });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    const table = tableDetail.parse(made.json);
+    t.after(() => call('carol', '/tables/' + table.id, { archived: true }, 'PATCH'));
+    const row = { [table.columns[0]?.id ?? '']: '假資料' };
+    const stored = async () => (await sql<{ cells: unknown }>`select cells from data_table_rows
+      where tenant_id = ${tenantId} and table_id = ${table.id}`.execute(admin)).rows.map((found) => found.cells);
+    return { id: table.id, row, stored };
+  };
+  type Table = Awaited<ReturnType<typeof tableOf>>;
+  /** Carol asks this agent in a DM, her Bridge claims the task, and she approves A2 for it, which a write needs. */
+  const taskOf = async (agentId: string) => {
+    const { id } = (await send('carol', agentId, '整理共用表', { conversation: 'new' })).task;
+    const claimed = await claim(bridge.token, id);
+    assert.equal(claimed.data_level, 'internal');
+    assert.deepEqual(await events(bridge.token, id, [{ type: 'level_raise_request', to_level: 'A2', reason: '要寫入資料表' }]),
+      [{ index: 0, outcome: 'pending' }]);
+    const raise = levelRaiseList.parse((await call('carol', api(dmApiPaths.levelRaises) + '?status=pending')).json).items
+      .find((item) => item.task_id === id);
+    assert.ok(raise, 'the card for A2');
+    const decided = await call('carol', api(dmApiPaths.decideLevelRaise(raise.id)), { decision: 'approve' });
+    assert.equal(decided.status, 200, JSON.stringify(decided.json));
+    const marks = (await sql<{ local_touched: boolean; limited_touched: boolean }>`select local_touched, limited_touched
+      from agent_tasks where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows[0];
+    const insert = (table: Table) => bridgeCall(bridge.token, '/tasks/' + id + '/tables/' + table.id + '/rows', { rows: [table.row] });
+    return { id, local: claimed.local, marks, insert };
+  };
+  const company = await tableOf('tenant');
+  const own = await tableOf('personal');
+
+  const mine = await taskOf((await agent('carol', 'personal')).id);
+  assert.equal(mine.local, true);
+  assert.deepEqual(mine.marks, { local_touched: true, limited_touched: false }, 'the claim marked it; the test sets no mark');
+  const refused = await mine.insert(company);
+  assert.equal(refused.status, 403, JSON.stringify(refused.json));
+  assert.equal((refused.json as { error: { code: string } }).error.code, 'personal_only');
+  assert.deepEqual(await company.stored(), [], 'no row in the company-wide table');
+  const added = await mine.insert(own);
+  assert.equal(added.status, 201, JSON.stringify(added.json));
+  assert.deepEqual(await own.stored(), [own.row]);
+  await complete(bridge.token, mine.id, '整理好了');
+
+  // Control: the same question, table and row in a task that was not claimed as local.
+  const control = await taskOf(fixtures.team.id);
+  assert.equal(control.local, false);
+  assert.deepEqual(control.marks, { local_touched: false, limited_touched: false });
+  const allowed = await control.insert(company);
+  assert.equal(allowed.status, 201, JSON.stringify(allowed.json));
+  assert.deepEqual(await company.stored(), [company.row]);
+  await complete(bridge.token, control.id, '整理好了');
   await bridge.retire();
 });
 
