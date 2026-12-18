@@ -301,6 +301,26 @@ void test('the channel line of work told the news of a card by a limited run say
   for (const words of [task, note, result]) assert.ok(open.detail?.includes(words), 'control: without the mark the line shows ' + words);
 });
 
+void test('a question without an answer is kept in the words of the asker only when the work has no mark', async () => {
+  const f = await world(people);
+  const team = await f.agent('boss', 'team');
+  const asked = '丙家的報價可以公開嗎';
+  const kept = async (visibility: Visibility) => {
+    const { id } = await askedBy(f, await post(f, 'boss', await channel(f, visibility), mention(team) + asked));
+    await started(f, id);
+    const done = await f.bridgeCall('boss', '/tasks/' + id + '/complete', { status: 'succeeded', text: '查不到，不能承諾。',
+      summary: '查不到', engine: 'claude', account: 'personal', model_used: 'sonnet' });
+    assert.equal(done.status, 204, done.text);
+    const { rows } = await sql<{ question: string }>`select question from kb_unanswered_questions
+      where tenant_id = ${f.tenantId} and task_id = ${id}`.execute(admin);
+    return { marked: await f.marked(id), questions: rows.map((row) => row.question) };
+  };
+  assert.deepEqual(await kept('private'), { marked: true, questions: ['（限定內容，未記錄）'] });
+  const open = await kept('public');
+  assert.deepEqual([open.marked, open.questions.length], [false, 1]);
+  assert.ok(open.questions[0]?.includes(asked), 'control: without the mark the words are kept');
+});
+
 void test('a note saved from a private channel for a work item marks the work of that item that finds it', async () => {
   const f = await world(people);
   const agent = await f.agent('boss');

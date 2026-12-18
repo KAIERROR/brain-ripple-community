@@ -1921,8 +1921,9 @@ export class Orchestrator {
     const raw = await this.askerWords(tx, session, task) ?? '';
     const words = auditQuestion(raw);
     // A question that holds a key is not kept, checked on the whole text before it is cut: a key across the 200th
-    // character would otherwise leave its first part.
-    const question = !words ? '（沒有題目）' : credentialFree(raw) ? words : '（題目疑似含有金鑰，未記錄）';
+    // character would otherwise leave its first part. The question of marked work is a fixed sentence there.
+    const question = task.limited_touched ? '（限定內容，未記錄）'
+      : !words ? '（沒有題目）' : credentialFree(raw) ? words : '（題目疑似含有金鑰，未記錄）';
     await this.audit.record(tx, {
       tenantId: session.tenantId, actorId: task.origin_user_id, action: 'kb.question_answered', objectId: task.id,
       metadata: { has_source: outcome.hasSource, citation_count: Math.min(outcome.citationCount, 1000) },
