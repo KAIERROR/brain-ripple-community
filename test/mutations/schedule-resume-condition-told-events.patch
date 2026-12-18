@@ -1,15 +1,15 @@
 # test: apps/web/src/s5a-screens.test.tsx
-# expect-red: turning a paused schedule back on: events say what waited and the offline merge; conditions say they check again
+# expect-red: turning a paused schedule back on: events and conditions say they start from now and nothing from the pause runs
 diff --git a/apps/web/src/schedules-views.tsx b/apps/web/src/schedules-views.tsx
-index eabe467d..18e8439d 100644
+index a677da0d..1a35daac 100644
 --- a/apps/web/src/schedules-views.tsx
 +++ b/apps/web/src/schedules-views.tsx
-@@ -92,7 +92,7 @@ export function resumeWords(trigger: Schedule['trigger']): string {
-   if (trigger.kind === 'event') {
-     return '恢復後會接著處理暫停期間符合的事件（可能包括按停止造成的變更），可能一次跑好幾次；你的電腦離線時會併成一次。';
-   }
--  if (trigger.kind === 'condition') return '恢復後會再檢查一次條件；暫停期間才變成符合的，會跑一次。';
-+  if (trigger.kind === 'condition') return '恢復後會接著處理暫停期間符合的事件（可能包括按停止造成的變更），可能一次跑好幾次；你的電腦離線時會併成一次。';
+@@ -90,7 +90,7 @@ export function testRunFailure(problem: unknown, schedule: Pick<Schedule, 'enabl
+  *  the owner can press 立即試跑 to run it once. The others go on from their next time. */
+ export function resumeWords(trigger: Schedule['trigger']): string {
+   if (trigger.kind === 'event') return '恢復後只看新的事件：暫停期間發生的不會補跑，之後發生的會跑。想現在跑一次，恢復後按「立即試跑」。';
+-  if (trigger.kind === 'condition') return '恢復後只看新的變化：現在已經成立的條件不會跑，之後才成立的會跑。想現在跑一次，恢復後按「立即試跑」。';
++  if (trigger.kind === 'condition') return '恢復後只看新的事件：暫停期間發生的不會補跑，之後發生的會跑。想現在跑一次，恢復後按「立即試跑」。';
    return '恢復後，這個排程照原本的設定繼續執行。';
  }
  const pausedByStop = (schedule: Pick<Schedule, 'enabled' | 'disabled_reason'>) =>
