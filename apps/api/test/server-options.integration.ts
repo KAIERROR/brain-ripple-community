@@ -31,6 +31,17 @@ void test('unset or empty is the 365-day default, an invalid value stops the ser
   assert.throws(() => serverAppOptions({ ATTACHMENT_RETENTION_DAYS: '7d' }, parts), /1 to 3650/);
 });
 
+void test('the two keep times of member requests reach the app options, may be shorter and never longer', () => {
+  const keep = (open?: string, closed?: string) => serverAppOptions({
+    ...(open !== undefined && { MEMBER_REQUEST_OPEN_DAYS: open }), ...(closed !== undefined && { MEMBER_REQUEST_CLOSED_DAYS: closed }),
+  }, parts).memberRequestKeep;
+  assert.deepEqual(keep(), { openDays: 90, closedDays: 30 });
+  assert.deepEqual(keep(' ', ''), { openDays: 90, closedDays: 30 });
+  assert.deepEqual(keep('14', ' 7 '), { openDays: 14, closedDays: 7 });
+  for (const value of ['91', '0', '-1', '7d', '1.5', '365']) assert.throws(() => keep(value), /MEMBER_REQUEST_OPEN_DAYS.*1 to 90/, value);
+  for (const value of ['31', '0', 'never']) assert.throws(() => keep('90', value), /MEMBER_REQUEST_CLOSED_DAYS.*1 to 30/, value);
+});
+
 void test('STAFF_AI_PLAN reaches the orchestrator options, off by default, an invalid value stops the server', () => {
   assert.equal(serverAppOptions({}, parts).orchestration?.staffAiPlan, false);
   for (const value of ['', ' ', 'off', 'OFF', '0', 'false']) {

@@ -1,0 +1,14 @@
+# test: apps/web/src/people-advanced.test.tsx
+# expect-red: the old #/members opens 人員與權限; #/people/advanced is the 進階 tab and back
+diff --git a/apps/web/src/route.ts b/apps/web/src/route.ts
+index fea14314..5973b103 100644
+--- a/apps/web/src/route.ts
++++ b/apps/web/src/route.ts
+@@ -52,7 +52,6 @@ export function parseRoute(hash: string): Route {
+   if (view === 'new-agent') return { view, kind: id === 'team' ? 'team' : 'personal' };
+   if (view === 'org-unit' && id) return { view, id };
+   if (view === 'people') return id === 'advanced' ? { view, tab: id } : { view };
+-  if (view === 'members') return { view: 'people' };
+   if (view === 'new-org-unit') return { view, kind: id === 'department' ? 'department' : 'project' };
+   if (simple.has(view)) return { view: view as 'home' };
+   return { view: 'home' };

@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: a folder given to a project cannot be set above the level of the project
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -61,7 +61,7 @@
+ export function levelsFor(draft: Draft, choices: SetupChoices) {
+   const project = projectOf(draft, choices);
+   return levelChoices.filter(([level]) => !project || level === '' || level === 'document'
+-    || dataLevelRank[level] <= dataLevelRank[project.level]);
++    || dataLevelRank[level] >= 0);
+ }
+ 
+ /** What would be saved; undefined while something is still missing or not among the choices. */

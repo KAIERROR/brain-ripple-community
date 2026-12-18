@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { desktopOnlyText, folderRefusalText } from '@brain-ripple/contracts/desktop';
 
+import { sidebar } from './nav.ts';
+
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -130,7 +132,10 @@ test.describe('mock page', () => {
     await expect(widen).toHaveCount(0);
 
     const grants = cu.getByRole('list', { name: '這次對話都允許' });
-    await expect(grants).toContainText('研究助理（假資料） · Safari');
+    await grants.getByRole('listitem').filter({ hasText: '研究助理（假資料） · Safari' }).getByRole('button', { name: '收回' }).click();
+    await expect(grants.getByRole('listitem')).toHaveCount(1);
+    await expect(grants).toContainText('研究助理（假資料） · MCP 工具 search_docs');
+    await expect(grants).toContainText('MCP 代號 0a1b0a1b。');
     await grants.getByRole('button', { name: '收回' }).click();
     await expect(cu).toContainText('目前沒有。');
   });
@@ -157,7 +162,28 @@ test.describe('mock page', () => {
     const limits = mac.getByRole('form', { name: '長時間工作' });
     const turns = limits.getByRole('group', { name: '每件工作最多回合' });
     await expect(turns.getByRole('checkbox', { name: '不限' })).toBeChecked();
+    const note = limits.getByText('調小保存天數，或把上限調高、改成不限時，桌面 App 會先跳出視窗問你一次。', { exact: true });
+    await expect(note).toBeVisible();
     await limits.screenshot({ path: test.info().outputPath('s6p-38a-work-limits.png') });
+    const page = limits.page();
+    const wide = page.viewportSize() ?? { width: 1280, height: 720 };
+    // Taller than a real phone, so the bars at the top and the bottom cover nothing of the form.
+    await page.setViewportSize({ width: 390, height: 1300 });
+    await sidebar(page).getByRole('button', { name: '收起', exact: true }).click();
+    await note.scrollIntoViewIfNeeded();
+    // Visible is not enough: the menu may lie over the sentence.
+    await expect.poll(() => note.evaluate(element => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })).toBe(true);
+    // The whole sentence and the form fit the width of a phone.
+    for (const part of [note, limits]) {
+      expect(await part.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+      const box = await part.boundingBox();
+      expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+    }
+    await limits.screenshot({ path: test.info().outputPath('s6p-38a-work-limits-phone.png') });
+    await page.setViewportSize(wide);
     await turns.getByRole('checkbox', { name: '不限' }).uncheck();
     await turns.getByRole('spinbutton', { name: '每件工作最多回合' }).fill('40');
     await expect(limits.getByRole('spinbutton', { name: '對話紀錄保存天數' })).toHaveValue('90');

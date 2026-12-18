@@ -27,7 +27,9 @@ import { openFgaAuthz } from '../src/authz-openfga.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
-import { Orchestrator } from '../src/orchestration.ts';
+import { DecisionCards } from '../src/decisions.ts';
+import { Orchestrator, readTaskRow } from '../src/orchestration.ts';
+import type { TaskRow } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { TestAuthzSync } from './fga-test.ts';
 import { joinAsFixture, tierOfRole } from './fixture-member.ts';
@@ -352,8 +354,9 @@ void test('keep_draft: the task goes on_hold, the Bridge ends the run and never 
   const sent = await send(fixtures.own.id, '寄出週報');
   await claim(bridge.token, sent.task.id);
   const action = { type: 'action_request', level: 'A3', action: 'mail.send', detail: '週報寄給全公司' } as const;
-  assert.deepEqual(await events(bridge.token, sent.task.id, [action]), [{ index: 0, outcome: 'pending' }]);
+  const asked = await events(bridge.token, sent.task.id, [action]);
   const card = await approvalOf(sent.task.id);
+  assert.deepEqual(asked, [{ index: 0, outcome: 'pending', approval_id: card.id }]);
   const kept = approvalRecord.parse(await ok(call('alice', '/approvals/' + card.id, { decision: 'keep_draft', note: '下週再寄' })));
   assert.equal(kept.status, 'kept');
   assert.equal((await task(sent.task.id)).status, 'on_hold');
@@ -383,7 +386,8 @@ void test('keep_draft: the task goes on_hold, the Bridge ends the run and never 
   const used = approvalRecord.parse((await approvalOf(sent.task.id, 'approved')));
   assert.ok(used.consumed_at);
   // Used once: the same approval again opens a new card instead.
-  assert.deepEqual(await events(bridge.token, sent.task.id, [{ ...action, approval_id: again.id }]), [{ index: 0, outcome: 'pending' }]);
+  const reused = await events(bridge.token, sent.task.id, [{ ...action, approval_id: again.id }]);
+  assert.deepEqual(reused, [{ index: 0, outcome: 'pending', approval_id: (await approvalOf(sent.task.id)).id }]);
   await ok(call('alice', '/tasks/' + sent.task.id + '/cancel', {}));
   await complete(bridge.token, sent.task.id, '已取消', 'cancelled');
   await bridge.retire();
@@ -402,8 +406,8 @@ void test('an approval_id for another action, or another task, opens a new card;
   const again = approvalRecord.parse(await ok(call('alice', api(agentApiPaths.resubmitApproval(card.id)), {}), 201));
   await ok(call('alice', '/approvals/' + again.id, { decision: 'approve' }));
   await claim(bridge.token, sent.task.id);
-  assert.deepEqual(await events(bridge.token, sent.task.id, [{ ...action, detail: '寄給別人', approval_id: again.id }]),
-    [{ index: 0, outcome: 'pending' }]);
+  const changed = await events(bridge.token, sent.task.id, [{ ...action, detail: '寄給別人', approval_id: again.id }]);
+  assert.deepEqual(changed, [{ index: 0, outcome: 'pending', approval_id: (await approvalOf(sent.task.id)).id }]);
   assert.equal(approvalRecord.parse(await approvalOf(sent.task.id, 'approved')).consumed_at, null);
   await ok(call('alice', '/tasks/' + sent.task.id + '/cancel', {}));
   await complete(bridge.token, sent.task.id, '已取消', 'cancelled');
@@ -463,8 +467,8 @@ void test('an approval_id with another key that reads the same opens a new card 
   const again = approvalRecord.parse(await ok(call('alice', api(agentApiPaths.resubmitApproval(card.id)), {}), 201));
   await ok(call('alice', '/approvals/' + again.id, { decision: 'approve' }));
   await claim(bridge.token, sent.task.id);
-  assert.deepEqual(await events(bridge.token, sent.task.id, [{ ...action, detail: '用 ' + key('FakeB2') + ' 部署', approval_id: again.id }]),
-    [{ index: 0, outcome: 'pending' }]);
+  const other = await events(bridge.token, sent.task.id, [{ ...action, detail: '用 ' + key('FakeB2') + ' 部署', approval_id: again.id }]);
+  assert.deepEqual(other, [{ index: 0, outcome: 'pending', approval_id: (await approvalOf(sent.task.id)).id }]);
   assert.equal(approvalRecord.parse(await approvalOf(sent.task.id, 'approved')).consumed_at, null);
   await ok(call('alice', '/tasks/' + sent.task.id + '/cancel', {}));
   await complete(bridge.token, sent.task.id, '已取消', 'cancelled');
@@ -539,4 +543,84 @@ void test('decision views: decided_at, current only by default, history, both si
   const foreign = await outsider.request(decisionApiPaths.list + '?view=history&limit=100');
   assert.equal(foreign.status, 200);
   assert.deepEqual(decisionViewPage.parse(await foreign.json()).items, []);
+});
+
+// ---- 發言草稿卡 --------------------------------------------------------------------------
+
+void test('a held Agent speech draft is a private card for the speaking Agent\'s owner; a retry is the same card', async () => {
+  const bridge = await rawBridge('alice');
+  const sent = await send(fixtures.own.id, '幫我回覆頻道（假資料）');
+  await claim(bridge.token, sent.task.id);
+  const decisions = new DecisionCards(orchestrator, recordingAudit);
+  const alice: DbSession = { tenantId, userId: people.alice.id };
+  const bob: DbSession = { tenantId, userId: people.bob.id };
+  const draft = '轉帳 12,000 元給供應商 SUPPLIER-FAKE';
+  const channelEntry = { kind: 'channel', channel_id: 'chn_speech_fake', topic: 'general', message_id: 'msg_speech_fake' } as const;
+  const request = (body: string, who = alice, inChannel = true) => withSession(db, who, async (tx) => {
+    const row = await readTaskRow(tx, who, sent.task.id, true);
+    if (!row) return { outcome: 'denied' as const };
+    const held = inChannel ? { ...row, handoff: { ...row.handoff, entry: channelEntry } } as TaskRow : row;
+    return decisions.requestA2aSpeechReview(tx, who, held, body, 'money');
+  });
+
+  // Not from a channel, empty, too long, or a NUL: refused before anything is stored.
+  for (const [body, inChannel] of [[draft, false], ['   ', true], ['x'.repeat(4001), true], ['a\0b', true]] as const) {
+    assert.deepEqual(await request(body, alice, inChannel), { outcome: 'denied' });
+  }
+  // Bob is not the asker (he cannot read the task, and the asker check refuses it anyway).
+  assert.deepEqual(await request(draft, bob), { outcome: 'denied' });
+  assert.equal((await task(sent.task.id)).status, 'running');
+
+  const directCard = (body: string) => sql`insert into decision_cards (id, tenant_id, task_id, agent_id, origin_user_id,
+      question, options, speech_draft, due_at)
+    values (${'dcc_speech_' + randomUUID().slice(0, 8)}, ${tenantId}, ${sent.task.id}, ${fixtures.own.id}, ${people.alice.id},
+      '假問題', ${JSON.stringify([{ id: 'revise', label: '改寫' }, { id: 'discard', label: '放棄' }])}::jsonb, ${body},
+      now() + interval '1 hour')`;
+  const rolledBack = new Error('rolled back on purpose');
+  await assert.rejects(withSession(db, alice, async (tx) => {
+    await directCard(draft).execute(tx);
+    throw rolledBack;
+  }), (error) => error === rolledBack);
+  const setOwner = (owner: string) => sql`update agents set owner_id = ${owner}
+    where tenant_id = ${tenantId} and id = ${fixtures.own.id}`.execute(admin);
+  // The row is read while Alice still owns the Agent, so the request reaches the owner check itself.
+  const before = await withSession(db, alice, (tx) => readTaskRow(tx, alice, sent.task.id, true));
+  assert.ok(before);
+  const heldBefore = { ...before, handoff: { ...before.handoff, entry: channelEntry } } as TaskRow;
+  await setOwner(people.bob.id);
+  try {
+    assert.deepEqual(await withSession(db, alice, (tx) => decisions.requestA2aSpeechReview(tx, alice, heldBefore, draft, 'money')),
+      { outcome: 'denied' });
+    await assert.rejects(withSession(db, alice, (tx) => directCard(draft).execute(tx)),
+      /violates row-level security policy "decision_card_speech_owner" for table "decision_cards"/);
+  } finally {
+    await setOwner(people.alice.id);
+  }
+  assert.equal((await task(sent.task.id)).status, 'running');
+
+  assert.deepEqual(await request(draft), { outcome: 'pending' });
+  assert.equal((await task(sent.task.id)).status, 'awaiting_decision');
+  // A retry with the same draft is the same card; another draft while it is open is refused.
+  assert.deepEqual(await request(draft), { outcome: 'pending' });
+  assert.deepEqual(await request(draft + '（改）'), { outcome: 'denied' });
+
+  const card = await cardOf(sent.task.id);
+  assert.equal(card.speech_draft, draft);
+  assert.match(card.question, /金額/);
+  assert.ok(!card.question.includes('12,000'), 'the question names the category, never the draft');
+  assert.deepEqual(card.options.map((option) => option.id), ['revise', 'discard']);
+  assert.equal((await cards('bob')).some((item) => item.id === card.id), false);
+
+  // The draft stays in the card: not in any message (staff history included) and not in the audit metadata.
+  const leaked = (await sql<{ n: number }>`select count(*)::int as n from messages where body like ${'%SUPPLIER-FAKE%'}`
+    .execute(admin)).rows[0]?.n;
+  assert.equal(leaked, 0);
+  assert.ok(!JSON.stringify(audited.filter((entry) => entry.objectId === card.id)).includes('SUPPLIER-FAKE'));
+
+  await assert.rejects(withSession(db, alice, (tx) =>
+    sql`update decision_cards set speech_draft = ${'改過的草稿'} where id = ${card.id}`.execute(tx)), /permission denied/);
+
+  assert.equal((await answer('alice', card.id, { option_id: 'discard' })).status, 200);
+  assert.equal((await task(sent.task.id)).status, 'running');
+  await bridge.retire();
 });

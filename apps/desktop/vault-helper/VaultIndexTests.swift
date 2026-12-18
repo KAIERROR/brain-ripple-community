@@ -51,6 +51,11 @@ private struct VaultIndexTests {
         // Names.
         check(VaultIndex.clean(" My\n\tbank\u{202E}\u{200B}\u{0007} ") == "My bank", "takes out line ends, control, invisible and turning characters")
         check(VaultIndex.clean("公司 信箱") == "公司 信箱", "other writing stays")
+        check(VaultIndex.clean("\u{2800}公司\u{2800}\u{3164}信箱\u{115F}\u{2800}") == "公司 信箱" && VaultIndex.clean("\u{2800}\u{3164}\u{115F}") == nil,
+              "the empty Braille pattern is a blank")
+        let odd = Store()
+        check(odd.save("Work\u{2800}mail") == .saved && odd.list(site).map { $0["name"] as? String } == ["Work mail"],
+              "a name saved with the empty Braille pattern is listed as plain text")
         check(VaultIndex.clean("\u{200B}\n") == nil && VaultIndex.clean(String(repeating: "a", count: 61)) == nil && VaultIndex.clean(String(repeating: "a", count: 60)) != nil,
               "an empty name and one over 60 characters are refused")
         for name in ["pw Fake-pw-0001", "fake-PW-0001", "Fake-pw-\u{200B}0001", "Fake-pw- 0001", "someone at work", "JBSWY3DPEHPK3PXP", "jbsw y3dp ehpk 3pxp"] {
@@ -58,6 +63,7 @@ private struct VaultIndexTests {
         }
         let short = item(user: "al", password: "abc")
         check(store.save("ABC", short) == .badName && store.save("Alphabet", short) == .saved, "a very short secret is compared with the whole name")
+        check(store.save("pw Fake pw", item(password: "Fake\u{2800}pw")) == .badName, "a secret with the empty Braille pattern is still found in the name")
         check(store.save("work") == .nameTaken && store.save("Work", item(["https://shop.example.test"])) == .saved, "one name once for each site")
         check(store.save("Work 2", id: id) == .saved && store.list(site).filter { $0["itemId"] as? String == id.uuidString.lowercased() }.count == 1, "saving again replaces its line")
 

@@ -105,11 +105,14 @@ class ChildTransport implements Transport {
 
 /**
  * The SDK's http transport opens a lost stream again by itself; in between it would miss that the list changed. With no
- * tries left it only reports the loss, and here that ends the connection. A server may have no such stream (405). One
+ * tries left it only reports the loss, and here that ends the connection, as does a call whose connection broke. A server may have no such stream (405). One
  * that does not open for any other reason ends the connection only when `needsStream`.
  */
 class HttpTransport extends StreamableHTTPClientTransport {
   private readonly needsStream: () => boolean;
+  /** It broke off: not closed by this side, refused, sent elsewhere or over the limit of one answer. */
+  broke = false;
+  private over = false;
 
   constructor(url: string, headers: Readonly<Record<string, string>>, needsStream: () => boolean) {
     super(new URL(url), {
@@ -125,12 +128,34 @@ class HttpTransport extends StreamableHTTPClientTransport {
       report?.(error);
       const notOpened = error instanceof StreamNotOpened
         || (error instanceof StreamableHTTPError && error.message.includes('Failed to open SSE stream'));
-      if (error.message.startsWith('Maximum reconnection attempts') || (notOpened && this.needsStream())) void this.close();
+      if (error.message.endsWith(tooLargeText) || (notOpened && this.needsStream())) this.end(false);
+      else if (error.message.startsWith('Maximum reconnection attempts')) this.end(true);
     };
     return super.start();
   }
+
+  override async send(...message: Parameters<StreamableHTTPClientTransport['send']>) {
+    try {
+      await super.send(...message);
+    } catch (error) {
+      if (error instanceof TypeError) this.end(true); // fetch: no connection, or cut before the whole answer was there
+      throw error;
+    }
+  }
+
+  override close() {
+    this.over = true;
+    return super.close();
+  }
+
+  private end(broke: boolean) {
+    if (this.over) return; // the first reason counts, and the end is told once
+    this.broke = broke;
+    void this.close();
+  }
 }
 
+const tooLargeText = 'the answer is too large';
 /** fetch, with a limit on how much one answer may hold. */
 const limitedFetch: typeof fetch = async (input, init) => {
   const response = await fetch(input, init);
@@ -139,7 +164,7 @@ const limitedFetch: typeof fetch = async (input, init) => {
   const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       bytes += chunk.byteLength;
-      if (bytes > maxMessageBytes) controller.error(new UserMcpFailure('failed'));
+      if (bytes > maxMessageBytes) controller.error(new Error(tooLargeText));
       else controller.enqueue(chunk);
     },
   }));
@@ -158,7 +183,7 @@ const streamFetch: typeof fetch = async (input, init) => {
   return response;
 };
 
-async function transportFor(launch: UserMcpLaunch, needsStream: () => boolean, limit: AbortSignal): Promise<Transport> {
+async function transportFor(launch: UserMcpLaunch, needsStream: () => boolean, limit: AbortSignal): Promise<HttpTransport | ChildTransport> {
   if (launch.transport === 'http') {
     return new HttpTransport(launch.url, launch.headers, needsStream);
   }
@@ -324,32 +349,42 @@ export async function closeUserMcps() {
 }
 
 async function openOne(name: string, { accepted, launch }: UserMcpEntry, signal: AbortSignal, timeoutMs: number): Promise<Open> {
-  const late = AbortSignal.timeout(timeoutMs);
-  const limit = AbortSignal.any([signal, late, stopping.signal]);
+  const closed = new AbortController();
+  let inner: HttpTransport | ChildTransport | undefined;
   let transport: Transport | undefined;
   const close = async () => {
+    closed.abort(); // nothing opens again
     await transport?.close();
     live.delete(close);
   };
   live.add(close);
-  // The SDK's connect() uses the signal for its first request only, not for the notice after it: that one ends with
-  // the connection.
   const end = () => { void close(); };
-  limit.addEventListener('abort', end, { once: true });
-  try {
-    const keys = await keysOf(launch); // first: nothing may fail between the child's start and `transport`
-    const client = new Client({ name: 'brain-ripple-bridge', version: '1' }, { jsonSchemaValidator: noOutputCheck });
-    const tellsChanges = () => client.getServerCapabilities()?.tools?.listChanged === true;
-    transport = new KeylessTransport(await transportFor(launch, tellsChanges, limit), keys);
-    limit.throwIfAborted();
-    await client.connect(transport, { signal: limit });
-    return { server: await UserMcpSession.open(name, client, accepted, limit), close };
-  } catch (problem) {
-    await close();
-    throw problem instanceof UserMcpFailure ? problem : new UserMcpFailure(late.aborted ? 'timeout' : 'failed');
-  } finally {
-    limit.removeEventListener('abort', end);
-  }
+  /** Connects, and reads with the new connection, in the time one opening has. A failure closes this server for good. */
+  const connect = async <T>(read: (client: Client, limit: AbortSignal) => Promise<T>): Promise<T> => {
+    const late = AbortSignal.timeout(timeoutMs);
+    const limit = AbortSignal.any([signal, late, stopping.signal, closed.signal]);
+    // The SDK's connect() uses the signal for its first request only, not for the notice after it: that one ends with
+    // the connection.
+    limit.addEventListener('abort', end, { once: true });
+    try {
+      limit.throwIfAborted();
+      const keys = await keysOf(launch); // first: nothing may fail between the child's start and `transport`
+      const client = new Client({ name: 'brain-ripple-bridge', version: '1' }, { jsonSchemaValidator: noOutputCheck });
+      const tellsChanges = () => client.getServerCapabilities()?.tools?.listChanged === true;
+      inner = await transportFor(launch, tellsChanges, limit);
+      transport = new KeylessTransport(inner, keys);
+      limit.throwIfAborted();
+      await client.connect(transport, { signal: limit });
+      return await read(client, limit);
+    } catch (problem) {
+      await close();
+      throw problem instanceof UserMcpFailure ? problem : new UserMcpFailure(late.aborted ? 'timeout' : 'failed');
+    } finally {
+      limit.removeEventListener('abort', end);
+    }
+  };
+  const again = launch.transport === 'http' ? { connect, broke: () => inner instanceof HttpTransport && inner.broke } : undefined;
+  return { server: await connect((client, limit) => UserMcpSession.open(name, client, accepted, limit, again)), close };
 }
 
 export interface UserMcpRun {

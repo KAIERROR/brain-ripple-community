@@ -3,6 +3,7 @@ import type { Channel, Dm, Member, UnreadEntry } from '@brain-ripple/contracts/c
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
 import { ApiFailure } from './api.ts';
+import type { AutoSpeakState } from './channel-agent-settings.tsx';
 import type { ChatApi } from './chat-api.ts';
 import { catchUpGate, readSnapshot, snapshotProblem } from './chat-refresh.ts';
 
@@ -158,6 +159,10 @@ export function useChat(api: ChatApi, me: string, onUnauthorized: () => void) {
           case 'channel.joined':
             channelList.change(current => upsert(current, event.channel));
             break;
+          case 'channel.agent_auto_speak_changed':
+            channelList.change(current => current.map(channel => channel.id === event.channel_id
+              ? { ...channel, agent_auto_speak: event.enabled } : channel));
+            break;
           case 'channel.left':
             channelList.change(current => current.filter(channel => channel.id !== event.channel_id));
             break;
@@ -190,6 +195,10 @@ export function useChat(api: ChatApi, me: string, onUnauthorized: () => void) {
     me, members, memberMap, channels, dms: sortedDms, unread, status, resync, error, setError, fail,
     subscribe, refresh, markRead,
     addChannel: (channel: Channel) => { channelList.change(current => upsert(current, channel)); },
+    /** Puts a saved setting into the list, the only place the screen reads it from. A channel left meanwhile stays out. */
+    changeChannel: (id: string, change: AutoSpeakState) => {
+      channelList.change(current => current.map(channel => channel.id === id ? { ...channel, ...change } : channel));
+    },
     addDm: (dm: Dm) => { dmList.change(current => upsert(current, dm)); },
   };
 }

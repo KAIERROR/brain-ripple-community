@@ -1,0 +1,15 @@
+# test: apps/web/src/staff-start.test.tsx
+# expect-red: an answer that asks for a key stays text: it draws no button, no field and no card
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index 744e573..35c2556 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -558,7 +558,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
+                 read={agents.api.notifications && (after => agents.api.notifications?.(after) ?? Promise.reject(new Error('no notifications')))} />
+                 : message.notification_id ? <NoticeView notice={message.notification} onOpen={route => { onOpen?.(route); }} />
+                 : summary ? <SummaryView agents={agents} summary={summary} />
+-                : <AgentText text={message.body} me={myId(agents)} />}
++                : <div className="body" dangerouslySetInnerHTML={{ __html: message.body }} />}
+               {message.request_id && requestTasks && requestTasks.length > 0 && (
+                 <RequestTasks agents={agents} requestId={message.request_id} tasks={requestTasks} />
+               )}

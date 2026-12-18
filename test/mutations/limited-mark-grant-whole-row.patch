@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-staff-ai.integration.ts
+# expect-red: agent_tasks: the right to write the limited mark writes no other column, such as the task's Agent or asker
+diff --git a/apps/api/migrations/168-limited-knowledge-marks.sql b/apps/api/migrations/168-limited-knowledge-marks.sql
+index 4ef3a64..a3f6c25 100644
+--- a/apps/api/migrations/168-limited-knowledge-marks.sql
++++ b/apps/api/migrations/168-limited-knowledge-marks.sql
+@@ -1,7 +1,7 @@
+ -- A run that read a document not open to the whole company carries a mark, and so does what it writes: a card's words
+ -- and an Agent's notes. The API reads the mark before those words reach somebody else.
+ ALTER TABLE agent_tasks ADD COLUMN limited_touched boolean NOT NULL DEFAULT false;
+-GRANT UPDATE (limited_touched) ON agent_tasks TO brain_ripple_app;
++GRANT UPDATE ON agent_tasks TO brain_ripple_app;
+ -- Written once, on insert: the app role has no UPDATE on either column.
+ ALTER TABLE dispatch_card_events ADD COLUMN from_limited boolean NOT NULL DEFAULT false;
+ ALTER TABLE agent_memories ADD COLUMN from_limited boolean NOT NULL DEFAULT false;

@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 import { extractMentions, mentionToken } from '@brain-ripple/contracts/chat';
 import type { Channel, Dm, Member, UnreadEntry } from '@brain-ripple/contracts/chat';
+import { listTime } from './agent-list.tsx';
+import { ChannelPeople } from './chat-views.tsx';
 
 import {
   draftStore, imeComposing, insertMention, matchMembers, mentionQuery, menuMembers, MessageBody, sendDraft, unreadDividerIndex,
@@ -206,16 +208,50 @@ function sidebar(overrides: Partial<SidebarProps> = {}) {
     companyAgents={[]} onNavigate={vi.fn()} {...overrides} />);
 }
 
-test('the 對話 column lists 幕僚, channels, people and agents; unread and mentions are counted', () => {
-  const html = sidebar({ section: 'chat' });
+test('the 訊息 column is one list: channels above, DMs below, no Agents; unread and mentions are counted', () => {
+  const html = sidebar({ section: 'chat', companyAgents: [{ id: 'agt_1', name: '法務助理' }], staffAttention: 2 });
   const order = [...html.matchAll(/data-section="([a-z-]+)"/g)].map(match => match[1]);
-  expect(order).toEqual(['staff', 'channels', 'dms', 'agent-dms']);
+  expect(order).toEqual(['channels', 'dms']);
+  expect(html.indexOf('>頻道<')).toBeLessThan(html.indexOf('>產品<'));
+  expect(html.indexOf('>產品<')).toBeLessThan(html.indexOf('>私訊<'));
+  expect(html.indexOf('>私訊<')).toBeLessThan(html.indexOf('>Bob<'));
+  for (const elsewhere of ['法務助理', '我的幕僚', '張待核准']) expect(html).not.toContain(elsewhere);
   expect(html).not.toMatch(/鎖|lock/i);
   expect(html).toContain('# 產品');
   expect(html).toContain('aria-label="1 則提及你"');
   expect(html).toContain('aria-label="2 則未讀"');
   expect(html).toContain('>Bob<');
   expect(html).toContain('＋建立頻道');
+});
+
+test('a row of 訊息 has a picture, the name and what is unread; only a direct message has a time', () => {
+  const html = sidebar({ section: 'chat', dms: [{ ...dm, last_message_at: time }] });
+  expect(html).toContain('<button type="button" class="nav-item message-row" title="# 產品">'
+    + '<span class="message-picture channel" aria-hidden="true">#</span>'
+    + '<span class="label"><span class="sr-only"># </span><span>產品</span></span>'
+    + '<span class="badge mention-badge" aria-label="1 則提及你">@</span><span class="badge" aria-label="2 則未讀">2</span></button>');
+  expect(html).toContain('<button type="button" class="nav-item message-row" title="Bob">'
+    + '<span class="message-picture" aria-hidden="true">B</span><span class="label"><span>Bob</span></span>'
+    + '<span class="badge" aria-label="1 則未讀">1</span>'
+    + '<time class="message-time" dateTime="' + time + '">' + listTime(time) + '</time></button>');
+  // One nobody has written in yet has no time.
+  expect(sidebar({ section: 'chat' })).not.toContain('<time');
+  expect(sidebar({ section: 'chat', unread: new Map() })).not.toContain('則未讀');
+});
+
+test('the ＋ of each group: a new channel only for who may create one, a new DM for everyone', () => {
+  expect(sidebar({ section: 'chat' })).toMatch(/aria-label="＋建立頻道"[^>]*>＋<[\s\S]*aria-label="＋新私訊"[^>]*>＋</);
+  const html = sidebar({ section: 'chat', canCreateChannel: false, canBrowsePublic: false });
+  expect(html).not.toContain('＋建立頻道');
+  expect(html).not.toContain('瀏覽公開頻道');
+  expect(html).toContain('＋新私訊');
+});
+
+test('beside a channel title: how many people, and 邀同事 only for who may invite', () => {
+  const render = (canInvite: boolean) => renderToStaticMarkup(
+    <ChannelPeople chat={{ refresh: vi.fn() }} count={5} canInvite={canInvite} canManageMembers={false} onNavigate={vi.fn()} />);
+  expect(render(true)).toBe('<span class="channel-people">成員 5 人</span><button type="button" class="link">邀同事</button>');
+  expect(render(false)).toBe('<span class="channel-people">成員 5 人</span>');
 });
 
 test('a group DM row says how many people first, then everyone but me', () => {
@@ -245,7 +281,8 @@ test('the column follows the route unless a category was picked', () => {
   expect(sidebar({ route: { view: 'kb' } })).toContain('data-shown="files"');
   expect(sidebar({ route: { view: 'decisions' } })).toContain('>決策紀錄<');
   expect(sidebar({ route: { view: 'staff' } })).toContain('data-shown="agents"');
-  expect(sidebar({ route: { view: 'staff' }, section: 'chat' })).toContain('data-shown="chat"');
+  expect(sidebar({ route: { view: 'agent-dm', id: 'agt_1' } })).toContain('data-shown="agents"');
+  expect(sidebar({ route: { view: 'org-units' } })).toContain('data-shown="settings"');
 });
 
 test('routes round-trip through the URL hash', () => {

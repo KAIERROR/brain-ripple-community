@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: ten open requests, ten a day, and one hundred comments, also when sent at once
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..7416d82 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -161,7 +161,7 @@ CREATE FUNCTION br_comment_member_change(p_id text, p_request text, p_body text)
+       WHERE r.tenant_id = br_tenant() AND r.id = p_request FOR UPDATE;
+     IF v_status IS NULL THEN RETURN 'missing'; END IF;
+     IF v_status <> 'open' THEN RETURN 'closed'; END IF;
+-    IF (SELECT count(*) FROM member_change_comments c WHERE c.tenant_id = br_tenant() AND c.request_id = p_request) >= 100 THEN
++    IF (SELECT count(*) FROM member_change_comments c WHERE c.tenant_id = br_tenant() AND c.request_id = p_request) >= 101 THEN
+       RETURN 'limit';
+     END IF;
+     INSERT INTO member_change_comments (id, tenant_id, request_id, author_id, body)

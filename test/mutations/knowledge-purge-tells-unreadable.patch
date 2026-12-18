@@ -1,0 +1,16 @@
+# test: apps/api/test/s5k-02-kb-import.integration.ts
+# expect-red: core gets 404 for every organize change on someone's personal document, and nothing changes
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 143899b..0d49ec6 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1024,9 +1024,6 @@ export class KbService {
+     beforeDelete: (tx: DbTransaction, record: { space_id: string; revision_count: number }) => Promise<void>):
+     Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'not_trashed' }
+       | { status: 'purged'; revision_count: number }> {
+-    if (!(await this.readableIds(session, 'person')).has(docId) && !(await this.manageableTrash(session)).has(docId)) {
+-      return { status: 'not_found' };
+-    }
+     const result = await withSession(this.db, session, async (tx) => {
+       const check = (await sql<{ can_purge: boolean }>`select br_kb_can_purge(${session.tenantId}, ${docId}) as can_purge`
+         .execute(tx)).rows[0];

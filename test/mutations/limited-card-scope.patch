@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-card-scope.integration.ts
+# expect-red: a run on a card that others read finds only company-wide documents
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index f200588..158e7e8 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1473,7 +1473,7 @@ export class Orchestrator {
+     if (card) {
+       let others = false;
+       for (const reader of card.readers) others ||= !await askersOwn(tx, session.tenantId, card.origin_user_id, reader);
+-      if (!others) return undefined;
++      return undefined;
+     }
+     const level = card ? maxData(card.level, card.item_level) : 'public';
+     const readable = await this.access.sync.authz.listReadableKbDocs(session.tenantId, session.userId);

@@ -1,0 +1,17 @@
+# test: apps/api/test/open-route-limits.integration.ts
+# expect-red: webhooks: 60 a minute per source, then 429 with Retry-After and no query; another source is not affected
+# expect-red: invitations: 60 a minute per source, refused before the session or the join notice is looked up
+# expect-red: Bridge: 30 wrong tokens a minute per source, then no query; the right Bridges there go on
+diff --git a/apps/api/src/source-limit.ts b/apps/api/src/source-limit.ts
+index ebabef0..dacad10 100644
+--- a/apps/api/src/source-limit.ts
++++ b/apps/api/src/source-limit.ts
+@@ -30,7 +30,7 @@ export function sourceOf(headers: Headers): string {
+ /** 429 with Retry-After: the whole window, after which a source that stopped is certainly let in again. */
+ export function tooManyFromSource(): Response {
+   return Response.json(errorBody('RATE_LIMITED', '這個網路位址的請求太多，請一分鐘後再試。'),
+-    { status: 429, headers: { 'Retry-After': '60' } });
++    { status: 429 });
+ }
+ 
+ /** Counts every request. Mount it before anything that reads the body or the database. */

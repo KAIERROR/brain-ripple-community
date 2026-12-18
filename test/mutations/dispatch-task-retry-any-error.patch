@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-agent-task.integration.ts
+# expect-red: any other error is not tried again: the card waits for the sweep
+diff --git a/apps/api/src/dispatch-tasks.ts b/apps/api/src/dispatch-tasks.ts
+index 7558a8c..c9b6106 100644
+--- a/apps/api/src/dispatch-tasks.ts
++++ b/apps/api/src/dispatch-tasks.ts
+@@ -165,7 +165,7 @@ export class DispatchTasks {
+         await work();
+         return true;
+       } catch (error) {
+-        const wait = error instanceof AuthzUnavailable ? retries.waits.shift() : undefined;
++        const wait = retries.waits.shift();
+         if (wait === undefined || this.now() + wait > retries.until) {
+           this.failed(error);
+           return false;

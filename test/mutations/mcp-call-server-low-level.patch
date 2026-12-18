@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: what looks like an MCP call without its exact identity is refused without a card
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 5db5db0..e21a0ae 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -21,7 +21,7 @@ export function mcpRefusal(request: ActionRequest, task: { claimed_local?: boole
+   if (!request.mcp || request.action !== mcpAction(request.mcp) || request.computer_use || request.allowed_by) {
+     return { outcome: 'denied' as const, reason: 'mcp_unknown_tool' as const };
+   }
+-  if (request.level !== 'A3' || task.claimed_local !== true) return { outcome: 'denied' as const };
++  if (task.claimed_local !== true) return { outcome: 'denied' as const };
+   return null;
+ }
+ 

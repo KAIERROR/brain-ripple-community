@@ -17,11 +17,14 @@ let body: unknown = null;
 // 'reply': until the Bridge wrote a whole reply line, however slow the machine is. 'quiet': 1.5 s, where none may come.
 let hold: 'reply' | 'quiet' | undefined;
 let replied = Promise.resolve();
+// When set, called at the next request, which then gets no answer: the Bridge has started and waits for work.
+let asked: (() => void) | undefined;
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'bridge-s6p12f-'));
   server = createServer((request, response) => {
     request.resume();
+    if (asked) { asked(); return; }
     const answer = () => response.writeHead(401, { 'content-type': 'application/json' })
       .end(JSON.stringify(body ?? { error: { code: 'UNAUTHORIZED', message: 'x', retryable: false } }));
     const held = hold;
@@ -59,11 +62,13 @@ async function machine(name: string) {
 const exists = (path: string) => stat(path).then(() => true, () => false);
 
 const appStdin = 't'.repeat(40) + '\n\n\n';
-function runBridge(home: string, temp: string, keepStdinOpen = false, stdinText = appStdin, desktop = true) {
+function runBridge(home: string, temp: string, keepStdinOpen = false, stdinText = appStdin, desktop = true, signal?: NodeJS.Signals) {
   const port = String((server?.address() as AddressInfo).port);
   const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', join(import.meta.dirname, '..', 'src', 'cli.ts'),
     '--api', 'http://127.0.0.1:' + port, '--web', 'http://127.0.0.1:' + port, '--token-stdin', ...(desktop ? ['--desktop-status'] : []), '--fake-engines', ''],
   { env: { PATH: process.env['PATH'] ?? '', HOME: home, TMPDIR: temp }, stdio: ['pipe', 'pipe', 'pipe'] });
+  // Once: a second SIGINT or SIGTERM ends the process at once, as a person who presses Ctrl+C twice expects.
+  if (signal) asked = () => { asked = () => undefined; child.kill(signal); };
   let stdout = '';
   let stderr = '';
   replied = new Promise<void>((resolve) => {
@@ -81,6 +86,18 @@ function runBridge(home: string, temp: string, keepStdinOpen = false, stdinText 
     child.once('exit', (code) => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
   });
 }
+
+describe('a Bridge that is told to stop', () => {
+  it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)('%s: it takes its usual way out and is not cut off', async (signal) => {
+    const { home, temp } = await machine('stop-' + signal);
+    try {
+      // Killed by the signal itself, the code would be null and nothing would be closed first.
+      expect((await runBridge(home, temp, true, appStdin, true, signal)).code).toBe(0);
+    } finally {
+      asked = undefined;
+    }
+  }, 40_000);
+});
 
 describe('a Bridge whose owner left the workspace', () => {
   it('BRIDGE_NOT_MEMBER: deletes that key\'s sessions, transcripts and folders only, tells the desktop app, stops', async () => {
@@ -144,7 +161,8 @@ describe('a Bridge whose owner left the workspace', () => {
       body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
       const result = await runBridge(home, temp);
       expect(result.code).toBe(3);
-      expect(result.stdout).toContain('BRIDGE_STATUS {"running":0,"member_left":true,"data_kept":true}');
+      const status = result.stdout.split('\n').find(line => line.startsWith('BRIDGE_STATUS ') && line.includes('member_left'));
+      expect(JSON.parse(status?.slice('BRIDGE_STATUS '.length) ?? '{}')).toEqual({ running: 0, member_left: true, data_kept: true, kept: [transcripts] });
       expect(result.stderr).toContain('有本機工作資料沒刪掉');
       expect(result.stderr).toContain(transcripts);
       expect(result.stderr).not.toContain('已刪除');
