@@ -31,6 +31,7 @@ jobs:
     outputs:
       count: ${{ steps.plan.outputs.count }}
       groups: ${{ steps.plan.outputs.groups }}
+      macos: ${{ steps.plan.outputs.macos }}
       base: ${{ steps.plan.outputs.base }}
     steps:
       # The merge of the pull request into its base: HEAD^1 is the base. A check/ branch needs the history it shares with main.
@@ -45,7 +46,7 @@ jobs:
 
   run:
     needs: plan
-    if: needs.plan.outputs.count != '0'
+    if: needs.plan.outputs.groups != '[]'
     name: run ${{ matrix.group }} (${{ matrix.env }})
     runs-on: ubuntu-24.04
     # The plan prints about how long each group takes.
@@ -128,10 +129,42 @@ jobs:
           WO6_TEST_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
         run: node scripts/mutation-check.mjs run --base "$BASE" --from "$FROM" --group "$GROUP"
 
+  # The groups of the vault helper's Swift tests, which only build on macOS. They need no packages, database or browser.
+  macos:
+    needs: plan
+    if: needs.plan.outputs.macos != '[]'
+    name: run ${{ matrix.group }} (${{ matrix.env }})
+    runs-on: macos-15
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.macos) }}
+    outputs:
+      done_1: ${{ steps.run.outputs.done_1 }}
+      done_2: ${{ steps.run.outputs.done_2 }}
+      done_3: ${{ steps.run.outputs.done_3 }}
+      done_4: ${{ steps.run.outputs.done_4 }}
+      done_5: ${{ steps.run.outputs.done_5 }}
+      done_6: ${{ steps.run.outputs.done_6 }}
+      done_7: ${{ steps.run.outputs.done_7 }}
+      done_8: ${{ steps.run.outputs.done_8 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: "${{ inputs.listed && '0' || '2' }}" }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - id: run
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          GROUP: ${{ matrix.group }}
+        run: node scripts/mutation-check.mjs run --base "$BASE" --from "$FROM" --group "$GROUP"
+
   # The one check to look at: red unless every patch of the plan ran and turned its test red, and every listed test file passed.
+  # Each group runs in one of the two jobs, so its done_ value is empty in the other.
   mutations:
     name: ${{ inputs.listed && 'result' || 'mutations' }}
-    needs: [plan, run]
+    needs: [plan, run, macos]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -143,6 +176,7 @@ jobs:
       - env:
           PLAN: ${{ needs.plan.result }}
           RUN: ${{ needs.run.result }}
+          MACOS: ${{ needs.macos.result }}
           COUNT: ${{ needs.plan.outputs.count }}
           DONE: >-
             ${{ needs.run.outputs.done_1 }},
@@ -152,5 +186,13 @@ jobs:
             ${{ needs.run.outputs.done_5 }},
             ${{ needs.run.outputs.done_6 }},
             ${{ needs.run.outputs.done_7 }},
-            ${{ needs.run.outputs.done_8 }}
+            ${{ needs.run.outputs.done_8 }},
+            ${{ needs.macos.outputs.done_1 }},
+            ${{ needs.macos.outputs.done_2 }},
+            ${{ needs.macos.outputs.done_3 }},
+            ${{ needs.macos.outputs.done_4 }},
+            ${{ needs.macos.outputs.done_5 }},
+            ${{ needs.macos.outputs.done_6 }},
+            ${{ needs.macos.outputs.done_7 }},
+            ${{ needs.macos.outputs.done_8 }}
         run: node scripts/mutation-check.mjs summary
