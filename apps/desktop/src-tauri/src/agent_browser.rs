@@ -40,7 +40,7 @@ pub enum State {
 }
 
 /// Where the Bridge finds the helper (the third line of its stdin). Not Debug: it holds the token.
-#[cfg_attr(not(test), allow(dead_code))] //
+#[cfg_attr(not(test), allow(dead_code))]
 pub struct Endpoint {
     pub socket: PathBuf,
     pub token: String,
@@ -300,7 +300,7 @@ mod tests {
             assert!(!shipped.contains(word), "{word}");
         }
         assert!(
-            shipped.contains("))] // \npub struct Endpoint"),
+            shipped.contains("))]\npub struct Endpoint"),
             "Endpoint must not be Debug"
         );
     }
