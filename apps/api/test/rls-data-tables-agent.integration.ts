@@ -45,12 +45,16 @@ async function setup() {
   const closed = await table('ann', 'confidential');
   const amys = await table('amy', 'internal', 'personal');
   const bridge = await t.bridge('ann');
-  const own = await t.personal('ann');
-  /** A task at `level` of Ann's personal agent, or of `agent`, claimed by her Bridge, starting at internal. */
-  async function task(level: 'A1' | 'A2', agent: { id: string } = own) {
+  // A core agent: its tasks may hold secret, like Ann.
+  const company = await t.company('ann', { position: 'core', confirmer: 'bea' });
+  /** A task at `level` of a company agent, or of `agent`, asked by Ann alone, claimed by her Bridge, starting at internal. */
+  async function task(level: 'A1' | 'A2', agent: { id: string } = company) {
     const sent = await t.askDm('ann', agent.id, 'FAKE 整理表格', { action_level: 'A1' });
     const id = sent.task?.id ?? '';
-    await t.until(async () => (await bridge.claim())?.task_id === id, 'claim');
+    const job = await t.until(async () => {
+      const claimed = await bridge.claim();
+      return claimed?.task_id === id && claimed;
+    }, 'claim');
     // FAKE: the task starts at internal, so what the tools list and refuse is fixed here.
     await sql`update agent_tasks set data_level = 'internal' where tenant_id = ${t.tenantId} and id = ${id}`.execute(world.admin);
     if (level === 'A2') {
@@ -65,7 +69,7 @@ async function setup() {
     /** The task's level raises in the audit, oldest first: who, and the whole metadata. */
     const raises = async () => (await t.auditRows('task.level_raised')).filter((entry) => entry.object_id === id)
       .map((entry) => [entry.actor_id, entry.metadata]);
-    return { id, tool, raises };
+    return { id, tool, raises, local: job.local };
   }
   return { t, open, closed, amys, bridge, task };
 }
@@ -375,7 +379,7 @@ void test('a run that may hold web search never reads a secret table; one that c
 
   // A local run never holds web search, whatever the switch says, so it reads the table.
   await setExternalService(world.admin, audit, t.tenantId, 'web_search', true);
-  const local = await task('A1');
+  const local = await task('A1', await t.personal('ann'));
   assert.equal(await claimedLocal(local.id), true);
   await readsSecret(local, 'local run, switch on');
 });
@@ -595,10 +599,12 @@ void test('an Agent can never archive a table, change its level or remove a colu
   const row = tableRowList.parse(await t.ok(t.call('ann', '/tables/' + table.id + '/rows', { rows: [{ [column]: 'FAKE 1' }] }),
     201)).items[0];
   assert.ok(row);
+  // One company agent for both who ask.
+  const agent = await t.company('ann', { position: 'outer' });
   // Ann owns the table and may do all three herself; Amy writes rows as a channel member and may do none of them.
   for (const who of ['ann', 'amy'] as const) {
     const bridge = await t.bridge(who);
-    const sent = await t.askDm(who, (await t.personal(who)).id, 'FAKE 整理表格', { action_level: 'A1' });
+    const sent = await t.askDm(who, agent.id, 'FAKE 整理表格', { action_level: 'A1' });
     const id = sent.task?.id ?? '';
     await t.until(async () => (await bridge.claim())?.task_id === id, 'claim');
     const asked = await bridge.events(id, [{ type: 'level_raise_request', to_level: 'A2', reason: 'FAKE 要寫表格' }]);
@@ -876,6 +882,29 @@ async function channelTask(visibility: 'public' | 'private', scope: 'channel' | 
   return { t, company, narrow, tool, listed, works };
 }
 
+void test('a run claimed on the computer of its asker writes to the asker\'s own personal tables only', async () => {
+  const { t, open, task } = await setup();
+  const personal = await changedTable(t, 'FAKE 安自己的表', { scope: 'personal' });
+  const { id, tool, local } = await task('A2', await t.personal('ann'));
+  // Both come from the claim; the test sets neither.
+  assert.equal(local, true, 'the Bridge got it as a local run');
+  assert.deepEqual((await sql`select local_touched, limited_touched from agent_tasks where tenant_id = ${t.tenantId}
+    and id = ${id}`.execute(world.admin)).rows, [{ local_touched: true, limited_touched: false }]);
+  const before = await stored(t.tenantId);
+  for (const [what, path, body] of [
+    ['create', '/create', { name: 'FAKE 代理的新表', data_level: 'internal', scope: 'tenant', columns: [] }],
+    ['insert', '/' + open.id + '/rows', { rows: [{ [open.columns[0]?.id ?? '']: 'FAKE 新列' }] }],
+  ] as const) {
+    const answer = await tool(path, body);
+    assert.deepEqual([answer.status, refusal(answer.json)], [403, 'personal_only'], what + ': ' + answer.text);
+  }
+  assert.deepEqual(await stored(t.tenantId), before, 'nothing written');
+  for (const { what, path, body, done } of eachWrite(personal)) {
+    const answer = await tool(path, body);
+    assert.equal(answer.status, done, what + ', her own: ' + answer.text);
+  }
+});
+
 void test('in a public channel an Agent uses company-wide tables only, also when every member can read a narrower one', async () => {
   for (const scope of ['channel', 'personal'] as const) {
     const { t, company, narrow, tool, listed, works } = await channelTask('public', scope);
@@ -908,7 +937,7 @@ void test('a task that read confidential data while its write came in: a new tab
   const { t, closed, bridge, task } = await setup();
   const table = await changedTable(t, 'FAKE 寫入前讀機密');
   for (const { what, path, body } of eachWrite(table)) {
-    const { id, tool } = await task('A2', await t.personal('ann'));
+    const { id, tool } = await task('A2', await t.company('ann', { position: 'core', confirmer: 'bea' }));
     const before = await stored(t.tenantId);
     const answer = await changedBeforeBody(t, bridge.token, id, path, body, async () => {
       const read = await tool('/' + closed.id + '/query');
@@ -949,7 +978,7 @@ for (const { when, status, code, change } of [
     const { t, bridge, task } = await setup();
     await t.bridge('bea');
     for (const { what, path, body } of eachWrite(await changedTable(t, 'FAKE 寫入前'))) {
-      const { id, raises } = await task('A2', await t.personal('ann'));
+      const { id, raises } = await task('A2', await t.company('ann', { position: 'core', confirmer: 'bea' }));
       const before = await stored(t.tenantId);
       const answer = await changedBeforeBody(t, bridge.token, id, path, body, () => change(t, id));
       assert.deepEqual([answer.status, refusal(answer.json)], [status, code], what + ': ' + answer.text);
@@ -1088,8 +1117,9 @@ void test('the API description names exactly the 403 and 409 codes that the tabl
   const tools: Record<Tool, { path: string; call: (target: Target, level?: string) => [string, object] }> = {
     list: { path: '/list', call: () => ['/list', {}] },
     query: { path: '/{tableId}/query', call: ({ id }) => ['/' + id + '/query', {}] },
-    create: { path: '/create', call: (_, level = 'internal') =>
-      ['/create', { name: 'FAKE 代理的新表', data_level: level, scope: 'tenant', columns: [] }] },
+    // At a level of its own: a personal table, so that the level is all that is in the way.
+    create: { path: '/create', call: (_, level) => ['/create', { name: 'FAKE 代理的新表', data_level: level ?? 'internal',
+      scope: level ? 'personal' : 'tenant', columns: [] }] },
     insert: { path: '/{tableId}/rows', call: ({ id, note }) => ['/' + id + '/rows', { rows: [{ [note]: 'FAKE 2' }] }] },
     update: { path: '/{tableId}/rows/{rowId}', call: ({ id, note, row }) =>
       ['/' + id + '/rows/' + row.id, { cells: { [note]: 'FAKE 2' }, version: row.version }] },
@@ -1124,7 +1154,7 @@ void test('the API description names exactly the 403 and 409 codes that the tabl
   await refused(writer.tool, 'update', 409, 'stale_row', closed);
   assert.equal((await t.taskRow(writer.id)).data_level, 'confidential', 'stale_row raised the task to the level of the table');
   for (const name of ['insert', 'update'] as const) await refused(writer.tool, name, 403, 'level_down');
-  // The row that came back is from Amy's personal table, not open to the whole company: she alone takes what follows.
+  // This run is local to Amy's computer, which alone refuses what follows; table-tools-personal-only tests what stale_row marks.
   await refused(writer.tool, 'create', 403, 'personal_only');
   for (const name of ['insert', 'update'] as const) await refused(writer.tool, name, 403, 'personal_only', amys);
   await t.setTier('amy', 'outer');
