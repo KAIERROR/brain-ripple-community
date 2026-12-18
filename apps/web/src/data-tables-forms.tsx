@@ -11,6 +11,7 @@ import { errorMessage } from './home.tsx';
 import { levelNames } from './kb-api.ts';
 import { imeComposing } from './mentions.tsx';
 import { ignoreHeldEnter, pressedTooSoon } from './stop-work.tsx';
+import { tierName } from './tier-names.ts';
 
 export interface Named { id: string; name: string }
 const maxChoices = 50;
@@ -186,7 +187,7 @@ export function ColumnForm({ column, busy, message, onSave, onRemove, onCancel }
     {column && <small>欄位裡已經有資料時，要先清空才能改型別。</small>}
     {kind === 'select' && <label>選項，每行一個<textarea name="choices" rows={3} defaultValue={column?.options?.choices.join('\n')} /></label>}
     <label className="data-table-check"><input type="checkbox" name="required" defaultChecked={column?.required ?? false} />必填</label>
-    {column && !onRemove && <small>只有建立者、頻道擁有者和核心圈可以刪除欄位。</small>}
+    {column && !onRemove && <small>只有建立者、頻道擁有者和{tierName('core')}可以刪除欄位。</small>}
     <Notice text={problem || message} />
     <div className="data-table-actions">
       <button type="submit" className="primary" disabled={busy}>儲存欄位</button>
@@ -236,7 +237,7 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
     <label>名稱<input name="name" maxLength={60} required defaultValue={table.name} /></label>
     <label>說明<textarea name="description" maxLength={2000} rows={2} defaultValue={table.description} /></label>
     {manage ? <LevelSelect levels={opened.levels} value={opened.level} />
-      : <small>只有建立者、頻道擁有者和核心圈可以改資料等級或封存。</small>}
+      : <small>只有建立者、頻道擁有者和{tierName('core')}可以改資料等級或封存。</small>}
     <Notice text={message} />
     <div className="data-table-actions">
       <button type="submit" className="primary" disabled={busy}>儲存設定</button>
@@ -256,11 +257,13 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
   </form>;
 }
 
-const scopeNotes: Readonly<Record<TableScope, string>> = {
-  personal: '只有你看得到，也只有你能改。',
-  channel: '頻道成員裡，職等看得到這個等級的人都能看和改；更外圈只能看。',
-  tenant: '公司裡職等看得到這個等級的人都能看；只有你和核心圈能改。',
-};
+/** Who may read and change a new table in this place. Built at each call, because the workspace's group names load after this module. */
+export function scopeNote(scope: TableScope) {
+  if (scope === 'channel') return `頻道成員裡，職等看得到這個等級的人都能看和改；${tierName('guest')}只能看。`;
+  if (scope === 'tenant') return `公司裡職等看得到這個等級的人都能看；只有你和${tierName('core')}能改。`;
+  return '只有你看得到，也只有你能改。';
+}
+
 export function NewTable({ api, viewer, channels, onCreated, onCancel }: {
   api: DataTablesApi; viewer: Viewer; channels: readonly TableChannel[]; onCreated: (id: string) => void; onCancel: () => void;
 }) {
@@ -287,7 +290,7 @@ export function NewTable({ api, viewer, channels, onCreated, onCancel }: {
       <option value="channel" disabled={!open.length}>頻道</option>
       <option value="tenant">全公司</option>
     </select></label>
-    <small>{scopeNotes[scope]}</small>
+    <small>{scopeNote(scope)}</small>
     {scope === 'channel' && <label>哪個頻道<select name="channel" required>
       {open.map(channel => <option key={channel.id} value={channel.id}>{channel.name}</option>)}</select></label>}
     <LevelSelect levels={levelChoices(viewer)} value="internal" />
