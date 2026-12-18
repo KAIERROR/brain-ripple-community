@@ -767,7 +767,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
         const { session, bridgeId } = c.get('bridge');
         const row = await heldTask(tx, { session, bridgeId }, taskId);
         return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
-          raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
+          local: row.local_touched ?? false, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
       };
     const tableId = (c: { req: { param: (name: 'tableId') => string | undefined } }) => idParam(DataTableId, c.req.param('tableId'));
     routes.post('/tasks/:taskId/tables/list', async (c) => {

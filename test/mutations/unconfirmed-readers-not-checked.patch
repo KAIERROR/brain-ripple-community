@@ -1,0 +1,24 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: a document a member lost is not used at claim before the permission service confirms it
+# expect-red: a document a member lost is not given to a running task before the permission service confirms it
+# expect-red: no source is listed under an answer before the permission service confirms a change
+# expect-red: tenant waits alone for its confirmation: an answer in a channel uses no document
+# expect-red: group waits alone for its confirmation: an answer in a channel uses no document
+# expect-red: channel waits alone for its confirmation: an answer in a channel uses no document
+# expect-red: org_unit waits alone for its confirmation: an answer in a channel uses no document
+# expect-red: kb_space waits alone for its confirmation: an answer in a channel uses no document
+# expect-red: kb_doc waits alone for its confirmation: an answer in a channel uses no document
+# expect-red: documents looked up before are not used again while a change waits for its confirmation
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1490,8 +1490,7 @@
+     const row = (await sql<{ pending: boolean; stamp: string }>`select coalesce(bool_or(version <> synced_version), false) as pending,
+         coalesce(sum(version), 0)::text as stamp
+       from authz_sync where tenant_id = ${session.tenantId} and object_type in (${sql.join(readerTypes)})`.execute(tx)).rows.at(0);
+-    if (row?.pending !== false) throw new AuthzUnavailable();
+-    return row.stamp;
++    return row?.stamp ?? '';
+   }
+ 
+   /**
