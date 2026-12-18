@@ -6,7 +6,7 @@ type WorkList = typeof workLists[number];
 export type Route =
   | { view: 'home' | 'staff' | 'new-channel' | 'browse' | 'new-dm' | 'settings' | 'invites' | 'kb' }
   | { view: 'people'; tab?: 'advanced' }
-  | { view: 'decisions' | 'skills' | 'schedules' }
+  | { view: 'decisions' | 'skills' | 'schedules' | 'tables' }
   | { view: 'graph' }
   | { view: 'work-items'; list?: WorkList }
   | { view: 'decision'; id: string }
@@ -23,7 +23,7 @@ export type Route =
 
 const simple = new Set([
   'home', 'staff', 'new-channel', 'browse', 'new-dm', 'settings', 'invites', 'kb', 'decisions', 'skills', 'schedules', 'graph',
-  'org-units',
+  'org-units', 'tables',
 ]);
 
 /** The old 「成員」 page (#/members): its parts are in 人員與權限 now, so the old address opens that page. */

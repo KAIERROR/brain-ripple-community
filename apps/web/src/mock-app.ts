@@ -2,6 +2,7 @@
 import { acceptedNoticeApi } from './join-notice.tsx';
 import { createMockAgentConversations } from './mock-agent-conversations.ts';
 import { createMockChat } from './mock-chat.ts';
+import { createMockDataTables } from './mock-data-tables.ts';
 import { createMockDispatch } from './mock-dispatch.ts';
 import { createMockMemberRequests } from './mock-member-requests.ts';
 import { createMockMembers } from './mock-members.ts';
@@ -46,5 +47,6 @@ export function mockAppProps() {
     agentConversationsApi: (user: User) => conversations(user).api,
     orgUnitsApi: (user: User) => orgUnits(user),
     memberRequestsApi: () => createMockMemberRequests(),
+    tablesApi: (user: User) => createMockDataTables(user.id),
   };
 }

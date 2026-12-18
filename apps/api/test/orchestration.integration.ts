@@ -45,6 +45,7 @@ import { confidentialApprovalDetail, dataNotice, Orchestrator, readStaffMessageR
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import { joinAsFixture, tierOfRole } from './fixture-member.ts';
+import { acceptMcpTool } from './mcp-accepted-world.ts';
 import { startWorld } from './s6p-08-world.ts';
 
 const url = process.env.DATABASE_URL;
@@ -2120,7 +2121,9 @@ for (const takenOver of [false, true]) {
     ? 'meet a takeover in between: the email goes through once, the MCP call asks again' : 'go through once each'), async () => {
     const [email, lookup] = [await a3Task(), await a3Task()];
     const sendEmail = (token: string) => a3Request(token, email, '寄出報價給 client@example.com');
-    const mcp = { server_key: 'c'.repeat(32), tool: 'search', schema_hash: 'a'.repeat(64), args_sha256: 'b'.repeat(64) };
+    const mcp = { server_key: 'c'.repeat(32), tool: 'search', schema_hash: 'a'.repeat(64), args_sha256: 'b'.repeat(64),
+      args_json: '{"query":"假資料","page_id":"page-1"}' };
+    await acceptMcpTool(admin, { tenantId, userId: people.dave.id }, mcp);
     const callTool = (token: string) => a3Request(token, lookup, '{"query":"假資料"}', 'mcp.' + mcp.server_key + '.' + mcp.tool, { mcp });
     /** MCP calls come from local work only. */
     const claimLookup = async (token: string) => {

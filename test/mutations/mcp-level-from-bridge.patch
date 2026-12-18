@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a call let through by its person's mark is audited each time
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 18b550ea..f9ce5377 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1155,7 +1155,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+               continue;
+             }
+             const asked = await o.actionRequest(tx, session, row, { ...event, match,
+-              ...(raw.mcp && mcpLevel && mcpDetail !== null && { mcp: raw.mcp, level: mcpLevel.level, detail: mcpDetail,
++              ...(raw.mcp && mcpLevel && mcpDetail !== null && { mcp: raw.mcp, detail: mcpDetail,
+                 mcpByMark: mcpLevel.byMark, mcpOnce: mcpLevel.once }),
+               ...(raw.computer_use && { bundle_id: raw.computer_use.app.bundle_id }) }, checks);
+             out.push({ index, outcome: asked.outcome, ...('reason' in asked && { reason: asked.reason }),

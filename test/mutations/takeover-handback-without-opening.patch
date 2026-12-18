@@ -1,0 +1,15 @@
+# test: apps/bridge/test/agent-browser-takeover.test.ts
+# expect-red: a stop says lock_all too: the Bridge goes on only when the helper opens again
+diff --git a/apps/bridge/src/takeover.ts b/apps/bridge/src/takeover.ts
+index f751ceaa..8761141c 100644
+--- a/apps/bridge/src/takeover.ts
++++ b/apps/bridge/src/takeover.ts
+@@ -126,7 +126,7 @@ export class Takeover {
+     if (this.#settling || !this.#ready()) return;
+     this.#settling = true;
+     try {
+-      if (await this.#browser.free() && this.#ready()) this.#end();
++      if (await this.#browser.free() || this.#ready()) this.#end();
+     } finally {
+       this.#settling = false;
+     }

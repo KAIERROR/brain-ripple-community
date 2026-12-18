@@ -16,13 +16,13 @@ function memoryStore() {
 }
 
 describe('categories', () => {
-  test('default: 首頁、Agent、訊息; 排程、知識庫 are under 更多, 工作 only once it is pinned', () => {
+  test('default: 首頁、Agent、訊息; 排程、知識庫、資料表 are under 更多, 工作 only once it is pinned', () => {
     expect(defaultPins).toEqual(['home', 'agents', 'chat']);
     expect(defaultPins.map(categoryLabel)).toEqual(['首頁', 'Agent', '訊息']);
-    expect((['work', 'schedules', 'files'] as const).map(categoryLabel)).toEqual(['工作', '排程', '知識庫']);
+    expect((['work', 'schedules', 'files', 'tables'] as const).map(categoryLabel)).toEqual(['工作', '排程', '知識庫', '資料表']);
     expect(readPins(memoryStore())).toEqual(defaultPins);
-    expect(moreCategories(defaultPins)).toEqual(['schedules', 'files']);
-    expect(moreCategories([...defaultPins, 'files', 'work'])).toEqual(['files', 'work', 'schedules']);
+    expect(moreCategories(defaultPins)).toEqual(['schedules', 'files', 'tables']);
+    expect(moreCategories([...defaultPins, 'files', 'work'])).toEqual(['files', 'work', 'schedules', 'tables']);
   });
 
   test('the pages of 工作 belong to 首頁 on the rail until 工作 is pinned; 決策紀錄 stays with 「更多」', () => {
@@ -48,6 +48,7 @@ describe('categories', () => {
     expect(sectionsOf({ view: 'decision', id: 'dec_1' })).toEqual(['work']);
     expect(sectionsOf({ view: 'work-items', list: 'claimable' })).toEqual(['work']);
     expect(sectionsOf({ view: 'kb-doc', id: 'doc_1' })).toEqual(['files']);
+    expect(sectionsOf({ view: 'tables' })).toEqual(['tables']);
     expect(sectionsOf({ view: 'people', tab: 'advanced' })).toEqual(['settings']);
     expect(sectionsOf({ view: 'search', query: '' })).toEqual(['chat']);
   });

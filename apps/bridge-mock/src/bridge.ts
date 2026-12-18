@@ -9,6 +9,7 @@ import type { MemoryBridgeSaveResult, MemoryBridgeSearchResult } from '@brain-ri
 import type { tableCreate, TableDetail, TableList, TableQaPage, tableQaQuery, TableRefusal, TableRow, tableRowUpdate } from '@brain-ripple/contracts/tables';
 import { attachmentMaxBytes } from '@brain-ripple/contracts/attachments';
 import { bridgeHeartbeatMs } from '@brain-ripple/contracts/policy';
+import { bridgeTakeoverState, takeoverPaths } from '@brain-ripple/contracts/takeover-payment';
 import type { ActionLevel } from '@brain-ripple/contracts/policy';
 import type { z } from 'zod';
 
@@ -22,6 +23,11 @@ type RaiseDecision = NonNullable<z.infer<typeof heartbeatResponse>['level_raises
 type DecisionDelivery = NonNullable<z.infer<typeof heartbeatResponse>['decisions']>[number];
 export type DecisionCardAsk = Omit<Extract<BridgeEvent, { type: 'decision_request' }>, 'type'>;
 export interface DecisionAnswer { option_id: string | null; note: string; outcome: DecisionDelivery['outcome'] }
+/** what a runner puts on a 「請你接手」 card (bridge.ts takeover_request without its type). */
+export type TakeoverAsk = Omit<Extract<BridgeEvent, { type: 'takeover_request' }>, 'type'>;
+/** done: the person pressed 「完成了，繼續」. unattended: a schedule or webhook run, nobody to ask. waited: another card of
+ *  this person was open; it ended, and no card was made for this one. refused: no card for another reason. */
+export type TakeoverEnd = 'done' | 'unattended' | 'waited' | 'refused';
 export type EventsResponse = z.infer<typeof eventsResponse>;
 export type BridgeExecution = (task: BridgeTask, tools: {
   signal: AbortSignal;
@@ -45,6 +51,10 @@ export type BridgeExecution = (task: BridgeTask, tools: {
   /** Asks the asker to choose (decision card) and waits for the answer; null when the service refused the card.
    *  A card left unanswered past its due time with on_timeout 'stay' keeps the run waiting. */
   requestDecision?: (card: DecisionCardAsk) => Promise<DecisionAnswer | null>;
+  // ---- Takeover by the person ----
+  /** Asks the asker to take over the Agent browser and waits for the card. Returns only when the Agent may go on as far
+   *  as the service knows; cancelled ends the run as stopped, expired as on_hold. */
+  requestTakeover?: (card: TakeoverAsk) => Promise<TakeoverEnd>;
   /** The Agent's memory for this task: only when the claim says `memory.tools` (the server decides everything else). */
   memory?: BridgeMemoryTools;
   /** The workspace's shared tables, always as the task's asker (undefined when the Bridge offers none). */
@@ -548,6 +558,10 @@ export function startBridge(options: BridgeOptions): RunningBridge {
           ...(drive && { drive }),
           ...(memory && { memory }),
           ...(tables && { tables }),
+          // Like a Computer Use step: only on local tasks of a Bridge with a desktop key.
+          ...(task.local === true && options.desktop && {
+            requestTakeover: (card: TakeoverAsk) => requestTakeover(task.task_id, abort, ended, () => emit([{ type: 'takeover_request', ...card }])),
+          }),
           ...dm,
           onInstruction,
           requestDecision: decide,
@@ -795,6 +809,46 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         resolve();
       });
     });
+  }
+
+  /** Contract takeoverPaths.bridgeState: one 「請你接手」 card from the request to its end. Never goes on by
+   *  itself: only on the service's 「done」. */
+  async function requestTakeover(taskId: string, abort: AbortController, ended: { error?: Error }, send: () => Promise<EventsResponse>): Promise<TakeoverEnd> {
+    const { signal } = abort;
+    const result = (await send()).results[0];
+    if (result?.outcome === 'denied' && result.reason === 'takeover_waiting') {
+      await takeoverEnded(signal);
+      return 'waited';
+    }
+    if (result?.outcome !== 'pending' || !result.takeover_id) return result?.reason === 'unattended' ? 'unattended' : 'refused';
+    const path = takeoverPaths.bridgeState(result.takeover_id);
+    for (;;) {
+      await sleep(heartbeatMs, signal);
+      let state;
+      try {
+        ({ state } = await retrying(`${taskId}: takeover`, async () => {
+          const response = await fetch(new URL(path, options.apiUrl), {
+            headers: { authorization: `Bearer ${options.token}` },
+            signal: AbortSignal.any([AbortSignal.timeout(10000), lifetime.signal, signal]),
+          });
+          if (!response.ok) throw await httpFailure(response, path);
+          return bridgeTakeoverState.parse(await response.json());
+        }, signal));
+      } catch (error) {
+        // Nobody knows any more whether the person is done: the run ends (401, 403, 404 and 409 as for any task call).
+        if (!signal.aborted) {
+          ended.error = error instanceof Error ? error : new Error(String(error));
+          abort.abort();
+        }
+        throw error;
+      }
+      if (state === 'waiting') continue;
+      if (state === 'done') return 'done';
+      const entry = running.get(taskId);
+      if (state === 'expired' && entry) entry.kept = true;
+      abort.abort();
+      throw new Stopped();
+    }
   }
 
   /** An answer is only for the step whose card it names. */

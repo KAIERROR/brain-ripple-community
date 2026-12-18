@@ -32,7 +32,8 @@ import type { Audit } from './audit-port.ts';
 import { channelMessageSource, insertChannelMessage, lockChannels, notify } from './chat.ts';
 import type { RealtimeKind } from './chat.ts';
 import { letStepThrough, stepsAccepted } from './computer-use.ts';
-import { letCallThrough } from './mcp-calls.ts';
+import { mcpCardHolds } from './mcp-accepted.ts';
+import { auditAllowedByMark, letCallThrough } from './mcp-calls.ts';
 import { withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
@@ -1676,6 +1677,10 @@ export class Orchestrator {
     request: { level: ActionLevel; action: string; detail: string; approval_id?: string; match: string;
       computer_use?: ComputerUseRequest; allowed_by?: 'app_setting'; bundle_id?: string;
       mcp?: McpCall;
+      /** an MCP call let through below A3 only by its person's mark (audited each time). */
+      mcpByMark?: boolean;
+      /** an MCP call of a task that read confidential data or Drive: it asks for this call, no grant lets it through. */
+      mcpOnce?: boolean;
       /** a payment card: always a new card (no approval is reused), and the Agent's note shown apart. */
       fresh?: { note: string } }, checks: ActionChecks) {
     const { found } = checks;
@@ -1688,7 +1693,10 @@ export class Orchestrator {
     if (request.mcp && await takeoverWaiting(tx, session, task.id)) {
       return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
     }
-    if (request.level !== 'A3') return { outcome: 'allowed' as const };
+    if (request.level !== 'A3') {
+      if (request.mcp && request.mcpByMark) await auditAllowedByMark(tx, session, this.audit, task.id, request.mcp);
+      return { outcome: 'allowed' as const };
+    }
     if (!checks.highRisk) return { outcome: 'denied' as const };
     const action = cutText(request.action, 200);
     const detail = cutText(request.detail, approvalDetailMax);
@@ -1704,7 +1712,7 @@ export class Orchestrator {
       if (await takeoverWaiting(tx, session, task.id)) return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
       if (await letStepThrough(tx, session, this.audit, task, { request: step, bundleId: request.bundle_id ?? '',
         allowedBy: request.allowed_by })) return { outcome: 'allowed' as const };
-    } else if (request.mcp && await letCallThrough(tx, session, this.audit, task.id, request.mcp)) {
+    } else if (request.mcp && !request.mcpOnce && await letCallThrough(tx, session, this.audit, task.id, request.mcp)) {
       return { outcome: 'allowed' as const };
     } else if (request.fresh) {
       // every payment asks again; its card is bound to the page (payment_bindings) and verified per step.
@@ -1712,17 +1720,20 @@ export class Orchestrator {
       // the card the request names, or the one another Bridge of this task left unused (actionChecks found it).
       const approvalId = request.approval_id ?? checks.approver?.approvalId;
       if (approvalId !== undefined
-        && await this.useApproval(tx, session, task, approvalId, action, request.match, checks.approver)) {
+        && await this.useApproval(tx, session, task, approvalId, action, request.match, checks.approver,
+          request.mcp?.args_sha256 ?? null)) {
         return { outcome: 'allowed' as const };
       }
     }
     const approvalId = 'apr_' + randomUUID();
     // A Computer Use card has no match: approved for one step, it never lets another request through.
     const card = (await sql<{ created_at: Date }>`insert into approvals (id, tenant_id, task_id, agent_id, origin_user_id,
-        action, detail, requested_by_bridge, match_hmac, kind, computer_use)
+        action, detail, requested_by_bridge, match_hmac, kind, computer_use,
+        mcp_server_key, mcp_tool, mcp_schema_hash, mcp_args_sha256)
       values (${approvalId}, ${session.tenantId}, ${task.id}, ${task.agent_id}, ${session.userId}, ${action},
         ${detail}, ${task.claimed_by_bridge}, ${step ? null : request.match}, ${step ? 'computer_use' : 'action'},
-        ${step ? JSON.stringify(step) : null}::jsonb) returning created_at`.execute(tx)).rows[0];
+        ${step ? JSON.stringify(step) : null}::jsonb, ${request.mcp?.server_key ?? null}, ${request.mcp?.tool ?? null},
+        ${request.mcp?.schema_hash ?? null}, ${request.mcp?.args_sha256 ?? null}) returning created_at`.execute(tx)).rows[0];
     await this.audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'approval.requested', objectId: approvalId,
       metadata: { task_id: task.id, action_level: 'A3' },
@@ -1731,17 +1742,19 @@ export class Orchestrator {
     await this.notice(tx, session, 'approval.requested', approvalId);
     await this.staffSay(tx, session, 'staff', this.agentToken(task.agent_id)
       + ' 要執行需要你核准的動作（A3）：' + request.action + '\n' + request.detail
+      + (request.mcpOnce ? '\n這個工作碰過機密資料或 Drive，所以每一次呼叫都要核准，核准只放行這一次。' : '')
       + (request.fresh?.note ? '\nAgent 的說法：' + cutText(request.fresh.note, 1000) : ''),
       { task_id: task.id, approval_id: approvalId, ...this.dmOf(task) });
     return { outcome: 'pending' as const, approvalId, ...((step ?? request.mcp) && { issued_at: card.created_at.toISOString() }) };
   }
 
   private async useApproval(tx: DbTransaction, session: DbSession, task: TaskRow, approvalId: string, action: string, match: string,
-    approver: ActionChecks['approver']) {
+    approver: ActionChecks['approver'], mcpArgs: string | null) {
+    // An MCP card: still for a tool its person has on, and for these very arguments, not only a text that matches.
     const card = (await sql<{ id: string; decided_by: string | null }>`select id, decided_by from approvals a
       where tenant_id = ${session.tenantId} and id = ${approvalId} and task_id = ${task.id} and status = 'approved'
         and consumed_at is null and expires_at > clock_timestamp() and action = ${action} and match_hmac = ${match}
-        and not ${voidedByTakeover}
+        and not ${voidedByTakeover} and ${mcpCardHolds(true)} and a.mcp_args_sha256 is not distinct from ${mcpArgs}
       for update`.execute(tx)).rows.at(0);
     if (!card?.decided_by || approver?.approvalId !== card.id || approver.decidedBy !== card.decided_by) return false;
     if (!approver.still) return false;

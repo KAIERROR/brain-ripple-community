@@ -1,0 +1,15 @@
+# test: apps/api/test/mcp-changes.integration.ts
+# expect-red: accepting again is exactly the new list; a changed hash or a tool left out loses its mark and grants
+diff --git a/apps/api/src/mcp-routes.ts b/apps/api/src/mcp-routes.ts
+index eee52c75..b400107d 100644
+--- a/apps/api/src/mcp-routes.ts
++++ b/apps/api/src/mcp-routes.ts
+@@ -102,7 +102,7 @@ async function applyAccept(tx: DbTransaction, session: DbSession, audit: Audit,
+   const off = [...before.values()].filter((row) => row.enabled && !listed.has(row.tool)).map((row) => row.tool);
+   if (off.length > 0) {
+     await sql`update mcp_tools_accepted set enabled = false where tenant_id = ${tenantId} and user_id = ${userId}
+-      and server_key = ${change.server_key} and tool = any(${off}::text[])`.execute(tx);
++      and server_key = ${change.server_key} and tool = any(${off}::text[]) and false`.execute(tx);
+   }
+   await takeBack(tx, session, audit, change.server_key, changed, 'schema_changed');
+   await takeBack(tx, session, audit, change.server_key, off, 'tool_off');

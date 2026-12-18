@@ -77,7 +77,8 @@ export const heartbeatResponse = z.object({
     approval_id: ApprovalId.optional(),
     scope: z.enum(['once', 'conversation_app']).optional(),
     desktop_proof: desktopProof.optional(),
-    reason: z.literal('takeover').optional(),
+    // takeover: the person was at the screen after it was approved; mcp_stopped: its MCP tool is no longer accepted and on.
+    reason: z.enum(['takeover', 'mcp_stopped']).optional(),
   }).array(),
   takeover_waiting: z.boolean().optional(),
   level_raises: z.object({
@@ -163,6 +164,10 @@ export const mcpCall = z.strictObject({
   tool: z.string().regex(/^(?!.*__)[A-Za-z0-9_.-]{1,128}$/).max(128),
   schema_hash: z.string().regex(/^[0-9a-f]{64}$/),
   args_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  // The same arguments as the card shows them, masked by the Bridge: only for the server to tell what the call acts on.
+  // Trust boundary: the server trusts the Bridge's masking and does not mask these again; a secret the Bridge missed
+  // reaches the card and the approval as it is.
+  args_json: z.string().max(4000),
 });
 export type McpCall = z.infer<typeof mcpCall>;
 export const bridgeEvent = z.discriminatedUnion('type', [
@@ -269,7 +274,8 @@ export const eventsResponse = z.object({
     issued_at: timestamp.optional(),
     // the 「請你接手」 card of a 'pending' takeover_request (poll takeoverPaths.bridgeState with it).
     takeover_id: TakeoverId.optional(),
-    reason: z.enum(['cap_exceeded', 'unattended', 'takeover_waiting', 'mcp_unknown_tool', ...dispatchRefusal.options]).optional(),
+    reason: z.enum(['cap_exceeded', 'unattended', 'takeover_waiting', 'mcp_unknown_tool', 'mcp_fixed_deny', 'mcp_no_target',
+      ...dispatchRefusal.options]).optional(),
   }).array(),
 });
 
