@@ -1,0 +1,15 @@
+# test: apps/web/e2e/first-connection.spec.ts
+# expect-red: 跳到較早的一則訊息後連線才接上
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index b4550df..ec680cc 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -494,7 +494,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+           // the old name no longer has the lines. The view moves to the name they have now, as it does for
+           // topic.renamed; when they are further back than the channel's newest page, to all topics.
+           const went = kind === 'channel' && topic ? await wentTo(held, latest, topic,
+-            async () => (await api.messages(id, {})).items, async oldest => (await fetchPage({ before: oldest })).items) : undefined;
++            async () => (await api.messages(id, {})).items, () => Promise.resolve([])) : undefined;
+           if (went) return { moved: true as const, to: went.to };
+           if (jump) return { moved: false as const, ...await reach(latest) };
+           if (!stay) return { moved: false as const, items: latest.items, more: latest.has_more };
