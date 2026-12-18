@@ -202,7 +202,7 @@ test('someone else changed the row first: the page shows their value and keeps w
   await unsaved(page).getByRole('button', { name: '用我填的再存一次：客戶' }).click();
   await expect(unsaved(page)).toHaveCount(0);
   await expect(cell(page, 1, '客戶')).toHaveText('晚一步');
-  expect(await stored(page, seeded)).toBe('晚一步');
+  await expect.poll(() => stored(page, seeded)).toBe('晚一步');
 });
 
 test('a save that never reached the server keeps the typed text until it is saved again', async ({ browser }, info) => {
@@ -224,7 +224,7 @@ test('a save that never reached the server keeps the typed text until it is save
   await page.unroute(rowPath);
   await unsaved(page).getByRole('button', { name: '用我填的再存一次：客戶' }).click();
   await expect(unsaved(page)).toHaveCount(0);
-  expect(await stored(page, seeded)).toBe('斷線時打的字');
+  await expect.poll(() => stored(page, seeded)).toBe('斷線時打的字');
 });
 
 test('a channel table: every member edits cells, only the channel owner sees level, archive and column removal', async ({ browser }, info) => {
