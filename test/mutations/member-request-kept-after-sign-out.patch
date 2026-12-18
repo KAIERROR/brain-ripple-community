@@ -1,0 +1,15 @@
+# test: apps/web/src/auth-shell-member-requests.test.tsx
+# expect-red: signing out takes the requests to change a tier off the home page
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index b1c28533..e6df14a6 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -121,7 +121,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
+           memberRequestsApi={memberRequestsApi ? memberRequestsApi(user) : httpMemberRequestsApi}
+           onUnauthorized={session.onUnauthorized}
+           onSignedOut={session.onSignedOut}
+-          signOut={session.signOut} />
++          signOut={() => Promise.resolve()} />
+       </JoinNoticeGate>}
+     </AuthShell>
+   );
