@@ -7,9 +7,10 @@ import { memberApiPaths, memberTierList } from '@brain-ripple/contracts/members'
 import { orgUnitDetail, orgUnitRoutes } from '@brain-ripple/contracts/org-units';
 import { fromMore, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
+import { closeContexts } from './close-contexts.ts';
 
 const contexts: BrowserContext[] = [];
-test.afterEach(async () => { await Promise.all(contexts.splice(0).map(context => context.close())); });
+test.afterEach(() => closeContexts(contexts));
 
 async function signIn(browser: Browser, who: 'alice' | 'bob') {
   const context = await browser.newContext();
