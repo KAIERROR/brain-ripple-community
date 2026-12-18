@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-edits.test.ts
+# expect-red: two quick edits of one row: the second waits and follows the version the first one made
+diff --git a/apps/web/src/data-tables-edits.ts b/apps/web/src/data-tables-edits.ts
+index 1579c90..1f89cb4 100644
+--- a/apps/web/src/data-tables-edits.ts
++++ b/apps/web/src/data-tables-edits.ts
+@@ -37,7 +37,7 @@ export function cellSaver(api: Pick<DataTablesApi, 'updateRow'>, tableId: string
+       raised.set(`${rowId} ${String(current)}`, saved.version);
+       return saved;
+     };
+-    const result = last.then(save);
++    const result = save();
+     last = result.catch(() => undefined);
+     return result;
+   };
