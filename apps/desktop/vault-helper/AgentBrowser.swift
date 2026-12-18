@@ -57,6 +57,7 @@ final class AgentBrowser {
         /// Every site seen in a tab's document, its frames included, for the last check.
         var frames: [String: Set<String>] = [:]
         var dialogs: [String: String] = [:] // session → kind of the dialog that is open
+        var asking: [String: Bool] = [:]
         /// Frames of another site have sessions of their own, under the session of what they are in. Only for `shows`.
         var inner: [String: [String]] = [:]
         /// Not nil while `newTab` waits to learn which new tab is its own.
@@ -296,6 +297,15 @@ final class AgentBrowser {
         lock.withLock { if running === browser { send(tabs.titled(target: target, url: url, title: title)) } }
     }
 
+    private func newsOfTitle(_ target: String, _ browser: Running) {
+        guard browser.asking[target] == nil else { browser.asking[target] = true; return }
+        browser.asking[target] = false
+        lanePool.async { [self] in
+            askTitle(target, browser)
+            lock.withLock { if browser.asking.removeValue(forKey: target) == true { newsOfTitle(target, browser) } }
+        }
+    }
+
     /// The text of every frame in the tab, those of other sites too. Only to compare; it goes nowhere.
     /// nil when any of them cannot be read.
     private func shows(_ session: String, _ browser: Running) -> [Any]? {
@@ -431,7 +441,7 @@ final class AgentBrowser {
         case "Page.navigatedWithinDocument":
             guard params["frameId"] as? String == target, let url = params["url"] as? String else { return }
             send(tabs.moved(target: target, url: url))
-        case "Page.domContentEventFired", "Page.loadEventFired": lanePool.async { [self] in askTitle(target, browser) }
+        case "Page.domContentEventFired", "Page.loadEventFired": newsOfTitle(target, browser)
         case "Page.javascriptDialogOpening":
             let kind = params["type"] as? String ?? ""
             browser.dialogs[session] = kind

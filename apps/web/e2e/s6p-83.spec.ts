@@ -77,4 +77,5 @@ test('很長、沒有空白的名稱：第二欄和主題欄不會被橫向推�
   // The second column opens over the page in a narrow window.
   await category(page, '訊息');
   await expectCut(column(page), '# ' + channelName);
+  await page.unrouteAll({ behavior: 'wait' });
 });
