@@ -9,6 +9,7 @@ import type { MemberRequestApply } from '@brain-ripple/contracts/member-requests
 import { tierAtLeast } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
+import { accessRequestSweepRows } from './access-requests.ts';
 import { errorCode } from './attachment-retention.ts';
 import type { SweepScheduler } from './attachment-retention.ts';
 import type { Audit } from './audit-port.ts';
@@ -68,8 +69,8 @@ interface CommentRow {
 }
 
 // Fixed sentences: staff conversations reach an AI model, so no name, tier or comment goes in.
-const askedNotice = '有一筆人員申請要處理。請到「人員與權限」查看。';
-const endedNotice = '你提出的人員申請有結果了。請到「人員與權限」查看。';
+const askedNotice = '有一筆人員申請要處理。請到首頁查看。';
+const endedNotice = '你提出的人員申請有結果了。請到首頁查看。';
 const closedMessage = '這筆申請已經結案。';
 const changedMessage = '資料已經變了，請重新載入再決定。';
 const pageSize = 50;
@@ -417,8 +418,9 @@ export class MemberRequestRetention {
 
   async sweep(): Promise<{ tenants: number; expired: number; failed: number }> {
     const { openDays, closedDays } = this.keep;
-    const tenants = (await sql<{ tenant_id: string }>`select br_member_change_tenants(${openDays}, ${closedDays}) as tenant_id`
-      .execute(this.ownSyncDb ?? sharedSyncDb())).rows;
+    // Requests to see a channel or document keep the same times and are swept in the same pass.
+    const tenants = (await sql<{ tenant_id: string }>`select br_member_change_tenants(${openDays}, ${closedDays}) as tenant_id
+      union select br_access_request_tenants(${openDays}, ${closedDays})`.execute(this.ownSyncDb ?? sharedSyncDb())).rows;
     const result = { tenants: tenants.length, expired: 0, failed: 0 };
     for (const { tenant_id: tenantId } of tenants) {
       try {
@@ -430,7 +432,12 @@ export class MemberRequestRetention {
             await this.audit.record(tx, { tenantId, actorId: null, action: 'member_request.expired', objectId: row.id,
               metadata: { member_id: row.subject_id, requester_id: row.requested_by, to_tier: row.to_tier } });
           }
-          return rows.length;
+          const asked = (await accessRequestSweepRows(tx, openDays, closedDays)).rows;
+          for (const row of asked) {
+            await this.audit.record(tx, { tenantId, actorId: null, action: 'access_request.expired', objectId: row.id,
+              metadata: { kind: row.kind, requester_id: row.requested_by } });
+          }
+          return rows.length + asked.length;
         });
       } catch (error) {
         result.failed += 1;

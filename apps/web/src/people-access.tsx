@@ -45,7 +45,7 @@ export function peopleGroups(members: readonly MemberDetail[], invitations: read
 
 const topLevel = (tier: Tier) => levelNames[tierCapabilities[tier].max_data_level];
 /** The first character as a person reads it, for the avatar. */
-const firstCharacter = (text: string) => new Intl.Segmenter().segment(text)[Symbol.iterator]().next().value?.segment ?? '';
+export const firstCharacter = (text: string) => new Intl.Segmenter().segment(text)[Symbol.iterator]().next().value?.segment ?? '';
 
 /**
  * The small line under a name: departments, a guest's channels, the email a search may have found them by, and since when.

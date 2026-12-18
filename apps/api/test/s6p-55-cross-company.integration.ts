@@ -223,6 +223,11 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   const askDecline = await askTier(ours.ids.ann, 'inner');
   const askWithdraw = await askTier(ours.ids.ina, 'core');
   const askComment = id(await ours.ok(ours.call('ina', '/member-requests/' + askDecline + '/comments', { body: 'FAKE ours' }), 201));
+  // Two requests to see a channel: one the owner answers, one the person who asked takes back.
+  const askToSee = async (channel: string) =>
+    id(await ours.ok(ours.call('ina', '/access-requests', { kind: 'channel', target_id: channel }), 201));
+  const seeDecide = await askToSee(room.id);
+  const seeWithdraw = await askToSee('chn_' + hex().slice(0, 24));
 
   const ourNote = await ours.ok(ours.call('ann', '/agents/' + agent.id + '/memories', { body: 'FAKE 我們的記憶' }), 201) as
     { id: string; updated_at: string };
@@ -346,6 +351,8 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/member-requests/:id/apply', [askApply], { choice: 'tier', expected_tier: 'outer', to_tier: 'inner' }),
     c('POST /api/member-requests/:id/decline', [askDecline], {}),
     c('POST /api/member-requests/:id/withdraw', [askWithdraw], {}, 'ina'),
+    c('POST /api/access-requests/:id/decision', [seeDecide], { decision: 'decline' }),
+    c('POST /api/access-requests/:id/withdraw', [seeWithdraw], {}, 'ina'),
     c('GET /api/org-units/:id', [unit]), c('PATCH /api/org-units/:id', [unit], { name: 'FAKE changed' }),
     c('POST /api/org-units/:id/members', [unit], { member_kind: 'user', member_id: ours.ids.amy, role: 'member' }),
     c('DELETE /api/org-units/:id/members/:kind/:memberId', [unit, 'user', ours.ids.amy]),

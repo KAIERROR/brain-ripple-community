@@ -1,0 +1,17 @@
+# test: apps/api/test/access-requests.integration.ts
+# expect-red: ten open, and ten in a day, counted the same whether the thing asked for exists or not
+diff --git a/apps/api/migrations/177-access-requests.sql b/apps/api/migrations/177-access-requests.sql
+index f2b8aac..3ddabfb 100644
+--- a/apps/api/migrations/177-access-requests.sql
++++ b/apps/api/migrations/177-access-requests.sql
+@@ -62,8 +62,8 @@ CREATE FUNCTION br_request_access(p_id text, p_kind text, p_target text) RETURNS
+     IF coalesce(br_tier(), 'guest') NOT IN ('core', 'inner', 'outer') THEN RETURN 'forbidden'; END IF;
+     IF EXISTS (SELECT FROM access_requests r WHERE r.tenant_id = br_tenant() AND r.requested_by = br_user()
+         AND r.kind = p_kind AND r.target_id = p_target AND r.status = 'open') THEN RETURN 'duplicate'; END IF;
+-    IF (SELECT count(*) FILTER (WHERE r.status = 'open') >= 10
+-          OR count(*) FILTER (WHERE r.created_at > now() - interval '24 hours') >= 10
++    IF (SELECT count(*) FILTER (WHERE r.status = 'open') >= 20
++          OR count(*) FILTER (WHERE r.created_at > now() - interval '24 hours') >= 20
+         FROM access_requests r WHERE r.tenant_id = br_tenant() AND r.requested_by = br_user()) THEN
+       RETURN 'limit';
+     END IF;

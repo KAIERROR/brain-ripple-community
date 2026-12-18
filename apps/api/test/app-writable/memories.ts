@@ -30,7 +30,10 @@ export default [
   },
   {
     table: 'agent_memories', columns: ['updated_at'],
-    readBy: { br_remove_message: removeMessage },
+    readBy: {
+      br_remove_message: removeMessage,
+      br_remove_task_output: 'only names dispatch_rollups.updated_at (through br_find_task_copies, 169), not this column',
+    },
     why: owner + '; the optimistic lock of the owner routes, display only',
   },
   {

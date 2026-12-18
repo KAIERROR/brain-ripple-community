@@ -1168,27 +1168,6 @@ mod tests {
         dir
     }
 
-    fn script(path: &Path, body: &str) {
-        let (shebang, rest) = body.split_once('\n').unwrap();
-        let probe = "[ \"$1\" = --probe ] && exit 0";
-        std::fs::write(path, format!("{shebang}\n{probe}\n{rest}")).unwrap();
-        std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
-        for _ in 0..100 {
-            match std::process::Command::new(path)
-                .arg("--probe")
-                .stdin(std::process::Stdio::null())
-                .status()
-            {
-                Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                    std::thread::sleep(Duration::from_millis(20))
-                }
-                result => return assert!(result.unwrap().success()),
-            }
-        }
-        panic!("{} stayed busy", path.display());
-    }
-
     fn lines(path: &Path) -> Vec<String> {
         std::fs::read_to_string(path)
             .unwrap_or_default()
@@ -1199,7 +1178,7 @@ mod tests {
 
     fn fake_security(dir: &Path) -> PathBuf {
         let program = dir.join("security");
-        script(
+        crate::tests::write_script(
             &program,
             &format!(
                 r#"#!/bin/sh
@@ -1332,7 +1311,7 @@ esac
     fn the_bridge_gets_only_the_listed_environment_and_the_token_only_on_stdin() {
         let dir = scratch("bridge");
         let node = dir.join("node");
-        script(
+        crate::tests::write_script(
             &node,
             &format!(
                 "#!/bin/sh\nout='{}'\nenv > \"$out/env\"\nprintf '%s\\n' \"$@\" > \"$out/args\"\ncat > \"$out/stdin\"\n",
@@ -1942,7 +1921,7 @@ esac
         } else {
             r#"{"running":0,"member_left":true}"#
         };
-        script(
+        crate::tests::write_script(
             &node,
             &format!(
                 "#!/bin/sh\necho start >> '{0}/launches'\nread token\n{1}echo 'BRIDGE_STATUS {status}'\nexit 3\n",
@@ -2249,7 +2228,7 @@ esac
     fn set_server_moves_the_next_bridge_to_the_new_api_and_web() {
         let dir = scratch("set-server");
         let node = dir.join("node");
-        script(
+        crate::tests::write_script(
             &node,
             &format!(
                 "#!/bin/sh\necho \"$*\" >> '{}/launches'\nread token\nexec sleep 30\n",

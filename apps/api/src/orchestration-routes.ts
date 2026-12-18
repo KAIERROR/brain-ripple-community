@@ -25,6 +25,7 @@ import {
 import { cutText } from '@brain-ripple/contracts/text';
 import type { z } from 'zod';
 import { readFallbackModels } from './agents.ts';
+import { attended } from './attended.ts';
 import { AuthzUnavailable } from './authz.ts';
 import type { Audit } from './audit-port.ts';
 import { endGrants, grantMade, grantsEnded, makeGrant, requireCardProof, requireDesktopProof } from './computer-use.ts';
@@ -1024,8 +1025,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
             ...(raw.type === 'action_request' && !raw.computer_use && {
               same: { action: event.action, match: matchOf(raw) } }) }));
         }
-        // a payment is an A3 action (only in a run a person started; any other is refused below without asking).
-        else if (event.type === 'payment_request' && task.origin === 'person') {
+        // a payment is an A3 action (only in an attended run; any other is refused below without asking).
+        else if (event.type === 'payment_request' && await attended(tx, session, task)) {
           actions.set(index, await o.actionChecks(tx, session, task, { level: 'A3' }));
         }
         else if (event.type === 'handoff_request') handoffs.set(index, await o.handoffChecks(tx, session, task, event));
@@ -1148,7 +1149,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
               out.push({ index, outcome: 'denied' });
               continue;
             }
-            if (raw.computer_use && asksEachTime(raw.computer_use) && row.origin !== 'person') {
+            if (raw.computer_use && asksEachTime(raw.computer_use) && !await attended(tx, session, row)) {
               out.push({ index, outcome: 'denied', reason: 'unattended' });
               continue;
             }
@@ -1185,7 +1186,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
               ...('approvalId' in asked && { approval_id: asked.approvalId }),
               ...('issued_at' in asked && { issued_at: asked.issued_at }) });
           } else if (event.type === 'takeover_request' || event.type === 'payment_request') {
-            if (row.origin !== 'person') {
+            if (!await attended(tx, session, row)) {
               out.push({ index, outcome: 'denied', reason: 'unattended' });
               continue;
             }

@@ -1,0 +1,15 @@
+# test: packages/authz/src/fence.test.ts
+# expect-red: also when the newer push found nothing to change
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index 631797f..10ba261 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -448,7 +448,7 @@ export function createAuthz(options: AuthzOptions): Authz {
+         const writes = desired.filter(tuple => !have.has(tupleKey(tuple)));
+         const changes = [...deletes.map(tuple => ({ delete: tuple })), ...writes.map(tuple => ({ write: tuple }))];
+         // Nothing to change still moves the mark once per push: an older Write may be on its way.
+-        for (let start = 0; start < changes.length || !fence.moved; start += maxChangesPerWrite) {
++        for (let start = 0; start < changes.length; start += maxChangesPerWrite) {
+           const chunk = changes.slice(start, start + maxChangesPerWrite);
+           await fencedWrite(operation, object, fence,
+             chunk.flatMap(change => 'delete' in change ? [change.delete] : []),

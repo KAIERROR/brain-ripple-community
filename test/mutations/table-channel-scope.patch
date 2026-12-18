@@ -1,0 +1,17 @@
+# test: apps/api/test/table-tools-personal-only.integration.ts
+# expect-red: table_create: a marked task makes a personal table only, and is not told whether a name is taken
+# expect-red: table_insert: a marked task adds rows to the personal tables of the asker only
+# expect-red: table_update: a marked task changes rows in the personal tables of the asker only
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 0d3ce85..e184180 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -44,7 +44,7 @@ export const narrowTable = (table: Pick<TableRecord, 'scope'>) => table.scope !=
+  * never counts.
+  */
+ const refuseWider = (task: Pick<LockedTask, 'limited'>, scope: string) => {
+-  if (task.limited && scope !== 'personal') throw new TableRefused('personal_only');
++  if (task.limited && scope === 'tenant') throw new TableRefused('personal_only');
+ };
+ /** Members asked at once when checking a channel audience (each is one short read-only transaction). */
+ const memberBatch = 8;

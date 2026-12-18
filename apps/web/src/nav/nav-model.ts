@@ -26,12 +26,13 @@ export const formerDefaultUntil = Date.parse('2026-12-10T00:00:00+08:00');
 export const samePins = (a: readonly Category[], b: readonly Category[]) => a.length === b.length && a.every((key, index) => key === b[index]);
 
 /** Every section a route belongs to, the first being its usual home. A conversation with an Agent is in Agent only;
- *  訊息 is between people. */
+ *  訊息 is between people. The search page is also in Agent, for a search started there. */
 export function sectionsOf(route: Route): Section[] {
   switch (route.view) {
     case 'home': return ['home'];
     case 'staff': case 'agent-dm': case 'agent': case 'new-agent': case 'skills': return ['agents'];
-    case 'channel': case 'dm': case 'new-channel': case 'browse': case 'new-dm': case 'search': return ['chat'];
+    case 'channel': case 'dm': case 'new-channel': case 'browse': case 'new-dm': return ['chat'];
+    case 'search': return ['chat', 'agents'];
     case 'work-items': case 'decisions': case 'decision': case 'graph': case 'work-removal': return ['work'];
     case 'schedules': return ['schedules'];
     case 'kb': case 'kb-doc': return ['files'];

@@ -1,0 +1,14 @@
+# test: apps/web/src/member-requests.test.tsx
+# expect-red: a picked channel lists everything the person will see there; a refusal says why instead
+diff --git a/apps/web/src/member-requests.tsx b/apps/web/src/member-requests.tsx
+index 2089896d..bac9c511 100644
+--- a/apps/web/src/member-requests.tsx
++++ b/apps/web/src/member-requests.tsx
+@@ -190,7 +190,6 @@ export function ChannelPreview({ name, preview }: { name: string; preview: Membe
+     preview.has_messages && '到現在為止的訊息',
+     preview.has_files && '頻道裡的檔案',
+     preview.folders.length > 0 && '綁在這個頻道的知識庫資料夾：' + preview.folders.map(folder => `「${spaceName(folder)}」`).join('、'),
+-    preview.has_shared_docs && '分享到這個頻道的文件',
+   ].filter(item => item !== false);
+   return (
+     <div className="tier-effect request-preview">

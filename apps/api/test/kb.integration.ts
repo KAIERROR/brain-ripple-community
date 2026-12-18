@@ -93,6 +93,7 @@ const gated = (inner: Authz): Authz => {
   const guard = <T>(call: () => Promise<T>) => outage.down ? Promise.reject(new AuthzUnavailable()) : call();
   return {
     ensureStore: (...args) => guard(() => inner.ensureStore(...args)),
+    syncFence: (...args) => guard(() => inner.syncFence(...args)),
     writeAgentGrants: (...args) => guard(() => inner.writeAgentGrants(...args)),
     syncChannelMembers: (...args) => guard(() => inner.syncChannelMembers(...args)),
     syncGroupMembers: (...args) => guard(() => inner.syncGroupMembers(...args)),
@@ -862,16 +863,19 @@ void test('an asker demoted during the run gets no answer built from documents t
   }
 });
 
-/** A shared table of Alice's with one row; everyone with access to `level` may read it. */
-async function sharedTable(level: string) {
-  const created = await call('alice', '/tables', { name: '共用表 ' + randomUUID().slice(0, 8), data_level: level, scope: 'tenant',
+/** A table that `who` makes, with one text column and one row. */
+async function tableWithRow(who: Who, level: string, scope: 'tenant' | 'personal') {
+  const created = await call(who, '/tables', { name: '共用表 ' + randomUUID().slice(0, 8), data_level: level, scope,
     columns: [{ name: '備註', kind: 'text', position: 0 }] });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   const table = tableDetail.parse(created.json);
-  const added = await call('alice', '/tables/' + table.id + '/rows', { rows: [{ [table.columns[0]?.id ?? '']: '假資料' }] });
+  const rows = [{ [table.columns[0]?.id ?? '']: '假資料' }];
+  const added = await call(who, '/tables/' + table.id + '/rows', { rows });
   assert.equal(added.status, 201, JSON.stringify(added.json));
-  return table.id;
+  return { id: table.id, rows };
 }
+/** A shared table of Alice's with one row; everyone with access to `level` may read it. */
+const sharedTable = async (level: string) => (await tableWithRow('alice', level, 'tenant')).id;
 /** What a run may read for its task, all of it confidential: a shared table, or the plan in the knowledge base. */
 const reads = {
   table: async (token: string, taskId: string, tableId: string) => {
@@ -903,6 +907,37 @@ void test('a task that read only shared tables asked the knowledge base nothing,
     assert.deepEqual(questionRecords(taskId), [], answer + ' is not counted');
     assert.deepEqual(await storedQuestions(taskId), [], answer + ' is not in the list for the admin');
   }
+});
+
+void test('a company-wide table leaves a task unmarked; after the asker\'s own table it adds no row to a company-wide one', async () => {
+  // Both are Bob's, as only its maker or the core tier writes to a company-wide table, and at one level, so that nothing but
+  // the mark stands in the way of the second write.
+  const company = await tableWithRow('bob', 'confidential', 'tenant');
+  const own = await tableWithRow('bob', 'confidential', 'personal');
+  const { taskId, bridge } = await askAndClaim('bob', '整理一下共用表');
+  // FAKE: A2, which the task does not start with, so that a write is not refused for its action level.
+  await sql`update agent_tasks set action_ceiling = 'A2' where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin);
+  const marked = async () => (await sql<{ limited_touched: boolean }>`select limited_touched from agent_tasks
+    where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin)).rows.at(0)?.limited_touched;
+  const rowsOf = async (tableId: string) => (await sql<{ id: string }>`select id from data_table_rows
+    where tenant_id = ${tenantId} and table_id = ${tableId} order by id`.execute(admin)).rows.map((row) => row.id);
+  const insert = (table: typeof company) =>
+    bridgeCall(bridge.token, '/tasks/' + taskId + '/tables/' + table.id + '/rows', { rows: table.rows });
+
+  await reads.table(bridge.token, taskId, company.id);
+  assert.equal(await marked(), false, 'the whole company may read that table');
+  const allowed = await insert(company);
+  assert.equal(allowed.status, 201, 'control, the same write before the own table is read: ' + JSON.stringify(allowed.json));
+  const before = await rowsOf(company.id);
+  assert.equal(before.length, 2);
+
+  await reads.table(bridge.token, taskId, own.id);
+  assert.equal(await marked(), true, 'nobody but Bob reads that one');
+  const refused = await insert(company);
+  assert.equal(refused.status, 403, JSON.stringify(refused.json));
+  assert.equal((refused.json as { error: { code: string } }).error.code, 'personal_only');
+  assert.deepEqual(await rowsOf(company.id), before, 'no row more');
+  assert.equal((await completeAs(bridge.token, taskId, '整理好了。')).status, 204);
 });
 
 void test('a task that read the knowledge base is still counted, also next to a shared table of the same level', async () => {
