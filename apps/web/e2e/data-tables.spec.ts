@@ -3,6 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
+import { memberApiPaths, tierSettings } from '@brain-ripple/contracts/members';
 import { tableApiPaths, tableCreate, tableDetail, tableRowList, tableRowsPage } from '@brain-ripple/contracts/tables';
 import type { tableScope } from '@brain-ripple/contracts/tables';
 import type { Browser, BrowserContext, Locator, Page, TestInfo } from '@playwright/test';
@@ -68,6 +69,16 @@ async function seed(page: Page, name: string, place: { scope: z.infer<typeof tab
   const [row] = tableRowList.parse(await added.json()).items;
   if (!row) throw new Error('The new row is missing');
   return { id: table.id, column, row };
+}
+
+/** Where the tables of a new private channel go: `owner` makes the channel, `member` is in it. */
+async function channelOf(owner: Page, member: Page) {
+  const { user_id } = meView.parse(await (await member.request.get('/api/me')).json());
+  const made = await owner.request.post('/api/channels', {
+    data: channelCreate.parse({ name: unique('表格'), visibility: 'private', data_level: 'internal', member_ids: [user_id] }),
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  return { scope: 'channel' as const, channel_id: channelRecord.parse(await made.json()).id };
 }
 
 /** The value the server keeps, not what the page shows. */
@@ -232,13 +243,8 @@ test('a channel table: every member edits cells, only the channel owner sees lev
   const name = unique('頻道清單');
   const heidi = await signedIn(browser, 'heidi');
   const erin = await signedIn(browser, 'erin');
-  const member = meView.parse(await (await erin.request.get('/api/me')).json()).user_id;
-  const made = await heidi.request.post('/api/channels', {
-    data: channelCreate.parse({ name: unique('表格'), visibility: 'private', data_level: 'internal', member_ids: [member] }),
-  });
-  expect(made.status(), await made.text()).toBe(201);
   // Erin makes the second table, so Heidi manages that one only as the owner of the channel.
-  const place = { scope: 'channel' as const, channel_id: channelRecord.parse(await made.json()).id };
+  const place = await channelOf(heidi, erin);
   await seed(heidi, name, place);
   const hers = unique('成員建的');
   await seed(erin, hers, place);
@@ -269,6 +275,36 @@ test('a channel table: every member edits cells, only the channel owner sees lev
   await heidi.getByRole('button', { name: '資料表設定' }).click();
   await expect(heidi.getByLabel('資料等級')).toBeVisible();
   await expect(heidi.getByRole('button', { name: '封存資料表' })).toBeVisible();
+});
+
+test('the notes on who may change a table use the group names of the workspace', async ({ browser }, info) => {
+  test.setTimeout(90_000);
+  const name = unique('群組名稱');
+  const heidi = await signedIn(browser, 'heidi');
+  const erin = await signedIn(browser, 'erin');
+  await seed(heidi, name, await channelOf(heidi, erin));
+  // Other tests read the names of the shared fixture workspace at the same time, so only the answer to Erin's page has new ones.
+  await erin.route('**' + memberApiPaths.tierSettings, async route => {
+    const response = await route.fetch();
+    const settings = tierSettings.parse(await response.json());
+    await route.fulfill({ response, json: { ...settings, tier_labels: { core: '總召', inner: '組長', outer: '組員', guest: '來賓' } } });
+  });
+  await erin.reload();
+  await openTable(erin, name);
+  await erin.getByRole('button', { name: '客戶的欄位設定' }).click();
+  await pictures(erin, info, 'note-column', erin.getByRole('form', { name: '欄位設定' }).locator('small').last(),
+    '只有建立者、頻道擁有者和總召可以刪除欄位。');
+  await erin.getByRole('button', { name: '資料表設定' }).click();
+  await pictures(erin, info, 'note-settings', erin.getByRole('form', { name: '資料表設定' }).locator('small'),
+    '只有建立者、頻道擁有者和總召可以改資料等級或封存。');
+
+  await erin.getByRole('button', { name: '← 所有資料表' }).click();
+  await erin.getByRole('button', { name: '新增資料表' }).click();
+  const note = erin.getByRole('form', { name: '新增資料表' }).locator('small');
+  await erin.getByLabel('放置位置').selectOption('channel');
+  await pictures(erin, info, 'note-channel', note, '頻道成員裡，職等看得到這個等級的人都能看和改；來賓只能看。');
+  await erin.getByLabel('放置位置').selectOption('tenant');
+  await pictures(erin, info, 'note-company', note, '公司裡職等看得到這個等級的人都能看；只有你和總召能改。');
 });
 
 /** Someone on a table of their own, with one row in it. */
