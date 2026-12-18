@@ -65,6 +65,8 @@ for (const [size, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
         const box = await close.boundingBox();
         expect(Math.min(box?.width ?? 0, box?.height ?? 0), section.file).toBeGreaterThanOrEqual(40);
         expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), section.file).toBeLessThanOrEqual(0);
+        // The page scrolls inside this box, so content that is too wide never widens the document.
+        expect(await page.locator('.workspace > .main').evaluate(main => main.scrollWidth - main.clientWidth), section.file).toBeLessThanOrEqual(0);
         const { violations } = await new AxeBuilder({ page }).include('.page-hint').withRules(['color-contrast', 'button-name']).analyze();
         expect(violations.map(violation => violation.id), section.file).toEqual([]);
         await shot(page, `page-hint-${size}-${section.file}`);
