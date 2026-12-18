@@ -2,6 +2,7 @@
 import { acceptedNoticeApi } from './join-notice.tsx';
 import { createMockAgentConversations } from './mock-agent-conversations.ts';
 import { createMockChat } from './mock-chat.ts';
+import { createMockDataTables } from './mock-data-tables.ts';
 import { createMockDispatch } from './mock-dispatch.ts';
 import { createMockMembers } from './mock-members.ts';
 import { createMockOrgUnits } from './mock-org-units.ts';
@@ -44,5 +45,6 @@ export function mockAppProps() {
     agentFoldersApi: (user: User) => createMockAgentFolders(user.id, () => workspace(user).agents.agents()),
     agentConversationsApi: (user: User) => conversations(user).api,
     orgUnitsApi: (user: User) => orgUnits(user),
+    tablesApi: (user: User) => createMockDataTables(user.id),
   };
 }

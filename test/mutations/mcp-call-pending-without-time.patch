@@ -1,11 +1,11 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: an MCP call opens a card of its own, and its answer reaches the Mac under that card
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
-index a1b304f..7a5689c 100644
+index c3dc36a5..ecc496a5 100644
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1537,7 +1537,7 @@ export class Orchestrator {
-       + ' 要執行需要你核准的動作（A3）：' + request.action + '\n' + request.detail
+@@ -1739,7 +1739,7 @@ export class Orchestrator {
+       + (request.mcpOnce ? '\n這個工作碰過機密資料或 Drive，所以每一次呼叫都要核准，核准只放行這一次。' : '')
        + (request.fresh?.note ? '\nAgent 的說法：' + cutText(request.fresh.note, 1000) : ''),
        { task_id: task.id, approval_id: approvalId, ...this.dmOf(task) });
 -    return { outcome: 'pending' as const, approvalId, ...((step ?? request.mcp) && { issued_at: card.created_at.toISOString() }) };

@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-catalog.integration.ts
+# expect-red: (migration 169): the helpers of an output removal are run by no role; only the removal and the takeover are the app's
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 9b52038..cdf7b70 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -194,7 +194,6 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+     RETURN jsonb_build_object('staff_messages', v_staff, 'cards', v_changed, 'channel_messages', v_messages,
+       'handed_off', v_handed);
+   END $$;
+-REVOKE ALL ON FUNCTION br_clear_task_copies(text, text, jsonb) FROM PUBLIC;
+ 
+ -- ---- An accepted result still never changes, but for the removal ----
+ -- One change passes: the summary becomes the label, every other column stays, and br_clear_task_copies itself runs its one

@@ -1,0 +1,15 @@
+# test: packages/authz/src/fence.test.ts
+# expect-red: a Write that lands after a newer push is refused whole
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index 631797f..bbf9496 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -430,7 +430,7 @@ export function createAuthz(options: AuthzOptions): Authz {
+       const next = `sync_mark:${randomUUID()}`;
+       const before = fence.mark;
+       await call(operation, () => client.write({
+-        deletes: [...(before === null ? [] : [markTuple(before, object)]), ...deletes],
++        deletes,
+         writes: [markTuple(next, object), ...(before === null ? [markTuple(firstMark, object)] : []), ...writes],
+       }));
+       fence.mark = next;

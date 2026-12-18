@@ -1,7 +1,7 @@
 import { approvalList, approvalRecord, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
-import { channelCreate, channelRecord, dmMessageRecord, dmRecord, messageCreate, messageRecord } from '@brain-ripple/contracts/chat';
+import { channelCreate, channelRecord, dmMessageRecord, dmRecord, messageCreate, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
 import { promotionApiPaths, promotionCreate, promotionResult } from '@brain-ripple/contracts/promotions';
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page, Request } from '@playwright/test';
@@ -168,12 +168,32 @@ test('跳到較早的一則訊息後連線才接上：畫面留在那一則，�
   await drawn(page);
   await expect(line(second.id)).toHaveCount(0);
 
+  // Two people wrote at the same moment: the first line of the newest page was stored after the last line before that
+  // page, but begun a millisecond earlier. That last line has not left the topic, and the view stays in it.
+  const path = `/api/channels/${channel.id}/messages`;
+  const stored = async (before?: string) => messagePage.parse(await (await grace.request.get(path, { params: { topic: '一般', ...(before && { before }) } })).json()).items;
+  const first = (await stored())[0];
+  const last = first && (await stored(first.id)).at(-1);
+  if (!first || !last) throw new Error('the newest page has nothing before it');
+  let crossed = 0;
+  await page.route(url => url.pathname === path, async route => {
+    if (route.request().method() !== 'GET') { await route.fallback(); return; }
+    const response = await route.fetch();
+    const read = messagePage.parse(await response.json());
+    const items = read.items.map(item => item.id === first.id
+      ? { ...item, created_at: new Date(Date.parse(last.created_at) - 1).toISOString() } : item);
+    if (items[0]?.id === first.id) crossed += 1;
+    await route.fulfill({ response, json: { ...read, items } });
+  });
+
   await held.connect();
   await expect(line(second.id)).toHaveCount(1, slow);
   await reads.settled();
   await drawn(page);
   await expect(line(target.id)).toBeInViewport();
   await expect(line(target.id)).toHaveClass(/focused/);
+  expect(crossed).toBeGreaterThan(0);
+  expect(decodeURIComponent(new URL(page.url()).hash)).toContain('/一般');
   await page.screenshot({ path: test.info().outputPath('jump-stays-after-connection.png') });
 
   // The same for a reader at the top of the newest page, without a link to a message.
@@ -237,9 +257,10 @@ test('開頁時的第一次讀取晚回來：接上連線後讀到的新 Agent �
   expect(kept.status).toBe('kept');
 
   await held.connect();
-  const draft = needsMe(page).getByRole('article', { name: '保留的草稿：' + kept.action, exact: true });
-  await expect(draft.first()).toBeVisible(slow);
-  const drafted = await draft.count();
+  // Other tests keep drafts of the same action for alice in the shared database: look only at this card.
+  const draft = needsMe(page).getByRole('article', { name: '保留的草稿：' + kept.action, exact: true })
+    .and(page.locator('[data-approval="' + kept.id + '"]'));
+  await expect(draft).toBeVisible(slow);
   await category(page, 'Agent');
   const row = sidebar(page).getByRole('button', { name: agent.name, exact: true });
   await expect(row).toBeVisible(slow);
@@ -251,7 +272,9 @@ test('開頁時的第一次讀取晚回來：接上連線後讀到的新 Agent �
   await drawn(page);
   await expect(row).toBeVisible();
   await category(page, '首頁');
-  await expect(draft).toHaveCount(drafted);
+  await expect(draft).toHaveCount(1);
+  // Leave no kept draft on alice's home for the tests after this one.
+  expect((await maker.request.post('/api/tasks/' + String(asked.task?.id) + '/cancel', { data: {} })).status()).toBe(200);
 });
 
 test('開頁時讀到一半接上連線，重讀又失敗：有錯誤訊息，不是空白；回到視窗就讀到清單，錯誤消失', async ({ browser }) => {

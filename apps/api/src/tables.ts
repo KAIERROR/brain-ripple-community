@@ -35,7 +35,7 @@ export class TableRefused extends Error {
     super(tableRefusalMessages[refusal]);
     this.refusal = refusal;
     this.status = refusal === 'invalid_cells' || refusal === 'invalid_filter' ? 400
-      : refusal === 'needs_level' || refusal === 'level_down' ? 403 : 409;
+      : refusal === 'needs_level' || refusal === 'level_down' || refusal === 'personal_only' ? 403 : 409;
     this.row = row;
   }
 }

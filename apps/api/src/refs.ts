@@ -169,7 +169,7 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter 
     if (!input.success) throw new ApiError('NOT_FOUND');
     const { doc_id, user_id } = input.data;
     const result = await withSession(db, session, async (tx) => {
-      let row: { removed_count: number; removed_via: ('sync' | 'mention')[]; still_in_frontmatter: boolean } | undefined;
+      let row: { removed_count: number; removed_via: ('sync' | 'mention' | 'request')[]; still_in_frontmatter: boolean } | undefined;
       try {
         row = (await sql<NonNullable<typeof row>>`select removed_count, removed_via, still_in_frontmatter
           from br_kb_share_revoke(${doc_id}, ${user_id})`.execute(tx)).rows.at(0);

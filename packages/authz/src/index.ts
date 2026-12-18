@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { AgentId, ChannelId, GroupId, OrgUnitId, TenantId, UserId } from '@brain-ripple/contracts';
@@ -13,8 +13,8 @@ import { transformer } from '@openfga/syntax-transformer';
 export const useLevels: readonly UseLevel[] = ['approve', 'assign', 'ask'];
 export const defaultTimeoutMs = 2000;
 const modelPath = new URL('../../../authz/model.fga', import.meta.url);
-// OpenFGA accepts at most 100 tuple changes per write request.
-const maxWritesPerRequest = 100;
+// OpenFGA accepts at most 100 tuple changes per write request; two are the mark's (SyncFence).
+const maxChangesPerWrite = 98;
 
 export class AuthzError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -102,28 +102,46 @@ const dataTableRelations = [
   'workspace', 'company_scope', 'channel_scope', 'personal_owner', 'company_creator', ...Object.values(kbLevelRelations),
 ];
 
+/** The object types this package keeps in step with Postgres, one sync_mark each. */
+export type SyncedType = 'tenant' | 'channel' | 'group' | 'agent' | 'kb_space' | 'kb_doc' | 'org_unit' | 'data_table';
+
+/**
+ * which state of an object a push starts from. Every Write of the push deletes this mark and writes a new one
+ * in the same (atomic) Write. A Write that arrives after a newer push deletes a mark that is gone, so OpenFGA refuses
+ * all of it, however late it lands. Take the fence before reading the state to push: then a push that stalls between
+ * the two is refused as well. A refused push throws, and its object stays pending.
+ */
+export interface SyncFence {
+  /** The object's current mark; null until its first push. */
+  mark: string | null;
+  /** Whether this push has written already: its first Write goes out even without a change, to shut out older ones. */
+  moved: boolean;
+}
+
 export interface TenantAuthz {
   readonly tenantId: string;
   readonly storeId: string;
   readonly modelId: string;
-  setAgentOwner(agentId: string, ownerId: string | null): Promise<void>;
+  /** the object's fence. Pass it to the writes of one push; a write without one takes its own at its start. */
+  syncFence(type: SyncedType, id: string): Promise<SyncFence>;
+  setAgentOwner(agentId: string, ownerId: string | null, fence?: SyncFence): Promise<void>;
   /** Replaces the agent's exceptions (extra_assign / extra_ask) with `grants`. */
-  writeAgentGrants(agentId: string, grants: readonly UseGrant[]): Promise<void>;
+  writeAgentGrants(agentId: string, grants: readonly UseGrant[], fence?: SyncFence): Promise<void>;
   /** Replaces the agent's position: both tuples (agent#tier_* and tenant#agent_*) in ONE OpenFGA Write. null removes it. */
-  writeAgentPosition(agentId: string, position: Tier | null): Promise<void>;
+  writeAgentPosition(agentId: string, position: Tier | null, fence?: SyncFence): Promise<void>;
   readAgentPosition(agentId: string): Promise<AgentPositionTuples>;
-  deleteLegacyAgentTuples(agentId: string): Promise<void>;
+  deleteLegacyAgentTuples(agentId: string, fence?: SyncFence): Promise<void>;
   /** Whether a company agent holds a tenant permission (read_* only; agents never hold abilities). Fails closed. */
   checkAgentTenant(agentId: string, permission: TenantPermission): Promise<boolean>;
   /** Replaces channel members (and owners, when given). */
-  syncChannelMembers(channelId: string, memberIds: readonly string[], ownerIds?: readonly string[]): Promise<void>;
+  syncChannelMembers(channelId: string, memberIds: readonly string[], ownerIds?: readonly string[], fence?: SyncFence): Promise<void>;
   /** Replaces group members. */
-  syncGroupMembers(groupId: string, memberIds: readonly string[]): Promise<void>;
-  syncOrgUnit(unitId: string, people: OrgUnitPeople): Promise<void>;
+  syncGroupMembers(groupId: string, memberIds: readonly string[], fence?: SyncFence): Promise<void>;
+  syncOrgUnit(unitId: string, people: OrgUnitPeople, fence?: SyncFence): Promise<void>;
   /** Replaces the tenant's tiers: one direct tuple per person (core, inner, outer or guest). */
-  syncTenantTiers(members: readonly { user_id: string; tier: Tier }[]): Promise<void>;
+  syncTenantTiers(members: readonly { user_id: string; tier: Tier }[], fence?: SyncFence): Promise<void>;
   /** Replaces the agent's tenant, tier defaults and exclusion list. */
-  writeAgentPolicy(agentId: string, policy: AgentPolicy): Promise<void>;
+  writeAgentPolicy(agentId: string, policy: AgentPolicy, fence?: SyncFence): Promise<void>;
   /** Whether the user holds a tenant permission. Fails closed (false). */
   checkTenant(userId: string, permission: TenantPermission): Promise<boolean>;
   /** Whether the user may join the public channel on their own (guests may not). Fails closed. */
@@ -135,10 +153,10 @@ export interface TenantAuthz {
   canSend(userId: string, agentId: string, action: ActionLevel): Promise<boolean>;
   /** Agent ids the user can use at `minLevel` or higher. [] on failure (fail closed). */
   listUsableAgents(userId: string, minLevel: UseLevel): Promise<string[]>;
-  syncKbSpace(spaceId: string, space: KbSpace): Promise<void>;
+  syncKbSpace(spaceId: string, space: KbSpace, fence?: SyncFence): Promise<void>;
   /** Replaces the document's space, level_* and shared tuples; null removes them (deleted document). */
-  syncKbDoc(docId: string, doc: KbDoc | null): Promise<void>;
-  syncDataTable(tableId: string, snapshot: DataTableSnapshot | null): Promise<void>;
+  syncKbDoc(docId: string, doc: KbDoc | null, fence?: SyncFence): Promise<void>;
+  syncDataTable(tableId: string, snapshot: DataTableSnapshot | null, fence?: SyncFence): Promise<void>;
   checkDataTable(userId: string, tableId: string, permission: DataTablePermission): Promise<boolean>;
   /** Whether the user may read the document. Fails closed (false). */
   canReadKbDoc(userId: string, docId: string): Promise<boolean>;
@@ -295,6 +313,11 @@ export function tenantTierTuples(tenantId: string, members: readonly { user_id: 
   });
 }
 
+const markTuple = (mark: string, object: string): TupleKey => ({ user: mark, relation: 'sync_mark', object });
+// Written with the first push and never deleted: two pushes that both found no mark both write it, and OpenFGA refuses
+// the second (a tuple that already exists).
+const firstMark = 'sync_mark:first';
+
 function tupleKey(tuple: TupleKey) {
   return `${tuple.user}|${tuple.relation}|${tuple.object}`;
 }
@@ -382,7 +405,7 @@ export function createAuthz(options: AuthzOptions): Authz {
       const tuples: TupleKey[] = [];
       let continuationToken: string | undefined;
       do {
-        const page = await call('read', () => client.read({ object }, { pageSize: 100, ...(continuationToken ? { continuationToken } : {}) }));
+        const page = await call('read', () => client.read({ object }, { consistency, pageSize: 100, ...(continuationToken ? { continuationToken } : {}) }));
         for (const { key } of page.tuples) {
           if (relations.includes(key.relation)) tuples.push({ user: key.user, relation: key.relation, object: key.object });
         }
@@ -391,21 +414,45 @@ export function createAuthz(options: AuthzOptions): Authz {
       return tuples;
     }
 
-    // Deletes go first so a failure part-way never leaves extra access behind.
-    async function replace(operation: string, object: string, relations: readonly string[], desired: TupleKey[]) {
+    // Read on its own and before any other read of the push: what those return is then at least as new as the mark.
+    async function readFence(object: string): Promise<SyncFence> {
       try {
+        const page = await call('read', () => client.read({ object, relation: 'sync_mark' }, { consistency }));
+        return { mark: page.tuples.map(({ key }) => key.user).find(mark => mark !== firstMark) ?? null, moved: false };
+      } catch (error) {
+        report('readFence', error);
+        throw error;
+      }
+    }
+
+    /** One atomic Write of `deletes` and `writes` that only applies while `fence` is still the object's current one. */
+    async function fencedWrite(operation: string, object: string, fence: SyncFence, deletes: TupleKey[], writes: TupleKey[]) {
+      const next = `sync_mark:${randomUUID()}`;
+      const before = fence.mark;
+      await call(operation, () => client.write({
+        deletes: [...(before === null ? [] : [markTuple(before, object)]), ...deletes],
+        writes: [markTuple(next, object), ...(before === null ? [markTuple(firstMark, object)] : []), ...writes],
+      }));
+      fence.mark = next;
+      fence.moved = true;
+    }
+
+    // Deletes go first so a failure part-way never leaves extra access behind.
+    async function replace(operation: string, object: string, relations: readonly string[], desired: TupleKey[], given?: SyncFence) {
+      try {
+        const fence = given ?? await readFence(object);
         const existing = await readRelations(object, relations);
         const want = new Set(desired.map(tupleKey));
         const have = new Set(existing.map(tupleKey));
         const deletes = existing.filter(tuple => !want.has(tupleKey(tuple)));
         const writes = desired.filter(tuple => !have.has(tupleKey(tuple)));
         const changes = [...deletes.map(tuple => ({ delete: tuple })), ...writes.map(tuple => ({ write: tuple }))];
-        for (let start = 0; start < changes.length; start += maxWritesPerRequest) {
-          const chunk = changes.slice(start, start + maxWritesPerRequest);
-          await call(operation, () => client.write({
-            deletes: chunk.flatMap(change => 'delete' in change ? [change.delete] : []),
-            writes: chunk.flatMap(change => 'write' in change ? [change.write] : []),
-          }));
+        // Nothing to change still moves the mark once per push: an older Write may be on its way.
+        for (let start = 0; start < changes.length || !fence.moved; start += maxChangesPerWrite) {
+          const chunk = changes.slice(start, start + maxChangesPerWrite);
+          await fencedWrite(operation, object, fence,
+            chunk.flatMap(change => 'delete' in change ? [change.delete] : []),
+            chunk.flatMap(change => 'write' in change ? [change.write] : []));
         }
       } catch (error) {
         report(operation, error);
@@ -419,7 +466,7 @@ export function createAuthz(options: AuthzOptions): Authz {
       const subjectSide: TupleKey[] = [];
       let continuationToken: string | undefined;
       do {
-        const page = await call('read', () => client.read({ user: object, object: 'tenant:' }, { pageSize: 100, ...(continuationToken ? { continuationToken } : {}) }));
+        const page = await call('read', () => client.read({ user: object, object: 'tenant:' }, { consistency, pageSize: 100, ...(continuationToken ? { continuationToken } : {}) }));
         for (const { key } of page.tuples) {
           if (key.object === tenantRef(tenantId) && tierRelations.some(tier => agentTierRelation(tier) === key.relation)) {
             subjectSide.push({ user: key.user, relation: key.relation, object: key.object });
@@ -465,28 +512,33 @@ export function createAuthz(options: AuthzOptions): Authz {
       tenantId,
       storeId,
       modelId,
-      async setAgentOwner(agentId, ownerId) {
+      async syncFence(type, id) {
+        return readFence(`${type}:${id}`);
+      },
+      async setAgentOwner(agentId, ownerId, fence) {
         const object = agentRef(agentId);
         await replace('setAgentOwner', object, ['owner'],
-          ownerId === null ? [] : [{ user: userRef(ownerId), relation: 'owner', object }]);
+          ownerId === null ? [] : [{ user: userRef(ownerId), relation: 'owner', object }], fence);
       },
-      async writeAgentGrants(agentId, grants) {
-        await replace('writeAgentGrants', agentRef(agentId), grantRelations, grantTuples(tenantId, agentId, grants));
+      async writeAgentGrants(agentId, grants, fence) {
+        await replace('writeAgentGrants', agentRef(agentId), grantRelations, grantTuples(tenantId, agentId, grants), fence);
       },
-      async writeAgentPolicy(agentId, policy) {
-        await replace('writeAgentPolicy', agentRef(agentId), agentPolicyRelations, agentPolicyTuples(tenantId, agentId, policy));
+      async writeAgentPolicy(agentId, policy, fence) {
+        await replace('writeAgentPolicy', agentRef(agentId), agentPolicyRelations, agentPolicyTuples(tenantId, agentId, policy), fence);
       },
-      async writeAgentPosition(agentId, position) {
+      async writeAgentPosition(agentId, position, given) {
         try {
+          const object = agentRef(agentId);
+          const fence = given ?? await readFence(object);
           const existing = (await readAgentPosition(agentId)).tuples;
           const desired = position === null ? [] : agentPositionTuples(tenantId, agentId, position);
           const want = new Set(desired.map(tupleKey));
           const have = new Set(existing.map(tupleKey));
           const deletes = existing.filter(tuple => !want.has(tupleKey(tuple)));
           const writes = desired.filter(tuple => !have.has(tupleKey(tuple)));
-          if (deletes.length + writes.length === 0) return;
+          if (deletes.length + writes.length === 0 && fence.moved) return;
           // One Write: OpenFGA applies it atomically, so the two sides never disagree because of this change.
-          await call('writeAgentPosition', () => client.write({ deletes, writes }));
+          await fencedWrite('writeAgentPosition', object, fence, deletes, writes);
         } catch (error) {
           report('writeAgentPosition', error);
           throw error instanceof AuthzError ? error : new AuthzError('writeAgentPosition failed', { cause: error });
@@ -496,15 +548,15 @@ export function createAuthz(options: AuthzOptions): Authz {
         const { object, subject } = await readAgentPosition(agentId);
         return { object, subject };
       },
-      async deleteLegacyAgentTuples(agentId) {
-        await replace('deleteLegacyAgentTuples', agentRef(agentId), legacyAgentRelations, []);
+      async deleteLegacyAgentTuples(agentId, fence) {
+        await replace('deleteLegacyAgentTuples', agentRef(agentId), legacyAgentRelations, [], fence);
       },
       async checkAgentTenant(agentId, permission) {
         if (!permission.startsWith('read_')) return false;
         return check('checkAgentTenant', agentRef(agentId), permission, tenantRef(tenantId));
       },
-      async syncTenantTiers(members) {
-        await replace('syncTenantTiers', tenantRef(tenantId), [...tierRelations, 'member', 'admin'], tenantTierTuples(tenantId, members));
+      async syncTenantTiers(members, fence) {
+        await replace('syncTenantTiers', tenantRef(tenantId), [...tierRelations, 'member', 'admin'], tenantTierTuples(tenantId, members), fence);
       },
       async checkTenant(userId, permission) {
         return check('checkTenant', userRef(userId), permission, tenantRef(tenantId));
@@ -512,22 +564,22 @@ export function createAuthz(options: AuthzOptions): Authz {
       async canJoinPublic(userId, channelId) {
         return check('canJoinPublic', userRef(userId), 'join_public', channelRef(channelId));
       },
-      async syncChannelMembers(channelId, memberIds, ownerIds) {
+      async syncChannelMembers(channelId, memberIds, ownerIds, fence) {
         const object = channelRef(channelId);
         const relations = ownerIds ? ['member', 'owner', 'tenant'] : ['member', 'tenant'];
         await replace('syncChannelMembers', object, relations, dedupe([
           { user: tenantRef(tenantId), relation: 'tenant', object },
           ...memberIds.map(id => ({ user: userRef(id), relation: 'member', object })),
           ...(ownerIds ?? []).map(id => ({ user: userRef(id), relation: 'owner', object })),
-        ]));
+        ]), fence);
       },
-      async syncGroupMembers(groupId, memberIds) {
+      async syncGroupMembers(groupId, memberIds, fence) {
         const object = groupRef(groupId);
         await replace('syncGroupMembers', object, ['member'],
-          dedupe(memberIds.map(id => ({ user: userRef(id), relation: 'member', object }))));
+          dedupe(memberIds.map(id => ({ user: userRef(id), relation: 'member', object }))), fence);
       },
-      async syncOrgUnit(unitId, people) {
-        await replace('syncOrgUnit', orgUnitRef(unitId), orgUnitRelations, orgUnitTuples(tenantId, unitId, people));
+      async syncOrgUnit(unitId, people, fence) {
+        await replace('syncOrgUnit', orgUnitRef(unitId), orgUnitRelations, orgUnitTuples(tenantId, unitId, people), fence);
       },
       async useLevel(userId, agentId) {
         return useLevel(userId, agentId);
@@ -539,17 +591,17 @@ export function createAuthz(options: AuthzOptions): Authz {
         const level = await useLevel(userId, agentId);
         return level !== null && useAllows(level, action);
       },
-      async syncKbSpace(spaceId, space) {
+      async syncKbSpace(spaceId, space, fence) {
         await replace('syncKbSpace', `kb_space:${spaceId}`, kbSpaceRelations,
-          kbSpaceTuples(tenantId, spaceId, space));
+          kbSpaceTuples(tenantId, spaceId, space), fence);
       },
-      async syncKbDoc(docId, doc) {
+      async syncKbDoc(docId, doc, fence) {
         await replace('syncKbDoc', `kb_doc:${docId}`, kbDocRelations,
-          doc === null ? [] : kbDocTuples(tenantId, docId, doc));
+          doc === null ? [] : kbDocTuples(tenantId, docId, doc), fence);
       },
-      async syncDataTable(tableId, snapshot) {
+      async syncDataTable(tableId, snapshot, fence) {
         await replace('syncDataTable', `data_table:${tableId}`, dataTableRelations,
-          snapshot === null ? [] : dataTableTuples(tenantId, tableId, snapshot));
+          snapshot === null ? [] : dataTableTuples(tenantId, tableId, snapshot), fence);
       },
       async checkDataTable(userId, tableId, permission) {
         return check('checkDataTable', userRef(userId), permission, `data_table:${tableId}`);
