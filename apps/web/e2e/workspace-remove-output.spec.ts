@@ -84,6 +84,7 @@ test('頻道裡的 Agent 摘要含有被移除的成果：讀作「已由核心�
   await expect(shown).toContainText('做完了：已由核心圈移除');
   await expect(shown).not.toContainText('已由管理員移除');
   await expect(page.locator(`[data-id="${typed}"]`)).toContainText('為什麼寫已由管理員移除？');
+  await page.unrouteAll({ behavior: 'wait' });
   await context.close();
 });
 

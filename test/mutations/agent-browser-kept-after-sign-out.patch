@@ -1,5 +1,5 @@
 # test: apps/web/src/auth-shell-desktop.test.tsx
-# expect-red: tells the app that the person signed out
+# expect-red: a sign-out tells the app that the person signed out
 diff --git a/apps/web/src/auth-shell.tsx b/apps/web/src/auth-shell.tsx
 index d9364d18..c6860fb0 100644
 --- a/apps/web/src/auth-shell.tsx

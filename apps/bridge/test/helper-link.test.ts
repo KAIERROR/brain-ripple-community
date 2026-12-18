@@ -1,7 +1,7 @@
 // the line to the signed helper, over a real unix socket with a fake helper behind it (FAKE DATA only). The
 // wire format is the helper's own (apps/desktop/vault-helper/AgentServer.swift); the real one is the check.
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer, type Server, type Socket } from 'node:net';
+import { connect, createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -35,13 +35,14 @@ beforeEach(async () => {
     connections.push(socket);
     socket.on('error', () => undefined);
     let text = '';
+    let named = false; // Each connection says the token first.
     socket.setEncoding('utf8').on('data', (chunk: string) => {
       text += chunk;
       for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n')) {
         const line = text.slice(0, at);
         text = text.slice(at + 1);
         lines.push(line);
-        if (lines.length === 1) continue;
+        if (!named) { named = true; continue; }
         const { id, request } = JSON.parse(line) as { id: number; request: Request };
         respond(request, id, socket);
       }
@@ -117,20 +118,22 @@ describe('the line to the helper', () => {
   });
 
   it('a helper that ended is gone for good: what waited is told, and no second connection is made', async () => {
-    const to = link();
+    let tried = 0;
+    const to = helperLink({ socket: path, token }, at => { tried += 1; return connect(at); });
     let closed = 0;
     to.onClose(() => { closed += 1; });
     respond = (_request, _id, socket) => { socket.destroy(); };
     await expect(to.open()).rejects.toBeInstanceOf(HelperGone);
     expect(to.gone).toBe(true);
-    await expect(to.status()).rejects.toBeInstanceOf(HelperGone);
-    await expect(to.open()).rejects.toBeInstanceOf(HelperGone);
+    const later = Promise.allSettled([to.status(), to.open()]);
+    expect(tried).toBe(1); // Before their answers: on a second connection they would wait for one.
+    const gone = { status: 'rejected', reason: expect.any(HelperGone) as unknown };
+    expect(await later).toEqual([gone, gone]);
     expect([closed, connections.length]).toEqual([1, 1]);
   });
 
   it('a helper that cannot be reached is asked once', async () => {
     let tried = 0;
-    const { connect } = await import('node:net');
     const to = helperLink({ socket: join(dir, 'nothing.sock'), token }, at => { tried += 1; return connect(at); });
     await expect(to.status()).rejects.toBeInstanceOf(HelperGone);
     await expect(to.open()).rejects.toBeInstanceOf(HelperGone);
