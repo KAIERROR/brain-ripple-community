@@ -1,15 +1,14 @@
 # test: apps/web/src/work-removal.test.tsx
 # expect-red: someone who is not core gets no remove button, next to the work or on the opened link
 diff --git a/apps/web/src/work-removal.tsx b/apps/web/src/work-removal.tsx
-index d70d374..0ac23b9 100644
 --- a/apps/web/src/work-removal.tsx
 +++ b/apps/web/src/work-removal.tsx
-@@ -63,7 +63,7 @@ export function WorkRemovalPage({ target, id, tier, loaded, remove, onForbidden,
+@@ -64,7 +64,7 @@ export function WorkRemovalPage({ target, id, tier, loaded, remove, onForbidden,
    else if (done) body = <RemovalDone record={done} onHome={onHome} />;
    else if (!loaded) body = <p className="muted" role="status">載入中…</p>;
    else if (tier === undefined) body = <p className="error" role="alert">讀不到你的身分，請重新整理再試一次。</p>;
 -  else if (tier !== 'core' || !remove) {
 +  else if (!remove) {
-     body = <p className="notice" role="note">只有核心圈能移除{names[target]}。請把這個連結交給一位核心圈成員。</p>;
+     body = <p className="notice" role="note">只有{tierName('core')}能移除{names[target]}。請把這個連結交給一位{tierName('core')}。</p>;
    } else body = <WorkRemovalForm target={target} id={id} remove={remove} onForbidden={onForbidden} onDone={setDone} onCancel={onHome} />;
    return (

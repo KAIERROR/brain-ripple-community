@@ -47,26 +47,26 @@ enum VaultCaller {
 
 /// Whose vault: the first and only line from the app.
 struct VaultSetup: Equatable {
-    let userID: UUID
-    let workspaceID: UUID
+    let owner: PairedOwner
 
     /// Exactly these two fields.
     static func parse(_ line: Data) -> VaultSetup? {
         guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any], object.count == 2,
-              let user = (object["userId"] as? String).flatMap(UUID.init), let workspace = (object["workspaceId"] as? String).flatMap(UUID.init) else { return nil }
-        return VaultSetup(userID: user, workspaceID: workspace)
+              let user = object["userId"] as? String, let workspace = object["workspaceId"] as? String,
+              let owner = PairedOwner(workspaceID: workspace, userID: user) else { return nil }
+        return VaultSetup(owner: owner)
     }
 }
 
 /// The lock files, inside the app's own folder, which the Agent's command sandbox may neither read nor write.
 enum VaultHome {
-    static var folder: URL { AgentLaunch.folder.deletingLastPathComponent().appendingPathComponent("Vault", isDirectory: true) }
+    static var folder: URL { AgentLaunch.root.deletingLastPathComponent().appendingPathComponent("Vault", isDirectory: true) }
 
     /// Of this user alone, and not a link.
     static func isReady(_ folder: URL = folder) -> Bool { AgentLaunch.own(folder) }
 
     static func lockFile(_ vault: VaultKeychain, in folder: URL = folder) -> String {
-        folder.appendingPathComponent("\(vault.workspaceID.uuidString).\(vault.userID.uuidString).lock").path
+        folder.appendingPathComponent("\(vault.owner.name).lock").path
     }
 }
 
@@ -97,7 +97,7 @@ enum VaultApp {
         var lines = AgentLines(0)
         let group = AgentApp.accessGroup()
         switch begin(line: lines.next(longest: 4096), isApp: VaultCaller.isApp(), accessGroup: group,
-                     make: { VaultKeychain(accessGroup: group, userID: $0.userID, workspaceID: $0.workspaceID) }) {
+                     make: { VaultKeychain(accessGroup: group, owner: $0.owner) }) {
         case let .success(vault): return (vault, lines)
         case let .failure(refusal): tell(refusal.word); return (nil, lines)
         }

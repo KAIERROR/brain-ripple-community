@@ -922,7 +922,7 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
               </select>
             </label>
             <fieldset className="choices">
-              <legend>職位（必選）：職等在這一圈或更內圈的人可以交辦它</legend>
+              <legend>職位（必選）：職等在這一級或更高的人可以交辦它</legend>
               {positionChoices(settings).map(choice => (
                 <label key={choice.tier}><input type="radio" name="position" required value={choice.tier}
                   checked={position === choice.tier} onChange={() => { setPosition(choice.tier); }} />

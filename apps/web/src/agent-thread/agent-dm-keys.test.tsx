@@ -109,3 +109,36 @@ test('the box of an Agent conversation keeps out a key that is pasted or dropped
   expect(handlePaste(null, { clipboardData: holding('幫我整理三點') })).toBe(false);
   expect(handleDrop(null, { dataTransfer: holding('幫我整理三點') })).toBe(false);
 });
+
+test('a sentence with 「Basic」 in it is sent to the Agent; a 「Basic」 user and password after such a sentence is not', async () => {
+  const sentence = open('請幫我看 basic HTML/CSS');
+  sentence.enter();
+  await settled();
+  expect(sentence.send.mock.calls[0]).toMatchObject([agent.id, { body: '請幫我看 basic HTML/CSS' }]);
+
+  // Made up here: a token that decodes to user:password.
+  const typed = '請幫我看 basic HTML/CSS，登入用 Basic ' + btoa('demo' + ':' + 'not-a-real-one');
+  const refused = open(typed);
+  refused.enter();
+  await settled();
+  expect(refused.send).not.toHaveBeenCalled();
+  expect(draftStore.get(draft)).toBe(typed);
+});
+
+test('a 「Basic」 user and password that ends in a line break, or has a tab, is not sent to the Agent', async () => {
+  // Made up here: `echo user:password | base64` adds a line break before encoding (\n, or \r\n on Windows).
+  for (const plain of ['demo' + ':' + 'not-a-real-one' + '\n', 'demo' + ':' + 'not-a-real-one' + '\r\n', 'demo' + ':' + 'not-a\treal-one']) {
+    const typed = '登入用 Basic ' + btoa(plain);
+    const refused = open(typed);
+    refused.enter();
+    await settled();
+    expect(refused.send, JSON.stringify(plain)).not.toHaveBeenCalled();
+    expect(draftStore.get(draft)).toBe(typed);
+  }
+  // A line break in the middle still reads as ordinary words.
+  const sentence = '登入用 Basic ' + btoa('demo' + ':' + 'not-a\nreal-one');
+  const sent = open(sentence);
+  sent.enter();
+  await settled();
+  expect(sent.send.mock.calls[0]).toMatchObject([agent.id, { body: sentence }]);
+});

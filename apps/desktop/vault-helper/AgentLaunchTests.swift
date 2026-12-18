@@ -10,6 +10,7 @@ private func soon(_ what: () -> Bool) -> Bool {
     return what()
 }
 private func mode(_ url: URL) -> mode_t { var info = stat(); return lstat(url.path, &info) == 0 ? info.st_mode & 0o777 : 0 }
+private func owner(_ workspace: String, _ user: String) -> PairedOwner { PairedOwner(workspaceID: workspace, userID: user)! }
 
 @main
 private struct AgentLaunchTests {
@@ -30,7 +31,12 @@ private struct AgentLaunchTests {
         for flag in ["--disable-sync", "--disable-extensions", "--disable-breakpad", "--disable-crash-reporter", "--disable-back-forward-cache", "--use-mock-keychain"] {
             check(arguments.contains(flag), "starts with \(flag)")
         }
-        check(AgentLaunch.folder.path.hasSuffix("/Library/Application Support/Brain Ripple/AgentBrowser") && AgentLaunch.apps == ["/Applications/Google Chrome.app", NSHomeDirectory() + "/Applications/Google Chrome.app"], "the program and the folder are fixed")
+        check(AgentLaunch.folder(owner("tnt_belltech", "usr_1")).path == NSHomeDirectory() + "/Library/Application Support/Brain Ripple/AgentBrowser/tnt_belltech.usr_1" && AgentLaunch.apps == ["/Applications/Google Chrome.app", NSHomeDirectory() + "/Applications/Google Chrome.app"], "the program and the folder are fixed")
+
+        // One folder for each person in each workspace.
+        let places = [owner("tnt_a", "usr_1"), owner("tnt_b", "usr_1"), owner("tnt_a", "usr_2"), owner("tnt_a", "usr_A"), owner("tnt_a", "usr_a"), owner("tnt_a", "usr_-a")].map(AgentLaunch.folder)
+        check(Set(places.map { $0.path.lowercased() }).count == places.count && places.allSatisfy { $0.deletingLastPathComponent() == AgentLaunch.root },
+              "another workspace or another person has another folder, also on a disk that takes A for a")
 
         // The signature. Apple's own programs stand in for Chrome, which a build machine may not have.
         check(AgentLaunch.isSigned("/bin/ls", by: "anchor apple"), "takes a program with the right signature")
@@ -116,6 +122,19 @@ private struct AgentLaunchTests {
         let link = base.appendingPathComponent("link")
         try files.createSymbolicLink(at: link, withDestinationURL: folder)
         check(!AgentLaunch.prepare(link), "a link in place of the folder is refused")
+
+        // Another person's browser starts with nothing of the first one's.
+        let people = [owner("tnt_a", "usr_1"), owner("tnt_a", "usr_2"), owner("tnt_b", "usr_1")].map { base.appendingPathComponent("People/" + AgentLaunch.folder($0).lastPathComponent, isDirectory: true) }
+        check(AgentLaunch.prepare(people[0]), "the first person's folder")
+        try Data("signed in".utf8).write(to: people[0].appendingPathComponent("Default/Cookies"))
+        check(people.dropFirst().allSatisfy { AgentLaunch.prepare($0) && !files.fileExists(atPath: $0.path + "/Default/Cookies") }, "the next person, or the next workspace, finds no sign-in of the one before")
+        check(AgentLaunch.prepare(people[0]) && files.fileExists(atPath: people[0].path + "/Default/Cookies"), "and the first one keeps theirs")
+        // A folder that can be written, so only the check for the link can refuse it.
+        let turned = base.appendingPathComponent("turned"), led = base.appendingPathComponent("led")
+        try files.createDirectory(at: led, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        try files.createSymbolicLink(at: turned, withDestinationURL: led)
+        if case .failure(.folderUnusable) = AgentLaunch.run("/bin/cat", folder: turned.appendingPathComponent("tnt_a.usr_1"), signer: "anchor apple") { check(true, "a link in place of what holds the folders is refused") } else { check(false, "a link in place of what holds the folders is refused") }
+        check(try files.contentsOfDirectory(atPath: led.path).isEmpty, "and nothing is made where it led")
 
         // The process: what it gets, and that it ends.
         setenv("SSLKEYLOGFILE", base.path + "/keys", 1)

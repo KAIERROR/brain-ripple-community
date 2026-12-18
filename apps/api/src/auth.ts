@@ -32,6 +32,7 @@ import { assertTierVisible, lockMembership, notifyCoreChange, requireWorkspaceAd
 import { withSession, withSystemTenant } from './db.ts';
 import { defaultRateLimits } from './chat.ts';
 import { ApiError, closeAfterTooLarge, errorBody, errorBodyOf, errors, readBody } from './http.ts';
+import { tierNames } from './tier-names.ts';
 import { limitBySource } from './source-limit.ts';
 import type { DbTransaction, openDb } from './db.ts';
 import {
@@ -576,9 +577,10 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
               ...firstCore && { first_core: true } } });
           if (invite.tier === 'core') {
             const name = (await sql<{ name: string }>`select name from "user" where id = ${userId}`.execute(tx)).rows.at(0)?.name ?? '';
+            const { core } = await tierNames(tx, bellTech);
             await notifyCoreChange(tx, orchestrator, session, [], firstCore
-              ? `${name} 接受了 Bell Tech 的第一張邀請，成為核心圈和工作區管理員，立即生效。`
-              : `${name} 接受了管理員的邀請，直接加入核心圈，立即生效。`);
+              ? `${name} 接受了 Bell Tech 的第一張邀請，成為${core}和主要管理員，立即生效。`
+              : `${name} 接受了主要管理員的邀請，直接加入${core}，立即生效。`);
           }
         },
       });

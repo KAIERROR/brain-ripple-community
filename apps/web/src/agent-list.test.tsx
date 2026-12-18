@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import type { AgentEntry, AgentListProps } from './agent-list.tsx';
 import type { AgentConversation } from './nav/agent-conversations-api.ts';
@@ -100,7 +101,7 @@ test('the 幕僚 is pinned first as a big picture with its cards waiting on it; 
 
 test('rows: picture, name and job, no tags, dots or tier headings; 執行中 only for screen readers; the tooltip is the full name', () => {
   const html = render({ folders: folders() });
-  for (const gone of ['agent-tag', 'use-level', 'agent-dot', '職位：', '>外圈<', '>內圈<', '▾', '▸', '>核准<', '>提問<', '>交辦<']) {
+  for (const gone of ['agent-tag', 'use-level', 'agent-dot', '職位：', `>${defaultTierLabels.outer}<`, `>${defaultTierLabels.inner}<`, '▾', '▸', '>核准<', '>提問<', '>交辦<']) {
     expect(html, gone).not.toContain(gone);
   }
   expect(html).toMatch(/aria-labelledby="([^"]+)-n-agt_pm" aria-describedby="\1-d-agt_pm" title="規劃 Agent"><span class="avatar-wrap"><span class="agent-avatar av-lg" data-avatar="av05"[\s\S]*?<span class="agent-line-top"><span id="\1-n-agt_pm" class="label agent-name">規劃 Agent<\/span><small class="agent-chip" title="產品經理">產品經理<\/small><\/span><\/span><span id="\1-d-agt_pm" class="sr-only">產品經理<\/span>/);

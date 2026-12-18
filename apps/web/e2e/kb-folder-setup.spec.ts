@@ -7,9 +7,10 @@ import { memberApiPaths, memberTierList } from '@brain-ripple/contracts/members'
 import { orgUnitDetail, orgUnitRoutes } from '@brain-ripple/contracts/org-units';
 import { fromMore, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
+import { closeContexts } from './close-contexts.ts';
 
 const contexts: BrowserContext[] = [];
-test.afterEach(async () => { await Promise.all(contexts.splice(0).map(context => context.close())); });
+test.afterEach(() => closeContexts(contexts));
 
 async function signIn(browser: Browser, who: 'alice' | 'bob') {
   const context = await browser.newContext();
@@ -203,7 +204,7 @@ test('不是管理員的核心圈：疑似個人的只能設給建議的那位�
     for (const [folder, why] of [['營運', '看不出是哪一位成員的'], ['Alice的筆記', '名稱像是你自己的資料夾']] as const) {
       await folders.getByRole('button', { name: `設定資料夾「${folder}」` }).click();
       const closed = folders.getByRole('group', { name: '設定資料夾：' + folder });
-      await expect(closed).toContainText('請管理員設定（目前是Bob）');
+      await expect(closed).toContainText('請主要管理員設定（目前是Bob）');
       await expect(closed).toContainText(why);
       await expect(closed.getByRole('radio')).toHaveCount(0);
       await expect(closed.getByRole('button')).toHaveText(['關閉']);
@@ -213,7 +214,7 @@ test('不是管理員的核心圈：疑似個人的只能設給建議的那位�
     await folders.getByRole('button', { name: '設定資料夾「合約」' }).click();
     const form = folders.getByRole('form', { name: '設定資料夾：合約' });
     await expect(form).toContainText('只能設成Bob的個人空間');
-    await expect(form).toContainText('只有管理員可以（目前是Bob）');
+    await expect(form).toContainText('只有主要管理員可以（目前是Bob）');
     for (const kind of ['頻道', '專案', '全公司']) await expect(form.getByRole('radio', { name: kind })).toBeDisabled();
     await expect(form.getByLabel('哪一位')).toHaveValue(bobId);
     await expect(form.getByLabel('哪一位').locator('option')).toHaveText(['請選擇', 'Bob']);

@@ -7,7 +7,6 @@ import { matchAgents, matchOwnStaff, mentionUse, ownStaffWritten } from './agent
 import type { Agent } from './agents-api.ts';
 import { ApiFailure, RateLimited } from './api.ts';
 import { RateLimitNotice, useRateLimit } from './rate-limit.tsx';
-import { withRemovalWords } from './removal-words.ts';
 import type { ChatApi, Page, Topic } from './chat-api.ts';
 import { AgentText } from './agent-text.tsx';
 import { channelDraftKey, draftStore, matchMembers, menuMembers, MessageBody, sendDraft, unreadDividerIndex, useDraft } from './mentions.tsx';
@@ -792,7 +791,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
     const author = name(line.author_id);
     return {
       menu: menuFor(line, open || removing === line.id ? []
-        : [{ label: '以核心圈身分移除', danger: true, onPick: () => { setRemovalError(''); setRemoving(line.id); } }]),
+        : [{ label: `以${tierName('core')}身分移除`, danger: true, onPick: () => { setRemovalError(''); setRemoving(line.id); } }]),
       panel: open ? <PendingRemoval removal={open} me={me} busy={removalBusy} onDecide={decision => { decideRemoval(open, decision); }} />
         : removing === line.id ? <RemovalForm author={author} busy={removalBusy} error={removalError}
           onSubmit={reason => { askRemoval(line.id, reason); }} onCancel={() => { setRemoving(undefined); }} /> : null,
@@ -876,7 +875,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                       {controls.menu}
                     </div>
                     {controls.panel}
-                    {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentText text={withRemovalWords(line.body)} me={me} />}
+                    {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentText text={line.body} me={me} />}
                     {canTakeOver && offersTakeover(line, me) && (
                       <TakeoverButton asker={name(line.author_id)}
                         onTakeOver={() => api.takeOver?.(id, line.id) ?? Promise.reject(new Error('沒有送出，請再試一次。'))} />

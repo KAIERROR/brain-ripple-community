@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
 import { desktopCalls, desktopHome } from './desktop-fake.ts';
+import { closeContexts } from './close-contexts.ts';
 
 const contexts: BrowserContext[] = [];
-test.afterEach(async () => { await Promise.all(contexts.splice(0).map(context => context.close())); });
+test.afterEach(() => closeContexts(contexts));
 
 const server = 'https://brain.example.test';
 const kept = ['/Users/fake/Library/Application Support/Brain Ripple/transcripts', '/Users/fake/.brain-ripple/work'];

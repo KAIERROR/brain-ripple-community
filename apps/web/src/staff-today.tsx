@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AgentTask, TaskStatus } from '@brain-ripple/contracts/a2a';
 
-import { shownTask } from './removal-words.ts';
 import type { Route } from './route.ts';
 import type { AgentsState } from './use-agents.ts';
 
@@ -76,7 +75,7 @@ export function useStaffToday(agents: AgentsState, me: string, now = realNow) {
   useEffect(() => {
     let active = true;
     const load = api.recentTasks?.bind(api) ?? api.tasks.bind(api);
-    load().then(list => { if (active) setRead(before => afterRead(before, { ok: true, list: list.map(shownTask) })); },
+    load().then(list => { if (active) setRead(before => afterRead(before, { ok: true, list })); },
       () => { if (active) setRead(before => afterRead(before, { ok: false })); });
     return () => { active = false; };
   }, [api, resync, attempt]);
