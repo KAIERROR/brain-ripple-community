@@ -1597,8 +1597,8 @@ export class Orchestrator {
       if (question) audience = await this.kbAudience(tx, session, task);
     } catch (error) {
       if (!(error instanceof AuthzUnavailable)) throw error;
-      audience = { docs: new Set(), maxLevel: 'public' }; // fail closed: no knowledge rather than too much
       waiting = true;
+      audience = { docs: new Set(), maxLevel: 'public' }; // fail closed: no knowledge rather than too much
     }
     const found = question && this.knowledge
       ? (await this.knowledge.retrieve(tx, session, question, audience)).slice(0, room) : [];
