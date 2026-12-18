@@ -19,7 +19,7 @@ private final class FakeKeychain {
     var opened: [String] = []
     var answer = errSecSuccess
 
-    lazy var vault = VaultKeychain(accessGroup: "EXAMPLE.vault.tests", userID: UUID(), workspaceID: UUID(), find: { [unowned self] query, result in
+    lazy var vault = VaultKeychain(accessGroup: "EXAMPLE.vault.tests", owner: PairedOwner(workspaceID: "tnt_" + UUID().uuidString, userID: "usr_" + UUID().uuidString)!, find: { [unowned self] query, result in
         guard answer == errSecSuccess else { return answer }
         let query = query as! [String: Any], found = keys(query)
         guard let first = found.first else { return errSecItemNotFound }

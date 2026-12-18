@@ -1,3 +1,4 @@
+mod agent_browser;
 mod awake;
 mod bridge;
 mod code_check;
@@ -647,7 +648,7 @@ impl ServerSwitch for AppSwitch<'_> {
 }
 
 #[tauri::command]
-fn desktop_login_start(desktop: State<'_, Desktop>) -> Result<(), &'static str> {
+fn desktop_login_start(app: AppHandle, desktop: State<'_, Desktop>) -> Result<(), &'static str> {
     let server = desktop.server().ok_or("請先設定伺服器網址。")?;
     let pending = login::Pending::new()?;
     let url = pending.start_url(&server).ok_or("伺服器網址不正確。")?;
@@ -659,6 +660,7 @@ fn desktop_login_start(desktop: State<'_, Desktop>) -> Result<(), &'static str> 
         .login
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(pending);
+    end_agent_browser(app);
     std::process::Command::new("/usr/bin/open")
         .arg(url.as_str())
         .stdin(std::process::Stdio::null())
@@ -667,6 +669,21 @@ fn desktop_login_start(desktop: State<'_, Desktop>) -> Result<(), &'static str> 
         .spawn()
         .map(|_| ())
         .map_err(|_| "無法開啟瀏覽器。")
+}
+
+/// the page says that nobody is signed in any more (signed out, or the session ended).
+#[tauri::command]
+fn desktop_signed_out(app: AppHandle) {
+    end_agent_browser(app);
+}
+
+/// On its own thread: a browser that hangs takes seconds to end, and the window must not wait for it.
+fn end_agent_browser(app: AppHandle) {
+    thread::spawn(move || {
+        app.state::<computer_use_app::ComputerUse>()
+            .agent_browser
+            .stop()
+    });
 }
 
 fn login_callback(app: &AppHandle, url: &Url) {
@@ -1209,6 +1226,7 @@ pub fn run() {
             set_server_url,
             connect_retry,
             desktop_login_start,
+            desktop_signed_out,
             engine::engine_status,
             engine::engine_login,
             engine::engine_models,
@@ -1240,7 +1258,12 @@ pub fn run() {
         .expect("failed to build Brain Ripple");
 
     app.run(|app, event| match event {
-        RunEvent::Exit => app.state::<Desktop>().bridge.shutdown(),
+        RunEvent::Exit => {
+            app.state::<Desktop>().bridge.shutdown();
+            app.state::<computer_use_app::ComputerUse>()
+                .agent_browser
+                .stop();
+        }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show_main(app),
         _ => {}
