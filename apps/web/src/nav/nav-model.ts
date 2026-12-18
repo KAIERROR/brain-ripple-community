@@ -1,6 +1,6 @@
 import type { Route } from '../route.ts';
 
-export type Category = 'home' | 'agents' | 'chat' | 'work' | 'schedules' | 'files';
+export type Category = 'home' | 'agents' | 'chat' | 'work' | 'schedules' | 'files' | 'tables';
 /** The rail's bottom: settings has a second column too, but it is never pinned or counted. */
 export type Section = Category | 'settings';
 
@@ -11,6 +11,7 @@ export const categories: readonly { key: Category; label: string }[] = [
   { key: 'work', label: '工作' },
   { key: 'schedules', label: '排程' },
   { key: 'files', label: '知識庫' },
+  { key: 'tables', label: '資料表' },
 ];
 export const categoryLabel = (key: Section) => key === 'settings' ? '設定' : categories.find(item => item.key === key)?.label ?? key;
 
@@ -34,6 +35,7 @@ export function sectionsOf(route: Route): Section[] {
     case 'work-items': case 'decisions': case 'decision': case 'graph': case 'work-removal': return ['work'];
     case 'schedules': return ['schedules'];
     case 'kb': case 'kb-doc': return ['files'];
+    case 'tables': return ['tables'];
     case 'settings': case 'people': case 'invites': case 'org-units': case 'org-unit': case 'new-org-unit': return ['settings'];
   }
 }
@@ -42,7 +44,7 @@ export function sectionsOf(route: Route): Section[] {
  *  conversation: opening one marks it as read. */
 export const firstRoute: Record<Section, Route> = {
   home: { view: 'home' }, agents: { view: 'staff' }, chat: { view: 'search', query: '' }, work: { view: 'work-items' },
-  schedules: { view: 'schedules' }, files: { view: 'kb' }, settings: { view: 'settings' },
+  schedules: { view: 'schedules' }, files: { view: 'kb' }, tables: { view: 'tables' }, settings: { view: 'settings' },
 };
 
 // ---- local storage ----------------------------------------------------------------------------------------------

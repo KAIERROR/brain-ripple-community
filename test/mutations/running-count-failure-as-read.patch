@@ -5,7 +5,7 @@ index 5be02d8..2b043bf 100644
 --- a/apps/web/src/use-agents.ts
 +++ b/apps/web/src/use-agents.ts
 @@ -90,7 +90,7 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
-       setStaff(current => [...page.items.map(shownStaffMessage), ...current.filter(message => message.agent_id)]);
+       setStaff(current => [...page.items, ...current.filter(message => message.agent_id)]);
      } catch (problem) {
        applyAgents();
 -      setOpenTasksRead('failed');

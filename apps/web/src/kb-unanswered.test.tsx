@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { UnansweredTable, unansweredNotice } from './kb-unanswered.tsx';
 
@@ -20,8 +21,8 @@ test('lists questions without a source with their counts, and never who asked', 
   expect(html).not.toMatch(/提問人|asker|usr_/);
   expect(html).toContain('<td>12/5</td>');
   expect(html).not.toMatch(/\d{1,2}:\d{2}/);
-  expect(unansweredNotice).toBe('查不到來源的題目，會匿名給核心圈看 7 天，30 天後刪除。');
-  expect(html).toContain(unansweredNotice);
+  expect(unansweredNotice()).toBe(`查不到來源的題目，會匿名給${defaultTierLabels.core}看 7 天，30 天後刪除。`);
+  expect(html).toContain(unansweredNotice());
 });
 
 test('an empty week says so instead of an empty table', () => {

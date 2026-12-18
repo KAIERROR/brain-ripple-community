@@ -1,15 +1,15 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: goes with the call, and only with that server
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index 7da83d0f..93459dd2 100644
+index 937997c..7acb1de 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -157,7 +157,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
+@@ -159,7 +159,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
    if (detail.length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
    const held = { takenOver: false };
    const ok = await requestAction({ type: 'action_request', level: 'A3', action: mcpAction(found), detail,
--    mcp: { server_key, tool, schema_hash, args_sha256, ...(accepted_id && { accepted_id }) } }, () => { held.takenOver = true; });
-+    mcp: { server_key, tool, schema_hash, args_sha256 } }, () => { held.takenOver = true; });
+-    mcp: { server_key, tool, schema_hash, args_sha256, args_json, ...(accepted_id && { accepted_id }) } }, () => { held.takenOver = true; });
++    mcp: { server_key, tool, schema_hash, args_sha256, args_json } }, () => { held.takenOver = true; });
    const turnedOff = ok && await off();
    if (taken()) return await refusedAfter();
    if (ok) return turnedOff ? { allow: false, reason: userMcpTurnedOffText } : { allow: true, reason: '' };

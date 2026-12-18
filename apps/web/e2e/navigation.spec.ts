@@ -28,6 +28,7 @@ const screens = [
 const entries = [
   { label: '排程', note: '時間到自動做的事', hash: '#/schedules', heading: '排程' },
   { label: '知識庫', note: '公司的文件和知識', hash: '#/kb', heading: '知識庫' },
+  { label: '資料表', note: '一起填、一起查的表格', hash: '#/tables', heading: '資料表' },
   { label: '技能庫', note: 'Agent 會的做法', hash: '#/skills', heading: '我的技能' },
   { label: '決策紀錄', note: '做過的決定和原因', hash: '#/decisions', heading: '決策紀錄' },
 ];
@@ -88,7 +89,7 @@ test('desktop: pinned ones sit between 訊息 and 更多, can be reordered and u
   await openMock(page);
   await category(page, '更多');
   // Nothing else has a pin: not the fixed three, not 技能庫 or 決策紀錄.
-  await expect(moreList(page).getByRole('button', { name: /^釘選到左側：/ })).toHaveCount(2);
+  await expect(moreList(page).getByRole('button', { name: /^釘選到左側：/ })).toHaveCount(3);
   await pin(page, '知識庫').click();
   await pin(page, '排程').click();
   await expect(onRail(page)).toHaveText(['首頁', 'Agent', '訊息', '知識庫', '排程', '更多']);
@@ -116,15 +117,15 @@ test.describe('phone pins', () => {
     await openMock(page);
     await category(page, '更多');
     await pin(page, '知識庫').click();
-    await expect(inMore(page)).toHaveText(['知識庫', '排程', '技能庫', '決策紀錄']);
+    await expect(inMore(page)).toHaveText(['知識庫', '排程', '資料表', '技能庫', '決策紀錄']);
     await expect(onRail(page)).toHaveText(['首頁', 'Agent', '訊息', '更多']);
     await shot(page, 'phone-pinned');
     await page.reload();
     await expect(onRail(page)).toHaveText(['首頁', 'Agent', '訊息', '更多']);
     await category(page, '更多');
-    await expect(inMore(page)).toHaveText(['知識庫', '排程', '技能庫', '決策紀錄']);
+    await expect(inMore(page)).toHaveText(['知識庫', '排程', '資料表', '技能庫', '決策紀錄']);
     await unpin(page, '知識庫').click();
-    await expect(inMore(page)).toHaveText(['排程', '知識庫', '技能庫', '決策紀錄']);
+    await expect(inMore(page)).toHaveText(['排程', '知識庫', '資料表', '技能庫', '決策紀錄']);
     await shot(page, 'phone-unpinned');
   });
 });
@@ -185,8 +186,8 @@ for (const { name, viewport, touch } of [
 }
 
 test('earlier addresses still open directly', async ({ page }) => {
-  // Eight full loads of the app.
-  test.info().setTimeout(test.info().timeout + 30_000);
+  // Nine full loads of the app.
+  test.info().setTimeout(test.info().timeout + 35_000);
   await openMock(page);
   const addresses = [
     ...entries,
@@ -216,7 +217,7 @@ test('工作 is on the home page; who pinned it keeps it on the rail with its nu
   await page.getByRole('button', { name: '建立工作項' }).click();
   await expect(page.getByRole('row').filter({ hasText: title })).toBeVisible();
   await category(page, '更多');
-  await expect(inMore(page)).toHaveText(['排程', '知識庫', '技能庫', '決策紀錄']);
+  await expect(inMore(page)).toHaveText(['排程', '知識庫', '資料表', '技能庫', '決策紀錄']);
   await expect(rail(page).getByRole('button', { name: '更多', exact: true })).toBeVisible();
 
   const answer = await page.request.get('/api/graph?type=work_item&status=unfinished&mine=true&limit=1');
@@ -246,7 +247,7 @@ test('工作 is on the home page; who pinned it keeps it on the rail with its nu
   await page.keyboard.press('Escape');
   await expect(moreList(page)).toHaveCount(0);
   await category(page, '更多');
-  await expect(inMore(page)).toHaveText(['排程', '知識庫', '技能庫', '決策紀錄']);
+  await expect(inMore(page)).toHaveText(['排程', '知識庫', '資料表', '技能庫', '決策紀錄']);
 });
 
 test('「更多」 works with the keyboard alone, and pinning keeps the focus', async ({ page }) => {
@@ -261,7 +262,7 @@ test('「更多」 works with the keyboard alone, and pinning keeps the focus', 
   await page.keyboard.press('Space');
   await expect(onRail(page)).toHaveText(['首頁', 'Agent', '訊息', '排程', '更多']);
   // The row went to the top of the list, and the focus with it.
-  await expect(inMore(page)).toHaveText(['排程', '知識庫', '技能庫', '決策紀錄']);
+  await expect(inMore(page)).toHaveText(['排程', '知識庫', '資料表', '技能庫', '決策紀錄']);
   await expect(unpin(page, '排程')).toBeFocused();
   await shot(page, 'keyboard-pinned');
   await page.keyboard.press('Space');

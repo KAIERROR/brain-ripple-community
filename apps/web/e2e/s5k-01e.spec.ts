@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { category } from './nav.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
@@ -26,7 +27,7 @@ test('要你處理只寫誰和幾則，點進私訊看完內容再同意；預�
   await expect(card(page)).toContainText('報價單放這裡（假資料），你看一下。');
   await expect(card(page)).toContainText('收到，我下午回你。');
   await expect(card(page)).not.toContainText('去年的合約');
-  await expect(card(page)).toContainText('同意後，這 2 則訊息會複製成一筆工作項，資料等級是「機密」，核心圈和內圈看得到');
+  await expect(card(page)).toContainText(`同意後，這 2 則訊息會複製成一筆工作項，資料等級是「機密」，${defaultTierLabels.core}和${defaultTierLabels.inner}看得到`);
   await expect(card(page).getByRole('button', { name: '拒絕' })).toBeFocused();
   await expect(card(page).getByRole('button', { name: '同意' })).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: test.info().outputPath('s5k-01e-card.png') });

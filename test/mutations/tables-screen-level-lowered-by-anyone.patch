@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-api.test.ts
+# expect-red: levels stop at the person's own, and only core may lower one
+diff --git a/apps/web/src/data-tables-api.ts b/apps/web/src/data-tables-api.ts
+index 9952f20..abbfe29 100644
+--- a/apps/web/src/data-tables-api.ts
++++ b/apps/web/src/data-tables-api.ts
+@@ -139,7 +139,7 @@ export const accessOf = (table: Place, viewer: Viewer, channels: readonly TableC
+ /** Levels up to the person's own; for an existing table (`from`) only the core tier sees lower ones. */
+ export function levelChoices({ tier }: Viewer, from?: DataLevel): DataLevel[] {
+   const highest = dataLevelRank[tier ? tierDataCeiling[tier] : 'public'];
+-  const lowest = from && tier !== 'core' ? dataLevelRank[from] : 0;
++  const lowest = 0;
+   return dataLevel.options.filter(level => dataLevelRank[level] >= lowest && dataLevelRank[level] <= highest);
+ }
+ 

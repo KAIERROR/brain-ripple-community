@@ -1,7 +1,7 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: is not asked, and nothing is called, for a tool the person did not accept or a task that is not local
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index 7da83d0f..7edd1268 100644
+index 937997c..101f83d 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
 @@ -130,7 +130,7 @@ export const userMcpTooLongText = 'This call is too long to show on an approval
