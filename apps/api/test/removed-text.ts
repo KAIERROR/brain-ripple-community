@@ -52,9 +52,9 @@ export async function removeAsBefore(tx: DbTransaction, session: { tenantId: str
   await sql`select set_config('app.tenant_id', '', true), set_config('app.user_id', '', true)`.execute(tx);
 }
 
-/** The last part of the migration, as it runs on a database that has removed outputs already. */
-export async function clearAlreadyRemoved(tx: DbTransaction) {
-  const block = /^DO \$\$[\s\S]*?^END \$\$;$/m.exec(migration('169-dispatch-text-removal.sql'))?.[0];
+/** The last part of a migration, as it runs on a database that has removed outputs already. */
+export async function clearAlreadyRemoved(tx: DbTransaction, name = '169-dispatch-text-removal.sql') {
+  const block = /^DO \$\$[\s\S]*?^END \$\$;$/m.exec(migration(name))?.[0];
   assert.ok(block, 'the migration clears what was removed before it');
   await sql.raw(block).execute(tx);
 }

@@ -95,3 +95,33 @@ void test('an approval must match its task asker and agent', async (t) => {
   await assert.rejects(insertApproval(carolTask, teamAgentId, carol, alice), { code: '42501' }, 'session asker must match');
   assert.equal((await insertApproval(carolTask, teamAgentId, carol, carol)).rows.length, 1);
 });
+
+void test('a decision card keeps its readers when its draft becomes the label', async () => {
+  // Alice owns the Agent that both asked; a card with a draft is for an asker who owns its Agent (migration 128).
+  const card = async (asker: string) => {
+    const taskId = await task(asker);
+    const id = 'dcc_' + randomUUID();
+    const options = JSON.stringify([{ id: 'revise', label: '改寫' }, { id: 'discard', label: '放棄' }]);
+    await sql`insert into decision_cards (id, tenant_id, task_id, agent_id, origin_user_id, question, options, speech_draft,
+        status, due_at)
+      values (${id}, ${tenantId}, ${taskId}, ${teamAgentId}, ${asker}, '假問題', ${options}::jsonb, '假草稿', 'stopped', now())`
+      .execute(admin);
+    return { taskId, id };
+  };
+  const own = await card(alice);
+  const asked = await card(carol);
+  const read = async (userId: string, company = tenantId) => (await withSession(db, { tenantId: company, userId }, (tx) =>
+    sql<{ id: string; speech_draft: string | null }>`select id, speech_draft from decision_cards
+      where id in (${own.id}, ${asked.id})`.execute(tx))).rows;
+  assert.deepEqual(await read(alice), [{ id: own.id, speech_draft: '假草稿' }]);
+  assert.deepEqual(await read(carol), []);
+
+  for (const { taskId } of [own, asked]) {
+    const { rows } = await withSession(db, { tenantId, userId: alice }, (tx) =>
+      sql<{ outcome: string }>`select br_remove_task_output(${taskId})->>'outcome' as outcome`.execute(tx));
+    assert.deepEqual(rows, [{ outcome: 'removed' }]);
+  }
+  assert.deepEqual(await read(alice), [{ id: own.id, speech_draft: '已由管理員移除' }]);
+  assert.deepEqual(await read(carol), [], 'an asker who does not own the Agent');
+  assert.deepEqual(await read(alice, 'tnt_elsewhere_' + suffix), [], 'another company');
+});
