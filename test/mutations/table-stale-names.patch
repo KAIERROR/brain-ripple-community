@@ -1,0 +1,37 @@
+# test: apps/api/test/table-tools-personal-only.integration.ts
+# expect-red: table_update: the current row that stale_row hands back marks the task when the table is narrower
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 0d3ce85..11cc45e 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -134,7 +134,7 @@ export function tableTools(options: TableRouteOptions) {
+           written = table;
+         },
+         // The row that goes back is read too: from a narrow table it marks the task. Without a checked table, it does.
+-        raise: (level) => now.raise(level, written === undefined || narrowTable(written)),
++        raise: (level, stale) => now.raise(level, !stale && (written === undefined || narrowTable(written))),
+       };
+     },
+   });
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index e54eb01..825242a 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -208,7 +208,7 @@ export interface BegunWrite {
+   /** Runs on the locked table record, before anything changes. */
+   check: (table: TableRecord) => void;
+   /** Raises the task to the level of a whole row that goes back, in the same transaction. */
+-  raise: (level: DataLevel) => Promise<void>;
++  raise: (level: DataLevel, stale: boolean) => Promise<void>;
+ }
+ type CreateInput = z.infer<typeof tableCreate>;
+ 
+@@ -372,7 +372,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+     write?.check(table);
+     // Either way a whole row goes back, so the task is raised here: if that fails, nothing is written or handed out.
+     const answer = async (row: Record<string, unknown>, stale: boolean) => {
+-      await write?.raise(table.data_level as DataLevel);
++      await write?.raise(table.data_level as DataLevel, stale);
+       return { row: rowOut(row), stale };
+     };
+     const checked = cellsOrRefuse(input.cells, await columnsOf(tx, session, id), 'update');

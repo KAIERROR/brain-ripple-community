@@ -1,11 +1,11 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: an Agent can never archive a table, change its level or remove a column, whoever asks
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 3ac3cf0..e269469 100644
+index 73d095b..03f3c85 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -740,6 +740,12 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
-       await raiseLevel(c, taskId, [level], 'table');
+@@ -789,6 +789,12 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+       await raiseLevel(c, taskId, [level], 'table', [], [], narrow);
        return c.json(tableQaPage.parse(page));
      });
 +    routes.patch('/tasks/:taskId/tables/:tableId', async (c) => {

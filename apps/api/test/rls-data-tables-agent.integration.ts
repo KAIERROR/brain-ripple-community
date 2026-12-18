@@ -858,15 +858,19 @@ async function channelTask(visibility: 'public' | 'private', scope: 'channel' | 
     .execute(world.admin);
   const tool = (path: string, body: object = {}): Promise<Answer> => bridge.send('/tasks/' + id + '/tables' + path, body);
   const listed = async () => tableList.parse((await tool('/list')).json).items.map((item) => item.id);
-  /** The table is listed, its row is read, and a row is added and changed. */
-  const works = async (table: typeof company, what: string) => {
+  /**
+   * The table is listed, its row is read, and a row is added and changed. `writable` false: both writes are refused, as
+   * for a task that has read a table not open to the whole company (table-tools-personal-only.integration.ts).
+   */
+  const works = async (table: typeof company, what: string, writable = true) => {
     assert.ok((await listed()).includes(table.id), what + ': listed');
     const page = await tool('/' + table.id + '/query');
     assert.equal(page.status, 200, what + ': ' + page.text);
     assert.deepEqual(tableQaPage.parse(page.json).items.map((item) => item.id), [table.row.id], what);
     for (const write of eachWrite(table).filter((one) => one.what !== 'create')) {
       const answer = await tool(write.path, write.body);
-      assert.equal(answer.status, write.done, what + ', ' + write.what + ': ' + answer.text);
+      if (writable) assert.equal(answer.status, write.done, what + ', ' + write.what + ': ' + answer.text);
+      else assert.deepEqual([answer.status, refusal(answer.json)], [403, 'personal_only'], what + ', ' + write.what + ': ' + answer.text);
     }
   };
   return { t, company, narrow, tool, listed, works };
@@ -894,8 +898,9 @@ void test('in a public channel an Agent uses company-wide tables only, also when
 void test('in a private channel an Agent uses every table that all its members can read', async () => {
   for (const scope of ['channel', 'personal'] as const) {
     const { company, narrow, works } = await channelTask('private', scope);
-    await works(narrow, scope);
-    await works(company, scope + ', the company-wide table');
+    // Listing the narrower table marks the task: from then on only Ann's own personal table takes a row.
+    await works(narrow, scope, scope === 'personal');
+    await works(company, scope + ', the company-wide table', false);
   }
 });
 
@@ -1062,6 +1067,7 @@ void test('the API description names exactly the 403 and 409 codes that the tabl
   const anns = await table('ann', 'internal', 'tenant');
   const mine = await table('amy', 'internal', 'personal');
   const closed = await table('amy', 'confidential', 'personal');
+  const amys = await table('amy', 'confidential', 'tenant');
   const claim = async (level: 'A1' | 'A2') => {
     const id = (await t.askDm('amy', (await t.personal('amy')).id, 'FAKE 整理表格', { action_level: 'A1' })).task?.id ?? '';
     await t.until(async () => (await bridge.claim())?.task_id === id, 'claim');
@@ -1118,6 +1124,9 @@ void test('the API description names exactly the 403 and 409 codes that the tabl
   await refused(writer.tool, 'update', 409, 'stale_row', closed);
   assert.equal((await t.taskRow(writer.id)).data_level, 'confidential', 'stale_row raised the task to the level of the table');
   for (const name of ['insert', 'update'] as const) await refused(writer.tool, name, 403, 'level_down');
+  // The row that came back is from Amy's personal table, not open to the whole company: she alone takes what follows.
+  await refused(writer.tool, 'create', 403, 'personal_only');
+  for (const name of ['insert', 'update'] as const) await refused(writer.tool, name, 403, 'personal_only', amys);
   await t.setTier('amy', 'outer');
   await refused(writer.tool, 'query', 403, 'FORBIDDEN');
   assert.equal((await t.taskRow(writer.id)).status, 'failed', 'that answer also ended the task');
@@ -1127,7 +1136,7 @@ void test('the API description names exactly the 403 and 409 codes that the tabl
   const described = (name: Tool, status: 403 | 409) =>
     paths['/api/bridge/tasks/{taskId}/tables' + tools[name].path]?.post?.responses[String(status)]?.description ?? '';
   const documented = names.flatMap((name) => ([403, 409] as const).flatMap((status) =>
-    [...new Set(described(name, status).match(/\b(?:FORBIDDEN|CONFLICT|needs_level|level_down|stale_row)\b/g))]
+    [...new Set(described(name, status).match(/\b(?:FORBIDDEN|CONFLICT|needs_level|level_down|personal_only|stale_row)\b/g))]
       .map((code) => [name, status, code].join(' '))));
   assert.deepEqual(documented.sort(), [...answered].sort());
 
