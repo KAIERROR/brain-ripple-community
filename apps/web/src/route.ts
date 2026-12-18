@@ -4,7 +4,8 @@ const workLists = ['claimable', 'waiting', 'done', 'all'] as const;
 type WorkList = typeof workLists[number];
 
 export type Route =
-  | { view: 'home' | 'staff' | 'new-channel' | 'browse' | 'new-dm' | 'settings' | 'members' | 'people' | 'invites' | 'kb' }
+  | { view: 'home' | 'staff' | 'new-channel' | 'browse' | 'new-dm' | 'settings' | 'invites' | 'kb' }
+  | { view: 'people'; tab?: 'advanced' }
   | { view: 'decisions' | 'skills' | 'schedules' }
   | { view: 'graph' }
   | { view: 'work-items'; list?: WorkList }
@@ -21,9 +22,12 @@ export type Route =
   | { view: 'new-org-unit'; kind: 'department' | 'project' };
 
 const simple = new Set([
-  'home', 'staff', 'new-channel', 'browse', 'new-dm', 'settings', 'members', 'people', 'invites', 'kb', 'decisions', 'skills', 'schedules', 'graph',
+  'home', 'staff', 'new-channel', 'browse', 'new-dm', 'settings', 'invites', 'kb', 'decisions', 'skills', 'schedules', 'graph',
   'org-units',
 ]);
+
+/** The old 「成員」 page (#/members): its parts are in 人員與權限 now, so the old address opens that page. */
+export const movedAddress = (hash: string) => /^#\/?members(\/|$)/.test(hash);
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').map(part => {
@@ -47,6 +51,8 @@ export function parseRoute(hash: string): Route {
   if ((view === 'agent' || view === 'agent-dm') && id) return { view, id };
   if (view === 'new-agent') return { view, kind: id === 'team' ? 'team' : 'personal' };
   if (view === 'org-unit' && id) return { view, id };
+  if (view === 'people') return id === 'advanced' ? { view, tab: id } : { view };
+  if (view === 'members') return { view: 'people' };
   if (view === 'new-org-unit') return { view, kind: id === 'department' ? 'department' : 'project' };
   if (simple.has(view)) return { view: view as 'home' };
   return { view: 'home' };
@@ -69,6 +75,7 @@ export function routeHash(route: Route): string {
   if (route.view === 'new-org-unit') return `#/new-org-unit/${route.kind}`;
   if (route.view === 'agent' || route.view === 'agent-dm') return `#/${route.view}/${encodeURIComponent(route.id)}`;
   if (route.view === 'new-agent') return `#/new-agent/${route.kind}`;
+  if (route.view === 'people') return '#/people' + (route.tab ? '/' + route.tab : '');
   return `#/${route.view}`;
 }
 

@@ -81,7 +81,7 @@ async function busyOnce(page: Page, path: string) {
 }
 
 for (const { name, link, who, path, shown } of [
-  { name: '成員頁', link: '成員', who: 'alice', path: '/api/members', shown: (page: Page) => page.getByRole('table', { name: '成員與職等' }).locator('tr[data-member]').first() },
+  { name: '人員與權限', link: '人員與權限', who: 'alice', path: '/api/members/details', shown: (page: Page) => page.locator('li[data-member]').first() },
   { name: '邀請', link: '邀請', who: 'gina', path: '/api/invitations', shown: (page: Page) => page.getByRole('form', { name: '邀請成員' }) },
 ]) {
   test(`${name}的清單第一次回 503（權限同步中）：自動再讀一次，照常顯示，不出錯誤`, async ({ browser }) => {
@@ -92,7 +92,9 @@ for (const { name, link, who, path, shown } of [
     let connected = false;
     page.on('websocket', socket => { socket.on('framereceived', frame => { connected ||= String(frame.payload).includes('"type":"hello"'); }); });
     await page.goto('/?as=' + who);
-    const listed = Promise.all(sidebarLists.map(read));
+    // The app reads the invitations right after signing in too (the company's cards on the home page): wait for that
+    // read as well, so the one counted below is the page's own.
+    const listed = Promise.all([...sidebarLists, ...(path === '/api/invitations' ? [path] : [])].map(read));
     await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
     await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
     await listed;

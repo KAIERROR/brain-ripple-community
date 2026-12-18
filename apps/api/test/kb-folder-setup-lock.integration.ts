@@ -23,8 +23,23 @@ if (!url || !adminUrl) throw new Error('Set the local migrated fixture database 
 const db = openDb(url);
 const admin = openDb(adminUrl);
 const fgaUrl = process.env.OPENFGA_TEST_URL;
-const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz(),
-  () => undefined);
+
+// A permission call that fails is answered like a denial, so a red test needs to show which of the two it was. The client
+// keeps only the text of a network error, not its code, and that text can hold an address: print nothing but these words.
+const knownReasons = ['ECONNRESET', 'ECONNREFUSED', 'ECONNABORTED', 'EPIPE', 'ETIMEDOUT', 'EADDRNOTAVAIL', 'EMFILE', 'ENOTFOUND',
+  'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'socket hang up', 'stream has been aborted', 'timed out', 'timeout'];
+
+function printAuthzFailure(operation: string, error: unknown) {
+  const layers = [error, error instanceof Error ? error.cause : undefined].filter((layer) => layer instanceof Error);
+  const status = layers.map((layer) => 'statusCode' in layer ? layer.statusCode : undefined).find((value) => typeof value === 'number');
+  const reason = knownReasons.find((known) => layers.some((layer) => layer.message.includes(known))) ?? 'no known code';
+  console.log('authz call failed: ' + operation + ', ' + layers.map((layer) => layer.name).join(' < ') + ', '
+    + (status === undefined ? reason : 'HTTP ' + String(status)));
+}
+
+const sync = new TestAuthzSync(db, fgaUrl
+  ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN, onError: printAuthzFailure })
+  : memoryAuthz(), () => undefined);
 
 const run = randomUUID().slice(0, 8);
 const tenantId = 'tnt_kblock_' + run;
@@ -115,7 +130,7 @@ async function folderWith(folder: string, waiting = true): Promise<Folder> {
   return made;
 }
 const setup = (who: Who, target: Folder, setting: object) =>
-  call(who, '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(target.folder), setting);
+  call(who, '/kb/sources/' + sourceId + '/spaces', { ...setting, folder: target.folder });
 
 /** Every way to the document that answers `who`, by name; [] = it is not there for them at all. */
 async function waysIn(who: Who, target: Folder) {
