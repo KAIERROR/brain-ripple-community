@@ -497,7 +497,7 @@ void test('a table whose level changes again while the query is repeated: CONFLI
 void test('a table lowered only while the members of a channel are asked: not found for a channel answer, and no row', async () => {
   const { t, bridge } = await setup();
   const table = await changedTable(t, 'FAKE 查成員時調低');
-  await t.ok(t.call('ann', '/tables/' + table.id, { data_level: 'confidential' }, 'PATCH'), 200);
+  await t.ok(t.call('ann', '/tables/' + table.id, { data_level: 'confidential', expected_data_level: 'internal' }, 'PATCH'), 200);
   // A company agent that may itself read secret, in a private channel: only Amy's own access keeps the table out.
   const agent = await t.company('ann', { position: 'core', confirmer: 'bea' });
   const room = await t.channel('ann', 'private', ['amy']);
@@ -637,7 +637,7 @@ void test('an Agent can never archive a table, change its level or remove a colu
     assert.deepEqual(await stored(t.tenantId), before, who + ': nothing changed');
   }
   // Control: the same actions on the same table, by the people. Amy is refused, Ann is not.
-  for (const body of [{ archived: true }, { data_level: 'confidential' }]) {
+  for (const body of [{ archived: true }, { data_level: 'confidential', expected_data_level: 'internal' }]) {
     assert.equal((await t.call('amy', '/tables/' + table.id, body, 'PATCH')).status, 403, JSON.stringify(body));
   }
   assert.equal((await t.call('amy', '/tables/' + table.id + '/columns/' + column, undefined, 'DELETE')).status, 403);
