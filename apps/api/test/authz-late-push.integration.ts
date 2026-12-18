@@ -15,6 +15,7 @@ import { openFgaAuthz } from '../src/authz-openfga.ts';
 import type { AuthzObject } from '../src/authz-sync.ts';
 import { openDb, withSession } from '../src/db.ts';
 import { TestAuthzSync, fgaTestOptions } from './fga-test.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -140,8 +141,9 @@ async function world() {
   const others: AuthzObject[] = [];
   const space = async (kind: string, unit: string | null = null) => {
     const id = newId('ksp');
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, unit_id)
-      values (${id}, ${t}, ${source}, ${id}, ${kind}, ${kind === 'personal' ? boss : null}, ${unit})`.execute(admin);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, unit_id, awaiting_setup)
+      values (${id}, ${t}, ${source}, ${id}, ${kind}, ${kind === 'personal' ? boss : null}, ${unit}, true)`.execute(admin);
+    await openSpaces(admin, t, [id]);
     others.push({ type: 'kb_space', id });
     return id;
   };

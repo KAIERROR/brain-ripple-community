@@ -30,6 +30,7 @@ import {
   heartbeat, completeOk, complete, mockBridge, connect, upload, auditFor, fixtures, serverSecret, sync,
 } from './dm-world.ts';
 import { settled } from './fga-test.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 const mention = (target: { name: string; id: string }) => '@[' + target.name + '](' + target.id + ')';
 
@@ -355,8 +356,9 @@ void test('the mark of a limited document stays in the DM with the Agent that re
   });
   await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
     values (${ids.source}, ${tenantId}, 'FAKE', ${'fixture/' + folder}, 'main', ${people.hank.id}, 60, ${people.hank.id})`.execute(admin);
-  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id)
-    values (${ids.space}, ${tenantId}, ${ids.source}, ${folder}, 'personal', ${people.hank.id})`.execute(admin);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+    values (${ids.space}, ${tenantId}, ${ids.source}, ${folder}, 'personal', ${people.hank.id}, true)`.execute(admin);
+  await openSpaces(admin, tenantId, [ids.space]);
   await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
     values (${ids.doc}, ${tenantId}, ${ids.source}, ${ids.space}, ${folder + '/note.md'}, 'FAKE note', 'FAKE body', 'internal', 'internal',
       ${'a'.repeat(40)})`.execute(admin);

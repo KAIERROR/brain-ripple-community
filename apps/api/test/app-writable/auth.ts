@@ -72,6 +72,8 @@ export default [
     table: 'user', columns: ['id'],
     readBy: {
       br_departed_may_sign_in: 'joins u.id = member_departures.user_id, which the app cannot write',
+      br_kb_setup_preview_acls: 'only mentions the word user (an entry of a source list, type = \'user\') and id of ' +
+        'lists, spaces and documents; never reads "user"',
       br_dispatch_in_company: 'only mentions the word user (p_kind = \'user\', then "member"."userId") and ' +
         'agents a.id; never reads "user"',
       br_dispatch_confirm_owner: 'only mentions the word user (assignee_kind = \'user\') and id of cards, agents ' +

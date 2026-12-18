@@ -18,6 +18,7 @@ import { KbService, withKbSync } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { bridgeTokenHash } from '../src/orchestration-routes.ts';
 import { settled, TestAuthzSync } from './fga-test.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 /**
  * A fake company with knowledge documents of every reach, for the limited-knowledge tests. `boss` asks and their Agents
@@ -146,7 +147,8 @@ export async function world(names: string[]) {
     const kind = reach === 'own' ? 'personal' : reach === 'team' ? 'channel' : 'tenant';
     await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, channel_id, owner_id, awaiting_setup)
       values (${space.id}, ${tenantId}, ${await sourceId()}, ${space.folder}, ${kind}, ${channel},
-        ${reach === 'own' ? ids.boss : null}, ${reach === 'waiting'})`.execute(admin);
+        ${reach === 'own' ? ids.boss : null}, true)`.execute(admin);
+    if (reach !== 'waiting') await openSpaces(admin, tenantId, [space.id]);
     await push({ type: 'kb_space', id: space.id });
     spaces.set(reach, space);
     return space;

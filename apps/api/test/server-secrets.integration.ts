@@ -29,6 +29,7 @@ const alice = 'usr_s6p57srv_alice_' + suffix;
 const fake = {
   BETTER_AUTH_SECRET: 'FAKE-auth-' + randomBytes(24).toString('hex'),
   BRIDGE_TOKEN_PEPPER: 'FAKE-pepper-' + randomBytes(12).toString('hex'),
+  KB_SOURCE_EMAIL_HMAC_KEY: 'FAKE-source-email-' + randomBytes(16).toString('hex'),
   OPENFGA_API_TOKEN: 'FAKE-openfga-' + randomBytes(12).toString('hex'),
   GOOGLE_CLIENT_SECRET: 'FAKE-google-' + randomBytes(12).toString('hex'),
 };

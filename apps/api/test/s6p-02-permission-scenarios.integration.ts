@@ -22,8 +22,8 @@ import type { Tier } from '@brain-ripple/contracts/members';
 import { syncKnowledgeOnce } from '../../bridge/src/kb-sync.ts';
 import { createApp } from '../src/app.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
-import { memoryAuthz } from '../src/authz.ts';
 import { TestAuthzSync } from './fga-test.ts';
+import { fakeSourceEmailKey, openSpaces, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import { KbService } from '../src/kb.ts';
@@ -35,7 +35,7 @@ if (!url || !adminUrl) throw new Error('Set the local migrated fixture database 
 const db = openDb(url);
 const admin = openDb(adminUrl);
 const fgaUrl = process.env.OPENFGA_TEST_URL;
-const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz(),
+const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : previewingMemoryAuthz(),
   () => undefined);
 
 const suffix = randomUUID().slice(0, 8);
@@ -52,12 +52,12 @@ const sessionOf = (who: Who) => ({ tenantId: tenantOf(who), userId: ids[who] });
 const email = (who: Who) => ids[who] + '@example.test';
 
 const kb = new KbService(db, sync, () => undefined);
-const relaxed = () => Object.fromEntries(['post', 'create', 'member', 'read', 'agent'].map((bucket) =>
+const relaxed = () => Object.fromEntries(['post', 'create', 'member', 'read', 'agent', 'importPreview'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const app = createApp(db, (request) => {
   const who = request.headers.get('cookie') as Who | null;
   return Promise.resolve(who && who in tiers ? sessionOf(who) : null);
-}, audit, { authzSync: sync, kb, rateLimits: relaxed(), bridgeTokenPepper: 'test-pepper-' + suffix });
+}, audit, { authzSync: sync, kb, rateLimits: relaxed(), sourceEmailHmacKey: fakeSourceEmailKey, bridgeTokenPepper: 'test-pepper-' + suffix });
 let server: Server;
 let base = '';
 
@@ -139,7 +139,7 @@ async function syncOnce() {
   assert.equal(await syncKnowledgeOnce('http://' + base, syncToken, AbortSignal.timeout(15_000), vault), true);
 }
 async function setSpace(folder: string, setting: object) {
-  await ok(call('alice', '/kb/sources/' + sourceId + '/spaces', { ...setting, folder }, 'PUT'), 200);
+  await ok(saveSpace((path, body, method) => call('alice', path, body, method), sourceId, { ...setting, folder }), 200);
 }
 async function privateChannel(members: Who[]) {
   return channelRecord.parse(await ok(call('alice', '/channels',
@@ -888,8 +888,9 @@ void test('名稱符合「AI 不讀」規則的文件：AI 每條路都讀不到
       canonical, imported_at, imported_commit) values (${source}, ${tenantId}, '可編輯知識庫', 'example/kb-own', 'main',
       ${ids.alice}, 60, ${ids.alice}, 'postgres', now(), ${fake})`.execute(admin);
   await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup) values
-    (${own}, ${tenantId}, ${source}, '個人-amy', 'personal', ${ids.amy}, false),
-    (${shared}, ${tenantId}, ${source}, '共用', 'tenant', null, false)`.execute(admin);
+    (${own}, ${tenantId}, ${source}, '個人-amy', 'personal', ${ids.amy}, true),
+    (${shared}, ${tenantId}, ${source}, '共用', 'tenant', null, true)`.execute(admin);
+  await openSpaces(admin, tenantId, [own, shared]);
   for (const [id, path, title, body] of [
     [note, '個人-amy/小組代號.md', '小組代號', '小組代號橘貓是 4,417 號，目錄見 [[個人-amy/目錄]]。'],
     [index, '個人-amy/目錄.md', '目錄', '小組代號見 [[個人-amy/小組代號]]。'],

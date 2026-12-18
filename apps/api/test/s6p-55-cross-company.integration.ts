@@ -6,6 +6,7 @@ import { audit } from '@brain-ripple/audit';
 import { createAuthenticatedApp } from '../src/auth.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import { startWorld } from './s6p-08-world.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 const world = await startWorld('s6p55');
 after(world.close);
@@ -122,8 +123,14 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
 
   // One sync run and one folder setting, so the two knowledge lists below have something of ours to give away.
   await ours.ok(ours.call('ann', '/kb/sources/' + kbSource + '/sync', {}), 202);
-  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind)
-    values (${'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24)}, ${ours.tenantId}, ${kbSource}, 'FAKE', 'tenant')`
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, awaiting_setup)
+    values (${'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24)}, ${ours.tenantId}, ${kbSource}, 'FAKE', 'tenant', true)`
+    .execute(world.admin);
+  // A preview of that folder's first setting, waiting to be confirmed.
+  const firstSetting = { folder: 'FAKE', setting: { kind: 'tenant', classification: 'internal' } };
+  const importPreview = 'kip_' + randomUUID().replaceAll('-', '');
+  await sql`insert into kb_import_previews (tenant_id, id, source_id, created_by, version, folders, required_items)
+    values (${ours.tenantId}, ${importPreview}, ${kbSource}, ${owner}, ${'a'.repeat(64)}, ${JSON.stringify([firstSetting])}::jsonb, '{}')`
     .execute(world.admin);
 
   const hex = () => randomUUID().replaceAll('-', '');
@@ -249,8 +256,9 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     values (${notification}, ${ours.tenantId}, ${ours.ids.ann}, 'task.stuck_twice', 'stuck_twice', 'digest', 'task', ${working})`
     .execute(world.admin);
   const personalSpace = 'ksp_' + hex().slice(0, 24);
-  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id)
-    values (${personalSpace}, ${ours.tenantId}, ${kbSource}, 'FAKE-personal', 'personal', ${ours.ids.ann})`.execute(world.admin);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+    values (${personalSpace}, ${ours.tenantId}, ${kbSource}, 'FAKE-personal', 'personal', ${ours.ids.ann}, true)`.execute(world.admin);
+  await openSpaces(world.admin, ours.tenantId, [personalSpace]);
   const personalDoc = 'kbd_' + hex().slice(0, 24);
   await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
     values (${personalDoc}, ${ours.tenantId}, ${kbSource}, ${personalSpace}, 'FAKE-personal/a.md', 'FAKE', 'FAKE', 'internal',
@@ -362,6 +370,10 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/authz/d1-review/:id', [review], { decision: 'confirm' }),
     c('POST /api/authz/d1-review/groups/:key', ['outer_ask:outer'], { decision: 'confirm' }),
     c('PUT /api/kb/sources/:id/spaces', [kbSource], { kind: 'tenant', folder: 'FAKE' }),
+    c('POST /api/kb/sources/:id/import-previews', [kbSource], { folders: [firstSetting] }),
+    c('GET /api/kb/sources/:id/import-previews/:previewId', [kbSource, importPreview]),
+    c('POST /api/kb/sources/:id/import-previews/:previewId/apply', [kbSource, importPreview],
+      { preview_version: 'a'.repeat(64), confirmed: [] }),
     c('GET /api/goals/:id', [goal]), c('PATCH /api/goals/:id/status', [goal], { status: 'active' }),
     c('GET /api/spaces/:id', [space]), c('PATCH /api/spaces/:id/status', [space], { status: 'archived' }),
     c('GET /api/work-items/:id', [workItem]), c('PATCH /api/work-items/:id/status', [workItem], { status: 'in_progress' }),

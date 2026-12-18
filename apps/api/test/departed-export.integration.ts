@@ -17,6 +17,7 @@ import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { joinAsFixture } from './fixture-member.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -77,11 +78,12 @@ before(async () => {
     values (${sourceId}, ${tenantId}, 'FAKE', 'example/fake', 'main', ${people.alice.id}, 60, ${people.alice.id})`.execute(admin);
   for (const who of Object.keys(people) as Who[]) {
     spaces[who] = 'ksp_' + hex().slice(0, 24);
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id)
-      values (${spaces[who]}, ${tenantId}, ${sourceId}, ${'personal-' + who + '-' + run}, 'personal', ${people[who].id})`.execute(admin);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+      values (${spaces[who]}, ${tenantId}, ${sourceId}, ${'personal-' + who + '-' + run}, 'personal', ${people[who].id}, true)`.execute(admin);
   }
-  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification)
-    values (${company}, ${tenantId}, ${sourceId}, ${'company-' + run}, 'tenant', 'public')`.execute(admin);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
+    values (${company}, ${tenantId}, ${sourceId}, ${'company-' + run}, 'tenant', 'public', true)`.execute(admin);
+  await openSpaces(admin, tenantId, [...Object.values(spaces), company]);
 });
 
 after(async () => {

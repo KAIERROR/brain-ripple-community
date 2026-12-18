@@ -26,6 +26,10 @@ const shareSource = 'copies it from the caller\'s own personal document (only it
   'a colleague\'s edit of the copy only makes the next share write a version (theirs stays in kb_revisions). Who ' +
   'may share, the space and the level do not depend on it';
 
+const intoWaiting = 'a new space_id never names a waiting folder (br_kb_can_add)';
+const previewed = 'finds the documents of one folder that waits for its setup, for numbers and hashes only and for the ' +
+  'core tier only; ' + intoWaiting;
+
 export default [
   {
     table: 'kb_docs', columns: ['body'],
@@ -61,6 +65,8 @@ export default [
   {
     table: 'kb_docs', columns: ['archived'],
     readBy: {
+      br_kb_setup_preview_people: 'the archived it names is channels.archived; an archived document of a waiting folder is ' +
+        'counted like any other',
       br_kb_share_to_company: 'refuses to update a copy a colleague archived; archiving needs the edit right, ' +
         'and leaving the archive br_kb_can_manage, so the flag only ever stops a share',
       br_kb_can_edit: 'an archived document cannot be edited; archiving needs this right on the old row (trigger) and ' +
@@ -73,6 +79,7 @@ export default [
   {
     table: 'kb_docs', columns: ['data_level'],
     readBy: {
+      br_kb_setup_preview_people: 'the data_level it names is channels.data_level; it reads no level of a document',
       br_kb_share_to_company: 'the existing copy\'s level is a floor for the next share (never lowered) and must ' +
         'stay within the caller\'s tier, the channel and the ceiling; the trigger pins it to max(declared, space floor)',
       br_authz_kb_doc: 'pushes the level to OpenFGA; the trigger pins a changed level to max(declared, space floor) and ' +
@@ -94,6 +101,8 @@ export default [
   {
     table: 'kb_docs', columns: ['path'],
     readBy: {
+      br_kb_setup_preview_docs: 'counts the names in a waiting folder that hold a sensitive word, for the core tier: a ' +
+        'number, never a name. Nobody has the edit right in a waiting folder, so only the sync changes a path there',
       br_departed_export: exported,
       br_kb_share_to_company: 'the file name of the caller\'s own original names the copy in the target ' +
         'space\'s folder; a taken name gets a number; no permission depends on it',
@@ -111,6 +120,9 @@ export default [
       br_kb_due_personal_spaces: 'counts the documents of a frozen space that is due; ' + frozen,
       br_kb_frozen_personal_spaces: 'counts the documents of each frozen space for the core tier; ' + frozen,
       br_kb_personal_purge_tenants: 'lists workspaces with a due frozen space that still holds documents; ' + frozen,
+      br_kb_setup_preview_docs: previewed, br_kb_setup_preview_acls: previewed, br_kb_setup_preview_people: previewed,
+      br_kb_lock_preview_places: 'finds the channels that the documents of the previewed folders are shared with, to lock ' +
+        'their rows; it answers nothing; ' + intoWaiting,
       br_kb_setup_folders: 'counts the documents of each folder that waits for its setup, for the core tier; ' +
         'a new space_id never names a waiting folder (br_kb_can_add)',
       br_kb_purge_personal_space: 'deletes the documents of one due frozen space; ' + frozen,

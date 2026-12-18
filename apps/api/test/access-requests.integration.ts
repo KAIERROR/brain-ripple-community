@@ -14,6 +14,7 @@ import { MemberRequestRetention } from '../src/member-requests.ts';
 import { TierChanges } from '../src/members.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { TestAuthzSync } from './fga-test.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -74,9 +75,10 @@ async function fixture(tiers: Record<string, Tier>, changes: TierChanges = tierC
       values (${sourceId}, ${tenantId}, 'FAKE', 'example/fake', 'main', ${first}, 60, ${first})`.execute(tx);
     for (const [name, id] of Object.entries(ids)) {
       spaces[name] = 'ksp_' + hex().slice(0, 24);
-      await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id)
-        values (${spaces[name]}, ${tenantId}, ${sourceId}, ${'personal-' + name}, 'personal', ${id})`.execute(tx);
+      await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+        values (${spaces[name]}, ${tenantId}, ${sourceId}, ${'personal-' + name}, 'personal', ${id}, true)`.execute(tx);
     }
+    await openSpaces(tx, tenantId, Object.values(spaces));
   });
   const object = { type: 'tenant', id: tenantId } as const;
   await sync.markPendingCommitted(tenantId, object);

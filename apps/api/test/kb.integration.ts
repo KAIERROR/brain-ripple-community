@@ -24,7 +24,7 @@ import { tableDetail, tableQaPage } from '@brain-ripple/contracts/tables';
 import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
 import type { AuditInput } from '../src/audit-port.ts';
-import { AuthzUnavailable, memoryAuthz, withTimeout } from '../src/authz.ts';
+import { AuthzUnavailable, withTimeout } from '../src/authz.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
 import type { Authz } from '../src/authz.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
@@ -40,6 +40,7 @@ import type { KbAudience } from '../src/kb-answer.ts';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { type FixtureTier, joinAsFixture } from './fixture-member.ts';
+import { fakeSourceEmailKey, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -119,7 +120,7 @@ const fga = openFgaUrl
   ? openFgaAuthz({
     apiUrl: 'http://127.0.0.1:' + String((fgaProxy.address() as AddressInfo).port), ...fgaTestOptions,
   })
-  : gated(memoryAuthz());
+  : gated(previewingMemoryAuthz());
 const sync = new TestAuthzSync(db, withTimeout(fga, openFgaUrl ? 2500 : 1000), () => undefined);
 const access = new AgentAccess(sync);
 const audited: AuditInput[] = [];
@@ -127,7 +128,7 @@ const recordingAudit = { async record(tx: Parameters<typeof audit.record>[0], in
   await audit.record(tx, input);
   audited.push(input);
 } };
-const relaxed = () => Object.fromEntries(['post', 'create', 'member', 'read', 'agent'].map((bucket) =>
+const relaxed = () => Object.fromEntries(['post', 'create', 'member', 'read', 'agent', 'importPreview'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const resolveSession = (request: Request): Promise<DbSession | null> => {
   const userId = /(?:^|;\s*)or_user=([^;]+)/.exec(request.headers.get('cookie') ?? '')?.[1];
@@ -140,6 +141,7 @@ extractors.register(kbExtractor(sync.authz));
 const orchestrator = new Orchestrator(db, recordingAudit, access, { log: () => undefined, extractors });
 const app = createApp(db, resolveSession, recordingAudit, {
   agentAccess: access, rateLimits: relaxed(), orchestrator, bridgeTokenPepper: 'test-pepper-' + run, kb,
+  sourceEmailHmacKey: fakeSourceEmailKey,
 });
 process.env.PGAPPNAME = 'brain-ripple-kb-test';
 let server: Server;
@@ -349,8 +351,8 @@ void test('the first sync indexes every document with its resolved level, shares
   assert.ok(listed.every((space) => space.kind === 'tenant' && space.classification === 'secret'));
   assert.equal((await search('carol', '公司公告')).total, 0);
   for (const space of listed) {
-    const opened = await call('alice', '/kb/sources/' + sourceId + '/spaces',
-      { folder: space.folder, kind: 'tenant', classification: null }, 'PUT');
+    const opened = await saveSpace((path, body, method) => call('alice', path, body, method), sourceId,
+      { folder: space.folder, kind: 'tenant', classification: null });
     assert.equal(opened.status, 200, JSON.stringify(opened.json));
   }
 });
@@ -472,9 +474,11 @@ void test('M-4 (D8): the core tier cannot take over or open up someone else\'s p
 void test('a folder is named in the request body, never in the path: the root is the empty name and the old path is gone', async () => {
   const spaces = '/kb/sources/' + sourceId + '/spaces';
   const rootId = 'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24);
-  await sql`insert into kb_spaces (id, tenant_id, source_id, folder) values (${rootId}, ${tenantId}, ${sourceId}, '')`.execute(admin);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, awaiting_setup)
+    values (${rootId}, ${tenantId}, ${sourceId}, '', true)`.execute(admin);
   try {
-    const root = await call('alice', spaces, { folder: '', kind: 'tenant', classification: 'internal' }, 'PUT');
+    const root = await saveSpace((path, body, method) => call('alice', path, body, method), sourceId,
+      { folder: '', kind: 'tenant', classification: 'internal' });
     assert.equal(root.status, 200, JSON.stringify(root.json));
     assert.equal((root.json as { folder: string }).folder, '');
     const saved = await sql<{ classification: string | null }>`select classification from kb_spaces where id = ${rootId}`.execute(admin);
@@ -1869,9 +1873,9 @@ void test('a default-excluded file is never synced; an admin pattern keeps a doc
   const salarySource = (await sql<{ source_id: string }>`select source_id from kb_docs where tenant_id = ${tenantId}
     and path = '人資/薪資/2026.md'`.execute(admin)).rows;
   assert.equal(salarySource.length, 1, 'one source stored the salary sheet');
-  const salarySpace = await call('alice', '/kb/sources/' + salarySource[0].source_id + '/spaces', {
+  const salarySpace = await saveSpace((path, body, method) => call('alice', path, body, method), salarySource[0].source_id, {
     folder: '人資', kind: 'tenant', classification: 'secret',
-  }, 'PUT');
+  });
   assert.equal(salarySpace.status, 200, JSON.stringify(salarySpace.json));
   // Not excluded yet: the core tier finds and reads the salary sheet.
   const before = await search('alice', '薪資測試表');
@@ -2174,7 +2178,8 @@ async function makeScope() {
     ['範圍單位', { kind: 'unit', unit_id: (project.json as { id: string }).id }],
     ['範圍個人', { kind: 'personal', owner_id: people.alice.id }],
   ] as const) {
-    const saved = await call('alice', '/kb/sources/' + sourceId + '/spaces', { folder, ...setting, classification: null }, 'PUT');
+    const saved = await saveSpace((path, body, method) => call('alice', path, body, method), sourceId,
+      { folder, ...setting, classification: null });
     assert.equal(saved.status, 200, JSON.stringify(saved.json));
   }
   const idOf = async (path: string) => {

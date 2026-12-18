@@ -19,7 +19,7 @@ import { AgentAccess } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import type { Audit } from '../src/audit-port.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
-import { AuthzUnavailable, memoryAuthz, withTimeout } from '../src/authz.ts';
+import { AuthzUnavailable, withTimeout } from '../src/authz.ts';
 import type { Authz } from '../src/authz.ts';
 import { TestAuthzSync } from './fga-test.ts';
 import type { RateBucket } from '../src/chat.ts';
@@ -31,6 +31,7 @@ import type { OrchestrationOptions } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import type { RateLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
+import { fakeSourceEmailKey, previewingMemoryAuthz } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL ?? '';
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL ?? '';
@@ -49,7 +50,7 @@ export async function startWorld(label: string, options: {
   const admin = openDb(adminUrl);
   const run = randomUUID().slice(0, 8);
   const fgaUrl = process.env.OPENFGA_TEST_URL;
-  const real: Authz = fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz();
+  const real: Authz = fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : previewingMemoryAuthz();
   // Names of the permission-service calls that currently fail, or '*' for all of them.
   const failing = new Set<string>();
   // Names of the permission-service calls that currently never answer.
@@ -79,10 +80,11 @@ export async function startWorld(label: string, options: {
     const userId = /(?:^|;\s*)s6p08=([^;]+)/.exec(request.headers.get('cookie') ?? '')?.[1];
     return Promise.resolve((userId ? sessions.get(userId) : undefined) ?? null);
   };
-  const relaxed = Object.fromEntries(['post', 'create', 'member', 'read', 'agent'].map((bucket) =>
+  const relaxed = Object.fromEntries(['post', 'create', 'member', 'read', 'agent', 'importPreview'].map((bucket) =>
     [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
   const app = createApp(db, resolveSession, options.appAudit ?? audit, { authzSync: sync, agentAccess: access, orchestrator, tierChanges,
-    rateLimits: options.productionLimits ? undefined : { ...relaxed, ...options.limits }, bridgeTokenPepper: 'test-pepper-' + run, claimWaitMs: 300 });
+    rateLimits: options.productionLimits ? undefined : { ...relaxed, ...options.limits }, bridgeTokenPepper: 'test-pepper-' + run, claimWaitMs: 300,
+    sourceEmailHmacKey: fakeSourceEmailKey });
   process.env.PGAPPNAME = 'brain-ripple-s6p08-' + label;
   const bus = createPgRealtimeBus(url, () => undefined);
   const server = await new Promise<Server>((resolve) => {

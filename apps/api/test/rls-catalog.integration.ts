@@ -18,7 +18,7 @@ after(() => admin.destroy());
 // data; member and invitation do, and are isolated by the code (every query binds the company, E-3) with their
 // grants pinned below (E-2). Add RLS and FORCE to them before a second real company joins.
 const withoutRls = ['account', 'brain_ripple_migrations', 'invitation', 'member', 'organization', 'session', 'user', 'verification'];
-const ownerOnly = ['first_core_invitations', 'member_departures'];
+const ownerOnly = ['first_core_invitations', 'kb_sensitive_name_words', 'member_departures'];
 // The roles the API runs as. brain_ripple (the migration owner) is not one of them.
 const appRoles = ['brain_ripple_app', 'brain_ripple_knowledge'];
 
