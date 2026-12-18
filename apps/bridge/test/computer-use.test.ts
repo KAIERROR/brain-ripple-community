@@ -188,6 +188,9 @@ describe('steps', () => {
     const list = [app('com.apple.mail', 'deny'), app('com.apple.Safari', 'allow'), app('com.apple.TextEdit', 'ask', 'admin_blocked')];
     expect(appDecision(settings(list), appAt(13))).toBe('refused');
     expect(appDecision(settings([app(brainRippleBundleId, 'allow')]), appAt(13))).toBe('refused');
+    // our own vault helper, whatever the settings file says.
+    const vault = 'com.belltech.brainripple.vault';
+    expect(appDecision(settings([app(vault, 'allow')]), { bundle_id: vault, name: 'Brain Ripple' })).toBe('refused');
     expect(appDecision(settings(list), appAt(14))).toBe('refused');
     expect(appDecision(settings(list), appAt(12))).toBe('refused');
     expect(appDecision(settings(list), appAt(15))).toBe('refused');

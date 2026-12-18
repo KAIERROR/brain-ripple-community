@@ -47,6 +47,7 @@ test(' 上限提醒：沒登入不讀也看不到；登出馬上消失；換人�
   await expect.poll(() => reads.length).toBeGreaterThan(before);
   await expect(page.getByRole('region', { name: /^要你處理/ })).toBeVisible();
   await expect(reminder(page)).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'wait' });
   await context.close();
 });
 
@@ -176,4 +177,5 @@ test('the home reminder sits whole on the first screen (wide and narrow)', async
     await reminder(page).click({ trial: true });
     await shoot(page, `home-reminder-${size}`);
   }
+  await page.unrouteAll({ behavior: 'wait' });
 });

@@ -191,7 +191,7 @@ export function Sidebar({
         <section data-section="settings-workspace" aria-labelledby="nav-settings-workspace">
           <h2 id="nav-settings-workspace">工作空間</h2>
           {canManageMembers && item({ view: 'people' }, '人員與權限')}
-          {canManageMembers ? item({ view: 'members' }, '成員') : item({ view: 'invites' }, '邀請')}
+          {!canManageMembers && item({ view: 'invites' }, '邀請')}
         </section>
       )}
       {(anyUnit || failed || canCreateProject || canCreateDepartment) && (
