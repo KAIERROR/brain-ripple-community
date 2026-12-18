@@ -130,3 +130,12 @@ void test('in src/, rateLimits is only read, falling back to defaultRateLimits, 
     }
   }
 });
+
+void test('with the scheduler on, the server starts the daily expired session cleanup; SCHEDULER=off starts none', () => {
+  const server = readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8');
+  assert.match(server, /^const scheduler = process\.env\.SCHEDULER === 'off' \? undefined : new Scheduler\(/m);
+  const started = /^if \(scheduler\) \{\n([\s\S]*?)^\}$/m.exec(server)?.[1] ?? '';
+  assert.match(started, /^ {2}await new SessionRetention\(db, \{ log: warn \}\)\.start\(scheduler\);$/m);
+  assert.equal(server.match(/\bSessionRetention\(/g)?.length, 1, 'started in that block only');
+  assert.match(server, /^const db = openDb\(url\);$/m, 'as the app role');
+});
