@@ -237,9 +237,10 @@ test('開頁時的第一次讀取晚回來：接上連線後讀到的新 Agent �
   expect(kept.status).toBe('kept');
 
   await held.connect();
-  const draft = needsMe(page).getByRole('article', { name: '保留的草稿：' + kept.action, exact: true });
-  await expect(draft.first()).toBeVisible(slow);
-  const drafted = await draft.count();
+  // Other tests keep drafts of the same action for alice in the shared database: look only at this card.
+  const draft = needsMe(page).getByRole('article', { name: '保留的草稿：' + kept.action, exact: true })
+    .and(page.locator('[data-approval="' + kept.id + '"]'));
+  await expect(draft).toBeVisible(slow);
   await category(page, 'Agent');
   const row = sidebar(page).getByRole('button', { name: agent.name, exact: true });
   await expect(row).toBeVisible(slow);
@@ -251,7 +252,9 @@ test('開頁時的第一次讀取晚回來：接上連線後讀到的新 Agent �
   await drawn(page);
   await expect(row).toBeVisible();
   await category(page, '首頁');
-  await expect(draft).toHaveCount(drafted);
+  await expect(draft).toHaveCount(1);
+  // Leave no kept draft on alice's home for the tests after this one.
+  expect((await maker.request.post('/api/tasks/' + String(asked.task?.id) + '/cancel', { data: {} })).status()).toBe(200);
 });
 
 test('開頁時讀到一半接上連線，重讀又失敗：有錯誤訊息，不是空白；回到視窗就讀到清單，錯誤消失', async ({ browser }) => {

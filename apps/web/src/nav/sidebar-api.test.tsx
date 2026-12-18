@@ -349,17 +349,17 @@ describe('「更多」', () => {
   });
 
   test('lists what is not fixed, the pinned ones first; 技能庫 and 決策紀錄 have no pin', () => {
-    expect(names(list())).toEqual(['排程', '知識庫', '技能庫', '決策紀錄']);
+    expect(names(list())).toEqual(['排程', '知識庫', '資料表', '技能庫', '決策紀錄']);
     const html = list({ pins: railWith('files', 'schedules') });
-    expect(names(html)).toEqual(['知識庫', '排程', '技能庫', '決策紀錄']);
+    expect(names(html)).toEqual(['知識庫', '排程', '資料表', '技能庫', '決策紀錄']);
     expect([...html.matchAll(/aria-label="((?:已釘選|釘選到左側)：[^"]+)"/g)].map(match => match[1]))
-      .toEqual(['已釘選：知識庫，再按一次拿掉', '已釘選：排程，再按一次拿掉']);
+      .toEqual(['已釘選：知識庫，再按一次拿掉', '已釘選：排程，再按一次拿掉', '釘選到左側：資料表']);
   });
 
   test('工作 is on the home page: it has a row only for who pinned it, so that it can be unpinned', () => {
     expect(list()).not.toContain('工作');
     const html = list({ pins: railWith('files', 'work') });
-    expect(names(html)).toEqual(['知識庫', '工作', '排程', '技能庫', '決策紀錄']);
+    expect(names(html)).toEqual(['知識庫', '工作', '排程', '資料表', '技能庫', '決策紀錄']);
     expect(html).toContain('aria-label="已釘選：工作，再按一次拿掉"');
   });
 
@@ -370,6 +370,7 @@ describe('「更多」', () => {
     expect(buttons).toEqual([
       ['true', '已釘選：知識庫，再按一次拿掉', '已釘選'],
       ['false', '釘選到左側：排程', '釘選'],
+      ['false', '釘選到左側：資料表', '釘選'],
     ]);
   });
 
@@ -378,9 +379,9 @@ describe('「更多」', () => {
       const work = pins.includes('work');
       const rows = [...list({ pins }).matchAll(/aria-describedby="([^"]+)".*?<span class="label">([^<]+)<\/span>.*?id="([^"]+)" aria-hidden="true">([^<]+)</g)];
       expect(rows.every(([, described, , id]) => described === id)).toBe(true);
-      expect(new Set(rows.map(row => row[3])).size).toBe(work ? 5 : 4);
+      expect(new Set(rows.map(row => row[3])).size).toBe(work ? 6 : 5);
       const notes = new Map<string | undefined, string | undefined>([
-        ['排程', '時間到自動做的事'], ['知識庫', '公司的文件和知識'],
+        ['排程', '時間到自動做的事'], ['知識庫', '公司的文件和知識'], ['資料表', '一起填、一起查的表格'],
         ['技能庫', 'Agent 會的做法'], ['決策紀錄', '做過的決定和原因'],
       ]);
       if (work) notes.set('工作', '我負責、可領、等待中');

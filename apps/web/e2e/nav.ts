@@ -34,8 +34,8 @@ export async function openAgent(page: Page, name: string) {
 
 export const moreList = (page: Page) => page.getByRole('list', { name: '更多項目' });
 
-/** Open 「更多」 (unless it is open: a second click closes it) and click a row: 排程, 知識庫, 技能庫 or 決策紀錄. They are there
- *  whether pinned or not; 工作 is there only for who pinned it. */
+/** Open 「更多」 (unless it is open: a second click closes it) and click a row: 排程, 知識庫, 資料表, 技能庫 or 決策紀錄. They are
+ *  there whether pinned or not; 工作 is there only for who pinned it. */
 export async function fromMore(page: Page, label: string) {
   if (!await moreList(page).isVisible()) await category(page, '更多');
   await moreList(page).getByRole('button', { name: named(label) }).click();
