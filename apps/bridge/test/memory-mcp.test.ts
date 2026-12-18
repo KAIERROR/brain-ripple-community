@@ -354,6 +354,15 @@ describe('memory calls through the Bridge transport', () => {
     expect(textOf('tsk_mem_refused')).toContain('假引擎記憶：' + memoryRefusalMessages.secret);
   });
 
+  it('a note with a card number is not kept, and the answer says why', async () => {
+    start();
+    fake.push({ task_id: 'tsk_mem_card', prompt: '[記住:客戶的卡是 4111 1111 1111 1111]', ...withMemory });
+    await fake.waitFor(completed('tsk_mem_card'));
+    expect(fake.completions.get('tsk_mem_card')?.body.status).toBe('succeeded');
+    expect(textOf('tsk_mem_card')).toContain('假引擎記憶：' + memoryRefusalMessages.payment_card);
+    expect(fake.memoryNotes).toEqual([]);
+  });
+
   it('(6) 503: the save is retried and goes through', async () => {
     start();
     let failures = 1;

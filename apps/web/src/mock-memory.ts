@@ -1,6 +1,6 @@
 // FAKE DATA. In-memory stand-in for the owner memory routes (packages/contracts memory.ts), so an Agent's 記憶 can be previewed
 // with VITE_CHAT_MOCK=1 and tested without a server. It follows the contract and its limits (500 characters, 64 notes,
-// 8 KB pinned, the secret rule, updated_at), but it is not the server and enforces nothing for real.
+// 8 KB pinned, the content check, updated_at), but it is not the server and enforces nothing for real.
 //
 // Markers in the Agent's name:
 //   [空]  no notes yet (the empty state).
@@ -9,7 +9,8 @@
 //   [滿]  already 64 notes (adding one is refused with agent_full).
 // Someone else's Agent and the 幕僚 Agent answer 404, as the server does (the no-permission state).
 import {
-  memoryAgentMax, memoryCreate, memoryLooksSecret, memoryPinnedMaxBytes, memoryRefusalMessages, memoryUpdate,
+  memoryAgentMax, memoryBodyMax, memoryCleanText, memoryContentRefusal, memoryCreate, memoryPinnedMaxBytes,
+  memoryRefusalMessages, memoryUpdate,
 } from '@brain-ripple/contracts/memory';
 import type { MemoryList, MemoryRecord, MemoryRefusal } from '@brain-ripple/contracts/memory';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
@@ -26,6 +27,8 @@ export interface MockMemoryOptions {
   maxDataLevel?: DataLevel;
   /** Milliseconds a [慢] Agent waits; tests use 0. */
   slowMs?: number;
+  /** The text of the first waiting note, for tests. */
+  waitingBody?: string;
 }
 
 let serial = 0;
@@ -34,8 +37,16 @@ let clock = Date.parse('2026-12-10T02:00:00Z');
 const now = () => { clock += 1000; return new Date(clock).toISOString(); };
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 const refused = (reason: MemoryRefusal) => new ApiFailure(400, { ...memoryMessages, 400: memoryRefusalMessages[reason] });
+/** Throws why a cleaned text may not be kept, as the server does when a note is added, edited or confirmed. */
+function check(body: string) {
+  const unfit = memoryContentRefusal(body);
+  if (unfit) throw refused(unfit);
+}
+/** A request the contract does not take: too long, or the general sentence. */
+const badRequest = (body = '') =>
+  memoryCleanText(body).trim().length > memoryBodyMax ? refused('body_too_long') : new ApiFailure(400, memoryMessages);
 
-function seed(agentId: string, name: string): MemoryRecord[] {
+function seed(agentId: string, name: string, waitingBody = '下週三前回覆廠商報價（假資料）'): MemoryRecord[] {
   if (name.includes('[空]')) return [];
   const note = (body: string, extra: Partial<MemoryRecord> = {}): MemoryRecord => {
     const stamp = now();
@@ -49,7 +60,7 @@ function seed(agentId: string, name: string): MemoryRecord[] {
     return Array.from({ length: memoryAgentMax }, (_, index) => note(`第 ${String(index + 1)} 則假記憶`));
   }
   return [
-    note('下週三前回覆廠商報價（假資料）', {
+    note(waitingBody, {
       status: 'pending', written_by: 'agent',
       source: { task_id: 'tsk_mock_quote', task_title: '整理報價', channel_id: 'chn_mock_buy', channel_name: '採購', work_item_id: null, external: ['tool:WebFetch'] },
     }),
@@ -80,7 +91,7 @@ export function createMockMemory(me: { id: string }, agentOf: (agentId: string) 
     if (!agent || agent.kind === 'staff' || agent.owner_id !== me.id) throw new ApiFailure(404, memoryMessages);
     let list = notes.get(agentId);
     if (!list) {
-      list = seed(agentId, agent.name);
+      list = seed(agentId, agent.name, options.waitingBody);
       notes.set(agentId, list);
     }
     return list;
@@ -116,9 +127,9 @@ export function createMockMemory(me: { id: string }, agentOf: (agentId: string) 
     async create(agentId, input) {
       const list = await own(agentId);
       const parsed = memoryCreate.safeParse(input);
-      if (!parsed.success) throw refused('body_too_long');
+      if (!parsed.success) throw badRequest(input.body);
       if (dataLevelRank[parsed.data.data_level] > dataLevelRank[ceiling]) throw refused('not_allowed');
-      if (memoryLooksSecret(parsed.data.body)) throw refused('secret');
+      check(parsed.data.body);
       if (list.length >= memoryAgentMax) throw refused('agent_full');
       if (parsed.data.pinned && pinnedBytes(list) + bytes(parsed.data.body) > memoryPinnedMaxBytes) throw refused('pinned_full');
       const stamp = now();
@@ -134,11 +145,11 @@ export function createMockMemory(me: { id: string }, agentOf: (agentId: string) 
     async update(memoryId, input) {
       const { list, found } = await find(memoryId);
       const parsed = memoryUpdate.safeParse(input);
-      if (!parsed.success) throw refused('body_too_long');
+      if (!parsed.success) throw badRequest(input.body);
       if (found.status === 'pending') throw new ApiFailure(400, memoryMessages);
       if (found.updated_at !== parsed.data.updated_at) throw new ApiFailure(409, memoryMessages);
       const body = parsed.data.body ?? found.body;
-      if (parsed.data.body !== undefined && memoryLooksSecret(body)) throw refused('secret');
+      if (parsed.data.body !== undefined) check(body);
       const pinned = parsed.data.pinned ?? found.pinned;
       const others = pinnedBytes(list.filter(item => item.id !== found.id));
       if (pinned && others + bytes(body) > memoryPinnedMaxBytes) throw refused('pinned_full');
@@ -153,6 +164,7 @@ export function createMockMemory(me: { id: string }, agentOf: (agentId: string) 
       const { found } = await find(memoryId);
       if (found.status !== 'pending') throw new ApiFailure(404, memoryMessages);
       if (found.updated_at !== updatedAt) throw new ApiFailure(409, memoryMessages);
+      check(memoryCleanText(found.body));
       Object.assign(found, { status: 'active', updated_at: now() });
       return structuredClone(found);
     },

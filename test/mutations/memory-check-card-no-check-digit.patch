@@ -1,0 +1,14 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: memoryHasPaymentCard > keeps a wrong check digit
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -274,7 +274,7 @@
+ export function memoryHasPaymentCard(body: string): boolean {
+   return numberTexts(body).some((text) => cardShapes.some((shape) =>
+     Array.from(text.matchAll(shape), (match) => numberOnly(match[1] ?? ''))
+-      .some((card) => cardNetworks.test(card) && cardCheckDigitFits(card))));
++      .some((card) => cardNetworks.test(card))));
+ }
+ 
+ /**

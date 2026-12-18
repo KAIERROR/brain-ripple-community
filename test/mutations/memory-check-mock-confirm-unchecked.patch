@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-thread/memory-api.test.ts
+# expect-red: FAKE mock: confirming a note refuses a password, an ID number and a card number, and the note keeps waiting
+diff --git a/apps/web/src/mock-memory.ts b/apps/web/src/mock-memory.ts
+--- a/apps/web/src/mock-memory.ts
++++ b/apps/web/src/mock-memory.ts
+@@ -164,7 +164,6 @@ export function createMockMemory(me: { id: string }, agentOf: (agentId: string)
+       const { found } = await find(memoryId);
+       if (found.status !== 'pending') throw new ApiFailure(404, memoryMessages);
+       if (found.updated_at !== updatedAt) throw new ApiFailure(409, memoryMessages);
+-      check(memoryCleanText(found.body));
+       Object.assign(found, { status: 'active', updated_at: now() });
+       return structuredClone(found);
+     },

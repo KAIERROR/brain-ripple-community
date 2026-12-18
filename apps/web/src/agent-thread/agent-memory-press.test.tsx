@@ -1,6 +1,7 @@
 // What pressing, typing, Enter and a jump do in 記憶 on an Agent's page, on a fake DOM (fake-dom.ts); the same flow in a
 // real browser is e2e/agent-memory.spec.ts. FAKE data from mock-memory.ts, whose search also leaves out the pending notes
 // that do not match, as the server's does.
+import { memoryHasPersonalId, memoryRefusalMessages } from '@brain-ripple/contracts/memory';
 import { act, useCallback, useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
@@ -44,9 +45,9 @@ function Page({ api, jumpFirst, ready, onPending }: {
 const noReport = () => { /* nobody is signed out here */ };
 
 /** `jump`: the owner came for the waiting notes. `ready`: the page above is complete. */
-async function open(change: (api: MemoryApi) => Partial<MemoryApi> = () => ({}), { jump = false, ready = true } = {}) {
+async function open(change: (api: MemoryApi) => Partial<MemoryApi> = () => ({}), { jump = false, ready = true, waitingBody = quote } = {}) {
   const agent = { id: agentId, name: '研究助理', kind: 'personal', owner_id: 'usr_me' };
-  const real = createMockMemory({ id: 'usr_me' }, () => agent);
+  const real = createMockMemory({ id: 'usr_me' }, () => agent, { waitingBody });
   const api = { ...real, ...change(real) };
   const calls = { list: vi.spyOn(api, 'list'), confirm: vi.spyOn(api, 'confirm'), reject: vi.spyOn(api, 'reject') };
   const onPending = vi.fn();
@@ -373,4 +374,43 @@ test('a choice that fails keeps its card, says why, and can be pressed again', a
   await settle();
   expect(calls.reject).toHaveBeenCalledTimes(2);
   expect(cardTexts()).toEqual([friday]);
+});
+
+// Computed, not anyone's: nine characters with the digit that fits. And the public test card number.
+const nationalId = Array.from({ length: 10 }, (_, digit) => 'F13050719' + String(digit)).find(id => memoryHasPersonalId(id)) ?? '';
+const unfit = [['密碼：abc123', 'secret'], ['客戶 ' + nationalId, 'personal_id'], ['客戶的卡 4111 1111 1111 1111', 'payment_card']] as const;
+
+test('存下來 on a note whose text is refused says why and keeps the card, and 拒絕 still takes it away', async () => {
+  for (const [waitingBody, reason] of unfit) {
+    await open(undefined, { waitingBody });
+    pressIn('存下來');
+    await settle();
+    expect(said()).toEqual([memoryRefusalMessages[reason]]);
+    expect(cardTexts()).toEqual([waitingBody, friday]);
+    pressIn('拒絕（預設）');
+    await settle();
+    expect(said()).toEqual([]);
+    expect(cardTexts()).toEqual([friday]);
+    act(() => { close(); });
+    close = () => { /* closed */ };
+  }
+});
+
+test('adding or editing a note whose text is refused says why and keeps what was typed', async () => {
+  const field = (name: string) => {
+    const found = box.all(node => node.getAttribute('aria-label') === name)[0];
+    if (!found) throw new Error(`找不到「${name}」`);
+    return found;
+  };
+  await open();
+  for (const [start, name, send] of [['＋新增', '新記憶內容', '新增'], ['改', '記憶內容', '儲存']] as const) {
+    pressIn(start);
+    for (const [body, reason] of unfit) {
+      act(() => { typeIn(field(name), body); });
+      pressIn(send);
+      await settle();
+      expect(said(), send).toEqual([memoryRefusalMessages[reason]]);
+      expect(field(name).value).toBe(body);
+    }
+  }
 });

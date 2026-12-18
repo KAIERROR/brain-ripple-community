@@ -446,7 +446,8 @@ const metadata = z.union([
   z.strictObject({ agent_id: objectId }),
   z.strictObject({
     agent_id: objectId,
-    reason: z.enum(['not_allowed', 'secret', 'confidential', 'body_too_long', 'agent_full', 'task_limit', 'pinned_full']),
+    reason: z.enum(['not_allowed', 'secret', 'personal_id', 'payment_card', 'confidential', 'body_too_long', 'agent_full',
+      'task_limit', 'pinned_full']),
     task_id: objectId.nullable(),
   }),
   z.strictObject({

@@ -1,0 +1,16 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: is cleaned when a note is added, edited and saved during a task
+# expect-red: is measured after cleaning
+# expect-red: is not empty after cleaning
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -94,7 +94,7 @@
+     .replace(/(?<!\p{Extended_Pictographic}\ufe0f?|\p{Emoji_Modifier})\u200d|\u200d(?!\p{Extended_Pictographic})/gu, '');
+ }
+ /** A note's text in every request that writes one: cleaned first, then measured. */
+-const memoryBody = z.string().transform(memoryCleanText).pipe(z.string().trim().min(1).max(memoryBodyMax));
++const memoryBody = z.string().trim().min(1).max(memoryBodyMax);
+ 
+ const queryBool = z.enum(['true', 'false']).transform((v) => v === 'true');
+ export const memoryListQuery = z.strictObject({
