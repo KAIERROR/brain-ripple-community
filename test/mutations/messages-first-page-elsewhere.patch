@@ -1,0 +1,15 @@
+# test: apps/web/src/nav/nav-model.test.tsx
+# expect-red: schedules are their own category, everything about Agents sits under Agent, units under 設定
+diff --git a/apps/web/src/nav/nav-model.ts b/apps/web/src/nav/nav-model.ts
+index 548d76c..0dcc65a 100644
+--- a/apps/web/src/nav/nav-model.ts
++++ b/apps/web/src/nav/nav-model.ts
+@@ -41,7 +41,7 @@ export function sectionsOf(route: Route): Section[] {
+ /** Where a category opens the first time (later: the page last seen in it). 訊息 opens on the search page, not on a
+  *  conversation: opening one marks it as read. */
+ export const firstRoute: Record<Section, Route> = {
+-  home: { view: 'home' }, agents: { view: 'staff' }, chat: { view: 'search', query: '' }, work: { view: 'work-items' },
++  home: { view: 'home' }, agents: { view: 'staff' }, chat: { view: 'staff' }, work: { view: 'work-items' },
+   schedules: { view: 'schedules' }, files: { view: 'kb' }, settings: { view: 'settings' },
+ };
+ 

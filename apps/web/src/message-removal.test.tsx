@@ -1,12 +1,15 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
-import { dmDeletedLabels, messageRemovedLabel, messageRemovedStoredLabel } from '@brain-ripple/contracts/chat';
+import { dmDeletedLabels, messageRecord, messageRemovedLabel, messageRemovedStoredLabel } from '@brain-ripple/contracts/chat';
 import type { MessageRemoval } from '@brain-ripple/contracts/chat';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { ApiFailure, RateLimited } from './api.ts';
 import { httpMessageRemovalApi, staleDecisionText, PendingRemoval, RemovalForm, RemovalResult, removeSummaries } from './message-removal.tsx';
 import type { MessageRemovalApi } from './message-removal.tsx';
 import { MessageMenu } from './message-menu.tsx';
+import { offersTakeover } from './takeover.ts';
+import { rememberTierNames } from './tier-names.ts';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -20,10 +23,10 @@ const nothing = () => { /* rendering only */ };
 const none = { removed: 0, waiting: 0, handled: [], failed: [], limited: false };
 
 test('the menu offers 以核心圈身分移除 only once opened; the form needs a reason before 確認移除', () => {
-  const menu = renderToStaticMarkup(<MessageMenu author="Bob" actions={[{ label: '以核心圈身分移除', danger: true, onPick: nothing }]} />);
+  const menu = renderToStaticMarkup(<MessageMenu author="Bob" actions={[{ label: `以${defaultTierLabels.core}身分移除`, danger: true, onPick: nothing }]} />);
   expect(menu).toContain('aria-label="更多：Bob 的訊息"');
   expect(menu).toContain('aria-haspopup="menu"');
-  expect(menu).not.toContain('以核心圈身分移除');
+  expect(menu).not.toContain(`以${defaultTierLabels.core}身分移除`);
   const form = renderToStaticMarkup(<RemovalForm author="Bob" busy={false} error="" onSubmit={nothing} onCancel={nothing} />);
   for (const label of ['金鑰、密碼或權杖', '個人資料', '機密內容', '其他']) expect(form).toContain(label);
   expect(form).toContain('原文不保留，也不能復原');
@@ -32,7 +35,7 @@ test('the menu offers 以核心圈身分移除 only once opened; the form needs 
 
 test('a waiting request: the requester may withdraw it, another core member confirms or declines', () => {
   const mine = renderToStaticMarkup(<PendingRemoval removal={removal()} me="usr_alice" busy={false} onDecide={nothing} />);
-  expect(mine).toContain('等第二位核心圈確認（金鑰、密碼或權杖）');
+  expect(mine).toContain(`等第二位${defaultTierLabels.core}確認（金鑰、密碼或權杖）`);
   expect(mine).toContain('>撤回<');
   expect(mine).not.toContain('確認移除');
   const other = renderToStaticMarkup(<PendingRemoval removal={removal()} me="usr_carol" busy={false} onDecide={nothing} />);
@@ -46,6 +49,9 @@ test('the result names sent Agent work and lists older summaries, all ticked, fo
     status: 'removed', sent_task_ids: ['tsk_1', 'tsk_2'], summary_ids_to_check: ['msg_s1', 'msg_s2'],
   })} describe={messageId => '摘要 ' + messageId} onRemoveSummaries={() => Promise.resolve(none)} onClose={nothing} />);
   expect(html).toContain('有 2 項 Agent 工作已經把這則訊息送給執行端，內容收不回來');
+  // The words name the button as the rail shows it.
+  expect(html).toContain('需要時請用「停止」。');
+  expect(html).not.toContain('緊急停止');
   expect(html).toContain('下面 2 則較早的幕僚摘要');
   expect(html.match(/type="checkbox" checked=""/g)).toHaveLength(2);
   expect(html).toContain('移除勾選的 2 則摘要');
@@ -118,19 +124,79 @@ test('each call says what its 403 and 409 mean', async () => {
   answer(404);
   expect(await reject(() => httpMessageRemovalApi.decide('mrm_1', 'reject'))).toBe(staleDecisionText);
   answer(403);
-  expect(await reject(() => httpMessageRemovalApi.request('msg_1', 'other'))).toBe('只有核心圈能移除訊息。');
-  expect(await reject(() => httpMessageRemovalApi.decide('mrm_1', 'confirm'))).toContain('自己提出的申請要由另一位核心圈確認');
+  expect(await reject(() => httpMessageRemovalApi.request('msg_1', 'other'))).toBe(`只有${defaultTierLabels.core}能移除訊息。`);
+  expect(await reject(() => httpMessageRemovalApi.decide('mrm_1', 'confirm'))).toContain(`自己提出的申請要由另一位${defaultTierLabels.core}確認`);
 });
 
-test('the tombstone and the removal screens say 核心圈, never 管理員', () => {
-  expect(messageRemovedLabel).toBe('已由核心圈移除');
-  expect(dmDeletedLabels.admin).toBe('已由核心圈移除');
+test('the tombstone reads 已由管理員移除 whatever the tiers are called; the removal screens use the workspace\'s own core tier name', () => {
+  expect(messageRemovedLabel).toBe('已由管理員移除');
+  expect(dmDeletedLabels.admin).toBe('已由管理員移除');
   expect(messageRemovedStoredLabel).toBe('已由管理員移除');
-  const form = renderToStaticMarkup(<RemovalForm author="Bob" busy={false} error="" onSubmit={nothing} onCancel={nothing} />);
-  expect(form).toContain('aria-label="以核心圈身分移除"');
-  expect(form).toContain('所有人都只會看到「已由核心圈移除」');
-  const result = renderToStaticMarkup(<RemovalResult removal={removal({ status: 'removed' })} describe={String}
-    onRemoveSummaries={() => Promise.resolve(none)} onClose={nothing} />);
-  expect(result).toContain('所有人現在只看到「已由核心圈移除」');
-  for (const html of [form, result]) expect(html).not.toContain('管理員');
+  const screens = () => ({
+    form: renderToStaticMarkup(<RemovalForm author="Bob" busy={false} error="" onSubmit={nothing} onCancel={nothing} />),
+    result: renderToStaticMarkup(<RemovalResult removal={removal({ status: 'removed' })} describe={String}
+      onRemoveSummaries={() => Promise.resolve(none)} onClose={nothing} />),
+  });
+  const named = screens();
+  expect(named.form).toContain(`aria-label="以${defaultTierLabels.core}身分移除"`);
+  expect(named.form).toContain('所有人都只會看到「已由管理員移除」');
+  expect(named.result).toContain('所有人現在只看到「已由管理員移除」');
+  rememberTierNames({ tier_labels: { ...defaultTierLabels, core: '核心小組' }, hidden_tiers: [], admin_user_id: null });
+  try {
+    const renamed = screens();
+    expect(renamed.form).toContain('aria-label="以核心小組身分移除"');
+    expect(renamed.form).toContain('要另一位核心小組確認後才會移除');
+    expect(renamed.form).toContain('所有人都只會看到「已由管理員移除」');
+    expect(renamed.result).toContain('所有人現在只看到「已由管理員移除」');
+  } finally {
+    rememberTierNames(undefined);
+  }
+});
+
+test('a removed result line no longer offers 改由我接手, whoever removed it', () => {
+  const line = { author_id: 'usr_bob', offers_takeover: true as const, deleted_at: null };
+  expect(offersTakeover(line, 'usr_alice')).toBe(true);
+  expect(offersTakeover({ ...line, deleted_at: at }, 'usr_alice')).toBe(false);
+  for (const by of ['author', 'admin'] as const) expect(offersTakeover({ ...line, deleted_by: by }, 'usr_alice')).toBe(false);
+});
+
+test('an Agent message removed by 核心圈 shows only the tombstone: not its text, not the locked sentence', async () => {
+  const { AgentLine, fromChannel, isAgentLine } = await import('./conversation.tsx');
+  const line = (extra: Record<string, unknown>) => {
+    const row = fromChannel(messageRecord.parse({
+      id: 'msg_9', channel_id: 'chn_1', topic: 't', body: '原文：報價 NT$1（假）', author_id: 'usr_bob', mentions: [],
+      created_at: at, edited_at: null, kind: 'agent_message', agent_id: 'agt_fake', agent_owner_id: 'usr_bob',
+      agent_kind: 'personal', agent_name: '小研', depth: 1, ...extra,
+    }));
+    if (!isAgentLine(row)) throw new Error('not an Agent line');
+    return row;
+  };
+  const shown = (row: ReturnType<typeof line>) => renderToStaticMarkup(<AgentLine line={row} focused={false} ownerName="Bob"
+    agentName="小研" me="usr_alice" onReplyTo={nothing} />);
+  expect(shown(line({}))).toContain('NT$1');
+  const gone = { deleted_at: at, deleted_by: 'admin' as const };
+  for (const locked of [undefined, 'money']) {
+    for (const row of [line({ ...gone, body: '', locked }), { ...line({ locked }), ...gone }]) {
+      const removed = shown(row);
+      expect(removed).toContain(`<p class="removed">${messageRemovedLabel}</p>`);
+      expect(removed).not.toContain('NT$1');
+      expect(removed).not.toContain('我不能自動回');
+    }
+  }
+});
+
+test('an Agent whose message 核心圈 removed can still be paused and no other private Agent is listed', async () => {
+  const { fromChannel } = await import('./conversation.tsx');
+  const { pauseCandidatesOf } = await import('./channel-agent-settings.tsx');
+  const gone = fromChannel(messageRecord.parse({
+    id: 'msg_9', channel_id: 'chn_1', topic: 't', body: '', author_id: 'usr_bob', mentions: [], created_at: at, edited_at: null,
+    deleted_at: at, deleted_by: 'admin', kind: 'agent_message', agent_id: 'agt_fake_bob', agent_owner_id: 'usr_bob',
+    agent_kind: 'personal', agent_name: '小研', depth: 1,
+  }));
+  const options = [
+    { id: 'agt_fake_team', name: '測試助理', kind: 'team' }, { id: 'agt_fake_mine', name: '我的私人助理', kind: 'personal' },
+    { id: 'agt_fake_staff', name: '我的幕僚', kind: 'staff' },
+  ];
+  expect(pauseCandidatesOf([gone, gone], options)).toEqual([
+    { id: 'agt_fake_bob', name: '小研' }, { id: 'agt_fake_team', name: '測試助理' }]);
 });

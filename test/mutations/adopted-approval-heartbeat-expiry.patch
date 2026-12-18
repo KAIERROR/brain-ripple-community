@@ -1,0 +1,15 @@
+# test: apps/api/test/approval-card-ends.integration.ts
+# expect-red: an approval still on its way to the Mac that asked is left to it
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 82488b0..ec54cd7 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -757,7 +757,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+       }
+       // Past its time, or its approver may no longer approve: the Bridge hears no, and the run asks again.
+       const refused = sql<boolean>`(a.status = 'approved'
+-        and (a.expires_at <= clock_timestamp() or a.id = any(${approvers.lost}::text[])))`;
++        and a.id = any(${approvers.lost}::text[]))`;
+       const decided = (await sql<{ task_id: string; status: 'approved' | 'rejected' | 'kept'; id: string; kind: string;
+         scope: 'once' | 'conversation_app' | null; desktop_proof: string | null; voided: boolean;
+         refused: boolean }>`update approvals a set delivered_at = now(),

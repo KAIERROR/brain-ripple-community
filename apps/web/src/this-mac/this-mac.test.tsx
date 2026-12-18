@@ -87,9 +87,9 @@ describe('FAKE desktop (mock-desktop.ts)', () => {
 
   test('「這次對話都允許」 grants come from the server list (FAKE here) and 收回 removes them there', async () => {
     const grants = createMockGrants();
-    expect((await grants.list()).map(grant => grant.id)).toEqual(['cug_mock_safari']);
+    expect((await grants.list()).map(grant => grant.id)).toEqual(['cug_mock_safari', 'cug_mock_mcp']);
     await grants.revoke('cug_mock_safari');
-    expect(await grants.list()).toEqual([]);
+    expect((await grants.list()).map(grant => grant.id)).toEqual(['cug_mock_mcp']);
     await expect(grants.revoke('cug_mock_safari')).rejects.toThrow('已經失效');
   });
 

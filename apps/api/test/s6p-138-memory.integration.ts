@@ -534,18 +534,17 @@ void test("work with a channel and a work item reads only that channel's notes a
     where id = ${fromDm.id}`.execute(admin)).rows, [{ channel: null, item }]);
   assert.equal((await edit('carol', fromDm.id, { pinned: true, updated_at: await stamp(fromDm.id) })).status, 200);
   const here = await saved('carol', mine.id, tag + ' 這個頻道的', { channel: room, pinned: true });
-  const there = await saved('carol', mine.id, tag + ' 別的頻道同一項目的', { channel: elsewhere, item, pinned: true });
   await saved('carol', mine.id, tag + ' 別的項目的', { item: other, pinned: true });
   const owners = await saved('carol', mine.id, tag + ' 主人寫的', { by: 'owner', pinned: true });
 
-  for (const [what, context, expected] of [
-    ['a channel and the work item', { channel_id: room, work_item_id: item }, [here, owners]],
-    ['control: the work item and no channel', { work_item_id: item }, [fromDm.id, there, owners]],
-  ] as const) {
+  const reads = async (what: string, context: { channel_id?: string; work_item_id: string }, expected: string[]) => {
     const { bridge, taskId, job } = await running('carol', mine.id, '同一項目的工作', withContext(context));
     assert.deepEqual(found(await search(bridge.token, taskId, tag)).sort(), [...expected].sort(), what + ': search');
     assert.deepEqual(job.memory?.pinned.map((p) => p.id).sort(), [...expected].sort(), what + ': pinned');
-  }
+  };
+  await reads('control: the work item and no channel', { work_item_id: item }, [fromDm.id, owners]);
+  await saved('carol', mine.id, tag + ' 別的頻道同一項目的', { channel: elsewhere, item, pinned: true });
+  await reads('a channel and the work item', { channel_id: room, work_item_id: item }, [here, owners]);
 });
 
 void test("a channel mention that carries a work item reads only that channel's notes and the owner's", async () => {

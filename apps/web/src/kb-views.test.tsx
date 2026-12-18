@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { parseRoute, routeHash } from './route.ts';
 import type { LinkTarget } from './kb-views.tsx';
@@ -52,6 +53,15 @@ test('search shows the readable total only (D5)', () => {
   expect(html).toContain('找不到相符的文件。');
 });
 
+test('a document the AI does not read is marked; the others are not', () => {
+  const doc = { id: 'kbd_1', source_id: 'kbs_1', space: '內部', path: '內部/報價.md', title: '報價', data_level: 'internal' as const,
+    archived: false, commit: 'a'.repeat(40), updated_at: '2026-12-01T00:00:00.000Z' };
+  const list = (ai_excluded?: true) => renderToStaticMarkup(<SearchResults query="報價" onOpen={open} result={{ total: 1,
+    items: [{ doc: { ...doc, ...(ai_excluded && { ai_excluded }) }, snippet: '', anchor: null }] }} />);
+  expect(list(true)).toContain('<span class="kb-ai-excluded">AI 不讀</span>');
+  expect(list()).not.toContain('AI 不讀');
+});
+
 test('knowledge routes round-trip, with a paragraph anchor', () => {
   expect(parseRoute('#/kb')).toEqual({ view: 'kb' });
   const route = { view: 'kb-doc', id: 'kbd_1', anchor: '第二季' } as const;
@@ -61,5 +71,5 @@ test('knowledge routes round-trip, with a paragraph anchor', () => {
 
 test('the knowledge page tells every member what happens to a question without a source', () => {
   const html = renderToStaticMarkup(<KnowledgePage api={{} as KbApi} onOpen={open} />);
-  expect(html).toContain('查不到來源的題目，會匿名給核心圈看 7 天，30 天後刪除。');
+  expect(html).toContain(`查不到來源的題目，會匿名給${defaultTierLabels.core}看 7 天，30 天後刪除。`);
 });

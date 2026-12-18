@@ -1,0 +1,14 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: one channel instead of a tier: only its owner adds, and never with an exception
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 0deccad..143bd46 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -411,7 +411,6 @@ export async function requirePlainAdd(tx: DbTransaction, session: DbSession, cha
+   const unit = (await sql<{ unit_id: string | null }>`select unit_id from channels
+     where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0)?.unit_id;
+   if (unit) throw new ApiError('UNIT_CHANNEL');
+-  if (access.role !== 'owner') throw new ApiError('FORBIDDEN', '只有頻道擁有者可以把人加進這個頻道。');
+   if (!(await tenantMembers(tx, session.tenantId, [userId])).has(userId)) throw new ApiError('CONFLICT');
+   if ((await sql`select 1 from channel_members where tenant_id = ${session.tenantId} and channel_id = ${channelId}
+     and user_id = ${userId}`.execute(tx)).rows.length > 0) throw new ApiError('CONFLICT', '對方已經在這個頻道裡。');

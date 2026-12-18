@@ -8,6 +8,7 @@ import { agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, claimResponse } from '@brain-ripple/contracts/bridge';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { channelRecord, chatApiError } from '@brain-ripple/contracts/chat';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 import {
   attachmentRecord, dmApiPaths, dmCutNotice, dmReplyMax, dmSendResult, dmThreadPage, levelRaiseList, taskRemovalRecord,
@@ -22,6 +23,8 @@ import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { attachmentRemovedNotice, outputRemovedNotice, taskRemovedMemoriesNotice } from '../src/task-removal.ts';
+
+const { core } = defaultTierLabels;
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -244,7 +247,7 @@ void test('output: one core member removes it; every read path shows the label; 
   assert.deepEqual(await f.tablesWith(output), []);
   assert.deepEqual((await f.dmRows(taskId)).sort(), [receipt, taskRemovedLabel].sort());
   // The asker hears it from their 幕僚, with the reason and no text.
-  assert.ok((await f.call('asker', '/staff/messages')).text.includes(outputRemovedNotice('personal_data')));
+  assert.ok((await f.call('asker', '/staff/messages')).text.includes(outputRemovedNotice('personal_data', core)));
 
   // Once only; an unknown task is 404, as is another workspace's.
   await f.expectError(f.call('core', '/tasks/' + taskId + '/output-removal', { reason: 'personal_data' }), 409, 'CONFLICT');
@@ -391,8 +394,8 @@ void test('what the Agent handed to other Agents goes with its output; one still
   // Not cancelled; the asker is told once. The one claimed later gets the label, not the text.
   assert.equal(taskRecord.parse((await f.call('asker', '/tasks/' + running)).json).status, 'running');
   const told = dmThreadPage.parse((await f.call('asker', '/staff/messages')).json).items.map((item) => item.body);
-  assert.equal(told.filter((body) => body === outputRemovedNotice('personal_data') + taskRemovedHandoffSentNotice).length, 1);
-  assert.equal(told.filter((body) => body === outputRemovedNotice('personal_data')).length, 1);
+  assert.equal(told.filter((body) => body === outputRemovedNotice('personal_data', core) + taskRemovedHandoffSentNotice(core)).length, 1);
+  assert.equal(told.filter((body) => body === outputRemovedNotice('personal_data', core)).length, 1);
   await bridge.complete(running, '完成', '完成');
   const later = await bridge.claim(waiting);
   assert.ok(!JSON.stringify(later).includes(pii));
@@ -499,7 +502,7 @@ void test('the text of its approval, decision and level raise cards goes; who de
   assert.ok(bodies.includes('這件工作需要你做個決定：' + taskRemovedLabel));
   assert.ok(bodies.some((body) => body.endsWith('（A3）：mail.send\n' + taskRemovedLabel)));
   assert.ok(bodies.some((body) => body.endsWith('（A3）：' + taskRemovedLabel)));
-  assert.ok(bodies.includes(outputRemovedNotice('personal_data') + taskRemovedMemoriesNotice), 'the asker hears that the notes went too');
+  assert.ok(bodies.includes(outputRemovedNotice('personal_data', core) + taskRemovedMemoriesNotice), 'the asker hears that the notes went too');
   // The fingerprint of the action and detail goes too; every event with words keeps its type and Bridge (a late
   // report), and the token count stays.
   const left = (await sql<{ prints: string; keys: string[]; kinds: string[]; tokens: number }>`select
@@ -602,7 +605,7 @@ void test('attachment: tombstone, download 404, listed as removed; unsent files 
   assert.ok(!(await f.stored()).includes(pasted));
   const size = (await sql<{ n: number }>`select octet_length(content) as n from attachments where id = ${file.id}`.execute(admin)).rows.at(0);
   assert.equal(size?.n, 0);
-  assert.ok((await f.call('asker', '/staff/messages')).text.includes(attachmentRemovedNotice('personal_data')));
+  assert.ok((await f.call('asker', '/staff/messages')).text.includes(attachmentRemovedNotice('personal_data', core)));
 
   await f.expectError(f.call('core', dmApiPaths.removeAttachment(file.id), { reason: 'personal_data' }), 409, 'CONFLICT');
   // The app role may update task_id only: it cannot move the tombstone to another task.
@@ -635,7 +638,7 @@ void test('attachment of a running task: not cancelled, the runner cannot fetch 
   assert.equal(taskRemovalRecord.parse(removed.json).sent_to_open_task, true);
   assert.equal((await bridge.send('/tasks/' + sent.task.id + '/attachments/' + file.id)).status, 404);
   assert.equal(taskRecord.parse((await f.call('asker', '/tasks/' + sent.task.id)).json).status, 'running');
-  assert.ok((await f.call('asker', '/staff/messages')).text.includes(taskRemovedAttachmentSentNotice));
+  assert.ok((await f.call('asker', '/staff/messages')).text.includes(taskRemovedAttachmentSentNotice(core)));
   // A later claim (lease expiry, restart) no longer lists it.
   await sql`update agent_tasks set claimed_by_bridge = null, status = 'queued' where id = ${sent.task.id}`.execute(admin);
   const again = await bridge.claim(sent.task.id);

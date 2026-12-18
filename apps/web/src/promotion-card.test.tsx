@@ -36,7 +36,7 @@ const answers = (html: string) => [...html.matchAll(/<button type="button"( clas
 test('the card says who will read the copy, that an Agent may, that deleting does not take it back, and the 7 days', () => {
   const html = card(ready([message('dmm_1'), message('dmm_2', { files: [{ id: 'att_1', name: 'a.txt', mime_type: 'text/plain', size: 1 }] })], 'FAKE 補充'));
   expect(html).toContain('Bob 想把這個私訊裡的 2 則訊息升級成工作項「FAKE 標題」。');
-  expect(html).toContain('同意後，這 2 則訊息會複製成一筆工作項，資料等級是「機密」，核心圈和內圈看得到，不只這個私訊裡的人。');
+  expect(html).toContain(`同意後，這 2 則訊息會複製成一筆工作項，資料等級是「機密」，${defaultTierLabels.core}和${defaultTierLabels.inner}看得到，不只這個私訊裡的人。`);
   expect(html).toContain('之後 Agent 處理這筆工作項時，可能會讀到這段內容。');
   expect(html).toContain('刪除原本的私訊，不會刪掉已經複製出去的內容。');
   expect(html).toContain('7 天沒回應會自動作廢。');
@@ -84,7 +84,7 @@ test('an edit or a deletion of a message on the card reads it again; other messa
   expect(changesPreview({ type: 'dm_message.created', message: message('dmm_1') }, 'dm_1', shown)).toBe(false);
 });
 
-test('要我處理 lists who, how many and the link only: no title, no text, no 同意', () => {
+test('要你處理 lists who, how many and the link only: no title, no text, no 同意', () => {
   const list = (items: PromotionRequest[], failed = false) => renderToStaticMarkup(
     <PromotionAsks requests={{ items, failed, refresh: () => Promise.resolve() }} name={name} />);
   const html = list([request]);

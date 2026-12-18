@@ -6,7 +6,8 @@ import { bridgePairResult, bridgePaths, claimResponse, completeRequest } from '@
 import { serverEvent } from '@brain-ripple/contracts/realtime';
 import { agentConversationList, agentConversationRecord, sidebarApiPaths } from '@brain-ripple/contracts/sidebar';
 
-import { answered, category, rail, sidebar, signInHere } from './nav.ts';
+import { answered, category, moreList, named, rail, sidebar, signInHere } from './nav.ts';
+import { asBridge } from './synced-read.ts';
 
 /** Posts as the page's person, waiting out the per-minute limits of the shared demo (as agents.spec.ts does). */
 async function post(page: Page, path: string, data: unknown) {
@@ -49,8 +50,9 @@ async function pairBridge(page: Page, name: string) {
   const pair = await page.request.post(bridgePaths.pair, { data: { device_name: name } });
   expect(pair.status(), await pair.text()).toBe(201);
   const paired = bridgePairResult.parse(await pair.json());
+  // Other tests change people's access meanwhile; the server then answers a retryable 503.
   const bridge = (path: string, data: object) =>
-    page.request.post(path, { headers: { authorization: 'Bearer ' + paired.token }, data });
+    asBridge(() => page.request.post(path, { headers: { authorization: 'Bearer ' + paired.token }, data }));
   const beat = await bridge(bridgePaths.heartbeat, { accounts: [{ engine: 'claude', account: 'personal', models: [] }], running_task_ids: [] });
   expect(beat.status(), await beat.text()).toBe(200);
   return {
@@ -96,7 +98,7 @@ test('Agent 清單：最後一則訊息和未讀即時出現，打開就已讀�
   expect(made.status()).toBe(201);
   const agent = agentDetail.parse(await made.json());
   await page.reload();
-  await rail(page).getByRole('button', { name: '首頁', exact: true }).click();
+  await rail(page).getByRole('button', { name: named('首頁') }).click();
   await category(page, 'Agent');
   const column = sidebar(page);
   const row = column.getByRole('button', { name, exact: true });
@@ -191,9 +193,10 @@ test('工作階段過期：一個 401 就回到登入頁，清單上的私訊內
   expect((await post(page, agentApiPaths.agentDm(agent.id), { body: '過期前的私訊 ' + tag })).status()).toBe(201);
   const row = sidebar(page).getByRole('button', { name: '過期助理-' + tag, exact: true });
   await expect(row.locator('.agent-preview')).not.toHaveText('還沒有訊息');
+  await category(page, '更多');
   await page.context().clearCookies();
   // A background request may get the 401 first; then the sign-in page is already here and there is nothing to click.
-  await rail(page).getByRole('button', { name: /^工作/ }).click({ timeout: 5000 }).catch(() => undefined);
+  await moreList(page).getByRole('button', { name: named('排程') }).click({ timeout: 5000 }).catch(() => undefined);
   await expect(page.getByRole('button', { name: '用 Google 帳號登入' })).toBeVisible();
   expect(await page.content() + await stored(page)).not.toContain(tag);
 });

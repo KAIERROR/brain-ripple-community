@@ -1,0 +1,15 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: a personal Agent made without a look gets one none of the person
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index f059661..21da883 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -276,7 +276,7 @@ export function readAvatar(value: string | null | undefined, agentId: string): A
+ 
+ async function unusedAvatar(tx: DbTransaction, session: DbSession, agentId: string, templateId: string | undefined): Promise<AgentAvatar> {
+   const own = (await sql<Pick<AgentRow, 'id' | 'avatar' | 'template_id'>>`select id, avatar, template_id from agents
+-    where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and kind = 'personal'`.execute(tx)).rows;
++    where tenant_id = ${session.tenantId} and kind <> 'staff'`.execute(tx)).rows;
+   const shown = own.map((row) => readAvatar(row.avatar, row.id) ?? defaultAvatarFor(row.id, 'personal', row.template_id));
+   const uses = (code: AgentAvatar) => shown.filter((other) => other === code).length;
+   const first = defaultAvatarFor(agentId, 'personal', templateId);

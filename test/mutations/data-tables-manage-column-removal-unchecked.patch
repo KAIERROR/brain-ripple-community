@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-api.integration.ts
+# expect-red: channel tables: an ordinary member does not archive, change the level or remove a column, by the API or by SQL
+diff --git a/apps/api/migrations/162-data-tables-manage.sql b/apps/api/migrations/162-data-tables-manage.sql
+index 43b3aaf..2752666 100644
+--- a/apps/api/migrations/162-data-tables-manage.sql
++++ b/apps/api/migrations/162-data-tables-manage.sql
+@@ -32,7 +32,7 @@ CREATE FUNCTION br_dt_guard_column_removal() RETURNS trigger
+   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+     IF EXISTS (SELECT FROM data_tables WHERE tenant_id = OLD.tenant_id AND id = OLD.table_id)
+-        AND NOT br_dt_can_manage(OLD.tenant_id, OLD.table_id) THEN
++        AND NOT br_dt_can_write(OLD.tenant_id, OLD.table_id) THEN
+       RAISE EXCEPTION 'only the table''s creator, a channel owner or a core member may remove a column'
+         USING ERRCODE = '42501';
+     END IF;

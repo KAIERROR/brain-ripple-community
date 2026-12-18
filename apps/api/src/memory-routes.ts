@@ -24,6 +24,7 @@ import { taskToolCallLimit } from './kb-routes.ts';
 import { maxData, readTaskRow } from './orchestration.ts';
 import type { Orchestrator, TaskRow } from './orchestration.ts';
 import type { RateLimiter } from './rate-limit.ts';
+import { raiseTaskLevel } from './task-levels.ts';
 
 const levels = dataLevelSchema.options;
 
@@ -304,7 +305,21 @@ export class AgentMemory {
     const own = agents.length === 0 || (await sql<{ own: boolean }>`select coalesce(bool_and(br_owns_agent(${session.tenantId},
       a)), false) as own from unnest(${agents}::text[]) a`.execute(tx)).rows.some((row) => row.own);
     if (!own) codes.add('a2a');
+    if (await this.dispatchedByAgent(tx, session, task)) codes.add('dispatched');
     return [...codes].slice(0, 16);
+  }
+
+  /**
+   * The task is for a dispatch card an Agent sent out: its words are that Agent's and may carry what it read outside. True
+   * when the card cannot be read. A card a person sent out is that person's own words.
+   */
+  private async dispatchedByAgent(tx: DbTransaction, session: DbSession, task: TaskRow) {
+    const entry = task.handoff.entry;
+    const cardId = task.dispatch_card_id ?? (entry?.kind === 'dispatch' ? entry.card_id : null);
+    if (cardId === null) return false;
+    const { rows } = await sql<{ by_person: boolean }>`select dispatcher_kind = 'user' and parent_task_id is null as by_person
+      from dispatch_cards where tenant_id = ${session.tenantId} and id = ${cardId}`.execute(tx);
+    return rows.at(0)?.by_person !== true;
   }
 
   private async refuseTask(tx: DbTransaction, session: DbSession, task: TaskRow, reason: MemoryRefusal) {
@@ -342,9 +357,10 @@ export class AgentMemory {
     const messageId = entry?.kind === 'channel' ? entry.message_id : task.message_id ?? null;
     const id = 'mem_' + randomUUID();
     await sql`insert into agent_memories (id, tenant_id, agent_id, owner_id, body, status, written_by, data_level,
-        source_task_id, source_channel_id, source_work_item_id, source_message_id, external)
+        source_task_id, source_channel_id, source_work_item_id, source_message_id, external, from_limited)
       values (${id}, ${session.tenantId}, ${task.agent_id}, ${task.origin_user_id}, ${input.body}, ${status}, 'agent',
-        ${level}, ${task.id}, ${channelId}, ${workItemId}, ${messageId}, ${external}::text[])`.execute(tx);
+        ${level}, ${task.id}, ${channelId}, ${workItemId}, ${messageId}, ${external}::text[],
+        ${task.limited_touched ?? false})`.execute(tx);
     await sql`update agent_tasks set memory_saves = memory_saves + 1
       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
     await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'memory.created',
@@ -363,14 +379,15 @@ export class AgentMemory {
     const terms = memoryTerms(parsed.data.query);
     if (terms.length === 0) return memoryBridgeSearchResult.parse({ outcome: 'found', items: [] });
     const levels = dataLevelSchema.options.filter((l) => dataLevelRank[l] <= dataLevelRank[this.taskLevel(task)]);
-    const rows = (await sql<MemoryRow>`select ${memoryColumns} from agent_memories m
+    const rows = (await sql<MemoryRow & { from_limited: boolean }>`select ${memoryColumns}, m.from_limited from agent_memories m
       where m.tenant_id = ${session.tenantId} and m.agent_id = ${task.agent_id} and m.status = 'active'
         and m.data_level = any(${levels}::text[]) ${this.scoped(task)} and ${memoryIndexed(terms)}
       order by m.pinned desc, m.updated_at desc, m.id`.execute(tx)).rows;
+    const hits = rows.filter((row) => memoryHas(row.body, terms)).slice(0, parsed.data.limit);
+    await raiseTaskLevel(tx, session, task, { limited: hits.some((row) => row.from_limited) });
     return memoryBridgeSearchResult.parse({
       outcome: 'found',
-      items: rows.filter((row) => memoryHas(row.body, terms)).slice(0, parsed.data.limit)
-        .map((row) => ({ id: row.id, body: row.body, data_level: row.data_level, written_by: row.written_by })),
+      items: hits.map((row) => ({ id: row.id, body: row.body, data_level: row.data_level, written_by: row.written_by })),
     });
   }
 
@@ -378,11 +395,12 @@ export class AgentMemory {
   async claimMemory(tx: DbTransaction, session: DbSession, task: TaskRow, level: DataLevel): Promise<BridgeTaskMemory | undefined> {
     if (!await this.taskGate(tx, session, task)) return undefined;
     const levels = dataLevelSchema.options.filter((l) => dataLevelRank[l] <= dataLevelRank[level]);
-    const pinned = (await sql<{ id: string; body: string }>`select m.id, m.body from agent_memories m
+    const pinned = (await sql<{ id: string; body: string; from_limited: boolean }>`select m.id, m.body, m.from_limited from agent_memories m
       where m.tenant_id = ${session.tenantId} and m.agent_id = ${task.agent_id} and m.status = 'active' and m.pinned
         and m.data_level = any(${levels}::text[]) ${this.scoped(task)}
       order by m.created_at, m.id limit ${memoryAgentMax}`.execute(tx)).rows;
-    return { tools: true, pinned };
+    await raiseTaskLevel(tx, session, task, { limited: pinned.some((row) => row.from_limited) });
+    return { tools: true, pinned: pinned.map(({ id, body }) => ({ id, body })) };
   }
 
   private async reread(tx: DbTransaction, session: DbSession, id: string) {

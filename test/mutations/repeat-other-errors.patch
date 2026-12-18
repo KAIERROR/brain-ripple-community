@@ -1,0 +1,16 @@
+# test: apps/bridge/test/send-again.test.ts
+# expect-red: a completion that fails in another way is sent once
+# expect-red: a 429 without Retry-After, or another error, goes back to the AI after one request
+diff --git a/apps/bridge/src/send-again.ts b/apps/bridge/src/send-again.ts
+index 8fea68f..dc72c02 100644
+--- a/apps/bridge/src/send-again.ts
++++ b/apps/bridge/src/send-again.ts
+@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
+  */
+ export async function sendAgain(send: () => Promise<Response>, signal: AbortSignal, times: number) {
+   let sent = await send();
+-  for (let again = 0; sent.status === 429 && sent.headers.has('retry-after') && again < times; again += 1) {
++  for (let again = 0; sent.headers.has('retry-after') && again < times; again += 1) {
+     await sent.body?.cancel();
+     const asked = Number(sent.headers.get('retry-after')) * 1000 || 0;
+     await delay(Math.min(5000, Math.max(1000 * 2 ** again, asked)), undefined, { signal });

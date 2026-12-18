@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { later, lateChanges, merge, missing, newestOnly, removedByAdmin } from './message-merge.ts';
+import { asFarAs, later, lateChanges, merge, missing, newestOnly, reachesBack, removedByAdmin } from './message-merge.ts';
 
 interface Row {
   id: string; body: string; created_at: string; edited_at: string | null; topic: string | null;
@@ -168,4 +168,14 @@ test('reconnect: the view keeps the newest page, what came after it and nothing 
   expect(bodies(newestOnly([...held.slice(0, 3), marked], [page[0] ?? marked, row('msg_4', 'FAKE 密碼 hunter2')]))).toEqual(['新內容', '']);
   // Nothing was written yet: what the view has came by events.
   expect(bodies(newestOnly([row('msg_5', '剛到的')], []))).toEqual(['剛到的']);
+});
+
+test('the first connection: read back to the oldest line on screen, and nothing comes in above it', () => {
+  const held = [row('msg_3', '搜尋結果'), row('msg_4', '目前最新')];
+  const newest = [row('msg_4', '目前最新'), row('msg_5', '連線前送出')];
+  expect(reachesBack(newest, held)).toBe(false);
+  const back = merge([row('msg_2', '更早的'), row('msg_3', '搜尋結果')], newest);
+  expect(reachesBack(back, held)).toBe(true);
+  expect(bodies(newestOnly(held, asFarAs(back, held)))).toEqual(['搜尋結果', '目前最新', '連線前送出']);
+  expect(reachesBack([], held)).toBe(false);
 });

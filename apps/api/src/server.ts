@@ -11,10 +11,12 @@ import { memoryAuthz, unavailableAuthz, withTimeout } from './authz.ts';
 import { openFgaFromEnv } from './authz-openfga.ts';
 import { openDb } from './db.ts';
 import { DispatchAutoAccept } from './dispatch-auto-accept.ts';
+import { DispatchTasks } from './dispatch-tasks.ts';
 import { assertDefinerOwnersBypassRls } from './definer-owners.ts';
 import { checkProductionAuth, publicApiBase, serverAddress } from './server-env.ts';
 import { deploymentProblems, syncDatabaseUrl } from './deployment-guard.ts';
 import { TierChanges } from './members.ts';
+import { MemberRequestRetention, memberRequestKeep } from './member-requests.ts';
 import { DispatchOverdue } from './dispatch-overdue.ts';
 import { NotificationDigest } from './notification-digest.ts';
 import { startPromotionSweep } from './promotions.ts';
@@ -56,6 +58,7 @@ const authzPendingWait = {
   maxWaiters: pendingSetting('AUTHZ_PENDING_MAX_WAITERS'),
 };
 attachmentRetentionDays(process.env.ATTACHMENT_RETENTION_DAYS);
+memberRequestKeep(process.env);
 const clientId = process.env.GOOGLE_CLIENT_ID;
 const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
 const githubClientId = process.env.GITHUB_CLIENT_ID;
@@ -100,10 +103,13 @@ if (scheduler) {
   await schedules.start();
   await new AttachmentRetention(db, audit, { retentionDays: appOptions.attachmentRetentionDays, log: warn, syncDb: authzSyncDb }).start(scheduler);
   await new KbPersonalRetention(db, audit, (tenantId, objects) => kb.pushSettings(tenantId, objects), warn, authzSyncDb).start(scheduler);
+  await new MemberRequestRetention(db, audit, { keep: appOptions.memberRequestKeep, log: warn, syncDb: authzSyncDb }).start(scheduler);
   await new NotificationDigest(db, orchestrator, { log: warn }).start(scheduler);
   await new DispatchOverdue(db, orchestrator, audit, { log: warn }).start(scheduler);
   await startPromotionSweep(scheduler, db, authzSyncDb, audit, warn);
   await new DispatchAutoAccept(db, orchestrator, audit, { log: warn }).start(scheduler);
+  // Dispatch cards whose Agent has no task yet, or whose task should have stopped, every 5 minutes.
+  await new DispatchTasks(db, audit, { sync: authzSync, access: agentAccess, orchestrator }, { log: warn }).start(scheduler);
 }
 const server = serve({ fetch: app.fetch, hostname: apiHost, port: apiPort }) as Server;
 const bus = createPgRealtimeBus(url);

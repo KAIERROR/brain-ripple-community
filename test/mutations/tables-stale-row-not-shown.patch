@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: a refusal is a fixed sentence; a stale row comes back as data with its version
+diff --git a/apps/bridge/src/tables-qa.ts b/apps/bridge/src/tables-qa.ts
+index 567849a..f1dfb75 100644
+--- a/apps/bridge/src/tables-qa.ts
++++ b/apps/bridge/src/tables-qa.ts
+@@ -121,7 +121,7 @@ const columnsOf = (columns: TableDetail['columns']) => {
+ /** A "no" as the model reads it. */
+ function noAnswer(result: Exclude<TableCall<unknown>, { outcome: 'ok' }>) {
+   if (result.outcome !== 'refused') return tableAnswers[result.outcome];
+-  return tableRefusalMessages[result.reason] + (result.row
++  return tableRefusalMessages[result.reason] + (false as boolean && result.row
+     ? '\n用下面這一列的 version 再改：\n' + dataBlock('table_row', result.row.id, JSON.stringify(rowOf(result.row))) : '');
+ }
+ 
