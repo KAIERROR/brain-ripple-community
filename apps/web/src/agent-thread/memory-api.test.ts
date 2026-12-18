@@ -1,6 +1,8 @@
 // The 記憶 tab speaks memoryApiPaths, and a refusal shows only the contract's own sentences.
 import { afterEach, expect, test, vi } from 'vitest';
-import { memoryApiPaths, memoryBodyMax, memoryHasPersonalId, memoryRefusalMessages } from '@brain-ripple/contracts/memory';
+import {
+  memoryApiPaths, memoryBodyMax, memoryBodyRawMax, memoryHasPersonalId, memoryRefusalMessages,
+} from '@brain-ripple/contracts/memory';
 
 import { ApiFailure } from '../api.ts';
 import { createMockMemory } from '../mock-memory.ts';
@@ -132,4 +134,14 @@ test('FAKE mock: only a text that is too long is called too long', async () => {
     await expect(mock.create('agt_mine', { body })).rejects.toThrow(sentence);
     await expect(mock.update(note.id, { body, updated_at: note.updated_at })).rejects.toThrow(sentence);
   }
+});
+
+test('FAKE mock: a text over the limit before cleaning is called too long', async () => {
+  const mock = mockOf();
+  const note = await mock.create('agt_mine', { body: '客戶喜歡簡短回覆' });
+  const before = await mock.list('agt_mine');
+  const body = '字' + '\u200b'.repeat(memoryBodyRawMax);
+  await expect(mock.create('agt_mine', { body })).rejects.toThrow('每則記憶最多 500 字。');
+  await expect(mock.update(note.id, { body, updated_at: note.updated_at })).rejects.toThrow('每則記憶最多 500 字。');
+  expect(await mock.list('agt_mine')).toEqual(before);
 });

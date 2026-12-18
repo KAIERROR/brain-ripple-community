@@ -10,6 +10,12 @@ export const MemoryId = z.string().regex(/^mem_[A-Za-z0-9_-]{1,64}$/);
 
 /** Characters per note (CHECK char_length in 089). */
 export const memoryBodyMax = 500;
+/**
+ * Longest raw text of a note. A longer one is refused as it is, not cleaned. Each character that is kept may come with one
+ * that cleaning drops, and either may be 2 in `length`: 500 * 2 * 2 at most. A schema's max counts code points, which are
+ * never more than `length`.
+ */
+export const memoryBodyRawMax = memoryBodyMax * 4;
 /** Notes per Agent, pending ones included. A full Agent refuses; old notes are never pushed out (MM-6). */
 export const memoryAgentMax = 64;
 /** Total UTF-8 bytes of an Agent's pinned notes (octet_length sum). */
@@ -93,8 +99,13 @@ export function memoryCleanText(text: string): string {
     .replace(/(?<!\p{Emoji})\ufe0f/gu, '')
     .replace(/(?<!\p{Extended_Pictographic}\ufe0f?|\p{Emoji_Modifier})\u200d|\u200d(?!\p{Extended_Pictographic})/gu, '');
 }
-/** A note's text in every request that writes one: cleaned first, then measured. */
-const memoryBody = z.string().transform(memoryCleanText).pipe(z.string().trim().min(1).max(memoryBodyMax));
+/** Whether a text is too long for a note, raw or once cleaned. A raw text over its limit is not cleaned. */
+export function memoryBodyTooLong(text: string): boolean {
+  return text.length > memoryBodyRawMax || memoryCleanText(text).trim().length > memoryBodyMax;
+}
+/** A note's text in every request that writes one: the raw text has a limit, then it is cleaned, then measured. */
+const memoryBody = z.string().max(memoryBodyRawMax).transform(memoryCleanText)
+  .pipe(z.string().trim().min(1).max(memoryBodyMax));
 
 const queryBool = z.enum(['true', 'false']).transform((v) => v === 'true');
 export const memoryListQuery = z.strictObject({

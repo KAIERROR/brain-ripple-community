@@ -414,3 +414,27 @@ test('adding or editing a note whose text is refused says why and keeps what was
     }
   }
 });
+
+test('a note over 500 characters cannot be sent, added or edited, and its count says so', async () => {
+  const create = vi.fn<MemoryApi['create']>();
+  const update = vi.fn<MemoryApi['update']>();
+  await open(() => ({ create, update }));
+  for (const [start, name, label, send] of [['＋新增', '新增記憶', '新記憶內容', '新增'], ['改', '改這則記憶', '記憶內容', '儲存']] as const) {
+    pressIn(start);
+    const form = box.all(node => node.tagName === 'FORM' && node.getAttribute('aria-label') === name)[0];
+    const text = form?.all(node => node.getAttribute('aria-label') === label)[0];
+    if (!form || !text) throw new Error(`找不到「${name}」`);
+    const state = () => {
+      const count = form.all(node => node.tagName === 'SMALL')[0];
+      return [count?.getAttribute('class'), count?.textContent, button(form, send).disabled];
+    };
+    act(() => { typeIn(text, '字'.repeat(2001)); });
+    expect(state(), send).toEqual(['error', '2001／500', true]);
+    act(() => { press(button(form, send)); });
+    await settle();
+    act(() => { typeIn(text, '字'.repeat(500)); });
+    expect(state(), send).toEqual(['muted', '500／500', false]);
+  }
+  expect(create).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
+});

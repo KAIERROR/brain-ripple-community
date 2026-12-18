@@ -4,12 +4,13 @@
 diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
 --- a/packages/contracts/src/memory.ts
 +++ b/packages/contracts/src/memory.ts
-@@ -94,7 +94,7 @@
-     .replace(/(?<!\p{Extended_Pictographic}\ufe0f?|\p{Emoji_Modifier})\u200d|\u200d(?!\p{Extended_Pictographic})/gu, '');
+@@ -104,8 +104,7 @@
+   return text.length > memoryBodyRawMax || memoryCleanText(text).trim().length > memoryBodyMax;
  }
- /** A note's text in every request that writes one: cleaned first, then measured. */
--const memoryBody = z.string().transform(memoryCleanText).pipe(z.string().trim().min(1).max(memoryBodyMax));
-+const memoryBody = z.string().trim().min(1).max(memoryBodyMax).transform(memoryCleanText);
+ /** A note's text in every request that writes one: the raw text has a limit, then it is cleaned, then measured. */
+-const memoryBody = z.string().max(memoryBodyRawMax).transform(memoryCleanText)
+-  .pipe(z.string().trim().min(1).max(memoryBodyMax));
++const memoryBody = z.string().max(memoryBodyRawMax).trim().min(1).max(memoryBodyMax).transform(memoryCleanText);
  
  const queryBool = z.enum(['true', 'false']).transform((v) => v === 'true');
  export const memoryListQuery = z.strictObject({

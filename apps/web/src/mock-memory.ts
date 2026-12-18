@@ -9,7 +9,7 @@
 //   [滿]  already 64 notes (adding one is refused with agent_full).
 // Someone else's Agent and the 幕僚 Agent answer 404, as the server does (the no-permission state).
 import {
-  memoryAgentMax, memoryBodyMax, memoryCleanText, memoryContentRefusal, memoryCreate, memoryPinnedMaxBytes,
+  memoryAgentMax, memoryBodyTooLong, memoryCleanText, memoryContentRefusal, memoryCreate, memoryPinnedMaxBytes,
   memoryRefusalMessages, memoryUpdate,
 } from '@brain-ripple/contracts/memory';
 import type { MemoryList, MemoryRecord, MemoryRefusal } from '@brain-ripple/contracts/memory';
@@ -44,7 +44,7 @@ function check(body: string) {
 }
 /** A request the contract does not take: too long, or the general sentence. */
 const badRequest = (body = '') =>
-  memoryCleanText(body).trim().length > memoryBodyMax ? refused('body_too_long') : new ApiFailure(400, memoryMessages);
+  memoryBodyTooLong(body) ? refused('body_too_long') : new ApiFailure(400, memoryMessages);
 
 function seed(agentId: string, name: string, waitingBody = '下週三前回覆廠商報價（假資料）'): MemoryRecord[] {
   if (name.includes('[空]')) return [];

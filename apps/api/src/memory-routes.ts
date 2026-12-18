@@ -4,7 +4,7 @@ import { sql } from 'kysely';
 import { AgentId } from '@brain-ripple/contracts';
 import { finalTaskStatuses } from '@brain-ripple/contracts/a2a';
 import {
-  MemoryId, memoryAgentMax, memoryApiPaths, memoryBodyMax, memoryBridgeSave, memoryBridgeSaveResult, memoryBridgeSearch,
+  MemoryId, memoryAgentMax, memoryApiPaths, memoryBodyTooLong, memoryBridgeSave, memoryBridgeSaveResult, memoryBridgeSearch,
   memoryBridgeSearchResult, memoryCleanText, memoryConfirm, memoryContentRefusal, memoryCreate, memoryList, memoryListQuery,
   memoryOrigins, memoryPinnedMaxBytes, memoryRecord, memoryRefusalMessages, memorySearchMax, memoryTaskSaveMax, memoryToolCode,
   memoryToolIsInternal, memoryUpdate,
@@ -341,10 +341,10 @@ export class AgentMemory {
   /** Spec 第 3 節 存記憶的檢查順序 2–8 (1 is the route's claimedTask). Every refusal is audited and answers 200. */
   async bridgeSave(tx: DbTransaction, session: DbSession, task: TaskRow, raw: unknown): Promise<MemoryBridgeSaveResult> {
     const parsed = memoryBridgeSave.safeParse(raw);
-    // A body over the limit (and nothing else wrong) is a refusal the Agent can explain; any other bad shape is a bad
-    // request. Nothing of the long body is kept.
+    // A body over a limit, raw or once cleaned (and nothing else wrong), is a refusal the Agent can explain; any other bad
+    // shape is a bad request. Nothing of the long body is kept, and one over the raw limit is not cleaned.
     const tooLong = !parsed.success && typeof raw === 'object' && raw !== null && 'body' in raw && typeof raw.body === 'string'
-      && memoryCleanText(raw.body).trim().length > memoryBodyMax
+      && memoryBodyTooLong(raw.body)
       && memoryBridgeSave.safeParse({ ...raw, body: '-' }).success;
     if (!parsed.success && !tooLong) throw new ApiError('BAD_REQUEST');
     if (!await this.taskGate(tx, session, task, true)) return this.refuseTask(tx, session, task, 'not_allowed');

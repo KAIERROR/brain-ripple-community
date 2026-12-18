@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { sql } from 'kysely';
 import { bridgePaths } from '@brain-ripple/contracts/bridge';
 import {
-  memoryApiPaths, memoryBodyMax, memoryBridgeSaveResult, memoryHasPersonalId, memoryList, memoryRecord, memoryRefusalMessages,
+  memoryApiPaths, memoryBodyMax, memoryBodyRawMax, memoryBridgeSaveResult, memoryHasPersonalId, memoryList, memoryRecord,
+  memoryRefusalMessages,
 } from '@brain-ripple/contracts/memory';
 import type { MemoryRecord, MemoryRefusal } from '@brain-ripple/contracts/memory';
 import {
@@ -56,15 +57,12 @@ async function running(agentId: string) {
   await claim(bridge.token, sent.task.id);
   const post = (body: string, tools: string[] = []) => bridgeCall(bridge.token,
     api(bridgePaths.memorySave(sent.task.id)).replace(/^\/bridge/, ''), { body, tools_used: tools });
-  return {
-    taskId: sent.task.id,
-    post,
-    async save(body: string, tools?: string[]) {
-      const got = await post(body, tools);
-      assert.equal(got.status, 200, JSON.stringify(got.json));
-      return memoryBridgeSaveResult.parse(got.json);
-    },
+  const save = async (body: string, tools?: string[]) => {
+    const got = await post(body, tools);
+    assert.equal(got.status, 200, JSON.stringify(got.json));
+    return memoryBridgeSaveResult.parse(got.json);
   };
+  return { taskId: sent.task.id, post, save };
 }
 const refusals = (agentId: string) => audited.filter((entry) => entry.action === 'memory.refused' && entry.objectId === agentId)
   .map((entry) => entry.metadata);
@@ -162,6 +160,22 @@ void test('the length of a note is counted after cleaning', async () => {
   const { save } = await running(mine.id);
   assert.equal((await save(full + hidden)).outcome, 'saved');
   assert.deepEqual(await save(full + '長' + hidden), { outcome: 'refused', reason: 'body_too_long' });
+});
+
+void test('a note has a limit before cleaning too', async () => {
+  const mine = await agent('carol', 'personal');
+  const kept = await write(mine.id, unique('客戶喜歡簡短回覆'));
+  const { taskId, save } = await running(mine.id);
+  const before = await list(mine.id);
+  assert.deepEqual(before.map((note) => [note.id, note.body]), [[kept.id, kept.body]]);
+  // One character once cleaned, so only the limit on the raw text can refuse it.
+  const body = '短' + '\u200b'.repeat(memoryBodyRawMax);
+  await expectError(add(mine.id, body), 400);
+  await expectError(edit(kept, body), 400);
+  assert.deepEqual(await save(body), { outcome: 'refused', reason: 'body_too_long' });
+  assert.deepEqual(await list(mine.id), before);
+  // The whole record: the reason and the ids, nothing of the text.
+  assert.deepEqual(refusals(mine.id), [{ agent_id: mine.id, reason: 'body_too_long', task_id: taskId }]);
 });
 
 void test('a save after a tool that is not listed waits for the owner', async () => {

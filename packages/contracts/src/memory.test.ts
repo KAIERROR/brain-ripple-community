@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  memoryBodyMax, memoryBridgeSave, memoryCleanText, memoryContentRefusal, memoryCreate, memoryExternalCode, memoryHasPaymentCard,
-  memoryHasPersonalId, memoryLooksSecret, memoryRefusalMessages, memoryToolCode, memoryToolIsInternal, memoryUpdate,
+  memoryBodyMax, memoryBodyRawMax, memoryBodyTooLong, memoryBridgeSave, memoryCleanText, memoryContentRefusal, memoryCreate,
+  memoryExternalCode, memoryHasPaymentCard, memoryHasPersonalId, memoryLooksSecret, memoryRefusalMessages, memoryToolCode,
+  memoryToolIsInternal, memoryUpdate,
 } from './memory.ts';
 
 const wide = (text: string) => Array.from(text, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0)).join('');
@@ -58,6 +59,9 @@ describe('memoryCleanText', () => {
 
 describe('the text of a note', () => {
   const stamp = '2026-12-11T00:00:00.000Z';
+  /** What each request that writes a note takes from a text; undefined when it does not take it. */
+  const taken = (body: string) => [memoryCreate.safeParse({ body }).data?.body,
+    memoryUpdate.safeParse({ body, updated_at: stamp }).data?.body, memoryBridgeSave.safeParse({ body }).data?.body];
   it('is cleaned when a note is added, edited and saved during a task', () => {
     expect(memoryCreate.parse({ body: '週報用條列' + hidden }).body).toBe('週報用條列');
     expect(memoryUpdate.parse({ body: '週報用條列' + hidden, updated_at: stamp }).body).toBe('週報用條列');
@@ -68,12 +72,30 @@ describe('the text of a note', () => {
     expect(memoryCreate.safeParse({ body: full + hidden }).data?.body).toBe(full);
     expect(memoryCreate.safeParse({ body: full + '長' }).success).toBe(false);
   });
+  it('has a limit before cleaning too', () => {
+    expect(memoryBodyRawMax).toBe(2000);
+    expect(taken('字' + '\u200b'.repeat(1999))).toEqual(['字', '字', '字']);
+    expect(taken('字' + '\u200b'.repeat(2000))).toEqual([undefined, undefined, undefined]);
+  });
+  it('can be 500 characters out of a longer text', () => {
+    const full = '漢'.repeat(500);
+    expect(taken('漢\u{e0100}'.repeat(500))).toEqual([full, full, full]);
+  });
   it('is not empty after cleaning', () => {
     for (const body of [hidden, '\u200b', ' \u2800 ', '\u200d\ufe0f']) {
       expect(memoryCreate.safeParse({ body }).success).toBe(false);
       expect(memoryUpdate.safeParse({ body, updated_at: stamp }).success).toBe(false);
       expect(memoryBridgeSave.safeParse({ body }).success).toBe(false);
     }
+  });
+});
+
+describe('memoryBodyTooLong', () => {
+  it('measures the text as it came, then the text that is kept', () => {
+    expect(memoryBodyTooLong('\u200b'.repeat(2001))).toBe(true);
+    expect(memoryBodyTooLong('\u200b'.repeat(501))).toBe(false);
+    expect(memoryBodyTooLong('長'.repeat(501))).toBe(true);
+    expect(memoryBodyTooLong('長'.repeat(500) + hidden)).toBe(false);
   });
 });
 
