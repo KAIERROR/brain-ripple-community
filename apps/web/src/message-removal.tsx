@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import {
   messageRemovalCreate, messageRemovalDecision, messageRemovalList, messageRemovalPaths, messageRemovalReason,
-  messageRemovalReasonLabels, messageRemovalRecord,
+  messageRemovalReasonLabels, messageRemovalRecord, messageRemovedLabel,
 } from '@brain-ripple/contracts/chat';
 import type { MessageRemoval, MessageRemovalReason } from '@brain-ripple/contracts/chat';
 
 import { ApiFailure, request } from './api.ts';
 import { routeHash } from './route.ts';
+import { tierName } from './tier-names.ts';
 
 export type RemovalDecision = 'confirm' | 'reject' | 'withdraw';
 
@@ -18,14 +19,14 @@ export interface MessageRemovalApi {
 }
 
 const requestMessages = {
-  403: '只有核心圈能移除訊息。',
+  get 403() { return `只有${tierName('core')}能移除訊息。`; },
   404: '找不到這則訊息，可能已經被移除。',
   409: '這則訊息已經被移除，或已經有一份移除申請在等確認。',
 };
 /** A decision on a request another core member withdrew, confirmed or let expire: 409 (404 if it is gone). */
 export const staleDecisionText = '這個申請已經處理過或已經過期。';
 const decideMessages = {
-  403: '自己提出的申請要由另一位核心圈確認，你只能撤回；或者你已經不是核心圈。',
+  get 403() { return `自己提出的申請要由另一位${tierName('core')}確認，你只能撤回；或者你已經不是${tierName('core')}。`; },
   404: staleDecisionText,
   409: staleDecisionText,
 };
@@ -71,11 +72,11 @@ export function RemovalForm({ author, busy, error, onSubmit, onCancel }: {
 }) {
   const [reason, setReason] = useState<MessageRemovalReason>();
   return (
-    <form className="confirm removal-form" aria-label="以核心圈身分移除" onSubmit={event => {
+    <form className="confirm removal-form" aria-label={`以${tierName('core')}身分移除`} onSubmit={event => {
       event.preventDefault();
       if (reason) onSubmit(reason);
     }} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onCancel(); } }}>
-      <p>移除 {author} 的這則訊息？所有人都只會看到「已由核心圈移除」，原文不保留，也不能復原。工作區還有其他核心圈時，要另一位核心圈確認後才會移除。</p>
+      <p>移除 {author} 的這則訊息？所有人都只會看到「{messageRemovedLabel}」，原文不保留，也不能復原。工作區還有其他{tierName('core')}時，要另一位{tierName('core')}確認後才會移除。</p>
       <RemovalReasons reason={reason} onPick={setReason} />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="form-actions">
@@ -86,14 +87,14 @@ export function RemovalForm({ author, busy, error, onSubmit, onCancel }: {
   );
 }
 
-/** A message with an open request: 「等第二位核心圈確認」, and what this viewer may do with it. */
+/** A message with an open request: waiting for a second core member, and what this viewer may do with it. */
 export function PendingRemoval({ removal, me, busy, onDecide }: {
   removal: MessageRemoval; me: string; busy: boolean; onDecide: (decision: RemovalDecision) => void;
 }) {
   const mine = removal.requested_by === me;
   return (
     <div className="removal-pending" role="group" aria-label="移除申請">
-      <span className="warn">等第二位核心圈確認（{messageRemovalReasonLabels[removal.reason]}）</span>
+      <span className="warn">等第二位{tierName('core')}確認（{messageRemovalReasonLabels[removal.reason]}）</span>
       {mine ? (
         <button type="button" className="outline" disabled={busy} onClick={() => { onDecide('withdraw'); }}>撤回</button>
       ) : (
@@ -135,7 +136,7 @@ export function RemovalResult({ removal, topic, describe, onRemoveSummaries, onC
   const sent = removal.sent_task_ids.length;
   return (
     <section className="removal-result" role="status" aria-label="移除結果">
-      <p><strong>訊息已移除。</strong>所有人現在只看到「已由核心圈移除」。</p>
+      <p><strong>訊息已移除。</strong>所有人現在只看到「{messageRemovedLabel}」。</p>
       {sent > 0 && (
         <p className="warn">有 {sent} 項 Agent 工作已經把這則訊息送給執行端，內容收不回來；工作沒有停止，提問人會收到通知。需要時請用「停止」。</p>
       )}
@@ -175,7 +176,7 @@ export function RemovalResult({ removal, topic, describe, onRemoveSummaries, onC
       {outcome && (
         <p role="alert">
           {[outcome.removed > 0 && `已移除 ${String(outcome.removed)} 則摘要`,
-            outcome.waiting > 0 && `${String(outcome.waiting)} 則等第二位核心圈確認`,
+            outcome.waiting > 0 && `${String(outcome.waiting)} 則等第二位${tierName('core')}確認`,
             outcome.handled.length > 0 && `${String(outcome.handled.length)} 則已經移除或已經在等確認`,
             outcome.limited ? `太多了，請稍後再移除剩下的 ${String(outcome.failed.length)} 則（留在清單上）`
               : outcome.failed.length > 0 && `${String(outcome.failed.length)} 則沒有移除成功，留在清單上`]
@@ -199,7 +200,7 @@ export function TopicCheck({ channelId, topic }: { channelId: string; topic?: st
 
 export function topicCheckNotice(topic?: string) {
   return (topic ? `主題名稱「${topic}」` : '這則訊息所在主題的名稱')
-    + '沒有跟著改，可能也有同樣的內容。請核心圈檢查名稱；要換掉名稱，請移除開這個主題的第一則訊息。';
+    + '沒有跟著改，可能也有同樣的內容。請' + tierName('core') + '檢查名稱；要換掉名稱，請移除開這個主題的第一則訊息。';
 }
 
 /**

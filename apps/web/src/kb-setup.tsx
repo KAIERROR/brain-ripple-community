@@ -5,6 +5,7 @@ import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { levelNames, spaceName } from './kb-api.ts';
 import { setupErrorText, setupMessages } from './kb-setup-api.ts';
 import type { Choice, KbSetupApi, KbSpace, KbSpaceInput, ProjectChoice } from './kb-setup-api.ts';
+import { tierName } from './tier-names.ts';
 
 export type SpaceKind = KbSpaceInput['kind'];
 /** '' = not chosen yet; 'document' = no extra level, each document keeps its own. */
@@ -86,8 +87,8 @@ export function outcomeText(input: KbSpaceInput, choices: SetupChoices, me: stri
   const name = (list: readonly Choice[], id: string) => list.find(choice => choice.id === id)?.name ?? '';
   if (input.kind === 'personal') {
     return input.owner_id === me
-      ? '設好後只有你讀得到，和文件裡寫明分享的人。其他核心圈也讀不到。'
-      : `設好後只有${name(choices.people, input.owner_id)}讀得到，和文件裡寫明分享的人。你和其他核心圈都讀不到，之後也只有本人能改這個設定。`;
+      ? `設好後只有你讀得到，和文件裡寫明分享的人。其他${tierName('core')}也讀不到。`
+      : `設好後只有${name(choices.people, input.owner_id)}讀得到，和文件裡寫明分享的人。你和其他${tierName('core')}都讀不到，之後也只有本人能改這個設定。`;
   }
   const who = input.kind === 'channel' ? `頻道「${name(choices.channels, input.channel_id)}」的成員`
     : input.kind === 'unit' ? `專案「${name(choices.projects, input.unit_id)}」的成員` : '全公司的人';
@@ -122,7 +123,7 @@ export function FolderSetupForm({ space, choices, me, draft, secondLook, busy, e
   if (restricted && !owner) {
     return (
       <div className="kb-setup-form" role="group" aria-label={'設定資料夾：' + name}>
-        <p><strong>請管理員設定{adminName}。</strong></p>
+        <p><strong>請主要管理員設定{adminName}。</strong></p>
         <p className="muted">{space.suggested_owner_id === me
           ? '名稱像是你自己的資料夾。看起來像個人的資料夾，不能由本人設給自己。'
           : '名稱像是個人的資料夾，但看不出是哪一位成員的。'}</p>
@@ -156,7 +157,7 @@ export function FolderSetupForm({ space, choices, me, draft, secondLook, busy, e
         ))}
       </fieldset>
       {restricted && owner && (
-        <p className="muted">名稱像是{owner.name}的資料夾，所以只能設成{owner.name}的個人空間。要改成別的，只有管理員可以{adminName}。</p>
+        <p className="muted">名稱像是{owner.name}的資料夾，所以只能設成{owner.name}的個人空間。要改成別的，只有主要管理員可以{adminName}。</p>
       )}
       {kind && kind !== 'tenant' && (
         <label>{targetNames[kind]}

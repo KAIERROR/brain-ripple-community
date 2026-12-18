@@ -1,8 +1,10 @@
 import { sql } from 'kysely';
+import { soleAdminDuty } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 import type { Audit } from './audit-port.ts';
 import type { openDb } from './db.ts';
 import { coreMemberIds, lockMembership, staffNoticePlain } from './members.ts';
+import { tierNames } from './tier-names.ts';
 
 export class WorkspaceAdminRefused extends Error {}
 
@@ -33,9 +35,9 @@ export async function setWorkspaceAdmin(db: ReturnType<typeof openDb>, audit: Au
     await audit.record(tx, { tenantId, actorId: null, action: 'workspace.admin_transferred', objectId: tenantId,
       metadata: { from_user_id: from, to_user_id: userId, reason: 'bell_tech' } });
     await staffNoticePlain(tx, tenantId, [userId],
-      'Bell Tech 依管理指令指定你為工作區管理員，立即生效：只有你能調整誰是核心圈，也可以再把管理員交給其他核心圈。', '');
+      'Bell Tech 依管理指令指定你為主要管理員，立即生效：' + soleAdminDuty((await tierNames(tx, tenantId)).core), '');
     await staffNoticePlain(tx, tenantId, (await coreMemberIds(tx)).filter((id) => id !== userId),
-      `Bell Tech 依管理指令指定 ${member.name} 為工作區管理員，立即生效。`, '');
+      `Bell Tech 依管理指令指定 ${member.name} 為主要管理員，立即生效。`, '');
     return { from, to: userId, changed: true };
   });
 }

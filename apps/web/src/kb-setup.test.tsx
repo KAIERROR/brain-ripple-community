@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
 import { kbSpaceRecord } from '@brain-ripple/contracts/kb';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { ApiFailure } from './api.ts';
 import { httpKbSetupApi, projectSetupMessages, setupErrorText, setupMessages } from './kb-setup-api.ts';
@@ -105,10 +106,10 @@ test('only the admin may choose another kind for a folder that looks personal', 
   const core = form(personal, 'usr_core', startDraft(personal, choices));
   for (const kind of ['channel', 'unit', 'tenant']) expect(radio(core, kind)).toContain('disabled=""');
   expect(radio(core, 'personal')).not.toContain('disabled=""');
-  expect(core).toContain('只有管理員可以（目前是安安）');
+  expect(core).toContain('只有主要管理員可以（目前是安安）');
   const admin = form(personal, 'usr_admin', startDraft(personal, choices));
   for (const kind of ['channel', 'unit', 'tenant', 'personal']) expect(radio(admin, kind)).not.toContain('disabled=""');
-  expect(admin).not.toContain('只有管理員可以');
+  expect(admin).not.toContain('只有主要管理員可以');
 });
 
 const toPerson = (owner_id: string): KbSpaceInput => ({ kind: 'personal', owner_id, classification: null });
@@ -131,7 +132,7 @@ test('a folder that looks personal goes only to the member its name points at, u
   expect(html).not.toMatch(/<button type="submit"[^>]*disabled=""/);
 });
 
-test('without a suggested member, or when that is the reader, the form only says 請管理員設定', () => {
+test('without a suggested member, or when that is the reader, the form only says 請主要管理員設定', () => {
   const unknown = { ...personal, suggested_owner_id: null };
   const left = { ...personal, suggested_owner_id: 'usr_left' };
   const own = { ...personal, suggested_owner_id: 'usr_core' };
@@ -139,7 +140,7 @@ test('without a suggested member, or when that is the reader, the form only says
     expect(allowedOwner(shown, choices, 'usr_core')).toBeUndefined();
     expect(maySave(shown, toPerson('usr_core'), choices, 'usr_core')).toBe(false);
     const html = form(shown, 'usr_core', startDraft(shown, choices));
-    expect(html).toContain('請管理員設定（目前是安安）');
+    expect(html).toContain('請主要管理員設定（目前是安安）');
     expect(html).not.toContain('type="submit"');
     expect(html).not.toContain('type="radio"');
     expect(html).not.toContain('<select');
@@ -163,7 +164,7 @@ test('the admin confirms a second time before such a folder is opened to others'
 
 test('the form says who will read the folder before it is saved', () => {
   expect(outcomeText({ kind: 'personal', owner_id: 'usr_ming', classification: null }, choices, 'usr_core'))
-    .toContain('你和其他核心圈都讀不到');
+    .toContain(`你和其他${defaultTierLabels.core}都讀不到`);
   expect(outcomeText({ kind: 'personal', owner_id: 'usr_core', classification: null }, choices, 'usr_core')).toContain('只有你讀得到');
   expect(outcomeText({ kind: 'channel', channel_id: 'chn_sales', classification: null }, choices, 'usr_core')).toContain('頻道「業務群」的成員');
   expect(outcomeText({ kind: 'unit', unit_id: 'ou_web', classification: null }, choices, 'usr_core')).toContain('專案「官網改版」的成員');
@@ -188,7 +189,7 @@ test('a folder someone else has just set, or that now looks personal, is not ove
 });
 
 test('a refusal says what was not saved and why, and the choice stays on screen', () => {
-  expect(setupErrorText(new ApiFailure(403, setupMessages))).toContain('其他設定只有管理員可以');
+  expect(setupErrorText(new ApiFailure(403, setupMessages))).toContain('其他設定只有主要管理員可以');
   expect(form(personal, 'usr_core', startDraft(personal, choices), false, setupMessages[403])).toContain('role="alert">設定沒有存：你不能這樣改這個資料夾');
   expect(setupErrorText(new ApiFailure(404, setupMessages))).toContain('找不到這個資料夾');
   expect(setupErrorText(new Error('network'))).toBe('設定沒有存，請稍後再試。');

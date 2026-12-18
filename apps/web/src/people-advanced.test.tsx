@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
-import { tierChangeRecord } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, tierChangeRecord } from '@brain-ripple/contracts/members';
 
 import type { MembersApi, MemberWithTier, TierChange } from './members-api.ts';
 import { TierTable } from './members-views.tsx';
@@ -24,9 +24,9 @@ test('交接主要管理員: the primary admin picks another core member; anyone
   const team = [person('a', 'core', { is_admin: true }), person('b', 'core'), person('c', 'inner'), person('d', 'outer')];
   const mine = handover('a', team);
   expect(mine).toContain('交接主要管理員');
-  expect(mine).toContain('現在是你（A）。交接後你仍是核心圈，但不能再升降核心圈。');
-  expect(mine).toContain('接手的人（只列核心圈）');
-  expect(mine).toContain('<option value="" selected="">選擇核心圈</option><option value="b">B</option></select>');
+  expect(mine).toContain(`現在是你（A）。交接後你仍是${defaultTierLabels.core}，但不能再升降${defaultTierLabels.core}。`);
+  expect(mine).toContain(`接手的人（只列${defaultTierLabels.core}）`);
+  expect(mine).toContain(`<option value="" selected="">選擇${defaultTierLabels.core}</option><option value="b">B</option></select>`);
   expect(mine).toContain('交給他…');
 
   const other = handover('b', team);
@@ -35,7 +35,7 @@ test('交接主要管理員: the primary admin picks another core member; anyone
   expect(other).not.toContain('交給他');
 
   const alone = handover('a', [person('a', 'core', { is_admin: true }), person('c', 'inner')]);
-  expect(alone).toContain('目前沒有其他核心圈可以接手。先到');
+  expect(alone).toContain(`目前沒有其他${defaultTierLabels.core}可以接手。先到`);
   expect(alone).toContain('「人員」</button>');
   expect(alone).not.toContain('<select');
 });
@@ -58,9 +58,9 @@ test('the old #/members opens 人員與權限; #/people/advanced is the 進階 t
 
 test('the tier table: every column on a wide screen; on a narrow one only the picked tier, 外圈 first', () => {
   const html = renderToStaticMarkup(<TierTable settings={undefined} />);
-  expect(html).toContain('<option value="outer" selected="">外圈</option>');
-  expect(html).toContain('<th scope="col">外圈</th>');
-  expect(html).toContain('<th class="tier-other" scope="col">內圈</th>');
+  expect(html).toContain(`<option value="outer" selected="">${defaultTierLabels.outer}</option>`);
+  expect(html).toContain(`<th scope="col">${defaultTierLabels.outer}</th>`);
+  expect(html).toContain(`<th class="tier-other" scope="col">${defaultTierLabels.inner}</th>`);
   expect(html.match(/<td>/g)?.length).toBe(10);
   // With 外圈 hidden, the outermost tier still shown is picked.
   const hidden = renderToStaticMarkup(<TierTable settings={{ tier_labels: { core: '核心圈', inner: '內圈', outer: '外圈', guest: '更外圈' },

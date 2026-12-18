@@ -129,7 +129,7 @@ export const grantRefusalMessages = {
   approve: '核准權由 Agent 職位和人的高風險核准權決定，不能用使用名單給。',
   channel: '頻道授權已改成「頻道專屬 Agent」：請設定 channel_scope_id。',
   role: '角色授權已改成 Agent 職位：請設定 position。',
-  open_to_outer: '「開放給外圈」已改成 Agent 職位：請把 position 設為外圈。',
+  open_to_outer: 'open_to_outer 已改成 Agent 職位：請把 position 設為 outer。',
 } as const;
 
 export const agentStatus = z.enum(['idle', 'busy', 'waiting', 'stopped']);

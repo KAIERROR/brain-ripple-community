@@ -4,6 +4,7 @@ import { channelRecord, dmMessageRecord, dmRecord, messageRecord } from '@brain-
 import { serverEvent } from '@brain-ripple/contracts/realtime';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { APIResponse, Browser, BrowserContext, Page, Request, WebSocketRoute } from '@playwright/test';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { readSynced } from './synced-read.ts';
 
 const contexts: BrowserContext[] = [];
@@ -357,8 +358,8 @@ export async function removeOnPage(alice: Page, messageId: string) {
     await route.fulfill({ response: await untilNotBusy(() => route.fetch(), 2000, 65_000, 70_000) });
   });
   await thread(alice).locator(`li[data-id="${messageId}"]`).getByRole('button', { name: '更多：Alice 的訊息' }).click();
-  await alice.getByRole('menuitem', { name: '以核心圈身分移除' }).click();
-  const form = alice.getByRole('form', { name: '以核心圈身分移除' });
+  await alice.getByRole('menuitem', { name: `以${defaultTierLabels.core}身分移除` }).click();
+  const form = alice.getByRole('form', { name: `以${defaultTierLabels.core}身分移除` });
   await form.getByRole('radio', { name: '金鑰、密碼或權杖' }).check();
   await form.getByRole('button', { name: '確認移除' }).click();
 }
