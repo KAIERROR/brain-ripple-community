@@ -5,6 +5,7 @@ import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
 import { bridgeList, bridgePaths } from '@brain-ripple/contracts/bridge';
 import { channelCreate, channelRecord, messagePage } from '@brain-ripple/contracts/chat';
+import { openAgent } from './nav.ts';
 
 test.setTimeout(300_000);
 
@@ -78,7 +79,7 @@ test('S4-a 真機：私訊 Agent 用本機 Claude 完成，結果回同一則私
     { timeout: 30_000 }).toEqual(['user', 'staff']);
   const history = staffMessagePage.parse(await (await alice.request.get(path)).json());
   await alice.reload();
-  await alice.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: agent.name + '（Agent）' }).click();
+  await openAgent(alice, agent.name);
   const dm = alice.getByRole('list', { name: 'Agent 私訊' });
   await expect(dm.getByText(history.items.at(-1)?.body.slice(0, 8) ?? '—').first()).toBeVisible({ timeout: 15_000 });
   await alice.screenshot({ path: test.info().outputPath('dm.png'), fullPage: true });

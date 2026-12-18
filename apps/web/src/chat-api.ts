@@ -20,6 +20,7 @@ import type { DmChangesApi } from './dm-changes.ts';
 import { httpPromotions } from './promotions-api.ts';
 import type { PromotionsApi } from './promotions-api.ts';
 import { connectRealtime } from './realtime.ts';
+import type { ChannelAgentSettingsApi } from './channel-agent-settings.tsx';
 
 export type Topic = ReturnType<typeof topicList.parse>['items'][number];
 export interface Page<Item> { items: Item[]; has_more: boolean }
@@ -60,6 +61,9 @@ export interface ChatApi {
   promotions?: PromotionsApi | undefined;
   channelFiles?: ChannelFilesApi | undefined;
   attachmentRetention?: (() => Promise<AttachmentRetention>) | undefined;
+  // 「允許 Agent 自動發言」 and the channel's paused Agents. Only the made-up data has it; without it a channel has no
+  // 「頻道設定」.
+  channelAgentSettings?: ChannelAgentSettingsApi | undefined;
   takeOver?: ((channelId: string, messageId: string) => Promise<{ id: string }>) | undefined;
 }
 

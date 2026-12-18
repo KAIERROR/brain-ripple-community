@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-limits-settings.test.tsx
+# expect-red: only my own 幕僚 and personal Agents show the settings: not another person’s, not a company Agent
+diff --git a/apps/web/src/agent-a2a-settings.tsx b/apps/web/src/agent-a2a-settings.tsx
+index 0d31ed1..8ea4c8f 100644
+--- a/apps/web/src/agent-a2a-settings.tsx
++++ b/apps/web/src/agent-a2a-settings.tsx
+@@ -23,7 +23,7 @@ export const companyStreakText = `公司 Agent 連續 ${String(agentLimitStreakD
+ 
+ /** Only the owner's own 幕僚 and personal Agents: never someone else's, never a company Agent. */
+ export function showsA2aSettings(agent: { kind: string; owner_id: string }, me: string) {
+-  return agent.kind !== 'team' && !!me && agent.owner_id === me;
++  return !!me && agent.owner_id === me;
+ }
+ 
+ export function usageText(today: number, limit: number) {

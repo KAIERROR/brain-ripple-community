@@ -3,7 +3,7 @@ import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { answered, category, fromMore, moreList, rail, sidebar, signInHere } from './nav.ts';
+import { answered, category, fromMore, moreList, openWork, rail, sidebar, signInHere } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -33,14 +33,14 @@ test('深色介面的文字對比達 WCAG AA：登入', async ({ page }) => {
 });
 
 // One scan per test: signing in and every scan in one test did not fit its 30 s on a loaded runner.
-for (const label of ['首頁', '訊息', 'Agent', '工作', '排程', '知識庫', '設定', '更多']) {
+for (const label of ['首頁', '訊息', 'Agent', '工作', '排程', '知識庫', '資料表', '設定', '更多']) {
   test(`深色介面的文字對比達 WCAG AA：${label}`, async ({ browser }) => {
     const page = await signIn(browser, 'alice');
     if (label === '更多') {
       await category(page, '更多');
       await expect(moreList(page)).toBeVisible();
     } else if (label !== '首頁') {
-      await (['工作', '排程', '知識庫'].includes(label) ? fromMore : category)(page, label);
+      await (label === '工作' ? openWork(page) : (['排程', '知識庫', '資料表'].includes(label) ? fromMore : category)(page, label));
       await expect(sidebar(page).getByRole('heading', { name: label, exact: true })).toBeVisible();
     }
     expect(await contrast(page)).toEqual([]);
@@ -52,7 +52,7 @@ test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只�
   const pinned = rail(page).locator('.rail-pins > button .rail-label');
   await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '更多']);
 
-  // Pin 工作, pin 排程 (to the end), move it up. The fixed three are not in the list, so they cannot be unpinned or moved.
+  // Pin 知識庫, pin 排程 (to the end), move it up. The fixed three are not in the list, so they cannot be unpinned or moved.
   await category(page, '更多');
   const more = moreList(page);
   await expect(more.getByRole('button', { name: /^(釘選到左側|已釘選)：/ })).toHaveCount(3);
@@ -61,38 +61,38 @@ test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只�
     await more.getByRole('button', { name }).click();
     expect((await response).ok()).toBe(true);
   };
-  await saved('釘選到左側：工作');
-  await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '工作', '更多']);
+  await saved('釘選到左側：知識庫');
+  await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '知識庫', '更多']);
   await saved('釘選到左側：排程');
-  await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '工作', '排程', '更多']);
+  await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '知識庫', '排程', '更多']);
   await saved('上移：排程');
-  await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '排程', '工作', '更多']);
+  await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '排程', '知識庫', '更多']);
   await page.reload();
-  await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '排程', '工作', '更多']);
+  await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '排程', '知識庫', '更多']);
   // Back to the default: this person's list is on the server and the other tests here use it.
   await category(page, '更多');
   await saved('已釘選：排程');
-  await saved('已釘選：工作');
+  await saved('已釘選：知識庫');
   await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '更多']);
 
   // Each rail click counts once, locally; a category reopens on the page last seen in it.
-  await fromMore(page, '工作');
-  await fromMore(page, '工作');
+  await fromMore(page, '排程');
+  await fromMore(page, '排程');
   await category(page, '訊息');
   await sidebar(page).getByRole('button', { name: '瀏覽公開頻道' }).click();
   await category(page, '首頁');
   await category(page, '訊息');
   await expect(page).toHaveURL(/#\/browse$/);
   const stored = await page.evaluate(() => localStorage.getItem('br-nav-clicks'));
-  expect(JSON.parse(stored ?? '{}')).toEqual({ work: 2, chat: 2, home: 1 });
+  expect(JSON.parse(stored ?? '{}')).toEqual({ schedules: 2, chat: 2, home: 1 });
 
   await category(page, '設定');
   await sidebar(page).getByRole('button', { name: '側欄點擊次數' }).click();
   const table = page.getByRole('region', { name: '側欄點擊次數' }).getByRole('table');
-  await expect(table.getByRole('row', { name: '工作 2' })).toBeVisible();
+  await expect(table.getByRole('row', { name: '排程 2' })).toBeVisible();
   await page.getByRole('button', { name: '清除點擊次數' }).click();
   await page.getByRole('alertdialog', { name: '確認清除點擊次數' }).getByRole('button', { name: '清除' }).click();
-  await expect(table.getByRole('row', { name: '工作 0' })).toBeVisible();
+  await expect(table.getByRole('row', { name: '排程 0' })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('br-nav-clicks'))).toBeNull();
 });
 
@@ -101,6 +101,40 @@ test('中等寬度：「更多」的清單留一張圖', async ({ browser }) => 
   await category(page, '更多');
   await expect(moreList(page)).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('more-900.png') });
+});
+
+test('訊息清單：頻道在上、私訊在下，未讀看得到；各寬度留一張圖', async ({ browser }) => {
+  const heidi = await signIn(browser, 'heidi');
+  const ivan = await signIn(browser, 'ivan');
+  const post = async (page: Page, path: string, data: object) => {
+    const response = await page.request.post(path, { headers: { origin: new URL(page.url()).origin }, data });
+    expect(response.ok(), path + ' ' + String(response.status())).toBe(true);
+    return await response.json() as { id: string };
+  };
+  const unique = crypto.randomUUID().slice(0, 4);
+  const people = await (await ivan.request.get('/api/members')).json() as { items: { id: string; name: string }[] };
+  const idOf = (name: string) => people.items.find(person => person.name === name)?.id;
+  const talk = await post(heidi, '/api/channels', { name: '產品討論-' + unique, visibility: 'public', member_ids: [idOf('Ivan')] });
+  await post(heidi, '/api/channels', { name: '設計審查-' + unique, visibility: 'public', member_ids: [] });
+  await post(ivan, `/api/channels/${talk.id}/messages`, { topic: '假資料', body: '假資料三' });
+  const dm = await post(ivan, '/api/dms', { user_id: idOf('Heidi') });
+  for (const body of ['假資料一', '假資料二']) await post(ivan, `/api/dms/${dm.id}/messages`, { body });
+  for (const width of [1280, 900, 390]) {
+    await heidi.setViewportSize({ width, height: 800 });
+    await heidi.goto('/');
+    await heidi.reload();
+    await category(heidi, '訊息');
+    const list = sidebar(heidi);
+    const channel = list.getByTitle('# 產品討論-' + unique, { exact: true });
+    const person = list.getByTitle('Ivan', { exact: true });
+    await expect(channel.getByLabel('1 則未讀', { exact: true })).toBeVisible();
+    await expect(channel.locator('time')).toHaveCount(0);
+    await expect(person.getByLabel(/則未讀$/)).toBeVisible();
+    await expect(person.locator('time')).toBeVisible();
+    const [above, below] = [await channel.boundingBox(), await person.boundingBox()];
+    expect(above && below && above.y < below.y, `${String(width)} wide: channels above direct messages`).toBe(true);
+    await heidi.screenshot({ path: test.info().outputPath(`messages-${String(width)}.png`) });
+  }
 });
 
 test('窄螢幕：底部列只放首頁、Agent、訊息和「更多」，「停止」常駐在頁首', async ({ browser }) => {
@@ -118,6 +152,13 @@ test('窄螢幕：底部列只放首頁、Agent、訊息和「更多」，「停
 test('寬窄螢幕：停止的選單和確認框不被蓋住，取消和停我的都按得到', async ({ browser }) => {
   for (const width of [1280, 740, 390, 320]) {
     const page = await signIn(browser, 'alice', { width, height: 800 });
+    // Only where the buttons are matters here. A real 「停我的」 would stop alice's work and pause her schedules in the
+    // tests that run next to this one, such as a draft another test keeps on the home page.
+    let sent = 0;
+    await page.route('**/api/stop', async route => {
+      sent += 1;
+      await route.fulfill({ json: { stopped_task_ids: [], deadline_at: new Date().toISOString(), complete: true } });
+    });
     const stop = page.getByRole('button', { name: '停止 Agent 工作' });
     await stop.click();
     const menu = page.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
@@ -134,6 +175,7 @@ test('寬窄螢幕：停止的選單和確認框不被蓋住，取消和停我�
     await stop.click();
     await menu.getByRole('button', { name: /^停我的/ }).click();
     await expect(page.getByRole('status').filter({ hasText: /^已停止 \d+ 件$/ })).toBeVisible();
+    expect(sent, `${String(width)} wide: the stop was answered here, not by the server`).toBe(1);
     await page.screenshot({ path: test.info().outputPath(`stop-result-${String(width)}.png`) });
     await page.context().close();
   }

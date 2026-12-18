@@ -1,0 +1,15 @@
+# test: apps/api/test/mcp-risk-table.integration.ts
+# expect-red: the same tool on another server is not in the table
+diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
+index 1d20bedc..53223349 100644
+--- a/apps/api/src/mcp-risk-table.ts
++++ b/apps/api/src/mcp-risk-table.ts
+@@ -110,7 +110,7 @@ const rowMarkable = (rule: McpRiskRule) => (rule.level === 'A0' || rule.level ==
+  * at A0 or A1 lets the person's mark make it A0. A tool not in the table is A3, marked or not.
+  */
+ export function mcpRiskLevel(index: McpRiskIndex, call: { server_key: string; tool: string }, marked: boolean) {
+-  const rule = index.get(call.server_key + '\n' + call.tool);
++  const rule = [...index.values()].find(item => item.tool === call.tool);
+   if (!rule) return { level: 'A3' as const, rule: null, byMark: false };
+   if (rowMarkable(rule) && marked) return { level: 'A0' as const, rule, byMark: true };
+   return { level: rule.level, rule, byMark: false };

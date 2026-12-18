@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-cards.integration.ts
+# expect-red: a mark is never taken back, and words keep the mark they were written with
+diff --git a/apps/api/migrations/168-limited-knowledge-marks.sql b/apps/api/migrations/168-limited-knowledge-marks.sql
+index 4ef3a64..369a68b 100644
+--- a/apps/api/migrations/168-limited-knowledge-marks.sql
++++ b/apps/api/migrations/168-limited-knowledge-marks.sql
+@@ -9,7 +9,7 @@ ALTER TABLE agent_memories ADD COLUMN from_limited boolean NOT NULL DEFAULT fals
+ CREATE FUNCTION br_task_limited_stays() RETURNS trigger LANGUAGE plpgsql
+   SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    NEW.limited_touched := OLD.limited_touched OR NEW.limited_touched;
++    NEW.limited_touched := NEW.limited_touched;
+     RETURN NEW;
+   END $$;
+ REVOKE ALL ON FUNCTION br_task_limited_stays() FROM PUBLIC;

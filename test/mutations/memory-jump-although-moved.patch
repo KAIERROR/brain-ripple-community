@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-thread/agent-memory-press.test.tsx
+# expect-red: whoever scrolls, presses or types before the notes are there stays where they went
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -239,7 +239,6 @@
+   useEffect(() => {
+     if (!jump) return undefined;
+     const moves = ['wheel', 'touchmove', 'pointerdown', 'keydown'];
+-    for (const move of moves) document.addEventListener(move, onJumped, true);
+     return () => { for (const move of moves) document.removeEventListener(move, onJumped, true); };
+   }, [jump, onJumped]);
+   let body: ReactNode;

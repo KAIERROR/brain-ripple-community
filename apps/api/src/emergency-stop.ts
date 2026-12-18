@@ -27,6 +27,12 @@ const followUps = 3;
 const statementTimeout = (tx: DbTransaction, value: string) =>
   sql`select set_config('statement_timeout', ${value}::text, true)`.execute(tx);
 
+/** Pauses the schedules in the stop's scope. Only the stop itself does this, never a follow-up. */
+async function pauseSchedules(tx: DbTransaction, scope: StopScope) {
+  return (await sql<{ schedule_id: string }>`select schedule_id from br_stop_schedules(${scope === 'tenant'})`
+    .execute(tx)).rows.map((row) => row.schedule_id);
+}
+
 async function stopTasks(tx: DbTransaction, scope: StopScope) {
   return (await sql<StoppedTask>`select * from ${
     scope === 'tenant' ? sql`br_stop_tenant()` : sql`br_stop_mine()`}`.execute(tx)).rows;
@@ -89,6 +95,9 @@ function stopOnce(o: Orchestrator, audit: Audit, session: DbSession, scope: Stop
   return o.run(session, async (tx) => {
     const core = (await sql<{ core: boolean }>`select br_is_admin() as core`.execute(tx)).rows.at(0)?.core === true;
     if (!core) throw new ApiError('FORBIDDEN');
+    // Schedules first, then tasks: a firing locks its schedule row before it starts a task, so this order never waits
+    // on it in a circle, and a task a firing committed just before is stopped below with the rest.
+    const paused = await pauseSchedules(tx, scope);
     // Before the plans: a plan whose task is stopped here never becomes a card, one that ended before is a card by now.
     const stopped: Stopped = { tasks: await stopTasks(tx, scope), plans: [] };
     let complete = true;
@@ -104,12 +113,19 @@ function stopOnce(o: Orchestrator, audit: Audit, session: DbSession, scope: Stop
     }
     await sql`release savepoint open_plans`.execute(tx);
     await settle(o, audit, tx, session, scope, stopped);
+    // Ids and the two changed fields only: no title, owner or instructions.
+    for (const scheduleId of paused) {
+      await audit.record(tx, {
+        tenantId: session.tenantId, actorId: session.userId, action: 'schedule.updated', objectId: scheduleId,
+        metadata: { fields: ['enabled', 'disabled_reason'] },
+      });
+    }
     // confirmStaffPlan looks for this record (stop-record.ts): it must be stored with the stop, whatever became of the plans.
     await audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'agent.emergency_stop',
-      metadata: { scope, task_count: stopped.tasks.length },
+      metadata: { scope, task_count: stopped.tasks.length, schedule_count: paused.length },
     });
-    return { tasks: stopped.tasks, complete };
+    return { tasks: stopped.tasks, pausedCount: paused.length, complete };
   });
 }
 
@@ -140,5 +156,5 @@ export async function emergencyStop(o: Orchestrator, audit: Audit, dispatchTasks
     }
   }
   await dispatchTasks.settleStopped(session.tenantId, tasks.map((row) => row.origin_user_id));
-  return { taskIds: tasks.map((row) => row.task_id), complete };
+  return { taskIds: tasks.map((row) => row.task_id), pausedCount: first.pausedCount, complete };
 }

@@ -1,0 +1,15 @@
+# test: apps/api/test/mcp-risk-table.integration.ts
+# expect-red: with no field of the row's own, the general argument names; one of them of the wrong kind is no target
+diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
+index b387829..e5bc485 100644
+--- a/apps/api/src/mcp-risk-table.ts
++++ b/apps/api/src/mcp-risk-table.ts
+@@ -156,7 +156,7 @@ export function mcpCallTarget(rule: McpRiskRule | null, argsJson: string) {
+   for (const [field, kind] of Object.entries(mcpTargetFields)) {
+     if (!Object.hasOwn(given, field)) continue;
+     const values = targetsOf(given[field], kind);
+-    if (!values) return null;
++    if (!values) continue;
+     found.push(...values.map(value => ({ field, value })));
+   }
+   return found.length > 0 ? found : null;

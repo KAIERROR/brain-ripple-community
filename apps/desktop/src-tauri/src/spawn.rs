@@ -27,13 +27,18 @@ pub enum Program {
     EngineCheck,
     /// cua-driver, inside the app (cua_host.rs).
     CuaDriver,
+    /// The vault helper, which opens the Agent's browser (agent_browser.rs).
+    AgentBrowser,
 }
 
 #[cfg(any(target_os = "macos", test))]
 pub fn disclaims(program: Program) -> bool {
     match program {
         Program::CuaDriver => false,
-        Program::BridgeNode | Program::LoginShell | Program::EngineCheck => true,
+        Program::BridgeNode
+        | Program::LoginShell
+        | Program::EngineCheck
+        | Program::AgentBrowser => true,
     }
 }
 
@@ -401,6 +406,7 @@ mod tests {
             Program::BridgeNode,
             Program::LoginShell,
             Program::EngineCheck,
+            Program::AgentBrowser,
         ] {
             assert!(
                 disclaims(program),

@@ -73,6 +73,27 @@ test('件數讀到、問句變長的那一刻按下去不算，等一下再按�
   expect(sent).toEqual(['POST']);
 });
 
+test('停止會說也暫停排程；停完寫出伺服器說暫停了幾個，要設定的人按恢復', async ({ browser }) => {
+  const alice = await signIn(browser);
+  const sent: string[] = [];
+  // Answered here, so no work or schedule of the other tests stops.
+  await alice.route('**/api/stop', async route => {
+    sent.push(route.request().method());
+    await route.fulfill({ json: { stopped_task_ids: [], deadline_at: new Date().toISOString(), paused_schedule_count: 2, complete: true } });
+  });
+  await alice.getByRole('button', { name: '停止 Agent 工作' }).click();
+  const menu = alice.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
+  await expect(menu.getByRole('button', { name: /^停我的/ })).toContainText('也暫停我和我 Agent 的排程');
+  await menu.getByRole('button', { name: /^停全公司/ }).click();
+  await expect(alice.getByRole('alertdialog', { name: /^確定停止全公司/ })).toContainText('全公司的排程也會暫停，要由設定的人各自恢復。');
+  await alice.getByRole('alertdialog', { name: /^確定停止全公司/ }).getByRole('button', { name: '取消' }).click();
+  await alice.getByRole('button', { name: '停止 Agent 工作' }).click();
+  await menu.getByRole('button', { name: /^停我的/ }).click();
+  await expect(alice.getByRole('status').filter({ hasText: '已停止 0 件，也暫停了 2 個排程。設定的人要到「排程」頁按「恢復」。' })).toBeVisible();
+  await alice.screenshot({ path: test.info().outputPath('stop-paused-schedules.png') });
+  expect(sent).toEqual(['POST']);
+});
+
 const ring = (page: Page, says: string) => page.getByRole('button', { name: new RegExp('^你的執行中工作：' + says) });
 
 test('我的執行中件數還在讀取時，件數環照樣顯示', async ({ browser }) => {

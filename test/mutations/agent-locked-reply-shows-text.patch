@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-messages.test.tsx
+# expect-red: a locked reply shows the fixed sentence and both tags, never its own text
+diff --git a/apps/web/src/agent-messages.tsx b/apps/web/src/agent-messages.tsx
+index 41a3fa7..1cd0868 100644
+--- a/apps/web/src/agent-messages.tsx
++++ b/apps/web/src/agent-messages.tsx
+@@ -124,6 +124,5 @@ export function AgentMessageMeta({ fields, ownerName, agentName, now, onReplyTo
+ 
+ /** The message text; a locked reply shows only the fixed sentence, whatever text the row carries. */
+ export function AgentMessageText({ fields, body, me }: { fields: AgentMessageFields; body: string; me: string }) {
+-  if (fields.locked) return <p className="locked-reply">{lockedSentence(fields.locked)}</p>;
+   return <AgentText text={body} me={me} />;
+ }

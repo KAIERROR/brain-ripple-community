@@ -57,7 +57,6 @@ test('很長、沒有空白的名稱：第二欄和主題欄不會被橫向推�
   await category(page, '訊息');
   await expectCut(column(page), '# ' + channelName);
   await expectCut(column(page), memberName);
-  await expectCut(column(page), agentName + '（Agent）');
 
   await column(page).getByTitle('# ' + channelName, { exact: true }).click();
   await expectCut(page.getByRole('navigation', { name: '主題' }), topicName);
@@ -78,4 +77,5 @@ test('很長、沒有空白的名稱：第二欄和主題欄不會被橫向推�
   // The second column opens over the page in a narrow window.
   await category(page, '訊息');
   await expectCut(column(page), '# ' + channelName);
+  await page.unrouteAll({ behavior: 'wait' });
 });

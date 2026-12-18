@@ -268,6 +268,8 @@ export const taskTimelineMemberLabel = '一位成員';
 export const agentApiPaths = {
   computerUseGrants: '/api/computer-use/grants',
   computerUseGrant: (grantId: string) => `/api/computer-use/grants/${grantId}`,
+  mcpChanges: '/api/mcp/changes', // POST mcpChangeRequest → 201 mcpChangeRecord
+  mcpChangeConfirm: (changeId: string) => `/api/mcp/changes/${changeId}/confirm`, // POST mcpChangeConfirm → mcpChangeResult
   staffMessages: '/api/staff/messages', // GET staffMessageListQuery → staffMessagePage
   agentDm: (agentId: string) => `/api/agents/${agentId}/direct-messages`,
   staffRequests: '/api/staff/requests', // POST staffRequest → 201 staffRequestResult
@@ -343,12 +345,55 @@ export const approvalDecision = z.strictObject({
 // tenant: every task in the tenant (admins only).
 // All matching tasks reach `stopped` within emergencyStopDeadlineMs; pending approvals become `stopped`.
 export const stopRequest = z.strictObject({ scope: z.enum(['mine', 'tenant']) });
-// complete: false when the open 幕僚 plans could not be cancelled, also not on a retry. What is listed stays stopped, but
-// work from a plan confirmed at that moment may still run: tell the person to press stop again.
-export const stopResult = z.object({ stopped_task_ids: TaskId.array(), deadline_at: timestamp, complete: z.boolean() });
+export const stopResult = z.object({
+  stopped_task_ids: TaskId.array(),
+  deadline_at: timestamp,
+  /** Schedules this stop turned off (disabled_reason emergency_stop); each stays off until its owner turns it on. */
+  paused_schedule_count: z.number().int().nonnegative().optional(),
+  /** false when the open 幕僚 plans could not be cancelled, also not on a retry. What is listed stays stopped, but work
+   *  from a plan confirmed at that moment may still run: tell the person to press stop again. */
+  complete: z.boolean(),
+});
 // How many tasks a `tenant` stop would stop right now, for the person about to confirm it. A number and nothing else:
 // the core tier does not get to see whose tasks they are. A read that fails is an error, never 0.
 export const stopCount = z.strictObject({ count: z.number().int().nonnegative() });
+
+export const agentPauseScope = z.enum(['owner', 'channel', 'tenant']);
+export const AgentPauseId = z.string().regex(/^aps_[A-Za-z0-9_-]{1,64}$/);
+export const agentPauseCreate = z.strictObject({
+  scope: agentPauseScope,
+  agent_id: InputAgentId.optional(),
+  channel_id: ChannelId.optional(),
+}).refine((input) => (input.scope === 'channel') === (input.channel_id !== undefined),
+  { message: 'channel_id is given for the channel scope only' });
+export const agentPauseCreated = z.strictObject({ id: AgentPauseId });
+// GET agentApiPaths.agentPauses?channel_id=: the channel owner reads that channel's pauses, oldest first.
+// agent_id null: every Agent in the channel. Owner and company pauses are not listed here.
+export const agentPauseListQuery = z.strictObject({ channel_id: ChannelId });
+export const agentPauseRecord = z.strictObject({
+  id: AgentPauseId,
+  scope: z.literal('channel'),
+  agent_id: AgentId.nullable(),
+  channel_id: ChannelId,
+  paused_by: UserId,
+  paused_at: timestamp,
+});
+export const agentPauseList = z.strictObject({ pauses: agentPauseRecord.array() });
+export type AgentPauseRecord = z.infer<typeof agentPauseRecord>;
+
+export const agentLimitStreakDays = 3;
+const usageCount = z.number().int().min(0);
+export const agentLimitsMe = z.strictObject({
+  agents: z.strictObject({ agent_id: AgentId, today: usageCount, limit: usageCount }).array(),
+  mine: z.strictObject({ today: usageCount, hour: usageCount }),
+  streak_days: usageCount,
+  reminder: z.boolean(),
+  /** agent_id null: every Agent of the caller. id: agentApiPaths.agentPause(id) lifts it. */
+  my_pauses: z.strictObject({ id: AgentPauseId, agent_id: AgentId.nullable(), paused_at: timestamp }).array().optional(),
+  /** Core only: the company pool's days in a row at a limit (company Agents count there, not to their creator). */
+  company: z.strictObject({ streak_days: usageCount, reminder: z.boolean() }).optional(),
+});
+export type AgentLimitsMe = z.infer<typeof agentLimitsMe>;
 
 export const DecisionCardId = z.string().regex(/^dcc_[A-Za-z0-9_-]{1,64}$/);
 export type DecisionCardId = z.infer<typeof DecisionCardId>;
@@ -410,6 +455,42 @@ export const mcpGrant = computerUseGrant.omit({ app: true }).extend({
   mcp: z.object({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().min(1).max(128) }),
 });
 export const computerUseGrantList = z.object({ items: computerUseGrant.array(), mcp_items: mcpGrant.array().default([]) });
+
+// ---- Accepting MCP tools and marking one read only (asked first, then confirmed with a desktop proof) --------------
+const mcpServerKeyField = z.string().regex(/^[0-9a-f]{32}$/);
+const mcpToolField = z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/).refine((name) => !name.includes('__'));
+const mcpSchemaHashField = z.string().regex(/^[0-9a-f]{64}$/);
+export const McpChangeId = z.string().regex(/^mcc_[A-Za-z0-9_-]{1,64}$/);
+/**
+ * accept: the person's server (the name only shown; target is its normal form, mcp-identity mcpTargetNorm, which the
+ * API checks again and turns into server_key) and exactly the tools now accepted on it; a tool left out is turned off.
+ * mark_readonly: one accepted tool the risk table puts at A0 or A1. Sent by the desktop App with the person's session.
+ */
+export const mcpChangeRequest = z.discriminatedUnion('op', [
+  z.strictObject({
+    op: z.literal('accept'),
+    server: z.strictObject({
+      name: z.string().trim().min(1).max(100),
+      transport: z.enum(['stdio', 'http', 'sse']),
+      target: z.string().min(1).max(2000),
+    }),
+    tools: z.strictObject({ tool: mcpToolField, schema_hash: mcpSchemaHashField }).array().max(500)
+      .refine((tools) => new Set(tools.map((one) => one.tool)).size === tools.length),
+  }),
+  z.strictObject({ op: z.literal('mark_readonly'), server_key: mcpServerKeyField, tool: mcpToolField, schema_hash: mcpSchemaHashField }),
+]);
+export type McpChangeRequest = z.infer<typeof mcpChangeRequest>;
+/** issued_at is what the desktop proof signs; the change can be confirmed once, before expires_at (5 minutes). */
+export const mcpChangeRecord = z.object({
+  id: McpChangeId,
+  op: z.enum(['accept', 'mark_readonly']),
+  server_key: mcpServerKeyField,
+  summary: z.string().max(300),
+  issued_at: timestamp,
+  expires_at: timestamp,
+});
+export const mcpChangeConfirm = z.strictObject({ desktop_proof: desktopProof });
+export const mcpChangeResult = z.object({ id: McpChangeId, op: z.enum(['accept', 'mark_readonly']), server_key: mcpServerKeyField });
 
 export const takeoverPath = (channelId: string, messageId: string) =>
   '/api/channels/' + encodeURIComponent(channelId) + '/messages/' + encodeURIComponent(messageId) + '/take-over';

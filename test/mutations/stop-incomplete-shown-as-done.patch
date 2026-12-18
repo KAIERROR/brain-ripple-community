@@ -1,17 +1,17 @@
 # test: apps/web/src/stop-work.test.tsx
 # expect-red: a stop that is not complete asks for another press instead of reading like a plain success
 diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
-index f09b897..0518e03 100644
+index 4b4acc3..175bc8e 100644
 --- a/apps/web/src/stop-work.tsx
 +++ b/apps/web/src/stop-work.tsx
-@@ -118,8 +118,8 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
+@@ -146,8 +146,8 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
            <button type="button" autoFocus disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>
          </div>
        )}
--      {state.step === 'done' && state.complete && <p className="stop-panel" role="status">已停止 {state.count} 件</p>}
--      {state.step === 'done' && !state.complete && <p className="stop-panel" role="alert">{stopIncompleteText}。已停止 {state.count} 件</p>}
-+      {state.step === 'done' && <p className="stop-panel" role="status">已停止 {state.count} 件</p>}
-+      {state.step === 'done' && !state.complete && state.count < 0 && <p className="stop-panel" role="alert">{stopIncompleteText}。已停止 {state.count} 件</p>}
+-      {state.step === 'done' && state.complete && <p className="stop-panel" role="status">{stoppedWords(state.count, state.pausedSchedules)}</p>}
+-      {state.step === 'done' && !state.complete && (
++      {state.step === 'done' && <p className="stop-panel" role="status">{stoppedWords(state.count, state.pausedSchedules)}</p>}
++      {state.step === 'done' && !state.complete && state.count < 0 && (
+         <p className="stop-panel" role="alert">{stopIncompleteText}。{stoppedWords(state.count, state.pausedSchedules)}</p>
+       )}
        {state.step === 'error' && <p className="stop-panel" role="alert">{state.message}</p>}
-     </>
-   );

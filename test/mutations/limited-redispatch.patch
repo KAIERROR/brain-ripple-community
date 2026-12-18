@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-cards.integration.ts
+# expect-red: an Agent redispatches a card with limited words only to the asker's own
+# expect-red: a person redispatches a card with limited words only to themselves and their own Agents
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index b5dd6b3..f4e8b66 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -320,7 +320,6 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
+     if (card.handler_ids.includes(partyKey(to))) throw new ApiError('HANDLED_BEFORE');
+     if (partyKey(to) === partyKey(actor.party)) throw new ApiError('NOT_ALLOWED_NOW');
+     if (!(holds ?? await targetMayHold(tx, session, card, to))) throw new ApiError('TARGET_CANNOT_READ');
+-    await passOn(tx, session, card, to, actor);
+     const moved = await sql`update dispatch_cards set status = 'pending', assignee_kind = ${to.kind}, assignee_id = ${to.id}
+       where tenant_id = ${card.tenant_id} and id = ${card.id}`.execute(tx);
+     if (moved.numAffectedRows !== 1n) throw new ApiError('FORBIDDEN');

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: while the service is away a read is retried, and a write is sent once
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 6eff67e..cea55c0 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -460,7 +460,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+     const call = taskCall(taskId, 'table', abort, ended);
+     return {
+       list: () => call('list', () => tools.list()),
+-      query: (tableId, input) => call('query', () => tools.query(tableId, input)),
++      query: (tableId, input) => tools.query(tableId, input),
+       create: (input) => call('create', () => tools.create(input)),
+       insert: (tableId, rows) => call('insert', () => tools.insert(tableId, rows)),
+       update: (tableId, rowId, input) => call('update', () => tools.update(tableId, rowId, input)),

@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: the client names the folder in the body, never in the path, and lists open projects only, saying which have a folder
+diff --git a/apps/web/src/kb-setup-api.ts b/apps/web/src/kb-setup-api.ts
+--- a/apps/web/src/kb-setup-api.ts
++++ b/apps/web/src/kb-setup-api.ts
+@@ -42,7 +42,7 @@
+     return kbSpaceList.parse(await request(kbApiPaths.sourceSpaces(encodeURIComponent(sourceId)))).items;
+   },
+   async setSpace(sourceId, folder, input) {
+-    return kbSpaceRecord.parse(await request(kbApiPaths.sourceSpaces(encodeURIComponent(sourceId)),
++    return kbSpaceRecord.parse(await request(kbApiPaths.sourceSpaces(encodeURIComponent(sourceId)) + '/' + encodeURIComponent(folder),
+       kbSpaceUpdate.parse({ ...input, folder }), 'PUT', input.kind === 'unit' ? projectSetupMessages : setupMessages));
+   },
+   async projects() {

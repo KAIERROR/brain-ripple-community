@@ -1,0 +1,13 @@
+# test: apps/web/src/work-removal.test.tsx
+# expect-red: an open history with an Agent I can no longer use is read again when a file in it is removed
+diff --git a/apps/web/src/agent-thread/past-agents.ts b/apps/web/src/agent-thread/past-agents.ts
+--- a/apps/web/src/agent-thread/past-agents.ts
++++ b/apps/web/src/agent-thread/past-agents.ts
+@@ -16,6 +16,6 @@
+   return (event: ServerEvent) => {
+     if (event.type !== 'task.updated') return;
+     const items = shown();
+-    if (!items || items.some(item => item.task_id === event.task.id)) reread();
++    if (!items) reread();
+   };
+ }

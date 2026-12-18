@@ -1,0 +1,15 @@
+# test: apps/web/src/staff-start.test.tsx
+# expect-red: a newcomer opens on the 幕僚 conversation once
+diff --git a/apps/web/src/staff-start.tsx b/apps/web/src/staff-start.tsx
+index 0be3ad2..a9f52f8 100644
+--- a/apps/web/src/staff-start.tsx
++++ b/apps/web/src/staff-start.tsx
+@@ -89,7 +89,7 @@ export function opensStaffFirst({ hash, opened, link, skipped }: {
+   hash: string; opened: boolean; link: AiLink; skipped: readonly Step[];
+ }): boolean {
+   const known = link.state !== 'loading' && link.state !== 'failed';
+-  return hash === '' && !opened && known && link.state !== 'connected' && !skipped.includes('ai');
++  return !opened && known && link.state !== 'connected' && !skipped.includes('ai');
+ }
+ 
+ /**
