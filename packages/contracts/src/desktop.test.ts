@@ -7,7 +7,7 @@ import {
   asksEachTime, authorizedFolder, bridgeStdinCua, bridgeStdinIdentity, computerUseActive, computerUseSettingsFile, computerUseSettingsFileMessage,
   computerUseSettingsPayload, desktopKeyMismatchLine, desktopKeyRepair, desktopKeyRepairEvent, computerUseRequest, computerUseSet, computerUseUpdate, desktopConfirm, desktopKey, desktopProofFields,
   desktopProofMessage, humanClickRefusal, touchIdConfirm, desktopCommands, desktopError, extensionToggle, folderAdd, folderAddInput, folderLogEntry, folderPickInput, folderRevoke,
-  localMcpServer, vaultItemName, workLimits,
+  localExtensions, localMcpServer, vaultItemName, workLimits,
 } from './desktop.ts';
 
 const at = '2026-12-05T08:00:00.000Z';
@@ -40,6 +40,10 @@ describe('desktop settings contract', () => {
       status: 'tools_changed', tools: ['search'], headers: { Authorization: 'Bearer x' },
     });
     expect(server).not.toHaveProperty('headers');
+    const list = { claude_md: { found: false, path: '', chars: 0, enabled: false }, skills: [], mcp_servers: [{ ...server, changed: true }] };
+    expect(localExtensions.parse(list)).toEqual(list);
+    expect(localExtensions.parse({ ...list, keys_left: ['notion'] }).keys_left).toEqual(['notion']);
+    expect(localExtensions.safeParse({ ...list, keys_left: [{ id: 'mcp_notion' }] }).success).toBe(false);
     expect(extensionToggle.safeParse({ kind: 'claude_md', enabled: true }).success).toBe(true);
     expect(extensionToggle.safeParse({ kind: 'claude_md', id: 'skl_abcd', enabled: true }).success).toBe(false);
     expect(extensionToggle.safeParse({ kind: 'mcp_server', enabled: true }).success).toBe(false);

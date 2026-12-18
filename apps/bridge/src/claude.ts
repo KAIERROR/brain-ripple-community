@@ -800,7 +800,7 @@ export interface ClaudeEngineOptions {
     identity: BridgeStdinIdentity | undefined;
     agentBrowser?: AgentBrowser | undefined;
   };
-  userMcp?: UserMcpSetup;
+  userMcp?: (key: string) => UserMcpSetup;
   log?: (message: string) => void;
   detectTimeoutMs?: number;
 }
@@ -924,8 +924,8 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       const unsubscribe = input.tools.onInstruction?.(body => { instructions.push(body); queue?.push(instructionPrompt(body)); });
       let userMcps: UserMcps | undefined;
       try {
-        if (input.task.local === true && options.userMcp) {
-          userMcps = await openRunMcps(options.userMcp, signal);
+        if (input.task.local === true && local && options.userMcp) {
+          userMcps = await openRunMcps(options.userMcp(local.key), signal);
           for (const label of userMcps.notices) await input.tools.emit([{ type: 'step', label: cutText(label, 200) }]);
         }
         for (;;) {
