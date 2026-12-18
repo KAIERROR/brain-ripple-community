@@ -1,0 +1,15 @@
+# test: apps/web/src/search.test.tsx
+# expect-red: hits in a channel I am not in any more are not shown, also one I can still browse; DM hits stay
+diff --git a/apps/web/src/search.tsx b/apps/web/src/search.tsx
+index 14dacc8..3958188 100644
+--- a/apps/web/src/search.tsx
++++ b/apps/web/src/search.tsx
+@@ -87,7 +87,7 @@ export function resultAfter(result: MessageSearchResult, changes: readonly HitCh
+ 
+ /** The hits to show beside a list of my channels: one in a channel I am no longer in goes as soon as the channel does. */
+ export function hitsIn(items: readonly MessageSearchHit[], channels: ChatState['channels']): MessageSearchHit[] {
+-  const mine = new Set(channels.filter(channel => channel.my_role !== null).map(channel => channel.id));
++  const mine = new Set(channels.map(channel => channel.id));
+   return items.filter(hit => hit.kind === 'dm' || mine.has(hit.channel_id));
+ }
+ 

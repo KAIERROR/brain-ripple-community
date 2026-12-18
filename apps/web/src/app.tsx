@@ -269,6 +269,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     setColumnOpen(true);
     navigate(lastSeen.current.get(next) ?? firstRoute[next]);
   };
+  /** The column stays as it is when the page opened from it can be shown beside it (a search from 「Agent」 stays there). */
+  const navigateFromColumn = (target: typeof route) => { setPicked(section); navigate(target); };
   const openCategory = (key: Category) => { countClick(key); openSection(key); };
   /** A page opened straight from 「更多」: there is nothing left to choose in the column. */
   const openPage = (view: 'skills' | 'decisions') => {
@@ -424,8 +426,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
               ? <MoreList pins={pins} section={section} view={route.view} counts={counts} onPins={changePins} onOpen={openCategory}
                 onPage={openPage} problem={pinProblem} />
               : <Sidebar route={route} section={section} me={user.id} channels={chat.channels} dms={chat.dms} members={chat.memberMap}
-                unread={chat.unread} onNavigate={navigate} onHomeColumn={showHomeColumn} onPicked={() => { setColumnOpen(false); }}
-                staffAttention={agents.approvals.length} canCreateTeam={canCreateTeam}
+                unread={chat.unread} onNavigate={navigateFromColumn} messageSource={{ api: api_, chat }} onHomeColumn={showHomeColumn}
+                onPicked={() => { setColumnOpen(false); }} staffAttention={agents.approvals.length} canCreateTeam={canCreateTeam}
                 staffAgent={agents.agents.find(agent => agent.kind === 'staff')}
                 canCreateChannel={permissions?.create_channel ?? true} canManageMembers={canManageMembers}
                 canInvite={canInvite}

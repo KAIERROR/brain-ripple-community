@@ -1,0 +1,15 @@
+# test: apps/api/test/access-requests.integration.ts
+# expect-red: a declined or voided request looks to the person who asked like one for nothing
+diff --git a/apps/api/migrations/177-access-requests.sql b/apps/api/migrations/177-access-requests.sql
+index f2b8aac..7f72f76 100644
+--- a/apps/api/migrations/177-access-requests.sql
++++ b/apps/api/migrations/177-access-requests.sql
+@@ -92,7 +92,7 @@ CREATE FUNCTION br_my_access_requests(p_request text, p_before text, p_limit int
+   RETURNS TABLE (id text, kind text, target_id text, state text, created_at timestamptz, granted_at timestamptz)
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ SELECT r.id, r.kind, r.target_id,
+-          CASE r.status WHEN 'open' THEN 'open' WHEN 'granted' THEN 'granted' WHEN 'withdrawn' THEN 'withdrawn' ELSE 'closed' END,
++          CASE r.status WHEN 'open' THEN CASE WHEN r.refused_at IS NULL THEN 'open' ELSE 'closed' END WHEN 'granted' THEN 'granted' WHEN 'withdrawn' THEN 'withdrawn' ELSE 'closed' END,
+           r.created_at, CASE WHEN r.status = 'granted' THEN r.decided_at END
+         FROM access_requests r
+         WHERE r.tenant_id = br_tenant() AND r.requested_by = br_user() AND br_tier() IN ('core', 'inner', 'outer')

@@ -131,6 +131,8 @@ export default [
         'never reads "user"',
       br_kb_share_on_mention: 'only mentions id of kb_docs and kb_spaces and the share subject \'user\'; never ' +
         'reads "user"',
+      br_kb_share_on_request: 'only mentions id of requests, kb_docs and kb_spaces and the share subject \'user\'; ' +
+        'never reads "user"',
       br_kb_share_revoke: 'only mentions id of kb_docs and kb_spaces and the share subject \'user\'; through ' +
         'br_kb_resolve_share (a definer, listed here) it only learns whether the frontmatter still names p_user',
       br_kb_user_can_read: 'only mentions id of kb_docs and kb_spaces (d.id, s.id) and the share subject \'user\'; ' +

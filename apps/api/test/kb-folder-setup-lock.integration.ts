@@ -518,6 +518,10 @@ void test('every rule that reads the knowledge tables asks the locked functions'
 // Functions that run with their owner's rights pass over every rule above, so each one that names these tables is on
 // this list by hand.
 const readsPastTheRules = [
+  // Asking to see a personal document: whether the caller owns it and who to tell, never its content; the share on
+  // a yes goes only through br_kb_user_can_read for the owner, which refuses the trash, a frozen space and a folder
+  // that waits for its setup.
+  'br_access_request_owners', 'br_access_target_owned', 'br_kb_share_on_request',
   'br_authz_kb_doc', 'br_departed_export', 'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place', 'br_kb_can_purge',
   'br_kb_can_read', 'br_kb_can_read_revision', 'br_kb_docs_organize_guard', 'br_kb_due_personal_spaces',
   'br_kb_frozen_personal_spaces', 'br_kb_move_revision_space', 'br_kb_personal_purge_tenants', 'br_kb_purge',

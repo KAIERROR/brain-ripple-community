@@ -41,6 +41,15 @@ export async function fromMore(page: Page, label: string) {
   await moreList(page).getByRole('button', { name: named(label) }).click();
 }
 
+/** 「篩選」 of the Agent list: 全部 or 未讀, then Escape closes the menu. */
+export async function showAgents(page: Page, which: '全部' | '未讀') {
+  const filter = sidebar(page).locator('details.agent-filter');
+  await filter.locator('summary').click();
+  await filter.getByRole('group', { name: '顯示哪些 Agent' }).getByRole('button', { name: new RegExp('^' + which) }).click();
+  await page.keyboard.press('Escape');
+  await expect(filter).not.toHaveAttribute('open');
+}
+
 /** Open 我負責的工作項 as someone who has not pinned 工作: the link at the end of the home page, then the second column. */
 export async function openWork(page: Page) {
   await category(page, '首頁');
