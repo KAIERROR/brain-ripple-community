@@ -76,8 +76,10 @@ const kinds = [
   },
   {
     // The vault helper's Swift tests: one executable per *Tests.swift, built with every source file. macOS only, so their
-    // groups run in a job of their own (.github/workflows/mutations.yml). test.sh copies each "✓ name" or "✖ name" line
-    // to the report; a patch that does not compile leaves no report.
+    // groups run in a job of their own (.github/workflows/mutations.yml). test.sh copies the test's output to the report,
+    // readSwift keeps its "✓ name" and "✖ name" lines; a patch that does not compile leaves no report. A patch may change
+    // Swift files only (checkPatch). Limits: a check printed twice under one name cannot be named (Swift has no full
+    // path), and AgentLiveTests skips itself without a browser, so a patch naming it fails rather than passes.
     match: /^apps\/desktop\/vault-helper\/[A-Za-z0-9]+Tests\.swift$/,
     env: 'macos', seconds: (kilobytes) => 60 + kilobytes, timeout: 10 * minute, read: readSwift,
     command: (root, test, report) => ({
@@ -195,9 +197,12 @@ export function checkPatch(branch, name) {
   checkSections(body);
   const entries = filesChangedBy(branch, name);
   if (!entries.length) throw new Error('it changes nothing');
+  // test.sh writes the report a Swift test is judged by, so a patch for one may change Swift sources only.
+  const swiftOnly = onMacos.has(kindOf(test)?.env);
   for (const { file, status, before, after } of entries) {
     if (status !== 'M' || before !== after || !regular(after)) throw new Error(`it may only change lines of existing files; ${quote(file)} is added, deleted or of another type`);
     if (!product.test(file) || notProduct.test(file)) throw new Error(`it may only change product code, not ${quote(file)}`);
+    if (swiftOnly && !file.endsWith('.swift')) throw new Error(`a patch for a Swift test may only change Swift files, not ${quote(file)}`);
     if (!branch.changed.has(file)) throw new Error(`it may only change files this branch changes, not ${quote(file)}`);
   }
   return { name, test, expect, files: entries.map(({ file }) => file), ...cost(branch.root, test) };

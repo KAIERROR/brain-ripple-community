@@ -345,6 +345,19 @@ describe('running the other kinds', () => {
     const outputs = Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map((line) => line.split(/=(.*)/s).slice(0, 2)));
     expect([outputs.count, JSON.parse(outputs.groups).map(({ env: kind }) => kind), JSON.parse(outputs.macos).map(({ env: kind }) => kind)]).toEqual(['4', ['unit'], ['macos']]);
   });
+  test('Swift: a patch may not change test.sh, which writes the report, or any other file that is not Swift', () => {
+    const runner = 'apps/desktop/vault-helper/test.sh';
+    const swiftTest = 'apps/desktop/vault-helper/GuardTests.swift';
+    const repo = project({ [runner]: '#!/usr/bin/env bash\nexit 0\n', [swiftTest]: '// checks\n' });
+    repo.write(runner, '#!/usr/bin/env bash\n# changed\nexit 0\n');
+    repo.commit();
+    repo.add('a-runner.patch', header(swiftTest) + change(repo, runner, (text) => text.replace('exit 0', 'echo "✖ a guest is refused" >> "$VAULT_HELPER_REPORT"; exit 1')));
+    repo.add('b-js.patch', header(swiftTest) + change(repo, guard, without(noGuard)));
+    expect(why(repo)).toBe([
+      `a patch for a Swift test may only change Swift files, not "${runner}"`,
+      `a patch for a Swift test may only change Swift files, not "${guard}"`,
+    ].join('\n'));
+  });
   test('Swift: only check lines are results, and the count at the end is not one', () => {
     expect(readSwift('✓ a guest is refused\n✖ an admin is let in\nwarning: something\n✓  \n✖ 1 check(s) failed\n')).toEqual([
       { title: 'a guest is refused', path: 'a guest is refused', state: 'passed', detail: '' },
