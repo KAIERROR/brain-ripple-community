@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-title.test.tsx
+# expect-red: an emptied box is sent as null, so the server does not fill in the template
+diff --git a/apps/web/src/agent-title.tsx b/apps/web/src/agent-title.tsx
+index 7b9209c..6c8b426 100644
+--- a/apps/web/src/agent-title.tsx
++++ b/apps/web/src/agent-title.tsx
+@@ -4,7 +4,7 @@ import { useState } from 'react';
+ 
+ /** What the create form and the Agent page send: an empty box is null (none), never left out (the server would fill in
+  *  the template's name). */
+-export const titleValue = (text: string) => text.trim() || null;
++export const titleValue = (text: string) => text.trim();
+ 
+ /** Why this title cannot be saved, before asking the server; undefined when it can. */
+ export function titleProblem(text: string) {

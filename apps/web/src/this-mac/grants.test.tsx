@@ -12,6 +12,11 @@ const grant = (id: string, app: string): Grant => ({
   conversation_start_id: 'msg_fake', created_at: '2026-12-11T00:00:00.000Z', expires_at: '2026-12-11T08:00:00.000Z',
 });
 
+const mcpGrant = (id: string, tool: string, serverKey = 'a1'.repeat(16)): Grant => ({
+  id, agent_id: 'agt_fake', agent_name: '測試助理（假資料）', mcp: { server_key: serverKey, tool },
+  conversation_start_id: 'msg_fake', created_at: '2026-12-11T00:00:00.000Z', expires_at: '2026-12-11T08:00:00.000Z',
+});
+
 function fakeFetch(answer: (url: string, method: string) => Response) {
   const calls: string[] = [];
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
@@ -30,6 +35,11 @@ describe('serverGrants', () => {
     expect((await serverGrants.list()).map(item => item.id)).toEqual(['cug_a']);
     await serverGrants.revoke('cug_a/b');
     expect(calls).toEqual(['GET /api/computer-use/grants', 'DELETE /api/computer-use/grants/cug_a%2Fb']);
+  });
+
+  test('MCP tools allowed for the conversation are in the list too, after the Apps', async () => {
+    fakeFetch(() => Response.json({ items: [grant('cug_a', 'Safari')], mcp_items: [mcpGrant('cug_m', 'search_docs')] }));
+    expect(await serverGrants.list()).toEqual([grant('cug_a', 'Safari'), mcpGrant('cug_m', 'search_docs')]);
   });
 
   test('a 404 on the list says the server has no list yet, not that a grant is gone', async () => {
@@ -84,6 +94,14 @@ describe('GrantList', () => {
     expect(html).toContain('測試助理（假資料） · Mail');
     expect(html.match(/>收回</g)).toHaveLength(2);
     expect(html).not.toContain('disabled');
+  });
+
+  test('an MCP grant shows who, which tool, whose MCP and its own 收回', () => {
+    const html = render([grant('cug_a', 'Safari'), mcpGrant('cug_m', 'search_docs'), mcpGrant('cug_n', 'search_docs', 'b2'.repeat(16))]);
+    expect(html.match(/測試助理（假資料） · MCP 工具 search_docs/g)).toHaveLength(2);
+    expect(html).toContain('MCP 代號 a1a1a1a1。');
+    expect(html).toContain('MCP 代號 b2b2b2b2。');
+    expect(html.match(/>收回</g)).toHaveLength(3);
   });
 
   test('empty, not loaded yet, and an error', () => {

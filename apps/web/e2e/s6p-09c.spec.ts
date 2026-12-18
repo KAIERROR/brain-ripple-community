@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { shownAtBothWidths } from './composer-pictures.ts';
 import { category, sidebar } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
@@ -25,7 +26,7 @@ const live = { timeout: 5000 };
 test('私訊（真 API）：編輯、刪除、附檔，對方即時看到；設定頁顯示附檔保存期限', async ({ browser }) => {
   const suffix = Math.random().toString(36).slice(2, 8);
   const [heidi, grace] = await Promise.all([signIn(browser, 'heidi'), signIn(browser, 'grace')]);
-  for (const page of [heidi, grace]) await category(page, '對話');
+  for (const page of [heidi, grace]) await category(page, '訊息');
 
   // Heidi opens the DM and says something; Grace opens it too.
   await sidebar(heidi).getByRole('button', { name: '＋新私訊' }).click();
@@ -54,11 +55,15 @@ test('私訊（真 API）：編輯、刪除、附檔，對方即時看到；設�
   await heidi.getByLabel('附加檔案').setInputFiles(fixture('x.svg'));
   const pending = heidi.getByRole('list', { name: '要送出的附檔' });
   await expect(pending).toContainText('只能附文字、Markdown、PDF 或圖片。');
+  const audience = heidi.getByRole('note').filter({ hasText: '看得到這些檔案' });
+  await expect(audience).toHaveCount(0);
   await heidi.getByRole('button', { name: '移除 x.svg' }).click();
 
   // Heidi sends a file with text; Grace downloads exactly those bytes, as an attachment.
   await heidi.getByLabel('附加檔案').setInputFiles(fixture('筆記.txt'));
   await expect(pending).toContainText('27 B');
+  await expect(audience).toHaveText('送出後，對方看得到這些檔案。');
+  await shownAtBothWidths(heidi, audience, test.info(), 'dm-file-audience');
   await box.fill('附上筆記 ' + suffix);
   await heidi.getByRole('button', { name: '送出' }).click();
   await expect(pending).toHaveCount(0);

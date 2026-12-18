@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: the day turns at Asia/Taipei midnight
+diff --git a/apps/api/src/limits.ts b/apps/api/src/limits.ts
+index 4b2c020..0f26b5e 100644
+--- a/apps/api/src/limits.ts
++++ b/apps/api/src/limits.ts
+@@ -28,7 +28,7 @@ export const dayStart = sql<Date>`(date_trunc('day', now() at time zone 'Asia/Ta
+ /** Start of this hour (timestamptz). Whole hours are the same in UTC and Asia/Taipei (+08:00, no daylight time). */
+ export const hourStart = sql<Date>`(date_trunc('hour', now() at time zone 'UTC') at time zone 'UTC')`;
+ /** The Asia/Taipei date (date) of a timestamptz expression. */
+-export const limitDate = (at: RawBuilder<unknown>) => sql<string>`((${at}) at time zone 'Asia/Taipei')::date`;
++export const limitDate = (at: RawBuilder<unknown>) => sql<string>`((${at}) at time zone 'UTC')::date`;
+ /** Today's Asia/Taipei date as YYYY-MM-DD, read from the database clock (the one the counters use). */
+ export async function limitToday(tx: DbTransaction): Promise<string> {
+   const row = (await sql<{ today: string }>`select to_char(${limitDate(sql`now()`)}, 'YYYY-MM-DD') as today`.execute(tx))

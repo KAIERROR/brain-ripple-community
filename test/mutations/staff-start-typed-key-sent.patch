@@ -1,0 +1,14 @@
+# test: apps/web/e2e/staff-start.spec.ts
+# expect-red: a key pasted or typed into the box stays out of the conversation (desktop)
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index 744e573..e32aad3 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -509,7 +509,6 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
+     if (historyError) return;
+     const body = text.trim();
+     if (!body) return;
+-    if (looksLikeKey(body)) { setKeyInText(text); return; }
+     if (limit.limited && Date.now() < limit.limited.retryAt) return;
+     limit.clear();
+     const typed = text;

@@ -1,0 +1,16 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: a run that may hold web search never reads a secret table; one that cannot search reads the same table
+# expect-red: in a public channel an Agent uses company-wide tables only, also when every member can read a narrower one
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index b51bfd5..410f002 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -156,7 +156,7 @@ export function tableTools(options: TableRouteOptions) {
+      */
+     async update(task: TableTask, id: string, rowId: string, input: z.infer<typeof tableRowUpdate>, lock: LockTask) {
+       needsA2(task);
+-      const table = await audienceTable(task, id);
++      const table = await store.readTable(asker(task), id);
+       return store.updateRow(asker(task), id, rowId, input, writeFor(task, lock, table.data_level));
+     },
+   };

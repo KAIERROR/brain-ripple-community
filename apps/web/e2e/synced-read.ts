@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import type { APIResponse, Page } from '@playwright/test';
+import { retryDelay } from '@brain-ripple/bridge-mock/transport';
 
 const syncing = (status: number, body: string) => {
   if (status !== 503) return false;
@@ -30,13 +31,22 @@ export async function readSynced(page: Page, path: string, timeout = 10_000): Pr
   return JSON.parse(body) as unknown;
 }
 
+const realClock = {
+  now: () => Date.now(),
+  wait: (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); }),
+};
+
 /** A Brain Bridge call (packages/contracts/src/bridge.ts): on a retryable 503 it keeps the task and sends the same call
- * again. Returns the first other answer, or the last 503 when the time is up, so the caller's status check shows it. */
-export async function asBridge(call: () => Promise<APIResponse>, timeout = 10_000): Promise<APIResponse> {
-  const until = Date.now() + timeout;
-  for (;;) {
+ * again, with the pauses the Bridge itself makes. Returns the first other answer, or the last 503 when the time is up,
+ * so the caller's status check shows it. */
+export async function asBridge<Answer extends Pick<APIResponse, 'status' | 'text'>>(
+  call: () => Promise<Answer>, timeout = 10_000, clock = realClock,
+): Promise<Answer> {
+  const until = clock.now() + timeout;
+  for (let attempt = 0; ; attempt++) {
     const response = await call();
-    if (!syncing(response.status(), await response.text()) || Date.now() >= until) return response;
-    await new Promise(resolve => setTimeout(resolve, 200));
+    const left = until - clock.now();
+    if (left <= 0 || !syncing(response.status(), await response.text())) return response;
+    await clock.wait(Math.min(retryDelay(attempt), left));
   }
 }

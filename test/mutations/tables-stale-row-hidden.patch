@@ -1,0 +1,15 @@
+# test: apps/bridge/test/tables-mcp.test.ts
+# expect-red: a table refusal, a missing table, no permission and bad input are answers; the run goes on
+diff --git a/apps/bridge/src/tables-qa.ts b/apps/bridge/src/tables-qa.ts
+index 567849a..32efa75 100644
+--- a/apps/bridge/src/tables-qa.ts
++++ b/apps/bridge/src/tables-qa.ts
+@@ -60,7 +60,7 @@ async function refusalOf(response: Response): Promise<TableCall<never>> {
+   const reason = tableRefusal.safeParse(errorCode.safeParse(body).data?.error.code);
+   if (reason.success && [400, 403, 409].includes(status)) {
+     const row = reason.data === 'stale_row' ? tableStaleRowError.safeParse(body).data?.row : undefined;
+-    return { outcome: 'refused', reason: reason.data, ...(row && { row }) };
++    return { outcome: 'refused', reason: reason.data,  };
+   }
+   // 403, 404 and 409 without a table code are also what a task that ended answers; its heartbeat and its next event
+   // end it. A 409 is also a table whose level was changed during the call, and the Bridge ends a task at a thrown 409.

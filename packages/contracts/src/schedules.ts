@@ -89,7 +89,8 @@ export const scheduleRunStatus = z.enum([
   'waiting_owner',
 ]);
 export const runLocation = z.enum(['owner_bridge']);
-export const scheduleDisabledReason = z.enum(['by_person', 'completed', 'owner_lost_access']);
+/** emergency_stop: turned off by 「停止」; only its owner turns it back on. */
+export const scheduleDisabledReason = z.enum(['by_person', 'completed', 'owner_lost_access', 'emergency_stop']);
 export const scheduleRun = z.object({
   id: z.string().max(80),
   schedule_id: ScheduleId,
@@ -113,7 +114,8 @@ export const scheduleRecord = z.object({
   action_level: actionLevel,
   data_level: dataLevel,
   enabled: z.boolean(),
-  /** Why it is off (null while enabled). owner_lost_access: a trigger found the owner no longer allowed. */
+  /** Why it is off (null while enabled). owner_lost_access: a trigger found the owner no longer allowed.
+   *  emergency_stop: 「停止」 paused it; it stays off, and no test run starts, until its owner turns it back on. */
   disabled_reason: scheduleDisabledReason.nullable().optional(),
   /** Turned off by its completion condition (not by a person). */
   completed_at: timestamp.nullable(),

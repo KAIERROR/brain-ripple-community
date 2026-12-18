@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-home.test.tsx
+# expect-red: a locked keychain only says to unlock it
+diff --git a/apps/web/src/desktop-home.tsx b/apps/web/src/desktop-home.tsx
+index 0b6f79a..af9e97f 100644
+--- a/apps/web/src/desktop-home.tsx
++++ b/apps/web/src/desktop-home.tsx
+@@ -126,7 +126,7 @@ export function BridgePairing({ bridge, error, onDisconnect }: {
+   bridge: BuiltInBridge | undefined; error: string; onDisconnect: () => void;
+ }) {
+   if (!bridge || bridge.phase === 'not_paired') return null;
+-  if (bridge.phase === 'keychain_unreadable') {
++  if (bridge.phase === 'not_paired') {
+     return (
+       <section aria-labelledby="desktop-bridge">
+         <h2 id="desktop-bridge">Bridge 配對</h2>

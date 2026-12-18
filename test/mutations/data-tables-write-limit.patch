@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-data-tables-api.integration.ts
+# expect-red: write limit: every table change shares one limit per person, 429 past it and nothing changes; others and reads go on
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index 7ddc937..4007d94 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -507,7 +507,6 @@ export function tableRoutes(options: TableRouteOptions) {
+ 
+   routes.patch('/tables/:id/rows/:rowId', async (c) => {
+     const session = c.get('session');
+-    take(limiter, session);
+     const id = idParam(DataTableId, c.req.param('id'));
+     const rowId = idParam(DataRowId, c.req.param('rowId'));
+     const input = await parseBody(c.req.raw, tableRowUpdate);

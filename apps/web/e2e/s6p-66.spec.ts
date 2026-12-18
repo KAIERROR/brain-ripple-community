@@ -4,7 +4,7 @@ import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, dmLimits, dmSend, dmSendResult } from '@brain-ripple/contracts/dm';
-import { category } from './nav.ts';
+import { openAgent } from './nav.ts';
 
 test('Agent 私訊：之前的工作一件也沒載入，仍照伺服器標「機密」與「將送到你的個人 AI 帳號」', async ({ browser }) => {
   const context = await browser.newContext();
@@ -50,11 +50,10 @@ test('Agent 私訊：之前的工作一件也沒載入，仍照伺服器標「�
       : route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'not found', retryable: false } } });
   });
   await ivan.reload();
-  await category(ivan, '對話');
-  await ivan.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: agent.name + '（Agent）' }).click();
+  await openAgent(ivan, agent.name);
   const form = ivan.getByRole('form', { name: '私訊 Agent' });
   const notice = form.getByRole('note').filter({ hasText: '將送到你的個人 AI 帳號' });
-  await expect(ivan.getByText('第 5 輪 ' + tag)).toBeVisible();
+  await expect(ivan.getByRole('list', { name: 'Agent 私訊' }).getByText('第 5 輪 ' + tag)).toBeVisible();
   await expect.poll(() => blocked.length).toBeGreaterThan(0);
   await expect(form).toContainText('自動判斷：資料等級最高到「機密」');
   await expect(notice).toHaveText('將送到你的個人 AI 帳號：這則機密資料會由你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。');
@@ -77,6 +76,7 @@ test('Agent 私訊：之前的工作一件也沒載入，仍照伺服器標「�
   await expect(form.getByRole('button', { name: '送出', exact: true })).toBeVisible();
   await expect(notice).toBeVisible();
   // 「＋ 新對話」 carries nothing before it: 內部 again, no notice.
+  await form.getByRole('button', { name: '加入內容' }).click();
   await form.getByRole('button', { name: '＋ 新對話' }).click();
   await expect(form).toContainText('自動判斷：資料等級最高到「內部」');
   await expect(notice).toHaveCount(0);

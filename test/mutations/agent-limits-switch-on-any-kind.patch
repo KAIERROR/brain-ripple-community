@@ -1,0 +1,14 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: only the owner of a personal Agent reads and turns the switch
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index bf8fa5a..761a89e 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -677,7 +677,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       else if (found.row.owner_id !== session.userId) throw new ApiError('FORBIDDEN');
+       if (sharing && found.row.kind !== 'team') throw new ApiError('BAD_REQUEST');
+       // only a personal Agent has the switch; its owner is the only one who reaches this line for one.
+-      if (input.accept_agent_questions !== undefined && found.row.kind !== 'personal') throw new ApiError('BAD_REQUEST');
+       refuseLegacyClose(found.row, input.open_to_outer);
+       return found.row.kind;
+     });

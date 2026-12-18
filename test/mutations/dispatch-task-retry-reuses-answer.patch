@@ -1,0 +1,26 @@
+# test: apps/api/test/dispatch-agent-task.integration.ts
+# expect-red: an Agent put below the level between two tries gets no task: the second try asks again
+# expect-red: an asker the permission service puts below the level between two tries gets no task
+diff --git a/apps/api/src/dispatch-tasks.ts b/apps/api/src/dispatch-tasks.ts
+index 7558a8c..4a2316c 100644
+--- a/apps/api/src/dispatch-tasks.ts
++++ b/apps/api/src/dispatch-tasks.ts
+@@ -101,6 +101,7 @@ export class DispatchTasks {
+   private readonly log: (message: string) => void;
+   private readonly wait: (ms: number) => Promise<void>;
+   private readonly now: () => number;
++  private readonly answers = new Map<string, Opening>();
+ 
+   constructor(db: Db, audit: Audit, deps: DispatchDeps, options: { log?: (message: string) => void;
+     wait?: (ms: number) => Promise<void>; now?: () => number } = {}) {
+@@ -200,7 +201,9 @@ export class DispatchTasks {
+     const done = await withSession(this.db, asker, async (tx) => {
+       const before = (await this.due(tx, cardId)).at(0);
+       if (!before) return null;
+-      const opening = before.open_agent_id === null ? null : await this.ask(tx, asker, cardId, before.open_agent_id);
++      const opening = before.open_agent_id === null ? null : { ...(this.answers.get(cardId)
++        ?? await this.ask(tx, asker, cardId, before.open_agent_id)), stamp: await o.authzStamp(tx, asker) };
++      if (opening) this.answers.set(cardId, opening);
+       const titled = before.tell !== null && await this.mayReadCard(tx, asker, await loadCard(tx, asker, cardId, false));
+       // Lock order: the tasks with those below them, then the cards, then the Agents' rows; the audit records last.
+       await o.lockTasks(tx, asker, before.stop_task_ids, true);

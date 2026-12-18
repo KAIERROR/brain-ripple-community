@@ -1,0 +1,15 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: an answer in a public channel uses, finds and cites company-wide documents only
+# expect-red: after a private channel becomes public, reads, sources and new answers follow the public scope
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1499,7 +1499,7 @@
+       audience = { docs: new Set(), maxLevel: 'public' }; // fail closed: no knowledge rather than too much
+     }
+     const found = question && this.knowledge
+-      ? (await this.knowledge.retrieve(tx, session, question, audience)).slice(0, room) : [];
++      ? (await this.knowledge.retrieve(tx, session, question, null)).slice(0, room) : [];
+     const refs = found.map((hit) => hit.ref);
+     // Only up: a re-claim never lowers what the task (or its parent) has already read.
+     const readNow = refs.length ? maxKbLevel(refs) : null;

@@ -1,0 +1,15 @@
+# test: apps/api/test/s6p-138-memory.integration.ts
+# expect-red: MM-2, M-2: a channel task reads only that channel's notes and the owner's; nothing above its level
+# expect-red: work with a channel and a work item reads only that channel's notes and the owner's; without a channel, the item's
+diff --git a/apps/api/src/memory-routes.ts b/apps/api/src/memory-routes.ts
+--- a/apps/api/src/memory-routes.ts
++++ b/apps/api/src/memory-routes.ts
+@@ -272,7 +272,7 @@
+    * wrote. An Agent DM with neither reads all of them.
+    */
+   scope(task: TaskRow) {
+-    const channelId = this.o.resultChannel(task) ?? task.handoff.context.channel_id ?? null;
++    const channelId = this.o.resultChannel(task) ?? null;
+     const workItemId = task.handoff.context.work_item_id ?? null;
+     return { channelId, workItemId, limited: channelId !== null || workItemId !== null };
+   }

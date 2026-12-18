@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: audit records and notices hold no comment, no name and no channel
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+index ce73bca..925d22c 100644
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -195,7 +195,7 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep
+     if (done !== true) throw new ApiError('CONFLICT', closedMessage);
+   };
+   const tellRequester = async (tx: DbTransaction, session: DbSession, row: ReviewRow) => {
+-    if (row.requested_by !== session.userId) await changes.notify(tx, session, [row.requested_by], endedNotice);
++    if (row.requested_by !== session.userId) await changes.notify(tx, session, [row.requested_by], endedNotice + row.subject_name);
+   };
+ 
+   routes.use('/member-requests/*', async (c, next) => {

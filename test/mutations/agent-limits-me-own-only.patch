@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: own Agents and numbers only
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index edfd5c8..9b36a8a 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -195,7 +195,7 @@ async function readLimits(tx: DbTransaction, session: DbSession): Promise<AgentL
+   const agents = (await sql<{ agent_id: string; today: number }>`select a.id as agent_id, coalesce(c.count, 0) as today
+     from agents a left join agent_usage_counters c on c.tenant_id = a.tenant_id and c.subject_kind = 'agent'
+       and c.subject_id = a.id and c.window_kind = 'day' and c.window_start = ${dayStart} and c.owner_id = ${userId}
+-    where a.tenant_id = ${tenantId} and a.owner_id = ${userId} order by a.id`.execute(tx)).rows;
++    where a.tenant_id = ${tenantId} order by a.id`.execute(tx)).rows;
+   const mine = (await sql<{ today: number; hour: number }>`select
+       coalesce(max(count) filter (where window_kind = 'day' and window_start = ${dayStart}), 0) as today,
+       coalesce(max(count) filter (where window_kind = 'hour' and window_start = ${hourStart}), 0) as hour

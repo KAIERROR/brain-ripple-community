@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 import { kbTree } from '@brain-ripple/contracts/kb';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { awaitingSetupText, KbTreeView, SyncFindings } from './kb-views.tsx';
 
@@ -17,11 +18,11 @@ test('a new folder says it waits for its setting and hides the 極機密 startin
   ] });
   const html = renderToStaticMarkup(<KbTreeView tree={tree} onOpen={() => undefined} />);
   const section = (name: string) => html.slice(html.indexOf(`aria-label="空間：${name}"`)).split('</section>')[0] ?? '';
-  expect(section('新專案')).toContain(awaitingSetupText);
+  expect(section('新專案')).toContain(awaitingSetupText());
   expect(section('新專案')).not.toContain('極機密');
   expect(section('內部')).toContain('極機密');
-  expect(section('內部')).not.toContain(awaitingSetupText);
-  expect(section('手冊')).not.toContain(awaitingSetupText);
+  expect(section('內部')).not.toContain(awaitingSetupText());
+  expect(section('手冊')).not.toContain(awaitingSetupText());
 });
 
 test('the standing lists stay after a quiet sync; the last sync adds only how many new folders it saw', () => {
@@ -31,7 +32,7 @@ test('the standing lists stay after a quiet sync; the last sync adds only how ma
     awaiting_setup_folders: ['新專案', ''],
     unresolved_shares: [{ doc_id: 'kbd_1', path: '內部/報價.md', names: ['王小明', 'Bob'] }],
   }} run={{ new_folders: [] }} />);
-  expect(html).toContain('2 個資料夾等核心圈設定：新專案、共用');
+  expect(html).toContain(`2 個資料夾等${defaultTierLabels.core}設定：新專案、共用`);
   expect(html).toContain('1 份文件有分享名稱對不到（沒有分享給這些名稱）</summary>');
   expect(html).toContain('內部/報價.md：王小明、Bob');
   expect(html).not.toContain('最近一次同步');
@@ -44,7 +45,7 @@ test('the standing lists stay after a quiet sync; the last sync adds only how ma
 test('empty or missing lists are not shown', () => {
   expect(renderToStaticMarkup(<SyncFindings source={{ awaiting_setup_folders: [], unresolved_shares: [] }} run={{}} />)).toBe('');
   const onlyShares = renderToStaticMarkup(<SyncFindings source={{ unresolved_shares: [{ doc_id: 'kbd_1', path: 'a.md', names: ['x'] }] }} />);
-  expect(onlyShares).not.toContain('個資料夾等核心圈設定');
+  expect(onlyShares).not.toContain(`個資料夾等${defaultTierLabels.core}設定`);
 });
 
 test('a full list (200) says only the first 200 are listed', () => {
@@ -54,7 +55,7 @@ test('a full list (200) says only the first 200 are listed', () => {
     run={{ new_folders: folders }} />);
   // The run keeps only the first 200 new folders (apps/api kb.ts), so 200 may mean more.
   expect(html).toContain('最近一次同步：發現 200 個新資料夾（只列前 200 筆，可能還有更多）');
-  expect(html).toContain('200 個資料夾等核心圈設定（只列前 200 筆，可能還有更多）：');
+  expect(html).toContain(`200 個資料夾等${defaultTierLabels.core}設定（只列前 200 筆，可能還有更多）：`);
   expect(html).toContain('200 份文件有分享名稱對不到（沒有分享給這些名稱）（只列前 200 筆，可能還有更多）');
   const short = renderToStaticMarkup(<SyncFindings source={{ awaiting_setup_folders: folders.slice(0, 199) }}
     run={{ new_folders: folders.slice(0, 199) }} />);

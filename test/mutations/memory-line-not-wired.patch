@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/agent-page-memory.test.tsx
+# expect-red: any other way in stays at the top; pressing the number goes to the first waiting note, each time
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -678,7 +678,7 @@
+         {agent.capability.skills.length > 0 && <div><dt>能力</dt><dd>{agent.capability.skills.join('、')}</dd></div>}
+         {agent.capability.examples.length > 0 && <div><dt>例子</dt><dd>{agent.capability.examples.join('；')}</dd></div>}
+         {waitingNotes > 0 && <div><dt>記憶</dt><dd>
+-          <button type="button" className="link" onClick={() => { setJump(true); }}>{waitingNotes} 則待你確認</button>
++          <button type="button" className="link">{waitingNotes} 則待你確認</button>
+         </dd></div>}
+         {agent.kind !== 'staff' && <div><dt>技能</dt><dd className="muted">尚未開放</dd></div>}
+         {detail?.system_prompt && <div><dt>職責與規則</dt><dd><pre className="prompt">{detail.system_prompt}</pre></dd></div>}

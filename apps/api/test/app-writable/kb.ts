@@ -109,6 +109,8 @@ export default [
       br_kb_due_personal_spaces: 'counts the documents of a frozen space that is due; ' + frozen,
       br_kb_frozen_personal_spaces: 'counts the documents of each frozen space for the core tier; ' + frozen,
       br_kb_personal_purge_tenants: 'lists workspaces with a due frozen space that still holds documents; ' + frozen,
+      br_kb_setup_folders: 'counts the documents of each folder that waits for its setup, for the core tier; ' +
+        'a new space_id never names a waiting folder (br_kb_can_add)',
       br_kb_purge_personal_space: 'deletes the documents of one due frozen space; ' + frozen,
       br_kb_share_to_company: 'the original must be in the caller\'s own personal space (a document moves there ' +
         'only by its owner, br_kb_can_add), and the copy to update is the one now in the target space',
@@ -168,7 +170,9 @@ export default [
       br_kb_move_revision_space: moved,
       br_kb_share_to_company: 'the next number of the copy\'s version (kb_revisions is unique per document and ' +
         'number, so a changed number never overwrites a version) and origin_revision_id, which only drives the ' +
-        '「公司那份是舊的」 reminder to the owner of the original; no permission depends on it',
+        '「公司那份是舊的」 reminder to the owner of the original. a copy whose number is not its last ' +
+        'shared version was edited, and the person is asked before it is replaced (409); every version stays in ' +
+        'kb_revisions either way. No permission depends on it',
       br_kb_set_share_links: 'sets links_rev = rev on the copy the caller shared in this transaction, so a read ' +
         'does not build its links again; no permission depends on it',
     },

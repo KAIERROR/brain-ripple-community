@@ -15,7 +15,7 @@ test('(S5b1-F1) 沒登入打開部門或專案的網址只看到登入頁、不�
   const alice = await owner.newPage();
   await alice.goto('/?as=alice');
   await signInHere(alice);
-  await category(alice, '對話');
+  await category(alice, '設定');
   await sidebar(alice).getByRole('button', { name: '＋建立部門' }).click();
   const form = alice.getByRole('form', { name: '建立部門' });
   await form.getByLabel('名稱').fill(name);

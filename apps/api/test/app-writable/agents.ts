@@ -91,6 +91,7 @@ export default [
   {
     table: 'agents', columns: ['status'],
     readBy: {
+      br_count_agent_mentions: 'only names agent_tasks.status (k.status), not this column',
       br_dispatch_party: 'only names dispatch_cards.status (c.status <> needs_confirm) and agents a.id and ' +
         'a.owner_id; never reads agents.status',
       br_dispatch_reclaimable: 'only names dispatch_cards.status (c.status IN pending, in_progress, ' +
@@ -124,7 +125,7 @@ export default [
   },
   {
     table: 'agents', columns: ['avatar', 'capability', 'fallback_models', 'model', 'reasoning_effort', 'scope',
-      'system_prompt'], readBy: {},
+      'system_prompt', 'title'], readBy: {},
     why: update + '; no definer mentions these columns (cross-check above)',
   },
 ] satisfies AppWritable[];

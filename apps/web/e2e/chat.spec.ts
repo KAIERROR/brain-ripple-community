@@ -4,13 +4,12 @@ import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelMemberList, channelRecord, markRead, unreadEntry, unreadSummary } from '@brain-ripple/contracts/chat';
 import type { Browser, BrowserContext, Page, WebSocketRoute } from '@playwright/test';
+import { closeContexts } from './close-contexts.ts';
 
 
 // Contexts from browser.newContext() outlive the test; close them so repeated runs do not pile up sockets.
 const contexts: BrowserContext[] = [];
-test.afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(context => context.close()));
-});
+test.afterEach(() => closeContexts(contexts));
 
 async function signIn(browser: Browser, who: string) {
   const context = await browser.newContext();
@@ -31,7 +30,7 @@ test('三人即時聊天：頻道、主題、提及、未讀、私訊隔離、�
   const channelName = '產品 ' + suffix;
   const [alice, bob, carol] = await Promise.all(['alice', 'bob', 'carol'].map(who => signIn(browser, who)));
   if (!alice || !bob || !carol) throw new Error('sign-in failed');
-  for (const page of [alice, bob, carol]) await category(page, '對話');
+  for (const page of [alice, bob, carol]) await category(page, '訊息');
 
   // 1. Alice creates the public channel; Bob and Carol join it.
   await sidebar(alice).getByRole('button', { name: '＋建立頻道' }).click();
@@ -112,7 +111,7 @@ test('只看單一主題時，其他主題的未讀保留，左側欄數字與 @
   const channelName = '主題已讀 ' + suffix;
   const [grace, bob] = await Promise.all(['grace', 'bob'].map(who => signIn(browser, who)));
   if (!grace || !bob) throw new Error('sign-in failed');
-  for (const page of [grace, bob]) await category(page, '對話');
+  for (const page of [grace, bob]) await category(page, '訊息');
   await sidebar(grace).getByRole('button', { name: '＋建立頻道' }).click();
   await grace.getByLabel('名稱').fill(channelName);
   await grace.getByRole('button', { name: '建立頻道', exact: true }).click();
@@ -265,7 +264,7 @@ for (const order of ['依序', '逆序'] as const) {
   test(`切換主題的兩筆已讀回應${order}抵達時，兩個分頁都和伺服器一致`, async ({ browser }) => {
     const channelName = '切換主題 ' + Math.random().toString(36).slice(2, 8);
     const [grace, bob] = await Promise.all([signIn(browser, 'grace'), signIn(browser, 'bob')]);
-    for (const page of [grace, bob]) await category(page, '對話');
+    for (const page of [grace, bob]) await category(page, '訊息');
     await sidebar(grace).getByRole('button', { name: '＋建立頻道' }).click();
     await grace.getByLabel('名稱').fill(channelName);
     await grace.getByRole('button', { name: '建立頻道', exact: true }).click();
@@ -365,7 +364,7 @@ test('草稿依頻道＋主題分開保存，主題欄一起保留；送出只�
   const bob = await signIn(browser, 'bob');
   const suffix = Math.random().toString(36).slice(2, 8);
   const channelName = '草稿 ' + suffix;
-  await category(bob, '對話');
+  await category(bob, '訊息');
   await sidebar(bob).getByRole('button', { name: '＋建立頻道' }).click();
   await bob.getByLabel('名稱').fill(channelName);
   await bob.getByRole('button', { name: '建立頻道', exact: true }).click();
@@ -444,7 +443,7 @@ test('私人頻道的 @ 選單：打開時重新取得成員（30 秒快取）�
   });
   await bob.clock.install();
   await bob.reload();
-  await category(bob, '對話');
+  await category(bob, '訊息');
   await sidebar(bob).getByRole('button', { name: new RegExp('# ' + name) }).click();
   await expect(bob.getByRole('heading', { name: '# ' + name })).toBeVisible(slow);
   const box = bob.getByRole('textbox', { name: '訊息' });
@@ -475,7 +474,7 @@ test('私人頻道的 @ 選單：打開時重新取得成員（30 秒快取）�
 const limitWait = { timeout: 10_000 };
 async function channelWithMessage(page: Page, text: string) {
   const name = '限流 ' + Math.random().toString(36).slice(2, 8);
-  await category(page, '對話');
+  await category(page, '訊息');
   await sidebar(page).getByRole('button', { name: '＋建立頻道' }).click();
   await page.getByLabel('名稱').fill(name);
   await page.getByRole('button', { name: '建立頻道', exact: true }).click();
@@ -498,7 +497,9 @@ test('限流：讀取訊息遇到 429 依 Retry-After 自動重讀，畫面照�
     if (reads === 1) await route.fulfill({ status: 429, headers: { 'Retry-After': '1' }, body: '' });
     else await route.continue();
   });
-  // A fresh load of the same channel: the first read gets 429, so the only way to see the message is the retry.
+  // A fresh load of the same channel: the first read gets 429. Without a realtime connection, which reads again, the
+  // only way to see the message is the retry.
+  await grace.routeWebSocket('**/api/realtime', () => undefined);
   await grace.reload();
   await expect(messages(grace).getByText(text)).toBeVisible(limitWait);
   expect(reads).toBe(2);
@@ -542,7 +543,7 @@ test('移除開主題那則後，開著的畫面換成新主題名稱：主題�
   test.setTimeout(90_000);
   const [alice, bob] = await Promise.all([signIn(browser, 'alice'), signIn(browser, 'bob')]);
   const name = '改名 ' + Math.random().toString(36).slice(2, 8);
-  for (const page of [alice, bob]) await category(page, '對話');
+  for (const page of [alice, bob]) await category(page, '訊息');
   await sidebar(alice).getByRole('button', { name: '＋建立頻道' }).click();
   await alice.getByLabel('名稱').fill(name);
   await alice.getByRole('button', { name: '建立頻道', exact: true }).click();

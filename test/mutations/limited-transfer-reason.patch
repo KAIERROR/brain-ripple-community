@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-cards.integration.ts
+# expect-red: a limited run writes the reason of a transfer request only among the asker's own
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index 0b5b27d..778219f 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -183,7 +183,7 @@ export class DispatchBridge {
+       const input = parsed(transferRequestCreate, fields);
+       const reason = await words(input.reason, 2000);
+       const answers = { holds: await this.cards.targetMayHold(tx, session, card, input.to), rules: await this.cards.rulesHold(tx, session, card, input.to) };
+-      return prepared(true, input, (tx, card, actor) => this.cards.askTransfer(tx, session, card, actor, { to: input.to, reason }, answers));
++      return prepared(false, input, (tx, card, actor) => this.cards.askTransfer(tx, session, card, actor, { to: input.to, reason }, answers));
+     }
+     if (type === 'dispatch_submit') {
+       const input = parsed(dispatchSubmit, fields);

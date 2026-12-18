@@ -103,7 +103,7 @@ export const failurePages = {
   redeem: page('桌面版登入沒有完成', '<p>登入代碼已過期、已用過或不相符。請回到登入頁，再按一次「用 Google 帳號登入」。</p><p><a href="/">回到登入頁</a></p>'),
   otherUser: page('這個視窗已經登入另一個帳號', '<p>沒有換帳號。要用別的帳號，請先在 Brain Ripple 登出，再按「用 Google 帳號登入」。</p><p><a href="/">回到 Brain Ripple</a></p>'),
   busy: page('登入太頻繁', '<p>短時間內登入太多次，請等一下再回到 Brain Ripple 桌面版按「用瀏覽器登入」。</p>'),
-  unavailable: page('此環境尚未設定 Google 登入', '<p>請聯絡工作區管理員。</p>'),
+  unavailable: page('此環境尚未設定 Google 登入', '<p>請聯絡主要管理員。</p>'),
 } as const;
 
 export const html = (body: string, status: number, extra: Record<string, string> = {}) =>
