@@ -46,7 +46,7 @@ describe('model', () => {
   it('parses authz/model.fga: D1 positions, exceptions and the knowledge types', () => {
     const model = loadModel();
     expect(model.type_definitions.map(type => type.type)).toEqual([
-      'user', 'group', 'tenant', 'channel', 'agent', 'org_unit', 'kb_space', 'kb_doc', 'data_table',
+      'user', 'sync_mark', 'group', 'tenant', 'channel', 'agent', 'org_unit', 'kb_space', 'kb_doc', 'data_table',
     ]);
     const relations = model.type_definitions.find(type => type.type === 'agent')?.relations ?? {};
     expect(Object.keys(relations)).toEqual(expect.arrayContaining([
