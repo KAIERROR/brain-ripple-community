@@ -135,6 +135,12 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   await sql`insert into d1_review (id, tenant_id, agent_id, kind, subject, subject_id, level, rule, tier, group_key)
     values (${'rvw_' + hex()}, ${ours.tenantId}, ${unmigrated.id}, 'widened', 'user', ${ours.ids.amy}, 'ask',
       'outer_ask', 'outer', 'outer_ask:outer')`.execute(world.admin);
+  // An MCP change of ours, let expire: our own person gets 409 at confirm (no paired Mac is needed for that), never 404.
+  const mcpChange = id(await ours.ok(ours.call('ann', '/mcp/changes', { op: 'accept',
+    server: { name: 'Notion', transport: 'http', target: 'https://mcp.notion.com:443/mcp' },
+    tools: [{ tool: 'notion-fetch', schema_hash: 'a'.repeat(64) }] }), 201));
+  await sql`update mcp_changes set expires_at = now() - interval '1 second'
+    where tenant_id = ${ours.tenantId} and id = ${mcpChange}`.execute(world.admin);
   const hooked = id(await ours.ok(ours.call('ann', '/schedules', { agent_id: agent.id, title: 'FAKE hook', instructions: 'FAKE',
     trigger: { kind: 'webhook' } }), 201));
   const hookToken = async (who: typeof ours | typeof theirs, scheduleId: string) =>
@@ -317,6 +323,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/approvals/:id/resubmit', [approval], {}),
     c('POST /api/level-raises/:id', [levelRaise], { decision: 'approve' }),
     c('POST /api/decision-cards/:id', [card], { option_id: 'first' }),
+    c('POST /api/mcp/changes/:id/confirm', [mcpChange], { desktop_proof: 'A'.repeat(86) }),
     c('GET /api/skills/:id', [skill]), c('GET /api/skills/:id/versions', [skill]),
     c('PUT /api/skills/:id', [skill], { skill_md: skillMd + 'v2\n' }),
     c('POST /api/skills/:id/restore', [skill], { version: 1 }),

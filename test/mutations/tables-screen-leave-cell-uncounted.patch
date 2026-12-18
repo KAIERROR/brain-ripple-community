@@ -1,0 +1,15 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: Back while a cell is open asks first, and what was typed is still there
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index 0a42055..e5c7e2b 100644
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -193,7 +193,7 @@ function TableView({ api, id, viewer, channels, people, leave, onBack }: {
+     return () => { current = false; };
+   }, [api, id, rowView, reloads]);
+ 
+-  const pending = drafts.length > 0 || (table !== undefined && (typedCell || typedForm));
++  const pending = drafts.length > 0 || (table !== undefined && typedForm);
+   const { asked, hold, go } = leave;
+   useEffect(() => {
+     hold(pending);

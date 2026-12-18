@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-api.test.ts
+# expect-red: every comparison offered for a column kind makes a filter the contract takes
+diff --git a/apps/web/src/data-tables-api.ts b/apps/web/src/data-tables-api.ts
+index 9952f20..6495c5c 100644
+--- a/apps/web/src/data-tables-api.ts
++++ b/apps/web/src/data-tables-api.ts
+@@ -163,7 +163,7 @@ export function makeFilter(column: Pick<Column, 'id' | 'kind'>, op: string, valu
+   const column_id = column.id;
+   if (op === 'empty' || op === 'not_empty') return { column_id, op };
+   if ((op === 'eq' || op === 'neq') && column.kind === 'checkbox') return { column_id, op, value: true };
+-  if (value === null || value === '' || Number.isNaN(value)) return null;
++  if (value === null || value === '') return null;
+   if (op === 'eq' || op === 'neq') return { column_id, op, value };
+   if (op === 'contains' && typeof value === 'string') return { column_id, op, value };
+   if ((op === 'gt' || op === 'lt') && typeof value !== 'boolean') return { column_id, op, value };

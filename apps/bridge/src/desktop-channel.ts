@@ -106,6 +106,10 @@ export async function readStdinStart(lines: AsyncIterator<ChannelLine>, desktopM
   return { token, desktop, cua, channel: true };
 }
 
+/** What no answer and no log line may hold: the pairing token and the one-time tokens of the app's two sockets. */
+export const stdinSecrets = (start: Pick<StdinStart, 'token' | 'cua'>): string[] =>
+  [start.token, start.cua?.token, start.cua?.agent_browser?.token].filter(secret => secret !== undefined);
+
 const request = z.strictObject({
   id: z.string().min(1).max(128),
   command: z.string().max(64),
@@ -119,7 +123,7 @@ export interface DesktopChannel {
   run: (command: string, input: unknown) => Promise<FolderCommandResult>;
   /** Writes one stdout line (the prefix and newline are added here). */
   write: (line: string) => void;
-  /** Values no answer may contain (the token, the current local_key). */
+  /** Values no answer may contain (stdinSecrets, the current local_key). */
   secrets: () => readonly string[];
   log?: (line: string) => void;
 }

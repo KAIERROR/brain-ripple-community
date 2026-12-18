@@ -423,6 +423,24 @@ export const mcpServerKey = async (transport: McpTransport, targetNorm: string) 
 // ---- Tool identity -----------------------------------------------------------
 export const isMcpToolName = (name: string) => /^[A-Za-z0-9_.-]{1,128}$/.test(name) && !name.includes('__');
 
+/**
+ * A target kept for the Computer Use driver: a stdio server whose command's file name is cua-driver (any folder, any
+ * case, with or without .exe). Such a server is never accepted, and a row of one already written is unknown when called.
+ * Only the command itself counts: a cua-driver started by another program (sh -c, npx) is that program's server.
+ */
+export function mcpReservedTarget(transport: McpTransport, targetNorm: string) {
+  if (transport !== 'stdio') return false;
+  let argv: unknown;
+  try {
+    argv = JSON.parse(targetNorm);
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(argv) || typeof argv[0] !== 'string') return false;
+  const name = argv[0].split(/[\\/]/).at(-1)?.toLowerCase().replace(/\.exe$/, '');
+  return name === 'cua-driver';
+}
+
 export const mcpAction = ({ server_key, tool }: { server_key: string; tool: string }) => 'mcp.' + server_key + '.' + tool;
 
 /** What one call sends, before anything is masked: an approval is for exactly these arguments. Throws as canonicalJson. */

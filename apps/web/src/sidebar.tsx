@@ -177,6 +177,8 @@ export function Sidebar({
     </section>;
   } else if (shown === 'files') {
     body = <section data-section="files">{item({ view: 'kb' }, '知識庫')}</section>;
+  } else if (shown === 'tables') {
+    body = <section data-section="tables">{item({ view: 'tables' }, '所有資料表')}</section>;
   } else {
     const failed = units?.status === 'error';
     const anyUnit = channels.some(channel => channel.my_role !== null && channel.unit !== null) || (units?.items.length ?? 0) > 0;

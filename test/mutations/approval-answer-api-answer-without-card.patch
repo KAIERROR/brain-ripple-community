@@ -1,11 +1,11 @@
 # test: apps/api/test/approval-card-ends.integration.ts
 # expect-red: the Mac that asked hears once of an approval by someone who may still approve
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index 440e023..748ec21 100644
+index 28309bc9..78861fd2 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -725,7 +725,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
-           ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, reason: 'takeover' }
+@@ -821,7 +821,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+           : row.status === 'stopped' ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, reason: 'mcp_stopped' }
            : row.refused ? { task_id: row.task_id, decision: 'reject', approval_id: row.id }
            : { task_id: row.task_id, decision: words[row.status],
 -            ...(row.status !== 'kept' && { approval_id: row.id }),

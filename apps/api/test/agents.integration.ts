@@ -12,7 +12,7 @@ import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import {
   agentAvatars, agentDetail, agentList, agentRecord, agentTemplateList, defaultAvatarFor, d1ReviewList, d1ReviewPaths, d1ReviewRecord, grantRefusalMessages, groupRecord,
 } from '@brain-ripple/contracts/agents';
-import { tierChangeApiPaths, tierChangeList, tierChangeRecord } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, tierChangeApiPaths, tierChangeList, tierChangeRecord } from '@brain-ripple/contracts/members';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelRecord, chatApiError, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
 import { realtimePath, serverEvent } from '@brain-ripple/contracts/realtime';
@@ -963,7 +963,7 @@ void test('pnpm authz:d1-migrate: sign-off first; --apply refuses until every wi
         return true;
       });
     const notices = async (who: Who) => Number((await sql<{ n: string }>`select count(*) as n from staff_messages
-      where owner_id = ${people[who].id} and role = 'staff' and body like ${'%D1 遷移%核心圈%'}`.execute(admin)).rows[0]?.n);
+      where owner_id = ${people[who].id} and role = 'staff' and body like ${`%D1 遷移%${defaultTierLabels.core}%`}`.execute(admin)).rows[0]?.n);
     const done = await runD1Migration(db, recordingAudit, sync, session, true, only);
     assert.equal(done.applied, true);
     assert.deepEqual([await notices('alice'), await notices('dave'), await notices('bob')], [1, 1, 0]);

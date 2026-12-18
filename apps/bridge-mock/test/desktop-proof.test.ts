@@ -240,7 +240,8 @@ describe('runner: Computer Use steps', () => {
   });
 
   describe('a call of the person\'s own MCP server', () => {
-    const mcp = { server_key: 'a'.repeat(32), tool: 'look', schema_hash: 'b'.repeat(64), args_sha256: 'c'.repeat(64) };
+    const mcp = { server_key: 'a'.repeat(32), tool: 'look', schema_hash: 'b'.repeat(64), args_sha256: 'c'.repeat(64),
+      args_json: '{"query":"假資料","page_id":"page-1"}' };
     const asks = (id: string) => ({ type: 'action_request', level: 'A3', action: id, detail: '{}' }) as const;
     const calls: BridgeExecution = async (task, tools) => {
       const event = task.prompt === 'command' ? asks('claude.Bash') : { ...asks('mcp.' + mcp.server_key + '.look'), mcp };

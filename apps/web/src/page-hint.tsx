@@ -9,6 +9,7 @@ export const pageHints: Record<Category, string> = {
   work: '在這裡看工作的進度，和做過的決定。',
   schedules: '在這裡安排 Agent 在固定時間做的事。',
   files: '在這裡看 Agent 回答時會查的公司文件。',
+  tables: '在這裡和同事一起填、一起查資料表。',
 };
 
 export type HintStore = Pick<Storage, 'getItem' | 'setItem'>;

@@ -1,15 +1,15 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: s own name, the tool and the arguments, bound to exactly this call
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index 5278d6b..f1d416c 100644
+index 82a083cb..04292141 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -122,7 +122,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
+@@ -144,7 +144,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
    }
    if (detail.length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
    const held = { takenOver: false };
 -  const ok = await requestAction({ type: 'action_request', level: 'A3', action: mcpAction(found), detail,
 +  const ok = await requestAction({ type: 'action_request', level: 'A2', action: mcpAction(found), detail,
-     mcp: { server_key, tool, schema_hash, args_sha256, ...(accepted_id && { accepted_id }) } }, () => { held.takenOver = true; });
+     mcp: { server_key, tool, schema_hash, args_sha256, args_json, ...(accepted_id && { accepted_id }) } }, () => { held.takenOver = true; });
    if (ok) return await off() ? { allow: false, reason: userMcpTurnedOffText } : { allow: true, reason: '' };
    if (held.takenOver) return { allow: false, reason: userMcpTakenOverText };

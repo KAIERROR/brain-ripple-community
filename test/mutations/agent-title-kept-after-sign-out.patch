@@ -1,11 +1,11 @@
 # test: apps/web/src/auth-shell-agent-title.test.tsx
 # expect-red: signing out takes the Agent names and job titles off the screen
 diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
-index a65edf0..c100603 100644
+index f0ab485..9c2140e 100644
 --- a/apps/web/src/app.tsx
 +++ b/apps/web/src/app.tsx
-@@ -98,7 +98,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
-           orgUnitsApi={orgUnitsApi ? orgUnitsApi(user) : httpOrgUnitsApi}
+@@ -118,7 +118,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
+           tablesApi={tablesApi ? tablesApi(user) : httpDataTablesApi}
            onUnauthorized={session.onUnauthorized}
            onSignedOut={session.onSignedOut}
 -          signOut={session.signOut} />

@@ -92,7 +92,8 @@ describe('the question before a call', () => {
     const [tool] = one.accepted.tools;
     const call = { server_key: one.accepted.server_key, tool: 'look', schema_hash: tool?.schema_hash };
     expect(gate.actions).toEqual([{ type: 'action_request', level: 'A3', action: mcpAction(call),
-      detail: JSON.stringify({ server: '我的筆記', tool: 'look', hidden: '有 0 個值沒顯示，共 0 字', args }), mcp: { ...call, args_sha256: await mcpArgsHash(args) } }]);
+      detail: JSON.stringify({ server: '我的筆記', tool: 'look', hidden: '有 0 個值沒顯示，共 0 字', args }), mcp: { ...call,
+        args_sha256: await mcpArgsHash(args), args_json: JSON.stringify(args) } }]);
     // Spec 10: what is remembered after this waits for the person.
     expect([...gate.toolsUsed]).toEqual(['mcp__u1__look']);
   });
@@ -108,6 +109,9 @@ describe('the question before a call', () => {
       url: 'https://[secret]@example.test/p?q=[secret]&page=[secret]#at=[secret]', see: 'read http://example.test/x?[secret] now',
       headers: { Authorization: '[secret]', 'X-Api-Key': '[secret]', accept: 'text' }, list: [{ password: '[secret]' }], apiKey: '[secret]' } });
     expect(card?.mcp?.args_sha256).toBe(await mcpArgsHash(args));
+    // The server reads what the call acts on from the masked arguments only: what the card shows, nothing else.
+    expect(card?.mcp?.args_json).not.toMatch(/secret-[0-9]|pw-1/);
+    expect(JSON.parse(card?.mcp?.args_json ?? '')).toEqual((JSON.parse(card?.detail ?? '') as { args: unknown }).args);
   });
 
   it('is not asked, and nothing is called, for a tool the person did not accept or a task that is not local', async () => {

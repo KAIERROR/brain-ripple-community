@@ -1,0 +1,15 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: a double press on Back to all tables keeps unsaved text: it asks first, Stay keeps the text, only a later press leaves
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index d552d31b..7fd1e2f8 100644
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -240,7 +240,7 @@ function TableView({ api, id, viewer, channels, people, leave, onBack }: {
+     {(asked || (pending && leaving)) && <div className="confirm" role="alertdialog" aria-label="確認離開資料表">
+       <button type="button" className="danger" onKeyDown={leavingPress.held} onClick={event => {
+         if (asked) go();
+-        else if (!leavingPress.tooSoon(event)) onBack();
++        else onBack();
+       }}>{leaveText}</button>
+       <button type="button" autoFocus onKeyDown={leavingPress.held} onClick={() => {
+         setLeaving(false);

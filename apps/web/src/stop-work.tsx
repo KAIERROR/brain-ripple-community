@@ -4,6 +4,7 @@ import type { KeyboardEvent, Ref } from 'react';
 import { failure } from './agents-views.tsx';
 import { ApiFailure } from './api.ts';
 import { pressedByHuman } from './human-press.ts';
+import { tierName } from './tier-names.ts';
 import type { AgentTask } from './agents-api.ts';
 import type { AgentsState } from './use-agents.ts';
 
@@ -67,11 +68,11 @@ export function stopShown(identity: AgentsState['identity'], isCore: boolean) {
   return identity !== 'ok' || isCore;
 }
 
-/** The server said no: this person is not in the core tier, and none of the work stopped. */
-export const stopRefused = '只有核心圈可以停止 Agent 工作，這次沒有停掉任何工作。';
+/** The server said no: this person is not in the core tier, and none of the work stopped. The tier has this workspace's name. */
+export const stopRefused = () => `只有${tierName('core')}可以停止 Agent 工作，這次沒有停掉任何工作。`;
 
 export function stopFailure(problem: unknown) {
-  return problem instanceof ApiFailure && problem.status === 403 ? stopRefused : failure(problem);
+  return problem instanceof ApiFailure && problem.status === 403 ? stopRefused() : failure(problem);
 }
 
 /** What a stop paused besides work: the schedules it turned off stay off until each one's owner turns it back on. */
@@ -104,7 +105,7 @@ export interface StopWorkViewProps {
 }
 
 /** An Enter key that is still held down from opening a panel must not press a button in it. */
-const ignoreHeldEnter = (event: KeyboardEvent) => {
+export const ignoreHeldEnter = (event: KeyboardEvent) => {
   if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
 };
 

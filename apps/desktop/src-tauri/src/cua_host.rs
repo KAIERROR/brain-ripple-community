@@ -31,7 +31,7 @@ const DRIVER_ENV: &[(&str, &str)] = &[
 /// How long a connection has to send the token.
 const TOKEN_WAIT: Duration = Duration::from_secs(2);
 /// A unix socket path must fit in sockaddr_un (104 bytes on macOS, with the NUL).
-const SOCKET_PATH_MAX: usize = 103;
+pub(crate) const SOCKET_PATH_MAX: usize = 103;
 
 /// A socket waiting for the Bridge; ended (socket removed, nothing more accepted) when dropped.
 pub struct CuaHost {
@@ -40,7 +40,7 @@ pub struct CuaHost {
     done: Arc<AtomicBool>,
 }
 
-fn random_hex(bytes: usize) -> io::Result<String> {
+pub(crate) fn random_hex(bytes: usize) -> io::Result<String> {
     let mut buf = vec![0u8; bytes];
     getrandom::fill(&mut buf).map_err(|_| io::Error::other("no random bytes"))?;
     Ok(buf.iter().map(|byte| format!("{byte:02x}")).collect())

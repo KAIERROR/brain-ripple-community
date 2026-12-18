@@ -1,0 +1,15 @@
+# test: apps/api/test/mcp-changes.integration.ts
+# expect-red: an accept is kept as asked and applied only with a proof over its id and time, once
+diff --git a/apps/api/src/mcp-routes.ts b/apps/api/src/mcp-routes.ts
+index eee52c75..a0f5fc30 100644
+--- a/apps/api/src/mcp-routes.ts
++++ b/apps/api/src/mcp-routes.ts
+@@ -185,8 +185,6 @@ export function mcpRoutes(db: ReturnType<typeof openDb>, audit: Audit) {
+       } else {
+         await applyMark(tx, session, audit, stored);
+       }
+-      await sql`update mcp_changes set used_at = now(), content = null
+-        where tenant_id = ${session.tenantId} and id = ${id}`.execute(tx);
+       return mcpChangeResult.parse({ id, op: stored.op, server_key: stored.server_key });
+     });
+     return c.json(result);

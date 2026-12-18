@@ -1,0 +1,14 @@
+# test: apps/api/test/mcp-changes.integration.ts
+# expect-red: only an accepted tool the table puts at A0 or A1 is marked, checked again at confirm
+diff --git a/apps/api/src/mcp-routes.ts b/apps/api/src/mcp-routes.ts
+index eee52c75..175783fe 100644
+--- a/apps/api/src/mcp-routes.ts
++++ b/apps/api/src/mcp-routes.ts
+@@ -111,7 +111,6 @@ async function applyAccept(tx: DbTransaction, session: DbSession, audit: Audit,
+ }
+ 
+ async function applyMark(tx: DbTransaction, session: DbSession, audit: Audit, mark: Mark) {
+-  await markable(tx, session, mark, 'CONFLICT');
+   const id = 'mtm_' + randomUUID().replaceAll('-', '');
+   const made = (await sql<{ id: string }>`insert into mcp_tool_marks (id, tenant_id, user_id, server_key, tool, schema_hash)
+       values (${id}, ${session.tenantId}, ${session.userId}, ${mark.server_key}, ${mark.tool}, ${mark.schema_hash})
