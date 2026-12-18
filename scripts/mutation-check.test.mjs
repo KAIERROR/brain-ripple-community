@@ -543,7 +543,7 @@ describe('the list of a check/ branch', () => {
     repo.git('checkout', '-q', 'change');
     const output = path.join(repo.root, 'node-output');
     const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'list'], { cwd: repo.root, encoding: 'utf8', env: { ...env, GITHUB_OUTPUT: output } });
-    expect([result.status, readFileSync(output, 'utf8')]).toEqual([0, 'count=1\ngroups=[{"group":1,"env":"unit"}]\nbase=' + from]);
+    expect([result.status, readFileSync(output, 'utf8')]).toEqual([0, 'count=1\ngroups=[{"group":1,"env":"unit"}]\nmacos=[]\nbase=' + from]);
   });
   test('has to be asked for by name', () => {
     const repo = listed();
