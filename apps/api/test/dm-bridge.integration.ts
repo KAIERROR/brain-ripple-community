@@ -134,6 +134,31 @@ void test('in a DM the asker reads that their running task may control their Mac
   assert.equal('computer_use_possible' in toTask(row, { userId: people.bob.id }), false);
 });
 
+void test('in a DM a takeover request opens a card for the asker; in work another Agent gave, it is refused and none opens', async (t) => {
+  const paired = await call('carol', '/bridges', { device_name: unique('Mac'), desktop_key: randomBytes(32).toString('base64url') });
+  assert.equal(paired.status, 201, JSON.stringify(paired.json));
+  const { bridge, token } = bridgePairResult.parse(paired.json);
+  t.after(() => call('carol', '/bridges/' + bridge.id, undefined, 'DELETE'));
+  const beat = await bridgeCall(token, '/heartbeat', { accounts: personal, running_task_ids: [], computer_use_enabled: true });
+  assert.equal(beat.status, 200, JSON.stringify(beat.json));
+  const takeover = { type: 'takeover_request', reason: 'sign_in', site_origin: 'https://shop.example.test', note: '假資料：要登入' } as const;
+  const workOf = async (id: string) =>
+    (await sql<{ work_origin: string }>`select work_origin from agent_tasks where id = ${id}`.execute(admin)).rows[0]?.work_origin;
+  const takeovers = async (id: string) =>
+    (await sql<{ n: number }>`select count(*)::int as n from takeovers where task_id = ${id}`.execute(admin)).rows[0]?.n;
+
+  for (const [work, outcome, reason, made] of [['agent_dm', 'pending', undefined, 1], ['a2a', 'denied', 'unattended', 0]] as const) {
+    const { id } = (await send('carol', fixtures.carolsOwn.id, unique('幫我登入'))).task;
+    await claim(token, id);
+    if (work !== 'agent_dm') await sql`update agent_tasks set work_origin = ${work} where id = ${id}`.execute(admin);
+    assert.equal(await workOf(id), work);
+    const [result] = await events(token, id, [takeover]);
+    assert.deepEqual([result.outcome, result.reason, 'takeover_id' in result], [outcome, reason, made === 1], work);
+    assert.equal(await takeovers(id), made, work);
+    assert.equal((await call('carol', '/tasks/' + id + '/cancel', {})).status, 200);
+  }
+});
+
 
 const pepper = 'test-pepper-' + run;
 const taskFlags = async (id: string) => (await sql<{ claimed_local: boolean; local_touched: boolean }>`select claimed_local,

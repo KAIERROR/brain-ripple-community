@@ -234,8 +234,8 @@ export const bridgeEvent = z.discriminatedUnion('type', [
     expects_reply: z.boolean().optional(),
     reply_to: z.string().max(200).optional(),
   }),
-  // (takeover-payment.ts): 'pending' = card shown to the original asker; 'denied' reason 'unattended' in a
-  // schedule or webhook run (the run then waits for its owner). A payment_request opens an A3 card bound to
+  // (takeover-payment.ts): 'pending' = card shown to the original asker; 'denied' reason 'unattended' in
+  // work no person gave this Agent (the run then waits for its owner). A payment_request opens an A3 card bound to
   // merchant origin, total and currency; its approval id arrives on heartbeat approved_actions as usual.
   takeoverRequestEvent,
   paymentRequestEvent,
