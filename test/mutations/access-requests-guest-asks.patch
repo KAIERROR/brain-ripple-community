@@ -1,0 +1,14 @@
+# test: apps/api/test/access-requests.integration.ts
+# expect-red: a guest asks for nothing, and the answer does not tell whether the channel or document exists
+diff --git a/apps/api/migrations/177-access-requests.sql b/apps/api/migrations/177-access-requests.sql
+index f2b8aac..6302283 100644
+--- a/apps/api/migrations/177-access-requests.sql
++++ b/apps/api/migrations/177-access-requests.sql
+@@ -59,7 +59,6 @@ CREATE FUNCTION br_request_access(p_id text, p_kind text, p_target text) RETURNS
+   AS $$ BEGIN
+     IF br_tenant() IS NULL OR br_user() IS NULL THEN RETURN 'forbidden'; END IF;
+     PERFORM pg_advisory_xact_lock(hashtextextended('tenant-membership:' || br_tenant(), 0));
+-    IF coalesce(br_tier(), 'guest') NOT IN ('core', 'inner', 'outer') THEN RETURN 'forbidden'; END IF;
+     IF EXISTS (SELECT FROM access_requests r WHERE r.tenant_id = br_tenant() AND r.requested_by = br_user()
+         AND r.kind = p_kind AND r.target_id = p_target AND r.status = 'open') THEN RETURN 'duplicate'; END IF;
+     IF (SELECT count(*) FILTER (WHERE r.status = 'open') >= 10
