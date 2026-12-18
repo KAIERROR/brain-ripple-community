@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { category, openAgent } from './nav.ts';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
 
@@ -199,7 +200,7 @@ test('人員與權限的進階：公司 Agent 變更的確認和拒絕，不認�
   await openMock(page);
   await page.goto(configUrl('mockUrl') + '/#/people/advanced');
   const row = page.getByRole('list', { name: '待確認的公司 Agent 變更' }).locator('li').filter({ hasText: '產品經理' });
-  await expect(row).toContainText('Alice 提議將公司 Agent「產品經理」從 外圈 升為 內圈');
+  await expect(row).toContainText(`Alice 提議將公司 Agent「產品經理」從 ${defaultTierLabels.outer} 升為 ${defaultTierLabels.inner}`);
   const refused = page.locator('p.error').filter({ hasText: '這個點擊不是真人操作，已拒絕。' }).first();
 
   await setClick(page, 'not_human');
@@ -207,7 +208,7 @@ test('人員與權限的進階：公司 Agent 變更的確認和拒絕，不認�
   await expect(refused).toBeVisible();
   await row.getByRole('button', { name: '拒絕' }).click();
   await expect(refused).toBeVisible();
-  await expect(row).toContainText('待另一位核心圈確認');
+  await expect(row).toContainText(`待另一位${defaultTierLabels.core}確認`);
   expect((await calls(page, 'confirm_human_click')).map(call => call.args['action'])).toEqual(['approve', 'reject']);
 
   // Confirmed by the app, it reaches the (fake) server, which does not keep confirmations and answers 404.
@@ -298,7 +299,7 @@ test('人員與權限的進階：交接主要管理員，不認這次點擊就�
 test('人員與權限：改身分、移除成員，不認這次點擊就不送', async ({ page }) => {
   await openMock(page);
   await page.goto(configUrl('mockUrl') + '/#/people');
-  const open = page.getByRole('button', { name: 'Carol 的身分：外圈' });
+  const open = page.getByRole('button', { name: `Carol 的身分：${defaultTierLabels.outer}` });
   await expect(open).toBeVisible(slow);
   const dialog = page.getByRole('dialog', { name: 'Carol 的身分' });
   const carol = page.locator('li[data-member="usr_mock_carol"]');
@@ -307,8 +308,8 @@ test('人員與權限：改身分、移除成員，不認這次點擊就不送',
   // Carol to inner: refused, the dialog stays and says why; she stays outer.
   await setClick(page, 'not_human');
   await open.click();
-  await dialog.getByRole('radio', { name: /^內圈/ }).check();
-  await dialog.getByRole('button', { name: '確定改成內圈' }).click();
+  await dialog.getByRole('radio', { name: new RegExp(`^${defaultTierLabels.inner}`) }).check();
+  await dialog.getByRole('button', { name: `確定改成${defaultTierLabels.inner}` }).click();
   await expect(dialog.getByRole('alert')).toHaveText('這個點擊不是真人操作，已拒絕。');
   await dialog.getByRole('button', { name: '取消' }).click();
   await expect(dialog).toHaveCount(0);
@@ -329,10 +330,10 @@ test('人員與權限：改身分、移除成員，不認這次點擊就不送',
   // Taken as a person's own: the (fake) server changes her.
   await setClick(page, 'ok');
   await open.click();
-  await dialog.getByRole('radio', { name: /^內圈/ }).check();
-  await dialog.getByRole('button', { name: '確定改成內圈' }).click();
+  await dialog.getByRole('radio', { name: new RegExp(`^${defaultTierLabels.inner}`) }).check();
+  await dialog.getByRole('button', { name: `確定改成${defaultTierLabels.inner}` }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(carol.getByRole('button', { name: 'Carol 的身分：內圈' })).toBeVisible();
+  await expect(carol.getByRole('button', { name: `Carol 的身分：${defaultTierLabels.inner}` })).toBeVisible();
 });
 
 test('幕僚交辦的工作卡：停止和全部取消，不認這次點擊就不送', async ({ page }) => {

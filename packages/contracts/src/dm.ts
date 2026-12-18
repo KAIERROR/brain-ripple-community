@@ -232,9 +232,9 @@ export const taskRemovalRecord = z.strictObject({
 });
 export type TaskRemoval = z.infer<typeof taskRemovalRecord>;
 /** Left for the asker when a removed attachment had already reached the runner of a task still open. */
-export const taskRemovedAttachmentSentNotice = '這個附檔已經送給執行端，收不回來；需要時請核心圈用「停止」。';
+export const taskRemovedAttachmentSentNotice = (core: string) => `這個附檔已經送給執行端，收不回來；需要時請${core}用「停止」。`;
 /** Left for the asker when the Agent had handed part of the work to another task that a runner still works on. */
-export const taskRemovedHandoffSentNotice = '它交給其他 Agent 的工作還在執行，交出去的內容收不回來；需要時請核心圈用「停止」。';
+export const taskRemovedHandoffSentNotice = (core: string) => `它交給其他 Agent 的工作還在執行，交出去的內容收不回來；需要時請${core}用「停止」。`;
 
 export const dmPastAgentMax = 50;
 export const dmPastAgent = z.object({ agent_id: AgentId, last_message_at: timestamp });

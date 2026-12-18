@@ -1,0 +1,15 @@
+# test: scripts/key-shapes.test.mjs
+# expect-red: a 「Basic」 user and password with a tab in the password is not sent
+diff --git a/apps/web/src/composer/key-shapes.ts b/apps/web/src/composer/key-shapes.ts
+index 136e6ec8..d027d142 100644
+--- a/apps/web/src/composer/key-shapes.ts
++++ b/apps/web/src/composer/key-shapes.ts
+@@ -45,7 +45,7 @@ export function basicCredential(match: string) {
+   const text = decoded.slice(0, end);
+   // A tab may be part of a password. Other control characters are exactly what ordinary words decode to.
+   // eslint-disable-next-line no-control-regex -- see above.
+-  return text.length >= 2 && text.includes(':') && !/[\x00-\x08\x0a-\x1f\x7f]/.test(text);
++  return text.length >= 2 && text.includes(':') && !/[\x00-\x1f\x7f]/.test(text);
+ }
+ 
+ /** Every match is looked at: a sentence with 「Basic」 in it does not let a key later in the text through. */

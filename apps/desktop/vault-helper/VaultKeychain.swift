@@ -1,12 +1,53 @@
 import Foundation
 import Security
 
+/// Whose vault and whose Agent browser: the two ids the server gave this Mac at pairing, in exactly the shape of
+/// packages/contracts/src/ids.ts, and nothing else.
+struct PairedOwner: Equatable {
+    let workspaceID: String
+    let userID: String
+
+    init?(workspaceID: String, userID: String) {
+        guard Self.isID(workspaceID, prefix: "tnt_"), Self.isID(userID, prefix: "usr_") else { return nil }
+        self.workspaceID = workspaceID
+        self.userID = userID
+    }
+
+    private static func isID(_ id: String, prefix: String) -> Bool {
+        let rest = id.utf8.dropFirst(prefix.utf8.count)
+        return id.hasPrefix(prefix) && (1...64).contains(rest.count) && rest.allSatisfy {
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 95 || $0 == 45
+        }
+    }
+
+    /// One name for the two, for a folder and for the Keychain. No id holds a 「.」 or a 「=」. A Mac's disk takes `A` and
+    /// `a` for the same name, so a capital is written as `=a`: two people never share one.
+    var name: String {
+        [workspaceID, userID].map { id in id.map { $0.isUppercase ? "=" + $0.lowercased() : String($0) }.joined() }.joined(separator: ".")
+    }
+
+    /// The two ids back from `name`, or nil when it is not one.
+    init?(name: String) {
+        let ids = name.split(separator: ".", omittingEmptySubsequences: false).map { part -> String in
+            var id = "", capital = false
+            for character in part {
+                if character == "=" { capital = true; continue }
+                id.append(capital ? Character(character.uppercased()) : character)
+                capital = false
+            }
+            return id
+        }
+        guard ids.count == 2 else { return nil }
+        self.init(workspaceID: ids[0], userID: ids[1])
+        guard self.name == name else { return nil }
+    }
+}
+
 /// The signed helper's storage boundary. The caller supplies its paired user and workspace
 /// from trusted desktop state, never from a request submitted by the model.
 struct VaultKeychain {
     let accessGroup: String
-    let userID: UUID
-    let workspaceID: UUID
+    let owner: PairedOwner
     /// The Keychain calls below, replaced in tests, which never reach the real one.
     var find: (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus = SecItemCopyMatching
     var remove: (CFDictionary) -> OSStatus = SecItemDelete
@@ -18,7 +59,7 @@ struct VaultKeychain {
             kSecClass as String: kSecClassGenericPassword,
             kSecUseDataProtectionKeychain as String: true,
             kSecAttrAccessGroup as String: accessGroup,
-            kSecAttrService as String: "ai.belld.brain-ripple.vault.\(workspaceID.uuidString).\(userID.uuidString)",
+            kSecAttrService as String: "ai.belld.brain-ripple.vault.\(owner.name)",
             kSecAttrAccount as String: itemID.uuidString,
             kSecAttrSynchronizable as String: false,
         ]
@@ -88,7 +129,7 @@ extension VaultKeychain {
     func lookAll() -> OSStatus { status(everything) }
 
     /// The mark of a wipe that has not ended. It is in the Keychain and not in a file: only programs signed for this
-    /// group can write it, so no other program can have a vault wiped. It holds the two numbers and nothing else.
+    /// group can write it, so no other program can have a vault wiped. It holds the two ids and nothing else.
     func markLeaving() -> OSStatus {
         guard !accessGroup.isEmpty else { return errSecParam }
         let status = add(mark.merging(writeAttributes(Data([1]))) { _, replacement in replacement } as CFDictionary)
@@ -102,8 +143,8 @@ extension VaultKeychain {
         var marks = mark
         marks[kSecAttrAccount as String] = nil
         return accounts(marks)?.compactMap { account in
-            let ids = account.split(separator: ".").compactMap { UUID(uuidString: String($0)) }
-            return ids.count == 2 ? VaultKeychain(accessGroup: accessGroup, userID: ids[1], workspaceID: ids[0], find: find, remove: remove, add: add, update: update) : nil
+            guard let owner = PairedOwner(name: account) else { return nil }
+            return VaultKeychain(accessGroup: accessGroup, owner: owner, find: find, remove: remove, add: add, update: update)
         }
     }
 
@@ -116,7 +157,7 @@ extension VaultKeychain {
     private var mark: [String: Any] {
         itemQuery(VaultIndex.number).merging([
             kSecAttrService as String: "ai.belld.brain-ripple.vault.leaving",
-            kSecAttrAccount as String: "\(workspaceID.uuidString).\(userID.uuidString)",
+            kSecAttrAccount as String: owner.name,
         ]) { _, replacement in replacement }
     }
 

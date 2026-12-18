@@ -1,13 +1,12 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
-import { memberApiPaths, tierChangeApiPaths } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, memberApiPaths, tierChangeApiPaths } from '@brain-ripple/contracts/members';
 
 import { category, sidebar, signInHere } from './nav.ts';
+import { closeContexts } from './close-contexts.ts';
 
 const contexts: BrowserContext[] = [];
-test.afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(context => context.close()));
-});
+test.afterEach(() => closeContexts(contexts));
 
 async function signIn(browser: Browser, who: string) {
   const context = await browser.newContext();
@@ -58,10 +57,10 @@ test('進階：身分權限表、身分名稱、部門與專案、交接主要�
   await expect(alice.getByText('只能看，不能在這裡改')).toBeVisible();
   // Wide: every tier's column, no picker.
   await expect(alice.getByRole('combobox', { name: '看哪種身分' })).toBeHidden();
-  for (const tier of ['核心圈', '內圈', '外圈']) await expect(table.getByRole('columnheader', { name: tier, exact: true })).toBeVisible();
+  for (const tier of [defaultTierLabels.core, defaultTierLabels.inner, defaultTierLabels.outer]) await expect(table.getByRole('columnheader', { name: tier, exact: true })).toBeVisible();
   await expect(alice.getByRole('form', { name: '身分名稱與隱藏' })).toBeVisible();
   const handover = alice.getByRole('region', { name: '交接主要管理員' });
-  await expect(handover).toContainText('目前沒有其他核心圈可以接手。先到「人員」把要接手的人改成核心圈。');
+  await expect(handover).toContainText(`目前沒有其他${defaultTierLabels.core}可以接手。先到「人員」把要接手的人改成${defaultTierLabels.core}。`);
   await picture(alice, testInfo, 'people-advanced');
 
   // Narrow: pick a tier, then only its column; 外圈 first.
@@ -69,7 +68,7 @@ test('進階：身分權限表、身分名稱、部門與專案、交接主要�
   const pick = alice.getByRole('combobox', { name: '看哪種身分' });
   await expect(pick).toBeVisible();
   await expect(pick).toHaveValue('outer');
-  await expect(table.getByRole('columnheader', { name: '外圈', exact: true })).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: defaultTierLabels.outer, exact: true })).toBeVisible();
   // The picked column stays inside its card (a row heading that never wraps pushed it out).
   const card = alice.locator('section.people-card').filter({ has: table });
   const inside = async (tier: string) => {
@@ -78,13 +77,13 @@ test('進階：身分權限表、身分名稱、部門與專案、交接主要�
     if (!column || !edge) throw new Error('the table or its card is not laid out');
     expect(column.x + column.width, tier + ' goes past the card').toBeLessThanOrEqual(edge.x + edge.width);
   };
-  await inside('外圈');
-  await expect(table.getByRole('columnheader', { name: '內圈', exact: true })).toBeHidden();
-  await expect(table.getByRole('columnheader', { name: '核心圈', exact: true })).toBeHidden();
-  await pick.selectOption({ label: '核心圈' });
-  await expect(table.getByRole('columnheader', { name: '核心圈', exact: true })).toBeVisible();
-  await inside('核心圈');
-  await expect(table.getByRole('columnheader', { name: '外圈', exact: true })).toBeHidden();
+  await inside(defaultTierLabels.outer);
+  await expect(table.getByRole('columnheader', { name: defaultTierLabels.inner, exact: true })).toBeHidden();
+  await expect(table.getByRole('columnheader', { name: defaultTierLabels.core, exact: true })).toBeHidden();
+  await pick.selectOption({ label: defaultTierLabels.core });
+  await expect(table.getByRole('columnheader', { name: defaultTierLabels.core, exact: true })).toBeVisible();
+  await inside(defaultTierLabels.core);
+  await expect(table.getByRole('columnheader', { name: defaultTierLabels.outer, exact: true })).toBeHidden();
   await expect(table.getByRole('row', { name: /^調整別人的職等/ }).locator('td:visible')).toHaveText(['✓']);
   await picture(alice, testInfo, 'people-advanced-phone');
 

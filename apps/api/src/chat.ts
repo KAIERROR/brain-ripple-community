@@ -393,7 +393,7 @@ export interface ChatServices {
 }
 
 export async function memberException(tx: DbTransaction, session: DbSession, channelId: string, userId: string,
-  refusal = '對方的職等讀不到這個頻道的等級；要加入，請管理員用例外加入。') {
+  refusal = '對方的職等讀不到這個頻道的等級；要加入，請主要管理員用例外加入。') {
   const fits = (await sql<{ ok: boolean }>`select br_channel_member_level_ok(${session.tenantId}, ${channelId},
     ${userId}, false) as ok`.execute(tx)).rows.at(0)?.ok === true;
   if (fits) return false;

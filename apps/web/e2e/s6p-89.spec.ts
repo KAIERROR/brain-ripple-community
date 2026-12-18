@@ -2,11 +2,10 @@ import { expect, test } from '@playwright/test';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { category, sidebar, signInHere } from './nav.ts';
+import { closeContexts } from './close-contexts.ts';
 
 const contexts: BrowserContext[] = [];
-test.afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(context => context.close()));
-});
+test.afterEach(() => closeContexts(contexts));
 
 async function signIn(browser: Browser, who: string) {
   const context = await browser.newContext();

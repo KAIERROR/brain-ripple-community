@@ -4,13 +4,13 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { channelRecord, messagePage, messageRecord, messageRemovalRecord } from '@brain-ripple/contracts/chat';
 import type { MessageRemoval } from '@brain-ripple/contracts/chat';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { readSynced } from './synced-read.ts';
+import { closeContexts } from './close-contexts.ts';
 
 
 const contexts: BrowserContext[] = [];
-test.afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(context => context.close()));
-});
+test.afterEach(() => closeContexts(contexts));
 
 async function signIn(browser: Browser, who: string) {
   const context = await browser.newContext();
@@ -73,8 +73,8 @@ test('唯一的核心圈移除誤貼的密碼：選原因、確認，雙方立�
   await expect(line(bob, 'hunter2-' + tag).getByRole('button', { name: /^更多/ })).toHaveCount(0);
 
   await line(alice, 'hunter2-' + tag).getByRole('button', { name: '更多：Alice 的訊息' }).click();
-  await alice.getByRole('menuitem', { name: '以核心圈身分移除' }).click();
-  const form = alice.getByRole('form', { name: '以核心圈身分移除' });
+  await alice.getByRole('menuitem', { name: `以${defaultTierLabels.core}身分移除` }).click();
+  const form = alice.getByRole('form', { name: `以${defaultTierLabels.core}身分移除` });
   await expect(form.getByRole('button', { name: '確認移除' })).toBeDisabled();
   await form.getByRole('radio', { name: '金鑰、密碼或權杖' }).check();
   await form.getByRole('button', { name: '確認移除' }).click();
@@ -85,14 +85,14 @@ test('唯一的核心圈移除誤貼的密碼：選原因、確認，雙方立�
   await expect(result.getByRole('checkbox', { name: /較早的摘要/ })).toBeChecked();
   for (const page of [alice, bob]) {
     await expect(thread(page).getByText('hunter2-' + tag)).toHaveCount(0, slow);
-    await expect(thread(page).getByText('已由核心圈移除')).toHaveCount(1, slow);
+    await expect(thread(page).getByText('已由管理員移除')).toHaveCount(1, slow);
   }
 
   await result.getByRole('button', { name: '移除勾選的 1 則摘要' }).click();
   await expect(result.getByRole('alert')).toHaveText('已移除 1 則摘要。');
   for (const page of [alice, bob]) {
     await expect(thread(page).getByText('較早的摘要 ' + tag)).toHaveCount(0, slow);
-    await expect(thread(page).getByText('已由核心圈移除')).toHaveCount(2, slow);
+    await expect(thread(page).getByText('已由管理員移除')).toHaveCount(2, slow);
   }
   const stored = messagePage.parse(await (await bob.request.get('/api/channels/' + channel.id + '/messages')).json()).items;
   const ours = stored.filter(item => item.id === secret.id || item.id === older.id);
@@ -113,13 +113,13 @@ test('移除開主題的那一則：正在看這個主題的人，網址換成�
 
   await alice.goto(channelUrl(channel));
   await line(alice, 'hunter2-' + tag).getByRole('button', { name: '更多：Alice 的訊息' }).click();
-  await alice.getByRole('menuitem', { name: '以核心圈身分移除' }).click();
-  const form = alice.getByRole('form', { name: '以核心圈身分移除' });
+  await alice.getByRole('menuitem', { name: `以${defaultTierLabels.core}身分移除` }).click();
+  const form = alice.getByRole('form', { name: `以${defaultTierLabels.core}身分移除` });
   await form.getByRole('radio', { name: '金鑰、密碼或權杖' }).check();
   await form.getByRole('button', { name: '確認移除' }).click();
   await expect(alice.getByRole('status', { name: '移除結果' })).toContainText('訊息已移除');
 
-  await expect(thread(bob).getByText('已由核心圈移除')).toHaveCount(1, slow);
+  await expect(thread(bob).getByText('已由管理員移除')).toHaveCount(1, slow);
   await expect.poll(() => bob.evaluate(() => decodeURIComponent(location.hash)), slow).not.toContain(channel.topic);
   await expect(line(bob, '同一個主題的回覆 ' + tag)).toBeVisible();
   // One step back is the address from before the topic was opened; with `location.hash = …` it would be the old name.
@@ -155,7 +155,7 @@ test('有第二位核心圈時：申請人看到「等第二位核心圈確認�
 
   // Someone else's request: 確認移除 or 拒絕 on the message itself.
   const waiting = line(alice, '別人申請移除的 ' + tag).getByRole('group', { name: '移除申請' });
-  await expect(waiting).toContainText('等第二位核心圈確認（個人資料）');
+  await expect(waiting).toContainText(`等第二位${defaultTierLabels.core}確認（個人資料）`);
   await expect(waiting.getByRole('button', { name: '撤回' })).toHaveCount(0);
   await waiting.getByRole('button', { name: '拒絕' }).click();
   await expect(waiting).toHaveCount(0);
@@ -163,12 +163,12 @@ test('有第二位核心圈時：申請人看到「等第二位核心圈確認�
 
   // My own request waits for a second core member; I may withdraw it.
   await line(alice, '我申請移除的 ' + tag).getByRole('button', { name: '更多：Alice 的訊息' }).click();
-  await alice.getByRole('menuitem', { name: '以核心圈身分移除' }).click();
-  const form = alice.getByRole('form', { name: '以核心圈身分移除' });
+  await alice.getByRole('menuitem', { name: `以${defaultTierLabels.core}身分移除` }).click();
+  const form = alice.getByRole('form', { name: `以${defaultTierLabels.core}身分移除` });
   await form.getByRole('radio', { name: '個人資料' }).check();
   await form.getByRole('button', { name: '確認移除' }).click();
   const own = line(alice, '我申請移除的 ' + tag).getByRole('group', { name: '移除申請' });
-  await expect(own).toContainText('等第二位核心圈確認');
+  await expect(own).toContainText(`等第二位${defaultTierLabels.core}確認`);
   await expect(own.getByRole('button', { name: '確認移除' })).toHaveCount(0);
   await own.getByRole('button', { name: '撤回' }).click();
   await expect(own).toHaveCount(0);
@@ -199,7 +199,7 @@ test('申請在別處已經處理過：按確認收到 409，說明「已經處�
     status: 409, json: { error: { code: 'CONFLICT', message: '這個申請已經處理過或已過期。', retryable: false } } }));
   await alice.goto(channelUrl(channel));
   const marker = line(alice, '已被撤回的申請 ' + tag).getByRole('group', { name: '移除申請' });
-  await expect(marker).toContainText('等第二位核心圈確認');
+  await expect(marker).toContainText(`等第二位${defaultTierLabels.core}確認`);
 
   open = []; // withdrawn elsewhere; Alice's screen still shows it
   const before = listed;
@@ -212,7 +212,7 @@ test('申請在別處已經處理過：按確認收到 409，說明「已經處�
   // A new request elsewhere shows when the window comes back.
   open = [pending(second.id, 'd')];
   await alice.evaluate(() => { window.dispatchEvent(new Event('focus')); });
-  await expect(line(alice, '後來才申請的 ' + tag).getByRole('group', { name: '移除申請' })).toContainText('等第二位核心圈確認');
+  await expect(line(alice, '後來才申請的 ' + tag).getByRole('group', { name: '移除申請' })).toContainText(`等第二位${defaultTierLabels.core}確認`);
 });
 
 test('被降級後按移除收到 403：說明只有核心圈能移除，重新讀取自己的職等，「更多」消失', async ({ browser }) => {
@@ -234,11 +234,11 @@ test('被降級後按移除收到 403：說明只有核心圈能移除，重新�
   });
   await alice.goto(channelUrl(channel));
   await line(alice, '降級後想移除的 ' + tag).getByRole('button', { name: '更多：Alice 的訊息' }).click();
-  await alice.getByRole('menuitem', { name: '以核心圈身分移除' }).click();
-  const form = alice.getByRole('form', { name: '以核心圈身分移除' });
+  await alice.getByRole('menuitem', { name: `以${defaultTierLabels.core}身分移除` }).click();
+  const form = alice.getByRole('form', { name: `以${defaultTierLabels.core}身分移除` });
   await form.getByRole('radio', { name: '其他' }).check();
   await form.getByRole('button', { name: '確認移除' }).click();
-  await expect(alice.getByRole('alert').filter({ hasText: '只有核心圈能移除訊息。' })).toBeVisible();
+  await expect(alice.getByRole('alert').filter({ hasText: `只有${defaultTierLabels.core}能移除訊息。` })).toBeVisible();
   await expect(line(alice, '降級後想移除的 ' + tag).getByRole('button', { name: /^更多/ })).toHaveCount(0, slow);
   await expect(form).toHaveCount(0);
 });
@@ -267,8 +267,8 @@ test('一次移除很多則摘要時被限流（429）：停下來，說「太�
   }
   await alice.goto(channelUrl(channel));
   await line(alice, '誤貼的金鑰 ' + tag).getByRole('button', { name: '更多：Alice 的訊息' }).click();
-  await alice.getByRole('menuitem', { name: '以核心圈身分移除' }).click();
-  const form = alice.getByRole('form', { name: '以核心圈身分移除' });
+  await alice.getByRole('menuitem', { name: `以${defaultTierLabels.core}身分移除` }).click();
+  const form = alice.getByRole('form', { name: `以${defaultTierLabels.core}身分移除` });
   await form.getByRole('radio', { name: '金鑰、密碼或權杖' }).check();
   await form.getByRole('button', { name: '確認移除' }).click();
 
