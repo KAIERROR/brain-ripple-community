@@ -1,0 +1,14 @@
+# test: apps/bridge/test/agent-browser-takeover.test.ts
+# expect-red: only a run that has Computer Use, and such a run keeps Computer Use on at the service until it ends
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 38a0067e..4e8d09e3 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -918,7 +918,6 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
+       const toolsUsed = task.memory?.tools === true && previousTools !== undefined ? new Set(previousTools) : undefined;
+       const computerUse = await computerUseFor(input.task.local, options.computerUse);
+       if (computerUse) {
+-        computerUse.host.runs += 1;
+         computerUse.paused = work => waiting(work)();
+       }
+       const unsubscribe = input.tools.onInstruction?.(body => { instructions.push(body); queue?.push(instructionPrompt(body)); });

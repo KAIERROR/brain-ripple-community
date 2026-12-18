@@ -59,6 +59,7 @@ function fakeHelper() {
     end: () => { close(); },
   };
   const link: HelperLink = {
+    gone: false,
     status: () => {
       if (helper.pid === 'hangs') return new Promise(() => undefined);
       return helper.pid instanceof Error ? Promise.reject(helper.pid) : Promise.resolve({ pid: helper.pid });
