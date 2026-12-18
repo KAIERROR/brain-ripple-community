@@ -31,8 +31,8 @@ private final class FakeKeychain {
         }
     }
 
-    func vault(user: UUID, workspace: UUID, group: String = "EXAMPLE.vault.tests") -> VaultKeychain {
-        VaultKeychain(accessGroup: group, userID: user, workspaceID: workspace, find: { query, result in
+    func vault(user: String = "usr_" + UUID().uuidString, workspace: String = "tnt_" + UUID().uuidString, group: String = "EXAMPLE.vault.tests") -> VaultKeychain {
+        VaultKeychain(accessGroup: group, owner: PairedOwner(workspaceID: workspace, userID: user)!, find: { query, result in
             guard self.finding == errSecSuccess else { return self.finding }
             let found = self.matching(query), asked = query as! [String: Any]
             guard let first = found.first else { return errSecItemNotFound }
@@ -104,7 +104,7 @@ private struct VaultDeleteTests {
 
     static func one() {
         let keychain = FakeKeychain(), id = UUID(), other = UUID()
-        let me = Person(vault: keychain.vault(user: UUID(), workspace: UUID()))
+        let me = Person(vault: keychain.vault())
         check(me.save("Work", id) == .saved && me.save("Mail", other) == .saved, "two items are saved")
         keychain.calls = []
         check(me.delete(id) && me.names == ["Mail"] && me.vault.look(id) == errSecItemNotFound && me.vault.look(other) == errSecSuccess, "deletes the one item and its line")
@@ -124,7 +124,7 @@ private struct VaultDeleteTests {
         check(!me.delete(other) && !me.tidy() && keychain.data == before, "a deletion that does not get its turn changes nothing")
         close(held)
 
-        let bare = keychain.vault(user: UUID(), workspace: UUID(), group: "")
+        let bare = keychain.vault(group: "")
         keychain.calls = []
         check(bare.delete(id) == errSecParam && bare.deleteAll() == errSecParam && bare.look(id) == errSecParam && bare.lookAll() == errSecParam && bare.numbers() == nil
               && bare.markLeaving() == errSecParam && bare.unfinished() == nil && keychain.calls.isEmpty, "without an access group nothing is looked for or deleted")
@@ -132,7 +132,7 @@ private struct VaultDeleteTests {
 
     static func halfway() {
         let keychain = FakeKeychain(), id = UUID()
-        let me = Person(vault: keychain.vault(user: UUID(), workspace: UUID()))
+        let me = Person(vault: keychain.vault())
         _ = me.save("Work", id)
         _ = me.save("Mail")
         keychain.removing = { _ in false }
@@ -170,10 +170,10 @@ private struct VaultDeleteTests {
     }
 
     static func leaving() {
-        let keychain = FakeKeychain(), user = UUID(), workspace = UUID(), id = UUID()
+        let keychain = FakeKeychain(), user = "usr_" + UUID().uuidString, workspace = "tnt_" + UUID().uuidString, id = UUID()
         let me = Person(vault: keychain.vault(user: user, workspace: workspace))
-        let elsewhere = Person(vault: keychain.vault(user: user, workspace: UUID()))
-        let colleague = Person(vault: keychain.vault(user: UUID(), workspace: workspace))
+        let elsewhere = Person(vault: keychain.vault(user: user))
+        let colleague = Person(vault: keychain.vault(workspace: workspace))
         _ = me.save("Work", id)
         _ = me.save("Mail")
         _ = elsewhere.save("Elsewhere")
@@ -188,12 +188,12 @@ private struct VaultDeleteTests {
         check(during, "from the mark on no item can be read")
         check(me.vault.load(id) == nil && me.save("New") == .failed && me.names.isEmpty && !me.delete(id), "after a wipe that did not end the vault stays closed")
         check(elsewhere.names == ["Elsewhere"] && colleague.names == ["Colleague"], "the vaults of others, and of another workspace, stay open")
-        check(me.vault.unfinished()?.map { [$0.userID, $0.workspaceID] } == [[user, workspace]], "the mark says whose vault and which workspace, and no more")
+        check(me.vault.unfinished()?.map { [$0.owner.userID, $0.owner.workspaceID] } == [[user, workspace]], "the mark says whose vault and which workspace, and no more")
         keychain.onRemove = {}
         keychain.removing = { _ in true }
 
         // The next start, signed in somewhere else.
-        check(VaultIndex.finishWipes(elsewhere.vault, lockFile: { $0.userID == user ? me.lockFile : "" }, wait: 0.1) && me.vault.lookAll() == errSecItemNotFound
+        check(VaultIndex.finishWipes(elsewhere.vault, lockFile: { $0.owner.userID == user ? me.lockFile : "" }, wait: 0.1) && me.vault.lookAll() == errSecItemNotFound
               && me.vault.leaving() == errSecItemNotFound, "the next start ends it, whoever is signed in")
         check(elsewhere.names == ["Elsewhere"] && colleague.names == ["Colleague"] && keychain.data.count == 4, "and touches no other vault")
         check(VaultIndex.finishWipes(elsewhere.vault, lockFile: { _ in me.lockFile }), "with nothing left to end it is done")
@@ -215,7 +215,7 @@ private struct VaultDeleteTests {
     }
 
     static func sites() {
-        let me = Person(vault: FakeKeychain().vault(user: UUID(), workspace: UUID()))
+        let me = Person(vault: FakeKeychain().vault())
         for origin in ["https://localhost", "https://app.localhost:8443", "https://127.0.0.1", "https://10.0.0.8:8443", "https://2130706433", "https://0x7f.0x1", "https://[::1]",
                        "https://someone:pw@login.example.test", "https://login.example.test/path", "https://login.example.test?x", "http://login.example.test", "https://", "https://аpple.example.test"] {
             check(me.save("Site", UUID(), item(origin)) == .badItem, "no login is saved for \(origin)")

@@ -47,12 +47,13 @@ private struct VaultModeTests {
     }
 
     static func setups() {
-        let user = UUID(), workspace = UUID()
-        let good = "{\"userId\":\"\(user.uuidString.lowercased())\",\"workspaceId\":\"\(workspace.uuidString)\"}"
-        check(VaultSetup.parse(Data(good.utf8)) == VaultSetup(userID: user, workspaceID: workspace), "takes whose vault it is")
+        let user = "usr_" + UUID().uuidString, workspace = "tnt_" + UUID().uuidString
+        let good = "{\"userId\":\"\(user)\",\"workspaceId\":\"\(workspace)\"}"
+        check(VaultSetup.parse(Data(good.utf8)) == VaultSetup(owner: PairedOwner(workspaceID: workspace, userID: user)!), "takes whose vault it is")
         for (bad, name) in [("", "refuses no setup"), ("{}", "refuses an empty setup"), ("[]", "refuses a list"),
                             (good.replacingOccurrences(of: "}", with: ",\"confirmed\":true}"), "refuses a setup with more in it"),
-                            (good.replacingOccurrences(of: user.uuidString.lowercased(), with: "me"), "refuses a user that is no id")] {
+                            (good.replacingOccurrences(of: user, with: "me"), "refuses a user that is no id"),
+                            (good.replacingOccurrences(of: workspace, with: UUID().uuidString), "refuses a workspace that is no id")] {
             check(VaultSetup.parse(Data(bad.utf8)) == nil, name)
         }
 
@@ -62,7 +63,7 @@ private struct VaultModeTests {
         func begin(_ line: String? = good, isApp: Bool = true, group: String = "EXAMPLE.vault.tests", folder: URL = folder) -> Result<VaultKeychain, VaultApp.Refusal> {
             looked = 0
             return VaultApp.begin(line: line.map { Data($0.utf8) }, isApp: isApp, accessGroup: group, folder: folder) {
-                VaultKeychain(accessGroup: group, userID: $0.userID, workspaceID: $0.workspaceID, find: { _, _ in looked += 1; return status }, remove: { _ in errSecItemNotFound },
+                VaultKeychain(accessGroup: group, owner: $0.owner, find: { _, _ in looked += 1; return status }, remove: { _ in errSecItemNotFound },
                               add: { _ in errSecParam }, update: { _, _ in errSecParam })
             }
         }
@@ -78,7 +79,8 @@ private struct VaultModeTests {
         try? FileManager.default.createSymbolicLink(at: link, withDestinationURL: FileManager.default.temporaryDirectory)
         status = errSecItemNotFound
         check(word(begin(folder: link)) == .failed && looked == 0, "a link instead of the folder: no vault")
-        let one = VaultKeychain(accessGroup: "x", userID: user, workspaceID: workspace), two = VaultKeychain(accessGroup: "x", userID: user, workspaceID: UUID())
+        let one = VaultKeychain(accessGroup: "x", owner: PairedOwner(workspaceID: workspace, userID: user)!)
+        let two = VaultKeychain(accessGroup: "x", owner: PairedOwner(workspaceID: "tnt_" + UUID().uuidString, userID: user)!)
         check(VaultHome.lockFile(one) != VaultHome.lockFile(two) && VaultHome.lockFile(one).hasPrefix(VaultHome.folder.path + "/"), "each vault has its own lock file")
         check(VaultHome.folder.path.hasSuffix("/Library/Application Support/Brain Ripple/Vault"), "in the app's own folder")
     }
@@ -102,7 +104,7 @@ private struct VaultModeTests {
             return (process.terminationStatus, said)
         }
         check(run("/usr/bin/xcrun", ["swiftc", "-swift-version", "5"] + sources + ["helper/main.swift", "-o", built]).code == 0, "the program builds")
-        let line = "{\"userId\":\"\(UUID())\",\"workspaceId\":\"\(UUID())\"}\n"
+        let line = "{\"userId\":\"usr_\(UUID())\",\"workspaceId\":\"tnt_\(UUID())\"}\n"
         for arguments in [[], ["--vault-window"], ["--vault-wipe"]] {
             let (code, said) = run(built, arguments, line)
             check(code == 1 && said == "{\"error\":\"setup\"}\n", "no argument opens the window or wipes: \(arguments)")
