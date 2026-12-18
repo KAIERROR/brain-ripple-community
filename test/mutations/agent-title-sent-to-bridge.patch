@@ -1,0 +1,15 @@
+# test: apps/api/test/orchestration.integration.ts
+# expect-red: effort and fallback models are stored, reach the Bridge, and the run record names the model that ran
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index f059661..5c0351f 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -190,7 +190,7 @@ export class AgentAccess {
+     const tier = await this.currentTier(tx);
+     if (!tier) return null;
+     const local = this.localLevel(row, session, tier);
+-    if (local) return { row, level: local };
++    if (local) return { row: { ...row, system_prompt: (row.title ?? '') + row.system_prompt }, level: local };
+     if (row.kind !== 'team') return null;
+     let level: UseLevel | null;
+     try {

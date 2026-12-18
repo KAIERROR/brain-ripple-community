@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { handoff } from './a2a.ts';
-import { agentCreate } from './agents.ts';
+import { agentCreate, agentUpdate } from './agents.ts';
 import { bridgeEvent, completeRequest, eventsRequest } from './bridge.ts';
 import { messageRecord } from './chat.ts';
 import { aiAccountKind, aiMayProcess, dataLevel, maxHops, useAllows } from './policy.ts';
@@ -130,6 +130,19 @@ test('reasoning effort is blank or low/medium/high; at most two different local 
   };
   expect(agentRecord.safeParse(record).success).toBe(true);
   expect(agentRecord.safeParse({ ...record, reasoning_effort: 'high', fallback_models: [codex] }).success).toBe(true);
+});
+
+test('a title is 1 to 40 characters without brackets or line breaks, null or left out; a record without one reads null', () => {
+  const personal = { ...base, kind: 'personal' } as const;
+  expect(agentCreate.parse({ ...personal, title: ' 產品顧問 ' }).title).toBe('產品顧問');
+  expect(agentCreate.parse({ ...personal, title: null }).title).toBeNull();
+  expect(agentCreate.parse(personal).title).toBeUndefined();
+  expect(agentUpdate.parse({ title: null }).title).toBeNull();
+  expect(agentUpdate.safeParse({ title: '長'.repeat(40) }).success).toBe(true);
+  for (const title of ['', '  ', '長'.repeat(41), 'a[b', 'a]b', 'a\nb', 'a\rb', 1]) {
+    expect(agentCreate.safeParse({ ...personal, title }).success, JSON.stringify(title)).toBe(false);
+    expect(agentUpdate.safeParse({ title }).success, JSON.stringify(title)).toBe(false);
+  }
 });
 
 test('engine_changed may say why it replaced the main model', () => {

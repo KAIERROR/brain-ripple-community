@@ -1,0 +1,20 @@
+# test: apps/api/test/stop-pauses-schedules.integration.ts
+# expect-red: a firing that locked its schedule first finishes
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -495,12 +495,10 @@
+     const { ids: stopped, askers, pausedCount } = await o.run(session, async (tx) => {
+       const core = (await sql<{ core: boolean }>`select br_is_admin() as core`.execute(tx)).rows.at(0)?.core === true;
+       if (!core) throw new ApiError('FORBIDDEN');
+-      // Schedules first, then tasks: a firing locks its schedule row before it starts a task, so this order never waits
+-      // on it in a circle, and a task a firing committed just before is stopped below with the rest.
+-      const paused = (await sql<{ schedule_id: string }>`select schedule_id from br_stop_schedules(${scope === 'tenant'})`
+-        .execute(tx)).rows.map((row) => row.schedule_id);
+       const rows = (await sql<{ task_id: string; origin_user_id: string; agent_id: string }>`select * from ${
+         scope === 'tenant' ? sql`br_stop_tenant()` : sql`br_stop_mine()`}`.execute(tx)).rows;
++      const paused = (await sql<{ schedule_id: string }>`select schedule_id from br_stop_schedules(${scope === 'tenant'})`
++        .execute(tx)).rows.map((row) => row.schedule_id);
+       const ids = rows.map((row) => row.task_id);
+       const cards = await o.stopCards(tx, ids, scope === 'tenant');
+       const dispatched = await stopDispatched(tx, session, o, rows.map((row) => ({ id: row.task_id, origin_user_id: row.origin_user_id })));

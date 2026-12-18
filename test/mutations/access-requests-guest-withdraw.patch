@@ -1,0 +1,16 @@
+# test: apps/api/test/access-requests.integration.ts
+# expect-red: only the person who asked sees a request or takes it back, and only while not a guest
+diff --git a/apps/api/migrations/177-access-requests.sql b/apps/api/migrations/177-access-requests.sql
+index f2b8aac..4f1442b 100644
+--- a/apps/api/migrations/177-access-requests.sql
++++ b/apps/api/migrations/177-access-requests.sql
+@@ -104,8 +104,7 @@ CREATE FUNCTION br_my_access_requests(p_request text, p_before text, p_limit int
+ CREATE FUNCTION br_withdraw_access_request(p_request text) RETURNS text
+   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    PERFORM FROM access_requests r WHERE r.tenant_id = br_tenant() AND r.id = p_request AND r.requested_by = br_user()
+-      AND br_tier() IN ('core', 'inner', 'outer');
++    PERFORM FROM access_requests r WHERE r.tenant_id = br_tenant() AND r.id = p_request AND r.requested_by = br_user();
+     IF NOT FOUND THEN RETURN 'missing'; END IF;
+     UPDATE access_requests r SET status = 'withdrawn', decided_by = br_user(), decided_at = now()
+       WHERE r.tenant_id = br_tenant() AND r.id = p_request AND r.requested_by = br_user() AND r.status = 'open';

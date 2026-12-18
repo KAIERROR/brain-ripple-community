@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-thread/agent-memory-press.test.tsx
+# expect-red: the pending cards are also off while a search reads the list
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -418,6 +418,6 @@
+     retry: () => { setLoad({ kind: 'loading' }); void read(query.trim()); },
+   };
+   return <MemoryView load={load} filter={filter} query={query} notice={notice} act={act}
+-    busy={deciding || reading > 0} decided={decided} jump={jump} pageReady={pageReady}
++    busy={deciding} decided={decided} jump={jump} pageReady={pageReady}
+     onJumped={onJumped} onArrived={onArrived} onFilter={setFilter} onQuery={setQuery} />;
+ }

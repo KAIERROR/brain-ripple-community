@@ -151,7 +151,7 @@ export async function syncOnce() {
 export async function setUpFolders() {
   const path = '/kb/sources/' + sourceId + '/spaces';
   for (const { folder } of kbSpaceList.parse((await call('alice', path)).json).items) {
-    const opened = await call('alice', path + '/' + encodeURIComponent(folder), { kind: 'tenant', classification: null }, 'PUT');
+    const opened = await call('alice', path, { folder, kind: 'tenant', classification: null }, 'PUT');
     assert.equal(opened.status, 200, opened.text);
   }
 }

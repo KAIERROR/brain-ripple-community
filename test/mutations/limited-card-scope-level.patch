@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-card-scope.integration.ts
+# expect-red: a run on a card that others read finds nothing above the level of the card
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index f200588..2a4c18e 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1477,7 +1477,7 @@ export class Orchestrator {
+     }
+     const level = card ? maxData(card.level, card.item_level) : 'public';
+     const readable = await this.access.sync.authz.listReadableKbDocs(session.tenantId, session.userId);
+-    return { docs: await this.openDocs(tx, session, readable), maxLevel: dataLevelRank[ceiling] < dataLevelRank[level] ? ceiling : level };
++    return { docs: await this.openDocs(tx, session, readable), maxLevel: ceiling };
+   }
+ 
+   /**

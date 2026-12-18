@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: only a tool its person accepted, turned on and in the same format, may ask at all
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 02a640fb..58a8ba41 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1134,7 +1134,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+               continue;
+             }
+             // Only a tool the person accepted, never one the risk table denies, and at the level the server finds for it.
+-            const found = raw.mcp && await mcpCallLevel(tx, session, raw.mcp);
++            const found = raw.mcp && { level: 'A3' as const, byMark: false };
+             if (found?.refused) {
+               out.push({ index, ...found.refused });
+               continue;

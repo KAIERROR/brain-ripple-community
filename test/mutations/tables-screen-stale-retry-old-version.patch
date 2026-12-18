@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-edits.test.ts
+# expect-red: after stale_row the typed text stays, to be saved over the row as it is now
+diff --git a/apps/web/src/data-tables-edits.ts b/apps/web/src/data-tables-edits.ts
+index 1579c90..76e663b 100644
+--- a/apps/web/src/data-tables-edits.ts
++++ b/apps/web/src/data-tables-edits.ts
+@@ -18,7 +18,7 @@ export function keepDraft(draft: Draft, failure: unknown): Draft | null {
+   const problem = errorMessage(failure);
+   if (!(failure instanceof StaleRow)) return { ...draft, problem };
+   if ((failure.row.cells[draft.column] ?? null) === draft.value) return null;
+-  return { ...draft, version: failure.row.version, problem };
++  return { ...draft, problem };
+ }
+ 
+ /**

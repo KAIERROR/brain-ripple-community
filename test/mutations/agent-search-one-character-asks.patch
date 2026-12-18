@@ -1,0 +1,28 @@
+# test: apps/web/e2e/agent-search.spec.ts
+# expect-red: 只打一個字：照樣列 Agent，訊息不查，請人再多打一個字
+diff --git a/apps/web/src/agent-list.tsx b/apps/web/src/agent-list.tsx
+index 5f4f7a2..9068a1f 100644
+--- a/apps/web/src/agent-list.tsx
++++ b/apps/web/src/agent-list.tsx
+@@ -236,7 +236,7 @@ export const messagesListed = 5;
+ export function messagesHint(text: string): string | null {
+   const problem = searchQueryProblem(text);
+   return problem && searchTerms(text).some(term => Array.from(term).length < searchLimits.termMin)
+-    ? '再多打一個字就能搜訊息' : problem;
++    ? null : problem;
+ }
+ 
+ export const messagesFailure = (failure: unknown) => !(failure instanceof ApiFailure) ? '目前無法搜尋訊息，請稍後再試。'
+diff --git a/apps/web/src/search.tsx b/apps/web/src/search.tsx
+index 14dacc8..90f2833 100644
+--- a/apps/web/src/search.tsx
++++ b/apps/web/src/search.tsx
+@@ -156,7 +156,7 @@ export function useMessageSearch({ api, chat, query, words = failureWords }: {
+   const searched = useRef({ resync, reloads, again });
+   useEffect(() => {
+     const current = queryToForm(query);
+-    if (!current.q || searchQueryProblem(current.q)) return;
++    if (!current.q) return;
+     const reread = searched.current.resync !== resync || searched.current.reloads !== reloads || searched.current.again !== again;
+     if (reread) round.current += 1;
+     searched.current = { resync, reloads, again };

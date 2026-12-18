@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-settings.test.tsx
+# expect-red: only the damaged one is refused here
+diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
+index a657af2..450509f 100644
+--- a/apps/web/src/desktop-settings.tsx
++++ b/apps/web/src/desktop-settings.tsx
+@@ -61,7 +61,7 @@ export const tokenDamagedPairText = '這台 Mac 存的配對權杖壞了，沒
+ 
+ export function pairingRefusal(phase: BuiltInBridge['phase']): string | undefined {
+   if (phase === 'not_paired' || phase === 'member_left' || phase === 'keychain_unreadable') return undefined;
+-  if (phase === 'token_damaged') return tokenDamagedPairText;
++  if (phase === 'token_damaged') return undefined;
+   return phase === 'member_left_data_kept' ? memberLeftKeptPairText : alreadyPairedText;
+ }
+ 

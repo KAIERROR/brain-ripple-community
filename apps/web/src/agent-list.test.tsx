@@ -1,58 +1,61 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
+import { searchLimits, searchQueryProblem } from '@brain-ripple/contracts/search';
 
 import type { AgentEntry, AgentListProps } from './agent-list.tsx';
 import type { AgentConversation } from './nav/agent-conversations-api.ts';
 import type { AgentFolder, AgentFolders } from './nav/agent-folders-api.ts';
-import { AgentList, RowActions, agentSubtitle, listTime, placeAgents, readFolded, visibleAgents } from './agent-list.tsx';
+import {
+  AgentList, CreateActions, RowActions, agentSubtitle, listTime, messagesFailure, messagesHint, placeAgents, readFolded, visibleAgents,
+} from './agent-list.tsx';
+import { ApiFailure } from './api.ts';
 import { foldedKey } from './nav/nav-model.ts';
 
-const templates = new Map([['agency-product-sprint-prioritizer', '產品經理'], ['agency-engineering-code-reviewer', '程式審查員']]);
-const templateName = (id: string) => templates.get(id);
-const local: AgentEntry = { id: 'agt_local', name: '本機助理', kind: 'personal', runtime: 'bridge', status: 'idle' };
+const local: AgentEntry = { id: 'agt_local', name: '本機助理', kind: 'personal', runtime: 'bridge', title: '週報整理', status: 'idle' };
 const cloud: AgentEntry = { id: 'agt_cloud', name: 'Cloud 助理', kind: 'personal', runtime: 'cloud', status: 'busy' };
-const pm: AgentEntry = { id: 'agt_pm', name: '規劃 Agent', kind: 'team', template_id: 'agency-product-sprint-prioritizer',
+const pm: AgentEntry = { id: 'agt_pm', name: '規劃 Agent', kind: 'team', template_id: 'agency-product-sprint-prioritizer', title: '產品經理',
   my_use: 'ask', position: 'inner', status: 'idle' };
-const reviewer: AgentEntry = { id: 'agt_rev', name: 'Review Agent', kind: 'team', template_id: 'agency-engineering-code-reviewer',
+const reviewer: AgentEntry = { id: 'agt_rev', name: 'Review Agent', kind: 'team', template_id: 'agency-engineering-code-reviewer', title: '程式審查員',
   my_use: 'assign', position: 'core', status: 'busy' };
-const boss: AgentEntry = { id: 'agt_boss', name: '總務 Agent', kind: 'team', template_id: null, my_use: 'approve', status: 'idle' };
+const boss: AgentEntry = { id: 'agt_boss', name: '總務 Agent', kind: 'team', title: null, my_use: 'approve', status: 'idle' };
 
 const store = (kept: string | null = null) => ({ getItem: vi.fn(() => kept), setItem: vi.fn() });
 const render = (props: Partial<AgentListProps> = {}) => renderToStaticMarkup(
   <AgentList route={{ view: 'staff' }} staffAttention={0} myAgents={[local, cloud]} companyAgents={[pm, reviewer, boss]}
-    templateName={templateName}
     canCreateTeam={false} store={store()} onOpen={vi.fn()} {...props} />);
 
-test('the label after a name is its job (the template\'s name), for my own and for a company Agent; no job, no label', () => {
-  expect(agentSubtitle(pm, templateName)).toBe('產品經理');
-  expect(agentSubtitle({ ...local, template_id: 'agency-product-sprint-prioritizer' }, templateName)).toBe('產品經理');
-  expect(agentSubtitle(local, templateName)).toBeUndefined();
-  expect(agentSubtitle(cloud, templateName)).toBeUndefined();
-  expect(agentSubtitle(boss, templateName)).toBeUndefined();
-  // Templates not read (yet, or the read failed): no line rather than an id.
-  expect(agentSubtitle(pm)).toBeUndefined();
-  expect(agentSubtitle({ ...pm, template_id: 'agency-unknown' }, templateName)).toBeUndefined();
+test('the line under a name is the Agent\'s own job title, personal or company; none when it has none', () => {
+  expect(agentSubtitle(local)).toBe('週報整理');
+  expect(agentSubtitle(pm)).toBe('產品經理');
+  expect(agentSubtitle(cloud)).toBeUndefined();
+  expect(agentSubtitle(boss)).toBeUndefined();
 });
 
-test('a job that only repeats the name is not shown, spaces around it aside; a different one is', () => {
-  expect(agentSubtitle({ ...pm, name: '產品經理' }, templateName)).toBeUndefined();
-  expect(agentSubtitle({ ...pm, name: ' 產品經理 ' }, templateName)).toBeUndefined();
-  expect(agentSubtitle({ ...pm, name: '產品經理二號' }, templateName)).toBe('產品經理');
-  expect(agentSubtitle(pm, () => ' ')).toBeUndefined();
-  const html = render({ myAgents: [], companyAgents: [{ ...pm, name: '產品經理' }] });
-  expect(html).toContain('>產品經理</span></span></span>');
-  expect(html).not.toContain('title="產品經理">產品經理</small>');
+test('a job title that only says the name again is not shown, in a row or a pinned picture', () => {
+  const twin: AgentEntry = { id: 'agt_twin', name: ' 產品經理 ', kind: 'team', title: '產品經理', status: 'idle' };
+  const pinned = folders('ready', [folder('afd_pin', '置頂', ['agt_twin'], 'pinned')]);
+  expect(agentSubtitle(twin)).toBeUndefined();
+  for (const [place, props] of [['agent-line-top', {}], ['pinned-tile', { folders: pinned }]] as const) {
+    const of = (agent: AgentEntry) => render({ myAgents: [], companyAgents: [agent], ...props });
+    expect(of(twin)).toContain(`class="${place}"`);
+    expect(of(twin)).not.toMatch(/class="agent-chip"[^>]*>產品經理</);
+    // Either of the two changed: it is back.
+    expect(of({ ...twin, name: '規劃 Agent' })).toMatch(/class="agent-chip"[^>]*>產品經理</);
+    expect(of({ ...twin, title: '產品負責人' })).toMatch(/class="agent-chip"[^>]*>產品負責人</);
+    expect(of({ ...twin, name: '產品經理二號' })).toMatch(/class="agent-chip"[^>]*>產品經理</);
+  }
 });
 
 test('search finds a name or a job, any case; the filter keeps busy, ask-only, or the ones I may hand work to', () => {
   const all = [local, cloud, pm, reviewer, boss];
   const view = (query: string, filter: 'all' | 'busy' | 'ask' | 'assign' = 'all', sort: 'given' | 'name' = 'given') =>
-    visibleAgents(all, { query, filter, sort, templateName }).map(agent => agent.id);
+    visibleAgents(all, { query, filter, sort }).map(agent => agent.id);
   expect(view('')).toEqual(['agt_local', 'agt_cloud', 'agt_pm', 'agt_rev', 'agt_boss']);
   expect(view('  review ')).toEqual(['agt_rev']);
   expect(view('CLOUD')).toEqual(['agt_cloud']);
   expect(view('產品經理')).toEqual(['agt_pm']);
-  expect(view('本機')).toEqual(['agt_local']);
+  expect(view('週報')).toEqual(['agt_local']);
   expect(view('沒有這個')).toEqual([]);
   expect(view('', 'busy')).toEqual(['agt_cloud', 'agt_rev']);
   expect(view('', 'ask')).toEqual(['agt_pm']);
@@ -102,7 +105,7 @@ test('the 幕僚 is pinned first as a big picture with its cards waiting on it; 
 
 test('rows: picture, name and job, no tags, dots or tier headings; 執行中 only for screen readers; the tooltip is the full name', () => {
   const html = render({ folders: folders() });
-  for (const gone of ['agent-tag', 'use-level', 'agent-dot', '職位：', '>外圈<', '>內圈<', '▾', '▸', '>核准<', '>提問<', '>交辦<']) {
+  for (const gone of ['agent-tag', 'use-level', 'agent-dot', '職位：', `>${defaultTierLabels.outer}<`, `>${defaultTierLabels.inner}<`, '▾', '▸', '>核准<', '>提問<', '>交辦<']) {
     expect(html, gone).not.toContain(gone);
   }
   expect(html).toMatch(/aria-labelledby="([^"]+)-n-agt_pm" aria-describedby="\1-d-agt_pm" title="規劃 Agent"><span class="avatar-wrap"><span class="agent-avatar av-lg" data-avatar="av05"[\s\S]*?<span class="agent-line-top"><span id="\1-n-agt_pm" class="label agent-name">規劃 Agent<\/span><small class="agent-chip" title="產品經理">產品經理<\/small><\/span><\/span><span id="\1-d-agt_pm" class="sr-only">產品經理<\/span>/);
@@ -131,17 +134,66 @@ test('未分組 (n) and the person\'s own groups; hidden Agents never show, nor 
   // 封存 shows only when something is in it; 置頂 is the tiles, never a heading.
   expect(html).not.toContain('>封存<');
   expect(html).not.toMatch(/group-toggle[^>]*>置頂/);
-  expect(html).toContain('>新增分組<');
-  expect(html).toContain('＋建立我的 Agent');
-  expect(html).not.toContain('＋建立公司 Agent');
-  expect(render({ canCreateTeam: true })).toContain('＋建立公司 Agent');
+});
+
+const offered = (canCreateTeam: boolean, canAddFolder: boolean) => [...renderToStaticMarkup(
+  <CreateActions canCreateTeam={canCreateTeam} canAddFolder={canAddFolder} onAgent={vi.fn()} onFolder={vi.fn()} />)
+  .matchAll(/<button[^>]*>([^<]*)</g)].map(match => match[1]);
+
+test('「＋」 offers a company Agent only to who may make one, and a new group only once the groups are read', () => {
+  expect(offered(false, true)).toEqual(['建立我的 Agent', '新增分組']);
+  expect(offered(true, true)).toEqual(['建立我的 Agent', '建立公司 Agent', '新增分組']);
+  expect(offered(true, false)).toEqual(['建立我的 Agent', '建立公司 Agent']);
+  expect(offered(false, false)).toEqual(['建立我的 Agent']);
+  // One closed button holds them all: nothing of it is in the list itself.
+  const html = render({ canCreateTeam: true, folders: folders() });
+  expect(html.match(/aria-label="建立或新增分組"/g)).toHaveLength(1);
+  expect(html).toMatch(/aria-label="建立或新增分組" title="建立或新增分組" aria-expanded="false"/);
+  for (const inside of ['建立我的 Agent', '建立公司 Agent', '>新增分組<']) expect(html, inside).not.toContain(inside);
+});
+
+test('one search box, named for what it finds; 全部／未讀, 排序 and 只看 are behind one icon with a name', () => {
+  const alone = render();
+  expect(alone.match(/type="search"/g)).toHaveLength(1);
+  expect(alone).toMatch(/<input type="search" aria-label="搜尋 Agent"/);
+  const html = render({ messages: {} as AgentListProps['messages'] });
+  expect(html.match(/type="search"/g)).toHaveLength(1);
+  expect(html).toMatch(/role="search" aria-label="搜尋 Agent 和訊息"/);
+  expect(html).toMatch(/<input type="search" aria-label="搜尋 Agent 和訊息"/);
+  // Nothing typed: nothing to clear, no results.
+  expect(html).not.toContain('清除搜尋');
+  expect(html).not.toContain('found-messages');
+  const menu = /<details class="agent-filter">([\s\S]*?)<\/details>/.exec(html)?.[1] ?? '';
+  expect(menu).toMatch(/<summary title="篩選"><svg[\s\S]*?<span class="sr-only">篩選<\/span><\/summary>/);
+  for (const inside of ['全部</button>', '未讀</button>', '預設順序', '依名稱', '只看執行中', '只看提問', '只看交辦']) {
+    expect(menu, inside).toContain(inside);
+  }
+  // Nothing chosen: no number on the icon.
+  expect(menu).not.toContain('已選');
+});
+
+test('a word of one character asks for one more; the other refusals are the search page\'s own words', () => {
+  expect(messagesHint('預')).toBe('再多打一個字就能搜訊息');
+  expect(messagesHint('a b')).toBe('再多打一個字就能搜訊息');
+  expect(messagesHint('預算 表')).toBe('再多打一個字就能搜訊息');
+  expect(messagesHint(' 預算 ')).toBeNull();
+  expect(messagesHint('預算 會議')).toBeNull();
+  const many = Array.from({ length: searchLimits.terms + 1 }, (_, index) => 'w' + String(index)).join(' ');
+  expect(messagesHint(many)).toBe(searchQueryProblem(many));
+  expect(messagesHint(many)).not.toBeNull();
+});
+
+test('too many searches says so; other refusals keep the server\'s sentence; no answer at all asks to try later', () => {
+  expect(messagesFailure(new ApiFailure(429))).toBe('查太快了，請稍後再試。');
+  const down = new ApiFailure(502);
+  expect(messagesFailure(down)).toBe(down.message);
+  expect(messagesFailure(new TypeError('fetch failed'))).toBe('目前無法搜尋訊息，請稍後再試。');
 });
 
 test('folders still loading or failed: everyone is in 未分組 and nothing offers to move; a failure says so with 重試', () => {
   for (const status of ['loading', 'error'] as const) {
     const html = render({ folders: folders(status) });
     expect(html).toContain('未分組<span class="group-count"> (5)</span>');
-    expect(html).not.toContain('>新增分組<');
     expect(html.includes('分組載入失敗')).toBe(status === 'error');
   }
   expect(render({ folders: undefined })).toContain('未分組<span class="group-count"> (5)</span>');
@@ -150,9 +202,9 @@ test('folders still loading or failed: everyone is in 未分組 and nothing offe
 test('with the conversations: the time on the right, the last message under the name, unread on the picture', () => {
   const html = render({ folders: folders(), conversations: talks, now });
   // Today: the time; another day: the date. Unread 2 on the picture, said in words in the description.
-  expect(html).toMatch(/本機助理<\/span><time class="agent-time" date[tT]ime="[^"]+">下午5:03<\/time><\/span><span class="agent-preview">週報寫好了<\/span>/);
+  expect(html).toMatch(/本機助理<\/span><small class="agent-chip" title="週報整理">週報整理<\/small><time class="agent-time" date[tT]ime="[^"]+">下午5:03<\/time><\/span><span class="agent-preview">週報寫好了<\/span>/);
   expect(html).toMatch(/<span class="avatar-badge" aria-hidden="true">2<\/span>/);
-  expect(html).toContain('>2 則未讀，下午5:03，週報寫好了');
+  expect(html).toContain('週報整理，2 則未讀，下午5:03，週報寫好了');
   expect(html).toContain('>12月12日</time>');
   // No message yet: 還沒有訊息, no time.
   expect(html).toMatch(/總務 Agent<\/span><\/span><span class="agent-preview no-message">還沒有訊息<\/span>/);
@@ -217,7 +269,7 @@ test('the row menu offers my own groups for a company Agent as for a personal on
   expect(actions(boss, { folders: undefined })).toEqual(['Agent 設定']);
 });
 
-test('a search opens every group and hides the ones without a match; folded groups stay folded in this browser', () => {
+test('folded groups stay folded in this browser; what it keeps is read with care', () => {
   const folded = render({ folders: folders(), store: store('["afd_w"]') });
   expect(folded).toMatch(/aria-expanded="false" aria-controls="[^"]+-g-afd_w-list">寫作/);
   expect(folded).toMatch(/<ul id="[^"]+-g-afd_w-list" class="agent-rows" hidden="">/);

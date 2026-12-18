@@ -42,7 +42,7 @@ async function typeDraft(page: Page, text: string) {
   return box;
 }
 
-test('工作階段失效後只按「工作」：1 秒內回到登入頁，草稿清掉', async ({ browser }) => {
+test('工作階段失效後只按「排程」：1 秒內回到登入頁，草稿清掉', async ({ browser }) => {
   const page = await signIn(browser, who);
   const draft = '失效前沒送出的草稿 ' + crypto.randomUUID().slice(0, 8);
   await typeDraft(page, draft);
@@ -50,22 +50,25 @@ test('工作階段失效後只按「工作」：1 秒內回到登入頁，草稿
 
   // 「更多」 is opened while the session still works: opening it asks the server for nothing.
   await category(page, '更多');
-  const work = moreList(page).getByRole('button', { name: named('工作') });
-  await expect(work).toBeVisible();
+  const schedules = moreList(page).getByRole('button', { name: named('排程') });
+  await expect(schedules).toBeVisible();
 
-  const unauthorized = page.waitForResponse(response => response.status() === 401);
-  // The session ends on the server (as if it expired); the page still holds the old cookie.
+  // The session ends on the server (as if it expired). The answer also clears the cookie, as a sign-out does; that
+  // the server refuses an old cookie is covered by the API's own tests.
   const ended = await page.request.post('/api/auth/sign-out', { headers: { origin: new URL(page.url()).origin }, data: {} });
   expect(ended.status()).toBe(200);
 
   // Whichever comes first; the other one settles quietly (no force, no longer wait).
   await Promise.race([
-    work.click().catch(() => undefined),
+    schedules.click().catch(() => undefined),
     signInButton(page).waitFor().catch(() => undefined),
   ]);
-  await unauthorized;
-  await expect(signInButton(page)).toBeVisible({ timeout: 1000 });
+  // The page learns it either from a request answered 401 or from the live connection, which closes without any HTTP
+  // answer: wait for what the person sees, not for one of the two.
   await expect(page.getByRole('alert')).toHaveText('登入已失效，請重新登入。');
+  await expect(signInButton(page)).toBeVisible({ timeout: 1000 });
+  // No work is drawn.
+  await expect(page.getByRole('button', { name: '新增工作項' })).toHaveCount(0);
   await expect(rail(page)).toHaveCount(0);
   await expectPlainSignIn(page);
   await expect(page.getByText(draft)).toHaveCount(0);
@@ -168,7 +171,7 @@ test('換人登入：甲登出、乙在同一個視窗登入後，看不到甲�
   await page.goto(address);
   await page.reload();
   await expect(page.locator('.past-agent-dm')).toContainText(secret);
-  await category(page, '訊息');
+  await category(page, 'Agent');
   await expect(sidebar(page).locator('details.past-agents')).toBeVisible();
 
   await rail(page).getByRole('button', { name: /^帳號：/ }).click();
@@ -181,7 +184,7 @@ test('換人登入：甲登出、乙在同一個視窗登入後，看不到甲�
   const listed = answered(page, dmApiPaths.pastAgents);
   await signInHere(page);
   expect(dmPastAgentList.parse(await (await listed).json()).items.map(item => item.agent_id)).not.toContain(agentId);
-  await category(page, '訊息');
+  await category(page, 'Agent');
   await expect(sidebar(page).locator('details.past-agents')).toHaveCount(0);
   await page.goto(address);
   await expect(page.getByText('找不到這個 Agent，或你沒有權限。')).toBeVisible();
@@ -215,5 +218,29 @@ test('登入後打開 Agent 的對話，標題列看得到它的職務；登出�
   await expect(header).toHaveCount(0);
   await expect(box).toHaveCount(0);
   await expect(page.getByText(name)).toHaveCount(0);
+  await page.context().close();
+});
+
+test('換人登入：核心圈的人登入後有「停止」，登出再由外圈的人在同一個視窗登入，按鈕和停止的問題都不在', async ({ browser }) => {
+  const page = await signIn(browser, 'alice');
+  const stop = page.getByRole('button', { name: '停止 Agent 工作' });
+  await expect(stop).toBeVisible();
+  await stop.click();
+  await page.getByRole('dialog', { name: '要停哪些 Agent 工作？' }).getByRole('button', { name: /^停全公司/ }).click();
+  const question = page.getByRole('alertdialog', { name: /^確定停止全公司/ });
+  // Only the question: nothing here presses 「確定停全公司」, so no work of the other tests stops.
+  await expect(question).toBeVisible();
+
+  await rail(page).getByRole('button', { name: /^帳號：/ }).click();
+  await rail(page).getByRole('button', { name: '登出' }).click();
+  await expect(signInButton(page)).toBeVisible();
+  await expect(question).toHaveCount(0);
+  await expect(stop).toHaveCount(0);
+
+  await page.goto('/?as=carol');
+  await signInHere(page);
+  await expect(page.getByRole('button', { name: '設定', exact: true })).toBeVisible();
+  await expect(stop).toHaveCount(0);
+  await expect(question).toHaveCount(0);
   await page.context().close();
 });

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import type { SubmitEvent } from 'react';
+import type { ReactNode, SubmitEvent } from 'react';
 import type { Approval } from '@brain-ripple/contracts/a2a';
 import type { Agent } from '@brain-ripple/contracts/agents';
 import type { SessionUser } from '@brain-ripple/contracts/auth';
 import type { Member } from '@brain-ripple/contracts/chat';
+import type { DispatchParty } from '@brain-ripple/contracts/dispatch';
+import type { LevelRaise } from '@brain-ripple/contracts/dm';
 import { promotionTargetLabels } from '@brain-ripple/contracts/promotions';
 import { decisionTransitions, workGraph, workItemTransitions } from '@brain-ripple/contracts/work-graph';
 import type { Decision, DecisionStatus, WorkItem, WorkStatus } from '@brain-ripple/contracts/work-graph';
@@ -11,36 +13,41 @@ import type { Decision, DecisionStatus, WorkItem, WorkStatus } from '@brain-ripp
 import {
   ApiFailure, addDecision, addWork, changeDecision, changeWork, listWorkspace, reloadDecision, reloadWork,
 } from './api.ts';
-import type { Bridge } from './agents-api.ts';
-import { agentLabel, liveBridges } from './agents-views.tsx';
+import type { DmApi } from './agent-thread/dm-api.ts';
+import { RaiseCard } from './agent-thread/raise-card.tsx';
+import { agentLabel, failure } from './agents-views.tsx';
 import type { RevisedSend } from './approval-edit.ts';
 import { ApprovalCardView, type ApprovalEditing } from './cards/approval-card.tsx';
 import { RevisedSendNote } from './cards/approval-edit-view.tsx';
-import { taskAlreadyEnded, taskEndedNotice } from './cards/card-rules.ts';
+import { canDecideApproval, decisionCardState, taskAlreadyEnded, taskEndedNotice } from './cards/card-rules.ts';
 import { DecisionCardView } from './cards/decision-card.tsx';
 import { TakeoverCardView } from './cards/takeover-card.tsx';
-import { useNow } from './cards/use-now.ts';
 import { DispatchInbox } from './dispatch-inbox.tsx';
 import type { DispatchApi } from './dispatch-api.ts';
+import { ReviewList } from './dispatch-review-list.tsx';
+import type { Reviews } from './dispatch-review-list.tsx';
 import type { Inbox } from './cards/use-inbox.ts';
 import type { PromotionRequests } from './cards/use-promotions.ts';
+import { pressedByHuman } from './human-press.ts';
+import { isAsker } from './request-groups.ts';
 import { routeHash } from './route.ts';
 import type { Route } from './route.ts';
 import type { S5aApi } from './s5a-api.ts';
 import { StatusSelect } from './status-select.tsx';
+import { isOpen } from './use-agents.ts';
 import type { AgentsState } from './use-agents.ts';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
 
 const workStatus = workGraph['work-items'].status;
-const workNames: Record<WorkStatus, string> = {
+export const workNames: Record<WorkStatus, string> = {
   open: '待接', in_progress: '進行中', waiting: '等待中', in_review: '待審', done: '完成', cancelled: '取消',
 };
 const decisionNames: Record<DecisionStatus, string> = {
   proposed: '提案中', decided: '已決定', superseded: '已被取代', withdrawn: '已撤回',
 };
-const dateOnly = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'short' });
+export const dateOnly = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'short' });
 const updatedTime = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'short', timeStyle: 'short' });
-const conflictMessage = '這一筆剛被其他人變更，已重新載入最新狀態。';
+export const conflictMessage = '這一筆剛被其他人變更，已重新載入最新狀態。';
 
 function field(form: FormData, name: string) {
   const value = form.get(name);
@@ -58,27 +65,57 @@ export function errorMessage(problem: unknown) {
   return problem instanceof ApiFailure ? problem.message : '目前無法讀取或儲存資料，請確認本機服務已啟動後再試。';
 }
 
-// ---- 要我處理 -----------------------------------------------------------------------------------
+// ---- 要你處理 -----------------------------------------------------------------------------------
 
-/** How many things wait on me: the sidebar badge and the section heading use the same count. */
+/** How many things wait on me: the rail, the page title and the column's heading use the same count. `more`: the
+ *  raised limits and the handed-in work, which are read apart from the cards. */
 export function needsMeCount(
   agents: Pick<AgentsState, 'approvals'>, inbox: Pick<Inbox, 'cards' | 'kept'> & Partial<Pick<Inbox, 'takeovers'>>,
-  requests?: Pick<PromotionRequests, 'items'>, now = Date.now(),
+  requests?: Pick<PromotionRequests, 'items'>, now = Date.now(), more = 0,
 ) {
   const waiting = inbox.takeovers?.filter(card => card.state === 'waiting' && Date.parse(card.expires_at) > now).length ?? 0;
   return agents.approvals.length + inbox.kept.length + inbox.cards.filter(card => card.status === 'pending').length + waiting
-    + (requests?.items.length ?? 0);
+    + (requests?.items.length ?? 0) + more;
 }
 
-export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, requests }: {
+/** 停止 for work that is listed only as its card: waiting for an answer, it can be stopped like work that runs. */
+function StopWork({ title, onStop }: { title: string; onStop: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <div className="stop-work-line">
+      <button type="button" aria-label={'停止工作：' + title} disabled={busy} onClick={event => {
+        const human = pressedByHuman('stop', event);
+        setBusy(true);
+        setError('');
+        human.then(onStop).catch((problem: unknown) => { setError(failure(problem)); }).finally(() => { setBusy(false); });
+      }}>停止工作</button>
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, requests, count, raises, dm, reviews, company }: {
   agents: AgentsState; inbox: Inbox; api: S5aApi; me: string;
+  /** The company's own card (home-company.tsx); failed: its read failed, so 「沒有要你處理的事」 would not be true. */
+  company?: { card: ReactNode; failed: boolean } | undefined;
   dispatch?: DispatchApi | undefined;
   meName?: string;
   members?: ReadonlyMap<string, Member>;
   requests?: PromotionRequests | undefined;
+  count: number;
+  raises: readonly LevelRaise[];
+  dm: DmApi;
+  reviews: Reviews;
 }) {
   const name = (agentId: string) => agentLabel(agents, agentId);
-  const count = needsMeCount(agents, inbox, requests, useNow());
+  const work = (taskId: string) => agents.tasks.get(taskId)?.handoff.task.title;
+  const partyName = (party: DispatchParty) => {
+    const previewName = dispatch?.partyName?.(party);
+    if (previewName) return previewName;
+    if (party.id === me) return meName ?? '你';
+    return party.kind === 'agent' ? name(party.id) : members?.get(party.id)?.name ?? '成員';
+  };
   const [ended, setEnded] = useState('');
   const [revised, setRevised] = useState<RevisedSend[]>([]);
   const editFor = (approval: Approval): ApprovalEditing | undefined => api.approvalDraft && api.reviseApproval ? {
@@ -103,13 +140,18 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
       await Promise.all([agents.refresh(), inbox.refresh()]);
     }
   };
+  const stop = (taskId: string, after?: () => void) => {
+    const task = agents.tasks.get(taskId);
+    return task && isOpen(task) && isAsker(task, me)
+      && <StopWork title={task.handoff.task.title} onStop={async () => { await cancel(taskId); after?.(); }} />;
+  };
   return (
-    <section className="needs-me content home-section" aria-labelledby="home-needs-me">
-      <header className="section-header">
-        <h2 id="home-needs-me">要我處理{count > 0 && <span className="count">（{count}）</span>}</h2>
+    <section className="needs-me board-column" data-column="needs-me" aria-labelledby="home-needs-me">
+      <header>
+        <h2 id="home-needs-me">要你處理{count > 0 && <span className="count">（{count}）</span>}</h2>
       </header>
       {ended && <p className="muted" role="status">{ended}</p>}
-      {!dispatch && count === 0 && inbox.cards.length === 0 && inbox.takeovers.length === 0 && <p className="muted">目前沒有要你處理的事。</p>}
+      {!dispatch && count === 0 && inbox.cards.length === 0 && inbox.takeovers.length === 0 && !reviews.failed && !company?.failed && <p className="muted">目前沒有要你處理的事。</p>}
       <div className="card-list">
         {inbox.takeovers.map(card => (
           <TakeoverCardView key={card.id} card={card}
@@ -123,25 +165,40 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
             }} />
         ))}
         {inbox.cards.map(card => (
-          <DecisionCardView key={card.id} card={card} agentName={name(card.agent_id)} me={me}
-            onAnswer={async optionId => { inbox.answered(await api.answerDecisionCard(card.id, optionId)); }}
-            onCancelTask={() => cancel(card.task_id)} />
+          <div key={card.id} className="card-with-stop">
+            <DecisionCardView card={card} agentName={name(card.agent_id)} work={work(card.task_id)} me={me}
+              onAnswer={async optionId => { inbox.answered(await api.answerDecisionCard(card.id, optionId)); }}
+              onCancelTask={() => cancel(card.task_id)} />
+            {decisionCardState(card) === 'pending' && stop(card.task_id)}
+          </div>
         ))}
+        {raises.map(raise => {
+          const task = agents.tasks.get(raise.task_id);
+          return <div key={raise.id} className="raise-ask">
+            {task && <p className="muted">{name(task.agent_id)}・工作：<bdi>{task.handoff.task.title}</bdi></p>}
+            <RaiseCard raise={raise} me={me} dm={dm} />
+            {stop(raise.task_id)}
+          </div>;
+        })}
         {agents.approvals.map(approval => (
-          <ApprovalCardView key={approval.id} approval={approval} agentName={name(approval.agent_id)} me={me}
-            onDecide={async decision => {
-              const decided = await api.decideApproval(approval.id, decision);
-              agents.settle(decided);
-              if (decided.status === 'kept') inbox.keep(decided);
-            }}
-            onResubmit={() => Promise.resolve()} onCancelTask={() => cancel(approval.task_id)} edit={editFor(approval)} />
+          <div key={approval.id} className="card-with-stop">
+            <ApprovalCardView approval={approval} agentName={name(approval.agent_id)} work={work(approval.task_id)} me={me}
+              onDecide={async decision => {
+                const decided = await api.decideApproval(approval.id, decision);
+                agents.settle(decided);
+                if (decided.status === 'kept') inbox.keep(decided);
+              }}
+              onResubmit={() => Promise.resolve()} onCancelTask={() => cancel(approval.task_id)} edit={editFor(approval)} />
+            {/* The card of an Agent I can no longer see has its own 取消工作. */}
+            {canDecideApproval(approval, me) && stop(approval.task_id, () => { agents.settle(approval); })}
+          </div>
         ))}
         {revised.map(sent => (
           <RevisedSendNote key={sent.approval_id} sent={sent} agentName={name(sent.agent_id)}
             onDismiss={() => { setRevised(current => current.filter(item => item.approval_id !== sent.approval_id)); }} />
         ))}
         {inbox.kept.map(approval => (
-          <ApprovalCardView key={approval.id} approval={approval} agentName={name(approval.agent_id)} me={me}
+          <ApprovalCardView key={approval.id} approval={approval} agentName={name(approval.agent_id)} work={work(approval.task_id)} me={me}
             onDecide={() => Promise.resolve()}
             onResubmit={async () => {
               await api.resubmitApproval(approval.id);
@@ -152,13 +209,10 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
             onCancelTask={async () => { await cancel(approval.task_id); inbox.dropKept(approval.id); }} />
         ))}
       </div>
+      {company?.card}
       {requests && <PromotionAsks requests={requests} name={id => members?.get(id)?.name ?? '成員'} />}
-      {dispatch && <DispatchInbox api={dispatch} me={me} name={party => {
-        const previewName = dispatch.partyName?.(party);
-        if (previewName) return previewName;
-        if (party.id === me) return meName ?? '你';
-        return party.kind === 'agent' ? name(party.id) : members?.get(party.id)?.name ?? '成員';
-      }} />}
+      <ReviewList reviews={reviews} me={me} name={partyName} />
+      {dispatch && <DispatchInbox api={dispatch} me={me} name={partyName} />}
     </section>
   );
 }
@@ -178,7 +232,7 @@ export function PromotionAsks({ requests, name }: { requests: PromotionRequests;
   </>;
 }
 
-// ---- 我的 Agent 和 Bridge --------------------------------------------------------------------------
+// ---- 我的 Agent (settings) --------------------------------------------------------------------------
 
 const agentStatusWords: Record<Agent['status'], string> = { idle: '閒置', busy: '忙碌', waiting: '等待中', stopped: '已停止' };
 
@@ -188,17 +242,10 @@ export function myOwnAgents(agents: readonly Agent[], me: string) {
 }
 
 export function MyAgentsStatus({ agents, me, onNavigate }: { agents: AgentsState; me: string; onNavigate: (route: Route) => void }) {
-  const [bridges, setBridges] = useState<Bridge[]>();
-  const { api } = agents;
-  useEffect(() => {
-    let active = true;
-    api.bridges().then(list => { if (active) setBridges(list); }, () => { if (active) setBridges([]); });
-    return () => { active = false; };
-  }, [api]);
   const mine = myOwnAgents(agents.agents, me);
   return (
-    <section className="my-agents content home-section" aria-labelledby="home-my-agents">
-      <header className="section-header"><h2 id="home-my-agents">我的 Agent 和 Bridge</h2></header>
+    <section className="my-agents content home-section" aria-labelledby="my-agents">
+      <header className="section-header"><h2 id="my-agents">我的 Agent</h2></header>
       <ul className="status-list" aria-label="我的 Agent">
         {mine.length === 0 && <li className="muted">你還沒有自己的 Agent。</li>}
         {mine.map(agent => {
@@ -216,39 +263,17 @@ export function MyAgentsStatus({ agents, me, onNavigate }: { agents: AgentsState
           );
         })}
       </ul>
-      <BridgeStatusList bridges={bridges} onNavigate={onNavigate} />
     </section>
   );
 }
 
-export function BridgeStatusList({ bridges, onNavigate }: { bridges: readonly Bridge[] | undefined; onNavigate: (route: Route) => void }) {
-  const live = bridges && liveBridges(bridges);
-  return (
-    <ul className="status-list" aria-label="Brain Bridge">
-      {live === undefined && <li className="muted" role="status">正在讀取 Brain Bridge…</li>}
-      {live?.length === 0 && (
-        <li><span className="muted">還沒有連上的 Brain Bridge，Agent 工作會先等著。</span>
-          <button type="button" className="link" onClick={() => { onNavigate({ view: 'settings' }); }}>到設定配對</button></li>
-      )}
-      {live?.map(bridge => (
-        <li key={bridge.id}>
-          <span className={'agent-dot ' + (bridge.online ? 'idle online' : 'stopped')} aria-hidden="true" />
-          <strong>{bridge.device_name}</strong>
-          <span className="muted">{bridge.online ? '在線' : '離線'} · {bridge.accounts.length > 0
-            ? `${String(bridge.accounts.length)} 個 AI 帳號` : '沒有可用的 AI 帳號'}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-
 const workLists = {
   mine: { heading: '我負責的工作項', empty: '你目前沒有負責的工作項。', has: (item: WorkItem, me: string) => item.owner_id === me },
   claimable: { heading: '可領取的工作項', empty: '目前沒有待領取的工作。', has: (item: WorkItem) => item.status === 'open' },
+  done: { heading: '已完成的工作', empty: '還沒有已完成的工作。', has: (item: WorkItem, me: string) => item.owner_id === me && item.status === 'done' },
 };
 
-/** The home page's work items and decisions; with `only`, one of 「工作」's lists of work items. */
+/** Every work item and decision; with `only`, one of 「工作」's lists of work items. */
 export function Home({ user, members, onUnauthorized, only }: {
   user: SessionUser;
   members: ReadonlyMap<string, Member>;
@@ -321,6 +346,7 @@ export function Home({ user, members, onUnauthorized, only }: {
   const listed = list ? data.work.filter(item => list.has(item, user.id)) : data.work;
   const items = listed.filter(item => !filter || item.status === filter);
   const heading = isWork ? '工作項' : '決策';
+  const fixed = only === 'claimable' || only === 'done';
   const memberName = (id: string) => id === user.id ? user.name : members.get(id)?.name ?? id;
   const actor = user.id;
 
@@ -347,13 +373,13 @@ export function Home({ user, members, onUnauthorized, only }: {
 
   return (
     <main className="content">
-      {!list && <nav className="tabs" aria-label="首頁">
+      {!list && <nav className="tabs" aria-label="工作項和決策">
         <button aria-current={isWork ? 'page' : undefined} disabled={busy} onClick={() => { navigate('work'); }}>工作項</button>
         <button aria-current={isWork ? undefined : 'page'} disabled={busy} onClick={() => { navigate('decisions'); }}>決策</button>
       </nav>}
       <header className="section-header">
         <h1>{list?.heading ?? heading}</h1>
-        {only !== 'claimable' && <button className="primary" aria-expanded={showForm} disabled={busy} onClick={() => {
+        {!fixed && <button className="primary" aria-expanded={showForm} disabled={busy} onClick={() => {
           setShowForm(!showForm);
           setError('');
         }}>新增{heading}</button>}
@@ -379,7 +405,7 @@ export function Home({ user, members, onUnauthorized, only }: {
           </div>
         </form>
       )}
-      {isWork && only !== 'claimable' && (
+      {isWork && !fixed && (
         <label className="filter">狀態篩選
           <select value={filter} onChange={event => {
             const result = workStatus.safeParse(event.currentTarget.value);

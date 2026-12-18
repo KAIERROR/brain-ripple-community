@@ -1,0 +1,16 @@
+# test: apps/web/src/people-access.test.tsx
+# expect-red: the department filter keeps the people in that department and no invitation; departments are listed once, by name
+diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
+index 91cc14e..10d63f7 100644
+--- a/apps/web/src/people-access.tsx
++++ b/apps/web/src/people-access.tsx
+@@ -29,8 +29,7 @@ export function departmentsOf(members: readonly MemberDetail[]) {
+ export function peopleGroups(members: readonly MemberDetail[], invitations: readonly Invitation[], { query, tier, department }: PeopleFilter) {
+   const wanted = query.trim().toLocaleLowerCase();
+   const shown = (texts: readonly string[], has: Tier, departments: readonly { id: string }[]) =>
+-    texts.some(text => text.toLocaleLowerCase().includes(wanted)) && (tier === undefined || has === tier)
+-    && (department === undefined || departments.some(unit => unit.id === department));
++    texts.some(text => text.toLocaleLowerCase().includes(wanted)) && (tier === undefined || has === tier);
+   const rank = (member: MemberDetail) => member.is_admin ? 0 : member.tier === 'core' ? 1 : 2;
+   const people = members.filter(member => shown([member.name, member.email], member.tier, member.departments));
+   return {

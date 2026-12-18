@@ -1,0 +1,14 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: a channel that changed after the preview needs a new look; a new message alone does not
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+index ce73bca..1254d0a 100644
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -306,7 +306,6 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep
+   };
+   const applyChannel = async (tx: DbTransaction, session: DbSession, row: ReviewRow, input: MemberRequestApply & { choice: 'channel' }) => {
+     const now = await previewChannel(tx, session, input.channel_id, row.subject_id, row.from_tier);
+-    if (now.preview_version !== input.preview_version) throw new ApiError('CONFLICT', changedMessage);
+     await decide(tx, row.id, 'applied', 'channel');
+     const [status] = await addChannelMember(tx, session, { audit, sync }, input.channel_id, row.subject_id, { plain: true });
+     if (status !== 201) throw new ApiError('CONFLICT', changedMessage);

@@ -1,0 +1,15 @@
+# test: apps/api/test/access-requests.integration.ts
+# expect-red: the owner of a personal document shares it once the tier reads its level
+diff --git a/apps/api/src/access-requests.ts b/apps/api/src/access-requests.ts
+index c4db357..dacd906 100644
+--- a/apps/api/src/access-requests.ts
++++ b/apps/api/src/access-requests.ts
+@@ -110,7 +110,7 @@ export function accessRequestRoutes(db: Db, audit: Audit, { sync, changes, limit
+   const grantDoc = async (tx: DbTransaction, session: DbSession, held: Held) => {
+     const answer = (await sql<{ answer: string }>`select br_kb_share_on_request(${held.id}) as answer`.execute(tx)).rows.at(0)?.answer;
+     if (answer === 'readable') return { ok: true, after: nothing };
+-    if (answer !== 'shared') return { ok: false, after: nothing };
++    if (answer === 'missing') return { ok: false, after: nothing };
+     await sync.markPending(tx, session.tenantId, [{ type: 'kb_doc', id: held.target_id }]);
+     return { ok: true, after: () => sync.flush(session.tenantId, [{ type: 'kb_doc', id: held.target_id }]) };
+   };

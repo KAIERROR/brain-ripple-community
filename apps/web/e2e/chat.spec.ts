@@ -4,13 +4,12 @@ import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelMemberList, channelRecord, markRead, unreadEntry, unreadSummary } from '@brain-ripple/contracts/chat';
 import type { Browser, BrowserContext, Page, WebSocketRoute } from '@playwright/test';
+import { closeContexts } from './close-contexts.ts';
 
 
 // Contexts from browser.newContext() outlive the test; close them so repeated runs do not pile up sockets.
 const contexts: BrowserContext[] = [];
-test.afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(context => context.close()));
-});
+test.afterEach(() => closeContexts(contexts));
 
 async function signIn(browser: Browser, who: string) {
   const context = await browser.newContext();
@@ -498,7 +497,9 @@ test('限流：讀取訊息遇到 429 依 Retry-After 自動重讀，畫面照�
     if (reads === 1) await route.fulfill({ status: 429, headers: { 'Retry-After': '1' }, body: '' });
     else await route.continue();
   });
-  // A fresh load of the same channel: the first read gets 429, so the only way to see the message is the retry.
+  // A fresh load of the same channel: the first read gets 429. Without a realtime connection, which reads again, the
+  // only way to see the message is the retry.
+  await grace.routeWebSocket('**/api/realtime', () => undefined);
   await grace.reload();
   await expect(messages(grace).getByText(text)).toBeVisible(limitWait);
   expect(reads).toBe(2);

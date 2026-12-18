@@ -16,16 +16,14 @@ async function signIn(browser: Browser, who: string) {
   return page;
 }
 
-test('緊急停止只給核心圈：內圈和外圈看不到按鈕，直接呼叫也被拒', async ({ browser }) => {
+test('「停止」只給核心圈：內圈和外圈看不到按鈕，直接呼叫也被拒', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
-  await expect(alice.getByRole('button', { name: '緊急停止', exact: true })).toBeVisible();
-  await expect(alice.getByRole('button', { name: '停止全公司' })).toBeVisible();
+  await expect(alice.getByRole('button', { name: '停止 Agent 工作' })).toBeVisible();
   for (const who of ['bob', 'carol']) {
     const page = await signIn(browser, who);
-    // Until /api/me answers nobody counts as core (use-agents isAdmin), so the button never shows, even briefly.
+    // While /api/me is still being read the button shows to everyone (stopShown); once the answer is in, it is gone.
     await expect(page.getByRole('button', { name: '設定', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: '緊急停止', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: '停止全公司' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '停止 Agent 工作' })).toHaveCount(0);
     const origin = new URL(page.url()).origin;
     for (const scope of ['mine', 'tenant']) {
       expect((await page.request.post('/api/stop', { headers: { origin }, data: { scope } })).status(), who + ' ' + scope).toBe(403);

@@ -1,0 +1,14 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: an outdated screen changes nothing and leaves the request open
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+index ce73bca..fa92f0a 100644
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -321,7 +321,6 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep
+     const done = await retryDeadlockOnce(() => withSession(db, session, async (tx) => {
+       const row = await openForReview(tx, session, id);
+       if (!row) return null;
+-      if (input.expected_tier !== row.from_tier) throw new ApiError('CONFLICT', changedMessage);
+       const after = input.choice === 'tier' ? await applyTier(tx, session, row, input) : await applyChannel(tx, session, row, input);
+       await record(tx, session, 'applied', row, input.choice);
+       await tellRequester(tx, session, row);

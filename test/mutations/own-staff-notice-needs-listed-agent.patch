@@ -1,0 +1,15 @@
+# test: apps/web/src/personal-ai-notice.test.tsx
+# expect-red: channel: my own 幕僚 gets the sentence whatever the list of Agents holds
+diff --git a/apps/web/src/personal-ai-notice.tsx b/apps/web/src/personal-ai-notice.tsx
+index a79c6ba..84ecf62 100644
+--- a/apps/web/src/personal-ai-notice.tsx
++++ b/apps/web/src/personal-ai-notice.tsx
+@@ -53,7 +53,7 @@ export function ChannelThreadNotice({ text, agents, ownStaff }: {
+   const mentioned = new Set(agentMentionIds(text));
+   const direct = agents.some(agent => agent.kind === 'team' && agent.runtime === 'bridge' && mentioned.has(agent.id));
+   // Not from `agents`: the page may hold an old list. The sentence says when it applies, so it is true either way.
+-  const viaStaff = ownStaff !== undefined && mentioned.has(ownStaff.agent.id)
++  const viaStaff = agents.some(agent => agent.kind === 'team' && agent.runtime === 'bridge') && ownStaff !== undefined && mentioned.has(ownStaff.agent.id)
+     && ownStaff.agent.kind === 'staff' && ownStaff.agent.owner_id === ownStaff.me;
+   if (!direct && !viaStaff) return null;
+   return (

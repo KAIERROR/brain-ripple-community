@@ -1,5 +1,5 @@
 import { sql } from 'kysely';
-import type { Authz, GrantTuple, KbDoc, KbSpace, RoleTuple, Tier, TierTuple } from './authz.ts';
+import type { Authz, GrantTuple, KbDoc, KbSpace, RoleTuple, SyncedType, Tier, TierTuple } from './authz.ts';
 import type { DataTableSnapshot, TenantPermission } from '@brain-ripple/authz';
 import type { UseExclusion } from '@brain-ripple/contracts/agents';
 import { AuthzUnavailable } from './authz.ts';
@@ -19,7 +19,7 @@ export interface PendingWaitOptions {
   /** Most requests of this API process waiting at once; the rest go on at once (503 if they check). Default 4. */
   maxWaiters?: number;
 }
-export type AuthzObjectType = 'agent' | 'channel' | 'group' | 'tenant' | 'kb_space' | 'kb_doc' | 'org_unit' | 'data_table';
+export type AuthzObjectType = SyncedType;
 export interface AuthzObject { type: AuthzObjectType; id: string }
 
 interface KbSpaceSnapshot { kind: string; channel_id: string | null; owner_id: string | null; unit_id?: string | null }
@@ -257,13 +257,15 @@ export class AuthzSync {
 
   private async push(tx: DbTransaction, tenantId: string, object: AuthzObject,
     agentSnapshot: 'br_authz_agent' | 'br_authz_agent_for_admin' = 'br_authz_agent') {
+    // Before the snapshot below: only then is a push that still holds the current mark sure to send the newest state.
+    const fence = await this.authz.syncFence(tenantId, object.type, object.id);
     switch (object.type) {
       case 'agent': {
         const snapshot = (await sql<{ snapshot: AgentSnapshot | null }>`select ${sql.raw(agentSnapshot)}(${object.id}) as snapshot`
           .execute(tx)).rows.at(0)?.snapshot ?? null;
         // Only team agents live in OpenFGA; 幕僚 and personal agents are recognised from local ownership.
         if (snapshot?.kind !== 'team') {
-          await this.authz.writeAgentGrants(tenantId, object.id, null, []);
+          await this.authz.writeAgentGrants(tenantId, object.id, null, [], undefined, fence);
           return;
         }
         const excluded = snapshot.excluded.map((entry): UseExclusion => entry.subject === 'user'
@@ -271,23 +273,23 @@ export class AuthzSync {
         await this.authz.writeAgentGrants(tenantId, object.id, snapshot.owner_id, snapshot.grants, {
           team: true, position: snapshot.position, channelScopeId: snapshot.channel_scope_id,
           guestAsk: snapshot.guest_ask, excluded,
-        });
+        }, fence);
         return;
       }
       case 'channel': {
         const members = (await sql<RoleTuple>`select user_id, role from br_authz_channel_members(${object.id})`.execute(tx)).rows;
-        await this.authz.syncChannelMembers(tenantId, object.id, members);
+        await this.authz.syncChannelMembers(tenantId, object.id, members, fence);
         return;
       }
       case 'group': {
         const members = (await sql<{ user_id: string }>`select user_id from group_members
           where tenant_id = ${tenantId} and group_id = ${object.id} order by user_id`.execute(tx)).rows;
-        await this.authz.syncGroupMembers(tenantId, object.id, members.map((member) => member.user_id));
+        await this.authz.syncGroupMembers(tenantId, object.id, members.map((member) => member.user_id), fence);
         return;
       }
       case 'tenant': {
         const members = (await sql<TierTuple>`select user_id, tier from br_authz_tiers()`.execute(tx)).rows;
-        await this.authz.syncTenantTiers(tenantId, members);
+        await this.authz.syncTenantTiers(tenantId, members, fence);
         return;
       }
       case 'kb_space': {
@@ -297,13 +299,13 @@ export class AuthzSync {
           ? { kind: snapshot.kind as KbSpace['kind'], channel_id: snapshot.channel_id, owner_id: snapshot.owner_id,
             unit_id: snapshot.unit_id ?? null }
           : { kind: 'tenant', channel_id: null, owner_id: null };
-        await this.authz.syncKbSpace(tenantId, object.id, space);
+        await this.authz.syncKbSpace(tenantId, object.id, space, fence);
         return;
       }
       case 'org_unit': {
         const snapshot = (await sql<{ snapshot: OrgUnitSnapshot | null }>`select br_authz_org_unit(${object.id}) as snapshot`
           .execute(tx)).rows.at(0)?.snapshot ?? { leads: [], members: [], agents: [] };
-        await this.authz.syncOrgUnit(tenantId, object.id, snapshot);
+        await this.authz.syncOrgUnit(tenantId, object.id, snapshot, fence);
         return;
       }
       case 'kb_doc': {
@@ -317,13 +319,13 @@ export class AuthzSync {
             subject: share.subject as 'user' | 'group' | 'channel', subject_id: share.subject_id,
           })),
         };
-        await this.authz.syncKbDoc(tenantId, object.id, doc);
+        await this.authz.syncKbDoc(tenantId, object.id, doc, fence);
         return;
       }
       case 'data_table': {
         const snapshot = (await sql<{ snapshot: DataTableSnapshot | null }>`
           select br_authz_data_table(${object.id}) as snapshot`.execute(tx)).rows.at(0)?.snapshot ?? null;
-        await this.authz.syncDataTable(tenantId, object.id, snapshot);
+        await this.authz.syncDataTable(tenantId, object.id, snapshot, fence);
         return;
       }
     }

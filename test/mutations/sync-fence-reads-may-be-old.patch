@@ -1,0 +1,15 @@
+# test: packages/authz/src/fence.test.ts
+# expect-red: a push reads the mark and the tuples it replaces with HIGHER_CONSISTENCY
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index 631797f..f2c225a 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -405,7 +405,7 @@ export function createAuthz(options: AuthzOptions): Authz {
+       const tuples: TupleKey[] = [];
+       let continuationToken: string | undefined;
+       do {
+-        const page = await call('read', () => client.read({ object }, { consistency, pageSize: 100, ...(continuationToken ? { continuationToken } : {}) }));
++        const page = await call('read', () => client.read({ object }, { pageSize: 100, ...(continuationToken ? { continuationToken } : {}) }));
+         for (const { key } of page.tuples) {
+           if (relations.includes(key.relation)) tuples.push({ user: key.user, relation: key.relation, object: key.object });
+         }

@@ -1,0 +1,13 @@
+# test: apps/web/e2e/stop-question.spec.ts
+# expect-red: 件數讀到、問句變長的那一刻按下去不算，等一下再按才算
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -157,7 +157,6 @@
+     const counted = (count: KnownCount) => {
+       if (!current) return;
+       // The new words can move the buttons under a finger, so the question has to settle again.
+-      questionShownAt.current = performance.now();
+       setState(shown => nextStop(shown, { type: 'counted', count }));
+     };
+     api.stopCount().then(counted, () => { counted('unknown'); });

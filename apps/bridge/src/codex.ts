@@ -78,7 +78,7 @@ class Restart extends Error {}
 
 export function codexCovers(task: Run['task'], tools: Run['tools']) {
   const mayRaise = Boolean(tools.requestLevelRaise) && actionLevelRank[task.action_level] < actionLevelRank.A2;
-  return task.action_level !== 'A3' && !tools.kb && !tools.drive && !tools.repo && !mayRaise;
+  return task.action_level !== 'A3' && !tools.kb && !tools.drive && !tools.repo && !tools.tables && !mayRaise;
 }
 
 export const codexDisabledFeatures = [

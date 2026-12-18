@@ -1,0 +1,13 @@
+# test: apps/web/src/home-company.test.tsx
+# expect-red: only core and inner members are pointed at work to claim
+diff --git a/apps/web/src/home-columns.ts b/apps/web/src/home-columns.ts
+--- a/apps/web/src/home-columns.ts
++++ b/apps/web/src/home-columns.ts
+@@ -59,7 +59,6 @@ export function workInColumn(work: readonly WorkItem[], me: string, column: 'doi
+ /** How much open work to point at under 進行中. Only core and inner members may claim work (the server refuses
+  *  the others), so nobody else is told about it. */
+ export function claimableCount(tier: Tier | undefined, work: readonly Pick<WorkItem, 'status'>[] | undefined) {
+-  if (tier !== 'core' && tier !== 'inner') return 0;
+   return work?.filter(item => item.status === 'open').length ?? 0;
+ }
+ 

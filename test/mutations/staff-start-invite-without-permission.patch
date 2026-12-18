@@ -1,0 +1,15 @@
+# test: apps/web/src/staff-start.test.tsx
+# expect-red: a person who may not invite never sees the invitation step
+diff --git a/apps/web/src/staff-start.tsx b/apps/web/src/staff-start.tsx
+index fbfc306..6cbea95 100644
+--- a/apps/web/src/staff-start.tsx
++++ b/apps/web/src/staff-start.tsx
+@@ -52,7 +52,7 @@ export function aiReason({ state, device = '' }: AiLink): string {
+ export function startSteps({ link, canInvite, alone, invited, skipped }: {
+   link: AiLink; canInvite: boolean; alone: boolean | undefined; invited: boolean | undefined; skipped: readonly Step[];
+ }): { step: Step; state: StepState }[] | undefined {
+-  const asksInvite = canInvite && alone !== false;
++  const asksInvite = alone !== false;
+   if (link.state === 'loading' || (canInvite && alone === undefined) || (asksInvite && invited === undefined)) return undefined;
+   const stateOf = (step: Step, done: boolean): StepState => done ? 'done' : skipped.includes(step) ? 'skipped' : 'open';
+   return [

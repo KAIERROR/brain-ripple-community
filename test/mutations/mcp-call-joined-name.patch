@@ -1,0 +1,15 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: goes to the service with the whole identity and nothing else
+diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
+index 6e5d53d1..2c89b82d 100644
+--- a/packages/contracts/src/bridge.ts
++++ b/packages/contracts/src/bridge.ts
+@@ -161,7 +161,7 @@ const looseText = z.string().max(20000);
+ const onCard = { card_id: z.string().max(200), expected_version: z.number() };
+ export const mcpCall = z.strictObject({
+   server_key: z.string().regex(/^[0-9a-f]{32}$/),
+-  tool: z.string().regex(/^(?!.*__)[A-Za-z0-9_.-]{1,128}$/).max(128),
++  tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/).max(128),
+   schema_hash: z.string().regex(/^[0-9a-f]{64}$/),
+   args_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+   // The same arguments as the card shows them, masked by the Bridge: only for the server to tell what the call acts on.

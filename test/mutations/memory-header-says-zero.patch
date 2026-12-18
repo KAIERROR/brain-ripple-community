@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/agent-dm.test.tsx
+# expect-red: no note waits: no number
+diff --git a/apps/web/src/agent-thread/chat-parts.tsx b/apps/web/src/agent-thread/chat-parts.tsx
+--- a/apps/web/src/agent-thread/chat-parts.tsx
++++ b/apps/web/src/agent-thread/chat-parts.tsx
+@@ -35,7 +35,7 @@
+       {onSettings && (
+         <button type="button" className="icon-button chat-settings" aria-label={settings} title={settings} onClick={onSettings}>
+           <Icon name="settings" />
+-          {waiting > 0 && <span className="settings-count" aria-hidden="true">{waiting}</span>}
++          {waiting >= 0 && <span className="settings-count" aria-hidden="true">{waiting}</span>}
+         </button>
+       )}
+     </header>

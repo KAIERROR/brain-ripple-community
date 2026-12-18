@@ -1,0 +1,14 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: one channel instead of a tier: only its owner adds, and never with an exception
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 0deccad..070ffbf 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -417,7 +417,6 @@ export async function requirePlainAdd(tx: DbTransaction, session: DbSession, cha
+     and user_id = ${userId}`.execute(tx)).rows.length > 0) throw new ApiError('CONFLICT', '對方已經在這個頻道裡。');
+   const fits = (await sql<{ ok: boolean }>`select br_channel_member_level_ok(${session.tenantId}, ${channelId},
+     ${userId}, false) as ok`.execute(tx)).rows.at(0)?.ok === true;
+-  if (!fits) throw new ApiError('FORBIDDEN', '對方的職等讀不到這個頻道的等級。');
+ }
+ 
+ /** Adds one person to a channel. 201 when they are new: the caller then flushes the channel after the commit. */

@@ -1,0 +1,15 @@
+# test: apps/web/src/chat.test.tsx
+# expect-red: the ＋ of each group: a new channel only for who may create one, a new DM for everyone
+diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
+index 2b57f43..12c7bfc 100644
+--- a/apps/web/src/sidebar.tsx
++++ b/apps/web/src/sidebar.tsx
+@@ -144,7 +144,7 @@ export function Sidebar({
+     );
+     body = <>
+       <section data-section="channels" aria-labelledby="nav-channels">
+-        {heading('channels', '頻道', canCreateChannel && { to: { view: 'new-channel' }, label: '＋建立頻道' })}
++        {heading('channels', '頻道', { to: { view: 'new-channel' }, label: '＋建立頻道' })}
+         {listed('channels', 'channel', rows).map(channel => (
+           <MessageRow key={channel.id} name={channel.name} title={'# ' + channel.name} channel archived={channel.archived} picture="#"
+             current={route.view === 'channel' && route.id === channel.id} unread={unread.get(channel.id)}

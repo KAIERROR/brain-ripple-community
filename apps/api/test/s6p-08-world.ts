@@ -17,6 +17,7 @@ import { realtimePath, serverEvent } from '@brain-ripple/contracts/realtime';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import { AgentAccess } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
+import type { Audit } from '../src/audit-port.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { AuthzUnavailable, memoryAuthz, withTimeout } from '../src/authz.ts';
 import type { Authz } from '../src/authz.ts';
@@ -28,6 +29,7 @@ import { TierChanges } from '../src/members.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import type { OrchestrationOptions } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
+import type { RateLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 
 const url = process.env.DATABASE_URL ?? '';
@@ -39,6 +41,9 @@ const origin = 'http://localhost:5188';
 export async function startWorld(label: string, options: {
   productionLimits?: boolean;
   orchestration?: OrchestrationOptions;
+  /** The app's audit store and some of its rate limits, instead of the usual ones. */
+  appAudit?: Audit;
+  limits?: Partial<Record<RateBucket, RateLimiter>>;
 } = {}) {
   const db = openDb(url);
   const admin = openDb(adminUrl);
@@ -76,8 +81,8 @@ export async function startWorld(label: string, options: {
   };
   const relaxed = Object.fromEntries(['post', 'create', 'member', 'read', 'agent'].map((bucket) =>
     [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
-  const app = createApp(db, resolveSession, audit, { authzSync: sync, agentAccess: access, orchestrator, tierChanges,
-    rateLimits: options.productionLimits ? undefined : relaxed, bridgeTokenPepper: 'test-pepper-' + run, claimWaitMs: 300 });
+  const app = createApp(db, resolveSession, options.appAudit ?? audit, { authzSync: sync, agentAccess: access, orchestrator, tierChanges,
+    rateLimits: options.productionLimits ? undefined : { ...relaxed, ...options.limits }, bridgeTokenPepper: 'test-pepper-' + run, claimWaitMs: 300 });
   process.env.PGAPPNAME = 'brain-ripple-s6p08-' + label;
   const bus = createPgRealtimeBus(url, () => undefined);
   const server = await new Promise<Server>((resolve) => {
@@ -206,20 +211,22 @@ export async function startWorld(label: string, options: {
     /** A Bridge of `who`, driven by hand: heartbeat, claim, send events, complete. */
     async function bridge(who: Who) {
       const paired = bridgePairResult.parse(await ok(call(who, '/bridges', { device_name: '測試筆電 ' + randomUUID().slice(0, 6) }), 201));
-      async function send(path: string, body: object) {
-        const response = await fetch('http://' + base + '/api/bridge' + path, {
-          method: 'POST', headers: { authorization: 'Bearer ' + paired.token, 'content-type': 'application/json' },
-          body: JSON.stringify(body),
+      /** Any API path and method with this Bridge's token, and no one's sign-in. */
+      async function request(method: string, path: string, body?: object) {
+        const response = await fetch('http://' + base + '/api' + path, {
+          method, headers: { authorization: 'Bearer ' + paired.token, 'content-type': 'application/json' },
+          ...(body && { body: JSON.stringify(body) }),
         });
         const text = await response.text();
         return { status: response.status, json: text ? JSON.parse(text) as unknown : null, text };
       }
+      const send = (path: string, body: object) => request('POST', '/bridge' + path, body);
       const beat = () => send('/heartbeat', { accounts: [
         { engine: 'claude', account: 'personal', models: ['sonnet'] }, { engine: 'claude', account: 'company', models: ['sonnet'] },
       ], running_task_ids: [] });
       assert.equal((await beat()).status, 200);
       return {
-        send, beat, token: paired.token,
+        request, send, beat, token: paired.token,
         /** One claim attempt (the server waits claimWaitMs). */
         async claim() {
           await beat();

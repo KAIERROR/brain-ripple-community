@@ -55,7 +55,7 @@ export function WorkLimitsSettings({ desktop }: { desktop: DesktopApi }) {
           onChange={event => { change({ keep_days: Number(event.currentTarget.value) }); }} />天
         <small className="muted">超過天數沒再用的對話會刪除，只刪 Brain Ripple 自己的，不動你其他的 Claude 紀錄。</small>
       </label>
-      <p className="muted">調小保存天數，或把上限改成不限時，桌面 App 會先跳出視窗問你一次。</p>
+      <p className="muted">調小保存天數，或把上限調高、改成不限時，桌面 App 會先跳出視窗問你一次。</p>
       <div className="form-actions">
         <button className="primary" type="submit">儲存</button>
         {saved && <span role="status" className="muted">已儲存，下一件工作開始生效。</span>}

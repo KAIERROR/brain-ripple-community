@@ -1,0 +1,14 @@
+# test: apps/web/src/work-removal.test.tsx
+# expect-red: a read from before the removal never brings the text back, and a removal makes open screens read again
+diff --git a/apps/web/src/use-agents.ts b/apps/web/src/use-agents.ts
+index b207b06..190c57d 100644
+--- a/apps/web/src/use-agents.ts
++++ b/apps/web/src/use-agents.ts
+@@ -24,7 +24,6 @@ export function isOpen(task: AgentTask) {
+ export function newerTask(current: AgentTask | undefined, next: AgentTask) {
+   if (!current) return next;
+   if (!isOpen(current) && isOpen(next)) return current;
+-  if (current.output_removed && !next.output_removed) return current;
+   return next.updated_at < current.updated_at ? current : next;
+ }
+ const keep = (map: Map<string, AgentTask>, task: AgentTask) => new Map(map).set(task.id, newerTask(map.get(task.id), task));

@@ -6,11 +6,12 @@ use std::{
 };
 use tauri::Url;
 
-pub const DESKTOP_PROTOCOL: u32 = 3;
+pub const DESKTOP_PROTOCOL: u32 = 6;
 
 pub const REMOTE_COMMANDS: &[&str] = &[
     "desktop_protocol",
     "desktop_login_start",
+    "desktop_signed_out",
     "bridge_status",
     "bridge_connect",
     "engine_status",
@@ -301,6 +302,7 @@ mod tests {
             "server_connection",
             "connect_retry",
             "bridge_disconnect",
+            "bridge_kept",
         ] {
             assert!(build.contains(&format!("\"{local_only}\"")));
             assert!(!REMOTE_COMMANDS.contains(&local_only), "{local_only}");
