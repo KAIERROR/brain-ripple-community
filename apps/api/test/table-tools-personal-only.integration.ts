@@ -68,7 +68,7 @@ async function setup() {
     const marks = async () => {
       const row = (await sql<{ local_touched: boolean; limited_touched: boolean }>`select local_touched, limited_touched
         from agent_tasks where tenant_id = ${t.tenantId} and id = ${id}`.execute(world.admin)).rows[0];
-      return { local: row?.local_touched, limited: row?.limited_touched };
+      return { local: row.local_touched, limited: row.limited_touched };
     };
     return {
       id, marks,
@@ -117,7 +117,7 @@ async function setup() {
     const sent = await bridge.events(parent.id, [{ type: 'handoff_request', to_agent_id: other.id, title: 'FAKE 接手',
       instructions: 'FAKE 接著整理表格', action_level: 'A2' }]);
     const result = sent.results[0];
-    assert.equal(result?.outcome, 'allowed', sent.text);
+    assert.equal(result.outcome, 'allowed', sent.text);
     const id = result.task_id ?? '';
     // FAKE: the message loses its request, as one that is gone.
     const unread = await sql`update staff_messages set request_id = null where tenant_id = ${t.tenantId} and role = 'user'
