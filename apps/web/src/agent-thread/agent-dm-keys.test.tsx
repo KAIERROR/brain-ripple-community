@@ -124,3 +124,21 @@ test('a sentence with 「Basic」 in it is sent to the Agent; a 「Basic」 user
   expect(refused.send).not.toHaveBeenCalled();
   expect(draftStore.get(draft)).toBe(typed);
 });
+
+test('a 「Basic」 user and password that ends in a line break, or has a tab, is not sent to the Agent', async () => {
+  // Made up here: `echo user:password | base64` adds a line break before encoding (\n, or \r\n on Windows).
+  for (const plain of ['demo' + ':' + 'not-a-real-one' + '\n', 'demo' + ':' + 'not-a-real-one' + '\r\n', 'demo' + ':' + 'not-a\treal-one']) {
+    const typed = '登入用 Basic ' + btoa(plain);
+    const refused = open(typed);
+    refused.enter();
+    await settled();
+    expect(refused.send, JSON.stringify(plain)).not.toHaveBeenCalled();
+    expect(draftStore.get(draft)).toBe(typed);
+  }
+  // A line break in the middle still reads as ordinary words.
+  const sentence = '登入用 Basic ' + btoa('demo' + ':' + 'not-a\nreal-one');
+  const sent = open(sentence);
+  sent.enter();
+  await settled();
+  expect(sent.send.mock.calls[0]).toMatchObject([agent.id, { body: sentence }]);
+});

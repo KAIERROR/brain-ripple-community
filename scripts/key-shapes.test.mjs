@@ -37,9 +37,43 @@ test('a key right after 「Basic 」 is not sent when the 「Basic」 part is no
   for (const text of [`Basic ${key}`, `登入用 basic ${key}`]) expect(looksLikeKey(text), text).toBe(true);
 });
 
+// `echo user:password | base64` adds a line break before encoding: \n, or \r\n on Windows.
+const demo = 'demo' + ':' + 'not-a-real-one';
+
+test('a 「Basic」 user and password that ends in one or more line breaks is not sent', () => {
+  for (const end of ['\n', '\n\n', '\n\n\n']) expect(looksLikeKey(`登入用 Basic ${btoa(demo + end)}`), JSON.stringify(end)).toBe(true);
+});
+
+test('a 「Basic」 user and password that ends in a Windows line break is not sent', () => {
+  for (const end of ['\r\n', '\r\n\r\n']) expect(looksLikeKey(`登入用 Basic ${btoa(demo + end)}`), JSON.stringify(end)).toBe(true);
+});
+
+test('a 「Basic」 user and password with a tab in the password is not sent', () => {
+  expect(looksLikeKey(`登入用 Basic ${btoa('demo' + ':' + 'not-a\treal-one')}`)).toBe(true);
+});
+
+test('a 「Basic」 token with a line break in the middle, or other control characters, is sent', () => {
+  for (const plain of ['demo' + ':' + 'not-a\nreal-one', 'demo\r\n:' + 'not-a-real-one', demo + '\u0001', demo + '\n\u0001']) {
+    expect(basicCredential('Basic ' + btoa(plain)), JSON.stringify(plain)).toBe(false);
+    expect(looksLikeKey(`登入用 Basic ${btoa(plain)}`), JSON.stringify(plain)).toBe(false);
+  }
+});
+
+test('a 「Basic」 user and password after a 「Basic」 that is not one is still not sent', () => {
+  for (const end of ['\n', '\r\n']) expect(looksLikeKey(`請幫我看 basic HTML/CSS，登入用 Basic ${btoa(demo + end)}`), JSON.stringify(end)).toBe(true);
+});
+
+test('a 「Basic」 token with a long run of line breaks before its last letter is read in under a second', () => {
+  const started = performance.now();
+  expect(basicCredential('Basic ' + btoa('\n'.repeat(200_000) + 'x'))).toBe(false);
+  expect(performance.now() - started).toBeLessThan(1000);
+});
+
 test('the boxes take the second look at 「Basic」 the way the server does', () => {
   const tokens = [...basicSentences, fakeBasic, 'basic ' + btoa('demo' + ':' + 'x').replace(/=+$/, ''), 'Basic ' + btoa('ab'),
-    'Basic ' + btoa('a:'), 'Basic ' + btoa('x:\u0001y'), 'Basic Zm9vYmFyYmF6', 'Basic abcdefghi'];
+    'Basic ' + btoa('a:'), 'Basic ' + btoa('x:\u0001y'), 'Basic Zm9vYmFyYmF6', 'Basic abcdefghi',
+    'Basic ' + btoa('demo:x\n'), 'Basic ' + btoa('demo:x\r\n'), 'Basic ' + btoa('demo:x\n\n'), 'Basic ' + btoa('demo:x\r\n\r\n'),
+    'Basic ' + btoa('de\tmo:x'), 'Basic ' + btoa('demo:x\ny'), 'Basic ' + btoa('demo:x\n\u0001')];
   for (const token of tokens) expect(basicCredential(token), token).toBe(serverBasic(token));
   // The whole text too: what the server would mask, the boxes refuse.
   for (const text of [...basicSentences, `請幫我看 basic HTML/CSS，登入用 ${fakeBasic}`, 'Basic authentication 是什麼', '幫我整理三點']) {
