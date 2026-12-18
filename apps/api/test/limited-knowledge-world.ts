@@ -36,7 +36,7 @@ const tenantOf = new Map<string, string>();
 const access = new AgentAccess(sync);
 const extractors = new ExtractorRegistry(urlExtractor());
 extractors.register(kbExtractor(sync.authz));
-const orchestrator = new Orchestrator(db, audit, access, { extractors, knowledge: new KbAnswer(sync.authz) });
+export const orchestrator = new Orchestrator(db, audit, access, { extractors, knowledge: new KbAnswer(sync.authz) });
 /** Whose Drive the one file is in: a fixture adds its asker. */
 const driveReaders: string[] = [];
 export const driveFile: FixtureDriveFile = { id: 'fixture-drive-file-1', name: '雲端草稿', mime_type: 'application/vnd.google-apps.document',

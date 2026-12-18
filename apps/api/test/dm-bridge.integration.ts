@@ -17,7 +17,7 @@ import { withSession, withSystemTenant } from '../src/db.ts';
 import { KbAnswer } from '../src/kb-answer.ts';
 import type { KbHit } from '../src/kb-answer.ts';
 import { localKey } from '../src/local-scope.ts';
-import { readTaskRow, toTask } from '../src/orchestration.ts';
+import { kbPendingNotice, readTaskRow, toTask } from '../src/orchestration.ts';
 import {
   db, admin, tenantId, run, people, audited, orchestrator, api, call, bridgeCall, expectError, waitUntil, agent,
   base, send, task, settle, personal, both, rawBridge, claim, events, heartbeat, completeOk, complete, mockBridge,
@@ -602,6 +602,55 @@ void test('a document the channel audience filters out of a search has no record
   assert.deepEqual(await searchKb(bridge.token, taskId, words), [shown.id]);
   assert.deepEqual(await deliveries({ docs: [shown, hidden] }), [delivered(shown, 'search', taskId, helper.id)]);
   await complete(bridge.token, taskId, '好');
+  await bridge.retire();
+});
+
+void test('while a group change waits for its confirmation a DM keeps its documents and a channel gets none', async (t) => {
+  const words = rareWords();
+  const doc = await kbDoc(words, 'internal');
+  withLookup(t);
+  const own = await agent('frank', 'personal');
+  const room = await call('alice', '/channels', { name: unique('等待確認'), visibility: 'private', member_ids: [people.frank.id] });
+  assert.equal(room.status, 201, JSON.stringify(room.json));
+  const channelId = channelRecord.parse(room.json).id;
+  const made = await call('alice', '/agents', { kind: 'team', name: unique('等待助理'), system_prompt: '你是測試 Agent。', runtime: 'bridge',
+    model: { engine: 'claude', model: '' }, scope, capability: card, home_channel_id: channelId, position: 'outer',
+    grants: [{ subject: 'user', user_id: people.frank.id, level: 'assign' }] });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const helper = agentDetail.parse(made.json);
+  const grouped = await call('alice', '/groups', { name: unique('等待群組'), member_ids: [people.frank.id] });
+  assert.equal(grouped.status, 201, JSON.stringify(grouped.json));
+  const group = { type: 'group', id: (grouped.json as { id: string }).id } as const;
+  const bridge = await rawBridge('frank');
+  await settled(admin, tenantId);
+  const passages = (claimed: Awaited<ReturnType<typeof claim>>) => claimed.context.map((item) => item.ref).filter((ref) => ref.startsWith('kb:'));
+  await sync.withRetryPaused(async () => {
+    await sync.markPendingCommitted(tenantId, group);
+    // Only Frank reads his DM, with his own rights: a change of some group does not hold it up.
+    const sent = await send('frank', own.id, words, { conversation: 'new' });
+    const direct = await claim(bridge.token, sent.task.id);
+    assert.deepEqual(passages(direct), ['kb:' + doc.id], 'the DM has its passage');
+    assert.ok(!direct.prompt.includes(kbPendingNotice), 'nothing for the DM to wait for');
+    assert.deepEqual(await searchKb(bridge.token, sent.task.id, words), [doc.id], 'and its search');
+    await complete(bridge.token, sent.task.id, '好');
+
+    const posted = await call('frank', '/channels/' + channelId + '/messages',
+      { topic: '一般', body: '@[' + helper.name + '](' + helper.id + ') ' + words });
+    assert.equal(posted.status, 201, JSON.stringify(posted.json));
+    const taskId = (await sql<{ id: string }>`select id from agent_tasks where tenant_id = ${tenantId} and agent_id = ${helper.id}`
+      .execute(admin)).rows.at(0)?.id;
+    assert.ok(taskId);
+    const shared = await claim(bridge.token, taskId);
+    assert.deepEqual(passages(shared), [], 'the channel has no passage');
+    assert.ok(shared.prompt.includes(kbPendingNotice), shared.prompt);
+    const refused = await bridgeCall(bridge.token, '/tasks/' + taskId + '/kb/search', { query: words });
+    assert.deepEqual([refused.status, chatApiError.parse(refused.json).error.code], [503, 'UNAVAILABLE']);
+    assert.deepEqual(await deliveries({ task: taskId }), [], 'and no record of one');
+
+    assert.equal(await sync.flush(tenantId, [group]), true);
+    assert.deepEqual(await searchKb(bridge.token, taskId, words), [doc.id], 'control: once confirmed the same search finds it');
+    await complete(bridge.token, taskId, '好');
+  });
   await bridge.retire();
 });
 
