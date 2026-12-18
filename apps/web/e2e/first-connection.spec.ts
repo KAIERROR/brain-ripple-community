@@ -8,6 +8,7 @@ import type { Browser, BrowserContext, Page, Request } from '@playwright/test';
 
 import { category, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
+import { closeContexts } from './close-contexts.ts';
 
 // The page reads its lists first and the server sends events only once the realtime connection is there. These tests
 // hold that connection back, so that something can happen in between.
@@ -15,7 +16,7 @@ import { readSynced } from './synced-read.ts';
 const slow = { timeout: 15_000 };
 const contexts: BrowserContext[] = [];
 // A person has at most 5 realtime connections at a time: every page is closed.
-test.afterEach(async () => { await Promise.all(contexts.splice(0).map(context => context.close())); });
+test.afterEach(() => closeContexts(contexts));
 
 async function signedIn(browser: Browser, who: string, before?: (page: Page) => Promise<void>) {
   const context = await browser.newContext();
