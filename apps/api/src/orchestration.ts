@@ -38,6 +38,7 @@ import { withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
 import { AuthzUnavailable } from './authz.ts';
+import type { SyncedType } from './authz.ts';
 import { ApiError } from './http.ts';
 import { tierNames } from './tier-names.ts';
 import { askersOwn, localTouchedRefusal } from './local-scope.ts';
@@ -332,10 +333,16 @@ type Context = Handoff['context'];
 
 export const audienceTtlMs = 15_000;
 const audienceBatch = 8;
+/** Every kind of object that decides who may read a document. */
+const readerTypes: readonly SyncedType[] = ['tenant', 'group', 'channel', 'org_unit', 'kb_space', 'kb_doc'];
 export const kbEmptyAudienceNotice = '這個頻道的成員沒有共同讀得到的知識庫文件，所以這次不會附上知識庫內容。'
   + '如果回答需要公司文件，請在回答裡說明這一點，並建議提問人改用私訊詢問。';
 export const kbCardAudienceNotice = '這張派工卡還有其他人會看，目前沒有可以用在卡片上的知識庫文件，所以這次不會附上知識庫內容。'
   + '如果回答需要公司文件，請在回答裡說明這一點。';
+
+/** The readers cannot be confirmed right now. This says nothing about what they share, so the two notices above do not fit. */
+export const kbPendingNotice = '權限正在確認中，所以這次不會附上知識庫內容。'
+  + '如果回答需要公司文件，請在回答裡告訴提問人：「權限正在確認中，請稍後再問」。';
 
 export class Orchestrator {
   readonly access: AgentAccess;
@@ -1477,6 +1484,18 @@ export class Orchestrator {
   }
 
   /**
+   * The version of everything that decides who may read a document. Refuses while the permission service has not
+   * confirmed all of it: its lists for the members of a channel could still hold a right that was taken away.
+   */
+  private async readersStamp(tx: DbTransaction, session: DbSession) {
+    const row = (await sql<{ pending: boolean; stamp: string }>`select coalesce(bool_or(version <> synced_version), false) as pending,
+        coalesce(sum(version), 0)::text as stamp
+      from authz_sync where tenant_id = ${session.tenantId} and object_type in (${sql.join(readerTypes)})`.execute(tx)).rows.at(0);
+    if (row?.pending !== false) throw new AuthzUnavailable();
+    return row.stamp;
+  }
+
+  /**
    * The given documents the whole company reads: in a company-wide folder that is set up. Any other id is left out.
    * The kb_docs read rule already hides a folder that is not set up; `not s.awaiting_setup` is a second guard that holds
    * on its own, also where that rule lets every document through.
@@ -1528,15 +1547,14 @@ export class Orchestrator {
       const onCard = await this.cardAudience(tx, session, task, ceiling);
       return onCard ?? (ceiling === 'secret' ? null : { docs: null, maxLevel: ceiling });
     }
+    // Read before any reuse, and compared again once the permission service has answered for every member.
+    const stamp = await this.readersStamp(tx, session);
     const channel = (await sql<{ visibility: string }>`select visibility from channels
       where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);
     const members = (await sql<{ user_id: string }>`select user_id from channel_members
       where tenant_id = ${session.tenantId} and channel_id = ${channelId} order by user_id`.execute(tx)).rows;
     const channelMax: DataLevel = channel?.visibility === 'private' ? 'secret' : 'internal';
     const maxLevel = dataLevelRank[ceiling] < dataLevelRank[channelMax] ? ceiling : channelMax;
-    const stamp = (await sql<{ stamp: string }>`select coalesce(sum(version), 0)::text || ':' || coalesce(sum(synced_version), 0)::text
-        as stamp from authz_sync where tenant_id = ${session.tenantId} and object_type in ('tenant', 'group', 'kb_space', 'kb_doc')`
-      .execute(tx)).rows.at(0)?.stamp ?? '';
     const key = [session.tenantId, task.id, channelId, channel?.visibility ?? '', maxLevel, stamp, ...members.map((m) => m.user_id)].join('|');
     const cached = this.audiences.get(key);
     if (cached && Date.now() - cached.at < audienceTtlMs) return cached.audience;
@@ -1551,6 +1569,7 @@ export class Orchestrator {
       }
       if (docs?.size && channel.visibility !== 'private') docs = await this.companyDocs(tx, session, docs);
     }
+    if (stamp !== await this.readersStamp(tx, session)) throw new AuthzUnavailable();
     const audience = { docs: docs ?? new Set<string>(), maxLevel };
     if (this.audiences.size >= 500) this.audiences.clear();
     this.audiences.set(key, { at: Date.now(), audience });
@@ -1574,10 +1593,12 @@ export class Orchestrator {
     // A dispatch card's task is looked up by what the card asks for, not by the server's fixed sentence.
     const question = card ? cutText(card.title + '\n' + card.expected_output, 2000) : root?.handoff.task.instructions ?? null;
     let audience: KbAudience | null = null;
+    let waiting = false;
     try {
       if (question) audience = await this.kbAudience(tx, session, task);
     } catch (error) {
       if (!(error instanceof AuthzUnavailable)) throw error;
+      waiting = true;
       audience = { docs: new Set(), maxLevel: 'public' }; // fail closed: no knowledge rather than too much
     }
     const found = question && this.knowledge
@@ -1598,6 +1619,7 @@ export class Orchestrator {
     return {
       items: found.map((hit) => ({ ref: 'kb:' + hit.ref.doc_id, text: asData('kb', hit.ref.doc_id, kbContextText(hit)) })),
       notice: refs.length > 0 ? kbNotice
+        : waiting ? kbPendingNotice + kbNoHitNotice
         : (nothingShared ? (card ? kbCardAudienceNotice : kbEmptyAudienceNotice) : '') + (question ? kbNoHitNotice : ''),
       level: maxKbLevel(refs),
       // The documents in `items`, each once, for the claim to record when it hands the work out.

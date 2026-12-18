@@ -113,6 +113,7 @@ const gated = (inner: Authz): Authz => {
   const guard = <T>(call: () => Promise<T>) => outage.down ? Promise.reject(new AuthzUnavailable()) : call();
   return {
     ensureStore: (...args) => guard(() => inner.ensureStore(...args)),
+    syncFence: (...args) => guard(() => inner.syncFence(...args)),
     writeAgentGrants: (...args) => guard(() => inner.writeAgentGrants(...args)),
     syncChannelMembers: (...args) => guard(() => inner.syncChannelMembers(...args)),
     syncGroupMembers: (...args) => guard(() => inner.syncGroupMembers(...args)),
@@ -2920,8 +2921,11 @@ void test('lowering a tier takes assign away at once and stops running work befo
 void test('D1: a position that differs between the DB and OpenFGA, or data above an agent\'s reach, is refused and audited', async () => {
   const drifted = await agent('alice', { kind: 'team', runtime: 'cloud', home_channel_id: fixtures.room.id });
   // Written behind the service's back: the DB says outer, OpenFGA still holds inner.
-  await sql`update agents set position_tier = 'outer' where tenant_id = ${tenantId} and id = ${drifted.id}`.execute(admin);
-  const mismatch = await ask('alice', mention(drifted) + ' 職位不一致 ' + run, { action_level: 'A1', data_level: 'internal' });
+  // A background retry still under way could read the new position and push it, and the two would agree again.
+  const mismatch = await sync.withRetryPaused(async () => {
+    await sql`update agents set position_tier = 'outer' where tenant_id = ${tenantId} and id = ${drifted.id}`.execute(admin);
+    return ask('alice', mention(drifted) + ' 職位不一致 ' + run, { action_level: 'A1', data_level: 'internal' });
+  });
   assert.ok(mismatch.task);
   const blocked = await task('alice', mismatch.task.id);
   assert.equal(blocked.status, 'blocked_policy');

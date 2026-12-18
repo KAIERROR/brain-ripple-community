@@ -66,3 +66,20 @@ test('設定 › 進階: 載入失敗，重試; 訊息 keeps listing the channel
   expect(html).toContain('# 產品');
   expect(html).not.toContain('載入失敗');
 });
+
+test('「Agent」 has its own search box and no 搜尋訊息 box; every other column keeps 搜尋訊息', () => {
+  const agents = sidebar({ section: 'agents' });
+  expect(agents).not.toContain('搜尋訊息');
+  expect(agents.match(/type="search"/g)).toHaveLength(1);
+  for (const section of ['home', 'chat', 'work', 'schedules', 'files', 'settings'] as const) {
+    const html = sidebar({ section });
+    expect(html, section).toContain('<input type="search" aria-label="搜尋訊息"');
+    expect(html.match(/type="search"/g), section).toHaveLength(1);
+  }
+});
+
+test('the search page is shown beside 「Agent」 when the search started there, beside 訊息 otherwise', () => {
+  const route = { view: 'search', query: 'q=%E9%A0%90%E7%AE%97' } as const;
+  expect(sidebar({ route, section: 'agents' })).toContain('data-shown="agents"');
+  expect(sidebar({ route, section: 'chat' })).toContain('data-shown="chat"');
+});

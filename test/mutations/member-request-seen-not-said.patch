@@ -1,0 +1,15 @@
+# test: apps/web/src/member-requests.test.tsx
+# expect-red: the box always says who else reads it
+diff --git a/apps/web/src/member-requests.tsx b/apps/web/src/member-requests.tsx
+index 2089896d..5e8e57e4 100644
+--- a/apps/web/src/member-requests.tsx
++++ b/apps/web/src/member-requests.tsx
+@@ -294,7 +294,7 @@ export function RequestCommentBox({ reviewer, draft, busy, first, onDraft, onSen
+       onSend();
+     }}>
+       <label htmlFor="request-comment">留言</label>
+-      <p id="request-comment-seen" className="muted">{reviewer ? '提出的人也看得到' : '管理員都看得到'}</p>
++      <p id="request-comment-seen" className="muted">{reviewer ? '' : '管理員都看得到'}</p>
+       <textarea ref={box} id="request-comment" readOnly={busy} aria-describedby="request-comment-seen" maxLength={memberRequestCommentMax} rows={2} value={draft}
+         {...(first && { 'data-first': true })} onChange={event => { onDraft(event.target.value); }} />
+       <button type="submit" className="outline" disabled={busy || !draft.trim()}>送出留言</button>

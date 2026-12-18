@@ -1,10 +1,13 @@
 // What each person sees in a table: cells as plain text, and only the controls they may use.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, test } from 'vitest';
+import { afterEach, expect, test } from 'vitest';
 
 import type { Cell, Column, Row, TableDetail } from './data-tables-api.ts';
-import { ColumnForm, TableSettings } from './data-tables-forms.tsx';
+import { ColumnForm, scopeNote, TableSettings } from './data-tables-forms.tsx';
 import { TableGrid, UnsavedEdits } from './data-tables-views.tsx';
+import { rememberTierNames } from './tier-names.ts';
+
+afterEach(() => { rememberTierNames(undefined); });
 
 const nothing = () => undefined;
 const stamp = '2026-12-12T09:00:00.000Z';
@@ -74,4 +77,30 @@ test('level, archive and column removal show only to someone who manages the tab
   expect(form(nothing)).toContain('>刪除欄位</button>');
   expect(form()).toContain('儲存欄位');
   expect(form()).not.toContain('>刪除欄位</button>');
+});
+
+/** The four sentences that name a group, as someone who may not manage the table, or who makes a new one, reads them. */
+const groupNotes = () => ({
+  column: renderToStaticMarkup(<ColumnForm column={column('dc_text', 'text')} busy={false} message="" onSave={nothing} onCancel={nothing} />),
+  settings: renderToStaticMarkup(<TableSettings table={table} viewer={{ userId: 'usr_b', tier: 'inner' }} manage={false} busy={false} message=""
+    onSave={nothing} onCancel={nothing} />),
+  channel: scopeNote('channel'),
+  company: scopeNote('tenant'),
+});
+
+test('the notes on who may change a table use the group names of the workspace, also when they load after the module', () => {
+  rememberTierNames({ tier_labels: { core: '總召', inner: '組長', outer: '組員', guest: '來賓' }, hidden_tiers: [], admin_user_id: null });
+  const notes = groupNotes();
+  expect(notes.column).toContain('<small>只有建立者、頻道擁有者和總召可以刪除欄位。</small>');
+  expect(notes.settings).toContain('<small>只有建立者、頻道擁有者和總召可以改資料等級或封存。</small>');
+  expect(notes.channel).toBe('頻道成員裡，職等看得到這個等級的人都能看和改；來賓只能看。');
+  expect(notes.company).toBe('公司裡職等看得到這個等級的人都能看；只有你和總召能改。');
+});
+
+test('the notes on who may change a table use the default group names until the workspace has its own', () => {
+  const notes = groupNotes();
+  expect(notes.column).toContain('<small>只有建立者、頻道擁有者和管理員可以刪除欄位。</small>');
+  expect(notes.settings).toContain('<small>只有建立者、頻道擁有者和管理員可以改資料等級或封存。</small>');
+  expect(notes.channel).toBe('頻道成員裡，職等看得到這個等級的人都能看和改；外部人員只能看。');
+  expect(notes.company).toBe('公司裡職等看得到這個等級的人都能看；只有你和管理員能改。');
 });

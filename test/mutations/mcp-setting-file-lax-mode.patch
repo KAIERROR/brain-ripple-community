@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: turns everything off when it is damaged, of another format, or open to others
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+index 14a823d..6ee46c3 100644
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -60,7 +60,7 @@ async function readExtensions(root: string): Promise<Read> {
+     const { mode, uid } = await file.stat();
+     const state = extensionsFile.parse(JSON.parse(await file.readFile('utf8')));
+     // What it says may be someone else's choice, so nothing is on. Its ids are only used to delete keys.
+-    const own = (mode & 0o077) === 0 && uid === process.getuid?.();
++    const own = uid === process.getuid?.();
+     return { state: own ? state : allOff(state), own, damaged: false };
+   } catch (problem) {
+     // Only the code is looked at: the problem may quote the file. These two: there is no file, or no folder for one.

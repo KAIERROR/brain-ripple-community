@@ -1,0 +1,15 @@
+# test: apps/web/e2e/home-member-requests.spec.ts
+# expect-red: 管理員先討論，再只加進一個頻道：先看到會多看到什麼，確認才加；提出的人看得到討論和結果，身分沒變
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index b1c28533..3b3f4e2d 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -262,7 +262,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
+   const memberRequests = useMemberRequests({ api: memberRequestsApi, me: user.id, tier: agents.tier, settings: tierSettings,
+     isAdmin: permissions?.workspace_admin === true, channels: chat.channels });
+   const waitingOnMe = needsMeCount(agents, inbox, requests, useNow(),
+-    myRaises.length + reviews.cards.length + company.needsMe + memberRequests.toDecide.length);
++    myRaises.length + reviews.cards.length + company.needsMe);
+   const [homeColumn, setHomeColumn] = useState<HomeColumn>('needs-me');
+   const showHomeColumn = (column: HomeColumn) => { setHomeColumn(column); jumpToColumn(column); };
+   const chatCount = [...chat.unread.values()].reduce((sum, entry) => sum + (entry.scope === 'dm' ? entry.unread_count : entry.mention_count), 0);

@@ -4,7 +4,7 @@ import { sql } from 'kysely';
 
 import type { KbChange, KbRevisionSummary, KbSource } from '@brain-ripple/contracts/kb';
 import { isAiExcluded, kbMaxFileBytes, kbSourceRecord, kbUtf8Bytes } from '@brain-ripple/contracts/kb';
-import { dataLevelRank, type DataLevel } from '@brain-ripple/contracts/policy';
+import { dataLevelRank, tierDataCeiling, type DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
 import { ApiError } from './http.ts';
 import { markdownLinkSpans, markdownLinkTargets, wikiLinkSpans, wikiLinks } from './kb-parse.ts';
@@ -28,13 +28,17 @@ export interface KbSpaceSetting {
 }
 
 class CeilingBelowDocs extends Error {}
+/** A folder that would become someone's personal space holds more than their tier may read. */
+class AboveNewOwner extends Error {}
 class ExcludedOriginal extends Error {}
 
 class AlreadySetUp extends Error {}
 
-/** What a save did: first_setup = the folder waited for this. looks_personal is told only then. */
+/** What a save did: first_setup = the folder waited for this. looks_personal is told only then. aboveOwner = the admin
+ *  handed someone's notes to them although they hold more than that person's tier may read. */
 export interface SavedSpace {
   spaceId: string; maxLevel: DataLevel | null; docIds: string[]; firstSetup: boolean; looksPersonal: boolean;
+  aboveOwner: boolean;
 }
 
 type Db = ReturnType<typeof openDb>;
@@ -84,6 +88,14 @@ async function asApp<T>(tx: DbTransaction, operation: () => Promise<T>) {
   await sql`set local role none`.execute(tx);
   const result = await operation();
   await sql`set local role brain_ripple_knowledge`.execute(tx);
+  return result;
+}
+
+/** The other way round: a part of withSession's transaction in the knowledge role; whose it is stays. */
+async function asKnowledge<T>(tx: DbTransaction, operation: () => Promise<T>) {
+  await sql`set local role brain_ripple_knowledge`.execute(tx);
+  const result = await operation();
+  await sql`set local role none`.execute(tx);
   return result;
 }
 
@@ -869,6 +881,14 @@ export class KbService {
     let result: Awaited<ReturnType<KbService['moveDoc']>>;
     try {
       result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
+        // The target space is locked before the document, in saveSpace's order: what was decided above about its kind,
+        // floor and ceiling must still be so, and then holds until commit.
+        const same = (await asKnowledge(tx, async () => (await sql<{ same: boolean }>`select kind = ${space.kind}
+            and classification is not distinct from ${space.classification}::text as same
+          from kb_spaces where tenant_id = ${session.tenantId} and id = ${space.id} for share`.execute(tx)).rows.at(0)?.same));
+        const canAdd = (await sql<{ ok: boolean }>`select br_kb_can_add(${session.tenantId}, ${space.id}, ${level}) as ok`
+          .execute(tx)).rows[0].ok;
+        if (same !== true || !canAdd) return { status: 'forbidden' as const };
         const row = (await sql<{ rev: number; title: string; body: string }>`select d.rev, d.title, d.body
           from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId} for update of d`.execute(tx)).rows.at(0);
         if (!row) return { status: 'forbidden' as const };
@@ -1162,18 +1182,21 @@ export class KbService {
   // ---- Spaces (core tier settings) ------------------------------------------------------------
   /** `record` writes the audit row and the notices in the same transaction, as the caller: no setting without them. */
   async updateSpace(session: DbSession, sourceId: string, folder: string, input: KbSpaceSetting,
-    options: { expectAwaiting?: boolean; record: (tx: DbTransaction, saved: SavedSpace) => Promise<void> }):
-    Promise<{ space_id: string; max_level: DataLevel | null } | 'level_above_space' | 'already_set_up' | null> {
+    options: { expectAwaiting?: boolean; confirmAboveOwner?: boolean;
+      record: (tx: DbTransaction, saved: SavedSpace) => Promise<void> }):
+    Promise<{ space_id: string; max_level: DataLevel | null } | 'level_above_space' | 'above_owner_level' | 'already_set_up' | null> {
     let applied: SavedSpace | null;
     try {
       applied = await withKb(this.db, session, async (tx) => {
         await this.requireCoreNow(tx, session);
-        const saved = await this.saveSpace(tx, session, sourceId, folder, input, options.expectAwaiting === true);
+        const saved = await this.saveSpace(tx, session, sourceId, folder, input, options.expectAwaiting === true,
+          options.confirmAboveOwner === true);
         if (saved) await asApp(tx, () => options.record(tx, saved));
         return saved;
       });
     } catch (error) {
       if (error instanceof AlreadySetUp) return 'already_set_up';
+      if (error instanceof AboveNewOwner) return 'above_owner_level';
       if (error instanceof CeilingBelowDocs
         || (error instanceof Error && 'constraint' in error && error.constraint === 'kb_spaces_project_level')) {
         return 'level_above_space';
@@ -1202,7 +1225,7 @@ export class KbService {
   }
 
   private async saveSpace(tx: DbTransaction, session: DbSession, sourceId: string, folder: string,
-    input: KbSpaceSetting, expectAwaiting: boolean): Promise<SavedSpace | null> {
+    input: KbSpaceSetting, expectAwaiting: boolean, confirmAboveOwner: boolean): Promise<SavedSpace | null> {
     const space = (await sql<{ id: string; kind: string; owner_id: string | null; max_level: DataLevel | null;
       awaiting_setup: boolean }>`
       select id, kind, owner_id, max_level, awaiting_setup
@@ -1213,13 +1236,15 @@ export class KbService {
     // A folder that looks like one person's notes: a core member may only hand it to the person it looks like, and not
     // when that is themselves (they could read it, then open it to all). Anything else is the workspace admin's. Asked
     // here, with the members as they are now: what the request or an older page says is no way around it.
-    const looksPersonal = space.awaiting_setup && await asApp(tx, async () => {
+    const personalLook = space.awaiting_setup ? await asApp(tx, async () => {
       const { looksPersonal, ownerId } = folderOwner(folder, await membersForFolders(tx, session.tenantId));
-      if (!looksPersonal) return false;
+      if (!looksPersonal) return null;
       const toItsOwner = input.kind === 'personal' && ownerId !== null && input.owner_id === ownerId;
       if ((!toItsOwner || ownerId === session.userId) && !await isWorkspaceAdmin(tx)) throw new ApiError('FORBIDDEN');
-      return true;
-    });
+      return { toItsOwner };
+    }) : null;
+    const looksPersonal = personalLook !== null;
+    const ownNotes = personalLook?.toItsOwner === true;
     const othersPersonal = space.kind === 'personal' && space.owner_id !== null && space.owner_id !== session.userId;
     if (othersPersonal && (input.kind !== 'personal' || input.owner_id !== space.owner_id)) throw new ApiError('FORBIDDEN');
     const maxLevel = input.max_level === undefined ? space.max_level : input.max_level;
@@ -1238,14 +1263,36 @@ export class KbService {
             coalesce(array_position(array['public','internal','confidential','secret'],
               ${input.classification ?? null}::text), 0))], updated_at = now()
         where tenant_id = ${session.tenantId} and space_id = ${space.id}`.execute(tx);
-      return (await sql<{ id: string; data_level: DataLevel }>`select id, data_level from kb_docs
-        where tenant_id = ${session.tenantId} and space_id = ${space.id}`.execute(tx)).rows;
+      // `kept`: the highest level among the versions made in this space. Its owner reads those whatever their level (094),
+      // and they keep their level when the document's own is lowered.
+      return (await sql<{ id: string; data_level: DataLevel; kept: DataLevel }>`select d.id, d.data_level,
+          (array['public','internal','confidential','secret'])[coalesce((select
+            max(array_position(array['public','internal','confidential','secret'], r.declared_level)) from kb_revisions r
+            where r.tenant_id = d.tenant_id and r.doc_id = d.id and r.space_id = d.space_id), 1)] as kept
+        from kb_docs d where d.tenant_id = ${session.tenantId} and d.space_id = ${space.id}`.execute(tx)).rows;
     });
     // A ceiling below a document already there (archived and trashed ones too: the writer sees
     // every row) or below the space's own floor is refused, and the transaction keeps the old setting.
     if (maxLevel !== null && [input.classification ?? 'public', ...docs.map((doc) => doc.data_level)]
       .some((level) => dataLevelRank[level] > dataLevelRank[maxLevel])) throw new CeilingBelowDocs();
-    return { spaceId: space.id, maxLevel, docIds: docs.map((doc) => doc.id), firstSetup: space.awaiting_setup, looksPersonal };
+    // The owner of a personal space reads every document and version in it whatever the level, so a folder that becomes
+    // someone's personal space can hold nothing above what their tier may read, a custom max_level or not. A personal
+    // space that keeps its owner stays as it was. A folder of notes that looks like theirs may hold more, but the look is
+    // only a name: handing that over is for the workspace admin, who has to say so (`confirmAboveOwner`), and the audit
+    // record keeps it. The tier is read under the membership lock taken above.
+    const sameOwner = !space.awaiting_setup && space.kind === 'personal' && space.owner_id === input.owner_id;
+    let aboveOwner = false;
+    if (input.kind === 'personal' && !sameOwner) {
+      const { tier, admin } = await asApp(tx, async () => ({ admin: await isWorkspaceAdmin(tx),
+        tier: (await sql<{ tier: keyof typeof tierDataCeiling }>`select tier from member_tiers
+          where tenant_id = ${session.tenantId} and user_id = ${input.owner_id}`.execute(tx)).rows.at(0)?.tier }));
+      const ownerCeiling = tier ? tierDataCeiling[tier] : 'public';
+      aboveOwner = [input.classification ?? 'public', ...docs.flatMap((doc) => [doc.data_level, doc.kept])]
+        .some((level) => dataLevelRank[level] > dataLevelRank[ownerCeiling]);
+      const handedOver = ownNotes && admin && confirmAboveOwner;
+      if (aboveOwner && !handedOver) throw new AboveNewOwner();
+    }
+    return { spaceId: space.id, maxLevel, docIds: docs.map((doc) => doc.id), firstSetup: space.awaiting_setup, looksPersonal, aboveOwner };
   }
 
   async listSpaces(session: DbSession, sourceId: string) {
@@ -1452,14 +1499,24 @@ export class KbService {
     const unresolved: KbUnresolvedShares[] = [];
     const newFolders: string[] = [];
     const spaceInfo = new Map<string, { kind: string; owner_id: string | null; frozen: boolean }>();
+    // Frozen: its owner has left. A member who has no tier now is not that; their space takes no file above its ceiling.
     const infoOf = async (space: string) => {
       const known = spaceInfo.get(space);
       if (known) return known;
       const row = (await sql<{ kind: string; owner_id: string | null; frozen: boolean }>`select kind, owner_id,
-          (kind = 'personal' and owner_id is not null and not br_kb_is_member(owner_id)) as frozen
+          (frozen_at is not null and not br_kb_is_member(owner_id)) as frozen
         from kb_spaces where tenant_id = ${session.tenantId} and id = ${space}`.execute(tx)).rows[0];
       spaceInfo.set(space, row);
       return row;
+    };
+    let aboveOwner = 0;
+    const ceilings = new Map<string, DataLevel | null>();
+    const ceilingOf = async (space: string) => {
+      if (ceilings.has(space)) return ceilings.get(space) ?? null;
+      const ceiling = await asApp(tx, async () => (await sql<{ ceiling: DataLevel | null }>`select
+        br_kb_space_ceiling(${session.tenantId}, ${space}) as ceiling`.execute(tx)).rows[0].ceiling);
+      ceilings.set(space, ceiling);
+      return ceiling;
     };
     const affectedKeys = new Set<string>();
     const folders = new Set<string>();
@@ -1469,12 +1526,13 @@ export class KbService {
       if (change.op === 'rename') affectedKeys.add(fileKey(change.from));
       affectedKeys.add(fileKey(path));
     }
-    const spaceIds = new Map<string, string>();
+    // Locked until commit, in id order and before any document, as saveSpace does: whose space it is and its ceiling, read
+    // below, are those the files are written under.
+    const spaceIds = new Map((await sql<{ id: string; folder: string }>`select id, folder from kb_spaces
+      where tenant_id = ${session.tenantId} and source_id = ${run.source_id} and folder = any(${[...folders]}::text[])
+      order by id for share`.execute(tx)).rows.map((row) => [row.folder, row.id]));
     for (const folder of folders) {
-      const existing = (await sql<{ id: string }>`select id from kb_spaces where tenant_id = ${session.tenantId}
-        and source_id = ${run.source_id} and folder = ${folder}`.execute(tx)).rows.at(0);
-      if (existing) spaceIds.set(folder, existing.id);
-      else {
+      if (!spaceIds.has(folder)) {
         const created = spaceId();
         await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
           values (${created}, ${session.tenantId}, ${run.source_id}, ${folder}, 'tenant', 'secret', true)`.execute(tx);
@@ -1483,21 +1541,24 @@ export class KbService {
         pending.push({ type: 'kb_space', id: created });
       }
     }
+    const docAt = async (path: string) => (await sql<{ id: string; space_id: string; unresolved_share: string[]; rev: number;
+      title: string; body: string; declared_level: DataLevel; data_level: DataLevel }>`
+      select id, space_id, unresolved_share, rev, title, body, declared_level, data_level from kb_docs
+      where tenant_id = ${session.tenantId} and source_id = ${run.source_id} and path = ${path}`.execute(tx)).rows.at(0);
+    const addFolders = async (path: string, space: string) => {
+      for (const folderPath of folderPrefixes(path)) {
+        await sql`insert into kb_folders (id, tenant_id, source_id, space_id, path)
+          values (${folderId()}, ${session.tenantId}, ${run.source_id}, ${space}, ${folderPath})
+          on conflict (tenant_id, source_id, path) do nothing`.execute(tx);
+      }
+    };
     for (const change of changes) {
       if (change.op === 'delete') {
         if (await this.deleteDoc(tx, session.tenantId, run.source_id, change.path, pending)) deleted++;
         continue;
       }
-      if (change.op === 'rename') {
-        await this.deleteDoc(tx, session.tenantId, run.source_id, change.from, pending);
-        deleted++; renamed++;
-      }
       const parsed = parseDoc(change.path, change.content);
       const folder = change.path.includes('/') ? change.path.slice(0, change.path.indexOf('/')) : '';
-      const existing = (await sql<{ id: string; unresolved_share: string[]; rev: number; title: string; body: string }>`
-        select id, unresolved_share, rev, title, body from kb_docs
-        where tenant_id = ${session.tenantId} and source_id = ${run.source_id} and path = ${change.path}`.execute(tx)).rows.at(0);
-      const doc = existing?.id ?? id('kbd_');
       const space = spaceIds.get(folder);
       if (!space) throw new Error('Knowledge space is missing');
       const info = await infoOf(space);
@@ -1508,6 +1569,39 @@ export class KbService {
       const spaceLevel = (await sql<{ classification: DataLevel | null }>`select classification from kb_spaces
         where tenant_id = ${session.tenantId} and id = ${space}`.execute(tx)).rows[0].classification;
       const level = maxData(parsed.declared, spaceLevel ?? 'public');
+      // Its owner reads everything in a personal space, so a file above what their tier may read now is left out and the
+      // rest is written. The run keeps only how many. A document already there keeps its text and title, but what the file
+      // now takes away from its readers is applied. A frozen space has no member to read it; its files go on as before.
+      let above = false;
+      if (info.kind === 'personal' && !info.frozen) {
+        const ceiling = await ceilingOf(space);
+        above = ceiling === null || dataLevelRank[level] > dataLevelRank[ceiling];
+      }
+      let existing = await docAt(change.path);
+      if (change.op === 'rename') {
+        renamed++;
+        const from = await docAt(change.from);
+        if (above && !existing && from?.space_id === space) {
+          // The same document under its new name. From another space it goes: left there its readers would keep it, and
+          // moved here its owner would get it.
+          await sql`update kb_docs set path = ${change.path} where tenant_id = ${session.tenantId} and id = ${from.id}`.execute(tx);
+          await addFolders(change.path, space);
+          existing = from;
+        } else {
+          await this.deleteDoc(tx, session.tenantId, run.source_id, change.from, pending);
+          deleted++;
+        }
+      }
+      if (above) {
+        aboveOwner++;
+        if (existing) {
+          await this.tightenDoc(tx, session.tenantId, existing,
+            { declared: parsed.declared, level, archived: parsed.archived, shares: resolved });
+          pending.push({ type: 'kb_doc', id: existing.id });
+        }
+        continue;
+      }
+      const doc = existing?.id ?? id('kbd_');
       await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level,
           data_level, archived, headings, share, commit, seen_run, unresolved_share)
         values (${doc}, ${session.tenantId}, ${run.source_id}, ${space}, ${change.path}, ${parsed.title},
@@ -1529,11 +1623,7 @@ export class KbService {
         await sql`update kb_docs set rev = ${rev}, links_rev = ${rev} where tenant_id = ${session.tenantId} and id = ${doc}`
           .execute(tx);
       }
-      for (const folderPath of folderPrefixes(change.path)) {
-        await sql`insert into kb_folders (id, tenant_id, source_id, space_id, path)
-          values (${folderId()}, ${session.tenantId}, ${run.source_id}, ${space}, ${folderPath})
-          on conflict (tenant_id, source_id, path) do nothing`.execute(tx);
-      }
+      await addFolders(change.path, space);
       await sql`delete from kb_doc_shares where tenant_id = ${session.tenantId} and doc_id = ${doc} and via = 'sync'`.execute(tx);
       unresolvedShares += missing.length;
       for (const row of resolved) {
@@ -1579,7 +1669,7 @@ export class KbService {
       renamed = ${renamed}, unresolved_shares = ${unresolvedShares}, unresolved_share_list = ${JSON.stringify(forCore)}::jsonb,
       new_folders = ${newFolders.slice(0, 200)}::text[]
       where tenant_id = ${session.tenantId} and id = ${runId}`.execute(tx);
-    return { pending, unresolved };
+    return { pending, unresolved, aboveOwner };
   }
 
   async complete(session: DbSession, bridgeId: string, runId: string,
@@ -1600,8 +1690,21 @@ export class KbService {
         // Ended as failed, not left running: the next import is asked for by someone who may.
         else if (!await this.mayImport(tx, session, run.requested_by)) [outcome, kind] = ['failed', 'other'];
       }
+      let left = skipped;
       if (outcome === 'succeeded' && headCommit) {
-        ({ pending, unresolved } = await this.indexCommit(tx, session, runId, run, headCommit, changes));
+        if (importing) await sql`savepoint before_import`.execute(tx);
+        const indexed = await this.indexCommit(tx, session, runId, run, headCommit, changes);
+        left += indexed.aboveOwner;
+        if (importing && indexed.aboveOwner > 0) {
+          // An import takes every file or none: what it leaves out would be removed below for good.
+          await sql`rollback to savepoint before_import`.execute(tx);
+          [outcome, kind] = ['failed', 'import_above_owner_level'];
+        } else {
+          ({ pending, unresolved } = indexed);
+          if (indexed.aboveOwner > 0) kind = 'above_owner_level';
+        }
+      }
+      if (outcome === 'succeeded' && headCommit) {
         const exclude = run.exclude;
         const stored = (await sql<{ path: string }>`select path from kb_docs where tenant_id = ${session.tenantId}
           and source_id = ${run.source_id}`.execute(tx)).rows;
@@ -1627,7 +1730,7 @@ export class KbService {
       }
       await sql`delete from kb_sync_batches where tenant_id = ${session.tenantId} and run_id = ${runId}`.execute(tx);
       await sql`update kb_sync_runs set status = ${outcome}, head_commit = ${headCommit}, error_kind = ${kind},
-        skipped = ${skipped}, finished_at = now() where tenant_id = ${session.tenantId} and id = ${runId}`.execute(tx);
+        skipped = ${left}, finished_at = now() where tenant_id = ${session.tenantId} and id = ${runId}`.execute(tx);
       return { sourceId: run.source_id, outcome, pending, unresolved };
     });
     if (!done) return false;
@@ -1650,6 +1753,19 @@ export class KbService {
       }
     }
     return true;
+  }
+
+  /** A document whose file is now above what the owner of its personal space may read. Nothing of the file is written;
+   *  only what narrows who reads the document: a higher level, shares the file no longer has, the archive. Both levels,
+   *  since a later setting of the folder works the effective one out from the declared one again. */
+  private async tightenDoc(tx: DbTransaction, tenantId: string, doc: { id: string; declared_level: DataLevel; data_level: DataLevel },
+    file: { declared: DataLevel; level: DataLevel; archived: boolean; shares: readonly { subject: string; subject_id: string }[] }) {
+    await sql`update kb_docs set declared_level = ${maxData(doc.declared_level, file.declared)},
+        data_level = ${maxData(doc.data_level, file.level)}, archived = archived or ${file.archived}::boolean, updated_at = now()
+      where tenant_id = ${tenantId} and id = ${doc.id}`.execute(tx);
+    const kept = file.shares.map((share) => share.subject + ':' + share.subject_id);
+    await sql`delete from kb_doc_shares where tenant_id = ${tenantId} and doc_id = ${doc.id} and via = 'sync'
+      and not (subject || ':' || subject_id = any(${kept}::text[]))`.execute(tx);
   }
 
   /** Removes a document and its rows; links pointing at it stay unresolved until re-resolution. */

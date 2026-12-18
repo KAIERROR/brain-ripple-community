@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a file that is now above the owner's tier writes no text, but what it takes away from its readers is taken
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 190eeb87..8c85623f 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1749,7 +1749,7 @@ export class KbService {
+         data_level = ${maxData(doc.data_level, file.level)}, archived = archived or ${file.archived}::boolean, updated_at = now()
+       where tenant_id = ${tenantId} and id = ${doc.id}`.execute(tx);
+     const kept = file.shares.map((share) => share.subject + ':' + share.subject_id);
+-    await sql`delete from kb_doc_shares where tenant_id = ${tenantId} and doc_id = ${doc.id} and via = 'sync'
++    await sql`delete from kb_doc_shares where tenant_id = ${tenantId} and doc_id = ${doc.id} and via = 'sync' and false
+       and not (subject || ':' || subject_id = any(${kept}::text[]))`.execute(tx);
+   }
+ 

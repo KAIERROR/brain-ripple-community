@@ -1,0 +1,15 @@
+# test: apps/web/src/member-requests.test.tsx
+# expect-red: core asks for what waits, colleagues for their own; a guest or somebody not known yet asks for nothing
+diff --git a/apps/web/src/member-requests.tsx b/apps/web/src/member-requests.tsx
+index 2089896d..3470804d 100644
+--- a/apps/web/src/member-requests.tsx
++++ b/apps/web/src/member-requests.tsx
+@@ -36,7 +36,7 @@ function useFreshResource<T>(key: string, load: () => Promise<T>, everyMs: numbe
+ 
+ /** Core members read what waits for them, colleagues their own; a guest, or somebody not known yet, asks for nothing. */
+ export function memberRequestRead(api: Pick<MemberRequestsApi, 'list'>, tier: Tier | undefined): Promise<MemberRequestView[]> {
+-  return tier === undefined || tier === 'guest' ? Promise.resolve([]) : api.list(tier === 'core');
++  return tier === undefined ? Promise.resolve([]) : api.list(tier === 'core');
+ }
+ 
+ /** The cards from what was read. A failed read is said as failed, never as nothing waiting. */

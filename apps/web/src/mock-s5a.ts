@@ -508,6 +508,20 @@ export function createMockS5aLists(me: { id: string; name: string }, ownAgentIds
       last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
     },
     {
+      // Event and condition schedules paused by 「停止」: turning them back on says they start from now.
+      id: 'sch_mock_paused_event', owner_id: me.id, agent_id: ownAgentIds[0] ?? 'agt_s5a_research', title: '工作完成時通知（假資料，按停止時暫停）',
+      instructions: '通知工作完成。', trigger: { kind: 'event', event: 'task.succeeded' }, completion: { kind: 'never' },
+      action_level: 'A1', data_level: 'internal', enabled: false, disabled_reason: 'emergency_stop', completed_at: null, next_run_at: null,
+      last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
+    },
+    {
+      id: 'sch_mock_paused_condition', owner_id: me.id, agent_id: ownAgentIds[0] ?? 'agt_s5a_research', title: '工作項完成時收尾（假資料，按停止時暫停）',
+      instructions: '整理收尾事項。', trigger: { kind: 'condition', condition: 'work_item.done', object_id: 'wi_mock_fake', every_minutes: 15 },
+      completion: { kind: 'never' },
+      action_level: 'A1', data_level: 'internal', enabled: false, disabled_reason: 'emergency_stop', completed_at: null, next_run_at: null,
+      last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
+    },
+    {
       id: 'sch_mock_company_paused', owner_id: 'usr_mock_other', agent_id: 'agt_mock_company', title: '每週五寄出週報（假資料，別人設定的、按停止時暫停）',
       instructions: '寄出本週週報。', trigger: { kind: 'cron', cron: '0 17 * * 5', timezone: 'Asia/Taipei' }, completion: { kind: 'never' },
       action_level: 'A1', data_level: 'internal', enabled: false, disabled_reason: 'emergency_stop', completed_at: null, next_run_at: null,

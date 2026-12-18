@@ -1,9 +1,11 @@
 // What the tables client sends and reports, and which controls each person gets.
-import { tableColumnKind, tableRefusal, tableRefusalMessages, tableRowFilter } from '@brain-ripple/contracts/tables';
+import { tableColumnKind, tableRefusal, tableRefusalMessages, tableRowFilter, tableUpdate } from '@brain-ripple/contracts/tables';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { onUnauthorized } from './api.ts';
-import { accessOf, canCreate, filterOps, httpDataTablesApi, levelChoices, makeFilter, readsOnly, StaleRow } from './data-tables-api.ts';
+import {
+  accessOf, canCreate, filterOps, httpDataTablesApi, levelChoices, levelUpdate, makeFilter, openedLevel, readsOnly, StaleRow,
+} from './data-tables-api.ts';
 import type { Cell } from './data-tables-api.ts';
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -97,6 +99,17 @@ test('levels stop at the person\'s own, and only core may lower one', () => {
   expect(levelChoices({ userId: 'usr_b', tier: 'outer' })).toEqual(['public', 'internal']);
   expect(levelChoices({ userId: 'usr_b', tier: 'inner' }, 'internal')).toEqual(['internal', 'confidential']);
   expect(levelChoices({ userId: 'usr_b', tier: 'core' }, 'confidential')).toEqual(['public', 'internal', 'confidential', 'secret']);
+});
+
+test('a changed level is saved with the level the form opened with; an unchanged one sends neither', () => {
+  const opened = openedLevel({ userId: 'usr_b', tier: 'core' }, 'internal');
+  expect(opened).toEqual({ seen: 'internal', level: 'internal', levels: ['public', 'internal', 'confidential', 'secret'] });
+  const changed = levelUpdate(opened, 'confidential');
+  expect(changed).toEqual({ data_level: 'confidential', expected_data_level: 'internal' });
+  expect(tableUpdate.safeParse(changed).success).toBe(true);
+  expect(levelUpdate(opened, 'internal')).toEqual({});
+  // Someone who may not change the level has no choice in the form.
+  expect(levelUpdate(opened, '')).toEqual({});
 });
 
 test('every comparison offered for a column kind makes a filter the contract takes', () => {

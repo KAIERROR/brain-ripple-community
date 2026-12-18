@@ -16,6 +16,7 @@
     "./policy": "./src/policy.ts",
     "./members": "./src/members.ts",
     "./member-requests": "./src/member-requests.ts",
+    "./access-requests": "./src/access-requests.ts",
     "./kb": "./src/kb.ts",
     "./org-units": "./src/org-units.ts",
     "./dispatch": "./src/dispatch.ts",
