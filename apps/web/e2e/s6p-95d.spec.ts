@@ -32,7 +32,7 @@ for (const times of [1, 4] as const) {
     own.open();
     await reconnect(link);
     // The page itself was read: the tombstone is there whatever the list does.
-    await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+    await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
 
     if (times === 4) {
       await meanwhile(bob, expect(reloadLine(bob)).toBeVisible({ timeout: 20_000 }));
@@ -178,7 +178,7 @@ test('頻道（全部主題）：斷線前問的主題清單在重連後才回�
   const state = { down: true };
   await failWhile(bob, list, () => state.down);
   await reconnect(link);
-  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
   old.release();
   await acted(bob, old);
   await meanwhile(bob, expect(reloadLine(bob)).toBeVisible({ timeout: 25_000 }));

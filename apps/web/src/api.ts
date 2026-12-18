@@ -185,9 +185,9 @@ export async function getSession() {
 export type SignInProvider = 'google' | 'github';
 
 /** Signing in answers 503 when this environment has no Google sign-in set up. */
-export const signInMessages = { 503: '此環境尚未設定 Google 登入，請聯絡工作區管理員。' } as const;
+export const signInMessages = { 503: '此環境尚未設定 Google 登入，請聯絡主要管理員。' } as const;
 /** …and GitHub's own 503 (LOGIN_PROVIDER_UNAVAILABLE) when GitHub is not set up. */
-export const githubSignInMessages = { 503: '此環境尚未設定 GitHub 登入，請改用 Google 登入或聯絡工作區管理員。' } as const;
+export const githubSignInMessages = { 503: '此環境尚未設定 GitHub 登入，請改用 Google 登入或聯絡主要管理員。' } as const;
 
 const providerKey = 'br-sign-in-provider';
 

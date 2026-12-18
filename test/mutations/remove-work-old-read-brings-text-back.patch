@@ -11,4 +11,4 @@ index b207b06..190c57d 100644
 -  if (current.output_removed && !next.output_removed) return current;
    return next.updated_at < current.updated_at ? current : next;
  }
- const keep = (map: Map<string, AgentTask>, task: AgentTask) => new Map(map).set(task.id, newerTask(map.get(task.id), shownTask(task)));
+ const keep = (map: Map<string, AgentTask>, task: AgentTask) => new Map(map).set(task.id, newerTask(map.get(task.id), task));

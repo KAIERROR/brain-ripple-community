@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
-import { invitationCreated, memberApiPaths, memberTierList, tierChangeApiPaths, workspaceApiPaths } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, invitationCreated, memberApiPaths, memberTierList, tierChangeApiPaths, workspaceApiPaths } from '@brain-ripple/contracts/members';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { category, questionAtBothWidths } from './nav.ts';
 import { readSynced } from './synced-read.ts';
@@ -82,24 +82,24 @@ test('管理員：人員頁標「主要管理員」，升為核心圈先說「�
   await search(alice).fill('Bob');
   await row(alice, bob.id).getByRole('button', { name: /^Bob 的身分：/ }).click();
   const dialog = alice.getByRole('dialog', { name: 'Bob 的身分' });
-  await dialog.getByRole('radio', { name: /^核心圈/ }).check();
-  await expect(dialog).toContainText('立即生效，會通知當事人和全體核心圈。');
+  await dialog.getByRole('radio', { name: new RegExp(`^${defaultTierLabels.core}`) }).check();
+  await expect(dialog).toContainText(`立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
   expect(promoted).toEqual([]);
-  await dialog.getByRole('button', { name: '確定改成核心圈' }).click();
+  await dialog.getByRole('button', { name: `確定改成${defaultTierLabels.core}` }).click();
   await expect(dialog).toHaveCount(0);
   expect(promoted).toEqual([{ tier: 'core' }]);
-  await expect(row(alice, bob.id).getByRole('button', { name: 'Bob 的身分：核心圈' })).toBeVisible();
+  await expect(row(alice, bob.id).getByRole('button', { name: `Bob 的身分：${defaultTierLabels.core}` })).toBeVisible();
 
   await tabs(alice).getByRole('button', { name: /^進階/ }).click();
   const handover = alice.getByRole('region', { name: '交接主要管理員' });
-  await expect(handover).toContainText('現在是你（Alice）。交接後你仍是核心圈，但不能再升降核心圈。');
+  await expect(handover).toContainText(`現在是你（Alice）。交接後你仍是${defaultTierLabels.core}，但不能再升降${defaultTierLabels.core}。`);
   // Only core members are offered: Bob now, Carol (outer) not.
   await expect(handover.getByRole('option', { name: 'Bob', exact: true })).toHaveCount(1);
   await expect(handover.getByRole('option', { name: 'Carol', exact: true })).toHaveCount(0);
-  await handover.getByRole('combobox', { name: '接手的人（只列核心圈）' }).selectOption({ label: 'Bob' });
+  await handover.getByRole('combobox', { name: `接手的人（只列${defaultTierLabels.core}）` }).selectOption({ label: 'Bob' });
   await handover.getByRole('button', { name: '交給他…' }).click();
   const give = alice.getByRole('dialog', { name: '把主要管理員交給Bob？' });
-  await expect(give).toContainText('立刻生效，會通知全體核心圈。交接後你仍是核心圈，但不能再升降核心圈。');
+  await expect(give).toContainText(`立刻生效，會通知全體${defaultTierLabels.core}。交接後你仍是${defaultTierLabels.core}，但不能再升降${defaultTierLabels.core}。`);
   // The dialog starts on 取消: Enter right away hands nothing over.
   await expect(give.getByRole('button', { name: '取消' })).toBeFocused();
   await questionAtBothWidths(alice, give, testInfo, 'people-handover');
@@ -121,7 +121,7 @@ test('管理員：人員頁標「主要管理員」，升為核心圈先說「�
   await expect(row(alice, bob.id).getByRole('button')).toHaveCount(0);
   await search(alice).fill('Carol');
   await row(alice, carol.id).getByRole('button', { name: /^Carol 的身分：/ }).click();
-  await expect(alice.getByRole('dialog', { name: 'Carol 的身分' }).getByRole('radio', { name: /^核心圈/ })).toBeDisabled();
+  await expect(alice.getByRole('dialog', { name: 'Carol 的身分' }).getByRole('radio', { name: new RegExp(`^${defaultTierLabels.core}`) })).toBeDisabled();
 });
 
 test('離開工作區：成員按了就登出；管理員看到會交給誰，沒人能接手時說「要離開只能解散工作空間」', async ({ browser }, testInfo) => {
@@ -144,7 +144,7 @@ test('離開工作區：成員按了就登出；管理員看到會交給誰，�
   // Everyone sees who the admin is; a member who is not the admin just leaves.
   await invitee.getByRole('button', { name: '設定', exact: true }).click();
   const leave = invitee.getByRole('region', { name: '工作區' });
-  await expect(leave).toContainText('工作區管理員：Alice');
+  await expect(leave).toContainText('主要管理員：Alice');
   await leave.getByRole('button', { name: '離開工作區' }).click();
   const question = invitee.getByRole('alertdialog', { name: '確認離開工作區' });
   await expect(question).toContainText('你的個人知識庫會立刻鎖住，其他人都看不到，管理員也不行；44 天後永久刪除。');
@@ -161,8 +161,8 @@ test('離開工作區：成員按了就登出；管理員看到會交給誰，�
   const shown = real['admin_successor'] as { user_id: string; name: string };
   await alice.getByRole('button', { name: '設定', exact: true }).click();
   const mine = alice.getByRole('region', { name: '工作區' });
-  await expect(mine).toContainText('工作區管理員：Alice（你）');
-  await expect(mine.getByRole('note')).toContainText(`離開時管理員將交給 ${shown.name}（內圈），並升為核心圈，會通知對方和全體核心圈。`);
+  await expect(mine).toContainText('主要管理員：Alice（你）');
+  await expect(mine.getByRole('note')).toContainText(`離開時主要管理員將交給 ${shown.name}（${defaultTierLabels.inner}），並升為${defaultTierLabels.core}，會通知對方和全體${defaultTierLabels.core}。`);
 
   let successor: unknown = real['admin_successor'];
   await alice.route('**/api/tier-changes', route => route.fulfill({ json: { ...real, admin_successor: successor } }));
@@ -175,7 +175,7 @@ test('離開工作區：成員按了就登出；管理員看到會交給誰，�
   await mine.getByRole('button', { name: '離開工作區' }).click();
   await alice.getByRole('alertdialog', { name: '確認離開工作區' }).getByRole('button', { name: '確定離開' }).click();
   await expect(mine.getByRole('alert')).toHaveText('接手人已經變了，請再確認。');
-  await expect(mine.getByRole('note')).toContainText('離開時管理員將交給 Carol（外圈），並升為核心圈');
+  await expect(mine.getByRole('note')).toContainText(`離開時主要管理員將交給 Carol（${defaultTierLabels.outer}），並升為${defaultTierLabels.core}`);
   expect(leaves).toEqual([{ expected_successor_id: shown.user_id }]);
 
   // Nobody but guests left to take over: the button is off and says why.
@@ -188,7 +188,7 @@ test('離開工作區：成員按了就登出；管理員看到會交給誰，�
   await alice.route('**' + memberApiPaths.members, route => route.fulfill({ status: 500, json: { error: { code: 'INTERNAL', message: 'x', retryable: true } } }));
   await alice.reload();
   await alice.getByRole('button', { name: '設定', exact: true }).click();
-  await expect(mine).toContainText('工作區管理員：無法載入');
+  await expect(mine).toContainText('主要管理員：無法載入');
   await expect(mine.getByRole('alert')).toContainText('目前無法載入成員和接手人');
   await expect(mine.getByRole('note')).toHaveCount(0);
   await expect(mine.getByRole('button', { name: '離開工作區' })).toBeDisabled();
@@ -229,15 +229,15 @@ test('畫面過期：交接後舊管理員按了被拒（403），人員頁自�
   const meAfter403 = alice.waitForResponse(response => new URL(response.url()).pathname === '/api/me');
   await row(alice, carol.id).getByRole('button', { name: /^Carol 的身分：/ }).click();
   const dialog = alice.getByRole('dialog', { name: 'Carol 的身分' });
-  await dialog.getByRole('radio', { name: /^內圈/ }).check();
-  await dialog.getByRole('button', { name: '確定改成內圈' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('沒有完成：你可能已經不是管理員');
+  await dialog.getByRole('radio', { name: new RegExp(`^${defaultTierLabels.inner}`) }).check();
+  await dialog.getByRole('button', { name: `確定改成${defaultTierLabels.inner}` }).click();
+  await expect(dialog.getByRole('alert')).toContainText('沒有完成：你可能已經不是主要管理員');
   // The reload that follows the 403 (my permissions, the list) does not clear the explanation just shown.
   await meAfter403;
   await alice.waitForTimeout(1000);
-  await expect(dialog.getByRole('alert')).toContainText('沒有完成：你可能已經不是管理員');
-  await expect(dialog.getByRole('radio', { name: /^核心圈/ })).toBeDisabled();
-  await expect(dialog).toContainText('只有主要管理員（Bob）能調整核心圈');
+  await expect(dialog.getByRole('alert')).toContainText('沒有完成：你可能已經不是主要管理員');
+  await expect(dialog.getByRole('radio', { name: new RegExp(`^${defaultTierLabels.core}`) })).toBeDisabled();
+  await expect(dialog).toContainText(`只有主要管理員（Bob）能調整${defaultTierLabels.core}`);
   await dialog.getByRole('button', { name: '取消' }).click();
   await search(alice).fill('Bob');
   await expect(row(alice, bob.id)).toContainText('主要管理員');
@@ -251,8 +251,8 @@ test('畫面過期：交接後舊管理員按了被拒（403），人員頁自�
   await alice.goto('/#/invites');
   await alice.reload();
   const form = alice.getByRole('form', { name: '邀請成員' });
-  await expect(form.getByRole('option', { name: '內圈' })).toHaveCount(1);
-  await expect(form.getByRole('option', { name: '核心圈' })).toHaveCount(0);
+  await expect(form.getByRole('option', { name: defaultTierLabels.inner })).toHaveCount(1);
+  await expect(form.getByRole('option', { name: defaultTierLabels.core })).toHaveCount(0);
 });
 
 async function postWaiting(page: Page, path: string, data: unknown) {
@@ -302,8 +302,8 @@ test('人員頁開著時，無關的即時事件（聊天訊息）不重抓人�
     json: { error: { code: 'INTERNAL', message: 'x', retryable: true } } }));
   await row(alice, carol.id).getByRole('button', { name: /^Carol 的身分：/ }).click();
   const dialog = alice.getByRole('dialog', { name: 'Carol 的身分' });
-  await dialog.getByRole('radio', { name: /^內圈/ }).check();
-  await dialog.getByRole('button', { name: '確定改成內圈' }).click();
+  await dialog.getByRole('radio', { name: new RegExp(`^${defaultTierLabels.inner}`) }).check();
+  await dialog.getByRole('button', { name: `確定改成${defaultTierLabels.inner}` }).click();
   const alert = dialog.getByRole('alert');
   await expect(alert).toBeVisible();
   const shown = await alert.innerText();

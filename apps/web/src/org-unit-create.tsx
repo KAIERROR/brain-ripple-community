@@ -5,6 +5,7 @@ import { ApiFailure } from './api.ts';
 import type { OrgUnitCreateInput, OrgUnitDetail, OrgUnitKind, OrgUnitsApi } from './org-units-api.ts';
 import type { Person } from './org-units.tsx';
 import type { Route } from './route.ts';
+import { tierName } from './tier-names.ts';
 
 export interface OrgUnitCreateProps {
   api: OrgUnitsApi;
@@ -31,7 +32,7 @@ export function OrgUnitCreate({ api, kind, me, core, canCreateProject, people, c
     return (
       <section className="content">
         <header className="section-header"><h1>建立{label}</h1></header>
-        <p className="muted">{kind === 'department' ? '只有核心圈可以建立部門。' : '你沒有建立專案的權限。'}</p>
+        <p className="muted">{kind === 'department' ? `只有${tierName('core')}可以建立部門。` : '你沒有建立專案的權限。'}</p>
       </section>
     );
   }
@@ -78,7 +79,7 @@ export function OrgUnitCreate({ api, kind, me, core, canCreateProject, people, c
           {others.map(person => <label key={person.id}><input type="checkbox" name="member_ids" value={person.id} />{person.name}</label>)}
         </fieldset>}
         {core && companyAgents.length > 0 && <fieldset className="choices">
-          <legend>公司 Agent（只有核心圈能加）</legend>
+          <legend>公司 Agent（只有{tierName('core')}能加）</legend>
           {companyAgents.map(agent => <label key={agent.id}><input type="checkbox" name="agent_ids" value={agent.id} />{agent.name}</label>)}
         </fieldset>}
         <div className="form-actions">

@@ -13,6 +13,7 @@ import { routeHash } from './route.ts';
 import { isOpen } from './use-agents.ts';
 import type { AgentsState } from './use-agents.ts';
 import type { RemoveWork, WorkTarget } from './work-removal-api.ts';
+import { tierName } from './tier-names.ts';
 
 const removalHash = (target: WorkTarget, id: string) => routeHash({ view: 'work-removal', target, id });
 /** What 「複製移除連結」 copies. */
@@ -38,7 +39,7 @@ export function RemovalEntry({ target, id, what, agents }: {
         const link = removalLink(target, id);
         // Some shells have no clipboard: a throw shows the link to copy by hand.
         Promise.resolve().then(() => navigator.clipboard.writeText(link)).then(
-          () => { setSaid('已複製。把連結交給核心圈，他們看不到內容，只看得到編號。'); },
+          () => { setSaid(`已複製。把連結交給${tierName('core')}，他們看不到內容，只看得到編號。`); },
           () => { setSaid('沒辦法自動複製，請手動選取：' + link); });
       }}>複製移除連結</button>
       {agents.tier === 'core' && <a className="link" href={removalHash(target, id)} aria-label={'移除：' + what}>移除</a>}
@@ -64,7 +65,7 @@ export function WorkRemovalPage({ target, id, tier, loaded, remove, onForbidden,
   else if (!loaded) body = <p className="muted" role="status">載入中…</p>;
   else if (tier === undefined) body = <p className="error" role="alert">讀不到你的身分，請重新整理再試一次。</p>;
   else if (tier !== 'core' || !remove) {
-    body = <p className="notice" role="note">只有核心圈能移除{names[target]}。請把這個連結交給一位核心圈成員。</p>;
+    body = <p className="notice" role="note">只有{tierName('core')}能移除{names[target]}。請把這個連結交給一位{tierName('core')}。</p>;
   } else body = <WorkRemovalForm target={target} id={id} remove={remove} onForbidden={onForbidden} onDone={setDone} onCancel={onHome} />;
   return (
     <section className="content work-removal-page">

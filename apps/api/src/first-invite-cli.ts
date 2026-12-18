@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { audit } from '@brain-ripple/audit';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { openDb } from './db.ts';
 import { FirstInviteRefused, createFirstInvite } from './first-invite.ts';
 
@@ -25,7 +26,7 @@ try {
   if (invite.replaced) console.log(`已取消給 ${invite.replaced} 的邀請，換成 ${invite.email}。`);
   console.log(invite.created ? `第一張邀請已建立，給 ${invite.email}：` : `給 ${invite.email} 的邀請還有效，沒有新增：`);
   console.log(new URL('/invite/' + invite.id, origin).href);
-  console.log(`到期：${invite.expiresAt.toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })}（台北時間）。對方要用這個 email 的 Google 帳號登入並按接受，之後就是核心圈和工作區管理員。`);
+  console.log(`到期：${invite.expiresAt.toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })}（台北時間）。對方要用這個 email 的 Google 帳號登入並按接受，之後就是${defaultTierLabels.core}和主要管理員。`);
 } catch (error) {
   if (!(error instanceof FirstInviteRefused)) throw error;
   console.error(error.message);
