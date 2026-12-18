@@ -446,6 +446,10 @@ export function tableRoutes(options: TableRouteOptions) {
     const input = await parseBody(c.req.raw, tableUpdate);
     const { table, pushed } = await run(session, async (tx) => {
       const before = await writable(tx, session, id, true);
+      // With the table locked, so a concurrent edit is either seen here or waits for this one.
+      if (input.expected_data_level !== undefined && input.expected_data_level !== before.data_level) {
+        throw new TableRefused('level_changed');
+      }
       const columns = await columnsOf(tx, session, id);
       const after = (await sql<TableRecord>`update data_tables t set
           name = ${input.name ?? before.name}, description = ${input.description ?? before.description},

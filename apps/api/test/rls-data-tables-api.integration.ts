@@ -201,6 +201,65 @@ void test('tenant tables: everyone with the tier reads, only the creator and cor
   assert.equal((await call('owner', tableApiPaths.table(id))).status, 404, 'above the owner\'s tier now');
 });
 
+void test('expected level: an update that expects another level than the table has is 409 level_changed and saves nothing', async () => {
+  const { id } = await newTable('owner', 'tenant');
+  const path = tableApiPaths.table(id);
+  assert.equal((await call('core', path, { data_level: 'confidential' }, 'PATCH')).status, 200);
+  const before = (await call('core', path)).json;
+  const audited = await auditRows(id);
+  const expected = { expected_data_level: 'internal' };
+  for (const body of [
+    { name: 'other-' + marker, description: 'other' + marker, data_level: 'internal', ...expected },
+    { name: 'other-' + marker, ...expected }, { archived: true, ...expected },
+  ]) {
+    const refused = await call('core', path, body, 'PATCH');
+    assert.equal(refused.status, 409, JSON.stringify(refused.json));
+    assert.equal(refusal(refused.json), 'level_changed');
+    assert.deepEqual((await call('core', path)).json, before, 'level, name, description and the rest are as they were');
+  }
+  assert.deepEqual(await auditRows(id), audited, 'nothing in the audit');
+
+  const saved = await call('core', path,
+    { name: 'other-' + marker, data_level: 'internal', expected_data_level: 'confidential' }, 'PATCH');
+  assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  const table = tableDetail.parse(saved.json);
+  assert.deepEqual([table.data_level, table.name], ['internal', 'other-' + marker]);
+});
+
+void test('expected level: an update without it is saved as before, whatever level the table has', async () => {
+  const { id } = await newTable('owner', 'tenant');
+  for (const level of ['confidential', 'internal'] as const) {
+    const saved = await call('core', tableApiPaths.table(id), { name: level + '-' + marker, data_level: level }, 'PATCH');
+    assert.equal(saved.status, 200, JSON.stringify(saved.json));
+    const table = tableDetail.parse((await call('core', tableApiPaths.table(id))).json);
+    assert.deepEqual([table.data_level, table.name], [level, level + '-' + marker]);
+  }
+});
+
+void test('expected level: an update that waits for a concurrent edit is compared with the level that edit leaves', async () => {
+  const { id } = await newTable('owner', 'tenant');
+  const path = tableApiPaths.table(id);
+  const waiting: ReturnType<typeof call>[] = [];
+  await withSession(db, { tenantId, userId: userId('core') }, async (tx) => {
+    const pid = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows[0]?.pid;
+    assert.ok(pid);
+    await sql`update data_tables set data_level = 'confidential' where id = ${id}`.execute(tx);
+    waiting.push(call('core', path, { name: 'other-' + marker, data_level: 'internal', expected_data_level: 'internal' }, 'PATCH'));
+    const deadline = Date.now() + 10_000;
+    while ((await sql`select 1 from pg_stat_activity where ${pid}::int = any(pg_blocking_pids(pid))`.execute(admin)).rows.length === 0) {
+      assert.ok(Date.now() < deadline, 'the update waits for the edit');
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+    }
+  });
+  const [refused] = await Promise.all(waiting);
+  assert.ok(refused);
+  assert.equal(refused.status, 409, JSON.stringify(refused.json));
+  assert.equal(refusal(refused.json), 'level_changed');
+  const table = tableDetail.parse((await call('core', path)).json);
+  assert.equal(table.data_level, 'confidential');
+  assert.notEqual(table.name, 'other-' + marker);
+});
+
 void test('cells: unknown column, wrong type, a choice not listed, a person of another company and a missing required cell are 400', async () => {
   const { id, col } = await newTable('owner', 'personal');
   const ok = { [col.text]: 'a' + marker };

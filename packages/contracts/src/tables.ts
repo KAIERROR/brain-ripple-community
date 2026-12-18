@@ -42,6 +42,8 @@ export const tableCreate = z.discriminatedUnion('scope', [
 
 export const tableUpdate = z.strictObject({
   name: tableName, description, data_level: dataLevel, archived: z.literal(true), // nobody restores an archived table
+  // The level the client last saw. If it has changed since, the update is 409 level_changed and nothing is saved.
+  expected_data_level: dataLevel,
 }).partial();
 
 export const tableSummary = z.object({
@@ -113,6 +115,7 @@ export const tableRefusal = z.enum([
   'table_full', // 409: tableMaxRows rows
   'column_not_empty', // 409: the kind of a column only changes while no row has a value in it
   'stale_row', // 409: someone changed the row since that version; the body carries the current row
+  'level_changed', // 409: the table is not at expected_data_level; nothing was saved
   'invalid_cells', // 400: unknown column, wrong type for the column, a required cell left empty, or another company's person
   'invalid_filter', // 400: a filter or sort names a column the table does not have, or an op the column kind does not take
   // Agent tools only (403, the text is for the model):
@@ -128,6 +131,7 @@ export const tableRefusalMessages: Record<TableRefusal, string> = {
   table_full: `每張表最多 ${String(tableMaxRows)} 列。`,
   column_not_empty: '欄位裡已經有資料，清空後才能改型別。',
   stale_row: '這一列剛被別人改過，已換成最新內容。',
+  level_changed: '這張表的等級剛被改過，這次沒有儲存。請重新讀取後再改。',
   invalid_cells: '有格子的內容不符合欄位型別或必填。',
   invalid_filter: '篩選或排序的欄位不在這張表裡，或這種欄位不能這樣比。',
   needs_level: '寫入資料表需要 A2 動作權限，這個工作目前不夠。請用 request_level_raise 請提問人放寬到 A2，核准後再寫。',
