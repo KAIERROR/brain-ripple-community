@@ -36,7 +36,7 @@ private final class Desk {
             guard (query[kSecAttrService as String] as? String)?.hasSuffix(".leaving") != true else { return nil }
             return (query[kSecAttrAccount as String] as? String).flatMap { data[$0] == nil ? nil : $0 } ?? (query[kSecAttrAccount as String] == nil ? data.keys.first : nil)
         }
-        let vault = VaultKeychain(accessGroup: "EXAMPLE.vault.tests", userID: UUID(), workspaceID: UUID(), find: { query, result in
+        let vault = VaultKeychain(accessGroup: "EXAMPLE.vault.tests", owner: PairedOwner(workspaceID: "tnt_" + UUID().uuidString, userID: "usr_" + UUID().uuidString)!, find: { query, result in
             guard let account = found(query) else { return errSecItemNotFound }
             let asked = query as! [String: Any]
             if asked[kSecReturnData as String] as? Bool == true { result?.pointee = data[account]! as CFData }
