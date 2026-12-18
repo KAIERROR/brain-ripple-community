@@ -1,0 +1,15 @@
+# test: apps/api/test/staff-plan-text-removal.integration.ts
+# expect-red: the title in a channel summary and the question kept for the knowledge base go with the plan
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 7c13daf..e7ccf1d 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -125,7 +125,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+       WITH changed AS (
+         UPDATE agent_summary_details SET body = replace(body, '：' || v_child.title, '：' || v_label)
+           WHERE tenant_id = p_tenant AND task_id = v_child.id
+-            AND v_child.title <> v_label AND strpos(body, '：' || v_child.title) > 0
++            AND false
+           RETURNING message_id
+       )
+       SELECT coalesce(jsonb_agg(jsonb_build_object('message_id', m.id, 'channel_id', m.channel_id)), '[]'::jsonb) INTO v_more

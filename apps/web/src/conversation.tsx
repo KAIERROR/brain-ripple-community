@@ -7,11 +7,10 @@ import { matchAgents, matchOwnStaff, mentionUse, ownStaffWritten } from './agent
 import type { Agent } from './agents-api.ts';
 import { ApiFailure, RateLimited } from './api.ts';
 import { RateLimitNotice, useRateLimit } from './rate-limit.tsx';
-import { withRemovalWords } from './removal-words.ts';
 import type { ChatApi, Page, Topic } from './chat-api.ts';
 import { AgentText } from './agent-text.tsx';
 import { channelDraftKey, draftStore, matchMembers, menuMembers, MessageBody, sendDraft, unreadDividerIndex, useDraft } from './mentions.tsx';
-import { asFarAs, lateChanges, merge, missing, newestOnly, reachesBack, removedByAdmin } from './message-merge.ts';
+import { asFarAs, lateChanges, merge, newestOnly, reachesBack, removedByAdmin, wentTo } from './message-merge.ts';
 import { maybeStale, rereadWithRetries } from './reread.ts';
 import type { TopicRename } from './message-merge.ts';
 import { failureStatus, failureText, PendingRemoval, RemovalForm, RemovalResult, removeSummaries } from './message-removal.tsx';
@@ -493,12 +492,9 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
           // A topic's own view, and a removal renamed the topic (the old name may be the removed text): the page of
           // the old name no longer has the lines. The view moves to the name they have now, as it does for
           // topic.renamed; when they are further back than the channel's newest page, to all topics.
-          const left = kind === 'channel' && topic ? missing(held, latest.items, latest.has_more) : [];
-          if (left.length > 0) {
-            const went = new Set(left.map(line => line.id));
-            const now = (await api.messages(id, {})).items.find(item => went.has(item.id))?.topic;
-            if (now !== topic) return { moved: true as const, to: now };
-          }
+          const went = kind === 'channel' && topic ? await wentTo(held, latest, topic,
+            async () => (await api.messages(id, {})).items, async oldest => (await fetchPage({ before: oldest })).items) : undefined;
+          if (went) return { moved: true as const, to: went.to };
           if (jump) return { moved: false as const, ...await reach(latest) };
           if (!stay) return { moved: false as const, items: latest.items, more: latest.has_more };
           // One page more than the first read: messages may have come since.
@@ -792,7 +788,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
     const author = name(line.author_id);
     return {
       menu: menuFor(line, open || removing === line.id ? []
-        : [{ label: '以核心圈身分移除', danger: true, onPick: () => { setRemovalError(''); setRemoving(line.id); } }]),
+        : [{ label: `以${tierName('core')}身分移除`, danger: true, onPick: () => { setRemovalError(''); setRemoving(line.id); } }]),
       panel: open ? <PendingRemoval removal={open} me={me} busy={removalBusy} onDecide={decision => { decideRemoval(open, decision); }} />
         : removing === line.id ? <RemovalForm author={author} busy={removalBusy} error={removalError}
           onSubmit={reason => { askRemoval(line.id, reason); }} onCancel={() => { setRemoving(undefined); }} /> : null,
@@ -876,7 +872,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                       {controls.menu}
                     </div>
                     {controls.panel}
-                    {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentText text={withRemovalWords(line.body)} me={me} />}
+                    {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentText text={line.body} me={me} />}
                     {canTakeOver && offersTakeover(line, me) && (
                       <TakeoverButton asker={name(line.author_id)}
                         onTakeOver={() => api.takeOver?.(id, line.id) ?? Promise.reject(new Error('沒有送出，請再試一次。'))} />

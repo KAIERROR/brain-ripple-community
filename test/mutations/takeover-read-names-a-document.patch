@@ -1,0 +1,15 @@
+# test: apps/bridge/test/helper-link.test.ts
+# expect-red: connects on the first request, says the token first, and asks in the helper
+diff --git a/apps/bridge/src/helper-link.ts b/apps/bridge/src/helper-link.ts
+index c0657337..b5f0c4cb 100644
+--- a/apps/bridge/src/helper-link.ts
++++ b/apps/bridge/src/helper-link.ts
+@@ -113,7 +113,7 @@ export function helperLink(line: BridgeStdinAgentBrowser, connect: (path: string
+     closeTab: async tabId => { await ask({ op: 'closeTab', tabId }); },
+     click: async (tabId, docId, backendNodeId) => { await ask({ op: 'click', tabId, docId, backendNodeId }); },
+     // Only a step on what was read carries the document it was read in; for any other the helper refuses the field.
+-    cdp: (method, params, tabId, docId) => ask({ op: 'cdp', method, params, tabId, ...(docId !== undefined && { docId }) }),
++    cdp: (method, params, tabId, docId) => ask({ op: 'cdp', method, params, tabId, docId: docId ?? 0 }),
+     items: tabId => ask({ op: 'items', tabId }),
+     fill: async request => JSON.stringify(await ask(JSON.parse(request) as object)),
+     onEvent: listener => { events = listener; },

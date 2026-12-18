@@ -1,0 +1,17 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: a 「Basic」 user and password that ends in one or more line breaks is masked
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 6542de52..d734f07a 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -53,9 +53,7 @@ export function basicCredential(match: string) {
+   }
+   // A line break at the end is how `echo user:password | base64` writes it: still a user and a password.
+   // Walked back by hand: a pattern anchored at the end retries from every line break, slow on a long run of them.
+-  let end = decoded.length;
+-  while (end > 0 && (decoded[end - 1] === '\n' || decoded[end - 1] === '\r')) end--;
+-  const text = decoded.slice(0, end);
++  const text = decoded;
+   // A tab may be part of a password. Other control characters are exactly what ordinary words decode to.
+   // eslint-disable-next-line no-control-regex -- see above.
+   return text.length >= 2 && text.includes(':') && !/[\x00-\x08\x0a-\x1f\x7f]/.test(text);

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/agent-browser-takeover.test.ts
+# expect-red: token is masked like the app
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+index c381d8b4..26985953 100644
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -107,7 +107,7 @@ export async function readStdinStart(lines: AsyncIterator<ChannelLine>, desktopM
+ 
+ /** What no answer and no log line may hold: the pairing token and the one-time tokens of the app's two sockets. */
+ export const stdinSecrets = (start: Pick<StdinStart, 'token' | 'cua'>): string[] =>
+-  [start.token, start.cua?.token, start.cua?.agent_browser?.token].filter(secret => secret !== undefined);
++  [start.token, start.cua?.token].filter(secret => secret !== undefined);
+ 
+ const request = z.strictObject({
+   id: z.string().min(1).max(128),

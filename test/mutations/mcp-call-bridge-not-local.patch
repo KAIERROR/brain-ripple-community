@@ -1,10 +1,10 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: is not asked, and nothing is called, for a tool the person did not accept or a task that is not local
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index 2ec92df..e43d753 100644
+index 5278d6b..c4f9973 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -88,7 +88,7 @@ export const userMcpTakenOverText = 'The person was busy with another card while
+@@ -105,7 +105,7 @@ export const userMcpTakenOverText = 'The person was busy with another card while
  /** The one question before a call: which tool it is comes from the run's own table, never from the name's parts. */
  export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean | undefined, toolName: string, toolInput: unknown,
    requestAction: (event: Extract<BridgeEvent, { type: 'action_request' }>, takenOver?: () => void) => Promise<boolean>, onReject: () => void) {
@@ -12,4 +12,4 @@ index 2ec92df..e43d753 100644
 +  const found = mcps ? findUserMcpTool(mcps.servers, toolName) : undefined;
    if (!found || !mcps) return { allow: false, reason: userMcpUnknownText };
    const { server_key, tool, schema_hash } = found;
-   let detail: string;
+   const accepted_id = mcps.acceptedIds.get(server_key);

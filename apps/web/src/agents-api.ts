@@ -23,6 +23,7 @@ import type { MemoryApi } from './agent-thread/memory-api.ts';
 import { ApiFailure, request } from './api.ts';
 import { httpRemoveWork } from './work-removal-api.ts';
 import type { RemoveWork } from './work-removal-api.ts';
+import { tierName } from './tier-names.ts';
 
 export type AgentDetail = z.infer<typeof agentDetail>;
 export type AgentCreateInput = z.input<typeof agentCreate>;
@@ -105,22 +106,22 @@ export const httpAgentsApi: AgentsApi = {
   async agent(agentId) { return agentDetail.parse(await send(`/api/agents/${id(agentId)}`)); },
   async createAgent(input) {
     return agentRecord.parse(await request('/api/agents', checkAgentCreate(input), 'POST', {
-      ...messages, 403: '只有核心圈可以建立公司 Agent。', 409: '已經有同名的 Agent，請換一個名稱。',
+      ...messages, 403: `只有${tierName('core')}可以建立公司 Agent。`, 409: '已經有同名的 Agent，請換一個名稱。',
     }));
   },
   async updateModelSettings(agentId, patch) {
     return agentDetail.parse(await request(`/api/agents/${id(agentId)}`, agentUpdate.parse(patch), 'PATCH', {
-      ...messages, 400: '備用模型不能和主模型一樣，兩個備用也不能一樣。', 403: '只有這個 Agent 的建立者（公司 Agent 是核心圈）可以修改。',
+      ...messages, 400: '備用模型不能和主模型一樣，兩個備用也不能一樣。', 403: `只有這個 Agent 的建立者（公司 Agent 是${tierName('core')}）可以修改。`,
     }));
   },
   async updateAvatar(agentId, avatar) {
     return agentDetail.parse(await request(`/api/agents/${id(agentId)}`, agentUpdate.parse({ avatar }), 'PATCH', {
-      ...messages, 403: '只有這個 Agent 的建立者（公司 Agent 是核心圈）可以修改。',
+      ...messages, 403: `只有這個 Agent 的建立者（公司 Agent 是${tierName('core')}）可以修改。`,
     }));
   },
   async updateTitle(agentId, title) {
     return agentDetail.parse(await request(`/api/agents/${id(agentId)}`, agentUpdate.parse({ title }), 'PATCH', {
-      ...messages, 400: '職稱最多 40 個字，不能有「[」「]」或換行。', 403: '只有這個 Agent 的建立者（公司 Agent 是核心圈）可以修改。',
+      ...messages, 400: '職稱最多 40 個字，不能有「[」「]」或換行。', 403: `只有這個 Agent 的建立者（公司 Agent 是${tierName('core')}）可以修改。`,
     }));
   },
   a2a: {

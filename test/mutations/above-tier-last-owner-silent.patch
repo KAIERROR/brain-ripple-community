@@ -11,5 +11,5 @@ index a700289..3636c40 100644
 -        : [admin && admin !== target ? [admin] : [], row.channel_name];
 +        : [[], row.channel_name];
        if (recipients.length > 0) {
-         await this.notify(tx, session, recipients, `${names.get(target) ?? ''} 的職等讀不到這個頻道，管理員清查後已讓這位成員退出`
+         await this.notify(tx, session, recipients, `${names.get(target) ?? ''} 的職等讀不到這個頻道，主要管理員清查後已讓這位成員退出`
            + (name === null ? '一個你沒加入的頻道。' : `頻道「${name}」。`)

@@ -1,3 +1,6 @@
+import { realpath } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join, sep } from 'node:path';
 import { mcpServerKey, mcpTargetNorm, type McpServerSpec } from '@brain-ripple/contracts/mcp-identity';
 import { z } from 'zod';
 
@@ -7,6 +10,8 @@ import type { AcceptedMcpServer } from './user-mcp.ts';
 
 const security = '/usr/bin/security';
 export const userMcpKeyService = 'brain-ripple.user-mcp';
+/** The item's name in the Keychain Access app. */
+export const userMcpKeyLabel = 'Brain Ripple MCP';
 const timeoutMs = 4000;
 /** `security -i` reads 4095 bytes at most as one command. The rest of a longer line would be run as another command. */
 const maxLineBytes = 4000;
@@ -44,6 +49,19 @@ const run = (args: readonly string[], line = '') => new Promise<{ code: number |
   child.stdin.on('error', () => undefined); // it ended before it read the line: its exit code says so
   child.stdin.end(line);
 });
+
+/** Whether the default keychain is a file in the folder that sandbox.ts denies, with every link followed. Unknown is no. */
+async function isDefaultKeychainDenied() {
+  const { code, out } = await run(['default-keychain']);
+  const path = code === 0 ? /^"([^"\n]+)"$/.exec(out)?.[1] : undefined;
+  if (!path) return false;
+  try {
+    const [folder, file] = await Promise.all([realpath(join(homedir(), 'Library', 'Keychains')), realpath(path)]);
+    return file.startsWith(folder + sep);
+  } catch {
+    return false;
+  }
+}
 
 /** `setting`: the fixed id of one entry in the user's list, never its name. */
 export interface UserMcpKeyStore {
@@ -84,8 +102,9 @@ export function userMcpKeyStore(profile = 'default', keychain?: string): UserMcp
       if (!checked.success) throw new UserMcpKeysError('bad_keys');
       // Base64: one word without quotes, and `security -w` prints it back as it is (other text comes back as hex).
       const text = Buffer.from(JSON.stringify({ setting, server_key: serverKey, ...checked.data })).toString('base64');
-      const line = ['add-generic-password', '-U', ...item(setting), '-l', '"Brain Ripple MCP"', '-w', text, ...where].join(' ') + '\n';
+      const line = ['add-generic-password', '-U', ...item(setting), '-l', `"${userMcpKeyLabel}"`, '-w', text, ...where].join(' ') + '\n';
       if (Buffer.byteLength(line) > maxLineBytes) throw new UserMcpKeysError('too_big');
+      if (!keychain && !await isDefaultKeychainDenied()) throw new UserMcpKeysError('keychain');
       const { code } = await run(['-i'], line);
       const saved = code === 0 ? await read(setting, serverKey) : null;
       if (JSON.stringify(saved) !== JSON.stringify(checked.data)) throw new UserMcpKeysError('keychain');

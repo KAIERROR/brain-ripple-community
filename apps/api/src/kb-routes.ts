@@ -27,6 +27,7 @@ import { ceilingOf, maxData, readTaskRow } from './orchestration.ts';
 import type { TaskRow } from './orchestration.ts';
 import { mayHoldWebSearch } from './external-services.ts';
 import { idParam, parseBody, tableSummaryOf } from './tables.ts';
+import { narrowTable } from './tables-agent.ts';
 import type { LockTask, TableTools } from './tables-agent.ts';
 import { inAudience } from './kb-answer.ts';
 import { recordPassagesDelivered } from './kb-delivery-audit.ts';
@@ -188,18 +189,22 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
       max_level: input.data.max_level };
     const applied = await kb.updateSpace(session, c.req.param('id'), folder, setting, {
       expectAwaiting: input.data.expect_awaiting,
+      confirmAboveOwner: input.data.kind === 'personal' && input.data.confirm_above_owner,
       record: async (tx, saved) => {
         await audit.record(tx, {
           tenantId: session.tenantId, actorId: session.userId, action: 'kb.space_updated', objectId: saved.spaceId,
           metadata: { kind: setting.kind, classification: setting.classification,
             ...(setting.max_level === undefined ? {} : { max_level: saved.maxLevel }),
-            ...(saved.firstSetup && { first_setup: true, looks_personal: saved.looksPersonal }) },
+            ...(saved.firstSetup && { first_setup: true, looks_personal: saved.looksPersonal }),
+            ...(saved.aboveOwner && { above_owner_level: true }) },
         });
         if (saved.firstSetup) await notifyFolderSetup(tx, orchestrator, session, folder, setting);
       },
     });
     if (!applied) throw new ApiError('NOT_FOUND');
     if (applied === 'already_set_up') throw new ApiError('CONFLICT', '這個資料夾剛剛已經有人設定好了，請重新整理再看。');
+    // Not which level, which document or how many.
+    if (applied === 'above_owner_level') throw new ApiError('CONFLICT', '裡面有超過對方上限的內容。');
     if (applied === 'level_above_space') {
       throw new ApiError('CONFLICT', '空間裡已有文件（含封存和垃圾桶裡的）或空間的最低等級高於這個上限，請選更高的上限。');
     }
@@ -637,16 +642,17 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
    * confidential document read for a core-circle asker is never posted in full to a wider channel.
    * `cause` goes into the audit record, which can never be corrected: each caller names what it read. `docs` are the
    * documents the answer names: one not open to the whole company marks the task (limited_touched), and so does Drive.
+   * `narrow`: the answer names a table that not the whole company reads (tables-agent narrowTable), which marks it too.
    */
   async function raiseLevel(c: { get: (key: 'bridge') => { session: DbSession; bridgeId: string } }, taskId: string,
-    levels: DataLevel[], cause: LevelRaiseCause, passagesOf: DeliveredDoc[] = [], docs: string[] = []) {
-    if (!levels.length && !docs.length) return;
+    levels: DataLevel[], cause: LevelRaiseCause, passagesOf: DeliveredDoc[] = [], docs: string[] = [], narrow = false) {
+    if (!levels.length && !docs.length && !narrow) return;
     const { session, bridgeId } = c.get('bridge');
     await orchestrator.run(session, async (tx) => {
       const row = await readTaskRow(tx, session, taskId, true);
       if (!row?.claimed_by_bridge || row.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
       if (isFinal(row.status)) throw new ApiError('CONFLICT');
-      const limited = cause === 'drive' || await orchestrator.limitedDocs(tx, session, docs);
+      const limited = narrow || cause === 'drive' || await orchestrator.limitedDocs(tx, session, docs);
       // A list names documents without raising the level: only the mark.
       if (levels.length) await raiseLocked(tx, session, row, levels.reduce(maxData), cause, limited);
       else await raiseTaskLevel(tx, session, row, { limited });
@@ -760,15 +766,19 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       async (tx) => {
         const { session, bridgeId } = c.get('bridge');
         const row = await heldTask(tx, { session, bridgeId }, taskId);
-        return { dataLevel: row.data_level, actionCeiling: ceilingOf(row),
-          raise: (level) => raiseLocked(tx, session, row, level, 'table') };
+        return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
+          local: row.local_touched ?? false, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
       };
     const tableId = (c: { req: { param: (name: 'tableId') => string | undefined } }) => idParam(DataTableId, c.req.param('tableId'));
     routes.post('/tasks/:taskId/tables/list', async (c) => {
-      const task = await claimedTask(c, c.req.param('taskId'));
+      const taskId = c.req.param('taskId');
+      const task = await claimedTask(c, taskId);
       tables.takeRead(task);
       await readBody(c.req.raw);
-      return c.json(tableList.parse({ items: (await tables.list(task)).map(tableSummaryOf) }));
+      const listed = await tables.list(task);
+      // Names are content too: naming a narrow table marks the task. A list does not raise its level.
+      await raiseLevel(c, taskId, [], 'table', [], [], listed.some(narrowTable));
+      return c.json(tableList.parse({ items: listed.map(tableSummaryOf) }));
     });
     routes.post('/tasks/:taskId/tables/create', async (c) => {
       const task = await claimedTask(c, c.req.param('taskId'));
@@ -779,8 +789,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       const taskId = c.req.param('taskId');
       const task = await claimedTask(c, taskId);
       tables.takeRead(task);
-      const { page, level } = await tables.query(task, tableId(c), await parseBody(c.req.raw, tableQaQuery));
-      await raiseLevel(c, taskId, [level], 'table');
+      const { page, level, narrow } = await tables.query(task, tableId(c), await parseBody(c.req.raw, tableQaQuery));
+      await raiseLevel(c, taskId, [level], 'table', [], [], narrow);
       return c.json(tableQaPage.parse(page));
     });
     routes.post('/tasks/:taskId/tables/:tableId/rows', async (c) => {

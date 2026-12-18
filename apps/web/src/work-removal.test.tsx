@@ -4,6 +4,7 @@ import { messageRemovedLabel } from '@brain-ripple/contracts/chat';
 import type { Attachment, DmThreadMessage, TaskRemoval } from '@brain-ripple/contracts/dm';
 import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { Turn } from './agent-thread/agent-dm.tsx';
 import type { DmApi } from './agent-thread/dm-api.ts';
@@ -15,7 +16,7 @@ import type { ApiFailure } from './api.ts';
 import { RateLimited } from './api.ts';
 import { mockRemoveWork } from './mock-work-removal.ts';
 import { sectionsOf } from './nav/nav-model.ts';
-import { shownApproval, shownFileName, shownStaffMessage, shownTask, withRemovalWords } from './removal-words.ts';
+import { shownFileName } from './removal-words.ts';
 import { parseRoute, routeHash } from './route.ts';
 import type { AgentsState } from './use-agents.ts';
 import { isRewritten, newerTask } from './use-agents.ts';
@@ -57,7 +58,7 @@ test('someone who is not core gets no remove button, next to the work or on the 
   }
   for (const target of ['output', 'attachment'] as const) {
     const html = page({ target, id: target === 'output' ? 'tsk_example1' : 'att_example1', tier: 'inner' });
-    expect(html).toContain('請把這個連結交給一位核心圈成員');
+    expect(html).toContain(`請把這個連結交給一位${defaultTierLabels.core}。`);
     expect(html).not.toContain('確認移除');
     expect(html).not.toContain('<form');
   }
@@ -147,18 +148,18 @@ const turn = (work: AgentTask, files: Attachment[] = [], shown: StaffMessage[] =
 test('after the removal the original text is on no screen: work card, streamed text, steps, approval cards', () => {
   const before = turn(task({ status: 'running' }));
   expect(before).toContain(secret);
-  const html = turn(shownTask(gone()));
+  const html = turn(gone());
   expect(html).not.toContain('REMOVED-TEXT');
   expect(html).toContain(messageRemovedLabel);
   // Removed once: no second link.
   expect(html).not.toContain('複製移除連結');
-  const card = renderToStaticMarkup(<TaskCard task={shownTask(gone())} agentName="寫作助理" agents={viewer('core')} />);
+  const card = renderToStaticMarkup(<TaskCard task={gone()} agentName="寫作助理" agents={viewer('core')} />);
   expect(card).toContain(messageRemovedLabel);
-  for (const words of ['REMOVED-TEXT', taskRemovedLabel, '複製移除連結']) expect(card).not.toContain(words);
+  for (const words of ['REMOVED-TEXT', '複製移除連結']) expect(card).not.toContain(words);
 });
 
 test('a failed work whose output was removed still says it failed, without the removed reason', () => {
-  const failed = turn(shownTask(gone({ status: 'failed', error_kind: 'other', error_message: taskRemovedLabel })));
+  const failed = turn(gone({ status: 'failed', error_kind: 'other', error_message: taskRemovedLabel }));
   expect(failed).toContain('沒有完成。');
   expect(failed).not.toContain('上面已完成的步驟保留');
   expect(failed).toContain('重試');
@@ -207,16 +208,8 @@ test('an open history with an Agent I can no longer use is read again when a fil
   expect(reread).toHaveBeenCalledTimes(3);
 });
 
-test('every text the server or an Agent wrote reads 已由核心圈移除; what a person typed is never changed', () => {
-  expect([taskRemovedLabel, messageRemovedLabel]).toEqual(['已由管理員移除', '已由核心圈移除']);
-  expect(withRemovalWords('做完了：已由管理員移除')).toBe('做完了：已由核心圈移除');
-  expect(shownStaffMessage({ role: 'staff', body: '做完了：已由管理員移除' }).body).toBe('做完了：已由核心圈移除');
-  expect(shownStaffMessage({ role: 'user', body: '為什麼寫已由管理員移除？' }).body).toBe('為什麼寫已由管理員移除？');
-  const approval = shownApproval({ action: taskRemovedLabel, detail: taskRemovedLabel } as Parameters<typeof shownApproval>[0]);
-  expect([approval.action, approval.detail]).toEqual([messageRemovedLabel, messageRemovedLabel]);
-  const child = task({ handoff: { ...task().handoff, task: { title: taskRemovedLabel, instructions: taskRemovedLabel, expected_output: '' } } });
-  expect(shownTask(child).handoff.task).toMatchObject({ title: messageRemovedLabel, instructions: messageRemovedLabel });
-  expect(shownTask(task()).result).toBe(secret + '（全文）');
+test('a removed output and a removed message read the same words: 已由管理員移除', () => {
+  expect([taskRemovedLabel, messageRemovedLabel]).toEqual(['已由管理員移除', '已由管理員移除']);
 });
 
 // ---- Which work can be removed, and open screens ----
@@ -271,7 +264,7 @@ test('the client sends the kind, the id and the reason, nothing else', async () 
 });
 
 test('403, 404 and 409 say what is wrong in plain words; only the two known sentences of a 409 are shown as they came', async () => {
-  expect(await failure(403, secret)).toBe('只有核心圈能移除。');
+  expect(await failure(403, secret)).toBe(`只有${defaultTierLabels.core}能移除。`);
   expect(await failure(404, secret)).toBe('找不到這個編號，請向給你連結的人確認。');
   expect(await failure(409, removalRefusals.removed)).toBe(removalRefusals.removed);
   expect(await failure(409, removalRefusals.open)).toBe(removalRefusals.open);

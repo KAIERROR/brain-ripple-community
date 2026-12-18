@@ -1,0 +1,15 @@
+# test: packages/authz/src/fence.test.ts
+# expect-red: a late position Write of an agent is refused, also after a push that found the position right
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index 631797f..c13265a 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -536,7 +536,7 @@ export function createAuthz(options: AuthzOptions): Authz {
+           const have = new Set(existing.map(tupleKey));
+           const deletes = existing.filter(tuple => !want.has(tupleKey(tuple)));
+           const writes = desired.filter(tuple => !have.has(tupleKey(tuple)));
+-          if (deletes.length + writes.length === 0 && fence.moved) return;
++          if (deletes.length + writes.length === 0) return;
+           // One Write: OpenFGA applies it atomically, so the two sides never disagree because of this change.
+           await fencedWrite('writeAgentPosition', object, fence, deletes, writes);
+         } catch (error) {

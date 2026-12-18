@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
 import { kbPersonalSpaceKeepDays, personalSpaceExportGraceDays } from '@brain-ripple/contracts/kb';
-import { invitationRecord, tierChangeRecord } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, invitationRecord, tierChangeRecord, tierNameTaken } from '@brain-ripple/contracts/members';
 
 import { adminOf, confirmAllowed, httpMembersApi } from './members-api.ts';
 import type { MemberWithTier, TierChange } from './members-api.ts';
@@ -24,7 +24,7 @@ test('confirmAllowed excludes the proposer and settled changes', () => {
 });
 
 test('changeSummary reads a company agent promotion and a scope widening', () => {
-  expect(changeSummary(change(), undefined)).toBe('Alice 提議將公司 Agent「研究員」從 外圈 升為 內圈');
+  expect(changeSummary(change(), undefined)).toBe(`Alice 提議將公司 Agent「研究員」從 ${defaultTierLabels.outer} 升為 ${defaultTierLabels.inner}`);
   expect(changeSummary(change({ kind: 'scope', from_tier: null, to_tier: null, from_channel_scope_id: 'chn_home', to_channel_scope_id: null }), undefined))
     .toBe('Alice 提議放寬公司 Agent「研究員」的頻道範圍（全工作區）');
 });
@@ -32,7 +32,7 @@ test('changeSummary reads a company agent promotion and a scope widening', () =>
 test('TierChangeList: no cooldown any more; another core member confirms, the proposer withdraws', () => {
   const forCore = renderToStaticMarkup(<TierChangeList changes={[change()]} me="usr_core" settings={undefined}
     onConfirm={nothing} onReject={nothing} onWithdraw={nothing} />);
-  expect(forCore).toContain('待另一位核心圈確認');
+  expect(forCore).toContain(`待另一位${defaultTierLabels.core}確認`);
   expect(forCore).not.toContain('冷卻');
   expect(forCore.match(/>確認</g)?.length).toBe(1);
   expect(forCore.match(/>拒絕</g)?.length).toBe(1);
@@ -65,9 +65,9 @@ test('the admin is the member marked is_admin (sent to everyone)', () => {
 });
 
 test('the core-change confirmation says it applies at once and who hears of it', () => {
-  expect(coreChangeText({ name: 'Bob', tier: 'inner' }, 'core', undefined)).toBe('把 Bob 升為核心圈？立即生效，會通知當事人和全體核心圈。');
-  expect(coreChangeText({ name: 'Bob', tier: 'core' }, 'outer', undefined)).toBe('把 Bob 從核心圈降為外圈？立即生效，會通知當事人和全體核心圈。');
-  expect(coreChangeText({ name: 'Bob', tier: 'core' }, null, undefined)).toBe('把 Bob 移出工作區？立即生效，會通知當事人和全體核心圈。');
+  expect(coreChangeText({ name: 'Bob', tier: 'inner' }, 'core', undefined)).toBe(`把 Bob 升為${defaultTierLabels.core}？立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
+  expect(coreChangeText({ name: 'Bob', tier: 'core' }, 'outer', undefined)).toBe(`把 Bob 從${defaultTierLabels.core}降為${defaultTierLabels.outer}？立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
+  expect(coreChangeText({ name: 'Bob', tier: 'core' }, null, undefined)).toBe(`把 Bob 移出工作區？立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
 });
 
 test('the client hands the admin over and leaves; a 409 on leaving reads 「要離開只能解散工作空間」', async () => {
@@ -107,4 +107,13 @@ test('leaving and being removed say the same about the personal knowledge base: 
   expect(leavingText('他')).toBe(leavingText('你').replace('你', '他'));
   // There is no page to export from after leaving, so the question must not promise one.
   expect(leavingText('你')).not.toContain('匯出');
+});
+
+test('saving a tier name that another tier carries says that each name can be used once', async () => {
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response(null, { status: 400 })));
+  try {
+    await expect(httpMembersApi.saveSettings({ tier_labels: { inner: 'Same', outer: 'Same' } })).rejects.toThrow(tierNameTaken);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

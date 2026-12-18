@@ -2,10 +2,10 @@
 # expect-red: an answer going to a channel reads only tables every member there can read
 # expect-red: in a public channel an Agent uses company-wide tables only, also when every member can read a narrower one
 diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
-index 4bee77c..2beff6f 100644
+index 0d3ce85..b592365 100644
 --- a/apps/api/src/tables-agent.ts
 +++ b/apps/api/src/tables-agent.ts
-@@ -131,7 +131,7 @@ export function tableTools(options: TableRouteOptions) {
+@@ -152,7 +152,7 @@ export function tableTools(options: TableRouteOptions) {
        const tables = (await store.listTables(asker(task)))
          .filter((table) => rank(table.data_level) <= dataLevelRank[task.dataLevel]);
        const shared = await inAudience(task, tables);
@@ -13,4 +13,4 @@ index 4bee77c..2beff6f 100644
 +      return tables.filter((table) => shared.size >= 0 || shared.has(table.id));
      },
  
-     /** table_query: the caller raises the task to `level` before the rows or the columns leave the service. */
+     /**

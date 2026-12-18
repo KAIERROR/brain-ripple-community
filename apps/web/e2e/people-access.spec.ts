@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
 import { channelRecord } from '@brain-ripple/contracts/chat';
-import { invitationCreated, memberApiPaths, memberTierList } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, invitationCreated, memberApiPaths, memberTierList } from '@brain-ripple/contracts/members';
 import { orgUnitRoutes, orgUnitCreate } from '@brain-ripple/contracts/org-units';
 
 import { category, sidebar, signInHere } from './nav.ts';
@@ -86,17 +86,17 @@ test('改身分：先說明影響，取消不會送出，確認才改；寬窄�
   await search(alice).fill(name.toUpperCase());
   await expect(alice.getByRole('region', { name: '公司的人 1', exact: true })).toContainText(name);
   await expect(alice.getByRole('region', { name: /^外部人員/ })).toHaveCount(0);
-  const open = alice.getByRole('button', { name: `${name} 的身分：外圈` });
+  const open = alice.getByRole('button', { name: `${name} 的身分：${defaultTierLabels.outer}` });
   const dialog = alice.getByRole('dialog', { name: `${name} 的身分` });
   await open.click();
   await expect(dialog.getByRole('button', { name: '還沒有變更' })).toBeDisabled();
   // A click, not check(), and Cancel still pressable right away: if picking alone sent the change, the dialog is busy
   // and then closes, and a later click would wait out the test instead of failing here.
-  const outer = dialog.getByRole('radio', { name: /^更外圈/ });
+  const outer = dialog.getByRole('radio', { name: new RegExp(`^${defaultTierLabels.guest}`) });
   await outer.click();
   await expect(dialog.getByRole('button', { name: '取消' })).toBeEnabled();
   await expect(outer).toBeChecked();
-  await expect(dialog).toContainText(`改成更外圈後，${name} 會退出等級較高的頻道`);
+  await expect(dialog).toContainText(`改成${defaultTierLabels.guest}後，${name} 會退出等級較高的頻道`);
   await expect(dialog).toContainText('最高只看得到「公開」資料');
   await dialog.getByRole('button', { name: '取消' }).click();
   await expect(dialog).toHaveCount(0);
@@ -105,8 +105,8 @@ test('改身分：先說明影響，取消不會送出，確認才改；寬窄�
   expect(sent).toEqual([]);
 
   await open.click();
-  await dialog.getByRole('radio', { name: /^內圈/ }).check();
-  await expect(dialog).toContainText(`改成內圈後，${name} 最高看得到「機密」資料，不會自動加入頻道。`);
+  await dialog.getByRole('radio', { name: new RegExp(`^${defaultTierLabels.inner}`) }).check();
+  await expect(dialog).toContainText(`改成${defaultTierLabels.inner}後，${name} 最高看得到「機密」資料，不會自動加入頻道。`);
   await expect(dialog).toBeInViewport({ ratio: 1 });
   await picture(alice, testInfo, 'people-change');
   await alice.keyboard.press('Escape');
@@ -115,16 +115,16 @@ test('改身分：先說明影響，取消不會送出，確認才改；寬窄�
   await phone(alice);
   await picture(alice, testInfo, 'people-phone');
   await open.click();
-  await dialog.getByRole('radio', { name: /^內圈/ }).check();
-  const confirm = dialog.getByRole('button', { name: '確定改成內圈' });
+  await dialog.getByRole('radio', { name: new RegExp(`^${defaultTierLabels.inner}`) }).check();
+  const confirm = dialog.getByRole('button', { name: `確定改成${defaultTierLabels.inner}` });
   await confirm.scrollIntoViewIfNeeded();
   await expect(confirm).toBeInViewport({ ratio: 1 });
   await picture(alice, testInfo, 'people-change-phone');
   expect(sent).toEqual([]);
   await confirm.click();
   await expect(dialog).toHaveCount(0);
-  await expect(alice.getByRole('status').filter({ hasText: `已把 ${name} 改成內圈。` })).toBeVisible();
-  await expect(alice.getByRole('button', { name: `${name} 的身分：內圈` })).toBeVisible();
+  await expect(alice.getByRole('status').filter({ hasText: `已把 ${name} 改成${defaultTierLabels.inner}。` })).toBeVisible();
+  await expect(alice.getByRole('button', { name: `${name} 的身分：${defaultTierLabels.inner}` })).toBeVisible();
   expect(sent).toHaveLength(1);
   expect(await tierOf(alice, name)).toBe('inner');
 });
@@ -136,11 +136,11 @@ test('改身分失敗：視窗說明原因，名單還是原本的身分', async
   await alice.reload();
   await openPeople(alice);
   await search(alice).fill(name);
-  const open = alice.getByRole('button', { name: `${name} 的身分：外圈` });
+  const open = alice.getByRole('button', { name: `${name} 的身分：${defaultTierLabels.outer}` });
   await open.click();
   const dialog = alice.getByRole('dialog', { name: `${name} 的身分` });
-  await dialog.getByRole('radio', { name: /^內圈/ }).check();
-  await dialog.getByRole('button', { name: '確定改成內圈' }).click();
+  await dialog.getByRole('radio', { name: new RegExp(`^${defaultTierLabels.inner}`) }).check();
+  await dialog.getByRole('button', { name: `確定改成${defaultTierLabels.inner}` }).click();
   await expect(dialog.getByRole('alert')).toContainText('目前狀態無法這樣變更');
   await dialog.getByRole('button', { name: '取消' }).click();
   await expect(open).toBeVisible();
@@ -154,7 +154,7 @@ test('移除成員：先說明會失去什麼，返回不會移除，確定後�
   await alice.reload();
   await openPeople(alice);
   await search(alice).fill(name);
-  await alice.getByRole('button', { name: `${name} 的身分：外圈` }).click();
+  await alice.getByRole('button', { name: `${name} 的身分：${defaultTierLabels.outer}` }).click();
   await alice.getByRole('button', { name: `移除 ${name}…` }).click();
   const question = alice.getByRole('dialog', { name: `移除 ${name}` });
   await expect(question).toContainText('他會立刻登出，失去所有頻道、Agent 和進行中工作的權限。');
@@ -176,10 +176,10 @@ test('還沒加入的人：用 Email 找得到，窄畫面用篩選視窗，撤�
   await phone(alice);
   await alice.getByRole('button', { name: '篩選', exact: true }).click();
   const filter = alice.getByRole('dialog', { name: '篩選' });
-  await filter.getByRole('radio', { name: '外圈', exact: true }).check();
+  await filter.getByRole('radio', { name: defaultTierLabels.outer, exact: true }).check();
   await picture(alice, testInfo, 'people-filter-phone');
   await filter.getByRole('button', { name: '看結果' }).click();
-  await expect(alice.getByRole('button', { name: '拿掉篩選：外圈' })).toBeVisible();
+  await expect(alice.getByRole('button', { name: `拿掉篩選：${defaultTierLabels.outer}` })).toBeVisible();
   await search(alice).fill(email);
   const waiting = alice.getByRole('region', { name: '還沒加入 1', exact: true });
   await expect(waiting).toContainText(email);

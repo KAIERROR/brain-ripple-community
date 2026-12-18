@@ -1,0 +1,15 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: a company table: its creator fills and archives it, an inner member and a guest only read it
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index 4683a45..31c2783 100644
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -347,7 +347,7 @@ export function DataTablesPage({ api, viewer, channels, members }: {
+   }
+   return <section className="content data-tables">
+     <div className="data-table-heading"><div><h1>資料表</h1><p>你和 Agent 一起用的表格。只列出你看得到的。</p></div>
+-      {canCreate(viewer) && <button type="button" className="primary" onClick={() => { setCreating(true); }}>新增資料表</button>}</div>
++      {<button type="button" className="primary" onClick={() => { setCreating(true); }}>新增資料表</button>}</div>
+     {creating && <NewTable api={api} viewer={viewer} channels={channels} onCancel={() => { setCreating(false); }}
+       onCreated={id => { setCreating(false); setSelected(id); }} />}
+     {problem ? <Notice text={problem} /> : !tables ? <p>載入中…</p>

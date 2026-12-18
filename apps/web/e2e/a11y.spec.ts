@@ -33,14 +33,14 @@ test('深色介面的文字對比達 WCAG AA：登入', async ({ page }) => {
 });
 
 // One scan per test: signing in and every scan in one test did not fit its 30 s on a loaded runner.
-for (const label of ['首頁', '訊息', 'Agent', '工作', '排程', '知識庫', '設定', '更多']) {
+for (const label of ['首頁', '訊息', 'Agent', '工作', '排程', '知識庫', '資料表', '設定', '更多']) {
   test(`深色介面的文字對比達 WCAG AA：${label}`, async ({ browser }) => {
     const page = await signIn(browser, 'alice');
     if (label === '更多') {
       await category(page, '更多');
       await expect(moreList(page)).toBeVisible();
     } else if (label !== '首頁') {
-      await (label === '工作' ? openWork(page) : (['排程', '知識庫'].includes(label) ? fromMore : category)(page, label));
+      await (label === '工作' ? openWork(page) : (['排程', '知識庫', '資料表'].includes(label) ? fromMore : category)(page, label));
       await expect(sidebar(page).getByRole('heading', { name: label, exact: true })).toBeVisible();
     }
     expect(await contrast(page)).toEqual([]);
@@ -55,7 +55,7 @@ test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只�
   // Pin 知識庫, pin 排程 (to the end), move it up. The fixed three are not in the list, so they cannot be unpinned or moved.
   await category(page, '更多');
   const more = moreList(page);
-  await expect(more.getByRole('button', { name: /^(釘選到左側|已釘選)：/ })).toHaveCount(2);
+  await expect(more.getByRole('button', { name: /^(釘選到左側|已釘選)：/ })).toHaveCount(3);
   const saved = async (name: string) => {
     const response = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/api/me/sidebar'));
     await more.getByRole('button', { name }).click();

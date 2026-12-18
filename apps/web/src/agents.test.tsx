@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
+import { CreateActions } from './agent-list.tsx';
 import { agentMentionIds, agentToken, matchAgents, safeLink } from './agent-mentions.ts';
 import { AgentText } from './agent-text.tsx';
 import type { Agent, AgentTask, Approval, Bridge } from './agents-api.ts';
@@ -46,8 +47,12 @@ test('the Agent list shows company Agents with my own, without use level or stat
   expect(withTeam).not.toContain('>交辦<');
   expect(withTeam).not.toContain('aria-label="忙碌"');
   expect(withTeam).toContain('執行中');
-  expect(withTeam).toContain('＋建立公司 Agent');
-  expect(render({ canCreateTeam: false, companyAgents: [pm] })).not.toContain('＋建立公司 Agent');
+  // What 「＋」 opens, for who may make a company Agent and who may not.
+  const create = (canCreateTeam: boolean) => renderToStaticMarkup(
+    <CreateActions canCreateTeam={canCreateTeam} canAddFolder onAgent={vi.fn()} onFolder={vi.fn()} />);
+  expect(withTeam).toContain('aria-label="建立或新增分組"');
+  expect(create(true)).toContain('>建立公司 Agent<');
+  expect(create(false)).not.toContain('建立公司 Agent');
 });
 
 const approval: Approval = {

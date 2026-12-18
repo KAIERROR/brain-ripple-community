@@ -1,0 +1,14 @@
+# test: apps/web/src/auth-shell-desktop.test.tsx
+# expect-red: a sign-out that failed tells the app that the person signed out
+diff --git a/apps/web/src/auth-shell.tsx b/apps/web/src/auth-shell.tsx
+index d9364d18..da15304a 100644
+--- a/apps/web/src/auth-shell.tsx
++++ b/apps/web/src/auth-shell.tsx
+@@ -85,7 +85,6 @@ export function signOutFailed(problem: unknown, drafts: Pick<Drafts, 'clear'>):
+     return 'expired';
+   }
+   drafts.clear();
+-  desktopSignedOut();
+   return 'still-signed-in';
+ }
+ 

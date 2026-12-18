@@ -1,0 +1,15 @@
+# test: apps/api/test/task-removal.integration.ts
+# expect-red: the text of its approval, decision and level raise cards goes; who decided what and when stays
+# expect-red: a draft on a decision card becomes the label with the output, in the database and the API; that of another task stays
+diff --git a/apps/api/migrations/183-task-removal-cards.sql b/apps/api/migrations/183-task-removal-cards.sql
+index 3035300a..0633bc81 100644
+--- a/apps/api/migrations/183-task-removal-cards.sql
++++ b/apps/api/migrations/183-task-removal-cards.sql
+@@ -145,7 +145,6 @@ CREATE OR REPLACE FUNCTION br_remove_task_output(p_task text) RETURNS jsonb
+       GET DIAGNOSTICS v_count = ROW_COUNT; v_staff := v_staff + v_count;
+     END LOOP;
+     UPDATE decision_cards d SET question = v_label, risk = CASE WHEN d.risk = '' THEN '' ELSE v_label END,
+-        speech_draft = CASE WHEN d.speech_draft IS NOT NULL THEN v_label END,
+         options = (SELECT jsonb_agg(jsonb_build_object('id', 'option_' || o.n, 'label', v_label, 'detail', '') ORDER BY o.n)
+           FROM jsonb_array_elements(d.options) WITH ORDINALITY o(value, n)),
+         recommended = (SELECT jsonb_build_object('option_id', 'option_' || o.n, 'reason', v_label)

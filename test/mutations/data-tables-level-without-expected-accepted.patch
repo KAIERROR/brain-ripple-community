@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-api.integration.ts
+# expect-red: expected level: an update with a level and no expected level is 400 and saves nothing
+diff --git a/packages/contracts/src/tables.ts b/packages/contracts/src/tables.ts
+index 6749c4e3..12490882 100644
+--- a/packages/contracts/src/tables.ts
++++ b/packages/contracts/src/tables.ts
+@@ -46,8 +46,6 @@ export const tableUpdate = z.strictObject({
+   expected_data_level: dataLevel,
+ }).partial()
+   // An update with a level always says which level the client saw. dependentRequired is the same rule in JSON Schema, for the OpenAPI.
+-  .refine((update) => update.data_level === undefined || update.expected_data_level !== undefined,
+-    { path: ['expected_data_level'], message: 'data_level needs expected_data_level' })
+   .meta({ dependentRequired: { data_level: ['expected_data_level'] } });
+ 
+ export const tableSummary = z.object({

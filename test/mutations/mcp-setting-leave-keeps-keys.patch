@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: the keys go before the folder that names them
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..95f1c83 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -271,7 +271,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+         const root = rootOf(key);
+         const { state: saved, lost } = await takeExtensions(root);
+         const state = allOff(saved);
+-        const { keys_left } = state.keys_left.length > 0 ? await write(root, state) : state;
++        const { keys_left } = { ...state, keys_left: state.keys_left.slice(0, 0) };
+         const kept: string[] = lost || keys_left.length > 0 ? [keychainPlace] : [];
+         try {
+           await forget();

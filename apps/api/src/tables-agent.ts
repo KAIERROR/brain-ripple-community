@@ -24,13 +24,30 @@ export interface TableTask {
 
 /** The task as a write's transaction finds it, locked until that transaction ends (kb-routes lockTask). */
 export interface LockedTask extends Pick<TableTask, 'dataLevel' | 'actionCeiling'> {
-  /** Raises the task to the level of a table, in the same transaction. */
-  raise: (level: DataLevel) => Promise<void>;
+  /** The task has read something that not the whole company may read (agent_tasks.limited_touched). */
+  limited: boolean;
+  /** The task may have used files on the asker's computer, or took over from a task that may have (agent_tasks.local_touched). */
+  local: boolean;
+  /** Raises the task to the level of a table, in the same transaction; `narrow` also marks it (limited_touched). */
+  raise: (level: DataLevel, narrow: boolean) => Promise<void>;
 }
 /** Locks the task and refuses one that ended, or that this Bridge no longer holds. */
 export type LockTask = (tx: DbTransaction) => Promise<LockedTask>;
 
 const rank = (level: string) => dataLevelRank[level as DataLevel];
+/**
+ * A table that not the whole company reads: a channel's or a person's own. Like a document outside the company space,
+ * reading it, its name and its columns included, marks the task.
+ */
+export const narrowTable = (table: Pick<TableRecord, 'scope'>) => table.scope !== 'tenant';
+/**
+ * A task with either mark writes only to the asker's own personal tables (which nobody else can open), as a card it
+ * writes on may be read by the asker and their own Agents only (dispatch-bridge mayWrite). A mark does not say who may
+ * read what it came from, so a channel never counts.
+ */
+const refuseWider = (task: Pick<LockedTask, 'limited' | 'local'>, scope: string) => {
+  if ((task.limited || task.local) && scope !== 'personal') throw new TableRefused('personal_only');
+};
 /** Members asked at once when checking a channel audience (each is one short read-only transaction). */
 const memberBatch = 8;
 
@@ -101,19 +118,25 @@ export function tableTools(options: TableRouteOptions) {
   /**
    * A write: the task was read before the request's body, so it is locked and checked again in the write's transaction.
    * `checkedAt`: the level at which the table's audience was checked; at another level by now, the write is refused.
+   * `scope`: of a new table, checked before anything is looked up, so a refusal never says whether a name is taken.
    */
-  const writeFor = (task: TableTask, lock: LockTask, checkedAt?: string): AgentWrite => ({
+  const writeFor = (task: TableTask, lock: LockTask, checkedAt?: string, scope?: string): AgentWrite => ({
     agentId: task.agentId, taskId: task.taskId,
     begin: async (tx) => {
       const now = await lock(tx);
       needsA2(now);
+      if (scope !== undefined) refuseWider(now, scope);
+      let written: TableRecord | undefined;
       return {
         newLevel: (asked) => newLevel(task, now.dataLevel, asked),
         check: (table) => {
           if (table.data_level !== checkedAt) throw new ApiError('CONFLICT');
           if (rank(table.data_level) < rank(now.dataLevel)) throw new TableRefused('level_down');
+          refuseWider(now, table.scope);
+          written = table;
         },
-        raise: now.raise,
+        // The row that goes back is read too: from a narrow table it marks the task. Without a checked table, it does.
+        raise: (level) => now.raise(level, written === undefined || narrowTable(written)),
       };
     },
   });
@@ -134,13 +157,16 @@ export function tableTools(options: TableRouteOptions) {
       return tables.filter((table) => shared.has(table.id));
     },
 
-    /** table_query: the caller raises the task to `level` before the rows or the columns leave the service. */
+    /**
+     * table_query: the caller raises the task to `level`, and marks it when the table is `narrow`, before the rows or the
+     * columns leave the service.
+     */
     async query(task: TableTask, id: string, input: z.infer<typeof tableQaQuery>) {
       // The audience was checked at one level. If the table was read at another, both are done again, once.
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const table = await audienceTable(task, id);
         const { page, columns, level } = await store.queryRows(asker(task), id, input);
-        if (level === table.data_level) return { page: { ...page, columns }, level: level as DataLevel };
+        if (level === table.data_level) return { page: { ...page, columns }, level: level as DataLevel, narrow: narrowTable(table) };
       }
       throw new ApiError('CONFLICT');
     },
@@ -150,7 +176,7 @@ export function tableTools(options: TableRouteOptions) {
       needsA2(task);
       // Before the database is asked anything; again in the write's transaction, where the task may be higher.
       newLevel(task, task.dataLevel, input.data_level);
-      return store.createTable(asker(task), input, writeFor(task, lock));
+      return store.createTable(asker(task), input, writeFor(task, lock, undefined, input.scope));
     },
 
     /** table_insert (A2): up to 20 rows. The answer holds only the cells sent, so the task is not raised. */

@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-views.test.tsx
+# expect-red: a cell being saved shows the typed value; a refused one shows the server value and the typed one stays listed
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index 4683a45..bd7cbde 100644
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -123,7 +123,7 @@ export function UnsavedEdits({ drafts, columns, people, onRetry, onDrop }: {
+   onRetry: (draft: Draft) => void; onDrop: (draft: Draft) => void;
+ }) {
+   const refused = drafts.filter(draft => draft.problem !== undefined);
+-  if (!refused.length) return null;
++  if (refused.length) return null;
+   return <section className="data-table-unsaved" aria-label="還沒存到的修改"><h2>還沒存到的修改</h2>
+     <ul>{refused.map(draft => {
+       const column = columns.find(item => item.id === draft.column);

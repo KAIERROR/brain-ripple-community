@@ -1,10 +1,10 @@
 # test: apps/bridge/test/user-mcp-connect.test.ts
 # expect-red: is not used again when the list has a tool without a proper name
 diff --git a/apps/bridge/src/user-mcp.ts b/apps/bridge/src/user-mcp.ts
-index b6d6c7f..ab0ce2e 100644
+index 5aeb478..13b5816 100644
 --- a/apps/bridge/src/user-mcp.ts
 +++ b/apps/bridge/src/user-mcp.ts
-@@ -77,7 +77,7 @@ async function listAll(client: UserMcpClient, signal: AbortSignal): Promise<McpL
+@@ -79,7 +79,7 @@ async function listAll(client: UserMcpClient, signal: AbortSignal): Promise<McpL
  
  /** The server's tools next to what the user accepted. Two tools that Claude Code would call by one name are both left out. */
  async function toolTable(server: string, listed: McpListedTool[], accepted: readonly McpTool[]): Promise<UserMcpTools> {
@@ -13,12 +13,12 @@ index b6d6c7f..ab0ce2e 100644
    const changes = compareMcpTools(accepted, tools);
    const refused = new Set([...changes.added, ...changes.changed]);
    const uses = new Map<string, number>();
-@@ -91,7 +91,7 @@ async function toolTable(server: string, listed: McpListedTool[], accepted: read
+@@ -93,7 +93,7 @@ async function toolTable(server: string, listed: McpListedTool[], accepted: read
      if (uses.get(name) === 1 && ('mcp__' + server + '__' + name).length <= userMcpMaxName) offered.set(name, { tool, listed: item });
      else unusable.push(tool.tool);
    }
--  return { offered, changes, unusable, identity: JSON.stringify([tools, bad]) };
-+  return { offered, changes, unusable, identity: JSON.stringify(tools) };
+-  return { offered, changes, unusable, current: tools, identity: JSON.stringify([tools, bad]) };
++  return { offered, changes, unusable, current: tools, identity: JSON.stringify(tools) };
  }
  
  const refusal = (text: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text }] });

@@ -19,6 +19,9 @@ import {
   memberRequestApply, memberRequestChannelPreview, memberRequestComment, memberRequestCommentCreate, memberRequestCreate,
   memberRequestDetail, memberRequestList, memberRequestOwn, memberRequestReview, memberRequestSnooze,
 } from '@brain-ripple/contracts/member-requests';
+import {
+  accessRequestCreate, accessRequestDecided, accessRequestDecision, accessRequestList, accessRequestOwn,
+} from '@brain-ripple/contracts/access-requests';
 import { joinNoticeAccept, joinNoticeView, meView } from '@brain-ripple/contracts/auth';
 import {
   dispatchCardRecord, dispatchResult, dispatchReview, dispatchRollup, rollupNoteUpdate,
@@ -28,7 +31,7 @@ import {
   refSearchResult, refShare, refShareCheck, refShareCheckResult, refShareResult, refShareRevokeResult,
 } from '@brain-ripple/contracts/refs';
 import {
-  agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, agentPauseList, approvalDecision, approvalList, approvalRecord, computerUseGrantList, decisionCardAnswer, decisionCardList, decisionCardRecord,
+  agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, agentPauseList, approvalDecision, approvalList, approvalRecord, computerUseGrantList, mcpChangeConfirm, mcpChangeRecord, mcpChangeRequest, mcpChangeResult, decisionCardAnswer, decisionCardList, decisionCardRecord,
   staffMessagePage, staffPlanCancelResult, staffPlanConfirm, staffPlanConfirmResult, staffPlanList, staffPlanRecord,
   staffRequest, staffRequestResult, stopCount, stopRequest, stopResult,
   taskList, taskListQuery, taskRecord, taskTimeline,
@@ -237,6 +240,17 @@ function chatPaths() {
       responses: { 200: ok(memberRequestOwn), ...chatFailure, ...requestLimit } } },
     '/api/member-requests/{id}/later': { post: { summary: 'Leave it out of the caller\'s open list for 24 hours (core)', parameters: [pathId],
       responses: { 200: ok(memberRequestSnooze), ...chatFailure, ...requestLimit } } },
+    '/api/access-requests': {
+      get: { summary: 'List requests to see a channel or a personal document, newest first, 50 a page (mine: the caller\'s own; to_me: open ones for what the caller owns now; guests: 404)',
+        parameters: [scalarQuery('view', { type: 'string', enum: ['mine', 'to_me'] }), scalarQuery('before', string)],
+        responses: { 200: ok(accessRequestList), ...chatFailure } },
+      post: { summary: 'Ask the owner to see a channel or a personal document (the same answer whether or not it exists; it grants nothing)',
+        requestBody: body(accessRequestCreate), responses: { 201: ok(accessRequestOwn, 'Asked'), ...chatFailure, ...requestLimit } },
+    },
+    '/api/access-requests/{id}/withdraw': { post: { summary: 'Withdraw (the person who asked)', parameters: [pathId],
+      responses: { 200: ok(accessRequestOwn), ...chatFailure, ...requestLimit } } },
+    '/api/access-requests/{id}/decision': { post: { summary: 'Grant or decline (the owner now; a grant checks the person\'s access again and a request that no longer fits is set aside with 409; a no is kept on the owner\'s side and the person who asked sees the request open until it expires)',
+      parameters: [pathId], requestBody: body(accessRequestDecision), responses: { 200: ok(accessRequestDecided), ...chatFailure, ...requestLimit } } },
     '/api/workspace/admin': { post: { summary: 'Hand the workspace admin over to another core member (the admin only; at once)',
       requestBody: body(workspaceAdminTransfer), responses: { 200: ok(workspaceAdminResult), ...chatFailure } } },
     '/api/workspace/above-tier-rows': { get: { summary: 'List people still in a channel their tier does not read (the one-time sweep; the workspace admin only; the name only of a channel the admin reads)',
@@ -475,6 +489,10 @@ function orchestrationPaths() {
       responses: { 200: ok(computerUseGrantList), ...failure } } },
     [agentApiPaths.computerUseGrant('{id}')]: { delete: { summary: 'Take back one of my live grants (an app or an MCP tool)',
       parameters: [pathId], responses: { 204: { description: 'Ended' }, ...failure } } },
+    [agentApiPaths.mcpChanges]: { post: { summary: 'Ask to accept my MCP server\'s tools, or to mark one read only; confirmed on my Mac within 5 minutes',
+      requestBody: body(mcpChangeRequest), responses: { 201: ok(mcpChangeRecord), ...failure } } },
+    [agentApiPaths.mcpChangeConfirm('{id}')]: { post: { summary: 'Apply an MCP change once, with a desktop proof over its id and time; checked again first',
+      parameters: [pathId], requestBody: body(mcpChangeConfirm), responses: { 200: ok(mcpChangeResult), ...failure } } },
     [decisionApiPaths.list]: { get: { summary: 'Decisions: current (proposed, decided) by default; view=history adds superseded and withdrawn',
       parameters: [scalarQuery('view', { type: 'string', enum: ['current', 'history'], default: 'current' }),
         scalarQuery('space_id', string), scalarQuery('after', string),
@@ -775,7 +793,8 @@ function tablePaths() {
     content: json({ type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'retryable'],
       properties: { code: { type: 'string', enum: codes }, message: string, retryable: { type: 'boolean' } } } } }),
   });
-  const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row', 'needs_level', 'level_down']).options;
+  const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row', 'level_changed', 'needs_level',
+    'level_down', 'personal_only']).options;
   const errors = {
     400: refusal('Invalid input: error.code is BAD_REQUEST, invalid_cells or invalid_filter',
       ['BAD_REQUEST', 'invalid_cells', 'invalid_filter']),
@@ -799,8 +818,11 @@ function tablePaths() {
     '/api/tables/{id}': {
       get: { summary: 'A table and its columns', parameters: [pathId], responses: { 200: ok(tableDetail), ...errors } },
       patch: { summary: 'Rename or describe; the table\'s creator, a channel owner or the core tier also changes the level ' +
-        '(lowering is for the core tier) or archives (no undo)', parameters: [pathId],
-        requestBody: body(tableUpdate), responses: { 200: ok(tableDetail), ...errors } },
+        '(lowering is for the core tier) or archives (no undo). An update with data_level needs expected_data_level, the level ' +
+        'the client last saw; without it the answer is 400', parameters: [pathId],
+        requestBody: body(tableUpdate), responses: { 200: ok(tableDetail), ...errors,
+          409: refusal('Refused and nothing is saved: error.code is ' + [...conflicts, 'level_changed'].join(' | ')
+            + '. level_changed: the table is not at expected_data_level', [...conflicts, 'level_changed']) } },
     },
     '/api/tables/{id}/columns': {
       post: { summary: 'Add a column', parameters: [pathId], requestBody: body(tableColumnCreate),
@@ -845,16 +867,18 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?: 
   const read = { ...ended, 409: { description: 'CONFLICT: the task has ended, or the table\'s level kept changing during the call. '
     + 'No row and no column comes back' } };
   const lost = 'the asker may no longer use what this task has read, or the task only makes a plan';
+  const personalOnly = 'personal_only (the task may have used files on the asker\'s computer, or has read a table, document or '
+    + 'file that not the whole company may read, so it writes only to the asker\'s own personal tables)';
   const created = {
-    403: { description: 'FORBIDDEN (a level above the asker\'s tier, or ' + lost + ') or needs_level (writes need action level A2); '
-      + 'error.code says which' },
+    403: { description: 'FORBIDDEN (a level above the asker\'s tier, or ' + lost + '), needs_level (writes need action level A2) or '
+      + personalOnly + '; error.code says which' },
     404: { description: 'A channel the asker is not in, or a level above what this task\'s answer may show (the same answer for both)' },
     409: { description: 'CONFLICT (the task has ended) or another refusal as above; nothing was created; error.code says which' } };
   const moved = 'CONFLICT (the task has ended, or the table\'s level changed during the call) or another refusal as above; '
     + 'nothing was written; error.code says which';
   const written = {
     403: { description: 'FORBIDDEN (the asker can read this table but not write to it, or ' + lost + '), needs_level (writes need '
-      + 'action level A2) or level_down (the task has read data above this table\'s level); error.code says which' },
+      + 'action level A2), level_down (the task has read data above this table\'s level) or ' + personalOnly + '; error.code says which' },
     409: { description: moved } };
   const changed = { ...written, 409: { description: moved + '. stale_row comes with the current row, and raises the task to the '
     + 'table\'s level' } };

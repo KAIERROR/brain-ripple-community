@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: stops counting when the person turns the server off: before the card, and while the card waits
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 82a083cb..685bf07a 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -146,7 +146,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
+   const held = { takenOver: false };
+   const ok = await requestAction({ type: 'action_request', level: 'A3', action: mcpAction(found), detail,
+     mcp: { server_key, tool, schema_hash, args_sha256, args_json, ...(accepted_id && { accepted_id }) } }, () => { held.takenOver = true; });
+-  if (ok) return await off() ? { allow: false, reason: userMcpTurnedOffText } : { allow: true, reason: '' };
++  if (ok) return { allow: true, reason: '' };
+   if (held.takenOver) return { allow: false, reason: userMcpTakenOverText };
+   onReject();
+   return { allow: false, reason: userMcpRefusedText };

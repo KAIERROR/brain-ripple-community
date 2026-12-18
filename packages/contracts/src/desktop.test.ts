@@ -4,10 +4,10 @@ import { approvalDecision, approvalRecord, computerUseGrant, computerUseGrantLis
 import { bridgeEvent, bridgePair, eventsResponse, heartbeatRequest, heartbeatResponse } from './bridge.ts';
 import { tierChangeConfirm } from './members.ts';
 import {
-  asksEachTime, authorizedFolder, bridgeStdinIdentity, computerUseActive, computerUseSettingsFile, computerUseSettingsFileMessage,
+  asksEachTime, authorizedFolder, bridgeStdinCua, bridgeStdinIdentity, computerUseActive, computerUseSettingsFile, computerUseSettingsFileMessage,
   computerUseSettingsPayload, desktopKeyMismatchLine, desktopKeyRepair, desktopKeyRepairEvent, computerUseRequest, computerUseSet, computerUseUpdate, desktopConfirm, desktopKey, desktopProofFields,
   desktopProofMessage, humanClickRefusal, touchIdConfirm, desktopCommands, desktopError, extensionToggle, folderAdd, folderAddInput, folderLogEntry, folderPickInput, folderRevoke,
-  localMcpServer, vaultItemName, workLimits,
+  localExtensions, localMcpServer, vaultItemName, workLimits,
 } from './desktop.ts';
 
 const at = '2026-12-05T08:00:00.000Z';
@@ -40,6 +40,10 @@ describe('desktop settings contract', () => {
       status: 'tools_changed', tools: ['search'], headers: { Authorization: 'Bearer x' },
     });
     expect(server).not.toHaveProperty('headers');
+    const list = { claude_md: { found: false, path: '', chars: 0, enabled: false }, skills: [], mcp_servers: [{ ...server, changed: true }] };
+    expect(localExtensions.parse(list)).toEqual(list);
+    expect(localExtensions.parse({ ...list, keys_left: ['notion'] }).keys_left).toEqual(['notion']);
+    expect(localExtensions.safeParse({ ...list, keys_left: [{ id: 'mcp_notion' }] }).success).toBe(false);
     expect(extensionToggle.safeParse({ kind: 'claude_md', enabled: true }).success).toBe(true);
     expect(extensionToggle.safeParse({ kind: 'claude_md', id: 'skl_abcd', enabled: true }).success).toBe(false);
     expect(extensionToggle.safeParse({ kind: 'mcp_server', enabled: true }).success).toBe(false);
@@ -109,6 +113,17 @@ describe('desktop settings contract', () => {
     const identity = { desktop_public_key: 'A'.repeat(43), bridge_id: 'brg_1', tenant_id: 'tnt_1', user_id: 'usr_1' };
     expect(bridgeStdinIdentity.parse(identity)).toEqual(identity);
     expect(bridgeStdinIdentity.safeParse({ ...identity, desktop_private_key: 'A'.repeat(43) }).success).toBe(false);
+  });
+
+  test('stdin line 3 takes the helper\'s socket as one more field, as strict as its own; without it nothing changes', () => {
+    const cua = { socket: '/tmp/cua.sock', token: 'ab'.repeat(32) };
+    const agent_browser = { socket: '/tmp/helper.sock', token: 'cd'.repeat(32) };
+    expect(bridgeStdinCua.parse(cua)).toEqual(cua);
+    expect(bridgeStdinCua.parse({ ...cua, agent_browser })).toEqual({ ...cua, agent_browser });
+    for (const wrong of [null, {}, { socket: agent_browser.socket }, { ...agent_browser, token: 'short' }, { ...agent_browser, socket: 'helper.sock' }, { ...agent_browser, pid: 1 }]) {
+      expect(bridgeStdinCua.safeParse({ ...cua, agent_browser: wrong }).success).toBe(false);
+    }
+    expect(bridgeStdinCua.safeParse({ agent_browser }).success).toBe(false); // Never the helper without cua-driver.
   });
 
   test('cards: older cards and decisions parse as before; 「這次對話都允許」 only with approve', () => {
