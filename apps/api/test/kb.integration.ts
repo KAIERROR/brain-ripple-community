@@ -1651,11 +1651,11 @@ const sha = (text: string) => createHash('sha256').update(text.toLowerCase()).di
 
 void test('an answer with a source is audited with its citation count, nothing of the question or answer', async () => {
   // No run suffix here: extra letters and digits would raise the claim-time match floor (kb-answer.ts retrieve).
-  const records = await answerAs('公司公告 發佈說明', '公司公告已發佈 [K1]。內文不該進稽核。');
+  const records = await answerAs('公司公告', '公司公告已發佈 [K1]。內文不該進稽核。');
   assert.equal(records.length, 1);
   assert.deepEqual(records[0]?.metadata, { has_source: true, citation_count: 1 });
   assert.ok(!JSON.stringify(records[0]).includes('內文不該進稽核'), 'no answer text');
-  assert.ok(!JSON.stringify(records[0]).includes('公司公告 發佈說明'), 'no question text on the audit chain');
+  assert.ok(!JSON.stringify(records[0]).includes('公司公告'), 'no question text on the audit chain');
   assert.deepEqual(await storedQuestions(records[0]?.objectId ?? ''), [], 'answered with a source: no text kept');
 });
 
@@ -1668,11 +1668,15 @@ void test('what the knowledge base gives at claim marks the task as having read 
 });
 
 void test('an answer without a citation is no source; its text is kept apart from the audit', async () => {
-  const records = await answerAs('發佈說明 公司公告', '公告大概是上週發的。');
-  assert.equal(records.length, 1);
-  assert.deepEqual(records[0]?.metadata, { has_source: false, citation_count: 0 });
-  assert.deepEqual(await storedQuestions(records[0]?.objectId ?? ''),
-    [{ question: '發佈說明 公司公告', asker_id: people.bob.id, question_sha256: sha('發佈說明 公司公告') }]);
+  // The first question finds only a document the whole company reads, so its words are kept. The second also finds one of a
+  // channel, and a fixed sentence is kept in its place.
+  for (const [question, kept] of [['公司公告 公告', '公司公告 公告'], ['發佈說明 公司公告', '（限定內容，未記錄）']] as const) {
+    const records = await answerAs(question, '公告大概是上週發的。');
+    assert.equal(records.length, 1);
+    assert.deepEqual(records[0]?.metadata, { has_source: false, citation_count: 0 });
+    assert.deepEqual(await storedQuestions(records[0]?.objectId ?? ''),
+      [{ question: kept, asker_id: people.bob.id, question_sha256: sha(kept) }]);
+  }
 });
 
 void test('a 查不到 answer is no source, even with no claim-time hit; small talk is not recorded', async () => {
@@ -1765,8 +1769,10 @@ void test('the admin list has the last 7 days of questions without a source, mer
   const report = kbUnansweredReport.parse(listed.json);
   const mars = report.items.find((item) => item.question.toLowerCase() === ('可以答應客戶在火星上用衛星電話嗎 ' + run).toLowerCase());
   assert.equal(mars?.count, 2, 'identical questions merged (case aside)');
-  assert.ok(report.items.some((item) => item.question === '發佈說明 公司公告'));
-  assert.ok(!report.items.some((item) => item.question === '公司公告 發佈說明'), 'answered with a source: not listed');
+  assert.ok(report.items.some((item) => item.question === '公司公告 公告'));
+  assert.ok(report.items.some((item) => item.question === '（限定內容，未記錄）'), 'limited documents: the fixed sentence');
+  assert.ok(!report.items.some((item) => item.question === '發佈說明 公司公告'), 'and not the words');
+  assert.ok(!report.items.some((item) => item.question === '公司公告'), 'answered with a source: not listed');
   assert.ok(!report.items.some((item) => item.question === '三十天前的題目 ' + run), 'purged: not listed');
   assert.ok(report.questions >= 5 && report.with_source >= 1);
   for (const item of report.items) {

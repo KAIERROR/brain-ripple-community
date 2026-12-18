@@ -1078,8 +1078,18 @@ void test('work asked in a private channel that failed or was cancelled is offer
       assert.equal((await summaryFor(who, topic)).body, 'carol 交辦的工作' + words + '。' + summaryOnCard, who);
     }
     await offers(topic, true, words + ' in a private channel');
-    const created = await takeOver('bob', (await summaryFor('bob', topic)).id);
-    assert.deepEqual([(await row(old)).taken_over_task_id, await marked(created.id)], [created.id, true], words);
+    const line = (await summaryFor('bob', topic)).id;
+    if (status === 'failed') {
+      const created = await takeOver('bob', line);
+      assert.deepEqual([(await row(old)).taken_over_task_id, await marked(created.id)], [created.id, true]);
+    } else {
+      // Every cancelled line offers it, whatever the reason; only work whose card expired is taken over, so this press is not.
+      await refused('bob', line);
+      const after = await row(old);
+      assert.deepEqual([after.status, after.taken_over_by, after.taken_over_task_id], ['cancelled', null, null]);
+      assert.deepEqual((await audits('task.takeover_refused', line)).map((item) => [item.actor_id, item.metadata]),
+        [[people.bob, { reason: 'not_allowed' }]]);
+    }
   }
 });
 
