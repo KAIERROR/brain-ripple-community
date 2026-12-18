@@ -793,8 +793,8 @@ function tablePaths() {
     content: json({ type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'retryable'],
       properties: { code: { type: 'string', enum: codes }, message: string, retryable: { type: 'boolean' } } } } }),
   });
-  const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row', 'needs_level', 'level_down', 'personal_only'])
-    .options;
+  const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row', 'level_changed', 'needs_level',
+    'level_down', 'personal_only']).options;
   const errors = {
     400: refusal('Invalid input: error.code is BAD_REQUEST, invalid_cells or invalid_filter',
       ['BAD_REQUEST', 'invalid_cells', 'invalid_filter']),
@@ -819,7 +819,9 @@ function tablePaths() {
       get: { summary: 'A table and its columns', parameters: [pathId], responses: { 200: ok(tableDetail), ...errors } },
       patch: { summary: 'Rename or describe; the table\'s creator, a channel owner or the core tier also changes the level ' +
         '(lowering is for the core tier) or archives (no undo)', parameters: [pathId],
-        requestBody: body(tableUpdate), responses: { 200: ok(tableDetail), ...errors } },
+        requestBody: body(tableUpdate), responses: { 200: ok(tableDetail), ...errors,
+          409: refusal('Refused and nothing is saved: error.code is ' + [...conflicts, 'level_changed'].join(' | ')
+            + '. level_changed: the table is not at expected_data_level', [...conflicts, 'level_changed']) } },
     },
     '/api/tables/{id}/columns': {
       post: { summary: 'Add a column', parameters: [pathId], requestBody: body(tableColumnCreate),
