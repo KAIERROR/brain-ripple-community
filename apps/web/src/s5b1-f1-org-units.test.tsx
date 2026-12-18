@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import type { OrgUnitDetail } from '@brain-ripple/contracts/org-units';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { ApiFailure } from './api.ts';
 import { createMockOrgUnits } from './mock-org-units.ts';
@@ -129,7 +130,7 @@ test('create form: departments are core only; inner creates a project with no le
   const form = (kind: 'department' | 'project', core: boolean, canCreateProject: boolean) => renderToStaticMarkup(
     <OrgUnitCreate api={api} kind={kind} me="usr_me" core={core} canCreateProject={canCreateProject} people={people}
       companyAgents={agents} onNavigate={nothing} />);
-  expect(form('department', false, true)).toContain('只有核心圈可以建立部門。');
+  expect(form('department', false, true)).toContain(`只有${defaultTierLabels.core}可以建立部門。`);
   expect(form('project', false, false)).toContain('你沒有建立專案的權限。');
   const inner = form('project', false, true);
   expect(inner).toContain('建立專案');
@@ -138,7 +139,7 @@ test('create form: departments are core only; inner creates a project with no le
   expect(inner).not.toContain('公司 Agent');
   const core = form('department', true, true);
   expect(core).toContain('負責人');
-  expect(core).toContain('公司 Agent（只有核心圈能加）');
+  expect(core).toContain(`公司 Agent（只有${defaultTierLabels.core}能加）`);
   expect(core).not.toContain('截止日');
   expect(core).toContain('部門沒有知識空間');
 });

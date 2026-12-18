@@ -156,7 +156,7 @@ export function orgUnitRoutes(db: Db, audit: Audit, sync: AuthzSync) {
 
   async function joinChannel(tx: DbTransaction, session: DbSession, channelId: string, userId: string, role: 'owner' | 'member') {
     const exception = await memberException(tx, session, channelId, userId,
-      '對方的職等讀不到這個部門或專案的等級；要加入，請管理員來加。');
+      '對方的職等讀不到這個部門或專案的等級；要加入，請主要管理員來加。');
     await sql`insert into channel_members (tenant_id, channel_id, user_id, role, exception)
       values (${session.tenantId}, ${channelId}, ${userId}, ${role}, ${exception})`.execute(tx);
     if (exception) {

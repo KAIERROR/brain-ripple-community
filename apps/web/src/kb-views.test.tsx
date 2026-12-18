@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { parseRoute, routeHash } from './route.ts';
 import type { LinkTarget } from './kb-views.tsx';
@@ -70,5 +71,5 @@ test('knowledge routes round-trip, with a paragraph anchor', () => {
 
 test('the knowledge page tells every member what happens to a question without a source', () => {
   const html = renderToStaticMarkup(<KnowledgePage api={{} as KbApi} onOpen={open} />);
-  expect(html).toContain('查不到來源的題目，會匿名給核心圈看 7 天，30 天後刪除。');
+  expect(html).toContain(`查不到來源的題目，會匿名給${defaultTierLabels.core}看 7 天，30 天後刪除。`);
 });
