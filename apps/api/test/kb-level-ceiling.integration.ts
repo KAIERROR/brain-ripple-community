@@ -812,7 +812,8 @@ void test('for those who left before it, migration 181 gives only what was and i
   const owner = await person('core');
   const sourceId = await source();
   const [own, shared] = [await space(sourceId, { owner }), await space(sourceId)];
-  const names = ['given', 'nowInternal', 'versionInternal', 'versionElsewhere', 'onlyLaterVersions', 'cameLater', 'heldAlready', 'notTheirs'] as const;
+  const names = ['given', 'nowInternal', 'versionInternal', 'versionElsewhere', 'onlyLaterVersions', 'cameLater', 'heldAlready',
+    'heldAndInternal', 'notTheirs'] as const;
   const docs = {} as Record<(typeof names)[number], Doc>;
   for (const name of names) docs[name] = await doc(name === 'notTheirs' ? shared : own, 'public');
   for (const { id } of [docs.given, docs.nowInternal]) {
@@ -830,8 +831,10 @@ void test('for those who left before it, migration 181 gives only what was and i
     // The state before the upgrade, and what happened to each document, without the triggers of today.
     await sql`set local session_replication_role = replica`.execute(tx);
     await sql`update kb_docs set departed_rev = null where tenant_id = ${tenantId} and id = any(${ids}::text[])`.execute(tx);
-    await sql`update kb_docs set data_level = 'internal' where tenant_id = ${tenantId} and id = ${docs.nowInternal.id}`.execute(tx);
-    await sql`update kb_docs set held = true, held_since = '2026-01-01' where tenant_id = ${tenantId} and id = ${docs.heldAlready.id}`.execute(tx);
+    await sql`update kb_docs set data_level = 'internal' where tenant_id = ${tenantId}
+      and id in (${docs.nowInternal.id}, ${docs.heldAndInternal.id})`.execute(tx);
+    await sql`update kb_docs set held = true, held_since = '2026-01-01' where tenant_id = ${tenantId}
+      and id in (${docs.heldAlready.id}, ${docs.heldAndInternal.id})`.execute(tx);
     await sql`update kb_docs set created_at = ${later} where tenant_id = ${tenantId} and id = ${docs.cameLater.id}`.execute(tx);
     await sql`update kb_revisions set declared_level = 'internal' where tenant_id = ${tenantId}
       and doc_id = ${docs.versionInternal.id} and rev = 2`.execute(tx);
@@ -854,7 +857,8 @@ void test('for those who left before it, migration 181 gives only what was and i
       return [name, [row?.departed_rev, row?.held, row?.since]];
     })), {
       given: [2, false, null], nowInternal: [2, true, 'now'], versionInternal: [2, true, 'now'], versionElsewhere: [2, true, 'now'],
-      onlyLaterVersions: [1, true, 'now'], cameLater: [null, false, null], heldAlready: [2, true, 'before'], notTheirs: [null, false, null],
+      onlyLaterVersions: [1, true, 'now'], cameLater: [null, false, null], heldAlready: [2, true, 'before'],
+      heldAndInternal: [2, true, 'before'], notTheirs: [null, false, null],
     });
     const chunks = (name: 'given' | 'nowInternal') => rows.find((item) => item.id === docs[name].id)?.chunks;
     assert.deepEqual([chunks('given'), chunks('nowInternal')], [1, 0], 'a held document has no vectors');
@@ -1047,8 +1051,9 @@ void test('who leaves while a sync writes to their folder takes what that sync w
   const answer = await leaving?.result;
   assert.equal(answer?.status, 204, answer?.text);
   const [first, second] = [await docAt(sourceId, changed), await docAt(sourceId, added)];
-  assert.ok(first?.body.includes('二'));
-  assert.deepEqual(await exportedTexts(owner), { [changed]: first.body, [added]: second?.body });
+  assert.ok(first && second);
+  assert.ok(first.body.includes('二'));
+  assert.deepEqual(await exportedTexts(owner), { [changed]: first.body, [added]: second.body });
 });
 
 void test('a sync that comes while they are leaving waits, and what it writes is not theirs', async () => {

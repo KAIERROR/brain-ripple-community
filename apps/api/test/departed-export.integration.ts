@@ -6,7 +6,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inflateRawSync } from 'node:zlib';
 import { Hono } from 'hono';
-import { sql } from 'kysely';
+import { sql, type RawBuilder } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { chatApiError } from '@brain-ripple/contracts/chat';
 import { departedApiPaths, departedExportHeaders, departedExportLists, departedExportPartBytes, departedExportPartDocs, departedExportPartsPerHour,
@@ -139,11 +139,11 @@ after(async () => {
   await admin.destroy();
 });
 
-/** Writes the current state of the documents whose id starts with `prefix` as a version, as every writer of them does. */
-const writeVersion = (tx: typeof admin, prefix: string) => sql`insert into kb_revisions
+/** Writes the current state of the documents `which` is true for as a version, as every writer of them does. */
+const writeVersion = (tx: typeof admin, which: RawBuilder<unknown>) => sql`insert into kb_revisions
     (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit)
   select tenant_id, id, rev, path, title, body, 'sync', now(), commit from kb_docs
-    where tenant_id = ${tenantId} and starts_with(id, ${prefix})`.execute(tx);
+    where tenant_id = ${tenantId} and ${which}`.execute(tx);
 /** A document (internal level) in `space` at `path` under the space folder, with its first version. */
 async function doc(space: string, folder: string, path: string, title: string, body: string) {
   const id = 'kbd_kbdep_' + hex().slice(0, 16);
@@ -151,7 +151,7 @@ async function doc(space: string, folder: string, path: string, title: string, b
     await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit, rev)
       values (${id}, ${tenantId}, ${sourceId}, ${space}, ${folder + '/' + path}, ${title}, ${body}, 'internal', 'internal',
         ${commit}, 1)`.execute(tx);
-    await writeVersion(tx, id);
+    await writeVersion(tx, sql`id = ${id}`);
   });
   return id;
 }
@@ -162,7 +162,7 @@ const rewrite = (docId: string, to: { path?: string; title?: string; body?: stri
         body = coalesce(${to.body ?? null}, body), declared_level = coalesce(${to.level ?? null}, declared_level),
         data_level = coalesce(${to.level ?? null}, data_level), rev = rev + 1, updated_at = now() + interval '1 day'
       where tenant_id = ${tenantId} and id = ${docId}`.execute(tx);
-    await writeVersion(tx, docId);
+    await writeVersion(tx, sql`id = ${docId}`);
   });
 const personal = (who: Who, path: string, title: string, body = 'FAKE 內容') =>
   doc(spaces[who], 'personal-' + who + '-' + run, path, title, body);
@@ -245,7 +245,7 @@ async function fill(t: TestContext, who: Who, count: number) {
     select ${numbered(who, '')}::text || n, ${tenantId}, ${sourceId}, ${spaces[who]}, ${`personal-${who}-${run}/`}::text || n || '.md',
         'FAKE ' || n, 'FAKE 內容 ' || n, 'internal', 'internal', ${commit}, 1
       from generate_series(1, ${count}::int) n`.execute(admin);
-  await writeVersion(admin, numbered(who, ''));
+  await writeVersion(admin, sql`starts_with(id, ${numbered(who, '')})`);
 }
 /** One part, with the plan the caller has. */
 const getPart = (who: Who, part: number, plan?: string) => call(who, departedApiPaths.export(tenantId, part, plan));
