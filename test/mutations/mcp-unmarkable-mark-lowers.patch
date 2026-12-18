@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: an MCP call goes at the level the risk table gives it, never the one the Bridge says
+diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
+index 1d20bedc..8240969f 100644
+--- a/apps/api/src/mcp-risk-table.ts
++++ b/apps/api/src/mcp-risk-table.ts
+@@ -112,7 +112,7 @@ const rowMarkable = (rule: McpRiskRule) => (rule.level === 'A0' || rule.level ==
+ export function mcpRiskLevel(index: McpRiskIndex, call: { server_key: string; tool: string }, marked: boolean) {
+   const rule = index.get(call.server_key + '\n' + call.tool);
+   if (!rule) return { level: 'A3' as const, rule: null, byMark: false };
+-  if (rowMarkable(rule) && marked) return { level: 'A0' as const, rule, byMark: true };
++  if ((rule.level === 'A0' || rule.level === 'A1') && marked) return { level: 'A0' as const, rule, byMark: true };
+   return { level: rule.level, rule, byMark: false };
+ }
+ 

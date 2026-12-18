@@ -123,7 +123,7 @@ test('頻道（主題）：開主題的那一則被管理員移除、畫面跟�
   await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible(slow);
 
   await remove(alice, secret.id);
-  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
   await expect.poll(() => hashOf(bob), slow).not.toContain('sk-' + tag);
   await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible();
 
@@ -292,7 +292,7 @@ test('頻道（主題）：第一頁還在路上時斷線，期間開主題的�
   await reconnect(link);
 
   await expect.poll(() => hashOf(bob), slow).toBe('#/channel/' + channel.id);
-  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
   await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible();
   read.release();
   await acted(bob, read);
@@ -402,7 +402,7 @@ test('頻道：移除時別處已經移除（409），重讀的那一頁還在�
   read.release();
   await acted(alice, read);
 
-  await expect(line).toContainText('已由核心圈移除', slow);
+  await expect(line).toContainText('已由管理員移除', slow);
   await expect(thread(alice).getByText('新內容 ' + tag)).toBeVisible();
   await expect(alice.getByText('舊內容 ' + tag)).toHaveCount(0);
   await expect(alice.getByText('hunter2-' + tag)).toHaveCount(0);
@@ -438,14 +438,14 @@ test('頻道：移除時別處已經移除（409），重讀的那一頁跨過�
   await reconnect(link);
   await (await again).finished();
   await expect(thread(alice).getByText('後來的一則 ' + tag)).toBeVisible(slow);
-  await expect(line).toContainText('已由核心圈移除');
+  await expect(line).toContainText('已由管理員移除');
   await expect(alice.getByText('舊內容 ' + tag)).toHaveCount(0);
   read.release();
   await acted(alice, read);
 
   await expect(alice.getByText('舊內容 ' + tag)).toHaveCount(0);
   await expect(alice.getByText('hunter2-' + tag)).toHaveCount(0);
-  await expect(line).toContainText('已由核心圈移除');
+  await expect(line).toContainText('已由管理員移除');
   await expect(thread(alice).getByText('後來的一則 ' + tag)).toBeVisible();
 });
 
@@ -571,7 +571,7 @@ test('頻道：移除時別處已經移除（409），重讀的那一頁跨過�
   const again = nextRead(alice, path);
   await reconnect(link);
   await (await again).finished();
-  await expect(line).toContainText('已由核心圈移除', slow);
+  await expect(line).toContainText('已由管理員移除', slow);
   read.release();
   await acted(alice, read);
   await expect(notFoundLine(alice)).toBeVisible();
@@ -626,10 +626,10 @@ test('頻道：移除時別處已經移除（409），重讀的那一頁跨過�
   const again = nextRead(alice, path);
   await reconnect(link);
   await (await again).finished();
-  await expect(line).toContainText('已由核心圈移除', slow);
+  await expect(line).toContainText('已由管理員移除', slow);
   read.release();
   await acted(alice, read);
   await expect(busyLine(alice)).toHaveCount(0);
-  await expect(line).toContainText('已由核心圈移除');
+  await expect(line).toContainText('已由管理員移除');
   await expect(thread(alice).getByText('開頭 ' + tag)).toBeVisible();
 });

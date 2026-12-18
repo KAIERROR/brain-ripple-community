@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-api.test.ts
+# expect-red: a guest gets no write control, on any table
+diff --git a/apps/web/src/data-tables-api.ts b/apps/web/src/data-tables-api.ts
+index 9952f20..3d89593 100644
+--- a/apps/web/src/data-tables-api.ts
++++ b/apps/web/src/data-tables-api.ts
+@@ -123,7 +123,7 @@ export interface Viewer { userId: string; tier?: Tier | undefined }
+ export type TableChannel = Pick<Channel, 'id' | 'name' | 'my_role' | 'archived'>;
+ type Place = Pick<TableSummary, 'scope' | 'owner_id' | 'channel_id'>;
+ 
+-export const canCreate = ({ tier }: Viewer) => tier !== undefined && tier !== 'guest';
++export const canCreate = ({ tier }: Viewer) => tier !== undefined;
+ /** A company table is changed by its creator and the core tier; other readable tables by everyone but guests. */
+ export const canWrite = (table: Place, viewer: Viewer) =>
+   canCreate(viewer) && (table.scope !== 'tenant' || table.owner_id === viewer.userId || viewer.tier === 'core');

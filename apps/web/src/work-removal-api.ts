@@ -3,6 +3,7 @@ import type { TaskRemoval } from '@brain-ripple/contracts/dm';
 import type { MessageRemovalReason } from '@brain-ripple/contracts/chat';
 
 import { apiFailure, fetchWithLimits, knownSentence } from './api.ts';
+import { tierName } from './tier-names.ts';
 
 export type WorkTarget = TaskRemoval['target'];
 export type RemoveWork = (target: WorkTarget, id: string, reason: MessageRemovalReason) => Promise<TaskRemoval>;
@@ -11,7 +12,7 @@ export type RemoveWork = (target: WorkTarget, id: string, reason: MessageRemoval
 export const removalRefusals = { removed: '這項已經移除。', open: '工作還沒結束，結束後才能移除它的成果。' } as const;
 const known: ReadonlySet<string> = new Set(Object.values(removalRefusals));
 const messages = {
-  403: '只有核心圈能移除。',
+  get 403() { return `只有${tierName('core')}能移除。`; },
   404: '找不到這個編號，請向給你連結的人確認。',
   409: '這項已經移除，或工作還沒結束。',
 };

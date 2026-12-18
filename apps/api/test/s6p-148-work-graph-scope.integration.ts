@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { audit } from '@brain-ripple/audit';
 import { decisionApiPaths, decisionDetail, decisionViewPage } from '@brain-ripple/contracts/decisions';
 import { dataLevel, dataLevelRank, tierDataCeiling } from '@brain-ripple/contracts/policy';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { createApp } from '../src/app.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
@@ -242,7 +243,7 @@ const statusOf = async (table: StatusTable, id: string) => (await sql<{ status: 
   from ${sql.table(table)} where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows[0].status;
 const audits = async (id: string) => (await sql<{ action: string; actor_id: string }>`select action, actor_id
   from audit_records where tenant_id = ${tenantId} and object_id = ${id} order by seq`.execute(admin)).rows;
-const refusal = { error: { code: 'FORBIDDEN', message: '外圈和訪客不能改工作資料的狀態。', retryable: false } };
+const refusal = { error: { code: 'FORBIDDEN', message: `${defaultTierLabels.outer}和${defaultTierLabels.guest}不能改工作資料的狀態。`, retryable: false } };
 
 void test('outer and guest cannot change the status of a row they read, every table (403, unchanged, not audited)', async () => {
   // erin owns the goal and decided the decision: the tier refuses her before the owner check would let her.
@@ -290,7 +291,7 @@ void test('inner changes the status of a row it reads, every table (goals, decis
   }
 });
 
-const refusedNotOwner = { error: { code: 'FORBIDDEN', message: '只有建立人、擁有者或核心圈能改目標和決定的狀態。', retryable: false } };
+const refusedNotOwner = { error: { code: 'FORBIDDEN', message: `只有建立人、擁有者或${defaultTierLabels.core}能改目標和決定的狀態。`, retryable: false } };
 
 void test('S-2 option B: inner reads a goal or decision it neither created nor owns and cannot change it (403, unchanged, not audited)', async () => {
   const rows = await makeRows('cora');

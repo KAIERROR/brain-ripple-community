@@ -1,12 +1,14 @@
 import {
-  invitationAccepted, invitationCreate, invitationCreated, invitationList, memberApiPaths, memberDetailList, memberTierList,
-  memberWithTier, tierChangeApiPaths, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
+  defaultTierLabels, invitationAccepted, invitationCreate, invitationCreated, invitationList, memberApiPaths, memberDetailList,
+  memberTierList,
+  memberWithTier, tierChangeApiPaths, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import type { AdminSuccessor, Invitation, MemberDetail, Tier, TierChange, TierSettings } from '@brain-ripple/contracts/members';
 import type { z } from 'zod';
 
 import { ApiFailure, request } from './api.ts';
+import { tierName } from './tier-names.ts';
 
 export type MemberWithTier = z.infer<typeof memberWithTier>;
 export type InvitationCreateInput = z.input<typeof invitationCreate>;
@@ -14,20 +16,25 @@ export type InvitationCreated = z.infer<typeof invitationCreated>;
 export type { Invitation, MemberDetail, Tier, TierChange, TierSettings };
 
 const messages = {
-  400: '請檢查填寫的資料：不能改自己的職等，邀請更外圈要選頻道，到期日要在 30 天內。',
+  get 400() { return `請檢查填寫的資料：不能改自己的職等，邀請${tierName('guest')}要選頻道，到期日要在 30 天內。`; },
   403: '你沒有執行這項操作的權限。',
   404: '找不到這筆資料，可能已被撤銷或過期。',
   409: '目前狀態無法這樣變更（例如還有成員的圈，或邀請已不是待接受）。',
 };
-const coreMessages = { ...messages, 403: '沒有完成：你可能已經不是管理員，或對象是管理員。畫面已更新為目前的狀態。' };
+// A spread copies the 400 text once, so each copy reads it again when a request fails.
+const withMessages = (more: Readonly<Record<number, string>>) => ({ ...messages, get 400() { return messages[400]; }, ...more });
+const coreMessages = withMessages({ 403: '沒有完成：你可能已經不是主要管理員，或對象是主要管理員。畫面已更新為目前的狀態。' });
 const coreSend = (path: string, body?: object, method?: string) => request(path, body, method, coreMessages);
-const leaveMessages = { ...messages, 409: workspaceLeaveRefusal };
+// The form sends nothing else the API answers 400 to.
+const settingsMessages = withMessages({ 400: tierNameTaken });
+const leaveMessages = withMessages({ 409: workspaceLeaveRefusal });
 const send = (path: string, body?: object, method?: string) => request(path, body, method, messages);
 const id = (value: string) => encodeURIComponent(value);
 
 export const tierRetry = { wait: (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); }) };
-const busy = { ...messages, 503: '系統忙碌，請稍後再試。' };
-const coreBusy = { ...coreMessages, 503: busy[503] };
+const busyText = '系統忙碌，請稍後再試。';
+const busy = withMessages({ 503: busyText });
+const coreBusy = withMessages({ 403: coreMessages[403], 503: busyText });
 async function sendChange(path: string, body: object | undefined, method: string, texts: Readonly<Record<number, string>> = busy) {
   try {
     return await request(path, body, method, texts);
@@ -68,7 +75,7 @@ export const httpMembersApi: MembersApi = {
   async remove(userId) { await sendChange(memberApiPaths.member(id(userId)), undefined, 'DELETE', coreBusy); },
   async settings() { return tierSettings.parse(await send(memberApiPaths.tierSettings)); },
   async saveSettings(input) {
-    return tierSettings.parse(await send(memberApiPaths.tierSettings, tierSettingsUpdate.parse(input), 'PUT'));
+    return tierSettings.parse(await request(memberApiPaths.tierSettings, tierSettingsUpdate.parse(input), 'PUT', settingsMessages));
   },
   async invitations() { return invitationList.parse(await send(memberApiPaths.invitations)).items; },
   async invite(input) { return invitationCreated.parse(await send(memberApiPaths.invitations, invitationCreate.parse(input))); },
@@ -107,7 +114,7 @@ export function visibleTiers(settings: TierSettings | undefined): Tier[] {
   return all.filter(tier => !settings?.hidden_tiers.includes(tier));
 }
 export function tierLabel(settings: TierSettings | undefined, tier: Tier) {
-  return settings?.tier_labels[tier] ?? ({ core: '核心圈', inner: '內圈', outer: '外圈', guest: '更外圈' } as const)[tier];
+  return settings?.tier_labels[tier] ?? defaultTierLabels[tier];
 }
 
 

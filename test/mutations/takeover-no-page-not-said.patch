@@ -1,0 +1,15 @@
+# test: apps/bridge/test/agent-browser-takeover.test.ts
+# expect-red: a window without a page says so in one line, and takes an address
+diff --git a/apps/bridge/src/agent-browser.ts b/apps/bridge/src/agent-browser.ts
+index a7d34561..413d216b 100644
+--- a/apps/bridge/src/agent-browser.ts
++++ b/apps/bridge/src/agent-browser.ts
+@@ -420,7 +420,7 @@ export class AgentBrowser {
+     }
+     let tab = this.#tabs.get(event.tabId);
+     if (!tab) {
+-      tab = { url: '', title: '', doc: 0, page: false, ...unread() };
++      tab = { url: '', title: '', doc: 0, page: true, ...unread() };
+       this.#tabs.set(event.tabId, tab);
+       this.#safe.added(event.tabId, !this.#opened, event.docId);
+     }

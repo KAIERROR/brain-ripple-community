@@ -1,15 +1,15 @@
 # test: apps/api/test/approval-card-ends.integration.ts
 # expect-red: an approval past its time does not let the action through on another Mac
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
-index f948bfe..e6dda0b 100644
+index 34af9f55..7fb0682e 100644
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1584,7 +1584,7 @@ export class Orchestrator {
-     approver: ActionChecks['approver']) {
+@@ -1751,7 +1751,7 @@ export class Orchestrator {
+     // An MCP card: still for a tool its person has on, and for these very arguments, not only a text that matches.
      const card = (await sql<{ id: string; decided_by: string | null }>`select id, decided_by from approvals a
        where tenant_id = ${session.tenantId} and id = ${approvalId} and task_id = ${task.id} and status = 'approved'
 -        and consumed_at is null and expires_at > clock_timestamp() and action = ${action} and match_hmac = ${match}
 +        and consumed_at is null and action = ${action} and match_hmac = ${match}
-         and not ${voidedByTakeover}
+         and not ${voidedByTakeover} and ${mcpCardHolds(true)} and a.mcp_args_sha256 is not distinct from ${mcpArgs}
        for update`.execute(tx)).rows.at(0);
      if (!card?.decided_by || approver?.approvalId !== card.id || approver.decidedBy !== card.decided_by) return false;

@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-api.test.ts
+# expect-red: other failures say what happened; creating a table has its own words
+diff --git a/apps/web/src/data-tables-api.ts b/apps/web/src/data-tables-api.ts
+index 9952f20..bae5ee9 100644
+--- a/apps/web/src/data-tables-api.ts
++++ b/apps/web/src/data-tables-api.ts
+@@ -98,7 +98,7 @@ async function sendCells(path: string, cells: Cells, version: number) {
+ export const httpDataTablesApi: DataTablesApi = {
+   async list() { return tableList.parse(await send(tableApiPaths.tables)).items; },
+   async get(id) { return tableDetail.parse(await send(tableApiPaths.table(id))); },
+-  async create(input) { return tableDetail.parse(await send(tableApiPaths.tables, input, 'POST', createMessages)); },
++  async create(input) { return tableDetail.parse(await send(tableApiPaths.tables, input, 'POST')); },
+   async update(id, input) { return tableDetail.parse(await send(tableApiPaths.table(id), input, 'PATCH')); },
+   async addColumn(id, input) { return tableColumn.parse(await send(tableApiPaths.columns(id), input)); },
+   async updateColumn(id, columnId, input) {

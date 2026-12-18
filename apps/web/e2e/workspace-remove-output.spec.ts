@@ -5,6 +5,7 @@ import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelRecord, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
 import { attachmentRecord, dmApiPaths, dmSend } from '@brain-ripple/contracts/dm';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { rail, signInHere } from './nav.ts';
 
@@ -46,13 +47,13 @@ test('移除連結：沒登入只看到登入頁；登出後表單馬上消失�
   await signInHere(page);
   await page.goto(link);
   await expect(title(page)).toBeVisible();
-  await expect(page.getByRole('note')).toContainText('只有核心圈能移除工作成果');
+  await expect(page.getByRole('note')).toContainText(`只有${defaultTierLabels.core}能移除工作成果`);
   await expect(form(page)).toHaveCount(0);
   expect(sent).toEqual([]);
   await context.close();
 });
 
-test('頻道裡的 Agent 摘要含有被移除的成果：讀作「已由核心圈移除」，人自己打的同樣幾個字不改', async ({ browser }) => {
+test('頻道裡的 Agent 摘要含有被移除的成果：讀作「已由管理員移除」，人自己打的同樣幾個字不改', async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.goto('/?as=bob');
@@ -81,8 +82,7 @@ test('頻道裡的 Agent 摘要含有被移除的成果：讀作「已由核心�
   await page.goto('/#/channel/' + channel + '/' + encodeURIComponent('摘要'));
   const shown = page.locator(`[data-id="${summary}"]`);
   await expect(shown).toContainText('的幕僚', { timeout: 10_000 });
-  await expect(shown).toContainText('做完了：已由核心圈移除');
-  await expect(shown).not.toContainText('已由管理員移除');
+  await expect(shown).toContainText('做完了：已由管理員移除');
   await expect(page.locator(`[data-id="${typed}"]`)).toContainText('為什麼寫已由管理員移除？');
   await page.unrouteAll({ behavior: 'wait' });
   await context.close();
@@ -98,7 +98,7 @@ async function postWaiting(page: Page, path: string, data: unknown) {
   }
 }
 
-test('已無法使用的 Agent：舊私訊的附檔也能複製移除連結；核心圈移除後，開著的頁面自己換成「已由核心圈移除」', async ({ browser }) => {
+test('已無法使用的 Agent：舊私訊的附檔也能複製移除連結；核心圈移除後，開著的頁面自己換成「已由管理員移除」', async ({ browser }) => {
   const open = async (who: string) => {
     const page = await (await browser.newContext()).newPage();
     await page.goto('/?as=' + who);
@@ -146,7 +146,7 @@ test('已無法使用的 Agent：舊私訊的附檔也能複製移除連結；�
   // Nothing is reloaded or pressed on this page from here on.
   const removed = await postWaiting(alice, dmApiPaths.removeAttachment(file.id), { reason: 'personal_data' });
   expect(removed.status()).toBe(200);
-  await expect(files).toContainText('已由核心圈移除', { timeout: 15_000 });
+  await expect(files).toContainText('已由管理員移除', { timeout: 15_000 });
   await expect(old).not.toContainText(name);
   await expect(files.getByRole('button')).toHaveCount(0);
   await expect(old).toContainText('整理名單 ' + label);

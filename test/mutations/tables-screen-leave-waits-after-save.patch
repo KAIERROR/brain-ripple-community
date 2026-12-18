@@ -1,0 +1,14 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: a save still on its way holds the change of page until it has ended
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index 0a42055..99fc727 100644
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -200,7 +200,6 @@ function TableView({ api, id, viewer, channels, people, leave, onBack }: {
+     return () => { hold(false); };
+   }, [hold, pending]);
+   // The last save ended while the question was open: nothing is left to ask about.
+-  useEffect(() => { if (asked && !pending) go(); }, [asked, pending, go]);
+ 
+   const showRow = (row: Row) => {
+     setPage(current => current && { ...current, items: newestRows(current.items, [row]) });

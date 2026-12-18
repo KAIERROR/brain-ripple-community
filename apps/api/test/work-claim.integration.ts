@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { audit } from '@brain-ripple/audit';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { channelRecord } from '@brain-ripple/contracts/chat';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { workItemRecord } from '@brain-ripple/contracts/work-graph';
@@ -368,7 +369,7 @@ void test('(11) the status route is unchanged on a claimed item: in_progress bac
 
 void test('(12) outer and guest claim and release nothing, even what they read or own (403); inner still does', async () => {
   const f = await fixture();
-  const refused = { error: { code: 'FORBIDDEN', message: '外圈和訪客不能改工作資料的狀態。', retryable: false } };
+  const refused = { error: { code: 'FORBIDDEN', message: `${defaultTierLabels.outer}和${defaultTierLabels.guest}不能改工作資料的狀態。`, retryable: false } };
   for (const [who, level] of [['erin', 'internal'], ['gus', 'public']] as const) {
     const id = await f.item(level, who);
     assert.equal((await f.call(who, '/work-items/' + id)).status, 200, who);

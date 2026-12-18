@@ -3,6 +3,7 @@ import { fromMore } from './nav.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { meView } from '@brain-ripple/contracts/auth';
 import { bridgePairResult, bridgePaths } from '@brain-ripple/contracts/bridge';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import {
   aiExcludeApiPath, aiExcludeSettings, kbApiPaths, kbBridgePaths, kbClaimResponse, kbSearchResult, kbSourceRecord,
 } from '@brain-ripple/contracts/kb';
@@ -121,7 +122,7 @@ test('來源的常駐清單：等核心圈設定的資料夾、分享名稱對�
     const item = alice.getByRole('region', { name: '來源' }).locator('li').filter({ hasText: 'belltech/e2e-vault-' + tag });
     const findings = item.locator('.kb-sync-findings');
     await expect(findings).toContainText('最近一次同步：發現 3 個新資料夾');
-    await expect(findings.getByRole('note')).toContainText('3 個資料夾等核心圈設定：');
+    await expect(findings.getByRole('note')).toContainText(`3 個資料夾等${defaultTierLabels.core}設定：`);
     const shares = findings.locator('details');
     // The list of shares names documents: it leaves out those of a folder that waits.
     await expect(shares).toHaveCount(0);

@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-views.test.tsx
+# expect-red: a cell being saved shows the typed value; a refused one shows the server value and the typed one stays listed
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index 4683a45..d196f44 100644
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -95,7 +95,7 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
+             const saved = { value: row.cells[column.id] ?? null, version: row.version };
+             const draft = drafts.find(item => sameCell(item, cell));
+             // While it is being saved the typed value shows; after a refusal the server's value does, and the draft is listed above.
+-            const text = display(draft && draft.problem === undefined ? draft.value : saved.value, column, people);
++            const text = display(draft ? draft.value : saved.value, column, people);
+             return <td key={column.id}>
+               {write && active && sameCell(active, cell)
+                 ? <CellEditor column={column} start={draft ?? saved} people={people} onClose={byKey => { on.close(cell, byKey); }}
