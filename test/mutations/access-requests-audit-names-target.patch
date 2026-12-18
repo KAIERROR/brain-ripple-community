@@ -1,0 +1,15 @@
+# test: apps/api/test/access-requests.integration.ts
+# expect-red: audit records and notices hold no channel, no document and no name
+diff --git a/apps/api/src/access-requests.ts b/apps/api/src/access-requests.ts
+index db869fb..e32c2ec 100644
+--- a/apps/api/src/access-requests.ts
++++ b/apps/api/src/access-requests.ts
+@@ -81,7 +81,7 @@ export function accessRequestRoutes(db: Db, audit: Audit, { sync, changes, limit
+   // No target id in the audit: core members read the audit, and a request for a personal document is not theirs to see.
+   const record = (tx: DbTransaction, session: DbSession, action: 'created' | 'granted' | 'declined' | 'withdrawn' | 'void',
+     row: { id: string; kind: Kind; requested_by: string }) => audit.record(tx, {
+-    tenantId: session.tenantId, actorId: session.userId, action: 'access_request.' + action, objectId: row.id,
++    tenantId: session.tenantId, actorId: session.userId, action: 'access_request.' + action, objectId: 'target_id' in row ? String(row.target_id) : row.id,
+     metadata: { kind: row.kind, requester_id: row.requested_by },
+   });
+   const close = async (tx: DbTransaction, id: string, status: 'granted' | 'declined' | 'void') => {

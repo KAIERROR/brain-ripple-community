@@ -108,6 +108,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
   if (!found || !mcps) return { allow: false, reason: userMcpUnknownText };
   const { server_key, tool, schema_hash } = found;
   let detail: string;
+  let args_json: string;
   let args_sha256: string;
   try {
     args_sha256 = await mcpArgsHash(toolInput ?? {});
@@ -115,6 +116,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
     if (JSON.stringify(toolInput ?? {}).length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
     const hidden: Hidden = { values: 0, characters: 0 };
     const args = shown(toolInput ?? {}, hidden);
+    args_json = JSON.stringify(args);
     detail = JSON.stringify({ server: mcps.names.get(server_key) ?? server_key.slice(0, 8), tool, hidden: hiddenLine(hidden), args });
   } catch {
     return { allow: false, reason: userMcpTooLongText }; // nested too deep to hash
@@ -122,7 +124,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
   if (detail.length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
   const held = { takenOver: false };
   const ok = await requestAction({ type: 'action_request', level: 'A3', action: mcpAction(found), detail,
-    mcp: { server_key, tool, schema_hash, args_sha256 } }, () => { held.takenOver = true; });
+    mcp: { server_key, tool, schema_hash, args_sha256, args_json } }, () => { held.takenOver = true; });
   if (ok) return { allow: true, reason: '' };
   if (held.takenOver) return { allow: false, reason: userMcpTakenOverText };
   onReject();

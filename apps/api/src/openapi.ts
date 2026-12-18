@@ -19,6 +19,9 @@ import {
   memberRequestApply, memberRequestChannelPreview, memberRequestComment, memberRequestCommentCreate, memberRequestCreate,
   memberRequestDetail, memberRequestList, memberRequestOwn, memberRequestReview, memberRequestSnooze,
 } from '@brain-ripple/contracts/member-requests';
+import {
+  accessRequestCreate, accessRequestDecided, accessRequestDecision, accessRequestList, accessRequestOwn,
+} from '@brain-ripple/contracts/access-requests';
 import { joinNoticeAccept, joinNoticeView, meView } from '@brain-ripple/contracts/auth';
 import {
   dispatchCardRecord, dispatchResult, dispatchReview, dispatchRollup, rollupNoteUpdate,
@@ -28,7 +31,7 @@ import {
   refSearchResult, refShare, refShareCheck, refShareCheckResult, refShareResult, refShareRevokeResult,
 } from '@brain-ripple/contracts/refs';
 import {
-  agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, agentPauseList, approvalDecision, approvalList, approvalRecord, computerUseGrantList, decisionCardAnswer, decisionCardList, decisionCardRecord,
+  agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, agentPauseList, approvalDecision, approvalList, approvalRecord, computerUseGrantList, mcpChangeConfirm, mcpChangeRecord, mcpChangeRequest, mcpChangeResult, decisionCardAnswer, decisionCardList, decisionCardRecord,
   staffMessagePage, staffPlanCancelResult, staffPlanConfirm, staffPlanConfirmResult, staffPlanList, staffPlanRecord,
   staffRequest, staffRequestResult, stopCount, stopRequest, stopResult,
   taskList, taskListQuery, taskRecord, taskTimeline,
@@ -237,6 +240,17 @@ function chatPaths() {
       responses: { 200: ok(memberRequestOwn), ...chatFailure, ...requestLimit } } },
     '/api/member-requests/{id}/later': { post: { summary: 'Leave it out of the caller\'s open list for 24 hours (core)', parameters: [pathId],
       responses: { 200: ok(memberRequestSnooze), ...chatFailure, ...requestLimit } } },
+    '/api/access-requests': {
+      get: { summary: 'List requests to see a channel or a personal document, newest first, 50 a page (mine: the caller\'s own; to_me: open ones for what the caller owns now; guests: 404)',
+        parameters: [scalarQuery('view', { type: 'string', enum: ['mine', 'to_me'] }), scalarQuery('before', string)],
+        responses: { 200: ok(accessRequestList), ...chatFailure } },
+      post: { summary: 'Ask the owner to see a channel or a personal document (the same answer whether or not it exists; it grants nothing)',
+        requestBody: body(accessRequestCreate), responses: { 201: ok(accessRequestOwn, 'Asked'), ...chatFailure, ...requestLimit } },
+    },
+    '/api/access-requests/{id}/withdraw': { post: { summary: 'Withdraw (the person who asked)', parameters: [pathId],
+      responses: { 200: ok(accessRequestOwn), ...chatFailure, ...requestLimit } } },
+    '/api/access-requests/{id}/decision': { post: { summary: 'Grant or decline (the owner now; a grant checks the person\'s access again and a request that no longer fits is set aside with 409; a no is kept on the owner\'s side and the person who asked sees the request open until it expires)',
+      parameters: [pathId], requestBody: body(accessRequestDecision), responses: { 200: ok(accessRequestDecided), ...chatFailure, ...requestLimit } } },
     '/api/workspace/admin': { post: { summary: 'Hand the workspace admin over to another core member (the admin only; at once)',
       requestBody: body(workspaceAdminTransfer), responses: { 200: ok(workspaceAdminResult), ...chatFailure } } },
     '/api/workspace/above-tier-rows': { get: { summary: 'List people still in a channel their tier does not read (the one-time sweep; the workspace admin only; the name only of a channel the admin reads)',
@@ -475,6 +489,10 @@ function orchestrationPaths() {
       responses: { 200: ok(computerUseGrantList), ...failure } } },
     [agentApiPaths.computerUseGrant('{id}')]: { delete: { summary: 'Take back one of my live grants (an app or an MCP tool)',
       parameters: [pathId], responses: { 204: { description: 'Ended' }, ...failure } } },
+    [agentApiPaths.mcpChanges]: { post: { summary: 'Ask to accept my MCP server\'s tools, or to mark one read only; confirmed on my Mac within 5 minutes',
+      requestBody: body(mcpChangeRequest), responses: { 201: ok(mcpChangeRecord), ...failure } } },
+    [agentApiPaths.mcpChangeConfirm('{id}')]: { post: { summary: 'Apply an MCP change once, with a desktop proof over its id and time; checked again first',
+      parameters: [pathId], requestBody: body(mcpChangeConfirm), responses: { 200: ok(mcpChangeResult), ...failure } } },
     [decisionApiPaths.list]: { get: { summary: 'Decisions: current (proposed, decided) by default; view=history adds superseded and withdrawn',
       parameters: [scalarQuery('view', { type: 'string', enum: ['current', 'history'], default: 'current' }),
         scalarQuery('space_id', string), scalarQuery('after', string),

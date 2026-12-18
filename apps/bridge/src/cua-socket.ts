@@ -8,6 +8,8 @@ import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/s
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import { cuaServerName } from './computer-use.ts';
+import { cutOffText, takenOverText } from './takeover.ts';
+import type { Takeover } from './takeover.ts';
 
 /** How long one cua-driver call may take (a slow app or page); the MCP default is 60 s. */
 export const cuaCallTimeoutMs = 5 * 60_000;
@@ -79,11 +81,26 @@ export function cuaConnection(line: BridgeStdinCua, connect = (cua: BridgeStdinC
   });
 }
 
-/** Claude Code's computer_use server for one run: in-process, forwarding tools/list and tools/call to cua-driver. */
-export function cuaProxyServer(tools: CuaTools): McpSdkServerConfigWithInstance {
+/** Claude Code's computer_use server for one run: in-process, forwarding tools/list and tools/call to cua-driver.
+ *  with the Agent browser, a takeover cuts off the call that runs (cua-driver is told), and whatever it still
+ *  answers is dropped: it may show what the person is doing. */
+export function cuaProxyServer(tools: CuaTools, takeover?: Takeover): McpSdkServerConfigWithInstance {
   const server = new McpServer({ name: cuaServerName, version: '1' }, { capabilities: { tools: {} } });
   server.server.setRequestHandler(ListToolsRequestSchema, request => tools.listTools(request.params));
-  server.server.setRequestHandler(CallToolRequestSchema, async request =>
-    (await tools.callTool(request.params, undefined, { timeout: cuaCallTimeoutMs })) as never);
+  const call = (params: Parameters<CuaTools['callTool']>[0], signal?: AbortSignal) =>
+    tools.callTool(params, undefined, { timeout: cuaCallTimeoutMs, ...(signal && { signal }) });
+  const refused = (text: string) => ({ content: [{ type: 'text', text }], isError: true });
+  server.server.setRequestHandler(CallToolRequestSchema, async request => {
+    if (!takeover) return (await call(request.params));
+    if (takeover.waiting) return refused(takenOverText);
+    const { round, signal } = takeover;
+    try {
+      const answer = await call(request.params, signal);
+      if (takeover.round === round) return answer;
+    } catch (problem) {
+      if (takeover.round === round) throw problem;
+    }
+    return refused(cutOffText);
+  });
   return { type: 'sdk', name: cuaServerName, instance: server };
 }

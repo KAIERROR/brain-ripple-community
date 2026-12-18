@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, fromMore, named, sidebar } from './nav.ts';
+import { fromMore, named, sidebar } from './nav.ts';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { approvalList, approvalRecord, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
@@ -102,8 +102,7 @@ test.describe('mock page', () => {
 
   test('技能頁：貼上或匯入 SKILL.md、被拒的原因、只能裝到自己的 Agent、編輯成新版本、還原舊版', async ({ page }) => {
     await openMock(page);
-    await category(page, 'Agent');
-    await sidebar(page).getByRole('button', { name: '我的技能' }).click();
+    await fromMore(page, '技能庫');
     await expect(page.getByRole('heading', { name: '我的技能' })).toBeVisible();
     const weekly = page.getByRole('article', { name: '技能：週報' });
     await expect(weekly).toContainText('第 2 版');
@@ -249,6 +248,39 @@ test.describe('mock page', () => {
     await expect(mine.getByRole('alert')).toHaveCount(0);
   });
 
+  test('排程頁：按停止時暫停的事件、條件排程，恢復前寫明只看新的，暫停期間的不會補跑', async ({ page }) => {
+    await openMock(page);
+    await fromMore(page, '排程');
+    const close = sidebar(page).getByRole('button', { name: '收起', exact: true });
+    const desktop = page.viewportSize();
+    const cases = [
+      { title: '工作完成時通知（假資料，按停止時暫停）', picture: 'schedule-resume-ask-event',
+        words: '恢復後只看新的事件：暫停期間發生的不會補跑，之後發生的會跑。想現在跑一次，恢復後按「立即試跑」。' },
+      { title: '工作項完成時收尾（假資料，按停止時暫停）', picture: 'schedule-resume-ask-condition',
+        words: '恢復後只看新的變化：現在已經成立的條件不會跑，之後才成立的會跑。想現在跑一次，恢復後按「立即試跑」。' },
+    ];
+    for (const { title, picture, words } of cases) {
+      const card = page.getByRole('article', { name: '排程：' + title });
+      const ask = card.getByRole('group', { name: '確認恢復排程' });
+      await expect(card).toContainText('按停止時暫停，需要你按恢復');
+      // Wide, then at phone width: the question says only what is new runs, and never that the pause is made up.
+      for (const [size, suffix] of [[{ width: 1280, height: 1200 }, ''], [{ width: 390, height: 1400 }, '-phone']] as const) {
+        await page.setViewportSize(size);
+        if (await close.isVisible()) await close.click();
+        await card.getByRole('button', { name: '恢復排程：' + title }).click();
+        await expect(ask).toContainText(words);
+        await expect(ask).not.toContainText('接著處理');
+        await expect(ask).not.toContainText('會跑一次');
+        await card.click({ trial: true });
+        await card.screenshot({ path: test.info().outputPath(picture + suffix + '.png') });
+        await ask.getByRole('button', { name: '取消' }).click();
+        await expect(ask).toHaveCount(0);
+      }
+      if (desktop) await page.setViewportSize(desktop);
+      await expect(card).toContainText('按停止時暫停，需要你按恢復');
+    }
+  });
+
   test('新增排程：動作上限選 A1 或 A2，當下寫出每次執行都用它、不會再問；選回 A0 就收掉', async ({ page }) => {
     await openMock(page);
     await fromMore(page, '排程');
@@ -339,8 +371,7 @@ test.describe('real API', () => {
     await expect(mine(bob)).not.toContainText(name);
     await expect(bob.getByText(name)).toHaveCount(0);
 
-    await category(alice, 'Agent');
-    await sidebar(alice).getByRole('button', { name: '我的技能' }).click();
+    await fromMore(alice, '技能庫');
     await expect(alice.getByRole('heading', { name: '我的技能', level: 1 })).toBeVisible();
     await expect(alice.getByText('技能頁還沒開放')).toHaveCount(0);
     await expect(alice.getByRole('button', { name: '新增技能' })).toBeVisible();
@@ -419,8 +450,9 @@ test.describe('real API', () => {
     // The old page: realtime cut off from here on, then the card is on screen.
     await alice.routeWebSocket(/\/api\/realtime/, () => undefined);
     await alice.reload();
-    // Other tests leave drafts for alice too: only this test's Agent.
-    const draft = needsMe(alice).getByRole('article', { name: '保留的草稿：' + kept.action }).filter({ hasText: name });
+    // Other tests keep drafts of the same action for alice in the shared database: look only at this card.
+    const draft = needsMe(alice).getByRole('article', { name: '保留的草稿：' + kept.action })
+      .and(alice.locator('[data-approval="' + kept.id + '"]'));
     await expect(draft).toBeVisible(slow);
     expect((await alice.request.post('/api/tasks/' + String(taskId) + '/cancel', { data: {} })).status()).toBe(200);
     await needsMe(alice).screenshot({ path: test.info().outputPath('s6p-54-stale-draft.png') });
@@ -431,6 +463,6 @@ test.describe('real API', () => {
     await needsMe(alice).screenshot({ path: test.info().outputPath('s6p-54-task-ended.png') });
     await alice.reload();
     await expect(needsMe(alice)).toBeVisible();
-    await expect(needsMe(alice).getByRole('article', { name: '保留的草稿：' + kept.action }).filter({ hasText: name })).toHaveCount(0);
+    await expect(draft).toHaveCount(0);
   });
 });

@@ -270,7 +270,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       if (!picked) {
         setHint(installed.length > 0
           ? `「${agent.name}」上沒有叫「${outcome.arg}」的技能。裝在它上面的有：${installed.map(skill => skill.name).join('、')}。`
-          : `「${agent.name}」上還沒有裝你的技能，到「技能」頁安裝後再用 /skill。`);
+          : `「${agent.name}」上還沒有裝你的技能，到「更多 → 技能庫」安裝後再用 /skill。`);
         return;
       }
       body = picked.body;
