@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-mcp-tools.integration.ts
+# expect-red: a change keeps its content, is used once, and the API sets none of its times
+diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
+index fafe4e8..5f2626d 100644
+--- a/apps/api/migrations/176-mcp-tool-approval.sql
++++ b/apps/api/migrations/176-mcp-tool-approval.sql
+@@ -109,7 +109,7 @@ CREATE FUNCTION br_mcp_change_guard() RETURNS trigger
+       NEW.used_at := NULL;
+       RETURN NEW;
+     END IF;
+-    IF NEW.content IS NOT NULL AND NEW.content IS DISTINCT FROM OLD.content THEN
++    IF false THEN
+       RAISE EXCEPTION 'an MCP change keeps its content until it is cleared' USING ERRCODE = '23514';
+     END IF;
+     IF NEW.used_at IS DISTINCT FROM OLD.used_at THEN

@@ -1,13 +1,13 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: counts only what the Bridge left out, in its own place before the arguments, which the Agent cannot write
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index 6228d39..1fe3ba4 100644
+index 299e7de..cfc920d 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -115,7 +115,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
-     if (JSON.stringify(toolInput ?? {}).length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
+@@ -117,7 +117,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
      const hidden: Hidden = { values: 0, characters: 0 };
      const args = shown(toolInput ?? {}, hidden);
+     args_json = JSON.stringify(args);
 -    detail = JSON.stringify({ server: mcps.names.get(server_key) ?? server_key.slice(0, 8), tool, hidden: hiddenLine(hidden), args });
 +    detail = JSON.stringify({ server: mcps.names.get(server_key) ?? server_key.slice(0, 8), tool, args: { ...(args as object), hidden: hiddenLine(hidden) } });
    } catch {

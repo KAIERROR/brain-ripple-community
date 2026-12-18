@@ -1,0 +1,15 @@
+# test: apps/api/test/mcp-risk-table.integration.ts
+# expect-red: a row with a target field of its own: only that field, of its kind, says what the call acts on
+diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
+index b387829..bde6872 100644
+--- a/apps/api/src/mcp-risk-table.ts
++++ b/apps/api/src/mcp-risk-table.ts
+@@ -148,7 +148,7 @@ export function mcpCallTarget(rule: McpRiskRule | null, argsJson: string) {
+   if (typeof args !== 'object' || args === null || Array.isArray(args)) return null;
+   const given = args as Record<string, unknown>;
+   const own = rule?.target;
+-  if (own) {
++  if (own && Object.hasOwn(given, own.field)) {
+     const values = Object.hasOwn(given, own.field) ? targetsOf(given[own.field], own.kind) : null;
+     return values?.map(value => ({ field: own.field, value })) ?? null;
+   }

@@ -1,14 +1,14 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: is refused when what it leaves out is long, so the limit counts what is sent
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index 6228d39..dd1c721 100644
+index 299e7de..f0d5518 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -112,7 +112,6 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
+@@ -113,7 +113,6 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
    try {
      args_sha256 = await mcpArgsHash(toolInput ?? {});
      // The limit counts what is sent, also what the card leaves out: a long key is not a short card.
 -    if (JSON.stringify(toolInput ?? {}).length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
      const hidden: Hidden = { values: 0, characters: 0 };
      const args = shown(toolInput ?? {}, hidden);
-     detail = JSON.stringify({ server: mcps.names.get(server_key) ?? server_key.slice(0, 8), tool, hidden: hiddenLine(hidden), args });
+     args_json = JSON.stringify(args);

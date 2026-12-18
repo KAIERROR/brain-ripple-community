@@ -1,0 +1,15 @@
+# test: apps/api/test/mcp-risk-table.integration.ts
+# expect-red: a row names one whole server in its normal form, https only, and a stdio command is never less than A3
+diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
+index a12d348..0400795 100644
+--- a/apps/api/src/mcp-risk-table.ts
++++ b/apps/api/src/mcp-risk-table.ts
+@@ -38,7 +38,7 @@ export async function riskTableProblem(table: readonly McpRiskRule[]): Promise<s
+     if (!rule.note.trim()) return where + ': no note';
+     const target = ruleTarget(rule.server);
+     if (!await mcpTargetIsClean(rule.server.transport, target)) return where + ': target not in its normal form';
+-    if (rule.server.transport !== 'stdio' && !target.startsWith('https://')) return where + ': not https';
++    if (rule.server.transport !== 'stdio' && false) return where + ': not https';
+     if (rule.server.transport === 'stdio' && rule.level !== 'A3' && rule.level !== 'deny') return where + ': stdio below A3';
+     if (rule.target && !rule.target.field.trim()) return where + ': empty target field';
+     const key = rule.server.transport + '\n' + target + '\n' + rule.tool;
