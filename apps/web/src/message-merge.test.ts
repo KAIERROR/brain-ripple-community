@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { asFarAs, later, lateChanges, merge, missing, newestOnly, reachesBack, removedByAdmin } from './message-merge.ts';
+import { asFarAs, later, lateChanges, merge, missing, newestOnly, reachesBack, removedByAdmin, wentTo } from './message-merge.ts';
 
 interface Row {
   id: string; body: string; created_at: string; edited_at: string | null; topic: string | null;
@@ -155,6 +155,38 @@ test('reconnect, one topic: lines its newest page should have and does not have 
   // Written in the same instant as the page's oldest line: maybe just before the page, so not missing.
   const twin = row('msg_0', '同一刻', { topic: secretTopic, created_at: at(3) });
   expect(ids(missing([twin, ...held], held.slice(2, 3), true))).toEqual(['msg_4']);
+});
+
+// msg_2 was stored before msg_3 but begun after it, and the topic's newest page starts at msg_3.
+const crossed = [row('msg_1', '更早的'), row('msg_2', '同時送出的另一則', { created_at: at(4) }), row('msg_3', '這頁的第一則'), row('msg_5', '最新')];
+const crossedPage = { items: crossed.slice(2), has_more: true };
+
+test('reconnect, one topic: a line just before the page, begun after the oldest line of the page, has not left the topic', async () => {
+  expect(missing(crossed, crossedPage.items, true).map(line => line.id)).toEqual(['msg_2']);
+  const asked: string[] = [];
+  const before = (id: string) => { asked.push(id); return Promise.resolve(crossed.slice(0, 2)); };
+  // The channel's newest page is full of other topics.
+  expect(await wentTo(crossed, crossedPage, 'FAKE 報價', () => Promise.resolve([{ id: 'msg_9', topic: '別的' }]), before)).toBeUndefined();
+  expect(asked).toEqual(['msg_3']);
+});
+
+test('reconnect, one topic: lines that did leave it take the view along, and nothing more is read without a doubt', async () => {
+  const none = () => Promise.reject(new Error('not asked'));
+  const away = () => Promise.resolve([{ id: 'msg_9', topic: '別的' }]);
+  // Nothing is missing: no read at all.
+  expect(await wentTo(crossed, { items: crossed, has_more: false }, 'FAKE 報價', none, none)).toBeUndefined();
+  // Found on the channel's newest page: under the new name, or still under this one.
+  expect(await wentTo(crossed, crossedPage, 'FAKE 報價', () => Promise.resolve([{ id: 'msg_2', topic: '新名稱' }]), none)).toEqual({ to: '新名稱' });
+  expect(await wentTo(crossed, crossedPage, 'FAKE 報價', () => Promise.resolve([{ id: 'msg_2', topic: 'FAKE 報價' }]), none)).toBeUndefined();
+  // The old name was used again since, for more than a page: the page before has new lines only.
+  const again = { items: [row('msg_7', '新的'), row('msg_8', '新的')], has_more: true };
+  const held = [...crossed, row('msg_9', '改名前的最後一則')];
+  expect(await wentTo(held, again, 'FAKE 報價', () => Promise.resolve([]), () => Promise.resolve([row('msg_6', '新的')]))).toEqual({ to: undefined });
+  // One line is on the page before, another is not: it did leave.
+  expect(await wentTo([...crossed, row('msg_4', '改到別的主題')], crossedPage, 'FAKE 報價', away, () => Promise.resolve(crossed.slice(0, 2))))
+    .toEqual({ to: undefined });
+  // Nothing is left under the name, and there is no page before.
+  expect(await wentTo(crossed, { items: [], has_more: false }, 'FAKE 報價', away, none)).toEqual({ to: undefined });
 });
 
 test('reconnect: the view keeps the newest page, what came after it and nothing older', () => {
