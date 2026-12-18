@@ -5,22 +5,43 @@ const planOwn = 'column grant (088): plan_task_id, status, items, level, summary
   'tenant_id = br_tenant() AND owner_id = br_user(), so a change can neither reach nor move a plan into another ' +
   'person or company';
 
+const clears = 'a core member removes the plan task\'s output (through plain helpers br_find_task_copies and ' +
+  'br_clear_task_copies, 169): ';
+
 export default [
   {
     table: 'staff_plans', columns: ['status'],
     readBy: {
       br_remove_member_rows: 'only mentions status of invitation (SET status = \'canceled\' WHERE status = ' +
         '\'pending\'); it deletes staff_plans by tenant and owner_id = p_user and never reads this column',
+      br_remove_task_output: clears + 'only names agent_tasks.status; a plan keeps its status',
     },
     why: planOwn + '; CHECK staff_plans_fallback_reason and staff_plans_confirmed_when keep it consistent',
   },
   {
-    table: 'staff_plans', columns: ['plan_task_id'], readBy: {},
+    table: 'staff_plans', columns: ['plan_task_id'],
+    readBy: {
+      br_remove_task_output: clears + 'which plan to clear. An owner pointing it at another own plan task only changes which ' +
+        'of their own plans loses its words',
+    },
     why: planOwn + '; WITH CHECK also wants the owner\'s own task of origin staff_plan (read under agent_tasks\' row ' +
-      'security), since the foreign key check skips RLS; no definer mentions it',
+      'security), since the foreign key check skips RLS',
   },
   {
-    table: 'staff_plans', columns: ['decided_at', 'expires_at', 'fallback_reason', 'items', 'level', 'summary'],
+    table: 'staff_plans', columns: ['items'],
+    readBy: {
+      br_remove_task_output: clears + 'replaces the instructions, and follows task_id to the work that was sent out: only ' +
+        'tasks of the same request and the same asker (neither has an UPDATE grant), whatever id the owner writes there',
+    },
+    why: planOwn + '; CHECK: an array of at most 5',
+  },
+  {
+    table: 'staff_plans', columns: ['summary'],
+    readBy: { br_remove_task_output: clears + 'only replaces it with the label; never copied' },
+    why: planOwn + '; CHECK: at most 200 characters',
+  },
+  {
+    table: 'staff_plans', columns: ['decided_at', 'expires_at', 'fallback_reason', 'level'],
     readBy: {},
     why: planOwn + '; the plan\'s life as its owner sees it; no definer mentions these columns',
   },
