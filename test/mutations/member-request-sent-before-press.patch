@@ -1,0 +1,16 @@
+# test: apps/web/src/member-requests.test.tsx
+# expect-red: nothing is sent when the press is not confirmed as a person
+diff --git a/apps/web/src/member-requests.tsx b/apps/web/src/member-requests.tsx
+index 2089896d..22ed886f 100644
+--- a/apps/web/src/member-requests.tsx
++++ b/apps/web/src/member-requests.tsx
+@@ -308,8 +308,8 @@ const outOfDate = (problem: unknown) => problem instanceof ApiFailure && [403, 4
+ /** Sends a decision once the press is confirmed as the person's own. Refused as out of date: `onStale`, then the reason. */
+ export async function sendDecision({ human, send, onStale }: { human: Promise<void>; send: () => Promise<unknown>; onStale: () => void }) {
+   try {
+-    await human;
+     await send();
++    await human;
+   } catch (problem) {
+     if (outOfDate(problem)) onStale();
+     throw problem;
