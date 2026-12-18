@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { cspProbePath, readReports, unexpected } from './csp-guard.ts';
-import { category, fromMore, sidebar, signInHere } from './nav.ts';
+import { category, fromMore, openWork, sidebar, signInHere } from './nav.ts';
 
 const mode = process.env['WEB_CSP'] ?? 'enforce';
 const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; "
@@ -40,10 +40,10 @@ test('the main pages, a message and a picture work under the policy', async ({ p
   await page.goto('/?as=alice');
   await signInHere(page);
   await category(page, '首頁');
-  await expect(page.getByRole('heading', { name: /^要我處理/, level: 2 })).toBeVisible();
+  await expect(page.getByRole('region', { name: /^要你處理/ })).toBeVisible();
   await category(page, 'Agent');
   await expect(sidebar(page).getByRole('heading', { name: 'Agent', exact: true, level: 2 })).toBeVisible();
-  await fromMore(page, '工作');
+  await openWork(page);
   await expect(page.getByRole('heading', { name: '我負責的工作項', exact: true, level: 1 })).toBeVisible();
   await fromMore(page, '知識庫');
   await expect(page.getByRole('heading', { name: '知識庫', exact: true, level: 1 })).toBeVisible();
