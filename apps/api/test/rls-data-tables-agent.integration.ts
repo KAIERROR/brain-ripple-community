@@ -1022,10 +1022,13 @@ void test('a new table above what the answer may hold: the same 404 whether or n
       }
     }
     assert.deepEqual([await stored(t.tenantId), await records()], before, where + ': no table and no record');
-    const made = await tool('/create', { name: 'FAKE ' + where, data_level: 'internal', scope: 'tenant', columns: [] });
+    const create = (name: string) => tool('/create', { name, data_level: 'internal', scope: 'tenant', columns: [] });
+    const made = await create('FAKE ' + where);
     if (companyWide) assert.equal(made.status, 201, where + ', control, at a level that the answer may hold: ' + made.text);
     else {
       assert.deepEqual([made.status, refusal(made.json)], [403, 'personal_only'], where + ', at a level that the answer may hold: ' + made.text);
+      const named = await create(taken);
+      assert.deepEqual([named.status, named.text], [made.status, made.text], where + ': the same when the name is taken');
       assert.deepEqual([await stored(t.tenantId), await records()], before, where + ': still no table and no record');
     }
   };
