@@ -15,6 +15,7 @@ import { withSession } from './db.ts';
 import { excludePatterns, withoutExcludedDocs } from './ai-exclude.ts';
 import { type FolderMember, folderOwner } from './kb-folder-owner.ts';
 import { isWorkspaceAdmin, lockMembership } from './members.ts';
+import { retryDeadlockOnce } from './message-removal.ts';
 
 /** Space settings row (kb_spaces): kind, binding and the optional classification floor. */
 export interface KbSpaceSetting {
@@ -42,6 +43,12 @@ export interface SavedSpace {
 
 type Db = ReturnType<typeof openDb>;
 type Log = (message: string) => void;
+/** Writes the audit record of a change, in the change's own transaction: if it fails, the change is undone with it. */
+type RecordChange<T> = (tx: DbTransaction, change: T) => Promise<void>;
+
+/** Another document has this path. Only the unique rule on a source's paths says so, not any unique rule. */
+const isPathTaken = (error: unknown) => error instanceof Error && 'code' in error && error.code === '23505'
+  && 'constraint' in error && error.constraint === 'kb_docs_tenant_id_source_id_path_key';
 
 const maxData = (a: DataLevel, b: DataLevel): DataLevel => dataLevelRank[a] >= dataLevelRank[b] ? a : b;
 const levelNames: Readonly<Record<string, DataLevel>> = {
@@ -774,7 +781,7 @@ export class KbService {
   }
 
   async organizeDoc(session: DbSession, docId: string, input: { base_rev: number;
-    action: 'archive' | 'unarchive' | 'trash' | 'untrash'; }):
+    action: 'archive' | 'unarchive' | 'trash' | 'untrash'; }, record: RecordChange<{ rev: number }>):
     Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'conflict'; rev: number }
       | { status: 'saved'; rev: number; changed: boolean }> {
     const leaving = input.action === 'unarchive' || input.action === 'untrash';
@@ -786,7 +793,8 @@ export class KbService {
       .execute(tx))).rows[0].ok;
     if (!allowed) return { status: 'forbidden' };
     let changedSource = null as string | null;
-    const result = await withSession(this.db, session, async (tx) => {
+    const result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
+      changedSource = null; // a second attempt starts over
       const doc = (await sql<{ source_id: string; path: string; rev: number; title: string; body: string;
         archived: boolean; trashed: boolean }>`
         select d.source_id, d.path, d.rev, d.title, d.body, d.archived, d.trashed_at is not null as trashed
@@ -807,9 +815,10 @@ export class KbService {
       const written = (await sql`update kb_docs set ${change}, rev = ${rev}, updated_at = now()
         where tenant_id = ${session.tenantId} and id = ${docId} and rev = ${input.base_rev}`.execute(tx)).numAffectedRows;
       if (written !== 1n) throw new Error('kb organize: the locked row changed');
+      await record(tx, { rev }); // last: it holds the tenant's audit lock until the commit
       changedSource = doc.source_id;
       return { status: 'saved' as const, rev, changed: true };
-    });
+    }));
     if (changedSource !== null && this.onSynced) {
       try { await this.onSynced(session.tenantId, changedSource); } catch {
         this.log('[kb] queueing the vector index after an organize change failed; the next edit or sync queues it again');
@@ -818,7 +827,8 @@ export class KbService {
     return result;
   }
 
-  async moveDoc(session: DbSession, docId: string, input: { base_rev: number; space_id: string; path?: string }):
+  async moveDoc(session: DbSession, docId: string, input: { base_rev: number; space_id: string; path?: string },
+    record: RecordChange<{ rev: number; from_space_id: string; from_level: DataLevel; to_level: DataLevel; operation_id: string }>):
     Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'bad_request' }
       | { status: 'conflict'; reason: 'stale' | 'level_above_space' | 'path_taken'; rev: number }
       | { status: 'saved' | 'unconfirmed'; rev: number; changed: boolean; from_space_id: string; from_level: DataLevel;
@@ -870,7 +880,7 @@ export class KbService {
     const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
     let result: Awaited<ReturnType<KbService['moveDoc']>>;
     try {
-      result = await withSession(this.db, session, async (tx) => {
+      result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
         // The target space is locked before the document, in saveSpace's order: what was decided above about its kind,
         // floor and ceiling must still be so, and then holds until commit.
         const same = (await asKnowledge(tx, async () => (await sql<{ same: boolean }>`select kind = ${space.kind}
@@ -895,12 +905,13 @@ export class KbService {
           where tenant_id = ${session.tenantId} and id = ${docId} and rev = ${input.base_rev}`.execute(tx)).numAffectedRows;
         if (written !== 1n) throw new Error('kb move: the locked row changed');
         await this.sync.markPending(tx, session.tenantId, [{ type: 'kb_doc', id: docId }]);
-        return { status: 'saved' as const, rev, changed: true, from_space_id: doc.space_id, from_level: doc.data_level,
-          to_level: level, operation_id: operationId };
-      });
+        const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId };
+        await record(tx, change); // last: it holds the tenant's audit lock until the commit
+        return { status: 'saved' as const, changed: true, ...change };
+      }));
     } catch (error) {
       // The same source's paths are unique (readable or not, 2.3): one fixed answer, from the constraint itself.
-      if ((error as { code?: string }).code === '23505') return { status: 'conflict', reason: 'path_taken', rev: -1 };
+      if (isPathTaken(error)) return { status: 'conflict', reason: 'path_taken', rev: -1 };
       throw error;
     }
     if (result.status !== 'saved') return result;
@@ -919,7 +930,8 @@ export class KbService {
     return result;
   }
 
-  async renameDoc(session: DbSession, docId: string, input: { base_rev: number; path: string }):
+  async renameDoc(session: DbSession, docId: string, input: { base_rev: number; path: string },
+    record: RecordChange<{ rev: number; from_path: string; operation_id: string; updated: readonly string[] }>):
     Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'bad_request' } | { status: 'bad_name' }
       | { status: 'too_large' } | { status: 'conflict'; reason: 'stale' | 'path_taken'; rev: number }
       | { status: 'saved'; rev: number; changed: boolean; from_path: string; operation_id: string | null;
@@ -958,7 +970,7 @@ export class KbService {
     const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
     let result: Awaited<ReturnType<KbService['renameDoc']>>;
     try {
-      result = await withSession(this.db, session, async (tx) => {
+      result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
         // Every row this rename writes, locked in id order. FOR UPDATE takes the update policies too, so a linking
         // document that stopped being editable since the check above is not returned and is listed as not updated.
         const rows = (await sql<{ id: string; path: string; rev: number; title: string; body: string }>`
@@ -999,12 +1011,14 @@ export class KbService {
           updated.push(row.id);
         }
         const lost = found.from.filter((row) => skipped.has(row.id)).map((row) => ({ doc_id: row.id, path: row.path }));
-        return { status: 'saved' as const, rev, changed: true, from_path: doc.path, operation_id: operationId, updated,
+        const change = { rev, from_path: doc.path, operation_id: operationId, updated };
+        await record(tx, change); // last: it holds the tenant's audit lock until the commit
+        return { status: 'saved' as const, changed: true, ...change,
           not_updated: [...notUpdated, ...lost].sort((a, b) => a.doc_id.localeCompare(b.doc_id)) };
-      });
+      }));
     } catch (error) {
       // The same source's paths are unique (readable or not): one fixed answer, from the constraint itself.
-      if ((error as { code?: string }).code === '23505') return { status: 'conflict', reason: 'path_taken', rev: -1 };
+      if (isPathTaken(error)) return { status: 'conflict', reason: 'path_taken', rev: -1 };
       throw error;
     }
     if (result.status !== 'saved') return result;
@@ -1077,7 +1091,7 @@ export class KbService {
     if (!(await this.readableIds(session, 'person')).has(docId) && !(await this.manageableTrash(session)).has(docId)) {
       return { status: 'not_found' };
     }
-    const result = await withSession(this.db, session, async (tx) => {
+    const result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
       const check = (await sql<{ can_purge: boolean }>`select br_kb_can_purge(${session.tenantId}, ${docId}) as can_purge`
         .execute(tx)).rows[0];
       if (!check.can_purge) return { status: 'forbidden' as const };
@@ -1096,7 +1110,7 @@ export class KbService {
       // Every check passed above under the same lock; a refusal here means the rules disagree. Roll back the record.
       if (!purged) throw new Error('kb purge: br_kb_purge refused a document the checks allowed');
       return { status: 'purged' as const, revision_count: revisions };
-    });
+    }));
     if (result.status === 'purged' && !(await this.sync.flush(session.tenantId, [{ type: 'kb_doc', id: docId }]))) {
       this.log('[kb] authz push after a purge pending; the reconciler will clear the tuples');
     }

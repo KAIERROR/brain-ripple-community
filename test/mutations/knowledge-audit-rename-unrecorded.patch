@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-organize-audit.integration.ts
+# expect-red: a record that cannot be written undoes the change; the same request then goes through
+# expect-red: the change and its record are one transaction, the record last
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index c3d2068..43b2bb9 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -937,7 +937,6 @@ export class KbService {
+         }
+         const lost = found.from.filter((row) => skipped.has(row.id)).map((row) => ({ doc_id: row.id, path: row.path }));
+         const change = { rev, from_path: doc.path, operation_id: operationId, updated };
+-        await record(tx, change); // last: it holds the tenant's audit lock until the commit
+         return { status: 'saved' as const, changed: true, ...change,
+           not_updated: [...notUpdated, ...lost].sort((a, b) => a.doc_id.localeCompare(b.doc_id)) };
+       }));
