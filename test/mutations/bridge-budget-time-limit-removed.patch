@@ -1,0 +1,16 @@
+# test: apps/api/test/s6p-203-bridge-slots.integration.ts
+# expect-red: a large request whose content is not complete after 60 seconds is answered with 408 and gives its slots back
+# expect-red: a large request with late content is answered with 408, then its connection is closed
+# expect-red: content that keeps arriving slowly does not extend the 60 seconds
+diff --git a/apps/api/src/bridge-slots.ts b/apps/api/src/bridge-slots.ts
+--- a/apps/api/src/bridge-slots.ts
++++ b/apps/api/src/bridge-slots.ts
+@@ -81,7 +81,7 @@
+           { 'retry-after': String(retryAfterSeconds), connection: 'close' });
+       }
+       for (const [key] of wanted) add(key, 1);
+-      const body = large ? timeBody(c, limits.largeBodyMs) : undefined;
++      const body = large && limits.largeBodyMs < 0 ? timeBody(c, limits.largeBodyMs) : undefined;
+       // Also after an error in the route, after a connection lost while its body was read and after a late body.
+       try { await next(); } finally {
+         body?.stop();

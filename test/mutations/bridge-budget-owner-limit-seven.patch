@@ -1,0 +1,14 @@
+# test: apps/api/test/s6p-203-bridge-slots.integration.ts
+# expect-red: the seventh large request of one person over all their Bridges is refused unread; another person is not affected
+diff --git a/apps/api/src/bridge-slots.ts b/apps/api/src/bridge-slots.ts
+--- a/apps/api/src/bridge-slots.ts
++++ b/apps/api/src/bridge-slots.ts
+@@ -10,7 +10,7 @@
+   /** Large requests of one Bridge to every other route. */
+   large: 4,
+   /** Large requests of all Bridges of one person together, batches of changes included. */
+-  owner: 6,
++  owner: 7,
+   /** Large requests of all Bridges together. A batch of changes counts here and for its owner only when it is large. */
+   all: 16,
+   /** How long the content of one large request may take to arrive. A Bridge itself gives up after 10 to 30 seconds. */
