@@ -1,5 +1,5 @@
-// S4 screens: members and tiers (核心圈 only), invitations, tier names and hiding, and accepting an
-// invitation. The invitation list, copy-link and accept flows follow the interaction of an MIT-licensed
+// S4 screens and their parts: company-agent changes, the tier table, invitations, tier names and hiding, leaving,
+// and accepting an invitation. The invitation list, copy-link and accept flows follow the interaction of an MIT-licensed
 // open-source app's invitations pages (rewritten for this app; see THIRD_PARTY_NOTICES.md). No email is sent.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { kbPersonalSpaceKeepDays, personalSpaceExportGraceDays } from '@brain-ripple/contracts/kb';
@@ -13,6 +13,7 @@ import { HumanPressRefused, pressedByHuman } from './human-press.ts';
 import { SignInButtons } from './sign-in-buttons.tsx';
 import type { Invitation, MembersApi, MemberWithTier, Tier, TierChange, TierSettings } from './members-api.ts';
 import { adminOf, confirmAllowed, tierLabel, visibleTiers } from './members-api.ts';
+import { tierName } from './tier-names.ts';
 
 const dataNames = { public: '公開', internal: '內部', confidential: '機密', secret: '極機密' } as const;
 
@@ -25,10 +26,30 @@ export function assignablePositions(tier: Tier, shown: readonly Tier[]): Tier[] 
 export const leavingText = (who: '他' | '你') => `${who}的個人知識庫會立刻鎖住，其他人都看不到，管理員也不行；`
   + `${String(personalSpaceExportGraceDays + kbPersonalSpaceKeepDays)} 天後永久刪除。`;
 const askText = (tier: Tier) => tier === 'guest'
-  ? '只有開了「更外圈可提問」、把你列在名單上，或你在它所屬頻道的'
+  ? `只有開了「${tierName('guest')}可提問」、把你列在名單上，或你在它所屬頻道的`
   : '全公司的公司 Agent 都可以';
 
-function useAction(onForbidden?: () => void) {
+/** What to show for a failed action. */
+export const actionProblem = (problem: unknown) => problem instanceof ApiFailure || problem instanceof HumanPressRefused
+  ? problem.message : '目前無法完成，請稍後再試。';
+
+/** Runs `reread` when the person comes back to this tab. */
+export function useRereadOnReturn(reread: () => void) {
+  useEffect(() => {
+    // Coming back to the tab fires both visibilitychange and focus: one reread for both.
+    let last = 0;
+    const back = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < 1000) return;
+      last = Date.now();
+      reread();
+    };
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+    return () => { window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', back); };
+  }, [reread]);
+}
+
+export function useAction(onForbidden?: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const forbidden = useRef(onForbidden);
@@ -39,7 +60,7 @@ function useAction(onForbidden?: () => void) {
     try {
       await action();
     } catch (problem) {
-      setError(problem instanceof ApiFailure || problem instanceof HumanPressRefused ? problem.message : '目前無法完成，請稍後再試。');
+      setError(actionProblem(problem));
       if (problem instanceof ApiFailure && problem.status === 403) forbidden.current?.();
     } finally {
       setBusy(false);
@@ -52,7 +73,7 @@ export function inviteLink(invitationId: string) {
   return new URL('/invite/' + encodeURIComponent(invitationId), window.location.origin).href;
 }
 
-function CopyLink({ link, label = '複製連結' }: { link: string; label?: string }) {
+export function CopyLink({ link, label = '複製連結' }: { link: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -71,7 +92,7 @@ const changeStatusNames: Record<string, string> = {
   confirmed: '已確認', rejected: '已拒絕', withdrawn: '已撤回', expired: '已失效', void: '已作廢',
 };
 
-/** What a change does, in words: 「Alice 提議將公司 Agent「研究員」升為 內圈」. */
+/** What a change does, in words: 「Alice 提議將公司 Agent「研究員」升為 主管」. */
 export function changeSummary(change: TierChange, settings: TierSettings | undefined) {
   const to = change.kind === 'remove' ? null : change.to_tier;
   const action = change.kind === 'scope'
@@ -101,7 +122,7 @@ export function TierChangeList({ changes, me, settings, onConfirm, onReject, onW
             <div>
               <strong>{changeSummary(change, settings)}</strong>
               <span className="muted">
-                {` · 待另一位核心圈確認${change.expires_at ? `，${new Date(change.expires_at).toLocaleDateString('zh-TW')} 前未確認自動失效` : ''}`}
+                {` · 待另一位${tierLabel(settings, 'core')}確認${change.expires_at ? `，${new Date(change.expires_at).toLocaleDateString('zh-TW')} 前未確認自動失效` : ''}`}
               </span>
               {changeStatusNames[change.status] && <span className="muted"> · {changeStatusNames[change.status]}</span>}
               {change.status === 'pending_confirmation' && change.eligible_confirmers === 0 && (
@@ -148,7 +169,7 @@ export function TierChangePanel({ changes, me, settings, error, onAction }: {
 }
 
 
-/** What the admin is told before a core change: 「立即生效，會通知當事人和全體核心圈」. */
+/** What the admin is told before a core change: 「立即生效，會通知當事人和全體管理員」. */
 export function coreChangeText(member: Pick<MemberWithTier, 'name' | 'tier'>, to: Tier | null, settings: TierSettings | undefined) {
   const core = tierLabel(settings, 'core');
   const what = to === null ? `把 ${member.name} 移出工作區`
@@ -157,44 +178,10 @@ export function coreChangeText(member: Pick<MemberWithTier, 'name' | 'tier'>, to
   return `${what}？立即生效，會通知當事人和全體${core}。`;
 }
 
-/** 「把管理員交給…」: the admin picks another core member; at once, and every core member hears of it. */
-export function AdminHandover({ members, me, settings, busy, onHandOver }: {
-  members: readonly MemberWithTier[]; me: string; settings: TierSettings | undefined; busy: boolean;
-  /** `human`: K-5, send only after it resolves (handing the admin over is the biggest step here). */
-  onHandOver: (member: MemberWithTier, human: Promise<void>) => void;
-}) {
-  const cores = members.filter(member => member.tier === 'core' && member.id !== me);
-  const [picked, setPicked] = useState('');
-  const [asking, setAsking] = useState(false);
-  const target = cores.find(member => member.id === picked);
-  const core = tierLabel(settings, 'core');
-  return (
-    <section aria-labelledby="admin-handover-heading" className="admin-handover">
-      <h2 id="admin-handover-heading">把管理員交給…</h2>
-      {cores.length === 0 ? <p className="muted">目前沒有其他{core}可以接手。先把要接手的人升為{core}。</p> : (
-        <div className="row">
-          <label>接手的人（只列{core}）
-            <select value={picked} disabled={busy} onChange={event => { setPicked(event.currentTarget.value); setAsking(false); }}>
-              <option value="">選擇{core}</option>
-              {cores.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
-            </select>
-          </label>
-          <button type="button" className="outline" disabled={busy || !target} onClick={() => { setAsking(true); }}>交給他</button>
-        </div>
-      )}
-      {asking && target && (
-        <div className="confirm" role="alertdialog" aria-label="確認交出管理員">
-          <p>把管理員交給 {target.name}？立刻生效，會通知全體{core}。交出後你仍是{core}，但不能再調整誰是{core}。</p>
-          <button type="button" className="danger" disabled={busy} onClick={event => {
-            const human = pressedByHuman('approve', event);
-            setAsking(false);
-            onHandOver(target, human);
-          }}>確定交出</button>
-          <button type="button" className="outline" onClick={() => { setAsking(false); }}>取消</button>
-        </div>
-      )}
-    </section>
-  );
+/** What is said before a member is removed. */
+export function removalText(member: Pick<MemberWithTier, 'name' | 'tier'>, settings: TierSettings | undefined) {
+  return (member.tier === 'core' ? coreChangeText(member, null, settings) : `移除 ${member.name}？`)
+    + '他會立刻登出，失去所有頻道、Agent 和進行中工作的權限。';
 }
 
 export function LeaveWorkspace({ api, me, settings, onLeft }: {
@@ -222,21 +209,21 @@ export function LeaveWorkspace({ api, me, settings, onLeft }: {
   return (
     <section aria-labelledby="leave-heading" className="content settings leave-workspace">
       <h2 id="leave-heading">工作區</h2>
-      <p>工作區管理員：{members === undefined ? (loadError ? '無法載入' : '載入中…')
+      <p>主要管理員：{members === undefined ? (loadError ? '無法載入' : '載入中…')
         : admin ? <strong>{admin.name}{mine && '（你）'}</strong> : '尚未指定'}</p>
       <h3>離開工作區</h3>
       <p className="muted">離開後你會立刻登出，失去所有頻道、Agent 和進行中工作的權限；之後要回來需要新的邀請。</p>
       {mine && heir && (
-        <p role="note">你是管理員，離開時管理員將交給 <strong>{heir.name}（{tierLabel(settings, heir.tier)}）</strong>
-          {heir.tier !== 'core' && `，並升為${core}`}，會通知對方和全體{core}。要交給別人，請先在成員頁用「把管理員交給…」。</p>
+        <p role="note">你是主要管理員，離開時主要管理員將交給 <strong>{heir.name}（{tierLabel(settings, heir.tier)}）</strong>
+          {heir.tier !== 'core' && `，並升為${core}`}，會通知對方和全體{core}。要交給別人，請先在「人員與權限」的「進階」用「交接主要管理員」。</p>
       )}
-      {stuck && <p className="warn" role="note">{workspaceLeaveRefusal}沒有其他{tierLabel(settings, 'inner')}或{tierLabel(settings, 'outer')}能接手管理員（{tierLabel(settings, 'guest')}不能接手）。</p>}
+      {stuck && <p className="warn" role="note">{workspaceLeaveRefusal}沒有其他{tierLabel(settings, 'inner')}或{tierLabel(settings, 'outer')}能接手主要管理員（{tierLabel(settings, 'guest')}不能接手）。</p>}
       {(loadError || error) && <p className="error" role="alert">{loadError || error}</p>}
       <button type="button" className="danger outline" disabled={busy || members === undefined || loadError !== '' || stuck}
         onClick={() => { setAsking(true); }}>離開工作區</button>
       {asking && (
         <div className="confirm" role="alertdialog" aria-label="確認離開工作區">
-          <p>{mine && heir ? `把管理員交給 ${heir.name}（立刻生效），然後離開工作區？` : '離開工作區？'}你會立刻登出，不能復原。</p>
+          <p>{mine && heir ? `把主要管理員交給 ${heir.name}（立刻生效），然後離開工作區？` : '離開工作區？'}你會立刻登出，不能復原。</p>
           <p>{leavingText('你')}</p>
           <button type="button" className="danger" disabled={busy} onClick={() => {
             setAsking(false);
@@ -262,32 +249,46 @@ export function LeaveWorkspace({ api, me, settings, onLeft }: {
 
 // ---- Tier table -------------------------------------------------------------
 
+/** What each tier may do, read only. On a narrow screen one tier's column at a time: pick the tier, then read it. */
 export function TierTable({ settings }: { settings: TierSettings | undefined }) {
-  const tiers = visibleTiers(settings);
+  const all = visibleTiers(settings);
+  const [chosen, setChosen] = useState<Tier>('outer');
+  // A hidden tier is not offered: then the outermost one shown.
+  const picked = all.includes(chosen) ? chosen : all[all.length - 1] ?? 'core';
+  // Every cell of a tier not picked carries `tier-other`, which a narrow screen does not show.
+  const tiers = all.map(tier => ({ tier, className: tier === picked ? undefined : 'tier-other' }));
   const yes = (value: boolean) => value ? '✓' : '—';
-  const positions = (tier: Tier) => assignablePositions(tier, tiers).map(position => tierLabel(settings, position)).join('、');
+  const positions = (tier: Tier) => assignablePositions(tier, all).map(position => tierLabel(settings, position)).join('、');
   return (
     <>
-    <table className="tier-table" aria-label="每一圈能做什麼">
-      <thead><tr><th scope="col">能做的事</th>{tiers.map(tier => <th key={tier} scope="col">{tierLabel(settings, tier)}</th>)}</tr></thead>
+    <label className="tier-pick">看哪種身分
+      <select value={picked} onChange={event => {
+        const value = event.currentTarget.value;
+        setChosen(all.find(tier => tier === value) ?? picked);
+      }}>
+        {all.map(tier => <option key={tier} value={tier}>{tierLabel(settings, tier)}</option>)}
+      </select>
+    </label>
+    <table className="tier-table" aria-label="每種身分能做什麼">
+      <thead><tr><th scope="col">能做的事</th>{tiers.map(({ tier, className }) => <th key={tier} className={className} scope="col">{tierLabel(settings, tier)}</th>)}</tr></thead>
       <tbody>
-        <tr><th scope="row">建立頻道</th>{tiers.map(tier => <td key={tier}>{yes(tierCapabilities[tier].create_channel)}</td>)}</tr>
-        <tr><th scope="row">建立和設定公司 Agent</th>{tiers.map(tier => <td key={tier}>{yes(tierCapabilities[tier].manage_team_agents)}</td>)}</tr>
-        <tr><th scope="row">調整別人的職等</th>{tiers.map(tier => <td key={tier}>{yes(tierCapabilities[tier].manage_tiers)}</td>)}</tr>
-        <tr><th scope="row">核准高風險動作（A3）</th>{tiers.map(tier => <td key={tier}>{yes(tierCapabilities[tier].approve_high_risk)}</td>)}</tr>
-        <tr><th scope="row">自己加入公開頻道</th>{tiers.map(tier => <td key={tier}>{yes(tierCapabilities[tier].join_public_channels)}</td>)}</tr>
-        <tr><th scope="row">交辦公司 Agent（A0–A2）：Agent 職位是</th>{tiers.map(tier => <td key={tier}>{positions(tier) || '—'}</td>)}</tr>
-        <tr><th scope="row">核准公司 Agent 的高風險動作（A3）</th>{tiers.map(tier => <td key={tier}>
+        <tr><th scope="row">建立頻道</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>{yes(tierCapabilities[tier].create_channel)}</td>)}</tr>
+        <tr><th scope="row">建立和設定公司 Agent</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>{yes(tierCapabilities[tier].manage_team_agents)}</td>)}</tr>
+        <tr><th scope="row">調整別人的職等</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>{yes(tierCapabilities[tier].manage_tiers)}</td>)}</tr>
+        <tr><th scope="row">核准高風險動作（A3）</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>{yes(tierCapabilities[tier].approve_high_risk)}</td>)}</tr>
+        <tr><th scope="row">自己加入公開頻道</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>{yes(tierCapabilities[tier].join_public_channels)}</td>)}</tr>
+        <tr><th scope="row">交辦公司 Agent（A0–A2）：Agent 職位是</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>{positions(tier) || '—'}</td>)}</tr>
+        <tr><th scope="row">核准公司 Agent 的高風險動作（A3）</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>
           {tierCapabilities[tier].approve_high_risk ? `職位是${positions(tier)}的` : '—'}</td>)}</tr>
-        <tr><th scope="row">對公司 Agent 提問（A0）</th>{tiers.map(tier => <td key={tier}>{askText(tier)}</td>)}</tr>
-        <tr><th scope="row">最高可看的資料</th>{tiers.map(tier => <td key={tier}>{dataNames[tierCapabilities[tier].max_data_level]}</td>)}</tr>
-        <tr><th scope="row">可以邀請</th>{tiers.map(tier => <td key={tier}>
-          {tierCapabilities[tier].may_invite.filter(item => tiers.includes(item)).map(item => tierLabel(settings, item)).join('、') || '—'}</td>)}</tr>
+        <tr><th scope="row">對公司 Agent 提問（A0）</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>{askText(tier)}</td>)}</tr>
+        <tr><th scope="row">最高可看的資料</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>{dataNames[tierCapabilities[tier].max_data_level]}</td>)}</tr>
+        <tr><th scope="row">可以邀請</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>
+          {tierCapabilities[tier].may_invite.filter(item => all.includes(item)).map(item => tierLabel(settings, item)).join('、') || '—'}</td>)}</tr>
       </tbody>
     </table>
     <p className="muted tier-table-note">
-      公司 Agent 依「職位」決定誰能用：職等在職位或更內圈的人可以交辦。頻道專屬 Agent 只給該頻道的成員用。
-      核心圈可以另外把人或群組加進「可提問」「可交辦」例外名單（給不出核准）；排除名單永遠優先。幕僚和個人 Agent 只有本人能用。
+      公司 Agent 依「職位」決定誰能用：職等和職位一樣或更高的人可以交辦。頻道專屬 Agent 只給該頻道的成員用。
+      {tierLabel(settings, 'core')}可以另外把人或群組加進「可提問」「可交辦」例外名單（給不出核准）；排除名單永遠優先。幕僚和個人 Agent 只有本人能用。
     </p>
     </>
   );
@@ -368,7 +369,7 @@ export function InvitationsPanel({ api, permissions, settings, channels }: {
             {allowed.map(item => <option key={item} value={item}>{tierLabel(settings, item)}</option>)}
           </select>
         </label>
-        {tier === 'core' && <p className="muted" role="note">只有管理員能邀請人直接進{tierLabel(settings, 'core')}：對方接受時立即生效，不用確認，會通知全體{tierLabel(settings, 'core')}。管理員交給別人後，這份邀請就不能用了。</p>}
+        {tier === 'core' && <p className="muted" role="note">只有主要管理員能邀請人直接進{tierLabel(settings, 'core')}：對方接受時立即生效，不用確認，會通知全體{tierLabel(settings, 'core')}。主要管理員交給別人後，這份邀請就不能用了。</p>}
         <fieldset>
           <legend>加入的頻道{tier === 'guest' ? '（' + tierLabel(settings, 'guest') + '必選，只能進這些頻道）' : '（選填）'}</legend>
           {mine.length === 0 && <p className="muted">你還沒有加入任何頻道。</p>}
@@ -417,7 +418,8 @@ export function InvitationsPanel({ api, permissions, settings, channels }: {
 
 // ---- Tier names and hiding ----------------------------------------------------------
 
-function TierSettingsForm({ api, settings, members, onSaved }: {
+/** Tier names and hiding. */
+export function TierSettingsForm({ api, settings, members, onSaved }: {
   api: MembersApi; settings: TierSettings; members: readonly MemberWithTier[]; onSaved: (settings: TierSettings) => void;
 }) {
   const [labels, setLabels] = useState(settings.tier_labels);
@@ -426,8 +428,9 @@ function TierSettingsForm({ api, settings, members, onSaved }: {
   const [saved, setSaved] = useState(false);
   const all: Tier[] = ['core', 'inner', 'outer', 'guest'];
   const used = new Set(members.map(member => member.tier).filter(Boolean));
+  const core = tierLabel(settings, 'core');
   return (
-    <form className="entry-form" aria-label="圈名與隱藏" onSubmit={event => {
+    <form className="entry-form tier-settings" aria-label="身分名稱與隱藏" onSubmit={event => {
       event.preventDefault();
       setSaved(false);
       void run(async () => {
@@ -449,12 +452,12 @@ function TierSettingsForm({ api, settings, members, onSaved }: {
                 setLabels({ ...labels, [tier]: event.currentTarget.value });
               }} />
             </label>
-            <label className="check" title={tier === 'core' ? '核心圈不能隱藏' : used.has(tier) ? '這一圈還有成員，不能隱藏' : ''}>
+            <label className="check" title={tier === 'core' ? `${core}不能隱藏` : used.has(tier) ? '這一級還有成員，不能隱藏' : ''}>
               <input type="checkbox" checked={hidden.has(tier)} disabled={locked && !hidden.has(tier)} onChange={event => {
                 const next = new Set(hidden);
                 if (event.currentTarget.checked) next.add(tier); else next.delete(tier);
                 setHidden(next);
-              }} />隱藏{tier === 'core' ? '（核心圈不能隱藏）' : used.has(tier) ? '（還有成員，不能隱藏）' : ''}
+              }} />隱藏{tier === 'core' ? `（${core}不能隱藏）` : used.has(tier) ? '（還有成員，不能隱藏）' : ''}
             </label>
           </div>
         );
@@ -463,159 +466,6 @@ function TierSettingsForm({ api, settings, members, onSaved }: {
       <div className="actions"><button className="primary" type="submit" disabled={busy}>{busy ? '儲存中…' : '儲存'}</button>
         {saved && <span role="status">已儲存</span>}</div>
     </form>
-  );
-}
-
-// ---- Members page -------------------------------------------------------------------
-
-export function MembersPage({ api, me, permissions, settings, channels, onSettings, onStale }: {
-  api: MembersApi; me: string; permissions: MyPermissions | undefined; settings: TierSettings | undefined;
-  channels: readonly Channel[]; onSettings: (settings: TierSettings) => void;
-  onStale?: () => void;
-}) {
-  const [members, setMembers] = useState<MemberWithTier[]>();
-  const [changes, setChanges] = useState<TierChange[]>();
-  const [removing, setRemoving] = useState<MemberWithTier>();
-  const [coreChange, setCoreChange] = useState<{ member: MemberWithTier; to: Tier }>();
-  const allowed = permissions?.manage_tiers === true;
-  const staleRef = useRef(onStale);
-  useEffect(() => { staleRef.current = onStale; }, [onStale]);
-  const refetch = useCallback(() => {
-    staleRef.current?.();
-    if (!allowed) return;
-    api.members().then(setMembers, () => { /* the page keeps what it shows */ });
-    api.tierChanges().then(setChanges, () => { /* idem */ });
-  }, [allowed, api]);
-  const { busy, error, run } = useAction(refetch);
-  useEffect(() => {
-    // Coming back to the tab fires both visibilitychange and focus: one reread for both.
-    let last = 0;
-    const reread = () => {
-      if (document.visibilityState !== 'visible' || Date.now() - last < 1000) return;
-      last = Date.now();
-      refetch();
-    };
-    window.addEventListener('focus', reread);
-    document.addEventListener('visibilitychange', reread);
-    return () => { window.removeEventListener('focus', reread); document.removeEventListener('visibilitychange', reread); };
-  }, [refetch]);
-
-  const load = useCallback(() => run(async () => {
-    setMembers(await api.members());
-    setChanges(await api.tierChanges());
-  }), [api, run]);
-  useEffect(() => {
-    if (!allowed) return;
-    void load();
-  }, [allowed, load]);
-
-  if (!permissions) return <section className="content"><p className="muted">載入中…</p></section>;
-  if (!allowed) {
-    return <section className="content"><header className="section-header"><h1>成員</h1></header>
-      <p role="alert">找不到這個頁面，或你沒有權限。</p></section>;
-  }
-  const tiers = visibleTiers(settings);
-  const core = tierLabel(settings, 'core');
-  const admin = adminOf(members);
-  const isAdmin = members ? admin?.id === me : permissions.workspace_admin === true;
-  // Only the admin may change who is core: the others neither pick 核心圈 nor touch a core member's row.
-  const mayChange = (member: MemberWithTier) => member.id !== me && member.is_admin !== true
-    && (isAdmin || member.tier !== 'core');
-  const choices = (member: MemberWithTier) => [...new Set([...tiers, ...(member.tier ? [member.tier] : [])])]
-    .filter(tier => isAdmin || tier !== 'core' || member.tier === 'core');
-  const applied = (member: MemberWithTier) => {
-    setMembers(current => current?.map(item => item.id === member.id ? { ...item, ...member } : item));
-  };
-
-  const onAction = (kind: 'confirm' | 'reject' | 'withdraw', change: TierChange, human: Promise<void>) => {
-    void run(async () => {
-      await human;
-      if (kind === 'confirm') await api.confirmTierChange(change.id);
-      else if (kind === 'reject') await api.rejectTierChange(change.id);
-      else await api.withdrawTierChange(change.id);
-      setChanges(await api.tierChanges().catch(() => changes));
-    });
-  };
-
-  return (
-    <section className="content members-page">
-      <header className="section-header"><h1>成員</h1></header>
-      {error && <p className="error" role="alert">{error}</p>}
-      {!isAdmin && <p className="muted" role="note">只有管理員能調整{core}（升為{core}、降出{core}、移除{core}成員）。</p>}
-      <table className="member-table" aria-label="成員與職等">
-        <thead><tr><th scope="col">成員</th><th scope="col">職等</th><th scope="col">加入時間</th><th scope="col"><span className="sr-only">動作</span></th></tr></thead>
-        <tbody>
-          {(members ?? []).map(member => (
-            <tr key={member.id} data-member={member.id}>
-              <th scope="row">{member.name}{member.id === me && <span className="muted">（你）</span>}
-                {member.is_admin === true && <span className="admin-badge">管理員</span>}</th>
-              <td>
-                {mayChange(member) ? (
-                  <select aria-label={member.name + ' 的職等'} value={member.tier ?? ''} disabled={busy}
-                    onChange={event => {
-                      const tier = event.currentTarget.value as Tier;
-                      if (tier === 'core' || member.tier === 'core') { setCoreChange({ member, to: tier }); return; }
-                      void run(async () => { applied(await api.setTier(member.id, tier)); });
-                    }}>
-                    {choices(member).map(tier => <option key={tier} value={tier}>{tierLabel(settings, tier)}</option>)}
-                  </select>
-                ) : <span aria-label={member.name + ' 的職等'}>{member.tier ? tierLabel(settings, member.tier) : ''}</span>}
-              </td>
-              <td>{member.joined_at ? new Date(member.joined_at).toLocaleDateString('zh-TW') : ''}</td>
-              <td>{mayChange(member) && <button type="button" className="danger outline" disabled={busy}
-                onClick={() => { setRemoving(member); }}>移除</button>}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {coreChange && (
-        <div className="confirm" role="alertdialog" aria-label={coreChange.to === 'core' ? '確認升為' + core : '確認降出' + core}>
-          <p>{coreChangeText(coreChange.member, coreChange.to, settings)}</p>
-          <button type="button" className="danger" disabled={busy} onClick={event => {
-            const human = pressedByHuman('approve', event);
-            const { member, to } = coreChange;
-            void run(async () => {
-              await human;
-              applied(await api.setTier(member.id, to));
-              setCoreChange(undefined);
-            });
-          }}>{coreChange.to === 'core' ? '確定升為' + core : '確定降出' + core}</button>
-          <button type="button" className="outline" onClick={() => { setCoreChange(undefined); }}>取消</button>
-        </div>
-      )}
-      {removing && (
-        <div className="confirm" role="alertdialog" aria-label="確認移除成員">
-          <p>{removing.tier === 'core' ? coreChangeText(removing, null, settings)
-            : `移除 ${removing.name}？`}他會立刻登出，失去所有頻道、Agent 和進行中工作的權限。</p>
-          <p>{leavingText('他')}</p>
-          <button type="button" className="danger" disabled={busy} onClick={event => {
-            const human = pressedByHuman('approve', event);
-            const target = removing;
-            void run(async () => {
-              await human;
-              await api.remove(target.id);
-              setMembers(current => current?.filter(item => item.id !== target.id));
-              setRemoving(undefined);
-            });
-          }}>確定移除</button>
-          <button type="button" className="outline" onClick={() => { setRemoving(undefined); }}>取消</button>
-        </div>
-      )}
-      {isAdmin && members && <AdminHandover members={members} me={me} settings={settings} busy={busy} onHandOver={(target, human) => {
-        void run(async () => {
-          await human;
-          await api.transferAdmin(target.id);
-          setMembers(await api.members());
-        });
-      }} />}
-      <TierChangePanel changes={changes} me={me} settings={settings} error={error} onAction={onAction} />
-      <h2>每一圈能做什麼</h2>
-      <TierTable settings={settings} />
-      <InvitationsPanel api={api} settings={settings} channels={channels}
-        permissions={{ ...permissions, workspace_admin: isAdmin }} />
-      <h2>圈名與隱藏</h2>
-      {settings && members && <TierSettingsForm api={api} settings={settings} members={members} onSaved={onSettings} />}
-    </section>
   );
 }
 

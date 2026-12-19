@@ -1,12 +1,12 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: a task that read confidential data while its write came in: a new table is confidential, no internal table is written
 diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
-index b51bfd5..9db0c3f 100644
+index 0d3ce85..2479d08 100644
 --- a/apps/api/src/tables-agent.ts
 +++ b/apps/api/src/tables-agent.ts
-@@ -97,10 +97,10 @@ export function tableTools(options: TableRouteOptions) {
-       const now = await lock(tx);
-       needsA2(now);
+@@ -126,10 +126,10 @@ export function tableTools(options: TableRouteOptions) {
+       if (scope !== undefined) refuseWider(now, scope);
+       let written: TableRecord | undefined;
        return {
 -        newLevel: (asked) => newLevel(task, now.dataLevel, asked),
 +        newLevel: (asked) => newLevel(task, task.dataLevel, asked),
@@ -14,6 +14,6 @@ index b51bfd5..9db0c3f 100644
            if (table.data_level !== checkedAt) throw new ApiError('CONFLICT');
 -          if (rank(table.data_level) < rank(now.dataLevel)) throw new TableRefused('level_down');
 +          if (rank(table.data_level) < rank(task.dataLevel)) throw new TableRefused('level_down');
+           refuseWider(now, table.scope);
+           written = table;
          },
-         raise: now.raise,
-       };

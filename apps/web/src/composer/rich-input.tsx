@@ -18,6 +18,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AgentAvatar } from '../agent-avatar/agent-avatar.tsx';
 import type { AvatarAgent } from '../agent-avatar/agent-avatar.tsx';
 import { imeComposing, mentionAllowedAfter, useDraft } from '../mentions.tsx';
+import { keyPastedText, looksLikeKey } from './key-shapes.ts';
 
 export interface MentionCandidate {
   id: string;
@@ -85,20 +86,28 @@ export interface RichInputProps {
   disabled?: boolean;
   autoFocus?: boolean;
   onMenuOpen?: (() => void) | undefined;
+  /** The text goes to an Agent: pasted or dropped text that looks like a key stays out, and a line says so. */
+  refuseKeys?: boolean;
 }
 
 export function RichInput({
   draftKey, ariaLabel, placeholder, maxLength, candidates, emptyHint, menuLabel = '提及成員', onEnter, disabled = false, autoFocus = false,
-  onMenuOpen,
+  onMenuOpen, refuseKeys = false,
 }: RichInputProps) {
   const [text, setText] = useDraft(draftKey);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [refused, setRefused] = useState(false);
   // Latest props and menu for the editor's callbacks, which are created once (kept current after each render).
   const items = menu ? [...candidates(menu.query)] : [];
   const index = Math.min(menu?.index ?? 0, Math.max(items.length - 1, 0));
-  const [live] = useState(() => ({ candidates, onEnter, setText, menu: null as MenuState | null, items: [] as MentionCandidate[], index: 0 }));
-  useLayoutEffect(() => { Object.assign(live, { candidates, onEnter, setText, menu, items, index }); });
-  const [extensions] = useState(() => buildExtensions(live, setMenu, placeholder, maxLength));
+  const [live] = useState(() => ({ candidates, onEnter, setText, placeholder, refuseKeys, menu: null as MenuState | null, items: [] as MentionCandidate[], index: 0 }));
+  useLayoutEffect(() => { Object.assign(live, { candidates, onEnter, setText, placeholder, refuseKeys, menu, items, index }); });
+  const [extensions] = useState(() => buildExtensions(live, setMenu, maxLength));
+  const refuse = (data: DataTransfer | null) => {
+    const key = live.refuseKeys && ['text/plain', 'text/html'].some(type => looksLikeKey(data?.getData(type) ?? ''));
+    setRefused(key);
+    return key;
+  };
   const editor = useEditor({
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
@@ -109,8 +118,10 @@ export function RichInput({
     extensions,
     editorProps: {
       attributes: { 'role': 'textbox', 'aria-label': ariaLabel, 'aria-multiline': 'true', 'class': 'rich-input' },
+      handlePaste: (_view, event) => refuse(event.clipboardData),
+      handleDrop: (_view, event) => refuse(event.dataTransfer),
     },
-    onUpdate: ({ editor: current }) => { live.setText(docToText(current.getJSON())); },
+    onUpdate: ({ editor: current }) => { setRefused(false); live.setText(docToText(current.getJSON())); },
   });
 
   useEffect(() => {
@@ -124,6 +135,8 @@ export function RichInput({
   }, [editor, text]);
 
   useEffect(() => { editor.setEditable(!disabled); }, [disabled, editor]);
+  // The hint in the empty box is drawn by the editor: an empty step makes it read the new text.
+  useEffect(() => { editor.view.dispatch(editor.state.tr); }, [editor, placeholder]);
 
   const menuOpen = menu !== null;
   const opened = useRef(onMenuOpen);
@@ -144,6 +157,7 @@ export function RichInput({
       )}
       {menu && items.length === 0 && emptyHint && <p className="mention-menu" role="status">{emptyHint}</p>}
       <EditorContent editor={editor} />
+      {refused && <p className="error key-refused" role="alert">{keyPastedText}</p>}
       <CharacterLimit length={text.length} limit={maxLength} />
     </div>
   );
@@ -162,12 +176,14 @@ interface Live {
   candidates: (query: string) => readonly MentionCandidate[];
   onEnter: () => void;
   setText: (text: string) => void;
+  placeholder: string;
+  refuseKeys: boolean;
   menu: MenuState | null;
   items: MentionCandidate[];
   index: number;
 }
 
-function buildExtensions(live: Live, setMenu: (menu: MenuState | null) => void, placeholder: string, maxLength: number) {
+function buildExtensions(live: Live, setMenu: (menu: MenuState | null) => void, maxLength: number) {
   const suggestion = (char: string) => ({
     char,
     pluginKey: new PluginKey('mention-' + char),
@@ -206,7 +222,7 @@ function buildExtensions(live: Live, setMenu: (menu: MenuState | null) => void, 
 
   return [
     Document, Paragraph, Text, HardBreak, UndoRedo,
-    Placeholder.configure({ placeholder }),
+    Placeholder.configure({ placeholder: () => live.placeholder }),
     CharacterCount.configure({ limit: maxLength }),
     Mention.configure({
       deleteTriggerWithBackspace: true,

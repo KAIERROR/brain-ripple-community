@@ -1,0 +1,24 @@
+# test: apps/web/e2e/agent-search.spec.ts
+# expect-red: 離開頻道後，那個頻道的搜尋結果馬上消失，私訊的還在
+diff --git a/apps/web/src/agent-list.tsx b/apps/web/src/agent-list.tsx
+index 5f4f7a2..4b36b7a 100644
+--- a/apps/web/src/agent-list.tsx
++++ b/apps/web/src/agent-list.tsx
+@@ -16,7 +16,7 @@ import { foldedKey } from './nav/nav-model.ts';
+ import { maybeStale } from './reread.ts';
+ import type { Route } from './route.ts';
+ import { sameRoute } from './route.ts';
+-import { Highlighted, formToQuery, hitPlace, hitRoute, hitsIn, queryToForm, searchRoute, useMessageSearch } from './search.tsx';
++import { Highlighted, formToQuery, hitPlace, hitRoute, queryToForm, searchRoute, useMessageSearch } from './search.tsx';
+ import type { ChatState } from './use-chat.ts';
+ 
+ export type AgentEntry = Pick<Agent, 'id' | 'name'>
+@@ -258,7 +258,7 @@ function FoundMessages({ api, chat, text, typing, now, onOpen }: MessageSource &
+   const { result, error, rereadFailed, reload } = useMessageSearch({
+     api, chat, query: due ? formToQuery({ ...queryToForm(''), q: text }) : '', words: messagesFailure,
+   });
+-  const hits = result && hitsIn(result.items, chat.channels);
++  const hits = result?.items;
+   const terms = searchTerms(text);
+   return <>
+     {error && <p className="error nav-note" role="alert">{error}{rereadFailed && result && maybeStale}

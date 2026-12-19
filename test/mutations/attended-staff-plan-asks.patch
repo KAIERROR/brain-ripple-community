@@ -1,0 +1,13 @@
+# test: apps/api/test/staff-plan-dispatch.integration.ts
+# expect-red: a task an AI plan sent after its card was confirmed never asks for them either
+diff --git a/apps/api/src/attended.ts b/apps/api/src/attended.ts
+index 6680250..7d6b34a 100644
+--- a/apps/api/src/attended.ts
++++ b/apps/api/src/attended.ts
+@@ -41,5 +41,5 @@ export async function attended(tx: DbTransaction, session: DbSession,
+   task: Pick<TaskRow, 'request_id' | 'origin_user_id' | 'origin' | 'work_origin' | 'dispatch_card_id' | 'handoff'>) {
+   if (task.origin !== 'person' || task.work_origin === undefined || !attendedOrigins.includes(task.work_origin)) return false;
+   if (forDispatchCard(task)) return false;
+-  return task.work_origin !== 'staff' || !await fromStaffPlan(tx, session, task);
++  return true;
+ }

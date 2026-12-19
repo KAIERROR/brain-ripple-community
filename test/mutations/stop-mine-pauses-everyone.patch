@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-pauses-schedules.integration.ts
+# expect-red: stop (mine) pauses the schedules the caller set up
+diff --git a/apps/api/migrations/179-stop-pauses-schedules.sql b/apps/api/migrations/179-stop-pauses-schedules.sql
+--- a/apps/api/migrations/179-stop-pauses-schedules.sql
++++ b/apps/api/migrations/179-stop-pauses-schedules.sql
+@@ -33,7 +33,7 @@
+     WITH picked AS MATERIALIZED (
+       SELECT s.id FROM schedules s
+        WHERE s.tenant_id = br_tenant() AND s.enabled AND s.completed_at IS NULL
+-         AND (p_everyone OR s.owner_id = br_user() OR br_owns_agent(s.tenant_id, s.agent_id))
++         AND (true OR p_everyone OR s.owner_id = br_user() OR br_owns_agent(s.tenant_id, s.agent_id))
+        ORDER BY s.id FOR NO KEY UPDATE)
+     SELECT coalesce(array_agg(picked.id ORDER BY picked.id), '{}') INTO v_ids FROM picked;
+     RETURN QUERY SELECT a.schedule_id FROM br_stop_schedules_apply(v_ids) a ORDER BY 1;

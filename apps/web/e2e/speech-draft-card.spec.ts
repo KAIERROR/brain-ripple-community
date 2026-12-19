@@ -19,7 +19,7 @@ test('the draft keeps its lines and stays inside the card, on a wide and on a ph
   await page.goto(String(info.config.metadata['webUrl']));
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await expect(sidebar(page)).toBeVisible();
-  const card = page.getByRole('region', { name: /^要我處理/ }).getByRole('article', { name: '決定卡：假資料：要在頻道送出這段話嗎？' });
+  const card = page.getByRole('region', { name: /^要你處理/ }).getByRole('article', { name: '決定卡：假資料：要在頻道送出這段話嗎？' });
   const draft = card.getByText('第二行');
   await expect(card.getByText('發言草稿', { exact: true })).toBeVisible();
   for (const [name, width] of [['wide', 1280], ['phone', 390]] as const) {

@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: a folder someone else has just set, or that now looks personal, is not overwritten
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -188,7 +188,7 @@
+ export async function saveFolder(api: KbSetupApi, seen: KbSpace, input: KbSpaceInput) {
+   const now = (await api.spaces(seen.source_id)).find(space => space.folder === seen.folder);
+   if (now?.awaiting_setup !== true || (now.looks_personal === true) !== (seen.looks_personal === true)) throw new Error(setupMessages[409]);
+-  return api.setSpace(seen.source_id, seen.folder, { ...input, expect_awaiting: true });
++  return api.setSpace(seen.source_id, seen.folder, input);
+ }
+ 
+ function FolderEditor({ api, space, choices, me, onSaved, onCancel }: {

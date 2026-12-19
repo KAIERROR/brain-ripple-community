@@ -17,11 +17,13 @@ import { assertDefinerOwnersBypassRls } from './definer-owners.ts';
 import { checkProductionAuth, publicApiBase, serverAddress } from './server-env.ts';
 import { deploymentProblems, syncDatabaseUrl } from './deployment-guard.ts';
 import { TierChanges } from './members.ts';
+import { MemberRequestRetention, memberRequestKeep } from './member-requests.ts';
 import { DispatchOverdue } from './dispatch-overdue.ts';
 import { NotificationDigest } from './notification-digest.ts';
 import { startPromotionSweep } from './promotions.ts';
 import { attachRealtime, createPgRealtimeBus } from './realtime.ts';
 import { Scheduler } from './scheduler.ts';
+import { SessionRetention } from './session-retention.ts';
 import { ScheduleService } from './schedules.ts';
 import { serverAppOptions } from './server-options.ts';
 
@@ -58,6 +60,7 @@ const authzPendingWait = {
   maxWaiters: pendingSetting('AUTHZ_PENDING_MAX_WAITERS'),
 };
 attachmentRetentionDays(process.env.ATTACHMENT_RETENTION_DAYS);
+memberRequestKeep(process.env);
 const clientId = process.env.GOOGLE_CLIENT_ID;
 const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
 const githubClientId = process.env.GITHUB_CLIENT_ID;
@@ -104,6 +107,8 @@ if (scheduler) {
   await schedules.start();
   await new AttachmentRetention(db, audit, { retentionDays: appOptions.attachmentRetentionDays, log: warn, syncDb: authzSyncDb }).start(scheduler);
   await new KbPersonalRetention(db, audit, (tenantId, objects) => kb.pushSettings(tenantId, objects), warn, authzSyncDb).start(scheduler);
+  await new MemberRequestRetention(db, audit, { keep: appOptions.memberRequestKeep, log: warn, syncDb: authzSyncDb }).start(scheduler);
+  await new SessionRetention(db, { log: warn }).start(scheduler);
   await new NotificationDigest(db, orchestrator, { log: warn }).start(scheduler);
   await new DispatchOverdue(db, orchestrator, audit, { log: warn }).start(scheduler);
   await startPromotionSweep(scheduler, db, authzSyncDb, audit, warn);

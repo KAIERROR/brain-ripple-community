@@ -1,0 +1,12 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: 「停止」 shows while who I am is still being read, for whatever role the defaults say
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -64,5 +64,5 @@
+  */
+ export function stopShown(identity: AgentsState['identity'], isCore: boolean) {
+-  return identity !== 'ok' || isCore;
++  return isCore;
+ }
+ 

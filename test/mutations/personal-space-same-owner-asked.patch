@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: once the owner moves down a tier, a sync brings nothing above the new tier; what was there stays theirs
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 190eeb87..cf98a7e1 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1268,7 +1268,7 @@ export class KbService {
+     // record keeps it. The tier is read under the membership lock taken above.
+     const sameOwner = !space.awaiting_setup && space.kind === 'personal' && space.owner_id === input.owner_id;
+     let aboveOwner = false;
+-    if (input.kind === 'personal' && !sameOwner) {
++    if (input.kind === 'personal' && (!sameOwner || sameOwner)) {
+       const { tier, admin } = await asApp(tx, async () => ({ admin: await isWorkspaceAdmin(tx),
+         tier: (await sql<{ tier: keyof typeof tierDataCeiling }>`select tier from member_tiers
+           where tenant_id = ${session.tenantId} and user_id = ${input.owner_id}`.execute(tx)).rows.at(0)?.tier }));

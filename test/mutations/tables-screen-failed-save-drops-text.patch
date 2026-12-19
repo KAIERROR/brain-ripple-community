@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-edits.test.ts
+# expect-red: a save that never arrived keeps the typed text and its version, with a reason
+diff --git a/apps/web/src/data-tables-edits.ts b/apps/web/src/data-tables-edits.ts
+index 1579c90..eca0225 100644
+--- a/apps/web/src/data-tables-edits.ts
++++ b/apps/web/src/data-tables-edits.ts
+@@ -16,7 +16,7 @@ export const sameCell = (left: Pick<Draft, 'row' | 'column'>, right: Pick<Draft,
+  */
+ export function keepDraft(draft: Draft, failure: unknown): Draft | null {
+   const problem = errorMessage(failure);
+-  if (!(failure instanceof StaleRow)) return { ...draft, problem };
++  if (!(failure instanceof StaleRow)) return null;
+   if ((failure.row.cells[draft.column] ?? null) === draft.value) return null;
+   return { ...draft, version: failure.row.version, problem };
+ }

@@ -51,7 +51,7 @@ test('only the author edits or deletes; a deletion is a tombstone without text o
   const removed = await changes.remove(withFile.id);
   expect(dmMessageRecord.parse(removed)).toMatchObject({ body: '', files: [], deleted_by: 'author' });
   expect(deletedLabel(removed)).toBe('已刪除');
-  expect(deletedLabel({ deleted_by: 'admin' })).toBe('已由核心圈移除');
+  expect(deletedLabel({ deleted_by: 'admin' })).toBe('已由管理員移除');
   // Deleting again returns the same tombstone; editing it is refused.
   expect(await changes.remove(withFile.id)).toEqual(removed);
   await expect(changes.edit(withFile.id, '復活')).rejects.toMatchObject({ status: 409 });
@@ -151,7 +151,7 @@ async function channelView(closed?: string) {
   const chat: ChatState = {
     me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], unread: new Map(), status: 'open',
     resync: 0, error: '', setError: vi.fn(), fail: vi.fn(), subscribe: () => () => undefined, refresh: vi.fn(),
-    markRead: vi.fn(), addChannel: vi.fn(), addDm: vi.fn(),
+    markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
   const html = renderToStaticMarkup(<Conversation api={api} chat={chat} kind="channel" id={channel.id} title={channel.name}
     onTopic={vi.fn()} closed={closed} headerExtra={<a href="#/org-unit/unit_demo">專案頁</a>} />);
@@ -205,7 +205,7 @@ function dmView(dm: Dm, here: readonly string[]) {
   const chat: ChatState = {
     me: me.id, members, memberMap: new Map(members.map(member => [member.id, member])), channels: [], dms: [dm],
     unread: new Map(), status: 'open', resync: 0, error: '', setError: vi.fn(), fail: vi.fn(),
-    subscribe: () => () => undefined, refresh: vi.fn(), markRead: vi.fn(), addChannel: vi.fn(), addDm: vi.fn(),
+    subscribe: () => () => undefined, refresh: vi.fn(), markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
   return renderToStaticMarkup(<Conversation api={api} chat={chat} kind="dm" id={dm.id} title="私訊" onTopic={vi.fn()} />);
 }

@@ -1,0 +1,14 @@
+# test: apps/web/src/home-company.test.tsx
+# expect-red: of the invitations, only the ones I sent that still wait; an admin sees the others elsewhere, not here
+diff --git a/apps/web/src/home-company.tsx b/apps/web/src/home-company.tsx
+--- a/apps/web/src/home-company.tsx
++++ b/apps/web/src/home-company.tsx
+@@ -63,7 +63,7 @@ export function companyReads({ kb, members, me, core, canInvite }: {
+     },
+     invitations: async () => {
+       if (!canInvite) return [];
+-      return (await members.invitations()).filter(item => item.inviter_id === me && item.status === 'pending');
++      return (await members.invitations()).filter(item => item.status === 'pending');
+     },
+   };
+ }

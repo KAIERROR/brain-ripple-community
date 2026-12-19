@@ -1,0 +1,16 @@
+# test: apps/bridge/test/vault-helper-runner.test.ts
+# expect-red: keeps the exit code of a test that fails, with its ✖ lines in the report
+# expect-red: stops at the first test file that fails
+diff --git a/apps/desktop/vault-helper/test.sh b/apps/desktop/vault-helper/test.sh
+index 5106025..76c4de1 100755
+--- a/apps/desktop/vault-helper/test.sh
++++ b/apps/desktop/vault-helper/test.sh
+@@ -1,7 +1,7 @@
+ #!/usr/bin/env bash
+ # Builds and runs each vault-helper test (one executable per *Tests.swift, with every source file).
+ # Nothing here reads or writes the real Keychain: the tests check queries and pure checks only.
+-set -euo pipefail
++set -eu
+ cd "$(dirname "$0")"
+ 
+ if [[ "$(uname -s)" != Darwin ]]; then

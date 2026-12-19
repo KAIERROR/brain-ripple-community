@@ -1,0 +1,12 @@
+# test: apps/web/src/data-tables-edits.test.ts
+# expect-red: rows read before a save ended do not put the older values back
+diff --git a/apps/web/src/data-tables-edits.ts b/apps/web/src/data-tables-edits.ts
+index 1579c90..839a4d0 100644
+--- a/apps/web/src/data-tables-edits.ts
++++ b/apps/web/src/data-tables-edits.ts
+@@ -45,4 +45,4 @@ export function cellSaver(api: Pick<DataTablesApi, 'updateRow'>, tableId: string
+ 
+ /** Rows read while a save was on its way may be older than the ones already shown. */
+ export const newestRows = (read: readonly Row[], shown: readonly Row[]) =>
+-  read.map(row => shown.find(other => other.id === row.id && other.version > row.version) ?? row);
++  read.map(row => shown.find(other => other.id === row.id && other.version === row.version) ?? row);

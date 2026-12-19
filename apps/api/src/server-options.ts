@@ -2,13 +2,16 @@ import type { AppOptions } from './app.ts';
 import { minExactLength } from '@brain-ripple/audit';
 import { attachmentRetentionDays } from './attachment-retention.ts';
 import { databaseUrlSettings } from './deployment-guard.ts';
+import { memberRequestKeep } from './member-requests.ts';
+import type { MemberRequestKeep } from './member-requests.ts';
 import { takeoverApprovalWait } from './orchestration.ts';
 
 /** What server.ts builds before the app: the permission client, the Bridge token key and the schedules. */
 export type ServerParts = Required<Pick<AppOptions, 'authz' | 'bridgeTokenPepper' | 'schedules'>>;
 
-export function serverAppOptions(env: NodeJS.ProcessEnv, parts: ServerParts): AppOptions & { attachmentRetentionDays: number } {
+export function serverAppOptions(env: NodeJS.ProcessEnv, parts: ServerParts): AppOptions & { attachmentRetentionDays: number; memberRequestKeep: MemberRequestKeep } {
   return { ...parts, attachmentRetentionDays: attachmentRetentionDays(env.ATTACHMENT_RETENTION_DAYS),
+    memberRequestKeep: memberRequestKeep(env),
     serverSecrets: serverSecrets(env, parts.bridgeTokenPepper),
     orchestration: { staffAiPlan: staffAiPlan(env.STAFF_AI_PLAN),
       takeoverApprovalWaitMs: takeoverApprovalWaitSetting(env.TAKEOVER_APPROVAL_WAIT_MS),

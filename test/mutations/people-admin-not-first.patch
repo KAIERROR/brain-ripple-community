@@ -1,0 +1,15 @@
+# test: apps/web/src/people-access.test.tsx
+# expect-red: three groups: the admin first, then core members, the others as the server sent them; outside people apart
+diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
+index 91cc14e..780e5af 100644
+--- a/apps/web/src/people-access.tsx
++++ b/apps/web/src/people-access.tsx
+@@ -31,7 +31,7 @@ export function peopleGroups(members: readonly MemberDetail[], invitations: read
+   const shown = (texts: readonly string[], has: Tier, departments: readonly { id: string }[]) =>
+     texts.some(text => text.toLocaleLowerCase().includes(wanted)) && (tier === undefined || has === tier)
+     && (department === undefined || departments.some(unit => unit.id === department));
+-  const rank = (member: MemberDetail) => member.is_admin ? 0 : member.tier === 'core' ? 1 : 2;
++  const rank = (member: MemberDetail) => member.tier === 'core' ? 1 : 2;
+   const people = members.filter(member => shown([member.name, member.email], member.tier, member.departments));
+   return {
+     company: people.filter(member => member.tier !== 'guest').sort((a, b) => rank(a) - rank(b)),

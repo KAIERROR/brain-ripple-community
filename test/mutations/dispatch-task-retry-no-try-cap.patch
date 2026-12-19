@@ -1,0 +1,16 @@
+# test: apps/api/test/dispatch-agent-task.integration.ts
+# expect-red: permissions that keep changing: three tries, then the card waits for the sweep, which tries once each time
+# expect-red: one request has three tries in all, however many askers it settles
+diff --git a/apps/api/src/dispatch-tasks.ts b/apps/api/src/dispatch-tasks.ts
+index 7558a8c..0b44db2 100644
+--- a/apps/api/src/dispatch-tasks.ts
++++ b/apps/api/src/dispatch-tasks.ts
+@@ -165,7 +165,7 @@ export class DispatchTasks {
+         await work();
+         return true;
+       } catch (error) {
+-        const wait = error instanceof AuthzUnavailable ? retries.waits.shift() : undefined;
++        const wait = error instanceof AuthzUnavailable ? retries.waits.shift() ?? 100 : undefined;
+         if (wait === undefined || this.now() + wait > retries.until) {
+           this.failed(error);
+           return false;

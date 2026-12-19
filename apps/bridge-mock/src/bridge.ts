@@ -6,8 +6,10 @@ import type { KbDocDetail, KbSearchResult, KbTree } from '@brain-ripple/contract
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 import type { DriveReadResult, DriveSearchResult } from '@brain-ripple/contracts/drive';
 import type { MemoryBridgeSaveResult, MemoryBridgeSearchResult } from '@brain-ripple/contracts/memory';
+import type { tableCreate, TableDetail, TableList, TableQaPage, tableQaQuery, TableRefusal, TableRow, tableRowUpdate } from '@brain-ripple/contracts/tables';
 import { attachmentMaxBytes } from '@brain-ripple/contracts/attachments';
 import { bridgeHeartbeatMs } from '@brain-ripple/contracts/policy';
+import { bridgeTakeoverState, takeoverPaths } from '@brain-ripple/contracts/takeover-payment';
 import type { ActionLevel } from '@brain-ripple/contracts/policy';
 import type { z } from 'zod';
 
@@ -21,6 +23,11 @@ type RaiseDecision = NonNullable<z.infer<typeof heartbeatResponse>['level_raises
 type DecisionDelivery = NonNullable<z.infer<typeof heartbeatResponse>['decisions']>[number];
 export type DecisionCardAsk = Omit<Extract<BridgeEvent, { type: 'decision_request' }>, 'type'>;
 export interface DecisionAnswer { option_id: string | null; note: string; outcome: DecisionDelivery['outcome'] }
+/** what a runner puts on a 「請你接手」 card (bridge.ts takeover_request without its type). */
+export type TakeoverAsk = Omit<Extract<BridgeEvent, { type: 'takeover_request' }>, 'type'>;
+/** done: the person pressed 「完成了，繼續」. unattended: a schedule or webhook run, nobody to ask. waited: another card of
+ *  this person was open; it ended, and no card was made for this one. refused: no card for another reason. */
+export type TakeoverEnd = 'done' | 'unattended' | 'waited' | 'refused';
 export type EventsResponse = z.infer<typeof eventsResponse>;
 export type BridgeExecution = (task: BridgeTask, tools: {
   signal: AbortSignal;
@@ -44,8 +51,14 @@ export type BridgeExecution = (task: BridgeTask, tools: {
   /** Asks the asker to choose (decision card) and waits for the answer; null when the service refused the card.
    *  A card left unanswered past its due time with on_timeout 'stay' keeps the run waiting. */
   requestDecision?: (card: DecisionCardAsk) => Promise<DecisionAnswer | null>;
+  // ---- Takeover by the person ----
+  /** Asks the asker to take over the Agent browser and waits for the card. Returns only when the Agent may go on as far
+   *  as the service knows; cancelled ends the run as stopped, expired as on_hold. */
+  requestTakeover?: (card: TakeoverAsk) => Promise<TakeoverEnd>;
   /** The Agent's memory for this task: only when the claim says `memory.tools` (the server decides everything else). */
   memory?: BridgeMemoryTools;
+  /** The workspace's shared tables, always as the task's asker (undefined when the Bridge offers none). */
+  tables?: BridgeTableTools;
 }) => Promise<CompleteRequest>;
 
 export interface BridgeKbTools {
@@ -62,6 +75,25 @@ export interface BridgeDriveTools {
 export interface BridgeMemoryTools {
   save(body: string, toolsUsed?: readonly string[]): Promise<MemoryBridgeSaveResult>;
   search(query: string, limit?: number): Promise<MemoryBridgeSearchResult>;
+}
+
+/**
+ * What one table call came to. The service's "no" is an answer for the model, not an error of the run:
+ * `refused` a rule (tableRefusal; stale_row carries the row as it is now), `not_found` also a table the asker cannot
+ * read, `busy` still over the rate limit after waiting, `changed` the table was changed during the call, `unsure` a
+ * write whose answer never came (it may be there).
+ */
+export type TableCall<T> = { outcome: 'ok'; value: T }
+  | { outcome: 'refused'; reason: TableRefusal; row?: TableRow }
+  | { outcome: 'not_found' | 'forbidden' | 'bad_request' | 'busy' | 'changed' | 'unsure' };
+
+/** Shared tables through the service (contracts tableQaBridgePaths), which checks every rule at every call. */
+export interface BridgeTableTools {
+  list(): Promise<TableCall<TableList>>;
+  query(tableId: string, input: z.input<typeof tableQaQuery>): Promise<TableCall<TableQaPage>>;
+  create(input: z.infer<typeof tableCreate>): Promise<TableCall<TableDetail>>;
+  insert(tableId: string, rows: TableRow['cells'][]): Promise<TableCall<{ items: TableRow[] }>>;
+  update(tableId: string, rowId: string, input: z.infer<typeof tableRowUpdate>): Promise<TableCall<TableRow>>;
 }
 
 export interface BridgeRepoTools {
@@ -113,6 +145,8 @@ export interface BridgeOptions {
   repo?: BridgeRepoTools;
   drive?: (taskId: string, signal: AbortSignal) => BridgeDriveTools | undefined;
   memory?: (taskId: string) => BridgeMemoryTools | undefined;
+  /** Shared-table tools for a running task; `signal` ends a wait when the run ends. undefined = none. */
+  tables?: (taskId: string, signal: AbortSignal) => BridgeTableTools | undefined;
   log?: (line: string) => void;
   /**
    * How the Bridge waits before retrying a 503 or a lost connection (task calls and claim). Default: a real, abortable
@@ -404,10 +438,15 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     await retrying(`${taskId}: complete`, () => request(bridgePaths.complete(taskId), parsed, null), lifetime.signal);
   }
 
-  function taskMemory(taskId: string, tools: BridgeMemoryTools, abort: AbortController, ended: { error?: Error }): BridgeMemoryTools {
-    const call = async <T>(what: string, work: () => Promise<T>) => {
+  /**
+   * The memory and table tools of one run, held to the contract like every task call: 503 and lost
+   * connections are retried (backoff ≤ 5 s); 401, 403, 404 and 409 stop the run and reach endTask (401 stops the
+   * Bridge). A `refused` answer is no error: the runner tells the model the fixed sentence.
+   */
+  function taskCall(taskId: string, kind: 'memory' | 'table', abort: AbortController, ended: { error?: Error }) {
+    return async <T>(what: string, work: () => Promise<T>) => {
       try {
-        return await retrying(`${taskId}: memory ${what}`, work, abort.signal);
+        return await retrying(`${taskId}: ${kind} ${what}`, work, abort.signal);
       } catch (error) {
         if (classifyFailure(error) !== 'other' && !abort.signal.aborted) {
           ended.error = error instanceof Error ? error : new Error(String(error));
@@ -416,9 +455,25 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         throw error;
       }
     };
+  }
+
+  function taskMemory(taskId: string, tools: BridgeMemoryTools, abort: AbortController, ended: { error?: Error }): BridgeMemoryTools {
+    const call = taskCall(taskId, 'memory', abort, ended);
     return {
       save: (body, toolsUsed) => call('save', () => tools.save(body, toolsUsed)),
       search: (query, limit) => call('search', () => tools.search(query, limit)),
+    };
+  }
+
+  /** The client itself never throws a write that may be done (`unsure`), so a retry here never writes twice. */
+  function taskTables(taskId: string, tools: BridgeTableTools, abort: AbortController, ended: { error?: Error }): BridgeTableTools {
+    const call = taskCall(taskId, 'table', abort, ended);
+    return {
+      list: () => call('list', () => tools.list()),
+      query: (tableId, input) => call('query', () => tools.query(tableId, input)),
+      create: (input) => call('create', () => tools.create(input)),
+      insert: (tableId, rows) => call('insert', () => tools.insert(tableId, rows)),
+      update: (tableId, rowId, input) => call('update', () => tools.update(tableId, rowId, input)),
     };
   }
 
@@ -475,6 +530,8 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         const drive = task.drive ? options.drive?.(task.task_id, signal) : undefined;
         const memoryTools = task.memory?.tools ? options.memory?.(task.task_id) : undefined;
         const memory = memoryTools && taskMemory(task.task_id, memoryTools, abort, ended);
+        const tableTools = options.tables?.(task.task_id, signal);
+        const tables = tableTools && taskTables(task.task_id, tableTools, abort, ended);
         const result = await options.execute(task, {
           signal,
           emit,
@@ -500,6 +557,11 @@ export function startBridge(options: BridgeOptions): RunningBridge {
           ...(repo && { repo }),
           ...(drive && { drive }),
           ...(memory && { memory }),
+          ...(tables && { tables }),
+          // Like a Computer Use step: only on local tasks of a Bridge with a desktop key.
+          ...(task.local === true && options.desktop && {
+            requestTakeover: (card: TakeoverAsk) => requestTakeover(task.task_id, abort, ended, () => emit([{ type: 'takeover_request', ...card }])),
+          }),
           ...dm,
           onInstruction,
           requestDecision: decide,
@@ -747,6 +809,46 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         resolve();
       });
     });
+  }
+
+  /** Contract takeoverPaths.bridgeState: one 「請你接手」 card from the request to its end. Never goes on by
+   *  itself: only on the service's 「done」. */
+  async function requestTakeover(taskId: string, abort: AbortController, ended: { error?: Error }, send: () => Promise<EventsResponse>): Promise<TakeoverEnd> {
+    const { signal } = abort;
+    const result = (await send()).results[0];
+    if (result?.outcome === 'denied' && result.reason === 'takeover_waiting') {
+      await takeoverEnded(signal);
+      return 'waited';
+    }
+    if (result?.outcome !== 'pending' || !result.takeover_id) return result?.reason === 'unattended' ? 'unattended' : 'refused';
+    const path = takeoverPaths.bridgeState(result.takeover_id);
+    for (;;) {
+      await sleep(heartbeatMs, signal);
+      let state;
+      try {
+        ({ state } = await retrying(`${taskId}: takeover`, async () => {
+          const response = await fetch(new URL(path, options.apiUrl), {
+            headers: { authorization: `Bearer ${options.token}` },
+            signal: AbortSignal.any([AbortSignal.timeout(10000), lifetime.signal, signal]),
+          });
+          if (!response.ok) throw await httpFailure(response, path);
+          return bridgeTakeoverState.parse(await response.json());
+        }, signal));
+      } catch (error) {
+        // Nobody knows any more whether the person is done: the run ends (401, 403, 404 and 409 as for any task call).
+        if (!signal.aborted) {
+          ended.error = error instanceof Error ? error : new Error(String(error));
+          abort.abort();
+        }
+        throw error;
+      }
+      if (state === 'waiting') continue;
+      if (state === 'done') return 'done';
+      const entry = running.get(taskId);
+      if (state === 'expired' && entry) entry.kept = true;
+      abort.abort();
+      throw new Stopped();
+    }
   }
 
   /** An answer is only for the step whose card it names. */

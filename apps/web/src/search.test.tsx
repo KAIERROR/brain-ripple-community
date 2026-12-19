@@ -3,8 +3,11 @@ import { expect, test } from 'vitest';
 
 import { parseRoute, routeHash } from './route.ts';
 import type { Route } from './route.ts';
+import type { Channel } from '@brain-ripple/contracts/chat';
 import type { MessageSearchResult } from '@brain-ripple/contracts/search';
-import { apiParams, dayStart, formToQuery, Highlighted, queryToForm, resultAfter, SearchBox } from './search.tsx';
+import {
+  apiParams, dayStart, formToQuery, Highlighted, hitRoute, hitsIn, queryToForm, resultAfter, SearchBox, searchRoute,
+} from './search.tsx';
 
 test('routes: search query and the message to show round-trip through the hash', () => {
   const routes: Route[] = [
@@ -80,4 +83,26 @@ test('a change to a message that is not a result changes nothing; a later page h
   expect(resultAfter(found, [{ id: 'msg_other', body: '', removed: true }], ['預算表'])).toBe(found);
   const page = { ...found, total: null };
   expect(resultAfter(page, [{ id: 'msg_c', body: '', removed: true }], ['預算表']).total).toBeNull();
+});
+
+const channelX: Channel = {
+  id: 'chn_x', tenant_id: 'tnt_bell', name: '產品', description: '', visibility: 'private', data_level: 'internal', unit: null,
+  archived: false, created_by: 'usr_a', created_at: '2026-12-09T00:00:00.000Z', updated_at: '2026-12-09T00:00:00.000Z',
+  my_role: 'member', member_count: 3,
+};
+
+test('hits in a channel I am not in any more are not shown, also one I can still browse; DM hits stay', () => {
+  const shown = (channels: Channel[]) => hitsIn(found.items, channels).map(hit => hit.id);
+  expect(shown([channelX])).toEqual(['msg_a', 'dmm_b', 'msg_c']);
+  expect(shown([{ ...channelX, visibility: 'public', my_role: null }])).toEqual(['dmm_b']);
+  expect(shown([{ ...channelX, id: 'chn_other' }])).toEqual(['dmm_b']);
+  expect(shown([])).toEqual(['dmm_b']);
+});
+
+test('a hit opens its conversation on that message; the search page opens with the text and no other condition', () => {
+  expect(found.items.slice(0, 2).map(hitRoute)).toEqual([
+    { view: 'channel', id: 'chn_x', topic: '一般', focus: 'msg_a' }, { view: 'dm', id: 'dm_y', focus: 'dmm_b' },
+  ]);
+  expect(searchRoute('預算 會議')).toEqual({ view: 'search', query: 'q=%E9%A0%90%E7%AE%97+%E6%9C%83%E8%AD%B0' });
+  expect(parseRoute(routeHash(searchRoute('100% a/b')))).toEqual(searchRoute('100% a/b'));
 });

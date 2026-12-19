@@ -77,7 +77,8 @@ export const heartbeatResponse = z.object({
     approval_id: ApprovalId.optional(),
     scope: z.enum(['once', 'conversation_app']).optional(),
     desktop_proof: desktopProof.optional(),
-    reason: z.literal('takeover').optional(),
+    // takeover: the person was at the screen after it was approved; mcp_stopped: its MCP tool is no longer accepted and on.
+    reason: z.enum(['takeover', 'mcp_stopped']).optional(),
   }).array(),
   takeover_waiting: z.boolean().optional(),
   level_raises: z.object({
@@ -163,6 +164,11 @@ export const mcpCall = z.strictObject({
   tool: z.string().regex(/^(?!.*__)[A-Za-z0-9_.-]{1,128}$/).max(128),
   schema_hash: z.string().regex(/^[0-9a-f]{64}$/),
   args_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  accepted_id: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).optional(),
+  // The same arguments as the card shows them, masked by the Bridge: only for the server to tell what the call acts on.
+  // Trust boundary: the server trusts the Bridge's masking and does not mask these again; a secret the Bridge missed
+  // reaches the card and the approval as it is.
+  args_json: z.string().max(4000),
 });
 export type McpCall = z.infer<typeof mcpCall>;
 export const bridgeEvent = z.discriminatedUnion('type', [
@@ -229,8 +235,8 @@ export const bridgeEvent = z.discriminatedUnion('type', [
     expects_reply: z.boolean().optional(),
     reply_to: z.string().max(200).optional(),
   }),
-  // (takeover-payment.ts): 'pending' = card shown to the original asker; 'denied' reason 'unattended' in a
-  // schedule or webhook run (the run then waits for its owner). A payment_request opens an A3 card bound to
+  // (takeover-payment.ts): 'pending' = card shown to the original asker; 'denied' reason 'unattended' in
+  // work no person gave this Agent (the run then waits for its owner). A payment_request opens an A3 card bound to
   // merchant origin, total and currency; its approval id arrives on heartbeat approved_actions as usual.
   takeoverRequestEvent,
   paymentRequestEvent,
@@ -241,7 +247,8 @@ export const dispatchRefusal = z.enum([
   'invalid', 'not_found', 'not_allowed', 'not_allowed_now', 'card_changed', 'target_cannot_read', 'handled_before', 'returned_by_target',
   'transfer_pending', 'transfer_cap', 'not_submitted', 'reason_required',
   // The parent work item is not one the asker may change or the Agent may read; the run used local files: it opens no
-  // work, and the other side is not the asker's own (K-2); the task has read above the card's level, so its words may
+  // work, and the other side is not the asker's own (K-2), also for what a run wrote that read documents not open to the
+  // whole company; the task has read above the card's level, so its words may
   // not go on the card; over a cap, and the asker already has maxDispatchUnconfirmed cards to confirm.
   'parent_not_allowed', 'local_only', 'level_above_card', 'too_many_waiting',
 ]);
@@ -268,7 +275,8 @@ export const eventsResponse = z.object({
     issued_at: timestamp.optional(),
     // the 「請你接手」 card of a 'pending' takeover_request (poll takeoverPaths.bridgeState with it).
     takeover_id: TakeoverId.optional(),
-    reason: z.enum(['cap_exceeded', 'unattended', 'takeover_waiting', 'mcp_unknown_tool', ...dispatchRefusal.options]).optional(),
+    reason: z.enum(['cap_exceeded', 'unattended', 'takeover_waiting', 'mcp_unknown_tool', 'mcp_fixed_deny', 'mcp_no_target',
+      ...dispatchRefusal.options]).optional(),
   }).array(),
 });
 

@@ -5,6 +5,7 @@ import { ApiFailure } from './api.ts';
 import type { OrgUnitDetail, OrgUnitListItem, OrgUnitMember, OrgUnitsApi, OrgUnitView } from './org-units-api.ts';
 import { isNameOnly, sortUnits, unitNotFound, unitRights } from './org-units-api.ts';
 import type { Route } from './route.ts';
+import { tierName } from './tier-names.ts';
 
 export interface Person { id: string; name: string }
 
@@ -85,7 +86,7 @@ export interface UnitPageProps {
   api: OrgUnitsApi;
   id: string;
   me: string;
-  /** 核心圈 (agents.tier): adds agents and guests, assigns leads, archives. */
+  /** Core tier (agents.tier): adds agents and guests, assigns leads, archives. */
   core: boolean;
   /** Everyone in the workspace (people who can be added). */
   people: readonly Person[];
@@ -202,7 +203,7 @@ export function UnitView({ unit, me, core, people, companyAgents, busy = false, 
         {/* Only projects have a knowledge space; core makes it in the knowledge settings. */}
         {unit.kind === 'project' && (unit.space_id
           ? <button type="button" onClick={() => { onNavigate({ view: 'kb' }); }}>專案知識空間</button>
-          : <span className="muted">專案知識空間還沒建立（由核心圈在知識庫設定建立）。</span>)}
+          : <span className="muted">專案知識空間還沒建立（由{tierName('core')}在知識庫設定建立）。</span>)}
       </div>
       {rights.edit && (editing
         ? <UnitEditForm unit={unit} busy={busy} onCancel={() => { setEditing(false); }}
@@ -268,7 +269,7 @@ function AddMemberForm({ unit, rights, people, companyAgents, busy, onAdd }: {
   const inUnit = new Set(unit.members.map(member => member.member_kind + ':' + member.member_id));
   const choices = [
     ...people.filter(person => !inUnit.has('user:' + person.id)).map(person => ({ value: 'user:' + person.id, label: person.name })),
-    // Company agents: core only (spec §4「加 Agent 只給核心圈」).
+    // Company agents: core only (spec §4: adding agents is core only).
     ...(rights.addAgents ? companyAgents.filter(agent => !inUnit.has('agent:' + agent.id))
       .map(agent => ({ value: 'agent:' + agent.id, label: agent.name + '（Agent）' })) : []),
   ];
@@ -285,7 +286,7 @@ function AddMemberForm({ unit, rights, people, companyAgents, busy, onAdd }: {
         role: memberKind === 'user' && rights.assignLead && form.get('role') === 'lead' ? 'lead' : 'member' });
     }}>
       <label>加入成員<select name="member" required>{choices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}</select></label>
-      {/* Assigning a lead: core or a project's 督導 (spec §4「指定 lead 的按鈕只給核心圈」). */}
+      {/* Assigning a lead: core or a project's 督導 (spec §4: the lead button is core only). */}
       {rights.assignLead && <label>角色<select name="role" defaultValue="member">
         <option value="member">成員</option><option value="lead">負責人（只能指定人）</option>
       </select></label>}

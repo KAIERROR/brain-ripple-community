@@ -1,12 +1,12 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: is refused when the card could not show all of it, without a cut
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index 2ec92df..49ea6b6 100644
+index 299e7de..2f94323 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -97,7 +97,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
-     args_sha256 = await mcpArgsHash(toolInput ?? {});
-     detail = JSON.stringify({ server: mcps.names.get(server_key) ?? server_key.slice(0, 8), tool, args: shown(toolInput ?? {}) });
+@@ -119,7 +119,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
+     args_json = JSON.stringify(args);
+     detail = JSON.stringify({ server: mcps.names.get(server_key) ?? server_key.slice(0, 8), tool, hidden: hiddenLine(hidden), args });
    } catch {
 -    return { allow: false, reason: userMcpTooLongText }; // nested too deep to hash
 +    throw new Error('too deep');

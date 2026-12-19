@@ -1,0 +1,20 @@
+# test: apps/api/test/access-requests.integration.ts
+# expect-red: the owner hears of it and adds the person to the channel; the workspace admin is not asked
+diff --git a/apps/api/migrations/177-access-requests.sql b/apps/api/migrations/177-access-requests.sql
+index f2b8aac..a738e59 100644
+--- a/apps/api/migrations/177-access-requests.sql
++++ b/apps/api/migrations/177-access-requests.sql
+@@ -46,11 +46,11 @@ ALTER TABLE kb_doc_shares ADD CONSTRAINT kb_doc_shares_via_check CHECK (via IN (
+ -- loses the requests at once. It reads only who owns it, never the content.
+ CREATE FUNCTION br_access_target_owned(p_kind text, p_target text) RETURNS boolean
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+-  AS $$ SELECT br_tenant() IS NOT NULL AND br_user() IS NOT NULL AND CASE p_kind
++  AS $$ SELECT br_tenant() IS NOT NULL AND br_user() IS NOT NULL AND (br_tier() = 'core' OR CASE p_kind
+           WHEN 'channel' THEN br_channel_role(br_tenant(), p_target) IS NOT DISTINCT FROM 'owner'
+           WHEN 'doc' THEN EXISTS (SELECT FROM kb_docs d JOIN kb_spaces s ON s.tenant_id = d.tenant_id AND s.id = d.space_id
+             WHERE d.tenant_id = br_tenant() AND d.id = p_target AND s.kind = 'personal' AND s.owner_id = br_user())
+-          ELSE false END $$;
++          ELSE false END) $$;
+ 
+ -- Asking. Guests may not. The answer never depends on whether the channel or document exists. The lock is the one
+ -- every tier change takes, so two requests sent at once are counted one after the other.

@@ -26,13 +26,35 @@ export async function category(page: Page, label: string) {
   await rail(page).getByRole('button', { name: named(label) }).click();
 }
 
+/** Open the conversation with an Agent from the Agent list. */
+export async function openAgent(page: Page, name: string) {
+  await category(page, 'Agent');
+  await sidebar(page).getByRole('button', { name, exact: true }).click();
+}
+
 export const moreList = (page: Page) => page.getByRole('list', { name: '更多項目' });
 
-/** Open 「更多」 (unless it is open: a second click closes it) and click a row: 工作, 排程, 知識庫, 技能庫 or 決策紀錄. They are
- *  there whether pinned or not. */
+/** Open 「更多」 (unless it is open: a second click closes it) and click a row: 排程, 知識庫, 資料表, 技能庫 or 決策紀錄. They are
+ *  there whether pinned or not; 工作 is there only for who pinned it. */
 export async function fromMore(page: Page, label: string) {
   if (!await moreList(page).isVisible()) await category(page, '更多');
   await moreList(page).getByRole('button', { name: named(label) }).click();
+}
+
+/** 「篩選」 of the Agent list: 全部 or 未讀, then Escape closes the menu. */
+export async function showAgents(page: Page, which: '全部' | '未讀') {
+  const filter = sidebar(page).locator('details.agent-filter');
+  await filter.locator('summary').click();
+  await filter.getByRole('group', { name: '顯示哪些 Agent' }).getByRole('button', { name: new RegExp('^' + which) }).click();
+  await page.keyboard.press('Escape');
+  await expect(filter).not.toHaveAttribute('open');
+}
+
+/** Open 我負責的工作項 as someone who has not pinned 工作: the link at the end of the home page, then the second column. */
+export async function openWork(page: Page) {
+  await category(page, '首頁');
+  await page.getByRole('link', { name: '全部工作項和決策' }).click();
+  await sidebar(page).getByRole('button', { name: '我負責的工作項' }).click();
 }
 
 /** Pictures of a question at both widths. The phone is taller than a real one, so the bar at the bottom covers nothing. */

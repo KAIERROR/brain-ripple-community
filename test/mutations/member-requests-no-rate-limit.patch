@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: twenty changes a minute per person
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+index ce73bca..81253be 100644
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -157,7 +157,7 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep
+   const slots = limiter ?? slidingWindowLimiter(20, 60_000);
+   const routes = new Hono<{ Variables: { session: DbSession } }>();
+   const takeSlot = (session: DbSession) => {
+-    if (!slots.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
++    slots.take(session.tenantId + ':' + session.userId);
+   };
+   const requireReviewer = async (tx: DbTransaction, session: DbSession) => {
+     if (await viewer(tx) !== 'reviewer') throw new ApiError('FORBIDDEN');

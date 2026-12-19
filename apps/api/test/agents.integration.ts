@@ -12,7 +12,7 @@ import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import {
   agentAvatars, agentDetail, agentList, agentRecord, agentTemplateList, defaultAvatarFor, d1ReviewList, d1ReviewPaths, d1ReviewRecord, grantRefusalMessages, groupRecord,
 } from '@brain-ripple/contracts/agents';
-import { tierChangeApiPaths, tierChangeList, tierChangeRecord } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, tierChangeApiPaths, tierChangeList, tierChangeRecord } from '@brain-ripple/contracts/members';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelRecord, chatApiError, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
 import { realtimePath, serverEvent } from '@brain-ripple/contracts/realtime';
@@ -436,6 +436,50 @@ void test('a personal Agent made without a look gets one none of the person\'s o
   assert.ok(next && next !== again && looks.includes(next), String(next));
   // A company Agent made without one stores none, as before.
   assert.equal((await make('dave', teamInput(home.id))).avatar, null);
+});
+
+void test('only the owner of a personal Agent reads and turns the switch for other people\'s Agents\' questions', async () => {
+  const personalInput = { ...teamInput('chn_unused'), kind: 'personal', home_channel_id: undefined, position: undefined };
+  const made = await call('bob', '/agents', personalInput);
+  assert.equal(made.status, 201, made.text);
+  const mine = agentDetail.parse(made.json);
+  assert.equal(mine.accept_agent_questions, true, 'on unless the owner turns it off');
+  const stored = async (id: string) => (await sql<{ on: boolean }>`select accept_agent_questions as on from agents
+    where id = ${id}`.execute(admin)).rows.at(0)?.on;
+  const read = async (who: Parameters<typeof call>[0], id: string) =>
+    agentDetail.parse((await call(who, '/agents/' + id)).json).accept_agent_questions;
+  for (const on of [false, true, false]) {
+    const set = await call('bob', '/agents/' + mine.id, { accept_agent_questions: on }, 'PATCH');
+    assert.equal(set.status, 200, set.text);
+    assert.equal(agentDetail.parse(set.json).accept_agent_questions, on);
+    assert.equal(await read('bob', mine.id), on, 'the same after a reload');
+    assert.equal(await stored(mine.id), on, 'br_a2a_target reads this column');
+    const entry = audited.findLast((input) => input.action === 'agent.updated' && input.objectId === mine.id);
+    assert.deepEqual([entry?.actorId, entry?.metadata],
+      [people.bob.id, { fields: ['accept_agent_questions'], accept_agent_questions: on }]);
+  }
+  const both = await call('bob', '/agents/' + mine.id,
+    { accept_agent_questions: false, avatar: 'av02', system_prompt: '假資料：新的規則' }, 'PATCH');
+  assert.equal(both.status, 200, both.text);
+  // Nobody else, core included, reads it or turns it back on: they cannot see Bob's personal Agent.
+  for (const who of ['carol', 'alice', 'dave'] as const) {
+    await expectError(call(who, '/agents/' + mine.id), 404, 'NOT_FOUND');
+    await expectError(call(who, '/agents/' + mine.id, { accept_agent_questions: true }, 'PATCH'), 404, 'NOT_FOUND');
+  }
+  assert.equal(await stored(mine.id), false);
+
+  // A company Agent has no switch: 400 for core, 403 for the others as for any change; and nobody reads a value.
+  const home = await channel('dave', 'private', ['bob']);
+  const team = await teamAt('dave', teamInput(home.id));
+  await expectError(call('dave', '/agents/' + team.id, { accept_agent_questions: false }, 'PATCH'), 400, 'BAD_REQUEST');
+  await expectError(call('bob', '/agents/' + team.id, { accept_agent_questions: false }, 'PATCH'), 403, 'FORBIDDEN');
+  for (const who of ['dave', 'bob'] as const) assert.equal(await read(who, team.id), null, who);
+  // Nor a staff Agent, which never takes other people's questions.
+  const staff = (await listIds('bob')).find((item) => item.kind === 'staff');
+  assert.ok(staff, 'bob\'s staff Agent');
+  await expectError(call('bob', '/agents/' + staff.id, { accept_agent_questions: false }, 'PATCH'), 400, 'BAD_REQUEST');
+  assert.equal(await read('bob', staff.id), null);
+  for (const id of [team.id, staff.id]) assert.equal(await stored(id), true, 'unchanged');
 });
 
 void test('a channel-only agent with 「更外圈可提問」 stays with its channel members', async () => {
@@ -919,7 +963,7 @@ void test('pnpm authz:d1-migrate: sign-off first; --apply refuses until every wi
         return true;
       });
     const notices = async (who: Who) => Number((await sql<{ n: string }>`select count(*) as n from staff_messages
-      where owner_id = ${people[who].id} and role = 'staff' and body like ${'%D1 遷移%核心圈%'}`.execute(admin)).rows[0]?.n);
+      where owner_id = ${people[who].id} and role = 'staff' and body like ${`%D1 遷移%${defaultTierLabels.core}%`}`.execute(admin)).rows[0]?.n);
     const done = await runD1Migration(db, recordingAudit, sync, session, true, only);
     assert.equal(done.applied, true);
     assert.deepEqual([await notices('alice'), await notices('dave'), await notices('bob')], [1, 1, 0]);
