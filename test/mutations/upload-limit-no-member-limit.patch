@@ -1,10 +1,9 @@
 # test: apps/api/test/attachment-limits.integration.ts
 # expect-red: a member uploads exactly the daily limit, and not one byte more
-diff --git a/apps/api/migrations/163-attachment-limits.sql b/apps/api/migrations/163-attachment-limits.sql
-index 0325c39..dc9a9f5 100644
---- a/apps/api/migrations/163-attachment-limits.sql
-+++ b/apps/api/migrations/163-attachment-limits.sql
-@@ -61,7 +61,6 @@ CREATE FUNCTION br_attachment_refusal(p_tenant text, p_owner text, p_more bigint
+diff --git a/apps/api/migrations/184-document-limits.sql b/apps/api/migrations/184-document-limits.sql
+--- a/apps/api/migrations/184-document-limits.sql
++++ b/apps/api/migrations/184-document-limits.sql
+@@ -25,7 +25,6 @@ CREATE OR REPLACE FUNCTION br_attachment_refusal(p_tenant text, p_owner text, p_
      SELECT * INTO STRICT v_limits FROM attachment_limits;
      SELECT coalesce(sum(u.bytes), 0) INTO v_member FROM attachment_uploads u
        WHERE u.tenant_id = p_tenant AND u.owner_id = p_owner AND u.uploaded_at > now() - interval '24 hours';

@@ -1,0 +1,13 @@
+# test: apps/api/test/document-limits.integration.ts
+# expect-red: a member saves up to the daily limit, is refused after it, and saves again a day later
+diff --git a/apps/api/migrations/184-document-limits.sql b/apps/api/migrations/184-document-limits.sql
+--- a/apps/api/migrations/184-document-limits.sql
++++ b/apps/api/migrations/184-document-limits.sql
+@@ -44,7 +44,6 @@ CREATE FUNCTION br_document_limit() RETURNS trigger
+   BEGIN
+     INSERT INTO attachment_upload_locks AS l (tenant_id) VALUES (NEW.tenant_id)
+       ON CONFLICT (tenant_id) DO UPDATE SET taken_at = clock_timestamp();
+-    INSERT INTO attachment_uploads (tenant_id, owner_id, bytes) VALUES (NEW.tenant_id, NEW.author_id, NEW.size);
+     DELETE FROM attachment_uploads u WHERE u.tenant_id = NEW.tenant_id AND u.uploaded_at <= now() - interval '25 hours';
+     v_refused := br_attachment_refusal(NEW.tenant_id, NEW.author_id, 0);
+     -- The trash only, only for a document that is not in it yet, and only with the text the document has now. The
