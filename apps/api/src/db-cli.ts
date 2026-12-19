@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { sql } from 'kysely';
+import { attachmentLimits, saveAttachmentLimits } from './attachment-limits.ts';
 import { openDb } from './db.ts';
 
 const localEnv = new URL('../../../.env', import.meta.url);
@@ -12,6 +13,7 @@ if (!url) throw new Error('DATABASE_MIGRATION_URL is required');
 const db = openDb(url);
 try {
   if (process.argv[2] === 'migrate') {
+    const limits = attachmentLimits(process.env);
     const directory = new URL('../migrations/', import.meta.url);
     const files = (await readdir(directory)).filter((file) => file.endsWith('.sql')).sort();
     await db.transaction().execute(async (tx) => {
@@ -23,6 +25,7 @@ try {
         await sql.raw(await readFile(new URL(file, directory), 'utf8')).execute(tx);
         await sql`insert into brain_ripple_migrations (name) values (${file})`.execute(tx);
       }
+      await saveAttachmentLimits(tx, limits);
     });
   } else if (process.argv[2] === 'seed') {
     await db.transaction().execute(async (tx) => {

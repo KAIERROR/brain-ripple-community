@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { approvalRecord, decisionCardRecord, taskRecord } from '@brain-ripple/contracts/a2a';
 import type { AgentTask } from '@brain-ripple/contracts/a2a';
+import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
 import { decisionDetail, decisionViewPage } from '@brain-ripple/contracts/decisions';
 import { attachmentRecord, dmLimits, dmSendResult, dmThreadPage, instructionResult, levelRaiseRecord, taskStreamPage } from '@brain-ripple/contracts/dm';
 import { serverEvent } from '@brain-ripple/contracts/realtime';
@@ -194,6 +195,11 @@ describe('Agent DM states (A1–A9)', () => {
     expect((await api.upload(own, { name: 'empty.txt', type: 'text/plain', bytes: new Uint8Array() })).rejection).toBe('empty');
     expect((await api.upload(askOnly, { name: 'a.txt', type: 'text/plain', bytes: text('a') })).rejection).toBe('data_level');
     await expect(api.upload(own, { name: '../../.zshrc', type: '', bytes: text('a') })).rejects.toMatchObject({ status: 400 });
+    // As a server with no room left answers, read the way the screens read it.
+    for (const code of ['UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE'] as const) {
+      await expect(api.upload(own, { name: code + '.md', type: '', bytes: text('x') }))
+        .rejects.toMatchObject({ status: 422, code, message: attachmentLimitMessages[code] });
+    }
     // An attachment above the chosen level: 「進階」 cannot label the message lower than its content.
     const secret = await api.upload(own, { name: '機密.md', type: '', bytes: text('x') });
     await expect(api.send(own, { body: 'x', attachment_ids: [secret.id], advanced: { data_level: 'internal' } })).rejects.toMatchObject({ status: 400 });

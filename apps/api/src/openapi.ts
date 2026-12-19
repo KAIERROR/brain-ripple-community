@@ -202,6 +202,10 @@ function chatPaths() {
     scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
   ];
   const limited = { 429: chatError('More than 20 posts in 10 seconds (channels and DMs combined)') };
+  const uploadLimited = {
+    422: chatError('UPLOAD_LIMIT_MEMBER: the uploader reached their 24-hour limit; UPLOAD_LIMIT_WORKSPACE: the workspace has no room left. Task, DM and channel files count together; no usage is returned'),
+    429: chatError('More than 20 uploads in 60 seconds (task, DM and channel files combined)'),
+  };
   const manyInvitations = { 429: chatError('more than 60 requests per minute from one network address (Retry-After)') };
   const peerLeft = { 409: chatError('Conflict; DM_PEER_LEFT when the other person has left the workspace (the DM is read-only)') };
   const requestLimit = { 429: chatError('More than 20 member request changes in a minute') };
@@ -334,7 +338,7 @@ function chatPaths() {
       parameters: [pathId],
       requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
         properties: { file: { type: 'string', format: 'binary' } } } } } },
-      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...peerLeft, ...limited } } },
+      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...peerLeft, ...uploadLimited } } },
     '/api/dms/{id}/files/{fileId}': {
       get: { summary: 'Download a sent file (both people) or your own unsent file', parameters: [pathId, fileIdParam],
         responses: { 200: { description: 'The file', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
@@ -346,7 +350,7 @@ function chatPaths() {
       parameters: [pathId],
       requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
         properties: { file: { type: 'string', format: 'binary' } } } } } },
-      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...limited } } },
+      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...uploadLimited } } },
     '/api/channels/{id}/files/{fileId}': {
       get: { summary: 'Download a sent file (readers of the channel) or your own unsent file', parameters: [pathId, fileIdParam],
         responses: { 200: { description: 'The file', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
@@ -543,7 +547,9 @@ function orchestrationPaths() {
     [dmApiPaths.attachments('{id}')]: { post: { summary: 'Upload an attachment (multipart: file, data_level); a refused file is 201 with status rejected and is not stored',
       parameters: [pathId], requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
         properties: { file: { type: 'string', format: 'binary' }, data_level: { type: 'string', enum: ['public', 'internal', 'confidential', 'secret'] } } } } } },
-      responses: { 201: ok(attachmentRecord, 'Stored or rejected'), 413: chatError('Body too large'), ...failure } } },
+      responses: { 201: ok(attachmentRecord, 'Stored or rejected'), 413: chatError('Body too large'), ...failure,
+        422: chatError('UPLOAD_LIMIT_MEMBER or UPLOAD_LIMIT_WORKSPACE: an upload limit is reached (no usage is returned)'),
+        429: chatError('More than 20 uploads in 60 seconds (task, DM and channel files combined)') } } },
     [dmApiPaths.attachmentRetention]: { get: { summary: 'How long attachments stay: sent ones sent_days after their task finished (default 365), unsent ones 24 hours',
       responses: { 200: ok(attachmentRetention), ...failure } } },
     [dmApiPaths.attachment('{id}')]: {
@@ -591,7 +597,7 @@ function knowledgePaths() {
       responses: { 200: ok(kbSyncRunList), ...errors } } },
     '/api/kb/sources/{id}/spaces': { get: { summary: 'List vault spaces (core only)', parameters: [pathId],
       responses: { 200: ok(kbSpaceList), ...errors } },
-    put: { summary: 'Set space access; the folder is in the body (core only)', parameters: [pathId],
+    put: { summary: 'Set space access; the folder is in the body (core only; 409 ABOVE_OWNER_LEVEL when it holds more than its new owner may read)', parameters: [pathId],
       requestBody: body(kbSpaceUpdate), responses: { 200: ok(kbSpaceRecord), ...errors } } },
     '/api/kb/tree': { get: { summary: 'List readable documents', parameters: [source], responses: { 200: ok(kbTree), ...errors } } },
     '/api/kb/docs/{id}': { get: { summary: 'Read a permitted document and its links', parameters: [pathId],

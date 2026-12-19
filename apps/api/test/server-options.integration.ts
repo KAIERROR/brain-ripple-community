@@ -7,6 +7,7 @@ import { attachmentRetentionDefaultDays } from '@brain-ripple/contracts/attachme
 
 import { memoryAuthz } from '../src/authz.ts';
 import { databaseUrlSettings } from '../src/deployment-guard.ts';
+import { attachmentLimits } from '../src/attachment-limits.ts';
 import { serverAppOptions } from '../src/server-options.ts';
 import type { ServerParts } from '../src/server-options.ts';
 
@@ -29,6 +30,20 @@ void test('unset or empty is the 365-day default, an invalid value stops the ser
   assert.equal(serverAppOptions({ ATTACHMENT_RETENTION_DAYS: ' ' }, parts).attachmentRetentionDays, 365);
   assert.throws(() => serverAppOptions({ ATTACHMENT_RETENTION_DAYS: '0' }, parts), /1 to 3650/);
   assert.throws(() => serverAppOptions({ ATTACHMENT_RETENTION_DAYS: '7d' }, parts), /1 to 3650/);
+});
+
+void test('the upload limits default to 500 MiB a member and 10 GiB a workspace, follow their settings, and refuse an invalid value', () => {
+  const mib = 1024 * 1024;
+  for (const env of [{}, { ATTACHMENT_MEMBER_DAILY_MIB: '', ATTACHMENT_WORKSPACE_MIB: ' ' }]) {
+    assert.deepEqual(attachmentLimits(env), { memberDailyBytes: 500 * mib, workspaceBytes: 10 * 1024 * mib });
+  }
+  assert.deepEqual(attachmentLimits({ ATTACHMENT_MEMBER_DAILY_MIB: '1', ATTACHMENT_WORKSPACE_MIB: ' 1048576 ' }),
+    { memberDailyBytes: mib, workspaceBytes: 1048576 * mib });
+  for (const name of ['ATTACHMENT_MEMBER_DAILY_MIB', 'ATTACHMENT_WORKSPACE_MIB']) {
+    for (const bad of ['0', '-1', '1.5', '500MiB', '1e3', '1048577', 'off']) {
+      assert.throws(() => attachmentLimits({ [name]: bad }), new RegExp(name + ' must be a whole number of MiB from 1 to 1048576'), bad);
+    }
+  }
 });
 
 void test('the two keep times of member requests reach the app options, may be shorter and never longer', () => {

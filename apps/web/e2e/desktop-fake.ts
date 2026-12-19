@@ -38,7 +38,7 @@ export async function desktopHome(browser: Browser, contexts: BrowserContext[], 
 export const desktopCalls = (page: Page) =>
   page.evaluate(() => (window as unknown as { __desktopCalls: { command: string; args: unknown }[] }).__desktopCalls);
 
-export interface Fake { phase?: string; refuse?: string; login?: string; server?: string; kept?: string[] }
+export interface Fake { phase?: string; keysLeft?: boolean; refuse?: string; login?: string; server?: string; kept?: string[] }
 
 /** Every page this context opens from now on is inside the faked app, of the same protocol version as the page. */
 export const asDesktopApp = (context: BrowserContext, fake: Fake) =>
@@ -60,7 +60,7 @@ function fakeApp(fake: Fake & { protocol: number }) {
       invoke: (command: string, args: unknown) => {
         calls.push({ command, args });
         if (command === 'desktop_protocol') return Promise.resolve(fake.protocol);
-        if (command === 'bridge_status') return Promise.resolve({ phase, running: 0 });
+        if (command === 'bridge_status') return Promise.resolve({ phase, running: 0, keys_left: fake.keysLeft ?? false });
         // Only for the app's own page (desktopHome): the server's page may not call these (server.rs REMOTE_COMMANDS).
         if (command === 'server_connection' && server) return connection();
         if (command === 'bridge_kept' && fake.kept) return Promise.resolve(fake.kept);

@@ -84,9 +84,20 @@ export const folderLogEntry = z.object({
 export const folderTrashReason = 'moved_to_trash';
 export const folderLogQuery = z.strictObject({ folder_id: LocalId.optional(), limit: z.number().int().min(1).max(500).default(100) });
 
-export const localClaudeMd = z.object({ found: z.boolean(), path: z.string().max(4096), chars: z.number().int().nonnegative(), enabled: z.boolean() });
+/** The hash of a whole file. */
+const fileHash = z.string().regex(/^[0-9a-f]{64}$/);
+const ownText = {
+  changed: z.boolean().optional(),
+  refused: z.string().max(300).optional(),
+  hash: fileHash.optional(),
+};
+export const localClaudeMd = z.object({
+  found: z.boolean(), path: z.string().max(4096), chars: z.number().int().nonnegative(), enabled: z.boolean(), ...ownText,
+});
 export const localSkill = z.object({
   id: LocalId, name: z.string().max(100), description: z.string().max(1000), path: z.string().max(4096), enabled: z.boolean(),
+  chars: z.number().int().nonnegative().optional(),
+  ...ownText,
 });
 export const localMcpServer = z.object({
   id: LocalId,
@@ -95,6 +106,8 @@ export const localMcpServer = z.object({
   /** The command or URL, for display. Header VALUES are in the keychain and never cross this boundary. */
   target: z.string().max(1000),
   has_headers: z.boolean(),
+  /** The names of its environment variables (stdio) or headers, so the person sees which keys it is given. Never values. */
+  key_names: z.string().max(100).array().max(500).optional(),
   enabled: z.boolean(),
   status: z.enum(['off', 'ok', 'error', 'tools_changed']),
   tools: z.string().max(200).array().max(500),
@@ -104,8 +117,13 @@ export const localExtensions = z.object({
   claude_md: localClaudeMd, skills: localSkill.array(), mcp_servers: localMcpServer.array(),
   keys_left: z.string().max(100).array().optional(),
 });
-export const extensionToggle = z.strictObject({ kind: z.enum(['claude_md', 'skill', 'mcp_server']), id: LocalId.optional(), enabled: z.boolean() })
-  .refine(input => (input.kind === 'claude_md') === (input.id === undefined), 'id for skills and MCP servers only');
+const toggle = { kind: z.enum(['claude_md', 'skill', 'mcp_server']), id: LocalId.optional(), enabled: z.boolean() };
+const idFits = (input: { kind: string; id?: string | undefined }) => (input.kind === 'claude_md') === (input.id === undefined);
+const idRule = 'id for skills and MCP servers only';
+/** What the page may ask of the App. It never names a hash: which file the person was asked about is not the page's to say. */
+export const extensionToggle = z.strictObject(toggle).refine(idFits, idRule);
+export const appExtensionToggle = z.strictObject({ ...toggle, hash: fileHash.optional() }).refine(idFits, idRule)
+  .refine(input => (input.hash !== undefined) === (input.enabled && input.kind !== 'mcp_server'), 'hash to turn on CLAUDE.md or a skill only');
 
 export const macPermission = z.enum(['granted', 'not_granted', 'needs_restart', 'unknown']); // unknown counts as not granted
 export const computerUseStatus = z.object({

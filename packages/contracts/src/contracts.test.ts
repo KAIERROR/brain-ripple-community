@@ -125,3 +125,13 @@ test('only handing a folder to a person takes the admin\'s confirmation, and no 
     expect(kbCompleteRequest.safeParse({ status: 'failed', error_kind: kind }).success, kind).toBe(false);
   }
 });
+
+test('the refusal of a folder above its new owner\'s limit has its own code, and no place for what is in the folder', async () => {
+  const { chatApiError } = await import('./chat.ts');
+  const error = { code: 'ABOVE_OWNER_LEVEL', message: '裡面有超過對方上限的內容。', retryable: false };
+  expect(chatApiError.parse({ error })).toEqual({ error });
+  for (const extra of [{ data_level: 'restricted' }, { doc_id: 'doc_1' }, { path: 'plan.md' }, { count: 2 }]) {
+    expect(chatApiError.safeParse({ error: { ...error, ...extra } }).success, JSON.stringify(extra)).toBe(false);
+    expect(chatApiError.safeParse({ error, ...extra }).success, JSON.stringify(extra)).toBe(false);
+  }
+});

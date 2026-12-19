@@ -552,6 +552,10 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .kb-setup-form fieldset legend { padding: 0; margin-bottom: 4px; }
 .kb-setup-form label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .kb-setup-form select { max-width: 100%; }
+.kb-set-folders > summary { cursor: pointer; }
+.kb-set-folders > section > ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.kb-source-list .kb-set-folders li { display: block; padding: 8px 10px; background: var(--c-raised); }
+.kb-space-changes { margin: 0; padding-left: 18px; }
 @media (max-width: 740px) {
   .kb-source-list { grid-template-columns: minmax(0, 1fr); }
   .kb-source-list > li { flex-wrap: wrap; }

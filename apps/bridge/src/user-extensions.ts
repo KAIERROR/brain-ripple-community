@@ -82,7 +82,7 @@ export async function readSkill(path: string, enabledHash: string | null): Promi
 }
 
 // ---- MCP settings ------------------------------------------------------------
-// Only these fields are looked at. env and headers are read as "is there any", never by value.
+// Only these fields are looked at. env and headers are read by name (for the person to see), never by value here.
 const anyEntries = z.record(z.string(), z.unknown()).optional();
 const stdioEntry = z.object({
   type: z.literal('stdio').optional(), command: z.string().min(1), args: z.string().array().default([]), env: anyEntries,
@@ -112,6 +112,8 @@ export interface UserMcpWritten {
 export interface UserMcpSource extends UserMcpServer {
   /** It has environment variables or headers (needs_key also counts a key in its arguments or URL). */
   has_keys: boolean;
+  /** The names of those environment variables or headers, sorted. Never their values. */
+  key_names: string[];
   /**
    * A function, so a log or a JSON text of this object never holds a key. Null when the Bridge cannot use the server:
    * the old `sse` connection, or a variable or header that is not text.
@@ -160,7 +162,8 @@ async function serverFrom(source: string, name: string, value: unknown): Promise
   const given = 'url' in entry.data ? entry.data.headers : entry.data.env;
   return {
     name, source, transport: spec.transport, target, server_key: await mcpServerKey(spec.transport, target),
-    needs_key: keyInTarget || hasAny(given), has_keys: hasAny(given), launch: () => writtenOf(spec, given),
+    needs_key: keyInTarget || hasAny(given), has_keys: hasAny(given), key_names: Object.keys(given ?? {}).sort(),
+    launch: () => writtenOf(spec, given),
   };
 }
 
