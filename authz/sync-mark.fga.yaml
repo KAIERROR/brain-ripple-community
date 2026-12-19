@@ -1,0 +1,38 @@
+# the marks that order the pushes to OpenFGA (packages/authz SyncFence). They are on every synced object and
+# give nobody anything: not their own subject, not anybody else.
+model_file: ./model.fga
+tuples:
+  - {user: sync_mark:first, relation: sync_mark, object: tenant:t}
+  - {user: sync_mark:now, relation: sync_mark, object: tenant:t}
+  - {user: sync_mark:now, relation: sync_mark, object: group:g}
+  - {user: sync_mark:now, relation: sync_mark, object: channel:c}
+  - {user: sync_mark:now, relation: sync_mark, object: agent:a}
+  - {user: sync_mark:now, relation: sync_mark, object: org_unit:e}
+  - {user: sync_mark:now, relation: sync_mark, object: kb_space:s}
+  - {user: sync_mark:now, relation: sync_mark, object: kb_doc:d}
+  - {user: sync_mark:now, relation: sync_mark, object: data_table:dt}
+  - {user: user:alice, relation: inner, object: tenant:t}
+  - {user: tenant:t, relation: tenant, object: channel:c}
+  - {user: tenant:t, relation: tenant, object: agent:a}
+  - {user: tenant:t, relation: tenant, object: kb_space:s}
+  - {user: kb_space:s, relation: space, object: kb_doc:d}
+  - {user: tenant:t, relation: level_public, object: kb_doc:d}
+  - {user: tenant:t, relation: workspace, object: data_table:dt}
+  - {user: tenant:t, relation: level_public, object: data_table:dt}
+tests:
+  - name: a mark opens nothing for a person
+    check:
+      - {user: user:alice, object: group:g, assertions: {member: false}}
+      - {user: user:alice, object: channel:c, assertions: {member: false}}
+      - {user: user:alice, object: agent:a, assertions: {ask: false, assign: false, approve: false}}
+      - {user: user:alice, object: org_unit:e, assertions: {user_member: false}}
+      - {user: user:alice, object: kb_doc:d, assertions: {read: false}}
+      - {user: user:alice, object: data_table:dt, assertions: {read: false, write: false}}
+      - {user: user:alice, object: tenant:t, assertions: {read_confidential: true, read_secret: false}}
+  - name: a mark is nobody
+    check:
+      - {user: sync_mark:now, object: tenant:t, assertions: {core: false, member: false, read_public: false}}
+      - {user: sync_mark:now, object: group:g, assertions: {member: false}}
+      - {user: sync_mark:now, object: agent:a, assertions: {ask: false}}
+      - {user: sync_mark:now, object: kb_doc:d, assertions: {read: false}}
+      - {user: sync_mark:now, object: data_table:dt, assertions: {read: false, write: false}}

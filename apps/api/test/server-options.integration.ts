@@ -46,6 +46,17 @@ void test('the upload limits default to 500 MiB a member and 10 GiB a workspace,
   }
 });
 
+void test('the two keep times of member requests reach the app options, may be shorter and never longer', () => {
+  const keep = (open?: string, closed?: string) => serverAppOptions({
+    ...(open !== undefined && { MEMBER_REQUEST_OPEN_DAYS: open }), ...(closed !== undefined && { MEMBER_REQUEST_CLOSED_DAYS: closed }),
+  }, parts).memberRequestKeep;
+  assert.deepEqual(keep(), { openDays: 90, closedDays: 30 });
+  assert.deepEqual(keep(' ', ''), { openDays: 90, closedDays: 30 });
+  assert.deepEqual(keep('14', ' 7 '), { openDays: 14, closedDays: 7 });
+  for (const value of ['91', '0', '-1', '7d', '1.5', '365']) assert.throws(() => keep(value), /MEMBER_REQUEST_OPEN_DAYS.*1 to 90/, value);
+  for (const value of ['31', '0', 'never']) assert.throws(() => keep('90', value), /MEMBER_REQUEST_CLOSED_DAYS.*1 to 30/, value);
+});
+
 void test('STAFF_AI_PLAN reaches the orchestrator options, off by default, an invalid value stops the server', () => {
   assert.equal(serverAppOptions({}, parts).orchestration?.staffAiPlan, false);
   for (const value of ['', ' ', 'off', 'OFF', '0', 'false']) {
@@ -133,4 +144,13 @@ void test('in src/, rateLimits is only read, falling back to defaultRateLimits, 
       assert.equal(line.split('rateLimits').length - 1, reads.length, `${name}: ${line}`);
     }
   }
+});
+
+void test('with the scheduler on, the server starts the daily expired session cleanup; SCHEDULER=off starts none', () => {
+  const server = readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8');
+  assert.match(server, /^const scheduler = process\.env\.SCHEDULER === 'off' \? undefined : new Scheduler\(/m);
+  const started = /^if \(scheduler\) \{\n([\s\S]*?)^\}$/m.exec(server)?.[1] ?? '';
+  assert.match(started, /^ {2}await new SessionRetention\(db, \{ log: warn \}\)\.start\(scheduler\);$/m);
+  assert.equal(server.match(/\bSessionRetention\(/g)?.length, 1, 'started in that block only');
+  assert.match(server, /^const db = openDb\(url\);$/m, 'as the app role');
 });

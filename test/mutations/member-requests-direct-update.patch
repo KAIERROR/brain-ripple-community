@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: the application role writes these tables through the functions only
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..99ef858 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -73,7 +73,7 @@ CREATE POLICY member_change_comments_read ON member_change_comments FOR SELECT T
+ CREATE POLICY member_change_snoozes_read ON member_change_snoozes FOR SELECT TO brain_ripple_app
+   USING (tenant_id = br_tenant() AND user_id = br_user() AND br_is_admin());
+ REVOKE ALL ON member_change_requests, member_change_comments, member_change_snoozes FROM PUBLIC;
+-GRANT SELECT ON member_change_requests, member_change_comments, member_change_snoozes TO brain_ripple_app;
++GRANT SELECT, UPDATE ON member_change_requests, member_change_comments, member_change_snoozes TO brain_ripple_app;
+ 
+ -- Asking. The lock is the one every tier change takes (members.ts lockMembership), so the tiers read here are current and
+ -- two requests sent at once are counted one after the other.

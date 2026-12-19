@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-edits.test.ts
+# expect-red: a version someone else made is not followed, and one failure does not stop the next save
+diff --git a/apps/web/src/data-tables-edits.ts b/apps/web/src/data-tables-edits.ts
+index 1579c90..4803241 100644
+--- a/apps/web/src/data-tables-edits.ts
++++ b/apps/web/src/data-tables-edits.ts
+@@ -38,7 +38,7 @@ export function cellSaver(api: Pick<DataTablesApi, 'updateRow'>, tableId: string
+       return saved;
+     };
+     const result = last.then(save);
+-    last = result.catch(() => undefined);
++    last = result;
+     return result;
+   };
+ }

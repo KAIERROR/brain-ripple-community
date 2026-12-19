@@ -1,0 +1,15 @@
+# test: apps/api/test/access-requests.integration.ts
+# expect-red: a declined or voided request looks to the person who asked like one for nothing
+diff --git a/apps/api/migrations/177-access-requests.sql b/apps/api/migrations/177-access-requests.sql
+index f2b8aac..d04f6a2 100644
+--- a/apps/api/migrations/177-access-requests.sql
++++ b/apps/api/migrations/177-access-requests.sql
+@@ -117,7 +117,7 @@ CREATE FUNCTION br_access_requests_to_me(p_request text, p_before text, p_limit
+   RETURNS TABLE (id text, kind text, target_id text, requested_by text, created_at timestamptz)
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ SELECT r.id, r.kind, r.target_id, r.requested_by, r.created_at FROM access_requests r
+-        WHERE r.tenant_id = br_tenant() AND r.status = 'open' AND r.refused_at IS NULL AND r.requested_by <> br_user()
++        WHERE r.tenant_id = br_tenant() AND r.status = 'open' AND r.requested_by <> br_user()
+           AND EXISTS (SELECT FROM "member" m WHERE m."organizationId" = r.tenant_id AND m."userId" = r.requested_by)
+           AND br_access_target_owned(r.kind, r.target_id)
+           AND (p_request IS NULL OR r.id = p_request)

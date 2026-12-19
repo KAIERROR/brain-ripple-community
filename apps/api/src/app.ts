@@ -9,6 +9,7 @@ import type { DataLevel } from '@brain-ripple/contracts/policy';
 import {
   decisionTransitions, graphListQuery, graphStatusPatch, workGraph, workItemTransitions,
 } from '@brain-ripple/contracts/work-graph';
+import { agentLimitRoutes } from './agent-limits.ts';
 import { AgentAccess, agentRoutes } from './agents.ts';
 import { uploadLimitCode } from './attachment-limits.ts';
 import type { Audit } from './audit-port.ts';
@@ -18,6 +19,9 @@ import { AuthzSync } from './authz-sync.ts';
 import { databaseDenialAudit } from './access-denial-audit.ts';
 import type { PendingWaitOptions } from './authz-sync.ts';
 import { chatRoutes, defaultRateLimits } from './chat.ts';
+import { accessRequestRoutes } from './access-requests.ts';
+import { memberRequestRoutes } from './member-requests.ts';
+import type { MemberRequestKeep } from './member-requests.ts';
 import { messageRemovalRoutes } from './message-removal.ts';
 import { taskRemovalRoutes } from './task-removal.ts';
 import type { ChatOptions } from './chat.ts';
@@ -26,6 +30,7 @@ import type { openDb } from './db.ts';
 import { ExtractorRegistry, kbExtractor, urlExtractor } from './extractors.ts';
 import { KbAnswer } from './kb-answer.ts';
 import { ApiError, closeAfterTooLarge, errorBody, errorBodyOf, errors, readBody } from './http.ts';
+import { tierNames } from './tier-names.ts';
 import { graphViewRoutes } from './graph-view.ts';
 import { KbService } from './kb.ts';
 import type { DriveClient, DriveService } from './drive.ts';
@@ -52,12 +57,14 @@ import { AgentMemory, memoryBridgeRoutes, memoryRoutes } from './memory-routes.t
 import { hiddenAgentId, hiddenUserId } from '@brain-ripple/contracts/a2a';
 import { attachmentRetentionDefaultDays } from '@brain-ripple/contracts/attachments';
 import { computerUseRoutes } from './computer-use.ts';
+import { mcpRoutes } from './mcp-routes.ts';
 import { DecisionCards, decisionRoutes } from './decisions.ts';
 import { promotionRoutes } from './promotions.ts';
 import { SkillRefused, skillRoutes } from './skills.ts';
 import { BridgeTokenGate } from './source-limit.ts';
 import { FolderRefused, sidebarRoutes } from './sidebar.ts';
 import { TableRefused, tableRoutes } from './tables.ts';
+import { tableTools } from './tables-agent.ts';
 import { routeStaffRequest, staffTargets } from './staff.ts';
 import { mayReadLevel, readableLevels, workClaimRoutes } from './work-claims.ts';
 
@@ -95,6 +102,8 @@ export interface AppOptions extends ChatOptions {
   orchestrator?: Orchestrator; orchestration?: OrchestrationOptions; bridgeTokenPepper?: string; claimWaitMs?: number;
   serverSecrets?: readonly string[];
   attachmentRetentionDays?: number | null;
+  /** How long member requests stay open and stay readable after they end; default 90 and 30 days. */
+  memberRequestKeep?: MemberRequestKeep;
   kb?: KbService;
   drive?: DriveService;
   /** Drive client for createAuthenticated (dev/CI: the fixture client); default googleapis when Google is set up. */
@@ -289,14 +298,18 @@ export function createApp(
           if (!row || !await mayReadLevel(sync, tx, c.get('session'), row.data_level as DataLevel)) throw new ApiError('NOT_FOUND');
         }
         if (!(await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 3, false) as ok`.execute(tx)).rows[0].ok) {
-          throw new ApiError('FORBIDDEN', '外圈和訪客不能改工作資料的狀態。');
+          const { outer, guest } = await tierNames(tx, tenantId);
+          throw new ApiError('FORBIDDEN', `${outer}和${guest}不能改工作資料的狀態。`);
         }
         if (resource === 'goals' || resource === 'decisions') {
           const owner = resource === 'goals' ? 'owner_id' : 'decided_by';
           const mine = await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 4 or created_by = ${userId}
             or ${sql.ref(owner)} = ${userId}, false) as ok from ${sql.table(table)}
             where tenant_id = ${tenantId} and id = ${id}`.execute(tx);
-          if (!mine.rows[0]?.ok) throw new ApiError('FORBIDDEN', '只有建立人、擁有者或核心圈能改目標和決定的狀態。');
+          if (!mine.rows[0]?.ok) {
+            const { core } = await tierNames(tx, tenantId);
+            throw new ApiError('FORBIDDEN', `只有建立人、擁有者或${core}能改目標和決定的狀態。`);
+          }
         }
         const before = await tx.selectFrom(table).selectAll().where('tenant_id', '=', tenantId)
           .where('id', '=', id).forUpdate().executeTakeFirst();
@@ -348,6 +361,8 @@ export function createApp(
   const tierChanges = options.tierChanges ?? new TierChanges(db, audit, sync, orchestrator);
   kb.onUnresolvedShares ??= (tenantId, items) => tierChanges.notifyUnresolvedShares(tenantId, items);
   graph.route('/', memberRoutes(db, audit, sync, tierChanges));
+  graph.route('/', memberRequestRoutes(db, audit, { sync, changes: tierChanges, keep: options.memberRequestKeep }));
+  graph.route('/', accessRequestRoutes(db, audit, { sync, changes: tierChanges }));
   const readLimiter = options.rateLimits?.read ?? defaultRateLimits().read;
   // One limiter for the three kinds of upload, so they share its count.
   const uploadLimiter = options.rateLimits?.upload ?? defaultRateLimits().upload;
@@ -372,6 +387,7 @@ export function createApp(
     retentionDays: options.attachmentRetentionDays ?? attachmentRetentionDefaultDays }));
   graph.route('/', memoryRoutes({ memory, orchestrator, limiter: routeOptions.limiter }));
   graph.route('/', computerUseRoutes(db, audit));
+  graph.route('/', mcpRoutes(db, audit, { limiter: options.rateLimits?.agent ?? defaultRateLimits().agent }));
   graph.route('/', decisionRoutes({ cards, orchestrator, limiter: routeOptions.limiter }));
   graph.route('/', dispatchRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, tasks: dispatchTasks }));
   graph.route('/', promotionRoutes(db, audit, { limiter: routeOptions.limiter, agents: access, sync }));
@@ -381,6 +397,8 @@ export function createApp(
   graph.route('/', refRoutes(db, { audit, sync, kb, searchLimiter: options.rateLimits?.search ?? defaultRateLimits().search,
     postLimiter: routeOptions.limiter }));
   graph.route('/', noticeRoutes(db, options.notice));
+  // Agent to Agent pauses and the caller's own usage.
+  graph.route('/', agentLimitRoutes(db, audit));
   graph.route('/', notificationRoutes(db));
   const schedules = (options.schedules ?? new ScheduleService(db, audit)).bind(orchestrator);
   graph.route('/', scheduleRoutes(schedules));
@@ -393,7 +411,7 @@ export function createApp(
     return row ? { tenantId: row.tenant_id, userId: row.owner_id, bridgeId: row.id } : null;
   } });
   app.route('/api/bridge/kb', kbBridge);
-  const kbQa = kbQaBridgeRoutes({ kb, orchestrator, audit, ...(options.drive && { drive: options.drive }), tokenLookup: async (token) => {
+  const kbQa = kbQaBridgeRoutes({ kb, orchestrator, audit, tables: tableTools({ db, audit, sync, limiter: routeOptions.limiter, readLimiter }), ...(options.drive && { drive: options.drive }), tokenLookup: async (token) => {
     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(
       ${bridgeTokenHash(routeOptions.tokenPepper, token)})`.execute(db)).rows.at(0);
     return row ? { tenantId: row.tenant_id, userId: row.owner_id, bridgeId: row.id } : null;

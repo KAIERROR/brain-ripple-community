@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-agent-push.integration.ts
+# expect-red: the in-memory service refuses a push that started before a newer one
+diff --git a/apps/api/src/authz.ts b/apps/api/src/authz.ts
+index 6c59a9f..9a47fcc 100644
+--- a/apps/api/src/authz.ts
++++ b/apps/api/src/authz.ts
+@@ -215,7 +215,6 @@ export function memoryAuthz(): MemoryAuthz {
+     const tenant = state(tenantId);
+     const key = type + ':' + id;
+     const fence = given ?? { mark: tenant.marks.get(key) ?? null, moved: false };
+-    if (fence.mark !== (tenant.marks.get(key) ?? null)) throw new AuthzUnavailable();
+     fence.mark = randomUUID();
+     fence.moved = true;
+     tenant.marks.set(key, fence.mark);

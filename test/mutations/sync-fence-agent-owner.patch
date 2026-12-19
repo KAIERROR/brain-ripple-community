@@ -1,0 +1,15 @@
+# test: apps/api/test/authz-agent-push.integration.ts
+# expect-red: an older Agent push stopped between people and owner is refused
+diff --git a/apps/api/src/authz-openfga.ts b/apps/api/src/authz-openfga.ts
+index a5b4e76..7cfc629 100644
+--- a/apps/api/src/authz-openfga.ts
++++ b/apps/api/src/authz-openfga.ts
+@@ -66,7 +66,7 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
+         await tenant.writeAgentPosition(agentId, policy.team ? position : null, fence);
+       }
+       await tenant.writeAgentGrants(agentId, grants.map(toUseGrant), fence);
+-      await tenant.setAgentOwner(agentId, ownerId, fence);
++      await tenant.setAgentOwner(agentId, ownerId);
+       await tenant.deleteLegacyAgentTuples(agentId, fence);
+     },
+     async syncChannelMembers(tenantId, channelId, members, fence) {

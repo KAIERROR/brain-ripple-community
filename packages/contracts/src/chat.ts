@@ -260,7 +260,7 @@ export const dmMessageRecord = z.object({
   created_at: timestamp,
   /** Set by every edit (「已編輯」). */
   edited_at: timestamp.nullable(),
-  /** Set on the tombstone (「已刪除」, or 「已由核心圈移除」 when deleted_by is admin). */
+  /** Set on the tombstone (「已刪除」, or 「已由管理員移除」 when deleted_by is admin). */
   deleted_at: timestamp.nullable().default(null),
   deleted_by: z.enum(['author', 'admin']).nullable().default(null),
   files: dmFile.array().max(dmPersonMaxFiles).default([]),
@@ -280,7 +280,7 @@ export const dmFilesExpiredLabel = '附檔已過保存期限';
 /** What the screens show in place of a deleted message, and where a task or reference used one. */
 export const dmDeletedLabels = {
   author: '已刪除',
-  admin: '已由核心圈移除',
+  admin: '已由管理員移除',
   quoted: '引用的訊息已刪除',
   taskContext: '引用的訊息之後被刪除',
 } as const;
@@ -312,8 +312,9 @@ export const messageRemovalReasonLabels: Record<MessageRemovalReason, string> = 
   confidential: '機密內容',
   other: '其他',
 };
-export const messageRemovedLabel = '已由核心圈移除';
 export const messageRemovedStoredLabel = '已由管理員移除';
+/** What a removed message reads as. Workspace-wide and the same as the stored text: it does not follow renamed tiers. */
+export const messageRemovedLabel = messageRemovedStoredLabel;
 
 export const MessageRemovalId = z.string().regex(/^mrm_[a-f0-9]{32}$/);
 export const messageRemovalCreate = z.strictObject({ reason: messageRemovalReason });
@@ -397,10 +398,11 @@ export const chatApiError = z.strictObject({
       'NO_TARGET',
       'INVITATION_CHANNEL_LEVEL',
       'NAME_TAKEN', 'UNIT_ARCHIVED', 'LAST_LEAD', 'UNIT_CHANNEL', 'UNIT_NOT_PROJECT', 'NOT_COMPANY_AGENT',
-      'CARD_CHANGED', 'TRANSFER_PENDING', 'TRANSFER_CAP', 'HANDLED_BEFORE', 'TARGET_CANNOT_READ', 'REASON_REQUIRED',
+      'CARD_CHANGED', 'TRANSFER_PENDING', 'TRANSFER_CAP', 'HANDLED_BEFORE', 'TARGET_CANNOT_READ', 'CARD_WORDS_LIMITED', 'REASON_REQUIRED',
       'RETURNED_BY_TARGET', 'NOT_ALLOWED_NOW',
       'NOT_SUBMITTED',
       'TAKEOVER_NOT_ALLOWED',
+      'ABOVE_OWNER_LEVEL',
       'UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE',
     ]),
     message: z.string(),

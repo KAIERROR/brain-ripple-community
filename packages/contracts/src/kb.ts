@@ -25,7 +25,7 @@ export const kbFolder = z.string().max(200).regex(/^[^/\\\0]*$/);
 // ---- Sources (core tier only: manage_knowledge) ----------------------------
 export const kbSourceStatus = z.enum(['idle', 'queued', 'waiting_bridge', 'syncing', 'failed']);
 export const kbSyncErrorKind = z.enum(['auth', 'not_found', 'network', 'too_large', 'other', 'import_incomplete',
-  'import_empty']);
+  'import_empty', 'above_owner_level', 'import_above_owner_level']);
 export const kbSourceCreate = z.strictObject({
   name: z.string().trim().min(1).max(60),
   repo: kbRepo,
@@ -87,13 +87,15 @@ export const kbSyncRun = z.object({
 export const kbSyncRunList = z.object({ items: kbSyncRun.array() });
 
 export const kbSpaceKind = z.enum(['tenant', 'channel', 'personal', 'unit']);
-const spaceOptions = { max_level: dataLevel.nullable().optional(), expect_awaiting: z.boolean().optional() };
+// The folder is in the body, not the path: a path is written to the web server's access log.
+const spaceOptions = { folder: kbFolder, max_level: dataLevel.nullable().optional(), expect_awaiting: z.boolean().optional() };
 export const kbSpaceUpdate = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('tenant'), classification: dataLevel.nullable().default(null), ...spaceOptions }),
   z.strictObject({ kind: z.literal('channel'), channel_id: ChannelId, classification: dataLevel.nullable().default(null),
     ...spaceOptions }),
+  // confirm_above_owner: the workspace admin has read that the folder holds more than this person's tier may read.
   z.strictObject({ kind: z.literal('personal'), owner_id: UserId, classification: dataLevel.nullable().default(null),
-    ...spaceOptions }),
+    confirm_above_owner: z.boolean().optional(), ...spaceOptions }),
   z.strictObject({ kind: z.literal('unit'), unit_id: OrgUnitId, classification: dataLevel.nullable().default(null),
     ...spaceOptions }),
 ]);
@@ -267,9 +269,8 @@ export const kbApiPaths = {
   sourceSync: (id: string) => `/api/kb/sources/${id}/sync`,
   sourceImport: (id: string) => `/api/kb/sources/${id}/import`,
   sourceRuns: (id: string) => `/api/kb/sources/${id}/runs`, // GET → kbSyncRunList, newest first (core)
-  sourceSpaces: (id: string) => `/api/kb/sources/${id}/spaces`, // GET → kbSpaceList (core)
-  // PUT kbSpaceUpdate → kbSpaceRecord (core). Use encodeURIComponent(folder); '' is written as '%2F'.
-  sourceSpace: (id: string, folder: string) => `/api/kb/sources/${id}/spaces/${folder === '' ? '%2F' : encodeURIComponent(folder)}`,
+  // GET → kbSpaceList (core). PUT kbSpaceUpdate, the folder in the body ('' is the root) → kbSpaceRecord (core).
+  sourceSpaces: (id: string) => `/api/kb/sources/${id}/spaces`,
   tree: '/api/kb/tree', // GET kbTreeQuery → kbTree
   doc: (id: string) => `/api/kb/docs/${id}`, // GET → kbDocDetail; 404 when missing or not readable
   shareToCompany: (id: string) => `/api/kb/docs/${id}/share-to-company`,
@@ -371,7 +372,8 @@ export const kbChangesRequest = z.strictObject({
 export const kbChangesResponse = z.object({ applied: z.int() });
 export const kbCompleteRequest = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('succeeded'), head_commit: gitCommit, skipped_too_large: z.int().min(0).default(0) }),
-  z.strictObject({ status: z.literal('failed'), error_kind: kbSyncErrorKind.exclude(['import_incomplete', 'import_empty']) }),
+  z.strictObject({ status: z.literal('failed'), error_kind: kbSyncErrorKind.exclude(['import_incomplete', 'import_empty', 'above_owner_level',
+    'import_above_owner_level']) }),
 ]);
 
 // frontmatter `share` entries (exceptions that add readers, never past the level):

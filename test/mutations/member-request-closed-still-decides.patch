@@ -1,0 +1,15 @@
+# test: apps/web/src/member-requests.test.tsx
+# expect-red: who asked gets the discussion and 撤回, no choices; a closed request says how it ended and takes no decision
+diff --git a/apps/web/src/member-requests.tsx b/apps/web/src/member-requests.tsx
+index 2089896d..e2bef527 100644
+--- a/apps/web/src/member-requests.tsx
++++ b/apps/web/src/member-requests.tsx
+@@ -326,7 +326,7 @@ export function MemberRequestDialog({ opened: { request: first, talk }, requests
+   const detail = useFreshResource('member-request:' + first.id, () => api.detail(first.id), dialogEveryMs);
+   const request = detail.data?.request ?? first;
+   const reviewer = request.view === 'reviewer';
+-  const open = isOpen(request);
++  const open = isOpen(request) || reviewer;
+   const [choice, setChoice] = useState<RequestChoice>();
+   const [channelId, setChannelId] = useState('');
+   const [draft, setDraft] = useState('');

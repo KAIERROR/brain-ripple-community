@@ -1,0 +1,15 @@
+# test: apps/api/test/s5d-01e-takeover-stop.integration.ts
+# expect-red: a kept MCP card is sent again and handed on only while its tool is the one accepted
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 28309bc9..5457b1d0 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -933,7 +933,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+         // A card sent again for an MCP tool its person no longer has on is never handed on: it stops.
+         await sql`update approvals a set status = 'stopped' where a.tenant_id = ${session.tenantId} and a.task_id = ${row.id}
+           and a.status = 'approved' and a.consumed_at is null and a.resubmitted_from is not null
+-          and not ${mcpCardHolds(true)}`.execute(tx);
++          and false`.execute(tx);
+         const approved = (await sql<{ approval_id: string; action: string; detail: string }>`update approvals a
+             set delivered_at = coalesce(delivered_at, now())
+           where tenant_id = ${session.tenantId} and task_id = ${row.id} and status = 'approved' and consumed_at is null

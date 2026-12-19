@@ -1,0 +1,15 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: a double press on 刪除欄位 deletes no column: it asks again in red, 取消 keeps it, only a later press deletes it
+diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
+index 5c97991c..419a7338 100644
+--- a/apps/web/src/data-tables-forms.tsx
++++ b/apps/web/src/data-tables-forms.tsx
+@@ -197,7 +197,7 @@ export function ColumnForm({ column, busy, message, onSave, onRemove, onCancel }
+           if (second.tooSoon(event)) return;
+           onRemove();
+         }}>{confirming ? '確定刪除欄位與內容，不能復原' : '刪除欄位'}</button>
+-        {confirming && <button type="button" aria-label="取消刪除欄位" onKeyDown={second.held} onClick={event => {
++        {false && <button type="button" aria-label="取消刪除欄位" onKeyDown={second.held} onClick={event => {
+           backToDelete(event);
+           setConfirming(false);
+         }}>取消</button>}

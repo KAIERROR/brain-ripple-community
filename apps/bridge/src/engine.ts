@@ -67,6 +67,8 @@ export const fallbackFailure = (reason: FallbackReason, message: string, retryAt
 
 const fallbackOf = (problem: unknown) => problem instanceof EngineFailure ? problem.fallback : undefined;
 
+export const approvalDetailMax = 3900;
+
 export const tooLongText = '這件工作超過時間上限被停下，請拆小一點再試。';
 export const timeLimitFailure = (minutes: number) =>
   new EngineFailure('other', 'Claude run exceeded ' + String(minutes) + ' minutes', undefined, null, tooLongText);
@@ -315,7 +317,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           // Clean-up never fails a task; it runs again next time.
         }
         local = {
-          conversationId: scope.conversationId, sessions: sessionStore(paths.sessions), limits,
+          key: scope.key, conversationId: scope.conversationId, sessions: sessionStore(paths.sessions), limits,
           projectsRoot: localSetup?.roots?.projectsRoot ?? (localSetup?.scopedConfig ? join(paths.configDir, 'projects') : defaultProjectsRoot()),
           ...(localSetup?.scopedConfig && { configDir: paths.configDir }),
           ...(folders.length > 0 && { folders: {

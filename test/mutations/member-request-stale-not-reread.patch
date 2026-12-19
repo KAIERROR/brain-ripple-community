@@ -1,0 +1,15 @@
+# test: apps/web/src/member-requests.test.tsx
+# expect-red: refused because something changed: everything is read again and the reason is said; a lost connection changes nothing
+diff --git a/apps/web/src/member-requests.tsx b/apps/web/src/member-requests.tsx
+index 2089896d..941f0145 100644
+--- a/apps/web/src/member-requests.tsx
++++ b/apps/web/src/member-requests.tsx
+@@ -303,7 +303,7 @@ export function RequestCommentBox({ reviewer, draft, busy, first, onDraft, onSen
+ }
+ 
+ /** Refused because something is not as it was shown: decided meanwhile, another tier, other content, no longer allowed. */
+-const outOfDate = (problem: unknown) => problem instanceof ApiFailure && [403, 404, 409].includes(problem.status);
++const outOfDate = (problem: unknown) => problem instanceof ApiFailure && [403, 404].includes(problem.status);
+ 
+ /** Sends a decision once the press is confirmed as the person's own. Refused as out of date: `onStale`, then the reason. */
+ export async function sendDecision({ human, send, onStale }: { human: Promise<void>; send: () => Promise<unknown>; onStale: () => void }) {

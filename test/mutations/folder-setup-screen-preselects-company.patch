@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: nothing is chosen for an ordinary folder, and it cannot be saved until kind, target and level are
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -30,7 +30,7 @@
+ /** Nothing is chosen for the reader, except that a folder that looks personal starts as 個人空間 (with the suggested
+  *  owner, when the name matched exactly one person who is still a member). */
+ export function startDraft(space: KbSpace, choices: SetupChoices): Draft {
+-  if (!space.looks_personal) return { target: '', level: '' };
++  if (!space.looks_personal) return { kind: 'tenant', target: '', level: 'document' };
+   const owner = choices.people.find(person => person.id === space.suggested_owner_id);
+   return { kind: 'personal', target: owner?.id ?? '', level: '' };
+ }

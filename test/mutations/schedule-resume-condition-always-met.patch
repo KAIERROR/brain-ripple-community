@@ -1,0 +1,15 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: turned back on while its condition does not hold: it runs once when the condition comes true before the next check
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+index 058c4ccd..e79c4680 100644
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -347,7 +347,7 @@ export class ScheduleService {
+           disabled_reason = ${input.enabled === true ? null : input.enabled === false ? 'by_person' : before.disabled_reason},
+           completed_at = ${reopen ? null : before.completed_at}, run_count = ${reopen ? 0 : before.run_count},
+           webhook_token_hash = ${trigger.kind === 'webhook' ? before.webhook_token_hash : null},
+-          condition_met = ${holdsNow ?? (input.trigger ? false : before.condition_met)},
++          condition_met = ${resumed ? true : holdsNow ?? (input.trigger ? false : before.condition_met)},
+           event_cursor = ${resumed ? sql`greatest(event_cursor,
+             (select coalesce(max(seq), 0) from audit_records where tenant_id = ${session.tenantId}))` : sql`event_cursor`},
+           updated_at = now()

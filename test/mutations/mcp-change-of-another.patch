@@ -1,0 +1,28 @@
+# test: apps/api/test/mcp-changes.integration.ts
+# expect-red: only the person, with their session, on their own change; an expired one is refused
+diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
+index b58d7e98..8bfcf627 100644
+--- a/apps/api/migrations/176-mcp-tool-approval.sql
++++ b/apps/api/migrations/176-mcp-tool-approval.sql
+@@ -155,7 +155,7 @@ CREATE POLICY mcp_tool_marks_own ON mcp_tool_marks TO brain_ripple_app
+   USING (tenant_id = br_tenant() AND user_id = br_user())
+   WITH CHECK (tenant_id = br_tenant() AND user_id = br_user());
+ CREATE POLICY mcp_changes_own ON mcp_changes TO brain_ripple_app
+-  USING (tenant_id = br_tenant() AND user_id = br_user())
++  USING (tenant_id = br_tenant())
+   WITH CHECK (tenant_id = br_tenant() AND user_id = br_user());
+ 
+ -- ---- Which tool a card is for ----------------------------------------------------------------------------------------
+diff --git a/apps/api/src/mcp-routes.ts b/apps/api/src/mcp-routes.ts
+index 46b1c6e8..9e28ba27 100644
+--- a/apps/api/src/mcp-routes.ts
++++ b/apps/api/src/mcp-routes.ts
+@@ -173,7 +173,7 @@ export function mcpRoutes(db: ReturnType<typeof openDb>, audit: Audit, { limiter
+     const result = await withSession(db, session, async (tx) => {
+       const change = (await sql<{ op: 'accept' | 'mark_readonly'; content: Stored | null; created_at: Date; live: boolean }>`
+         select op, content, created_at, expires_at > clock_timestamp() as live from mcp_changes
+-        where tenant_id = ${session.tenantId} and user_id = ${session.userId} and id = ${id} for update`.execute(tx)).rows.at(0);
++        where tenant_id = ${session.tenantId} and id = ${id} for update`.execute(tx)).rows.at(0);
+       if (!change) throw new ApiError('NOT_FOUND');
+       if (!change.content || !change.live) throw new ApiError('CONFLICT', '這項變更已經用過或過期，請重新操作。');
+       const macs = (await sql<{ id: string; desktop_key: string }>`select id, desktop_key from bridges

@@ -2,6 +2,7 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { rail, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
@@ -10,7 +11,7 @@ const signInButton = (page: Page) => page.getByRole('button', { name: '用 Googl
 const form = (page: Page) => page.getByRole('form', { name: '升級訊息' });
 const bar = (page: Page) => page.getByRole('group', { name: '選取要升級的訊息' });
 const decision = (page: Page) => form(page).getByRole('radio', { name: '決策' });
-const guestReason = '你的身分是「更外圈」，不能建立決策，只能升級成工作項。';
+const guestReason = `你的身分是「${defaultTierLabels.guest}」，不能建立決策，只能升級成工作項。`;
 const unknownReason = '還在確認你的身分，暫時不能選決策。可以先升級成工作項。';
 
 /** Dave signs in on `page`; Alice, in her own browser, makes a 公開 channel with him in it (更外圈 may not make one). */

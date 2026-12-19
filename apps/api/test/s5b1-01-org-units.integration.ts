@@ -456,13 +456,13 @@ void test('(15) a knowledge space is bound to a project, never to a department',
   };
   const folder = 'p-' + randomUUID().slice(0, 6);
   const spaceId = await space(folder);
-  const refused = await f.call('alice', '/kb/sources/' + source + '/spaces/' + folder, { kind: 'unit', unit_id: dept.id }, 'PUT');
+  const refused = await f.call('alice', '/kb/sources/' + source + '/spaces', { folder, kind: 'unit', unit_id: dept.id }, 'PUT');
   assert.equal(refused.status, 422);
   assert.equal(errorCode(refused), 'UNIT_NOT_PROJECT');
   assert.equal((await sql<{ kind: string }>`select kind from kb_spaces where id = ${spaceId}`.execute(admin)).rows[0].kind, 'tenant', 'nothing was written');
-  assert.equal((await f.call('alice', '/kb/sources/' + source + '/spaces/' + folder, { kind: 'unit', unit_id: 'ou_' + '0'.repeat(24) }, 'PUT')).status, 404);
-  assert.equal((await f.call('ivy', '/kb/sources/' + source + '/spaces/' + folder, { kind: 'unit', unit_id: project.id }, 'PUT')).status, 403, 'core only');
-  const bound = await f.call('alice', '/kb/sources/' + source + '/spaces/' + folder, { kind: 'unit', unit_id: project.id }, 'PUT');
+  assert.equal((await f.call('alice', '/kb/sources/' + source + '/spaces', { folder, kind: 'unit', unit_id: 'ou_' + '0'.repeat(24) }, 'PUT')).status, 404);
+  assert.equal((await f.call('ivy', '/kb/sources/' + source + '/spaces', { folder, kind: 'unit', unit_id: project.id }, 'PUT')).status, 403, 'core only');
+  const bound = await f.call('alice', '/kb/sources/' + source + '/spaces', { folder, kind: 'unit', unit_id: project.id }, 'PUT');
   assert.equal(bound.status, 200, bound.text);
   assert.equal((await f.call('ivy', '/org-units/' + project.id)).status, 200);
   assert.equal(orgUnitDetail.parse((await f.call('ivy', '/org-units/' + project.id)).json).space_id, spaceId);
@@ -585,7 +585,7 @@ void test('(18) a project knowledge space opens to the project\'s people only: n
   const internal = await doc('internal');
   const confidential = await doc('confidential');
   // Binding the folder to the project pushes the space and its documents to OpenFGA.
-  const bound = await f.call('alice', '/kb/sources/' + source + '/spaces/' + folder, { kind: 'unit', unit_id: project.id }, 'PUT');
+  const bound = await f.call('alice', '/kb/sources/' + source + '/spaces', { folder, kind: 'unit', unit_id: project.id }, 'PUT');
   assert.equal(bound.status, 200, bound.text);
   // The API keeps what both OpenFGA and RLS allow; the database alone (RLS on kb_docs, br_kb_can_read) must hold too.
   const viaApi = async (who: string, id: string) => (await f.call(who, '/kb/docs/' + id)).status;

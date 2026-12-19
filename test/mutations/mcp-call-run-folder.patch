@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: a server runs in the folder the Bridge gives
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 5278d6b..170b41f 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -54,7 +54,7 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal): Pro
+   const plain = ({ name }: NamedMcpSetting) => name.trim().normalize('NFC');
+   const alike = settings.filter(one => settings.some(other => other.id !== one.id && plain(other) === plain(one)));
+   const { entries, failed } = await userMcpEntries(settings.filter(setting => !alike.includes(setting)).map(({ id, accepted, has_keys, address }) =>
+-    ({ id, accepted, has_keys, address: address.transport === 'http' ? address : { ...address, cwd: setup.cwd } })), setup.store);
++    ({ id, accepted, has_keys, address: address.transport === 'http' ? address : { ...address, cwd: process.cwd() } })), setup.store);
+   const run = await openUserMcps(entries, signal);
+   const left: { server_key: string; reason: WhyNot }[] = [
+     ...alike.map(({ accepted }) => ({ server_key: accepted.server_key, reason: 'same_name' as const })), ...failed, ...run.failed];

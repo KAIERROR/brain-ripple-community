@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
-import { tierChangeRecord } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, tierChangeRecord } from '@brain-ripple/contracts/members';
 
 import { slashOutcome } from './agent-thread/slash.ts';
 import { actionPromise } from './agent-thread/thread-model.ts';
@@ -24,9 +24,9 @@ test('權 10: the tier table follows the position model, not 「開放給外圈�
   expect(assignablePositions('core', ['core', 'inner', 'outer'])).toEqual(['core', 'inner', 'outer']);
   const html = renderToStaticMarkup(<TierTable settings={undefined} />);
   expect(html).toContain('交辦公司 Agent（A0–A2）：Agent 職位是');
-  expect(html).toContain('<td>外圈、更外圈</td>');
-  expect(html).toContain('職位是內圈、外圈、更外圈的');
-  expect(html).toContain('只有開了「更外圈可提問」');
+  expect(html).toContain(`<td>${defaultTierLabels.outer}、${defaultTierLabels.guest}</td>`);
+  expect(html).toContain(`職位是${defaultTierLabels.inner}、${defaultTierLabels.outer}、${defaultTierLabels.guest}的`);
+  expect(html).toContain(`只有開了「${defaultTierLabels.guest}可提問」`);
   expect(html).not.toContain('開放給外圈');
   expect(html).not.toContain('全部公司 Agent');
 });
@@ -39,7 +39,7 @@ const change = (extra: Record<string, unknown>): TierChange => tierChangeRecord.
 
 test('權 3: a person\'s core change applies at once (no request); a company agent\'s promotion still reads as one', () => {
   const agent = { ...change({}), kind: 'promote', subject: 'agent', target_id: 'agt_pm', target_name: 'PM', from_tier: 'outer', to_tier: 'inner' } as TierChange;
-  expect(changeSummary(agent, undefined)).toBe('Alice 提議將公司 Agent「PM」從 外圈 升為 內圈');
+  expect(changeSummary(agent, undefined)).toBe(`Alice 提議將公司 Agent「PM」從 ${defaultTierLabels.outer} 升為 ${defaultTierLabels.inner}`);
 });
 
 const agents = { api: {}, isAdmin: true, permissions: { manage_team_agents: true } } as unknown as AgentsState;
@@ -69,11 +69,11 @@ test('positions use the workspace\'s tier names and leave hidden tiers out', () 
   const html = renderToStaticMarkup(<NewAgent agents={agents} kind="team" channels={channels} members={[]} onNavigate={vi.fn()} settings={settings} />);
   expect(html.match(/<input type="radio" required="" name="position"/g)).toHaveLength(3);
   expect(html).toContain('夥伴QA<span class="muted">：夥伴QA以上能交辦</span>');
-  expect(html).not.toContain('>外圈<');
+  expect(html).not.toContain(`>${defaultTierLabels.outer}<`);
   // The hidden guest tier is never named, also not in 「…可以提問」.
   expect(html).not.toContain('更外圈');
   // Before the settings load: the default names, all four tiers.
-  expect(positionChoices(undefined).map(choice => choice.label)).toEqual(['核心圈', '內圈', '外圈', '更外圈']);
+  expect(positionChoices(undefined).map(choice => choice.label)).toEqual(Object.values(defaultTierLabels));
 });
 
 test('私 15: an existing cloud agent is labelled 示範用', () => {

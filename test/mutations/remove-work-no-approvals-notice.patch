@@ -1,0 +1,14 @@
+# test: apps/web/src/work-removal.test.tsx
+# expect-red: removing an output always says what stays of its approvals; removing a file does not
+diff --git a/apps/web/src/work-removal.tsx b/apps/web/src/work-removal.tsx
+index d70d374..9fa322d 100644
+--- a/apps/web/src/work-removal.tsx
++++ b/apps/web/src/work-removal.tsx
+@@ -100,7 +100,6 @@ function WorkRemovalForm({ target, id, remove, onForbidden, onDone, onCancel }:
+       <p>這裡看不到內容，請先跟給你連結的人核對編號。</p>
+       <p>{removalScope[target]}</p>
+       <p>你一個人確認就會移除。移除後所有人都只會看到「{messageRemovedLabel}」，提問的人會收到通知。原文不保留，也不能復原。</p>
+-      {target === 'output' && <OutputRemovalNotice />}
+       <RemovalReasons reason={reason} onPick={setReason} />
+       {error && <p className="error" role="alert">{error}</p>}
+       <RateLimitNotice limited={limit.limited} busy={busy || !reason} onRetry={submit} />

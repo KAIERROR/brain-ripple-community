@@ -130,6 +130,30 @@ fn find_node() -> Option<PathBuf> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unreadable;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenProblem {
+    /// Locked keychain or refused access: reading again later can work.
+    Unreadable,
+    /// A value without the token's shape: unlocking does not help, only clearing it and pairing again.
+    Damaged,
+}
+
+impl TokenProblem {
+    /// What the menu bar and the pages say, and when to read again (`None`: only after a restart).
+    fn phase(self) -> (Phase, Option<Duration>) {
+        match self {
+            Self::Unreadable => (Phase::KeychainUnreadable, Some(Duration::from_secs(30))),
+            Self::Damaged => (Phase::TokenDamaged, None),
+        }
+    }
+}
+
+impl From<Unreadable> for TokenProblem {
+    fn from(_: Unreadable) -> Self {
+        Self::Unreadable
+    }
+}
+
 /// `security find-generic-password` exits with 44 (errSecItemNotFound) when there is no such item.
 const NOT_FOUND: i32 = 44;
 
@@ -244,16 +268,16 @@ fn keychain_read(code: Option<i32>, token: String) -> Result<Option<String>, Unr
     }
 }
 
-pub fn read_token(store: &dyn TokenStore) -> Result<Option<String>, Unreadable> {
+pub fn read_token(store: &dyn TokenStore) -> Result<Option<String>, TokenProblem> {
     match store.load()? {
         Some(token) if valid_token(&token) => Ok(Some(token)),
-        Some(_) => Err(Unreadable),
+        Some(_) => Err(TokenProblem::Damaged),
         None => Ok(None),
     }
 }
 
 pub fn may_pair(
-    existing: Result<Option<String>, Unreadable>,
+    existing: Result<Option<String>, TokenProblem>,
     phase: Phase,
 ) -> Result<(), &'static str> {
     match existing {
@@ -262,9 +286,15 @@ pub fn may_pair(
         Ok(Some(_)) => Err(
             "這台 Mac 已經配對。要換帳號，請先從選單「Brain Ripple → 伺服器與桌面設定…」中斷配對。",
         ),
-        Err(Unreadable) => Err("讀不到鑰匙圈，沒有配對。請確認鑰匙圈已解鎖，再試一次。"),
+        Err(TokenProblem::Unreadable) => {
+            Err("讀不到鑰匙圈，沒有配對。請確認鑰匙圈已解鎖，再試一次。")
+        }
+        Err(TokenProblem::Damaged) => Err(TOKEN_DAMAGED_PAIR),
     }
 }
+
+/// Same words as desktop-settings.tsx tokenDamagedPairText.
+pub const TOKEN_DAMAGED_PAIR: &str = "這台 Mac 存的配對權杖壞了，沒有配對。請先從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再回來這裡配對。";
 
 /// Same words as desktop-settings.tsx memberLeftKeptPairText.
 pub const MEMBER_LEFT_KEPT_PAIR: &str = "你已離開這個工作空間，這台 Mac 還有本機工作資料沒刪掉。要重新配對，請先從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」（那裡會列出沒刪掉的資料），再回來這裡配對。";
@@ -292,6 +322,8 @@ pub fn delete_token(store: &dyn TokenStore) -> bool {
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
     NotPaired,
+    KeychainUnreadable,
+    TokenDamaged,
     NoNode,
     Starting,
     Running,
@@ -652,11 +684,12 @@ impl Supervisor {
                     }
                     continue;
                 }
-                // Locked keychain: try again later; pairing is refused meanwhile (may_pair).
-                Err(Unreadable) => {
+                // Pairing is refused meanwhile (may_pair). Only a locked keychain is worth another try on a timer.
+                Err(problem) => {
                     drop(credentials);
-                    self.set(Phase::NotPaired, Some(0));
-                    if !self.wait(Some(Duration::from_secs(30))) {
+                    let (phase, retry) = problem.phase();
+                    self.set(phase, Some(0));
+                    if !self.wait(retry) {
                         break;
                     }
                     continue;
@@ -885,8 +918,8 @@ mod tests {
         keychain_read, may_pair, member_left_line, node_flags, node_major, node_run,
         parse_status_line, plain_path, read_token, save_token, script_is_pinned, start_bridge,
         valid_token, BridgeStatus, ComputerUseLaunch, Entry, Keychain, NodeBinary, NodeRun, Phase,
-        Supervisor, TokenStore, Unreadable, ENGINE_ENV, KEPT_SHOWN, KEPT_UNKNOWN,
-        MEMBER_LEFT_KEPT_PAIR, NOT_FOUND,
+        Supervisor, TokenProblem, TokenStore, Unreadable, ENGINE_ENV, KEPT_SHOWN, KEPT_UNKNOWN,
+        MEMBER_LEFT_KEPT_PAIR, NOT_FOUND, TOKEN_DAMAGED_PAIR,
     };
     use std::{
         path::{Path, PathBuf},
@@ -989,7 +1022,7 @@ mod tests {
         assert!(save_token(&store, "short").is_err());
         assert_eq!(store.value(), None);
         let store = MemoryStore::new(Some("not a token"), true);
-        assert_eq!(read_token(&store), Err(Unreadable));
+        assert_eq!(read_token(&store), Err(TokenProblem::Damaged));
     }
 
     #[test]
@@ -1038,27 +1071,6 @@ mod tests {
         dir
     }
 
-    fn script(path: &Path, body: &str) {
-        let (shebang, rest) = body.split_once('\n').unwrap();
-        let probe = "[ \"$1\" = --probe ] && exit 0";
-        std::fs::write(path, format!("{shebang}\n{probe}\n{rest}")).unwrap();
-        std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
-        for _ in 0..100 {
-            match std::process::Command::new(path)
-                .arg("--probe")
-                .stdin(std::process::Stdio::null())
-                .status()
-            {
-                Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                    std::thread::sleep(Duration::from_millis(20))
-                }
-                result => return assert!(result.unwrap().success()),
-            }
-        }
-        panic!("{} stayed busy", path.display());
-    }
-
     fn lines(path: &Path) -> Vec<String> {
         std::fs::read_to_string(path)
             .unwrap_or_default()
@@ -1069,7 +1081,7 @@ mod tests {
 
     fn fake_security(dir: &Path) -> PathBuf {
         let program = dir.join("security");
-        script(
+        crate::tests::write_script(
             &program,
             &format!(
                 r#"#!/bin/sh
@@ -1148,7 +1160,7 @@ esac
             program: dir.join("no-such-program"),
             keychain: None,
         };
-        assert_eq!(read_token(&missing), Err(Unreadable));
+        assert_eq!(read_token(&missing), Err(TokenProblem::Unreadable));
         assert!(save_token(&missing, &token).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1202,7 +1214,7 @@ esac
     fn the_bridge_gets_only_the_listed_environment_and_the_token_only_on_stdin() {
         let dir = scratch("bridge");
         let node = dir.join("node");
-        script(
+        crate::tests::write_script(
             &node,
             &format!(
                 "#!/bin/sh\nout='{}'\nenv > \"$out/env\"\nprintf '%s\\n' \"$@\" > \"$out/args\"\ncat > \"$out/stdin\"\n",
@@ -1361,10 +1373,71 @@ esac
             keeps: true,
             locked: AtomicBool::new(true),
         };
-        assert_eq!(read_token(&store), Err(Unreadable));
-        assert!(may_pair(read_token(&store), Phase::NotPaired).is_err());
+        assert_eq!(read_token(&store), Err(TokenProblem::Unreadable));
+        assert!(may_pair(read_token(&store), Phase::KeychainUnreadable).is_err());
         assert!(!delete_token(&store));
         assert!(save_token(&store, &"b".repeat(43)).is_err());
+    }
+
+    #[test]
+    fn the_supervisor_tells_no_token_a_locked_keychain_and_a_damaged_token_apart() {
+        use std::sync::mpsc;
+
+        let dir = scratch("token-phases");
+        let first_phase = |store: Arc<MemoryStore>, clear: bool| {
+            let (tx, rx) = mpsc::channel();
+            let supervisor = Supervisor::new(
+                Arc::new(move |status: BridgeStatus| {
+                    let _ = tx.send(status.phase);
+                }),
+                store.clone(),
+                Arc::new(|_| {}),
+            );
+            let entry = Entry {
+                script: dir.join("bridge.mjs"),
+                strip_types: false,
+                node: NodeBinary::Bundled(dir.join("no-node")),
+                codex: None,
+                runtime: None,
+            };
+            let launch = ComputerUseLaunch {
+                driver: None,
+                cua_dir: None,
+                settings: dir.join("settings.json"),
+                identity: Arc::new(|| panic!("no Bridge starts without a token")),
+                unpaired: Arc::new(|| panic!("no Bridge runs, so nobody left")),
+            };
+            let worker = supervisor.clone();
+            let worker =
+                std::thread::spawn(move || worker.run_with_script_pin(entry, launch, false, ""));
+            let mut phases = vec![rx.recv_timeout(Duration::from_secs(5)).unwrap()];
+            if clear {
+                assert!(delete_token(store.as_ref()));
+                supervisor.restart();
+                phases.push(rx.recv_timeout(Duration::from_secs(5)).unwrap());
+            }
+            supervisor.shutdown();
+            worker.join().unwrap();
+            phases
+        };
+        let locked = MemoryStore::new(Some(&"a".repeat(43)), true);
+        locked.locked.store(true, Ordering::SeqCst);
+        assert_eq!(
+            first_phase(Arc::new(MemoryStore::new(None, true)), false),
+            [Phase::NotPaired]
+        );
+        assert_eq!(
+            first_phase(Arc::new(locked), false),
+            [Phase::KeychainUnreadable]
+        );
+        assert_eq!(
+            first_phase(Arc::new(MemoryStore::new(Some("not a token"), true)), true),
+            [Phase::TokenDamaged, Phase::NotPaired]
+        );
+        // Only a locked keychain is read again on a timer; a damaged token waits until it is cleared.
+        assert!(TokenProblem::Unreadable.phase().1.is_some());
+        assert_eq!(TokenProblem::Damaged.phase().1, None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -1379,9 +1452,15 @@ esac
             "a paired Mac moved to another account"
         );
         assert!(
-            may_pair(Err(Unreadable), Phase::NotPaired).is_err(),
+            may_pair(Err(TokenProblem::Unreadable), Phase::KeychainUnreadable)
+                .is_err_and(|words| words.contains("解鎖")),
             "keychain locked"
         );
+        assert_eq!(
+            may_pair(Err(TokenProblem::Damaged), Phase::TokenDamaged),
+            Err(TOKEN_DAMAGED_PAIR)
+        );
+        assert!(TOKEN_DAMAGED_PAIR.contains("清除權杖") && !TOKEN_DAMAGED_PAIR.contains("解鎖"));
         assert_eq!(may_pair(Ok(None), Phase::MemberLeft), Ok(()));
         // Data kept, the token stays for the retry: still refused, but the words say where to disconnect.
         assert_eq!(
@@ -1745,7 +1824,7 @@ esac
         } else {
             r#"{"running":0,"member_left":true}"#
         };
-        script(
+        crate::tests::write_script(
             &node,
             &format!(
                 "#!/bin/sh\necho start >> '{0}/launches'\nread token\n{1}echo 'BRIDGE_STATUS {status}'\nexit 3\n",
@@ -1889,7 +1968,7 @@ esac
     fn set_server_moves_the_next_bridge_to_the_new_api_and_web() {
         let dir = scratch("set-server");
         let node = dir.join("node");
-        script(
+        crate::tests::write_script(
             &node,
             &format!(
                 "#!/bin/sh\necho \"$*\" >> '{}/launches'\nread token\nexec sleep 30\n",

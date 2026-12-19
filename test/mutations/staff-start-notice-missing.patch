@@ -1,0 +1,15 @@
+# test: apps/web/src/staff-start.test.tsx
+# expect-red: where the text goes and who pays is in the card, before the button that picks a subscription
+diff --git a/apps/web/src/staff-start.tsx b/apps/web/src/staff-start.tsx
+index fbfc306..26b4cf9 100644
+--- a/apps/web/src/staff-start.tsx
++++ b/apps/web/src/staff-start.tsx
+@@ -162,7 +162,7 @@ export function StaffStart({ start, agent, onOpen }: { start: StartState; agent:
+                 <button type="button" onClick={() => { skip(steps.filter(item => item.state === 'open').map(item => item.step)); }}>全部跳過</button></div>
+               <strong>{titles[step]}</strong>
+               {step === 'ai' ? <>
+-                <p>接好我才能回答你。接上後，你交給 Agent 的內容會送到你選的 AI 供應商，費用算在你的帳上。</p>
++                <p>接好我才能回答你。</p>
+                 {link.state === 'failed' && !connecting && <p role="status">{aiReason(link)}</p>}
+                 <div className="start-actions">
+                   <button type="button" className="primary" aria-expanded={connecting} onClick={() => { setConnecting(open => !open); }}>用 Claude／Codex 訂閱</button>

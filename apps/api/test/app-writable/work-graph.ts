@@ -28,10 +28,19 @@ export default [
         'data_level (br_dispatch_tier_reads), which the app cannot write, never work_items.status',
       br_dispatch_auto_accepted_people: 'only names dispatch_cards.status (done); from work_items only data_level ' +
         '(br_dispatch_party_of), never work_items.status',
+      br_remove_task_output: 'only names agent_tasks.status and staff_plans.status; of work_items it only reads and replaces ' +
+        'the title of a card that the removed task sent out (br_clear_task_copies, 169)',
     },
     why: graph,
   },
-  { table: 'work_items', columns: ['updated_at'], readBy: { br_remove_message_promotions: stamped }, why: graph },
+  {
+    table: 'work_items', columns: ['updated_at'],
+    readBy: {
+      br_remove_message_promotions: stamped,
+      br_remove_task_output: 'only names dispatch_rollups.updated_at (through br_find_task_copies, 169), not this column',
+    },
+    why: graph,
+  },
   { table: 'decisions', columns: ['updated_at'], readBy: { br_remove_message_promotions: stamped }, why: graph },
   { table: 'decisions', columns: ['decided_at', 'status', 'superseded_by'], readBy: {}, why: graph },
   { table: 'goals', columns: ['status', 'updated_at'], readBy: {}, why: graph },

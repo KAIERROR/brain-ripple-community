@@ -1,0 +1,15 @@
+# test: apps/web/src/member-requests-api.test.ts
+# expect-red: a refused decision says what the server said, a request that is gone says so
+diff --git a/apps/web/src/member-requests-api.ts b/apps/web/src/member-requests-api.ts
+index d2fa6945..d51220a1 100644
+--- a/apps/web/src/member-requests-api.ts
++++ b/apps/web/src/member-requests-api.ts
+@@ -31,7 +31,7 @@ export interface MemberRequestsApi {
+ const messages = { 404: '看不到這筆申請了，可能已經刪除，或你的身分變了。' };
+ const channelMessages = { 404: '看不到這個頻道，請換一個。' };
+ /** The server says in its own words who may not be added, or what changed meanwhile. */
+-const worded = [403, 409];
++const worded = [403];
+ const path = (id: string, action = '') => `${memberRequestApiPaths.list}/${encodeURIComponent(id)}${action}`;
+ const act = (id: string, action: string) => request(path(id, action), {}, 'POST', messages, worded);
+ 

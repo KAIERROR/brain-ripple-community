@@ -6,7 +6,7 @@ import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { dmApiPaths } from '@brain-ripple/contracts/dm';
 
-import { category, sidebar, signInHere } from './nav.ts';
+import { category, openAgent, sidebar, signInHere } from './nav.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const fixture = (name: string) => decodeURIComponent(new URL('./fixtures/s5a-files/' + name, import.meta.url).pathname);
@@ -23,8 +23,12 @@ async function openMock(page: Page, who: string | null) {
   await page.goto(configUrl('webUrl') + '/');
   await signInHere(page);
   await page.goto(configUrl('mockUrl'));
-  await category(page, who ? '訊息' : 'Agent');
-  await sidebar(page).getByRole('button', { name: who ? who + '（Agent）' : /^我的幕僚/ }).click();
+  if (who) {
+    await openAgent(page, who);
+  } else {
+    await category(page, 'Agent');
+    await sidebar(page).getByRole('button', { name: /^我的幕僚/ }).click();
+  }
   await expect(page.getByRole('heading', { level: 1, name: who ? '私訊：' + who : '我的幕僚', exact: true })).toBeVisible();
   const close = sidebar(page).getByRole('button', { name: '收起' });
   if (await close.isVisible()) await close.click();
@@ -44,7 +48,7 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await page.setViewportSize(viewport);
     await openMock(page, '研究助理');
     const form = page.getByRole('form', { name: '私訊 Agent' });
-    await expect(page.getByRole('button', { name: 'Agent 設定', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Agent 設定，2 則記憶待確認', exact: true })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Agent 分頁' })).toHaveCount(0);
     await expect(form.getByRole('button', { name: '送出', exact: true })).toBeInViewport({ ratio: 1 });
     await fits(page);
@@ -224,8 +228,7 @@ test('what is sent did not change: the same fields and defaults, and a limit onl
     return sent.at(-1);
   };
 
-  await category(page, '訊息');
-  await sidebar(page).getByRole('button', { name: agent.name + '（Agent）' }).click();
+  await openAgent(page, agent.name);
   const dm = page.getByRole('form', { name: '私訊 Agent' });
   await page.getByRole('textbox', { name: '給 Agent 的訊息' }).fill('第一則');
   expect(await send(dm)).toEqual({ body: '第一則', attachment_ids: [], conversation: 'continue' });

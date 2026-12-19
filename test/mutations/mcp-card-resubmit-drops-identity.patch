@@ -1,0 +1,16 @@
+# test: apps/api/test/s5d-01e-takeover-stop.integration.ts
+# expect-red: a kept MCP card is sent again and handed on only while its tool is the one accepted
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 28309bc9..9dbb0c4d 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -467,8 +467,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
+       await sql`insert into approvals (id, tenant_id, task_id, agent_id, origin_user_id, action, detail, resubmitted_from,
+           match_hmac, mcp_server_key, mcp_tool, mcp_schema_hash, mcp_args_sha256)
+         values (${id}, ${session.tenantId}, ${task.id}, ${task.agent_id}, ${session.userId}, ${card.action}, ${card.detail},
+-          ${approvalId}, ${card.match_hmac}, ${card.mcp_server_key}, ${card.mcp_tool}, ${card.mcp_schema_hash},
+-          ${card.mcp_args_sha256})`.execute(tx);
++          ${approvalId}, ${card.match_hmac}, null, null, null, null)`.execute(tx);
+       await audit.record(tx, {
+         tenantId: session.tenantId, actorId: session.userId, action: 'approval.resubmitted', objectId: approvalId,
+         metadata: { task_id: task.id, approval_id: id },

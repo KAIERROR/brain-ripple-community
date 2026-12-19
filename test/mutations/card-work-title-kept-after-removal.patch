@@ -1,0 +1,18 @@
+# test: apps/api/test/dispatch-text-removal.integration.ts
+# expect-red: removing the output of the task that sent a card out clears its title, reason and expected output everywhere
+# expect-red: a card whose work is still running is cleared too, and the asker is told that it was sent already
+# expect-red: what a person wrote, what another Agent wrote and other cards stay
+# expect-red: outputs removed before this was added are cleared by the migration, and a second run changes nothing
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 7c13daf..cd6f610 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -114,7 +114,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+         FROM agent_tasks k JOIN handoffs h ON h.tenant_id = k.tenant_id AND h.id = k.handoff_id
+         WHERE k.tenant_id = p_tenant AND k.id IN (SELECT jsonb_array_elements_text(p_found->'tasks')) ORDER BY k.id
+     LOOP
+-      UPDATE handoffs SET body = jsonb_set(jsonb_set(body, '{task,title}', to_jsonb(v_label)),
++      UPDATE handoffs SET body = jsonb_set(body,
+           CASE WHEN v_child.of_card THEN ARRAY['task', 'expected_output'] ELSE ARRAY['task', 'instructions'] END,
+           to_jsonb(v_label), false)
+         WHERE tenant_id = p_tenant AND id = v_child.handoff_id;

@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: an MCP card says what the server read from the call, never what the Bridge wrote
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 2b7d12be..d3c46585 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -82,7 +82,7 @@ export function mcpArgsText(call: McpCall) {
+  */
+ export function mcpCardDetail(serverName: string, call: McpCall, target: readonly { field: string; value: string }[] | null) {
+   return ['服務：' + cutText(serverName, 100) + '（' + call.server_key.slice(0, 8) + '）',
+-    '目標：' + (target ? target.map((each) => each.field + '＝' + cutText(each.value, argShown)).join('、') : '（已遮蔽）'),
++    '目標：（已遮蔽）',
+     mcpArgsText(call)].join('\n');
+ }
+ 

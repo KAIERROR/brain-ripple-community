@@ -76,7 +76,7 @@ test('草稿和排入的指示只在記憶體：不寫進瀏覽器儲存；401 �
 
   // The session ends elsewhere; the next request answers 401.
   await context.clearCookies();
-  await open(page, '#/members');
+  await open(page, '#/people');
   await expect(page.getByRole('alert')).toHaveText('登入已失效，請重新登入。');
   await clean('after the 401');
 

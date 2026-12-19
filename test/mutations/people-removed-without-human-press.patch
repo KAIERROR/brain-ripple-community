@@ -1,0 +1,15 @@
+# test: apps/web/e2e/k5-human-click.spec.ts
+# expect-red: 人員與權限：改身分、移除成員，不認這次點擊就不送
+diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
+index 0e107a2b..ebaa53b8 100644
+--- a/apps/web/src/people-access.tsx
++++ b/apps/web/src/people-access.tsx
+@@ -373,7 +373,7 @@ function People({ api, me, permissions, settings, channels, onInvite, onStale }:
+           }}
+           onRemove={human => {
+             void act(async () => {
+-              await human;
++              void human.catch(() => undefined);
+               await api.remove(member.id);
+               setMembers(current => current?.filter(item => item.id !== member.id));
+             }, `已移除 ${member.name}。`);

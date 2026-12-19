@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
 import { takeoverPath } from '@brain-ripple/contracts/a2a';
+import { kbApiPaths } from '@brain-ripple/contracts/kb';
 
 import { httpAgentsApi } from './agents-api.ts';
 import { ApiFailure, onUnauthorized } from './api.ts';
@@ -12,6 +13,7 @@ import {
 } from './auth-shell.tsx';
 import { readFolded } from './agent-list.tsx';
 import { httpChatApi } from './chat-api.ts';
+import { httpKbSetupApi } from './kb-setup-api.ts';
 import { draftStore } from './mentions.tsx';
 import { foldedKey } from './nav/nav-model.ts';
 
@@ -66,6 +68,28 @@ test('a session that expired while taking over a colleague\'s work leaves the wo
     expect(fetched).toHaveBeenCalledOnce();
     expect(fetched.mock.calls[0]?.[0]).toBe(takeoverPath('chn_x', 'msg_x'));
     expect(fetched.mock.calls[0]?.[1]?.method).toBe('POST');
+    expect((problem as ApiFailure).message).toBe(expiredText);
+    expect(state).toEqual({ user: undefined, error: expiredText });
+    expect(draftStore.get('dm:agt_x')).toBe('');
+  } finally {
+    off();
+    vi.unstubAllGlobals();
+  }
+});
+
+test('a session that expired while setting a knowledge folder leaves the workspace, not the folder\'s own message', async () => {
+  draftStore.claim('usr_alice');
+  draftStore.set('dm:agt_x', '還沒送出的草稿');
+  const fetched = vi.fn<typeof fetch>(() => Promise.resolve(new Response('{}', { status: 401 })));
+  vi.stubGlobal('fetch', fetched);
+  let state: ReturnType<typeof expire> | undefined;
+  const off = onUnauthorized(() => { state = expire(draftStore); });
+  try {
+    const problem = await httpKbSetupApi.setSpace('kbs_x', '公開', {
+      kind: 'tenant', classification: null, expect_awaiting: true }).then(() => undefined, (error: unknown) => error);
+    expect(fetched).toHaveBeenCalledOnce();
+    expect(fetched.mock.calls[0]?.[0]).toBe(kbApiPaths.sourceSpaces('kbs_x'));
+    expect(fetched.mock.calls[0]?.[1]?.method).toBe('PUT');
     expect((problem as ApiFailure).message).toBe(expiredText);
     expect(state).toEqual({ user: undefined, error: expiredText });
     expect(draftStore.get('dm:agt_x')).toBe('');

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: accepts only the list the person was shown, as a new decision
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..56733b1 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -200,7 +200,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+       seen.set(entry.id, { status: 'tools_changed', tools });
+       return now.state;
+     }
+-    const on: McpEntry = { ...entry, accepted: { ...entry.accepted, id: newAcceptedId(), tools: [...tools] } };
++    const on: McpEntry = { ...entry, accepted: { ...entry.accepted, tools: [...tools] } };
+     const state = { ...now.state, mcp_servers: now.state.mcp_servers.map(item => (item === entry ? on : item)) };
+     await saveExtensions(root, state);
+     seen.set(entry.id, { status: 'ok', tools });

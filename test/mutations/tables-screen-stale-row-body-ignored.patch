@@ -1,0 +1,14 @@
+# test: apps/web/src/data-tables-api.test.ts
+# expect-red: stale_row: the edit names its version, and the failure carries the row as it is now
+diff --git a/apps/web/src/data-tables-api.ts b/apps/web/src/data-tables-api.ts
+index 9952f20..d2353ce 100644
+--- a/apps/web/src/data-tables-api.ts
++++ b/apps/web/src/data-tables-api.ts
+@@ -91,7 +91,6 @@ async function sendCells(path: string, cells: Cells, version: number) {
+   });
+   if (response.ok) return tableRow.parse(await response.json());
+   const stale = response.status === 409 ? tableStaleRowError.safeParse(await response.clone().json().catch(() => null)) : undefined;
+-  if (stale?.success) throw new StaleRow(stale.data.row);
+   throw worded(apiFailure(response.status, messages, await errorCode(response)));
+ }
+ 
