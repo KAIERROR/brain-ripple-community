@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a sync on its way while the folder becomes someone's personal space goes by whose it is then
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 190eeb87..a5e3fa7d 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1515,7 +1515,7 @@ export class KbService {
+     // below, are those the files are written under.
+     const spaceIds = new Map((await sql<{ id: string; folder: string }>`select id, folder from kb_spaces
+       where tenant_id = ${session.tenantId} and source_id = ${run.source_id} and folder = any(${[...folders]}::text[])
+-      order by id for share`.execute(tx)).rows.map((row) => [row.folder, row.id]));
++      order by id`.execute(tx)).rows.map((row) => [row.folder, row.id]));
+     for (const folder of folders) {
+       if (!spaceIds.has(folder)) {
+         const created = spaceId();

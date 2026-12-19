@@ -1,0 +1,14 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: measures the text as it came, then the text that is kept
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -101,7 +101,7 @@
+ }
+ /** Whether a text is too long for a note, raw or once cleaned. A raw text over its limit is not cleaned. */
+ export function memoryBodyTooLong(text: string): boolean {
+-  return text.length > memoryBodyRawMax || memoryCleanText(text).trim().length > memoryBodyMax;
++  return memoryCleanText(text).trim().length > memoryBodyMax;
+ }
+ /** A note's text in every request that writes one: the raw text has a limit, then it is cleaned, then measured. */
+ const memoryBody = z.string().max(memoryBodyRawMax).transform(memoryCleanText)

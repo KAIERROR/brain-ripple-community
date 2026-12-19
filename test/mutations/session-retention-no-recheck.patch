@@ -1,0 +1,15 @@
+# test: apps/api/test/auth-session-retention.integration.ts
+# expect-red: a session renewed after the sweep picked it stays
+diff --git a/apps/api/src/session-retention.ts b/apps/api/src/session-retention.ts
+index 58c7120a..7a36f16b 100644
+--- a/apps/api/src/session-retention.ts
++++ b/apps/api/src/session-retention.ts
+@@ -56,7 +56,7 @@ export class SessionRetention {
+           select id from "session" where "expiresAt" < ${expiredBefore} limit ${this.batchSize}
+         )
+         delete from "session" s using picked
+-        where s.id = picked.id and s."expiresAt" < ${expiredBefore}`.execute(this.db);
++        where s.id = picked.id`.execute(this.db);
+       const count = Number(result.numAffectedRows ?? 0n);
+       deleted += count;
+       if (count < this.batchSize) break;

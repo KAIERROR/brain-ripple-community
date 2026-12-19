@@ -790,6 +790,86 @@ void test('a document whose read by an Agent cannot be recorded is not given: 50
   })).status, 204);
 });
 
+void test('a rename or move that cannot be recorded leaves the document as it was; recorded, it goes through once', async () => {
+  const hex = randomUUID().replaceAll('-', '');
+  const commit = 'a'.repeat(40);
+  const [ownSource, docId, from, to] = ['kbs_org_' + run, 'kbd_org_' + run, 'ksp_' + hex.slice(0, 24), 'ksp_' + hex.slice(8)];
+  let refused = 0;
+  const brokenAudit = { record: () => {
+    refused += 1;
+    return Promise.reject(new Error('audit store down'));
+  } };
+  const broken = createApp(db, resolveSession, brokenAudit, {
+    agentAccess: access, rateLimits: relaxed(), orchestrator, bridgeTokenPepper: 'test-pepper-' + run, kb,
+  });
+  // The document with every version, and how often OpenFGA had to be told about it.
+  const stored = async () => (await sql<{ doc: Record<string, unknown>; versions: { rev: number }[]; marked: string }>`
+    select to_jsonb(d) as doc, (select jsonb_agg(to_jsonb(r) order by r.rev) from kb_revisions r
+        where r.tenant_id = d.tenant_id and r.doc_id = d.id) as versions,
+      (select a.version::text from authz_sync a where a.tenant_id = d.tenant_id and a.object_type = 'kb_doc'
+        and a.object_id = d.id) as marked
+    from kb_docs d where d.tenant_id = ${tenantId} and d.id = ${docId}`.execute(admin)).rows[0];
+  const recorded = async () => (await sql<{ action: string; actor_id: string; rev: number }>`select action, actor_id,
+      (metadata->>'rev')::int as rev from audit_records
+    where tenant_id = ${tenantId} and object_id = ${docId} order by seq`.execute(admin)).rows
+    .map((row) => [row.action, row.actor_id, row.rev]);
+  try {
+    // A source of its own, edited here and not synced: the vault and the other tests' documents stay out of it.
+    await admin.transaction().execute(async (tx) => {
+      await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by,
+          canonical, imported_at, imported_commit)
+        values (${ownSource}, ${tenantId}, 'FAKE', ${'example/organize-' + run}, 'main', ${people.alice.id}, 60,
+          ${people.alice.id}, 'postgres', now(), ${commit})`.execute(tx);
+      for (const [id, folder, floor] of [[from, '原處', null], [to, '別處', 'internal']] as const) {
+        await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
+          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', ${floor}, false)`.execute(tx);
+      }
+      await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
+          commit, rev, links_rev)
+        values (${docId}, ${tenantId}, ${ownSource}, ${from}, '原處/舊名.md', '舊名', '假資料', 'public', 'public',
+          ${commit}, 1, 1)`.execute(tx);
+      await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit)
+        values (${tenantId}, ${docId}, 1, '原處/舊名.md', '舊名', '假資料', 'sync', now(), ${commit})`.execute(tx);
+    });
+    const objects = [{ type: 'kb_space', id: from }, { type: 'kb_space', id: to }, { type: 'kb_doc', id: docId }] as const;
+    for (const object of objects) await sync.markPendingCommitted(tenantId, object);
+    assert.ok(await sync.flush(tenantId, objects));
+
+    const steps = [
+      { what: 'rename', body: { base_rev: 1, path: '原處/新名.md' }, action: 'kb.doc_renamed',
+        becomes: { path: '原處/新名.md', space_id: from, data_level: 'public', rev: 2 } },
+      { what: 'move', body: { base_rev: 2, space_id: to }, action: 'kb.doc_moved',
+        becomes: { path: '別處/新名.md', space_id: to, data_level: 'internal', rev: 3 } },
+    ];
+    for (const { what, body, action, becomes } of steps) {
+      const path = '/kb/docs/' + docId + '/' + what;
+      const [was, before] = [await stored(), await recorded()];
+      refused = 0;
+      const answer = await broken.request('/api' + path, { method: 'POST', body: JSON.stringify(body),
+        headers: { cookie: 'or_user=' + people.alice.id, 'content-type': 'application/json' } });
+      const text = await answer.text();
+      assert.equal(answer.status, 500, what + ' ' + text);
+      assert.equal(chatApiError.parse(JSON.parse(text)).error.code, 'INTERNAL');
+      assert.equal(refused, 1, what + ' reached the audit');
+      assert.deepEqual(await stored(), was, what + ' left nothing behind');
+      assert.deepEqual(await recorded(), before, what);
+
+      // Control: the same request with a working audit changes the document and records it once.
+      const done = await call('alice', path, body);
+      assert.equal(done.status, 200, what + ' ' + JSON.stringify(done.json));
+      const { doc, versions } = await stored();
+      assert.deepEqual({ path: doc.path, space_id: doc.space_id, data_level: doc.data_level, rev: doc.rev }, becomes);
+      assert.deepEqual(versions.map((version) => version.rev), Array.from({ length: becomes.rev }, (_, index) => index + 1));
+      assert.deepEqual(await recorded(), [...before, [action, people.alice.id, becomes.rev]], what);
+    }
+  } finally {
+    await sql`delete from kb_docs where tenant_id = ${tenantId} and source_id = ${ownSource}`.execute(admin);
+    await sql`delete from kb_sources where tenant_id = ${tenantId} and id = ${ownSource}`.execute(admin);
+    await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id: docId });
+    await sync.flush(tenantId, [{ type: 'kb_doc', id: docId }]);
+  }
+});
+
 void test('knowledge handed to the runner at claim records the raise it causes', async () => {
   Object.assign(orchestrator, { knowledge: new KbAnswer(sync.authz) });
   let taskId: string;

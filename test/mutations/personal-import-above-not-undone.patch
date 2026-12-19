@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: an import with a file above the owner's tier takes none: what was there stays, and GitHub stays the source
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 190eeb87..b36a3d42 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1682,7 +1682,6 @@ export class KbService {
+         left += indexed.aboveOwner;
+         if (importing && indexed.aboveOwner > 0) {
+           // An import takes every file or none: what it leaves out would be removed below for good.
+-          await sql`rollback to savepoint before_import`.execute(tx);
+           [outcome, kind] = ['failed', 'import_above_owner_level'];
+         } else {
+           ({ pending, unresolved } = indexed);

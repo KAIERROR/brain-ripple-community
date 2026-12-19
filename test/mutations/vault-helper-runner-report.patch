@@ -1,0 +1,15 @@
+# test: apps/bridge/test/vault-helper-runner.test.ts
+# expect-red: copies the test output to the report and passes when every check passes
+diff --git a/apps/desktop/vault-helper/test.sh b/apps/desktop/vault-helper/test.sh
+index 5106025..5065e86 100755
+--- a/apps/desktop/vault-helper/test.sh
++++ b/apps/desktop/vault-helper/test.sh
+@@ -27,7 +27,7 @@ for test in "${tests[@]}"; do
+   xcrun swiftc -swift-version 5 -parse-as-library "${sources[@]}" "$test" -o "$out/$name"
+   # scripts/mutation-check.mjs reads the results from this file. pipefail keeps the test's own exit code.
+   if [[ -n "${VAULT_HELPER_REPORT:-}" ]]; then
+-    "$out/$name" | tee -a "$VAULT_HELPER_REPORT"
++    "$out/$name"
+   else
+     "$out/$name"
+   fi
