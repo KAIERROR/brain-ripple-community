@@ -1009,7 +1009,8 @@ void test('a new table above what the answer may hold: the same 404 whether or n
   await t.ok(t.call('ann', '/tables', { name: taken, data_level: 'secret', scope: 'tenant', columns: [] }), 201);
   const agent = await t.company('ann', { position: 'outer' });
   const direct = await task('A2', agent);
-  const refusedAlike = async (tool: (path: string, body?: object) => Promise<Answer>, where: string) => {
+  /** `companyWide` false: at a level that the answer may hold, a table for the whole company is refused as well. */
+  const refusedAlike = async (tool: (path: string, body?: object) => Promise<Answer>, where: string, companyWide = true) => {
     const missing = await tool(missingTable);
     assert.equal(missing.status, 404, where + ': ' + missing.text);
     const records = () => t.count(sql`select count(*) as n from audit_records where tenant_id = ${t.tenantId}`);
@@ -1022,18 +1023,27 @@ void test('a new table above what the answer may hold: the same 404 whether or n
     }
     assert.deepEqual([await stored(t.tenantId), await records()], before, where + ': no table and no record');
     const made = await tool('/create', { name: 'FAKE ' + where, data_level: 'internal', scope: 'tenant', columns: [] });
-    assert.equal(made.status, 201, where + ', control, at a level that the answer may hold: ' + made.text);
+    if (companyWide) assert.equal(made.status, 201, where + ', control, at a level that the answer may hold: ' + made.text);
+    else {
+      assert.deepEqual([made.status, refusal(made.json)], [403, 'personal_only'], where + ', at a level that the answer may hold: ' + made.text);
+      assert.deepEqual([await stored(t.tenantId), await records()], before, where + ': still no table and no record');
+    }
   };
   await refusedAlike(direct.tool, 'direct message');
   await bridge.complete(direct.id, 'FAKE 完成');
 
-  const room = await t.channel('ann', 'private', ['bea']);
-  await t.ok(t.call('ann', '/channels/' + room.id + '/messages', { topic: 'FAKE', body: t.mention(agent) + ' 整理表格' }), 201);
-  const id = (await t.until(async () => (await bridge.claim()) ?? undefined, 'claim the channel task')).task_id;
-  // FAKE: A2, which a channel task does not start with, so that its level is all that is in the way.
-  await sql`update agent_tasks set data_level = 'internal', action_ceiling = 'A2' where tenant_id = ${t.tenantId} and id = ${id}`
-    .execute(world.admin);
-  await refusedAlike((path, body = {}) => bridge.send('/tasks/' + id + '/tables' + path, body), 'channel');
+  // A task of a channel that is not public makes no table for the whole company, at any level.
+  for (const visibility of ['public', 'private'] as const) {
+    const room = await t.channel('ann', visibility, ['bea']);
+    await t.ok(t.call('ann', '/channels/' + room.id + '/messages', { topic: 'FAKE', body: t.mention(agent) + ' 整理表格' }), 201);
+    const id = (await t.until(async () => (await bridge.claim()) ?? undefined, 'claim the channel task')).task_id;
+    // FAKE: A2, which a channel task does not start with, so that its level and its channel are all that is in the way.
+    await sql`update agent_tasks set data_level = 'internal', action_ceiling = 'A2' where tenant_id = ${t.tenantId} and id = ${id}`
+      .execute(world.admin);
+    await refusedAlike((path, body = {}) => bridge.send('/tasks/' + id + '/tables' + path, body), visibility + ' channel',
+      visibility === 'public');
+    await bridge.complete(id, 'FAKE 完成');
+  }
 });
 
 void test('migration 167 marks every old task that has a knowledge level, in every workspace, and changes nothing else', async () => {
