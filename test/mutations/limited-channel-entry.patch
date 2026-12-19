@@ -1,0 +1,15 @@
+# test: apps/api/test/private-channels.integration.ts
+# expect-red: a message in a private channel marks the work also when its thread is left out
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 8978013..83c5a85 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -544,7 +544,7 @@ export class Orchestrator {
+    */
+   async fromPrivateChannel(tx: DbTransaction, session: DbSession, given: { entry: Handoff['entry']; channels: readonly string[];
+     messages?: readonly string[] }) {
+-    const channels = [...given.channels, ...(given.entry?.kind === 'channel' ? [given.entry.channel_id] : [])];
++    const { channels } = given;
+     const messages = given.messages ?? [];
+     if (channels.length + messages.length === 0) return false;
+     return (await sql<{ found: boolean }>`select exists (select from unnest(${channels}::text[]) as x (id)

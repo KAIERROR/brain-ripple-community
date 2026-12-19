@@ -73,13 +73,13 @@ test('唯一的核心圈：直接設定 Agent 職位和放寬頻道範圍，不�
   expect(agentDetail.parse(await cleared.json()).channel_scope_id ?? null).toBeNull();
 });
 
-async function room(alice: Page, carol: Page) {
+async function room(alice: Page, carol: Page, visibility: 'public' | 'private' = 'private') {
   const me = await carol.request.get(agentApiPaths.me);
   expect(me.status()).toBe(200);
   const carolId = meView.parse(await me.json()).user_id;
   const name = '產品 ' + crypto.randomUUID().slice(0, 8);
   const response = await postWaiting(alice, '/api/channels', channelCreate.parse({
-    name, visibility: 'private', data_level: 'confidential', member_ids: [carolId],
+    name, visibility, data_level: 'confidential', member_ids: [carolId],
   }));
   expect(response.status()).toBe(201);
   return { ...channelRecord.parse(await response.json()), carolId };
@@ -527,7 +527,8 @@ test('頻道 @Agent：在原主題收到結果，工作從提問人直接派出'
   const alice = await signIn(browser, 'alice');
   const carol = await signIn(browser, 'carol');
   await online(alice);
-  const channel = await room(alice, carol);
+  // Public: in a private channel the line only says where to look.
+  const channel = await room(alice, carol, 'public');
   const agent = await createAgent(alice, '頻道助理-' + crypto.randomUUID().slice(0, 8), channel.id, 'bridge', channel.carolId);
   await alice.goto('/#/channel/' + channel.id);
   await alice.reload();
