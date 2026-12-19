@@ -9,9 +9,12 @@ export const bridgeSlotLimits = {
   changes: 2,
   /** Large requests of one Bridge to every other route. */
   large: 4,
-  /** Large requests of all Bridges together: one person may pair many Bridges. A batch of changes counts here too, but
-   *  only when it is large. */
+  /** Large requests of all Bridges of one person together, batches of changes included. */
+  owner: 6,
+  /** Large requests of all Bridges together. A batch of changes counts here and for its owner only when it is large. */
   all: 16,
+  /** How long the content of one large request may take to arrive. A Bridge itself gives up after 10 to 30 seconds. */
+  largeBodyMs: 60_000,
 } as const;
 /** A slot is free again as soon as one request ends. The Bridge waits this long or its own backoff, whichever is longer. */
 const retryAfterSeconds = 1;
@@ -23,27 +26,69 @@ function isLarge({ req }: Context) {
   return length === undefined || req.header('transfer-encoding') !== undefined || !(Number(length) <= largeRequestBytes);
 }
 
-export function bridgeSlots(limits: { changes: number; large: number; all: number } = bridgeSlotLimits) {
+/** Ends the body with an error when it is not complete `ms` after its first read. What the route does before that read
+ *  and after the last byte does not count. */
+function timeBody(c: Context, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timed = { late: false, stop: () => { clearTimeout(timer); } };
+  const source = c.req.raw.body?.getReader();
+  if (!source) return timed;
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      timer ??= setTimeout(() => {
+        timed.late = true;
+        controller.error(new Error('The request content did not arrive in time.'));
+      }, ms);
+      try {
+        const { done, value } = await source.read();
+        // After a late end both calls throw; the stream keeps its first error.
+        if (!done) { controller.enqueue(value); return; }
+        timed.stop();
+        controller.close();
+      } catch (error) {
+        timed.stop();
+        throw error;
+      }
+    },
+    async cancel(reason: unknown) {
+      timed.stop();
+      await source.cancel(reason);
+    },
+  }, { highWaterMark: 0 });
+  c.req.raw = new Request(c.req.raw, { body, duplex: 'half' } as RequestInit);
+  return timed;
+}
+
+interface BridgeOfRequest { bridgeId: string; session: { userId: string } }
+
+export function bridgeSlots(limits: Record<keyof typeof bridgeSlotLimits, number> = bridgeSlotLimits) {
   const held = new Map<string, number>();
   const add = (key: string, by: 1 | -1) => {
     const count = (held.get(key) ?? 0) + by;
     if (count > 0) held.set(key, count);
     else held.delete(key);
   };
-  const slots = (kind: 'changes' | 'large'): MiddlewareHandler<{ Variables: { bridge: { bridgeId: string } } }> =>
+  const slots = (kind: 'changes' | 'large'): MiddlewareHandler<{ Variables: { bridge: BridgeOfRequest } }> =>
     async (c, next) => {
       const large = isLarge(c);
+      const { bridgeId, session } = c.get('bridge');
       const wanted: [key: string, limit: number][] = [];
-      if (large || kind === 'changes') wanted.push([kind + ':' + c.get('bridge').bridgeId, limits[kind]]);
-      if (large) wanted.push(['all', limits.all]);
+      if (large || kind === 'changes') wanted.push([kind + ':' + bridgeId, limits[kind]]);
+      if (large) wanted.push(['owner:' + session.userId, limits.owner], ['all', limits.all]);
       if (wanted.some(([key, limit]) => (held.get(key) ?? 0) >= limit)) {
         // Connection: close for the same reason as a 413 (http.ts closeAfterTooLarge): the body is still on its way.
         return c.json(errorBody('RATE_LIMITED', '同時處理的大型請求太多，請稍後再試。'), 429,
           { 'retry-after': String(retryAfterSeconds), connection: 'close' });
       }
       for (const [key] of wanted) add(key, 1);
-      // Also after an error in the route and after a connection lost while its body was read.
-      try { await next(); } finally { for (const [key] of wanted) add(key, -1); }
+      const body = large ? timeBody(c, limits.largeBodyMs) : undefined;
+      // Also after an error in the route, after a connection lost while its body was read and after a late body.
+      try { await next(); } finally {
+        body?.stop();
+        for (const [key] of wanted) add(key, -1);
+      }
+      // Connection: close ends the connection once this answer is sent; the rest of the content is not read.
+      if (body?.late) c.res = c.json(errorBody('BAD_REQUEST', '請求內容沒有在時限內送完。'), 408, { connection: 'close' });
     };
   return { changes: slots('changes'), large: slots('large') };
 }

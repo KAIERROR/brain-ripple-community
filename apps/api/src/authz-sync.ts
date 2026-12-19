@@ -179,11 +179,15 @@ export class AuthzSync {
     return true;
   }
 
-  /** Retries every pending object of the tenant. */
+  /**
+   * Retries every pending object of the tenant, in a fixed order: the tenant first (every permission check needs it),
+   * then groups, channels and agents, and everything else (the many documents among them) last.
+   */
   async reconcile(tenantId: string) {
     const pending = await withSystemTenant(this.syncDb, tenantId, (tx) => sql<{ object_type: AuthzObjectType; object_id: string }>`
       select object_type, object_id from authz_sync where tenant_id = ${tenantId} and synced_version < version
-      order by object_type, object_id`.execute(tx));
+      order by case object_type when 'tenant' then 0 when 'group' then 1 when 'channel' then 2 when 'agent' then 3 else 4 end,
+        object_type, object_id`.execute(tx));
     if (pending.rows.length === 0) return true;
     return this.flush(tenantId, pending.rows.map((row) => ({ type: row.object_type, id: row.object_id })));
   }

@@ -3,12 +3,12 @@
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1450,7 +1450,7 @@
+@@ -1552,7 +1552,7 @@
        where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);
      const members = (await sql<{ user_id: string }>`select user_id from channel_members
        where tenant_id = ${session.tenantId} and channel_id = ${channelId} order by user_id`.execute(tx)).rows;
 -    const channelMax: DataLevel = channel?.visibility === 'private' ? 'secret' : 'internal';
 +    const channelMax: DataLevel = channel?.visibility === 'private' ? 'secret' : 'secret';
      const maxLevel = dataLevelRank[ceiling] < dataLevelRank[channelMax] ? ceiling : channelMax;
-     const stamp = (await sql<{ stamp: string }>`select coalesce(sum(version), 0)::text || ':' || coalesce(sum(synced_version), 0)::text
-         as stamp from authz_sync where tenant_id = ${session.tenantId} and object_type in ('tenant', 'group', 'kb_space', 'kb_doc')`
+     const key = [session.tenantId, task.id, channelId, channel?.visibility ?? '', maxLevel, stamp, ...members.map((m) => m.user_id)].join('|');
+     const cached = this.audiences.get(key);

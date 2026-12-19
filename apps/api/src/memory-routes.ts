@@ -4,10 +4,10 @@ import { sql } from 'kysely';
 import { AgentId } from '@brain-ripple/contracts';
 import { finalTaskStatuses } from '@brain-ripple/contracts/a2a';
 import {
-  MemoryId, memoryAgentMax, memoryApiPaths, memoryBodyMax, memoryBridgeSave, memoryBridgeSaveResult, memoryBridgeSearch,
-  memoryBridgeSearchResult, memoryConfirm, memoryCreate, memoryList, memoryListQuery, memoryLooksSecret, memoryOrigins,
-  memoryPinnedMaxBytes, memoryRecord, memoryRefusalMessages, memorySearchMax, memoryTaskSaveMax, memoryToolCode, memoryToolIsInternal,
-  memoryUpdate,
+  MemoryId, memoryAgentMax, memoryApiPaths, memoryBodyTooLong, memoryBridgeSave, memoryBridgeSaveResult, memoryBridgeSearch,
+  memoryBridgeSearchResult, memoryCleanText, memoryConfirm, memoryContentRefusal, memoryCreate, memoryList, memoryListQuery,
+  memoryOrigins, memoryPinnedMaxBytes, memoryRecord, memoryRefusalMessages, memorySearchMax, memoryTaskSaveMax, memoryToolCode,
+  memoryToolIsInternal, memoryUpdate,
 } from '@brain-ripple/contracts/memory';
 import type {
   BridgeTaskMemory, MemoryBridgeSaveResult, MemoryBridgeSearchResult, MemoryList, MemoryRecord, MemoryRefusal,
@@ -15,6 +15,7 @@ import type {
 import { bridgePaths } from '@brain-ripple/contracts/bridge';
 import { dataLevel as dataLevelSchema, dataLevelRank } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
+import { stripInvisible } from '@brain-ripple/contracts/sidebar';
 import { masked } from '@brain-ripple/audit';
 import type { z } from 'zod';
 import type { Audit } from './audit-port.ts';
@@ -71,9 +72,12 @@ export class AgentMemory {
     this.audit = audit;
   }
 
-  /** MM-7: what the stored-secret mask finds, or memory's own rule (password, PIN or code with a value). */
-  looksSecret(body: string) {
-    return masked(this.o.maskEngineOutput(body).counts) || memoryLooksSecret(body);
+  /**
+   * MM-7: why a note's text may not be kept, or null. The add, the edit, the save during a task and the confirm all ask
+   * this, with the cleaned text. First the contract's checks, then what the stored-secret mask finds.
+   */
+  contentRefusal(body: string) {
+    return memoryContentRefusal(body) ?? (masked(this.o.maskEngineOutput(stripInvisible(body)).counts) ? 'secret' : null);
   }
 
   /** The asker's own Agent, locked; anyone else's, a 幕僚 Agent or none → 404 (same answer for all three). */
@@ -190,7 +194,8 @@ export class AgentMemory {
     await this.ownAgent(tx, session, agentId);
     const ceiling = await this.ceiling(tx, session);
     if (dataLevelRank[input.data_level] > dataLevelRank[ceiling]) await this.refuse(tx, session, agentId, 'not_allowed');
-    if (this.looksSecret(input.body)) await this.refuse(tx, session, agentId, 'secret');
+    const unfit = this.contentRefusal(input.body);
+    if (unfit) await this.refuse(tx, session, agentId, unfit);
     const count = (await sql<{ n: number }>`select count(*)::int as n from agent_memories m
       where m.tenant_id = ${session.tenantId} and m.agent_id = ${agentId}`.execute(tx)).rows.at(0)?.n ?? 0;
     if (count >= memoryAgentMax) await this.refuse(tx, session, agentId, 'agent_full');
@@ -215,7 +220,8 @@ export class AgentMemory {
     if (row.updated_at.getTime() !== Date.parse(input.updated_at)) throw new ApiError('CONFLICT');
     const body = input.body ?? row.body;
     const pinned = input.pinned ?? row.pinned;
-    if (input.body !== undefined && this.looksSecret(body)) await this.refuse(tx, session, row.agent_id, 'secret');
+    const unfit = input.body === undefined ? null : this.contentRefusal(input.body);
+    if (unfit) await this.refuse(tx, session, row.agent_id, unfit);
     if (pinned && (input.body !== undefined || !row.pinned)
       && await this.pinnedBytes(tx, session, row.agent_id, id) + bytes(body) > memoryPinnedMaxBytes) {
       await this.refuse(tx, session, row.agent_id, 'pinned_full');
@@ -245,6 +251,9 @@ export class AgentMemory {
     const row = await this.ownNote(tx, session, id);
     if (row.status !== 'pending') throw new ApiError('NOT_FOUND');
     if (row.updated_at.getTime() !== Date.parse(input.updated_at)) throw new ApiError('CONFLICT');
+    // Last, so only the owner of a note they may read learns why. A refused note stays pending, its text as it was.
+    const unfit = this.contentRefusal(memoryCleanText(row.body));
+    if (unfit) await this.refuse(tx, session, row.agent_id, unfit);
     await sql`update agent_memories set status = 'active', updated_at = now()
       where tenant_id = ${session.tenantId} and id = ${id}`.execute(tx);
     await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'memory.confirmed',
@@ -332,10 +341,10 @@ export class AgentMemory {
   /** Spec 第 3 節 存記憶的檢查順序 2–8 (1 is the route's claimedTask). Every refusal is audited and answers 200. */
   async bridgeSave(tx: DbTransaction, session: DbSession, task: TaskRow, raw: unknown): Promise<MemoryBridgeSaveResult> {
     const parsed = memoryBridgeSave.safeParse(raw);
-    // A body over the limit (and nothing else wrong) is a refusal the Agent can explain; any other bad shape is a bad
-    // request. Nothing of the long body is kept.
+    // A body over a limit, raw or once cleaned (and nothing else wrong), is a refusal the Agent can explain; any other bad
+    // shape is a bad request. Nothing of the long body is kept, and one over the raw limit is not cleaned.
     const tooLong = !parsed.success && typeof raw === 'object' && raw !== null && 'body' in raw && typeof raw.body === 'string'
-      && raw.body.trim().length > memoryBodyMax
+      && memoryBodyTooLong(raw.body)
       && memoryBridgeSave.safeParse({ ...raw, body: '-' }).success;
     if (!parsed.success && !tooLong) throw new ApiError('BAD_REQUEST');
     if (!await this.taskGate(tx, session, task, true)) return this.refuseTask(tx, session, task, 'not_allowed');
@@ -343,7 +352,8 @@ export class AgentMemory {
     if (dataLevelRank[level] >= dataLevelRank.confidential) return this.refuseTask(tx, session, task, 'confidential');
     if (!parsed.success) return this.refuseTask(tx, session, task, 'body_too_long');
     const input = parsed.data;
-    if (this.looksSecret(input.body)) return this.refuseTask(tx, session, task, 'secret');
+    const unfit = this.contentRefusal(input.body);
+    if (unfit) return this.refuseTask(tx, session, task, unfit);
     const saves = (await sql<{ n: number }>`select memory_saves::int as n from agent_tasks
       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx)).rows.at(0)?.n ?? memoryTaskSaveMax;
     if (saves >= memoryTaskSaveMax) return this.refuseTask(tx, session, task, 'task_limit');
@@ -492,7 +502,7 @@ export function memoryRoutes({ memory, orchestrator: o, limiter }: {
     takeSlot(session);
     const id = param(MemoryId, c.req.param('id'));
     const body = await input(memoryConfirm, c.req.raw);
-    return c.json(await o.run(session, (tx) => memory.confirm(tx, session, id, body)));
+    return c.json(await run(session, (tx) => memory.confirm(tx, session, id, body)));
   });
 
   routes.post(strip(memoryApiPaths.reject(':id')), async (c) => {

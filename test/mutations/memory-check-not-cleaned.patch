@@ -1,0 +1,17 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: is cleaned when a note is added, edited and saved during a task
+# expect-red: is measured after cleaning
+# expect-red: is not empty after cleaning
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -104,8 +104,7 @@
+   return text.length > memoryBodyRawMax || memoryCleanText(text).trim().length > memoryBodyMax;
+ }
+ /** A note's text in every request that writes one: the raw text has a limit, then it is cleaned, then measured. */
+-const memoryBody = z.string().max(memoryBodyRawMax).transform(memoryCleanText)
+-  .pipe(z.string().trim().min(1).max(memoryBodyMax));
++const memoryBody = z.string().max(memoryBodyRawMax).trim().min(1).max(memoryBodyMax);
+ 
+ const queryBool = z.enum(['true', 'false']).transform((v) => v === 'true');
+ export const memoryListQuery = z.strictObject({

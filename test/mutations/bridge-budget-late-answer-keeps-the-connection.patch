@@ -1,0 +1,14 @@
+# test: apps/api/test/s6p-203-bridge-slots.integration.ts
+# expect-red: a large request whose content is not complete after 60 seconds is answered with 408 and gives its slots back
+diff --git a/apps/api/src/bridge-slots.ts b/apps/api/src/bridge-slots.ts
+--- a/apps/api/src/bridge-slots.ts
++++ b/apps/api/src/bridge-slots.ts
+@@ -88,7 +88,7 @@
+         for (const [key] of wanted) add(key, -1);
+       }
+       // Connection: close ends the connection once this answer is sent; the rest of the content is not read.
+-      if (body?.late) c.res = c.json(errorBody('BAD_REQUEST', '請求內容沒有在時限內送完。'), 408, { connection: 'close' });
++      if (body?.late) c.res = c.json(errorBody('BAD_REQUEST', '請求內容沒有在時限內送完。'), 408);
+     };
+   return { changes: slots('changes'), large: slots('large') };
+ }

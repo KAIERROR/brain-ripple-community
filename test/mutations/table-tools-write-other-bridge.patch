@@ -1,7 +1,7 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: a task that went to another Bridge while its write came in writes nothing
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 73d095b..0cddd48 100644
+index 827423a..0750ed3 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
 @@ -761,7 +761,9 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
@@ -13,5 +13,5 @@ index 73d095b..0cddd48 100644
 +        if (!row) throw new ApiError('NOT_FOUND');
 +        if (isFinal(row.status)) throw new ApiError('CONFLICT');
          return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
-           raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
+           local: row.local_touched ?? false, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
        };

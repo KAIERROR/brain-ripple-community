@@ -1,0 +1,18 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: counts a tool that is not listed as outside content, also on the task and memory servers
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -186,10 +186,9 @@
+  * content, whichever server it is on.
+  */
+ export const memoryInternalTools: readonly string[] = ['mcp__kb__kb_list', 'mcp__kb__kb_search', 'mcp__kb__kb_read',
+-  'mcp__memory__memory_save', 'mcp__memory__memory_search',
+-  'mcp__task__request_level_raise', 'mcp__task__request_decision'];
++  'mcp__memory__*', 'mcp__task__*'];
+ export function memoryToolIsInternal(name: string): boolean {
+-  return memoryInternalTools.includes(name);
++  return memoryInternalTools.some((t) => t.endsWith('*') ? name.startsWith(t.slice(0, -1)) : name === t);
+ }
+ /**
+  * The stored code for a tool that is not internal. tools_used comes from the Bridge: a name outside identifier shape

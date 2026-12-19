@@ -2,13 +2,13 @@
 # expect-red: the notes on who may change a table use the group names of the workspace, also when they load after the module
 # expect-red: the notes on who may change a table use the default group names until the workspace has its own
 diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
-index dfb237ce..e37850d4 100644
+index 0f1ba3cf..536d26f1 100644
 --- a/apps/web/src/data-tables-forms.tsx
 +++ b/apps/web/src/data-tables-forms.tsx
-@@ -237,7 +237,7 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
+@@ -239,7 +239,7 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
      <label>名稱<input name="name" maxLength={60} required defaultValue={table.name} /></label>
      <label>說明<textarea name="description" maxLength={2000} rows={2} defaultValue={table.description} /></label>
-     {manage ? <LevelSelect levels={opened.levels} value={opened.level} />
+     {manage ? <LevelSelect key={opened.times} levels={opened.levels} value={opened.level} />
 -      : <small>只有建立者、頻道擁有者和{tierName('core')}可以改資料等級或封存。</small>}
 +      : <small>只有建立者、頻道擁有者和核心圈可以改資料等級或封存。</small>}
      <Notice text={message} />
