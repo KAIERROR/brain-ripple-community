@@ -80,7 +80,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
 
   /**
    * Around every write that stores a version, which is a full copy of the document: the person's rate limit first,
-   * then the answer in words for documents when the database finds no room (migration 165). No usage is in it.
+   * then the answer in words for documents when the database finds no room (migration 184). No usage is in it.
    */
   const storing = async <T>(session: Session2, operation: () => Promise<T>): Promise<T> => {
     if (!documentLimiter.take(session.tenantId + ':' + session.userId)) {

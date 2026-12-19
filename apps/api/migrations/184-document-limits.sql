@@ -94,8 +94,8 @@ INSERT INTO attachment_uploads (tenant_id, owner_id, bytes, uploaded_at)
 ALTER TABLE kb_sync_runs DROP CONSTRAINT kb_sync_runs_error_kind_check;
 ALTER TABLE kb_sync_runs ADD CONSTRAINT kb_sync_runs_error_kind_check
   CHECK (error_kind IN ('auth', 'not_found', 'network', 'too_large', 'other', 'import_incomplete', 'import_empty',
-    'workspace_full'));
+    'above_owner_level', 'import_above_owner_level', 'workspace_full'));
 ALTER TABLE kb_sources DROP CONSTRAINT kb_sources_last_error_check;
 ALTER TABLE kb_sources ADD CONSTRAINT kb_sources_last_error_check
   CHECK (last_error IN ('auth', 'not_found', 'network', 'too_large', 'other', 'import_incomplete', 'import_empty',
-    'workspace_full'));
+    'above_owner_level', 'import_above_owner_level', 'workspace_full'));

@@ -1739,7 +1739,7 @@ export class KbService {
       done = await finish(false);
     } catch (problem) {
       if (uploadLimitOf(problem) !== 'UPLOAD_LIMIT_WORKSPACE') throw problem;
-      // The workspace has no room (migration 165) and the whole sync was undone: no document or version of it stays.
+      // The workspace has no room (migration 184) and the whole sync was undone: no document or version of it stays.
       // Record why, so that the source shows it.
       done = await finish(true);
     }

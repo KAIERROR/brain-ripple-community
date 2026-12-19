@@ -1,5 +1,5 @@
 // How often a member stores a document, and how the versions count toward the 24 hours of a member and the total of a
-// workspace (migrations/165-document-limits.sql). Runs in its own database, because the limits hold for the whole
+// workspace (migrations/184-document-limits.sql). Runs in its own database, because the limits hold for the whole
 // database.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -692,7 +692,7 @@ void test('a database that already holds documents keeps them all and counts eve
   const old = openDb(inScratch(adminUrl, older));
   try {
     const directory = new URL('../migrations/', import.meta.url);
-    const files = (await readdir(directory)).filter((file) => file.endsWith('.sql') && file < '165').sort();
+    const files = (await readdir(directory)).filter((file) => file.endsWith('.sql') && file < '184').sort();
     await old.transaction().execute(async (tx) => {
       await sql`create table brain_ripple_migrations (name text primary key)`.execute(tx);
       for (const file of files) {
