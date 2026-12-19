@@ -35,6 +35,7 @@ import { ExtractorRegistry, kbExtractor, urlExtractor } from '../src/extractors.
 import { KbService, kbRetryMinutes } from '../src/kb.ts';
 import { taskToolCallLimit } from '../src/kb-routes.ts';
 import { kbEmptyAudienceNotice, kbPendingNotice, Orchestrator, readTaskRow } from '../src/orchestration.ts';
+import { summaryOnCard } from '../src/takeover-lines.ts';
 import { KbAnswer, kbNoHitNotice, questionGrams, sections, citedNumbers, citationFooter, kbContextText, withFooter } from '../src/kb-answer.ts';
 import type { KbAudience } from '../src/kb-answer.ts';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
@@ -1119,7 +1120,7 @@ void test('an answer going back to a channel uses only knowledge every member th
   assert.ok(!daveView.includes(manual.doc.title), 'Dave never sees the internal manual title');
 });
 
-void test('a channel @ with its thread posts the answer; one that also read a 機密 document posts a general status only', async () => {
+void test('a channel @ in a private channel posts a general status only, also when it read a 機密 document', async () => {
   const agentId = await teamAgentForBob('bridge');
   const agent = agentDetail.parse((await call('bob', '/agents/' + agentId)).json);
   // The agent's home channel: private, Alice and Bob, 機密 (set below).
@@ -1162,16 +1163,19 @@ void test('a channel @ with its thread posts the answer; one that also read a �
     assert.ok(row);
     return { resultText, row };
   };
+  const general = 'bob 交辦的工作完成。' + summaryOnCard;
   const only = await runOnce('只有討論串 ' + run, 'none');
   assert.equal(only.row.summary_level, 'internal');
-  assert.ok((await summaries()).some((item) => item.via_agent_id === agentId && item.body.includes(only.resultText)),
-    '選 B: the answer is posted as before');
+  assert.equal(only.row.limited_touched, true, 'the thread is of a private channel');
+  const first = await summaries();
+  assert.ok(!first.some((item) => item.body.includes(only.resultText)), 'no detail of the answer from a private channel');
+  assert.ok(first.some((item) => item.body === general && item.via_agent_id === null), 'only where to look');
   const read = await runOnce('另讀機密文件 ' + run, 'live');
   assert.equal(read.row.data_level, 'confidential');
   assert.equal(read.row.summary_level, 'confidential', 'raiseLevel raised the summary level with the data level');
   const after = await summaries();
   assert.ok(!after.some((item) => item.body.includes(read.resultText)), 'no detail of the answer that read the roadmap');
-  assert.ok(after.some((item) => item.body === 'bob 交辦的工作完成。' && item.via_agent_id === null), 'a general status only');
+  assert.equal(after.filter((item) => item.body === general && item.via_agent_id === null).length, 2, 'a general status only');
   Object.assign(orchestrator, { knowledge: new KbAnswer(sync.authz) });
   try {
     const claimed = await runOnce('領取帶入機密 ' + run, 'claim');
@@ -1762,11 +1766,11 @@ const sha = (text: string) => createHash('sha256').update(text.toLowerCase()).di
 
 void test('an answer with a source is audited with its citation count, nothing of the question or answer', async () => {
   // No run suffix here: extra letters and digits would raise the claim-time match floor (kb-answer.ts retrieve).
-  const records = await answerAs('公司公告 發佈說明', '公司公告已發佈 [K1]。內文不該進稽核。');
+  const records = await answerAs('公司公告', '公司公告已發佈 [K1]。內文不該進稽核。');
   assert.equal(records.length, 1);
   assert.deepEqual(records[0]?.metadata, { has_source: true, citation_count: 1 });
   assert.ok(!JSON.stringify(records[0]).includes('內文不該進稽核'), 'no answer text');
-  assert.ok(!JSON.stringify(records[0]).includes('公司公告 發佈說明'), 'no question text on the audit chain');
+  assert.ok(!JSON.stringify(records[0]).includes('公司公告'), 'no question text on the audit chain');
   assert.deepEqual(await storedQuestions(records[0]?.objectId ?? ''), [], 'answered with a source: no text kept');
 });
 
@@ -1779,11 +1783,15 @@ void test('what the knowledge base gives at claim marks the task as having read 
 });
 
 void test('an answer without a citation is no source; its text is kept apart from the audit', async () => {
-  const records = await answerAs('發佈說明 公司公告', '公告大概是上週發的。');
-  assert.equal(records.length, 1);
-  assert.deepEqual(records[0]?.metadata, { has_source: false, citation_count: 0 });
-  assert.deepEqual(await storedQuestions(records[0]?.objectId ?? ''),
-    [{ question: '發佈說明 公司公告', asker_id: people.bob.id, question_sha256: sha('發佈說明 公司公告') }]);
+  // The first question finds only a document the whole company reads, so its words are kept. The second also finds one of a
+  // channel, and a fixed sentence is kept in its place.
+  for (const [question, kept] of [['公司公告 公告', '公司公告 公告'], ['發佈說明 公司公告', '（限定內容，未記錄）']] as const) {
+    const records = await answerAs(question, '公告大概是上週發的。');
+    assert.equal(records.length, 1);
+    assert.deepEqual(records[0]?.metadata, { has_source: false, citation_count: 0 });
+    assert.deepEqual(await storedQuestions(records[0]?.objectId ?? ''),
+      [{ question: kept, asker_id: people.bob.id, question_sha256: sha(kept) }]);
+  }
 });
 
 void test('a 查不到 answer is no source, even with no claim-time hit; small talk is not recorded', async () => {
@@ -1876,8 +1884,10 @@ void test('the admin list has the last 7 days of questions without a source, mer
   const report = kbUnansweredReport.parse(listed.json);
   const mars = report.items.find((item) => item.question.toLowerCase() === ('可以答應客戶在火星上用衛星電話嗎 ' + run).toLowerCase());
   assert.equal(mars?.count, 2, 'identical questions merged (case aside)');
-  assert.ok(report.items.some((item) => item.question === '發佈說明 公司公告'));
-  assert.ok(!report.items.some((item) => item.question === '公司公告 發佈說明'), 'answered with a source: not listed');
+  assert.ok(report.items.some((item) => item.question === '公司公告 公告'));
+  assert.ok(report.items.some((item) => item.question === '（限定內容，未記錄）'), 'limited documents: the fixed sentence');
+  assert.ok(!report.items.some((item) => item.question === '發佈說明 公司公告'), 'and not the words');
+  assert.ok(!report.items.some((item) => item.question === '公司公告'), 'answered with a source: not listed');
   assert.ok(!report.items.some((item) => item.question === '三十天前的題目 ' + run), 'purged: not listed');
   assert.ok(report.questions >= 5 && report.with_source >= 1);
   for (const item of report.items) {
@@ -2572,7 +2582,10 @@ void test('a private channel and a direct message keep every document their read
     assert.deepEqual(await task.companyPage(), scopeKinds, what);
     assert.deepEqual(await task.complete('私人範圍的答案'), scopeKinds, what);
   }
-  assert.deepEqual(await shownIn(await channelText('bob', room)), scopeKinds, 'the private channel shows all three sources');
+  // The answer and its sources are on the card: the private channel reads only where to look.
+  const seen = await channelText('bob', room);
+  assert.ok(seen.includes(summaryOnCard) && !seen.includes('私人範圍的答案'), 'the private channel shows no answer');
+  assert.deepEqual(await shownIn(seen), [], 'nor a source');
 }));
 
 void test('after a private channel becomes public, reads, sources and new answers follow the public scope', () => withRetrieval(async () => {
@@ -2589,15 +2602,19 @@ void test('after a private channel becomes public, reads, sources and new answer
   assert.deepEqual(next.excerpts, ['company'], 'a new question');
   await next.complete('改公開後的答案');
   const seen = await channelText('carol', room);
-  assert.ok(seen.includes('改公開前開始的答案') && seen.includes('改公開後的答案'), 'control: Carol reads both answers');
+  // Asked while the channel was private, the first one keeps its mark: Carol reads where to look, not the answer.
+  assert.ok(seen.includes('改公開後的答案') && seen.includes(summaryOnCard), 'control: Carol reads the new answer');
+  assert.ok(!seen.includes('改公開前開始的答案'), 'the first answer stays on its card');
   assert.deepEqual(await shownIn(seen), ['company']);
 }));
 
 void test('an answer in a public channel lists no source while the readers cannot be checked', () => withRetrieval(async () => {
-  const room = await scopeRoom('private');
+  // Public from the start: work asked in a private channel posts no answer there, whatever it turns into later.
+  const room = await scopeRoom('public');
   const task = await askScope({ message: room });
-  assert.deepEqual(task.excerpts, scopeKinds, 'control: there are sources to cite');
-  await makePublic(room);
+  assert.deepEqual(task.excerpts, ['company'], 'control: there is a source to cite');
+  // A member change, so that the running task's members are asked for again.
+  await joinRoom(room, 'carol');
   const authz = sync.authz as { listReadableKbDocs: typeof sync.authz.listReadableKbDocs };
   const original = authz.listReadableKbDocs.bind(sync.authz);
   // Bob's own list still answers; the other member's does not.
