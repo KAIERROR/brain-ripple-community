@@ -1,14 +1,14 @@
 # test: apps/bridge/test/user-mcp-connect.test.ts
 # expect-red: a call that was under way is not sent again
 diff --git a/apps/bridge/src/user-mcp.ts b/apps/bridge/src/user-mcp.ts
-index b6d6c7f..b4fb1d2 100644
+index c2abf23b..9ca902ba 100644
 --- a/apps/bridge/src/user-mcp.ts
 +++ b/apps/bridge/src/user-mcp.ts
-@@ -189,6 +189,7 @@ export class UserMcpSession {
-       const result = await client.callTool({ name: tool.tool, arguments: args }, undefined, { timeout }) as CallToolResult;
+@@ -204,6 +204,7 @@ export class UserMcpSession {
+       if (cut.signal.aborted) return refusal(userMcpCutOffText);
        return jsonBytes(result) > userMcpMaxResultBytes ? refusal(userMcpTooBigText) : result;
      } catch (problem) {
-+      if (this.find(name) && this.state === 'broken') return this.call(name, args, timeout);
++      if (this.find(name) && this.state === 'broken') return this.call(name, args, 500);
+       if (cut.signal.aborted) return refusal(userMcpCutOffText); // not the server's fault: it is used again after it
        // An McpError is the server's own answer or a timeout. Anything else is the connection, and its text can hold
        // the URL: not passed on, and the server is not used again, unless the connection broke (ended()).
-       if (problem instanceof McpError) return refusal(userMcpCallFailedText + '\n' + cutText(problem.message, 2000));

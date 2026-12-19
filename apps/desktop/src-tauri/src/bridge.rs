@@ -11,7 +11,7 @@ use std::{
     process::{Command, Stdio},
     sync::{Arc, Condvar, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const TOKEN_SERVICE: &str = "brain-ripple.bridge-token";
@@ -337,6 +337,7 @@ pub enum Phase {
 pub struct BridgeStatus {
     pub phase: Phase,
     pub running: usize,
+    pub keys_left: bool,
 }
 
 /// Where the Bridge program is: the bundled `bridge/bridge.mjs`, or in a dev build the repo's TypeScript; and the Node
@@ -499,6 +500,8 @@ struct Inner {
     child: Option<spawn::Process>,
     stopping: bool,
     wake: bool,
+    /// Unpaired or moved to another server: the keys of the person's MCP servers go before anything else runs.
+    forget: bool,
 }
 
 pub struct Supervisor {
@@ -523,11 +526,13 @@ impl Supervisor {
                 status: BridgeStatus {
                     phase: Phase::Starting,
                     running: 0,
+                    keys_left: false,
                 },
                 kept: Vec::new(),
                 child: None,
                 stopping: false,
                 wake: false,
+                forget: false,
             }),
             signal: Condvar::new(),
             listener,
@@ -612,6 +617,23 @@ impl Supervisor {
         self.signal.notify_all();
     }
 
+    /// This Mac was unpaired, or moves to another server: like `restart`, and once the Bridge has ended the keys of the
+    /// person's MCP servers are deleted, also when a new pairing is saved by then.
+    pub fn restart_without_keys(&self) {
+        self.lock().forget = true;
+        self.restart();
+    }
+
+    /// Only the loop calls this, between two Bridges, so none runs. `asked`: this Mac was just unpaired, so a command that
+    /// could not run leaves the keys there and the person is told. When an app that is not paired starts, there may never
+    /// have been a key: only the command's own answer counts.
+    fn forget_keys(&self, entry: &Entry, debug: bool, script_pin: &str, asked: bool) {
+        self.set(Phase::NotPaired, Some(0));
+        let gone = forget_user_mcp(entry, debug, script_pin, FORGET_LIMIT).unwrap_or(!asked);
+        self.lock().status.keys_left = !gone;
+        self.set(Phase::NotPaired, Some(0));
+    }
+
     /// Stops the Bridge for good (app quitting). Waits up to five seconds for it to release its tasks.
     pub fn shutdown(&self) {
         let child = {
@@ -666,9 +688,19 @@ impl Supervisor {
         script_pin: &str,
     ) {
         let mut attempt = 0;
+        // Keys that stayed are tried again once at each start of the app: by the Bridge when this Mac is paired, else here.
+        let mut tried = false;
         loop {
-            if self.lock().stopping {
-                break;
+            let forget = {
+                let mut inner = self.lock();
+                if inner.stopping {
+                    break;
+                }
+                std::mem::take(&mut inner.forget)
+            };
+            if forget {
+                tried = true;
+                self.forget_keys(&entry, debug, script_pin, true);
             }
             let credentials = self
                 .credentials
@@ -678,6 +710,9 @@ impl Supervisor {
                 Ok(Some(token)) => token,
                 Ok(None) => {
                     drop(credentials);
+                    if !std::mem::replace(&mut tried, true) {
+                        self.forget_keys(&entry, debug, script_pin, false);
+                    }
                     self.set(Phase::NotPaired, Some(0));
                     if !self.wait(None) {
                         break;
@@ -774,7 +809,13 @@ impl Supervisor {
             let handed = fingerprint(&token);
             drop(token);
             let stdout = child.stdout.take();
-            self.lock().child = Some(child);
+            {
+                let mut inner = self.lock();
+                inner.child = Some(child);
+                // This Bridge tries the keys again, and names the ones that stay under Skills 與 MCP.
+                inner.status.keys_left = false;
+            }
+            tried = true;
             drop(credentials);
             self.set(Phase::Running, Some(0));
             let mut left: Option<Vec<String>> = None;
@@ -846,6 +887,66 @@ fn fingerprint(token: &str) -> u64 {
     hasher.finish()
 }
 
+/// The most time `bridge user-mcp forget` gets: some `security` calls for each key.
+const FORGET_LIMIT: Duration = Duration::from_secs(30);
+
+/// Runs `bridge user-mcp forget` (apps/bridge cli.ts) to its end, started like the Bridge itself: the person's MCP servers
+/// are off and their keys leave the keychain. Some(false): it says that a key is, or may be, still there. None: it could
+/// not run, or did not end in time.
+fn forget_user_mcp(entry: &Entry, debug: bool, script_pin: &str, limit: Duration) -> Option<bool> {
+    let sha = |path: &Path| crate::runtime::sha256_file(path).ok();
+    if !debug && !script_is_pinned(&entry.script, script_pin, &sha) {
+        return None;
+    }
+    let cdhash = |path: &Path| crate::code_check::cdhash_of_file(path);
+    let node = node_run(
+        &entry.node,
+        entry.runtime.as_deref(),
+        debug,
+        &install_copy,
+        &cdhash,
+    )?;
+    let mut args = script_args(entry);
+    args.extend(["user-mcp", "forget"].map(OsString::from));
+    let mut child = start_bridge(
+        &node.path,
+        node.pin.as_deref(),
+        args,
+        engine_env_vars(),
+        &running_is_pinned,
+    )
+    .ok()?;
+    drop(child.stdin.take());
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(exit)) => {
+                return match exit.code() {
+                    Some(0) => Some(true),
+                    Some(1) => Some(false),
+                    _ => None,
+                }
+            }
+            Ok(None) if started.elapsed() < limit => thread::sleep(Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+/// Node's own flags, then the Bridge program: what every way of running it starts with.
+fn script_args(entry: &Entry) -> Vec<OsString> {
+    let mut args: Vec<OsString> = node_flags(&entry.node).iter().map(OsString::from).collect();
+    if entry.strip_types {
+        args.push("--experimental-strip-types".into());
+    }
+    args.push(entry.script.clone().into_os_string());
+    args
+}
+
 /// The Bridge's command line, as one function so a test can run it with a fake `node`. The pairing token is not on it:
 /// [`hand_over_token`] writes it to stdin (`--token-stdin`).
 fn bridge_args(
@@ -856,11 +957,7 @@ fn bridge_args(
     api: Option<&str>,
     web: Option<&str>,
 ) -> Vec<OsString> {
-    let mut args: Vec<OsString> = node_flags(&entry.node).iter().map(OsString::from).collect();
-    if entry.strip_types {
-        args.push("--experimental-strip-types".into());
-    }
-    args.push(entry.script.clone().into_os_string());
+    let mut args = script_args(entry);
     args.extend(["--token-stdin", "--desktop-status"].map(OsString::from));
     args.extend(["--limits-file".into(), crate::work_limits_path().into()]);
     if let Some(api) = api {
@@ -914,12 +1011,12 @@ mod tests {
     #[cfg(target_os = "macos")]
     use super::admit;
     use super::{
-        backoff, bridge_args, codex_run, delete_token, engine_env_vars, hand_over_token,
-        keychain_read, may_pair, member_left_line, node_flags, node_major, node_run,
-        parse_status_line, plain_path, read_token, save_token, script_is_pinned, start_bridge,
-        valid_token, BridgeStatus, ComputerUseLaunch, Entry, Keychain, NodeBinary, NodeRun, Phase,
-        Supervisor, TokenProblem, TokenStore, Unreadable, ENGINE_ENV, KEPT_SHOWN, KEPT_UNKNOWN,
-        MEMBER_LEFT_KEPT_PAIR, NOT_FOUND, TOKEN_DAMAGED_PAIR,
+        backoff, bridge_args, codex_run, delete_token, engine_env_vars, forget_user_mcp,
+        hand_over_token, keychain_read, may_pair, member_left_line, node_flags, node_major,
+        node_run, parse_status_line, plain_path, read_token, save_token, script_is_pinned,
+        start_bridge, valid_token, BridgeStatus, ComputerUseLaunch, Entry, Keychain, NodeBinary,
+        NodeRun, Phase, Supervisor, TokenProblem, TokenStore, Unreadable, ENGINE_ENV, KEPT_SHOWN,
+        KEPT_UNKNOWN, MEMBER_LEFT_KEPT_PAIR, NOT_FOUND, TOKEN_DAMAGED_PAIR,
     };
     use std::{
         path::{Path, PathBuf},
@@ -1950,6 +2047,169 @@ esac
             "{phases:?}"
         );
         assert!(!phases.contains(&Phase::Restarting), "{phases:?}");
+    }
+
+    struct Unpairing {
+        dir: PathBuf,
+        store: Arc<MemoryStore>,
+        supervisor: Arc<Supervisor>,
+        runner: std::thread::JoinHandle<()>,
+    }
+
+    impl Unpairing {
+        fn start(name: &str, token: Option<&str>, exit: Option<u8>) -> Self {
+            let dir = scratch(name);
+            let node = dir.join("node");
+            if let Some(exit) = exit {
+                crate::tests::write_script(
+                    &node,
+                    &format!(
+                        "#!/bin/sh\ncase \"$*\" in *' user-mcp forget') echo forget >> '{0}/runs'; exit {exit};; esac\n\
+                         trap \"echo stop >> '{0}/runs'; exit 0\" TERM\necho start >> '{0}/runs'\n\
+                         while :; do sleep 0.05; done\n",
+                        dir.display()
+                    ),
+                );
+            }
+            let store = Arc::new(MemoryStore::new(token, true));
+            let supervisor = Supervisor::new(Arc::new(|_| {}), store.clone(), Arc::new(|_| {}));
+            let entry = Entry {
+                script: "/app/bridge/bridge.mjs".into(),
+                strip_types: false,
+                node: NodeBinary::Bundled(node),
+                codex: None,
+                runtime: Some(dir.join("runtime")),
+            };
+            let runner = {
+                let supervisor = supervisor.clone();
+                std::thread::spawn(move || supervisor.run(entry, launch()))
+            };
+            Self {
+                dir,
+                store,
+                supervisor,
+                runner,
+            }
+        }
+
+        /// Waits until the fake has noted `runs` and the loop says `status`, and nothing follows on its own.
+        fn expect(&self, runs: &[&str], status: BridgeStatus) {
+            let started = Instant::now();
+            let now = || (lines(&self.dir.join("runs")), self.supervisor.status());
+            let runs: Vec<String> = runs.iter().map(|run| run.to_string()).collect();
+            while now() != (runs.clone(), status) {
+                assert!(
+                    started.elapsed() < Duration::from_secs(20),
+                    "expected {runs:?} and {status:?}, got {:?}",
+                    now()
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            assert_eq!(lines(&self.dir.join("runs")), runs);
+        }
+
+        fn end(self) {
+            self.supervisor.shutdown();
+            self.runner.join().unwrap();
+            std::fs::remove_dir_all(&self.dir).unwrap();
+        }
+    }
+
+    fn status(phase: Phase, keys_left: bool) -> BridgeStatus {
+        BridgeStatus {
+            phase,
+            running: 0,
+            keys_left,
+        }
+    }
+
+    #[test]
+    fn unpairing_stops_the_bridge_then_deletes_the_keys() {
+        let token = "t".repeat(43);
+        for (name, exit, keys_left) in [("keys-gone", 0, false), ("keys-refused", 1, true)] {
+            let mac = Unpairing::start(name, Some(&token), Some(exit));
+            mac.expect(&["start"], status(Phase::Running, false));
+            assert!(delete_token(mac.store.as_ref()));
+            mac.supervisor.restart_without_keys();
+            // Keys that the keychain did not let go never keep this Mac paired; the person is told.
+            mac.expect(
+                &["start", "stop", "forget"],
+                status(Phase::NotPaired, keys_left),
+            );
+            // Pairing again starts a Bridge, which tries the keys itself.
+            assert!(save_token(mac.store.as_ref(), &token).is_ok());
+            mac.supervisor.restart();
+            mac.expect(
+                &["start", "stop", "forget", "start"],
+                status(Phase::Running, false),
+            );
+            mac.end();
+        }
+    }
+
+    #[test]
+    fn a_new_pairing_saved_at_once_does_not_skip_the_keys() {
+        let mac = Unpairing::start("keys-repaired", Some(&"t".repeat(43)), Some(0));
+        mac.expect(&["start"], status(Phase::Running, false));
+        assert!(save_token(mac.store.as_ref(), &"n".repeat(43)).is_ok());
+        mac.supervisor.restart_without_keys();
+        mac.expect(
+            &["start", "stop", "forget", "start"],
+            status(Phase::Running, false),
+        );
+        mac.end();
+    }
+
+    #[test]
+    fn an_app_that_is_not_paired_tries_the_keys_once_when_it_starts() {
+        let mac = Unpairing::start("keys-next-start", None, Some(1));
+        mac.expect(&["forget"], status(Phase::NotPaired, true));
+        mac.supervisor.restart();
+        mac.expect(&["forget"], status(Phase::NotPaired, true));
+        mac.end();
+    }
+
+    #[test]
+    fn keys_that_could_not_be_tried_are_told_only_after_unpairing() {
+        // No Node: nothing can run.
+        let mac = Unpairing::start("keys-no-node", None, None);
+        mac.expect(&[], status(Phase::NotPaired, false));
+        mac.supervisor.restart_without_keys();
+        mac.expect(&[], status(Phase::NotPaired, true));
+        mac.end();
+    }
+
+    #[test]
+    fn deleting_the_keys_has_a_time_limit_and_needs_the_bundled_bridge() {
+        let dir = scratch("keys-limit");
+        let node = dir.join("node");
+        crate::tests::write_script(&node, "#!/bin/sh\nexec sleep 60\n");
+        let entry = Entry {
+            script: dir.join("bridge.mjs"),
+            strip_types: false,
+            node: NodeBinary::Bundled(node),
+            codex: None,
+            runtime: Some(dir.join("runtime")),
+        };
+        let started = Instant::now();
+        let limit = Duration::from_millis(300);
+        assert_eq!(forget_user_mcp(&entry, true, "", limit), None);
+        assert!(started.elapsed() < Duration::from_secs(20));
+        std::fs::write(&entry.script, b"// Bundled Bridge fixture\n").unwrap();
+        let prepared = |pin: &str, runtime: &str| {
+            let runtime = dir.join(runtime);
+            let entry = Entry {
+                runtime: Some(runtime.clone()),
+                ..entry.clone()
+            };
+            let _ = forget_user_mcp(&entry, false, pin, limit);
+            runtime.exists()
+        };
+        let pin = crate::runtime::sha256_file(&entry.script).unwrap();
+        assert!(prepared(&pin, "its-own"));
+        assert!(!prepared(&"00".repeat(32), "another"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
