@@ -1,0 +1,34 @@
+# test: apps/api/test/attachment-limits.integration.ts
+# expect-red: the API checks the limits itself, before it stores a file
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index bd6cf8c..58d6ed0 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -973,7 +973,6 @@ export function chatRoutes(db: Db, audit: Audit, {
+       if (bytes.length > attachmentMaxBytes) return rejected('too_large');
+       const type = attachmentTypeOf(bytes, file.type, file.name);
+       if (!type) return rejected('type');
+-      await checkUploadRoom(tx, bytes.length);
+       const id = 'att_' + randomUUID();
+       await sql`insert into dm_files (id, tenant_id, dm_id, owner_id, name, mime_type, size, content)
+         values (${id}, ${session.tenantId}, ${dmId}, ${session.userId}, ${file.name}, ${type}, ${bytes.length},
+@@ -1059,7 +1058,6 @@ export function chatRoutes(db: Db, audit: Audit, {
+       if (bytes.length > attachmentMaxBytes) return rejected('too_large');
+       const type = attachmentTypeOf(bytes, file.type, file.name);
+       if (!type) return rejected('type');
+-      await checkUploadRoom(tx, bytes.length);
+       const id = 'att_' + randomUUID();
+       await sql`insert into channel_files (id, tenant_id, channel_id, owner_id, name, mime_type, size, content)
+         values (${id}, ${session.tenantId}, ${channelId}, ${session.userId}, ${file.name}, ${type}, ${bytes.length},
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index c80a5c4..9fc2896 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -327,7 +327,6 @@ export class AgentDm {
+     const type = attachmentTypeOf(file.bytes, file.type, file.name);
+     if (!type) return rejected('type');
+     if (dataLevelRank[level] > dataLevelRank[ceiling]) return rejected('data_level');
+-    await checkUploadRoom(tx, file.bytes.length);
+     const row = (await sql<AttachmentRow>`insert into attachments (id, tenant_id, owner_id, agent_id, name, mime_type, size,
+         data_level, content)
+       values (${id}, ${session.tenantId}, ${session.userId}, ${agentId}, ${file.name}, ${type}, ${file.bytes.length},

@@ -24,6 +24,7 @@ import type { Orchestrator } from './orchestration.ts';
 import type { routeStaffRequest, staffTargets } from './staff.ts';
 import type { AgentAccess } from './agents.ts';
 import type { AuthzSync } from './authz-sync.ts';
+import { checkUploadRoom } from './attachment-limits.ts';
 import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
@@ -33,12 +34,13 @@ import type { RateLimiter } from './rate-limit.ts';
 import { lineOffersTakeover } from './takeover-lines.ts';
 
 type Db = ReturnType<typeof openDb>;
-export type RateBucket = 'post' | 'create' | 'member' | 'read' | 'agent' | 'search' | 'webhook' | 'invitation' | 'badToken';
+export type RateBucket = 'post' | 'upload' | 'create' | 'member' | 'read' | 'agent' | 'search' | 'webhook' | 'invitation' | 'badToken';
 export interface ChatOptions { rateLimits?: Partial<Record<RateBucket, RateLimiter>> }
 
 export function defaultRateLimits(): Record<RateBucket, RateLimiter> {
   return {
     post: slidingWindowLimiter(20, 10_000),
+    upload: slidingWindowLimiter(20, 60_000),
     create: slidingWindowLimiter(10, 60_000),
     member: slidingWindowLimiter(30, 60_000),
     read: slidingWindowLimiter(120, 60_000),
@@ -387,6 +389,7 @@ async function markPosition(
 export interface ChatServices {
   agents: AgentAccess; sync: AuthzSync; orchestrator?: Orchestrator; pepper: string;
   readLimiter: RateLimiter;
+  uploadLimiter: RateLimiter;
   withDenialAudit: WithDenialAudit;
   staff?: typeof routeStaffRequest;
   staffTargets?: typeof staffTargets;
@@ -472,10 +475,11 @@ export async function addChannelMember(tx: DbTransaction, session: DbSession, { 
 }
 
 export function chatRoutes(db: Db, audit: Audit, {
-  agents, sync, orchestrator, pepper, staff, staffTargets: targetsOf, readLimiter, withDenialAudit,
+  agents, sync, orchestrator, pepper, staff, staffTargets: targetsOf, readLimiter, uploadLimiter, withDenialAudit,
 }: ChatServices, options: ChatOptions = {}) {
   const limiters = { ...defaultRateLimits(), ...options.rateLimits };
   limiters.read = readLimiter;
+  limiters.upload = uploadLimiter;
   const chat = new Hono<{ Variables: { session: DbSession } }>();
   const run = <T>(session: DbSession, operation: (tx: DbTransaction) => Promise<T>) => withSession(db, session, operation);
   const param = (value: string | undefined) => {
@@ -970,7 +974,7 @@ export function chatRoutes(db: Db, audit: Audit, {
 
   chat.post('/dms/:id/files', async (c) => {
     const session = c.get('session');
-    takeSlot('post', session);
+    takeSlot('upload', session);
     const dmId = param(c.req.param('id'));
     // A declared length over the limit is refused before reading; an undeclared one is capped by app.ts bodyLimit.
     if (Number(c.req.header('content-length') ?? 0) > attachmentUploadMaxBytes) throw new ApiError('PAYLOAD_TOO_LARGE');
@@ -993,6 +997,7 @@ export function chatRoutes(db: Db, audit: Audit, {
       if (bytes.length > attachmentMaxBytes) return rejected('too_large');
       const type = attachmentTypeOf(bytes, file.type, file.name);
       if (!type) return rejected('type');
+      await checkUploadRoom(tx, bytes.length);
       const id = 'att_' + randomUUID();
       await sql`insert into dm_files (id, tenant_id, dm_id, owner_id, name, mime_type, size, content)
         values (${id}, ${session.tenantId}, ${dmId}, ${session.userId}, ${file.name}, ${type}, ${bytes.length},
@@ -1055,7 +1060,7 @@ export function chatRoutes(db: Db, audit: Audit, {
 
   chat.post('/channels/:id/files', async (c) => {
     const session = c.get('session');
-    takeSlot('post', session);
+    takeSlot('upload', session);
     const channelId = param(c.req.param('id'));
     if (Number(c.req.header('content-length') ?? 0) > attachmentUploadMaxBytes) throw new ApiError('PAYLOAD_TOO_LARGE');
     if (c.req.header('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'multipart/form-data') throw new ApiError('BAD_REQUEST');
@@ -1078,6 +1083,7 @@ export function chatRoutes(db: Db, audit: Audit, {
       if (bytes.length > attachmentMaxBytes) return rejected('too_large');
       const type = attachmentTypeOf(bytes, file.type, file.name);
       if (!type) return rejected('type');
+      await checkUploadRoom(tx, bytes.length);
       const id = 'att_' + randomUUID();
       await sql`insert into channel_files (id, tenant_id, channel_id, owner_id, name, mime_type, size, content)
         values (${id}, ${session.tenantId}, ${channelId}, ${session.userId}, ${file.name}, ${type}, ${bytes.length},

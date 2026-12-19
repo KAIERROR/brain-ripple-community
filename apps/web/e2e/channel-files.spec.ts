@@ -4,7 +4,7 @@ import { channelCreate, channelRecord, dmOpen, dmRecord, memberList } from '@bra
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { shownAtBothWidths } from './composer-pictures.ts';
 import { category, sidebar } from './nav.ts';
-
+import { showsRefusal, uploadRefusals } from './upload-refusals.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -86,6 +86,48 @@ test('頻道附檔：上傳、被拒說原因、只送附檔、對方即時看�
   await expect(reply).toBeVisible(live);
   await expect(reply.getByRole('link', { name: /回覆\.md/ })).toBeVisible();
   await expect(reply.getByRole('img')).toHaveCount(0);
+});
+
+test('an upload over a limit says which limit in a channel, keeps the text and attaches nothing', async ({ browser }) => {
+  const page = await signIn(browser, 'alice');
+  await category(page, '訊息');
+  const channelName = '附檔上限 ' + Math.random().toString(36).slice(2, 8);
+  await sidebar(page).getByRole('button', { name: '＋建立頻道' }).click();
+  await page.getByLabel('名稱').fill(channelName);
+  await page.getByRole('button', { name: '建立頻道', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
+
+  // The server's refusal, with other words than the screen's own.
+  let code: string | undefined;
+  const refused: string[] = [];
+  await page.route(url => /^\/api\/channels\/[^/]+\/files$/.test(url.pathname), route => {
+    if (!code) return route.fallback();
+    refused.push(code);
+    return route.fulfill({ status: 422, json: { error: { code, message: 'not shown as received', retryable: false } } });
+  });
+  const box = page.getByRole('textbox', { name: '訊息' });
+  const draft = '會議重點寫到一半';
+  await box.fill(draft);
+  const picked = pending(page);
+  const file = picked.locator('li.rejected');
+  for (const refusal of uploadRefusals) {
+    code = refusal.code;
+    await page.getByLabel('附加檔案').setInputFiles(fixture('回覆.md'));
+    await showsRefusal(page, 'channel-upload-' + refusal.name, { file, reason: file.locator('small'), shown: refusal.shown, box, draft });
+    await expect(file).toContainText('回覆.md');
+    await expect(picked.getByRole('listitem')).toHaveCount(1);
+    await expect(picked).not.toContainText('not shown as received');
+    if (refusal !== uploadRefusals.at(-1)) await picked.getByRole('button', { name: '移除 回覆.md' }).click();
+  }
+  expect(refused).toEqual(uploadRefusals.map(refusal => refusal.code));
+
+  // The text still goes out, without the refused file.
+  const sending = page.waitForRequest(request => request.method() === 'POST'
+    && /^\/api\/channels\/[^/]+\/messages$/.test(new URL(request.url()).pathname));
+  await page.getByRole('button', { name: '送出' }).click();
+  expect(((await sending).postDataJSON() as { file_ids?: string[] }).file_ids ?? []).toEqual([]);
+  await expect(message(page, draft)).toBeVisible(live);
+  await expect(message(page, draft).getByRole('link', { name: /回覆\.md/ })).toHaveCount(0);
 });
 
 test('附檔送出前說誰看得到：私人頻道是頻道裡的人，群組私訊是群組裡的人；拿掉檔案就不說', async ({ browser }) => {

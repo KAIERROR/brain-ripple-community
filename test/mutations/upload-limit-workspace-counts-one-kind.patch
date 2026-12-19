@@ -1,0 +1,17 @@
+# test: apps/api/test/attachment-limits.integration.ts
+# expect-red: files on tasks, in direct messages and in channels count together for a workspace
+diff --git a/apps/api/migrations/163-attachment-limits.sql b/apps/api/migrations/163-attachment-limits.sql
+index 0325c39..7422980 100644
+--- a/apps/api/migrations/163-attachment-limits.sql
++++ b/apps/api/migrations/163-attachment-limits.sql
+@@ -63,9 +63,7 @@ CREATE FUNCTION br_attachment_refusal(p_tenant text, p_owner text, p_more bigint
+       WHERE u.tenant_id = p_tenant AND u.owner_id = p_owner AND u.uploaded_at > now() - interval '24 hours';
+     IF v_member + p_more > v_limits.member_daily_bytes THEN RETURN 'member'; END IF;
+     SELECT coalesce(sum(u.size), 0) INTO v_workspace FROM (
+-      SELECT a.size FROM attachments a WHERE a.tenant_id = p_tenant
+-      UNION ALL SELECT d.size FROM dm_files d WHERE d.tenant_id = p_tenant
+-      UNION ALL SELECT c.size FROM channel_files c WHERE c.tenant_id = p_tenant) u;
++      SELECT a.size FROM attachments a WHERE a.tenant_id = p_tenant) u;
+     IF v_workspace + p_more > v_limits.workspace_bytes THEN RETURN 'workspace'; END IF;
+     RETURN NULL;
+   END $$;

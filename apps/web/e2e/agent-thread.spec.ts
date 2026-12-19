@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { category, openAgent, signInHere } from './nav.ts';
 import type { Page } from '@playwright/test';
+import { showsRefusal, uploadRefusals } from './upload-refusals.ts';
 
 // playwright.config.ts metadata: the main page (the only origin the sign-in fixture trusts) and the mock page.
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
@@ -330,6 +331,28 @@ test('A8 附檔：標等級與上傳狀態，被拒要說原因，上傳完才�
   await page.getByRole('button', { name: '送出' }).click();
   await expect(files).toHaveCount(0);
   await expect(page.getByRole('list', { name: '這則的附檔' })).toContainText('機密-報價.md');
+});
+
+test('an upload over a limit says which limit in an Agent conversation, keeps the text and attaches nothing', async ({ page }) => {
+  const box = await openDm(page, '研究助理');
+  const draft = '整理這份檔案的重點';
+  await box.fill(draft);
+  const files = page.getByRole('list', { name: '附檔', exact: true });
+  const file = files.locator('li[data-status="rejected"]');
+  for (const refusal of uploadRefusals) {
+    // The mock server answers these names with the real server's refusal (mock-s5a.ts).
+    const name = refusal.code + '.md';
+    await page.getByLabel('選擇附檔').setInputFiles({ name, mimeType: 'text/markdown', buffer: Buffer.from('# fake') });
+    await showsRefusal(page, 'agent-upload-' + refusal.name, { file, reason: file.locator('.reason'), shown: refusal.shown, box, draft });
+    await expect(file).toContainText(name);
+    await expect(file).toContainText('不能附');
+    await expect(files.getByRole('listitem')).toHaveCount(1);
+    if (refusal !== uploadRefusals.at(-1)) await files.getByRole('button', { name: '移除 ' + name }).click();
+  }
+  // The text still goes out, without the refused file.
+  await page.getByRole('button', { name: '送出' }).click();
+  await expect(thread(page).locator('.staff-user').filter({ hasText: draft })).toBeVisible();
+  await expect(page.getByRole('list', { name: '這則的附檔' })).toHaveCount(0);
 });
 
 test('移除成果和附檔：連結只有種類和編號，選原因確認後私訊裡只剩「已由管理員移除」', async ({ page }) => {

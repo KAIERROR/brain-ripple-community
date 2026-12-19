@@ -4,6 +4,7 @@ import { parseEnv } from 'node:util';
 import { audit } from '@brain-ripple/audit';
 import { serve } from '@hono/node-server';
 import type { Server } from 'node:http';
+import { assertAttachmentLimits, attachmentLimits } from './attachment-limits.ts';
 import { AttachmentRetention, attachmentRetentionDays } from './attachment-retention.ts';
 import { KbPersonalRetention } from './kb-retention.ts';
 import { createAuthenticated } from './auth.ts';
@@ -43,9 +44,11 @@ const problems = deploymentProblems(process.env);
 if (problems.length > 0) throw new Error('Refusing to start outside local or CI:\n- ' + problems.join('\n- '));
 const syncUrl = syncDatabaseUrl(process.env);
 if (!syncUrl) throw new Error('DATABASE_SYNC_URL is required');
+const uploadLimits = attachmentLimits(process.env);
 
 const db = openDb(url);
 await assertDefinerOwnersBypassRls(db);
+await assertAttachmentLimits(db, uploadLimits);
 const authzSyncDb = openDb(syncUrl, undefined, { max: 2, name: 'authz sync pool' });
 const pendingSetting = (name: string) => {
   const value = process.env[name];
