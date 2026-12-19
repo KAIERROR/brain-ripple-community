@@ -4,12 +4,12 @@
 diff --git a/apps/api/src/bridge-slots.ts b/apps/api/src/bridge-slots.ts
 --- a/apps/api/src/bridge-slots.ts
 +++ b/apps/api/src/bridge-slots.ts
-@@ -74,7 +74,7 @@
+@@ -82,7 +82,7 @@
        const { bridgeId, session } = c.get('bridge');
        const wanted: [key: string, limit: number][] = [];
        if (large || kind === 'changes') wanted.push([kind + ':' + bridgeId, limits[kind]]);
 -      if (large) wanted.push(['owner:' + session.userId, limits.owner], ['all', limits.all]);
 +      if (large) wanted.push(['all', limits.all]);
-       if (wanted.some(([key, limit]) => (held.get(key) ?? 0) >= limit)) {
-         // Connection: close for the same reason as a 413 (http.ts closeAfterTooLarge): the body is still on its way.
-         return c.json(errorBody('RATE_LIMITED', '同時處理的大型請求太多，請稍後再試。'), 429,
+       const ofAnySize = 'requests:' + bridgeId;
+       if (limitRequests && hasContent(c)) wanted.push([ofAnySize, limits.requests]);
+       const full = wanted.find(([key, limit]) => (held.get(key) ?? 0) >= limit);

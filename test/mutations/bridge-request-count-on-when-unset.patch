@@ -1,0 +1,14 @@
+# test: apps/api/test/s6p-203-bridge-slots.integration.ts
+# expect-red: with the request limit not set or off, 33 requests of one Bridge are all handled
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -353,7 +353,7 @@
+       timeoutMs: options.staffPlanTimeoutMs ?? staffPlanTimeoutMs, proposal: options.staffPlanProposal,
+     };
+     this.takeoverApprovalWaitMs = takeoverApprovalWait(options.takeoverApprovalWaitMs);
+-    this.limitBridgeRequests = options.limitBridgeRequests ?? false;
++    this.limitBridgeRequests = options.limitBridgeRequests ?? true;
+     this.cloud = new CloudRunner(this, options.cloudSlowSteps ?? 30, options.cloudStepMs ?? 1000, this.log,
+       options.authzGraceMs ?? 120_000, options.authzRetryMs ?? 1000);
+   }

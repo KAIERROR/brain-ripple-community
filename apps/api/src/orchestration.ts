@@ -104,6 +104,8 @@ export interface OrchestrationOptions {
   staffPlanTimeoutMs?: number;
   staffPlanProposal?: StaffPlanProposalHandler;
   takeoverApprovalWaitMs?: number;
+  /** One Bridge may have at most bridgeSlotLimits.requests requests with content at the same time. Default off. */
+  limitBridgeRequests?: boolean;
 }
 
 export const takeoverApprovalWaitDefaultMs = 3_600_000;
@@ -357,6 +359,7 @@ export class Orchestrator {
   private readonly audiences = new Map<string, { at: number; audience: KbAudience }>();
   readonly staffPlan: { enabled: boolean; perDay: number; timeoutMs: number; proposal?: StaffPlanProposalHandler | undefined };
   readonly takeoverApprovalWaitMs: number;
+  readonly limitBridgeRequests: boolean;
 
   constructor(db: Db, audit: Audit, access: AgentAccess, options: OrchestrationOptions = {}) {
     this.db = db;
@@ -371,6 +374,7 @@ export class Orchestrator {
       timeoutMs: options.staffPlanTimeoutMs ?? staffPlanTimeoutMs, proposal: options.staffPlanProposal,
     };
     this.takeoverApprovalWaitMs = takeoverApprovalWait(options.takeoverApprovalWaitMs);
+    this.limitBridgeRequests = options.limitBridgeRequests ?? false;
     this.cloud = new CloudRunner(this, options.cloudSlowSteps ?? 30, options.cloudStepMs ?? 1000, this.log,
       options.authzGraceMs ?? 120_000, options.authzRetryMs ?? 1000);
   }

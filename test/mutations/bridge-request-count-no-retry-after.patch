@@ -1,0 +1,14 @@
+# test: apps/api/test/s6p-203-bridge-slots.integration.ts
+# expect-red: with the request limit on, the 33rd request of one Bridge is refused unread until one has ended
+diff --git a/apps/api/src/bridge-slots.ts b/apps/api/src/bridge-slots.ts
+--- a/apps/api/src/bridge-slots.ts
++++ b/apps/api/src/bridge-slots.ts
+@@ -90,7 +90,7 @@
+         // Connection: close for the same reason as a 413 (http.ts closeAfterTooLarge): the body is still on its way.
+         const message = full[0] === ofAnySize ? '同時處理的請求太多，請稍後再試。' : '同時處理的大型請求太多，請稍後再試。';
+         return c.json(errorBody('RATE_LIMITED', message), 429,
+-          { 'retry-after': String(retryAfterSeconds), connection: 'close' });
++          { connection: 'close' });
+       }
+       for (const [key] of wanted) add(key, 1);
+       const body = large ? timeBody(c, limits.largeBodyMs) : undefined;
