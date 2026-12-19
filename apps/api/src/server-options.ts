@@ -14,15 +14,19 @@ export function serverAppOptions(env: NodeJS.ProcessEnv, parts: ServerParts): Ap
     memberRequestKeep: memberRequestKeep(env),
     serverSecrets: serverSecrets(env, parts.bridgeTokenPepper),
     orchestration: { staffAiPlan: staffAiPlan(env.STAFF_AI_PLAN),
-      takeoverApprovalWaitMs: takeoverApprovalWaitSetting(env.TAKEOVER_APPROVAL_WAIT_MS) } };
+      takeoverApprovalWaitMs: takeoverApprovalWaitSetting(env.TAKEOVER_APPROVAL_WAIT_MS),
+      limitBridgeRequests: onOrOff('BRIDGE_REQUEST_LIMIT', env.BRIDGE_REQUEST_LIMIT) } };
 }
 
-export function staffAiPlan(value: string | undefined) {
+/** A switch is off when it is unset or empty. Any other word stops the server. */
+function onOrOff(name: string, value: string | undefined) {
   const word = (value ?? '').trim().toLowerCase();
   if (['', 'off', '0', 'false'].includes(word)) return false;
   if (['on', '1', 'true'].includes(word)) return true;
-  throw new Error('STAFF_AI_PLAN must be on or off');
+  throw new Error(name + ' must be on or off');
 }
+
+export const staffAiPlan = (value: string | undefined) => onOrOff('STAFF_AI_PLAN', value);
 
 export function takeoverApprovalWaitSetting(value: string | undefined) {
   if (value === undefined || value.trim() === '') return takeoverApprovalWait(undefined);

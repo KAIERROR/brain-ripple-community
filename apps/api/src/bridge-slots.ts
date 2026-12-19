@@ -4,6 +4,9 @@ import { errorBody } from './http.ts';
 /** A request at or under this size is not counted, except a batch of knowledge changes. */
 const largeRequestBytes = 256 * 1024;
 export const bridgeSlotLimits = {
+  /** Requests of any size of one Bridge to all routes together, batches of changes included; GET and HEAD are not
+   *  counted. Only when BRIDGE_REQUEST_LIMIT is on (server-options.ts). */
+  requests: 32,
   /** Batches of knowledge changes of one Bridge. It sends them one by one (apps/bridge kb-sync.ts); 2 because after a
    *  lost connection the service may still be handling the last one. */
   changes: 2,
@@ -19,9 +22,13 @@ export const bridgeSlotLimits = {
 /** A slot is free again as soon as one request ends. The Bridge waits this long or its own backoff, whichever is longer. */
 const retryAfterSeconds = 1;
 
-/** True without a usable content-length too: such a request can be any size. The server never reads a GET's body. */
-function isLarge({ req }: Context) {
-  if (req.method === 'GET' || req.method === 'HEAD') return false;
+/** The server never reads the body of a GET or HEAD. */
+const hasContent = ({ req }: Context) => req.method !== 'GET' && req.method !== 'HEAD';
+
+/** True without a usable content-length too: such a request can be any size. */
+function isLarge(c: Context) {
+  if (!hasContent(c)) return false;
+  const { req } = c;
   const length = req.header('content-length');
   return length === undefined || req.header('transfer-encoding') !== undefined || !(Number(length) <= largeRequestBytes);
 }
@@ -61,7 +68,8 @@ function timeBody(c: Context, ms: number) {
 
 interface BridgeOfRequest { bridgeId: string; session: { userId: string } }
 
-export function bridgeSlots(limits: Record<keyof typeof bridgeSlotLimits, number> = bridgeSlotLimits) {
+/** `limitRequests` switches `limits.requests` on; the other limits always apply. */
+export function bridgeSlots(limits: Record<keyof typeof bridgeSlotLimits, number> = bridgeSlotLimits, limitRequests = false) {
   const held = new Map<string, number>();
   const add = (key: string, by: 1 | -1) => {
     const count = (held.get(key) ?? 0) + by;
@@ -75,9 +83,13 @@ export function bridgeSlots(limits: Record<keyof typeof bridgeSlotLimits, number
       const wanted: [key: string, limit: number][] = [];
       if (large || kind === 'changes') wanted.push([kind + ':' + bridgeId, limits[kind]]);
       if (large) wanted.push(['owner:' + session.userId, limits.owner], ['all', limits.all]);
-      if (wanted.some(([key, limit]) => (held.get(key) ?? 0) >= limit)) {
+      const ofAnySize = 'requests:' + bridgeId;
+      if (limitRequests && hasContent(c)) wanted.push([ofAnySize, limits.requests]);
+      const full = wanted.find(([key, limit]) => (held.get(key) ?? 0) >= limit);
+      if (full) {
         // Connection: close for the same reason as a 413 (http.ts closeAfterTooLarge): the body is still on its way.
-        return c.json(errorBody('RATE_LIMITED', '同時處理的大型請求太多，請稍後再試。'), 429,
+        const message = full[0] === ofAnySize ? '同時處理的請求太多，請稍後再試。' : '同時處理的大型請求太多，請稍後再試。';
+        return c.json(errorBody('RATE_LIMITED', message), 429,
           { 'retry-after': String(retryAfterSeconds), connection: 'close' });
       }
       for (const [key] of wanted) add(key, 1);

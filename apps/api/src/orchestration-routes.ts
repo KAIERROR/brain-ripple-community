@@ -34,7 +34,7 @@ import { mcpArgsText, mcpCardDetail, mcpLevelFor, mcpMatchText, mcpRefusal, says
 import { mcpCallTarget } from './mcp-risk-table.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
-import { bridgeSlots } from './bridge-slots.ts';
+import { bridgeSlotLimits, bridgeSlots } from './bridge-slots.ts';
 import { recordPassagesDelivered } from './kb-delivery-audit.ts';
 import { kbBridgePaths, kbChangesRoute } from './kb-routes.ts';
 import { heartbeatLocalKey, localClaim, localKey } from './local-scope.ts';
@@ -686,7 +686,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
     await o.access.sync.awaitTenantSynced(row.tenant_id);
     await next();
   });
-  const slots = bridgeSlots();
+  const slots = bridgeSlots(bridgeSlotLimits, o.limitBridgeRequests);
   routes.use('/kb/runs/:id/changes', slots.changes);
   routes.use('*', except(kbChangesRoute, slots.large));
   routes.use('*', except(kbBridgePaths, bridgeLimit));

@@ -8,6 +8,7 @@ import { assertAttachmentLimits, attachmentLimits } from './attachment-limits.ts
 import { AttachmentRetention, attachmentRetentionDays } from './attachment-retention.ts';
 import { KbPersonalRetention } from './kb-retention.ts';
 import { createAuthenticated } from './auth.ts';
+import { bridgeSlotLimits } from './bridge-slots.ts';
 import { memoryAuthz, unavailableAuthz, withTimeout } from './authz.ts';
 import { openFgaFromEnv } from './authz-openfga.ts';
 import { openDb } from './db.ts';
@@ -85,6 +86,8 @@ const bridgeTokenPepper = process.env.BRIDGE_TOKEN_PEPPER
 const scheduler = process.env.SCHEDULER === 'off' ? undefined : new Scheduler({ connectionString: url, log: warn });
 const schedules = new ScheduleService(db, audit, { scheduler, baseUrl: publicApiBase(process.env, webOrigin, apiPort), log: warn, syncDb: authzSyncDb });
 const appOptions = serverAppOptions(process.env, { authz, bridgeTokenPepper, schedules });
+warn('[bridge] BRIDGE_REQUEST_LIMIT is ' + (appOptions.orchestration?.limitBridgeRequests
+  ? 'on: one Bridge may have ' + String(bridgeSlotLimits.requests) + ' requests with content at the same time' : 'off'));
 const { app, resolveSession, trustedOrigins, agentAccess, authzSync, orchestrator, kb } = createAuthenticated(db, {
   baseURL: process.env.BETTER_AUTH_URL ?? 'http://localhost:' + String(apiPort),
   webOrigin,
