@@ -10,7 +10,7 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import { skillApiPaths, skillList } from '@brain-ripple/contracts/skills';
 
 import type { AgentsApi } from '../agents-api.ts';
-import { apiFailure, fetchWithLimits, knownSentence, request } from '../api.ts';
+import { apiFailure, fetchWithLimits, knownSentence, request, uploadFailure } from '../api.ts';
 
 export interface DmApi {
   limits(agentId: string): Promise<DmLimits>;
@@ -57,8 +57,9 @@ async function post(path: string, body: object | FormData): Promise<unknown> {
     ...(form ? { body } : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   if (response.ok) return response.json();
-  const reason = response.status === 400 ? await refusal(response) : undefined;
-  throw apiFailure(response.status, reason ? { ...dmMessages, 400: reason } : dmMessages);
+  const reason = response.status === 400 ? await refusal(form ? response.clone() : response) : undefined;
+  const messages = reason ? { ...dmMessages, 400: reason } : dmMessages;
+  throw form ? await uploadFailure(response, messages) : apiFailure(response.status, messages);
 }
 
 export function httpDmApi(api: Pick<AgentsApi, 'decide'>, subscribe: (onEvent: (event: ServerEvent) => void) => () => void): DmApi {

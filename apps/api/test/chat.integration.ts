@@ -63,7 +63,7 @@ before(async () => {
 });
 
 // The shared fixture people do many writes; their limits are relaxed. Limit tests use fresh people with defaults.
-const relaxed = () => Object.fromEntries(['post', 'create', 'member', 'read'].map((bucket) =>
+const relaxed = () => Object.fromEntries(['post', 'upload', 'create', 'member', 'read'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const apps = Object.fromEntries(Object.entries(people).map(([key, person]) =>
   [key, createApp(db, () => Promise.resolve({ tenantId, userId: person.id }), audit, { rateLimits: relaxed(), authzSync })])) as Record<Person, ReturnType<typeof createApp>>;
@@ -455,6 +455,7 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_access_requests_to_me', 'br_access_target_owned', 'br_admin_add_channel_exception', 'br_admin_channel_rows_above_tier',
       'br_admin_resolve_channel_row', 'br_admin_successor', 'br_agent_core_by_admin',
       'br_agent_positions', 'br_apply_first_core_invitation', 'br_apply_invitation', 'br_approval_data_level',
+      'br_attachment_limit', 'br_attachment_limit_settings', 'br_attachment_refusal', 'br_attachment_room',
       'br_attachment_sweep_tenants', 'br_authz_agent', 'br_authz_agent_confirm', 'br_authz_agent_for_admin',
       'br_authz_agent_lock', 'br_authz_channel_members', 'br_authz_channel_members_for_admin', 'br_authz_data_table',
       'br_authz_kb_doc', 'br_authz_kb_space', 'br_authz_mark_pending', 'br_authz_org_unit', 'br_authz_tiers',

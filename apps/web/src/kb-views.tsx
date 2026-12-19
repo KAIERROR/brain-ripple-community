@@ -6,6 +6,7 @@ import type {
 } from './kb-api.ts';
 import { levelNames, spaceName } from './kb-api.ts';
 import { FolderSetup } from './kb-setup.tsx';
+import { SetFolders } from './kb-space-edit.tsx';
 import type { FolderSetupContext } from './kb-setup.tsx';
 import type { Route } from './route.ts';
 import { unansweredNotice } from './kb-unanswered.tsx';
@@ -226,6 +227,7 @@ export function SourcesPanel({ api, sources, onChanged, setup }: {
                   {last && <p className="muted">最近一次：新增或更新 {last.upserted}、刪除 {last.deleted}、改名 {last.renamed}</p>}
                   <SyncFindings source={source} run={last} />
                   {setup && <FolderSetup sourceId={source.id} waiting={source.awaiting_setup_folders ?? []} context={setup} onChanged={onChanged} />}
+                  {setup && <SetFolders sourceId={source.id} reloadKey={source} context={setup} onChanged={onChanged} />}
                 </div>
                 <button type="button" className="outline" disabled={busy === source.id
                   || ['queued', 'syncing', 'waiting_bridge'].includes(source.status)} onClick={() => {

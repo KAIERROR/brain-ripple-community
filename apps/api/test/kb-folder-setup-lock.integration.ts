@@ -470,7 +470,8 @@ void test('handing a folder to its owner takes no ceiling; above what they may r
         ['boss', { confirm_above_owner: false }]] as const) {
         const refused = await setup(who, target, { ...toMing, ...extra });
         assert.equal(refused.status, 409, who + JSON.stringify(extra) + ' ' + refused.text);
-        assert.equal((JSON.parse(refused.text) as { error: { message: string } }).error.message, '裡面有超過對方上限的內容。');
+        assert.deepEqual((JSON.parse(refused.text) as { error: object }).error,
+          { code: 'ABOVE_OWNER_LEVEL', message: '裡面有超過對方上限的內容。', retryable: false });
         for (const word of [target.title, target.docId, 'secret', '極機密']) assert.ok(!refused.text.includes(word), word);
         await nothingSet(target, who + JSON.stringify(extra));
         assert.deepEqual(await waysIn('ming', target), [], who);

@@ -20,6 +20,7 @@ import { cutText } from '@brain-ripple/contracts/text';
 import type { z } from 'zod';
 import type { Audit } from './audit-port.ts';
 import type { WithDenialAudit } from './access-denial-audit.ts';
+import { checkUploadRoom } from './attachment-limits.ts';
 import { notify } from './chat.ts';
 import { endGrants, grantsEnded, requireDesktopProof } from './computer-use.ts';
 import type { DbSession, DbTransaction } from './db.ts';
@@ -333,6 +334,7 @@ export class AgentDm {
     const type = attachmentTypeOf(file.bytes, file.type, file.name);
     if (!type) return rejected('type');
     if (dataLevelRank[level] > dataLevelRank[ceiling]) return rejected('data_level');
+    await checkUploadRoom(tx, file.bytes.length);
     const row = (await sql<AttachmentRow>`insert into attachments (id, tenant_id, owner_id, agent_id, name, mime_type, size,
         data_level, content)
       values (${id}, ${session.tenantId}, ${session.userId}, ${agentId}, ${file.name}, ${type}, ${file.bytes.length},
@@ -609,8 +611,8 @@ function readDmSend(value: unknown): DmSendInput {
   return dmSend.parse({ body, advanced: { action_level: action, data_level: data, context } });
 }
 
-export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, withDenialAudit, retentionDays }: {
-  dm: AgentDm; orchestrator: Orchestrator; limiter: RateLimiter; readLimiter: RateLimiter;
+export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, uploadLimiter, withDenialAudit, retentionDays }: {
+  dm: AgentDm; orchestrator: Orchestrator; limiter: RateLimiter; readLimiter: RateLimiter; uploadLimiter: RateLimiter;
   withDenialAudit: WithDenialAudit; retentionDays: number;
 }) {
   const routes = new Hono<{ Variables: { session: DbSession } }>();
@@ -671,7 +673,7 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, withDenial
 
   routes.post(strip(dmApiPaths.attachments(':agentId')), async (c) => {
     const session = c.get('session');
-    takeSlot(session);
+    if (!uploadLimiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
     const agentId = agentParam(c.req.param('agentId'));
     const length = Number(c.req.header('content-length') ?? 'NaN');
     if (!Number.isFinite(length)) throw new ApiError('BAD_REQUEST');

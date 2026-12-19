@@ -204,7 +204,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     if (!applied) throw new ApiError('NOT_FOUND');
     if (applied === 'already_set_up') throw new ApiError('CONFLICT', '這個資料夾剛剛已經有人設定好了，請重新整理再看。');
     // Not which level, which document or how many.
-    if (applied === 'above_owner_level') throw new ApiError('CONFLICT', '裡面有超過對方上限的內容。');
+    if (applied === 'above_owner_level') throw new ApiError('ABOVE_OWNER_LEVEL');
     if (applied === 'level_above_space') {
       throw new ApiError('CONFLICT', '空間裡已有文件（含封存和垃圾桶裡的）或空間的最低等級高於這個上限，請選更高的上限。');
     }
