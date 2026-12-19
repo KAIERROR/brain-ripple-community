@@ -891,6 +891,9 @@ const readsPastTheRules = [
   // a yes goes only through br_kb_user_can_read for the owner, which refuses the trash, a frozen space and a folder
   // that waits for its setup.
   'br_access_request_owners', 'br_access_target_owned', 'br_kb_share_on_request',
+  // The storage limits (184): they answer only with a refusal, never with text. The total is one sum over the company;
+  // the text comparison for the trash runs only for a version the caller may already add.
+  'br_attachment_refusal', 'br_document_limit', 'br_synced_document_limit',
   'br_authz_kb_doc', 'br_departed_export', 'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place', 'br_kb_can_purge',
   'br_kb_can_read', 'br_kb_can_read_revision', 'br_kb_docs_organize_guard', 'br_kb_due_personal_spaces',
   'br_kb_frozen_personal_spaces', 'br_kb_move_revision_space', 'br_kb_personal_purge_tenants', 'br_kb_purge',
