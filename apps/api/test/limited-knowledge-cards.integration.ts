@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { sql } from 'kysely';
-import { admin, bot, request, user, world } from './limited-knowledge-world.ts';
+import { staffRequestResult } from '@brain-ripple/contracts/a2a';
+import { admin, bot, request, sync, user, world } from './limited-knowledge-world.ts';
 import type { World } from './limited-knowledge-world.ts';
 
 /**
@@ -271,6 +272,62 @@ void test('a card sent back with words from local files marks the runs after it 
     assert.deepEqual([row.local_touched, row.limited_touched], [true, false], how);
     assert.deepEqual(await f.said('boss', run, request(user(f.ids.mate))), denied, how);
   }
+});
+
+/**
+ * A run of `boss`'s Agent that read what only `boss` may read, other than a document: a message of a private channel that
+ * `boss` brought to it, or a file `boss` sent it. The same mark as a limited document, so the same carry on the card.
+ */
+const privateRun = async (f: World, agentId: string, source: 'channel' | 'file') => {
+  let id: string;
+  if (source === 'channel') {
+    const room = 'chn_' + randomUUID();
+    await sql`insert into channels (id, tenant_id, name, description, visibility, created_by, data_level)
+      values (${room}, ${f.tenantId}, ${'room-' + room.slice(4, 12)}, '', 'private', ${f.ids.boss}, 'internal')`.execute(admin);
+    await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+      values (${f.tenantId}, ${room}, ${f.ids.boss}, 'owner')`.execute(admin);
+    await sync.markPendingCommitted(f.tenantId, { type: 'channel', id: room });
+    assert.equal(await sync.flush(f.tenantId, [{ type: 'channel', id: room }]), true);
+    const posted = await f.call('boss', '/channels/' + room + '/messages', { topic: '名單', body: '名單上有三家供應商' });
+    assert.equal(posted.status, 201, posted.text);
+    const message = posted.json?.id;
+    assert.ok(message);
+    const sent = await f.call('boss', '/agents/' + agentId + '/direct-messages', { body: '整理這則訊息',
+      advanced: { context: { message_ids: [message], source_ids: [] } } });
+    assert.equal(sent.status, 201, sent.text);
+    // Marked when it is asked; not claimed, so that it is not local work too (see `running`).
+    id = await f.running(staffRequestResult.parse(sent.json).task?.id ?? '');
+  } else {
+    id = await f.task(agentId);
+    const file = 'att_' + randomUUID();
+    const content = Buffer.from('本月薪資總額九十萬');
+    await sql`insert into attachments (id, tenant_id, owner_id, agent_id, name, mime_type, size, data_level, content)
+      values (${file}, ${f.tenantId}, ${f.ids.boss}, ${agentId}, '薪資表.txt', 'text/plain', ${content.length}, 'internal', ${content})`
+      .execute(admin);
+    await sql`update attachments set task_id = ${id} where tenant_id = ${f.tenantId} and id = ${file}`.execute(admin);
+    assert.equal((await f.fetchFile(id, file)).status, 200);
+  }
+  assert.equal(await f.marked(id), true, source);
+  return id;
+};
+/** Both runs after a card sent back by such a run: the one it is handed to, and the card's task claimed again. */
+const sentBackPrivately = async (source: 'channel' | 'file') => {
+  const f = await world(['boss', 'mate']);
+  for (const how of ['handed', 'again'] as const) {
+    const work = await sentBack(f, (mine) => privateRun(f, mine, source));
+    const run = await nextRun(f, work, how);
+    const row = await f.taskRow(run);
+    assert.deepEqual([row.limited_touched, row.local_touched], [true, false], how);
+    assert.deepEqual(await f.said('boss', run, request(user(f.ids.mate))), denied, how);
+  }
+};
+
+void test('a card sent back by a run that read a private channel marks the runs after it', async () => {
+  await sentBackPrivately('channel');
+});
+
+void test('a card sent back by a run that fetched a file of a direct message marks the runs after it', async () => {
+  await sentBackPrivately('file');
 });
 
 void test('an Agent redispatches a card with limited words only to the asker\'s own', async () => {
