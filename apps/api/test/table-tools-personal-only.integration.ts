@@ -28,12 +28,12 @@ const stored = async (tenantId: string) => (await sql<{ everything: unknown }>`s
   .execute(world.admin)).rows[0]?.everything;
 
 /**
- * Ann, a private channel of hers with Amy, and two agents that answer her alone in their direct messages: a company agent
+ * Ann, a channel of hers with Amy, and two agents that answer her alone in their direct messages: a company agent
  * and her personal agent, which runs on her own computer.
  */
-async function setup() {
+async function setup(visibility: 'public' | 'private' = 'private') {
   const t = await world.tenant({ ann: 'core', amy: 'inner' });
-  const room = await t.channel('ann', 'private', ['amy']);
+  const room = await t.channel('ann', visibility, ['amy']);
   const bridge = await t.bridge('ann');
   const company = await t.company('ann', { position: 'outer' });
   const own = await t.personal('ann');
@@ -101,12 +101,18 @@ async function setup() {
     assert.deepEqual(await ann.marks(), { local: true, limited: false });
     return ann;
   }
-  /** A task that Ann starts by mentioning the company agent in the private channel. */
+  /** A task that Ann starts by mentioning the company agent in the channel. */
   async function channelTask() {
     await t.ok(t.call('ann', '/channels/' + room.id + '/messages', { topic: 'FAKE', body: t.mention(company) + ' 整理表格' }), 201);
-    const job = await t.until(async () => (await bridge.claim()) ?? undefined, 'claim the channel task');
-    assert.equal(job.local, false, 'as claimed');
-    return ready(job.task_id);
+    const { rows } = await sql<{ id: string; local_touched: boolean; limited_touched: boolean }>`select id, local_touched, limited_touched
+      from agent_tasks where tenant_id = ${t.tenantId}`.execute(world.admin);
+    assert.equal(rows.length, 1, 'one task was created');
+    const [queued] = rows;
+    assert.ok(queued);
+    assert.deepEqual({ local: queued.local_touched, limited: queued.limited_touched },
+      { local: false, limited: visibility === 'private' }, 'when created');
+    assert.equal(await claimed(queued.id), false, 'as claimed');
+    return ready(queued.id);
   }
   /**
    * `parent` hands work over to another personal agent of Ann's, which her Bridge takes. The message that Ann asked with
@@ -136,7 +142,7 @@ async function setup() {
     assert.deepEqual(await stored(t.tenantId), before, what + ': something was written');
     return answer.text;
   }
-  return { table, changeByAnn, task, localTask, channelTask, handedOver, refused };
+  return { table, changeByAnn, task, localTask, channelTask, handedOver, refused, snapshot: () => stored(t.tenantId) };
 }
 
 void test('table_list: naming a table that not the whole company reads marks the task', async () => {
@@ -298,21 +304,43 @@ void test('a task that took over from one on the computer of its asker writes to
 });
 
 void test('table tools in a channel: create, insert and update', async () => {
-  const { table, channelTask } = await setup();
-  const tables = { tenant: await table('tenant'), channel: await table('channel') };
+  const { table, channelTask } = await setup('public');
+  const company = await table('tenant');
   const job = await channelTask();
+  const made = await job.create('tenant', 'FAKE 頻道工作的表');
+  assert.equal(made.status, 201, made.text);
+  assert.equal(tableDetail.parse(made.json).scope, 'tenant');
+  const added = await job.insert(company);
+  assert.equal(added.status, 201, added.text);
+  const changed = await job.update(company);
+  assert.equal(changed.status, 200, changed.text);
+  assert.deepEqual(tableRow.parse(changed.json).cells, { [company.note]: 'FAKE 改過' });
+  assert.deepEqual(await job.marks(), { local: false, limited: false });
+});
+
+void test('table tools respect the audience of a task started in a private channel', async () => {
+  const { table, channelTask, refused, snapshot } = await setup();
+  const tables = { tenant: await table('tenant'), channel: await table('channel') };
+  const personal = await table('personal');
+  const job = await channelTask();
+  assert.deepEqual(await job.marks(), { local: false, limited: true });
+
   for (const scope of ['tenant', 'channel'] as const) {
-    const made = await job.create(scope, 'FAKE 頻道工作的表 ' + scope);
-    assert.equal(made.status, 201, 'create, ' + scope + ': ' + made.text);
-    const added = await job.insert(tables[scope]);
-    assert.equal(added.status, 201, 'insert, ' + scope + ': ' + added.text);
+    await refused(() => job.create(scope, 'FAKE 頻道工作的表 ' + scope), 'create, ' + scope);
+    await refused(() => job.insert(tables[scope]), 'insert, ' + scope);
+    await refused(() => job.update(tables[scope]), 'update, ' + scope);
   }
-  // The channel's table last: its whole row comes back, which is something not open to the whole company.
-  for (const scope of ['tenant', 'channel'] as const) {
-    assert.deepEqual(await job.marks(), { local: false, limited: false }, scope);
-    const changed = await job.update(tables[scope]);
-    assert.equal(changed.status, 200, 'update, ' + scope + ': ' + changed.text);
-  }
+
+  const before = await snapshot();
+  const added = await job.insert(personal);
+  assert.equal(added.status, 404, added.text);
+  const changed = await job.update(personal);
+  assert.equal(changed.status, 404, changed.text);
+  assert.deepEqual(await snapshot(), before, 'the existing personal table was not changed');
+
+  const made = await job.create('personal', 'FAKE 自己的新表');
+  assert.equal(made.status, 201, made.text);
+  assert.equal(tableDetail.parse(made.json).scope, 'personal');
 });
 
 void test('the marks of a task after table_update, table_query and table_list', async () => {
