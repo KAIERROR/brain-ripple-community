@@ -1,20 +1,38 @@
 import { z } from 'zod';
 
 import { desktopProof } from './desktop.ts';
-import { AgentId, ChannelId, TenantId, UserId } from './ids.ts';
-import type { DataLevel } from './policy.ts';
+import { AgentId, ChannelId, OrgUnitId, TenantId, UserId } from './ids.ts';
+import { dataLevel, type DataLevel } from './policy.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
 
 // Innermost first. A higher tier includes everything a lower tier may do.
-// core  = 核心圈, inner = 內圈, outer = 外圈, guest = 更外圈（外包、實習、來賓）
+// core  = 管理員, inner = 主管, outer = 同事, guest = 外部人員（外包、實習、來賓）
 export const tier = z.enum(['core', 'inner', 'outer', 'guest']);
 export type Tier = z.infer<typeof tier>;
 export const tiers: readonly Tier[] = tier.options;
 export const defaultTierLabels: Readonly<Record<Tier, string>> = {
-  core: '核心圈', inner: '內圈', outer: '外圈', guest: '更外圈',
+  core: '管理員', inner: '主管', outer: '同事', guest: '外部人員',
 };
+/** The names a workspace chose itself: the only ones stored, so the others follow the defaults. */
+export function ownTierLabels(labels: Readonly<Partial<Record<Tier, string>>>): Partial<Record<Tier, string>> {
+  const own: Partial<Record<Tier, string>> = {};
+  for (const name of tiers) {
+    const label = labels[name];
+    if (label !== undefined && label !== defaultTierLabels[name]) own[name] = label;
+  }
+  return own;
+}
+/** Shown when two tiers would carry the same name. */
+export const tierNameTaken = '每個名稱只能用一次，請換一個不同的名稱。';
+/** Whether two tiers would carry the same name, the defaults counted in. */
+export function repeatsTierName(labels: Readonly<Partial<Record<Tier, string>>>): boolean {
+  return new Set(Object.values({ ...defaultTierLabels, ...labels })).size < tiers.length;
+}
 /** New people join as outer unless the invitation says otherwise. */
+/** What the sole workspace admin alone may do, told when the role reaches them; `core` is the core tier's name. */
+export const soleAdminDuty = (core: string) => `只有你能調整誰是${core}，也可以再把主要管理員交給其他${core}。`;
+
 export const defaultInviteTier: Tier = 'outer';
 
 /** True when `a` is the same tier as `b` or closer to the core. */
@@ -61,6 +79,20 @@ export const memberWithTier = z.object({
   is_admin: z.boolean().optional(),
 });
 export const memberTierList = z.object({ items: memberWithTier.array() });
+// GET /api/members/details (manage_tiers only, others 403). Kept out of memberWithTier, so the list every page reads
+// never carries it.
+export const memberDetail = memberWithTier.extend({
+  tier,
+  joined_at: timestamp,
+  is_admin: z.boolean(),
+  email: z.string(),
+  /** Departments in use (not projects), by name. */
+  departments: z.object({ id: OrgUnitId, name: z.string() }).array(),
+  /** Guests only: the channels in use they are in, by name, as far as the reader may see those channels. */
+  channels: z.object({ id: ChannelId, name: z.string() }).array().optional(),
+});
+export type MemberDetail = z.infer<typeof memberDetail>;
+export const memberDetailList = z.object({ items: memberDetail.array() });
 
 export const tierUpdate = z.strictObject({ tier });
 
@@ -123,6 +155,7 @@ export const tierChangeApiPaths = {
 
 // ---- Tier display settings (tenant_settings) -------------------------------
 // GET /api/tier-settings (everyone) → tierSettings; PUT (manage_tiers only) tierSettingsUpdate → tierSettings.
+// Names that would leave two tiers with the same one: 400 tierNameTaken.
 // hidden_tiers: tiers this workspace does not use; the UI leaves them out of pickers. Hiding never changes
 // anyone's permissions, and a tier that still has members cannot be hidden (409 CONFLICT). core cannot be hidden.
 export const tierSettings = z.object({
@@ -170,11 +203,28 @@ export const invitationAccepted = z.object({ tenant_id: TenantId, tier });
 export const workspaceAdminTransfer = z.strictObject({ user_id: UserId });
 export const workspaceAdminResult = z.object({ admin_user_id: UserId });
 export const workspaceLeave = z.strictObject({ expected_successor_id: UserId.optional() });
-export const workspaceApiPaths = { admin: '/api/workspace/admin', leave: '/api/workspace/leave' } as const;
+const sweepPerson = z.object({ id: UserId, name: z.string() });
+export const aboveTierRow = z.object({
+  channel_id: ChannelId,
+  channel_name: z.string().nullable(),
+  in_unit: z.boolean(),
+  data_level: dataLevel,
+  member: sweepPerson.extend({ tier, role: z.enum(['owner', 'member']) }),
+  owners: sweepPerson.array(),
+});
+export type AboveTierRow = z.infer<typeof aboveTierRow>;
+export const aboveTierRowList = z.object({ items: aboveTierRow.array() });
+export const aboveTierResolve = z.strictObject({ channel_id: ChannelId, member_id: UserId, action: z.enum(['remove', 'keep']) });
+export type AboveTierResolve = z.infer<typeof aboveTierResolve>;
+export const workspaceApiPaths = {
+  admin: '/api/workspace/admin', leave: '/api/workspace/leave',
+  aboveTierRows: '/api/workspace/above-tier-rows', aboveTierResolve: '/api/workspace/above-tier-rows/resolve',
+} as const;
 export const workspaceLeaveRefusal = '要離開只能解散工作空間。';
 
 export const memberApiPaths = {
   members: '/api/members', // GET → memberTierList
+  memberDetails: '/api/members/details', // GET → memberDetailList (manage_tiers)
   member: (userId: string) => `/api/members/${userId}`, // DELETE → 204 (manage_tiers)
   memberTier: (userId: string) => `/api/members/${userId}/tier`, // PUT tierUpdate → memberWithTier
   tierSettings: '/api/tier-settings', // GET → tierSettings; PUT tierSettingsUpdate → tierSettings

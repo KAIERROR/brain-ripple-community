@@ -31,6 +31,7 @@ import { maskStaffMessages, maskTasks } from './task-timeline.ts';
 import type { Orchestrator, TaskRow } from './orchestration.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { installedSkills } from './skills.ts';
+import { raiseTaskLevel } from './task-levels.ts';
 
 const iso = (value: Date | string) => new Date(value).toISOString();
 const isFinal = (status: string) => (finalTaskStatuses as readonly string[]).includes(status);
@@ -99,7 +100,9 @@ const toAttachment = ({ removed_at: removed, ...row }: AttachmentRow): Attachmen
 
 // ---- History (多輪上下文) ------------------------------------------------------------------------------------
 
-interface Turn { level: DataLevel; kbLevel: DataLevel | null; drive: boolean; user: string; agent: string | null }
+/** `limited`: something in the turn's whole task tree read a document not open to the whole company. */
+interface Turn { level: DataLevel; kbLevel: DataLevel | null; kbRead: boolean; drive: boolean; limited: boolean; user: string; agent: string | null }
+type TurnRow = TaskRow & { message_seq: string; tree_limited: boolean };
 
 const turnLevel = (task: TaskRow): DataLevel =>
   maxData(maxData(task.data_level, task.kb_level ?? 'public'), task.drive_touched ? 'confidential' : 'public');
@@ -156,7 +159,9 @@ export class AgentDm {
     const start = (await sql<{ seq: string | null }>`select max(seq)::text as seq from staff_messages
       where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and agent_id = ${agentId} and context_start
         ${beforeSeq ? sql`and seq <= ${beforeSeq}` : sql``}`.execute(tx)).rows.at(0)?.seq ?? null;
-    return (await sql<TaskRow & { message_seq: string }>`select t.*, h.body as handoff, m.seq::text as message_seq
+    return (await sql<TurnRow>`select t.*, h.body as handoff, m.seq::text as message_seq,
+        exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id and x.limited_touched)
+          as tree_limited
       from staff_messages m
         join agent_tasks t on t.tenant_id = m.tenant_id and t.message_id = m.id
         join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
@@ -171,7 +176,7 @@ export class AgentDm {
   }
 
   /** Turns within `maxLevel` and the character budget, oldest first. Unfinished turns carry the question only. */
-  private history(rows: readonly TaskRow[], maxLevel: DataLevel) {
+  private history(rows: readonly TurnRow[], maxLevel: DataLevel) {
     const kept: Turn[] = [];
     let used = 0;
     for (const task of rows) {
@@ -181,7 +186,8 @@ export class AgentDm {
       const agent = task.status === 'succeeded' ? task.result : null;
       used += user.length + (agent?.length ?? 0);
       if (used > dmHistoryChars) break;
-      kept.unshift({ level, kbLevel: task.kb_level ?? null, drive: task.drive_touched ?? false, user, agent });
+      kept.unshift({ level, kbLevel: task.kb_level ?? null, kbRead: task.kb_read ?? false, drive: task.drive_touched ?? false,
+        limited: task.tree_limited, user, agent });
     }
     return kept;
   }
@@ -224,7 +230,8 @@ export class AgentDm {
       context: background.context, parentTaskId: null, runtime: found.row.runtime, requestId,
       entry: { kind: 'agent_dm', agent_id: agentId }, workOrigin: 'agent_dm',
       // What earlier turns read (knowledge, Drive) counts for this task too: a demotion fails it (taskAccess).
-      inherit: { kbLevel, driveTouched: turns.some((turn) => turn.drive) },
+      inherit: { kbLevel, kbRead: turns.some((turn) => turn.kbRead), driveTouched: turns.some((turn) => turn.drive),
+        limitedTouched: turns.some((turn) => turn.limited) },
     });
     const said = await this.o.staffSay(tx, session, 'user', task.handoff.task.instructions,
       { request_id: requestId, task_id: task.id, agent_id: agentId }, { contextStart: input.conversation === 'new' });
@@ -379,7 +386,10 @@ export class AgentDm {
         and owner_id = ${session.userId} and id = ${task.message_id}`.execute(tx)).rows.at(0)?.seq;
       if (seq) {
         const agentId = task.handoff.entry?.kind === 'agent_dm' ? task.handoff.entry.agent_id : task.agent_id;
-        history = this.history(await this.turns(tx, session, agentId, seq), level).flatMap((turn) => [
+        const turns = this.history(await this.turns(tx, session, agentId, seq), level);
+        // A turn that ended, or read on, after this message was sent.
+        await raiseTaskLevel(tx, session, task, { limited: turns.some((turn) => turn.limited) });
+        history = turns.flatMap((turn) => [
           { role: 'user' as const, text: cutText(turn.user, 20000) },
           ...(turn.agent ? [{ role: 'agent' as const, text: cutText(turn.agent, 20000) }] : []),
         ]).slice(-40);
@@ -575,7 +585,7 @@ export class AgentDm {
     }
     const updated = await readTaskRow(tx, session, task.id);
     if (!updated) throw new Error('Instructed task is not readable');
-    const [view] = await maskTasks(tx, session, this.o.access, [toTask(updated)]);
+    const [view] = await maskTasks(tx, session, this.o.access, [toTask(updated, session)]);
     return instructionResult.parse({ id, delivery, task: view });
   }
 
@@ -646,7 +656,7 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, uploadLimi
     const input = readDmSend(await readBody(c.req.raw));
     const { message, task, view } = await o.run(session, async (tx) => {
       const sent = await dm.send(tx, session, agentId, input);
-      const [masked] = await maskTasks(tx, session, o.access, [toTask(sent.task)]);
+      const [masked] = await maskTasks(tx, session, o.access, [toTask(sent.task, session)]);
       return { ...sent, view: masked };
     });
     if (task.runtime === 'cloud' && task.status === 'queued') o.cloud.start(session, task.id);

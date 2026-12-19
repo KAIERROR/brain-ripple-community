@@ -1,0 +1,16 @@
+# test: apps/web/e2e/s5a-home.spec.ts
+# expect-red: 排程頁：按停止時暫停的排程寫明要誰按恢復，只有本人有恢復按鈕；暫停時試跑說先按恢復，恢復前先問，確定後才開啟、能試跑
+diff --git a/apps/web/src/schedules-views.tsx b/apps/web/src/schedules-views.tsx
+index 94a1606e..c043feff 100644
+--- a/apps/web/src/schedules-views.tsx
++++ b/apps/web/src/schedules-views.tsx
+@@ -161,8 +161,7 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
+           <button type="button" className="switch" aria-pressed={schedule.enabled} disabled={busy}
+             aria-label={(schedule.enabled ? '關閉排程：' : '開啟排程：') + schedule.title}
+             onClick={() => {
+-              if (pausedByStop(schedule)) setConfirm('resume');
+-              else run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: !schedule.enabled })); });
++              run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: !schedule.enabled })); });
+             }}>
+             {schedule.enabled ? '開' : '關'}
+           </button>

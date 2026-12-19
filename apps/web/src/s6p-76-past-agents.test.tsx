@@ -11,18 +11,19 @@ import { Sidebar } from './sidebar.tsx';
 import type { SidebarProps } from './sidebar.tsx';
 
 const past = { agent_id: 'agt_gone', last_message_at: '2026-11-20T03:01:00.000Z' };
-const sidebar = (overrides: Partial<SidebarProps> = {}) => renderToStaticMarkup(<Sidebar route={{ view: 'home' }} section="chat"
+const sidebar = (overrides: Partial<SidebarProps> = {}) => renderToStaticMarkup(<Sidebar route={{ view: 'home' }} section="agents"
   me="usr_alice" channels={[]} dms={[]} members={new Map()} unread={new Map()} companyAgents={[{ id: 'agt_ok', name: '研究助理' }]}
   onNavigate={vi.fn()} {...overrides} />);
 
-test('側欄：已無法使用的 Agent 收在 Agent 私訊最下面，只寫 @Agent 和最後聊天日期；沒有就不出現', () => {
+test('側欄：已無法使用的 Agent 收在 Agent 清單最下面，只寫 @Agent 和最後聊天日期；沒有就不出現', () => {
   const html = sidebar({ pastAgents: [past] });
   expect(html).toContain('<details class="past-agents" data-section="past-agents">');
   expect(html).toContain('已無法使用（1）');
   expect(html).toContain(pastAgentEntry(past));
   expect(pastAgentEntry(past)).toBe('@Agent · 11/20');
-  // Below the usable Agents, inside the Agent DM section.
-  expect(html.indexOf('研究助理（Agent）')).toBeLessThan(html.indexOf('已無法使用'));
+  // Below the usable Agents, and not in 訊息: that column is people only.
+  expect(html.indexOf('研究助理')).toBeLessThan(html.indexOf('已無法使用'));
+  expect(sidebar({ section: 'chat', pastAgents: [past] })).not.toContain('已無法使用');
   expect(html).not.toContain('past-agents" data-section="past-agents" open');
   expect(sidebar()).not.toContain('已無法使用');
 });
@@ -39,7 +40,7 @@ const message = (id: string, role: 'user' | 'staff', body: string): DmThreadMess
 });
 
 test('S6p-76（含 S-1）舊紀錄照後端回傳的樣子顯示：agent_id 已是 agt_hidden 也不會被濾掉', () => {
-  const html = renderToStaticMarkup(<PastThread more={false}
+  const html = renderToStaticMarkup(<PastThread more={false} agents={{ api: {} as AgentsApi, tier: 'inner' }}
     items={[message('stm_1', 'user', '幫我整理清單（假資料）'), message('stm_2', 'staff', '整理好了（假資料）')]} />);
   expect(html).toContain('aria-label="Agent 私訊（唯讀）"');
   expect(html).toContain('幫我整理清單（假資料）');
@@ -50,7 +51,7 @@ test('S6p-76（含 S-1）舊紀錄照後端回傳的樣子顯示：agent_id 已�
 
 test('唯讀頁：最上面一行說明，沒有輸入框、附檔、停止或補充指示', () => {
   const api = { dm: { thread: () => new Promise(() => undefined) } } as unknown as AgentsApi;
-  const html = renderToStaticMarkup(<PastAgentDm api={api} subscribe={() => () => undefined} past={past} />);
+  const html = renderToStaticMarkup(<PastAgentDm agents={{ api, tier: 'inner', resync: 0 }} subscribe={() => () => undefined} past={past} />);
   expect(html).toContain(pastAgentNotice);
   expect(pastAgentNotice).toBe('你已沒有這個 Agent 的使用權，只能看過去的紀錄。');
   expect(html).toContain('私訊：@Agent');

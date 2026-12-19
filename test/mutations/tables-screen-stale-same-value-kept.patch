@@ -1,0 +1,14 @@
+# test: apps/web/src/data-tables-edits.test.ts
+# expect-red: nothing is left when the row already holds the typed value
+diff --git a/apps/web/src/data-tables-edits.ts b/apps/web/src/data-tables-edits.ts
+index 1579c90..f3f3cc3 100644
+--- a/apps/web/src/data-tables-edits.ts
++++ b/apps/web/src/data-tables-edits.ts
+@@ -17,7 +17,6 @@ export const sameCell = (left: Pick<Draft, 'row' | 'column'>, right: Pick<Draft,
+ export function keepDraft(draft: Draft, failure: unknown): Draft | null {
+   const problem = errorMessage(failure);
+   if (!(failure instanceof StaleRow)) return { ...draft, problem };
+-  if ((failure.row.cells[draft.column] ?? null) === draft.value) return null;
+   return { ...draft, version: failure.row.version, problem };
+ }
+ 

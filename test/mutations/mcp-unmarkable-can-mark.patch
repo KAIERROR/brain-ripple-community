@@ -1,0 +1,13 @@
+# test: apps/api/test/mcp-changes.integration.ts
+# expect-red: only an accepted tool the table puts at A0 or A1 is marked, checked again at confirm
+diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
+index 1d20bedc..52b2290f 100644
+--- a/apps/api/src/mcp-risk-table.ts
++++ b/apps/api/src/mcp-risk-table.ts
+@@ -177,5 +177,5 @@ export function mcpCallTarget(rule: McpRiskRule | null, argsJson: string) {
+ /** Only a tool the table puts at A0 or A1, and does not say cannot be marked, can be marked "read only, no approval". */
+ export const mcpCanMark = (index: McpRiskIndex, call: { server_key: string; tool: string }) => {
+   const rule = index.get(call.server_key + '\n' + call.tool);
+-  return rule !== undefined && rowMarkable(rule);
++  return rule !== undefined && (rule.level === 'A0' || rule.level === 'A1');
+ };

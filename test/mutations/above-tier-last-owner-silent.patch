@@ -1,0 +1,15 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: remove and keep, each audited with reason tier_sweep; the owners, else the admin, told; an exception row is not decided again
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index a700289..3636c40 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -258,7 +258,7 @@ export class TierChanges {
+       const admin = await workspaceAdmin(tx);
+       // The admin hears the name only of a channel they read (155 (1)); the owners read theirs.
+       const [recipients, name] = others.length > 0 ? [others, row.notice_name]
+-        : [admin && admin !== target ? [admin] : [], row.channel_name];
++        : [[], row.channel_name];
+       if (recipients.length > 0) {
+         await this.notify(tx, session, recipients, `${names.get(target) ?? ''} 的職等讀不到這個頻道，主要管理員清查後已讓這位成員退出`
+           + (name === null ? '一個你沒加入的頻道。' : `頻道「${name}」。`)

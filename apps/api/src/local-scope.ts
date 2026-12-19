@@ -107,3 +107,13 @@ export function localTouchedRefusal(task: { local_touched?: boolean; origin_user
   const own = (target.agent.kind === 'personal' || target.agent.kind === 'staff') && target.agent.owner_id === task.origin_user_id;
   return own ? null : 'handoff_other_agent';
 }
+
+/** Is this reader (`user:…` or `agent:…`) the asker, or an Agent of theirs alone? An Agent the session cannot see is not. */
+export async function askersOwn(tx: DbTransaction, tenantId: string, asker: string, reader: string) {
+  const [kind, id] = [reader.slice(0, reader.indexOf(':')), reader.slice(reader.indexOf(':') + 1)];
+  const run = { local_touched: true, origin_user_id: asker };
+  if (kind === 'user') return localTouchedRefusal(run, { kind: 'person', userId: id }) === null;
+  const agent = (await sql<{ kind: string; owner_id: string }>`select kind, owner_id from agents where tenant_id = ${tenantId}
+    and id = ${id}`.execute(tx)).rows.at(0);
+  return agent !== undefined && localTouchedRefusal(run, { kind: 'agent', agent }) === null;
+}

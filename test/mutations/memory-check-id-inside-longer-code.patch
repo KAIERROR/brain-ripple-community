@@ -1,0 +1,14 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: keeps part of a longer code
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -230,7 +230,7 @@
+ 
+ const idLetters = 'ABCDEFGHJKLMNPQRSTUVXYWZIO'; // in code order: A is 10, O is 35
+ // A lookahead, so a wrong number never hides a right one that starts inside it.
+-const idShape = new RegExp(String.raw`(?<![A-Z0-9])(?=([A-Z]${numberGap}[A-D1289](?:${numberGap}[0-9]){8})(?![A-Z0-9]))`, 'gu');
++const idShape = new RegExp(String.raw`(?=([A-Z]${numberGap}[A-D1289](?:${numberGap}[0-9]){8})(?![A-Z0-9]))`, 'gu');
+ function idCheckDigitFits(id: string): boolean {
+   const code = (letter: string) => idLetters.indexOf(letter) + 10;
+   const second = id.charAt(1);

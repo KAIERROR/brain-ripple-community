@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a waiting folder is there for nobody, by any way in; once set it opens as it was set
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 190eeb87..12ba77ea 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1177,7 +1177,6 @@ export class KbService {
+         await this.requireCoreNow(tx, session);
+         const saved = await this.saveSpace(tx, session, sourceId, folder, input, options.expectAwaiting === true,
+           options.confirmAboveOwner === true);
+-        if (saved) await asApp(tx, () => options.record(tx, saved));
+         return saved;
+       });
+     } catch (error) {

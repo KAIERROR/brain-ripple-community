@@ -1,0 +1,15 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: an Enter still held down from opening a panel presses nothing in it
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+index 7d290f4a..30213a65 100644
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -89,7 +89,7 @@ export interface StopWorkViewProps {
+ 
+ /** An Enter key that is still held down from opening a panel must not press a button in it. */
+ export const ignoreHeldEnter = (event: KeyboardEvent) => {
+-  if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
++  if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+ };
+ 
+ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger }: StopWorkViewProps) {

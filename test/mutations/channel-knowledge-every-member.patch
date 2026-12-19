@@ -1,0 +1,15 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: a knowledge source attached to a request for a private channel gives only the documents every member reads
+# expect-red: the source list and the next attached source follow a member who joins a private channel
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1464,7 +1464,7 @@
+       for (let start = 0; start < members.length; start += audienceBatch) {
+         const batch = members.slice(start, start + audienceBatch);
+         const lists = await Promise.all(batch.map((member) => this.access.sync.authz.listReadableKbDocs(session.tenantId, member.user_id)));
+-        for (const ids of lists) docs = docs ? new Set(ids.filter((id) => docs?.has(id))) : new Set(ids);
++        for (const ids of lists) docs = new Set([...(docs ?? []), ...ids]);
+         if (docs?.size === 0) break;
+       }
+       if (docs?.size && channel.visibility !== 'private') docs = await this.companyDocs(tx, session, docs);

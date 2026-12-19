@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: tenant pause: core only
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index edfd5c8..a2f5229 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -56,7 +56,7 @@ async function roundTripsSincePerson(tx: DbTransaction, session: DbSession, chan
+ export async function agentPaused(tx: DbTransaction, agentId: string, channelId: string | null): Promise<boolean> {
+   const row = (await sql<{ paused: boolean }>`select paused from br_a2a_target(${agentId}, ${channelId})`.execute(tx))
+     .rows.at(0);
+-  return row?.paused ?? true;
++  return row?.paused ?? false;
+ }
+ 
+ // ---- routes ---------------------------------------------------------------------------------------------------------

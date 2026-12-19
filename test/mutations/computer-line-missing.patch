@@ -1,0 +1,14 @@
+# test: apps/web/src/task-rows.test.tsx
+# expect-red: work that may control my computer says so beside its 停止; not marked, or over, it says nothing about it
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index c91e618..c357204 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -181,7 +181,6 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline }: {
+         const human = pressedByHuman('stop', event);
+         onCancel(human);
+       }}>停止</button>}
+-      {mayUseComputer(task) && <p className="task-computer">{computerText}</p>}
+       {reason && <p className="task-reason" role="status">{reason}</p>}
+       <TakeoverNote task={task} />
+       {task.summary && <AgentText text={task.summary} className="task-summary" />}

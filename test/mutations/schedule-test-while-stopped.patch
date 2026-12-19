@@ -1,0 +1,38 @@
+# test: apps/api/test/stop-pauses-schedules.integration.ts
+# expect-red: a paused schedule cannot be test-run until its owner turns it back on
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -88,8 +88,6 @@
+ class SlotTaken extends Error {}
+ /** The schedule was turned off (or completed) while this firing waited for its lock: nothing runs. */
+ class TurnedOff extends Error {}
+-/** A test run of a schedule 「停止」 paused: refused until its owner turns it back on (that re-checks their access). */
+-const pausedByStop = () => new ApiError('CONFLICT', '這個排程在按「停止」時暫停了，請先按恢復再試跑。');
+ /** A run was already waiting when the lock was taken: this firing folds into it. */
+ class Folded extends Error {
+   readonly run: RunRow;
+@@ -411,7 +409,6 @@
+   async testRun(session: DbSession, id: string) {
+     const schedule = await this.get(session, id);
+     if (schedule.owner_id !== session.userId) throw new ApiError('FORBIDDEN');
+-    if (schedule.disabled_reason === 'emergency_stop') throw pausedByStop();
+     const run = await this.fire(session.tenantId, id, 'test');
+     if (!run) throw new ApiError('NOT_FOUND');
+     return run;
+@@ -503,7 +500,6 @@
+     const row = await withSystemTenant(this.db, tenantId, (tx) => this.row(tx, tenantId, scheduleId));
+     if (!row) return null;
+     if (trigger !== 'test' && (!row.enabled || row.completed_at)) return null;
+-    if (trigger === 'test' && !row.enabled && row.disabled_reason === 'emergency_stop') throw pausedByStop();
+     const slot = trigger === 'cron' ? slotOf(options.slot ?? new Date()) : null;
+     if (trigger !== 'test') {
+       const pending = await this.pendingRun(tenantId, row, slot);
+@@ -552,7 +548,6 @@
+           .execute(tx)).rows.at(0);
+         if (!locked) throw new TurnedOff();
+         if (trigger !== 'test' && (!locked.enabled || locked.completed_at)) throw new TurnedOff();
+-        if (trigger === 'test' && !locked.enabled && locked.disabled_reason === 'emergency_stop') throw pausedByStop();
+         if (trigger !== 'test') {
+           const pending = await this.pendingRunIn(tx, tenantId, row, slot);
+           if (pending) throw new Folded(pending);

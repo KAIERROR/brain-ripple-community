@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: only the admin is asked whether to hand over a folder above its owner's limit, once; a core member only reads that they cannot
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -75,7 +75,7 @@
+   if (!isAboveOwner(problem)) {
+     return { ask: asked, error: problem instanceof Error && problem.message === setupMessages[409] ? problem.message : setupErrorText(problem) };
+   }
+-  if (mayHandOverAnyway(space, setting, choices, me) && !asked) return { ask: true, error: '' };
++  if (mayHandOverAnyway(space, setting, choices, me)) return { ask: true, error: '' };
+   return { ask: false, error: space.looks_personal === true && choices.admin?.id !== me ? notYoursToHandOver : notForThisPerson };
+ }
+ 

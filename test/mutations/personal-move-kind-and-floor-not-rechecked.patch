@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a move on its way while only the folder's lowest level or its limit changes goes by the new one
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 190eeb87..79177a8f 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -878,7 +878,7 @@ export class KbService {
+           from kb_spaces where tenant_id = ${session.tenantId} and id = ${space.id} for share`.execute(tx)).rows.at(0)?.same));
+         const canAdd = (await sql<{ ok: boolean }>`select br_kb_can_add(${session.tenantId}, ${space.id}, ${level}) as ok`
+           .execute(tx)).rows[0].ok;
+-        if (same !== true || !canAdd) return { status: 'forbidden' as const };
++        if (!canAdd) return { status: 'forbidden' as const };
+         const row = (await sql<{ rev: number; title: string; body: string }>`select d.rev, d.title, d.body
+           from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId} for update of d`.execute(tx)).rows.at(0);
+         if (!row) return { status: 'forbidden' as const };

@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-space-edit.test.tsx
+# expect-red: a refusal from the server is told apart from a change someone made meanwhile
+diff --git a/apps/web/src/kb-space-edit.tsx b/apps/web/src/kb-space-edit.tsx
+--- a/apps/web/src/kb-space-edit.tsx
++++ b/apps/web/src/kb-space-edit.tsx
+@@ -108,7 +108,7 @@
+ 
+ /** What to say when a change was not saved: our own check before saving, apart from the server's refusal. */
+ export function changeErrorText(problem: unknown, input: KbSpaceInput) {
+-  if (isAboveOwner(problem)) return notForThisPerson;
++  if (isAboveOwner(problem) && input.kind === 'unit') return notForThisPerson;
+   if (problem instanceof ApiFailure && problem.status === 409) return input.kind === 'unit' ? projectSetupMessages[409] : refusedChange;
+   return problem instanceof Error && problem.message === changedMeanwhile ? changedMeanwhile : setupErrorText(problem);
+ }

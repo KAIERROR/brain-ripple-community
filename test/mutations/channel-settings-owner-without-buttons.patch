@@ -1,0 +1,15 @@
+# test: apps/web/src/channel-agent-settings.test.tsx
+# expect-red: pause list: empty, loading, failed with retry, and the owner pauses or resumes
+diff --git a/apps/web/src/channel-agent-settings.tsx b/apps/web/src/channel-agent-settings.tsx
+index 97f072b..ba448ea 100644
+--- a/apps/web/src/channel-agent-settings.tsx
++++ b/apps/web/src/channel-agent-settings.tsx
+@@ -182,7 +182,7 @@ export function ChannelAgentSettingsView(props: ChannelAgentSettingsViewProps) {
+                   ))}
+                 </ul>
+               )}
+-              {owner && pausable.length > 0 && (
++              {!owner && pausable.length > 0 && (
+                 <div className="row">
+                   <select aria-label="要暫停的 Agent" value={choice} onChange={event => { props.onChoose(event.currentTarget.value); }}>
+                     {pausable.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}

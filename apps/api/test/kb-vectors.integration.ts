@@ -10,7 +10,7 @@ import {
 import type { KbEmbedder } from '../src/kb-vectors.ts';
 import {
   db, admin, sync, suffix, tenantId, sessionOf, calls, fakeEmbedder, patterns, exclusions, jobLog, vectors, sourceId,
-  write, git, quote, call, syncOnce, nextJob, setTier, paths, docId, chunkCount,
+  write, git, quote, call, syncOnce, nextJob, setTier, paths, docId, chunkCount, setUpFolders,
 } from './kb-vectors-world.ts';
 
 void test('chunks: one per heading section, led by title and heading; long text splits; same text, same hash', () => {
@@ -49,18 +49,16 @@ void test('#196 E-1: heading lines parse in linear time and keep the old results
 void test('a sync queues the pg-boss job; the asker finds readable chunks; an unchanged reindex embeds nothing', async () => {
   const seen = jobLog.length;
   await syncOnce();
-  assert.match(await nextJob(seen), /indexed 4 docs: \d+ embedded, 0 reused, 0 removed/);
-  const folders = (await call('alice', '/kb/sources/' + sourceId + '/spaces')).json as { items: { folder: string }[] };
-  for (const { folder } of folders.items) {
-    const opened = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder),
-      { kind: 'tenant', classification: null }, 'PUT');
-    assert.equal(opened.status, 200, opened.text);
-  }
+  assert.match(await nextJob(seen), /indexed 0 docs: 0 embedded, 0 reused, 0 removed/, 'the folders are not set up yet');
+  const opened = jobLog.length;
+  await setUpFolders();
+  assert.match(await nextJob(opened), /indexed \d+ docs: [1-9]\d* embedded, \d+ reused, 0 removed/);
+  for (const path of ['公開/公告.md', '公開/內規.md', '公開/舊檔.md', '專案/報價.md']) assert.ok(await chunkCount(path) > 0, path);
   // The space 專案 becomes Alice's private channel: Bob reads 報價 through his share only.
   const channel = await call('alice', '/channels', { name: '報價頻道 ' + suffix, visibility: 'private', member_ids: [] });
   assert.equal(channel.status, 201, channel.text);
-  const space = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent('專案'),
-    { kind: 'channel', channel_id: channelRecord.parse(channel.json).id, classification: null }, 'PUT');
+  const space = await call('alice', '/kb/sources/' + sourceId + '/spaces',
+    { folder: '專案', kind: 'channel', channel_id: channelRecord.parse(channel.json).id, classification: null }, 'PUT');
   assert.equal(space.status, 200, space.text);
   assert.equal((await paths('alice', '下午茶在哪裡'))[0], '公開/公告.md');
   assert.equal((await paths('bob', '伺服器維護報價'))[0], '專案/報價.md');

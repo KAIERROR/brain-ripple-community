@@ -90,6 +90,8 @@ export default [
         'level); the level is held by the same trigger',
       br_kb_share_on_mention: 'skips people below the level of the caller\'s own personal document; the trigger only ' +
         'accepts max(declared_level, space classification), so lowering it here is not possible',
+      br_kb_share_on_request: 'shares the caller\'s own personal document only when the person\'s tier reads its level, ' +
+        'as br_kb_share_on_mention; the trigger only accepts max(declared_level, space classification)',
       br_kb_docs_organize_guard: 'checks a changed level equals max(declared, space floor) and passes it to ' +
         'br_kb_can_add (ceiling and the mover\'s clearance)',
     },
@@ -116,6 +118,8 @@ export default [
       br_kb_due_personal_spaces: 'counts the documents of a frozen space that is due; ' + frozen,
       br_kb_frozen_personal_spaces: 'counts the documents of each frozen space for the core tier; ' + frozen,
       br_kb_personal_purge_tenants: 'lists workspaces with a due frozen space that still holds documents; ' + frozen,
+      br_kb_setup_folders: 'counts the documents of each folder that waits for its setup, for the core tier; ' +
+        'a new space_id never names a waiting folder (br_kb_can_add)',
       br_kb_purge_personal_space: 'deletes the documents of one due frozen space; ' + frozen,
       br_kb_share_to_company: 'the original must be in the caller\'s own personal space (a document moves there ' +
         'only by its owner, br_kb_can_add), and the copy to update is the one now in the target space',
@@ -132,6 +136,12 @@ export default [
         'trigger\'s br_kb_can_add',
       br_kb_share_on_mention: 'shares only from the caller\'s own personal space; a document moves into a personal ' +
         'space only by its owner (br_kb_can_add)',
+      br_kb_share_on_request: 'shares only from the caller\'s own personal space and only what br_kb_user_can_read lets ' +
+        'the caller read now; a document moves into a personal space only by its owner (br_kb_can_add)',
+      br_access_target_owned: 'answers only whether the caller owns the personal document (its space is theirs); it ' +
+        'returns no content, and a document moves into a personal space only by its owner (br_kb_can_add)',
+      br_access_request_owners: 'finds the owner of the personal space to notify about the caller\'s own request; it ' +
+        'returns only that person\'s id, never the document, and a space_id change needs br_kb_can_add',
       br_kb_share_revoke: 'takes shares back only in the caller\'s own personal space; a document moves into a ' +
         'personal space only by its owner (br_kb_can_add), and it only removes access',
       br_kb_can_read_revision: 'compares the version\'s space with the document\'s, on top of br_kb_can_read; a ' +

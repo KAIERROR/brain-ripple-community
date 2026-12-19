@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { category } from './nav.ts';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
+import { category, openAgent } from './nav.ts';
+import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const slow = { timeout: 15_000 };
@@ -12,7 +14,7 @@ declare global {
 }
 
 // The fake desktop app, only on the mock page (sign-in stays a plain browser page).
-function fakeDesktop(mockOrigin: string) {
+function fakeDesktop({ mockOrigin, protocol }: { mockOrigin: string; protocol: number }) {
   if (location.origin !== mockOrigin) return;
   const messages: Record<string, string> = {
     not_human: '這個點擊不是真人操作，已拒絕。',
@@ -25,7 +27,7 @@ function fakeDesktop(mockOrigin: string) {
     __TAURI_INTERNALS__: {
       invoke: (cmd: string, args: Record<string, unknown>) => {
         // The page checks the command version first (desktop-ipc.tsx) and calls nothing else when it differs.
-        if (cmd === 'desktop_protocol') return Promise.resolve(3);
+        if (cmd === 'desktop_protocol') return Promise.resolve(protocol);
         k5.calls.push({ cmd, args: JSON.parse(JSON.stringify(args)) as Record<string, unknown> });
         if (cmd === 'confirm_human_click') {
           // Tauri rejects with the command's error value: here the app's {code, message}.
@@ -41,7 +43,7 @@ function fakeDesktop(mockOrigin: string) {
 }
 
 async function openMock(page: Page) {
-  await page.addInitScript(fakeDesktop, new URL(configUrl('mockUrl')).origin);
+  await page.addInitScript(fakeDesktop, { mockOrigin: new URL(configUrl('mockUrl')).origin, protocol: DESKTOP_PROTOCOL });
   await page.goto(configUrl('webUrl') + '/');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await expect(page.getByRole('navigation', { name: '工作區' })).toBeVisible();
@@ -55,8 +57,7 @@ const setClick = (page: Page, click: string, touchId = true) =>
 const calls = (page: Page, cmd: string) => page.evaluate(name => window.__k5.calls.filter(call => call.cmd === name), cmd);
 
 async function openDm(page: Page, name: string) {
-  await category(page, '訊息');
-  await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: name + '（Agent）' }).click();
+  await openAgent(page, name);
   await expect(page.getByRole('heading', { name: '私訊：' + name })).toBeVisible();
   return page.getByRole('textbox', { name: '給 Agent 的訊息' });
 }
@@ -140,9 +141,9 @@ test('只用鍵盤：改用 Touch ID，提示是固定的一句、不含 Agent �
   expect(prompts.map(call => call.args)).toEqual([{ action: 'approve', subject: '' }, { action: 'approve', subject: '' }]);
 });
 
-test('首頁的決定卡和核准卡、幕僚裡的核准卡、緊急停止：不認這次點擊就不送', async ({ page }) => {
+test('首頁的決定卡和核准卡、幕僚裡的核准卡、停止：不認這次點擊就不送', async ({ page }) => {
   await openMock(page);
-  const needsMe = page.getByRole('region', { name: /^要我處理/ });
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
 
   const decision = needsMe.getByRole('article', { name: '決定卡：報告要用哪個版本？' });
   await expect(decision).toBeVisible(slow);
@@ -183,23 +184,23 @@ test('首頁的決定卡和核准卡、幕僚裡的核准卡、緊急停止：�
   await expect(page.getByRole('alert').filter({ hasText: '這個點擊不是真人操作，已拒絕。' })).toBeVisible();
   await expect(staffCard).toContainText('待決定');
 
-  // Emergency stop: the first press only asks; the confirm button is the one that sends.
-  await page.getByRole('button', { name: '緊急停止', exact: true }).click();
-  await page.getByRole('alertdialog', { name: '確認緊急停止' }).getByRole('button', { name: '確定停止' }).click();
+  // 「停止」: the first press only opens the menu; 停我的 is the one that sends.
+  await page.getByRole('button', { name: '停止 Agent 工作' }).click();
+  await page.getByRole('dialog', { name: '要停哪些 Agent 工作？' }).getByRole('button', { name: /^停我的/ }).click();
   await expect(page.getByRole('alert').filter({ hasText: '這個點擊不是真人操作，已拒絕。' }).first()).toBeVisible();
   await expect(staffCard).toContainText('待決定');
   await setClick(page, 'ok');
-  await page.getByRole('button', { name: '緊急停止', exact: true }).click();
-  await page.getByRole('alertdialog', { name: '確認緊急停止' }).getByRole('button', { name: '確定停止' }).click();
-  await expect(page.getByRole('status').filter({ hasText: /^已停止 \d+ 個工作$/ })).toBeVisible();
+  await page.getByRole('button', { name: '停止 Agent 工作' }).click();
+  await page.getByRole('dialog', { name: '要停哪些 Agent 工作？' }).getByRole('button', { name: /^停我的/ }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^已停止 \d+ 件$/ })).toBeVisible();
   expect((await calls(page, 'confirm_human_click')).slice(-2).map(call => call.args['action'])).toEqual(['stop', 'stop']);
 });
 
-test('成員頁：公司 Agent 變更的確認和拒絕，不認這次點擊就不送', async ({ page }) => {
+test('人員與權限的進階：公司 Agent 變更的確認和拒絕，不認這次點擊就不送', async ({ page }) => {
   await openMock(page);
-  await page.goto(configUrl('mockUrl') + '/#/members');
+  await page.goto(configUrl('mockUrl') + '/#/people/advanced');
   const row = page.getByRole('list', { name: '待確認的公司 Agent 變更' }).locator('li').filter({ hasText: '產品經理' });
-  await expect(row).toContainText('Alice 提議將公司 Agent「產品經理」從 外圈 升為 內圈');
+  await expect(row).toContainText(`Alice 提議將公司 Agent「產品經理」從 ${defaultTierLabels.outer} 升為 ${defaultTierLabels.inner}`);
   const refused = page.locator('p.error').filter({ hasText: '這個點擊不是真人操作，已拒絕。' }).first();
 
   await setClick(page, 'not_human');
@@ -207,7 +208,7 @@ test('成員頁：公司 Agent 變更的確認和拒絕，不認這次點擊就�
   await expect(refused).toBeVisible();
   await row.getByRole('button', { name: '拒絕' }).click();
   await expect(refused).toBeVisible();
-  await expect(row).toContainText('待另一位核心圈確認');
+  await expect(row).toContainText(`待另一位${defaultTierLabels.core}確認`);
   expect((await calls(page, 'confirm_human_click')).map(call => call.args['action'])).toEqual(['approve', 'reject']);
 
   // Confirmed by the app, it reaches the (fake) server, which does not keep confirmations and answers 404.
@@ -218,7 +219,7 @@ test('成員頁：公司 Agent 變更的確認和拒絕，不認這次點擊就�
 
 test('保留的草稿：取消工作不認這次點擊就不送', async ({ page }) => {
   await openMock(page);
-  const needsMe = page.getByRole('region', { name: /^要我處理/ });
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
   const name = '對外寄出郵件（假資料）';
   const card = needsMe.getByRole('article', { name: '核准卡：' + name });
   await expect(card).toBeVisible(slow);
@@ -239,7 +240,7 @@ test('保留的草稿：取消工作不認這次點擊就不送', async ({ page 
 test('核准卡編輯：打開編輯不問桌面 App；送出編輯後版本就是核准，不認這次點擊就不送', async ({ page }) => {
   test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '核准卡編輯目前只在本機預覽的假資料提供。');
   await openMock(page);
-  const needsMe = page.getByRole('region', { name: /^要我處理/ });
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
   const name = '對外寄出郵件（假資料）';
   const card = needsMe.getByRole('article', { name: '核准卡：' + name });
   await expect(card).toBeVisible(slow);
@@ -264,63 +265,78 @@ test('核准卡編輯：打開編輯不問桌面 App；送出編輯後版本就�
   expect((await calls(page, 'confirm_human_click')).map(call => call.args['action'])).toEqual(['approve', 'approve']);
 });
 
-test('成員頁：升為核心圈、移除成員、交出管理員，不認這次點擊就不送（管理員直接改）', async ({ page }) => {
+test('人員與權限的進階：交接主要管理員，不認這次點擊就不送', async ({ page }) => {
   await openMock(page);
-  await page.goto(configUrl('mockUrl') + '/#/members');
-  const table = page.getByRole('table', { name: '成員與職等' });
-  // The page error shows at the top and again in the company-Agent changes panel.
-  const refused = page.locator('p.error').filter({ hasText: '這個點擊不是真人操作，已拒絕。' }).first();
+  await page.goto(configUrl('mockUrl') + '/#/people/advanced');
+  const handover = page.getByRole('region', { name: '交接主要管理員' });
+  await expect(handover).toContainText('現在是你', slow);
   const actions = async () => (await calls(page, 'confirm_human_click')).map(call => call.args['action']);
-  const bob = table.getByRole('combobox', { name: 'Bob 的職等' });
-  await expect(bob).toHaveValue('inner', slow);
+  await handover.getByRole('combobox', { name: /^接手的人/ }).selectOption({ label: 'Alice' });
+  const dialog = page.getByRole('dialog', { name: '把主要管理員交給Alice？' });
 
-  // Promote Bob to core: refused, Bob stays inner; confirmed, the (fake) server makes him core.
-  await bob.selectOption('core');
-  const promote = page.getByRole('alertdialog', { name: '確認升為核心圈' });
+  // Refused: the dialog closes, the card says why; nothing is handed over.
   await setClick(page, 'not_human');
-  await promote.getByRole('button', { name: '確定升為核心圈' }).click();
-  await expect(refused).toBeVisible();
-  await expect(bob).toHaveValue('inner');
-  await setClick(page, 'ok');
-  await promote.getByRole('button', { name: '確定升為核心圈' }).click();
-  await expect(promote).toHaveCount(0);
-  await expect(bob).toHaveValue('core');
+  await handover.getByRole('button', { name: '交給他…' }).click();
+  // The dialog starts on 取消: Enter right away hands nothing over.
+  await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused();
+  await dialog.getByRole('button', { name: '確定交接' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(handover.getByRole('alert')).toHaveText('這個點擊不是真人操作，已拒絕。');
+  await expect(handover).toContainText('現在是你');
+  expect(await actions()).toEqual(['approve']);
 
-  // Remove Carol.
-  const carol = table.locator('tr').filter({ hasText: 'Carol' });
-  await carol.getByRole('button', { name: '移除' }).click();
-  const remove = page.getByRole('alertdialog', { name: '確認移除成員' });
-  await setClick(page, 'not_human');
-  await remove.getByRole('button', { name: '確定移除' }).click();
-  await expect(refused).toBeVisible();
-  await expect(carol).toHaveCount(1);
+  // Taken as a person's own: the (fake) server hands it over; only the sentence stays.
   await setClick(page, 'ok');
-  await remove.getByRole('button', { name: '確定移除' }).click();
-  await expect(carol).toHaveCount(0);
-
-  // Hand the admin over to Alice.
-  const meRow = table.locator('tr').filter({ hasText: '（你）' });
-  const alice = table.locator('tr').filter({ hasText: 'Alice' });
-  await expect(meRow).toContainText('管理員');
-  await page.getByRole('combobox', { name: /^接手的人/ }).selectOption({ label: 'Alice' });
-  const handOver = async () => {
-    await page.getByRole('button', { name: '交給他' }).click();
-    await page.getByRole('alertdialog', { name: '確認交出管理員' }).getByRole('button', { name: '確定交出' }).click();
-  };
-  await setClick(page, 'not_human');
-  await handOver();
-  await expect(refused).toBeVisible();
-  await expect(meRow).toContainText('管理員');
-  await expect(alice).not.toContainText('管理員');
-  expect(await actions()).toEqual(['approve', 'approve', 'approve', 'approve', 'approve']);
-  await setClick(page, 'ok');
-  await handOver();
-  await expect(alice).toContainText('管理員');
-  await expect(meRow).not.toContainText('管理員');
-  expect(await actions()).toHaveLength(6);
+  await handover.getByRole('button', { name: '交給他…' }).click();
+  await dialog.getByRole('button', { name: '確定交接' }).click();
+  await expect(handover).toContainText('主要管理員是Alice。只有Alice能交接。');
+  await expect(handover.getByRole('button')).toHaveCount(0);
+  expect(await actions()).toEqual(['approve', 'approve']);
+  await page.getByRole('navigation', { name: '人員與權限的分頁' }).getByRole('button', { name: '人員', exact: true }).click();
+  await expect(page.locator('li[data-member="usr_mock_alice"]')).toContainText('主要管理員');
 });
 
-test('幕僚交辦的工作卡：取消工作和全部取消，不認這次點擊就不送', async ({ page }) => {
+test('人員與權限：改身分、移除成員，不認這次點擊就不送', async ({ page }) => {
+  await openMock(page);
+  await page.goto(configUrl('mockUrl') + '/#/people');
+  const open = page.getByRole('button', { name: `Carol 的身分：${defaultTierLabels.outer}` });
+  await expect(open).toBeVisible(slow);
+  const dialog = page.getByRole('dialog', { name: 'Carol 的身分' });
+  const carol = page.locator('li[data-member="usr_mock_carol"]');
+  const actions = async () => (await calls(page, 'confirm_human_click')).map(call => call.args['action']);
+
+  // Carol to inner: refused, the dialog stays and says why; she stays outer.
+  await setClick(page, 'not_human');
+  await open.click();
+  await dialog.getByRole('radio', { name: new RegExp(`^${defaultTierLabels.inner}`) }).check();
+  await dialog.getByRole('button', { name: `確定改成${defaultTierLabels.inner}` }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('這個點擊不是真人操作，已拒絕。');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(open).toBeVisible();
+
+  // Remove Carol: refused, she stays on the list.
+  await open.click();
+  await dialog.getByRole('button', { name: '移除 Carol…' }).click();
+  const remove = page.getByRole('dialog', { name: '移除 Carol' });
+  await remove.getByRole('button', { name: '確定移除' }).click();
+  await expect(remove.getByRole('alert')).toHaveText('這個點擊不是真人操作，已拒絕。');
+  await remove.getByRole('button', { name: '返回' }).click();
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(carol).toHaveCount(1);
+  expect(await actions()).toEqual(['approve', 'approve']);
+
+  // Taken as a person's own: the (fake) server changes her.
+  await setClick(page, 'ok');
+  await open.click();
+  await dialog.getByRole('radio', { name: new RegExp(`^${defaultTierLabels.inner}`) }).check();
+  await dialog.getByRole('button', { name: `確定改成${defaultTierLabels.inner}` }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(carol.getByRole('button', { name: `Carol 的身分：${defaultTierLabels.inner}` })).toBeVisible();
+});
+
+test('幕僚交辦的工作卡：停止和全部取消，不認這次點擊就不送', async ({ page }) => {
   await openMock(page);
   await category(page, 'Agent');
   await page.getByRole('button', { name: /^我的幕僚/ }).click();
@@ -338,11 +354,11 @@ test('幕僚交辦的工作卡：取消工作和全部取消，不認這次點�
 
   // One task card: refused, both tasks stay open; confirmed, that one is cancelled.
   await setClick(page, 'not_human');
-  await group.getByRole('button', { name: '取消工作' }).first().click();
+  await group.getByRole('button', { name: /^停止工作/ }).first().click();
   await expect(refused).toHaveText('這個點擊不是真人操作，已拒絕。');
   await expect(group).toContainText('2 項還沒結束');
   await setClick(page, 'ok');
-  await group.getByRole('button', { name: '取消工作' }).first().click();
+  await group.getByRole('button', { name: /^停止工作/ }).first().click();
   await expect(group).toContainText('1 項還沒結束');
 
   // 全部取消: refused, the other task stays open; confirmed, the request ends.

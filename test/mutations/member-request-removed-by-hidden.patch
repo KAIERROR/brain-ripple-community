@@ -1,0 +1,15 @@
+# test: apps/web/src/member-requests.test.tsx
+# expect-red: a removed comment says who took it away; a removed one cannot be removed again
+diff --git a/apps/web/src/member-requests.tsx b/apps/web/src/member-requests.tsx
+index 2089896d..5a600b8a 100644
+--- a/apps/web/src/member-requests.tsx
++++ b/apps/web/src/member-requests.tsx
+@@ -269,7 +269,7 @@ export function RequestThread({ comments, me, reviewer, busy, onRemove }: {
+                 <button type="button" className="link" onClick={() => { setAsking(undefined); }}>不要</button></span>
+               : <button type="button" className="link request-remove" disabled={busy} onClick={() => { setAsking(comment.id); }}>移除</button>)}
+           </p>
+-          {comment.removed ? <p className="muted">{comment.removed_by_reviewer ? '已由管理員移除' : '已移除'}</p>
++          {comment.removed ? <p className="muted">{'已移除'}</p>
+             : <p className="request-body">{comment.body}</p>}
+           </div>
+         </li>

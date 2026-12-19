@@ -21,7 +21,7 @@ test('幕僚自動判為內部時：送出前和工作卡都不標「將送到�
   await alice.getByRole('button', { name: /^我的幕僚/ }).click();
   const form = alice.getByRole('form', { name: '對幕僚說' });
   const notice = form.getByRole('note').filter({ hasText: '將送到你的個人 AI 帳號' });
-  await expect(form.getByText(/自動判斷：資料等級最高到「內部」/)).toBeVisible();
+  await expect(form).toContainText('自動判斷：資料等級最高到「內部」');
   await expect(notice).toHaveCount(0);
 
   await alice.getByRole('textbox', { name: '給幕僚的訊息' }).fill(`@[${agent.name}](${agent.id}) 整理內部清單`);
@@ -35,7 +35,8 @@ test('幕僚自動判為內部時：送出前和工作卡都不標「將送到�
   if (!task) throw new Error('預期幕僚把工作交給 ' + agent.name);
   expect(task.handoff.data_level).toBe('internal');
   const card = alice.locator('[data-task="' + task.id + '"]').first();
-  await expect(card).toBeVisible();
+  await card.locator('.work-row > summary').click();
+  await expect(card.getByText('實際模型')).toBeVisible();
   await expect(card.getByRole('note').filter({ hasText: '將送到你的個人 AI 帳號' })).toHaveCount(0);
   await context.close();
 });
@@ -62,9 +63,10 @@ test('機密背景頻道高於進階選的公開：送出前和工作卡都標�
   await bob.getByRole('button', { name: /^我的幕僚/ }).click();
   const form = bob.getByRole('form', { name: '對幕僚說' });
   const notice = form.getByRole('note').filter({ hasText: '將送到你的個人 AI 帳號' });
-  await form.getByText('進階（只影響這一則）', { exact: true }).click();
+  await form.getByRole('button', { name: '自動判斷權限' }).click();
   await form.getByLabel('資料等級').selectOption({ label: '公開' });
   await expect(notice).toHaveCount(0);
+  await form.getByRole('button', { name: '加入內容' }).click();
   await form.getByLabel('背景頻道').selectOption({ label: '# ' + channel.name });
   await expect(notice).toHaveText('交給在 Brain Bridge 上執行的 Agent 時，將送到你的個人 AI 帳號：這則機密資料會由你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。');
   await expect(notice).toBeVisible();
@@ -80,6 +82,7 @@ test('機密背景頻道高於進階選的公開：送出前和工作卡都標�
   if (!task) throw new Error('預期幕僚把工作交給 ' + agent.name);
   expect(task.handoff.data_level).toBe('confidential');
   const card = bob.locator('[data-task="' + task.id + '"]').first();
+  await card.locator('.work-row > summary').click();
   await expect(card.getByRole('note')).toHaveText('將送到你的個人 AI 帳號');
   await context.close();
 });

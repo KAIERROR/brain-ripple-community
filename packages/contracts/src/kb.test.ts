@@ -27,9 +27,12 @@ test('a Bridge reports its own failures only; the ones the server finds are the 
 });
 
 test('space settings and search defaults', () => {
-  expect(kbSpaceUpdate.parse({ kind: 'tenant' })).toEqual({ kind: 'tenant', classification: null });
-  expect(kbSpaceUpdate.safeParse({ kind: 'personal' }).success).toBe(false);
+  expect(kbSpaceUpdate.parse({ kind: 'tenant', folder: '' })).toEqual({ kind: 'tenant', folder: '', classification: null });
+  expect(kbSpaceUpdate.safeParse({ kind: 'tenant' }).success).toBe(false);
+  expect(kbSpaceUpdate.safeParse({ kind: 'tenant', folder: '產品/規劃' }).success).toBe(false);
+  expect(kbSpaceUpdate.safeParse({ kind: 'personal', folder: '個人' }).success).toBe(false);
+  expect(kbSpaceUpdate.parse({ kind: 'personal', folder: '個人', owner_id: 'usr_ming', expect_awaiting: true })).toEqual(
+    { kind: 'personal', folder: '個人', owner_id: 'usr_ming', classification: null, expect_awaiting: true });
   expect(kbSearchQuery.parse({ q: ' 權限 ' })).toEqual({ q: '權限', limit: 20 });
-  expect(kbApiPaths.sourceSpace('kbs_1', '')).toBe('/api/kb/sources/kbs_1/spaces/%2F');
-  expect(kbApiPaths.sourceSpace('kbs_1', '產品 規劃')).toBe('/api/kb/sources/kbs_1/spaces/' + encodeURIComponent('產品 規劃'));
+  expect(kbApiPaths.sourceSpaces('kbs_1')).toBe('/api/kb/sources/kbs_1/spaces');
 });

@@ -1,0 +1,16 @@
+# test: apps/web/src/kb-space-edit.test.tsx
+# expect-red: into a personal space is narrower only from everyone into my own; taking the floor off there is wider
+diff --git a/apps/web/src/kb-space-edit.tsx b/apps/web/src/kb-space-edit.tsx
+index 0c4421ce..27a2704d 100644
+--- a/apps/web/src/kb-space-edit.tsx
++++ b/apps/web/src/kb-space-edit.tsx
+@@ -64,8 +64,7 @@ export function changesOf(before: KbSpaceInput, after: KbSpaceInput, choices: Se
+   const target = (setting: KbSpaceInput) => setting.kind === 'personal' ? setting.owner_id : setting.kind === 'channel'
+     ? setting.channel_id : setting.kind === 'unit' ? setting.unit_id : '';
+   if (before.kind !== after.kind || target(before) !== target(after)) {
+-    const narrows = before.kind === 'tenant'
+-      && (after.kind === 'channel' || after.kind === 'unit' || (after.kind === 'personal' && after.owner_id === me));
++    const narrows = (before.kind === 'tenant' && after.kind !== 'tenant') || (after.kind === 'personal' && after.owner_id === me);
+     changes.push({ widens: !narrows,
+       text: `讀得到的人：從「${readersText(before, choices, me)}」改成「${readersText(after, choices, me)}」` });
+   }

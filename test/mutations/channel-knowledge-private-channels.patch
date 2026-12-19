@@ -1,0 +1,15 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: a private channel and a direct message keep every document their readers may read
+# expect-red: after a private channel becomes public, reads, sources and new answers follow the public scope
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1566,7 +1566,7 @@
+         for (const ids of lists) docs = docs ? new Set(ids.filter((id) => docs?.has(id))) : new Set(ids);
+         if (docs?.size === 0) break;
+       }
+-      if (docs?.size && channel.visibility !== 'private') docs = await this.companyDocs(tx, session, docs);
++      if (docs?.size) docs = await this.companyDocs(tx, session, docs);
+     }
+     if (stamp !== await this.readersStamp(tx, session)) throw new AuthzUnavailable();
+     const audience = { docs: docs ?? new Set<string>(), maxLevel };

@@ -1,0 +1,15 @@
+# test: apps/api/test/attachment-limits.integration.ts
+# expect-red: the server starts only with the limits that the database applies
+diff --git a/apps/api/src/server.ts b/apps/api/src/server.ts
+index d9e565c..e00a989 100644
+--- a/apps/api/src/server.ts
++++ b/apps/api/src/server.ts
+@@ -46,7 +46,7 @@ const uploadLimits = attachmentLimits(process.env);
+ 
+ const db = openDb(url);
+ await assertDefinerOwnersBypassRls(db);
+-await assertAttachmentLimits(db, uploadLimits);
++void [assertAttachmentLimits, uploadLimits];
+ const authzSyncDb = openDb(syncUrl, undefined, { max: 2, name: 'authz sync pool' });
+ const pendingSetting = (name: string) => {
+   const value = process.env[name];

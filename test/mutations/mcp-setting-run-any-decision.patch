@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: sees at every call that the server was turned off, also when it was turned on again since
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..1b152f7 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -320,7 +320,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+           return { on, changed };
+         },
+         isOn: async id => accepted.has(id)
+-          && (await loadExtensions(root)).mcp_servers.some(entry => entry.id === id && entry.accepted?.id === accepted.get(id)),
++          && (await loadExtensions(root)).mcp_servers.some(entry => entry.id === id && entry.accepted !== null),
+         seen: (id, status, tools) => { seen.set(id, { status, tools }); },
+       };
+     },

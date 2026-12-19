@@ -262,6 +262,22 @@ void test('unknown auth paths return JSON 404 and body idToken sign-in is refuse
   assert.deepEqual(response.headers.getSetCookie(), []);
 });
 
+void test('over the invitation limit an address gets 429 and Retry-After; its session is still looked up elsewhere', async () => {
+  const app = createAuthenticatedApp(db, {
+    baseURL, webOrigin, secret: randomUUID() + randomUUID(),
+    allowedEmails: new Set([allowed]), google: { clientId, clientSecret: 'fixture-only' },
+  }, audit);
+  // As Caddy passes it on. Production limits: no rateLimits option.
+  const headers = { origin: webOrigin, 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.80' };
+  const invitations = () => app.request(baseURL + '/api/invitations', { headers });
+  for (let n = 0; n < 60; n += 1) assert.equal((await invitations()).status, 401, 'request ' + String(n + 1));
+  const refused = await invitations();
+  assert.equal(refused.status, 429);
+  assert.equal(refused.headers.get('retry-after'), '60');
+  assert.equal((await app.request(baseURL + '/api/me', { headers })).status, 401, 'the session is still looked up');
+  assert.equal((await invitations()).status, 429, 'and invitations stay refused');
+});
+
 void test('first sign-in creates one 幕僚 Agent; concurrent first sign-ins both succeed with one row each', async (t) => {
   const tokens = new Map<string, string>();
   let exchanges = 0;

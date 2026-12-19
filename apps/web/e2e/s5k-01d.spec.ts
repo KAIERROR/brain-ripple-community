@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { category } from './nav.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
@@ -39,7 +40,7 @@ test('頻道訊息升級成工作項：選單、勾選、誰看得到、建立�
 
   await expect(form(page).getByRole('radio', { name: '決策' })).toBeDisabled();
   await expect(form(page)).toContainText('這個頻道的資料等級是「內部」。只有資料等級為「公開」的頻道，訊息才能升級成決策。');
-  await expect(form(page)).toContainText('這 2 則訊息會複製成一筆工作項，資料等級是「內部」，核心圈、內圈和外圈看得到，不只這個頻道的成員。');
+  await expect(form(page)).toContainText(`這 2 則訊息會複製成一筆工作項，資料等級是「內部」，${defaultTierLabels.core}、${defaultTierLabels.inner}和${defaultTierLabels.outer}看得到，不只這個頻道的成員。`);
   await expect(form(page).getByRole('button', { name: '建立工作項' })).toBeDisabled();
   await form(page).getByRole('textbox', { name: '標題' }).fill('整理左側欄（假資料）');
   // The form scrolls inside itself here: what is copied is read before the title, and the buttons stay.
@@ -63,7 +64,7 @@ test('公開頻道可以升級成決策，會說決策是「機密」、誰看�
   await promoteFrom(page, '週五一起吃麵（假資料）', '升級成工作項／決策');
   await bar(page).getByRole('button', { name: '下一步' }).click();
   await form(page).getByRole('radio', { name: '決策' }).check();
-  await expect(form(page)).toContainText('這 1 則訊息會複製成一筆決策，資料等級是「機密」，核心圈和內圈看得到，你自己也看得到。');
+  await expect(form(page)).toContainText(`這 1 則訊息會複製成一筆決策，資料等級是「機密」，${defaultTierLabels.core}和${defaultTierLabels.inner}看得到，你自己也看得到。`);
   await page.screenshot({ path: test.info().outputPath('s5k-01d-decision.png') });
   await form(page).getByRole('textbox', { name: '標題' }).fill('週五午餐');
   await form(page).getByRole('button', { name: '建立決策' }).click();
@@ -82,7 +83,7 @@ test('私訊只能升級成工作項，先送出申請等對方同意；手機�
   await bar(page).getByRole('button', { name: '下一步' }).click();
   await expect(form(page).getByRole('radio')).toHaveCount(0);
   await expect(form(page)).toContainText('Bob 同意後才會建立。');
-  await expect(form(page)).toContainText('資料等級是「機密」，核心圈和內圈看得到');
+  await expect(form(page)).toContainText(`資料等級是「機密」，${defaultTierLabels.core}和${defaultTierLabels.inner}看得到`);
   await form(page).getByRole('textbox', { name: '標題' }).fill('回覆報價（假資料）');
   await page.screenshot({ path: test.info().outputPath('s5k-01d-phone-form.png') });
   const send = form(page).getByRole('button', { name: '送出，等對方同意' });

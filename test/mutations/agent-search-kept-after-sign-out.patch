@@ -1,0 +1,24 @@
+# test: apps/web/e2e/agent-search.spec.ts
+# expect-red: 搜尋的字和結果不留在瀏覽器：登出或換人後都不在
+diff --git a/apps/web/src/agent-list.tsx b/apps/web/src/agent-list.tsx
+index 22b4a372..b7dfe672 100644
+--- a/apps/web/src/agent-list.tsx
++++ b/apps/web/src/agent-list.tsx
+@@ -306,7 +306,7 @@ export function AgentList({
+   route, staff, staffAttention, myAgents, companyAgents, canCreateTeam, folders, conversations, messages, now = new Date(),
+   store = browserStore(), onOpen,
+ }: AgentListProps) {
+-  const [query, setQuery] = useState('');
++  const [query, setQuery] = useState(() => sessionStorage.getItem('agent-search') ?? '');
+   // An input method still composing: what is in the box is not typed yet.
+   const [typing, setTyping] = useState(false);
+   const searchInput = useRef<HTMLInputElement>(null);
+@@ -527,7 +527,7 @@ export function AgentList({
+       {/* Escape clears the box and stays in it; with nothing to clear it closes the column, as anywhere else in it. */}
+       <input ref={searchInput} type="search" aria-label={searchLabel}
+         placeholder={searchLabel} value={query} maxLength={searchLimits.query}
+-        onChange={event => { setQuery(event.target.value); }}
++        onChange={event => { setQuery(event.target.value); sessionStorage.setItem('agent-search', event.target.value); }}
+         onCompositionStart={() => { setTyping(true); }} onCompositionEnd={() => { setTyping(false); }}
+         onKeyDown={event => {
+           if (event.key !== 'Escape') return;

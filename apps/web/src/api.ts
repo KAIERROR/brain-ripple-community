@@ -63,6 +63,17 @@ export async function uploadFailure(response: Response, messages: Readonly<Recor
   return apiFailure(response.status, limit ? { ...messages, [response.status]: limit } : messages, code);
 }
 
+/** The server's own sentence of a failed response, only when it is one of `known`: other server text is never shown. */
+export async function knownSentence(response: Response, known: ReadonlySet<string>) {
+  try {
+    const body = await response.json() as { error?: { message?: unknown } };
+    const sentence = body.error?.message;
+    return typeof sentence === 'string' && known.has(sentence) ? sentence : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export class RateLimited extends ApiFailure {
   readonly retryAt: number;
   /** `read`: a read that was still limited after its retries (wording for reading, not sending). */
@@ -182,9 +193,9 @@ export async function getSession() {
 export type SignInProvider = 'google' | 'github';
 
 /** Signing in answers 503 when this environment has no Google sign-in set up. */
-export const signInMessages = { 503: '此環境尚未設定 Google 登入，請聯絡工作區管理員。' } as const;
+export const signInMessages = { 503: '此環境尚未設定 Google 登入，請聯絡主要管理員。' } as const;
 /** …and GitHub's own 503 (LOGIN_PROVIDER_UNAVAILABLE) when GitHub is not set up. */
-export const githubSignInMessages = { 503: '此環境尚未設定 GitHub 登入，請改用 Google 登入或聯絡工作區管理員。' } as const;
+export const githubSignInMessages = { 503: '此環境尚未設定 GitHub 登入，請改用 Google 登入或聯絡主要管理員。' } as const;
 
 const providerKey = 'br-sign-in-provider';
 

@@ -1,0 +1,25 @@
+# test: apps/api/test/kb-organize-audit.integration.ts
+# expect-red: after one deadlock the action is tried again: one change, one record
+# expect-red: a second deadlock answers 503 and leaves nothing behind
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 01ece94..c914d82 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -880,7 +880,7 @@
+     const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
+     let result: Awaited<ReturnType<KbService['moveDoc']>>;
+     try {
+-      result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
++      result = await withSession(this.db, session, async (tx) => {
+         // The target space is locked before the document, in saveSpace's order: what was decided above about its kind,
+         // floor and ceiling must still be so, and then holds until commit.
+         const same = (await asKnowledge(tx, async () => (await sql<{ same: boolean }>`select kind = ${space.kind}
+@@ -908,7 +908,7 @@
+         const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId };
+         await record(tx, change); // last: it holds the tenant's audit lock until the commit
+         return { status: 'saved' as const, changed: true, ...change };
+-      }));
++      });
+     } catch (error) {
+       // The same source's paths are unique (readable or not, 2.3): one fixed answer, from the constraint itself.
+       if (isPathTaken(error)) return { status: 'conflict', reason: 'path_taken', rev: -1 };

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: the Bridge closes every server before it ends
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index 64add60..723e9e8 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -220,7 +220,6 @@ try {
+     process.exitCode = 1;
+   }
+ } finally {
+-  await closeUserMcps();
+   await extensions?.stop();
+   knowledge.abort();
+   await kbSync;

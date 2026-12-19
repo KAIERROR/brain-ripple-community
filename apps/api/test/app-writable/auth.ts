@@ -82,6 +82,8 @@ export default [
         'br_user() and user_id; never reads "user"',
       br_use_computer_use_grant: 'only mentions id of tasks, bridges and grants and the word user in br_user() ' +
         'and user_id; never reads "user"',
+      br_use_mcp_grant: 'only mentions id of tasks, bridges and grants and the word user in br_user() and ' +
+        'user_id; never reads "user"',
       br_dispatch_rollup_reader: 'only mentions the word user (dispatcher_kind = \'user\', br_user()) and id ' +
         'of work items, cards and agents; never reads "user"',
       br_dispatch_task_due: 'only mentions the word user (actor_kind = \'user\') and id of cards and tasks; ' +
@@ -129,6 +131,8 @@ export default [
         'never reads "user"',
       br_kb_share_on_mention: 'only mentions id of kb_docs and kb_spaces and the share subject \'user\'; never ' +
         'reads "user"',
+      br_kb_share_on_request: 'only mentions id of requests, kb_docs and kb_spaces and the share subject \'user\'; ' +
+        'never reads "user"',
       br_kb_share_revoke: 'only mentions id of kb_docs and kb_spaces and the share subject \'user\'; through ' +
         'br_kb_resolve_share (a definer, listed here) it only learns whether the frontmatter still names p_user',
       br_kb_user_can_read: 'only mentions id of kb_docs and kb_spaces (d.id, s.id) and the share subject \'user\'; ' +

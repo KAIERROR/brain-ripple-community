@@ -1,0 +1,16 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: finds a card with the expiry date behind it
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -264,8 +264,8 @@
+   '(?:6011|64[4-9][0-9]|65[0-9]{2}|62[0-9]{2})[0-9]{12,15}', // Discover, UnionPay
+ ].join('|') + ')$', 'u');
+ // One shape per length: digits after the number (an expiry date) must not turn it into a longer number that fits nothing.
+-const cardShapes = [14, 15, 16, 17, 18, 19].map((length) =>
+-  new RegExp(String.raw`(?<![A-Z0-9])(?=([0-9](?:${numberGap}[0-9]){${String(length - 1)}})(?![A-Z0-9]))`, 'gu'));
++const cardShapes = [19].map((length) =>
++  new RegExp(String.raw`(?<![A-Z0-9])(?=([0-9](?:${numberGap}[0-9]){13,${String(length - 1)}})(?![A-Z0-9]))`, 'gu'));
+ function cardCheckDigitFits(card: string): boolean {
+   const sum = Array.from(card, Number).reverse()
+     .reduce((total, digit, i) => total + (i % 2 === 0 ? digit : digit > 4 ? digit * 2 - 9 : digit * 2), 0);

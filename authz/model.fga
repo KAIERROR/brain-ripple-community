@@ -4,12 +4,18 @@ model
 
 type user
 
+# one current mark per synced object (packages/authz SyncFence). Every push swaps it in the same Write as its
+# changes, so a Write that lands late is refused whole. No permission reads it.
+type sync_mark
+
 type group
   relations
+    define sync_mark: [sync_mark]
     define member: [user]
 
 type tenant
   relations
+    define sync_mark: [sync_mark]
     define core: [user]
     define inner: [user] or core
     define outer: [user] or inner
@@ -42,6 +48,7 @@ type tenant
 
 type channel
   relations
+    define sync_mark: [sync_mark]
     define tenant: [tenant]
     define member: [user]
     define owner: [user]
@@ -50,6 +57,7 @@ type channel
 
 type agent
   relations
+    define sync_mark: [sync_mark]
     define tenant: [tenant]
     define team_of: [tenant]
     define channel_scope: [channel]
@@ -75,6 +83,7 @@ type agent
 # A department or project. Leads and members are people; company agents may be members too (member) but are not user_member.
 type org_unit
   relations
+    define sync_mark: [sync_mark]
     define tenant: [tenant]
     define lead: [user]
     define member: [user, agent]
@@ -83,6 +92,7 @@ type org_unit
 
 type kb_space
   relations
+    define sync_mark: [sync_mark]
     define tenant: [tenant]
     define tenant_wide: [tenant]
     define channel: [channel]
@@ -94,6 +104,7 @@ type kb_space
 # share adds readers outside the space but never past the level; the personal space owner always reads.
 type kb_doc
   relations
+    define sync_mark: [sync_mark]
     define space: [kb_space]
     define level_public: [tenant]
     define level_internal: [tenant]
@@ -105,6 +116,7 @@ type kb_doc
 
 type data_table
   relations
+    define sync_mark: [sync_mark]
     define workspace: [tenant]
     define company_scope: [tenant]
     define channel_scope: [channel]

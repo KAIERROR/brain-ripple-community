@@ -39,6 +39,7 @@ const people = {
   ivy: { id: 'usr_kbdep_ivy_' + run, tier: 'inner' },
   jack: { id: 'usr_kbdep_jack_' + run, tier: 'inner' },
   kate: { id: 'usr_kbdep_kate_' + run, tier: 'inner' },
+  lena: { id: 'usr_kbdep_lena_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -225,6 +226,19 @@ void test('an export whose audit record fails is not given: 500, no zip, nothing
   assert.ok(unzip(bytes).get('personal-kate-' + run + '/private.md')?.endsWith(secret));
   assert.deepEqual((await exportAudits('kate')).map((row) => [row.actor_id, row.metadata]),
     [[people.kate.id, { doc_count: 1, bytes: bytes.length }]]);
+});
+
+void test('a folder that is not set up stays out of the export, even when it carries the member\'s name', async () => {
+  const waiting = 'ksp_' + hex().slice(0, 24);
+  const folder = 'lena-notes-' + run;
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
+    values (${waiting}, ${tenantId}, ${sourceId}, ${folder}, 'tenant', 'secret', true)`.execute(admin);
+  await doc(waiting, folder, 'plan.md', 'FAKE waiting', 'FAKE WAITING BODY');
+  await personal('lena', 'own.md', 'FAKE own');
+  await remove('lena');
+  const response = await call('lena', departedApiPaths.export(tenantId));
+  assert.equal(response.status, 200, response.bytes.toString());
+  assert.deepEqual([...unzip(response.bytes).keys()], ['personal-lena-' + run + '/own.md']);
 });
 
 void test('past the grace the export answers 404 and the list drops the workspace', async () => {

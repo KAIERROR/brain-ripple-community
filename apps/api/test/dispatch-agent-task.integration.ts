@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { after, test } from 'node:test';
+import { after, mock, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { finalTaskStatuses } from '@brain-ripple/contracts/a2a';
@@ -185,7 +185,12 @@ async function fixture(names: string[], tiers: Record<string, Tier> = {}) {
       t.origin, t.action_level_chosen, h.body as handoff from agent_tasks t join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
     where t.tenant_id = ${tenantId} and t.dispatch_card_id = ${id} order by t.created_at, t.id`.execute(admin)).rows;
   /** As if the server went away between the card's change and its task: the card has none. */
-  const forget = async (id: string) => { await sql`delete from agent_tasks where tenant_id = ${tenantId} and dispatch_card_id = ${id}`.execute(admin); };
+  const forget = async (id: string) => {
+    // A task opened more than ten seconds after the Bridge was last seen waits for it, and that wait is counted.
+    await sql`delete from task_wait_entries where tenant_id = ${tenantId} and task_id in (select id from agent_tasks
+      where tenant_id = ${tenantId} and dispatch_card_id = ${id})`.execute(admin);
+    await sql`delete from agent_tasks where tenant_id = ${tenantId} and dispatch_card_id = ${id}`.execute(admin);
+  };
   const told = async (who: string) => (await sql<{ body: string }>`select body from staff_messages where tenant_id = ${tenantId}
     and owner_id = ${ids[who]} and body like '派工卡%' order by created_at`.execute(admin)).rows.map((row) => row.body);
   const settle = (who: string, id: string) => tasks.settle({ tenantId, userId: ids[who] }, id);
@@ -410,6 +415,261 @@ void test('one card has one unfinished task, also when two settle it at once', a
   await Promise.all([f.settle('boss', id), f.settle('boss', id), f.settle('boss', id)]);
   await f.settle('boss', id);
   assert.equal((await f.cardTasks(id)).length, 1);
+});
+
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+/**
+ * Settles as the server does, with a clock of its own. `during` runs in a try, between its permission questions and its last
+ * look at the permission versions; `between` runs while it waits to try again.
+ */
+function racing() {
+  const waits: number[] = [];
+  const logs: string[] = [];
+  const nothing = (): Promise<unknown> => Promise.resolve();
+  const r = { waits, logs, tries: 0, clock: 0, during: nothing, between: nothing };
+  const own = new Orchestrator(db, audit, access, {});
+  own.sameAuthz = async (tx, session, stamp) => {
+    r.tries += 1;
+    await r.during();
+    await orchestrator.sameAuthz(tx, session, stamp);
+  };
+  const settling = new DispatchTasks(db, audit, { sync, access, orchestrator: own }, {
+    log: (message) => { logs.push(message); },
+    now: () => r.clock,
+    wait: async (ms) => {
+      waits.push(ms);
+      r.clock += ms;
+      await r.between();
+    },
+  });
+  return Object.assign(r, { tasks: settling });
+}
+/** A card of boss without its task, and a change of another Agent's permissions that has nothing to do with it. */
+async function untouched(f: Fixture) {
+  const id = await f.dispatch('boss', await f.task(await f.agent('boss'), 'boss'), bot(await f.agent('boss')));
+  await f.forget(id);
+  const other = await f.agent('boss');
+  return { id, asker: { tenantId: f.tenantId, userId: f.ids.boss }, change: () => f.position(other, 'inner') };
+}
+const unsettled = '[dispatch] card task not settled (authz)';
+
+void test('a permission change elsewhere while a card is settled: the same call opens its task, once', async () => {
+  const f = await fixture(['boss']);
+  const { id, asker, change } = await untouched(f);
+  const handoffs = (await f.audits('handoff.created')).length;
+  const r = racing();
+  r.during = async () => { if (r.tries === 1) await change(); };
+  assert.equal(await r.tasks.settle(asker, id), true);
+  assert.deepEqual([r.tries, r.waits, r.logs], [2, [100], []]);
+  assert.equal(await r.tasks.settle(asker, id), true);
+  assert.equal((await f.cardTasks(id)).length, 1);
+  assert.equal((await f.audits('handoff.created')).length, handoffs + 1, 'nothing is left of the first try');
+  assert.deepEqual(await f.told('boss'), []);
+});
+
+void test('permissions that keep changing: three tries, then the card waits for the sweep, which tries once each time', async () => {
+  const f = await fixture(['boss']);
+  const { id, asker, change } = await untouched(f);
+  const r = racing();
+  r.during = change;
+  assert.equal(await r.tasks.settle(asker, id), false);
+  assert.deepEqual([r.tries, r.waits, r.logs], [3, [100, 300], [unsettled]]);
+  assert.deepEqual([await f.cardTasks(id), await f.told('boss')], [[], []]);
+  assert.ok(await r.tasks.sweep() >= 1);
+  assert.deepEqual(r.waits, [100, 300], 'the sweep does not wait');
+  assert.deepEqual(await f.cardTasks(id), []);
+  await tasks.sweep();
+  assert.equal((await f.cardTasks(id)).length, 1);
+});
+
+void test('no new try starts more than a second after the first, however few there were', async () => {
+  const f = await fixture(['boss']);
+  const { id, asker, change } = await untouched(f);
+  const r = racing();
+  r.during = async () => {
+    r.clock += 650;
+    await change();
+  };
+  assert.equal(await r.tasks.settle(asker, id), false);
+  assert.deepEqual([r.tries, r.waits, r.logs], [2, [100], [unsettled]]);
+  assert.deepEqual(await f.cardTasks(id), []);
+});
+
+void test('an Agent put below the level between two tries gets no task: the second try asks again', async () => {
+  const f = await fixture(['boss', 'owner']);
+  const worker = await f.agent('owner');
+  const id = await f.dispatch('boss', await f.task(await f.agent('boss'), 'boss'), bot(worker), { data_level: 'confidential' });
+  await f.forget(id);
+  const other = await f.agent('boss');
+  const r = racing();
+  r.during = () => f.position(other, 'inner');
+  r.between = () => f.position(worker, 'outer');
+  assert.equal(await r.tasks.settle({ tenantId: f.tenantId, userId: f.ids.boss }, id), true, 'settled: refused');
+  assert.deepEqual([r.tries, r.waits, r.logs], [1, [100], []]);
+  assert.deepEqual([await f.cardTasks(id), (await f.card(id)).status], [[], 'pending']);
+  assert.equal((await f.told('boss')).length, 1);
+  assert.deepEqual(await f.audits('dispatch.task_refused', id), [{ status: 'pending', agent_id: worker, refusal: 'over_ceiling' }]);
+});
+
+void test('an asker the permission service puts below the level between two tries gets no task', async () => {
+  const f = await fixture(['boss']);
+  // The asker's own Agent and a card the database still shows: only the question asked again stops the task.
+  const worker = await f.agent('boss', 'inner', 'personal');
+  const id = await f.dispatch('boss', await f.task(await f.agent('boss'), 'boss'), bot(worker), { data_level: 'confidential' });
+  await f.forget(id);
+  const other = await f.agent('boss');
+  const r = racing();
+  r.during = async () => { if (r.tries === 1) await f.position(other, 'inner'); };
+  r.between = async () => {
+    await f.tier('boss', 'outer');
+    await sql`update member_tiers set tier = 'inner' where tenant_id = ${f.tenantId} and user_id = ${f.ids.boss}`.execute(admin);
+  };
+  // A retry of the permission sync under way could read the tier put back and push it.
+  await sync.withRetryPaused(async () => {
+    assert.equal(await r.tasks.settle({ tenantId: f.tenantId, userId: f.ids.boss }, id), true, 'settled: refused');
+  });
+  assert.deepEqual([r.tries, r.waits, r.logs], [1, [100], []]);
+  assert.deepEqual([await f.cardTasks(id), (await f.card(id)).status], [[], 'pending']);
+  const said = await f.told('boss');
+  assert.equal(said.length, 1);
+  assert.equal(said[0].includes('整理名單'), false, said[0]);
+  assert.deepEqual(await f.audits('dispatch.task_refused', id), [{ status: 'pending', agent_id: worker, refusal: 'asker_cannot_read' }]);
+});
+
+void test('any other error is not tried again: the card waits for the sweep', async () => {
+  const f = await fixture(['boss']);
+  const { id, asker } = await untouched(f);
+  const r = racing();
+  r.during = () => Promise.reject(Object.assign(new Error('connection lost'), { code: '57P01' }));
+  assert.equal(await r.tasks.settle(asker, id), false);
+  assert.deepEqual([r.tries, r.waits, r.logs], [1, [], ['[dispatch] card task not settled (57P01)']]);
+  assert.deepEqual(await f.cardTasks(id), []);
+  await tasks.sweep();
+  assert.equal((await f.cardTasks(id)).length, 1);
+});
+
+/** A card of `who` sent on to another Agent by a server that went away right after: the first Agent's task still runs. */
+async function sentOn(f: Fixture, who: string) {
+  const from = await f.task(await f.agent(who), who);
+  const id = await f.dispatch(who, from, bot(await f.agent(who)));
+  const work = await f.start(who, id);
+  assert.deepEqual(await f.said(who, work, on('dispatch_return', await f.card(id), { return_code: 'other', reason: '換人' })), ['allowed', undefined]);
+  const second = await f.agent(who);
+  const away = mock.method(orchestrator, 'createHandoff', () => Promise.reject(new Error('the server went away')));
+  try {
+    assert.deepEqual(await f.said(who, from, on('dispatch_redispatch', await f.card(id), { to: bot(second) })), ['allowed', undefined]);
+  } finally {
+    away.mock.restore();
+  }
+  // Done with: the cap of three an hour is not what this is about.
+  await sql`update dispatch_cards set created_at = created_at - interval '2 days' where id = ${id}`.execute(admin);
+  assert.deepEqual((await f.cardTasks(id)).map((task) => task.status), ['running']);
+  /** Whether the first Agent's task ended and the second has its own. */
+  const moved = async () => {
+    const [old, now, ...more] = await f.cardTasks(id);
+    return more.length === 0 && old.status === 'cancelled' && now.agent_id === second && open.includes(now.status);
+  };
+  return { id, moved };
+}
+
+void test('a permission change while stopped cards are settled does not leave a task running', async () => {
+  const f = await fixture(['boss']);
+  const other = await f.agent('boss');
+  const change = () => f.position(other, 'inner');
+  const card = await sentOn(f, 'boss');
+  const r = racing();
+  r.during = async () => { if (r.tries === 1) await change(); };
+  await r.tasks.settleStopped(f.tenantId, [f.ids.boss]);
+  assert.deepEqual([r.tries, r.waits, r.logs], [2, [100], []]);
+  assert.equal(await card.moved(), true);
+
+  // Settling one card goes on to the others once it stopped something, also when only the others have to be tried again.
+  const [first, next] = [await sentOn(f, 'boss'), await sentOn(f, 'boss')];
+  const s = racing();
+  s.during = async () => { if (s.tries === 2) await change(); };
+  assert.equal(await s.tasks.settle({ tenantId: f.tenantId, userId: f.ids.boss }, first.id), true);
+  assert.deepEqual([s.tries, s.waits, s.logs], [3, [100], []]);
+  assert.deepEqual([await first.moved(), await next.moved()], [true, true]);
+});
+
+void test('one request has three tries in all, however many askers it settles', async () => {
+  const f = await fixture(['boss', 'doer']);
+  const other = await f.agent('boss');
+  const cards = [await sentOn(f, 'boss'), await sentOn(f, 'doer')];
+  const r = racing();
+  r.during = () => f.position(other, 'inner');
+  await r.tasks.settleStopped(f.tenantId, [f.ids.boss, f.ids.doer]);
+  assert.deepEqual([r.tries, r.waits, r.logs], [4, [100, 300], [unsettled, unsettled]], 'the second asker gets one try');
+  assert.deepEqual([await cards[0].moved(), await cards[1].moved()], [false, false]);
+  await tasks.sweep();
+  assert.deepEqual([await cards[0].moved(), await cards[1].moved()], [true, true]);
+});
+
+void test('a request tries again by itself: an Agent sends a card out, a person confirms one or cancels a task', async () => {
+  const f = await fixture(['boss']);
+  const [lead, other] = [await f.agent('boss'), await f.agent('boss')];
+  const from = await f.task(lead, 'boss');
+  const look = orchestrator.sameAuthz.bind(orchestrator);
+  /** Runs one request; the other Agent's permissions change right before its `nth` look at the versions. How often it looked. */
+  const meanwhile = async (nth: number, work: () => Promise<unknown>) => {
+    let looks = 0;
+    const looking = mock.method(orchestrator, 'sameAuthz', async (...args: Parameters<typeof look>) => {
+      looks += 1;
+      if (looks === nth) await f.position(other, 'inner');
+      await look(...args);
+    });
+    // One more try, at once: how long this takes on a busy machine does not matter.
+    const trying = mock.method(DispatchTasks.prototype, 'retries', () => ({ waits: [0], until: Infinity }));
+    try {
+      await work();
+    } finally {
+      looking.mock.restore();
+      trying.mock.restore();
+    }
+    return looks;
+  };
+
+  const worker = await f.agent('boss');
+  let sent = '';
+  // The first look is for the Agent's events themselves.
+  assert.equal(await meanwhile(2, async () => { sent = await f.dispatch('boss', from, bot(worker)); }), 3);
+  assert.deepEqual((await f.cardTasks(sent)).map((task) => task.agent_id), [worker]);
+
+  for (let more = 0; more < 2; more += 1) await f.dispatch('boss', from, bot(worker));
+  const [over] = await f.send('boss', from, request(bot(worker)));
+  assert.equal(over.outcome, 'needs_confirm');
+  const waiting = await f.card(over.card_id ?? '');
+  assert.equal(await meanwhile(1, async () => {
+    const answer = await f.call('boss', '/dispatch-cards/' + waiting.id + '/confirm', { expected_version: waiting.version });
+    assert.equal(answer.status, 200, answer.text);
+  }), 2);
+  assert.deepEqual((await f.cardTasks(waiting.id)).map((task) => task.agent_id), [worker]);
+
+  // Any task of the asker's that is cancelled settles their stopped cards, this one among them.
+  await sql`update dispatch_cards set created_at = created_at - interval '2 days' where tenant_id = ${f.tenantId}`.execute(admin);
+  const card = await sentOn(f, 'boss');
+  const unrelated = await f.task(await f.agent('boss'), 'boss');
+  assert.equal(await meanwhile(1, async () => {
+    const answer = await f.call('boss', '/tasks/' + unrelated + '/cancel', {});
+    assert.equal(answer.status, 200, answer.text);
+  }), 2);
+  assert.equal(await card.moved(), true);
+});
+
+void test('the cards of one Bridge batch share what the request may spend on trying again', async () => {
+  const f = await fixture(['boss']);
+  const from = await f.task(await f.agent('boss'), 'boss');
+  const settling = mock.method(DispatchTasks.prototype, 'settle');
+  try {
+    const results = await f.send('boss', from, request(bot(await f.agent('boss'))), request(bot(await f.agent('boss'))));
+    assert.deepEqual(results.map((result) => result.outcome), ['created', 'created']);
+    const given = settling.mock.calls.map((call) => call.arguments[2]);
+    assert.equal(given.length, 2);
+    assert.ok(given[0]);
+    assert.equal(given[0], given[1], 'the same one, not one each');
+  } finally {
+    settling.mock.restore();
+  }
 });
 
 void test('the database refuses a second task, another Agent, another asker and a card not pending', async () => {
@@ -736,12 +996,23 @@ async function sender(f: Awaited<ReturnType<typeof fixture>>) {
     await sql`update dispatch_cards set created_at = created_at - interval '2 days' where id = ${id}`.execute(admin);
     return { id, work };
   };
-  return { own, sent };
+  /** A card boss sent out themselves, and its running task. */
+  const byHand = async () => {
+    const id = 'dsp_' + randomUUID().slice(0, 12);
+    const worker = await own();
+    await sql`insert into dispatch_cards (id, tenant_id, work_item_id, dispatcher_kind, dispatcher_id, assignee_kind, assignee_id,
+        origin_user_id, data_level, reason, expected_output, status, handler_ids, auto)
+      values (${id}, ${f.tenantId}, ${await f.item('boss')}, 'user', ${f.ids.boss}, 'agent', ${worker}, ${f.ids.boss}, 'internal',
+        '請幫忙整理', '一份摘要', 'pending', ${sql`array[${'agent:' + worker}]`}, false)`.execute(admin);
+    assert.equal(await f.settle('boss', id), true);
+    return { id, work: await f.start('boss', id) };
+  };
+  return { sent, byHand };
 }
 
 void test('what a card\'s task remembers waits for its owner when an Agent sent the card out', async () => {
   const f = await fixture(['boss', 'doer']);
-  const { own, sent } = await sender(f);
+  const { sent, byHand } = await sender(f);
   // A channel run that read no Drive, and the staff assistant: nothing of either run reaches the card's task, but the save waits.
   const { id, work } = await sent((from) => sql`update agent_tasks set work_origin = 'channel' where id = ${from}`.execute(admin));
   assert.equal((await f.card(id)).data_level, 'internal');
@@ -750,14 +1021,7 @@ void test('what a card\'s task remembers waits for its owner when an Agent sent 
   assert.deepEqual(await f.remember('boss', staff.work, ['mcp__kb__kb_search']), ['pending', ['dispatched']], '幕僚');
 
   // A card the asker sent out: their own words. Used only inside tools: no wait.
-  const byHand = 'dsp_' + randomUUID().slice(0, 12);
-  const worker = await own();
-  await sql`insert into dispatch_cards (id, tenant_id, work_item_id, dispatcher_kind, dispatcher_id, assignee_kind, assignee_id,
-      origin_user_id, data_level, reason, expected_output, status, handler_ids, auto)
-    values (${byHand}, ${f.tenantId}, ${await f.item('boss')}, 'user', ${f.ids.boss}, 'agent', ${worker}, ${f.ids.boss}, 'internal',
-      '請幫忙整理', '一份摘要', 'pending', ${sql`array[${'agent:' + worker}]`}, false)`.execute(admin);
-  assert.equal(await f.settle('boss', byHand), true);
-  const mine = await f.start('boss', byHand);
+  const { work: mine } = await byHand();
   assert.deepEqual(await f.remember('boss', mine, ['mcp__kb__kb_search']), ['active', []], 'a person');
   assert.deepEqual(await f.remember('boss', mine, ['WebFetch']), ['pending', ['tool:WebFetch']], 'a person, an outside tool');
 
@@ -817,4 +1081,55 @@ void test('a card\'s task goes no further than the task that sent it out, and ca
   assert.deepEqual(await sent({}, async (from) => {
     await sql`update agent_tasks set origin_user_id = ${f.ids.doer} where id = ${from}`.execute(admin);
   }), ['A0', false, 'denied'], 'a parent that cannot be read');
+});
+
+const shop = 'https://shop.example.test';
+const fill = (field: 'password' | 'totp') => ({ type: 'action_request', level: 'A1', action: 'anything', detail: 'fill_login field=' + field,
+  computer_use: { app: { bundle_id: 'com.example.browser', name: '測試瀏覽器' }, act: 'fill', target: field + ' p1n103', text_preview: null,
+    fill: { item_name: '假資料：採購帳號', field, site: shop } } });
+const askOwner = {
+  password: fill('password'),
+  code: fill('totp'),
+  payment: { type: 'payment_request', merchant_origin: shop, payment_origins: [shop], items: [{ name: '假資料：咖啡豆', quantity: 1 }],
+    currency: 'TWD', subtotal: 900, shipping: 100, tax: 0, total: 1000, agent_note: '假資料：我在結帳頁。' },
+  takeover: { type: 'takeover_request', reason: 'sign_in', site_origin: shop, note: '假資料：要登入' },
+};
+
+/** A password, a code, a payment and a page to hand over: each refused as unattended, and no card opened. */
+async function asksNobody(f: Awaited<ReturnType<typeof fixture>>, work: string, label: string) {
+  const { rows: [row] } = await sql<{ origin: string; work_origin: string }>`select origin, work_origin from agent_tasks
+    where id = ${work}`.execute(admin);
+  assert.deepEqual(row, { origin: 'person', work_origin: 'work_item' }, label + ': its origin alone would let it ask');
+  for (const [name, event] of Object.entries(askOwner)) {
+    assert.deepEqual(await f.said('boss', work, event), ['denied', 'unattended'], label + ' ' + name);
+  }
+  const { rows } = await sql`select id from approvals where task_id = ${work}
+    union all select id from takeovers where task_id = ${work}`.execute(admin);
+  assert.equal(rows.length, 0, label);
+}
+
+void test('the task of a card an Agent sent out never asks for a password, a code, a payment or a takeover', async () => {
+  const f = await fixture(['boss']);
+  const { sent } = await sender(f);
+  const { work } = await sent((from) => sql`update agent_tasks set work_origin = 'agent_dm' where id = ${from}`.execute(admin));
+  await asksNobody(f, work, 'an Agent\'s card');
+});
+
+void test('the task of a card a person sent out never asks for them either', async () => {
+  const f = await fixture(['boss']);
+  const { byHand } = await sender(f);
+  await asksNobody(f, (await byHand()).work, 'a person\'s card');
+});
+
+void test('a card\'s task is still refused when only its row or only its handoff names the card', async () => {
+  const f = await fixture(['boss']);
+  const { byHand } = await sender(f);
+  const [row, handoff] = [await byHand(), await byHand()];
+  await sql`update handoffs set body = body - 'entry' where tenant_id = ${f.tenantId}
+    and id = (select handoff_id from agent_tasks where id = ${row.work})`.execute(admin);
+  await asksNobody(f, row.work, 'only the row');
+  await sql`update handoffs set body = jsonb_set(body, '{entry,card_id}', '"dsp_gone"') where tenant_id = ${f.tenantId}
+    and id = (select handoff_id from agent_tasks where id = ${handoff.work})`.execute(admin);
+  await sql`update agent_tasks set dispatch_card_id = null where id = ${handoff.work}`.execute(admin);
+  await asksNobody(f, handoff.work, 'only the handoff, of a card that is gone');
 });

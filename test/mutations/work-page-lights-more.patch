@@ -1,0 +1,14 @@
+# test: apps/web/src/nav/nav-model.test.tsx
+# expect-red: the pages of 工作 belong to 首頁 on the rail until 工作 is pinned
+diff --git a/apps/web/src/nav/nav-model.ts b/apps/web/src/nav/nav-model.ts
+--- a/apps/web/src/nav/nav-model.ts
++++ b/apps/web/src/nav/nav-model.ts
+@@ -121,7 +121,7 @@
+ /** The rail button of the page on screen: for who has not pinned 工作 its pages belong to 首頁, except 決策紀錄, which is a
+  *  row of 「更多」. */
+ export function railSection(section: Section, view: Route['view'], pins: readonly Category[]): Section {
+-  return section === 'work' && !pins.includes('work') && view !== 'decisions' && view !== 'decision' ? 'home' : section;
++  return section === 'work' && !pins.includes('work') && view !== 'decisions' && view !== 'decision' ? section : section;
+ }
+ 
+ export type ClickCounts = Partial<Record<Category, number>>;

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a file moved from another space into a personal one above the owner's tier is in neither
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 190eeb87..72de0f01 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1566,7 +1566,7 @@ export class KbService {
+       if (change.op === 'rename') {
+         renamed++;
+         const from = await docAt(change.from);
+-        if (above && !existing && from?.space_id === space) {
++        if (above && !existing && from) {
+           // The same document under its new name. From another space it goes: left there its readers would keep it, and
+           // moved here its owner would get it.
+           await sql`update kb_docs set path = ${change.path} where tenant_id = ${session.tenantId} and id = ${from.id}`.execute(tx);

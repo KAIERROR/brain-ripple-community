@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: only the admin is asked whether to hand over a folder above its owner's limit, once; a core member only reads that they cannot
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -64,7 +64,7 @@
+ /** A folder that holds more than its new owner may read: only the admin may still hand it over, and only to the person
+  *  its name points at. The server decides again. */
+ export const mayHandOverAnyway = (space: KbSpace, setting: KbSpaceInput, choices: SetupChoices, me: string) =>
+-  space.looks_personal === true && setting.kind === 'personal' && setting.owner_id === space.suggested_owner_id
++  space.looks_personal === true && setting.kind === 'personal'
+   && choices.admin?.id === me;
+ 
+ /** What the server's no means for the reader: a question only the admin gets, or a sentence. Who said yes

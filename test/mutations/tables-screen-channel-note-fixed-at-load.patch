@@ -1,0 +1,18 @@
+# test: apps/web/src/data-tables-views.test.tsx
+# expect-red: the notes on who may change a table use the group names of the workspace, also when they load after the module
+diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
+index dfb237ce..c2a402bd 100644
+--- a/apps/web/src/data-tables-forms.tsx
++++ b/apps/web/src/data-tables-forms.tsx
+@@ -257,9 +257,10 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
+   </form>;
+ }
+ 
++const noteAtLoad = `頻道成員裡，職等看得到這個等級的人都能看和改；${tierName('guest')}只能看。`;
+ /** Who may read and change a new table in this place. Built at each call, because the workspace's group names load after this module. */
+ export function scopeNote(scope: TableScope) {
+-  if (scope === 'channel') return `頻道成員裡，職等看得到這個等級的人都能看和改；${tierName('guest')}只能看。`;
++  if (scope === 'channel') return noteAtLoad;
+   if (scope === 'tenant') return `公司裡職等看得到這個等級的人都能看；只有你和${tierName('core')}能改。`;
+   return '只有你看得到，也只有你能改。';
+ }

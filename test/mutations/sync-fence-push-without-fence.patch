@@ -1,0 +1,82 @@
+# test: apps/api/test/authz-late-push.integration.ts
+# expect-red: workspace tiers: a late push cannot bring back a right that was taken away (process)
+# expect-red: channel members: a late push cannot bring back a right that was taken away (process)
+# expect-red: group members: a late push cannot bring back a right that was taken away (process)
+# expect-red: agent settings: a late push cannot bring back a right that was taken away (process)
+# expect-red: knowledge space: a late push cannot bring back a right that was taken away (process)
+# expect-red: knowledge document: a late push cannot bring back a right that was taken away (process)
+# expect-red: department people: a late push cannot bring back a right that was taken away (process)
+# expect-red: data table: a late push cannot bring back a right that was taken away (process)
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+index 74b5e4d..e0decdc 100644
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -265,7 +265,7 @@ export class AuthzSync {
+           .execute(tx)).rows.at(0)?.snapshot ?? null;
+         // Only team agents live in OpenFGA; 幕僚 and personal agents are recognised from local ownership.
+         if (snapshot?.kind !== 'team') {
+-          await this.authz.writeAgentGrants(tenantId, object.id, null, [], undefined, fence);
++          await this.authz.writeAgentGrants(tenantId, object.id, null, [], undefined);
+           return;
+         }
+         const excluded = snapshot.excluded.map((entry): UseExclusion => entry.subject === 'user'
+@@ -273,23 +273,23 @@ export class AuthzSync {
+         await this.authz.writeAgentGrants(tenantId, object.id, snapshot.owner_id, snapshot.grants, {
+           team: true, position: snapshot.position, channelScopeId: snapshot.channel_scope_id,
+           guestAsk: snapshot.guest_ask, excluded,
+-        }, fence);
++        });
+         return;
+       }
+       case 'channel': {
+         const members = (await sql<RoleTuple>`select user_id, role from br_authz_channel_members(${object.id})`.execute(tx)).rows;
+-        await this.authz.syncChannelMembers(tenantId, object.id, members, fence);
++        await this.authz.syncChannelMembers(tenantId, object.id, members);
+         return;
+       }
+       case 'group': {
+         const members = (await sql<{ user_id: string }>`select user_id from group_members
+           where tenant_id = ${tenantId} and group_id = ${object.id} order by user_id`.execute(tx)).rows;
+-        await this.authz.syncGroupMembers(tenantId, object.id, members.map((member) => member.user_id), fence);
++        await this.authz.syncGroupMembers(tenantId, object.id, members.map((member) => member.user_id));
+         return;
+       }
+       case 'tenant': {
+         const members = (await sql<TierTuple>`select user_id, tier from br_authz_tiers()`.execute(tx)).rows;
+-        await this.authz.syncTenantTiers(tenantId, members, fence);
++        await this.authz.syncTenantTiers(tenantId, members);
+         return;
+       }
+       case 'kb_space': {
+@@ -299,13 +299,13 @@ export class AuthzSync {
+           ? { kind: snapshot.kind as KbSpace['kind'], channel_id: snapshot.channel_id, owner_id: snapshot.owner_id,
+             unit_id: snapshot.unit_id ?? null }
+           : { kind: 'tenant', channel_id: null, owner_id: null };
+-        await this.authz.syncKbSpace(tenantId, object.id, space, fence);
++        await this.authz.syncKbSpace(tenantId, object.id, space);
+         return;
+       }
+       case 'org_unit': {
+         const snapshot = (await sql<{ snapshot: OrgUnitSnapshot | null }>`select br_authz_org_unit(${object.id}) as snapshot`
+           .execute(tx)).rows.at(0)?.snapshot ?? { leads: [], members: [], agents: [] };
+-        await this.authz.syncOrgUnit(tenantId, object.id, snapshot, fence);
++        await this.authz.syncOrgUnit(tenantId, object.id, snapshot);
+         return;
+       }
+       case 'kb_doc': {
+@@ -319,13 +319,13 @@ export class AuthzSync {
+             subject: share.subject as 'user' | 'group' | 'channel', subject_id: share.subject_id,
+           })),
+         };
+-        await this.authz.syncKbDoc(tenantId, object.id, doc, fence);
++        await this.authz.syncKbDoc(tenantId, object.id, doc);
+         return;
+       }
+       case 'data_table': {
+         const snapshot = (await sql<{ snapshot: DataTableSnapshot | null }>`
+           select br_authz_data_table(${object.id}) as snapshot`.execute(tx)).rows.at(0)?.snapshot ?? null;
+-        await this.authz.syncDataTable(tenantId, object.id, snapshot, fence);
++        await this.authz.syncDataTable(tenantId, object.id, snapshot);
+         return;
+       }
+     }

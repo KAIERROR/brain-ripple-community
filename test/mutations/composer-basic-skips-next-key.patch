@@ -1,0 +1,14 @@
+# test: scripts/key-shapes.test.mjs
+# expect-red: a key right after 「Basic 」 is not sent when the 「Basic」 part is not a password
+diff --git a/apps/web/src/composer/key-shapes.ts b/apps/web/src/composer/key-shapes.ts
+index 726820c..4359ed0 100644
+--- a/apps/web/src/composer/key-shapes.ts
++++ b/apps/web/src/composer/key-shapes.ts
+@@ -47,7 +47,6 @@ export function looksLikeKey(text: string) {
+   keyLike.lastIndex = 0;
+   for (let match = keyLike.exec(text); match; match = keyLike.exec(text)) {
+     if (basicGroup === 0 || match[basicGroup] === undefined || basicCredential(match[0])) return true;
+-    keyLike.lastIndex = match.index + 1;
+   }
+   return false;
+ }

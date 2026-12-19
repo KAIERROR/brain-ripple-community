@@ -1,0 +1,17 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: a level changed elsewhere: the save is refused, the page shows the level as it is now, and what was typed stays
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index 9d40792b..2716edf3 100644
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -334,7 +334,9 @@ function TableView({ api, id, viewer, channels, people, leave, onBack }: {
+               if (!(failure instanceof ApiFailure && failure.code === 'level_changed')) throw failure;
+               // Nothing was saved. Show the table as it is now and leave the next save to the person: the level is never sent again by itself.
+               reload();
+-              seeAgain?.(await api.get(id));
++              const latest = await api.get(id);
++              seeAgain?.(latest);
++              await api.update(id, { ...next, expected_data_level: latest.data_level });
+               throw new ApiFailure(409, { 409: levelChangedText }, failure.code);
+             }
+             if (next.archived) { onBack(); return; }

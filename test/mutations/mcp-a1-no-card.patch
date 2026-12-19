@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: an MCP call goes at the level the risk table gives it, never the one the Bridge says
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 12a1889a..d403e9c2 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -45,7 +45,6 @@ export const mcpAsksEachCall = (task: { data_level: DataLevel; kb_level?: DataLe
+ export function mcpLevelFor(found: { level: ActionLevel; byMark: boolean },
+   task: Parameters<typeof mcpAsksEachCall>[0]) {
+   if (mcpAsksEachCall(task)) return { level: 'A3' as const, byMark: false, once: true };
+-  if (found.level === 'A1' && !found.byMark) return { level: 'A3' as const, byMark: false, once: false };
+   return { level: found.level, byMark: found.byMark, once: false };
+ }
+ 
