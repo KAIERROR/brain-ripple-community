@@ -230,8 +230,9 @@ export class AgentDm {
       context: background.context, parentTaskId: null, runtime: found.row.runtime, requestId,
       entry: { kind: 'agent_dm', agent_id: agentId }, workOrigin: 'agent_dm',
       // What earlier turns read (knowledge, Drive) counts for this task too: a demotion fails it (taskAccess).
+      // Only the asker reads an attached file. Words typed in the message are the asker's to give away.
       inherit: { kbLevel, kbRead: turns.some((turn) => turn.kbRead), driveTouched: turns.some((turn) => turn.drive),
-        limitedTouched: turns.some((turn) => turn.limited) },
+        limitedTouched: files.length > 0 || turns.some((turn) => turn.limited) },
     });
     const said = await this.o.staffSay(tx, session, 'user', task.handoff.task.instructions,
       { request_id: requestId, task_id: task.id, agent_id: agentId }, { contextStart: input.conversation === 'new' });
@@ -349,12 +350,13 @@ export class AgentDm {
   }
 
   /** The bytes of an attachment the caller owns; the Bridge can only read attachments on its claimed task. */
-  async download(tx: DbTransaction, session: DbSession, attachmentId: string,
-    task?: Pick<TaskRow, 'id' | 'origin_user_id' | 'agent_id'>) {
+  async download(tx: DbTransaction, session: DbSession, attachmentId: string, task?: TaskRow) {
     const row = (await sql<AttachmentRow & { content: Buffer }>`select ${attachmentColumns}, content from attachments
       where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and id = ${attachmentId}
         and removed_at is null ${task ? sql`and task_id = ${task.id}` : sql``}`.execute(tx)).rows.at(0);
     if (!row) throw new ApiError('NOT_FOUND');
+    // Committed before the route answers with the bytes.
+    if (task) await raiseTaskLevel(tx, session, task, { limited: true });
     await this.audit.record(tx, {
       tenantId: session.tenantId, actorId: task?.origin_user_id ?? session.userId,
       action: 'attachment.downloaded', objectId: attachmentId,
@@ -399,6 +401,7 @@ export class AgentDm {
         case when mime_type in ('text/plain', 'text/markdown') then content else null end as content
       from attachments where tenant_id = ${session.tenantId} and task_id = ${task.id} and removed_at is null
       order by created_at, id`.execute(tx)).rows;
+    await raiseTaskLevel(tx, session, task, { limited: files.length > 0 });
     const attachments = files.map((file) => ({
       id: file.id, name: file.name, mime_type: file.mime_type, size: file.size,
       ...(file.content && { text: cutText(new TextDecoder('utf-8').decode(file.content), 200000) }),

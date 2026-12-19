@@ -43,6 +43,7 @@ import { notificationSentence, sendNotification } from '../src/notifications.ts'
 import { setExternalService } from '../src/external-services.ts';
 import type { DbSession } from '../src/db.ts';
 import { confidentialApprovalDetail, dataNotice, Orchestrator, readStaffMessageRow, readTaskRow, toApproval } from '../src/orchestration.ts';
+import { summaryOnCard } from '../src/takeover-lines.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import { joinAsFixture, tierOfRole } from './fixture-member.ts';
@@ -1040,9 +1041,9 @@ void test('private-channel context follows the asker on a personal Bridge and co
     const summaries = messagePage.parse((await call('alice', '/channels/' + room.id + '/messages')).json).items
       .filter((item) => item.kind === 'agent_summary');
     assert.deepEqual(summaries.map((item) => item.body).sort(), [
-      'alice 的幕僚分派的工作完成。',
-      'alice 的幕僚已分派一項工作。',
-    ].sort());
+      'alice 的幕僚分派的工作完成。' + summaryOnCard,
+      'alice 的幕僚已分派一項工作。' + summaryOnCard,
+    ].sort(), 'the work used a private channel: only where to look');
     assert.ok(summaries.every((item) => item.via_agent_id === null));
 
     const bob = await ask('bob', mention(bobAgent) + ' 整理頻道資料', { context });
