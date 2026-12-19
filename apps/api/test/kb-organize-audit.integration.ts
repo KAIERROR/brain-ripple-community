@@ -11,8 +11,10 @@ import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import { openDb } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
+import type { RateBucket } from '../src/chat.ts';
 import { KbService } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
+import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
 
 const url = process.env.DATABASE_URL;
@@ -61,10 +63,13 @@ sync.flush = (tenant, objects) => {
   pushed.push(...objects.map((object) => object.id));
   return pushConfirms ? flush(tenant, objects) : Promise.resolve(false);
 };
+// The tests make more changes in a minute than one person may; the limit itself is tested in document-limits.
+const relaxed = () => Object.fromEntries(['post', 'document', 'create', 'member', 'read', 'agent'].map((bucket) =>
+  [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const app = createApp(db, (request) => {
   const userId = request.headers.get('cookie') ?? '';
   return Promise.resolve(Object.values(people).some((person) => person.id === userId) ? { tenantId, userId } : null);
-}, watchedAudit, { authzSync: sync, kb, bridgeTokenPepper: 'test-pepper-' + run,
+}, watchedAudit, { authzSync: sync, kb, rateLimits: relaxed(), bridgeTokenPepper: 'test-pepper-' + run,
   orchestrator: new Orchestrator(db, watchedAudit, new AgentAccess(sync), { log: () => undefined }) });
 
 before(async () => {
