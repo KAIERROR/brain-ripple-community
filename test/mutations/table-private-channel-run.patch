@@ -1,5 +1,5 @@
 # test: apps/api/test/table-tools-personal-only.integration.ts
-# expect-red: table tools respect the audience of a task started in a private channel
+# expect-red: table tools in a channel that is not public: create, insert and update
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 index f0f72b2b..c31afb32 100644
 --- a/apps/api/src/orchestration.ts
