@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp.test.ts
+# expect-red: the call that runs is cut off and what it still answers is dropped, also when it fails
+diff --git a/apps/bridge/src/user-mcp.ts b/apps/bridge/src/user-mcp.ts
+index c2abf23b..727adaef 100644
+--- a/apps/bridge/src/user-mcp.ts
++++ b/apps/bridge/src/user-mcp.ts
+@@ -201,7 +201,6 @@ export class UserMcpSession {
+     takeover?.addEventListener('abort', cutOff, { once: true });
+     try {
+       const result = await client.callTool({ name: tool.tool, arguments: args }, undefined, { timeout, signal: cut.signal }) as CallToolResult;
+-      if (cut.signal.aborted) return refusal(userMcpCutOffText);
+       return jsonBytes(result) > userMcpMaxResultBytes ? refusal(userMcpTooBigText) : result;
+     } catch (problem) {
+       if (cut.signal.aborted) return refusal(userMcpCutOffText); // not the server's fault: it is used again after it

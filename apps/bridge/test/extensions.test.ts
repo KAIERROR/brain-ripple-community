@@ -79,6 +79,19 @@ describe('turning a server on', () => {
     expect([await ons(), started('a'), items.size]).toEqual([[], false, 0]);
   });
 
+  it('names the environment variables or headers of a server for the person, never their values', async () => {
+    await write({
+      notes: { ...server('a'), env: { ZETA_REGION: 'eu-' + secret, API_TOKEN: secret } },
+      site: { type: 'http', url: 'https://mcp.example.test/mcp', headers: { Authorization: 'Bearer ' + secret } },
+      plain: server('b'),
+    });
+    const answer = await list();
+    expect(one(answer)?.key_names).toEqual(['API_TOKEN', 'ZETA_REGION']);
+    expect(one(answer, 'site')?.key_names).toEqual(['Authorization']);
+    expect(one(answer, 'plain')?.key_names).toEqual([]);
+    expect(JSON.stringify(answer)).not.toContain(secret);
+  });
+
   it('opens it, then keeps its keys in the keychain and only names and hashes in a file of this user', async () => {
     await write({ notes: withKey('a', ['--token=' + secret]) });
     expect(one(await set('notes', true))).toMatchObject({ enabled: true, status: 'ok', tools: ['look'] });

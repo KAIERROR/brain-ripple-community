@@ -98,7 +98,13 @@ mod tests {
 
     #[test]
     fn says_what_the_bridge_is_doing() {
-        let at = |phase, running| status_text(BridgeStatus { phase, running });
+        let at = |phase, running| {
+            status_text(BridgeStatus {
+                phase,
+                running,
+                keys_left: false,
+            })
+        };
         assert_eq!(at(Phase::Running, 2), "Bridge：在線，2 件工作進行中");
         assert_eq!(at(Phase::Running, 0), "Bridge：在線，沒有進行中的工作");
         assert_eq!(at(Phase::NotPaired, 0), "Bridge：尚未配對");
