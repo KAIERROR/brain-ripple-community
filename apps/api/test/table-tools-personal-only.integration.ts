@@ -318,7 +318,7 @@ void test('table tools in a channel: create, insert and update', async () => {
   assert.deepEqual(await job.marks(), { local: false, limited: false });
 });
 
-void test('table tools respect the audience of a task started in a private channel', async () => {
+void test('table tools in a channel that is not public: create, insert and update', async () => {
   const { table, channelTask, refused, snapshot } = await setup();
   const tables = { tenant: await table('tenant'), channel: await table('channel') };
   const personal = await table('personal');
