@@ -14,8 +14,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Same pin as docker-compose.yml (checked by packages/authz tests).
-  OPENFGA_IMAGE: openfga/openfga:v1.22.1@sha256:b852071314f1fda1194d341a6ebac0a4f619b3cd87a6626d2ccc7048af4ec671
+  # Same pin as docker-compose.yml (checked by packages/authz tests). Images come from Google's public mirror of
+  # Docker Hub, which can refuse GitHub's runners; the digest makes sure it is the same image.
+  OPENFGA_IMAGE: mirror.gcr.io/openfga/openfga:v1.22.1@sha256:b852071314f1fda1194d341a6ebac0a4f619b3cd87a6626d2ccc7048af4ec671
 
 jobs:
   lint:
@@ -68,7 +69,7 @@ jobs:
       OPENFGA_TEST_TOKEN: ci-local-openfga
     services:
       postgres:
-        image: pgvector/pgvector:pg17
+        image: mirror.gcr.io/pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
         env:
           POSTGRES_DB: brain_ripple
           POSTGRES_USER: brain_ripple
@@ -137,7 +138,7 @@ jobs:
       WEB_PORT: '5184'
     services:
       postgres:
-        image: pgvector/pgvector:pg17
+        image: mirror.gcr.io/pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
         env:
           POSTGRES_DB: brain_ripple_e2e
           POSTGRES_USER: brain_ripple
@@ -213,6 +214,11 @@ jobs:
         with: { node-version-file: .nvmrc, package-manager-cache: false }
       - run: npm install --global pnpm@12.18.0
       - run: pnpm install --frozen-lockfile
+      - name: Postgres image for docker-compose.yml, from the mirror
+        run: |
+          docker pull "$IMAGE"
+          docker tag "$IMAGE" pgvector/pgvector:pg17
+        env: { IMAGE: 'mirror.gcr.io/pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061' }
       # The libraries come from Ubuntu. Microsoft's source, also set up on the runner, can refuse a request and stop the job.
       - name: Only Ubuntu's package sources
         run: grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --
