@@ -291,8 +291,7 @@ mod tests {
         let dir = dir("driver");
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("cua-driver");
-        std::fs::write(&script, "#!/bin/sh\nexec /bin/cat\n").unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        crate::tests::write_script(&script, "#!/bin/sh\nexec /bin/cat\n");
         let cat: &'static std::path::Path = Box::leak(script.into_boxed_path());
         let pin = crate::runtime::sha256_file(cat).unwrap();
         for (pins, echoed) in [(vec![pin.as_str()], "ping\n"), (vec!["0"; 1], "")] {

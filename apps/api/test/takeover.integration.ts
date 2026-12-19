@@ -312,6 +312,26 @@ void test('1, 20: a task that failed without waiting is taken over from its resu
   assert.ok(!JSON.stringify(created).includes(result));
 });
 
+void test('a failed task whose output was removed is not taken over: refused and recorded, and the task stays as it was', async () => {
+  const { task: old } = await ask('removed-' + suffix, true);
+  await claim(old);
+  const response = await bridge('/tasks/' + old + '/complete', { status: 'failed', text: result, summary: '',
+    engine: 'claude', account: 'company', model_used: 'sonnet' });
+  assert.equal(response.status, 204, await response.clone().text());
+  await offline();
+  const { result_message_id: line } = await row(old);
+  assert.ok(line);
+  await call('alice', '/tasks/' + old + '/output-removal', { reason: 'personal_data' }, 200);
+  const before = await row(old);
+
+  await refused('bob', line);
+  assert.deepEqual((await audits('task.takeover_refused', line)).map((item) => [item.actor_id, item.metadata]),
+    [[people.bob, { reason: 'not_allowed' }]]);
+  assert.deepEqual(await audits('task.taken_over', old), []);
+  assert.deepEqual(await row(old), before);
+  assert.deepEqual([before.status, before.taken_over_by, before.taken_over_task_id], ['failed', null, null]);
+});
+
 // `workOrigin` 'a2a' only keeps the memory out; `origin` stays 'person'. A rule that keeps an Agent-to-Agent answer off the
 // channel must not also hold back this one: people in the thread wait for it.
 // In a public room: in a private one, the work taken over is marked and its line says only where to look.

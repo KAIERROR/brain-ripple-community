@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: turns everything off when it is damaged, of another format, or open to others
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+index 14a823d..c9f5cc2 100644
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -23,7 +23,7 @@ const mcpEntry = z.strictObject({
+     tools: z.strictObject({ tool: z.string().max(128), schema_hash: z.string().regex(/^[0-9a-f]{64}$/) }).array(),
+   }).nullable(),
+ });
+-const extensionsFile = z.strictObject({
++const extensionsFile = z.object({
+   version: z.literal(1),
+   mcp_servers: mcpEntry.array(),
+   keys_left: z.strictObject({ id: settingId, name: z.string().max(200) }).array(),

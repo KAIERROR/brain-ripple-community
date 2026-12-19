@@ -1,0 +1,15 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: a channel table: every member edits cells, only the channel owner sees level, archive and column removal
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index 0a42055..9d34de9 100644
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -309,7 +309,7 @@ function TableView({ api, id, viewer, channels, people, leave, onBack }: {
+         }} />}
+       {access.write && (panel === 'column' || typeof panel === 'object') && <ColumnForm key={typeof panel === 'object' ? panel.id : 'new'}
+         {...(typeof panel === 'object' && { column: panel })} busy={busy} message={message} onSave={saveColumn} onCancel={closePanel}
+-        onRemove={access.manage && typeof panel === 'object' ? () => { removeColumn(panel); } : undefined} />}
++        onRemove={typeof panel === 'object' ? () => { removeColumn(panel); } : undefined} />}
+     </div>
+     {unsaved}
+     {table.columns.length === 0 ? <p>{access.write ? '這張表還沒有欄位，先新增一個。' : '這張表還沒有欄位。'}</p>

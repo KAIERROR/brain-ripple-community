@@ -12,7 +12,7 @@ import { sameRoute } from './route.ts';
 import { SearchBox } from './search.tsx';
 import { pastAgentEntry } from './agent-thread/past-agents.ts';
 import { AgentList, listTime } from './agent-list.tsx';
-import type { AgentEntry } from './agent-list.tsx';
+import type { AgentEntry, MessageSource } from './agent-list.tsx';
 import type { Conversations } from './nav/agent-conversations-api.ts';
 import type { AgentFolders } from './nav/agent-folders-api.ts';
 
@@ -36,6 +36,8 @@ export interface SidebarProps {
   staffAgent?: AgentEntry | undefined;
   agentFolders?: AgentFolders | undefined;
   agentConversations?: Conversations | undefined;
+  /** What the search box of 「Agent」 finds messages with. */
+  messageSource?: MessageSource | undefined;
   canCreateTeam?: boolean;
   canCreateChannel?: boolean;
   canBrowsePublic?: boolean;
@@ -85,7 +87,7 @@ const jumpTo = (id: string) => {
 
 export function Sidebar({
   route, section, me, channels, dms, members, unread, myAgents = [], companyAgents, pastAgents = [], staffAttention = 0,
-  staffAgent, agentFolders, agentConversations, canCreateTeam = false, canCreateChannel = true, canBrowsePublic = true,
+  staffAgent, agentFolders, agentConversations, messageSource, canCreateTeam = false, canCreateChannel = true, canBrowsePublic = true,
   canManageMembers = false, canInvite = false, units, canCreateDepartment = false, canCreateProject = false, onNavigate, onHomeColumn, onPicked,
 }: SidebarProps) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
@@ -115,7 +117,7 @@ export function Sidebar({
     body = <>
       <AgentList route={route} staff={staffAgent} staffAttention={staffAttention} myAgents={myAgents} companyAgents={companyAgents}
         canCreateTeam={canCreateTeam} folders={agentFolders} conversations={agentConversations}
-        onOpen={target => { go(target); }} />
+        messages={messageSource} onOpen={target => { go(target); }} />
       {pastAgents.length > 0 && (
         <details className="past-agents" data-section="past-agents"
           open={route.view === 'agent-dm' && pastAgents.some(past => past.agent_id === route.id) ? true : undefined}>
@@ -123,7 +125,6 @@ export function Sidebar({
           {pastAgents.map(past => <div key={past.agent_id}>{item({ view: 'agent-dm', id: past.agent_id }, pastAgentEntry(past))}</div>)}
         </details>
       )}
-      <section data-section="skills">{item({ view: 'skills' }, '我的技能庫')}</section>
     </>;
   } else if (shown === 'chat') {
     // One list: every channel I am in, then every DM. A department's or project's channel is a channel like any other;
@@ -177,6 +178,8 @@ export function Sidebar({
     </section>;
   } else if (shown === 'files') {
     body = <section data-section="files">{item({ view: 'kb' }, '知識庫')}</section>;
+  } else if (shown === 'tables') {
+    body = <section data-section="tables">{item({ view: 'tables' }, '所有資料表')}</section>;
   } else {
     const failed = units?.status === 'error';
     const anyUnit = channels.some(channel => channel.my_role !== null && channel.unit !== null) || (units?.items.length ?? 0) > 0;
@@ -209,7 +212,7 @@ export function Sidebar({
   return (
     <div className="sidebar-nav" data-shown={shown}>
       <div className="org">Bell Tech</div>
-      <SearchBox onNavigate={target => { go(target); }} />
+      {shown !== 'agents' && <SearchBox onNavigate={target => { go(target); }} />}
       <h2 className="section-title">{categoryLabel(shown)}</h2>
       {body}
     </div>

@@ -1,0 +1,16 @@
+# test: apps/api/test/table-tools-personal-only.integration.ts
+# expect-red: table_update: the whole row that comes back from a narrower table marks the task
+# expect-red: table_update: the current row that stale_row hands back marks the task when the table is narrower
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 0d3ce85..e0ecaaf 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -134,7 +134,7 @@ export function tableTools(options: TableRouteOptions) {
+           written = table;
+         },
+         // The row that goes back is read too: from a narrow table it marks the task. Without a checked table, it does.
+-        raise: (level) => now.raise(level, written === undefined || narrowTable(written)),
++        raise: (level) => now.raise(level, false),
+       };
+     },
+   });

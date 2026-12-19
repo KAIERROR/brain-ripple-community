@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createAuthz } from '@brain-ripple/authz';
-import type { AuthzOptions, TenantRole } from '@brain-ripple/authz';
+import type { AuthzOptions, TenantAuthz, TenantRole } from '@brain-ripple/authz';
 import type { UseGrant } from '@brain-ripple/contracts/agents';
 import { AuthzUnavailable } from './authz.ts';
 import type { Authz, GrantTuple } from './authz.ts';
@@ -15,6 +15,14 @@ const toUseGrant = (tuple: GrantTuple): UseGrant => {
   }
 };
 
+/**
+ * the client also takes a write without a fence and then gives it one of its own (its own tests do). In the
+ * middle of a push that would let the rest of an older push in after a newer one, so here such a call does not compile.
+ */
+type Fenced<T> = {
+  [K in keyof T]: T[K] extends (...args: infer A extends unknown[]) => Promise<void> ? (...args: Required<A>) => Promise<void> : T[K];
+};
+
 export function openFgaAuthz(options: AuthzOptions): Authz {
   // The client answers a failed check with null ("no access"). Running work must tell an outage apart from a
   // denial, so a check that hit an error is reported to its caller as AuthzUnavailable instead.
@@ -27,7 +35,7 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
       options.onError?.(operation, error);
     },
   });
-  const store = (tenantId: string) => client.ensureStore(tenantId);
+  const store = (tenantId: string): Promise<Fenced<TenantAuthz>> => client.ensureStore(tenantId);
   const confirmed = async <T>(operation: () => Promise<T>) => {
     const call = { failed: false };
     const value = await failures.run(call, operation);
@@ -38,37 +46,41 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
     async ensureStore(tenantId) {
       await store(tenantId);
     },
-    async writeAgentGrants(tenantId, agentId, ownerId, grants, policy) {
+    async syncFence(tenantId, type, id) {
+      return (await store(tenantId)).syncFence(type, id);
+    },
+    async writeAgentGrants(tenantId, agentId, ownerId, grants, policy, fence) {
       const tenant = await store(tenantId);
+      // the caller's one fence goes with all the writes below, so a newer push stops the rest of an older one.
       // Removals first: a failure part-way never leaves extra access behind.
       if (ownerId === null && !policy) {
-        await tenant.writeAgentGrants(agentId, []);
-        await tenant.writeAgentPosition(agentId, null);
-        await tenant.setAgentOwner(agentId, null);
-        await tenant.deleteLegacyAgentTuples(agentId);
+        await tenant.writeAgentGrants(agentId, [], fence);
+        await tenant.writeAgentPosition(agentId, null, fence);
+        await tenant.setAgentOwner(agentId, null, fence);
+        await tenant.deleteLegacyAgentTuples(agentId, fence);
         return;
       }
       if (policy) {
         const { position, ...settings } = policy;
-        await tenant.writeAgentPolicy(agentId, settings);
-        await tenant.writeAgentPosition(agentId, policy.team ? position : null);
+        await tenant.writeAgentPolicy(agentId, settings, fence);
+        await tenant.writeAgentPosition(agentId, policy.team ? position : null, fence);
       }
-      await tenant.writeAgentGrants(agentId, grants.map(toUseGrant));
-      await tenant.setAgentOwner(agentId, ownerId);
-      await tenant.deleteLegacyAgentTuples(agentId);
+      await tenant.writeAgentGrants(agentId, grants.map(toUseGrant), fence);
+      await tenant.setAgentOwner(agentId, ownerId, fence);
+      await tenant.deleteLegacyAgentTuples(agentId, fence);
     },
-    async syncChannelMembers(tenantId, channelId, members) {
+    async syncChannelMembers(tenantId, channelId, members, fence) {
       await (await store(tenantId)).syncChannelMembers(channelId, members.map((member) => member.user_id),
-        members.filter((member) => member.role === 'owner').map((member) => member.user_id));
+        members.filter((member) => member.role === 'owner').map((member) => member.user_id), fence);
     },
-    async syncOrgUnit(tenantId, unitId, people) {
-      await (await store(tenantId)).syncOrgUnit(unitId, people);
+    async syncOrgUnit(tenantId, unitId, people, fence) {
+      await (await store(tenantId)).syncOrgUnit(unitId, people, fence);
     },
-    async syncGroupMembers(tenantId, groupId, userIds) {
-      await (await store(tenantId)).syncGroupMembers(groupId, userIds);
+    async syncGroupMembers(tenantId, groupId, userIds, fence) {
+      await (await store(tenantId)).syncGroupMembers(groupId, userIds, fence);
     },
-    async syncTenantTiers(tenantId, members) {
-      await (await store(tenantId)).syncTenantTiers(members);
+    async syncTenantTiers(tenantId, members, fence) {
+      await (await store(tenantId)).syncTenantTiers(members, fence);
     },
     async checkTenant(tenantId, userId, permission) {
       return confirmed(async () => (await store(tenantId)).checkTenant(userId, permission));
@@ -95,14 +107,14 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
     async listUsableAgents(tenantId, userId, minLevel) {
       return (await store(tenantId)).listUsableAgents(userId, minLevel);
     },
-    async syncKbSpace(tenantId, spaceId, space: KbSpace) {
-      await (await store(tenantId)).syncKbSpace(spaceId, space);
+    async syncKbSpace(tenantId, spaceId, space: KbSpace, fence) {
+      await (await store(tenantId)).syncKbSpace(spaceId, space, fence);
     },
-    async syncKbDoc(tenantId, docId, doc: KbDoc | null) {
-      await (await store(tenantId)).syncKbDoc(docId, doc);
+    async syncKbDoc(tenantId, docId, doc: KbDoc | null, fence) {
+      await (await store(tenantId)).syncKbDoc(docId, doc, fence);
     },
-    async syncDataTable(tenantId, tableId, snapshot) {
-      await (await store(tenantId)).syncDataTable(tableId, snapshot);
+    async syncDataTable(tenantId, tableId, snapshot, fence) {
+      await (await store(tenantId)).syncDataTable(tableId, snapshot, fence);
     },
     async checkDataTable(tenantId, userId, tableId, permission) {
       return confirmed(async () => (await store(tenantId)).checkDataTable(userId, tableId, permission));

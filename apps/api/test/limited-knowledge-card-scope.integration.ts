@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { sql } from 'kysely';
 import { kbSearchResult, kbTree } from '@brain-ripple/contracts/kb';
 import { AuthzUnavailable } from '../src/authz.ts';
-import { bot, question, subject, sync, world } from './limited-knowledge-world.ts';
+import { settled } from './fga-test.ts';
+import { admin, bot, orchestrator, question, subject, sync, world } from './limited-knowledge-world.ts';
 import type { World } from './limited-knowledge-world.ts';
 
 /**
@@ -117,4 +119,88 @@ void test('a run on a card finds nothing while the permission service does not a
   assert.equal((await f.bridgeCall('boss', '/tasks/' + run.id + '/kb/search', { query: subject, limit: 10 })).status, 503);
   tool.mock.restore();
   assert.deepEqual(await tools(f, run.id, docs), { search: [open], list: [open], opens: [open] }, 'it answers again');
+});
+
+void test('a run on a card gets no document its asker may no longer read while the permission service still names it', async (t) => {
+  const f = await world(people);
+  const words = '極光演練安排在每月第三週的北棟';
+  const doc = await f.doc('open', { level: 'confidential', body: words });
+  const level = { ...asks, level: 'confidential', itemLevel: 'confidential' } as const;
+  const card = await f.heldBefore(bot(await f.agent('boss')), level);
+  assert.deepEqual(await f.readers(card), ['boss', 'mate'], 'control: somebody besides the asker reads the card');
+  const run = await f.claim();
+  assert.deepEqual([run.docs, run.text.includes(words)], [[doc], true], 'control: put into the run before the change');
+  assert.deepEqual(await tools(f, run.id, [doc]), { search: [doc], list: [doc], opens: [doc] }, 'control: found before the change');
+  // Two more pieces of work: one claimed while the change is made, one after it.
+  await f.heldBefore(bot(await f.agent('boss')), level);
+  const last = await f.heldBefore(bot(await f.agent('boss')), level);
+
+  const company = { type: 'tenant', id: f.tenantId } as const;
+  /** The asker's position in the database. The permission service learns of it only when the company is pushed to it. */
+  const move = (tier: 'inner' | 'outer') => sql`update member_tiers set tier = ${tier}, updated_at = now() - interval '10 days'
+    where tenant_id = ${f.tenantId} and user_id = ${f.ids.boss}`.execute(admin);
+  const ceiling = orchestrator.chainCeiling.bind(orchestrator);
+  const readable = sync.authz.listReadableKbDocs.bind(sync.authz);
+  /**
+   * Does `ask` with the asker moved down right after the run's own access check, the last one that asks whether a change
+   * waits; what is looked up for the card comes next. Then `later`, with the change still waiting.
+   */
+  const whileMoved = async <T>(ask: () => Promise<T>, later: () => Promise<void>) => {
+    const change = { made: false };
+    const answers: boolean[] = [];
+    const checked = t.mock.method(orchestrator, 'chainCeiling', async (...args: Parameters<typeof ceiling>) => {
+      const result = await ceiling(...args);
+      if (!change.made) {
+        change.made = true;
+        await move('outer');
+        await sync.markPendingCommitted(f.tenantId, company);
+      }
+      return result;
+    });
+    const listed = t.mock.method(sync.authz, 'listReadableKbDocs', async (...args: Parameters<typeof readable>) => {
+      const ids = await readable(...args);
+      if (change.made) answers.push(ids.includes(doc));
+      return ids;
+    });
+    try {
+      return await sync.withRetryPaused(async () => {
+        const got = await ask();
+        assert.equal(change.made, true, 'control: the asker was moved during the request');
+        assert.equal(answers.length > 0 && answers.every(Boolean), true, 'control: the permission service still named the document');
+        await later();
+        return got;
+      });
+    } finally {
+      checked.mock.restore();
+      listed.mock.restore();
+      await move('inner');
+      await sync.markPendingCommitted(f.tenantId, company);
+      await sync.flush(f.tenantId, [company]);
+      await settled(admin, f.tenantId);
+    }
+  };
+
+  for (const { path, body, status } of [
+    { path: '/kb/search', body: { query: subject, limit: 10 }, status: 200 },
+    { path: '/kb/list', body: {}, status: 200 },
+    { path: '/kb/docs/' + doc, body: {}, status: 404 },
+  ]) {
+    const ask = () => f.bridgeCall('boss', '/tasks/' + run.id + path, body);
+    const got = await whileMoved(ask, async () => {
+      const next = await ask();
+      assert.deepEqual([next.status, next.text.includes(doc), next.text.includes(words)], [503, false, false],
+        path + ' is not answered while it waits');
+    });
+    assert.deepEqual([got.status, got.text.includes(doc), got.text.includes(words)], [status, false, false], path);
+  }
+  assert.deepEqual(await tools(f, run.id, [doc]), { search: [doc], list: [doc], opens: [doc] }, 'control: found again once put back');
+
+  const given = await whileMoved(() => f.claim(), async () => {
+    assert.deepEqual((await f.bridgeCall('boss', '/claim')).json, { task: null }, 'work is not handed out while it waits');
+    const left = (await sql<{ status: string }>`select status from agent_tasks where tenant_id = ${f.tenantId}
+      and dispatch_card_id = ${last}`.execute(admin)).rows.map((row) => row.status);
+    assert.deepEqual(left, ['queued'], 'it is left for the next claim');
+  });
+  assert.deepEqual([given.docs, given.text.includes(doc), given.text.includes(words)], [[], false, false]);
+  assert.deepEqual((await f.claim()).docs, [doc], 'control: put into the next run once put back');
 });

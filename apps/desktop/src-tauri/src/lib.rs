@@ -1323,6 +1323,20 @@ mod tests {
         !cfg!(target_os = "macos") && unsafe { libc::getpwuid(libc::getuid()).is_null() }
     }
 
+    /// Writes a script that the test then runs. A child process writes it and has ended when this returns. If this
+    /// process wrote it, a child that another test forks at that moment could still hold the file open for writing,
+    /// and Linux does not run such a file (ETXTBSY, "Text file busy").
+    pub(crate) fn write_script(path: &Path, text: &str) {
+        const WRITE: &str = r#"printf '%s' "$2" > "$1" && /bin/chmod 700 "$1""#;
+        let status = std::process::Command::new("/bin/sh")
+            .args(["-c", WRITE, "sh"])
+            .arg(path)
+            .arg(text)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{} was not written", path.display());
+    }
+
     #[test]
     fn a_release_build_takes_home_from_the_user_database() {
         let Some(account) = account_home() else {

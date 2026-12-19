@@ -1,0 +1,14 @@
+# test: apps/api/test/access-requests.integration.ts
+# expect-red: the owner of a personal document shares it once the tier reads its level
+diff --git a/apps/api/migrations/177-access-requests.sql b/apps/api/migrations/177-access-requests.sql
+index f2b8aac..ff89326 100644
+--- a/apps/api/migrations/177-access-requests.sql
++++ b/apps/api/migrations/177-access-requests.sql
+@@ -177,7 +177,6 @@ CREATE FUNCTION br_kb_share_on_request(p_request text) RETURNS text
+       WHERE d.tenant_id = br_tenant() AND d.id = v_doc AND s.kind = 'personal' AND s.owner_id = br_user()
+       FOR UPDATE OF d;
+     IF NOT FOUND THEN RETURN 'missing'; END IF;
+-    IF NOT br_kb_user_can_read(br_tenant(), v_doc, br_user()) THEN RETURN 'unreadable'; END IF;
+     SELECT t.tier INTO v_tier FROM member_tiers t JOIN "member" m ON m."organizationId" = t.tenant_id AND m."userId" = t.user_id
+       WHERE t.tenant_id = br_tenant() AND t.user_id = v_user;
+     IF v_tier IS NULL OR br_kb_tier_rank(v_tier) < br_kb_tier_rank(br_kb_level_tier(v_level)) THEN RETURN 'too_low'; END IF;

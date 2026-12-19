@@ -263,12 +263,12 @@ test('a group DM row says how many people first, then everyone but me', () => {
   expect(html).toContain('>Bob<');
 });
 
-test('the Agent column: the pinned 幕僚, 未分組 with every Agent (no groups yet), then the skills library', () => {
+test('the Agent column: the pinned 幕僚, then 未分組 with every Agent (no groups yet); no skills library', () => {
   const html = sidebar({ section: 'agents' });
-  expect([...html.matchAll(/data-section="([a-z-]+)"/g)].map(match => match[1])).toEqual(['pinned', 'ungrouped', 'skills']);
+  expect([...html.matchAll(/data-section="([a-z-]+)"/g)].map(match => match[1])).toEqual(['pinned', 'ungrouped']);
+  expect(html).not.toContain('我的技能庫');
   expect(html).toContain('我的幕僚');
-  expect(html).toContain('＋建立我的 Agent');
-  expect(html).not.toContain('＋建立公司 Agent');
+  expect(html.match(/aria-label="建立或新增分組"/g)).toHaveLength(1);
   const withAgents = sidebar({ section: 'agents', companyAgents: [
     { id: 'agt_1', name: '法務 Agent', position: 'inner' }, { id: 'agt_2', name: '客服 Agent' },
   ] });
@@ -283,6 +283,7 @@ test('the column follows the route unless a category was picked', () => {
   expect(sidebar({ route: { view: 'staff' } })).toContain('data-shown="agents"');
   expect(sidebar({ route: { view: 'agent-dm', id: 'agt_1' } })).toContain('data-shown="agents"');
   expect(sidebar({ route: { view: 'org-units' } })).toContain('data-shown="settings"');
+  expect(sidebar({ route: { view: 'search', query: '' } })).toContain('data-shown="chat"');
 });
 
 test('routes round-trip through the URL hash', () => {

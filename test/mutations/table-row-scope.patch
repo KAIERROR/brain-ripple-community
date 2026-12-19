@@ -1,0 +1,15 @@
+# test: apps/api/test/table-tools-personal-only.integration.ts
+# expect-red: table_insert: a marked task adds rows to the personal tables of the asker only
+# expect-red: table_update: a marked task changes rows in the personal tables of the asker only
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 0d3ce85..a32b03c 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -130,7 +130,6 @@ export function tableTools(options: TableRouteOptions) {
+         check: (table) => {
+           if (table.data_level !== checkedAt) throw new ApiError('CONFLICT');
+           if (rank(table.data_level) < rank(now.dataLevel)) throw new TableRefused('level_down');
+-          refuseWider(now, table.scope);
+           written = table;
+         },
+         // The row that goes back is read too: from a narrow table it marks the task. Without a checked table, it does.

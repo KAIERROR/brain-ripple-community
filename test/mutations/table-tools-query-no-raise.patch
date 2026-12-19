@@ -1,15 +1,15 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: an A1 task reads as its asker and raises its level, but writes nothing (needs_level)
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 3ac3cf0..565c222 100644
+index 73d095b..3d4ac95 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -737,7 +737,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+@@ -786,7 +786,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
        const task = await claimedTask(c, taskId);
        tables.takeRead(task);
-       const { page, level } = await tables.query(task, tableId(c), await parseBody(c.req.raw, tableQaQuery));
--      await raiseLevel(c, taskId, [level], 'table');
-+      void level;
+       const { page, level, narrow } = await tables.query(task, tableId(c), await parseBody(c.req.raw, tableQaQuery));
+-      await raiseLevel(c, taskId, [level], 'table', [], [], narrow);
++      void [level, narrow];
        return c.json(tableQaPage.parse(page));
      });
      routes.post('/tasks/:taskId/tables/:tableId/rows', async (c) => {

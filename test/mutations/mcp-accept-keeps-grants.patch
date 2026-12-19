@@ -1,0 +1,15 @@
+# test: apps/api/test/mcp-changes.integration.ts
+# expect-red: accepting again is exactly the new list; a changed hash or a tool left out loses its mark and grants
+diff --git a/apps/api/src/mcp-routes.ts b/apps/api/src/mcp-routes.ts
+index 46b1c6e8..de5dfe76 100644
+--- a/apps/api/src/mcp-routes.ts
++++ b/apps/api/src/mcp-routes.ts
+@@ -62,7 +62,7 @@ async function takeBack(tx: DbTransaction, session: DbSession, audit: Audit, ser
+   const grants = (await sql<{ id: string }>`select id from computer_use_grants where tenant_id = ${session.tenantId}
+       and user_id = ${session.userId} and server_key = ${serverKey} and tool = any(${tools}::text[]) and ended_at is null
+       order by id`.execute(tx)).rows;
+-  for (const grant of grants) await grantsEnded(tx, session, audit, await endGrants(tx, 'taken_back', { grantId: grant.id }));
++  void grants;
+ }
+ 
+ /**

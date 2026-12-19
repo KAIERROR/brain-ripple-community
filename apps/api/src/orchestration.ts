@@ -32,11 +32,13 @@ import type { Audit } from './audit-port.ts';
 import { channelMessageSource, insertChannelMessage, lockChannels, notify } from './chat.ts';
 import type { RealtimeKind } from './chat.ts';
 import { letStepThrough, stepsAccepted } from './computer-use.ts';
-import { letCallThrough } from './mcp-calls.ts';
+import { mcpCardHolds } from './mcp-accepted.ts';
+import { auditAllowedByMark, letCallThrough } from './mcp-calls.ts';
 import { withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
 import { AuthzUnavailable } from './authz.ts';
+import type { SyncedType } from './authz.ts';
 import { ApiError } from './http.ts';
 import { tierNames } from './tier-names.ts';
 import { askersOwn, localTouchedRefusal } from './local-scope.ts';
@@ -335,10 +337,16 @@ type Context = Handoff['context'];
 
 export const audienceTtlMs = 15_000;
 const audienceBatch = 8;
+/** Every kind of object that decides who may read a document. */
+const readerTypes: readonly SyncedType[] = ['tenant', 'group', 'channel', 'org_unit', 'kb_space', 'kb_doc'];
 export const kbEmptyAudienceNotice = '這個頻道的成員沒有共同讀得到的知識庫文件，所以這次不會附上知識庫內容。'
   + '如果回答需要公司文件，請在回答裡說明這一點，並建議提問人改用私訊詢問。';
 export const kbCardAudienceNotice = '這張派工卡還有其他人會看，目前沒有可以用在卡片上的知識庫文件，所以這次不會附上知識庫內容。'
   + '如果回答需要公司文件，請在回答裡說明這一點。';
+
+/** The readers cannot be confirmed right now. This says nothing about what they share, so the two notices above do not fit. */
+export const kbPendingNotice = '權限正在確認中，所以這次不會附上知識庫內容。'
+  + '如果回答需要公司文件，請在回答裡告訴提問人：「權限正在確認中，請稍後再問」。';
 
 export class Orchestrator {
   readonly access: AgentAccess;
@@ -1507,6 +1515,18 @@ export class Orchestrator {
   }
 
   /**
+   * The version of everything that decides who may read a document. Refuses while the permission service has not
+   * confirmed all of it: its lists for the members of a channel could still hold a right that was taken away.
+   */
+  private async readersStamp(tx: DbTransaction, session: DbSession) {
+    const row = (await sql<{ pending: boolean; stamp: string }>`select coalesce(bool_or(version <> synced_version), false) as pending,
+        coalesce(sum(version), 0)::text as stamp
+      from authz_sync where tenant_id = ${session.tenantId} and object_type in (${sql.join(readerTypes)})`.execute(tx)).rows.at(0);
+    if (row?.pending !== false) throw new AuthzUnavailable();
+    return row.stamp;
+  }
+
+  /**
    * The given documents the whole company reads: in a company-wide folder that is set up. Any other id is left out.
    * The kb_docs read rule already hides a folder that is not set up; `not s.awaiting_setup` is a second guard that holds
    * on its own, also where that rule lets every document through.
@@ -1558,15 +1578,14 @@ export class Orchestrator {
       const onCard = await this.cardAudience(tx, session, task, ceiling);
       return onCard ?? (ceiling === 'secret' ? null : { docs: null, maxLevel: ceiling });
     }
+    // Read before any reuse, and compared again once the permission service has answered for every member.
+    const stamp = await this.readersStamp(tx, session);
     const channel = (await sql<{ visibility: string }>`select visibility from channels
       where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);
     const members = (await sql<{ user_id: string }>`select user_id from channel_members
       where tenant_id = ${session.tenantId} and channel_id = ${channelId} order by user_id`.execute(tx)).rows;
     const channelMax: DataLevel = channel?.visibility === 'private' ? 'secret' : 'internal';
     const maxLevel = dataLevelRank[ceiling] < dataLevelRank[channelMax] ? ceiling : channelMax;
-    const stamp = (await sql<{ stamp: string }>`select coalesce(sum(version), 0)::text || ':' || coalesce(sum(synced_version), 0)::text
-        as stamp from authz_sync where tenant_id = ${session.tenantId} and object_type in ('tenant', 'group', 'kb_space', 'kb_doc')`
-      .execute(tx)).rows.at(0)?.stamp ?? '';
     const key = [session.tenantId, task.id, channelId, channel?.visibility ?? '', maxLevel, stamp, ...members.map((m) => m.user_id)].join('|');
     const cached = this.audiences.get(key);
     if (cached && Date.now() - cached.at < audienceTtlMs) return cached.audience;
@@ -1581,6 +1600,7 @@ export class Orchestrator {
       }
       if (docs?.size && channel.visibility !== 'private') docs = await this.companyDocs(tx, session, docs);
     }
+    if (stamp !== await this.readersStamp(tx, session)) throw new AuthzUnavailable();
     const audience = { docs: docs ?? new Set<string>(), maxLevel };
     if (this.audiences.size >= 500) this.audiences.clear();
     this.audiences.set(key, { at: Date.now(), audience });
@@ -1604,10 +1624,12 @@ export class Orchestrator {
     // A dispatch card's task is looked up by what the card asks for, not by the server's fixed sentence.
     const question = card ? cutText(card.title + '\n' + card.expected_output, 2000) : root?.handoff.task.instructions ?? null;
     let audience: KbAudience | null = null;
+    let waiting = false;
     try {
       if (question) audience = await this.kbAudience(tx, session, task);
     } catch (error) {
       if (!(error instanceof AuthzUnavailable)) throw error;
+      waiting = true;
       audience = { docs: new Set(), maxLevel: 'public' }; // fail closed: no knowledge rather than too much
     }
     const found = question && this.knowledge
@@ -1628,6 +1650,7 @@ export class Orchestrator {
     return {
       items: found.map((hit) => ({ ref: 'kb:' + hit.ref.doc_id, text: asData('kb', hit.ref.doc_id, kbContextText(hit)) })),
       notice: refs.length > 0 ? kbNotice
+        : waiting ? kbPendingNotice + kbNoHitNotice
         : (nothingShared ? (card ? kbCardAudienceNotice : kbEmptyAudienceNotice) : '') + (question ? kbNoHitNotice : ''),
       level: maxKbLevel(refs),
       // The documents in `items`, each once, for the claim to record when it hands the work out.
@@ -1707,6 +1730,10 @@ export class Orchestrator {
     request: { level: ActionLevel; action: string; detail: string; approval_id?: string; match: string;
       computer_use?: ComputerUseRequest; allowed_by?: 'app_setting'; bundle_id?: string;
       mcp?: McpCall;
+      /** an MCP call let through below A3 only by its person's mark (audited each time). */
+      mcpByMark?: boolean;
+      /** an MCP call of a task that read confidential data or Drive: it asks for this call, no grant lets it through. */
+      mcpOnce?: boolean;
       /** a payment card: always a new card (no approval is reused), and the Agent's note shown apart. */
       fresh?: { note: string } }, checks: ActionChecks) {
     const { found } = checks;
@@ -1719,7 +1746,10 @@ export class Orchestrator {
     if (request.mcp && await takeoverWaiting(tx, session, task.id)) {
       return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
     }
-    if (request.level !== 'A3') return { outcome: 'allowed' as const };
+    if (request.level !== 'A3') {
+      if (request.mcp && request.mcpByMark) await auditAllowedByMark(tx, session, this.audit, task.id, request.mcp);
+      return { outcome: 'allowed' as const };
+    }
     if (!checks.highRisk) return { outcome: 'denied' as const };
     const action = cutText(request.action, 200);
     const detail = cutText(request.detail, approvalDetailMax);
@@ -1735,7 +1765,7 @@ export class Orchestrator {
       if (await takeoverWaiting(tx, session, task.id)) return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
       if (await letStepThrough(tx, session, this.audit, task, { request: step, bundleId: request.bundle_id ?? '',
         allowedBy: request.allowed_by })) return { outcome: 'allowed' as const };
-    } else if (request.mcp && await letCallThrough(tx, session, this.audit, task.id, request.mcp)) {
+    } else if (request.mcp && !request.mcpOnce && await letCallThrough(tx, session, this.audit, task.id, request.mcp)) {
       return { outcome: 'allowed' as const };
     } else if (request.fresh) {
       // every payment asks again; its card is bound to the page (payment_bindings) and verified per step.
@@ -1743,17 +1773,20 @@ export class Orchestrator {
       // the card the request names, or the one another Bridge of this task left unused (actionChecks found it).
       const approvalId = request.approval_id ?? checks.approver?.approvalId;
       if (approvalId !== undefined
-        && await this.useApproval(tx, session, task, approvalId, action, request.match, checks.approver)) {
+        && await this.useApproval(tx, session, task, approvalId, action, request.match, checks.approver,
+          request.mcp?.args_sha256 ?? null)) {
         return { outcome: 'allowed' as const };
       }
     }
     const approvalId = 'apr_' + randomUUID();
     // A Computer Use card has no match: approved for one step, it never lets another request through.
     const card = (await sql<{ created_at: Date }>`insert into approvals (id, tenant_id, task_id, agent_id, origin_user_id,
-        action, detail, requested_by_bridge, match_hmac, kind, computer_use)
+        action, detail, requested_by_bridge, match_hmac, kind, computer_use,
+        mcp_server_key, mcp_tool, mcp_schema_hash, mcp_args_sha256)
       values (${approvalId}, ${session.tenantId}, ${task.id}, ${task.agent_id}, ${session.userId}, ${action},
         ${detail}, ${task.claimed_by_bridge}, ${step ? null : request.match}, ${step ? 'computer_use' : 'action'},
-        ${step ? JSON.stringify(step) : null}::jsonb) returning created_at`.execute(tx)).rows[0];
+        ${step ? JSON.stringify(step) : null}::jsonb, ${request.mcp?.server_key ?? null}, ${request.mcp?.tool ?? null},
+        ${request.mcp?.schema_hash ?? null}, ${request.mcp?.args_sha256 ?? null}) returning created_at`.execute(tx)).rows[0];
     await this.audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'approval.requested', objectId: approvalId,
       metadata: { task_id: task.id, action_level: 'A3' },
@@ -1762,17 +1795,19 @@ export class Orchestrator {
     await this.notice(tx, session, 'approval.requested', approvalId);
     await this.staffSay(tx, session, 'staff', this.agentToken(task.agent_id)
       + ' 要執行需要你核准的動作（A3）：' + request.action + '\n' + request.detail
+      + (request.mcpOnce ? '\n這個工作碰過機密資料或 Drive，所以每一次呼叫都要核准，核准只放行這一次。' : '')
       + (request.fresh?.note ? '\nAgent 的說法：' + cutText(request.fresh.note, 1000) : ''),
       { task_id: task.id, approval_id: approvalId, ...this.dmOf(task) });
     return { outcome: 'pending' as const, approvalId, ...((step ?? request.mcp) && { issued_at: card.created_at.toISOString() }) };
   }
 
   private async useApproval(tx: DbTransaction, session: DbSession, task: TaskRow, approvalId: string, action: string, match: string,
-    approver: ActionChecks['approver']) {
+    approver: ActionChecks['approver'], mcpArgs: string | null) {
+    // An MCP card: still for a tool its person has on, and for these very arguments, not only a text that matches.
     const card = (await sql<{ id: string; decided_by: string | null }>`select id, decided_by from approvals a
       where tenant_id = ${session.tenantId} and id = ${approvalId} and task_id = ${task.id} and status = 'approved'
         and consumed_at is null and expires_at > clock_timestamp() and action = ${action} and match_hmac = ${match}
-        and not ${voidedByTakeover}
+        and not ${voidedByTakeover} and ${mcpCardHolds(true)} and a.mcp_args_sha256 is not distinct from ${mcpArgs}
       for update`.execute(tx)).rows.at(0);
     if (!card?.decided_by || approver?.approvalId !== card.id || approver.decidedBy !== card.decided_by) return false;
     if (!approver.still) return false;

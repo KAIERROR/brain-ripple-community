@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: needs no keychain for a server without keys
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..4752007 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -160,7 +160,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+     const others = now.state.keys_left.filter(({ id }) => id !== entry.id);
+     const off = { ...now.state, keys_left: source.has_keys ? [...others, { id: entry.id, name: entry.name }] : now.state.keys_left };
+     try {
+-      if (source.has_keys) {
++      {
+         await saveExtensions(root, off);
+         await store.save(entry.id, entry.server_key, written.keys);
+       }

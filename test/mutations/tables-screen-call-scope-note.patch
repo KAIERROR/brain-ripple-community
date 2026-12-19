@@ -1,0 +1,15 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: the notes on who may change a table use the group names of the workspace
+diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
+index dfb237ce..c2941b93 100644
+--- a/apps/web/src/data-tables-forms.tsx
++++ b/apps/web/src/data-tables-forms.tsx
+@@ -290,7 +290,7 @@ export function NewTable({ api, viewer, channels, onCreated, onCancel }: {
+       <option value="channel" disabled={!open.length}>頻道</option>
+       <option value="tenant">全公司</option>
+     </select></label>
+-    <small>{scopeNote(scope)}</small>
++    <small>{scopeNote('personal')}</small>
+     {scope === 'channel' && <label>哪個頻道<select name="channel" required>
+       {open.map(channel => <option key={channel.id} value={channel.id}>{channel.name}</option>)}</select></label>}
+     <LevelSelect levels={levelChoices(viewer)} value="internal" />

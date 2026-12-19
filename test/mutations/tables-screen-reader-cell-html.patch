@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-views.test.tsx
+# expect-red: a cell shows HTML as text, for a reader and for a writer
+diff --git a/apps/web/src/data-tables-views.tsx b/apps/web/src/data-tables-views.tsx
+index 4683a45..ff629c9 100644
+--- a/apps/web/src/data-tables-views.tsx
++++ b/apps/web/src/data-tables-views.tsx
+@@ -101,7 +101,7 @@ export function TableGrid({ table, rows, write, people, sort, firstRow = 0, acti
+                 ? <CellEditor column={column} start={draft ?? saved} people={people} onClose={byKey => { on.close(cell, byKey); }}
+                   onSave={(value, version) => { on.save(cell, value, version); }} />
+                 : write ? <button type="button" className="data-table-cell-button" aria-label={`編輯第 ${at} 列${column.name}`}
+-                  autoFocus={focused !== undefined && sameCell(focused, cell)} onClick={() => { on.open(cell); }}>{text || '空白'}</button> : text}
++                  autoFocus={focused !== undefined && sameCell(focused, cell)} onClick={() => { on.open(cell); }}>{text || '空白'}</button> : <span dangerouslySetInnerHTML={{ __html: text }} />}
+               {column.kind === 'url' && /^https?:\/\//i.test(text) && <a href={text} target="_blank" rel="noreferrer noopener"
+                 aria-label={`開啟第 ${at} 列${column.name}`}>開啟 ↗</a>}
+               {position === 0 && agent && <small className="data-table-agent">{agent}</small>}

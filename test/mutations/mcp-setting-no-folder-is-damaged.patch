@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: servers are off and their keys deleted, also one the person is no longer in
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+index 14a823d..e3cf423 100644
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -64,7 +64,7 @@ async function readExtensions(root: string): Promise<Read> {
+     return { state: own ? state : allOff(state), own, damaged: false };
+   } catch (problem) {
+     // Only the code is looked at: the problem may quote the file. These two: there is no file, or no folder for one.
+-    const missing = ['ENOENT', 'ENOTDIR'].includes((problem as NodeJS.ErrnoException).code ?? '');
++    const missing = ['ENOENT'].includes((problem as NodeJS.ErrnoException).code ?? '');
+     return { state: nothing(), own: true, damaged: !missing };
+   } finally {
+     await file?.close();

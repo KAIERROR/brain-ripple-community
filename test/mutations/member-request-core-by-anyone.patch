@@ -1,0 +1,15 @@
+# test: apps/web/src/member-requests.test.tsx
+# expect-red: s admin can make somebody core; another core member is told so
+diff --git a/apps/web/src/member-requests.tsx b/apps/web/src/member-requests.tsx
+index 2089896d..0cd7b947 100644
+--- a/apps/web/src/member-requests.tsx
++++ b/apps/web/src/member-requests.tsx
+@@ -210,7 +210,7 @@ export function RequestChoices({ request, requests, choice, channelId, busy, pre
+ }) {
+   const { channels, isAdmin, settings } = requests;
+   const to = tierLabel(settings, request.to_tier);
+-  const coreOnly = request.to_tier === 'core' && !isAdmin;
++  const coreOnly = false;
+   const name = request.subject.name;
+   const radio = (value: RequestChoice, title: string, text: string, disabled = false) => (
+     <label className="tier-choice">

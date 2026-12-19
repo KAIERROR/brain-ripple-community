@@ -18,6 +18,7 @@ import { AuthzSync } from './authz-sync.ts';
 import { databaseDenialAudit } from './access-denial-audit.ts';
 import type { PendingWaitOptions } from './authz-sync.ts';
 import { chatRoutes, defaultRateLimits } from './chat.ts';
+import { accessRequestRoutes } from './access-requests.ts';
 import { memberRequestRoutes } from './member-requests.ts';
 import type { MemberRequestKeep } from './member-requests.ts';
 import { messageRemovalRoutes } from './message-removal.ts';
@@ -55,6 +56,7 @@ import { AgentMemory, memoryBridgeRoutes, memoryRoutes } from './memory-routes.t
 import { hiddenAgentId, hiddenUserId } from '@brain-ripple/contracts/a2a';
 import { attachmentRetentionDefaultDays } from '@brain-ripple/contracts/attachments';
 import { computerUseRoutes } from './computer-use.ts';
+import { mcpRoutes } from './mcp-routes.ts';
 import { DecisionCards, decisionRoutes } from './decisions.ts';
 import { promotionRoutes } from './promotions.ts';
 import { SkillRefused, skillRoutes } from './skills.ts';
@@ -359,6 +361,7 @@ export function createApp(
   kb.onUnresolvedShares ??= (tenantId, items) => tierChanges.notifyUnresolvedShares(tenantId, items);
   graph.route('/', memberRoutes(db, audit, sync, tierChanges));
   graph.route('/', memberRequestRoutes(db, audit, { sync, changes: tierChanges, keep: options.memberRequestKeep }));
+  graph.route('/', accessRequestRoutes(db, audit, { sync, changes: tierChanges }));
   const readLimiter = options.rateLimits?.read ?? defaultRateLimits().read;
   const withDenialAudit = databaseDenialAudit(db, audit);
   graph.route('/', orgUnitRoutes(db, audit, sync));
@@ -381,6 +384,7 @@ export function createApp(
     retentionDays: options.attachmentRetentionDays ?? attachmentRetentionDefaultDays }));
   graph.route('/', memoryRoutes({ memory, orchestrator, limiter: routeOptions.limiter }));
   graph.route('/', computerUseRoutes(db, audit));
+  graph.route('/', mcpRoutes(db, audit, { limiter: options.rateLimits?.agent ?? defaultRateLimits().agent }));
   graph.route('/', decisionRoutes({ cards, orchestrator, limiter: routeOptions.limiter }));
   graph.route('/', dispatchRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, tasks: dispatchTasks }));
   graph.route('/', promotionRoutes(db, audit, { limiter: routeOptions.limiter, agents: access, sync }));

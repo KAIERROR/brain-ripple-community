@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit, verifyAudit } from '@brain-ripple/audit';
+import { stopResult } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { channelRecord } from '@brain-ripple/contracts/chat';
 import type { Tier } from '@brain-ripple/contracts/members';
@@ -706,4 +707,219 @@ void test('cron schedules are registered in pg-boss per schedule and removed whe
   } finally {
     await scheduler.stop();
   }
+});
+
+// ---- Turned back on, a schedule starts from now: what happened while it was off never runs late ----
+
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+/** Firings of a schedule: its runs plus the firings folded into a waiting run (the owners' Bridges are offline here). */
+async function firings(f: Fixture, scheduleId: string) {
+  return (await sql<{ n: number }>`select (count(*) + coalesce(sum(folded), 0))::int as n from schedule_runs
+    where tenant_id = ${f.tenantId} and schedule_id = ${scheduleId} and not test`.execute(admin)).rows.at(0)?.n ?? 0;
+}
+async function workItem(f: Fixture, who: string) {
+  const space = (await sql<{ id: string }>`select id from spaces where tenant_id = ${f.tenantId}`.execute(admin)).rows.at(0)?.id;
+  assert.ok(space);
+  const created = await f.call(who, '/work-items', 'POST', { title: '項目', description: '', owner_id: f.ids[who], space_id: space });
+  assert.equal(created.status, 201, created.text);
+  return (created.json as { id: string }).id;
+}
+/** `times` status changes of a work item, recorded as `who` the way a status change is audited. */
+async function statusChanged(f: Fixture, who: string, itemId: string, times = 1) {
+  await withSession(db, { tenantId: f.tenantId, userId: f.ids[who] }, async (tx) => {
+    for (let i = 0; i < times; i += 1) {
+      await audit.record(tx, { tenantId: f.tenantId, actorId: f.ids[who], action: 'work_item.status_changed', objectId: itemId,
+        metadata: { from: i % 2 === 0 ? 'open' : 'in_progress', to: i % 2 === 0 ? 'in_progress' : 'open' } });
+    }
+  });
+}
+async function scheduleOn(f: Fixture, who: string, agentId: string, trigger: object = cron) {
+  return f.schedule(who, { agent_id: agentId, title: '例行-' + randomUUID().slice(0, 4), instructions: '整理進度', trigger });
+}
+async function stopMine(f: Fixture, who: string) {
+  const answer = await f.call(who, '/stop', 'POST', { scope: 'mine' });
+  assert.equal(answer.status, 200, answer.text);
+  return stopResult.parse(answer.json);
+}
+async function lastSeqOf(f: Fixture) {
+  return Number((await sql<{ seq: string | null }>`select max(seq)::text as seq from audit_records where tenant_id = ${f.tenantId}`
+    .execute(admin)).rows.at(0)?.seq ?? 0);
+}
+async function actionsSince(f: Fixture, seq: number) {
+  return (await sql<{ action: string }>`select action from audit_records where tenant_id = ${f.tenantId} and seq > ${seq}
+    order by seq`.execute(admin)).rows.map((record) => record.action);
+}
+async function turnOn(f: Fixture, who: string, scheduleId: string, more: object = {}) {
+  const answer = await f.call(who, '/schedules/' + scheduleId, 'PATCH', { enabled: true, ...more });
+  assert.equal(answer.status, 200, answer.text);
+  assert.equal(scheduleRecord.parse(answer.json).enabled, true);
+}
+const setItem = (f: Fixture, id: string, status: string) =>
+  sql`update work_items set status = ${status} where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+
+void test('stop, events while paused, then turned back on: none of those events run late; the next one runs once', async () => {
+  const f = await fixture({ alice: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const item = await workItem(f, 'alice');
+  const onItem = await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'work_item.status_changed', object_id: item });
+  const onAny = await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'work_item.status_changed' });
+  assert.equal((await stopMine(f, 'alice')).paused_schedule_count, 2);
+  await statusChanged(f, 'alice', item, 2);
+  await f.service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, onItem.id), 0);
+  assert.equal(await firings(f, onAny.id), 0);
+  await turnOn(f, 'alice', onItem.id);
+  await turnOn(f, 'alice', onAny.id);
+  await f.service.checkEvents(f.tenantId);
+  await f.service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, onItem.id), 0, 'events from while it was paused ran after it was turned back on');
+  assert.equal(await firings(f, onAny.id), 0, 'events from while it was paused ran after it was turned back on');
+  await statusChanged(f, 'alice', item);
+  await f.service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, onItem.id), 1);
+  assert.equal(await firings(f, onAny.id), 1);
+});
+
+void test('stop, a condition comes true while paused, then turned back on: it waits for the next change to run', async () => {
+  const f = await fixture({ alice: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const item = await workItem(f, 'alice');
+  const s = await scheduleOn(f, 'alice', mine.id, { kind: 'condition', condition: 'work_item.done', object_id: item, every_minutes: 5 });
+  await f.service.checkConditions(f.tenantId, minutesFromNow(0));
+  assert.equal(await firings(f, s.id), 0);
+  assert.equal((await stopMine(f, 'alice')).paused_schedule_count, 1);
+  await setItem(f, item, 'done');
+  await f.service.checkConditions(f.tenantId, minutesFromNow(6));
+  assert.equal(await firings(f, s.id), 0);
+  await turnOn(f, 'alice', s.id);
+  await f.service.checkConditions(f.tenantId, minutesFromNow(12));
+  assert.equal(await firings(f, s.id), 0, 'a condition that came true while it was paused ran after it was turned back on');
+  await setItem(f, item, 'in_progress');
+  await f.service.checkConditions(f.tenantId, minutesFromNow(18));
+  await setItem(f, item, 'done');
+  await f.service.checkConditions(f.tenantId, minutesFromNow(24));
+  assert.equal(await firings(f, s.id), 1);
+});
+
+void test('turned back on while its condition does not hold: it runs once when the condition comes true before the next check', async () => {
+  const f = await fixture({ alice: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const item = await workItem(f, 'alice');
+  const s = await scheduleOn(f, 'alice', mine.id, { kind: 'condition', condition: 'work_item.done', object_id: item, every_minutes: 5 });
+  await f.service.checkConditions(f.tenantId, minutesFromNow(0));
+  const off = await f.call('alice', '/schedules/' + s.id, 'PATCH', { enabled: false });
+  assert.equal(off.status, 200, off.text);
+  await turnOn(f, 'alice', s.id);
+  await setItem(f, item, 'done');
+  await f.service.checkConditions(f.tenantId, minutesFromNow(6));
+  assert.equal(await firings(f, s.id), 1, 'a condition that came true after it was turned back on did not run');
+  await f.service.checkConditions(f.tenantId, minutesFromNow(12));
+  assert.equal(await firings(f, s.id), 1);
+});
+
+void test('turned off by its owner or completed, then on again: it starts from now too, also with a new trigger', async () => {
+  const f = await fixture({ alice: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const item = await workItem(f, 'alice');
+  const event = { kind: 'event', event: 'work_item.status_changed', object_id: item } as const;
+  const byPerson = await scheduleOn(f, 'alice', mine.id, event);
+  const completed = await scheduleOn(f, 'alice', mine.id, event);
+  const retriggered = await scheduleOn(f, 'alice', mine.id, cron);
+  const off = await f.call('alice', '/schedules/' + byPerson.id, 'PATCH', { enabled: false });
+  assert.equal(off.status, 200, off.text);
+  await sql`update schedules set enabled = false, disabled_reason = 'completed', completed_at = now()
+    where tenant_id = ${f.tenantId} and id = ${completed.id}`.execute(admin);
+  assert.equal((await f.call('alice', '/schedules/' + retriggered.id, 'PATCH', { enabled: false })).status, 200);
+  await statusChanged(f, 'alice', item, 2);
+  await setItem(f, item, 'done');
+  await turnOn(f, 'alice', byPerson.id);
+  await turnOn(f, 'alice', completed.id);
+  // Turned on and given a condition that already holds, in one PATCH: turning on wins, so it does not run now.
+  await turnOn(f, 'alice', retriggered.id,
+    { trigger: { kind: 'condition', condition: 'work_item.done', object_id: item, every_minutes: 5 } });
+  await f.service.checkEvents(f.tenantId);
+  await f.service.checkConditions(f.tenantId, minutesFromNow(6));
+  assert.equal(await firings(f, byPerson.id), 0);
+  assert.equal(await firings(f, completed.id), 0);
+  assert.equal(await firings(f, retriggered.id), 0);
+  await statusChanged(f, 'alice', item);
+  await f.service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, byPerson.id), 1);
+  assert.equal(await firings(f, completed.id), 1);
+});
+
+void test('one event schedule runs at most 10 times per tick; the rest run on the next tick, none are dropped', async () => {
+  const f = await fixture({ alice: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const item = await workItem(f, 'alice');
+  const s = await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'work_item.status_changed', object_id: item });
+  await statusChanged(f, 'alice', item, 12);
+  await f.service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, s.id), 10);
+  await f.service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, s.id), 12);
+  await f.service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, s.id), 12);
+});
+
+void test('a schedule held back by that limit does not hold back anyone else\'s: each reads after its own cursor', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  // A batch of 12 records per schedule per tick, so that alice's schedule is behind by more than one batch.
+  const service = new ScheduleService(db, audit, { log: () => undefined, eventBatch: 12 }).bind(orchestrator);
+  const hers = await f.agent('alice', 'personal');
+  const his = await f.agent('bob', 'personal');
+  const busy = await workItem(f, 'alice');
+  const quiet = await workItem(f, 'bob');
+  const behind = await scheduleOn(f, 'alice', hers.id, { kind: 'event', event: 'work_item.status_changed', object_id: busy });
+  const other = await scheduleOn(f, 'bob', his.id, { kind: 'event', event: 'work_item.status_changed', object_id: quiet });
+  await statusChanged(f, 'alice', busy, 25);
+  await statusChanged(f, 'bob', quiet);
+  await service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, behind.id), 10);
+  assert.equal(await firings(f, other.id), 1, 'a schedule behind on its own events held back another person\'s schedule');
+  await statusChanged(f, 'bob', quiet);
+  await service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, behind.id), 20);
+  assert.equal(await firings(f, other.id), 2);
+  await service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, behind.id), 25);
+  assert.equal(await firings(f, other.id), 2);
+});
+
+void test('an event on something its owner cannot read never runs the schedule', async () => {
+  const f = await fixture({ alice: 'outer', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const own = await workItem(f, 'alice');
+  // bob's item is confidential (the default): above alice's ceiling (outer reads up to internal).
+  const hidden = await workItem(f, 'bob');
+  const s = await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'work_item.status_changed' });
+  const seen = await withSession(db, { tenantId: f.tenantId, userId: f.ids.alice }, async (tx) => (await sql<{ id: string }>`
+    select id from work_items where tenant_id = ${f.tenantId} and id = any(${[own, hidden]}::text[])`.execute(tx)).rows);
+  assert.deepEqual(seen.map((row) => row.id), [own]);
+  await statusChanged(f, 'bob', hidden);
+  await statusChanged(f, 'alice', own);
+  await f.service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, s.id), 1, 'an event on a work item its owner cannot read ran the schedule');
+});
+
+void test('what a stop records itself never runs the schedules it left on', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const hers = await f.agent('alice', 'personal');
+  const his = await f.agent('bob', 'personal');
+  const started = await scheduleOn(f, 'alice', hers.id);
+  const run = await f.service.fire(f.tenantId, started.id, 'cron', nextSlot());
+  assert.ok(run?.task_id);
+  const onTasks = await scheduleOn(f, 'bob', his.id, { kind: 'event', event: 'task.succeeded' });
+  const onItems = await scheduleOn(f, 'bob', his.id, { kind: 'event', event: 'work_item.status_changed' });
+  const before = await lastSeqOf(f);
+  const result = await stopMine(f, 'alice');
+  assert.ok(result.stopped_task_ids.includes(run.task_id));
+  assert.ok((await actionsSince(f, before)).includes('task.status_changed'));
+  assert.equal((await f.row(onTasks.id)).enabled, true);
+  assert.equal((await f.row(onItems.id)).enabled, true);
+  await f.service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, onTasks.id), 0);
+  assert.equal(await firings(f, onItems.id), 0);
 });

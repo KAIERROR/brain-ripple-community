@@ -1,15 +1,15 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: leaves out two with one name, and goes on when the settings cannot be read
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index 2ec92df..5c871a0 100644
+index 5278d6b..f728922 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -39,7 +39,7 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal): Pro
-   let settings: readonly NamedMcpSetting[] = [];
+@@ -49,7 +49,7 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal): Pro
+   let changed: readonly string[] = [];
    let unread = false;
    // The problem itself may quote the file: dropped.
--  try { settings = await setup.settings(); } catch { unread = true; }
-+  try { settings = await setup.settings(); } catch (problem) { unread = true; throw problem; }
+-  try { ({ on: settings, changed } = await setup.settings()); } catch { unread = true; }
++  try { ({ on: settings, changed } = await setup.settings()); } catch (problem) { unread = true; throw problem; }
    const names = new Map(settings.map(setting => [setting.accepted.server_key, cutText(setting.name, 100)]));
    const plain = ({ name }: NamedMcpSetting) => name.trim().normalize('NFC');
    const alike = settings.filter(one => settings.some(other => other.id !== one.id && plain(other) === plain(one)));
