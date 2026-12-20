@@ -283,7 +283,7 @@ export function rewriteLinksTo(body: string, oldPath: string, newPath: string, m
 
 const unlinkable = /[[\]|#]/;
 const splitPath = (path: string) => ({ dir: path.slice(0, path.lastIndexOf('/') + 1), name: path.slice(path.lastIndexOf('/') + 1) });
-/** Links are about to be written with the new name: folders the document already sits in may keep theirs. */
+/** The new name goes into links, so it must fit one; so must a new folder, though links keep the folder they have. */
 function linkableName(from: string, to: string) {
   const [next, was] = [splitPath(to), splitPath(from)];
   return !unlinkable.test(next.name) && (next.dir === was.dir || !unlinkable.test(next.dir));
