@@ -1,0 +1,13 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a yes for one account of a server never counts for another, nor for other keys
+diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
+--- a/apps/api/migrations/182-make-mcp-grant.sql
++++ b/apps/api/migrations/182-make-mcp-grant.sql
+@@ -94,7 +94,6 @@
+       AND g.server_key = p_server_key
+       AND g.tool = p_tool
+       AND g.schema_hash = p_schema_hash
+-      AND g.accepted_id = p_accepted_id
+       AND g.ended_at IS NULL
+       AND g.expires_at > clock_timestamp()
+       AND b.owner_id = br_user() AND b.revoked_at IS NULL AND b.desktop_key IS NOT NULL AND NOT b.desktop_key_mismatch

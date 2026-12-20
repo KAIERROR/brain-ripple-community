@@ -1,0 +1,13 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: each thing that keeps a tool from being allowed takes the Mac off its card
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -130,7 +130,6 @@
+       and exists (select from br_task_conversation(a.task_id))
+       and b.owner_id = a.origin_user_id
+       and b.revoked_at is null
+-      and b.desktop_key is not null
+       and not b.desktop_key_mismatch`.execute(tx);
+   return new Map(rows.filter((row) => !mcpAsksEachCall(row)).map((row) => [row.id, row.bridge_id]));
+ }

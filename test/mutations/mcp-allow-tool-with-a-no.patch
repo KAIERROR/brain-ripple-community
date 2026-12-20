@@ -1,0 +1,14 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: cards: older cards and decisions parse as before; 「這次對話都允許」 only with approve
+diff --git a/packages/contracts/src/a2a.ts b/packages/contracts/src/a2a.ts
+--- a/packages/contracts/src/a2a.ts
++++ b/packages/contracts/src/a2a.ts
+@@ -336,7 +336,7 @@
+   via: z.enum(['button', 'reaction']).default('button'),
+   scope: z.enum(['once', 'conversation_app', 'conversation_tool']).default('once'),
+   desktop_proof: desktopProof.optional(),
+-}).refine(decision => decision.scope === 'once' || decision.decision === 'approve', {
++}).refine(decision => decision.scope !== 'conversation_app' || decision.decision === 'approve', {
+   message: 'conversation_app and conversation_tool only with approve', path: ['scope'],
+ });
+ 

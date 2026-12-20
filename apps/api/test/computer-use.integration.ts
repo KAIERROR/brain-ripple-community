@@ -12,14 +12,16 @@ import { computerUseElsewhereText, desktopOnlyApproveText, desktopProofMessage }
 import type { DesktopProofFields } from '@brain-ripple/contracts/desktop';
 import { mcpServerKey } from '@brain-ripple/contracts/mcp-identity';
 import { tierChangeList } from '@brain-ripple/contracts/members';
+import type { McpCall } from '@brain-ripple/contracts/bridge';
 import { mcpGrantFor } from '../src/computer-use.ts';
 import { mcpCallLevel } from '../src/mcp-accepted.ts';
+import { mcpToolBridges } from '../src/mcp-calls.ts';
 import { riskIndex } from '../src/mcp-risk-table.ts';
 import { withSession } from '../src/db.ts';
 import { readTaskRow, toTask } from '../src/orchestration.ts';
 import {
-  admin, agent, api, audited, bridgeCall, call, card, claim, complete, completeOk, db, events, expectError, fixtures, people, personal,
-  scope, send, task, tenantId, unique,
+  admin, agent, api, audited, bridgeCall, call, card, claim, complete, completeOk, connect, db, events, expectError, fixtures,
+  people, personal, scope, send, task, tenantId, unique, waitUntil,
 } from './dm-world.ts';
 import type { Who } from './dm-world.ts';
 import { acceptMcpTool } from './mcp-accepted-world.ts';
@@ -74,7 +76,7 @@ async function cardFor(on: Mac, taskId: string, event = step()) {
   return { id: result.approval_id, issued_at: result.issued_at };
 }
 const decide = (id: string, body: object) => call('alice', '/approvals/' + id, { decision: 'approve', ...body });
-const approve = async (on: Mac, asked: { id: string; issued_at: string }, pick: 'once' | 'conversation_app' = 'once') => {
+const approve = async (on: Mac, asked: { id: string; issued_at: string }, pick: DesktopProofFields['scope'] = 'once') => {
   const response = await decide(asked.id, { scope: pick,
     desktop_proof: on.prove({ kind: 'approval', id: asked.id, answer: 'approve', scope: pick, issued_at: asked.issued_at }) });
   assert.equal(response.status, 200, JSON.stringify(response.json));
@@ -573,9 +575,11 @@ void test('decision cards and core-tier confirmations need the proof too', async
 
 
 interface Target { bundle_id: string | null; app_name: string | null; server_key: string | null; tool: string | null;
-  schema_hash: string | null }
+  schema_hash: string | null; accepted_id: string | null }
+/** Which time the person turned a server on, as their Mac makes it. */
+const acceptedId = () => randomBytes(24).toString('base64url');
 const mcpTool = (tool = 'search_docs'): Target => ({ bundle_id: null, app_name: null,
-  server_key: randomBytes(16).toString('hex'), tool, schema_hash: randomBytes(32).toString('hex') });
+  server_key: randomBytes(16).toString('hex'), tool, schema_hash: randomBytes(32).toString('hex'), accepted_id: acceptedId() });
 /** Another card of the same conversation (a new task, a step in Mail), for a row that needs an approval of its own. */
 async function anotherCard(t: TestContext, on: Mac) {
   const next = await work(t, on);
@@ -585,9 +589,10 @@ async function anotherCard(t: TestContext, on: Mac) {
 const beside = async (grant: string, approvalId: string, target: Target) => {
   const id = 'cug_' + randomUUID();
   await sql`insert into computer_use_grants (id, tenant_id, user_id, agent_id, dm_agent_id, conversation_start_id, bundle_id,
-      app_name, server_key, tool, schema_hash, bridge_id, approval_id, created_at, expires_at)
+      app_name, server_key, tool, schema_hash, accepted_id, bridge_id, approval_id, created_at, expires_at)
     select ${id}, tenant_id, user_id, agent_id, dm_agent_id, conversation_start_id, ${target.bundle_id}::text,
-      ${target.app_name}::text, ${target.server_key}::text, ${target.tool}::text, ${target.schema_hash}::text, bridge_id,
+      ${target.app_name}::text, ${target.server_key}::text, ${target.tool}::text, ${target.schema_hash}::text,
+      ${target.accepted_id}::text, bridge_id,
       ${approvalId}, clock_timestamp(), clock_timestamp() + interval '24 hours'
     from computer_use_grants where id = ${grant}`.execute(admin);
   return id;
@@ -609,7 +614,7 @@ void test('an MCP grant in the same conversation lets no Computer Use step throu
 void test('a grant is an App or an MCP tool, whole: never both, neither or part of one', async (t) => {
   const here = await mac(t, 'alice');
   const { grant } = await granted(t, here);
-  const app = { bundle_id: 'com.example.app', app_name: 'App', server_key: null, tool: null, schema_hash: null };
+  const app = { bundle_id: 'com.example.app', app_name: 'App', server_key: null, tool: null, schema_hash: null, accepted_id: null };
   const tool = mcpTool();
   const wrong: [string, Target][] = [
     ['both', { ...tool, bundle_id: app.bundle_id, app_name: app.app_name }],
@@ -618,6 +623,8 @@ void test('a grant is an App or an MCP tool, whole: never both, neither or part 
     ['an App with a server', { ...app, server_key: tool.server_key }],
     ['an App with a tool', { ...app, tool: tool.tool }],
     ['a tool without its schema', { ...tool, schema_hash: null }],
+    ['a tool without its accepted id', { ...tool, accepted_id: null }],
+    ['an App with an accepted id', { ...app, accepted_id: tool.accepted_id }],
     ['a tool without its server', { ...tool, server_key: null }],
     ['a tool with an App name', { ...tool, app_name: 'App' }],
   ];
@@ -625,7 +632,7 @@ void test('a grant is an App or an MCP tool, whole: never both, neither or part 
     await refusedBy(beside(grant, await anotherCard(t, here), target), '23514', what);
   }
   for (const target of [{ ...tool, server_key: tool.server_key?.toUpperCase() ?? null }, { ...tool, tool: 'mcp__x__y' },
-    { ...tool, schema_hash: tool.schema_hash?.slice(1) ?? null }]) {
+    { ...tool, schema_hash: tool.schema_hash?.slice(1) ?? null }, { ...tool, accepted_id: 'too-short' }]) {
     await refusedBy(beside(grant, await anotherCard(t, here), target), '23514');
   }
   // The two whole kinds go in.
@@ -665,12 +672,13 @@ void test('an emergency stop ends MCP grants too', async (t) => {
 async function mcpGranted(t: TestContext, on: Mac) {
   const running = await granted(t, on);
   const target = mcpTool();
-  const tool = { server_key: target.server_key ?? '', tool: target.tool ?? '', schema_hash: target.schema_hash ?? '' };
+  const tool = { server_key: target.server_key ?? '', tool: target.tool ?? '', schema_hash: target.schema_hash ?? '',
+    accepted_id: target.accepted_id ?? '' };
+  await acceptMcpTool(admin, { tenantId, userId: people.alice.id }, tool);
   const mcp = await beside(running.grant, await anotherCard(t, on), target);
-  const letsThrough = (asked: Partial<typeof tool> = {}, who: Who = 'alice', taskId = running.id) =>
+  const letsThrough = (asked: Partial<Omit<McpCall, 'args_sha256' | 'args_json'>> = {}, who: Who = 'alice', taskId = running.id) =>
     withSession(db, { tenantId, userId: people[who].id }, (tx) => mcpGrantFor(tx, taskId, { ...tool, ...asked }));
   assert.equal(await letsThrough(), mcp, 'the same tool in the same conversation goes through');
-  await acceptMcpTool(admin, { tenantId, userId: people.alice.id }, tool);
   return { ...running, tool, mcp, letsThrough };
 }
 const grantLists = async (who: Who = 'alice') =>
@@ -715,7 +723,9 @@ void test('an MCP grant lets no other server, tool or schema through', async (t)
   const other = mcpTool('another_tool');
   for (const [what, asked] of [['another server with a tool of the same name', { server_key: other.server_key ?? '' }],
     ['another tool of the same server', { tool: other.tool ?? '' }],
-    ['the same tool after its schema changed', { schema_hash: other.schema_hash ?? '' }]] as const) {
+    ['the same tool after its schema changed', { schema_hash: other.schema_hash ?? '' }],
+    ['the same server turned on another time (another account or other keys)', { accepted_id: acceptedId() }],
+    ['a call that does not say which time', { accepted_id: undefined }]] as const) {
     assert.equal(await letsThrough(asked), null, what);
   }
 });
@@ -723,7 +733,11 @@ void test('an MCP grant lets no other server, tool or schema through', async (t)
 void test('an MCP grant counts only for its person, Agent, conversation and Mac, within its time', async (t) => {
   const here = await mac(t, 'alice');
   const second = await mac(t, 'alice');
-  const { mcp, letsThrough } = await mcpGranted(t, here);
+  const { mcp, tool, letsThrough } = await mcpGranted(t, here);
+  // Bob accepted the same tool too, before the grant was made: then only whose grant it is tells his from hers.
+  await acceptMcpTool(admin, { tenantId, userId: people.bob.id }, tool);
+  await sql`update computer_use_grants set created_at = clock_timestamp() where id = ${mcp}`.execute(admin);
+  assert.equal(await letsThrough(), mcp, 'made after both accepted it');
   const grantSet = (column: string, value: string) =>
     sql`update computer_use_grants set ${sql.ref(column)} = ${value} where id = ${mcp}`.execute(admin);
   // One column of the grant at a time is someone or something else's; put back, it counts again.
@@ -762,6 +776,8 @@ void test('an MCP grant needs its Mac paired with a matching key, not the Comput
 void test('an App grant in the same conversation lets no MCP call through', async (t) => {
   const here = await mac(t, 'alice');
   const { grant, mcp, letsThrough } = await mcpGranted(t, here);
+  // The App grant made after the tool was accepted: then only what it was made for keeps it from counting.
+  await sql`update computer_use_grants set created_at = clock_timestamp() where id = ${grant}`.execute(admin);
   await sql`update computer_use_grants set ended_at = clock_timestamp(), end_reason = 'replaced' where id = ${mcp}`.execute(admin);
   assert.equal(await endReason(grant), null);
   assert.equal(await letsThrough(), null);
@@ -935,8 +951,9 @@ void test('an MCP call of a task that is not local is refused without a card, al
 
 void test('an approval kept for an MCP call counts for the same arguments and the same tool only', async (t) => {
   const here = await mac(t, 'alice');
-  const asks = await known(mcpCall());
+  const asks = await known(namedCall());
   for (const [what, change] of [['other arguments under the same text', { args_sha256: hex(32) }],
+    ['another account or other keys', { accepted_id: acceptedId() }], ['it does not say which account', { accepted_id: undefined }],
     ['exactly the same call', {}]] as const) {
     const { id } = await work(t, here);
     const asked = await cardFor(here, id, asks);
@@ -945,6 +962,16 @@ void test('an approval kept for an MCP call counts for the same arguments and th
     const next = await one(here, id, { ...asks, mcp: { ...asks.mcp, ...change } as McpBlock });
     assert.equal(next.outcome, Object.keys(change).length > 0 ? 'pending' : 'allowed', what);
   }
+  // The server changed the tool since, and its person accepted it as it is now.
+  const { id } = await work(t, here);
+  const asked = await cardFor(here, id, asks);
+  await approve(here, asked);
+  await sql`update approvals set requested_by_bridge = null where id = ${asked.id}`.execute(admin);
+  assert.ok(asks.mcp);
+  const schema_hash = hex(32);
+  await sql`update mcp_tools_accepted set schema_hash = ${schema_hash}, accepted_at = clock_timestamp()
+    where tenant_id = ${tenantId} and user_id = ${people.alice.id} and server_key = ${asks.mcp.server_key} and tool = ${asks.mcp.tool}`.execute(admin);
+  assert.equal((await one(here, id, { ...asks, mcp: { ...asks.mcp, schema_hash } })).outcome, 'pending', 'the tool changed');
 });
 
 void test('a live grant lets its own tool through without a card, and each call is audited', async (t) => {
@@ -1077,4 +1104,483 @@ void test('an MCP card says what the server read from the call, never what the B
   const listed = (await sql<{ detail: string }>`select detail from approvals where id = ${wide.id}`.execute(admin)).rows[0]?.detail ?? '';
   assert.ok(listed.includes('k18：') && !listed.includes('k19：'), 'the first 20 arguments, page_id first');
   assert.ok(listed.includes('另有 6 個參數沒有列出'));
+});
+
+/** A call that says which time its server was turned on, so its card may be allowed for the conversation (not accepted yet: known). */
+const namedCall = (same: Partial<McpBlock> = {}) => mcpCall({ accepted_id: acceptedId(), ...same });
+/** The same tool asked again with other arguments. */
+const again = (asks: Step, change: Partial<McpBlock> = {}) => mcpCall({ ...asks.mcp, args_sha256: hex(32), ...change });
+const pickTool = 'conversation_tool';
+const allowTool = (on: Mac, asked: { id: string; issued_at: string }) => decide(asked.id, { scope: pickTool,
+  desktop_proof: on.prove({ kind: 'approval', id: asked.id, answer: 'approve', scope: pickTool, issued_at: asked.issued_at }) });
+/** A grant made the way people make it, and its still running task. */
+async function toolAllowed(t: TestContext, on: Mac) {
+  const asks = await known(namedCall());
+  const { id, conversation } = await work(t, on, fixtures.alicesOwn.id, { conversation: 'new' });
+  const asked = await cardFor(on, id, asks);
+  await approve(on, asked, pickTool);
+  const grant = await grantRow(asked.id);
+  assert.ok(grant);
+  assert.equal(grant.end_reason, null);
+  return { id, conversation, asks, card: asked.id, grant: grant.id };
+}
+
+/** The grant the database would let this call through with, asked directly as the API role. */
+const grantFor = (taskId: string, asks: Step) => withSession(db, { tenantId, userId: people.alice.id }, (tx) => {
+  assert.ok(asks.mcp);
+  return mcpGrantFor(tx, taskId, asks.mcp);
+});
+
+for (const on of [true, false]) {
+  void test('a tool allowed for the conversation runs again without a card, Computer Use ' + (on ? 'on' : 'off'), async (t) => {
+    const here = await mac(t, 'alice', on);
+    const { id, conversation, asks, card: made, grant } = await toolAllowed(t, here);
+    assert.ok(asks.mcp);
+    const { server_key, tool } = asks.mcp;
+    // The Mac gets a plain yes for this one call: it asks before the next one all the same, and the server says yes.
+    assert.deepEqual((await here.beat([id], on ? undefined : {})).approvals, [{ task_id: id, decision: 'approve', approval_id: made }]);
+    const { rows } = await sql<{ row: object }>`select to_jsonb(g) - 'created_at' - 'expires_at' - 'conversation_start_id' as row
+      from computer_use_grants g where id = ${grant}`.execute(admin);
+    assert.deepEqual(rows[0]?.row, { id: grant, tenant_id: tenantId, user_id: people.alice.id, agent_id: fixtures.alicesOwn.id,
+      dm_agent_id: fixtures.alicesOwn.id, bundle_id: null, app_name: null, server_key, tool, schema_hash: asks.mcp.schema_hash,
+      accepted_id: asks.mcp.accepted_id, bridge_id: here.id, approval_id: made, ended_at: null, end_reason: null });
+    assert.equal(Math.round((await grantRow(made))?.hours ?? 0), 24);
+    assert.ok(conversation);
+    assert.deepEqual(records('mcp.grant_made', grant), [{ server_key, tool, grant_id: grant }]);
+    assert.deepEqual(records('computer_use.grant_made', grant), []);
+    assert.ok((await grantLists()).mcp_items.some((item) => item.id === grant));
+
+    for (let call = 0; call < 2; call += 1) assert.equal((await one(here, id, again(asks))).outcome, 'allowed');
+    assert.equal(await cardsOf(id), 1);
+    await cardFor(here, id, await known(again(asks, { tool: 'delete_docs' })));
+  });
+}
+
+void test('the conversation is allowed only with the proof of the Mac that asked, also with Computer Use off', async (t) => {
+  const here = await mac(t, 'alice', false);
+  const other = await mac(t, 'alice', false);
+  const { id } = await work(t, here);
+  const asked = await cardFor(here, id, await known(namedCall()));
+  const fields = { kind: 'approval', id: asked.id, answer: 'approve', scope: pickTool, issued_at: asked.issued_at } as const;
+  for (const [what, proof] of [['none', undefined], ['another Mac of theirs', other.prove(fields)],
+    ['for one call', here.prove({ ...fields, scope: 'once' })], ['for an App', here.prove({ ...fields, scope: 'conversation_app' })],
+    ['for another card', here.prove({ ...fields, id: 'apr_' + randomUUID() })]] as const) {
+    await t.test(what, () => expectError(decide(asked.id, { scope: pickTool, desktop_proof: proof }), 400, computerUseElsewhereText));
+  }
+  assert.equal(await pending(asked.id), 'pending');
+  assert.equal(await grantRow(asked.id), undefined);
+  // One call needs none while Computer Use is off, as before, and allows nothing more.
+  assert.equal((await decide(asked.id, {})).status, 200);
+  assert.equal(await grantRow(asked.id), undefined);
+});
+
+void test('each card is allowed for its own kind of thing only', async (t) => {
+  const here = await mac(t, 'alice');
+  for (const [what, event, pick] of [
+    ['an ordinary card has no tool', { type: 'action_request', level: 'A3', action: 'mail.send', detail: '寄信' }, pickTool],
+    ['a Computer Use card has no tool', step(), pickTool],
+    ['an MCP card has no App', await known(namedCall()), 'conversation_app'],
+  ] satisfies [string, Step, DesktopProofFields['scope']][]) {
+    const { id } = await work(t, here);
+    assert.equal((await one(here, id, event)).outcome, 'pending');
+    const { rows: [asked] } = await sql<{ id: string; created_at: Date }>`select id, created_at from approvals where task_id = ${id}`.execute(admin);
+    const desktop_proof = here.prove({ kind: 'approval', id: asked.id, answer: 'approve', scope: pick, issued_at: asked.created_at.toISOString() });
+    await expectError(decide(asked.id, { scope: pick, desktop_proof }), 400);
+    assert.equal(await pending(asked.id), 'pending', what);
+    assert.equal(await grantRow(asked.id), undefined, what);
+  }
+});
+
+void test('a call that does not say which time its server was turned on is allowed once only', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const asks = await known(mcpCall());
+  const asked = await cardFor(here, id, asks);
+  await expectError(allowTool(here, asked), 400);
+  assert.equal(await pending(asked.id), 'pending');
+  await approve(here, asked);
+  assert.equal(await grantRow(asked.id), undefined);
+  await cardFor(here, id, again(asks));
+});
+
+void test('a task that touched confidential data or Drive asks every time, with and without a grant', async (t) => {
+  const here = await mac(t, 'alice');
+  for (const [what, change] of [['confidential', sql`data_level = 'confidential'`], ['secret', sql`data_level = 'secret'`],
+    ['a confidential document', sql`kb_level = 'confidential'`], ['a secret document', sql`kb_level = 'secret'`],
+    ['Drive', sql`drive_touched = true`]] as const) {
+    const { id, asks, grant } = await toolAllowed(t, here);
+    assert.equal((await one(here, id, again(asks))).outcome, 'allowed', what + ': control');
+    assert.equal(await grantFor(id, asks), grant, what + ': control, the database');
+    await sql`update agent_tasks set ${change} where id = ${id}`.execute(admin);
+    assert.equal(await grantFor(id, asks), null, what + ': the database says no by itself too');
+    const asked = await cardFor(here, id, again(asks));
+    assert.equal(await endReason(grant), null, what + ': the grant stays for the other tasks');
+    await expectError(allowTool(here, asked), 400);
+    assert.equal(await pending(asked.id), 'pending', what);
+    await approve(here, asked);
+    assert.equal(await grantRow(asked.id), undefined, what);
+  }
+});
+
+void test('a tool or server turned off, or off and on again, asks again: the grant from before is not for it', async (t) => {
+  const here = await mac(t, 'alice');
+  for (const table of ['mcp_tools_accepted', 'mcp_servers']) {
+    const { id, asks, grant } = await toolAllowed(t, here);
+    assert.ok(asks.mcp);
+    const { server_key } = asks.mcp;
+    const set = (change: ReturnType<typeof sql>) => sql`update ${sql.table(table)} set ${change} where tenant_id = ${tenantId}
+      and user_id = ${people.alice.id} and server_key = ${server_key}`.execute(admin);
+    assert.equal(await grantFor(id, asks), grant, table + ': control');
+    await set(sql`enabled = false`);
+    assert.equal(await grantFor(id, asks), null, table + ': off');
+    assert.deepEqual(answered(await one(here, id, again(asks))), { outcome: 'denied', reason: 'mcp_unknown_tool' }, table);
+    await set(sql`enabled = true, accepted_at = clock_timestamp()`);
+    assert.equal(await grantFor(id, asks), null, table + ': on again');
+    const asked = await cardFor(here, id, again(asks));
+    // The same for the card: with the tool off, or accepted again after the card was made, it makes no grant.
+    for (const change of [sql`enabled = false`, sql`enabled = true, accepted_at = clock_timestamp()`]) {
+      await set(change);
+      await expectError(allowTool(here, asked), 400);
+      assert.equal(await pending(asked.id), 'pending', table);
+      assert.equal(await grantRow(asked.id), undefined, table);
+    }
+  }
+});
+
+void test('a yes for one account of a server never counts for another, nor for other keys', async (t) => {
+  const here = await mac(t, 'alice');
+  // Two entries of one server: the Mac gives each its own id, also when one is turned off and the other on, and a new
+  // id when the keys of one are changed. The server and the tool are the same each time.
+  for (const what of ['both on at once', 'one off, the other on', 'the same entry with other keys']) {
+    const { id, asks, grant } = await toolAllowed(t, here);
+    assert.equal((await one(here, id, again(asks))).outcome, 'allowed', what + ': control');
+    const asked = await cardFor(here, id, again(asks, { accepted_id: acceptedId() }));
+    assert.equal(await endReason(grant), null);
+    // Allowing the second replaces the first: one live grant for a tool, so the first asks again.
+    await approve(here, asked, pickTool);
+    assert.equal(await endReason(grant), 'replaced', what);
+    assert.deepEqual(records('computer_use.grant_ended', grant), [{ end_reason: 'replaced' }]);
+    await cardFor(here, id, again(asks));
+  }
+  const { id, asks } = await toolAllowed(t, here);
+  await cardFor(here, id, again(asks, { accepted_id: undefined }));
+});
+
+void test('allowing one tool takes no other back: another tool, or the same one of another server', async (t) => {
+  const here = await mac(t, 'alice');
+  const first = await toolAllowed(t, here);
+  const others = [again(first.asks, { tool: 'delete_docs' }), again(first.asks, { server_key: hex(16) })];
+  for (const asks of others) await approve(here, await cardFor(here, first.id, await known(asks)), pickTool);
+  assert.equal(await endReason(first.grant), null);
+  for (const asks of [first.asks, ...others]) assert.equal((await one(here, first.id, again(asks))).outcome, 'allowed');
+});
+
+void test('a card from a conversation that has ended is not allowed for the new one', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const asked = await cardFor(here, id, await known(namedCall()));
+  await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
+  await expectError(allowTool(here, asked), 400);
+  assert.equal(await pending(asked.id), 'pending');
+  assert.equal(await grantRow(asked.id), undefined);
+});
+
+void test('a kept draft sent again is for the same call, and for one call only', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const asks = await known(namedCall());
+  const kept = await cardFor(here, id, asks);
+  assert.equal((await call('alice', '/approvals/' + kept.id, { decision: 'keep_draft' })).status, 200);
+  await here.beat([id]);
+  await complete(here.token, id, '草稿');
+  const sent = await call('alice', api(agentApiPaths.resubmitApproval(kept.id)), {});
+  assert.equal(sent.status, 201, JSON.stringify(sent.json));
+  const next = approvalRecord.parse(sent.json);
+  const identity = async (card: string) => (await sql<object>`select mcp_server_key as server_key, mcp_tool as tool,
+    mcp_schema_hash as schema_hash, mcp_args_sha256 as args_sha256, mcp_accepted_id as accepted_id
+    from approvals where id = ${card}`.execute(admin)).rows[0];
+  assert.ok(asks.mcp);
+  const { server_key, tool, schema_hash, args_sha256, accepted_id } = asks.mcp;
+  const named = { server_key, tool, schema_hash, args_sha256, accepted_id };
+  assert.deepEqual(await identity(kept.id), named);
+  assert.deepEqual(await identity(next.id), named);
+  assert.equal('allow_tool_bridge_id' in next, false, 'the answer offers no Mac');
+  assert.equal('allow_tool_bridge_id' in await listedCard(next.id), false, 'nor does the list');
+  // No Mac asked for it, so none can prove the answer.
+  await expectError(allowTool(here, { id: next.id, issued_at: next.created_at }), 400, computerUseElsewhereText);
+  assert.equal(await pending(next.id), 'pending');
+});
+
+/** A card in its asker's list, as it was sent. */
+async function listedCard(id: string) {
+  const { items } = (await call('alice', '/approvals')).json as { items: Approval[] };
+  const found = items.find((item) => item.id === id);
+  assert.ok(found);
+  return found;
+}
+
+void test('only the asker\'s own list names the Mac that may allow a card\'s tool, until the card is answered', async (t) => {
+  const here = await mac(t, 'alice');
+  const asker = connect('alice');
+  t.after(() => { asker.socket.close(); });
+  await asker.ready;
+  const { id } = await work(t, here);
+  const asked = await cardFor(here, id, await known(namedCall()));
+  const shown = await listedCard(asked.id);
+  assert.equal(shown.allow_tool_bridge_id, here.id);
+  const told = ['mcp_server_key', 'mcp_tool', 'mcp_accepted_id', 'requested_by_bridge', 'kb_level', 'drive_touched', 'transport', 'target_norm'];
+  assert.deepEqual(Object.keys(shown).filter((key) => told.includes(key)), [], 'what it was decided from is not sent');
+  const pushed = (type: 'approval.requested' | 'approval.decided') => waitUntil(() => asker.frames.find((frame) =>
+    (frame.type === 'approval.requested' || frame.type === 'approval.decided') && frame.type === type && frame.approval.id === asked.id), 5000, type);
+  assert.equal(JSON.stringify(await pushed('approval.requested')).includes('allow_tool_bridge_id'), false, 'the pushed card');
+  assert.equal('allow_tool_bridge_id' in await approve(here, asked, pickTool), false, 'the answer');
+  assert.equal(JSON.stringify(await pushed('approval.decided')).includes('allow_tool_bridge_id'), false, 'the pushed answer');
+  assert.equal('allow_tool_bridge_id' in await listedCard(asked.id), false, 'the answered card in the list');
+  const kept = JSON.stringify([await said(asked.id), audited.filter((entry) => entry.objectId === asked.id)]);
+  assert.equal(kept.includes('allow_tool_bridge_id'), false, 'the chat and the audit');
+});
+
+void test('the list names no Mac once the card\'s task read confidential data or Drive', async (t) => {
+  const here = await mac(t, 'alice');
+  for (const [what, change] of [['confidential', sql`data_level = 'confidential'`], ['secret', sql`data_level = 'secret'`],
+    ['a confidential document', sql`kb_level = 'confidential'`], ['a secret document', sql`kb_level = 'secret'`],
+    ['Drive', sql`drive_touched = true`]] as const) {
+    // A new conversation each time: a task takes over what the turns before it in its conversation read.
+    const { id } = await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
+    const asked = await cardFor(here, id, await known(namedCall()));
+    await sql`update agent_tasks set kb_level = 'internal' where id = ${id}`.execute(admin);
+    assert.equal((await listedCard(asked.id)).allow_tool_bridge_id, here.id, what + ': control');
+    await sql`update agent_tasks set ${change} where id = ${id}`.execute(admin);
+    assert.equal('allow_tool_bridge_id' in await listedCard(asked.id), false, what);
+  }
+});
+
+void test('the list names no Mac on a card of an Agent its reader may not see', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
+  const asked = await cardFor(here, id, await known(namedCall()));
+  assert.equal((await listedCard(asked.id)).allow_tool_bridge_id, here.id, 'control');
+  await sql`update approvals set agent_id = ${fixtures.carolsOwn.id} where id = ${asked.id}`.execute(admin);
+  const shown = await listedCard(asked.id);
+  assert.deepEqual([shown.hidden, 'allow_tool_bridge_id' in shown], [true, false]);
+});
+
+/** Says what the accepted server of this call is, as its Mac told the API; when it was accepted stays the same. */
+const serverIs = (asks: Step, transport: string, target: string) => sql`update mcp_servers
+  set transport = ${transport}, target_norm = ${target} where tenant_id = ${tenantId} and user_id = ${people.alice.id}
+    and server_key = ${asks.mcp?.server_key ?? ''}`.execute(admin);
+const remote = ['http', 'https://mcp.example.test:443/mcp'] as const;
+
+void test('each thing that keeps a tool from being allowed takes the Mac off its card', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
+  // Answered first: while a card waits, its task asks for nothing more.
+  const other = await cardFor(here, id, await known(namedCall()));
+  await approve(here, other);
+  const asks = await known(namedCall());
+  const asked = await cardFor(here, id, asks);
+  assert.ok(asks.mcp);
+  const { server_key, accepted_id } = asks.mcp;
+  // Asked with the admin connection, which reads every row: no condition here rests on what the API role may read.
+  // Who asks is checked twice, by the query and by br_task_conversation.
+  const names = (who: Who = 'alice') => {
+    const session = { tenantId, userId: people[who].id };
+    return withSession(admin, session, async (tx) => (await mcpToolBridges(tx, session)).get(asked.id));
+  };
+  assert.equal(await names(), here.id, 'control');
+  assert.equal(await names('bob'), undefined, 'somebody else');
+  const cardIs = (change: ReturnType<typeof sql>) => sql`update approvals set ${change} where id = ${asked.id}`.execute(admin);
+  const macIs = (change: ReturnType<typeof sql>) => sql`update bridges set ${change} where id = ${here.id}`.execute(admin);
+  const taskIs = (local: boolean) => sql`update agent_tasks set claimed_local = ${local} where id = ${id}`.execute(admin);
+  const on = (table: string, enabled: boolean) => sql`update ${sql.table(table)} set enabled = ${enabled} where tenant_id = ${tenantId}
+    and user_id = ${people.alice.id} and server_key = ${server_key}`.execute(admin);
+  for (const [what, wrong, right] of [
+    ['kept', () => cardIs(sql`status = 'kept'`), () => cardIs(sql`status = 'pending'`)],
+    ['no accepted id', () => cardIs(sql`mcp_accepted_id = null`), () => cardIs(sql`mcp_accepted_id = ${accepted_id}`)],
+    ['sent again', () => cardIs(sql`resubmitted_from = ${other.id}`), () => cardIs(sql`resubmitted_from = null`)],
+    ['past its time', () => cardIs(sql`expires_at = clock_timestamp() - interval '1 minute'`),
+      () => cardIs(sql`expires_at = clock_timestamp() + interval '1 hour'`)],
+    ['made before the tool was accepted', () => cardIs(sql`created_at = created_at - interval '24 hours'`),
+      () => cardIs(sql`created_at = created_at + interval '24 hours'`)],
+    ['the tool is off', () => on('mcp_tools_accepted', false), () => on('mcp_tools_accepted', true)],
+    ['the server is off', () => on('mcp_servers', false), () => on('mcp_servers', true)],
+    ['the task is in no conversation of theirs on a Mac', () => taskIs(false), () => taskIs(true)],
+    ['no Mac asked', () => cardIs(sql`requested_by_bridge = null`), () => cardIs(sql`requested_by_bridge = ${here.id}`)],
+    ['the Mac of somebody else', () => macIs(sql`owner_id = ${people.bob.id}`), () => macIs(sql`owner_id = ${people.alice.id}`)],
+    ['the Mac is gone', () => macIs(sql`revoked_at = now()`), () => macIs(sql`revoked_at = null`)],
+    ['the Mac has another key', () => macIs(sql`desktop_key_mismatch = true`), () => macIs(sql`desktop_key_mismatch = false`)],
+  ] as const) {
+    await wrong();
+    assert.equal(await names(), undefined, what);
+    await right();
+    assert.equal(await names(), here.id, what + ', put back');
+  }
+  await macIs(sql`desktop_key = null`);
+  assert.equal(await names(), undefined, 'the Mac has no key');
+});
+
+void test('a tool may be allowed for the conversation on a remote https server only', async (t) => {
+  const { rows } = await sql<{ transport: string; target: string; remote: boolean | null }>`select transport, target,
+    br_mcp_remote(transport, target) as remote from (values
+      ('http', 'https://mcp.example.test:443/mcp'), ('http', 'https://example.test:8443/'), ('http', 'https://a-1.b_2.example.xn--p1ai:443/'),
+      ('http', 'https://mylocal:443/'), ('http', 'https://example.test/'),
+      ('http', 'https://user@example.test:443/'), ('http', 'https://example.test./'), ('http', 'https://example.test.:443/'),
+      ('http', 'https://localhost.:443/'), ('http', 'https://nas.local.:443/'), ('http', 'https://EXAMPLE.test:443/'),
+      ('http', 'https://2130706433:443/'), ('http', 'https://0x7f.0.0.1:443/'), ('http', 'https://127.1:443/'),
+      ('http', 'https://[::ffff:7f00:1]:443/'), ('http', 'https://[fe80::1]:443/'), ('http', ' https://example.test:443/'),
+      ('http', 'http://localhost:80/https://example.test:443/'), ('http', E'http://localhost:80/\nhttps://example.test:443/'),
+      ('HTTP', 'https://example.test:443/'), ('other', 'https://example.test:443/'),
+      ('http', null), (null, 'https://example.test:443/')) as given(transport, target)`.execute(db);
+  assert.deepEqual(rows.map((row) => row.remote === true), rows.map((_, n) => n < 3), JSON.stringify(rows));
+
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
+  for (const [transport, target] of [['stdio', '["npx","docs"]'], ['stdio', 'https://mcp.example.test:443/mcp'],
+    ['http', 'http://127.0.0.1:3000/mcp'], ['http', 'http://localhost:3000/mcp'], ['http', 'http://mcp.example.test:80/mcp'],
+    ['http', 'https://localhost:443/mcp'], ['http', 'https://docs.localhost:443/mcp'], ['http', 'https://[::1]:443/mcp'],
+    ['http', 'https://127.0.0.1:443/mcp'], ['http', 'https://192.168.1.20:443/mcp'], ['http', 'https://203.0.113.7:443/mcp'],
+    ['http', 'https://nas.local:443/mcp'], ['http', 'https://intranet:443/mcp'], ['sse', 'https://mcp.example.test:443/mcp']] as const) {
+    const what = transport + ' ' + target;
+    const asks = await known(namedCall());
+    await serverIs(asks, transport, target);
+    const asked = await cardFor(here, id, asks);
+    assert.equal('allow_tool_bridge_id' in await listedCard(asked.id), false, what);
+    await expectError(allowTool(here, asked), 400);
+    // Nothing was decided: the card still waits, and one call may be allowed as before.
+    assert.equal(await pending(asked.id), 'pending', what);
+    assert.equal(await grantRow(asked.id), undefined, what);
+    await approve(here, asked);
+    assert.equal(await grantRow(asked.id), undefined, what + ', for one call');
+    // Answered too, so the next round may ask.
+    await approve(here, await cardFor(here, id, again(asks)));
+  }
+  const asks = await known(namedCall());
+  await serverIs(asks, ...remote);
+  const asked = await cardFor(here, id, asks);
+  assert.equal((await listedCard(asked.id)).allow_tool_bridge_id, here.id, 'control');
+  await approve(here, asked, pickTool);
+  assert.ok(await grantRow(asked.id), 'control');
+});
+
+void test('a grant for a server that is not remote lets no call through', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id, grant } = await toolAllowed(t, here);
+  for (const [transport, target] of [['stdio', '["npx","docs"]'], ['http', 'http://127.0.0.1:3000/mcp'],
+    ['sse', 'https://mcp.example.test:443/mcp']] as const) {
+    const asks = await known(namedCall());
+    assert.ok(asks.mcp);
+    const { server_key, tool, schema_hash, accepted_id = null } = asks.mcp;
+    await serverIs(asks, transport, target);
+    const old = await beside(grant, await anotherCard(t, here), { bundle_id: null, app_name: null, server_key, tool, schema_hash, accepted_id });
+    assert.equal(await grantFor(id, asks), null, transport + ' ' + target);
+    await approve(here, await cardFor(here, id, again(asks)));
+    await serverIs(asks, ...remote);
+    assert.equal(await grantFor(id, asks), old, transport + ': control');
+  }
+});
+
+void test('what somebody else\'s server is counts for nobody but them', async (t) => {
+  const here = await mac(t, 'alice');
+  // Bob has a remote server under the same key, accepted before anything below; Alice's own row then says hers is not.
+  const asks = await known(await known(namedCall(), 'bob'));
+  const { id } = await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
+  const first = await cardFor(here, id, asks);
+  await approve(here, first, pickTool);
+  const grant = (await grantRow(first.id))?.id;
+  assert.ok(grant);
+  assert.equal(await grantFor(id, asks), grant, 'control');
+  await serverIs(asks, 'http', 'http://localhost:3000/mcp');
+  assert.equal(await grantFor(id, asks), null);
+  const asked = await cardFor(here, id, again(asks));
+  const session = { tenantId, userId: people.alice.id };
+  const names = () => withSession(admin, session, async (tx) => (await mcpToolBridges(tx, session)).get(asked.id));
+  assert.equal(await names(), undefined);
+  await expectError(allowTool(here, asked), 400);
+  assert.equal(await pending(asked.id), 'pending');
+  await serverIs(asks, ...remote);
+  assert.equal(await names(), here.id, 'control');
+  assert.equal(await grantFor(id, asks), grant, 'control, put back');
+});
+
+/** An MCP card answered 「都允許」 in the database only, so br_make_mcp_grant can be asked directly as the API role. */
+async function answeredCard(t: TestContext, on: Mac) {
+  const { id } = await work(t, on);
+  // Bob accepted the same tool too, before the card: then only whose card it is tells his card from hers.
+  const asks = await known(await known(namedCall()), 'bob');
+  const asked = await cardFor(on, id, asks);
+  await sql`update approvals set status = 'approved', decided_by = ${people.alice.id}, decided_at = now(), scope = ${pickTool},
+    desktop_proof = ${'A'.repeat(86)} where id = ${asked.id}`.execute(admin);
+  // Rolled back each time: the control below can then make the same grant.
+  const undo = new Error('undo');
+  const makes = async (who: Who = 'alice') => {
+    let rows = -1;
+    await assert.rejects(withSession(db, { tenantId, userId: people[who].id }, async (tx) => {
+      rows = (await sql`select * from br_make_mcp_grant(${asked.id})`.execute(tx)).rows.length;
+      throw undo;
+    }), undo);
+    return rows;
+  };
+  return { id, card: asked.id, makes };
+}
+
+void test('the database makes a grant only from the person\'s own approved card, for their own paired Mac', async (t) => {
+  const here = await mac(t, 'alice');
+  const { card: asked, makes } = await answeredCard(t, here);
+  assert.equal(await makes(), 1, 'control');
+  assert.equal(await makes('bob'), 0, 'somebody else\'s session');
+  for (const [what, table, key, wrong, right] of [
+    ['somebody else\'s card', 'approvals', asked, sql`origin_user_id = ${people.bob.id}`, sql`origin_user_id = ${people.alice.id}`],
+    ['answered by somebody else', 'approvals', asked, sql`decided_by = ${people.bob.id}`, sql`decided_by = ${people.alice.id}`],
+    ['stopped', 'approvals', asked, sql`status = 'stopped'`, sql`status = 'approved'`],
+    ['for one call', 'approvals', asked, sql`scope = 'once'`, sql`scope = ${pickTool}`],
+    ['the Mac of somebody else', 'bridges', here.id, sql`owner_id = ${people.bob.id}`, sql`owner_id = ${people.alice.id}`],
+    ['the Mac is gone', 'bridges', here.id, sql`revoked_at = now()`, sql`revoked_at = null`],
+    ['the Mac has another key', 'bridges', here.id, sql`desktop_key_mismatch = true`, sql`desktop_key_mismatch = false`],
+  ] as const) {
+    const set = (change: ReturnType<typeof sql>) => sql`update ${sql.table(table)} set ${change} where id = ${key}`.execute(admin);
+    await set(wrong);
+    assert.equal(await makes(), 0, what);
+    await set(right);
+    assert.equal(await makes(), 1, what + ', put back');
+  }
+  await sql`update bridges set desktop_key = null where id = ${here.id}`.execute(admin);
+  assert.equal(await makes(), 0, 'the Mac has no key');
+});
+
+void test('one MCP card makes one grant, also after that grant is taken back', async (t) => {
+  const here = await mac(t, 'alice');
+  const { card: asked } = await answeredCard(t, here);
+  const make = () => withSession(db, { tenantId, userId: people.alice.id }, (tx) =>
+    sql<{ grant_id: string }>`select * from br_make_mcp_grant(${asked})`.execute(tx));
+  const made = (await make()).rows[0];
+  assert.ok(made, 'control');
+  await refusedBy(make(), '23505', 'while the first is open');
+  assert.equal((await withSession(db, { tenantId, userId: people.alice.id }, (tx) =>
+    sql`select * from br_end_computer_use_grants('taken_back', ${made.grant_id}, null, false)`.execute(tx))).rows.length, 1);
+  await refusedBy(make(), '23505', 'after it is taken back');
+  const left = (await sql<{ id: string; end_reason: string | null }>`select id, end_reason from computer_use_grants
+    where approval_id = ${asked}`.execute(admin)).rows;
+  assert.deepEqual(left, [{ id: made.grant_id, end_reason: 'taken_back' }]);
+});
+
+void test('the database keeps what an MCP card is for whole, and 「都允許」 off a card without a proof', async (t) => {
+  const here = await mac(t, 'alice');
+  const { card: asked } = await answeredCard(t, here);
+  const set = (change: ReturnType<typeof sql>, id = asked) => sql`update approvals set ${change} where id = ${id}`.execute(admin);
+  const none = sql`mcp_server_key = null, mcp_tool = null, mcp_schema_hash = null, mcp_args_sha256 = null, mcp_accepted_id = null`;
+  for (const [what, change] of [['no identity', sql`scope = 'once', ${none}`], ['no tool', sql`mcp_tool = null`],
+    ['no schema', sql`mcp_schema_hash = null`], ['no arguments', sql`mcp_args_sha256 = null`],
+    ['no proof', sql`desktop_proof = null`], ['no Mac', sql`requested_by_bridge = null`], ['no accepted id', sql`mcp_accepted_id = null`],
+    ['another scope', sql`scope = 'always'`]] as const) {
+    await refusedBy(set(change), '23514', what);
+  }
+  // An ordinary card may name no call at all, and has no tool to allow.
+  await set(sql`action = 'mail.send', scope = 'once', ${none}`);
+  await refusedBy(set(sql`scope = ${pickTool}`), '23514', 'an ordinary card');
+  await refusedBy(set(sql`mcp_tool = 'search_docs'`), '23514', 'an ordinary card with a part of a call');
+  // The API role may answer a card, not say what it is for.
+  for (const column of ['mcp_server_key', 'mcp_tool', 'mcp_schema_hash', 'mcp_args_sha256', 'mcp_accepted_id']) {
+    await refusedBy(withSession(db, { tenantId, userId: people.alice.id }, (tx) =>
+      sql`update approvals set ${sql.ref(column)} = null where id = ${asked}`.execute(tx)), '42501', column);
+  }
 });

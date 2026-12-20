@@ -29,6 +29,8 @@ export const auditActions = [
   'computer_use.step_voided',
   'mcp.call_voided',
   'mcp.call_allowed',
+  // a grant of one MCP tool made from an approved card (object = the grant); its end is computer_use.grant_ended.
+  'mcp.grant_made',
   'mcp.call_allowed_by_mark',
   'mcp.server_accepted', 'mcp.tool_marked', 'mcp.mark_revoked',
   'member.tier_changed', 'member.revoked', 'tenant.tiers_display_changed', 'tenant.admin_designee_changed',

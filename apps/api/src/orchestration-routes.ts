@@ -28,9 +28,11 @@ import { readFallbackModels } from './agents.ts';
 import { attended } from './attended.ts';
 import { AuthzUnavailable } from './authz.ts';
 import type { Audit } from './audit-port.ts';
-import { endGrants, grantMade, grantsEnded, makeGrant, requireCardProof, requireDesktopProof } from './computer-use.ts';
+import {
+  endGrants, grantMade, grantsEnded, makeGrant, makeMcpGrant, requireCardProof, requireDesktopProof,
+} from './computer-use.ts';
 import { mcpCallLevel, mcpCardHolds } from './mcp-accepted.ts';
-import { mcpArgsText, mcpCardDetail, mcpLevelFor, mcpMatchText, mcpRefusal, saysMcp } from './mcp-calls.ts';
+import { mcpArgsText, mcpCardDetail, mcpLevelFor, mcpMatchText, mcpRefusal, mcpToolBridges, saysMcp } from './mcp-calls.ts';
 import { mcpCallTarget } from './mcp-risk-table.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
@@ -323,7 +325,12 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       const rows = (await sql<Parameters<typeof toApproval>[0]>`${approvalSelect} where p.tenant_id = ${session.tenantId}
         and p.origin_user_id = ${session.userId}
         ${status ? sql`and p.status = ${status}` : sql``} order by p.created_at desc limit 100`.execute(tx)).rows;
-      return maskApprovals(tx, session, o.access, rows.map((row) => toApproval(row, session.userId)));
+      const views = await maskApprovals(tx, session, o.access, rows.map((row) => toApproval(row, session.userId)));
+      const bridges = await mcpToolBridges(tx, session);
+      return views.map((view) => {
+        const bridge = view.hidden ? undefined : bridges.get(view.id);
+        return bridge === undefined ? view : { ...view, allow_tool_bridge_id: bridge };
+      });
     });
     return c.json(approvalList.parse({ items }));
   });
@@ -350,20 +357,25 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       if (step ? decision === 'keep_draft' || (scope === 'conversation_app' && asksEachTime(step)) : scope === 'conversation_app') {
         throw new ApiError('BAD_REQUEST');
       }
+      // Only the card of an MCP call that says which time its server was turned on has a tool to allow.
+      const tool = scope === 'conversation_tool' && card.mcp_server_key && card.mcp_tool && card.mcp_accepted_id
+        ? { server_key: card.mcp_server_key, tool: card.mcp_tool } : null;
+      if (scope === 'conversation_tool' && !tool) throw new ApiError('BAD_REQUEST');
+      const proven = decision === 'approve' && (step ?? tool) !== null;
       // Its proof, from the Mac that asked. Locks that Bridge's row, so before the task's (Bridge → task).
-      if (step && decision === 'approve') await requireCardProof(tx, session, card, scope, proof);
+      if (proven) await requireCardProof(tx, session, card, scope, proof);
       const origin = session;
       const task = await readTaskRow(tx, origin, card.task_id, true);
       if (task) await o.lockDependents(tx, origin, [task.id]);
       if (card.status !== 'pending' || task?.status !== 'awaiting_approval') throw new ApiError('CONFLICT');
       if (card.action === paymentAction && decision === 'keep_draft') throw new ApiError('CONFLICT');
-      if (!step && decision === 'approve') {
+      if (!proven && decision === 'approve') {
         await requireDesktopProof(tx, session, { kind: 'approval', id: card.id, answer: 'approve', issuedAt: card.created_at }, proof);
       }
       const to = decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'kept';
       const changed = (await sql`update approvals set status = ${to}, decided_by = ${session.userId}, decided_at = clock_timestamp(),
-          note = ${note ?? null}, scope = ${step && decision === 'approve' ? scope : null},
-          desktop_proof = ${step && decision === 'approve' ? proof ?? null : null}
+          note = ${note ?? null}, scope = ${proven ? scope : null},
+          desktop_proof = ${proven ? proof ?? null : null}
         where tenant_id = ${session.tenantId} and id = ${approvalId}
           and status = 'pending' and expires_at > clock_timestamp() returning id`.execute(tx)).rows.length;
       if (changed !== 1) throw new ApiError('CONFLICT');
@@ -372,9 +384,10 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
         await sql`update approvals set delivered_at = now(), consumed_at = now()
           where tenant_id = ${session.tenantId} and id = ${approvalId}`.execute(tx);
       }
-      const grant = step && scope === 'conversation_app' ? await makeGrant(tx, approvalId) : undefined;
+      const grant = tool ? await makeMcpGrant(tx, approvalId)
+        : step && scope === 'conversation_app' ? await makeGrant(tx, approvalId) : undefined;
       await o.approvalDecided(tx, session, approvalId, card.origin_user_id, to);
-      if (step) await grantMade(tx, session, audit, approvalId, step.app.bundle_id, grant);
+      if (step ?? tool) await grantMade(tx, session, audit, approvalId, tool ?? { bundle_id: step?.app.bundle_id ?? '' }, grant);
       if (decision === 'approve') {
         const again = Boolean(card.resubmitted_from);
         await o.setStatus(tx, origin, task, task.runtime === 'bridge' && !task.claimed_by_bridge
@@ -445,9 +458,9 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       const task = await readTaskRow(tx, session, taskId, true);
       const card = (await sql<{ id: string; task_id: string; agent_id: string; status: string; action: string; detail: string;
         match_hmac: string | null; mcp_server_key: string | null; mcp_tool: string | null; mcp_schema_hash: string | null;
-        mcp_args_sha256: string | null; holds: boolean }>`
+        mcp_args_sha256: string | null; mcp_accepted_id: string | null; holds: boolean }>`
         select id, task_id, agent_id, status, action, detail, match_hmac, mcp_server_key, mcp_tool, mcp_schema_hash,
-          mcp_args_sha256, ${mcpCardHolds(false)} as holds from approvals a where tenant_id = ${session.tenantId}
+          mcp_args_sha256, mcp_accepted_id, ${mcpCardHolds(false)} as holds from approvals a where tenant_id = ${session.tenantId}
           and id = ${approvalId} and origin_user_id = ${session.userId} for update`.execute(tx)).rows.at(0);
       if (!card) throw new ApiError('NOT_FOUND');
       await o.lockDependents(tx, session, [taskId]);
@@ -466,10 +479,10 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       if (turned !== 1) throw new ApiError('CONFLICT');
       const id = 'apr_' + randomUUID();
       await sql`insert into approvals (id, tenant_id, task_id, agent_id, origin_user_id, action, detail, resubmitted_from,
-          match_hmac, mcp_server_key, mcp_tool, mcp_schema_hash, mcp_args_sha256)
+          match_hmac, mcp_server_key, mcp_tool, mcp_schema_hash, mcp_args_sha256, mcp_accepted_id)
         values (${id}, ${session.tenantId}, ${task.id}, ${task.agent_id}, ${session.userId}, ${card.action}, ${card.detail},
           ${approvalId}, ${card.match_hmac}, ${card.mcp_server_key}, ${card.mcp_tool}, ${card.mcp_schema_hash},
-          ${card.mcp_args_sha256})`.execute(tx);
+          ${card.mcp_args_sha256}, ${card.mcp_accepted_id})`.execute(tx);
       await audit.record(tx, {
         tenantId: session.tenantId, actorId: session.userId, action: 'approval.resubmitted', objectId: approvalId,
         metadata: { task_id: task.id, approval_id: id },
@@ -739,7 +752,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
       const refused = sql<boolean>`(a.status = 'approved'
         and (a.expires_at <= clock_timestamp() or a.id = any(${approvers.lost}::text[])))`;
       const decided = (await sql<{ task_id: string; status: 'approved' | 'rejected' | 'kept' | 'stopped'; id: string;
-        kind: string; scope: 'once' | 'conversation_app' | null; desktop_proof: string | null; voided: boolean;
+        kind: string; scope: 'once' | 'conversation_app' | 'conversation_tool' | null; desktop_proof: string | null; voided: boolean;
         refused: boolean }>`update approvals a set delivered_at = now(),
           -- An MCP card no longer for a tool its person has on, or past its time, stops: the Bridge hears no.
           status = case when a.status = 'approved' and not ${mcpCardHolds(true)} then 'stopped' else a.status end,

@@ -3,9 +3,11 @@ import type { BridgeEvent, McpCall } from '@brain-ripple/contracts/bridge';
 import { mcpAction } from '@brain-ripple/contracts/mcp-identity';
 import { dataLevelRank, type ActionLevel, type DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
+import { sql } from 'kysely';
 import type { Audit } from './audit-port.ts';
 import { mcpGrantFor } from './computer-use.ts';
 import type { DbSession, DbTransaction } from './db.ts';
+import { mcpCardHolds } from './mcp-accepted.ts';
 import { isMcpAction } from './takeover-waiting.ts';
 
 type ActionRequest = Extract<BridgeEvent, { type: 'action_request' }>;
@@ -90,10 +92,11 @@ export function mcpCardDetail(serverName: string, call: McpCall, target: readonl
 
 /**
  * What an approval of this call is for, as text for approvalMatch: these arguments (hashed before anything was masked)
- * for the tool as it is now, under the text the card showed. Always as long, so nothing of it is ever cut off.
+ * for the tool as it is now, under the text the card showed, and for which time its server was turned on: a yes for one
+ * account is not one for another. Never longer than 300 characters, so nothing of it is ever cut off.
  */
 export const mcpMatchText = (call: McpCall, detail: string) => ['mcp v1', call.schema_hash, call.args_sha256,
-  createHash('sha256').update(detail).digest('hex')].join('\n');
+  createHash('sha256').update(detail).digest('hex'), call.accepted_id ?? ''].join('\n');
 
 /** Lets the call through without a card when its person allowed this tool for this conversation, and audits it. */
 export async function letCallThrough(tx: DbTransaction, session: DbSession, audit: Audit, taskId: string, call: McpCall) {
@@ -104,4 +107,30 @@ export async function letCallThrough(tx: DbTransaction, session: DbSession, audi
     metadata: { server_key: call.server_key, tool: call.tool, grant_id: grantId },
   });
   return true;
+}
+
+/**
+ * The caller's open cards whose tool they may also allow for the whole conversation, each with the Mac that can prove
+ * that answer. For their own list of cards only, never a push, a message or the audit: it says what a page offers, and
+ * the decision checks everything again.
+ */
+export async function mcpToolBridges(tx: DbTransaction, session: DbSession) {
+  const { rows } = await sql<{ id: string; bridge_id: string } & Parameters<typeof mcpAsksEachCall>[0]>`
+    select a.id, b.id as bridge_id, t.data_level, t.kb_level, t.drive_touched from approvals a
+      join agent_tasks t on t.tenant_id = a.tenant_id and t.id = a.task_id
+      join bridges b on b.tenant_id = a.tenant_id and b.id = a.requested_by_bridge
+      join mcp_servers s on s.tenant_id = a.tenant_id and s.user_id = a.origin_user_id and s.server_key = a.mcp_server_key
+    where a.tenant_id = ${session.tenantId}
+      and a.origin_user_id = ${session.userId}
+      and a.status = 'pending'
+      and a.mcp_accepted_id is not null
+      and a.resubmitted_from is null
+      and ${mcpCardHolds(true)}
+      and br_mcp_remote(s.transport, s.target_norm)
+      and exists (select from br_task_conversation(a.task_id))
+      and b.owner_id = a.origin_user_id
+      and b.revoked_at is null
+      and b.desktop_key is not null
+      and not b.desktop_key_mismatch`.execute(tx);
+  return new Map(rows.filter((row) => !mcpAsksEachCall(row)).map((row) => [row.id, row.bridge_id]));
 }
