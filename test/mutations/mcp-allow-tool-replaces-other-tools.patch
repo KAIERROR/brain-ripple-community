@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: allowing one tool takes no other back: another tool, or the same one of another server
+diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
+--- a/apps/api/migrations/182-make-mcp-grant.sql
++++ b/apps/api/migrations/182-make-mcp-grant.sql
+@@ -57,7 +57,7 @@
+     UPDATE computer_use_grants g SET ended_at = made_at,
+         end_reason = CASE WHEN g.expires_at <= made_at THEN 'expired' ELSE 'replaced' END
+       WHERE g.tenant_id = br_tenant() AND g.user_id = br_user() AND g.agent_id = card.agent_id
+-        AND g.conversation_start_id = card.start_id AND g.server_key = card.mcp_server_key AND g.tool = card.mcp_tool
++        AND g.conversation_start_id = card.start_id AND g.server_key = card.mcp_server_key
+         AND g.ended_at IS NULL
+       RETURNING g.id, g.end_reason INTO old_id, old_reason;
+     INSERT INTO computer_use_grants (id, tenant_id, user_id, agent_id, dm_agent_id, conversation_start_id, server_key, tool,

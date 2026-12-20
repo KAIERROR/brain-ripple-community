@@ -1,13 +1,12 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: an MCP grant taken back leaves the list and lets the next call through no more
-diff --git a/apps/api/migrations/160-use-mcp-grant.sql b/apps/api/migrations/160-use-mcp-grant.sql
-index 62824cf..d619534 100644
---- a/apps/api/migrations/160-use-mcp-grant.sql
-+++ b/apps/api/migrations/160-use-mcp-grant.sql
-@@ -12,7 +12,6 @@ CREATE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_tool text, p_
-       AND g.server_key = p_server_key
+diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
+--- a/apps/api/migrations/182-make-mcp-grant.sql
++++ b/apps/api/migrations/182-make-mcp-grant.sql
+@@ -95,7 +95,6 @@
        AND g.tool = p_tool
        AND g.schema_hash = p_schema_hash
+       AND g.accepted_id = p_accepted_id
 -      AND g.ended_at IS NULL
        AND g.expires_at > clock_timestamp()
        AND b.owner_id = br_user() AND b.revoked_at IS NULL AND b.desktop_key IS NOT NULL AND NOT b.desktop_key_mismatch

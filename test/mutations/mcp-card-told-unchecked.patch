@@ -1,11 +1,10 @@
 # test: apps/api/test/s5d-01e-takeover-stop.integration.ts
 # expect-red: an MCP approval made before its tool was accepted again is used on no path
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index 28309bc9..143fe463 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -771,7 +771,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
-         kind: string; scope: 'once' | 'conversation_app' | null; desktop_proof: string | null; voided: boolean;
+@@ -790,7 +790,7 @@
+         kind: string; scope: 'once' | 'conversation_app' | 'conversation_tool' | null; desktop_proof: string | null; voided: boolean;
          refused: boolean }>`update approvals a set delivered_at = now(),
            -- An MCP card no longer for a tool its person has on, or past its time, stops: the Bridge hears no.
 -          status = case when a.status = 'approved' and not ${mcpCardHolds(true)} then 'stopped' else a.status end,

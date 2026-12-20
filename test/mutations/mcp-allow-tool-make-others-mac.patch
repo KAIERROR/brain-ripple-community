@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: the database makes a grant only from the person's own approved card, for their own paired Mac
+diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
+--- a/apps/api/migrations/182-make-mcp-grant.sql
++++ b/apps/api/migrations/182-make-mcp-grant.sql
+@@ -52,7 +52,7 @@
+         AND t.data_level NOT IN ('confidential', 'secret')
+         AND coalesce(t.kb_level, 'public') NOT IN ('confidential', 'secret')
+         AND NOT t.drive_touched
+-        AND b.owner_id = br_user() AND b.revoked_at IS NULL AND b.desktop_key IS NOT NULL AND NOT b.desktop_key_mismatch;
++        AND b.revoked_at IS NULL AND b.desktop_key IS NOT NULL AND NOT b.desktop_key_mismatch;
+     IF NOT FOUND THEN RETURN; END IF;
+     UPDATE computer_use_grants g SET ended_at = made_at,
+         end_reason = CASE WHEN g.expires_at <= made_at THEN 'expired' ELSE 'replaced' END

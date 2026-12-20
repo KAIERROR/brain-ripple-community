@@ -36,8 +36,11 @@ const settingsFile = () => join(dir, 'claude.json');
 const start = () => userExtensions({ store, roots, files: () => [{ source: 'claude', path: settingsFile() }] });
 const write = (mcpServers: Record<string, object>) => writeFile(settingsFile(), JSON.stringify({ mcpServers }));
 /** A server as the user's settings file has it; `file` is where the fake one writes what it saw. */
-const server = (file: string, extra: string[] = []) => ({ command: process.execPath, args: [fake, join(dir, file), ...extra] });
+const server = (file: string, extra: string[] = []) => ({ command: process.execPath, args: [fake, join(dir, file), ...extra, 'alone'] });
 const withKey = (file: string, extra?: string[]) => ({ ...server(file, extra), env: { FAKE_KEY: secret } });
+/** With a child that ignores a polite stop, for the tests of how a server ends. */
+const withChild = (file: string, extra: string[] = []) =>
+  ({ command: process.execPath, args: [fake, join(dir, file), ...extra], env: { FAKE_KEY: secret } });
 
 const root = (of = key) => scopePaths({ key: of }, roots).root;
 const file = () => join(root(), 'extensions.json');
@@ -93,7 +96,7 @@ describe('turning a server on', () => {
   });
 
   it('opens it, then keeps its keys in the keychain and only names and hashes in a file of this user', async () => {
-    await write({ notes: withKey('a', ['--token=' + secret]) });
+    await write({ notes: withChild('a', ['--token=' + secret]) });
     expect(one(await set('notes', true))).toMatchObject({ enabled: true, status: 'ok', tools: ['look'] });
     const id = await idOf('notes');
     expect([...items]).toMatchObject([[id, { keys: { env: { FAKE_KEY: secret }, headers: {} } }]]);
@@ -151,7 +154,7 @@ describe('turning a server on', () => {
   });
 
   it('stops when the Bridge stops, and stays off', async () => {
-    await write({ notes: withKey('a', ['silent']) });
+    await write({ notes: withChild('a', ['silent']) });
     const id = await idOf('notes');
     const turning = extensions.run('extension_set', { kind: 'mcp_server', id, enabled: true }, key);
     await vi.waitFor(() => { expect(started('a')).toBe(true); }, 10_000);

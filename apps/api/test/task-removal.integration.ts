@@ -468,7 +468,9 @@ void test('the text of its approval, decision and level raise cards goes; who de
         target: '帳號欄 ' + pii, text_preview: null,
         fill: { item_name: pii, field: 'username', site: 'https://shop.example.test' } })}::jsonb, 'rejected', t.origin_user_id, now()
     from agent_tasks t where t.id = ${taskId}`.execute(admin);
-  await sql`update approvals set mcp_args_sha256 = ${'a'.repeat(64)} where id = ${payment.id}`.execute(admin);
+  // A card keeps all four parts of its MCP call or none of them.
+  await sql`update approvals set mcp_server_key = ${'b'.repeat(32)}, mcp_tool = 'send', mcp_schema_hash = ${'c'.repeat(64)},
+    mcp_args_sha256 = ${'a'.repeat(64)} where id = ${payment.id}`.execute(admin);
   const otherNote = 'mem_other_' + randomUUID().slice(0, 8);
   for (const [id, body, source] of [['mem_task_' + randomUUID().slice(0, 8), '客戶是 ' + pii, taskId], [otherNote, '喜歡簡短', 'tsk_other']] as const) {
     await sql`insert into agent_memories (id, tenant_id, agent_id, owner_id, body, written_by, data_level, source_task_id)

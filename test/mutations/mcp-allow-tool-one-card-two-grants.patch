@@ -1,0 +1,13 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: one MCP card makes one grant, also after that grant is taken back
+diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
+--- a/apps/api/migrations/182-make-mcp-grant.sql
++++ b/apps/api/migrations/182-make-mcp-grant.sql
+@@ -15,6 +15,7 @@
+ -- A grant for an MCP tool always says which accepted row it is for; a grant for an app has no such id.
+ ALTER TABLE computer_use_grants
+   ADD COLUMN accepted_id text CHECK (accepted_id ~ '^[A-Za-z0-9_-]{16,64}$'),
++  DROP CONSTRAINT computer_use_grants_tenant_id_approval_id_key,
+   DROP CONSTRAINT computer_use_grants_one_kind,
+   ADD CONSTRAINT computer_use_grants_one_kind CHECK (
+     (bundle_id IS NOT NULL AND app_name IS NOT NULL
