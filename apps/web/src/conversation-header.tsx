@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode, RefObject } from 'react';
+import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { limits } from '@brain-ripple/contracts/chat';
 
 import type { Topic } from './chat-api.ts';
+import { useMenuKeys } from './menu-keys.ts';
 
 /** What is known of a channel's 「Agent 可自動發言」. Not read yet, or not readable, is never taken as off. */
 export type AutoSpeak = 'on' | 'off' | 'loading' | 'unknown';
@@ -27,23 +28,6 @@ export function startTopic(channelId: string, topic: string | undefined) {
 /** Unread messages in the topics other than the one shown; 「全部主題」 shows every topic, so none are other. */
 export function otherTopicsUnread(topics: readonly Topic[], topic: string | undefined) {
   return topic === undefined ? 0 : topics.reduce((sum, item) => sum + (item.topic === topic ? 0 : item.unread_count), 0);
-}
-
-function useMenuKeys(open: boolean, close: () => void, list: RefObject<HTMLElement | null>) {
-  const items = () => [...list.current?.querySelectorAll<HTMLElement>('button, input') ?? []];
-  useEffect(() => { if (open) items()[0]?.focus(); }, [open]);
-  return (event: KeyboardEvent) => {
-    if (!open) return;
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      close();
-    } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !(event.target instanceof HTMLInputElement)) {
-      event.preventDefault();
-      const all = items();
-      const at = all.findIndex(item => item === document.activeElement);
-      all[(at + (event.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
-    }
-  };
 }
 
 const count = (unread: number) => unread > 0

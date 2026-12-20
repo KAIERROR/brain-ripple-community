@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, named, newTopic, openAgent, rail, sidebar } from './nav.ts';
+import { category, messageAdd, named, newTopic, openAgent, rail, sidebar } from './nav.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { agentApiPaths, staffMessagePage, staffRequestResult, taskList, taskRecord } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail, agentList, agentRecord } from '@brain-ripple/contracts/agents';
@@ -644,7 +644,7 @@ test('頻道 @ 自己的幕僚：選單列「我的幕僚」，原主題出現�
 test('私訊的 @ 只列這則私訊的成員，找不到時提示到頻道', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
   await category(alice, '訊息');
-  await sidebar(alice).getByRole('button', { name: '＋新私訊' }).click();
+  await (await messageAdd(alice)).getByRole('button', { name: '新私訊' }).click();
   await alice.getByRole('button', { name: '傳私訊給 Bob' }).click();
   await expect(alice).toHaveURL(/#\/dm\/dm_/);
   const input = alice.getByRole('textbox', { name: '訊息', exact: true });
@@ -754,7 +754,7 @@ test('(c) Agent 私訊送出中切走再切回：輸入框清空，只建立 1 �
 test('輸入法選字中按 Enter 不送出，選完再按 Enter 才送出', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
   await category(alice, '訊息');
-  await sidebar(alice).getByRole('button', { name: '＋新私訊' }).click();
+  await (await messageAdd(alice)).getByRole('button', { name: '新私訊' }).click();
   await alice.getByRole('button', { name: '傳私訊給 Bob' }).click();
   await expect(alice).toHaveURL(/#\/dm\/dm_/);
   const input = alice.getByRole('textbox', { name: '訊息', exact: true });

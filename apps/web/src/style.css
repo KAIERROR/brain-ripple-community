@@ -942,13 +942,22 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .sidebar-nav h2 .group-toggle:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; border-radius: 4px; }
 .message-group { display: flex; align-items: center; gap: 4px; }
 .message-group h2 { flex: 1; min-width: 0; }
-.message-add { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-color: transparent; background: transparent; color: var(--c-text-2); font-size: 1rem; line-height: 1; }
-.message-add:hover:not(:disabled) { background: var(--c-hover); color: var(--c-text); }
+/* 訊息: the search box and the one 「＋」 (建立頻道, 新私訊, 瀏覽公開頻道) on one row. */
+.search-row { display: flex; align-items: center; gap: 6px; padding-right: 12px; }
+.search-row .search-box { flex: 1; min-width: 0; padding-right: 0; }
+.message-add { position: relative; flex: none; }
+.message-add-open { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; color: var(--c-text-2); font-size: 1rem; line-height: 1; }
+.message-add-open:hover:not(:disabled) { background: var(--c-hover); color: var(--c-text); }
 .message-row { position: relative; gap: 10px; min-height: 48px; }
 .message-picture { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--c-hover); color: var(--c-text-2); font-weight: 650; }
 .message-picture.channel { border-radius: 10px; }
-.message-row .badge:not(.mention-badge) { position: absolute; left: 32px; bottom: 3px; box-shadow: 0 0 0 2px var(--c-sidebar); font-size: .66rem; line-height: 1.45; }
-@media (max-width: 740px) { .message-add { width: 44px; height: 44px; } }
+/* Unread: the name in bold and a gray count on the right; mentioned: a lime 「@」 before it and the count lime too. */
+.message-row:has(.badge) .label { font-weight: 700; color: var(--c-text); }
+.message-row .badge { flex: none; background: var(--c-chip); color: var(--c-chip-text); font-size: .7rem; line-height: 1.45; }
+.message-row .mention-badge, .message-row:has(.mention-badge) .badge { background: var(--c-accent); color: var(--c-on-accent); }
+@media (max-width: 740px) { .message-add-open { width: 44px; height: 44px; } }
+.archived-channels { margin-top: 8px; }
+.archived-channels summary { cursor: pointer; color: var(--c-text-2); font-size: .85rem; margin: 4px 8px; min-height: 32px; display: flex; align-items: center; }
 .message-time { flex: none; font-size: .8rem; color: var(--c-text-2); white-space: nowrap; }
 .channel-people { margin-left: auto; color: var(--c-text-2); font-size: .85rem; white-space: nowrap; }
 .skeleton-row { height: 22px; margin: 4px 8px; border-radius: 6px; background: var(--c-text-3); opacity: .18; }

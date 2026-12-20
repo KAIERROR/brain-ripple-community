@@ -24,13 +24,15 @@ function sidebar(overrides: Partial<SidebarProps> = {}) {
 }
 const order = (html: string, ...labels: string[]) => labels.map(label => html.indexOf(label));
 
-test('unit channels are in the one channel list, open ones first; archived last, grey, 已封存', () => {
+test('unit channels are in the one channel list; archived ones at the very end, folded, grey, 已封存', () => {
   const html = sidebar({ channels: [closed, general, department, project], units: ready([{}]) });
-  const rows = order(html, 'title="# 產品"', 'title="# 業務部"', 'title="# 官網改版"', 'title="# 年底發表會"', '>私訊<');
+  const rows = order(html, 'title="# 產品"', 'title="# 業務部"', 'title="# 官網改版"', '>私訊<', 'title="# 年底發表會"');
   expect(rows[0]).toBeGreaterThan(-1);
   expect(rows).toEqual([...rows].sort((a, b) => a - b));
-  expect(html).toMatch(/<div class="archived"><button[^>]*title="# 年底發表會"[\s\S]*?已封存/);
-  expect(html.match(/已封存/g)?.length).toBe(1);
+  expect(html).toMatch(/<details class="archived-channels" data-section="archived-channels"><summary>已封存的頻道（1）<\/summary><div class="archived"><button[^>]*title="# 年底發表會"[\s\S]*?已封存<\/small>/);
+  // Open while one of them is the page shown.
+  expect(sidebar({ channels: [closed, general], route: { view: 'channel', id: closed.id } }))
+    .toContain('<details class="archived-channels" data-section="archived-channels" open="">');
   for (const gone of ['>專案<', '>部門<', '一般頻道', '全部部門與專案']) expect(html).not.toContain(gone);
   // Each group folds on its own.
   expect(html.match(/class="group-toggle" aria-expanded="true"/g)?.length).toBe(2);

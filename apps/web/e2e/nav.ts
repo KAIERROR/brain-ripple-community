@@ -72,6 +72,22 @@ export async function channelMore(page: Page) {
   return list;
 }
 
+/** The one 「＋」 beside the search box of 訊息, opened: 建立頻道, 新私訊, 瀏覽公開頻道. */
+export async function messageAdd(page: Page) {
+  const list = page.getByRole('group', { name: '新增頻道或私訊' });
+  if (!await list.isVisible()) await page.getByRole('button', { name: '新增頻道或私訊' }).click();
+  await expect(list).toBeVisible();
+  return list;
+}
+
+/** The folded group of archived channels at the end of 訊息, unfolded. */
+export async function archivedChannels(page: Page) {
+  const group = sidebar(page).locator('details.archived-channels');
+  if (await group.getAttribute('open') === null) await group.locator('summary').click();
+  await expect(group).toHaveAttribute('open', '');
+  return group;
+}
+
 export const moreList = (page: Page) => page.getByRole('list', { name: '更多項目' });
 
 /** Open 「更多」 (unless it is open: a second click closes it) and click a row: 排程, 知識庫, 資料表, 技能庫 or 決策紀錄. They are

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Browser } from '@playwright/test';
 import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { meView } from '@brain-ripple/contracts/auth';
-import { category, channelMore, sidebar, signInHere } from './nav.ts';
+import { category, channelMore, messageAdd, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 
 async function signIn(browser: Browser, who: string) {
@@ -16,14 +16,14 @@ async function signIn(browser: Browser, who: string) {
 test('頻道標題旁的人數：別人加入後，再打開頻道看到新的人數', async ({ browser }) => {
   const name = '人數 ' + Math.random().toString(36).slice(2, 8);
   const alice = await signIn(browser, 'alice');
-  await sidebar(alice).getByRole('button', { name: '＋建立頻道' }).click();
+  await (await messageAdd(alice)).getByRole('button', { name: '建立頻道' }).click();
   await alice.getByLabel('名稱').fill(name);
   await alice.getByRole('button', { name: '建立頻道', exact: true }).click();
   await expect(alice.getByRole('heading', { name: '# ' + name })).toBeVisible();
   await expect(alice.getByText('1 人', { exact: true })).toBeVisible();
 
   const bob = await signIn(browser, 'bob');
-  await sidebar(bob).getByRole('button', { name: '瀏覽公開頻道' }).click();
+  await (await messageAdd(bob)).getByRole('button', { name: '瀏覽公開頻道' }).click();
   await bob.getByRole('button', { name: '加入 ' + name }).click();
   await expect(bob.getByText('2 人', { exact: true })).toBeVisible();
 
@@ -64,14 +64,14 @@ test('已封存的專案頻道：標題旁有人數，「⋯」裡沒有「邀�
 test('「邀同事」只給有邀請權的人：同一個公開頻道，內圈在「⋯」裡看得到，外圈只看到人數', async ({ browser }) => {
   const name = '誰能邀 ' + Math.random().toString(36).slice(2, 8);
   const alice = await signIn(browser, 'alice');
-  await sidebar(alice).getByRole('button', { name: '＋建立頻道' }).click();
+  await (await messageAdd(alice)).getByRole('button', { name: '建立頻道' }).click();
   await alice.getByLabel('名稱').fill(name);
   await alice.getByRole('button', { name: '建立頻道', exact: true }).click();
   await expect(alice.getByRole('heading', { name: '# ' + name })).toBeVisible();
   const join = async (who: string) => {
     const page = await signIn(browser, who);
     const invites = meView.parse(await readSynced(page, agentApiPaths.me)).permissions?.invite;
-    await sidebar(page).getByRole('button', { name: '瀏覽公開頻道' }).click();
+    await (await messageAdd(page)).getByRole('button', { name: '瀏覽公開頻道' }).click();
     await page.getByRole('button', { name: '加入 ' + name }).click();
     await expect(page.getByText(/^\d+ 人$/)).toBeVisible();
     // The 「⋯」 is open before either check, so a missing 邀同事 is missing from the open list, not hidden in a closed one.

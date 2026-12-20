@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { channelCreate } from '@brain-ripple/contracts/chat';
-import { category, rail, sidebar } from './nav.ts';
+import { category, messageAdd, rail, sidebar } from './nav.ts';
 
 /** chat-refresh.ts catchUpGapMs (the web app's module is not loaded here). */
 const catchUpGapMs = 5_000;
@@ -125,14 +125,14 @@ test('開新私訊時，晚到的舊清單不會把剛開的私訊蓋掉', async
   await (await signIn('bob')).context.close();
   const { context, page } = await signIn('gina');
   await category(page, '訊息');
-  const start = sidebar(page).getByRole('button', { name: '＋新私訊' });
-  await expect(start).toBeVisible();
+  const start = async () => { await (await messageAdd(page)).getByRole('button', { name: '新私訊' }).click(); };
+  await expect(sidebar(page).getByRole('button', { name: '新增頻道或私訊' })).toBeVisible();
   // Bob is in the list before any read is held: Gina's first member list can lack him (fresh database, parallel
   // sign-ins), and the read that brings him must not be the held one. Then leave, so 新私訊 reads again below.
   const bob = page.getByRole('button', { name: '傳私訊給 Bob' });
-  await start.click();
+  await start();
   await expect(bob).toBeVisible();
-  await sidebar(page).getByRole('button', { name: '瀏覽公開頻道' }).click();
+  await (await messageAdd(page)).getByRole('button', { name: '瀏覽公開頻道' }).click();
   await expect(bob).toHaveCount(0);
 
   let release: () => void = () => undefined;
@@ -143,7 +143,7 @@ test('開新私訊時，晚到的舊清單不會把剛開的私訊蓋掉', async
   });
   await page.route('**/api/members', async route => { await held; await route.continue(); });
   const reading = page.waitForRequest(request => new URL(request.url()).pathname === '/api/members');
-  await start.click();
+  await start();
   await reading;
   await bob.click();
   const title = page.getByRole('heading', { level: 1, name: 'Bob' });

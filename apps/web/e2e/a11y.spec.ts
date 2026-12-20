@@ -3,7 +3,7 @@ import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { answered, category, fromMore, moreList, openWork, rail, sidebar, signInHere } from './nav.ts';
+import { answered, category, fromMore, messageAdd, moreList, openWork, rail, sidebar, signInHere } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -79,7 +79,7 @@ test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只�
   await fromMore(page, '排程');
   await fromMore(page, '排程');
   await category(page, '訊息');
-  await sidebar(page).getByRole('button', { name: '瀏覽公開頻道' }).click();
+  await (await messageAdd(page)).getByRole('button', { name: '瀏覽公開頻道' }).click();
   await category(page, '首頁');
   await category(page, '訊息');
   await expect(page).toHaveURL(/#\/browse$/);
@@ -143,10 +143,9 @@ test('窄螢幕：底部列只放首頁、Agent、訊息和「更多」，「停
   await expect(visible).toHaveText(['首頁', 'Agent', '訊息', '更多']);
   await expect(page.getByRole('button', { name: '停止 Agent 工作' })).toBeVisible();
   await category(page, '訊息');
-  await expect(sidebar(page).getByRole('button', { name: '＋新私訊' })).toBeVisible();
-  await sidebar(page).getByRole('button', { name: '＋新私訊' }).click();
+  await (await messageAdd(page)).getByRole('button', { name: '新私訊' }).click();
   // Picking a page closes the column.
-  await expect(sidebar(page).getByRole('button', { name: '＋新私訊' })).toBeHidden();
+  await expect(sidebar(page).getByRole('button', { name: '新增頻道或私訊' })).toBeHidden();
 });
 
 test('寬窄螢幕：停止的選單和確認框不被蓋住，取消和停我的都按得到', async ({ browser }) => {
