@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import { memoryBridgeSaveResult, memoryBridgeSearchResult, memoryList, memoryRecord } from '@brain-ripple/contracts/memory';
+import { scheduleRecord, scheduleRun } from '@brain-ripple/contracts/schedules';
 import { tableDetail, tableList, tableQaPage, tableRow, tableRowList, tableStaleRowError } from '@brain-ripple/contracts/tables';
 import { sql } from 'kysely';
 import { startWorld } from './s6p-08-world.ts';
@@ -8,8 +10,8 @@ import { startWorld } from './s6p-08-world.ts';
  * A task that has read something not open to the whole company is marked (agent_tasks.limited_touched), and so is one that
  * runs on the asker's computer or took over from such a run (agent_tasks.local_touched). Tables follow the rule of
  * documents and cards: naming or reading a narrower table sets the first mark, and a task with either mark writes only to
- * the asker's own personal tables. Each test has one mark at a time, so neither can stand in for the other. All data is
- * FAKE.
+ * the asker's own personal tables. Each test has one mark at a time, so neither can stand in for the other. A note that an
+ * Agent saves in a marked run marks each later run that gets it, by a search or pinned. All data is FAKE.
  */
 
 const world = await startWorld('table-personal-only');
@@ -54,16 +56,22 @@ async function setup(visibility: 'public' | 'private' = 'private') {
   const changeByAnn = (of: Table) => t.ok(t.call('ann', '/tables/' + of.id + '/rows/' + of.row.id,
     { cells: { [of.note]: 'FAKE 安改過' }, version: of.row.version }, 'PATCH'), 200);
 
-  /** Ann's Bridge takes the task `id`; whether it got it as a local run. */
-  const claimed = async (id: string) => (await t.until(async () => {
+  /** Ann's Bridge takes the task `id`. */
+  const claim = (id: string) => t.until(async () => {
     const job = await bridge.claim();
     return job?.task_id === id && job;
-  }, 'claim')).local;
+  }, 'claim');
+  /** The same; whether it got it as a local run. */
+  const claimed = async (id: string) => (await claim(id)).local;
   /** The tools as the claimed task `id` has them, at internal and A2. */
   async function ready(id: string) {
     // FAKE: the same level and action limit for every task of these tests. The marks stay as they are.
     await sql`update agent_tasks set data_level = 'internal', action_ceiling = 'A2'
       where tenant_id = ${t.tenantId} and id = ${id}`.execute(world.admin);
+    return tools(id);
+  }
+  /** The tools as the claimed task `id` has them. */
+  function tools(id: string) {
     const tool = (path: string, body: object = {}): Promise<Answer> => bridge.send('/tasks/' + id + '/tables' + path, body);
     const marks = async () => {
       const row = (await sql<{ local_touched: boolean; limited_touched: boolean }>`select local_touched, limited_touched
@@ -132,6 +140,46 @@ async function setup(visibility: 'public' | 'private' = 'private') {
     assert.equal(await claimed(id), false, 'as claimed');
     return ready(id);
   }
+  /** A note that Ann's personal agent saves in a task on her computer, with the tools it used there. That task is over. */
+  async function savedNote(body: string, toolsUsed: string[]) {
+    const { id } = await localTask();
+    const answer = await bridge.send('/tasks/' + id + '/memories/save', { body, tools_used: toolsUsed });
+    assert.equal(answer.status, 200, answer.text);
+    const note = memoryBridgeSaveResult.parse(answer.json);
+    assert.ok(note.outcome === 'saved', answer.text);
+    await bridge.complete(id, 'FAKE 完成');
+    return note;
+  }
+  /** Ann's own changes to the notes of her personal agent, through the API. */
+  const version = async (noteId: string) => memoryList.parse(await t.ok(t.call('ann', '/agents/' + own.id + '/memories'), 200))
+    .items.find((item) => item.id === noteId)?.updated_at;
+  const confirm = async (noteId: string) => memoryRecord.parse(await t.ok(t.call('ann', '/memories/' + noteId + '/confirm',
+    { updated_at: await version(noteId) }), 200));
+  const pin = async (noteId: string) => memoryRecord.parse(await t.ok(t.call('ann', '/memories/' + noteId,
+    { pinned: true, updated_at: await version(noteId) }, 'PATCH'), 200));
+  const writtenByAnn = async (body: string) => memoryRecord.parse(await t.ok(t.call('ann', '/agents/' + own.id + '/memories',
+    { body, pinned: true }), 201));
+  /**
+   * A scheduled run of Ann's personal agent, as its schedule and the claim make it: nothing of it is set by hand. `pinned`:
+   * the notes it got with the claim.
+   */
+  async function scheduled() {
+    const schedule = scheduleRecord.parse(await t.ok(t.call('ann', '/schedules', { agent_id: own.id, title: 'FAKE 排程',
+      instructions: 'FAKE 整理表格', trigger: { kind: 'cron', cron: '0 9 * * *' }, action_level: 'A2' }), 201));
+    const run = scheduleRun.parse(await t.ok(t.call('ann', '/schedules/' + schedule.id + '/test-run', undefined, 'POST'), 202));
+    const id = run.task_id ?? '';
+    const job = await claim(id);
+    assert.equal(job.local, false, 'as claimed');
+    /** The notes that a search of this run finds. */
+    const find = async (query: string) => {
+      const answer = await bridge.send('/tasks/' + id + '/memories/search', { query });
+      assert.equal(answer.status, 200, answer.text);
+      const found = memoryBridgeSearchResult.parse(answer.json);
+      assert.ok(found.outcome === 'found', answer.text);
+      return found.items.map((item) => item.id);
+    };
+    return { ...tools(id), find, pinned: job.memory?.pinned.map((item) => item.id), done: () => bridge.complete(id, 'FAKE 完成') };
+  }
   /** Refused with the fixed text, which names no table, column or document, and nothing is written. */
   async function refused(write: () => Promise<Answer>, what: string) {
     const before = await stored(t.tenantId);
@@ -142,7 +190,8 @@ async function setup(visibility: 'public' | 'private' = 'private') {
     assert.deepEqual(await stored(t.tenantId), before, what + ': something was written');
     return answer.text;
   }
-  return { table, changeByAnn, task, localTask, channelTask, handedOver, refused, snapshot: () => stored(t.tenantId) };
+  return { table, changeByAnn, task, localTask, channelTask, handedOver, savedNote, confirm, pin, writtenByAnn, scheduled, refused,
+    snapshot: () => stored(t.tenantId) };
 }
 
 void test('table_list: naming a table that not the whole company reads marks the task', async () => {
@@ -355,4 +404,60 @@ void test('the marks of a task after table_update, table_query and table_list', 
       assert.deepEqual(await ann.marks(), { local: false, limited: scope !== 'tenant' }, scope + ', ' + what);
     }
   }
+});
+
+void test('a scheduled run that finds a note saved on the computer of its asker writes to the personal tables of the asker only', async () => {
+  const { table, savedNote, confirm, scheduled, refused } = await setup();
+  const company = await table('tenant');
+  const personal = await table('personal');
+  // A file tool was used: the note waits for Ann, and she confirms it.
+  const note = await savedNote('FAKE 週報固定在星期五整理', ['Read']);
+  assert.equal(note.status, 'pending');
+  assert.equal((await confirm(note.id)).status, 'active');
+  const run = await scheduled();
+  assert.deepEqual(run.pinned, []);
+  // The same write before the search: nothing but the note is in its way.
+  const before = await run.insert(company);
+  assert.equal(before.status, 201, before.text);
+  assert.deepEqual(await run.marks(), { local: false, limited: false }, 'before the search');
+  assert.deepEqual(await run.find('週報固定'), [note.id]);
+  await refused(() => run.insert(company), 'after a search that found the note, into a company-wide table');
+  assert.deepEqual(await run.marks(), { local: false, limited: true }, 'after the search');
+  const own = await run.insert(personal);
+  assert.equal(own.status, 201, own.text);
+});
+
+void test('a scheduled run that gets a pinned note saved on the computer of its asker writes to the personal tables of the asker only', async () => {
+  const { table, savedNote, pin, scheduled, refused } = await setup();
+  const company = await table('tenant');
+  const personal = await table('personal');
+  // No tool was used, so the note holds what was said in the direct message only, and it is active at once.
+  const note = await savedNote('FAKE 週報固定在星期五整理', []);
+  assert.equal(note.status, 'active');
+  // The same run and write before Ann pins it: nothing but the note is in the way of the next one.
+  const earlier = await scheduled();
+  assert.deepEqual(earlier.pinned, []);
+  const before = await earlier.insert(company);
+  assert.equal(before.status, 201, before.text);
+  await earlier.done();
+  assert.equal((await pin(note.id)).pinned, true);
+  const run = await scheduled();
+  assert.deepEqual(run.pinned, [note.id]);
+  await refused(() => run.insert(company), 'with the pinned note, into a company-wide table');
+  assert.deepEqual(await run.marks(), { local: false, limited: true }, 'with the pinned note');
+  const own = await run.insert(personal);
+  assert.equal(own.status, 201, own.text);
+});
+
+void test('a scheduled run that gets a note its asker wrote still writes to a company-wide table', async () => {
+  const { table, writtenByAnn, scheduled } = await setup();
+  const company = await table('tenant');
+  const note = await writtenByAnn('FAKE 週報固定在星期五整理');
+  assert.equal(note.status, 'active');
+  const run = await scheduled();
+  assert.deepEqual(run.pinned, [note.id]);
+  assert.deepEqual(await run.find('週報固定'), [note.id]);
+  assert.deepEqual(await run.marks(), { local: false, limited: false }, 'pinned and found');
+  const added = await run.insert(company);
+  assert.equal(added.status, 201, added.text);
 });
