@@ -167,6 +167,8 @@ export const kbImportItem = z.discriminatedUnion('kind', [
     readers: z.strictObject(importReader).array(), hidden_readers: z.int().nonnegative() }),
 ]);
 export type KbImportItem = z.infer<typeof kbImportItem>;
+/** A folder preview reports the number of documents with sensitive words anywhere in their path within the folder.
+ *  The paths themselves are not returned. */
 export const kbImportFolder = z.strictObject({
   folder: kbFolder,
   space_id: KbSpaceId,
@@ -178,7 +180,7 @@ export const kbImportFolder = z.strictObject({
   }),
   suggested_level: dataLevel,
   suggestion_reasons: kbImportReason.array(),
-  /** Counts documents whose path within the folder contains a word such as 薪資 or 合約. The paths are not returned. */
+  /** How many file names hold a word such as 薪資 or 合約; never the names. */
   sensitive_name_count: z.int().nonnegative(),
   source: z.strictObject({
     complete_docs: z.int().nonnegative(), unreadable_docs: z.int().nonnegative(),
