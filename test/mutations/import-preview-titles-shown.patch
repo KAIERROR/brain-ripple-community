@@ -1,0 +1,64 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: no title, path, file name or document id of a locked folder is in any answer or audit
+diff --git a/apps/api/migrations/175-kb-import-preview.sql b/apps/api/migrations/175-kb-import-preview.sql
+index 5fd53183..ad2e1443 100644
+--- a/apps/api/migrations/175-kb-import-preview.sql
++++ b/apps/api/migrations/175-kb-import-preview.sql
+@@ -103,11 +103,11 @@ CREATE POLICY kb_import_previews_read ON kb_import_previews FOR SELECT TO brain_
+ -- The documents of one waiting folder in groups that everybody reads or nobody does, with numbers only. Never a title, a
+ -- path, a file name or an id of a document. Archived and trashed ones count, as they do when the folder is set up.
+ CREATE FUNCTION br_kb_setup_preview_docs(p_source text, p_folder text)
+-  RETURNS TABLE (declared_level text, shares jsonb, acl_id text, doc_count bigint, sensitive_count bigint)
++  RETURNS TABLE (declared_level text, shares jsonb, acl_id text, doc_count bigint, sensitive_count bigint, titles text[])
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$
+-    SELECT g.declared_level, g.shares, g.acl_id, count(*), count(*) FILTER (WHERE g.sensitive)
+-      FROM (SELECT d.declared_level,
++    SELECT g.declared_level, g.shares, g.acl_id, count(*), count(*) FILTER (WHERE g.sensitive), array_agg(g.path ORDER BY g.path)
++      FROM (SELECT d.declared_level, d.path,
+           coalesce((SELECT jsonb_agg(jsonb_build_object('subject', x.subject, 'subject_id', x.subject_id)
+             ORDER BY x.subject, x.subject_id) FROM kb_doc_shares x
+             WHERE x.tenant_id = d.tenant_id AND x.doc_id = d.id), '[]'::jsonb) AS shares,
+diff --git a/apps/api/src/kb-import-preview.ts b/apps/api/src/kb-import-preview.ts
+index d3ab5ad3..d87584d2 100644
+--- a/apps/api/src/kb-import-preview.ts
++++ b/apps/api/src/kb-import-preview.ts
+@@ -32,7 +32,7 @@ export type PreviewRefusal =
+   | { refused: 'PREVIEW_STALE'; reason: KbImportStaleReason }
+   | { refused: 'UNCONFIRMED'; missing: string[] };
+ 
+-interface DocGroup { declared_level: DataLevel; shares: KbShare[]; acl_id: string | null; docs: number; sensitive: number }
++interface DocGroup { declared_level: DataLevel; shares: KbShare[]; acl_id: string | null; docs: number; sensitive: number; titles: string[] }
+ interface SourceList {
+   acl_id: string; complete: boolean; acl_hash: string; users: string[]; domains: string[]; link_anyone: boolean;
+   owner_only: boolean; folder_groups: number;
+@@ -87,7 +87,7 @@ async function previewInputs(tx: DbTransaction, session: DbSession, sourceId: st
+     const folders: FolderInputs[] = [];
+     for (const { folder, setting } of asked) {
+       const groups = (await sql<Omit<DocGroup, 'docs' | 'sensitive'> & { docs: string; sensitive: string }>`
+-        select declared_level, shares, acl_id, doc_count as docs, sensitive_count as sensitive
++        select declared_level, shares, acl_id, doc_count as docs, sensitive_count as sensitive, titles
+         from br_kb_setup_preview_docs(${sourceId}, ${folder})`.execute(tx)).rows
+         .map((row) => ({ ...row, docs: Number(row.docs), sensitive: Number(row.sensitive) }));
+       const lists = (await sql<Omit<SourceList, 'folder_groups'> & { folder_groups: string }>`
+@@ -410,7 +410,7 @@ export class KbImportPreviews {
+       folder, space_id: space.id, setting, doc_count: docsOf(docs),
+       levels_after: { public: levelCount('public'), internal: levelCount('internal'), confidential: levelCount('confidential'),
+         secret: levelCount('secret') },
+-      suggested_level: suggested.level, suggestion_reasons: suggested.reasons, sensitive_name_count: sensitiveNames,
++      suggested_level: suggested.level, suggestion_reasons: suggested.reasons, sensitive_name_count: sensitiveNames, titles: groups.flatMap(({ titles }) => titles),
+       source: {
+         complete_docs: docsOf(docs.filter(({ trusted }) => trusted)), unreadable_docs: unreadableDocs,
+         outside_accounts: new Set(lists.flatMap(({ users }) => users).filter((hash) => !memberHashes.has(hash))).size,
+diff --git a/packages/contracts/src/kb.ts b/packages/contracts/src/kb.ts
+index c1525a8a..3367e04f 100644
+--- a/packages/contracts/src/kb.ts
++++ b/packages/contracts/src/kb.ts
+@@ -180,6 +180,7 @@ export const kbImportFolder = z.strictObject({
+   suggestion_reasons: kbImportReason.array(),
+   /** How many file names hold a word such as 薪資 or 合約; never the names. */
+   sensitive_name_count: z.int().nonnegative(),
++  titles: z.string().array(),
+   source: z.strictObject({
+     complete_docs: z.int().nonnegative(), unreadable_docs: z.int().nonnegative(),
+     /** Accounts in the source's lists that are no member's verified email. */

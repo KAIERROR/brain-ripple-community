@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: a group in the source makes no member seen
+diff --git a/apps/api/migrations/175-kb-import-preview.sql b/apps/api/migrations/175-kb-import-preview.sql
+index 5fd53183..3fdcc720 100644
+--- a/apps/api/migrations/175-kb-import-preview.sql
++++ b/apps/api/migrations/175-kb-import-preview.sql
+@@ -136,7 +136,7 @@ CREATE FUNCTION br_kb_setup_preview_acls(p_source text, p_folder text)
+             WHERE s.tenant_id = br_tenant() AND s.source_id = p_source AND s.folder = p_folder AND s.awaiting_setup)),
+       entries AS (SELECT l.id, e.value AS entry FROM lists l CROSS JOIN LATERAL jsonb_array_elements(l.entries) e)
+     SELECT l.id, l.complete, l.acl_hash,
+-        ARRAY(SELECT DISTINCT e.entry->>'email_hmac' FROM entries e WHERE e.id = l.id AND e.entry->>'type' = 'user' ORDER BY 1),
++        ARRAY(SELECT DISTINCT e.entry->>'email_hmac' FROM entries e WHERE e.id = l.id AND e.entry->>'type' IN ('user', 'group') ORDER BY 1),
+         ARRAY(SELECT DISTINCT e.entry->>'domain' FROM entries e WHERE e.id = l.id AND e.entry->>'type' = 'domain' ORDER BY 1),
+         (SELECT count(DISTINCT e.entry->>'email_hmac') FROM entries e WHERE e.id = l.id AND e.entry->>'type' = 'group'),
+         EXISTS (SELECT FROM entries e WHERE e.id = l.id AND e.entry->>'type' = 'anyone'),

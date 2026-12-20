@@ -1,0 +1,20 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: who is moved down or removed after the preview cannot apply, and the preview is void
+diff --git a/apps/api/src/kb-import-preview.ts b/apps/api/src/kb-import-preview.ts
+index d3ab5ad3..f1009f79 100644
+--- a/apps/api/src/kb-import-preview.ts
++++ b/apps/api/src/kb-import-preview.ts
+@@ -214,13 +214,6 @@ export class KbImportPreviews {
+     const readers = await this.readersNow(session, sourceId, previewId, key);
+     let asked: AskedFolder[] = [];
+     const result = await this.kb.saveFolders<PreviewRefusal | 'not_core'>(session, sourceId, async (tx) => {
+-      try {
+-        await this.kb.requireCoreNow(tx, session);
+-      } catch (error) {
+-        if (!(error instanceof ApiError) || error.code !== 'FORBIDDEN') throw error;
+-        await this.close(tx, session, previewId, 'tier_changed');
+-        return { stop: 'not_core' };
+-      }
+       const stored = await this.ownOpen(tx, session, sourceId, previewId);
+       if ('refused' in stored) return { stop: stored };
+       await asApp(tx, () => sql`select br_kb_lock_preview_places(${previewId})`.execute(tx));

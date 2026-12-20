@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-preview-database.integration.ts
+# expect-red: a preview row is readable by who made it only, and written by functions only
+diff --git a/apps/api/migrations/175-kb-import-preview.sql b/apps/api/migrations/175-kb-import-preview.sql
+index 5fd53183..ac25e61f 100644
+--- a/apps/api/migrations/175-kb-import-preview.sql
++++ b/apps/api/migrations/175-kb-import-preview.sql
+@@ -97,7 +97,7 @@ ALTER TABLE kb_import_previews FORCE ROW LEVEL SECURITY;
+ REVOKE ALL ON kb_import_previews FROM PUBLIC;
+ GRANT SELECT ON kb_import_previews TO brain_ripple_app;
+ CREATE POLICY kb_import_previews_read ON kb_import_previews FOR SELECT TO brain_ripple_app
+-  USING (tenant_id = br_tenant() AND created_by = br_user() AND br_is_admin());
++  USING (tenant_id = br_tenant() AND br_is_admin());
+ 
+ -- ---- What a preview is made of -------------------------------------------------------------------------------------
+ -- The documents of one waiting folder in groups that everybody reads or nobody does, with numbers only. Never a title, a

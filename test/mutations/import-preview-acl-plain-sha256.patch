@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: a source email is stored keyed, so a plain hash of a member's email matches nothing
+diff --git a/apps/api/src/kb-source-acl.ts b/apps/api/src/kb-source-acl.ts
+index 399db9ad..5df77278 100644
+--- a/apps/api/src/kb-source-acl.ts
++++ b/apps/api/src/kb-source-acl.ts
+@@ -13,7 +13,7 @@ export const emailDomain = (email: string) => normalEmail(email).split('@').slic
+ /** How an email of a source's sharing list is stored: keyed, per workspace, so that the database alone cannot be used to
+  *  try out whose it is. Neither the key nor this value goes into a log, an error or the audit. */
+ export const sourceEmailHmac = (key: string, tenantId: string, email: string) =>
+-  createHmac('sha256', key).update(tenantId + '\n' + normalEmail(email)).digest('hex');
++  createHash('sha256').update(normalEmail(email)).digest('hex');
+ 
+ export type SourceAclEntry = { type: 'user'; email: string; role: string } | { type: 'domain'; domain: string }
+   | { type: 'group'; email: string } | { type: 'anyone' };

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-preview-database.integration.ts
+# expect-red: a re-sync replaces the whole source list, and a list no document uses is deleted with the last one
+diff --git a/apps/api/migrations/175-kb-import-preview.sql b/apps/api/migrations/175-kb-import-preview.sql
+index 5fd53183..2cae053c 100644
+--- a/apps/api/migrations/175-kb-import-preview.sql
++++ b/apps/api/migrations/175-kb-import-preview.sql
+@@ -40,8 +40,6 @@ CREATE FUNCTION br_kb_source_acls_unused() RETURNS trigger
+         AND NOT EXISTS (SELECT FROM kb_doc_source_acls d WHERE d.tenant_id = a.tenant_id AND d.acl_id = a.id);
+     RETURN NULL;
+   END $$;
+-CREATE TRIGGER kb_doc_source_acls_last AFTER DELETE ON kb_doc_source_acls
+-  REFERENCING OLD TABLE AS gone FOR EACH STATEMENT EXECUTE FUNCTION br_kb_source_acls_unused();
+ 
+ ALTER TABLE kb_source_acls ENABLE ROW LEVEL SECURITY;
+ ALTER TABLE kb_source_acls FORCE ROW LEVEL SECURITY;
