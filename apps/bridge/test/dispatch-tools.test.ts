@@ -229,7 +229,11 @@ describe('dispatcher tools', () => {
         await vi.advanceTimersByTimeAsync(10 * 60_000);
         expect(await wait).toBe('nothing');
       }
-      expect(await run.wait(60_000)).toBe('used_up');
+      // Used up: no timer is set, and the call comes back even if the clock moves on.
+      const after = run.wait(60_000);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await after).toBe('used_up');
       // News that is already here is still told.
       from.tell(update());
       expect(await run.wait(60_000)).toBe('news');
