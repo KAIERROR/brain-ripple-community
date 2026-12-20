@@ -143,12 +143,12 @@ void test('mocked Google callback, session tenant, denied email, logout and audi
     }
   });
   assert.ok(busy, 'sign-in answers while the membership lock is still held');
+  await keepAnswer(busy);
   assert.equal(busy.status, 503);
   assert.equal(z.object({ error: z.object({ code: z.literal('UNAVAILABLE'), retryable: z.literal(true) }) })
     .parse(await busy.json()).error.retryable, true);
   assert.ok(!busy.headers.getSetCookie().some((value) => value.startsWith('better-auth.session_token=')));
-  await keepAnswer(busy);
-  assert.deepEqual(events, []);
+  assert.deepEqual(events.map((entry) => entry.action), []);
   const success = await login(allowed);
   assert.equal(success.status, 302);
   assert.ok(success.headers.getSetCookie().some((value) => value.startsWith('better-auth.session_token=') &&

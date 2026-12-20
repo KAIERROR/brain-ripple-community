@@ -566,7 +566,7 @@ void test('after the import: no more syncs from any path, and the repo stays as 
   assert.equal((await call('alice', '/kb/sources/' + sourceId + '/sync', undefined, 'POST')).status, 409);
   assert.equal((await call('alice', '/kb/sources/' + sourceId + '/import', undefined, 'POST')).status, 409);
   // The service says so itself, before the database trigger below would refuse the run (both answer 409 on the API).
-  const record = async () => assert.fail('an imported source adds no sync request or audit');
+  const record = () => assert.fail('an imported source adds no sync request or audit');
   assert.equal(await kb.triggerSync(session('alice'), sourceId, 'manual', record), 'imported');
   assert.equal(await kb.triggerSync(session('alice'), sourceId, 'import', record), 'imported');
   assert.equal((await call('alice', '/kb/sources/' + sourceId, { repo: 'belltech/other-' + run }, 'PATCH')).status, 409);
