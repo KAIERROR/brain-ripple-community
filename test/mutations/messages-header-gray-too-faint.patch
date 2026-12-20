@@ -1,5 +1,6 @@
 # test: apps/web/e2e/messages-header.spec.ts
-# expect-red: 灰字對比 4.5:1 以上
+# expect-red: 頻道標題列與輸入框（720 寬）
+# expect-red: 頻道標題列與輸入框（1120 寬）
 diff --git a/apps/web/src/style.css b/apps/web/src/style.css
 index 446b2b0e..0ecd9157 100644
 --- a/apps/web/src/style.css

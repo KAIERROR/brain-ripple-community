@@ -375,6 +375,9 @@ test('草稿依頻道＋主題分開保存，全部主題的草稿連同要送�
   const box = bob.getByRole('textbox', { name: '訊息' });
   for (const topic of ['甲', '乙']) {
     await newTopic(bob, topic);
+    // Read and still empty, the new topic stays open: no list has its name before its first message.
+    await expect(messages(bob)).toContainText('這個主題還沒有訊息', slow);
+    await expect(bob.getByRole('button', { name: /^主題：/ }).locator('.label')).toHaveText('主題：' + topic);
     await box.pressSequentially(topic + ' 開頭 ' + suffix);
     await box.press('Enter');
     await expect(messages(bob).getByText(topic + ' 開頭 ' + suffix)).toBeVisible(slow);

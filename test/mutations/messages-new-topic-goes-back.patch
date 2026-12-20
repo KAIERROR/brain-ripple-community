@@ -1,5 +1,5 @@
-# test: apps/web/e2e/agents.spec.ts
-# expect-red: (a) 主題頁換到新主題後送出
+# test: apps/web/e2e/chat.spec.ts
+# expect-red: 草稿依頻道＋主題分開保存
 diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
 index 47c19611..1c8f20af 100644
 --- a/apps/web/src/conversation.tsx

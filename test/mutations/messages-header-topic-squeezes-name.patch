@@ -1,5 +1,5 @@
 # test: apps/web/e2e/messages-header.spec.ts
-# expect-red: 主題名太長時只截主題
+# expect-red: 頻道標題列與輸入框（1120 寬）
 diff --git a/apps/web/src/style.css b/apps/web/src/style.css
 index 446b2b0e..3f5d1b33 100644
 --- a/apps/web/src/style.css
