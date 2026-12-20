@@ -1,0 +1,14 @@
+# test: apps/api/test/document-limits.integration.ts
+# expect-red: a copy shared with the company counts for the total of the workspace
+diff --git a/apps/api/migrations/184-document-limits.sql b/apps/api/migrations/184-document-limits.sql
+--- a/apps/api/migrations/184-document-limits.sql
++++ b/apps/api/migrations/184-document-limits.sql
+@@ -30,7 +30,7 @@ CREATE OR REPLACE FUNCTION br_attachment_refusal(p_tenant text, p_owner text, p_
+       SELECT a.size FROM attachments a WHERE a.tenant_id = p_tenant
+       UNION ALL SELECT d.size FROM dm_files d WHERE d.tenant_id = p_tenant
+       UNION ALL SELECT c.size FROM channel_files c WHERE c.tenant_id = p_tenant
+-      UNION ALL SELECT k.size FROM kb_revisions k WHERE k.tenant_id = p_tenant) u;
++      UNION ALL SELECT k.size FROM kb_revisions k WHERE k.tenant_id = p_tenant AND k.origin <> 'share') u;
+     IF v_workspace + p_more > v_limits.workspace_bytes THEN RETURN 'workspace'; END IF;
+     RETURN NULL;
+   END $$;
