@@ -1,0 +1,25 @@
+# test: apps/api/test/rls-archived-channel.integration.ts
+# expect-red: archived while its work waits: the work ends, its line stays as it was and its page says why once
+# expect-red: archived before its work has a line: nothing is posted and the work ends
+# expect-red: archived at the moment its work completes: the work ends, nothing is posted and no message is recorded
+# expect-red: archived while its work runs out of quota: the work waits, neither its line nor the notice is posted
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index e214db5e..7bd95e41 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1040,7 +1040,6 @@ export class Orchestrator {
+   /** Whether the task's line in `channelId` stays as it is because the channel is archived; its page says so, once. */
+   private async lineFrozen(tx: DbTransaction, session: DbSession, taskId: string, channelId: string) {
+     if (!await channelArchivedFor(tx, session, channelId)) return false;
+-    await this.channelArchivedNote(tx, session, taskId);
+     return true;
+   }
+ 
+@@ -1069,7 +1068,6 @@ export class Orchestrator {
+       return await insertChannelMessage(tx, session, this.audit, input);
+     } catch (error) {
+       if (!(error instanceof ApiError) || error.code !== 'CHANNEL_ARCHIVED') throw error;
+-      await this.channelArchivedNote(tx, session, taskId);
+       return undefined;
+     }
+   }
