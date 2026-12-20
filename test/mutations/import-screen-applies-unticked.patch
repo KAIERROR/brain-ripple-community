@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-import-card.test.tsx
+# expect-red: nothing on the card is ticked for the admin, and it cannot be applied until every item the server listed is
+diff --git a/apps/web/src/kb-import-card.tsx b/apps/web/src/kb-import-card.tsx
+index 4d753e0c..79dd29c0 100644
+--- a/apps/web/src/kb-import-card.tsx
++++ b/apps/web/src/kb-import-card.tsx
+@@ -22,7 +22,7 @@ const levelOrder: readonly DataLevel[] = ['public', 'internal', 'confidential',
+ /** What has to be confirmed: the server's items, nothing the page works out itself. */
+ export const itemsOf = (preview: KbImportPreview) => preview.folders.flatMap(folder => folder.items);
+ /** Every item the server listed is ticked. */
+-export const mayApply = (items: readonly KbImportItem[], ticked: ReadonlySet<string>) => items.every(item => ticked.has(item.item_id));
++export const mayApply = (items: readonly KbImportItem[], ticked: ReadonlySet<string>) => items.length === 0 || items.some(item => ticked.has(item.item_id));
+ /** What is sent back: the ids of the server's items that are ticked, nothing else. */
+ export const confirmedOf = (items: readonly KbImportItem[], ticked: ReadonlySet<string>) =>
+   items.flatMap(item => ticked.has(item.item_id) ? [item.item_id] : []);

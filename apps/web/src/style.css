@@ -552,6 +552,14 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .kb-setup-form fieldset legend { padding: 0; margin-bottom: 4px; }
 .kb-setup-form label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .kb-setup-form select { max-width: 100%; }
+.kb-import-card p { margin: 0; overflow-wrap: anywhere; }
+.kb-import-card fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.kb-import-facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: .88rem; }
+.kb-import-facts summary { cursor: pointer; }
+.kb-import-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px; border: 1px solid var(--c-line); border-radius: 8px; }
+.kb-import-item label { font-weight: 600; }
+.kb-import-card ul { margin: 0; padding-left: 18px; font-size: .86rem; }
+.kb-source-list .kb-setup .kb-import-card li { display: list-item; padding: 0; background: none; overflow-wrap: anywhere; }
 .kb-set-folders > summary { cursor: pointer; }
 .kb-set-folders > section > ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .kb-source-list .kb-set-folders li { display: block; padding: 8px 10px; background: var(--c-raised); }
