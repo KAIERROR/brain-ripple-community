@@ -24,7 +24,7 @@ export async function signIn(browser: Browser, who: 'alice' | 'bob' | 'carol') {
   const page = await context.newPage();
   await page.goto(`/?as=${who}`);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return page;
 }
 

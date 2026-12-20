@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
+import { rail } from './nav.ts';
 
 /** Everything the page keeps: both Web Storages, cookies it can read, every IndexedDB record and cache entry. */
 const stored = (page: Page) => page.evaluate(async () => {
@@ -29,7 +30,7 @@ const open = (page: Page, hash: string) => page.evaluate((next) => { window.loca
 
 async function signIn(page: Page) {
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
 }
 
 test('草稿和排入的指示只在記憶體：不寫進瀏覽器儲存；401 後重新登入也不回來', async ({ browser }) => {

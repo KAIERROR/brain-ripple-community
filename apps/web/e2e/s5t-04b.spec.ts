@@ -22,7 +22,7 @@ async function newMember(browser: Browser, local: string[], prepare?: (context: 
   const alice = await newPage(browser);
   await alice.goto('/?as=alice');
   await alice.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(alice.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(alice)).toBeVisible();
   const created = await alice.request.post(memberApiPaths.invitations, { data: { email: `invitee-${id}@example.test`, tier: 'outer' } });
   expect(created.status()).toBe(201);
   const link = invitationCreated.parse(await created.json()).invite_url;
@@ -38,7 +38,7 @@ async function newMember(browser: Browser, local: string[], prepare?: (context: 
   await card.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await card.getByRole('button', { name: '接受邀請' }).click();
   await page.getByRole('button', { name: '我已了解' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return { id, page };
 }
 
@@ -48,7 +48,7 @@ async function anotherComputer(browser: Browser, id: string, local: string[]) {
   await page.goto('/?as=invitee-' + id);
   await page.evaluate((pins) => { localStorage.setItem('br-nav-pins', JSON.stringify(pins)); }, local);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return page;
 }
 

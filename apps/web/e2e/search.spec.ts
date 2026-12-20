@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelRecord, messageCreate, messageRecord } from '@brain-ripple/contracts/chat';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
-import { category } from './nav.ts';
+import { category, rail } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 
 
@@ -17,7 +17,7 @@ async function signIn(browser: Browser, who: string) {
   const page = await context.newPage();
   await page.goto(`/?as=${who}`);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(rail(page)).toBeVisible({ timeout: 30_000 });
   return page;
 }
 

@@ -39,3 +39,19 @@ test('home has no second column, other pages still have one: the board starts be
     await expect(sidebar(page).getByRole('searchbox', { name: '搜尋訊息' })).toBeVisible();
   }
 });
+
+test('a link followed from the home board opens its page, not a column over it', async ({ page }) => {
+  // Below 1100 px the column of the other pages lies over the page and opens only when asked for.
+  for (const viewport of [{ width: 1000, height: 700 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await category(page, '首頁');
+    await expect(column(page, '要你處理')).toBeVisible({ timeout: 15_000 });
+    // A phone shows one column of the board at a time; the link is at the end of 等待中.
+    const waiting = page.getByRole('navigation', { name: '首頁的三欄' }).getByRole('button', { name: /^等待中/ });
+    if (await waiting.isVisible()) await waiting.click();
+    await page.getByRole('link', { name: '全部工作項和決策' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: '工作項', exact: true })).toBeVisible();
+    await expect(page.locator('.second-column')).toHaveCount(1);
+    await expect(page.locator('.second-column')).toBeHidden();
+  }
+});

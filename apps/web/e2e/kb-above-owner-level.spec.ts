@@ -2,13 +2,13 @@ import { expect, test } from '@playwright/test';
 import { meView } from '@brain-ripple/contracts/auth';
 import { kbApiPaths, kbSourceList } from '@brain-ripple/contracts/kb';
 import type { KbSource } from '@brain-ripple/contracts/kb';
-import { fromMore } from './nav.ts';
+import { fromMore, rail } from './nav.ts';
 
 test('a source with files above what a personal space\'s owner may read says what came of the rest, wide and narrow', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/?as=alice');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   const me = meView.parse(await (await page.request.get('/api/me')).json());
   const fake = (id: string, name: string, status: KbSource['status'], lastError: KbSource['last_error'],
     importError: KbSource['last_error'] = null): KbSource => ({

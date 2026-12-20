@@ -272,7 +272,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   const openSection = (next: Section) => {
     setPicked(next);
     setMoreOpen(false);
-    setColumnOpen(true);
+    // The home page has no column to open: a link followed from its board shows that page, not a column over it.
+    setColumnOpen(next !== 'home');
     navigate(lastSeen.current.get(next) ?? firstRoute[next]);
   };
   /** The column stays as it is when the page opened from it can be shown beside it (a search from 「Agent」 stays there). */

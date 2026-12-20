@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { fromMore, named, sidebar } from './nav.ts';
+import { fromMore, named, rail, sidebar } from './nav.ts';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { approvalList, approvalRecord, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
@@ -345,7 +345,7 @@ test.describe('real API', () => {
     const page = await context.newPage();
     await page.goto(`/?as=${who}`);
     await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-    await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+    await expect(rail(page)).toBeVisible();
     return page;
   }
 
