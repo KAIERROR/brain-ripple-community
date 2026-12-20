@@ -7,6 +7,7 @@ import { orgUnitDetail, orgUnitRoutes } from '@brain-ripple/contracts/org-units'
 import { fromMore, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 import { seed } from './kb-folder-seed.ts';
+import { saveFolder } from './kb-folder-preview.ts';
 import { closeContexts } from './close-contexts.ts';
 
 const contexts: BrowserContext[] = [];
@@ -149,7 +150,7 @@ test('疑似個人的資料夾：先選好個人空間，管理員改成別的�
     const contract = folders.getByRole('form', { name: '設定資料夾：合約' });
     await contract.getByRole('radio', { name: '全公司' }).check();
     await contract.getByLabel('資料等級').selectOption({ label: '至少「內部」' });
-    expect((await alice.request.put(kbApiPaths.sourceSpaces(sourceId), { data: { folder: '合約', kind: 'personal', owner_id: me, classification: null } })).status()).toBe(200);
+    expect(await saveFolder(alice, sourceId, { folder: '合約', kind: 'personal', owner_id: me, classification: null })).toBe(200);
     await contract.getByRole('button', { name: '儲存設定' }).click();
     await expect(contract.getByRole('alert')).toContainText('剛剛有人改過這個資料夾');
     expect((await spaces()).find(space => space.folder === '合約')?.kind).toBe('personal');

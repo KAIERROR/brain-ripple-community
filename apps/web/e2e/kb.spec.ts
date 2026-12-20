@@ -8,6 +8,7 @@ import {
   aiExcludeApiPath, aiExcludeSettings, kbApiPaths, kbBridgePaths, kbClaimResponse, kbSearchResult, kbSourceRecord,
 } from '@brain-ripple/contracts/kb';
 import { readSynced } from './synced-read.ts';
+import { saveFolder } from './kb-folder-preview.ts';
 
 type Who = 'alice' | 'bob' | 'carol' | 'dave';
 const contexts: BrowserContext[] = [];
@@ -33,8 +34,7 @@ const vaultFor = (tag: string, word: string) => [
 
 async function openFolders(alice: Page, sourceId: string) {
   for (const folder of ['公開', '內部', '專案']) {
-    const set = await alice.request.put(kbApiPaths.sourceSpaces(sourceId), { data: { folder, kind: 'tenant', classification: null } });
-    expect(set.status()).toBe(200);
+    expect(await saveFolder(alice, sourceId, { folder, kind: 'tenant', classification: null })).toBe(200);
   }
 }
 
