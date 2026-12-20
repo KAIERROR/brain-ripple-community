@@ -6,12 +6,10 @@ import { category, sidebar, signInHere } from './nav.ts';
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const column = (page: Page, label: string) => page.getByRole('region', { name: new RegExp('^' + label) });
 
-test.beforeEach(async ({ page }) => {
-  await page.goto('/');
-  await signInHere(page);
-});
-
 test('home has no second column, other pages still have one: the board starts beside the rail, and 搜尋訊息 is under 訊息', async ({ page }) => {
+  // 「停止 Agent 工作」 shows only to the core tier, so sign in as someone in it.
+  await page.goto('/?as=alice');
+  await signInHere(page);
   const box = async (selector: string) => {
     const found = await page.locator(selector).first().boundingBox();
     if (!found) throw new Error(selector + ' is not on the page');
@@ -41,6 +39,8 @@ test('home has no second column, other pages still have one: the board starts be
 });
 
 test('a link followed from the home board opens its page, not a column over it', async ({ page }) => {
+  await page.goto('/');
+  await signInHere(page);
   // Below 1100 px the column of the other pages lies over the page and opens only when asked for.
   for (const viewport of [{ width: 1000, height: 700 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
