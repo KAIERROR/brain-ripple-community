@@ -16,6 +16,7 @@ import { KbService } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -141,8 +142,9 @@ async function makeTarget(): Promise<Target> {
   await admin.transaction().execute(async (tx) => {
     for (const [id, folder, floor] of [[target.spaceId, target.folder, null], [target.otherSpaceId, target.otherFolder, 'internal']] as const) {
       await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
-        values (${id}, ${tenantId}, ${sourceId}, ${folder}, 'tenant', ${floor}, false)`.execute(tx);
+        values (${id}, ${tenantId}, ${sourceId}, ${folder}, 'tenant', ${floor}, true)`.execute(tx);
     }
+    await openSpaces(tx, tenantId, [target.spaceId, target.otherSpaceId]);
     for (const [id, name, body] of [[target.docId, target.name, '假資料'],
       [target.linkerId, '連過來的' + target.name, '見 [[' + target.name + ']]']] as const) {
       const path = target.folder + '/' + name + '.md';

@@ -567,8 +567,9 @@ async function personalSource(owner: string | null, maxLevel: string | null = nu
       values (${vault}, ${tenantId}, 'FAKE personal', ${'example/fake-personal-' + hex.slice(0, 16)}, 'main', ${people.alice.id}, 60,
         ${people.boss.id})`.execute(tx);
     await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, max_level, awaiting_setup)
-      values (${spaceId}, ${tenantId}, ${vault}, ${folder}, ${ownerId === null ? 'tenant' : 'personal'}, ${ownerId}, ${maxLevel}, false)`
+      values (${spaceId}, ${tenantId}, ${vault}, ${folder}, ${ownerId === null ? 'tenant' : 'personal'}, ${ownerId}, ${maxLevel}, true)`
       .execute(tx);
+    await openSpaces(tx, tenantId, [spaceId]);
   });
   await push([{ type: 'kb_space', id: spaceId }]);
   // A name with a folder of its own is a file outside the personal space.
@@ -753,8 +754,10 @@ void test('a file moved from another space into a personal one above the owner\'
   const shared = '公司-' + randomUUID().slice(0, 8);
   await carols.sync({ [shared + '/公司的頁']: { level: 'internal', share: ['ming'] } });
   const doc = await carols.docId(shared + '/公司的頁');
-  const space = (await sql<{ id: string }>`update kb_spaces set awaiting_setup = false, classification = null
-    where tenant_id = ${tenantId} and folder = ${shared} returning id`.execute(admin)).rows[0].id;
+  const space = (await sql<{ id: string }>`select id from kb_spaces where tenant_id = ${tenantId} and folder = ${shared}`
+    .execute(admin)).rows[0].id;
+  await openSpaces(admin, tenantId, [space]);
+  await sql`update kb_spaces set classification = null where tenant_id = ${tenantId} and id = ${space}`.execute(admin);
   await sql`update kb_docs set data_level = declared_level where tenant_id = ${tenantId} and id = ${doc}`.execute(admin);
   await push([{ type: 'kb_space', id: space }, { type: 'kb_doc', id: doc }]);
   assert.deepEqual(await readersOf(doc), only(...everyone), 'control: the whole company reads it');

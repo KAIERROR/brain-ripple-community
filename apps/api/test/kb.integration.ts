@@ -41,7 +41,7 @@ import type { KbAudience } from '../src/kb-answer.ts';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { type FixtureTier, joinAsFixture } from './fixture-member.ts';
-import { fakeSourceEmailKey, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
+import { fakeSourceEmailKey, openSpaces, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -827,8 +827,9 @@ void test('a rename or move that cannot be recorded leaves the document as it wa
           ${people.alice.id}, 'postgres', now(), ${commit})`.execute(tx);
       for (const [id, folder, floor] of [[from, '原處', null], [to, '別處', 'internal']] as const) {
         await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
-          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', ${floor}, false)`.execute(tx);
+          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', ${floor}, true)`.execute(tx);
       }
+      await openSpaces(tx, tenantId, [from, to]);
       await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
           commit, rev, links_rev)
         values (${docId}, ${tenantId}, ${ownSource}, ${from}, '原處/舊名.md', '舊名', '假資料', 'public', 'public',
