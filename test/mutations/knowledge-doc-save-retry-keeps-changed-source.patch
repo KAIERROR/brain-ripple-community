@@ -1,0 +1,13 @@
+# test: apps/api/test/kb-organize-audit.integration.ts
+# expect-red: an edit whose retry finds a newer version answers 409 and queues no indexing or link rebuild
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -724,7 +724,6 @@ export class KbService {
+     const origin = 'restore' in input ? 'restore' as const : 'edit' as const;
+     let changedSource = null as string | null;
+     const result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
+-      changedSource = null;
+       // FOR UPDATE takes the kb_edit_app policy too, so a document that stopped being editable (an archive, a
+       // GitHub-canonical source, a tier change) since the check above comes back empty: re-checked under the lock.
+       const doc = (await sql<{ source_id: string; space_id: string; path: string; rev: number; title: string; body: string;
