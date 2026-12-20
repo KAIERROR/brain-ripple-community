@@ -1,15 +1,14 @@
 # test: apps/api/test/private-channels.integration.ts
 # expect-red: work that goes on after a pause is marked when its channel turned private meanwhile
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index 8850f48..5f1e9e4 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -875,7 +875,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+@@ -989,7 +989,7 @@
            > dataLevelRank[maxData(maxData(row.data_level, levels.other), levels.thread ?? 'public')];
          await raiseTaskLevel(tx, session, row, { level: other, thread: levels.thread,
-           limited: await o.limitedDocs(tx, session, read.docs)
+           limited: await o.limitedDocs(tx, session, opened.map((doc) => doc.id))
 -            || await o.fromPrivateChannel(tx, session, { entry: row.handoff.entry, channels: read.channels }),
 +            || row.status !== 'waiting_quota' && await o.fromPrivateChannel(tx, session, { entry: row.handoff.entry, channels: read.channels }),
            ...(fromKb && { readAudit: { audit, actorId: row.origin_user_id, cause: 'kb' as const } }) });
-         await o.setStatus(tx, session, row, 'running', { claimed_by_bridge: bridgeId, lease: true });
-         await sql`update agent_tasks set claimed_local = ${localFields.local}, local_touched = local_touched or ${localFields.local},
+         // kbRead is for lookups only.
+         if (opened.length > 0) await raiseTaskLevel(tx, session, row, { level: openedLevel, kb: true });

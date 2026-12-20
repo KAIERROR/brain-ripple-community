@@ -1,0 +1,15 @@
+# test: apps/api/test/claim-levels.integration.ts
+# expect-red: each claim records the documents in its context once
+# expect-red: a claim context is within the level the Agent reads
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1001,7 +1001,7 @@
+         if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');
+         await dm.recordHandedOver(tx, session, row, handedOver);
+         await recordPassagesDelivered(audit, tx, row, 'claim', knowledge.docs);
+-        await recordDocsOpened(audit, tx, row, opened);
++        await recordDocsOpened(audit, tx, row, opened.map((doc) => ({ ...doc, data_level: openedLevel })));
+         return job;
+       });
+       if (task === 'retry') continue;

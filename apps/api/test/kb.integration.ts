@@ -141,7 +141,7 @@ const extractors = new ExtractorRegistry(urlExtractor());
 extractors.register(kbExtractor(sync.authz));
 const orchestrator = new Orchestrator(db, recordingAudit, access, { log: () => undefined, extractors });
 const app = createApp(db, resolveSession, recordingAudit, {
-  agentAccess: access, rateLimits: relaxed(), orchestrator, bridgeTokenPepper: 'test-pepper-' + run, kb,
+  agentAccess: access, rateLimits: relaxed(), orchestrator, bridgeTokenPepper: 'test-pepper-' + run, claimWaitMs: 500, kb,
 });
 process.env.PGAPPNAME = 'brain-ripple-kb-test';
 let server: Server;
@@ -2746,7 +2746,9 @@ const channelText = async (who: Who, channelId: string) => {
 
 /** Bob asks the topic's question at one of the entrances and his Bridge claims the task. */
 async function askScope(entrance: { message: string } | { request: string } | 'dm' | 'dm with the source', topic = scopeTopic) {
-  const { agent, docs, workSourceId } = await scopeFixture();
+  const { agent: shared, docs, workSourceId } = await scopeFixture();
+  // A direct message with the source goes to Bob's own Agent.
+  const agent = entrance === 'dm with the source' ? await personalAgent('bob') : shared;
   const bob = bridges.bob;
   assert.ok(bob);
   await bridgeCall(bob.token, '/heartbeat', { accounts: [{ engine: 'claude', account: 'personal', models: ['sonnet'] }], running_task_ids: [] });
@@ -2771,7 +2773,12 @@ async function askScope(entrance: { message: string } | { request: string } | 'd
   const id = taskId;
   const claimed = await waitUntil(async () => {
     const answer = claimResponse.parse((await bridgeCall(bob.token, '/claim', {})).json).task;
-    return answer?.task_id === id ? answer : undefined;
+    if (answer?.task_id === id) return answer;
+    // A failed task is not claimed any more: stop at once, with its message.
+    const row = (await sql<{ status: string; error_message: string | null }>`select status, error_message from agent_tasks
+      where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows.at(0);
+    assert.notEqual(row?.status, 'failed', 'claim ' + id + ': ' + (row?.error_message ?? ''));
+    return undefined;
   }, 10_000, 'claim ' + id);
   assert.ok(claimed);
   const path = '/tasks/' + id;
