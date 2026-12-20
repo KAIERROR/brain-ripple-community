@@ -7,7 +7,8 @@ import { canDecideRaise } from './agent-thread/thread-model.ts';
 
 export type HomeColumn = 'needs-me' | 'doing' | 'waiting';
 
-/** The home page's columns, in order. The ids are the headings the second column of the sidebar jumps to. */
+/** The home page's columns, in order. The ids are the headings jumpToColumn scrolls to (from the run status on the rail, or
+ *  back to 要你處理 from what the staff did today). */
 export const homeColumns = [
   { key: 'needs-me', id: 'home-needs-me', label: '要你處理' },
   { key: 'doing', id: 'home-doing', label: '進行中' },

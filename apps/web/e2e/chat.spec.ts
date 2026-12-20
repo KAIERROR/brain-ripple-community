@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, sidebar } from './nav.ts';
+import { category, rail, sidebar } from './nav.ts';
 import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelMemberList, channelRecord, markRead, unreadEntry, unreadSummary } from '@brain-ripple/contracts/chat';
@@ -17,7 +17,7 @@ async function signIn(browser: Browser, who: string) {
   const page = await context.newPage();
   await page.goto(`/?as=${who}`);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return page;
 }
 

@@ -5,7 +5,7 @@ import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
 import { bridgeList, bridgePaths } from '@brain-ripple/contracts/bridge';
 import { channelCreate, channelRecord, messagePage } from '@brain-ripple/contracts/chat';
-import { openAgent } from './nav.ts';
+import { openAgent, rail } from './nav.ts';
 
 test.setTimeout(300_000);
 
@@ -13,7 +13,7 @@ async function signIn(browser: Browser, who: 'alice' | 'carol') {
   const page = await (await browser.newContext()).newPage();
   await page.goto('/?as=' + who);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return page;
 }
 

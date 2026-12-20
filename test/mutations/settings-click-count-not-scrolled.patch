@@ -1,16 +1,14 @@
 # test: apps/web/src/sidebar-jump.test.tsx
-# expect-red: 側欄點擊次數 in settings scrolls to its section; a home item picks its column and scrolls nothing
+# expect-red: 側欄點擊次數 in settings scrolls to its section
 diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
-index b0b91f67..73fdf96c 100644
+index 6debdfca..6dcd082a 100644
 --- a/apps/web/src/sidebar.tsx
 +++ b/apps/web/src/sidebar.tsx
-@@ -93,8 +93,7 @@ export function Sidebar({
+@@ -91,7 +91,6 @@ export function Sidebar({
    const shown = section ?? sectionsOf(route)[0] ?? 'home';
-   const go = (target: Route, jump?: HomeColumn | 'nav-clicks') => {
+   const go = (target: Route, jump?: 'nav-clicks') => {
      onNavigate(target);
--    if (jump === 'nav-clicks') jumpTo(jump);
--    else if (jump) onHomeColumn?.(jump);
-+    if (jump && jump !== 'nav-clicks') onHomeColumn?.(jump);
+-    if (jump) jumpTo(jump);
      onPicked?.();
    };
-   const item = (target: Route, label: string, extra?: React.ReactNode, jump?: HomeColumn | 'nav-clicks') => (
+   const item = (target: Route, label: string, extra?: React.ReactNode, jump?: 'nav-clicks') => (

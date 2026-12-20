@@ -4,14 +4,14 @@ import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, dmLimits, dmSend, dmSendResult } from '@brain-ripple/contracts/dm';
-import { openAgent } from './nav.ts';
+import { openAgent, rail } from './nav.ts';
 
 test('Agent 私訊：之前的工作一件也沒載入，仍照伺服器標「機密」與「將送到你的個人 AI 帳號」', async ({ browser }) => {
   const context = await browser.newContext();
   const ivan = await context.newPage();
   await ivan.goto('/?as=ivan');
   await ivan.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(ivan.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(ivan)).toBeVisible();
   const tag = crypto.randomUUID().slice(0, 6);
   const room = await ivan.request.post('/api/channels', { data: channelCreate.parse({ name: '舊背景 ' + tag, visibility: 'private', data_level: 'confidential', member_ids: [] }) });
   expect(room.status()).toBe(201);

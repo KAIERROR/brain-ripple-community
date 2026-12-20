@@ -7,6 +7,7 @@ import { defaultTierLabels, invitationCreated, memberApiPaths, memberTierList } 
 
 import { column, home, homeNumber, phone, picture, signIn, signOutAll } from './home-company-fixtures.ts';
 import { readSynced } from './synced-read.ts';
+import { rail } from './nav.ts';
 
 // Requests to change a tier on the home page: Alice (core, the workspace's admin) discusses and decides, a person who just
 // joined asks for themselves. Each test asks as a person of its own, so the fixture people keep their tiers.
@@ -30,7 +31,7 @@ async function join(browser: Browser, alice: Page) {
   await card.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await card.getByRole('button', { name: '接受邀請' }).click();
   await page.getByRole('button', { name: '我已了解' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   const me = meView.parse(await readSynced(page, '/api/me'));
   return { page, email, id: me.user_id, name: 'Invitee ' + id.slice('invitee-'.length) };
 }
