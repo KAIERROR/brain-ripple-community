@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { kbApiPaths, kbDocDetail, kbShareConflict, kbShareSpaceList, kbShareToCompanyResult } from '@brain-ripple/contracts/kb';
+import { rail } from './nav.ts';
 
 const docId = 'kbd_s5b201d_note';
 const copyId = 'kbd_s5b201d_copy';
@@ -18,7 +19,7 @@ const detail = (copies: { doc_id: string; space_id: string; space: string; outda
 async function signIn(page: Page) {
   await page.goto('/?as=alice');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
 }
 
 /** The states in the middle of a test, for a review; CI keeps the files in test-results/. */

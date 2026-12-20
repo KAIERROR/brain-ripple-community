@@ -3,8 +3,6 @@ import type { DmPastAgent } from '@brain-ripple/contracts/dm';
 import { useState } from 'react';
 
 import { dmNames, isGroupDm } from './dm-names.ts';
-import { homeColumns } from './home-columns.ts';
-import type { HomeColumn } from './home-columns.ts';
 import type { Section } from './nav/nav-model.ts';
 import { categoryLabel, sectionsOf } from './nav/nav-model.ts';
 import type { Route } from './route.ts';
@@ -48,8 +46,6 @@ export interface SidebarProps {
   canCreateDepartment?: boolean;
   canCreateProject?: boolean;
   onNavigate: (route: Route) => void;
-  /** A column of the home page: it is shown (on a phone only one is) and scrolled to. */
-  onHomeColumn?: (column: HomeColumn) => void;
   /** Mid and narrow widths: the column closes once a page is picked. */
   onPicked?: () => void;
 }
@@ -88,32 +84,26 @@ const jumpTo = (id: string) => {
 export function Sidebar({
   route, section, me, channels, dms, members, unread, myAgents = [], companyAgents, pastAgents = [], staffAttention = 0,
   staffAgent, agentFolders, agentConversations, messageSource, canCreateTeam = false, canCreateChannel = true, canBrowsePublic = true,
-  canManageMembers = false, canInvite = false, units, canCreateDepartment = false, canCreateProject = false, onNavigate, onHomeColumn, onPicked,
+  canManageMembers = false, canInvite = false, units, canCreateDepartment = false, canCreateProject = false, onNavigate, onPicked,
 }: SidebarProps) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const fold = (key: string) => { setFolded(current => { const next = new Set(current); if (!next.delete(key)) next.add(key); return next; }); };
   const shown = section ?? sectionsOf(route)[0] ?? 'home';
-  const go = (target: Route, jump?: HomeColumn | 'nav-clicks') => {
+  const go = (target: Route, jump?: 'nav-clicks') => {
     onNavigate(target);
-    if (jump === 'nav-clicks') jumpTo(jump);
-    else if (jump) onHomeColumn?.(jump);
+    if (jump) jumpTo(jump);
     onPicked?.();
   };
-  const item = (target: Route, label: string, extra?: React.ReactNode, jump?: HomeColumn | 'nav-clicks') => (
+  const item = (target: Route, label: string, extra?: React.ReactNode, jump?: 'nav-clicks') => (
     <button type="button" className="nav-item" title={label} aria-current={!jump && sameRoute(route, target) ? 'page' : undefined}
       onClick={() => { go(target, jump); }}>
       <span className="label">{label}</span>{extra}
     </button>
   );
+  // The home page has no second column: its board takes the width, and messages are searched from 「訊息」.
+  if (shown === 'home') return null;
   let body: React.ReactNode;
-  if (shown === 'home') {
-    body = (
-      <section data-section="home">
-        {item({ view: 'home' }, '總覽')}
-        {homeColumns.map(column => <div key={column.key}>{item({ view: 'home' }, column.label, undefined, column.key)}</div>)}
-      </section>
-    );
-  } else if (shown === 'agents') {
+  if (shown === 'agents') {
     body = <>
       <AgentList route={route} staff={staffAgent} staffAttention={staffAttention} myAgents={myAgents} companyAgents={companyAgents}
         canCreateTeam={canCreateTeam} folders={agentFolders} conversations={agentConversations}

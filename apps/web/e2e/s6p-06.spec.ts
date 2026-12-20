@@ -4,6 +4,7 @@ import { dmRecord } from '@brain-ripple/contracts/chat';
 import { invitationCreated, memberApiPaths } from '@brain-ripple/contracts/members';
 import type { Browser, BrowserContext } from '@playwright/test';
 import { readSynced } from './synced-read.ts';
+import { rail } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -22,7 +23,7 @@ test('對方離開工作區後，私訊標「已離開」並鎖住輸入框，�
   const id = Math.random().toString(36).slice(2, 10);
   const alice = await page(browser, '/?as=alice');
   await alice.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(alice.getByRole('textbox', { name: '訊息' }).or(alice.getByText('Bell Tech', { exact: true })).first()).toBeVisible();
+  await expect(alice.getByRole('textbox', { name: '訊息' }).or(rail(alice)).first()).toBeVisible();
 
   // A fresh outer member joins through an invitation and writes to Alice.
   const created = await alice.request.post(memberApiPaths.invitations, { data: { email: `invitee-${id}@example.test`, tier: 'outer' } });
@@ -33,7 +34,7 @@ test('對方離開工作區後，私訊標「已離開」並鎖住輸入框，�
   await card.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await card.getByRole('button', { name: '接受邀請' }).click();
   await invitee.getByRole('button', { name: '我已了解' }).click();
-  await expect(invitee.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(invitee)).toBeVisible();
   const aliceId = meView.parse(await readSynced(alice, '/api/me')).user_id;
   const inviteeId = meView.parse(await readSynced(invitee, '/api/me')).user_id;
   const dm = dmRecord.parse(await (await invitee.request.post('/api/dms', { data: { user_id: aliceId } })).json());

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, questionAtBothWidths, sidebar } from './nav.ts';
+import { category, questionAtBothWidths, rail, sidebar } from './nav.ts';
 import { channelRecord } from '@brain-ripple/contracts/chat';
 import { meView } from '@brain-ripple/contracts/auth';
 import { defaultTierLabels, invitationCreated, invitationList, memberApiPaths, memberTierList } from '@brain-ripple/contracts/members';
@@ -18,7 +18,7 @@ async function signIn(browser: Browser, who: string) {
   const page = await context.newPage();
   await page.goto(`/?as=${who}`);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return page;
 }
 
@@ -90,7 +90,7 @@ test('Alice 邀請更外圈的新成員並綁定頻道，對方接受後只看�
   const guest = await openInvite(browser, link, 'invitee-' + id);
   await guest.getByRole('button', { name: '接受邀請' }).click();
   await guest.getByRole('button', { name: '我已了解' }).click();
-  await expect(guest.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(guest)).toBeVisible();
   await expect(guest).toHaveURL(/\/$|\/#/);
   await category(guest, '訊息');
   await expect(sidebar(guest).getByRole('button', { name: '# 受邀 ' + id })).toBeVisible();
@@ -270,7 +270,7 @@ test('改職等遇到 503 一次：1 秒後自動再送一次就成功，不顯�
   const invitee = await openInvite(browser, invitation.invite_url, 'invitee-' + id);
   await invitee.getByRole('button', { name: '接受邀請' }).click();
   await invitee.getByRole('button', { name: '我已了解' }).click();
-  await expect(invitee.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(invitee)).toBeVisible();
 
   const sent: number[] = [];
   await alice.route('**/api/members/*/tier', async route => {

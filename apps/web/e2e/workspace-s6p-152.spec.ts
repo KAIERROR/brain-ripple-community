@@ -3,6 +3,7 @@ import type { Browser, BrowserContext } from '@playwright/test';
 import { agentCreate, agentList } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
+import { rail } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => { await Promise.all(contexts.splice(0).map(context => context.close())); });
@@ -13,7 +14,7 @@ async function signIn(browser: Browser, who: 'alice' | 'carol') {
   const page = await context.newPage();
   await page.goto('/?as=' + who);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   const staff = agentList.parse(await (await page.request.get('/api/agents')).json()).items.filter(agent => agent.kind === 'staff');
   return { page, staff };
 }
