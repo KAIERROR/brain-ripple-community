@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: the retry can be stopped while many documents wait; they are pushed after the next start
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+index d81002dd..5688fbba 100644
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -261,7 +261,6 @@ export class AuthzSync {
+     const tick = () => {
+       this.running = this.running.then(async () => {
+         for (const tenantId of tenantIds) {
+-          if (this.stopped) return;
+           await this.reconcile(tenantId).catch(() => { this.log('[authz] reconcile failed; will retry'); });
+         }
+       });
