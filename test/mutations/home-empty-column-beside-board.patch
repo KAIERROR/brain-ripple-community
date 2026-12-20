@@ -1,0 +1,15 @@
+# test: apps/web/e2e/home-board.spec.ts
+# expect-red: home has no second column, other pages still have one
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index 2379b817..715b933b 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -413,7 +413,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
+   }
+ 
+   /** The home page has no second column (「更多」 still opens one over it). */
+-  const withColumn = moreOpen || section !== 'home';
++  const withColumn = true;
+   return (
+     <S5aContext value={s5aContext}>
+       <WorkspaceNamesContext value={workspaceNames}>
