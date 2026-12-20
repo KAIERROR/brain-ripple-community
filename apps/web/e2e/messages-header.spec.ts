@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { category, channelMore, newTopic, pickTopic, sidebar, signInHere } from './nav.ts';
+import { category, channelMore, inTopics, newTopic, pickTopic, sidebar, signInHere } from './nav.ts';
 
 // playwright.config.ts metadata: the main page (the only origin the sign-in fixture trusts) and the mock page.
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
@@ -103,3 +103,23 @@ for (const width of [390, 720, 1120]) {
     expect(await pastScreen(more), 'the menu runs past the screen').toEqual({ left: 0, right: 0 });
   });
 }
+
+test('主題清單打開時外框在畫面內（320、390、720、1120 寬，假資料）', async ({ page }) => {
+  test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '只在本機預覽的假資料提供。');
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(configUrl('webUrl') + '/');
+  await signInHere(page);
+  await page.goto(configUrl('mockUrl'));
+  await category(page, '訊息');
+  await closeColumn(page);
+  await expect(page.getByRole('heading', { name: '# 產品' })).toBeVisible();
+  // A short topic keeps its button beside the channel's name, which is where the list would start too far right.
+  await pickTopic(page, '全部主題');
+  for (const width of [320, 390, 720, 1120]) {
+    await page.setViewportSize({ width, height: 900 });
+    await inTopics(page, async list => {
+      await shot(page, `messages-${String(width)}-topics-in-screen.png`);
+      expect(await pastScreen(list), `the topic list runs past the screen at ${String(width)} wide`).toEqual({ left: 0, right: 0 });
+    });
+  }
+});
