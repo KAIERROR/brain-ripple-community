@@ -19,6 +19,16 @@ async function lowContrast(page: Page, ...parts: string[]) {
 /** How far the text runs past its box: above 0 means it is cut. */
 const cutBy = (item: Locator) => item.evaluate(node => node.scrollWidth - node.clientWidth);
 
+/** How much narrower a title is than its words. A part of a pixel already ends it in 「…」, and scrollWidth rounds that away. */
+const narrowerThanWords = (item: Locator) => item.evaluate(node => {
+  const whole = node.cloneNode(true) as HTMLElement;
+  whole.style.cssText = 'position: absolute; visibility: hidden; width: max-content; max-width: none';
+  node.after(whole);
+  const missing = whole.getBoundingClientRect().width - node.getBoundingClientRect().width;
+  whole.remove();
+  return missing;
+});
+
 /** Below 1100 px the second column opens over the page when 「訊息」 is clicked; it is closed to see the conversation. */
 async function closeColumn(page: Page) {
   const close = sidebar(page).getByRole('button', { name: '收起', exact: true });
@@ -58,7 +68,7 @@ for (const width of [720, 1120]) {
     // A topic name too long for the row: the topic is cut, the channel's name and the words at the end stay whole.
     await newTopic(page, '這是一個名字非常非常長的主題，用來看標題列放不下時先截掉哪一段，頻道名稱和右邊的字都要完整');
     expect(await cutBy(page.locator('.topic-menu-open .label')), 'the topic is cut').toBeGreaterThan(0);
-    expect(await cutBy(title), 'the channel name is cut').toBeLessThanOrEqual(0);
+    expect(await narrowerThanWords(title), 'the channel name is cut').toBeLessThan(0.01);
     for (const item of await page.locator('.conversation-header .header-end > *').all()) {
       expect(await cutBy(item), 'a word at the end of the row is cut').toBeLessThanOrEqual(0);
     }

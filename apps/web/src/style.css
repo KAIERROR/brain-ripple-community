@@ -175,7 +175,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .connection { font-size: .8rem; color: var(--c-wait-text); background: var(--c-wait-soft); border-radius: 6px; padding: 3px 8px; }
 .conversation-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .conversation-header .header-end { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-shrink: 0; white-space: nowrap; color: var(--c-text-2); font-size: .85rem; }
-.topic-menu { position: relative; min-width: 5rem; flex: 0 1000 auto; }
+/* Grows from 5rem to its own words: shrinking it would take a part of a pixel from the name too, enough for a 「…」. */
+.topic-menu { position: relative; min-width: 5rem; flex: 1 1 5rem; max-width: max-content; }
 .topic-menu-open { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; padding: .3rem .6rem; }
 .topic-menu-open .label, .topic-menu-list .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topic-menu-open .badge { flex-shrink: 0; }
