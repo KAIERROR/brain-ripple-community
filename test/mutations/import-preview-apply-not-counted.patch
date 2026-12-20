@@ -1,0 +1,13 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: creating and reading a preview use the same quota as applying it
+diff --git a/apps/api/src/kb-import-routes.ts b/apps/api/src/kb-import-routes.ts
+--- a/apps/api/src/kb-import-routes.ts
++++ b/apps/api/src/kb-import-routes.ts
+@@ -59,7 +59,6 @@
+     const { preview_version: version, confirmed } = await parseBody(c.req.raw, kbImportPreviewApply);
+     const sourceId = c.req.param('id');
+     const previewId = idParam(KbImportPreviewId, c.req.param('previewId'));
+-    counted(session);
+     const applied = await previews.apply(session, sourceId, previewId, { version, confirmed },
+       (tx, saved, folder) => recordFolderSetting(tx, { audit, orchestrator }, session, folder, saved, previewId));
+     if (applied === 'already_set_up') throw new ApiError('NOT_AWAITING');
