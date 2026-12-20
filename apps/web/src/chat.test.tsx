@@ -277,7 +277,7 @@ test('the Agent column: the pinned 幕僚, then 未分組 with every Agent (no g
 });
 
 test('the column follows the route unless a category was picked', () => {
-  expect(sidebar()).toContain('data-shown="home"');
+  expect(sidebar()).toBe('');
   expect(sidebar({ route: { view: 'kb' } })).toContain('data-shown="files"');
   expect(sidebar({ route: { view: 'decisions' } })).toContain('>決策紀錄<');
   expect(sidebar({ route: { view: 'staff' } })).toContain('data-shown="agents"');

@@ -412,12 +412,14 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
       notices={agents.api.a2a && <AgentLimitNotices api={agents.api.a2a} />} />;
   }
 
+  /** The home page has no second column (「更多」 still opens one over it). */
+  const withColumn = moreOpen || section !== 'home';
   return (
     <S5aContext value={s5aContext}>
       <WorkspaceNamesContext value={workspaceNames}>
       <div className="workspace">
         {/* On a phone the column covers the page, and with it the question whether to leave. */}
-        <nav aria-label="工作區" className={'nav-shell' + (columnOpen && !leave.asked ? ' column-open' : '')}
+        <nav aria-label="工作區" className={'nav-shell' + (columnOpen && !leave.asked ? ' column-open' : '') + (withColumn ? '' : ' no-column')}
           onKeyDown={event => { if (event.key === 'Escape') { setColumnOpen(false); setMoreOpen(false); } }}>
           <Rail pins={pins} section={railSection(section, route.view, pins)} moreOpen={moreOpen} counts={counts}
             running={running} quotaOut={quotaOut} userName={user.name} signingOut={signingOut}
@@ -430,12 +432,12 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
               setSigningOut(true);
               void signOut().finally(() => { setSigningOut(false); });
             }} />
-          <div className="second-column">
+          {withColumn && <div className="second-column">
             {moreOpen
               ? <MoreList pins={pins} section={section} view={route.view} counts={counts} onPins={changePins} onOpen={openCategory}
                 onPage={openPage} problem={pinProblem} />
               : <Sidebar route={route} section={section} me={user.id} channels={chat.channels} dms={chat.dms} members={chat.memberMap}
-                unread={chat.unread} onNavigate={navigateFromColumn} messageSource={{ api: api_, chat }} onHomeColumn={showHomeColumn}
+                unread={chat.unread} onNavigate={navigateFromColumn} messageSource={{ api: api_, chat }}
                 onPicked={() => { setColumnOpen(false); }} staffAttention={agents.approvals.length} canCreateTeam={canCreateTeam}
                 staffAgent={agents.agents.find(agent => agent.kind === 'staff')}
                 canCreateChannel={permissions?.create_channel ?? true} canManageMembers={canManageMembers}
@@ -446,7 +448,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
                 myAgents={agents.agents.filter(agent => agent.kind === 'personal')}
                 companyAgents={agents.agents.filter(agent => agent.kind === 'team')} pastAgents={pastAgents} />}
             <button type="button" className="link column-close" onClick={() => { setColumnOpen(false); setMoreOpen(false); }}>收起</button>
-          </div>
+          </div>}
         </nav>
         <div className="main">
           {chat.error && <p className="error banner" role="alert">{chat.error}</p>}
