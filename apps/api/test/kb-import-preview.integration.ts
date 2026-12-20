@@ -8,7 +8,7 @@ import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import { sourceEmailHmac } from '../src/kb-source-acl.ts';
 import { fakeSourceEmailKey, openSpaces } from './kb-space-fixture.ts';
 import {
-  addToChannel, admin, apply, appWith, as, askedFor, auditsOf, batches, call, channel, companyDomain, everyone, group, itemsOf, kb,
+  addToChannel, admin, apply, appWith, as, askedFor, auditsOf, batches, call, channel, companyDomain, everyone, group, hex, itemsOf, kb,
   kindsOf, leaveChannel, listsEveryone, missingOf, moveTo, namesOf, needsFga, people, plain, preview, push, putBack, quiet,
   readersOf, refusedPreview, remove, said, sees, sourceWith, staleOf, stateOf, stored, storedTuples, sync, tenantId, tenantObject,
   tierRow, unit, waiting,
@@ -77,6 +77,24 @@ void test('who is moved down or removed after the preview cannot apply, and the 
   } finally {
     await putBack();
   }
+});
+
+void test('another core member\'s preview is the same 404 as none', async () => {
+  const source = await sourceWith([{ docs: [{ list: lists('alice') }] }]);
+  const made = await preview(source);
+  const none = { ...made, preview_id: 'kip_' + hex(32) };
+  // The workspace admin is a core member too: a preview is still only its maker's.
+  for (const [what, answer] of [['read', (other: KbImportPreview) => call('boss', pathOf(source, other))],
+    ['apply', (other: KbImportPreview) => apply(source, other, { who: 'boss' })]] as const) {
+    const theirs = await answer(made);
+    assert.equal(said(theirs), '404 NOT_FOUND', what);
+    assert.deepEqual(theirs.json, (await answer(none)).json, what);
+  }
+  assert.deepEqual([await stateOf(made), await waiting(source)], ['open', [true]]);
+  assert.deepEqual((await auditsOf(made.preview_id)).map(({ action }) => action), ['kb.import_preview_created']);
+  // Control: its maker applies it.
+  assert.equal((await apply(source, made)).status, 200);
+  assert.deepEqual(await waiting(source), [false]);
 });
 
 void test('a preview changes no folder, document, sync mark or tuple', async () => {
