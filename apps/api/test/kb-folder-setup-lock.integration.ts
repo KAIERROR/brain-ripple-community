@@ -18,6 +18,7 @@ import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { TestAuthzSync } from './fga-test.ts';
 import { fakeSourceEmailKey, openSpaces, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
+import { withPreviewTimes } from './preview-times.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -40,7 +41,7 @@ function printAuthzFailure(operation: string, error: unknown) {
 }
 
 const sync = new TestAuthzSync(db, fgaUrl
-  ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN, onError: printAuthzFailure })
+  ? withPreviewTimes(openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN, onError: printAuthzFailure }))
   : previewingMemoryAuthz(), () => undefined);
 
 const run = randomUUID().slice(0, 8);

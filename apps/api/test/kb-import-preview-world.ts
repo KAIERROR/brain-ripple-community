@@ -23,6 +23,7 @@ import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { fgaTestOptions, settled, TestAuthzSync } from './fga-test.ts';
 import { fakeSourceEmailKey, previewingMemoryAuthz } from './kb-space-fixture.ts';
+import { withPreviewTimes } from './preview-times.ts';
 
 /**
  * A fake company with folders that wait for their first setting, for the tests of the preview. The tests of one file run
@@ -98,8 +99,8 @@ const proxy = createServer((req, res) => {
 await new Promise<void>((resolve) => { proxy.listen(0, '127.0.0.1', resolve); });
 const proxyUrl = 'http://127.0.0.1:' + String((proxy.address() as AddressInfo).port);
 
-export const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: proxyUrl, ...fgaTestOptions }) : previewingMemoryAuthz(),
-  () => undefined);
+export const sync = new TestAuthzSync(db, fgaUrl ? withPreviewTimes(openFgaAuthz({ apiUrl: proxyUrl, ...fgaTestOptions }))
+  : previewingMemoryAuthz(), () => undefined);
 export const kb = new KbService(db, sync, () => undefined);
 
 // ---- The API ---------------------------------------------------------------------------------------------------------
@@ -235,6 +236,18 @@ export async function unit(kind: 'project' | 'department', members: readonly Who
 export const addToUnit = (id: string, who: Who) => (tx: DbTransaction) => sql`insert into org_unit_members
   (tenant_id, unit_id, member_kind, member_id, role, added_by)
   values (${tenantId}, ${id}, 'user', ${people[who].id}, 'member', ${people.boss.id})`.execute(tx);
+/** A project with its channel, which nobody but the people of the project is in. */
+export async function projectChannel(members: readonly Who[]) {
+  const project = await unit('project', members);
+  const id = 'chn_preview_' + hex(16);
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into channels (id, tenant_id, name, visibility, created_by, unit_id, data_level)
+      values (${id}, ${tenantId}, ${'專案頻道' + hex(10)}, 'private', ${people.boss.id}, ${project}, 'secret')`.execute(tx);
+    for (const who of members) await addToChannel(id, who)(tx);
+  });
+  await push([{ type: 'channel', id }]);
+  return { id, project };
+}
 export const leaveUnit = (id: string, who: Who) => (tx: DbTransaction) => sql`delete from org_unit_members
   where tenant_id = ${tenantId} and unit_id = ${id} and member_id = ${people[who].id}`.execute(tx);
 

@@ -5,13 +5,14 @@ import { sql } from 'kysely';
 import { kbImportPreview } from '@brain-ripple/contracts/kb';
 import type { KbImportPreview } from '@brain-ripple/contracts/kb';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
+import { withSession } from '../src/db.ts';
 import { sourceEmailHmac } from '../src/kb-source-acl.ts';
 import { fakeSourceEmailKey, openSpaces } from './kb-space-fixture.ts';
 import {
-  addToChannel, admin, apply, appWith, as, askedFor, auditsOf, batches, call, channel, companyDomain, everyone, group, hex, itemsOf, kb,
-  kindsOf, leaveChannel, listsEveryone, missingOf, moveTo, namesOf, needsFga, people, plain, preview, push, putBack, quiet,
-  readersOf, refusedPreview, remove, said, sees, sourceWith, staleOf, stateOf, stored, storedTuples, sync, tenantId, tenantObject,
-  tierRow, unit, waiting,
+  addToChannel, addToUnit, admin, apply, appWith, as, askedFor, auditsOf, batches, call, channel, companyDomain, db, everyone, group, hex,
+  itemsOf, kb, kindsOf, leaveChannel, listsEveryone, missingOf, moveTo, namesOf, needsFga, people, plain, preview, projectChannel, push,
+  putBack, quiet, readersOf, refusedPreview, remove, said, sees, sourceWith, staleOf, stateOf, stored, storedTuples, sync, tenantId,
+  tenantObject, tierRow, unit, waiting,
 } from './kb-import-preview-world.ts';
 import type { Setting, Source, SourceList, Who } from './kb-import-preview-world.ts';
 
@@ -562,6 +563,34 @@ void test('a private channel you cannot read is the same 404 as none', async () 
   await admin.transaction().execute(addToChannel(closed, 'alice'));
   await push([{ type: 'channel', id: closed }]);
   await preview(source, to(closed));
+});
+
+// The database shows a core member every project's channel, to manage it. Only the preview's own question whether she may
+// read the channel keeps these two.
+void test('a project\'s channel you are not in is the same 404 as none', async () => {
+  const source = await sourceWith([{}]);
+  const { id, project } = await projectChannel(['bob']);
+  const shown = await withSession(db, as('alice'), (tx) =>
+    sql`select 1 from channels where tenant_id = ${tenantId} and id = ${id}`.execute(tx));
+  assert.equal(shown.rows.length, 1, 'the database shows it to her');
+  const to = (channelId: string): Setting[] => [{ kind: 'channel', channel_id: channelId, classification: 'confidential' }];
+  const refused = await refusedPreview(source, to(id));
+  assert.equal(said(refused), '404 NOT_FOUND');
+  assert.deepEqual(refused.json, (await refusedPreview(source, to('chn_preview_none'))).json);
+  await admin.transaction().execute(async (tx) => {
+    await addToUnit(project, 'alice')(tx);
+    await addToChannel(id, 'alice')(tx);
+  });
+  await push([{ type: 'org_unit', id: project }, { type: 'channel', id }]);
+  await preview(source, to(id));
+});
+
+void test('who reads only through a project\'s channel you are not in is counted, not named', async () => {
+  const { id } = await projectChannel(['bob']);
+  const source = await sourceWith([{ docs: [{ shares: [{ subject: 'channel', subject_id: id }] }] }]);
+  const made = await preview(source, [{ kind: 'personal', owner_id: people.alice.id, classification: 'internal' }]);
+  assert.deepEqual([countsOf(only(made).readers_after), only(made).hidden_readers], [{ alice: 1 }, 1]);
+  assert.ok(!JSON.stringify(made).includes(people.bob.id) && !JSON.stringify(made).includes(people.bob.name));
 });
 
 // ---- The records -----------------------------------------------------------------------------------------------------
