@@ -825,7 +825,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   return (
     <section className={`conversation ${kind}`} aria-label={title}>
       <header className="conversation-header">
-        <h1>{title}</h1>
+        <h1 title={title}>{title}</h1>
         {kind === 'channel' && <TopicMenu topics={topics} topic={topic} onTopic={pickTopic} />}
         {closed && <span className="archived-badge">已封存</span>}
         {left && <span className="left-badge">已離開</span>}
