@@ -252,6 +252,35 @@ void test('of two who set one folder at the same time one is told; nothing they 
   assert.equal((await auditsOf(target)).length, 1);
 });
 
+// Asked of the PUT itself: whoever goes through a preview is already refused there, before the folder is looked at.
+void test('a first setting asked for a folder that is set by then is refused; the setting and its record stay', async () => {
+  const target = await folderWith('晚到的設定-' + run);
+  const first = await setup('alice', target, { kind: 'tenant', classification: 'internal' });
+  assert.equal(first.status, 200, first.text);
+  const now = async () => ({
+    space: (await sql<{ row: unknown }>`select to_jsonb(s) as row from kb_spaces s where s.tenant_id = ${tenantId}
+      and s.id = ${target.spaceId}`.execute(admin)).rows,
+    doc: (await sql<{ data_level: string }>`select data_level from kb_docs where tenant_id = ${tenantId}
+      and id = ${target.docId}`.execute(admin)).rows,
+    audits: await auditsOf(target), told: await told(target),
+  });
+  const set = await now();
+  assert.deepEqual([set.doc, set.audits], [[{ data_level: 'internal' }],
+    [{ kind: 'tenant', classification: 'internal', first_setup: true, looks_personal: false }]]);
+
+  const put = (more: object) => call('boss', '/kb/sources/' + sourceId + '/spaces',
+    { folder: target.folder, kind: 'personal', owner_id: people.boss.id, ...more });
+  const late = await put({ expect_awaiting: true });
+  assert.equal(late.status, 409, late.text);
+  assert.deepEqual(JSON.parse(late.text), { error: { code: 'CONFLICT', message: '這個資料夾剛剛已經有人設定好了，請重新整理再看。', retryable: false } });
+  assert.deepEqual(await now(), set);
+
+  // Nothing else refused it: the same change goes through when it does not say the folder is still waiting.
+  const meant = await put({});
+  assert.equal(meant.status, 200, meant.text);
+  assert.deepEqual(await spaceRow(target), { kind: 'personal', owner_id: people.boss.id, awaiting_setup: false });
+});
+
 /** Runs `request` while `change` to the members is under way: it is let in with the members as they were, and by the time
  *  it writes the change is committed. */
 async function during<T>(change: (tx: DbTransaction) => Promise<unknown>, request: () => Promise<T>) {

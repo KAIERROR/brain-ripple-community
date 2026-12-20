@@ -1,5 +1,5 @@
 # test: apps/api/test/kb-folder-setup-lock.integration.ts
-# expect-red: of two who set one folder at the same time one is told; nothing they asked for is kept
+# expect-red: a first setting asked for a folder that is set by then is refused; the setting and its record stay
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts

@@ -130,7 +130,8 @@ void test('who the preview says will read is who reads after apply, in the permi
   const place = await channel(['alice', 'bob']);
   const shared = await channel(['alice', 'dave']);
   const project = await unit('project', ['alice', 'carol']);
-  const cases: { docs: NonNullable<Parameters<typeof sourceWith>[0][number]['docs']>; setting: Setting; readers: Partial<Record<Who, number>> }[] = [
+  type Case = Parameters<typeof sourceWith>[0][number] & { setting: Setting; readers: Partial<Record<Who, number>> };
+  const byCore: Case[] = [
     { docs: [{ level: 'public' }, { level: 'internal' }, { level: 'confidential' }, { level: 'secret' }],
       setting: { kind: 'tenant', classification: null }, readers: { boss: 4, alice: 4, bob: 3, dave: 3, carol: 2, gina: 1 } },
     { docs: [{ level: 'public' }, { level: 'internal' }, { level: 'confidential' }],
@@ -138,29 +139,34 @@ void test('who the preview says will read is who reads after apply, in the permi
     { docs: [{ level: 'public', shares: [user('gina')] }, { level: 'internal', shares: [user('carol')] },
       { level: 'confidential', shares: [{ subject: 'channel', subject_id: shared }] }, { level: 'secret' }],
       setting: { kind: 'channel', channel_id: place, classification: null }, readers: { alice: 4, bob: 3, dave: 1, carol: 1, gina: 1 } },
-    { docs: [{ level: 'public', shares: [user('gina')] }, { level: 'internal', shares: [user('carol')] }, { level: 'secret' }],
-      // Bob may not read the secret one: like the PUT, applying asks the admin to say they saw that.
-      setting: { kind: 'personal', owner_id: people.bob.id, classification: null, confirm_above_owner: true },
-      readers: { bob: 3, carol: 1, gina: 1 } },
     { docs: [{ level: 'public', shares: [user('gina')] }, { level: 'internal' }, { level: 'confidential' }],
       setting: { kind: 'unit', unit_id: project, classification: null }, readers: { alice: 3, carol: 2, gina: 1 } },
   ];
-  const source = await sourceWith(cases);
-  const made = await preview(source, cases.map(({ setting }) => setting));
-  const applied = await apply(source, made);
-  assert.equal(applied.status, 200, applied.text);
-  await quiet();
-  for (const [index, { setting, readers }] of cases.entries()) {
-    const folder = made.folders[index];
-    const name = setting.kind + ' ' + String(setting.classification);
-    assert.deepEqual(countsOf(folder.readers_after), readers, name);
-    assert.equal(folder.hidden_readers, 0, name);
-    const now = { fga: new Map<Who, number>(), database: new Map<Who, number>() };
-    for (const { id } of source.folders[index].docs) {
-      const read = await readersOf(id);
-      for (const side of ['fga', 'database'] as const) for (const who of read[side]) now[side].set(who, (now[side].get(who) ?? 0) + 1);
+  // Above what Bob's tier may read, and his all the same: only his own notes, only from the admin, who has to say so.
+  const byAdmin: Case[] = [
+    { name: people.bob.name + '的筆記',
+      docs: [{ level: 'public', shares: [user('gina')] }, { level: 'internal', shares: [user('carol')] }, { level: 'secret' }],
+      setting: { kind: 'personal', owner_id: people.bob.id, classification: null, confirm_above_owner: true },
+      readers: { bob: 3, carol: 1, gina: 1 } },
+  ];
+  for (const [maker, cases] of [['alice', byCore], ['boss', byAdmin]] as const) {
+    const source = await sourceWith(cases);
+    const made = await preview(source, cases.map(({ setting }) => setting), maker);
+    const applied = await apply(source, made, { who: maker });
+    assert.equal(applied.status, 200, applied.text);
+    await quiet();
+    for (const [index, { setting, readers }] of cases.entries()) {
+      const folder = made.folders[index];
+      const name = setting.kind + ' ' + String(setting.classification);
+      assert.deepEqual(countsOf(folder.readers_after), readers, name);
+      assert.equal(folder.hidden_readers, 0, name);
+      const now = { fga: new Map<Who, number>(), database: new Map<Who, number>() };
+      for (const { id } of source.folders[index].docs) {
+        const read = await readersOf(id);
+        for (const side of ['fga', 'database'] as const) for (const who of read[side]) now[side].set(who, (now[side].get(who) ?? 0) + 1);
+      }
+      for (const side of ['fga', 'database'] as const) assert.deepEqual(Object.fromEntries(now[side]), readers, name + ' in ' + side);
     }
-    for (const side of ['fga', 'database'] as const) assert.deepEqual(Object.fromEntries(now[side]), readers, name + ' in ' + side);
   }
 });
 
