@@ -353,6 +353,31 @@ void test('MM-4: a task claimed in local mode is judged by tools_used only', asy
   }
 });
 
+void test("a note saved in a run on the asker's computer is marked, also after the owner confirms, edits and pins it", async () => {
+  const mine = await agent('carol', 'personal');
+  const marked = async (id: string) => (await sql<{ from_limited: boolean }>`select from_limited from agent_memories
+    where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows[0]?.from_limited;
+  const { bridge, taskId } = await running('carol', mine.id, '幫我記住週報的格式');
+  // The run has the one mark only: it has read nothing that is not open to the whole company.
+  assert.deepEqual((await sql<{ local_touched: boolean; limited_touched: boolean }>`select local_touched, limited_touched
+    from agent_tasks where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin)).rows, [{ local_touched: true, limited_touched: false }]);
+  const got = await save(bridge.token, taskId, { body: 'FAKE 週報固定用表格', tools_used: ['Read'] });
+  assert.ok(got.outcome === 'saved' && got.status === 'pending', JSON.stringify(got));
+  assert.equal(await marked(got.id), true, 'saved');
+  const pending = (await list('carol', mine.id)).items.find((item) => item.id === got.id);
+  assert.ok(pending);
+  const confirmed = await call('carol', api(memoryApiPaths.confirm(got.id)), { updated_at: pending.updated_at });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.json));
+  assert.equal(await marked(got.id), true, 'confirmed');
+  const edited = await edit('carol', got.id, { body: 'FAKE 週報改用條列', pinned: true,
+    updated_at: memoryRecord.parse(confirmed.json).updated_at });
+  assert.equal(edited.status, 200, JSON.stringify(edited.json));
+  assert.equal(await marked(got.id), true, 'edited and pinned');
+  // The same text, written by the owner, has no mark.
+  const own = await write('carol', mine.id, { body: 'FAKE 週報改用條列' });
+  assert.equal(await marked(own.id), false, 'written by the owner');
+});
+
 void test('MM-4, MM-6, MM-7: a DM task saves; the server decides active or pending, the Agent and the owner', async () => {
   const mine = await agent('carol', 'personal');
   const pin = await write('carol', mine.id, { body: unique('回覆一律用繁體中文'), pinned: true });
