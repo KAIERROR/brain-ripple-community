@@ -1,15 +1,15 @@
 # test: apps/web/e2e/channel-people.spec.ts
 # expect-red: 頻道標題旁的人數：別人加入後，再打開頻道看到新的人數
 diff --git a/apps/web/src/chat-views.tsx b/apps/web/src/chat-views.tsx
-index c66af46..97fb082 100644
+index ae58cc12..a354a2a2 100644
 --- a/apps/web/src/chat-views.tsx
 +++ b/apps/web/src/chat-views.tsx
-@@ -98,7 +98,7 @@ function useFreshLists(chat: Pick<ChatState, 'refresh'>) {
- export function ChannelPeople({ chat, count, canInvite, canManageMembers, onNavigate }: {
-   chat: Pick<ChatState, 'refresh'>; count: number; canInvite: boolean; canManageMembers: boolean; onNavigate: (route: Route) => void;
- }) {
+@@ -96,7 +96,7 @@ function useFreshLists(chat: Pick<ChatState, 'refresh'>) {
+ /** Beside a channel's title: how many people are in it (邀同事 is in the title's 「⋯」).
+  *  Nobody is told when a colleague joins a public channel, so the count is read again each time a channel is opened. */
+ export function ChannelPeople({ chat, count }: { chat: Pick<ChatState, 'refresh'>; count: number }) {
 -  useFreshLists(chat);
 +  void chat;
-   return <>
-     <span className="channel-people">成員 {count} 人</span>
-     {canInvite && <button type="button" className="link" onClick={() => { onNavigate({ view: canManageMembers ? 'people' : 'invites' }); }}>邀同事</button>}
+   return <span className="channel-people">{count} 人</span>;
+ }
+ 

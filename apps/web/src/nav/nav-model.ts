@@ -41,8 +41,8 @@ export function sectionsOf(route: Route): Section[] {
   }
 }
 
-/** Where a category opens the first time (later: the page last seen in it). 訊息 opens on the search page, not on a
- *  conversation: opening one marks it as read. */
+/** Where a category opens the first time (later: the page last seen in it). For 訊息 this is only the page shown while
+ *  its lists load, or when there is no conversation at all: 「訊息」 opens a conversation, see chatStart. */
 export const firstRoute: Record<Section, Route> = {
   home: { view: 'home' }, agents: { view: 'staff' }, chat: { view: 'search', query: '' }, work: { view: 'work-items' },
   schedules: { view: 'schedules' }, files: { view: 'kb' }, tables: { view: 'tables' }, settings: { view: 'settings' },
@@ -54,6 +54,7 @@ const pinsKey = 'br-nav-pins-4';
 const formerPinsKey = 'br-nav-pins';
 const clicksKey = 'br-nav-clicks';
 export const foldedKey = 'br-agent-folders-folded';
+export const chatLastKey = 'br-chat-last';
 export type NavStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const storage = (): NavStore | undefined => {
   try { return typeof localStorage === 'undefined' ? undefined : localStorage; } catch { return undefined; }
@@ -153,4 +154,33 @@ export function forgetNav(store = storage()) {
   dropLocalPins(store);
   clearClicks(store);
   try { store?.removeItem(foldedKey); } catch { /* nothing kept */ }
+  try { store?.removeItem(chatLastKey); } catch { /* nothing kept */ }
+}
+
+// ---- where 「訊息」 opens --------------------------------------------------------------------------------------------
+
+export interface ChatPlace { view: 'channel' | 'dm'; id: string }
+/** The channel or DM last opened, kept across reloads (only which one, never a topic or a message). */
+export function rememberChat(route: Route, store = storage()) {
+  if (route.view !== 'channel' && route.view !== 'dm') return;
+  try { store?.setItem(chatLastKey, JSON.stringify({ view: route.view, id: route.id })); } catch { /* not kept */ }
+}
+export function lastChat(store = storage()): ChatPlace | undefined {
+  try {
+    const saved: unknown = JSON.parse(store?.getItem(chatLastKey) ?? 'null');
+    if (!saved || typeof saved !== 'object') return undefined;
+    const { view, id } = saved as Record<string, unknown>;
+    return (view === 'channel' || view === 'dm') && typeof id === 'string' && id ? { view, id } : undefined;
+  } catch { return undefined; }
+}
+/** 「訊息」 opens the conversation last opened while it is still in my list (a closed channel is there only if it is a
+ *  department's or project's), else my first channel as the list shows it (not a closed one), else the page saying
+ *  there is none yet. Decide only once the lists have loaded. */
+export function chatStart(last: ChatPlace | undefined,
+  channels: readonly { id: string; my_role: unknown; archived: boolean; unit: unknown }[], dms: readonly { id: string }[]): Route {
+  const listed = (channel: typeof channels[number]) => channel.my_role !== null && (channel.unit !== null || !channel.archived);
+  if (last?.view === 'channel' && channels.some(channel => channel.id === last.id && listed(channel))) return last;
+  if (last?.view === 'dm' && dms.some(dm => dm.id === last.id)) return last;
+  const first = channels.find(channel => channel.my_role !== null && !channel.archived);
+  return first ? { view: 'channel', id: first.id } : firstRoute.chat;
 }

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, questionAtBothWidths, rail, sidebar } from './nav.ts';
+import { category, messageAdd, questionAtBothWidths, rail, sidebar } from './nav.ts';
 import { channelRecord } from '@brain-ripple/contracts/chat';
 import { meView } from '@brain-ripple/contracts/auth';
 import { defaultTierLabels, invitationCreated, invitationList, memberApiPaths, memberTierList } from '@brain-ripple/contracts/members';
@@ -95,8 +95,8 @@ test('Alice 邀請更外圈的新成員並綁定頻道，對方接受後只看�
   await category(guest, '訊息');
   await expect(sidebar(guest).getByRole('button', { name: '# 受邀 ' + id })).toBeVisible();
   await expect(sidebar(guest).getByRole('button', { name: '# 其他 ' + id })).toHaveCount(0);
-  await expect(sidebar(guest).getByRole('button', { name: '瀏覽公開頻道' })).toHaveCount(0);
-  await expect(sidebar(guest).getByRole('button', { name: '＋建立頻道' })).toHaveCount(0);
+  await expect((await messageAdd(guest)).getByRole('button', { name: '瀏覽公開頻道' })).toHaveCount(0);
+  await expect((await messageAdd(guest)).getByRole('button', { name: '建立頻道' })).toHaveCount(0);
   await category(guest, '設定');
   await expect(sidebar(guest).getByRole('button', { name: '人員與權限', exact: true })).toHaveCount(0);
   const me = meView.parse(await readSynced(guest, '/api/me'));
@@ -172,8 +172,8 @@ test('內圈只能邀外圈和更外圈；外圈看不到人員與權限，直�
   await expect(sidebar(carol).getByRole('button', { name: '人員與權限', exact: true })).toHaveCount(0);
   await expect(sidebar(carol).getByRole('button', { name: '邀請', exact: true })).toHaveCount(0);
   await category(carol, '訊息');
-  await expect(sidebar(carol).getByRole('button', { name: '瀏覽公開頻道' })).toBeVisible();
-  await expect(sidebar(carol).getByRole('button', { name: '＋建立頻道' })).toHaveCount(0);
+  await expect((await messageAdd(carol)).getByRole('button', { name: '瀏覽公開頻道' })).toBeVisible();
+  await expect((await messageAdd(carol)).getByRole('button', { name: '建立頻道' })).toHaveCount(0);
   await carol.goto('/#/members');
   await carol.reload();
   await expect(carol).toHaveURL(/#\/people$/);

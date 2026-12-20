@@ -7,7 +7,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { readSynced } from './synced-read.ts';
 import { closeContexts } from './close-contexts.ts';
-import { rail } from './nav.ts';
+import { inTopics, rail } from './nav.ts';
 
 
 const contexts: BrowserContext[] = [];
@@ -282,13 +282,13 @@ test('一次移除很多則摘要時被限流（429）：停下來，說「太�
   expect(sent).toEqual(summaries.slice(0, 2).map(item => item.id));
 });
 
-test('移除開主題那則後，主題列的滑鼠提示換成新名稱，舊名稱不留在任何提示裡', async ({ browser }) => {
+test('移除開主題那則後，主題選單的滑鼠提示換成新名稱，舊名稱不留在任何提示裡', async ({ browser }) => {
   const [alice, bob] = await Promise.all([signIn(browser, 'alice'), signIn(browser, 'bob')]);
   const channel = await room(alice, bob);
   const opening = await post(alice, channel, 'FAKE 開主題的一則');
   await bob.goto(channelUrl(channel));
-  const topics = bob.getByRole('navigation', { name: '主題' });
-  await expect(topics.getByTitle(channel.topic, { exact: true })).toBeVisible(slow);
+  const title = bob.getByRole('button', { name: /^主題：/ });
+  await expect(title).toHaveAttribute('title', channel.topic, slow);
   // The topic list can come before the messages. A first page read after the removal is empty, and the view then goes to
   // all topics instead of the new name.
   await expect(line(bob, 'FAKE 開主題的一則')).toBeVisible(slow);
@@ -297,6 +297,10 @@ test('移除開主題那則後，主題列的滑鼠提示換成新名稱，舊�
   // This topic's own new name (migration 051): earlier tests leave renamed topics in the shared channel, and the list is
   // briefly empty while the view switches. Only once it is current is the old name's absence meaningful.
   const renamed = '已由管理員移除 · ' + createHash('sha256').update(opening.id).digest('hex').slice(0, 6);
-  await expect(topics.getByTitle(renamed, { exact: true })).toHaveAttribute('aria-current', 'page', slow);
+  await expect(title).toHaveAttribute('title', renamed, slow);
   await expect(bob.getByTitle(channel.topic)).toHaveCount(0, slow);
+  await inTopics(bob, async list => {
+    await expect(list.getByTitle(renamed, { exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(bob.getByTitle(channel.topic)).toHaveCount(0);
+  });
 });

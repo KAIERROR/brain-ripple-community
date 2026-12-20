@@ -60,38 +60,69 @@ export function agentRoleLabel(kind: AgentMessageKind | undefined, ownerName: st
 
 /**
  * 「等 3 個 Agent 回覆中」 while the group waits; 「5 個裡 3 個回覆」 once it timed out; nothing for one Agent.
- * Held replies are no longer waited for and add 「、K 個待負責人確認」.
+ * Held replies are no longer waited for; askHeldText names them apart.
  */
 // deadline_at is required in the contract; without one the group is still waiting.
 export function askStatusText(summary: (Omit<AskSummary, 'deadline_at'> & { deadline_at?: string | undefined }) | undefined, now: number) {
   if (!summary || summary.expected < 2) return null;
   const { expected, replied } = summary;
   const held = Math.max(0, summary.held ?? 0);
-  const heldText = held > 0 ? `、${String(held)} 個待負責人確認` : '';
   if (held === 0 && replied >= expected) return `${String(expected)} 個都回覆了`;
   const waiting = expected - replied - held;
   const over = summary.deadline_at !== undefined && Date.parse(summary.deadline_at) <= now;
-  if (over || waiting <= 0) return `${String(expected)} 個裡 ${String(replied)} 個回覆${heldText}`;
-  return `等 ${String(waiting)} 個 Agent 回覆中${heldText}`;
+  if (over || waiting <= 0) return `${String(expected)} 個裡 ${String(replied)} 個回覆`;
+  return `等 ${String(waiting)} 個 Agent 回覆中`;
 }
 
-/** The channel allows Agents to speak on their own; the top of the channel says so. */
+/** 「1 個待負責人確認」 after the count of replies, for a group ask with replies held for their owner. */
+export function askHeldText(summary: Pick<AskSummary, 'expected' | 'held'> | undefined) {
+  if (!summary || summary.expected < 2) return null;
+  const held = Math.max(0, summary.held ?? 0);
+  return held > 0 ? `${String(held)} 個待負責人確認` : null;
+}
+
+/** The channel allows Agents to speak on their own; the title row says so. */
 export function autoSpeakOn(channel: object | undefined) {
   return !!channel && 'agent_auto_speak' in channel && channel.agent_auto_speak === true;
 }
-export const autoSpeakNotice = '這個頻道允許 Agent 自動發言';
 
 export interface AgentMessageMetaProps {
   fields: AgentMessageFields;
   ownerName: string;
   agentName: string;
-  /** Tests pin the clock; on screen it is read once and again when a waiting group reaches its deadline. */
-  now?: number | undefined;
-  onReplyTo?: ((messageId: string) => void) | undefined;
 }
 
-/** Name, whose Agent it is, and the tags. Labels wrap on narrow screens; the name is never cut. */
-export function AgentMessageMeta({ fields, ownerName, agentName, now, onReplyTo }: AgentMessageMetaProps) {
+/** The top row says only who spoke: the name, the Agent badge, whose Agent, and the lock. It wraps; nothing is cut. */
+export function AgentMessageMeta({ fields, ownerName, agentName }: AgentMessageMetaProps) {
+  return (
+    <>
+      <strong className="agent-message-name">{agentName}</strong>
+      <span className="agent-badge">Agent</span>
+      <span className="agent-role">{agentRoleLabel(fields.agent_kind, ownerName)}</span>
+      {fields.locked && <span className="agent-tag locked">🔒 鎖住：{lockedLabels[fields.locked]}</span>}
+    </>
+  );
+}
+
+/** The line above a reply's text: 「↩ 回覆 小研 的訊息」, or 「較早的訊息」 when that message is not loaded. */
+export function AgentReplyTo({ fields, author, onReplyTo }: {
+  fields: AgentMessageFields; author: string | undefined; onReplyTo?: ((messageId: string) => void) | undefined;
+}) {
+  const replyTo = fields.reply_to;
+  if (!replyTo || !onReplyTo) return null;
+  return (
+    <button type="button" className="link reply-to" onClick={() => { onReplyTo(replyTo); }}>
+      ↩ 回覆 <span className="reply-to-whom">{author ? `${author} 的訊息` : '較早的訊息'}</span>
+    </button>
+  );
+}
+
+/** The small line under a group ask: how many replied, and how many wait for their owner. */
+export function AgentAskStatus({ fields, now }: {
+  fields: AgentMessageFields;
+  /** Tests pin the clock; on screen it is read once and again when a waiting group reaches its deadline. */
+  now?: number | undefined;
+}) {
   const [clock, setClock] = useState(() => now ?? Date.now());
   const deadline = fields.ask_summary?.deadline_at;
   useEffect(() => {
@@ -103,22 +134,12 @@ export function AgentMessageMeta({ fields, ownerName, agentName, now, onReplyTo 
     return () => { clearTimeout(timer); };
   }, [deadline, now]);
   const status = askStatusText(fields.ask_summary, now ?? clock);
+  if (!status) return null;
+  const held = askHeldText(fields.ask_summary);
   return (
-    <>
-      <span className="agent-badge">Agent</span>
-      <strong className="agent-message-name">{agentName}</strong>
-      <span className="agent-role">{agentRoleLabel(fields.agent_kind, ownerName)}</span>
-      {fields.locked && <>
-        <span className="agent-tag">不自動回</span>
-        <span className="agent-tag locked">鎖住：{lockedLabels[fields.locked]}</span>
-      </>}
-      {status && <span className="agent-tag ask" role="status">{status}</span>}
-      {fields.reply_to && onReplyTo && (
-        <button type="button" className="link reply-to" onClick={() => { if (fields.reply_to) onReplyTo(fields.reply_to); }}>
-          回覆 → 原訊息
-        </button>
-      )}
-    </>
+    <p className="agent-ask" role="status">
+      {'○ ' + status}{held && <span className="agent-held">{' · ' + held}</span>}
+    </p>
   );
 }
 

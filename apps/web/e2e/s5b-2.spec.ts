@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, rail, sidebar } from './nav.ts';
+import { category, messageAdd, rail, sidebar } from './nav.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
 const contexts: BrowserContext[] = [];
@@ -30,7 +30,7 @@ test('新私訊勾兩位同事開群組私訊：三人都看得到、外人打�
     signIn(browser, 'alice'), signIn(browser, 'bob'), signIn(browser, 'carol'), signIn(browser, 'dave'),
   ]);
 
-  await sidebar(alice).getByRole('button', { name: '＋新私訊' }).click();
+  await (await messageAdd(alice)).getByRole('button', { name: '新私訊' }).click();
   const open = alice.getByRole('button', { name: /^開群組私訊/ });
   await expect(alice.getByRole('status').filter({ hasText: '再勾 2 位就能開群組私訊。' })).toBeVisible();
   await expect(open).toBeDisabled();
@@ -72,7 +72,7 @@ test('新私訊勾兩位同事開群組私訊：三人都看得到、外人打�
   await expect(dave.getByText('三個人對一下時程' + suffix)).toHaveCount(0);
 
   // The same people, picked in another order, come back to the same group DM.
-  await sidebar(alice).getByRole('button', { name: '＋新私訊' }).click();
+  await (await messageAdd(alice)).getByRole('button', { name: '新私訊' }).click();
   await alice.getByRole('checkbox', { name: '把 Carol 加進群組' }).check();
   await alice.getByRole('checkbox', { name: '把 Bob 加進群組' }).check();
   await alice.getByRole('button', { name: '開群組私訊（3 人）' }).click();
@@ -80,7 +80,7 @@ test('新私訊勾兩位同事開群組私訊：三人都看得到、外人打�
   await expect(messages(alice).getByText('我週四可以' + suffix)).toBeVisible();
 
   // At most 8 others (9 with you): once full, the unticked boxes are disabled.
-  await sidebar(alice).getByRole('button', { name: '＋新私訊' }).click();
+  await (await messageAdd(alice)).getByRole('button', { name: '新私訊' }).click();
   const boxes = alice.getByRole('checkbox', { name: /加進群組$/ });
   expect(await boxes.count()).toBeGreaterThan(8);
   for (let index = 0; index < 8; index += 1) await boxes.nth(index).check();

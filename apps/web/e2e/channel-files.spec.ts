@@ -3,7 +3,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { channelCreate, channelRecord, dmOpen, dmRecord, memberList } from '@brain-ripple/contracts/chat';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { shownAtBothWidths } from './composer-pictures.ts';
-import { category, rail, sidebar } from './nav.ts';
+import { category, messageAdd, rail } from './nav.ts';
 import { showsRefusal, uploadRefusals } from './upload-refusals.ts';
 
 const contexts: BrowserContext[] = [];
@@ -36,11 +36,11 @@ test('頻道附檔：上傳、被拒說原因、只送附檔、對方即時看�
   if (!alice || !bob) throw new Error('sign-in failed');
   for (const page of [alice, bob]) await category(page, '訊息');
 
-  await sidebar(alice).getByRole('button', { name: '＋建立頻道' }).click();
+  await (await messageAdd(alice)).getByRole('button', { name: '建立頻道' }).click();
   await alice.getByLabel('名稱').fill(channelName);
   await alice.getByRole('button', { name: '建立頻道', exact: true }).click();
   await expect(alice.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
-  await sidebar(bob).getByRole('button', { name: '瀏覽公開頻道' }).click();
+  await (await messageAdd(bob)).getByRole('button', { name: '瀏覽公開頻道' }).click();
   await bob.getByRole('button', { name: '加入 ' + channelName }).click();
   await expect(bob.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
 
@@ -92,7 +92,7 @@ test('an upload over a limit says which limit in a channel, keeps the text and a
   const page = await signIn(browser, 'alice');
   await category(page, '訊息');
   const channelName = '附檔上限 ' + Math.random().toString(36).slice(2, 8);
-  await sidebar(page).getByRole('button', { name: '＋建立頻道' }).click();
+  await (await messageAdd(page)).getByRole('button', { name: '建立頻道' }).click();
   await page.getByLabel('名稱').fill(channelName);
   await page.getByRole('button', { name: '建立頻道', exact: true }).click();
   await expect(page.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
@@ -175,11 +175,11 @@ test('核心圈移除帶附檔的訊息：移除者收不到即時移除通知�
   await expect(rail(alice)).toBeVisible();
   for (const page of [alice, bob]) await category(page, '訊息');
   const channelName = '移除附檔 ' + Math.random().toString(36).slice(2, 8);
-  await sidebar(alice).getByRole('button', { name: '＋建立頻道' }).click();
+  await (await messageAdd(alice)).getByRole('button', { name: '建立頻道' }).click();
   await alice.getByLabel('名稱').fill(channelName);
   await alice.getByRole('button', { name: '建立頻道', exact: true }).click();
   await expect(alice.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
-  await sidebar(bob).getByRole('button', { name: '瀏覽公開頻道' }).click();
+  await (await messageAdd(bob)).getByRole('button', { name: '瀏覽公開頻道' }).click();
   await bob.getByRole('button', { name: '加入 ' + channelName }).click();
   await expect(bob.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
 

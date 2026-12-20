@@ -1,0 +1,19 @@
+# test: apps/web/e2e/messages-header.spec.ts
+# expect-red: 主題清單打開時外框在畫面內（320、390、720、1120 寬，假資料）
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index 09fd5244..20e71400 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -184,12 +184,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
+ .topic-menu-list button { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; border-color: transparent; background: transparent; }
+ .topic-menu-list button:hover { background: var(--c-hover); }
+ .topic-menu-list [aria-current] { font-weight: 650; }
+-/* On a phone the list opens from the left edge of the title row: from a button further right it would run past the screen. */
+-@media (max-width: 740px) {
+-  .conversation-header { position: relative; }
+-  .topic-menu { position: static; }
+-  .topic-menu-list { top: auto; margin-top: 4px; }
+-}
+ .topic-menu-list .new-topic { color: var(--c-text-2); }
+ .topic-menu-list input.new-topic { color: var(--c-text); }
+ /* Gray, but at least 4.5:1 on the page (WCAG AA): --c-text-2 on --c-bg is about 9:1. */

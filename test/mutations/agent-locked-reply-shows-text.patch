@@ -1,5 +1,5 @@
 # test: apps/web/src/agent-messages.test.tsx
-# expect-red: a locked reply shows the fixed sentence and both tags, never its own text
+# expect-red: a locked reply shows the fixed sentence and one 🔒 tag in words, never its own text
 diff --git a/apps/web/src/agent-messages.tsx b/apps/web/src/agent-messages.tsx
 index 41a3fa7..1cd0868 100644
 --- a/apps/web/src/agent-messages.tsx

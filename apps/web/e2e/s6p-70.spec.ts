@@ -4,7 +4,7 @@ import { agentApiPaths, taskList } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelRecord, messagePage } from '@brain-ripple/contracts/chat';
-import { category, rail } from './nav.ts';
+import { category, newTopic, rail } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -51,12 +51,9 @@ async function setUp(alice: Page, carol: Page, position: 'inner' | 'outer', runt
 async function openChannel(page: Page, channelId: string, topic: string) {
   await page.goto('/#/channel/' + channelId);
   await page.reload();
-  // The topic field follows the channel's latest topic until someone types. A first page that lands while fill() is
-  // between selecting and typing left 「報價討論報價討論」, so the @ went to another topic and carried no thread.
+  // In the topic itself, so a message that lands in another topic meanwhile cannot take the @ elsewhere.
   await expect(page.getByRole('list', { name: '訊息', exact: true })).toHaveAttribute('aria-busy', 'false', live);
-  const field = page.getByRole('textbox', { name: '主題', exact: true });
-  await field.fill(topic);
-  await expect(field).toHaveValue(topic);
+  await newTopic(page, topic);
 }
 
 async function mentionAgent(page: Page, agent: { name: string }, text: string) {

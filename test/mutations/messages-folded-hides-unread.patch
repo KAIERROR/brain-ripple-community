@@ -1,15 +1,15 @@
 # test: apps/web/e2e/folded-messages.spec.ts
 # expect-red: a folded group of 訊息 still lists what is unread and the conversation I am in, and opens again with everything
 diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
-index 4bd4b17..6dff488 100644
+index cbaf8cca..8d5f2677 100644
 --- a/apps/web/src/sidebar.tsx
 +++ b/apps/web/src/sidebar.tsx
-@@ -133,7 +133,7 @@ export function Sidebar({
-     const rows = [...mine.filter(channel => !channel.archived), ...mine.filter(channel => channel.archived)];
+@@ -159,7 +159,7 @@ export function Sidebar({
+     const archived = mine.filter(channel => channel.archived);
      /** Folded, a group still shows what has something new and the page I am on. */
      const listed = <T extends { id: string }>(key: 'channels' | 'dms', view: 'channel' | 'dm', list: readonly T[]) => !folded.has(key) ? list
 -      : list.filter(entry => (unread.get(entry.id)?.unread_count ?? 0) > 0 || (route.view === view && route.id === entry.id));
 +      : list.filter(entry => route.view === view && route.id === entry.id);
-     const heading = (key: 'channels' | 'dms', label: string, add: false | { to: Route; label: string }) => (
+     const heading = (key: 'channels' | 'dms', label: string) => (
        <div className="message-group">
          <h2 id={`nav-${key}`}>
