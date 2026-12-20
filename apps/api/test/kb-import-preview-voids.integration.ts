@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from 'kysely';
 import type { KbImportPreview } from '@brain-ripple/contracts/kb';
 import { KbImportPreviewRetention } from '../src/kb-import-preview-retention.ts';
@@ -9,7 +10,7 @@ import {
   leaveRows, leaveUnit, listsEveryone, people, preview, push, putBack, readLists, said, sees, sourceWith, staleOf, stateOf, sync,
   tenantId, tierRow, unit, waiting,
 } from './kb-import-preview-world.ts';
-import type { Setting, Source } from './kb-import-preview-world.ts';
+import type { Answer, Setting, Source } from './kb-import-preview-world.ts';
 
 /** What ends a preview: something it was made of changed, its time is over, or somebody changes it while it is applied. */
 const inOne = (change: (tx: DbTransaction) => Promise<unknown>) => admin.transaction().execute(change);
@@ -256,4 +257,47 @@ void test('a preview that was out of date when its new readers were asked is not
   } finally {
     await putBack();
   }
+});
+
+void test('applying, and changing a folder that is set, answer within seconds while the members are locked, and save nothing', { timeout: 60_000 }, async () => {
+  const source = await sourceWith([{}]);
+  const [folder] = source.folders;
+  const made = await preview(source);
+  const levelOf = async () => (await sql<{ classification: string }>`select classification from kb_spaces
+    where tenant_id = ${tenantId} and id = ${folder.spaceId}`.execute(admin)).rows[0].classification;
+  /** Answers with what the request said while the lock was still held; undefined when it was still waiting after 10 s. */
+  const whileLocked = async (request: () => Promise<Answer>) => {
+    const held = await admin.transaction().execute(async (tx) => {
+      await holdMembers(tx);
+      const sent = request();
+      const stop = new AbortController();
+      const answer = await Promise.race([sent, delay(10_000, undefined, { signal: stop.signal })]).finally(() => { stop.abort(); });
+      return { sent, answer };
+    });
+    await held.sent;
+    return held.answer;
+  };
+  const busy = { code: 'UNAVAILABLE', retryable: true };
+  const errorOf = (answer?: Answer) => {
+    const { code, retryable } = (answer?.json as { error?: typeof busy } | undefined)?.error ?? {};
+    return { code, retryable };
+  };
+
+  const applying = await whileLocked(() => apply(source, made));
+  assert.equal(applying?.status, 503, 'applying');
+  assert.deepEqual(errorOf(applying), busy);
+  assert.deepEqual([await stateOf(made), await waiting(source)], ['open', [true]]);
+  assert.deepEqual((await auditsOf(made.preview_id)).map(({ action }) => action), ['kb.import_preview_created']);
+  assert.equal((await apply(source, made)).status, 200, 'and again, it is applied');
+
+  const level = await levelOf();
+  const change = () => call('alice', '/kb/sources/' + source.id + '/spaces',
+    { folder: folder.name, kind: 'tenant', classification: 'secret' }, { method: 'PUT' });
+  assert.notEqual(level, 'secret');
+  const changing = await whileLocked(change);
+  assert.equal(changing?.status, 503, 'changing');
+  assert.deepEqual(errorOf(changing), busy);
+  assert.equal(await levelOf(), level);
+  assert.equal((await change()).status, 200, 'and again, it is changed');
+  assert.equal(await levelOf(), 'secret');
 });
