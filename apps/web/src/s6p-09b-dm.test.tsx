@@ -213,6 +213,12 @@ const twoPeople: Dm = { id: 'dm_two', tenant_id: 'ten_demo', kind: 'pair', membe
 const threePeople: Dm = { ...twoPeople, id: 'dm_three', kind: 'group', member_ids: ['usr_bob', 'usr_carol', me.id] };
 const messageBox = 'aria-label="發送訊息"';
 
+test('a title cut for room still has its whole name in the tooltip, in a channel and in a DM', async () => {
+  const { html } = await channelView();
+  expect(html).toMatch(/<h1 title="([^"]+)">\1<\/h1>/);
+  expect(dmView(twoPeople, [me.id, 'usr_bob'])).toContain('<h1 title="私訊">私訊</h1>');
+});
+
 test(' a group DM whose every other person left says so in group words and has no message box', () => {
   const html = dmView({ ...threePeople, peer_left: true }, [me.id]);
   expect(html).toContain(`<p class="notice dm-left" role="note">${dmGroupLeftMessage}</p>`);

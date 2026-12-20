@@ -181,6 +181,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .topic-menu-open .label, .topic-menu-list .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topic-menu-open .badge { flex-shrink: 0; }
 .topic-menu-list { position: absolute; left: 0; top: calc(100% + 4px); z-index: 6; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: min(280px, 80vw); padding: 4px; background: var(--c-raised); border: 1px solid var(--c-line-strong); border-radius: 8px; box-shadow: 0 6px 18px var(--c-shadow); }
+/* Many topics scroll inside the list instead of running past the bottom of the screen. */
+.topic-menu-list { max-height: min(60vh, 420px); overflow-y: auto; }
 .topic-menu-list button { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; border-color: transparent; background: transparent; }
 .topic-menu-list button:hover { background: var(--c-hover); }
 .topic-menu-list [aria-current] { font-weight: 650; }
@@ -189,6 +191,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .conversation-header { position: relative; }
   .topic-menu { position: static; }
   .topic-menu-list { top: auto; margin-top: 4px; }
+}
+/* Wider, the list opens under its button: a long channel name ends in 「…」 early enough to leave the list its 280px and the gap. */
+@media (min-width: 741px) {
+  .conversation-header h1:has(+ .topic-menu) { max-width: calc(100% - 292px); }
 }
 .topic-menu-list .new-topic { color: var(--c-text-2); }
 .topic-menu-list input.new-topic { color: var(--c-text); }

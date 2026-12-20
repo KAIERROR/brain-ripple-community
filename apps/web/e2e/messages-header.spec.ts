@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { category, channelMore, inTopics, newTopic, pickTopic, sidebar, signInHere } from './nav.ts';
+import { category, channelMore, inTopics, messageAdd, newTopic, pickTopic, sidebar, signInHere, topicList } from './nav.ts';
 
 // playwright.config.ts metadata: the main page (the only origin the sign-in fixture trusts) and the mock page.
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
@@ -23,7 +23,8 @@ const cutBy = (item: Locator) => item.evaluate(node => node.scrollWidth - node.c
 const narrowerThanWords = (item: Locator) => item.evaluate(node => {
   const whole = node.cloneNode(true) as HTMLElement;
   whole.style.cssText = 'position: absolute; visibility: hidden; width: max-content; max-width: none';
-  node.after(whole);
+  // Before it, not after: a style may ask what comes right after the title.
+  node.before(whole);
   const missing = whole.getBoundingClientRect().width - node.getBoundingClientRect().width;
   whole.remove();
   return missing;
@@ -121,5 +122,101 @@ test('主題清單打開時外框在畫面內（320、390、720、1120 寬，假
       await shot(page, `messages-${String(width)}-topics-in-screen.png`);
       expect(await pastScreen(list), `the topic list runs past the screen at ${String(width)} wide`).toEqual({ left: 0, right: 0 });
     });
+  }
+});
+
+/** Where the topic list stands against its button: `left` is 0 when both start at the same place, `gap` is the space between them. */
+async function fromButton(page: Page, list: Locator) {
+  const button = await page.getByRole('button', { name: /^主題：/ }).evaluate(node => {
+    const { left, bottom } = node.getBoundingClientRect();
+    return { left, bottom };
+  });
+  return list.evaluate((node, from) => {
+    const box = node.getBoundingClientRect();
+    return { left: Math.abs(box.left - from.left), gap: box.top - from.bottom };
+  }, button);
+}
+
+test('頻道名很長時，主題清單仍在按鈕正下方而且不超出畫面（760、1120 寬，假資料）', async ({ page }) => {
+  test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '只在本機預覽的假資料提供。');
+  await page.setViewportSize({ width: 760, height: 900 });
+  await page.goto(configUrl('webUrl') + '/');
+  await signInHere(page);
+  await page.goto(configUrl('mockUrl'));
+  await category(page, '訊息');
+  await closeColumn(page);
+  const directlyUnder = async (list: Locator, name: string, width: number) => {
+    const { left, gap } = await fromButton(page, list);
+    expect(left, `${name}: the list starts away from its button at ${String(width)} wide`).toBeLessThan(1);
+    expect(gap, `${name}: the list covers its button at ${String(width)} wide`).toBeGreaterThanOrEqual(0);
+    expect(gap, `${name}: the list is far below its button at ${String(width)} wide`).toBeLessThan(8);
+  };
+
+  // A short name: nothing is cut and the list opens right under its button.
+  const short = page.getByRole('heading', { name: '# 產品' });
+  await expect(short).toBeVisible();
+  await pickTopic(page, '全部主題');
+  for (const width of [760, 1120]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await narrowerThanWords(short), `the short channel name is cut at ${String(width)} wide`).toBeLessThan(0.01);
+    await inTopics(page, list => directlyUnder(list, 'short name', width));
+  }
+
+  // 30 characters, and no 「Agent 可自動發言」 in the row, so the name has the most room to push the button to the right.
+  const long = '客戶成功與產品設計每週同步討論以及跨部門專案進度追蹤公告頻道';
+  await page.setViewportSize({ width: 1120, height: 900 });
+  await (await messageAdd(page)).getByRole('button', { name: '建立頻道' }).click();
+  await page.getByLabel('名稱').fill(long);
+  await page.getByRole('button', { name: '建立頻道', exact: true }).click();
+  const title = page.getByRole('heading', { name: '# ' + long });
+  await expect(title).toBeVisible();
+  await expect(page.locator('.conversation-header .auto-speak')).toHaveCount(0);
+  for (const width of [1120, 760]) {
+    await page.setViewportSize({ width, height: 900 });
+    await closeColumn(page);
+    await inTopics(page, async list => {
+      await shot(page, `messages-${String(width)}-long-channel-topics.png`);
+      expect(await pastScreen(list), `the topic list runs past the screen at ${String(width)} wide`).toEqual({ left: 0, right: 0 });
+      await directlyUnder(list, 'long name', width);
+    });
+  }
+  await expect(title, 'the whole name shows when the pointer rests on the cut one').toHaveAttribute('title', '# ' + long);
+});
+
+test('主題很多時，主題清單不長過畫面，而且捲得到最後一個（390、1120 寬，假資料）', async ({ page }) => {
+  test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '只在本機預覽的假資料提供。');
+  const height = 600;
+  await page.setViewportSize({ width: 1120, height });
+  await page.goto(configUrl('webUrl') + '/');
+  await signInHere(page);
+  await page.goto(configUrl('mockUrl'));
+  await category(page, '訊息');
+  await expect(page.getByRole('heading', { name: '# 產品' })).toBeVisible();
+  for (let index = 1; index <= 12; index += 1) {
+    const topic = `議題 ${String(index)}`;
+    await newTopic(page, topic);
+    await page.getByRole('textbox', { name: '訊息', exact: true }).fill(`${topic} 的第一則`);
+    await page.getByRole('button', { name: '送出', exact: true }).click();
+    await expect(messages(page).getByText(`${topic} 的第一則`)).toBeVisible();
+  }
+  await pickTopic(page, '全部主題');
+  for (const width of [1120, 390]) {
+    await page.setViewportSize({ width, height });
+    await closeColumn(page);
+    const list = await topicList(page);
+    await expect(list.getByRole('button', { name: /^議題 \d+/ })).toHaveCount(12);
+    await shot(page, `messages-${String(width)}-many-topics.png`);
+    // How far the list ends below the screen, before anything scrolls.
+    const below = await list.evaluate(node => node.getBoundingClientRect().bottom - window.innerHeight);
+    expect(below, `the topic list runs past the bottom of the screen at ${String(width)} wide`).toBeLessThanOrEqual(0);
+    const last = list.getByRole('button').last();
+    await expect(last).toHaveText('＋ 新主題…');
+    await expect(last).not.toBeInViewport();
+    await list.hover();
+    await page.mouse.wheel(0, 5000);
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await shot(page, `messages-${String(width)}-many-topics-end.png`);
+    await page.getByRole('button', { name: /^主題：/ }).click();
+    await expect(list).toHaveCount(0);
   }
 });
