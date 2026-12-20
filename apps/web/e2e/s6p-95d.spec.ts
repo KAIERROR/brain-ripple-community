@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signIn, slow, missed, missedRename, reconnect, thread, tagged, hold, acted, go, room, post, edit, remove, badGateway, failing, ownReads, reloadLine, pair, topicHash, missedNew, searchHash, busySentence, failWhile, meanwhile, closeContexts } from './s6p-95-shared.ts';
+import { signIn, slow, missed, missedRename, reconnect, thread, opened, tagged, hold, acted, go, room, post, edit, remove, badGateway, failing, ownReads, reloadLine, pair, topicHash, missedNew, searchHash, busySentence, failWhile, meanwhile, closeContexts } from './s6p-95-shared.ts';
 import { inTopics } from './nav.ts';
 
 test.afterEach(closeContexts);
@@ -21,6 +21,7 @@ for (const times of [1, 4] as const) {
     await go(bob, '#/channel/' + channel.id);
     await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toBeVisible(slow));
     await expect(thread(bob).getByText('hunter2-' + tag)).toBeVisible(slow);
+    await opened(bob);
 
     link.away = true;
     await own.park();
@@ -66,6 +67,7 @@ for (const reread of ['fails', 'works'] as const) {
     await go(bob, '#/channel/' + channel.id);
     await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toBeVisible(slow));
     await expect(thread(bob).getByText('hunter2-' + tag)).toBeVisible(slow);
+    await opened(bob);
 
     link.away = true;
     await own.park();
@@ -118,6 +120,7 @@ test('頻道：重連後的重讀連試四次，每次等的時間是 1、2、4 
   const own = ownReads(bob, path);
   await go(bob, topicHash(channel.id, topic));
   await expect(thread(bob).getByText('舊內容 ' + tag)).toBeVisible(slow);
+  await opened(bob);
 
   link.away = true;
   // A read of the page's own (one sent again after a 429, say) is over or kept: none brings the edit before the
@@ -163,6 +166,7 @@ test('頻道（全部主題）：斷線前問的主題清單在重連後才回�
   await go(bob, '#/channel/' + channel.id);
   await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toBeVisible(slow));
   await expect(thread(bob).getByText('hunter2-' + tag)).toBeVisible(slow);
+  await opened(bob);
 
   const old = await hold(bob, list);
   await post(alice, channel.id, fresh, '新主題的第一則 ' + tag);
@@ -326,6 +330,7 @@ test('頻道（全部主題）：改名後清單的錯誤行還在時重連、�
   await post(alice, channel.id, topic, '後面的回覆 ' + tag);
   await go(bob, '#/channel/' + channel.id);
   await expect(thread(bob).getByText('舊內文 old-' + tag)).toBeVisible(slow);
+  await opened(bob);
   const listState = { down: true };
   await failWhile(bob, '/api/channels/' + channel.id + '/topics', () => listState.down);
   await remove(alice, secret.id);
