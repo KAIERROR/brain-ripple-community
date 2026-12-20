@@ -1,12 +1,11 @@
 # test: apps/api/test/server-options.integration.ts
 # expect-red: with the scheduler on, the server starts the daily expired session cleanup; SCHEDULER=off starts none
 diff --git a/apps/api/src/server.ts b/apps/api/src/server.ts
-index 80dd276f..e446e271 100644
 --- a/apps/api/src/server.ts
 +++ b/apps/api/src/server.ts
-@@ -105,7 +105,6 @@ if (scheduler) {
-   await new AttachmentRetention(db, audit, { retentionDays: appOptions.attachmentRetentionDays, log: warn, syncDb: authzSyncDb }).start(scheduler);
+@@ -113,7 +113,6 @@
    await new KbPersonalRetention(db, audit, (tenantId, objects) => kb.pushSettings(tenantId, objects), warn, authzSyncDb).start(scheduler);
+   await new KbImportPreviewRetention(db, warn, authzSyncDb).start(scheduler);
    await new MemberRequestRetention(db, audit, { keep: appOptions.memberRequestKeep, log: warn, syncDb: authzSyncDb }).start(scheduler);
 -  await new SessionRetention(db, { log: warn }).start(scheduler);
    await new NotificationDigest(db, orchestrator, { log: warn }).start(scheduler);
