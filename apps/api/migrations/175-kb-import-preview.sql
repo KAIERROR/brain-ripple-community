@@ -217,9 +217,9 @@ CREATE FUNCTION br_kb_lock_import_preview(p_source text, p_id text)
         FOR UPDATE $$;
 
 -- Then the rows the preview is about, always in this order: its folders by name, the channels and the units that its
--- settings and its documents' shares name. It holds back a change that locks one of those rows itself, such as deleting
--- the channel or removing the last lead of a project. It does not hold back adding a member; the caller reads the
--- members again after this and compares.
+-- settings name, plus the channels its documents are shared with. This holds back changes that lock one of those rows,
+-- such as deleting a channel or removing the last lead of a project. It does not hold back adding a member; the caller
+-- reads the members again after this and compares.
 CREATE FUNCTION br_kb_lock_preview_places(p_id text) RETURNS void
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
   AS $$

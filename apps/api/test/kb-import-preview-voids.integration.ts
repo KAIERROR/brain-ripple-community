@@ -87,6 +87,34 @@ void test('a changed source list voids it', async () => {
   });
 });
 
+void test('swapping two documents with different levels between source lists voids the preview', async () => {
+  const source = await sourceWith([{ docs: [
+    { level: 'internal', list: { entries: [sees('alice')] } },
+    { level: 'public', list: { entries: [sees('bob')] } },
+  ] }]);
+  const [internal, open] = source.folders[0].docs;
+  const readLinks = async (tx: DbTransaction) => (await sql<{ doc_id: string; acl_id: string; acl_hash: string }>`
+    select d.doc_id, d.acl_id, a.acl_hash from kb_doc_source_acls d
+    join kb_source_acls a on a.tenant_id = d.tenant_id and a.id = d.acl_id
+    where d.tenant_id = ${tenantId} and d.doc_id in (${internal.id}, ${open.id})
+    order by d.doc_id`.execute(tx)).rows;
+
+  await voidedBy('same lists, swapped documents', source, [], () => inOne(async (tx) => {
+    const links = await readLinks(tx);
+    assert.equal(links.length, 2);
+    const [first, second] = links;
+    assert.notEqual(first.acl_id, second.acl_id);
+    assert.notEqual(first.acl_hash, second.acl_hash);
+    await sql`update kb_doc_source_acls set acl_id = case doc_id
+      when ${first.doc_id} then ${second.acl_id}::text else ${first.acl_id}::text end
+      where tenant_id = ${tenantId} and doc_id in (${first.doc_id}, ${second.doc_id})`.execute(tx);
+    assert.deepEqual(await readLinks(tx), [
+      { ...second, doc_id: first.doc_id },
+      { ...first, doc_id: second.doc_id },
+    ]);
+  }));
+});
+
 void test('changing the content of a source list under the same id voids the preview', async () => {
   const source = await sourceWith([{ docs: [{ list: { entries: [{ type: 'anyone' }] } }] }]);
   const [doc] = source.folders[0].docs;
@@ -235,11 +263,29 @@ void test('a tier change committed while applying waits for the lock and then vo
 
 void test('a flow that holds the project row, such as removing its last manager, waits for the apply, and a committed one voids it', async () => {
   const project = await unit('project', ['alice', 'bob']);
-  await waitsFor('project', await sourceWith([{}]), [{ kind: 'unit', unit_id: project, classification: 'confidential' }],
-    (tx) => sql`select from org_units where tenant_id = ${tenantId} and id = ${project} for update`.execute(tx), async (tx) => {
+  const source = await sourceWith([{}]);
+  const made = await preview(source, [{ kind: 'unit', unit_id: project, classification: 'confidential' }]);
+  const placeLock = /^select br_kb_lock_preview_places\(/;
+  let blockedQuery: string | undefined;
+  const { answer, waited } = await during(
+    (tx) => sql`select from org_units where tenant_id = ${tenantId} and id = ${project} for update`.execute(tx),
+    () => apply(source, made),
+    async (tx) => {
+      const { rows } = await sql<{ query: string }>`select query from pg_stat_activity
+        where pg_backend_pid() = any(pg_blocking_pids(pid))`.execute(tx);
+      blockedQuery = rows[0]?.query;
+      // On a different wait, let apply finish without taking the permission-sync lock in the opposite order.
+      if (!blockedQuery || !placeLock.test(blockedQuery)) return;
       await leaveUnit(project, 'bob')(tx);
       await sync.markPending(tx, tenantId, [{ type: 'org_unit', id: project }]);
     });
+  // during has committed the lock holder and waited for the request, so a failure below leaves no lock behind. An apply
+  // that never waited is a time limit, not the failure this test is about, and says so in the words of one.
+  if (!waited || !blockedQuery) throw new Error('Test timed out in the project lock observation: the apply never waited');
+  assert.match(blockedQuery, placeLock, 'the project row must block the preview-place check before writing kb_spaces');
+  assert.equal(said(answer), '409 PREVIEW_STALE', 'project');
+  assert.equal(await stateOf(made), 'void stale', 'project');
+  assert.deepEqual(await waiting(source), [true], 'project');
   const holding = (id: string) => [(tx: DbTransaction) => sql`select from channels where tenant_id = ${tenantId} and id = ${id}
     for update`.execute(tx), async (tx: DbTransaction) => {
     await leaveChannel(id, 'bob')(tx);
