@@ -1,0 +1,16 @@
+# test: apps/web/e2e/messages-header.spec.ts
+# expect-red: 頻道標題列與輸入框（720 寬）
+# expect-red: 頻道標題列與輸入框（1120 寬）
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index 446b2b0e..0ecd9157 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -186,7 +186,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
+ .topic-menu-list .new-topic { color: var(--c-text-2); }
+ .topic-menu-list input.new-topic { color: var(--c-text); }
+ /* Gray, but at least 4.5:1 on the page (WCAG AA): --c-text-2 on --c-bg is about 9:1. */
+-.conversation-header .auto-speak { background: none; padding: 0; color: var(--c-text-2); font-size: .85rem; }
++.conversation-header .auto-speak { background: none; padding: 0; color: #555c66; font-size: .85rem; }
+ .auto-speak .narrow { display: none; }
+ @media (max-width: 900px) { .auto-speak .wide { display: none; } .auto-speak .narrow { display: inline; } }
+ .channel-more .more-menu-list { min-width: 16rem; }

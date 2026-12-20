@@ -29,6 +29,8 @@ export const auditActions = [
   'computer_use.step_voided',
   'mcp.call_voided',
   'mcp.call_allowed',
+  // a grant of one MCP tool made from an approved card (object = the grant); its end is computer_use.grant_ended.
+  'mcp.grant_made',
   'mcp.call_allowed_by_mark',
   'mcp.server_accepted', 'mcp.tool_marked', 'mcp.mark_revoked',
   'member.tier_changed', 'member.revoked', 'tenant.tiers_display_changed', 'tenant.admin_designee_changed',
@@ -291,7 +293,7 @@ const metadata = z.union([
   z.strictObject({ rev: z.number().int().positive(), from_space_id: objectId, to_space_id: objectId,
     from_level: z.enum(['public', 'internal', 'confidential', 'secret']),
     to_level: z.enum(['public', 'internal', 'confidential', 'secret']),
-    operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/) }),
+    operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/), updated_doc_count: z.number().int().min(0).optional() }),
   z.strictObject({ rev: z.number().int().positive(), from_path_hash: z.string().regex(/^[0-9a-f]{64}$/),
     to_path_hash: z.string().regex(/^[0-9a-f]{64}$/), operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/),
     updated_doc_count: z.number().int().min(0) }),

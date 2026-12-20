@@ -326,6 +326,9 @@ export const approvalRecord = z.object({
   kind: z.enum(['action', 'computer_use']).optional(),
   computer_use: computerUseRequest.nullable().optional(),
   bridge_id: BridgeId.nullable().optional(),
+  // In the asker's own list of cards only: the Mac that can prove an answer for the whole conversation, on an MCP card
+  // that may have one. It says what a page offers; the decision is checked by itself.
+  allow_tool_bridge_id: BridgeId.optional(),
   hidden: z.literal(true).optional(),
 });
 export type Approval = z.infer<typeof approvalRecord>;
@@ -334,10 +337,10 @@ export const approvalDecision = z.strictObject({
   decision: z.enum(['approve', 'reject', 'keep_draft']),
   note: z.string().max(1000).optional(),
   via: z.enum(['button', 'reaction']).default('button'),
-  scope: z.enum(['once', 'conversation_app']).default('once'),
+  scope: z.enum(['once', 'conversation_app', 'conversation_tool']).default('once'),
   desktop_proof: desktopProof.optional(),
 }).refine(decision => decision.scope === 'once' || decision.decision === 'approve', {
-  message: 'conversation_app only with approve', path: ['scope'],
+  message: 'conversation_app and conversation_tool only with approve', path: ['scope'],
 });
 
 // ---- Emergency stop ------------------------------------------------------

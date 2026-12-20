@@ -231,8 +231,7 @@ export const desktopProofFields = z.strictObject({
   /** approval: 'approve'; decision: the option id; tier_change: 'confirm'; takeover: 'done'; mcp_change: its op
    *  ('accept' or 'mark_readonly'), always once. Rejecting (a takeover's cancel and reopen too) never needs a proof. */
   answer: z.string().regex(/^[a-z0-9_-]{1,32}$/),
-  /** conversation_app only on a computer_use card: 「這次對話、這個 App 都允許」. */
-  scope: z.enum(['once', 'conversation_app']),
+  scope: z.enum(['once', 'conversation_app', 'conversation_tool']),
   bridge_id: BridgeId,
   tenant_id: TenantId,
   user_id: UserId,

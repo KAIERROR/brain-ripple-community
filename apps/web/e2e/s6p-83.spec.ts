@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { category, signInHere } from './nav.ts';
+import { category, inTopics, pickTopic, signInHere } from './nav.ts';
 
 const long = (prefix: string) => (prefix + '-' + String(Date.now()) + '-').padEnd(60, 'w');
 const fits = (box: Locator) => box.evaluate(element => element.scrollWidth - element.clientWidth);
@@ -14,7 +14,7 @@ async function expectCut(box: Locator, title: string) {
   expect(await fits(box), title + ' widens the column').toBeLessThanOrEqual(0);
 }
 
-test('很長、沒有空白的名稱：第二欄和主題欄不會被橫向推開', async ({ page, browser }) => {
+test('很長、沒有空白的名稱：第二欄和主題選單不會被橫向推開', async ({ page, browser }) => {
   // A member exists only after signing in once.
   const bobContext = await browser.newContext();
   const bobPage = await bobContext.newPage();
@@ -59,19 +59,25 @@ test('很長、沒有空白的名稱：第二欄和主題欄不會被橫向推�
   await expectCut(column(page), memberName);
 
   await column(page).getByTitle('# ' + channelName, { exact: true }).click();
-  await expectCut(page.getByRole('navigation', { name: '主題' }), topicName);
+  await inTopics(page, list => expectCut(list, topicName));
 
   await category(page, 'Agent');
   await expectCut(column(page), agentName);
 
-  // Narrow window: the open channel's title wraps and its topic is cut, inside the screen.
+  // Narrow window: the open topic is cut in the title's menu button, and the button and its open list stay inside the screen.
   await category(page, '訊息');
   await column(page).getByTitle('# ' + channelName, { exact: true }).click();
   await page.setViewportSize({ width: 390, height: 780 });
-  // The topic strip scrolls sideways here by design, so the row itself is measured, not the strip.
-  const topic = page.getByRole('navigation', { name: '主題' }).getByTitle(topicName, { exact: true });
+  await pickTopic(page, topicName);
+  const topic = page.getByRole('button', { name: /^主題：/ });
+  await expect(topic).toHaveAttribute('title', topicName);
   expect(await fits(topic.locator('.label')), 'the topic is cut off').toBeGreaterThan(0);
-  expect(Math.round((await topic.boundingBox())?.width ?? Infinity)).toBeLessThanOrEqual(220);
+  const right = async (box: Locator) => { const bounds = await box.boundingBox(); return Math.round(bounds ? bounds.x + bounds.width : Infinity); };
+  expect(await right(topic)).toBeLessThanOrEqual(390);
+  await inTopics(page, async list => {
+    await expectCut(list, topicName);
+    expect(await right(list)).toBeLessThanOrEqual(390);
+  });
   expect(await fits(page.locator('.main')), 'the title widens the page').toBeLessThanOrEqual(0);
   expect(await fits(page.locator('.messages')), 'the topic mark widens the messages').toBeLessThanOrEqual(0);
   // The second column opens over the page in a narrow window.

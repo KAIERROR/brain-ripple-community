@@ -6,6 +6,7 @@ import type { KbChange, KbImportSetting, KbRevisionSummary, KbSource } from '@br
 import { isAiExcluded, kbMaxFileBytes, kbSourceRecord, kbUtf8Bytes } from '@brain-ripple/contracts/kb';
 import { dataLevelRank, tierDataCeiling, type DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
+import { errorCode } from './attachment-retention.ts';
 import { uploadLimitOf } from './attachment-limits.ts';
 import { ApiError } from './http.ts';
 import { markdownLinkSpans, markdownLinkTargets, wikiLinkSpans, wikiLinks } from './kb-parse.ts';
@@ -276,7 +277,8 @@ export function rewriteLinksTo(body: string, oldPath: string, newPath: string, m
     const target = written.trim();
     if (fileKey(target) !== oldKey) continue;
     const withMd = /\.md$/i.test(target);
-    const next = (target.includes('/') ? newPath : newName).replace(/\.md$/i, '') + (withMd ? '.md' : '');
+    // A folder stays as it was written, as in a Markdown link below: links resolve by the file name alone.
+    const next = target.slice(0, target.lastIndexOf('/') + 1) + newName.replace(/\.md$/i, '') + (withMd ? '.md' : '');
     const lead = written.length - written.trimStart().length;
     edits.push({ start: link.start + lead, end: link.start + lead + target.length, text: next });
   }
@@ -297,7 +299,7 @@ export function rewriteLinksTo(body: string, oldPath: string, newPath: string, m
     from = edit.end;
   }
   if (changes.length === 0) return { body, count: 0 };
-  // Every edit writes one of a few names: each is measured once.
+  // Many edits write the same text: each text is measured once.
   const sizes = new Map<string, number>();
   let bytes = kbUtf8Bytes(body);
   for (const { start, end, text } of changes) {
@@ -317,6 +319,22 @@ export function rewriteLinksTo(body: string, oldPath: string, newPath: string, m
 }
 
 const unlinkable = /[[\]|#]/;
+const splitPath = (path: string) => ({ dir: path.slice(0, path.lastIndexOf('/') + 1), name: path.slice(path.lastIndexOf('/') + 1) });
+/** The new name goes into links, so it must fit one; so must a new folder, though links keep the folder they have. */
+function linkableName(from: string, to: string) {
+  const [next, was] = [splitPath(to), splitPath(from)];
+  return !unlinkable.test(next.name) && (next.dir === was.dir || !unlinkable.test(next.dir));
+}
+/** A document's text under a new path: the title follows the text or the name, unless the frontmatter set it. */
+function renamedText(row: { path: string; title: string; body: string }, path: string, body: string) {
+  const text = parseDoc(path, '---\n---\n' + body);
+  const fromText = parseDoc(row.path, '---\n---\n' + row.body).title === row.title;
+  return { ...text, title: fromText ? text.title : row.title };
+}
+/** A readable document that links to the one being renamed or moved, and whether the caller may edit it. */
+interface KbLinker { id: string; path: string; can_edit: boolean }
+interface KbLockedDoc { id: string; path: string; rev: number; title: string; body: string }
+type KbNotUpdated = { doc_id: string; path: string }[];
 
 // ---- Rows -------------------------------------------------------------------------------------
 export interface KbRow {
@@ -449,48 +467,48 @@ export class KbService {
   }
 
   async createSource(session: DbSession, input: { name: string; repo: string; branch: string;
-    sync_user_id: string; interval_minutes?: number }): Promise<KbSource> {
+    sync_user_id: string; interval_minutes?: number }, record: RecordChange<KbSource>): Promise<KbSource> {
     const sourceId = id('kbs_');
     const interval = input.interval_minutes ?? 60;
-    const createdAt = new Date().toISOString();
-    await withKbSync(this.db, session.tenantId, async (tx) => {
-      if (input.sync_user_id !== session.userId) throw new ApiError('FORBIDDEN');
-      const core = (await sql<{ ok: boolean }>`select br_kb_is_core(${input.sync_user_id}) as ok`
-        .execute(tx)).rows[0].ok;
-      if (!core) throw new ApiError('FORBIDDEN');
-      await sql`insert into kb_sources
-      (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
-      values (${sourceId}, ${session.tenantId}, ${input.name}, ${input.repo}, ${input.branch},
-        ${input.sync_user_id}, ${interval}, ${session.userId})`.execute(tx);
-    });
-    return kbSourceRecord.parse({
+    const source = kbSourceRecord.parse({
       id: sourceId, name: input.name, repo: input.repo, branch: input.branch, sync_user_id: input.sync_user_id,
       interval_minutes: interval, status: 'idle', head_commit: null, last_synced_at: null, last_error: null,
-      web_url: webUrl(input.repo, input.branch), created_at: createdAt,
+      web_url: webUrl(input.repo, input.branch), created_at: new Date().toISOString(),
     });
+    await this.withCoreWrite(session, async (tx) => {
+      if (input.sync_user_id !== session.userId) throw new ApiError('FORBIDDEN');
+      await asKbWriter(tx, session.userId, () => sql`insert into kb_sources
+        (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
+        values (${sourceId}, ${session.tenantId}, ${input.name}, ${input.repo}, ${input.branch},
+          ${input.sync_user_id}, ${interval}, ${session.userId})`.execute(tx));
+      await asApp(tx, () => record(tx, source));
+    });
+    return source;
   }
 
   async updateSource(session: DbSession, sourceId: string,
-    patch: { name?: string; repo?: string; branch?: string; sync_user_id?: string; interval_minutes?: number }) {
-    const updated = await withKbSync(this.db, session.tenantId, async (tx) => {
-      const row = (await sql<{ id: string; sync_user_id: string; canonical: string }>`select id, sync_user_id, canonical
-        from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId}`.execute(tx)).rows.at(0);
-      if (!row) return null;
-      if (row.canonical === 'postgres' && (patch.repo !== undefined || patch.branch !== undefined
-        || patch.sync_user_id !== undefined || patch.interval_minutes !== undefined)) throw new ApiError('CONFLICT');
-      const changesWhat = patch.repo !== undefined || patch.branch !== undefined || patch.sync_user_id !== undefined;
-      const syncUser = patch.sync_user_id ?? row.sync_user_id;
-      if (changesWhat && syncUser !== session.userId) throw new ApiError('FORBIDDEN');
-      if (patch.sync_user_id !== undefined && !(await sql<{ ok: boolean }>`select br_kb_is_core(${syncUser}) as ok`
-        .execute(tx)).rows[0].ok) throw new ApiError('FORBIDDEN');
-      await sql`update kb_sources set
-        name = ${patch.name ?? sql`name`}, repo = ${patch.repo ?? sql`repo`}, branch = ${patch.branch ?? sql`branch`},
-        sync_user_id = ${patch.sync_user_id ?? sql`sync_user_id`},
-        interval_minutes = ${patch.interval_minutes ?? sql`interval_minutes`}, updated_at = now()
-        where tenant_id = ${session.tenantId} and id = ${sourceId}`.execute(tx);
-      return row.id;
+    patch: { name?: string; repo?: string; branch?: string; sync_user_id?: string; interval_minutes?: number },
+    record: RecordChange<string>) {
+    return this.withCoreWrite(session, async (tx) => {
+      const updated = await asKbWriter(tx, session.userId, async () => {
+        const row = (await sql<{ id: string; sync_user_id: string; canonical: string }>`select id, sync_user_id, canonical
+          from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId} for update`.execute(tx)).rows.at(0);
+        if (!row) return null;
+        if (row.canonical === 'postgres' && (patch.repo !== undefined || patch.branch !== undefined
+          || patch.sync_user_id !== undefined || patch.interval_minutes !== undefined)) throw new ApiError('CONFLICT');
+        const changesWhat = patch.repo !== undefined || patch.branch !== undefined || patch.sync_user_id !== undefined;
+        const syncUser = patch.sync_user_id ?? row.sync_user_id;
+        if (changesWhat && syncUser !== session.userId) throw new ApiError('FORBIDDEN');
+        await sql`update kb_sources set
+          name = ${patch.name ?? sql`name`}, repo = ${patch.repo ?? sql`repo`}, branch = ${patch.branch ?? sql`branch`},
+          sync_user_id = ${patch.sync_user_id ?? sql`sync_user_id`},
+          interval_minutes = ${patch.interval_minutes ?? sql`interval_minutes`}, updated_at = now()
+          where tenant_id = ${session.tenantId} and id = ${sourceId}`.execute(tx);
+        return row.id;
+      });
+      if (updated !== null) await asApp(tx, () => record(tx, updated));
+      return updated;
     });
-    return updated;
   }
 
   async hasSource(session: DbSession, sourceId: string) {
@@ -749,7 +767,8 @@ export class KbService {
     });
   }
 
-  async saveDoc(session: DbSession, docId: string, input: { base_rev: number } & ({ body: string } | { restore: number })):
+  async saveDoc(session: DbSession, docId: string, input: { base_rev: number } & ({ body: string } | { restore: number }),
+    record: RecordChange<{ rev: number; origin: 'edit' | 'restore' }>):
     Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'conflict'; rev: number }
       | { status: 'saved'; rev: number; changed: boolean; origin: 'edit' | 'restore' }> {
     if (!(await this.readableIds(session, 'person')).has(docId)) return { status: 'not_found' };
@@ -758,7 +777,8 @@ export class KbService {
     if (!allowed) return { status: 'forbidden' };
     const origin = 'restore' in input ? 'restore' as const : 'edit' as const;
     let changedSource = null as string | null;
-    const result = await withSession(this.db, session, async (tx) => {
+    const result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
+      changedSource = null;
       // FOR UPDATE takes the kb_edit_app policy too, so a document that stopped being editable (an archive, a
       // GitHub-canonical source, a tier change) since the check above comes back empty: re-checked under the lock.
       const doc = (await sql<{ source_id: string; space_id: string; path: string; rev: number; title: string; body: string;
@@ -799,9 +819,10 @@ export class KbService {
       await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at)
         values (${session.tenantId}, ${docId}, ${rev}, ${doc.path}, ${parsed.title}, ${parsed.body}, ${origin},
           ${session.userId}, now())`.execute(tx);
+      await record(tx, { rev, origin });
       changedSource = doc.source_id;
       return { status: 'saved' as const, rev, changed: true, origin };
-    });
+    }));
     if (changedSource !== null) {
       try { await this.relinkDoc(session.tenantId, docId); } catch {
         this.log('[kb] rebuilding the links after an edit failed; the next read of this document rebuilds them');
@@ -866,12 +887,14 @@ export class KbService {
   }
 
   async moveDoc(session: DbSession, docId: string, input: { base_rev: number; space_id: string; path?: string },
-    record: RecordChange<{ rev: number; from_space_id: string; from_level: DataLevel; to_level: DataLevel; operation_id: string }>):
-    Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'bad_request' }
-      | { status: 'conflict'; reason: 'stale' | 'level_above_space' | 'path_taken'; rev: number }
+    record: RecordChange<{ rev: number; from_space_id: string; from_level: DataLevel; to_level: DataLevel; operation_id: string;
+      updated?: readonly string[] }>):
+    Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'bad_request' } | { status: 'bad_name' }
+      | { status: 'too_large' } | { status: 'conflict'; reason: 'stale' | 'level_above_space' | 'path_taken'; rev: number }
       | { status: 'saved' | 'unconfirmed'; rev: number; changed: boolean; from_space_id: string; from_level: DataLevel;
-        to_level: DataLevel; operation_id: string | null }> {
-    if (!(await this.readableIds(session, 'person')).has(docId)) return { status: 'not_found' };
+        to_level: DataLevel; operation_id: string | null; updated?: string[]; not_updated?: KbNotUpdated }> {
+    const readable = await this.readableIds(session, 'person');
+    if (!readable.has(docId)) return { status: 'not_found' };
     // The target space is readable when the caller could read a document there (br_kb_can_see_space, 084: the
     // personal owner, a channel or project member, or anyone in the workspace for a tenant-wide one, cleared for its floor).
     // Anything else is the same 404 as a space that does not exist. kb_spaces is read through the knowledge role.
@@ -915,6 +938,11 @@ export class KbService {
       return { status: 'saved', rev, changed: false, from_space_id: doc.space_id, from_level: doc.data_level,
         to_level: doc.data_level, operation_id: null };
     }
+    // A new file name is a rename as well: the same rules for its name and for the links that point at it (renameDoc).
+    // The same name keeps every link resolvable (they resolve by file name), so nothing else is written.
+    const renamed = splitPath(path).name !== splitPath(doc.path).name;
+    if (renamed && !linkableName(doc.path, path)) return { status: 'bad_name' };
+    const linkers = renamed ? await withSession(this.db, session, (tx) => this.linkersOf(tx, session.tenantId, docId, readable)) : [];
     const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
     let result: Awaited<ReturnType<KbService['moveDoc']>>;
     try {
@@ -927,25 +955,37 @@ export class KbService {
         const canAdd = (await sql<{ ok: boolean }>`select br_kb_can_add(${session.tenantId}, ${space.id}, ${level}) as ok`
           .execute(tx)).rows[0].ok;
         if (same !== true || !canAdd) return { status: 'forbidden' as const };
-        const row = (await sql<{ rev: number; title: string; body: string }>`select d.rev, d.title, d.body
-          from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId} for update of d`.execute(tx)).rows.at(0);
+        const rows = await this.lockForRelink(tx, session.tenantId, docId, linkers);
+        const row = rows.find((locked) => locked.id === docId);
         if (!row) return { status: 'forbidden' as const };
         if (row.rev !== input.base_rev) return { status: 'conflict' as const, reason: 'stale' as const, rev: row.rev };
         const rev = row.rev + 1;
+        // Under a new name the document's own links to itself follow it in the same version, as in a rename.
+        let text: ReturnType<typeof renamedText> | null = null;
+        if (renamed) {
+          const own = rewriteLinksTo(row.body, doc.path, path, kbMaxFileBytes);
+          if (own.body === null) return { status: 'too_large' as const };
+          text = renamedText(row, path, own.body);
+        }
         // The version goes first: a moved document is pending, so the version policy (edit right) would refuse it after.
         // The database gives this version the new space when the row below moves (098 br_kb_move_revision_space).
         await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at,
             operation_id)
-          values (${session.tenantId}, ${docId}, ${rev}, ${path}, ${row.title}, ${row.body}, 'move', ${session.userId},
-            now(), ${operationId})`.execute(tx);
-        const written = (await sql`update kb_docs set space_id = ${space.id}, path = ${path}, data_level = ${level},
+          values (${session.tenantId}, ${docId}, ${rev}, ${path}, ${text?.title ?? row.title}, ${text?.body ?? row.body}, 'move',
+            ${session.userId}, now(), ${operationId})`.execute(tx);
+        const newText = text ? sql`title = ${text.title}, body = ${text.body}, headings = ${JSON.stringify(text.headings)}::jsonb,`
+          : sql.raw('');
+        const written = (await sql`update kb_docs set space_id = ${space.id}, path = ${path}, data_level = ${level}, ${newText}
             rev = ${rev}, updated_at = now()
           where tenant_id = ${session.tenantId} and id = ${docId} and rev = ${input.base_rev}`.execute(tx)).numAffectedRows;
         if (written !== 1n) throw new Error('kb move: the locked row changed');
         await this.sync.markPending(tx, session.tenantId, [{ type: 'kb_doc', id: docId }]);
-        const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId };
+        const relinked = renamed
+          ? await this.relinkLinkers(tx, session, { linkers, rows, from: doc.path, to: path, origin: 'move', operationId }) : null;
+        const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
+          ...(relinked ? { updated: relinked.updated } : {}) };
         await record(tx, change); // last: it holds the tenant's audit lock until the commit
-        return { status: 'saved' as const, changed: true, ...change };
+        return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: relinked.not_updated } : {}) };
       }));
     } catch (error) {
       // The same source's paths are unique (readable or not, 2.3): one fixed answer, from the constraint itself.
@@ -953,8 +993,16 @@ export class KbService {
       throw error;
     }
     if (result.status !== 'saved') return result;
-    try { await this.relinkDoc(session.tenantId, docId); } catch {
-      this.log('[kb] rebuilding the links after a move failed; the next read of this document rebuilds them');
+    for (const changed of [docId, ...(result.updated ?? [])]) {
+      try { await this.relinkDoc(session.tenantId, changed); } catch {
+        this.log('[kb] rebuilding the links after a move failed; the next read of this document rebuilds them');
+      }
+    }
+    if (renamed) {
+      // As after a rename: links nobody rewrote stop resolving here, links naming the new file may start to.
+      try { await this.resolveFileKeys(session.tenantId, doc.source_id, [fileKey(doc.path), fileKey(path)]); } catch {
+        this.log('[kb] re-resolving the links after a move failed; the next edit or sync of those documents fixes them');
+      }
     }
     if (this.onSynced) {
       try { await this.onSynced(session.tenantId, doc.source_id); } catch {
@@ -981,14 +1029,7 @@ export class KbService {
           d.path, d.rev, br_kb_can_edit(d.tenant_id, d.id) as can_edit
         from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId}`.execute(tx)).rows.at(0);
       if (!doc) return null;
-      // Documents linking here, as the caller sees them: only readable ones are considered at all.
-      const from = (await sql<{ id: string; path: string; can_edit: boolean }>`select d.id, d.path,
-          br_kb_can_edit(d.tenant_id, d.id) as can_edit
-        from kb_docs d where d.tenant_id = ${session.tenantId} and d.id <> ${docId}
-          and exists (select from kb_links l where l.tenant_id = d.tenant_id and l.from_doc_id = d.id
-            and l.to_doc_id = ${docId})
-        order by d.id`.execute(tx)).rows.filter((row) => readable.has(row.id));
-      return { doc, from };
+      return { doc, from: await this.linkersOf(tx, session.tenantId, docId, readable) };
     });
     if (!found) return { status: 'not_found' };
     const { doc } = found;
@@ -999,60 +1040,24 @@ export class KbService {
       return { status: 'saved', rev: doc.rev, changed: false, from_path: doc.path, operation_id: null, updated: [],
         not_updated: [] };
     }
-    // Links are about to be written with this name: folders the document already sits in may keep theirs.
-    const split = (path: string) => ({ dir: path.slice(0, path.lastIndexOf('/') + 1), name: path.slice(path.lastIndexOf('/') + 1) });
-    const [to, was] = [split(input.path), split(doc.path)];
-    if (unlinkable.test(to.name) || (to.dir !== was.dir && unlinkable.test(to.dir))) return { status: 'bad_name' };
-    const editable = found.from.filter((row) => row.can_edit).map((row) => row.id);
-    const notUpdated = found.from.filter((row) => !row.can_edit).map((row) => ({ doc_id: row.id, path: row.path }));
+    if (!linkableName(doc.path, input.path)) return { status: 'bad_name' };
     const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
     let result: Awaited<ReturnType<KbService['renameDoc']>>;
     try {
       result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
-        // Every row this rename writes, locked in id order. FOR UPDATE takes the update policies too, so a linking
-        // document that stopped being editable since the check above is not returned and is listed as not updated.
-        const rows = (await sql<{ id: string; path: string; rev: number; title: string; body: string }>`
-          select d.id, d.path, d.rev, d.title, d.body from kb_docs d
-          where d.tenant_id = ${session.tenantId} and d.id = any(${[docId, ...editable]}::text[])
-          order by d.id for update of d`.execute(tx)).rows;
+        const rows = await this.lockForRelink(tx, session.tenantId, docId, found.from);
         const self = rows.find((row) => row.id === docId);
         if (!self) return { status: 'forbidden' as const };
         if (self.rev !== input.base_rev) return { status: 'conflict' as const, reason: 'stale' as const, rev: self.rev };
-        const write = async (row: typeof self, path: string, body: string) => {
-          const text = parseDoc(path, '---\n---\n' + body);
-          const fromText = parseDoc(row.path, '---\n---\n' + row.body).title === row.title;
-          const parsed = { ...text, title: fromText ? text.title : row.title };
-          const rev = row.rev + 1;
-          await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at,
-              operation_id)
-            values (${session.tenantId}, ${row.id}, ${rev}, ${path}, ${parsed.title}, ${parsed.body}, 'rename',
-              ${session.userId}, now(), ${operationId})`.execute(tx);
-          const written = (await sql`update kb_docs set path = ${path}, title = ${parsed.title}, body = ${parsed.body},
-              headings = ${JSON.stringify(parsed.headings)}::jsonb, rev = ${rev}, updated_at = now()
-            where tenant_id = ${session.tenantId} and id = ${row.id} and rev = ${row.rev}`.execute(tx)).numAffectedRows;
-          if (written !== 1n) throw new Error('kb rename: the locked row changed');
-          return rev;
-        };
         // The renamed document's own links to itself follow the new name in the same version.
         const own = rewriteLinksTo(self.body, doc.path, input.path, kbMaxFileBytes);
         if (own.body === null) return { status: 'too_large' as const };
-        const rev = await write(self, input.path, own.body);
-        const updated: string[] = [];
-        const skipped = new Set(editable);
-        for (const row of rows) {
-          if (row.id === docId) continue;
-          const next = rewriteLinksTo(row.body, doc.path, input.path, kbMaxFileBytes);
-          if (next.body === null) continue; // stays in skipped: listed in not_updated
-          skipped.delete(row.id);
-          if (next.count === 0) continue;
-          await write(row, row.path, next.body);
-          updated.push(row.id);
-        }
-        const lost = found.from.filter((row) => skipped.has(row.id)).map((row) => ({ doc_id: row.id, path: row.path }));
+        const rev = await this.writeRenamed(tx, session, self, input.path, own.body, 'rename', operationId);
+        const { updated, not_updated } = await this.relinkLinkers(tx, session,
+          { linkers: found.from, rows, from: doc.path, to: input.path, origin: 'rename', operationId });
         const change = { rev, from_path: doc.path, operation_id: operationId, updated };
         await record(tx, change); // last: it holds the tenant's audit lock until the commit
-        return { status: 'saved' as const, changed: true, ...change,
-          not_updated: [...notUpdated, ...lost].sort((a, b) => a.doc_id.localeCompare(b.doc_id)) };
+        return { status: 'saved' as const, changed: true, ...change, not_updated };
       }));
     } catch (error) {
       // The same source's paths are unique (readable or not): one fixed answer, from the constraint itself.
@@ -1076,6 +1081,66 @@ export class KbService {
       }
     }
     return result;
+  }
+
+  /** Documents linking to this one, as the caller sees them: only readable ones are considered at all (rename, move). */
+  private async linkersOf(tx: DbTransaction, tenantId: string, docId: string, readable: Set<string>): Promise<KbLinker[]> {
+    return (await sql<KbLinker>`select d.id, d.path, br_kb_can_edit(d.tenant_id, d.id) as can_edit
+      from kb_docs d where d.tenant_id = ${tenantId} and d.id <> ${docId}
+        and exists (select from kb_links l where l.tenant_id = d.tenant_id and l.from_doc_id = d.id
+          and l.to_doc_id = ${docId})
+      order by d.id`.execute(tx)).rows.filter((row) => readable.has(row.id));
+  }
+
+  /**
+   * The document and the linking ones the caller may edit, locked in id order. FOR UPDATE takes the update policies too,
+   * so a linking document that stopped being editable since the check is not returned and is listed as not updated.
+   */
+  private async lockForRelink(tx: DbTransaction, tenantId: string, docId: string, linkers: KbLinker[]): Promise<KbLockedDoc[]> {
+    const ids = [docId, ...linkers.filter((row) => row.can_edit).map((row) => row.id)];
+    return (await sql<KbLockedDoc>`select d.id, d.path, d.rev, d.title, d.body from kb_docs d
+      where d.tenant_id = ${tenantId} and d.id = any(${ids}::text[])
+      order by d.id for update of d`.execute(tx)).rows;
+  }
+
+  /** A locked document's next version under `path` with `body`, signed by the caller as part of one operation. */
+  private async writeRenamed(tx: DbTransaction, session: DbSession, row: KbLockedDoc, path: string, body: string,
+    origin: 'rename' | 'move', operationId: string) {
+    const parsed = renamedText(row, path, body);
+    const rev = row.rev + 1;
+    await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at,
+        operation_id)
+      values (${session.tenantId}, ${row.id}, ${rev}, ${path}, ${parsed.title}, ${parsed.body}, ${origin},
+        ${session.userId}, now(), ${operationId})`.execute(tx);
+    const written = (await sql`update kb_docs set path = ${path}, title = ${parsed.title}, body = ${parsed.body},
+        headings = ${JSON.stringify(parsed.headings)}::jsonb, rev = ${rev}, updated_at = now()
+      where tenant_id = ${session.tenantId} and id = ${row.id} and rev = ${row.rev}`.execute(tx)).numAffectedRows;
+    if (written !== 1n) throw new Error(`kb ${origin}: the locked row changed`);
+    return rev;
+  }
+
+  /**
+   * Points the links of the locked, editable linking documents at the new path, in the caller's transaction (rename,
+   * move). Readable ones the caller may not edit, and any whose text would pass 1 MiB, stay as they were and are listed.
+   * Documents the caller cannot read were never in `linkers`: they are not written, listed or counted.
+   */
+  private async relinkLinkers(tx: DbTransaction, session: DbSession, input: { linkers: KbLinker[]; rows: KbLockedDoc[];
+    from: string; to: string; origin: 'rename' | 'move'; operationId: string }): Promise<{ updated: string[]; not_updated: KbNotUpdated }> {
+    const editable = new Set(input.linkers.filter((row) => row.can_edit).map((row) => row.id));
+    const fits = new Set<string>();
+    const updated: string[] = [];
+    for (const row of input.rows) {
+      if (!editable.has(row.id)) continue;
+      const next = rewriteLinksTo(row.body, input.from, input.to, kbMaxFileBytes);
+      if (next.body === null) continue; // listed in not_updated
+      fits.add(row.id);
+      if (next.count === 0) continue;
+      await this.writeRenamed(tx, session, row, row.path, next.body, input.origin, input.operationId);
+      updated.push(row.id);
+    }
+    const not_updated = input.linkers.filter((row) => !fits.has(row.id)).map((row) => ({ doc_id: row.id, path: row.path }))
+      .sort((a, b) => a.doc_id.localeCompare(b.doc_id));
+    return { updated, not_updated };
   }
 
   /** Re-resolve every link of a source written to one of these file keys, as the sync resolves them (unique name). */
@@ -1242,7 +1307,7 @@ export class KbService {
     Promise<{ saved: SavedSpace[] } | { stop: Stop } | SaveRefusal | null> {
     let result: { saved: SavedSpace[] } | { stop: Stop };
     try {
-      result = await withKb(this.db, session, async (tx) => {
+      result = await this.withWriteLimits(session, async (tx) => {
         const batch = await prepare(tx);
         if ('stop' in batch) return batch;
         const saved: SavedSpace[] = [];
@@ -1275,6 +1340,28 @@ export class KbService {
       }
     }
     return result;
+  }
+
+  /** Membership is checked before any source or folder rows are locked. */
+  private withCoreWrite<T>(session: DbSession, write: (tx: DbTransaction) => Promise<T>) {
+    return this.withWriteLimits(session, async (tx) => {
+      await this.requireCoreNow(tx, session);
+      return write(tx);
+    });
+  }
+
+  /** A transaction as the caller that waits two seconds at most for each lock, then answers that the service is busy,
+   *  and that runs once more after a deadlock. `write` asks who the caller is (requireCoreNow) before it locks a row. */
+  private async withWriteLimits<T>(session: DbSession, write: (tx: DbTransaction) => Promise<T>) {
+    try {
+      return await retryDeadlockOnce(() => withKb(this.db, session, async (tx) => {
+        await sql`set local lock_timeout = '2s'`.execute(tx);
+        return write(tx);
+      }));
+    } catch (error) {
+      if (errorCode(error) === '55P03') throw new ApiError('UNAVAILABLE');
+      throw error;
+    }
   }
 
   /** Asked in the transaction that writes, whatever was answered when the request came in: the tier and the permission
@@ -1447,39 +1534,44 @@ export class KbService {
     if (touched.length > 0) await this.refreshSourceStatus(tenantId, touched.map((row) => row.id));
   }
 
-  async triggerSync(session: DbSession, sourceId: string, trigger: 'manual' | 'import' = 'manual'):
-    Promise<'queued' | 'waiting_bridge' | 'busy' | 'imported' | null> {
-    const created = await withKbSync(this.db, session.tenantId, async (tx) => {
-      const source = (await sql<{ id: string; sync_user_id: string; canonical: string }>`select id, sync_user_id, canonical
-        from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId} for update`.execute(tx)).rows.at(0);
-      if (!source) return null;
-      if (source.canonical === 'postgres') return 'imported' as const;
-      const busy = (await sql<{ id: string }>`select id from kb_sync_runs where tenant_id = ${session.tenantId}
-        and source_id = ${sourceId} and status in ('queued', 'waiting_bridge', 'running')`.execute(tx)).rows.at(0);
-      if (busy) return 'busy' as const;
-      const online = (await sql<{ online: boolean }>`select br_kb_bridge_online(${source.sync_user_id}, 15) as online`
-        .execute(tx)).rows[0].online;
-      await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status, requested_by)
-        values (${id('kbr_')}, ${session.tenantId}, ${sourceId}, ${trigger}, ${online ? 'queued' : 'waiting_bridge'},
-        ${session.userId})`.execute(tx);
-      return (online ? 'queued' : 'waiting_bridge');
+  async triggerSync(session: DbSession, sourceId: string, trigger: 'manual' | 'import',
+    record: RecordChange<'queued' | 'waiting_bridge'>): Promise<'queued' | 'waiting_bridge' | 'busy' | 'imported' | null> {
+    return this.withCoreWrite(session, async (tx) => {
+      const result = await asKbWriter(tx, session.userId, async () => {
+        const source = (await sql<{ sync_user_id: string; canonical: string }>`select sync_user_id, canonical
+          from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId} for update`.execute(tx)).rows.at(0);
+        if (!source) return null;
+        if (source.canonical === 'postgres') return 'imported' as const;
+        const busy = (await sql<{ id: string }>`select id from kb_sync_runs where tenant_id = ${session.tenantId}
+          and source_id = ${sourceId} and status in ('queued', 'waiting_bridge', 'running')`.execute(tx)).rows.at(0);
+        if (busy) return 'busy' as const;
+        const online = (await sql<{ online: boolean }>`select br_kb_bridge_online(${source.sync_user_id}, 15) as online`
+          .execute(tx)).rows[0].online;
+        const status = online ? 'queued' : 'waiting_bridge';
+        await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status, requested_by)
+          values (${id('kbr_')}, ${session.tenantId}, ${sourceId}, ${trigger}, ${status}, ${session.userId})`.execute(tx);
+        await this.writeSourceStatus(tx, session.tenantId, [sourceId]);
+        return status;
+      });
+      if (result === 'queued' || result === 'waiting_bridge') await asApp(tx, () => record(tx, result));
+      return result;
     });
-    if (created === 'queued' || created === 'waiting_bridge') await this.refreshSourceStatus(session.tenantId, [sourceId]);
-    return created;
   }
 
   /** Mirrors run state onto kb_sources.status for the source list. */
   private async refreshSourceStatus(tenantId: string, sourceIds: readonly string[]) {
     if (sourceIds.length === 0) return;
-    await withKbSync(this.db, tenantId, async (tx) => {
-      await sql`update kb_sources s set status = coalesce((
-          select case r.status when 'running' then 'syncing' when 'succeeded' then 'idle' else r.status end
-          from kb_sync_runs r where r.tenant_id = s.tenant_id and r.source_id = s.id
-          order by r.created_at desc, r.id desc limit 1), 'idle'),
-        last_error = (select r.error_kind from kb_sync_runs r where r.tenant_id = s.tenant_id and r.source_id = s.id
-          order by r.created_at desc limit 1)
-        where s.tenant_id = ${tenantId} and s.id = any(${[...sourceIds]}::text[])`.execute(tx);
-    });
+    await withKbSync(this.db, tenantId, (tx) => this.writeSourceStatus(tx, tenantId, sourceIds));
+  }
+
+  private async writeSourceStatus(tx: DbTransaction, tenantId: string, sourceIds: readonly string[]) {
+    await sql`update kb_sources s set status = coalesce((
+        select case r.status when 'running' then 'syncing' when 'succeeded' then 'idle' else r.status end
+        from kb_sync_runs r where r.tenant_id = s.tenant_id and r.source_id = s.id
+        order by r.created_at desc, r.id desc limit 1), 'idle'),
+      last_error = (select r.error_kind from kb_sync_runs r where r.tenant_id = s.tenant_id and r.source_id = s.id
+        order by r.created_at desc limit 1)
+      where s.tenant_id = ${tenantId} and s.id = any(${[...sourceIds]}::text[])`.execute(tx);
   }
 
   /** The Bridge claims its owner's oldest queued run. Returns the job, or null when nothing to do. */

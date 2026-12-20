@@ -1,0 +1,15 @@
+# test: apps/web/src/conversation-header.test.tsx
+# expect-red: in 全部主題 the line under the box says where the message goes
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index 47c19611..75dfcc81 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -1125,7 +1125,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
+               onChange={event => { attach(event.currentTarget.files); event.currentTarget.value = ''; }} />
+           </label>
+         )}
+-        {destination && (gone
++        {gone && (gone
+           ? <p className="destination gone" role="alert">這個主題已經不在了，請重新選</p>
+           : <p className="destination" title={topic}>送到主題「<strong>{topic}</strong>」</p>)}
+         <button className="primary send" type="submit" disabled={!canSend}>送出</button>

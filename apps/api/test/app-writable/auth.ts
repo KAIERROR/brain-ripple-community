@@ -82,6 +82,8 @@ export default [
         'id of cards and agents; never reads "user"',
       br_make_computer_use_grant: 'only mentions id of approvals, bridges and grants and the word user in ' +
         'br_user() and user_id; never reads "user"',
+      br_make_mcp_grant: 'only mentions id of approvals, tasks, bridges and grants and the word user in br_user() ' +
+        'and user_id; never reads "user"',
       br_use_computer_use_grant: 'only mentions id of tasks, bridges and grants and the word user in br_user() ' +
         'and user_id; never reads "user"',
       br_use_mcp_grant: 'only mentions id of tasks, bridges and grants and the word user in br_user() and ' +

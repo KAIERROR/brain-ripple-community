@@ -133,6 +133,9 @@ describe('desktop settings contract', () => {
     expect(approvalDecision.parse({ decision: 'approve' })).toEqual({ decision: 'approve', via: 'button', scope: 'once' });
     expect(approvalDecision.safeParse({ decision: 'reject', scope: 'conversation_app' }).success).toBe(false);
     expect(approvalDecision.parse({ decision: 'approve', scope: 'conversation_app', desktop_proof: 'A'.repeat(86) }).scope).toBe('conversation_app');
+    expect(approvalDecision.safeParse({ decision: 'reject', scope: 'conversation_tool' }).success).toBe(false);
+    expect(approvalDecision.safeParse({ decision: 'keep_draft', scope: 'conversation_tool' }).success).toBe(false);
+    expect(approvalDecision.parse({ decision: 'approve', scope: 'conversation_tool' }).scope).toBe('conversation_tool');
     expect(decisionCardAnswer.parse({ option_id: 'full', desktop_proof: 'A'.repeat(86) }).desktop_proof).toHaveLength(86);
     expect(tierChangeConfirm.parse({})).toEqual({});
     const card = {
@@ -140,6 +143,8 @@ describe('desktop settings contract', () => {
       detail: '{"tool":"type_text"}', status: 'pending', decided_by: null, decided_at: null, created_at: at, expires_at: at,
     };
     expect(approvalRecord.parse(card).kind).toBeUndefined();
+    expect(approvalRecord.parse(card)).not.toHaveProperty('allow_tool_bridge_id');
+    expect(approvalRecord.parse({ ...card, allow_tool_bridge_id: 'brg_1' }).allow_tool_bridge_id).toBe('brg_1');
     expect(approvalRecord.parse({ ...card, kind: 'computer_use', computer_use: step, bridge_id: 'brg_1' }).bridge_id).toBe('brg_1');
     expect(computerUseGrant.parse({ id: 'cug_1', agent_id: 'agt_1', agent_name: '研究助理', app: step.app,
       conversation_start_id: 'dmm_1', created_at: at, expires_at: at }).app.name).toBe('Safari');

@@ -7,7 +7,7 @@ import { sql } from 'kysely';
 
 import {
   KbDocId, kbChangesRequest, kbChangesResponse, kbClaimResponse, kbCompleteRequest, kbDocArchive, kbDocDetail, kbDocRestore,
-  kbDocSave, kbDocMove, kbDocPurged, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbQaSearchRequest, kbRevision,
+  kbDocSave, kbDocMove, kbDocMoved, kbDocPurged, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbQaSearchRequest, kbRevision,
   kbRevisionList,
   kbSearchQuery, kbSearchResult, kbSpaceList, kbSpaceRecord, kbSpaceUpdate, kbSourceCreate, kbSourceList,
   kbShareConflict, kbShareLevelSuggestion, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
@@ -52,6 +52,10 @@ import type { DriveService } from './drive.ts';
 import { driveExcludedBy, driveUnavailableResult } from './drive.ts';
 
 const isFinal = (status: string) => (finalTaskStatuses as readonly string[]).includes(status);
+// A new name for a document, by a rename or a move: one a [[link]] cannot hold, or one that would push its own text past
+// the limit through its links to itself.
+const badNameMessage = '名稱不能有 [ ] | # 這幾個符號，不然其他文件連不到它。';
+const tooLargeMessage = '改成這個名稱後，文件裡連到自己的連結會讓內容超過 1 MiB 的上限，請換短一點的名稱。';
 import type { openDb } from './db.ts';
 
 type Db = ReturnType<typeof openDb>;
@@ -138,13 +142,10 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     await requireCore(session);
     const input = kbSourceCreate.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
-    const source = await kb.createSource(session, input.data);
-    await withSession(db, session, async (tx) => {
-      await audit.record(tx, {
-        tenantId: session.tenantId, actorId: session.userId, action: 'kb.source_created',
-        objectId: source.id, metadata: { repo: source.repo, sync_user_id: source.sync_user_id },
-      });
-    });
+    const source = await kb.createSource(session, input.data, (tx, saved) => audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId, action: 'kb.source_created',
+      objectId: saved.id, metadata: { repo: saved.repo, sync_user_id: saved.sync_user_id },
+    }));
     return c.json(kbSourceRecord.parse(source), 201);
   });
 
@@ -161,44 +162,33 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     await requireCore(session);
     const input = kbSourceUpdate.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
-    const updated = await kb.updateSource(session, c.req.param('id'), input.data);
-    if (!updated) throw new ApiError('NOT_FOUND');
-    await withSession(db, session, (tx) => audit.record(tx, {
+    const updated = await kb.updateSource(session, c.req.param('id'), input.data, (tx, sourceId) => audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'kb.source_updated',
-      objectId: updated, metadata: { fields: Object.keys(input.data).sort() },
+      objectId: sourceId, metadata: { fields: Object.keys(input.data).sort() },
     }));
+    if (!updated) throw new ApiError('NOT_FOUND');
     const after = (await kb.listSources(session)).find((source) => source.id === updated);
     if (!after) throw new ApiError('NOT_FOUND');
     return c.json(kbSourceRecord.parse(after));
   });
 
-  routes.post('/kb/sources/:id/sync', async (c) => {
-    const session = c.get('session');
+  const requestSync = async (session: DbSession, sourceId: string, trigger: 'manual' | 'import') => {
     await requireCore(session);
-    const outcome = await kb.triggerSync(session, c.req.param('id'));
+    const outcome = await kb.triggerSync(session, sourceId, trigger, (tx, status) => audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId,
+      action: trigger === 'import' ? 'kb.import_requested' : 'kb.sync_triggered',
+      objectId: sourceId, metadata: { outcome: status },
+    }));
     if (!outcome) throw new ApiError('NOT_FOUND');
     if (outcome === 'busy' || outcome === 'imported') throw new ApiError('CONFLICT');
-    await withSession(db, session, (tx) => audit.record(tx, {
-      tenantId: session.tenantId, actorId: session.userId, action: 'kb.sync_triggered', objectId: c.req.param('id'),
-      metadata: { outcome },
-    }));
-    const run = (await kb.runs(session, c.req.param('id')))[0];
-    return c.json(run, 202);
-  });
+    return (await kb.runs(session, sourceId))[0];
+  };
 
-  routes.post('/kb/sources/:id/import', async (c) => {
-    const session = c.get('session');
-    await requireCore(session);
-    const outcome = await kb.triggerSync(session, c.req.param('id'), 'import');
-    if (!outcome) throw new ApiError('NOT_FOUND');
-    if (outcome === 'busy' || outcome === 'imported') throw new ApiError('CONFLICT');
-    await withSession(db, session, (tx) => audit.record(tx, {
-      tenantId: session.tenantId, actorId: session.userId, action: 'kb.import_requested', objectId: c.req.param('id'),
-      metadata: { outcome },
-    }));
-    const run = (await kb.runs(session, c.req.param('id')))[0];
-    return c.json(run, 202);
-  });
+  routes.post('/kb/sources/:id/sync', async (c) =>
+    c.json(await requestSync(c.get('session'), c.req.param('id'), 'manual'), 202));
+
+  routes.post('/kb/sources/:id/import', async (c) =>
+    c.json(await requestSync(c.get('session'), c.req.param('id'), 'import'), 202));
 
   routes.get('/kb/sources/:id/runs', async (c) => {
     const session = c.get('session');
@@ -315,17 +305,14 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
   });
 
   const save = async (session: DbSession, docId: string, input: Parameters<KbService['saveDoc']>[2]) => {
-    const result = await storing(session, () => kb.saveDoc(session, docId, input));
+    const result = await storing(session, () => kb.saveDoc(session, docId, input, (tx, { rev, origin }) => audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId,
+      action: origin === 'restore' ? 'kb.doc_restored' : 'kb.doc_edited', objectId: docId,
+      metadata: { rev, ...('restore' in input && { from_rev: input.restore }) },
+    })));
     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (result.status === 'conflict') throw new ApiError('CONFLICT', '這份文件已有人存了新版本，請重新載入再改。');
-    if (result.changed) {
-      await withSession(db, session, (tx) => audit.record(tx, {
-        tenantId: session.tenantId, actorId: session.userId,
-        action: result.origin === 'restore' ? 'kb.doc_restored' : 'kb.doc_edited', objectId: docId,
-        metadata: { rev: result.rev, ...('restore' in input && { from_rev: input.restore }) },
-      }));
-    }
     return kbDocSaved.parse({ rev: result.rev, changed: result.changed });
   };
   routes.put('/kb/docs/:id/body', async (c) => {
@@ -378,11 +365,15 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     const result = await storing(session, () => kb.moveDoc(session, docId, input.data, (tx, change) => audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_moved', objectId: docId,
       metadata: { rev: change.rev, from_space_id: change.from_space_id, to_space_id: input.data.space_id,
-        from_level: change.from_level, to_level: change.to_level, operation_id: change.operation_id },
+        from_level: change.from_level, to_level: change.to_level, operation_id: change.operation_id,
+        // Under a new file name, like a rename: how many documents had their links rewritten (hidden ones are not counted).
+        ...(change.updated ? { updated_doc_count: change.updated.length } : {}) },
     })));
     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (result.status === 'bad_request') throw new ApiError('BAD_REQUEST', '只能在同一個來源裡移動，路徑的第一層要是目標空間的資料夾。');
+    if (result.status === 'bad_name') throw new ApiError('BAD_REQUEST', badNameMessage);
+    if (result.status === 'too_large') throw new ApiError('PAYLOAD_TOO_LARGE', tooLargeMessage);
     if (result.status === 'conflict') {
       throw new ApiError('CONFLICT', result.reason === 'stale' ? '這份文件已有人存了新版本，請重新載入再改。'
         : result.reason === 'level_above_space' ? '這份文件的資料等級高於目標空間的上限，不能搬進去。'
@@ -390,7 +381,10 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     }
     // Committed and audited, but OpenFGA has not confirmed it: unreadable until then.
     if (result.status === 'unconfirmed') throw new ApiError('UNAVAILABLE');
-    return c.json(kbDocSaved.parse({ rev: result.rev, changed: result.changed }));
+    // A new file name answers like a rename; the same name answers as before.
+    return c.json(kbDocMoved.parse(result.not_updated && result.updated
+      ? { rev: result.rev, changed: result.changed, updated: result.updated, not_updated: result.not_updated }
+      : { rev: result.rev, changed: result.changed }));
   });
   routes.post('/kb/docs/:id/rename', async (c) => {
     const input = kbDocRename.safeParse(await readBody(c.req.raw));
@@ -406,10 +400,8 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (result.status === 'bad_request') throw new ApiError('BAD_REQUEST', '改名只能在同一個空間裡，換空間請用移動。');
-    if (result.status === 'bad_name') throw new ApiError('BAD_REQUEST', '名稱不能有 [ ] | # 這幾個符號，不然其他文件連不到它。');
-    if (result.status === 'too_large') {
-      throw new ApiError('PAYLOAD_TOO_LARGE', '改成這個名稱後，文件裡連到自己的連結會讓內容超過 1 MiB 的上限，請換短一點的名稱。');
-    }
+    if (result.status === 'bad_name') throw new ApiError('BAD_REQUEST', badNameMessage);
+    if (result.status === 'too_large') throw new ApiError('PAYLOAD_TOO_LARGE', tooLargeMessage);
     if (result.status === 'conflict') {
       throw new ApiError('CONFLICT', result.reason === 'stale' ? '這份文件已有人存了新版本，請重新載入再改。'
         : '這個位置已經有同名的文件，請換一個名稱。');

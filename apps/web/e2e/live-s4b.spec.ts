@@ -6,7 +6,7 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { bridgeList, bridgePairResult, bridgePaths } from '@brain-ripple/contracts/bridge';
 import { channelCreate, channelRecord, messagePage } from '@brain-ripple/contracts/chat';
 import { kbApiPaths, kbBridgePaths, kbClaimResponse, kbSearchResult, kbSourceRecord } from '@brain-ripple/contracts/kb';
-import { openAgent, rail } from './nav.ts';
+import { newTopic, openAgent, rail } from './nav.ts';
 
 test.setTimeout(300_000);
 
@@ -112,7 +112,7 @@ test('S4-b 真機：頻道裡有外圈成員時，Agent 不用機密知識', asy
   await alice.goto('/#/channel/' + channel.id);
   await alice.reload();
   const input = alice.getByRole('textbox', { name: '訊息', exact: true });
-  await alice.getByRole('textbox', { name: '主題', exact: true }).fill('知識驗收');
+  await newTopic(alice, '知識驗收');
   await input.fill('@' + agent.name);
   await alice.getByRole('option', { name: new RegExp('^' + agent.name) }).click();
   await input.pressSequentially(`代號青鳥${tag}的第二季計畫預算多少？`);

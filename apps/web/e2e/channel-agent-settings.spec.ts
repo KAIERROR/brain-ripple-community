@@ -1,17 +1,18 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { category, sidebar, signInHere } from './nav.ts';
+import { category, channelMore, pickTopic, sidebar, signInHere } from './nav.ts';
 
 // playwright.config.ts metadata: the main page (the only origin the sign-in fixture trusts) and the mock page.
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
-const notice = '這個頻道允許 Agent 自動發言';
+// The words in the title row while 「Agent 可自動發言」 is on.
+const notice = (page: Page) => page.getByText('Agent 可自動發言', { exact: true });
 const panel = (page: Page) => page.getByRole('region', { name: '頻道設定' });
 const autoSpeak = (page: Page) => panel(page).getByRole('switch', { name: '允許 Agent 自動發言' });
 
 async function openSettings(page: Page, channel: string) {
   await sidebar(page).getByText(channel, { exact: true }).click();
   await expect(page.getByRole('heading', { name: channel })).toBeVisible();
-  await page.getByRole('button', { name: '頻道設定', exact: true }).click();
+  await (await channelMore(page)).getByRole('button', { name: '頻道設定', exact: true }).click();
   await expect(panel(page)).toBeVisible();
 }
 
@@ -42,10 +43,10 @@ test('頻道設定：管理者開關 Agent 自動發言、暫停與恢復 Agent�
   // Turning it off takes one click; turning it on asks first, and 取消 leaves it off.
   await openSettings(page, '# 產品');
   await expect(autoSpeak(page)).toBeChecked();
-  await expect(page.getByText(notice)).toBeVisible();
+  await expect(notice(page)).toBeVisible();
   await autoSpeak(page).click();
   await expect(autoSpeak(page)).not.toBeChecked();
-  await expect(page.getByText(notice)).toHaveCount(0);
+  await expect(notice(page)).toHaveCount(0);
   const confirm = panel(page).getByRole('alertdialog', { name: '確認開啟' });
   await autoSpeak(page).click();
   await expect(confirm).toContainText('每個 Agent 每天最多 15 則');
@@ -56,7 +57,7 @@ test('頻道設定：管理者開關 Agent 自動發言、暫停與恢復 Agent�
   await autoSpeak(page).click();
   await confirm.getByRole('button', { name: '開啟' }).click();
   await expect(autoSpeak(page)).toBeChecked();
-  await expect(page.getByText(notice)).toBeVisible();
+  await expect(notice(page)).toBeVisible();
 
   // A paused Agent moves from the choices to the list, and back.
   const choices = panel(page).getByRole('combobox', { name: '要暫停的 Agent' });
@@ -89,7 +90,7 @@ test('頻道設定：不是管理者只能看，沒有暫停或恢復的按鈕�
   // A channel this person is in without being its owner.
   await page.evaluate(() => { window.location.hash = '#/channel/chn_mock_unit_sales'; });
   await expect(page.getByRole('heading', { name: '業務部', level: 1 })).toBeVisible();
-  await page.getByRole('button', { name: '頻道設定', exact: true }).click();
+  await (await channelMore(page)).getByRole('button', { name: '頻道設定', exact: true }).click();
   await expect(panel(page)).toContainText('只有頻道管理者可以改這些設定。');
   await expect(panel(page)).toContainText('目前沒有暫停的 Agent。');
   await expect(autoSpeak(page)).toBeDisabled();
@@ -107,22 +108,22 @@ test('頻道設定：存好的值換主題後還在；之後頻道有訪客加�
   await expect(autoSpeak(page)).not.toBeChecked();
 
   // Another topic builds the view again, with the panel closed; the saved value is still there.
-  await page.getByRole('navigation', { name: '主題' }).getByRole('button', { name: /^歷史紀錄/ }).click();
+  await pickTopic(page, /^歷史紀錄/);
   await expect(panel(page)).toHaveCount(0);
-  await page.getByRole('button', { name: '頻道設定', exact: true }).click();
+  await (await channelMore(page)).getByRole('button', { name: '頻道設定', exact: true }).click();
   await expect(autoSpeak(page)).not.toBeChecked();
-  await expect(page.getByText(notice)).toHaveCount(0);
+  await expect(notice(page)).toHaveCount(0);
   await autoSpeak(page).click();
   await panel(page).getByRole('button', { name: '開啟' }).click();
   await expect(autoSpeak(page)).toBeChecked();
-  await expect(page.getByText(notice)).toBeVisible();
+  await expect(notice(page)).toBeVisible();
 
   // The list changes after that save: the open panel and the notice follow it.
   await say(page, '[訪客加入]');
   await expect(autoSpeak(page)).not.toBeChecked();
   await expect(autoSpeak(page)).toBeDisabled();
   await expect(panel(page)).toContainText('這個頻道有訪客或外部成員，不能開');
-  await expect(page.getByText(notice)).toHaveCount(0);
+  await expect(notice(page)).toHaveCount(0);
 });
 
 test('頻道設定：按下開啟才被拒絕，因為有訪客剛加入：開關鎖住並說明原因（假資料）', async ({ page }) => {
@@ -141,7 +142,7 @@ test('頻道設定：按下開啟才被拒絕，因為有訪客剛加入：開�
   await expect(panel(page).getByRole('alertdialog')).toHaveCount(0);
   await expect(autoSpeak(page)).not.toBeChecked();
   await expect(autoSpeak(page)).toBeDisabled();
-  await expect(page.getByText(notice)).toHaveCount(0);
+  await expect(notice(page)).toHaveCount(0);
 });
 
 test('頻道設定：存不起來就說明，開關留在原來的值，再按一次就好（假資料）', async ({ page }) => {
@@ -152,7 +153,7 @@ test('頻道設定：存不起來就說明，開關留在原來的值，再按�
   await autoSpeak(page).click();
   await expect(panel(page).getByRole('alert')).toHaveText('設定沒有存好，請再試一次');
   await expect(autoSpeak(page)).toBeChecked();
-  await expect(page.getByText(notice)).toBeVisible();
+  await expect(notice(page)).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('channel-agent-settings-error.png') });
 
   await autoSpeak(page).click();
@@ -166,7 +167,7 @@ test('頻道設定：暫停清單還在讀的時候寫載入中，不說沒有�
   await sidebar(page).getByText('# 產品', { exact: true }).click();
   await expect(page.getByRole('heading', { name: '# 產品' })).toBeVisible();
   await say(page, '[暫停清單讀取中]');
-  await page.getByRole('button', { name: '頻道設定', exact: true }).click();
+  await (await channelMore(page)).getByRole('button', { name: '頻道設定', exact: true }).click();
   await expect(panel(page).getByRole('status')).toHaveText('載入中…');
   await expect(panel(page)).not.toContainText('目前沒有暫停的 Agent。');
   await expect(panel(page).getByRole('combobox')).toHaveCount(0);

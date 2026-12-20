@@ -26,6 +26,10 @@ const retention = (fn: string) => `${fn} times attachment retention from coalesc
   'attachment at another task). Open point for ' +
   'security: a finished_at in the future keeps the asker\'s own files past retention, like attachments.task_id';
 
+/** No trigger keeps these two from going down: only the API writes them, and it only ever raises them (task-levels.ts). */
+const onlyRaised = asker + '; the API only raises it (task-levels.ts). An asker who lowered it on their own task would only let ' +
+  'their own calls through under a grant of their own';
+
 export default [
   {
     table: 'agent_tasks', columns: ['claimed_by_bridge'],
@@ -45,8 +49,26 @@ export default [
         'agent_tasks_levels_only_rise refuses any lowering, so a change only makes the approval stricter',
       br_notify: 'reads agent_tasks only for origin_user_id (br_notify_party); the data_level it names is ' +
         'dispatch_cards.data_level and work_items.data_level (br_dispatch_party_of through br_dispatch_tier_reads), not this column',
+      br_make_mcp_grant: 'makes no grant from a card of a confidential or secret task',
+      br_use_mcp_grant: 'lets no call of a confidential or secret task through without a card',
     },
     why: asker + '; trigger agent_tasks_levels_only_rise: the data level never goes down',
+  },
+  {
+    table: 'agent_tasks', columns: ['drive_touched'],
+    readBy: {
+      br_make_mcp_grant: 'makes no grant from a card of a task that has touched Drive',
+      br_use_mcp_grant: 'lets no call of a task that has touched Drive through without a card',
+    },
+    why: onlyRaised,
+  },
+  {
+    table: 'agent_tasks', columns: ['kb_level'],
+    readBy: {
+      br_make_mcp_grant: 'makes no grant from a card of a task that read a confidential or secret document',
+      br_use_mcp_grant: 'lets no call of a task that read a confidential or secret document through without a card',
+    },
+    why: onlyRaised,
   },
   {
     table: 'agent_tasks', columns: ['error_kind'],
@@ -178,6 +200,7 @@ export default [
         'marking their own task finished only lowers that number, and br_stop_tenant would not stop the task either',
       br_make_computer_use_grant: 'only names status of approvals (p.status = approved); never reads ' +
         'agent_tasks.status',
+      br_make_mcp_grant: 'only names status of approvals (p.status = approved); never reads agent_tasks.status',
       br_stop_approvals: 'stops pending approvals of finished tasks the caller asked or owns the agent of (or all, for ' +
         'a core member); an asker finishing their own task only stops their own approvals',
       br_stop_decision_cards: 'stops pending decision cards of finished tasks; the asker can only finish their own',
@@ -246,6 +269,7 @@ export default [
         'caller\'s own task claimed as local (t.origin_user_id = br_user() AND t.claimed_local). An asker setting it on ' +
         'their own task gains nothing more: the card must still be theirs, approved by them with a desktop proof, and ' +
         'the Bridge their own, paired with a desktop key, switch on and key matching',
+      br_make_mcp_grant: 'through br_task_conversation, the same rule for a grant of one MCP tool',
       br_use_computer_use_grant: 'through br_task_conversation, the same rule at each step; the grant also ' +
         'names the Bridge, so a step of a task on another Mac never matches it',
       br_use_mcp_grant: 'through br_task_conversation, the same rule at each call of an MCP tool',
@@ -254,7 +278,7 @@ export default [
     why: asker + '; set when a local Bridge claims the task (orchestration.ts claim)',
   },
   {
-    table: 'agent_tasks', columns: ['account', 'action_ceiling', 'computer_use_seen', 'drive_touched', 'kb_level',
+    table: 'agent_tasks', columns: ['account', 'action_ceiling', 'computer_use_seen',
       'kb_read', 'kb_refs', 'limited_touched', 'model_used', 'restart_hold', 'restart_hold_at', 'run_record_id',
       'memory_saves', 'skill_id', 'stream_seq', 'summary_level', 'tool_calls'], readBy: {},
     why: asker + '; no definer mentions these columns (cross-check above); trigger agent_tasks_levels_only_rise keeps ' +

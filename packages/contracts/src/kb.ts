@@ -309,6 +309,8 @@ export const kbDocRenamed = kbDocSaved.extend({
   updated: z.array(z.string()).max(10_000),
   not_updated: z.array(z.object({ doc_id: z.string(), path: z.string() })).max(10_000),
 });
+/** A move that changes the file name answers like a rename (links follow it); one that keeps the name, like a save. */
+export const kbDocMoved = z.union([kbDocRenamed, kbDocSaved]);
 export const kbDocPurged = z.object({ purged: z.literal(true), revision_count: z.int().min(0) });
 export const kbTrashItem = kbDocSummary.extend({
   rev: z.int().min(0),

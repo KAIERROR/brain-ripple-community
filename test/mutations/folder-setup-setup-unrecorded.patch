@@ -3,7 +3,7 @@
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1249,7 +1249,6 @@
+@@ -1314,7 +1314,6 @@ export class KbService {
          for (const asked of batch.folders) {
            const space = await this.saveSpace(tx, session, sourceId, asked, batch);
            if (!space) throw new MissingFolder();

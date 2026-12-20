@@ -74,9 +74,9 @@ async function grantOn(serverKey: string, tool: { tool: string; schema_hash: str
   await sql`insert into approvals (id, tenant_id, task_id, agent_id, origin_user_id, action, detail, status)
     values (${card}, ${tenantId}, ${task}, ${agentId}, ${alice}, 'fixture.action', 'Fixture approval', 'stopped')`.execute(admin);
   await sql`insert into computer_use_grants (id, tenant_id, user_id, agent_id, dm_agent_id, conversation_start_id, server_key,
-      tool, schema_hash, bridge_id, approval_id, created_at, expires_at)
+      tool, schema_hash, accepted_id, bridge_id, approval_id, created_at, expires_at)
     values (${id}, ${tenantId}, ${alice}, ${agentId}, ${agentId}, ${'start_' + randomUUID()}, ${serverKey}, ${tool.tool},
-      ${tool.schema_hash}, 'brg_fixture', ${card}, clock_timestamp(), clock_timestamp() + interval '24 hours')`.execute(admin);
+      ${tool.schema_hash}, ${randomUUID()}, 'brg_fixture', ${card}, clock_timestamp(), clock_timestamp() + interval '24 hours')`.execute(admin);
   return id;
 }
 const grantEnd = async (id: string) => {

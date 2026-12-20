@@ -6,7 +6,7 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, dmPastAgentList } from '@brain-ripple/contracts/dm';
 
-import { answered, category, moreList, named, rail, sidebar, signInHere } from './nav.ts';
+import { answered, category, messageAdd, moreList, named, rail, sidebar, signInHere } from './nav.ts';
 
 const signInButton = (page: Page) => page.getByRole('button', { name: '用 Google 帳號登入' });
 
@@ -32,7 +32,7 @@ const who = 'frank';
 async function typeDraft(page: Page, text: string) {
   const channel = '登出驗收 ' + crypto.randomUUID().slice(0, 8);
   await category(page, '訊息');
-  await sidebar(page).getByRole('button', { name: '＋建立頻道' }).click();
+  await (await messageAdd(page)).getByRole('button', { name: '建立頻道' }).click();
   await page.getByLabel('名稱').fill(channel);
   await page.getByRole('button', { name: '建立頻道', exact: true }).click();
   await expect(page.getByRole('heading', { name: '# ' + channel })).toBeVisible();

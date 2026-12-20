@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-organize-audit.integration.ts
+# expect-red: create source commits together with its audit record
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 657a905c..eb73cf39 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -428,6 +428,6 @@ export class KbService {
+         values (${sourceId}, ${session.tenantId}, ${input.name}, ${input.repo}, ${input.branch},
+           ${input.sync_user_id}, ${interval}, ${session.userId})`.execute(tx));
+-      await asApp(tx, () => record(tx, source));
+     });
++    await withKb(this.db, session, (tx) => asApp(tx, () => record(tx, source)));
+     return source;
+   }

@@ -489,7 +489,7 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_kb_spaces_first_setup_guard',
       'br_kb_tenants', 'br_kb_unfreeze_returned_personal_spaces', 'br_kb_user_can_read', 'br_keep_workspace_admin',
       'br_keep_workspace_admin_member',
-      'br_leave_workspace', 'br_lock_message_tasks', 'br_make_computer_use_grant', 'br_mark_digested',
+      'br_leave_workspace', 'br_lock_message_tasks', 'br_make_computer_use_grant', 'br_make_mcp_grant', 'br_mark_digested',
       'br_member_change_access', 'br_member_change_channel_facts', 'br_member_change_tenants',
       'br_member_default_tier', 'br_memory_channel_has_guest', 'br_message_files_gone', 'br_message_not_empty',
       'br_message_refs_gone', 'br_message_removal_target', 'br_my_access_requests', 'br_my_member_change_requests', 'br_notification_due', 'br_notify', 'br_notify_system',

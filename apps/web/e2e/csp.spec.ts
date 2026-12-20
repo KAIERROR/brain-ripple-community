@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { cspProbePath, readReports, unexpected } from './csp-guard.ts';
-import { category, fromMore, openWork, sidebar, signInHere } from './nav.ts';
+import { category, fromMore, messageAdd, openWork, sidebar, signInHere } from './nav.ts';
 
 const mode = process.env['WEB_CSP'] ?? 'enforce';
 const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; "
@@ -50,7 +50,7 @@ test('the main pages, a message and a picture work under the policy', async ({ p
 
   await category(page, '訊息');
   const channel = 'CSP ' + Math.random().toString(36).slice(2, 8);
-  await sidebar(page).getByRole('button', { name: '＋建立頻道' }).click();
+  await (await messageAdd(page)).getByRole('button', { name: '建立頻道' }).click();
   await page.getByLabel('名稱').fill(channel);
   await page.getByRole('button', { name: '建立頻道', exact: true }).click();
   await expect(page.getByRole('heading', { name: '# ' + channel })).toBeVisible();

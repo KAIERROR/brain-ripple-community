@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-messages.test.tsx
+# expect-red: how a group ask stands is a small line under the text
+diff --git a/apps/web/src/agent-messages.tsx b/apps/web/src/agent-messages.tsx
+index 9e883304..06bce937 100644
+--- a/apps/web/src/agent-messages.tsx
++++ b/apps/web/src/agent-messages.tsx
+@@ -78,7 +78,7 @@ export function askStatusText(summary: (Omit<AskSummary, 'deadline_at'> & { dead
+ export function askHeldText(summary: Pick<AskSummary, 'expected' | 'held'> | undefined) {
+   if (!summary || summary.expected < 2) return null;
+   const held = Math.max(0, summary.held ?? 0);
+-  return held > 0 ? `${String(held)} 個待負責人確認` : null;
++  return null;
+ }
+ 
+ /** The channel allows Agents to speak on their own; the title row says so. */

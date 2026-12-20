@@ -8,8 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo, Socket } from 'node:net';
 import type { Server } from 'node:http';
-import { after, before, test } from 'node:test';
+import { after, before, test, type TestContext } from 'node:test';
 import { serve } from '@hono/node-server';
+import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from 'kysely';
 import { audit, verifyAudit } from '@brain-ripple/audit';
 import { agentDetail } from '@brain-ripple/contracts/agents';
@@ -34,6 +35,7 @@ import type { DbSession } from '../src/db.ts';
 import { ExtractorRegistry, kbExtractor, urlExtractor } from '../src/extractors.ts';
 import { KbService, kbRetryMinutes } from '../src/kb.ts';
 import { taskToolCallLimit } from '../src/kb-routes.ts';
+import { lockMembership } from '../src/members.ts';
 import { kbEmptyAudienceNotice, kbPendingNotice, Orchestrator, readTaskRow } from '../src/orchestration.ts';
 import { summaryOnCard } from '../src/takeover-lines.ts';
 import { KbAnswer, kbNoHitNotice, questionGrams, sections, citedNumbers, citationFooter, kbContextText, withFooter } from '../src/kb-answer.ts';
@@ -876,6 +878,208 @@ void test('a rename or move that cannot be recorded leaves the document as it wa
   }
 });
 
+void test('a move under a new file name takes a name a link can hold and keeps its own text under 1 MiB, as a rename does', async () => {
+  const hex = randomUUID().replaceAll('-', '');
+  const commit = 'a'.repeat(40);
+  const [ownSource, docId, from, to] = ['kbs_mvname_' + run, 'kbd_mvname_' + run, 'ksp_' + hex.slice(0, 24), 'ksp_' + hex.slice(8)];
+  const body = '[[舊名]]\n'.repeat(900);
+  const stored = async () => (await sql<{ doc: Record<string, unknown>; versions: number }>`
+    select to_jsonb(d) as doc, (select count(*)::int from kb_revisions r where r.tenant_id = d.tenant_id and r.doc_id = d.id)
+      as versions
+    from kb_docs d where d.tenant_id = ${tenantId} and d.id = ${docId}`.execute(admin)).rows[0];
+  const recorded = async () => (await sql<{ action: string; metadata: Record<string, unknown> }>`select action, metadata
+    from audit_records where tenant_id = ${tenantId} and object_id = ${docId} order by seq`.execute(admin)).rows;
+  const move = async (path: string) => call('alice', '/kb/docs/' + docId + '/move',
+    { base_rev: Number((await stored()).doc.rev), space_id: to, path });
+  try {
+    // A source of its own, edited here and not synced: the vault and the other tests' documents stay out of it.
+    await admin.transaction().execute(async (tx) => {
+      await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by,
+          canonical, imported_at, imported_commit)
+        values (${ownSource}, ${tenantId}, 'FAKE', ${'example/move-name-' + run}, 'main', ${people.alice.id}, 60,
+          ${people.alice.id}, 'postgres', now(), ${commit})`.execute(tx);
+      for (const [id, folder, floor] of [[from, '原處', null], [to, '別處', 'internal']] as const) {
+        await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
+          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', ${floor}, true)`.execute(tx);
+      }
+      await openSpaces(tx, tenantId, [from, to]);
+      await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
+          commit, rev, links_rev)
+        values (${docId}, ${tenantId}, ${ownSource}, ${from}, '原處/舊名.md', '舊名', ${body}, 'public', 'public',
+          ${commit}, 1, 1)`.execute(tx);
+      await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit)
+        values (${tenantId}, ${docId}, 1, '原處/舊名.md', '舊名', ${body}, 'sync', now(), ${commit})`.execute(tx);
+    });
+    const objects = [{ type: 'kb_space', id: from }, { type: 'kb_space', id: to }, { type: 'kb_doc', id: docId }] as const;
+    for (const object of objects) await sync.markPendingCommitted(tenantId, object);
+    assert.ok(await sync.flush(tenantId, objects));
+    const was = await stored();
+
+    // A new name a [[link]] cannot hold, or a new name in a new folder with one: 400, nothing written or recorded.
+    for (const path of ['別處/舊#名.md', '別處/舊|名.md', '別處/[草稿] 舊名.md', '別處/C#/新名.md']) {
+      const refused = await move(path);
+      assert.equal(refused.status, 400, path + ' ' + JSON.stringify(refused.json));
+      assert.match(JSON.stringify(refused.json), /符號/, path);
+    }
+    // 900 links to itself under a 490-character name would be 1.3 MB: 413, nothing written or recorded.
+    const tooLarge = await move('別處/' + '長'.repeat(490) + '.md');
+    assert.equal(tooLarge.status, 413, JSON.stringify(tooLarge.json));
+    assert.match(JSON.stringify(tooLarge.json), /1 MiB/);
+    assert.deepEqual([await stored(), await recorded()], [was, []]);
+
+    // A shorter name: the document's own links follow it in the move's one version, and its title follows the name.
+    const moved = await move('別處/新名.md');
+    assert.equal(moved.status, 200, JSON.stringify(moved.json));
+    assert.deepEqual(moved.json, { rev: 2, changed: true, updated: [], not_updated: [] });
+    const { doc, versions } = await stored();
+    assert.deepEqual([doc.path, doc.space_id, doc.title, doc.body, doc.rev, versions],
+      ['別處/新名.md', to, '新名', '[[新名]]\n'.repeat(900), 2, 2]);
+    assert.deepEqual((await recorded()).map((row) => [row.action, row.metadata.rev, row.metadata.updated_doc_count]),
+      [['kb.doc_moved', 2, 0]]);
+
+    // The same name into a folder with such a symbol: no link is written, so it moves as a move always did.
+    const kept = await move('別處/C#/新名.md');
+    assert.equal(kept.status, 200, JSON.stringify(kept.json));
+    assert.deepEqual(kept.json, { rev: 3, changed: true });
+    assert.equal((await stored()).doc.path, '別處/C#/新名.md');
+  } finally {
+    await sql`delete from kb_docs where tenant_id = ${tenantId} and source_id = ${ownSource}`.execute(admin);
+    await sql`delete from kb_sources where tenant_id = ${tenantId} and id = ${ownSource}`.execute(admin);
+    await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id: docId });
+    await sync.flush(tenantId, [{ type: 'kb_doc', id: docId }]);
+  }
+});
+
+void test('a move under a file name another document of the source has leaves the links to it unresolved, not on the other one', async () => {
+  const hex = randomUUID().replaceAll('-', '');
+  const commit = 'a'.repeat(40);
+  const ownSource = 'kbs_mvsame_' + run;
+  const [from, to] = ['ksp_' + hex.slice(0, 24), 'ksp_' + hex.slice(8)];
+  const [moving, other, linker, otherLinker] = ['kbd_mvsame_moving_' + run, 'kbd_mvsame_other_' + run,
+    'kbd_mvsame_linker_' + run, 'kbd_mvsame_otherlinker_' + run];
+  const docs = [[moving, '原處/舊名.md', '舊名', '假資料：要搬的文件'], [other, '原處/同名.md', '同名', '假資料：另一份'],
+    [linker, '原處/連結.md', '連結', '假資料：見 [[舊名]]'], [otherLinker, '原處/另一連結.md', '另一連結', '假資料：見 [[同名]]']] as const;
+  const ids = docs.map(([id]) => id);
+  const linksOf = async (id: string) => (await sql<{ raw: string; to_doc_id: string | null }>`select raw, to_doc_id from kb_links
+    where tenant_id = ${tenantId} and from_doc_id = ${id} order by ord`.execute(admin)).rows;
+  const stored = async (id: string) => (await sql<{ path: string; body: string; rev: number }>`select path, body, rev
+    from kb_docs where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows[0];
+  try {
+    // A source of its own, edited here and not synced: the vault and the other tests' documents stay out of it.
+    await admin.transaction().execute(async (tx) => {
+      await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by,
+          canonical, imported_at, imported_commit)
+        values (${ownSource}, ${tenantId}, 'FAKE', ${'example/move-same-name-' + run}, 'main', ${people.alice.id}, 60,
+          ${people.alice.id}, 'postgres', now(), ${commit})`.execute(tx);
+      for (const [id, folder, floor] of [[from, '原處', null], [to, '別處', 'internal']] as const) {
+        await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
+          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', ${floor}, true)`.execute(tx);
+      }
+      await openSpaces(tx, tenantId, [from, to]);
+      for (const [id, path, title, body] of docs) {
+        await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
+            commit, rev, links_rev)
+          values (${id}, ${tenantId}, ${ownSource}, ${from}, ${path}, ${title}, ${body}, 'public', 'public',
+            ${commit}, 1, 1)`.execute(tx);
+        await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit)
+          values (${tenantId}, ${id}, 1, ${path}, ${title}, ${body}, 'sync', now(), ${commit})`.execute(tx);
+      }
+      // Each file name is unique before the move, so both links resolve.
+      for (const [id, target, toDoc] of [[linker, '舊名', moving], [otherLinker, '同名', other]] as const) {
+        await sql`insert into kb_links (tenant_id, from_doc_id, ord, raw, target, target_key, anchor, to_doc_id)
+          values (${tenantId}, ${id}, 0, ${target}, ${target}, ${target}, null, ${toDoc})`.execute(tx);
+      }
+    });
+    const objects = [{ type: 'kb_space', id: from }, { type: 'kb_space', id: to },
+      ...ids.map((id) => ({ type: 'kb_doc', id }) as const)] as const;
+    for (const object of objects) await sync.markPendingCommitted(tenantId, object);
+    assert.ok(await sync.flush(tenantId, objects));
+    assert.deepEqual([(await linksOf(linker))[0].to_doc_id, (await linksOf(otherLinker))[0].to_doc_id], [moving, other]);
+
+    // The new file name is the other document's: the editable linking document is rewritten to it, but two documents of
+    // the source now have that name, so neither link resolves (a unique file name only), and none points at the other one.
+    const moved = await call('alice', '/kb/docs/' + moving + '/move', { base_rev: 1, space_id: to, path: '別處/同名.md' });
+    assert.equal(moved.status, 200, JSON.stringify(moved.json));
+    assert.deepEqual(moved.json, { rev: 2, changed: true, updated: [linker], not_updated: [] });
+    assert.deepEqual([(await stored(moving)).path, (await stored(linker)).body], ['別處/同名.md', '假資料：見 [[同名]]']);
+    assert.deepEqual(await linksOf(linker), [{ raw: '同名', to_doc_id: null }]);
+    assert.deepEqual(await linksOf(otherLinker), [{ raw: '同名', to_doc_id: null }]);
+    assert.deepEqual(await stored(other), { path: '原處/同名.md', body: '假資料：另一份', rev: 1 });
+  } finally {
+    await sql`delete from kb_links where tenant_id = ${tenantId} and from_doc_id = any(${ids}::text[])`.execute(admin);
+    await sql`delete from kb_docs where tenant_id = ${tenantId} and source_id = ${ownSource}`.execute(admin);
+    await sql`delete from kb_sources where tenant_id = ${tenantId} and id = ${ownSource}`.execute(admin);
+    for (const id of ids) await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id });
+    await sync.flush(tenantId, ids.map((id) => ({ type: 'kb_doc', id }) as const));
+  }
+});
+
+void test('a link written with a folder keeps that folder when the document it names gets a new file name, in a move or a rename', async () => {
+  const hex = randomUUID().replaceAll('-', '');
+  const commit = 'a'.repeat(40);
+  const ownSource = 'kbs_mvfolder_' + run;
+  const [from, to] = ['ksp_' + hex.slice(0, 24), 'ksp_' + hex.slice(8)];
+  const [moving, linker] = ['kbd_mvfolder_moving_' + run, 'kbd_mvfolder_linker_' + run];
+  const linking = (name: string) => `假資料：見 [[原處/${name}]]、[[原處/${name}.md#一|這份]] 和 [[${name}]]`;
+  const docs = [[moving, '原處/舊名.md', '舊名', '假資料：要搬的文件'], [linker, '原處/連結.md', '連結', linking('舊名')]] as const;
+  const ids = docs.map(([id]) => id);
+  const linkerNow = async () => ({
+    body: (await sql<{ body: string }>`select body from kb_docs
+      where tenant_id = ${tenantId} and id = ${linker}`.execute(admin)).rows[0].body,
+    links: (await sql<{ raw: string; to_doc_id: string | null }>`select raw, to_doc_id from kb_links
+      where tenant_id = ${tenantId} and from_doc_id = ${linker} order by ord`.execute(admin)).rows,
+  });
+  try {
+    // A source of its own, edited here and not synced: the vault and the other tests' documents stay out of it.
+    await admin.transaction().execute(async (tx) => {
+      await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by,
+          canonical, imported_at, imported_commit)
+        values (${ownSource}, ${tenantId}, 'FAKE', ${'example/move-folder-' + run}, 'main', ${people.alice.id}, 60,
+          ${people.alice.id}, 'postgres', now(), ${commit})`.execute(tx);
+      for (const [id, folder] of [[from, '原處'], [to, '別處']] as const) {
+        await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
+          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', null, true)`.execute(tx);
+      }
+      await openSpaces(tx, tenantId, [from, to]);
+      for (const [id, path, title, body] of docs) {
+        await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
+            commit, rev, links_rev)
+          values (${id}, ${tenantId}, ${ownSource}, ${from}, ${path}, ${title}, ${body}, 'public', 'public',
+            ${commit}, 1, 1)`.execute(tx);
+        await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit)
+          values (${tenantId}, ${id}, 1, ${path}, ${title}, ${body}, 'sync', now(), ${commit})`.execute(tx);
+      }
+      await sql`insert into kb_links (tenant_id, from_doc_id, ord, raw, target, target_key, anchor, to_doc_id)
+        values (${tenantId}, ${linker}, 0, '原處/舊名', '原處/舊名', '舊名', null, ${moving})`.execute(tx);
+    });
+    const objects = [{ type: 'kb_space', id: from }, { type: 'kb_space', id: to },
+      ...ids.map((id) => ({ type: 'kb_doc', id }) as const)] as const;
+    for (const object of objects) await sync.markPendingCommitted(tenantId, object);
+    assert.ok(await sync.flush(tenantId, objects));
+
+    const steps = [
+      { what: 'move', body: { base_rev: 1, space_id: to, path: '別處/新名.md' }, name: '新名' },
+      { what: 'rename', body: { base_rev: 2, path: '別處/再改.md' }, name: '再改' },
+    ];
+    for (const { what, body, name } of steps) {
+      const done = await call('alice', '/kb/docs/' + moving + '/' + what, body);
+      assert.equal(done.status, 200, what + ' ' + JSON.stringify(done.json));
+      assert.deepEqual(done.json, { rev: body.base_rev + 1, changed: true, updated: [linker], not_updated: [] }, what);
+      const now = await linkerNow();
+      assert.ok(!now.body.includes('別處'), what + ': the folder the document is in now is not written: ' + now.body);
+      assert.equal(now.body, linking(name), what);
+      // The folder in a link does not take part in resolving it: every one still leads to the document.
+      assert.deepEqual(now.links, ['原處/' + name, '原處/' + name + '.md#一', name].map((raw) => ({ raw, to_doc_id: moving })), what);
+    }
+  } finally {
+    await sql`delete from kb_links where tenant_id = ${tenantId} and from_doc_id = any(${ids}::text[])`.execute(admin);
+    await sql`delete from kb_docs where tenant_id = ${tenantId} and source_id = ${ownSource}`.execute(admin);
+    await sql`delete from kb_sources where tenant_id = ${tenantId} and id = ${ownSource}`.execute(admin);
+    for (const id of ids) await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id });
+    await sync.flush(tenantId, ids.map((id) => ({ type: 'kb_doc', id }) as const));
+  }
+});
+
 void test('knowledge handed to the runner at claim records the raise it causes', async () => {
   Object.assign(orchestrator, { knowledge: new KbAnswer(sync.authz) });
   let taskId: string;
@@ -1238,6 +1442,223 @@ void test('under an Agent position ceiling, a link to a document above it carrie
 });
 
 // ---- Audit -----------------------------------------------------------------------------
+
+const sourceOperations = ['create', 'update', 'sync', 'import'] as const;
+type SourceOperation = typeof sourceOperations[number];
+const sourceSuccessStatus = { create: 201, update: 200, sync: 202, import: 202 };
+
+async function sourceWriteFixture(t: TestContext, operation: SourceOperation, who: Who) {
+  const nonce = randomUUID().slice(0, 8);
+  const sources = '/kb/sources';
+  const userId = people[who].id;
+  const fixture = await call(who, sources, {
+    name: 'Fixture', repo: 'example/source-' + nonce, sync_user_id: userId,
+  });
+  assert.equal(fixture.status, 201, JSON.stringify(fixture.json));
+  const fixtureId = kbSourceRecord.parse(fixture.json).id;
+  const path = sources + '/' + fixtureId;
+  const createRepo = 'example/new-' + nonce;
+  t.after(async () => {
+    await sql`delete from kb_sources where tenant_id = ${tenantId}
+      and (id = ${fixtureId} or repo = ${createRepo})`.execute(admin);
+  });
+  const request = {
+    create: () => call(who, sources, { name: 'New', repo: createRepo, sync_user_id: userId }),
+    update: () => call(who, path, { name: 'Changed' }, 'PATCH'),
+    sync: () => call(who, path + '/sync', undefined, 'POST'),
+    import: () => call(who, path + '/import', undefined, 'POST'),
+  }[operation];
+  const current = async () => ({
+    sources: (await sql`select to_jsonb(s) from kb_sources s where tenant_id = ${tenantId}
+      and (id = ${fixtureId} or repo = ${createRepo}) order by id`.execute(admin)).rows,
+    runs: (await sql`select to_jsonb(r) from kb_sync_runs r where tenant_id = ${tenantId}
+      and source_id = ${fixtureId} order by id`.execute(admin)).rows,
+    records: (await sql`select to_jsonb(a) from audit_records a where tenant_id = ${tenantId}
+      and (object_id = ${fixtureId} or (action = 'kb.source_created' and metadata->>'repo' = ${createRepo}))
+      order by seq`.execute(admin)).rows,
+    auditWrites: audited.length,
+  });
+  return { request, current, fixtureId };
+}
+
+/** Bob's tier, changed as every tier change does: under the membership lock. */
+const changeTier = (tier: 'core' | 'inner') => admin.transaction().execute(async (tx) => {
+  await lockMembership(tx, tenantId);
+  await sql`update member_tiers set tier = ${tier} where tenant_id = ${tenantId} and user_id = ${people.bob.id}`.execute(tx);
+});
+const refreshMembership = async () => {
+  const object = { type: 'tenant', id: tenantId } as const;
+  await sync.markPendingCommitted(tenantId, object);
+  assert.ok(await sync.flush(tenantId, [object]));
+};
+
+for (const operation of sourceOperations) {
+  void test('knowledge source ' + operation + ' uses the membership tier at write time', async (t) => {
+    t.after(async () => {
+      await changeTier('inner');
+      await refreshMembership();
+    });
+    await changeTier('core');
+    await refreshMembership();
+    const { request, current } = await sourceWriteFixture(t, operation, 'bob');
+    const before = await current();
+    const require = sync.require.bind(sync);
+    let checked = false;
+    const gate = t.mock.method(sync, 'require', async (...args: Parameters<typeof require>) => {
+      await require(...args);
+      if (!checked) {
+        checked = true;
+        await changeTier('inner');
+      }
+    });
+    try {
+      await expectError(request(), 403, 'FORBIDDEN');
+      assert.deepEqual(await current(), before);
+    } finally {
+      gate.mock.restore();
+      await changeTier('core');
+    }
+    assert.equal((await request()).status, sourceSuccessStatus[operation]);
+  });
+
+  void test('knowledge source ' + operation + ' checks current permission for a member who stays core', async (t) => {
+    const { request, current } = await sourceWriteFixture(t, operation, 'alice');
+    const before = await current();
+    const membershipTier = async () => (await sql<{ tier: string }>`select tier from member_tiers
+      where tenant_id = ${tenantId} and user_id = ${people.alice.id}`.execute(admin)).rows.at(0)?.tier;
+    const check = sync.authz.checkTenant.bind(sync.authz);
+    let checks = 0;
+    const permission = t.mock.method(sync.authz, 'checkTenant', async (...args: Parameters<typeof check>) => {
+      if (args[0] !== tenantId || args[1] !== people.alice.id || args[2] !== 'manage_knowledge') return check(...args);
+      checks += 1;
+      assert.equal(await membershipTier(), 'core');
+      // The permission service allows the initial check, then reports a revocation at the write check.
+      if (checks > 1) return false;
+      const allowed = await check(...args);
+      assert.equal(allowed, true);
+      return allowed;
+    });
+    try {
+      await expectError(request(), 403, 'FORBIDDEN');
+      assert.equal(checks, 2);
+      assert.equal(await membershipTier(), 'core');
+      assert.deepEqual(await current(), before);
+    } finally {
+      permission.mock.restore();
+    }
+    assert.equal((await request()).status, sourceSuccessStatus[operation]);
+  });
+
+  void test('knowledge source ' + operation + ' can be retried when the membership lock is busy', { timeout: 20_000 }, async (t) => {
+    const { request, current } = await sourceWriteFixture(t, operation, 'alice');
+    const before = await current();
+    const check = sync.authz.checkTenant.bind(sync.authz);
+    let accepted = 0;
+    const permission = t.mock.method(sync.authz, 'checkTenant', async (...args: Parameters<typeof check>) => {
+      const allowed = await check(...args);
+      if (allowed && args[0] === tenantId && args[1] === people.alice.id && args[2] === 'manage_knowledge') accepted += 1;
+      return allowed;
+    });
+    const attempt: { pending?: ReturnType<typeof request> } = {};
+    const response = await admin.transaction().execute(async (tx) => {
+      await lockMembership(tx, tenantId);
+      const watchdog = new AbortController();
+      try {
+        const pending = request();
+        attempt.pending = pending;
+        return await Promise.race([pending, delay(10_000, undefined, { signal: watchdog.signal })]);
+      } finally {
+        watchdog.abort();
+      }
+    });
+    if (!response) {
+      await attempt.pending;
+      assert.fail('the request must answer while the membership lock is still held');
+    }
+    assert.equal(accepted, 1, 'the initial permission check allowed the request');
+    permission.mock.restore();
+    assert.equal(response.status, 503, JSON.stringify(response.json));
+    const { error } = chatApiError.parse(response.json);
+    assert.deepEqual([error.code, error.retryable], ['UNAVAILABLE', true]);
+    assert.deepEqual(await current(), before);
+    assert.equal((await request()).status, sourceSuccessStatus[operation]);
+  });
+}
+
+/** Returns once another session waits for a lock that the session `pid` holds. */
+async function someoneWaitsFor(pid: number) {
+  for (let i = 0; i < 250; i++) {
+    const waiting = (await sql`select from pg_stat_activity where ${pid}::int = any(pg_blocking_pids(pid))`
+      .execute(admin)).rows.length > 0;
+    if (waiting) return;
+    await delay(20);
+  }
+  assert.fail('no session waited for ' + String(pid));
+}
+
+void test('a source update or sync waiting behind a tier change takes the membership lock before the source and answers 403', { timeout: 60_000 }, async (t) => {
+  t.after(async () => {
+    await changeTier('inner');
+    await refreshMembership();
+  });
+  const bobTier = async () => (await sql<{ tier: string }>`select tier from member_tiers
+    where tenant_id = ${tenantId} and user_id = ${people.bob.id}`.execute(admin)).rows.at(0)?.tier;
+  for (const operation of ['update', 'sync'] as const) {
+    await changeTier('core');
+    await refreshMembership();
+    const { request, current, fixtureId } = await sourceWriteFixture(t, operation, 'bob');
+    const before = await current();
+    const tierChange = admin.transaction().execute(async (tx) => {
+      await sql`set local lock_timeout = '5s'`.execute(tx);
+      await lockMembership(tx, tenantId);
+      const pid = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows[0].pid;
+      const pending = request();
+      await someoneWaitsFor(pid);
+      // The waiting request holds no lock on the source yet, so the tier change locks the same row without waiting.
+      await assert.doesNotReject(sql`select id from kb_sources where tenant_id = ${tenantId} and id = ${fixtureId}
+        for update nowait`.execute(tx), operation + ': the waiting request holds no lock on the source');
+      await sql`update member_tiers set tier = 'inner' where tenant_id = ${tenantId} and user_id = ${people.bob.id}`.execute(tx);
+      return { pending };
+    }).then(({ pending }) => pending);
+    const watchdog = new AbortController();
+    const response = await Promise.race([tierChange, delay(15_000, undefined, { signal: watchdog.signal })])
+      .finally(() => { watchdog.abort(); });
+    if (!response) assert.fail(operation + ': the tier change and the request must both finish within the time limit');
+    // Not 503 (a lock wait that ran out) and not a deadlock: the request waited for the tier change, then saw it.
+    await expectError(Promise.resolve(response), 403, 'FORBIDDEN');
+    assert.equal(await bobTier(), 'inner', operation + ': the tier change committed');
+    assert.deepEqual(await current(), before, operation);
+  }
+});
+
+void test('a knowledge sync request answers with a retryable response when the source lock is busy', { timeout: 15_000 }, async (t) => {
+  const fixture = await call('alice', '/kb/sources', {
+    name: 'Lock fixture', repo: 'example/lock-' + run, sync_user_id: people.alice.id,
+  });
+  assert.equal(fixture.status, 201);
+  const id = kbSourceRecord.parse(fixture.json).id;
+  t.after(async () => {
+    await sql`delete from kb_sources where tenant_id = ${tenantId} and id = ${id}`.execute(admin);
+  });
+  const request = () => call('alice', '/kb/sources/' + id + '/sync', undefined, 'POST');
+  const before = audited.length;
+  const response = await admin.transaction().execute(async (tx) => {
+    await sql`select id from kb_sources where tenant_id = ${tenantId} and id = ${id} for update`.execute(tx);
+    const watchdog = new AbortController();
+    try {
+      return await Promise.race([request(), delay(10_000, undefined, { signal: watchdog.signal })]);
+    } finally {
+      watchdog.abort();
+    }
+  });
+  assert.ok(response, 'the request answers while the source lock is still held');
+  assert.equal(response.status, 503, JSON.stringify(response.json));
+  const { error } = chatApiError.parse(response.json);
+  assert.deepEqual([error.code, error.retryable], ['UNAVAILABLE', true]);
+  assert.equal(audited.length, before);
+  assert.equal((await sql`select id from kb_sync_runs where source_id = ${id}`.execute(admin)).rows.length, 0);
+  assert.equal((await request()).status, 202);
+});
 
 void test('knowledge-base actions leave an intact audit chain', async () => {
   const actions = audited.filter((entry) => entry.action.startsWith('kb.')).map((entry) => entry.action);

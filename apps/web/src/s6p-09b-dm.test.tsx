@@ -149,7 +149,7 @@ async function channelView(closed?: string) {
   if (!channel) throw new Error('mock has a channel');
   const send = vi.spyOn(api, 'sendMessage');
   const chat: ChatState = {
-    me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], unread: new Map(), status: 'open',
+    me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], listed: true, unread: new Map(), status: 'open',
     resync: 0, error: '', setError: vi.fn(), fail: vi.fn(), subscribe: () => () => undefined, refresh: vi.fn(),
     markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
@@ -204,7 +204,7 @@ function dmView(dm: Dm, here: readonly string[]) {
   const members = here.map(id => ({ id, name: id, image: null }));
   const chat: ChatState = {
     me: me.id, members, memberMap: new Map(members.map(member => [member.id, member])), channels: [], dms: [dm],
-    unread: new Map(), status: 'open', resync: 0, error: '', setError: vi.fn(), fail: vi.fn(),
+    listed: true, unread: new Map(), status: 'open', resync: 0, error: '', setError: vi.fn(), fail: vi.fn(),
     subscribe: () => () => undefined, refresh: vi.fn(), markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
   return renderToStaticMarkup(<Conversation api={api} chat={chat} kind="dm" id={dm.id} title="私訊" onTopic={vi.fn()} />);
@@ -212,6 +212,12 @@ function dmView(dm: Dm, here: readonly string[]) {
 const twoPeople: Dm = { id: 'dm_two', tenant_id: 'ten_demo', kind: 'pair', member_ids: ['usr_bob', me.id], created_at: '2026-12-01T00:00:00.000Z', last_message_at: null };
 const threePeople: Dm = { ...twoPeople, id: 'dm_three', kind: 'group', member_ids: ['usr_bob', 'usr_carol', me.id] };
 const messageBox = 'aria-label="發送訊息"';
+
+test('a title cut for room still has its whole name in the tooltip, in a channel and in a DM', async () => {
+  const { html } = await channelView();
+  expect(html).toMatch(/<h1 title="([^"]+)">\1<\/h1>/);
+  expect(dmView(twoPeople, [me.id, 'usr_bob'])).toContain('<h1 title="私訊">私訊</h1>');
+});
 
 test(' a group DM whose every other person left says so in group words and has no message box', () => {
   const html = dmView({ ...threePeople, peer_left: true }, [me.id]);

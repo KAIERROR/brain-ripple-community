@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: what somebody else's server is counts for nobody but them
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -119,7 +119,7 @@ export async function mcpToolBridges(tx: DbTransaction, session: DbSession) {
+     select a.id, b.id as bridge_id, t.data_level, t.kb_level, t.drive_touched from approvals a
+       join agent_tasks t on t.tenant_id = a.tenant_id and t.id = a.task_id
+       join bridges b on b.tenant_id = a.tenant_id and b.id = a.requested_by_bridge
+-      join mcp_servers s on s.tenant_id = a.tenant_id and s.user_id = a.origin_user_id and s.server_key = a.mcp_server_key
++      join mcp_servers s on s.tenant_id = a.tenant_id and s.server_key = a.mcp_server_key
+     where a.tenant_id = ${session.tenantId}
+       and a.origin_user_id = ${session.userId}
+       and a.status = 'pending'

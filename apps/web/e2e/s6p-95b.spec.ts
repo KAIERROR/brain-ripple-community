@@ -133,7 +133,7 @@ test('頻道（主題）：開主題的那一則被管理員移除、畫面跟�
   await inNoBox(bob, 'sk-' + tag);
 });
 
-test('頻道：主題自動改名，未送出的訊息跟著搬，主題欄用新名稱', async ({ browser }) => {
+test('頻道：主題自動改名，未送出的訊息跟著搬，標題的主題選單用新名稱', async ({ browser }) => {
   const [alice, bob] = await Promise.all([signIn(browser, 'alice'), signIn(browser, 'bob')]);
   const channel = await room(alice, bob);
   const topic = '改名前 ' + tagged();
@@ -142,13 +142,13 @@ test('頻道：主題自動改名，未送出的訊息跟著搬，主題欄用�
   await expect(thread(bob).getByText(opener.body, { exact: true })).toBeVisible(slow);
 
   const message = bob.getByRole('textbox', { name: '訊息' });
-  const subject = bob.getByRole('textbox', { name: '主題' });
+  const subject = bob.getByRole('button', { name: /^主題：/ });
   await message.fill('還在寫的訊息');
-  await subject.fill('手動輸入的舊主題名');
+  await expect(subject).toHaveAttribute('title', topic);
 
   await remove(alice, opener.id);
   const renamed = /^已由管理員移除 · [0-9a-f]{6}$/;
-  await expect(subject).toHaveValue(renamed, slow);
+  await expect(subject).toHaveAttribute('title', renamed, slow);
   expect((await hashOf(bob)).split('/').at(-1)).toMatch(renamed);
   await expect(message).toHaveText('還在寫的訊息');
 });

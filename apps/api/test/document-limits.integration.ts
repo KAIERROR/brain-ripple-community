@@ -22,6 +22,7 @@ import type { DbTransaction } from '../src/db.ts';
 import { syncDatabaseUrl } from '../src/deployment-guard.ts';
 import { errorBody } from '../src/http.ts';
 import { KbService } from '../src/kb.ts';
+import { openApi } from '../src/openapi.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { openSpaces } from './kb-space-fixture.ts';
 
@@ -213,7 +214,10 @@ const upsert = (path: string, body: string): KbChange => ({ op: 'upsert', path, 
 
 /** Alice presses sync (or import) and her Bridge sends the changes. Answers the step that publishes them. */
 async function startSync(sourceId: string, head: string, changes: KbChange[], trigger: 'manual' | 'import' = 'manual') {
-  assert.equal(await kb.triggerSync(sessions.alice, sourceId, trigger), 'waiting_bridge');
+  assert.equal(await kb.triggerSync(sessions.alice, sourceId, trigger, (tx, outcome) => audit.record(tx, {
+    tenantId, actorId: sessions.alice.userId, action: trigger === 'import' ? 'kb.import_requested' : 'kb.sync_triggered',
+    objectId: sourceId, metadata: { outcome },
+  })), 'waiting_bridge');
   await sql`update kb_sync_runs set status = 'queued' where source_id = ${sourceId} and status = 'waiting_bridge'`.execute(admin);
   const job = await kb.claim(sessions.alice, bridge);
   assert.ok(job);
@@ -419,7 +423,8 @@ for (const { name, first, action, body, size, limits } of otherChanges) {
   });
 }
 
-void test('a rename counts every document it rewrites, and without room for all of them changes none', async () => {
+/** Gives a document that another one links to a new name with `store`: the versions of both count, or neither is stored. */
+async function countsWhatItRewrites(store: (target: Doc, path: string) => Promise<Answer>) {
   for (const code of limitCodes) {
     await clearAll();
     await setLimits(plenty, plenty);
@@ -428,24 +433,43 @@ void test('a rename counts every document it rewrites, and without room for all 
     const linking = await newDoc('alice');
     const linked = await change('alice', linking, 'PUT', 'body', { body: 'See [[' + target.title + ']] for more.' });
     assert.equal(linked.status, 200, JSON.stringify(linked.json));
-    const rename = (name: string) => change('alice', target, 'POST', 'rename', { path: 'p-alice/' + name + '.md' });
+    const named = (name: string) => store(target, 'p-alice/' + name + '.md');
     const start = (await usage('alice')).day;
-    const first = await rename('name-001');
+    const first = await named('name-001');
     assert.equal(first.status, 200, JSON.stringify(first.json));
     assert.deepEqual(kbDocRenamed.parse(first.json).updated, [linking.id]);
-    // Both documents count. The names are equally long, so the next rename takes as much as this one.
+    // Both documents count. The names are equally long, so the next one takes as much as this one.
     const used = await usage('alice');
     const each = versionSize('p-alice/name-001.md', 'name-001', text)
       + versionSize(linking.path, linking.title, 'See [[name-001]] for more.');
     assert.deepEqual(used, { day: start + each, workspace: start + each });
     const intact = await contents();
     await setLimit(code, used.day + each - 1);
-    assert.deepEqual(await rename('name-002'), refusal(code));
+    assert.deepEqual(await named('name-002'), refusal(code));
     assert.deepEqual(await contents(), intact);
     await setLimit(code, used.day + each);
-    assert.equal((await rename('name-002')).status, 200);
+    assert.equal((await named('name-002')).status, 200);
     assert.deepEqual(await usage('alice'), { day: used.day + each, workspace: used.day + each });
   }
+}
+
+void test('a rename counts every document it rewrites, and without room for all of them changes none', () =>
+  countsWhatItRewrites((target, path) => change('alice', target, 'POST', 'rename', { path })));
+
+void test('a move under a new file name counts every document it rewrites, and without room for all of them changes none', () =>
+  countsWhatItRewrites((target, path) => change('alice', target, 'POST', 'move', { space_id: spaces.alice, path })));
+
+void test('the API description gives a move the refusals of the limits, and the documents that follow a new name', () => {
+  type Answers = Partial<Record<string, { content?: { 'application/json': { schema: unknown } } }>>;
+  const paths = openApi().paths as Partial<Record<string, { post?: { responses: Answers } }>>;
+  const answers = (action: string) => paths['/api/kb/docs/{id}/' + action]?.post?.responses ?? {};
+  for (const status of ['422', '429']) {
+    assert.ok(answers('move')[status], status);
+    assert.deepEqual(answers('move')[status], answers('rename')[status], status);
+  }
+  const moved = JSON.stringify(answers('move')['200']?.content?.['application/json'].schema);
+  assert.match(moved, /"updated":/);
+  assert.match(moved, /"not_updated":/);
 });
 
 const sharedCopies = [

@@ -1,0 +1,15 @@
+# test: apps/web/e2e/messages-header.spec.ts
+# expect-red: 頻道名很長時，主題清單仍在按鈕正下方而且不超出畫面（760、1120 寬，假資料）
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index a39f077f..7bc92391 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -825,7 +825,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+   return (
+     <section className={`conversation ${kind}`} aria-label={title}>
+       <header className="conversation-header">
+-        <h1 title={title}>{title}</h1>
++        <h1>{title}</h1>
+         {kind === 'channel' && <TopicMenu topics={topics} topic={topic} onTopic={pickTopic} />}
+         {closed && <span className="archived-badge">已封存</span>}
+         {left && <span className="left-badge">已離開</span>}

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { category, sidebar, signInHere } from './nav.ts';
+import { archivedChannels, category, sidebar, signInHere } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -61,9 +61,13 @@ test('核心圈建部門和專案；內圈只在自己的單位、沒有封存�
   await expect(nav.getByRole('button', { name: '# ' + project, exact: true })).toBeVisible();
   await expect(nav.getByRole('button', { name: '# ' + department, exact: true })).toBeVisible();
   await shot(alice, 'core-sidebar');
-  // A group folds.
+  // A group folds; the channel I am on stays. 「訊息」 opened one of my channels, so pick which one first.
+  await nav.getByRole('button', { name: '# ' + department, exact: true }).click();
+  await expect(nav.getByRole('button', { name: '# ' + department, exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(alice.getByRole('heading', { level: 1, name: department })).toBeVisible();
   await nav.getByRole('button', { name: '頻道', exact: true }).click();
   await expect(nav.getByRole('button', { name: '# ' + project, exact: true })).toHaveCount(0);
+  await expect(nav.getByRole('button', { name: '# ' + department, exact: true })).toBeVisible();
   await nav.getByRole('button', { name: '頻道', exact: true }).click();
   await expect(nav.getByRole('button', { name: '# ' + project, exact: true })).toBeVisible();
 
@@ -96,7 +100,7 @@ test('核心圈建部門和專案；內圈只在自己的單位、沒有封存�
   await shot(carol, 'outer-sidebar');
 });
 
-test('結案的專案：側欄灰色、標已封存、排在組尾，頻道不能再發訊息', async ({ browser }) => {
+test('結案的專案：側欄灰色、標已封存、收在清單最下面，頻道不能再發訊息', async ({ browser }) => {
   const project = `E2E結案${run}`;
   const alice = await signIn(browser, 'alice');
   await createUnit(alice, '專案', project, []);
@@ -112,7 +116,7 @@ test('結案的專案：側欄灰色、標已封存、排在組尾，頻道不�
   await expect(alice.getByText('沒有留下訊息。')).toBeVisible();
   await expect(alice.getByRole('form', { name: '發送訊息' })).toHaveCount(0);
   await category(alice, '訊息');
-  const row = sidebar(alice).locator('.archived').filter({ hasText: project });
+  const row = (await archivedChannels(alice)).locator('.archived').filter({ hasText: project });
   await expect(row).toBeVisible();
   await expect(row).toContainText('已封存');
   await shot(alice, 'archived-project');
