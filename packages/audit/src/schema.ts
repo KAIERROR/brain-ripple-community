@@ -272,7 +272,8 @@ const metadata = z.union([
   z.strictObject({ outcome: state }),
   z.strictObject({ kind: state, classification: z.enum(['public', 'internal', 'confidential', 'secret']).nullable(),
     max_level: z.enum(['public', 'internal', 'confidential', 'secret']).nullable().optional(),
-    first_setup: z.literal(true).optional(), looks_personal: z.boolean().optional(), preview_id: importPreviewId.optional() }),
+    first_setup: z.literal(true).optional(), looks_personal: z.boolean().optional(),
+    above_owner_level: z.literal(true).optional(), preview_id: importPreviewId.optional() }),
   // An import preview: numbers when it is made; who would newly read something, by id, when it is applied.
   z.strictObject({ preview_id: importPreviewId, source_id: objectId, folder_count: z.number().int().min(1).max(50),
     new_readers: importItemCount, below_suggestion: importItemCount, source_unreadable: importItemCount }),
@@ -459,7 +460,8 @@ const metadata = z.union([
   z.strictObject({ agent_id: objectId }),
   z.strictObject({
     agent_id: objectId,
-    reason: z.enum(['not_allowed', 'secret', 'confidential', 'body_too_long', 'agent_full', 'task_limit', 'pinned_full']),
+    reason: z.enum(['not_allowed', 'secret', 'personal_id', 'payment_card', 'confidential', 'body_too_long', 'agent_full',
+      'task_limit', 'pinned_full']),
     task_id: objectId.nullable(),
   }),
   z.strictObject({

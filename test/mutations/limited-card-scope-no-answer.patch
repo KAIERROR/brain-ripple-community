@@ -1,13 +1,12 @@
 # test: apps/api/test/limited-knowledge-card-scope.integration.ts
 # expect-red: a run on a card finds nothing while the permission service does not answer
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
-index f200588..948ed80 100644
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1542,7 +1542,7 @@ export class Orchestrator {
-       if (question) audience = await this.kbAudience(tx, session, task);
+@@ -1598,7 +1598,7 @@
      } catch (error) {
        if (!(error instanceof AuthzUnavailable)) throw error;
+       waiting = true;
 -      audience = { docs: new Set(), maxLevel: 'public' }; // fail closed: no knowledge rather than too much
 +      audience = null;
      }

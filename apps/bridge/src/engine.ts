@@ -317,7 +317,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           // Clean-up never fails a task; it runs again next time.
         }
         local = {
-          conversationId: scope.conversationId, sessions: sessionStore(paths.sessions), limits,
+          key: scope.key, conversationId: scope.conversationId, sessions: sessionStore(paths.sessions), limits,
           projectsRoot: localSetup?.roots?.projectsRoot ?? (localSetup?.scopedConfig ? join(paths.configDir, 'projects') : defaultProjectsRoot()),
           ...(localSetup?.scopedConfig && { configDir: paths.configDir }),
           ...(folders.length > 0 && { folders: {

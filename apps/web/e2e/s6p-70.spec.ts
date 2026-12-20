@@ -33,10 +33,11 @@ async function postWaiting(page: Page, path: string, data: unknown) {
   }
 }
 
-async function setUp(alice: Page, carol: Page, position: 'inner' | 'outer', runtime: 'bridge' | 'cloud' = 'bridge') {
+async function setUp(alice: Page, carol: Page, position: 'inner' | 'outer', runtime: 'bridge' | 'cloud' = 'bridge',
+  visibility: 'public' | 'private' = 'private') {
   const carolId = meView.parse(await (await carol.request.get(agentApiPaths.me)).json()).user_id;
   const created = await postWaiting(alice, '/api/channels', channelCreate.parse({
-    name: '討論串 ' + crypto.randomUUID().slice(0, 8), visibility: 'private', data_level: 'confidential', member_ids: [carolId] }));
+    name: '討論串 ' + crypto.randomUUID().slice(0, 8), visibility, data_level: 'confidential', member_ids: [carolId] }));
   expect(created.status()).toBe(201);
   const channel = channelRecord.parse(await created.json());
   const made = await postWaiting(alice, '/api/agents', agentCreate.parse({
@@ -91,7 +92,8 @@ test('頻道 @ 公司 Agent：帶入同主題的討論，回答照常貼回頻�
   // A cloud Agent answers in this fixture (no Brain Bridge runs here); the thread and the summary rule are the same.
   const alice = await signIn(browser, 'alice');
   const carol = await signIn(browser, 'carol');
-  const { channel, agent } = await setUp(alice, carol, 'inner', 'cloud');
+  // Public: in a private channel the line only says where to look.
+  const { channel, agent } = await setUp(alice, carol, 'inner', 'cloud', 'public');
   const topic = '報價討論';
   await openChannel(carol, channel.id, topic);
   await send(carol, '前情：報價要改成三個方案');

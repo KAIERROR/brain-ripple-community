@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-space-edit.test.tsx
+# expect-red: the form starts from what the folder is set to now
+diff --git a/apps/web/src/kb-space-edit.tsx b/apps/web/src/kb-space-edit.tsx
+index 0c4421ce..4a3e0e78 100644
+--- a/apps/web/src/kb-space-edit.tsx
++++ b/apps/web/src/kb-space-edit.tsx
+@@ -33,7 +33,7 @@ export const othersPersonal = (space: KbSpace, me: string) =>
+ /** The folder's own project is offered again: it is "taken" only by this folder. */
+ export const choicesFor = (space: KbSpace, choices: SetupChoices): SetupChoices => ({
+   ...choices,
+-  projects: choices.projects.map(project => project.id === space.unit_id ? { ...project, taken: false } : project),
++  projects: choices.projects,
+ });
+ 
+ const name = (list: readonly Choice[], id: string) => list.find(choice => choice.id === id)?.name ?? '（已不在名單上）';

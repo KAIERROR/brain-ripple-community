@@ -1,7 +1,7 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: a task that was cancelled while its write came in writes nothing
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 73d095b..48e3f28 100644
+index 827423a..761656f 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
 @@ -761,7 +761,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
@@ -12,5 +12,5 @@ index 73d095b..48e3f28 100644
 +        const row = await readTaskRow(tx, session, taskId, true);
 +        if (!row || (!isFinal(row.status) && row.claimed_by_bridge !== bridgeId)) throw new ApiError('NOT_FOUND');
          return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
-           raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
+           local: row.local_touched ?? false, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
        };

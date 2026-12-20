@@ -317,6 +317,29 @@ void test('the state to push is read after the fence, never before it', { timeou
   }
 });
 
+void test('what waits is pushed in a fixed order: the company, groups, channels, Agents, then everything else by id', { timeout: 60_000 }, async () => {
+  const { t, kinds, others } = await world();
+  const more = [newId('grp'), newId('grp')].map((id) => ({ type: 'group', id }) as const);
+  for (const { id } of more) {
+    await sql`insert into groups (id, tenant_id, name, created_by) select ${id}, ${t}, ${id}, created_by from groups
+      where tenant_id = ${t} limit 1`.execute(admin);
+  }
+  for (const object of [...others, ...Object.values(kinds).map((kind) => kind.object), ...more]) await sync.markPendingCommitted(t, object);
+  const waiting = (await sql<{ type: string; id: string }>`select object_type as type, object_id as id from authz_sync
+    where tenant_id = ${t} and version <> synced_version`.execute(admin)).rows;
+  assert.deepEqual([...new Set(waiting.map((object) => object.type))].sort(), Object.keys(kinds).sort(), 'control: every kind of object waits');
+  const first = ['tenant', 'group', 'channel', 'agent'];
+  const place = ({ type, id }: { type: string; id: string }) =>
+    [first.includes(type) ? first.indexOf(type) : first.length, type, id].join(' ');
+  const sent: { type: string; id: string }[] = [];
+  const order = new TestAuthzSync(db, { ...inner,
+    // Every push asks for its fence once, before anything else.
+    syncFence: (tenantId, type, id) => { sent.push({ type, id }); return inner.syncFence(tenantId, type, id); },
+  }, () => undefined, { retry: { off: 'one round, by hand' } });
+  assert.equal(await order.reconcile(t), true, 'everything is confirmed');
+  assert.deepEqual(sent.map(place), waiting.map(place).sort());
+});
+
 void test('a change of more than one Write: each of its Writes is refused when it lands late',
   { skip: !fgaUrl && 'needs a real OpenFGA (OPENFGA_TEST_URL)' }, async () => {
     const t = await workspace();

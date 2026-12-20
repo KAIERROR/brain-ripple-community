@@ -18,7 +18,7 @@ import type { Skill } from '@brain-ripple/contracts/skills';
 import type { z } from 'zod';
 
 import { reactionRefused } from './agents-api.ts';
-import { ApiFailure } from './api.ts';
+import { ApiFailure, uploadFailure } from './api.ts';
 import { previewHash, revisionProblem, type ApprovalRevision, type EditableDraft, type EditableField } from './approval-edit.ts';
 import { readSkillMd } from './s5a-api.ts';
 import { mockRemoveWork } from './mock-work-removal.ts';
@@ -28,6 +28,8 @@ let clock = Date.parse('2026-12-05T02:00:00Z');
 const now = () => { clock += 1000; return new Date(clock).toISOString(); };
 let serial = 0;
 const next = (prefix: string) => { serial += 1; return `${prefix}_s5a${String(serial).padStart(5, '0')}`; };
+/** A file with one of these in its name is refused as by a server with no room left, in other words than the screen's. */
+const uploadLimitCodes = ['UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE'];
 type ScheduleRun = NonNullable<Schedule['last_run']>;
 const final = new Set<AgentTask['status']>(['succeeded', 'failed', 'cancelled', 'stopped', 'blocked_policy']);
 
@@ -320,6 +322,11 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       if (!attachmentName.safeParse(file.name).success) return Promise.reject(new ApiFailure(400));
       const size = file.bytes.length;
       if (size > attachmentUploadMaxBytes) return Promise.reject(new ApiFailure(413));
+      const code = uploadLimitCodes.find(item => file.name.includes(item));
+      if (code) {
+        const answer = Response.json({ error: { code, message: 'not shown as received', retryable: false } }, { status: 422 });
+        return uploadFailure(answer, {}).then(failure => Promise.reject(failure));
+      }
       const type = size === 0 || size > attachmentMaxBytes ? null : attachmentTypeOf(file.bytes, file.type, file.name);
       const level: DataLevel = file.name.includes('機密') ? 'confidential' : dataLevel;
       const rejection = size > attachmentMaxBytes ? 'too_large' as const : size === 0 ? 'empty' as const

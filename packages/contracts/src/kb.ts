@@ -26,7 +26,7 @@ export const kbFolder = z.string().max(200).regex(/^[^/\\\0]*$/);
 // ---- Sources (core tier only: manage_knowledge) ----------------------------
 export const kbSourceStatus = z.enum(['idle', 'queued', 'waiting_bridge', 'syncing', 'failed']);
 export const kbSyncErrorKind = z.enum(['auth', 'not_found', 'network', 'too_large', 'other', 'import_incomplete',
-  'import_empty']);
+  'import_empty', 'above_owner_level', 'import_above_owner_level', 'workspace_full']);
 export const kbSourceCreate = z.strictObject({
   name: z.string().trim().min(1).max(60),
   repo: kbRepo,
@@ -94,8 +94,9 @@ export const kbSpaceUpdate = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('tenant'), classification: dataLevel.nullable().default(null), ...spaceOptions }),
   z.strictObject({ kind: z.literal('channel'), channel_id: ChannelId, classification: dataLevel.nullable().default(null),
     ...spaceOptions }),
+  // confirm_above_owner: the workspace admin has read that the folder holds more than this person's tier may read.
   z.strictObject({ kind: z.literal('personal'), owner_id: UserId, classification: dataLevel.nullable().default(null),
-    ...spaceOptions }),
+    confirm_above_owner: z.boolean().optional(), ...spaceOptions }),
   z.strictObject({ kind: z.literal('unit'), unit_id: OrgUnitId, classification: dataLevel.nullable().default(null),
     ...spaceOptions }),
 ]);
@@ -135,7 +136,8 @@ const importOptions = { classification: dataLevel.nullable().default(null), max_
 export const kbImportSetting = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('tenant'), ...importOptions }),
   z.strictObject({ kind: z.literal('channel'), channel_id: ChannelId, ...importOptions }),
-  z.strictObject({ kind: z.literal('personal'), owner_id: UserId, ...importOptions }),
+  z.strictObject({ kind: z.literal('personal'), owner_id: UserId, confirm_above_owner: z.boolean().optional(),
+    ...importOptions }),
   z.strictObject({ kind: z.literal('unit'), unit_id: OrgUnitId, ...importOptions }),
 ]);
 export type KbImportSetting = z.infer<typeof kbImportSetting>;
@@ -290,6 +292,12 @@ export const kbDocSave = z.strictObject({
 /** JSON may write one character of the text as up to 6 bytes (\u001f); the rest of the request is small. */
 export const kbSaveRequestMaxBytes = 6 * kbMaxFileBytes + 1024;
 export const kbDocRestore = z.strictObject({ rev: z.int().min(1), base_rev: z.int().min(0) });
+/** Every version is a full copy, so one is refused when there is no room: ApiError code → what the person reads. Neither
+ *  says how much is used. */
+export const kbLimitMessages = {
+  UPLOAD_LIMIT_MEMBER: '你在 24 小時內存的文件和上傳的檔案已達上限，這次沒有存。畫面上的內容不受影響，請稍後再試。',
+  UPLOAD_LIMIT_WORKSPACE: '工作區的空間已滿，這次沒有存。畫面上的內容不受影響，請先刪除不需要的附檔，或聯絡管理員。',
+} as const;
 /** changed: false when the text was already the same (no new version). */
 export const kbDocSaved = z.object({ rev: z.int().min(0), changed: z.boolean() });
 export const kbDocArchive = z.strictObject({ archived: z.boolean(), base_rev: z.int().min(0) });
@@ -481,7 +489,9 @@ export const kbChangesRequest = z.strictObject({
 export const kbChangesResponse = z.object({ applied: z.int() });
 export const kbCompleteRequest = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('succeeded'), head_commit: gitCommit, skipped_too_large: z.int().min(0).default(0) }),
-  z.strictObject({ status: z.literal('failed'), error_kind: kbSyncErrorKind.exclude(['import_incomplete', 'import_empty']) }),
+  // The server alone decides these.
+  z.strictObject({ status: z.literal('failed'), error_kind: kbSyncErrorKind.exclude(['import_incomplete', 'import_empty',
+    'above_owner_level', 'import_above_owner_level', 'workspace_full']) }),
 ]);
 
 // frontmatter `share` entries (exceptions that add readers, never past the level):

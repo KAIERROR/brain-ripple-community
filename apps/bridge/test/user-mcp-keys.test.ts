@@ -1,6 +1,6 @@
 import type * as childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,15 +16,18 @@ const keychain = vi.hoisted(() => ({
   items: new Map<string, string>(), argv: [] as string[][], lines: [] as string[], options: [] as object[],
   /** Set: every command ends with this code. */
   code: undefined as number | null | undefined,
+  /** What `security default-keychain` prints. */
+  defaultKeychain: '',
   /** What reaches the keychain in place of the password. */
   stores: (text: string) => text,
 }));
 vi.mock('node:child_process', async original => {
   const real = await original<typeof childProcess>();
-  /** The three commands the Bridge uses, with the real exit code for "no such item". */
+  /** The commands the Bridge uses, with the real exit code for "no such item". */
   const security = (words: string[]): [number, string] => {
     const value = (name: string) => words[words.indexOf(name) + 1] ?? '';
     const name = value('-s') + '/' + value('-a');
+    if (words[0] === 'default-keychain') return [0, keychain.defaultKeychain];
     if (words[0] === 'add-generic-password') { keychain.items.set(name, keychain.stores(value('-w'))); return [0, '']; }
     const found = keychain.items.get(name);
     if (found === undefined) return [44, ''];
@@ -58,7 +61,16 @@ const two = 'account-2';
 const server = 'a'.repeat(32);
 
 let dir = '';
-beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'user-mcp-keys-')); });
+/** A home folder of this test, with a file where macOS keeps the login keychain. */
+const keychains = () => join(dir, 'home', 'Library', 'Keychains');
+const printed = (path: string) => `    "${path}"\n`;
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'user-mcp-keys-'));
+  await mkdir(keychains(), { recursive: true });
+  await writeFile(join(keychains(), 'login.keychain-db'), '');
+  vi.stubEnv('HOME', join(dir, 'home'));
+  keychain.defaultKeychain = printed(join(keychains(), 'login.keychain-db'));
+});
 afterEach(async () => {
   Object.assign(keychain, { code: undefined, stores: (text: string) => text });
   keychain.items.clear();
@@ -157,6 +169,55 @@ describe('the keychain item of one server', () => {
   it('does not say it saved keys the keychain did not keep', async () => {
     keychain.stores = text => text.slice(0, 20);
     expect(await problem(userMcpKeyStore().save(one, server, { env: { API: secret }, headers: {} }))).toContain('keychain');
+  });
+
+  describe('is saved only in the folder that the sandbox keeps commands out of', () => {
+    const saves = () => userMcpKeyStore().save(one, server, { env: { API: secret }, headers: {} });
+    const refused = async () => {
+      const shown = await problem(saves());
+      expect(shown).toContain("reason: 'keychain'");
+      expect(shown).not.toContain(dir);
+      // Nothing was sent to the keychain: the question where it is was the only command.
+      expect([keychain.argv, keychain.lines, keychain.items.size]).toEqual([[['default-keychain']], [], 0]);
+    };
+
+    it('a default keychain in ~/Library/Keychains gets it', async () => {
+      await saves();
+      expect(keychain.items.size).toBe(1);
+    });
+
+    it('a default keychain in another folder does not', async () => {
+      const elsewhere = join(dir, 'home', 'Library', 'Keychains-old');
+      await mkdir(elsewhere);
+      await writeFile(join(elsewhere, 'login.keychain-db'), '');
+      keychain.defaultKeychain = printed(join(elsewhere, 'login.keychain-db'));
+      await refused();
+    });
+
+    it('nor does a link in ~/Library/Keychains to a file that is somewhere else', async () => {
+      await writeFile(join(dir, 'work.keychain-db'), '');
+      await symlink(join(dir, 'work.keychain-db'), join(keychains(), 'work.keychain-db'));
+      keychain.defaultKeychain = printed(join(keychains(), 'work.keychain-db'));
+      await refused();
+    });
+
+    it.each([
+      ['nothing', () => ''],
+      ['something else', () => 'security: no default keychain'],
+      ['a file that is not there', () => printed(join(keychains(), 'gone.keychain-db'))],
+      ['two files', () => printed(join(keychains(), 'login.keychain-db')) + printed(join(dir, 'other.keychain-db'))],
+    ])('nor does it when macOS answers with %s', async (_name, answer) => {
+      keychain.defaultKeychain = answer();
+      await refused();
+    });
+
+    it('nor does it when macOS does not answer', async () => {
+      for (const code of [1, null]) {
+        keychain.argv.length = 0;
+        keychain.code = code;
+        await refused();
+      }
+    });
   });
 
   it('one setting cannot read the keys of another, nor one profile those of another', async () => {

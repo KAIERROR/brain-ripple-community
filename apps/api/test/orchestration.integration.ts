@@ -19,7 +19,7 @@ import type { TaskStatus } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { tierChangeList } from '@brain-ripple/contracts/members';
 import type { AccountSummary } from '@brain-ripple/bridge-mock/src/scenario.ts';
-import { bridgeList, bridgePairResult, claimResponse, eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
+import { bridgeList, bridgePairResult, bridgePaths, claimResponse, eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
 import { channelRecord, chatApiError, dmMessagePage, dmRecord, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
 import { emergencyStopDeadlineMs, maxFanOut, maxTasksPerRequest } from '@brain-ripple/contracts/policy';
 import { realtimePath, serverEvent } from '@brain-ripple/contracts/realtime';
@@ -28,6 +28,7 @@ import { notificationPage } from '@brain-ripple/contracts/notifications';
 import type { StaffMessage } from '@brain-ripple/contracts/a2a';
 import { createApp } from '../src/app.ts';
 import { AgentAccess, hiddenAgentMention, readFallbackModels } from '../src/agents.ts';
+import { bridgeSlotLimits } from '../src/bridge-slots.ts';
 import type { AuditInput } from '../src/audit-port.ts';
 import { AuthzUnavailable, memoryAuthz, withTimeout } from '../src/authz.ts';
 import { fgaTestOptions, settled, TestAuthzSync } from './fga-test.ts';
@@ -42,6 +43,7 @@ import { notificationSentence, sendNotification } from '../src/notifications.ts'
 import { setExternalService } from '../src/external-services.ts';
 import type { DbSession } from '../src/db.ts';
 import { confidentialApprovalDetail, dataNotice, Orchestrator, readStaffMessageRow, readTaskRow, toApproval } from '../src/orchestration.ts';
+import { summaryOnCard } from '../src/takeover-lines.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import { joinAsFixture, tierOfRole } from './fixture-member.ts';
@@ -1040,9 +1042,9 @@ void test('private-channel context follows the asker on a personal Bridge and co
     const summaries = messagePage.parse((await call('alice', '/channels/' + room.id + '/messages')).json).items
       .filter((item) => item.kind === 'agent_summary');
     assert.deepEqual(summaries.map((item) => item.body).sort(), [
-      'alice 的幕僚分派的工作完成。',
-      'alice 的幕僚已分派一項工作。',
-    ].sort());
+      'alice 的幕僚分派的工作完成。' + summaryOnCard,
+      'alice 的幕僚已分派一項工作。' + summaryOnCard,
+    ].sort(), 'the work used a private channel: only where to look');
     assert.ok(summaries.every((item) => item.via_agent_id === null));
 
     const bob = await ask('bob', mention(bobAgent) + ' 整理頻道資料', { context });
@@ -2922,8 +2924,11 @@ void test('lowering a tier takes assign away at once and stops running work befo
 void test('D1: a position that differs between the DB and OpenFGA, or data above an agent\'s reach, is refused and audited', async () => {
   const drifted = await agent('alice', { kind: 'team', runtime: 'cloud', home_channel_id: fixtures.room.id });
   // Written behind the service's back: the DB says outer, OpenFGA still holds inner.
-  await sql`update agents set position_tier = 'outer' where tenant_id = ${tenantId} and id = ${drifted.id}`.execute(admin);
-  const mismatch = await ask('alice', mention(drifted) + ' 職位不一致 ' + run, { action_level: 'A1', data_level: 'internal' });
+  // A background retry still under way could read the new position and push it, and the two would agree again.
+  const mismatch = await sync.withRetryPaused(async () => {
+    await sql`update agents set position_tier = 'outer' where tenant_id = ${tenantId} and id = ${drifted.id}`.execute(admin);
+    return ask('alice', mention(drifted) + ' 職位不一致 ' + run, { action_level: 'A1', data_level: 'internal' });
+  });
   assert.ok(mismatch.task);
   const blocked = await task('alice', mismatch.task.id);
   assert.equal(blocked.status, 'blocked_policy');
@@ -3147,4 +3152,54 @@ void test('(a): the digest message keeps the counts and `more` of its text; coun
   // The database keeps the digest on 幕僚 messages only, as an object.
   await assert.rejects(sql`update staff_messages set digest = '[]'::jsonb where tenant_id = ${t.tenantId}
     and id = ${first.id}`.execute(refsWorld.admin), /staff_messages_digest/);
+});
+
+void test('the request limit of a Bridge reaches its routes from the Orchestrator: on, the next request waits outside; off, it is read', async () => {
+  const paired = await pair('alice');
+  try {
+    for (const limitBridgeRequests of [true, false]) {
+      const limitedApp = createApp(db, resolveSession, recordingAudit, {
+        agentAccess: access, rateLimits: relaxed(), bridgeTokenPepper: 'test-pepper-' + run,
+        orchestrator: new Orchestrator(db, recordingAudit, access, { limitBridgeRequests, log: () => undefined }),
+      });
+      let letGo = () => { /* replaced below */ };
+      const goneOn = new Promise<void>((resolve) => { letGo = resolve; });
+      /** A small request whose content arrives only after letGo(); empty content, so the route answers 400 and does nothing. */
+      const holdOne = () => {
+        let read = () => { /* replaced below */ };
+        const reading = new Promise<'read'>((resolve) => { read = () => { resolve('read'); }; });
+        const body = new ReadableStream<Uint8Array>({
+          async pull(controller) { read(); await goneOn; controller.close(); },
+        }, { highWaterMark: 0 });
+        const answer = Promise.resolve(limitedApp.request(bridgePaths.heartbeat, { method: 'POST', body, duplex: 'half',
+          headers: { authorization: 'Bearer ' + paired.token, 'content-type': 'application/json', 'content-length': '2' },
+        } as RequestInit));
+        return { reading, answer };
+      };
+      // This app's token gate has not seen the token yet: one request first, or the many at once would count as wrong tokens.
+      const known = await limitedApp.request(bridgePaths.heartbeat, { method: 'POST', body: '{}',
+        headers: { authorization: 'Bearer ' + paired.token, 'content-type': 'application/json' } });
+      assert.equal(known.status, 400, 'the token is right; the empty heartbeat is refused and does nothing');
+      const held = Array.from({ length: bridgeSlotLimits.requests }, holdOne);
+      const started = await Promise.all(held.map((one) => Promise.race([one.reading, one.answer.then(({ status }) => status)])));
+      assert.deepEqual(started, held.map(() => 'read'), String(limitBridgeRequests));
+      const next = holdOne();
+      const first = await Promise.race([next.reading, next.answer]);
+      if (limitBridgeRequests) {
+        assert.ok(first instanceof Response, 'the next request is answered before its content is read');
+        assert.equal(first.status, 429);
+        assert.equal(first.headers.get('retry-after'), '1');
+      } else {
+        assert.equal(first, 'read', 'without the limit the next request is read like the others');
+      }
+      letGo();
+      for (const answer of await Promise.all(held.map((one) => one.answer))) assert.equal(answer.status, 400, String(limitBridgeRequests));
+      if (!limitBridgeRequests) assert.equal((await next.answer).status, 400);
+      const again = holdOne();
+      assert.equal(await Promise.race([again.reading, again.answer.then(() => 'answered')]), 'read', 'the slots are free again');
+      assert.equal((await again.answer).status, 400);
+    }
+  } finally {
+    assert.equal((await call('alice', '/bridges/' + paired.bridge.id, undefined, 'DELETE')).status, 200);
+  }
 });

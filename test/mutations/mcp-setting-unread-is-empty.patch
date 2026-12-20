@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: does not delete keys because the settings file cannot be read just now
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..04833a9 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -83,7 +83,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+   /** Null: the settings file is there and cannot be read, so it is not known which servers are gone. */
+   async function sourcesNow() {
+     const { servers, unread } = await readMcpSources(files());
+-    return unread.some(({ reason }) => reason !== 'missing') ? null : servers;
++    return unread.length > 99 ? null : servers;
+   }
+ 
+   /** Deletes what `keys_left` names from the keychain; what it refuses stays named. */

@@ -248,7 +248,8 @@ export class KbImportPreviews {
           },
         });
       });
-      return { folders: asked.map(({ folder, setting }) => ({ folder, setting: spaceSettingOf(setting) })),
+      return { folders: asked.map(({ folder, setting }) => ({ folder, setting: spaceSettingOf(setting),
+        confirmAboveOwner: setting.kind === 'personal' && setting.confirm_above_owner === true })),
         expectAwaiting: true, fromPreview: previewId, record };
     });
     if (result === null) return { refused: 'NOT_AWAITING' };

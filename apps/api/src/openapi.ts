@@ -203,6 +203,10 @@ function chatPaths() {
     scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
   ];
   const limited = { 429: chatError('More than 20 posts in 10 seconds (channels and DMs combined)') };
+  const uploadLimited = {
+    422: chatError('UPLOAD_LIMIT_MEMBER: the uploader reached their 24-hour limit; UPLOAD_LIMIT_WORKSPACE: the workspace has no room left. Task, DM and channel files and document versions count together; no usage is returned'),
+    429: chatError('More than 20 uploads in 60 seconds (task, DM and channel files combined)'),
+  };
   const manyInvitations = { 429: chatError('more than 60 requests per minute from one network address (Retry-After)') };
   const peerLeft = { 409: chatError('Conflict; DM_PEER_LEFT when the other person has left the workspace (the DM is read-only)') };
   const requestLimit = { 429: chatError('More than 20 member request changes in a minute') };
@@ -335,7 +339,7 @@ function chatPaths() {
       parameters: [pathId],
       requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
         properties: { file: { type: 'string', format: 'binary' } } } } } },
-      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...peerLeft, ...limited } } },
+      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...peerLeft, ...uploadLimited } } },
     '/api/dms/{id}/files/{fileId}': {
       get: { summary: 'Download a sent file (both people) or your own unsent file', parameters: [pathId, fileIdParam],
         responses: { 200: { description: 'The file', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
@@ -347,7 +351,7 @@ function chatPaths() {
       parameters: [pathId],
       requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
         properties: { file: { type: 'string', format: 'binary' } } } } } },
-      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...limited } } },
+      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...uploadLimited } } },
     '/api/channels/{id}/files/{fileId}': {
       get: { summary: 'Download a sent file (readers of the channel) or your own unsent file', parameters: [pathId, fileIdParam],
         responses: { 200: { description: 'The file', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
@@ -544,7 +548,9 @@ function orchestrationPaths() {
     [dmApiPaths.attachments('{id}')]: { post: { summary: 'Upload an attachment (multipart: file, data_level); a refused file is 201 with status rejected and is not stored',
       parameters: [pathId], requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
         properties: { file: { type: 'string', format: 'binary' }, data_level: { type: 'string', enum: ['public', 'internal', 'confidential', 'secret'] } } } } } },
-      responses: { 201: ok(attachmentRecord, 'Stored or rejected'), 413: chatError('Body too large'), ...failure } } },
+      responses: { 201: ok(attachmentRecord, 'Stored or rejected'), 413: chatError('Body too large'), ...failure,
+        422: chatError('UPLOAD_LIMIT_MEMBER or UPLOAD_LIMIT_WORKSPACE: an upload limit is reached (no usage is returned)'),
+        429: chatError('More than 20 uploads in 60 seconds (task, DM and channel files combined)') } } },
     [dmApiPaths.attachmentRetention]: { get: { summary: 'How long attachments stay: sent ones sent_days after their task finished (default 365), unsent ones 24 hours',
       responses: { 200: ok(attachmentRetention), ...failure } } },
     [dmApiPaths.attachment('{id}')]: {
@@ -570,6 +576,10 @@ function orchestrationPaths() {
 
 function knowledgePaths() {
   const errors = { ...failure, 403: error('Core tier required'), 503: error('Authorization temporarily unavailable') };
+  const documentLimited = {
+    422: error('UPLOAD_LIMIT_MEMBER or UPLOAD_LIMIT_WORKSPACE: no room for another version, nothing was stored (no usage is returned)'),
+    429: error('More than 30 document changes in 60 seconds (save, restore, archive, trash, move, rename and share combined)'),
+  };
   const ok = (schema: z.ZodType) => ({ description: 'OK', content: json(z.toJSONSchema(schema, { io: 'output' })) });
   const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
   const source = scalarQuery('source_id', string);
@@ -596,7 +606,7 @@ function knowledgePaths() {
       responses: { 200: ok(kbSyncRunList), ...errors } } },
     '/api/kb/sources/{id}/spaces': { get: { summary: 'List vault spaces (core only)', parameters: [pathId],
       responses: { 200: ok(kbSpaceList), ...errors } },
-    put: { summary: 'Set space access; the folder is in the body (core only). 409 PREVIEW_REQUIRED for a folder that waits for its first setting', parameters: [pathId],
+    put: { summary: 'Set space access; the folder is in the body (core only; 409 ABOVE_OWNER_LEVEL when it holds more than its new owner may read, 409 PREVIEW_REQUIRED when it waits for its first setting)', parameters: [pathId],
       requestBody: body(kbSpaceUpdate), responses: { 200: ok(kbSpaceRecord), ...errors } } },
     '/api/kb/sources/{id}/import-previews': { post: { summary: 'Preview who would read what after the first setting of folders (core only)',
       parameters: [pathId], requestBody: body(kbImportPreviewCreate),
@@ -612,7 +622,7 @@ function knowledgePaths() {
       responses: { 200: ok(kbDocDetail), ...errors } } },
     '/api/kb/docs/{id}/share-to-company': { post: { summary: 'Share a document of your personal space to a company space',
       parameters: [pathId], requestBody: body(kbShareToCompanyRequest),
-      responses: { 200: ok(kbShareToCompanyResult), 201: ok(kbShareToCompanyResult), ...errors,
+      responses: { 200: ok(kbShareToCompanyResult), 201: ok(kbShareToCompanyResult), ...errors, ...documentLimited,
         409: { ...ok(kbShareConflict), description: 'The company copy was edited since it was last shared; nothing was written' } } } },
     '/api/kb/docs/{id}/share-to-company/suggest-level': { post: { summary: 'Suggest a level before sharing',
       parameters: [pathId], responses: { 200: ok(kbShareLevelSuggestion), ...errors } } },
@@ -624,19 +634,19 @@ function knowledgePaths() {
       parameters: [pathId, { name: 'rev', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
       responses: { 200: ok(kbRevision), ...errors } } },
     '/api/kb/docs/{id}/body': { put: { summary: 'Save a document from the editor (409 when someone saved since base_rev)',
-      parameters: [pathId], requestBody: body(kbDocSave), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocSave), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/restore': { post: { summary: 'Restore an older version as a new version (history stays)',
-      parameters: [pathId], requestBody: body(kbDocRestore), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocRestore), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/archive': { post: { summary: 'Archive (edit right) or leave the archive (manage right)',
-      parameters: [pathId], requestBody: body(kbDocArchive), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocArchive), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/trash': { post: { summary: 'Move to the trash (edit right); it then opens as 404',
-      parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/untrash': { post: { summary: 'Take out of the trash (manage right)',
-      parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/move': { post: { summary: 'Move to another space of the same source (edit right here, add right there)',
-      parameters: [pathId], requestBody: body(kbDocMove), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocMove), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/rename': { post: { summary: 'Rename inside the space; links in documents the caller may edit follow',
-      parameters: [pathId], requestBody: body(kbDocRename), responses: { 200: ok(kbDocRenamed), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocRename), responses: { 200: ok(kbDocRenamed), ...errors, ...documentLimited } } },
     '/api/kb/trash': { get: { summary: 'Trashed documents the caller may manage, newest first',
       parameters: [source], responses: { 200: ok(kbTrashList), ...errors } } },
     '/api/kb/search': { get: { summary: 'Search readable documents', parameters: [
@@ -832,7 +842,8 @@ function tablePaths() {
     '/api/tables/{id}': {
       get: { summary: 'A table and its columns', parameters: [pathId], responses: { 200: ok(tableDetail), ...errors } },
       patch: { summary: 'Rename or describe; the table\'s creator, a channel owner or the core tier also changes the level ' +
-        '(lowering is for the core tier) or archives (no undo)', parameters: [pathId],
+        '(lowering is for the core tier) or archives (no undo). An update with data_level needs expected_data_level, the level ' +
+        'the client last saw; without it the answer is 400', parameters: [pathId],
         requestBody: body(tableUpdate), responses: { 200: ok(tableDetail), ...errors,
           409: refusal('Refused and nothing is saved: error.code is ' + [...conflicts, 'level_changed'].join(' | ')
             + '. level_changed: the table is not at expected_data_level', [...conflicts, 'level_changed']) } },
@@ -880,8 +891,8 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?: 
   const read = { ...ended, 409: { description: 'CONFLICT: the task has ended, or the table\'s level kept changing during the call. '
     + 'No row and no column comes back' } };
   const lost = 'the asker may no longer use what this task has read, or the task only makes a plan';
-  const personalOnly = 'personal_only (the task has read a table, document or file that not the whole company may read, so it '
-    + 'writes only to the asker\'s own personal tables)';
+  const personalOnly = 'personal_only (the task may have used files on the asker\'s computer, or has read a table, document or '
+    + 'file that not the whole company may read, so it writes only to the asker\'s own personal tables)';
   const created = {
     403: { description: 'FORBIDDEN (a level above the asker\'s tier, or ' + lost + '), needs_level (writes need action level A2) or '
       + personalOnly + '; error.code says which' },

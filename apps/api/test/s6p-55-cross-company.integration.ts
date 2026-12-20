@@ -5,6 +5,7 @@ import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { createAuthenticatedApp } from '../src/auth.ts';
 import { memoryAuthz } from '../src/authz.ts';
+import { settled } from './fga-test.ts';
 import { startWorld } from './s6p-08-world.ts';
 import { openSpaces } from './kb-space-fixture.ts';
 
@@ -267,8 +268,9 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     values (${ours.tenantId}, ${personalDoc}, 'user', ${ours.ids.amy}, 'mention')`.execute(world.admin);
   for (const object of [{ type: 'kb_space', id: personalSpace }, { type: 'kb_doc', id: personalDoc }] as const) {
     await world.sync.markPendingCommitted(ours.tenantId, object);
-    assert.equal(await world.sync.flush(ours.tenantId, [object]), true);
   }
+  // The background retry confirms both. One push that gets no answer in time is tried again; what stays pending is named.
+  await settled(world.admin, ours.tenantId);
 
   const dispatchCard = async () => {
     const value = 'dsp_' + hex().slice(0, 24);

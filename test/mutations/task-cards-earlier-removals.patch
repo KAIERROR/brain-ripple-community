@@ -1,0 +1,13 @@
+# test: apps/api/test/task-removal.integration.ts
+# expect-red: migration 183: drafts of outputs removed before it become the label in every company; a task not removed keeps its own
+diff --git a/apps/api/migrations/183-task-removal-cards.sql b/apps/api/migrations/183-task-removal-cards.sql
+index 3035300a..77a4406e 100644
+--- a/apps/api/migrations/183-task-removal-cards.sql
++++ b/apps/api/migrations/183-task-removal-cards.sql
+@@ -196,5 +196,5 @@ BEGIN
+   UPDATE decision_cards d SET speech_draft = '已由管理員移除'
+     FROM agent_tasks k
+     WHERE k.tenant_id = d.tenant_id AND k.id = d.task_id AND k.output_removed_at IS NOT NULL
+-      AND d.speech_draft <> '已由管理員移除';
++      AND d.speech_draft <> '已由管理員移除' AND false;
+ END $$;

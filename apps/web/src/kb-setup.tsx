@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 
 import { levelNames, spaceName } from './kb-api.ts';
-import { setupErrorText, setupMessages } from './kb-setup-api.ts';
+import { isAboveOwner, setupErrorText, setupMessages } from './kb-setup-api.ts';
 import type { Choice, KbSetupApi, KbSpace, KbSpaceInput, ProjectChoice } from './kb-setup-api.ts';
 import { tierName } from './tier-names.ts';
 
@@ -54,9 +55,30 @@ export const maySave = (space: KbSpace, setting: KbSpaceInput, choices: SetupCho
   space.looks_personal !== true || choices.admin?.id === me
   || (setting.kind === 'personal' && setting.owner_id === allowedOwner(space, choices, me)?.id);
 
+export const notYoursToHandOver = '設定沒有存：這個資料夾不能由你交給這位成員，請主要管理員處理。';
+export const notForThisPerson = '設定沒有存：這個資料夾不能交給這位成員，請改選別的對象。';
+
 /** That choice takes a second confirmation. */
 export const needsSecondLook = (space: KbSpace, draft: Draft) =>
   space.looks_personal === true && draft.kind !== undefined && draft.kind !== 'personal';
+
+/** A folder that holds more than its new owner may read: only the admin may still hand it over, and only to the person
+ *  its name points at. The server decides again. */
+export const mayHandOverAnyway = (space: KbSpace, setting: KbSpaceInput, choices: SetupChoices, me: string) =>
+  space.looks_personal === true && setting.kind === 'personal' && setting.owner_id === space.suggested_owner_id
+  && choices.admin?.id === me;
+
+/** What the server's no means for the reader: a question only the admin gets, or a sentence. Who said yes
+ *  already is not asked again. */
+export function afterRefusal(problem: unknown, space: KbSpace, setting: KbSpaceInput, choices: SetupChoices, me: string):
+{ ask: boolean; error: string } {
+  const asked = setting.kind === 'personal' && setting.confirm_above_owner === true;
+  if (!isAboveOwner(problem)) {
+    return { ask: asked, error: problem instanceof Error && problem.message === setupMessages[409] ? problem.message : setupErrorText(problem) };
+  }
+  if (mayHandOverAnyway(space, setting, choices, me) && !asked) return { ask: true, error: '' };
+  return { ask: false, error: space.looks_personal === true && choices.admin?.id !== me ? notYoursToHandOver : notForThisPerson };
+}
 
 const projectOf = (draft: Draft, choices: SetupChoices) =>
   draft.kind === 'unit' ? freeProjects(choices).find(project => project.id === draft.target) : undefined;
@@ -95,7 +117,8 @@ export function outcomeText(input: KbSpaceInput, choices: SetupChoices, me: stri
   return `設好後${who}就讀得到${input.kind === 'tenant' ? '' : '，文件裡寫明分享的人也可以'}；每個人只看得到自己職等能看的等級。`;
 }
 
-export function FolderSetupForm({ space, choices, me, draft, secondLook, busy, error, onDraft, onSubmit, onBack, onCancel }: {
+export function FolderSetupForm({ space, choices, me, draft, secondLook, busy, error, onDraft, onSubmit, onBack, onCancel,
+  heading = '設定資料夾', note, submitLabel, canSubmit = true }: {
   space: KbSpace;
   choices: SetupChoices;
   me: string;
@@ -108,6 +131,11 @@ export function FolderSetupForm({ space, choices, me, draft, secondLook, busy, e
   onSubmit: () => void;
   onBack: () => void;
   onCancel: () => void;
+  /** Changing a folder that is already set: the same form under another name, with what the change does. */
+  heading?: string;
+  note?: ReactNode;
+  submitLabel?: string;
+  canSubmit?: boolean;
 }) {
   const isAdmin = choices.admin?.id === me;
   const name = spaceName(space.folder);
@@ -145,7 +173,7 @@ export function FolderSetupForm({ space, choices, me, draft, secondLook, busy, e
     );
   }
   return (
-    <form className="kb-setup-form" aria-label={'設定資料夾：' + name} onSubmit={event => { event.preventDefault(); onSubmit(); }}>
+    <form className="kb-setup-form" aria-label={heading + '：' + name} onSubmit={event => { event.preventDefault(); onSubmit(); }}>
       <fieldset disabled={busy}>
         <legend>這個資料夾是誰的？</legend>
         {kinds.map(value => (
@@ -188,12 +216,34 @@ export function FolderSetupForm({ space, choices, me, draft, secondLook, busy, e
         <p className="muted">專案「{project.name}」的等級是「{levelNames[project.level]}」，資料夾不能設得比它高。</p>
       )}
       {setting && <p role="note">{outcomeText(setting, choices, me)}</p>}
+      {note}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="form-actions">
-        <button type="submit" className="primary" disabled={busy || !setting || !maySave(space, setting, choices, me)}>{busy ? '儲存中…' : needsSecondLook(space, draft) ? '下一步' : '儲存設定'}</button>
+        <button type="submit" className="primary" disabled={busy || !setting || !canSubmit || !maySave(space, setting, choices, me)}>
+          {busy ? '儲存中…' : submitLabel ?? (needsSecondLook(space, draft) ? '下一步' : '儲存設定')}</button>
         <button type="button" className="outline" disabled={busy} onClick={onCancel}>取消</button>
       </div>
     </form>
+  );
+}
+
+/** Asked of the admin only, after the server refused: which level, which document or how many is not said. */
+export function HandOverWarning({ space, setting, choices, me, busy, error, onConfirm, onBack }: {
+  space: KbSpace; setting: Extract<KbSpaceInput, { kind: 'personal' }>; choices: SetupChoices; me: string;
+  busy: boolean; error: string; onConfirm: () => void; onBack: () => void;
+}) {
+  const name = spaceName(space.folder);
+  const owner = choices.people.find(person => person.id === setting.owner_id)?.name ?? '';
+  return (
+    <div className="kb-setup-form" role="group" aria-label={'確定交給對方：' + name}>
+      <p role="alert"><strong>「{name}」裡面有超過{owner}上限的內容。</strong>交出去後，{owner}讀得到整個資料夾。</p>
+      <p>{outcomeText(setting, choices, me)}這次確認會留下紀錄。</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="form-actions">
+        <button type="button" className="primary" disabled={busy} onClick={onConfirm}>{busy ? '儲存中…' : `確定交給${owner}`}</button>
+        <button type="button" className="outline" disabled={busy} onClick={onBack}>回去改</button>
+      </div>
+    </div>
   );
 }
 
@@ -220,22 +270,35 @@ function FolderEditor({ api, space, choices, me, onSaved, onCancel }: {
 }) {
   const [draft, setDraft] = useState(() => startDraft(space, choices));
   const [secondLook, setSecondLook] = useState(false);
+  const [aboveOwner, setAboveOwner] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const setting = settingOf(draft, choices);
+  const save = (input: KbSpaceInput) => {
+    setBusy(true);
+    setError('');
+    saveFolder(api, space, input).then(onSaved, (problem: unknown) => {
+      const next = afterRefusal(problem, space, input, choices, me);
+      setAboveOwner(next.ask);
+      setError(next.error);
+    }).finally(() => { setBusy(false); });
+  };
+  if (aboveOwner && setting?.kind === 'personal') {
+    return (
+      <HandOverWarning space={space} setting={setting} choices={choices} me={me} busy={busy} error={error}
+        onConfirm={() => { if (!busy) save({ ...setting, confirm_above_owner: true }); }}
+        onBack={() => { setAboveOwner(false); setError(''); }} />
+    );
+  }
   return (
     <FolderSetupForm space={space} choices={choices} me={me} draft={draft} secondLook={secondLook} busy={busy} error={error}
       onDraft={next => { setDraft(next); setError(''); }}
       onBack={() => { setSecondLook(false); setError(''); }}
       onCancel={onCancel}
       onSubmit={() => {
-        const setting = settingOf(draft, choices);
         if (busy || !setting || !maySave(space, setting, choices, me)) return;
         if (needsSecondLook(space, draft) && !secondLook) { setSecondLook(true); return; }
-        setBusy(true);
-        setError('');
-        saveFolder(api, space, setting).then(onSaved, (problem: unknown) => {
-          setError(problem instanceof Error && problem.message === setupMessages[409] ? problem.message : setupErrorText(problem));
-        }).finally(() => { setBusy(false); });
+        save(setting);
       }} />
   );
 }

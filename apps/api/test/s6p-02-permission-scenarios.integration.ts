@@ -52,7 +52,7 @@ const sessionOf = (who: Who) => ({ tenantId: tenantOf(who), userId: ids[who] });
 const email = (who: Who) => ids[who] + '@example.test';
 
 const kb = new KbService(db, sync, () => undefined);
-const relaxed = () => Object.fromEntries(['post', 'create', 'member', 'read', 'agent', 'importPreview'].map((bucket) =>
+const relaxed = () => Object.fromEntries(['post', 'document', 'create', 'member', 'read', 'agent', 'importPreview'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const app = createApp(db, (request) => {
   const who = request.headers.get('cookie') as Who | null;

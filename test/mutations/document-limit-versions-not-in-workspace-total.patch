@@ -1,0 +1,15 @@
+# test: apps/api/test/document-limits.integration.ts
+# expect-red: document versions and uploaded files fill one workspace total together
+diff --git a/apps/api/migrations/184-document-limits.sql b/apps/api/migrations/184-document-limits.sql
+--- a/apps/api/migrations/184-document-limits.sql
++++ b/apps/api/migrations/184-document-limits.sql
+@@ -29,8 +29,7 @@ CREATE OR REPLACE FUNCTION br_attachment_refusal(p_tenant text, p_owner text, p_
+     SELECT coalesce(sum(u.size), 0) INTO v_workspace FROM (
+       SELECT a.size FROM attachments a WHERE a.tenant_id = p_tenant
+       UNION ALL SELECT d.size FROM dm_files d WHERE d.tenant_id = p_tenant
+-      UNION ALL SELECT c.size FROM channel_files c WHERE c.tenant_id = p_tenant
+-      UNION ALL SELECT k.size FROM kb_revisions k WHERE k.tenant_id = p_tenant) u;
++      UNION ALL SELECT c.size FROM channel_files c WHERE c.tenant_id = p_tenant) u;
+     IF v_workspace + p_more > v_limits.workspace_bytes THEN RETURN 'workspace'; END IF;
+     RETURN NULL;
+   END $$;

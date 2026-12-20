@@ -1,0 +1,14 @@
+# test: apps/api/test/s6p-203-bridge-slots.integration.ts
+# expect-red: with the request limit on, the 33rd request of one Bridge is refused unread until one has ended
+diff --git a/apps/api/src/bridge-slots.ts b/apps/api/src/bridge-slots.ts
+--- a/apps/api/src/bridge-slots.ts
++++ b/apps/api/src/bridge-slots.ts
+@@ -6,7 +6,7 @@
+ export const bridgeSlotLimits = {
+   /** Requests of any size of one Bridge to all routes together, batches of changes included; GET and HEAD are not
+    *  counted. Only when BRIDGE_REQUEST_LIMIT is on (server-options.ts). */
+-  requests: 32,
++  requests: 33,
+   /** Batches of knowledge changes of one Bridge. It sends them one by one (apps/bridge kb-sync.ts); 2 because after a
+    *  lost connection the service may still be handling the last one. */
+   changes: 2,

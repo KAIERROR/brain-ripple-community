@@ -29,6 +29,7 @@ export type DesktopSettings = z.infer<typeof desktopSettings>;
 export const bridgeStatus = z.object({
   phase: z.enum(['not_paired', 'keychain_unreadable', 'token_damaged', 'no_node', 'starting', 'running', 'restarting', 'stopped', 'member_left', 'member_left_data_kept']),
   running: z.number().int().nonnegative(),
+  keys_left: z.boolean().optional(),
 });
 export type BuiltInBridge = z.infer<typeof bridgeStatus>;
 
@@ -44,6 +45,10 @@ export const builtInBridgeText = (status: BuiltInBridge) => ({
   member_left_data_kept: '你已離開這個工作空間，內建 Bridge 停止接工作。有本機工作資料沒刪掉，下次開啟 App 會再試一次（中斷配對或變更伺服器之後就不會再自動刪除）。',
   running: status.running ? `內建 Bridge 在線，${String(status.running)} 件工作進行中。` : '內建 Bridge 在線。',
 })[status.phase];
+
+export const KeysLeft = ({ bridge }: { bridge: BuiltInBridge | undefined }) => bridge?.keys_left
+  ? <p className="warning" role="status">金鑰沒有刪掉：鑰匙圈裡可能還有你的 MCP 金鑰。Brain Ripple 下次啟動時會再刪一次，也可以自己在「鑰匙圈存取」App 裡刪除名稱是「Brain Ripple MCP」的項目。</p>
+  : null;
 
 export class BuiltInBridgeRefused extends Error {
   constructor(message: string, readonly leftBehind = false) { super(message); }
@@ -212,6 +217,7 @@ export function DesktopBehaviorSettings({ editable = false }: { editable?: boole
     <>
       <DesktopMismatchNotice ready={ready} />
       {bridge && <p role="status">{builtInBridgeText(bridge)}</p>}
+      <KeysLeft bridge={bridge} />
       {error && <p className="error" role="alert">{error}</p>}
       {settings && <DesktopBehaviorForm settings={settings} readOnly={!editable} onChange={next => {
         if (!editable) return;

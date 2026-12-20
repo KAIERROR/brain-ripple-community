@@ -1,15 +1,15 @@
 # test: apps/bridge/test/user-mcp-connect.test.ts
 # expect-red: a change in a tool the user never accepted counts too
 diff --git a/apps/bridge/src/user-mcp.ts b/apps/bridge/src/user-mcp.ts
-index b6d6c7f..2e574a1 100644
+index 5aeb478..be75f75 100644
 --- a/apps/bridge/src/user-mcp.ts
 +++ b/apps/bridge/src/user-mcp.ts
-@@ -91,7 +91,7 @@ async function toolTable(server: string, listed: McpListedTool[], accepted: read
+@@ -93,7 +93,7 @@ async function toolTable(server: string, listed: McpListedTool[], accepted: read
      if (uses.get(name) === 1 && ('mcp__' + server + '__' + name).length <= userMcpMaxName) offered.set(name, { tool, listed: item });
      else unusable.push(tool.tool);
    }
--  return { offered, changes, unusable, identity: JSON.stringify([tools, bad]) };
-+  return { offered, changes, unusable, identity: JSON.stringify([...offered.keys()]) };
+-  return { offered, changes, unusable, current: tools, identity: JSON.stringify([tools, bad]) };
++  return { offered, changes, unusable, current: tools, identity: JSON.stringify([...offered.keys()]) };
  }
  
  const refusal = (text: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text }] });

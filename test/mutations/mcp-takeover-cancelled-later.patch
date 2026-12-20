@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp.test.ts
+# expect-red: a call allowed just before never reaches the server, and one that is over is not cancelled later
+diff --git a/apps/bridge/src/user-mcp.ts b/apps/bridge/src/user-mcp.ts
+index c2abf23b..a5b7ec32 100644
+--- a/apps/bridge/src/user-mcp.ts
++++ b/apps/bridge/src/user-mcp.ts
+@@ -211,7 +211,6 @@ export class UserMcpSession {
+       if (client === this.client && this.state === 'open') this.state = 'stopped';
+       return refusal(userMcpCallFailedText);
+     } finally {
+-      takeover?.removeEventListener('abort', cutOff);
+     }
+   }
+ 

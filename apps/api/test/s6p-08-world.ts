@@ -38,6 +38,23 @@ const adminUrl = process.env.DATABASE_ADMIN_TEST_URL ?? '';
 if (!url || !adminUrl) throw new Error('Set the local migrated fixture database URLs');
 
 const origin = 'http://localhost:5188';
+const authzTimeoutMs = 2500;
+
+const reasonOf = (error: unknown): string => error instanceof Error
+  ? error.message + (error.cause === undefined ? '' : ' (' + reasonOf(error.cause) + ')') : String(error);
+
+/** Prints a permission write that failed or answered after the deadline, with its object: flush answers only false. */
+function watchWrite(name: string, args: unknown[], answer: Promise<unknown>) {
+  if (!name.startsWith('sync') && name !== 'writeAgentGrants') return answer;
+  const started = Date.now();
+  const say = (outcome: string) => {
+    const ids = args.filter((value) => typeof value === 'string').join(' ');
+    console.warn('[world] ' + name + ' ' + ids + ': ' + outcome + ', after ' + String(Date.now() - started) + ' ms');
+  };
+  answer.then(() => { if (Date.now() - started >= authzTimeoutMs) say('answered after the deadline'); },
+    (error: unknown) => { say(reasonOf(error)); });
+  return answer;
+}
 
 export async function startWorld(label: string, options: {
   productionLimits?: boolean;
@@ -65,10 +82,10 @@ export async function startWorld(label: string, options: {
         : silent.has(String(name)) ? new Promise(() => undefined)
         : failing.has('*') || failing.has(String(name))
         ? Promise.reject(new AuthzUnavailable())
-        : (value as (...input: unknown[]) => unknown).apply(target, args);
+        : watchWrite(String(name), args, (value as (...input: unknown[]) => Promise<unknown>).apply(target, args));
     },
   });
-  const sync = new TestAuthzSync(db, withTimeout(authz, 2500), () => undefined,
+  const sync = new TestAuthzSync(db, withTimeout(authz, authzTimeoutMs), () => undefined,
     { retryWhen: () => failing.size === 0 && silent.size === 0 && refused.size === 0 });
   const access = new AgentAccess(sync);
   const orchestrator = new Orchestrator(db, audit, access,
@@ -80,7 +97,7 @@ export async function startWorld(label: string, options: {
     const userId = /(?:^|;\s*)s6p08=([^;]+)/.exec(request.headers.get('cookie') ?? '')?.[1];
     return Promise.resolve((userId ? sessions.get(userId) : undefined) ?? null);
   };
-  const relaxed = Object.fromEntries(['post', 'create', 'member', 'read', 'agent', 'importPreview'].map((bucket) =>
+  const relaxed = Object.fromEntries(['post', 'document', 'create', 'member', 'read', 'agent', 'importPreview'].map((bucket) =>
     [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
   const app = createApp(db, resolveSession, options.appAudit ?? audit, { authzSync: sync, agentAccess: access, orchestrator, tierChanges,
     rateLimits: options.productionLimits ? undefined : { ...relaxed, ...options.limits }, bridgeTokenPepper: 'test-pepper-' + run, claimWaitMs: 300,

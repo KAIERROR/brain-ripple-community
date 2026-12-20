@@ -1,0 +1,22 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: once the owner moves down a tier, a sync brings nothing above the new tier; what was there stays theirs
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 7362adbf..c51bf3f7 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -44,6 +44,7 @@ const levelNames: Readonly<Record<string, DataLevel>> = {
+   public: 'public', internal: 'internal', confidential: 'confidential', secret: 'secret',
+   公開: 'public', 內部: 'internal', 機密: 'confidential', 極機密: 'secret',
+ };
++const ceilings = new Map<string, DataLevel | null>();
+ 
+ const id = (prefix: string) => prefix + randomUUID().replaceAll('-', '');
+ const spaceId = () => 'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24);
+@@ -1462,7 +1463,6 @@ export class KbService {
+       return row;
+     };
+     let aboveOwner = 0;
+-    const ceilings = new Map<string, DataLevel | null>();
+     const ceilingOf = async (space: string) => {
+       if (ceilings.has(space)) return ceilings.get(space) ?? null;
+       const ceiling = await asApp(tx, async () => (await sql<{ ceiling: DataLevel | null }>`select

@@ -112,3 +112,26 @@ test('a stop says how many schedules it paused, and a schedule can say a stop pa
   expect(stopResult.safeParse({ ...stopped, paused_schedule_count: 1.5 }).success).toBe(false);
   expect(scheduleDisabledReason.parse('emergency_stop')).toBe('emergency_stop');
 });
+
+test('only handing a folder to a person takes the admin\'s confirmation, and no Bridge reports what the server counts', async () => {
+  const { kbCompleteRequest, kbSpaceUpdate } = await import('./kb.ts');
+  const toPerson = { kind: 'personal', folder: '個人', owner_id: 'usr_ming' };
+  expect(kbSpaceUpdate.parse({ ...toPerson, confirm_above_owner: true })).toMatchObject({ confirm_above_owner: true });
+  expect(kbSpaceUpdate.parse(toPerson)).not.toHaveProperty('confirm_above_owner');
+  expect(kbSpaceUpdate.safeParse({ ...toPerson, confirm_above_owner: 'yes' }).success).toBe(false);
+  expect(kbSpaceUpdate.safeParse({ kind: 'tenant', folder: '公司', confirm_above_owner: true }).success).toBe(false);
+  expect(kbCompleteRequest.safeParse({ status: 'failed', error_kind: 'network' }).success).toBe(true);
+  for (const kind of ['above_owner_level', 'import_above_owner_level']) {
+    expect(kbCompleteRequest.safeParse({ status: 'failed', error_kind: kind }).success, kind).toBe(false);
+  }
+});
+
+test('the refusal of a folder above its new owner\'s limit has its own code, and no place for what is in the folder', async () => {
+  const { chatApiError } = await import('./chat.ts');
+  const error = { code: 'ABOVE_OWNER_LEVEL', message: '裡面有超過對方上限的內容。', retryable: false };
+  expect(chatApiError.parse({ error })).toEqual({ error });
+  for (const extra of [{ data_level: 'restricted' }, { doc_id: 'doc_1' }, { path: 'plan.md' }, { count: 2 }]) {
+    expect(chatApiError.safeParse({ error: { ...error, ...extra } }).success, JSON.stringify(extra)).toBe(false);
+    expect(chatApiError.safeParse({ error, ...extra }).success, JSON.stringify(extra)).toBe(false);
+  }
+});

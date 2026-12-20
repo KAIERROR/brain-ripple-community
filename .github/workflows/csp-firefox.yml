@@ -1,0 +1,79 @@
+name: Page policy in Firefox
+
+# The pages under their Content-Security-Policy in Firefox (apps/web/e2e/csp.spec.ts). ci.yml runs the same file in Chromium.
+# Not a check that main requires.
+on:
+  push:
+    branches: [main]
+    paths: ['apps/web/**', '.github/workflows/csp-firefox.yml']
+  pull_request:
+    paths:
+      - .github/workflows/csp-firefox.yml
+      - apps/web/playwright.firefox.config.ts
+      - apps/web/e2e/csp.spec.ts
+      - apps/web/e2e/csp-guard.ts
+
+permissions:
+  contents: read
+
+# Only the newest commit counts.
+concurrency:
+  group: csp-firefox-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  csp-firefox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      E2E_DATABASE: 127.0.0.1:15433/brain_ripple_e2e
+      API_PORT: '4311'
+      WEB_PORT: '5184'
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: brain_ripple_e2e
+          POSTGRES_USER: brain_ripple
+          POSTGRES_PASSWORD: brain_ripple
+        # Below 32768, as in ci.yml.
+        ports: ['15433:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U brain_ripple -d brain_ripple_e2e"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: npm install --global pnpm@12.18.0
+      - run: pnpm install --frozen-lockfile
+      # As in ci.yml: the libraries come from Ubuntu only.
+      - name: Only Ubuntu's package sources
+        run: grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --
+      - name: Prepare fixture database
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          DATABASE_MIGRATION_URL: postgresql://brain_ripple:brain_ripple@${{ env.E2E_DATABASE }}
+        run: |
+          docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U brain_ripple -d brain_ripple_e2e < scripts/postgres/init.sql
+          pnpm db:migrate
+          pnpm db:seed
+      - run: bash scripts/install-browser.sh firefox
+      - name: The pages in Firefox
+        run: pnpm --filter @brain-ripple/web e2e --config=playwright.firefox.config.ts --workers=1 --reporter=list
+        env:
+          WO6_TEST_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
+      # Without this a green run could also mean that Firefox's reports never arrive.
+      - name: A violation must turn the run red
+        env:
+          CSP_COUNTER_EXAMPLE: '1'
+          WO6_TEST_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
+        run: |
+          status=0
+          pnpm --filter @brain-ripple/web e2e --config=playwright.firefox.config.ts --workers=1 --reporter=list \
+            --no-deps --grep 'counter-example' > "$RUNNER_TEMP/counter-example.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/counter-example.txt"
+          test "$status" -ne 0
+          grep -q '1 passed' "$RUNNER_TEMP/counter-example.txt"
+          grep -q 'CSP 違規 1 筆' "$RUNNER_TEMP/counter-example.txt"

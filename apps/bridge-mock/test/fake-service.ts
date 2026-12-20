@@ -7,7 +7,8 @@ import {
 import { kbClaimResponse, kbCompleteRequest, kbDocDetail, kbSearchResult, kbTree } from '@brain-ripple/contracts/kb';
 import type { kbSyncJob } from '@brain-ripple/contracts/kb';
 import {
-  memoryBridgeSave, memoryBridgeSaveResult, memoryBridgeSearch, memoryBridgeSearchResult, memoryToolIsInternal,
+  memoryBridgeSave, memoryBridgeSaveResult, memoryBridgeSearch, memoryBridgeSearchResult, memoryContentRefusal,
+  memoryToolIsInternal,
 } from '@brain-ripple/contracts/memory';
 import type { MemoryBridgeSaveResult } from '@brain-ripple/contracts/memory';
 import { bridgeTakeoverState, takeoverPaths } from '@brain-ripple/contracts/takeover-payment';
@@ -328,6 +329,8 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
           if (!parsed) { send(response, 400); return; }
           const answer = exposed.current?.memorySaveAnswer;
           if (answer) { send(response, 200, memoryBridgeSaveResult.parse(answer)); return; }
+          const reason = memoryContentRefusal(parsed.body);
+          if (reason) { send(response, 200, memoryBridgeSaveResult.parse({ outcome: 'refused', reason })); return; }
           const id = 'mem_fake' + String(service.memoryNotes.length + 1);
           service.memoryNotes.push({ id, body: parsed.body });
           // Missing tools_used counts as external (MM-4), like the service.

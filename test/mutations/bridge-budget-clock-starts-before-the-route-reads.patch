@@ -1,0 +1,14 @@
+# test: apps/api/test/s6p-203-bridge-slots.integration.ts
+# expect-red: the 60 seconds do not count what the route does before and after it reads the content
+diff --git a/apps/api/src/bridge-slots.ts b/apps/api/src/bridge-slots.ts
+--- a/apps/api/src/bridge-slots.ts
++++ b/apps/api/src/bridge-slots.ts
+@@ -54,7 +54,7 @@
+       timed.stop();
+       await source.cancel(reason);
+     },
+-  }, { highWaterMark: 0 });
++  }, { highWaterMark: 1 });
+   c.req.raw = new Request(c.req.raw, { body, duplex: 'half' } as RequestInit);
+   return timed;
+ }

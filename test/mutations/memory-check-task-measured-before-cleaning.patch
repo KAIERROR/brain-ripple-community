@@ -1,0 +1,23 @@
+# test: apps/api/test/memory-content-check.integration.ts
+# expect-red: a note with nothing to see is a bad request
+diff --git a/apps/api/src/memory-routes.ts b/apps/api/src/memory-routes.ts
+--- a/apps/api/src/memory-routes.ts
++++ b/apps/api/src/memory-routes.ts
+@@ -4,7 +4,7 @@
+ import { AgentId } from '@brain-ripple/contracts';
+ import { finalTaskStatuses } from '@brain-ripple/contracts/a2a';
+ import {
+-  MemoryId, memoryAgentMax, memoryApiPaths, memoryBodyTooLong, memoryBridgeSave, memoryBridgeSaveResult, memoryBridgeSearch,
++  MemoryId, memoryAgentMax, memoryApiPaths, memoryBodyMax, memoryBridgeSave, memoryBridgeSaveResult, memoryBridgeSearch,
+   memoryBridgeSearchResult, memoryCleanText, memoryConfirm, memoryContentRefusal, memoryCreate, memoryList, memoryListQuery,
+   memoryOrigins, memoryPinnedMaxBytes, memoryRecord, memoryRefusalMessages, memorySearchMax, memoryTaskSaveMax, memoryToolCode,
+   memoryToolIsInternal, memoryUpdate,
+@@ -344,7 +344,7 @@
+     // A body over a limit, raw or once cleaned (and nothing else wrong), is a refusal the Agent can explain; any other bad
+     // shape is a bad request. Nothing of the long body is kept, and one over the raw limit is not cleaned.
+     const tooLong = !parsed.success && typeof raw === 'object' && raw !== null && 'body' in raw && typeof raw.body === 'string'
+-      && memoryBodyTooLong(raw.body)
++      && raw.body.trim().length > memoryBodyMax
+       && memoryBridgeSave.safeParse({ ...raw, body: '-' }).success;
+     if (!parsed.success && !tooLong) throw new ApiError('BAD_REQUEST');
+     if (!await this.taskGate(tx, session, task, true)) return this.refuseTask(tx, session, task, 'not_allowed');

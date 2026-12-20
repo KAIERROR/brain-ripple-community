@@ -7,7 +7,7 @@ import {
 } from '@brain-ripple/contracts/bridge';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { channelRecord, chatApiError } from '@brain-ripple/contracts/chat';
-import { dmApiPaths, instructionResult } from '@brain-ripple/contracts/dm';
+import { dmApiPaths, instructionResult, levelRaiseList } from '@brain-ripple/contracts/dm';
 import { kbSearchResult } from '@brain-ripple/contracts/kb';
 import { scheduleRecord, scheduleRun } from '@brain-ripple/contracts/schedules';
 import { tableDetail, tableQaPage } from '@brain-ripple/contracts/tables';
@@ -17,7 +17,7 @@ import { withSession, withSystemTenant } from '../src/db.ts';
 import { KbAnswer } from '../src/kb-answer.ts';
 import type { KbHit } from '../src/kb-answer.ts';
 import { localKey } from '../src/local-scope.ts';
-import { readTaskRow, toTask } from '../src/orchestration.ts';
+import { kbPendingNotice, readTaskRow, toTask } from '../src/orchestration.ts';
 import {
   db, admin, tenantId, run, people, audited, orchestrator, api, call, bridgeCall, expectError, waitUntil, agent,
   base, send, task, settle, personal, both, rawBridge, claim, events, heartbeat, completeOk, complete, mockBridge,
@@ -306,6 +306,64 @@ void test('K-2: local_touched only on a local task; children inherit it; it goes
   await bridge.retire();
 });
 
+void test('table_insert in a DM: a task claimed as local adds rows to a personal table of its asker only', async (t) => {
+  const bridge = await rawBridge('carol');
+  // Both tables are Carol's and at the level of her tasks, so she may add rows to either herself.
+  const tableOf = async (scope: 'tenant' | 'personal') => {
+    const made = await call('carol', '/tables', { name: unique('共用表'), data_level: 'internal', scope,
+      columns: [{ name: '備註', kind: 'text', position: 0 }] });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    const table = tableDetail.parse(made.json);
+    t.after(() => call('carol', '/tables/' + table.id, { archived: true }, 'PATCH'));
+    const row = { [table.columns[0]?.id ?? '']: '假資料' };
+    const stored = async () => (await sql<{ cells: unknown }>`select cells from data_table_rows
+      where tenant_id = ${tenantId} and table_id = ${table.id}`.execute(admin)).rows.map((found) => found.cells);
+    return { id: table.id, row, stored };
+  };
+  type Table = Awaited<ReturnType<typeof tableOf>>;
+  /** Carol asks this agent in a DM, her Bridge claims the task, and she approves A2 for it, which a write needs. */
+  const taskOf = async (agentId: string) => {
+    const { id } = (await send('carol', agentId, '整理共用表', { conversation: 'new' })).task;
+    const claimed = await claim(bridge.token, id);
+    assert.equal(claimed.data_level, 'internal');
+    assert.deepEqual(await events(bridge.token, id, [{ type: 'level_raise_request', to_level: 'A2', reason: '要寫入資料表' }]),
+      [{ index: 0, outcome: 'pending' }]);
+    const raise = levelRaiseList.parse((await call('carol', api(dmApiPaths.levelRaises) + '?status=pending')).json).items
+      .find((item) => item.task_id === id);
+    assert.ok(raise, 'the card for A2');
+    const decided = await call('carol', api(dmApiPaths.decideLevelRaise(raise.id)), { decision: 'approve' });
+    assert.equal(decided.status, 200, JSON.stringify(decided.json));
+    const marks = (await sql<{ local_touched: boolean; limited_touched: boolean }>`select local_touched, limited_touched
+      from agent_tasks where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows[0];
+    const insert = (table: Table) => bridgeCall(bridge.token, '/tasks/' + id + '/tables/' + table.id + '/rows', { rows: [table.row] });
+    return { id, local: claimed.local, marks, insert };
+  };
+  const company = await tableOf('tenant');
+  const own = await tableOf('personal');
+
+  const mine = await taskOf((await agent('carol', 'personal')).id);
+  assert.equal(mine.local, true);
+  assert.deepEqual(mine.marks, { local_touched: true, limited_touched: false }, 'the claim marked it; the test sets no mark');
+  const refused = await mine.insert(company);
+  assert.equal(refused.status, 403, JSON.stringify(refused.json));
+  assert.equal((refused.json as { error: { code: string } }).error.code, 'personal_only');
+  assert.deepEqual(await company.stored(), [], 'no row in the company-wide table');
+  const added = await mine.insert(own);
+  assert.equal(added.status, 201, JSON.stringify(added.json));
+  assert.deepEqual(await own.stored(), [own.row]);
+  await complete(bridge.token, mine.id, '整理好了');
+
+  // Control: the same question, table and row in a task that was not claimed as local.
+  const control = await taskOf(fixtures.team.id);
+  assert.equal(control.local, false);
+  assert.deepEqual(control.marks, { local_touched: false, limited_touched: false });
+  const allowed = await control.insert(company);
+  assert.equal(allowed.status, 201, JSON.stringify(allowed.json));
+  assert.deepEqual(await company.stored(), [company.row]);
+  await complete(bridge.token, control.id, '整理好了');
+  await bridge.retire();
+});
+
 void test('a task below what its conversation read gets a new session', async () => {
   const bridge = await rawBridge('frank');
   const own = await agent('frank', 'personal');
@@ -546,6 +604,55 @@ void test('a document the channel audience filters out of a search has no record
   assert.deepEqual(await searchKb(bridge.token, taskId, words), [shown.id]);
   assert.deepEqual(await deliveries({ docs: [shown, hidden] }), [delivered(shown, 'search', taskId, helper.id)]);
   await complete(bridge.token, taskId, '好');
+  await bridge.retire();
+});
+
+void test('while a group change waits for its confirmation a DM keeps its documents and a channel gets none', async (t) => {
+  const words = rareWords();
+  const doc = await kbDoc(words, 'internal');
+  withLookup(t);
+  const own = await agent('frank', 'personal');
+  const room = await call('alice', '/channels', { name: unique('等待確認'), visibility: 'private', member_ids: [people.frank.id] });
+  assert.equal(room.status, 201, JSON.stringify(room.json));
+  const channelId = channelRecord.parse(room.json).id;
+  const made = await call('alice', '/agents', { kind: 'team', name: unique('等待助理'), system_prompt: '你是測試 Agent。', runtime: 'bridge',
+    model: { engine: 'claude', model: '' }, scope, capability: card, home_channel_id: channelId, position: 'outer',
+    grants: [{ subject: 'user', user_id: people.frank.id, level: 'assign' }] });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const helper = agentDetail.parse(made.json);
+  const grouped = await call('alice', '/groups', { name: unique('等待群組'), member_ids: [people.frank.id] });
+  assert.equal(grouped.status, 201, JSON.stringify(grouped.json));
+  const group = { type: 'group', id: (grouped.json as { id: string }).id } as const;
+  const bridge = await rawBridge('frank');
+  await settled(admin, tenantId);
+  const passages = (claimed: Awaited<ReturnType<typeof claim>>) => claimed.context.map((item) => item.ref).filter((ref) => ref.startsWith('kb:'));
+  await sync.withRetryPaused(async () => {
+    await sync.markPendingCommitted(tenantId, group);
+    // Only Frank reads his DM, with his own rights: a change of some group does not hold it up.
+    const sent = await send('frank', own.id, words, { conversation: 'new' });
+    const direct = await claim(bridge.token, sent.task.id);
+    assert.deepEqual(passages(direct), ['kb:' + doc.id], 'the DM has its passage');
+    assert.ok(!direct.prompt.includes(kbPendingNotice), 'nothing for the DM to wait for');
+    assert.deepEqual(await searchKb(bridge.token, sent.task.id, words), [doc.id], 'and its search');
+    await complete(bridge.token, sent.task.id, '好');
+
+    const posted = await call('frank', '/channels/' + channelId + '/messages',
+      { topic: '一般', body: '@[' + helper.name + '](' + helper.id + ') ' + words });
+    assert.equal(posted.status, 201, JSON.stringify(posted.json));
+    const taskId = (await sql<{ id: string }>`select id from agent_tasks where tenant_id = ${tenantId} and agent_id = ${helper.id}`
+      .execute(admin)).rows.at(0)?.id;
+    assert.ok(taskId);
+    const shared = await claim(bridge.token, taskId);
+    assert.deepEqual(passages(shared), [], 'the channel has no passage');
+    assert.ok(shared.prompt.includes(kbPendingNotice), shared.prompt);
+    const refused = await bridgeCall(bridge.token, '/tasks/' + taskId + '/kb/search', { query: words });
+    assert.deepEqual([refused.status, chatApiError.parse(refused.json).error.code], [503, 'UNAVAILABLE']);
+    assert.deepEqual(await deliveries({ task: taskId }), [], 'and no record of one');
+
+    assert.equal(await sync.flush(tenantId, [group]), true);
+    assert.deepEqual(await searchKb(bridge.token, taskId, words), [doc.id], 'control: once confirmed the same search finds it');
+    await complete(bridge.token, taskId, '好');
+  });
   await bridge.retire();
 });
 

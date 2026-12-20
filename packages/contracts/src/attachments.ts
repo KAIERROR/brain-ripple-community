@@ -19,6 +19,19 @@ export const attachmentRetention = z.object({
 });
 export type AttachmentRetention = z.infer<typeof attachmentRetention>;
 
+/** Upload limits: what one member uploads in 24 hours and what a workspace keeps, in MiB. Task, DM and channel files
+ *  count together, and so does every version of a document (a sync's only toward the workspace). Deleting a file or a
+ *  document makes room in the workspace, not in the member's 24 hours.
+ *  Set by ATTACHMENT_MEMBER_DAILY_MIB and ATTACHMENT_WORKSPACE_MIB. */
+export const attachmentMemberDailyDefaultMib = 500;
+export const attachmentWorkspaceDefaultMib = 10 * 1024;
+export const attachmentLimitMaxMib = 1024 * 1024;
+/** The refusal per limit, the same on the server and in the web app. Neither says how much is used. */
+export const attachmentLimitMessages = {
+  UPLOAD_LIMIT_MEMBER: '你在 24 小時內上傳的檔案和存的文件已達上限，請稍後再上傳。刪除檔案不會恢復這個額度。',
+  UPLOAD_LIMIT_WORKSPACE: '工作區的空間不足，這個檔案沒有上傳。請先刪除不需要的檔案，或聯絡管理員。',
+} as const;
+
 export const attachmentTypes = [
   'text/plain', 'text/markdown', 'application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp',
 ] as const;

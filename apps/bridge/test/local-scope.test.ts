@@ -532,7 +532,7 @@ describe('authorized folders in a local run (K-1, K-2, K-4)', () => {
     const versions = join(base, 'versions');
     const run = (agent: 'staff' | 'personal', withFolders = true, keep: string | null = versions) => ({
       model: '', cwd, task: task(), tools: tools(),
-      local: { conversationId: 'msg_1', sessions: sessionStore(join(base, 's.json')), limits: unlimited, projectsRoot: join(base, 'p'),
+      local: { key: 'k', conversationId: 'msg_1', sessions: sessionStore(join(base, 's.json')), limits: unlimited, projectsRoot: join(base, 'p'),
         ...(withFolders && { folders: { list, agent, ...(keep !== null && { versions: keep }) } }) },
     });
     expect(await hookAnswer(run('personal'), 'Read', { file_path: join(readOnly, 'a.md') })).toBe('allow');
@@ -581,7 +581,7 @@ describe('authorized folders in a local run (K-1, K-2, K-4)', () => {
     const log = (note: unknown) => broken ? Promise.reject(new Error('disk full')) : Promise.resolve(void notes.push(note));
     const run = () => ({
       model: '', cwd, task: task(), tools: tools(),
-      local: { conversationId: 'msg_1', sessions: sessionStore(join(base, 's.json')), limits: unlimited, projectsRoot: join(base, 'p'),
+      local: { key: 'k', conversationId: 'msg_1', sessions: sessionStore(join(base, 's.json')), limits: unlimited, projectsRoot: join(base, 'p'),
         folders: { list, agent: 'personal' as const, versions: join(base, 'versions'), log } },
     });
     expect(await hookAnswer(run(), 'Read', { file_path: join(readOnly, 'a.md') })).toBe('allow');
@@ -649,7 +649,7 @@ describe('authorized folders in a local run (K-1, K-2, K-4)', () => {
       entry('fld_ro', 'rw/Keep', 'read', 'staff_and_personal'), entry('fld_staff', 'rw/staff', 'read', 'staff')];
     const run = (agent: 'staff' | 'personal') => ({ model: '', cwd: join(base, 'cwd'), task: task({ action_level: 'A3' }), tools: tools(),
       sandbox: { available: true, reason: '' },
-      local: { conversationId: 'msg_1', sessions: sessionStore(join(base, 's.json')), limits: unlimited, projectsRoot: join(base, 'p'),
+      local: { key: 'k', conversationId: 'msg_1', sessions: sessionStore(join(base, 's.json')), limits: unlimited, projectsRoot: join(base, 'p'),
         folders: { list, agent, versions: join(base, 'versions') } } });
     return { base, run };
   };

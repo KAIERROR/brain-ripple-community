@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: holds when the keychain refuses: off, the person is told which, and the next start deletes them
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..6f82e9b 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -90,7 +90,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+   async function dropKeys(root: string, state: ExtensionsState): Promise<ExtensionsState> {
+     const keys_left: ExtensionsState['keys_left'] = [];
+     for (const item of state.keys_left) {
+-      try { await store.remove(item.id); } catch { keys_left.push(item); }
++      try { await store.remove(item.id); } catch { /* dropped */ }
+     }
+     if (keys_left.length === state.keys_left.length) return state;
+     const next = { ...state, keys_left };
