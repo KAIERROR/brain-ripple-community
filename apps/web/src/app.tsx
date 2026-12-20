@@ -46,7 +46,7 @@ import { httpKbSetupApi } from './kb-setup-api.ts';
 import type { KbSetupApi } from './kb-setup-api.ts';
 import { KnowledgeDoc, KnowledgePage } from './kb-views.tsx';
 import type { Category, Section } from './nav/nav-model.ts';
-import { countClick, firstRoute, railSection, sectionsOf } from './nav/nav-model.ts';
+import { chatStart, countClick, firstRoute, lastChat, railSection, rememberChat, sectionsOf } from './nav/nav-model.ts';
 import { httpSidebarApi, usePins } from './nav/sidebar-api.ts';
 import { useWorkCount } from './nav/use-work-count.ts';
 import { httpAgentConversationsApi, useAgentConversations } from './nav/agent-conversations-api.ts';
@@ -269,13 +269,26 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     route.view === 'agent-dm' ? route.id : route.view === 'staff' ? 'staff' : undefined);
   const [moreOpen, setMoreOpen] = useState(false);
   const [columnOpen, setColumnOpen] = useState(false);
+  useEffect(() => { rememberChat(route); }, [route]);
+  // 「訊息」 clicked before its lists came in: the conversation to open is chosen once they have.
+  const chatStarting = useRef(false);
   const openSection = (next: Section) => {
     setPicked(next);
     setMoreOpen(false);
     // The home page has no column to open: a link followed from its board shows that page, not a column over it.
     setColumnOpen(next !== 'home');
-    navigate(lastSeen.current.get(next) ?? firstRoute[next]);
+    const seen = lastSeen.current.get(next);
+    if (next !== 'chat' || (seen && !(seen.view === 'search' && seen.query === ''))) { navigate(seen ?? firstRoute[next]); return; }
+    if (chat.listed) { navigate(chatStart(lastChat(), chat.channels, chat.dms)); return; }
+    chatStarting.current = true;
+    navigate(firstRoute.chat);
   };
+  useEffect(() => {
+    if (!chatStarting.current || !chat.listed) return;
+    chatStarting.current = false;
+    // Only if the person is still waiting on that page, not after moving on.
+    if (route.view === 'search' && route.query === '') navigate(chatStart(lastChat(), chat.channels, chat.dms), true);
+  }, [chat.listed, chat.channels, chat.dms, route, navigate]);
   /** The column stays as it is when the page opened from it can be shown beside it (a search from 「Agent」 stays there). */
   const navigateFromColumn = (target: typeof route) => { setPicked(section); navigate(target); };
   const openCategory = (key: Category) => { countClick(key); openSection(key); };

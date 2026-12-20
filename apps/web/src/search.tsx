@@ -114,6 +114,9 @@ export function SearchBox({ onNavigate }: { onNavigate: (route: Route) => void }
 }
 
 export function SearchView(props: { api: ChatApi; chat: ChatState; query: string; onNavigate: (route: Route) => void }) {
+  // The search form shows only for a search made from the box; without one this is the page of 「訊息」 with no
+  // conversation open.
+  if (!queryToForm(props.query).q.trim()) return <NoConversation chat={props.chat} />;
   // A new search (route) starts from a fresh form and result list.
   return <SearchPage key={props.query} {...props} />;
 }
@@ -215,6 +218,20 @@ export function useMessageSearch({ api, chat, query, words = failureWords }: {
 
   const reload = () => { setError(''); setRereadFailed(false); setReloads(count => count + 1); };
   return { result, error, rereadFailed, loading, more, reload };
+}
+
+/** While my lists load it says so (or that they cannot be read yet); with none at all it says how to start one; else
+ *  it points to the list. */
+export function NoConversation({ chat }: { chat: Pick<ChatState, 'listed' | 'channels' | 'dms' | 'error'> }) {
+  const none = !chat.channels.some(channel => channel.my_role !== null) && chat.dms.length === 0;
+  return (
+    <section className="content no-conversation">
+      <header className="section-header"><h1>訊息</h1></header>
+      {!chat.listed ? <p role="status">{chat.error ? '還讀不到你的頻道和私訊，請稍後再試。' : '讀取中…'}</p>
+        : none ? <p className="empty">你還沒有頻道或私訊。按側欄搜尋框旁的 ＋ 建立頻道、開新私訊，或瀏覽公開頻道。</p>
+          : <p className="empty">從側欄選一個頻道或私訊；要找舊訊息，在側欄的搜尋框輸入關鍵字。</p>}
+    </section>
+  );
 }
 
 function SearchPage({ api, chat, query, onNavigate }: {

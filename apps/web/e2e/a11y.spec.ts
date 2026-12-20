@@ -115,15 +115,18 @@ test('訊息清單：頻道在上、私訊在下，未讀看得到；各寬度�
   const people = await (await ivan.request.get('/api/members')).json() as { items: { id: string; name: string }[] };
   const idOf = (name: string) => people.items.find(person => person.name === name)?.id;
   const talk = await post(heidi, '/api/channels', { name: '產品討論-' + unique, visibility: 'public', member_ids: [idOf('Ivan')] });
-  await post(heidi, '/api/channels', { name: '設計審查-' + unique, visibility: 'public', member_ids: [] });
+  const review = await post(heidi, '/api/channels', { name: '設計審查-' + unique, visibility: 'public', member_ids: [] });
   await post(ivan, `/api/channels/${talk.id}/messages`, { topic: '假資料', body: '假資料三' });
   const dm = await post(ivan, '/api/dms', { user_id: idOf('Heidi') });
   for (const body of ['假資料一', '假資料二']) await post(ivan, `/api/dms/${dm.id}/messages`, { body });
   for (const width of [1280, 900, 390]) {
     await heidi.setViewportSize({ width, height: 800 });
     await heidi.goto('/');
+    // 「訊息」 opens the conversation seen last; it is not the one whose unread count is looked at here.
+    await heidi.evaluate(id => { localStorage.setItem('br-chat-last', JSON.stringify({ view: 'channel', id })); }, review.id);
     await heidi.reload();
     await category(heidi, '訊息');
+    await expect(heidi.getByRole('heading', { level: 1, name: '# 設計審查-' + unique })).toBeVisible();
     const list = sidebar(heidi);
     const channel = list.getByTitle('# 產品討論-' + unique, { exact: true });
     const person = list.getByTitle('Ivan', { exact: true });

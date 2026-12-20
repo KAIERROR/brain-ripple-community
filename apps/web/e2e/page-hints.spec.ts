@@ -27,7 +27,7 @@ async function openAllWork(page: Page) {
 const sections = [
   { file: 'home', heading: '首頁', hint: '等你決定的事、正在進行的工作，都列在這一頁。', open: (page: Page) => category(page, '首頁') },
   { file: 'agent', heading: '私訊：寫作助理', hint: '在這裡和你的 Agent 說話，或新增一個。', open: (page: Page) => openAgent(page, '寫作助理') },
-  { file: 'messages', heading: '搜尋訊息', hint: '在這裡和同事用頻道、私訊討論。', open: (page: Page) => category(page, '訊息') },
+  { file: 'messages', heading: '# 產品', hint: '在這裡和同事用頻道、私訊討論。', open: (page: Page) => category(page, '訊息') },
   { file: 'schedules', heading: '排程', hint: '在這裡安排 Agent 在固定時間做的事。', open: (page: Page) => fromMore(page, '排程') },
   { file: 'knowledge', heading: '知識庫', hint: '在這裡看 Agent 回答時會查的公司文件。', open: (page: Page) => fromMore(page, '知識庫') },
   { file: 'tables', heading: '資料表', hint: '在這裡和同事一起填、一起查資料表。', open: (page: Page) => fromMore(page, '資料表') },

@@ -607,3 +607,58 @@ test('移除開主題那則後，開著的畫面換成新主題名稱：主題�
   await expect(messages(bob).getByText('FAKE short reply')).toBeVisible();
   await expect.poll(async () => (await bob.content()).includes(short)).toBe(false);
 });
+
+test('「訊息」打開對話：清單讀到前等著，第一次開清單最上面的頻道，之後開上次看的那個（重新整理後也是）；搜尋表單只在按搜尋後出現', async ({ browser }) => {
+  const erin = await signIn(browser, 'erin');
+  const tag = Math.random().toString(36).slice(2, 8);
+  const room = '打開 ' + tag;
+  expect((await erin.request.post('/api/channels', { data: channelCreate.parse({ name: room, visibility: 'private', member_ids: [] }) })).status()).toBe(201);
+  const people = await (await erin.request.get('/api/members')).json() as { items: { id: string; name: string }[] };
+  const dm = await (await erin.request.post('/api/dms', { data: { user_id: people.items.find(person => person.name === 'Bob')?.id } })).json() as { id: string };
+  const searchForm = erin.getByRole('form', { name: '搜尋條件' });
+
+  // The channel list is held back: 「訊息」 waits on its own page instead of taking "nothing yet" for "none".
+  let release = () => { /* set below */ };
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await erin.route('**/api/channels', async route => {
+    if (route.request().method() === 'GET') await held;
+    await route.continue();
+  });
+  await erin.reload();
+  await category(erin, '訊息');
+  await expect(erin).toHaveURL(/#\/search$/);
+  await expect(erin.getByRole('heading', { level: 1, name: '訊息', exact: true })).toBeVisible();
+  await expect(erin.getByRole('status').filter({ hasText: '讀取中…' })).toBeVisible();
+  await expect(erin.getByText('你還沒有頻道或私訊', { exact: false })).toHaveCount(0);
+  release();
+  // Nothing kept in this browser yet: the top channel of the list opens, and no search form.
+  await expect(sidebar(erin).locator('[data-section="channels"] .message-row').first()).toHaveAttribute('aria-current', 'page');
+  await expect(erin).toHaveURL(/#\/channel\//);
+  await expect(searchForm).toHaveCount(0);
+  await erin.unrouteAll({ behavior: 'wait' });
+
+  // The DM opened last is the one 「訊息」 opens, also after the page is loaded again.
+  await sidebar(erin).locator('[data-section="dms"]').getByTitle('Bob', { exact: true }).click();
+  await expect(erin).toHaveURL(new RegExp('#/dm/' + dm.id + '$'));
+  await category(erin, '首頁');
+  await erin.reload();
+  await category(erin, '訊息');
+  await expect(erin).toHaveURL(new RegExp('#/dm/' + dm.id + '$'));
+  await sidebar(erin).getByTitle('# ' + room, { exact: true }).click();
+  await erin.reload();
+  await category(erin, '首頁');
+  await category(erin, '訊息');
+  await expect(erin.getByRole('heading', { level: 1, name: '# ' + room })).toBeVisible();
+
+  // The search form shows only after a search from the box.
+  await expect(searchForm).toHaveCount(0);
+  const box = sidebar(erin).getByRole('searchbox', { name: '搜尋訊息' });
+  await box.fill(tag);
+  await box.press('Enter');
+  await expect(erin.getByRole('heading', { level: 1, name: '搜尋訊息' })).toBeVisible();
+  await expect(searchForm).toBeVisible();
+  // Without words, 訊息's own page says where to look instead.
+  await erin.goto('/#/search');
+  await expect(erin.getByText('從側欄選一個頻道或私訊；要找舊訊息，在側欄的搜尋框輸入關鍵字。')).toBeVisible();
+  await expect(searchForm).toHaveCount(0);
+});

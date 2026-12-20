@@ -6,7 +6,7 @@ import type { Route } from './route.ts';
 import type { Channel } from '@brain-ripple/contracts/chat';
 import type { MessageSearchResult } from '@brain-ripple/contracts/search';
 import {
-  apiParams, dayStart, formToQuery, Highlighted, hitRoute, hitsIn, queryToForm, resultAfter, SearchBox, searchRoute,
+  apiParams, dayStart, formToQuery, Highlighted, hitRoute, hitsIn, NoConversation, queryToForm, resultAfter, SearchBox, searchRoute, SearchView,
 } from './search.tsx';
 
 test('routes: search query and the message to show round-trip through the hash', () => {
@@ -105,4 +105,30 @@ test('a hit opens its conversation on that message; the search page opens with t
   ]);
   expect(searchRoute('預算 會議')).toEqual({ view: 'search', query: 'q=%E9%A0%90%E7%AE%97+%E6%9C%83%E8%AD%B0' });
   expect(parseRoute(routeHash(searchRoute('100% a/b')))).toEqual(searchRoute('100% a/b'));
+});
+
+test('without a search there is no search form: 「訊息」 with no conversation open says loading, cannot read, none yet, or pick one', () => {
+  const page = (chat: { listed: boolean; channels: Channel[]; dms: { id: string }[]; error?: string }) =>
+    renderToStaticMarkup(<NoConversation chat={{ error: '', ...chat } as never} />);
+  const loading = page({ listed: false, channels: [], dms: [] });
+  expect(loading).toContain('<p role="status">讀取中…</p>');
+  // Lists not in yet are never taken for having none.
+  expect(loading).not.toContain('你還沒有頻道或私訊');
+  expect(page({ listed: false, channels: [], dms: [], error: '服務暫時忙碌，請稍後再試。' })).toContain('還讀不到你的頻道和私訊，請稍後再試。');
+  const none = page({ listed: true, channels: [{ ...channelX, my_role: null }], dms: [] });
+  expect(none).toContain('你還沒有頻道或私訊。按側欄搜尋框旁的 ＋ 建立頻道、開新私訊，或瀏覽公開頻道。');
+  for (const chat of [{ listed: true, channels: [channelX], dms: [] }, { listed: true, channels: [], dms: [{ id: 'dm_1' }] }]) {
+    expect(page(chat)).toContain('從側欄選一個頻道或私訊；要找舊訊息，在側欄的搜尋框輸入關鍵字。');
+  }
+  for (const html of [loading, none]) {
+    expect(html).toContain('<h1>訊息</h1>');
+    expect(html).not.toContain('<form');
+  }
+  // The empty query, or filters without words, show this page, not the search form.
+  const view = (query: string) => renderToStaticMarkup(<SearchView api={{} as never} onNavigate={() => undefined} query={query}
+    chat={{ listed: true, channels: [channelX], dms: [], error: '' } as never} />);
+  for (const query of ['', 'scope=dms', 'q=%20']) {
+    expect(view(query), query).toContain('從側欄選一個頻道或私訊');
+    expect(view(query), query).not.toContain('搜尋條件');
+  }
 });
