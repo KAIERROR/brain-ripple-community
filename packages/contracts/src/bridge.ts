@@ -137,6 +137,7 @@ export const bridgeTask = z.object({
   dispatch_targets: z.object({
     items: z.object({ id: AgentId, kind: agentKind, name: z.string(), summary: z.string().max(dispatchTargetSummaryMax) }).array()
       .min(1).max(dispatchTargetsMax),
+    // The list is not complete, and no next page comes: the Agent asks for narrower terms. Never a count of who was left out.
     more: z.boolean(),
   }).optional(),
   dispatched: dispatchedCard.array().max(50).optional(),

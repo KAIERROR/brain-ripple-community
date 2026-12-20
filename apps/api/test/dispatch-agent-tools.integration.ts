@@ -171,6 +171,9 @@ async function fixture(names: string[]) {
     assert.ok(result.outcome !== 'denied', result.reason);
     return result;
   };
+  /** The last claim as the server sent it, before the contract drops what it does not know. */
+  let lastClaim: unknown;
+  const claimed = () => lastClaim;
   /** The next task `who`'s Bridge is given: it must be `taskId`. */
   const claim = async (who: string, taskId: string) => {
     const beat = await bridgeCall(who, '/heartbeat', {
@@ -178,7 +181,8 @@ async function fixture(names: string[]) {
     assert.equal(beat.status, 200, beat.text);
     const answer = await bridgeCall(who, '/claim', {});
     assert.equal(answer.status, 200, answer.text);
-    const given = bridgeTask.parse((answer.json as { task: unknown }).task);
+    lastClaim = (answer.json as { task: unknown }).task;
+    const given = bridgeTask.parse(lastClaim);
     assert.equal(given.task_id, taskId);
     return given;
   };
@@ -212,7 +216,7 @@ async function fixture(names: string[]) {
     assert.equal(rows[0].status, got.status);
     return [got.status, rows[0].external];
   };
-  return { tenantId, ids, agent, lend, exclude, demote, item, task, send, does, claim, release, sendCard, card, cardTask, bridgeOf, remember };
+  return { tenantId, ids, agent, lend, exclude, demote, item, task, send, does, claim, claimed, release, sendCard, card, cardTask, bridgeOf, remember };
 }
 
 const listed = (task: { dispatch_targets?: { items: { id: string }[] } | undefined }) =>
@@ -257,7 +261,7 @@ void test('work that answers in a channel gets no list', async () => {
   assert.deepEqual(listed(await f.claim('boss', await f.task(lead, 'boss'))), [worker], 'the same Agent, asked in private');
 });
 
-void test('at most 50 Agents, and the list says when there are more', async () => {
+void test('at most 50 Agents, and the list says when it is not complete', async () => {
   const f = await fixture(['boss']);
   const lead = await f.agent('boss');
   for (let n = 0; n < dispatchTargetsMax; n += 1) await f.agent('boss', { kind: 'personal' });
@@ -266,6 +270,26 @@ void test('at most 50 Agents, and the list says when there are more', async () =
   await f.agent('boss', { kind: 'personal' });
   const over = await f.claim('boss', await f.task(lead, 'boss'));
   assert.deepEqual([over.dispatch_targets?.items.length, over.dispatch_targets?.more], [dispatchTargetsMax, true]);
+});
+
+void test('the server leaves out whom the asker may not hand work to: no trace of them in the claim, not even a count', async () => {
+  const f = await fixture(['boss', 'other']);
+  const lead = await f.agent('boss');
+  const [team, personal] = [await f.agent('boss'), await f.agent('boss', { kind: 'personal' })];
+  // Not for this confidential work: positions that stop below it, one the asker may not use, one only for questions,
+  // and another person's own Agent.
+  const notUsed = await f.agent('other');
+  await f.exclude(notUsed, 'boss');
+  const left = [await f.agent('boss', { position: 'outer' }), await f.agent('boss', { position: 'outer' }), notUsed,
+    await f.agent('other', { position: 'core' }), await f.agent('other', { kind: 'personal' })];
+  const given = await f.claim('boss', await f.task(lead, 'boss', { level: 'confidential' }));
+  assert.deepEqual(listed(given), [team, personal].sort());
+  assert.equal(given.dispatch_targets?.more, false, 'those left out do not make the list look cut');
+  const sent = f.claimed() as { dispatch_targets: { items: object[] } };
+  assert.deepEqual(Object.keys(sent.dispatch_targets).sort(), ['items', 'more']);
+  for (const item of sent.dispatch_targets.items) assert.deepEqual(Object.keys(item).sort(), ['id', 'kind', 'name', 'summary']);
+  const text = JSON.stringify(sent);
+  for (const id of left) assert.ok(!text.includes(id), 'named nowhere in the claim');
 });
 
 void test('the permission service away for one Agent: the work runs, without a list', async () => {
