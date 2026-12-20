@@ -211,7 +211,7 @@ void test('set as a personal space it opens for its owner only; the core tier ne
 });
 
 void test('the core tier sees the name, how many documents and whose it looks like; never a title or a path', async () => {
-  const notes = await folderWith('小組-王小明-' + run);
+  const notes = await folderWith('小組 2-王小明-' + run);
   const plain = await folderWith('產品-' + run);
   const answer = await call('alice', '/kb/sources/' + sourceId + '/spaces');
   assert.equal(answer.status, 200);
@@ -457,7 +457,7 @@ void test('handing a folder to its owner takes no ceiling; above what they may r
   // Ming belongs to the inner tier: confidential is the most they may read.
   for (const [declared, name, above] of [['public', '甲', false], ['confidential', '丙', false], ['secret', '乙', true]] as const) {
     // The name does not say the level: "secret" in a path is on the AI exclusion list, which is not what this is about.
-    const target = await folderWith('王小明等級' + name + '-' + run);
+    const target = await folderWith('王小明的等級' + name + '-' + run);
     await sql`update kb_docs set declared_level = ${declared} where tenant_id = ${tenantId} and id = ${target.docId}`.execute(admin);
     const toMing = { kind: 'personal', owner_id: people.ming.id };
     for (const who of ['alice', 'boss'] as const) {
@@ -538,6 +538,59 @@ void test('a set-up folder becomes someone else\'s personal space only when thei
   assert.equal(set.status, 200, set.text);
   assert.deepEqual(await spaceRow(fits), { kind: 'personal', owner_id: people.carol.id, awaiting_setup: false });
   assert.deepEqual(await waysIn('carol', fits), allWays);
+});
+
+void test('a core member cannot hand over a folder whose name only begins like a member\'s; the admin can', async () => {
+  const target = await folderWith('王小明哲日記-' + run);
+  const listed = await call('alice', '/kb/sources/' + sourceId + '/spaces');
+  const row = kbSpaceList.parse(JSON.parse(listed.text)).items.find((item) => item.folder === target.folder);
+  assert.deepEqual([row?.looks_personal, row?.suggested_owner_id], [true, null]);
+  const toMing = { kind: 'personal', owner_id: people.ming.id };
+  assert.equal((await setup('alice', target, toMing)).status, 403);
+  await nothingSet(target, 'alice');
+  assert.deepEqual(await waysIn('ming', target), []);
+  assert.equal((await setup('boss', target, toMing)).status, 200);
+  assert.deepEqual(await waysIn('ming', target), allWays);
+});
+
+void test('a folder becomes the personal space of a member only, not of who left or never was one', async () => {
+  const refusedWith = '這個人不是工作區的成員，請重新選擇。';
+  const never = 'usr_kblock_never_' + run;
+  for (const waiting of [true, false]) {
+    // One public document: no tier is too low for it.
+    const target = await folderWith('給不在的人' + String(waiting) + '-' + run, waiting);
+    const before = await spaceRow(target);
+    for (const who of ['alice', 'boss'] as const) {
+      for (const extra of [{}, { confirm_above_owner: true }]) {
+        const refused = await setup(who, target, { kind: 'personal', owner_id: never, ...extra });
+        assert.equal(refused.status, 409, who + ' ' + refused.text);
+        assert.equal((JSON.parse(refused.text) as { error: { message: string } }).error.message, refusedWith);
+      }
+    }
+    // Still a member when the request comes in, removed before it writes.
+    try {
+      const { answer, waited } = await during(removal('bob'), () => setup('alice', target, { kind: 'personal', owner_id: people.bob.id }));
+      assert.ok(waited, 'the request waits for the removal');
+      assert.equal(answer.status, 409, answer.text);
+    } finally {
+      await backToCore('bob');
+      await admin.transaction().execute(tierOf('bob', 'inner'));
+    }
+    assert.deepEqual([await spaceRow(target), await auditsOf(target), await told(target)], [before, [], []]);
+    // The same request once he is a member again.
+    const set = await setup('alice', target, { kind: 'personal', owner_id: people.bob.id });
+    assert.equal(set.status, 200, set.text);
+    // Who leaves keeps the space: its other settings can still be saved.
+    try {
+      await admin.transaction().execute(removal('bob'));
+      const kept = await setup('alice', target, { kind: 'personal', owner_id: people.bob.id, classification: 'internal' });
+      assert.equal(kept.status, 200, kept.text);
+    } finally {
+      await backToCore('bob');
+      await admin.transaction().execute(tierOf('bob', 'inner'));
+    }
+    assert.deepEqual(await spaceRow(target), { kind: 'personal', owner_id: people.bob.id, awaiting_setup: false });
+  }
 });
 
 type Level = 'public' | 'internal' | 'confidential' | 'secret';

@@ -1284,6 +1284,11 @@ export class KbService {
     const sameOwner = !space.awaiting_setup && space.kind === 'personal' && space.owner_id === input.owner_id;
     let aboveOwner = false;
     if (input.kind === 'personal' && !sameOwner) {
+      // Only to a member: who is none has no tier, so later documents would come in at any level, and all of them would
+      // be theirs to read on the day they join. A space whose owner has left keeps them, as before.
+      const isMember = await asApp(tx, async () => (await sql`select from "member"
+        where "organizationId" = ${session.tenantId} and "userId" = ${input.owner_id}`.execute(tx)).rows.length > 0);
+      if (!isMember) throw new ApiError('CONFLICT', '這個人不是工作區的成員，請重新選擇。');
       const { tier, admin } = await asApp(tx, async () => ({ admin: await isWorkspaceAdmin(tx),
         tier: (await sql<{ tier: keyof typeof tierDataCeiling }>`select tier from member_tiers
           where tenant_id = ${session.tenantId} and user_id = ${input.owner_id}`.execute(tx)).rows.at(0)?.tier }));
