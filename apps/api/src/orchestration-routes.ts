@@ -53,8 +53,8 @@ import { withRequestedSkill } from './dm.ts';
 import type { AgentDm } from './dm.ts';
 import type { DecisionCards } from './decisions.ts';
 import type { DispatchBridge, DispatchChecks } from './dispatch-bridge.ts';
-import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
 import type { DispatchTasks } from './dispatch-tasks.ts';
+import { emergencyStop } from './emergency-stop.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { externalServices } from './external-services.ts';
 import { agentInstructions } from './skills.ts';
@@ -500,50 +500,9 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
     const deadlineAt = new Date(Date.now() + emergencyStopDeadlineMs).toISOString();
     const session = c.get('session');
     const { scope } = await parse(c.req.raw, stopRequest);
-    const { ids: stopped, askers, pausedCount } = await o.run(session, async (tx) => {
-      const core = (await sql<{ core: boolean }>`select br_is_admin() as core`.execute(tx)).rows.at(0)?.core === true;
-      if (!core) throw new ApiError('FORBIDDEN');
-      // Schedules first, then tasks: a firing locks its schedule row before it starts a task, so this order never waits
-      // on it in a circle, and a task a firing committed just before is stopped below with the rest.
-      const paused = (await sql<{ schedule_id: string }>`select schedule_id from br_stop_schedules(${scope === 'tenant'})`
-        .execute(tx)).rows.map((row) => row.schedule_id);
-      const rows = (await sql<{ task_id: string; origin_user_id: string; agent_id: string }>`select * from ${
-        scope === 'tenant' ? sql`br_stop_tenant()` : sql`br_stop_mine()`}`.execute(tx)).rows;
-      const ids = rows.map((row) => row.task_id);
-      const cards = await o.stopCards(tx, ids, scope === 'tenant');
-      const dispatched = await stopDispatched(tx, session, o, rows.map((row) => ({ id: row.task_id, origin_user_id: row.origin_user_id })));
-      const agentIds = [...new Set(rows.map((row) => row.agent_id))].sort();
-      for (const agentId of agentIds) await sql`select br_refresh_agent_status(${agentId})`.execute(tx);
-      const grants = await endGrants(tx, 'emergency_stop', { everyone: scope === 'tenant' });
-      await o.cardsStopped(tx, session, cards, 'emergency_stop');
-      await auditDispatchStopped(audit, tx, session, dispatched);
-      await grantsEnded(tx, session, audit, grants);
-      for (const row of rows) {
-        await audit.record(tx, {
-          tenantId: session.tenantId, actorId: session.userId, action: 'task.status_changed', objectId: row.task_id,
-          metadata: { from: 'open', to: 'stopped' },
-        });
-        await o.notice(tx, session, 'task.updated', row.task_id, row.origin_user_id);
-      }
-      for (const agentId of new Set(rows.map((row) => row.agent_id))) await o.notice(tx, session, 'agent.status', agentId, session.userId);
-      await o.summarizeStopped(tx, session.tenantId, rows);
-      // Ids and the two changed fields only: no title, owner or instructions.
-      for (const scheduleId of paused) {
-        await audit.record(tx, {
-          tenantId: session.tenantId, actorId: session.userId, action: 'schedule.updated', objectId: scheduleId,
-          metadata: { fields: ['enabled', 'disabled_reason'] },
-        });
-      }
-      await audit.record(tx, {
-        tenantId: session.tenantId, actorId: session.userId, action: 'agent.emergency_stop',
-        metadata: { scope, task_count: ids.length, schedule_count: paused.length },
-      });
-      return { ids, askers: rows.map((row) => row.origin_user_id), pausedCount: paused.length };
-    });
-    o.cloud.abort(stopped);
-    await dispatchTasks.settleStopped(session.tenantId, askers);
+    const { taskIds, pausedCount, complete } = await emergencyStop(o, audit, dispatchTasks, session, scope);
     return c.json(stopResult.parse({
-      stopped_task_ids: stopped, deadline_at: deadlineAt, paused_schedule_count: pausedCount,
+      stopped_task_ids: taskIds, deadline_at: deadlineAt, paused_schedule_count: pausedCount, complete,
     }));
   });
 
@@ -968,6 +927,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           ...(await o.driveAllowed(tx, session, row) && { drive: true }),
           ...extras,
           ...(approved.length > 0 && { approved_actions: approved }),
+          ...await dispatch.claimed(tx, session, row, { level, workItem: allowedContext.work_item_id }),
           ...(memoryFields && { memory: memoryFields }),
           ...localFields,
           external_services: await externalServices(tx, session.tenantId),

@@ -159,7 +159,7 @@ test('寬窄螢幕：停止的選單和確認框不被蓋住，取消和停我�
     let sent = 0;
     await page.route('**/api/stop', async route => {
       sent += 1;
-      await route.fulfill({ json: { stopped_task_ids: [], deadline_at: new Date().toISOString() } });
+      await route.fulfill({ json: { stopped_task_ids: [], deadline_at: new Date().toISOString(), complete: true } });
     });
     const stop = page.getByRole('button', { name: '停止 Agent 工作' });
     await stop.click();
@@ -190,7 +190,7 @@ test('快速點兩下停全公司不送出停止：問句留著，等一下再�
     let sent = 0;
     await alice.route('**/api/stop', async route => {
       sent += 1;
-      await route.fulfill({ json: { stopped_task_ids: [], deadline_at: new Date().toISOString() } });
+      await route.fulfill({ json: { stopped_task_ids: [], deadline_at: new Date().toISOString(), complete: true } });
     });
     // The number never arrives, so the question keeps its size while the test presses.
     await alice.route(`**${agentApiPaths.stopCount}`, () => undefined);

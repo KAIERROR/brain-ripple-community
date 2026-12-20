@@ -23,7 +23,7 @@ async function askEveryone(page: Page) {
   const sent: string[] = [];
   await page.route('**/api/stop', async route => {
     sent.push(route.request().method());
-    await route.fulfill({ json: { stopped_task_ids: [], deadline_at: new Date().toISOString() } });
+    await route.fulfill({ json: { stopped_task_ids: [], deadline_at: new Date().toISOString(), complete: true } });
   });
   await page.getByRole('button', { name: '停止 Agent 工作' }).click();
   await page.getByRole('dialog', { name: '要停哪些 Agent 工作？' }).getByRole('button', { name: /^停全公司/ }).click();
@@ -79,7 +79,7 @@ test('停止會說也暫停排程；停完寫出伺服器說暫停了幾個，�
   // Answered here, so no work or schedule of the other tests stops.
   await alice.route('**/api/stop', async route => {
     sent.push(route.request().method());
-    await route.fulfill({ json: { stopped_task_ids: [], deadline_at: new Date().toISOString(), paused_schedule_count: 2 } });
+    await route.fulfill({ json: { stopped_task_ids: [], deadline_at: new Date().toISOString(), paused_schedule_count: 2, complete: true } });
   });
   await alice.getByRole('button', { name: '停止 Agent 工作' }).click();
   const menu = alice.getByRole('dialog', { name: '要停哪些 Agent 工作？' });

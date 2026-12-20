@@ -1,0 +1,24 @@
+# test: apps/api/test/document-limits.integration.ts
+# expect-red: deleting a document or a company copy gives its room back to the workspace and never to the day
+diff --git a/apps/api/migrations/184-document-limits.sql b/apps/api/migrations/184-document-limits.sql
+--- a/apps/api/migrations/184-document-limits.sql
++++ b/apps/api/migrations/184-document-limits.sql
+@@ -85,6 +85,18 @@ CREATE TRIGGER kb_sync_runs_limit AFTER UPDATE OF status ON kb_sync_runs
+   FOR EACH ROW WHEN (NEW.status = 'succeeded' AND OLD.status IS DISTINCT FROM 'succeeded')
+   EXECUTE FUNCTION br_synced_document_limit();
+ 
++CREATE FUNCTION br_document_refund() RETURNS trigger
++  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
++  AS $$
++  BEGIN
++    DELETE FROM attachment_uploads u WHERE u.ctid = (SELECT o.ctid FROM attachment_uploads o
++      WHERE o.tenant_id = OLD.tenant_id AND o.owner_id = OLD.author_id AND o.bytes = OLD.size LIMIT 1);
++    RETURN NULL;
++  END $$;
++REVOKE ALL ON FUNCTION br_document_refund() FROM PUBLIC;
++CREATE TRIGGER kb_revisions_refund AFTER DELETE ON kb_revisions
++  FOR EACH ROW WHEN (OLD.author_id IS NOT NULL) EXECUTE FUNCTION br_document_refund();
++
+ -- Versions of the last 24 hours count from the start.
+ INSERT INTO attachment_uploads (tenant_id, owner_id, bytes, uploaded_at)
+   SELECT tenant_id, author_id, size, created_at FROM kb_revisions

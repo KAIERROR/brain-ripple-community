@@ -1,10 +1,9 @@
 # test: apps/bridge-mock/test/approval-match.test.ts
 # expect-red: an early answer is gone when the run ends
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
-index 6a5ad3f..9d8dd47 100644
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
-@@ -230,6 +230,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+@@ -270,6 +270,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
      kept?: boolean;
    }
    const running = new Map<string, Running>();
@@ -12,12 +11,12 @@ index 6a5ad3f..9d8dd47 100644
    const pendingRaises = new Map<string, RaiseDecision>();
    const pendingDecisions = new Map<string, DecisionDelivery>();
    const usedApprovalIds = new Set<string>();
-@@ -756,7 +757,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+@@ -911,7 +912,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
  
    function launch(task: BridgeTask) {
      const abort = new AbortController();
--    running.set(task.task_id, { abort, waiting: new Map(), early: new Map(), instructions: [] });
-+    running.set(task.task_id, { abort, waiting: new Map(), early: keptAnswers, instructions: [] });
+-    running.set(task.task_id, { abort, waiting: new Map(), early: new Map(), instructions: [], updates: [] });
++    running.set(task.task_id, { abort, waiting: new Map(), early: keptAnswers, instructions: [], updates: [] });
      options.onRunning?.(running.size);
      log(`${task.task_id}: claimed (${task.action_level}, ${task.data_level})`);
      void runTask(task, abort)

@@ -1,0 +1,16 @@
+# test: apps/api/test/document-limits.integration.ts
+# expect-red: an import without room stays with GitHub, and counts for the workspace only once it fits
+diff --git a/apps/api/migrations/184-document-limits.sql b/apps/api/migrations/184-document-limits.sql
+--- a/apps/api/migrations/184-document-limits.sql
++++ b/apps/api/migrations/184-document-limits.sql
+@@ -75,6 +75,10 @@ CREATE FUNCTION br_synced_document_limit() RETURNS trigger
+         AND k.created_at = now()) THEN RETURN NULL; END IF;
+     INSERT INTO attachment_upload_locks AS l (tenant_id) VALUES (NEW.tenant_id)
+       ON CONFLICT (tenant_id) DO UPDATE SET taken_at = clock_timestamp();
++    INSERT INTO attachment_uploads (tenant_id, owner_id, bytes)
++      SELECT NEW.tenant_id, NEW.requested_by, k.size FROM kb_revisions k JOIN kb_docs d ON d.tenant_id = k.tenant_id
++        AND d.id = k.doc_id WHERE k.tenant_id = NEW.tenant_id AND d.source_id = NEW.source_id AND k.author_id IS NULL
++        AND k.created_at = now();
+     IF br_attachment_refusal(NEW.tenant_id, NULL, 0) IS NOT NULL THEN
+       RAISE EXCEPTION 'workspace attachment limit reached' USING ERRCODE = 'BR002';
+     END IF;

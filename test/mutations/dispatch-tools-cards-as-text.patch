@@ -1,0 +1,14 @@
+# test: apps/bridge/test/dispatch-tools.test.ts
+# expect-red: stay inside the data blocks
+diff --git a/apps/bridge/src/dispatch-tools.ts b/apps/bridge/src/dispatch-tools.ts
+--- a/apps/bridge/src/dispatch-tools.ts
++++ b/apps/bridge/src/dispatch-tools.ts
+@@ -232,7 +232,7 @@ export function cardHandlers(dispatch: DispatchRun) {
+         ...(targets ? ['可以派工的 Agent'
+           + (targets.more ? '（名單沒有列完，也沒有下一頁；要找的 Agent 不在名單裡時，請提問人縮小條件，例如說明要交給哪一位）' : '') + '：',
+           dataBlock('dispatch_targets', 'list', lines(targets.items))] : []),
+-        ...(sent.length > 0 ? ['這件工作已經派出的卡，不要重複派：', dataBlock('dispatch_cards', 'sent', lines(sent.map(({ card, news }) => ({
++        ...(sent.length > 0 ? ['這件工作已經派出的卡，不要重複派：', String(lines(sent.map(({ card, news }) => ({
+           card_id: card.card_id, status: statusText[card.status], ...(news && { news: newsText[news] }), title: card.title, to: card.assignee.id,
+           redo_count: card.redo_count, ...(card.return_code && { return_code: returnCodeLabels[card.return_code] }), ...(card.note && { note: card.note }),
+         }))))] : ['這件工作還沒有派出卡。']),
