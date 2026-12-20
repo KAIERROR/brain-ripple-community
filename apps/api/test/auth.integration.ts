@@ -5,6 +5,7 @@ import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { after, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { format } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { audit, verifyAudit } from '@brain-ripple/audit';
@@ -15,6 +16,7 @@ import { createFirstInvite, FirstInviteRefused } from '../src/first-invite.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
+import { lockMembership } from '../src/members.ts';
 import type { AuditInput } from '../src/audit-port.ts';
 
 const url = process.env.DATABASE_URL;
@@ -131,6 +133,23 @@ void test('mocked Google callback, session tenant, denied email, logout and audi
   }
 
   assert.equal((await request('/api/work-items')).status, 401);
+  const busy = await admin.transaction().execute(async (tx) => {
+    await lockMembership(tx, 'tnt_belltech');
+    const watchdog = new AbortController();
+    try {
+      return await Promise.race([login(allowed), delay(10_000, undefined, { signal: watchdog.signal })]);
+    } finally {
+      watchdog.abort();
+    }
+  });
+  assert.ok(busy, 'sign-in answers while the membership lock is still held');
+  // Kept before its body is read below: a body that was read cannot be copied.
+  await keepAnswer(busy);
+  assert.equal(busy.status, 503);
+  assert.equal(z.object({ error: z.object({ code: z.literal('UNAVAILABLE'), retryable: z.literal(true) }) })
+    .parse(await busy.json()).error.retryable, true);
+  assert.ok(!busy.headers.getSetCookie().some((value) => value.startsWith('better-auth.session_token=')));
+  assert.deepEqual(events.map((entry) => entry.action), []);
   const success = await login(allowed);
   assert.equal(success.status, 302);
   assert.ok(success.headers.getSetCookie().some((value) => value.startsWith('better-auth.session_token=') &&

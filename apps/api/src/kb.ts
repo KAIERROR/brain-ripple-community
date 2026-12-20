@@ -6,6 +6,7 @@ import type { KbChange, KbRevisionSummary, KbSource } from '@brain-ripple/contra
 import { isAiExcluded, kbMaxFileBytes, kbSourceRecord, kbUtf8Bytes } from '@brain-ripple/contracts/kb';
 import { dataLevelRank, tierDataCeiling, type DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
+import { errorCode } from './attachment-retention.ts';
 import { uploadLimitOf } from './attachment-limits.ts';
 import { ApiError } from './http.ts';
 import { markdownLinkSpans, markdownLinkTargets, wikiLinkSpans, wikiLinks } from './kb-parse.ts';
@@ -412,48 +413,48 @@ export class KbService {
   }
 
   async createSource(session: DbSession, input: { name: string; repo: string; branch: string;
-    sync_user_id: string; interval_minutes?: number }): Promise<KbSource> {
+    sync_user_id: string; interval_minutes?: number }, record: RecordChange<KbSource>): Promise<KbSource> {
     const sourceId = id('kbs_');
     const interval = input.interval_minutes ?? 60;
-    const createdAt = new Date().toISOString();
-    await withKbSync(this.db, session.tenantId, async (tx) => {
-      if (input.sync_user_id !== session.userId) throw new ApiError('FORBIDDEN');
-      const core = (await sql<{ ok: boolean }>`select br_kb_is_core(${input.sync_user_id}) as ok`
-        .execute(tx)).rows[0].ok;
-      if (!core) throw new ApiError('FORBIDDEN');
-      await sql`insert into kb_sources
-      (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
-      values (${sourceId}, ${session.tenantId}, ${input.name}, ${input.repo}, ${input.branch},
-        ${input.sync_user_id}, ${interval}, ${session.userId})`.execute(tx);
-    });
-    return kbSourceRecord.parse({
+    const source = kbSourceRecord.parse({
       id: sourceId, name: input.name, repo: input.repo, branch: input.branch, sync_user_id: input.sync_user_id,
       interval_minutes: interval, status: 'idle', head_commit: null, last_synced_at: null, last_error: null,
-      web_url: webUrl(input.repo, input.branch), created_at: createdAt,
+      web_url: webUrl(input.repo, input.branch), created_at: new Date().toISOString(),
     });
+    await this.withCoreWrite(session, async (tx) => {
+      if (input.sync_user_id !== session.userId) throw new ApiError('FORBIDDEN');
+      await asKbWriter(tx, session.userId, () => sql`insert into kb_sources
+        (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
+        values (${sourceId}, ${session.tenantId}, ${input.name}, ${input.repo}, ${input.branch},
+          ${input.sync_user_id}, ${interval}, ${session.userId})`.execute(tx));
+      await asApp(tx, () => record(tx, source));
+    });
+    return source;
   }
 
   async updateSource(session: DbSession, sourceId: string,
-    patch: { name?: string; repo?: string; branch?: string; sync_user_id?: string; interval_minutes?: number }) {
-    const updated = await withKbSync(this.db, session.tenantId, async (tx) => {
-      const row = (await sql<{ id: string; sync_user_id: string; canonical: string }>`select id, sync_user_id, canonical
-        from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId}`.execute(tx)).rows.at(0);
-      if (!row) return null;
-      if (row.canonical === 'postgres' && (patch.repo !== undefined || patch.branch !== undefined
-        || patch.sync_user_id !== undefined || patch.interval_minutes !== undefined)) throw new ApiError('CONFLICT');
-      const changesWhat = patch.repo !== undefined || patch.branch !== undefined || patch.sync_user_id !== undefined;
-      const syncUser = patch.sync_user_id ?? row.sync_user_id;
-      if (changesWhat && syncUser !== session.userId) throw new ApiError('FORBIDDEN');
-      if (patch.sync_user_id !== undefined && !(await sql<{ ok: boolean }>`select br_kb_is_core(${syncUser}) as ok`
-        .execute(tx)).rows[0].ok) throw new ApiError('FORBIDDEN');
-      await sql`update kb_sources set
-        name = ${patch.name ?? sql`name`}, repo = ${patch.repo ?? sql`repo`}, branch = ${patch.branch ?? sql`branch`},
-        sync_user_id = ${patch.sync_user_id ?? sql`sync_user_id`},
-        interval_minutes = ${patch.interval_minutes ?? sql`interval_minutes`}, updated_at = now()
-        where tenant_id = ${session.tenantId} and id = ${sourceId}`.execute(tx);
-      return row.id;
+    patch: { name?: string; repo?: string; branch?: string; sync_user_id?: string; interval_minutes?: number },
+    record: RecordChange<string>) {
+    return this.withCoreWrite(session, async (tx) => {
+      const updated = await asKbWriter(tx, session.userId, async () => {
+        const row = (await sql<{ id: string; sync_user_id: string; canonical: string }>`select id, sync_user_id, canonical
+          from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId} for update`.execute(tx)).rows.at(0);
+        if (!row) return null;
+        if (row.canonical === 'postgres' && (patch.repo !== undefined || patch.branch !== undefined
+          || patch.sync_user_id !== undefined || patch.interval_minutes !== undefined)) throw new ApiError('CONFLICT');
+        const changesWhat = patch.repo !== undefined || patch.branch !== undefined || patch.sync_user_id !== undefined;
+        const syncUser = patch.sync_user_id ?? row.sync_user_id;
+        if (changesWhat && syncUser !== session.userId) throw new ApiError('FORBIDDEN');
+        await sql`update kb_sources set
+          name = ${patch.name ?? sql`name`}, repo = ${patch.repo ?? sql`repo`}, branch = ${patch.branch ?? sql`branch`},
+          sync_user_id = ${patch.sync_user_id ?? sql`sync_user_id`},
+          interval_minutes = ${patch.interval_minutes ?? sql`interval_minutes`}, updated_at = now()
+          where tenant_id = ${session.tenantId} and id = ${sourceId}`.execute(tx);
+        return row.id;
+      });
+      if (updated !== null) await asApp(tx, () => record(tx, updated));
+      return updated;
     });
-    return updated;
   }
 
   async hasSource(session: DbSession, sourceId: string) {
@@ -712,7 +713,8 @@ export class KbService {
     });
   }
 
-  async saveDoc(session: DbSession, docId: string, input: { base_rev: number } & ({ body: string } | { restore: number })):
+  async saveDoc(session: DbSession, docId: string, input: { base_rev: number } & ({ body: string } | { restore: number }),
+    record: RecordChange<{ rev: number; origin: 'edit' | 'restore' }>):
     Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'conflict'; rev: number }
       | { status: 'saved'; rev: number; changed: boolean; origin: 'edit' | 'restore' }> {
     if (!(await this.readableIds(session, 'person')).has(docId)) return { status: 'not_found' };
@@ -721,7 +723,8 @@ export class KbService {
     if (!allowed) return { status: 'forbidden' };
     const origin = 'restore' in input ? 'restore' as const : 'edit' as const;
     let changedSource = null as string | null;
-    const result = await withSession(this.db, session, async (tx) => {
+    const result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
+      changedSource = null;
       // FOR UPDATE takes the kb_edit_app policy too, so a document that stopped being editable (an archive, a
       // GitHub-canonical source, a tier change) since the check above comes back empty: re-checked under the lock.
       const doc = (await sql<{ source_id: string; space_id: string; path: string; rev: number; title: string; body: string;
@@ -762,9 +765,10 @@ export class KbService {
       await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at)
         values (${session.tenantId}, ${docId}, ${rev}, ${doc.path}, ${parsed.title}, ${parsed.body}, ${origin},
           ${session.userId}, now())`.execute(tx);
+      await record(tx, { rev, origin });
       changedSource = doc.source_id;
       return { status: 'saved' as const, rev, changed: true, origin };
-    });
+    }));
     if (changedSource !== null) {
       try { await this.relinkDoc(session.tenantId, docId); } catch {
         this.log('[kb] rebuilding the links after an edit failed; the next read of this document rebuilds them');
@@ -1188,8 +1192,7 @@ export class KbService {
     Promise<{ space_id: string; max_level: DataLevel | null } | 'level_above_space' | 'above_owner_level' | 'already_set_up' | null> {
     let applied: SavedSpace | null;
     try {
-      applied = await withKb(this.db, session, async (tx) => {
-        await this.requireCoreNow(tx, session);
+      applied = await this.withCoreWrite(session, async (tx) => {
         const saved = await this.saveSpace(tx, session, sourceId, folder, input, options.expectAwaiting === true,
           options.confirmAboveOwner === true);
         if (saved) await asApp(tx, () => options.record(tx, saved));
@@ -1214,6 +1217,20 @@ export class KbService {
       }
     }
     return { space_id: applied.spaceId, max_level: applied.maxLevel };
+  }
+
+  /** Membership is checked before any source or folder rows are locked. */
+  private async withCoreWrite<T>(session: DbSession, write: (tx: DbTransaction) => Promise<T>) {
+    try {
+      return await retryDeadlockOnce(() => withKb(this.db, session, async (tx) => {
+        await sql`set local lock_timeout = '2s'`.execute(tx);
+        await this.requireCoreNow(tx, session);
+        return write(tx);
+      }));
+    } catch (error) {
+      if (errorCode(error) === '55P03') throw new ApiError('UNAVAILABLE');
+      throw error;
+    }
   }
 
   /** Asked in the transaction that writes, whatever was answered when the request came in: the tier and the permission
@@ -1381,39 +1398,44 @@ export class KbService {
     if (touched.length > 0) await this.refreshSourceStatus(tenantId, touched.map((row) => row.id));
   }
 
-  async triggerSync(session: DbSession, sourceId: string, trigger: 'manual' | 'import' = 'manual'):
-    Promise<'queued' | 'waiting_bridge' | 'busy' | 'imported' | null> {
-    const created = await withKbSync(this.db, session.tenantId, async (tx) => {
-      const source = (await sql<{ id: string; sync_user_id: string; canonical: string }>`select id, sync_user_id, canonical
-        from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId} for update`.execute(tx)).rows.at(0);
-      if (!source) return null;
-      if (source.canonical === 'postgres') return 'imported' as const;
-      const busy = (await sql<{ id: string }>`select id from kb_sync_runs where tenant_id = ${session.tenantId}
-        and source_id = ${sourceId} and status in ('queued', 'waiting_bridge', 'running')`.execute(tx)).rows.at(0);
-      if (busy) return 'busy' as const;
-      const online = (await sql<{ online: boolean }>`select br_kb_bridge_online(${source.sync_user_id}, 15) as online`
-        .execute(tx)).rows[0].online;
-      await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status, requested_by)
-        values (${id('kbr_')}, ${session.tenantId}, ${sourceId}, ${trigger}, ${online ? 'queued' : 'waiting_bridge'},
-        ${session.userId})`.execute(tx);
-      return (online ? 'queued' : 'waiting_bridge');
+  async triggerSync(session: DbSession, sourceId: string, trigger: 'manual' | 'import',
+    record: RecordChange<'queued' | 'waiting_bridge'>): Promise<'queued' | 'waiting_bridge' | 'busy' | 'imported' | null> {
+    return this.withCoreWrite(session, async (tx) => {
+      const result = await asKbWriter(tx, session.userId, async () => {
+        const source = (await sql<{ sync_user_id: string; canonical: string }>`select sync_user_id, canonical
+          from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId} for update`.execute(tx)).rows.at(0);
+        if (!source) return null;
+        if (source.canonical === 'postgres') return 'imported' as const;
+        const busy = (await sql<{ id: string }>`select id from kb_sync_runs where tenant_id = ${session.tenantId}
+          and source_id = ${sourceId} and status in ('queued', 'waiting_bridge', 'running')`.execute(tx)).rows.at(0);
+        if (busy) return 'busy' as const;
+        const online = (await sql<{ online: boolean }>`select br_kb_bridge_online(${source.sync_user_id}, 15) as online`
+          .execute(tx)).rows[0].online;
+        const status = online ? 'queued' : 'waiting_bridge';
+        await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status, requested_by)
+          values (${id('kbr_')}, ${session.tenantId}, ${sourceId}, ${trigger}, ${status}, ${session.userId})`.execute(tx);
+        await this.writeSourceStatus(tx, session.tenantId, [sourceId]);
+        return status;
+      });
+      if (result === 'queued' || result === 'waiting_bridge') await asApp(tx, () => record(tx, result));
+      return result;
     });
-    if (created === 'queued' || created === 'waiting_bridge') await this.refreshSourceStatus(session.tenantId, [sourceId]);
-    return created;
   }
 
   /** Mirrors run state onto kb_sources.status for the source list. */
   private async refreshSourceStatus(tenantId: string, sourceIds: readonly string[]) {
     if (sourceIds.length === 0) return;
-    await withKbSync(this.db, tenantId, async (tx) => {
-      await sql`update kb_sources s set status = coalesce((
-          select case r.status when 'running' then 'syncing' when 'succeeded' then 'idle' else r.status end
-          from kb_sync_runs r where r.tenant_id = s.tenant_id and r.source_id = s.id
-          order by r.created_at desc, r.id desc limit 1), 'idle'),
-        last_error = (select r.error_kind from kb_sync_runs r where r.tenant_id = s.tenant_id and r.source_id = s.id
-          order by r.created_at desc limit 1)
-        where s.tenant_id = ${tenantId} and s.id = any(${[...sourceIds]}::text[])`.execute(tx);
-    });
+    await withKbSync(this.db, tenantId, (tx) => this.writeSourceStatus(tx, tenantId, sourceIds));
+  }
+
+  private async writeSourceStatus(tx: DbTransaction, tenantId: string, sourceIds: readonly string[]) {
+    await sql`update kb_sources s set status = coalesce((
+        select case r.status when 'running' then 'syncing' when 'succeeded' then 'idle' else r.status end
+        from kb_sync_runs r where r.tenant_id = s.tenant_id and r.source_id = s.id
+        order by r.created_at desc, r.id desc limit 1), 'idle'),
+      last_error = (select r.error_kind from kb_sync_runs r where r.tenant_id = s.tenant_id and r.source_id = s.id
+        order by r.created_at desc limit 1)
+      where s.tenant_id = ${tenantId} and s.id = any(${[...sourceIds]}::text[])`.execute(tx);
   }
 
   /** The Bridge claims its owner's oldest queued run. Returns the job, or null when nothing to do. */

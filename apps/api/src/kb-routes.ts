@@ -109,13 +109,10 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     await requireCore(session);
     const input = kbSourceCreate.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
-    const source = await kb.createSource(session, input.data);
-    await withSession(db, session, async (tx) => {
-      await audit.record(tx, {
-        tenantId: session.tenantId, actorId: session.userId, action: 'kb.source_created',
-        objectId: source.id, metadata: { repo: source.repo, sync_user_id: source.sync_user_id },
-      });
-    });
+    const source = await kb.createSource(session, input.data, (tx, saved) => audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId, action: 'kb.source_created',
+      objectId: saved.id, metadata: { repo: saved.repo, sync_user_id: saved.sync_user_id },
+    }));
     return c.json(kbSourceRecord.parse(source), 201);
   });
 
@@ -132,44 +129,33 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     await requireCore(session);
     const input = kbSourceUpdate.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
-    const updated = await kb.updateSource(session, c.req.param('id'), input.data);
-    if (!updated) throw new ApiError('NOT_FOUND');
-    await withSession(db, session, (tx) => audit.record(tx, {
+    const updated = await kb.updateSource(session, c.req.param('id'), input.data, (tx, sourceId) => audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'kb.source_updated',
-      objectId: updated, metadata: { fields: Object.keys(input.data).sort() },
+      objectId: sourceId, metadata: { fields: Object.keys(input.data).sort() },
     }));
+    if (!updated) throw new ApiError('NOT_FOUND');
     const after = (await kb.listSources(session)).find((source) => source.id === updated);
     if (!after) throw new ApiError('NOT_FOUND');
     return c.json(kbSourceRecord.parse(after));
   });
 
-  routes.post('/kb/sources/:id/sync', async (c) => {
-    const session = c.get('session');
+  const requestSync = async (session: DbSession, sourceId: string, trigger: 'manual' | 'import') => {
     await requireCore(session);
-    const outcome = await kb.triggerSync(session, c.req.param('id'));
+    const outcome = await kb.triggerSync(session, sourceId, trigger, (tx, status) => audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId,
+      action: trigger === 'import' ? 'kb.import_requested' : 'kb.sync_triggered',
+      objectId: sourceId, metadata: { outcome: status },
+    }));
     if (!outcome) throw new ApiError('NOT_FOUND');
     if (outcome === 'busy' || outcome === 'imported') throw new ApiError('CONFLICT');
-    await withSession(db, session, (tx) => audit.record(tx, {
-      tenantId: session.tenantId, actorId: session.userId, action: 'kb.sync_triggered', objectId: c.req.param('id'),
-      metadata: { outcome },
-    }));
-    const run = (await kb.runs(session, c.req.param('id')))[0];
-    return c.json(run, 202);
-  });
+    return (await kb.runs(session, sourceId))[0];
+  };
 
-  routes.post('/kb/sources/:id/import', async (c) => {
-    const session = c.get('session');
-    await requireCore(session);
-    const outcome = await kb.triggerSync(session, c.req.param('id'), 'import');
-    if (!outcome) throw new ApiError('NOT_FOUND');
-    if (outcome === 'busy' || outcome === 'imported') throw new ApiError('CONFLICT');
-    await withSession(db, session, (tx) => audit.record(tx, {
-      tenantId: session.tenantId, actorId: session.userId, action: 'kb.import_requested', objectId: c.req.param('id'),
-      metadata: { outcome },
-    }));
-    const run = (await kb.runs(session, c.req.param('id')))[0];
-    return c.json(run, 202);
-  });
+  routes.post('/kb/sources/:id/sync', async (c) =>
+    c.json(await requestSync(c.get('session'), c.req.param('id'), 'manual'), 202));
+
+  routes.post('/kb/sources/:id/import', async (c) =>
+    c.json(await requestSync(c.get('session'), c.req.param('id'), 'import'), 202));
 
   routes.get('/kb/sources/:id/runs', async (c) => {
     const session = c.get('session');
@@ -314,17 +300,14 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
   });
 
   const save = async (session: DbSession, docId: string, input: Parameters<KbService['saveDoc']>[2]) => {
-    const result = await storing(session, () => kb.saveDoc(session, docId, input));
+    const result = await storing(session, () => kb.saveDoc(session, docId, input, (tx, { rev, origin }) => audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId,
+      action: origin === 'restore' ? 'kb.doc_restored' : 'kb.doc_edited', objectId: docId,
+      metadata: { rev, ...('restore' in input && { from_rev: input.restore }) },
+    })));
     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (result.status === 'conflict') throw new ApiError('CONFLICT', '這份文件已有人存了新版本，請重新載入再改。');
-    if (result.changed) {
-      await withSession(db, session, (tx) => audit.record(tx, {
-        tenantId: session.tenantId, actorId: session.userId,
-        action: result.origin === 'restore' ? 'kb.doc_restored' : 'kb.doc_edited', objectId: docId,
-        metadata: { rev: result.rev, ...('restore' in input && { from_rev: input.restore }) },
-      }));
-    }
     return kbDocSaved.parse({ rev: result.rev, changed: result.changed });
   };
   routes.put('/kb/docs/:id/body', async (c) => {
