@@ -178,7 +178,7 @@ export const kbImportFolder = z.strictObject({
   }),
   suggested_level: dataLevel,
   suggestion_reasons: kbImportReason.array(),
-  /** How many documents have a word such as 薪資 or 合約 in their path within the folder; never the paths. */
+  /** Counts documents whose path within the folder contains a word such as 薪資 or 合約. The paths are not returned. */
   sensitive_name_count: z.int().nonnegative(),
   source: z.strictObject({
     complete_docs: z.int().nonnegative(), unreadable_docs: z.int().nonnegative(),

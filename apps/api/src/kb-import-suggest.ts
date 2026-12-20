@@ -13,7 +13,7 @@ export interface SourceAudience { complete: boolean; ownerOnly: boolean; domains
 
 export interface FolderFacts {
   folder: string;
-  /** How many documents have one of the words above in their path within the folder. */
+  /** Number of documents with a sensitive word in their path within the folder. The folder name is checked separately. */
   sensitiveNames: number;
   looksPersonal: boolean;
   /** One for every group of documents; null: the source gave no list for it. */

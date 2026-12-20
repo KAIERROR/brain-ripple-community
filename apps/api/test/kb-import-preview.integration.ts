@@ -700,12 +700,15 @@ void test('creating and reading a preview use the same quota as applying it', as
   const source = await sourceWith([{}]);
   await quiet();
   let now = 0;
-  const through = appWith({ rateLimits: { importPreview: slidingWindowLimiter(2, 60_000, () => now) } });
+  const through = appWith({ rateLimits: { importPreview: slidingWindowLimiter(10, 60_000, () => now) } });
   const created = await call('alice', source.path, askedFor(source), { through });
   assert.equal(created.status, 201, created.text);
   const made = kbImportPreview.parse(created.json);
   const path = pathOf(source, made);
-  assert.equal((await call('alice', path, undefined, { through, session: 'two' })).status, 200);
+  for (let read = 0; read < 9; read++) {
+    const answer = await call('alice', path, undefined, { through, session: 'two' });
+    assert.equal(answer.status, 200, answer.text);
+  }
 
   const batchesBefore = batches.asked.length;
   const payload = { preview_version: made.preview_version, confirmed: itemsOf(made) };
