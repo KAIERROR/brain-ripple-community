@@ -1,10 +1,10 @@
 # test: apps/web/src/conversation-header.test.tsx
 # expect-red: the topic menu's button names the topic shown
 diff --git a/apps/web/src/conversation-header.tsx b/apps/web/src/conversation-header.tsx
-index 951caaf3..ad2d7fa8 100644
+index 2b751a04..7f5081f3 100644
 --- a/apps/web/src/conversation-header.tsx
 +++ b/apps/web/src/conversation-header.tsx
-@@ -26,7 +26,7 @@ export function startTopic(channelId: string, topic: string | undefined) {
+@@ -27,7 +27,7 @@ export function startTopic(channelId: string, topic: string | undefined) {
  
  /** Unread messages in the topics other than the one shown; 「全部主題」 shows every topic, so none are other. */
  export function otherTopicsUnread(topics: readonly Topic[], topic: string | undefined) {
@@ -12,4 +12,4 @@ index 951caaf3..ad2d7fa8 100644
 +  return topic === undefined ? 0 : topics.reduce((sum, item) => sum + (0), 0);
  }
  
- function useMenuKeys(open: boolean, close: () => void, list: RefObject<HTMLElement | null>) {
+ const count = (unread: number) => unread > 0

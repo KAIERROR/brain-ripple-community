@@ -1,0 +1,15 @@
+# test: apps/web/src/sidebar.test.tsx
+# expect-red: unit channels are in the one channel list; archived ones at the very end, folded, grey, 已封存
+diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
+index cbaf8cca..08458d87 100644
+--- a/apps/web/src/sidebar.tsx
++++ b/apps/web/src/sidebar.tsx
+@@ -189,7 +189,7 @@ export function Sidebar({
+       </section>
+       {/* Closed channels stay readable at the very end, folded unless one of them is open. */}
+       {archived.length > 0 && (
+-        <details className="archived-channels" data-section="archived-channels" open={archivedOpen ? true : undefined}>
++        <details className="archived-channels" data-section="archived-channels" open={undefined}>
+           <summary>已封存的頻道（{archived.length}）</summary>
+           {archived.map(channelRow)}
+         </details>

@@ -1,0 +1,15 @@
+# test: apps/web/src/chat.test.tsx
+# expect-red: a new DM for everyone
+diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
+index cbaf8cca..23f2ec10 100644
+--- a/apps/web/src/sidebar.tsx
++++ b/apps/web/src/sidebar.tsx
+@@ -82,7 +82,7 @@ export function messageAddItems(canCreateChannel: boolean, canBrowsePublic: bool
+   return [
+     ...canCreateChannel ? [{ to: { view: 'new-channel' } as const, label: '建立頻道' }] : [],
+     { to: { view: 'new-dm' }, label: '新私訊' },
+-    ...canBrowsePublic ? [{ to: { view: 'browse' } as const, label: '瀏覽公開頻道' }] : [],
++    { to: { view: 'browse' } as const, label: '瀏覽公開頻道' },
+   ];
+ }
+ 
