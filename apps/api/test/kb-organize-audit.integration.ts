@@ -222,6 +222,81 @@ async function assertDoneOnce(what: Action, target: Target, recordsBefore: numbe
   assert.deepEqual(pushed, what === 'move' || what === 'purge' ? [target.docId] : [], what + ': OpenFGA is told once');
 }
 
+const asAlice = (path: string, method: string, body?: object) => app.request('/api/kb' + path, {
+  method, headers: { cookie: people.alice.id, 'content-type': 'application/json' },
+  ...(body && { body: JSON.stringify(body) }),
+});
+
+for (const operation of ['create source', 'update source', 'request sync', 'request import'] as const) {
+  void test(operation + ' commits together with its audit record', async () => {
+    const hex = randomUUID().replaceAll('-', '');
+    const ownSource = 'kbs_audit_' + hex;
+    const repo = 'example/audit-' + hex;
+    const path = '/sources/' + ownSource;
+    const create = () => asAlice('/sources', 'POST', { name: 'Fixture', repo, sync_user_id: people.alice.id });
+    await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
+      values (${ownSource}, ${tenantId}, 'Original', ${'example/setup-' + hex}, 'main', ${people.alice.id}, 60, ${people.alice.id})`
+      .execute(admin);
+    const actByOperation = {
+      'create source': { call: create, code: 201, action: 'kb.source_created' },
+      'update source': { call: () => asAlice(path, 'PATCH', { name: 'Changed' }), code: 200, action: 'kb.source_updated' },
+      'request sync': { call: () => asAlice(path + '/sync', 'POST'), code: 202, action: 'kb.sync_triggered' },
+      'request import': { call: () => asAlice(path + '/import', 'POST'), code: 202, action: 'kb.import_requested' },
+    }[operation];
+    const snapshot = async () => ({
+      sources: (await sql`select to_jsonb(s) from kb_sources s where tenant_id = ${tenantId}
+        and (id = ${ownSource} or repo = ${repo}) order by id`.execute(admin)).rows,
+      runs: (await sql`select to_jsonb(r) from kb_sync_runs r where tenant_id = ${tenantId}
+        and source_id = ${ownSource} order by id`.execute(admin)).rows,
+      audit: await records(),
+    });
+    const before = await snapshot();
+    startCounting();
+    const failed = await during(refuse('P0001'), actByOperation.call);
+    assert.equal(failed.status, 500);
+    assert.equal(written, 1);
+    assert.deepEqual(await snapshot(), before);
+
+    startCounting();
+    const done = await actByOperation.call();
+    assert.equal(done.status, actByOperation.code, await done.clone().text());
+    const after = await snapshot();
+    assert.equal(written, 1);
+    assert.deepEqual(after.audit.slice(before.audit.length).map(({ action, actor_id }) => [action, actor_id]),
+      [[actByOperation.action, people.alice.id]]);
+    assert.notDeepEqual(after.sources, before.sources);
+    if (operation === 'request sync' || operation === 'request import') assert.equal(after.runs.length, 1);
+  });
+}
+
+for (const operation of ['edit', 'restore'] as const) {
+  void test('a document ' + operation + ' stores its version and audit together and queues indexing once', async () => {
+    const target = await makeTarget();
+    const edit = (body: string, baseRev: number) =>
+      asAlice('/docs/' + target.docId + '/body', 'PUT', { body, base_rev: baseRev });
+    if (operation === 'restore') assert.equal((await edit('Second version', 1)).status, 200);
+    const change = operation === 'edit' ? () => edit('Second version', 1)
+      : () => asAlice('/docs/' + target.docId + '/restore', 'POST', { rev: 1, base_rev: 2 });
+    const [was, before] = [await stored(target), await records()];
+    startCounting();
+    assert.equal((await during(refuse('P0001'), change)).status, 500);
+    assert.equal(written, 1);
+    assert.deepEqual(await stored(target), was);
+    assert.deepEqual(await records(), before);
+    assert.deepEqual(indexed, []);
+
+    startCounting();
+    const done = await during((tx) => written === 1 ? refuse('40P01')(tx) : Promise.resolve(), change);
+    assert.equal(done.status, 200, await done.clone().text());
+    const rev = operation === 'edit' ? 2 : 3;
+    assert.equal(await revOf(target.docId), rev);
+    assert.deepEqual(await versionsOf(target.docId), Array.from({ length: rev }, (_, i) => i + 1));
+    assert.deepEqual((await records()).slice(before.length).map(({ action, actor_id, object_id }) =>
+      [action, actor_id, object_id]), [[operation === 'edit' ? 'kb.doc_edited' : 'kb.doc_restored', people.alice.id, target.docId]]);
+    assert.deepEqual([written, indexed], [2, [sourceId]]);
+  });
+}
+
 void test('a record that cannot be written undoes the change; the same request then goes through', async () => {
   for (const what of organizing) {
     const target = await targetFor(what);

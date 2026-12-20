@@ -10,6 +10,7 @@ import type { AddressInfo, Socket } from 'node:net';
 import type { Server } from 'node:http';
 import { after, before, test } from 'node:test';
 import { serve } from '@hono/node-server';
+import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from 'kysely';
 import { audit, verifyAudit } from '@brain-ripple/audit';
 import { agentDetail } from '@brain-ripple/contracts/agents';
@@ -34,6 +35,7 @@ import type { DbSession } from '../src/db.ts';
 import { ExtractorRegistry, kbExtractor, urlExtractor } from '../src/extractors.ts';
 import { KbService, kbRetryMinutes } from '../src/kb.ts';
 import { taskToolCallLimit } from '../src/kb-routes.ts';
+import { lockMembership } from '../src/members.ts';
 import { kbEmptyAudienceNotice, kbPendingNotice, Orchestrator, readTaskRow } from '../src/orchestration.ts';
 import { summaryOnCard } from '../src/takeover-lines.ts';
 import { KbAnswer, kbNoHitNotice, questionGrams, sections, citedNumbers, citationFooter, kbContextText, withFooter } from '../src/kb-answer.ts';
@@ -1232,6 +1234,100 @@ void test('under an Agent position ceiling, a link to a document above it carrie
 });
 
 // ---- Audit -----------------------------------------------------------------------------
+
+for (const operation of ['create', 'update', 'sync', 'import'] as const) {
+  void test('knowledge source ' + operation + ' uses the membership tier at write time', async (t) => {
+    const caller = { tenantId, userId: people.bob.id };
+    const changeTier = (tier: 'core' | 'inner') => admin.transaction().execute(async (tx) => {
+      await lockMembership(tx, tenantId);
+      await sql`update member_tiers set tier = ${tier} where tenant_id = ${tenantId} and user_id = ${caller.userId}`.execute(tx);
+    });
+    const refreshMembership = async () => {
+      const object = { type: 'tenant', id: tenantId } as const;
+      await sync.markPendingCommitted(tenantId, object);
+      assert.ok(await sync.flush(tenantId, [object]));
+    };
+    t.after(async () => {
+      await changeTier('inner');
+      await refreshMembership();
+    });
+    await changeTier('core');
+    await refreshMembership();
+    const nonce = randomUUID().slice(0, 8);
+    const sources = '/kb/sources';
+    const fixture = await call('bob', sources, {
+      name: 'Fixture', repo: 'example/source-' + nonce, sync_user_id: caller.userId,
+    });
+    assert.equal(fixture.status, 201);
+    const fixtureId = kbSourceRecord.parse(fixture.json).id;
+    const path = sources + '/' + fixtureId;
+    const createRepo = 'example/new-' + nonce;
+    t.after(async () => {
+      await sql`delete from kb_sources where tenant_id = ${tenantId}
+        and (id = ${fixtureId} or repo = ${createRepo})`.execute(admin);
+    });
+    const request = {
+      create: () => call('bob', sources, { name: 'New', repo: createRepo, sync_user_id: caller.userId }),
+      update: () => call('bob', path, { name: 'Changed' }, 'PATCH'),
+      sync: () => call('bob', path + '/sync', undefined, 'POST'),
+      import: () => call('bob', path + '/import', undefined, 'POST'),
+    }[operation];
+    const current = async () => ({
+      sources: (await sql`select to_jsonb(s) from kb_sources s where tenant_id = ${tenantId}
+        and (id = ${fixtureId} or repo = ${createRepo}) order by id`.execute(admin)).rows,
+      runs: (await sql`select id from kb_sync_runs where source_id = ${fixtureId}`.execute(admin)).rows,
+      records: audited.length,
+    });
+    const before = await current();
+    const require = sync.require.bind(sync);
+    let checked = false;
+    const gate = t.mock.method(sync, 'require', async (...args: Parameters<typeof require>) => {
+      await require(...args);
+      if (!checked) {
+        checked = true;
+        await changeTier('inner');
+      }
+    });
+    try {
+      const answer = await request();
+      assert.equal(answer.status, 403, JSON.stringify(answer.json));
+      assert.deepEqual(await current(), before);
+    } finally {
+      gate.mock.restore();
+      await changeTier('core');
+    }
+    assert.equal((await request()).status, { create: 201, update: 200, sync: 202, import: 202 }[operation]);
+  });
+}
+
+void test('a knowledge sync request answers with a retryable response when the source lock is busy', { timeout: 15_000 }, async (t) => {
+  const fixture = await call('alice', '/kb/sources', {
+    name: 'Lock fixture', repo: 'example/lock-' + run, sync_user_id: people.alice.id,
+  });
+  assert.equal(fixture.status, 201);
+  const id = kbSourceRecord.parse(fixture.json).id;
+  t.after(async () => {
+    await sql`delete from kb_sources where tenant_id = ${tenantId} and id = ${id}`.execute(admin);
+  });
+  const request = () => call('alice', '/kb/sources/' + id + '/sync', undefined, 'POST');
+  const before = audited.length;
+  const response = await admin.transaction().execute(async (tx) => {
+    await sql`select id from kb_sources where tenant_id = ${tenantId} and id = ${id} for update`.execute(tx);
+    const watchdog = new AbortController();
+    try {
+      return await Promise.race([request(), delay(10_000, undefined, { signal: watchdog.signal })]);
+    } finally {
+      watchdog.abort();
+    }
+  });
+  assert.ok(response, 'the request answers while the source lock is still held');
+  assert.equal(response.status, 503, JSON.stringify(response.json));
+  const { error } = chatApiError.parse(response.json);
+  assert.deepEqual([error.code, error.retryable], ['UNAVAILABLE', true]);
+  assert.equal(audited.length, before);
+  assert.equal((await sql`select id from kb_sync_runs where source_id = ${id}`.execute(admin)).rows.length, 0);
+  assert.equal((await request()).status, 202);
+});
 
 void test('knowledge-base actions leave an intact audit chain', async () => {
   const actions = audited.filter((entry) => entry.action.startsWith('kb.')).map((entry) => entry.action);

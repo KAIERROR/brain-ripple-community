@@ -212,7 +212,10 @@ const upsert = (path: string, body: string): KbChange => ({ op: 'upsert', path, 
 
 /** Alice presses sync (or import) and her Bridge sends the changes. Answers the step that publishes them. */
 async function startSync(sourceId: string, head: string, changes: KbChange[], trigger: 'manual' | 'import' = 'manual') {
-  assert.equal(await kb.triggerSync(sessions.alice, sourceId, trigger), 'waiting_bridge');
+  assert.equal(await kb.triggerSync(sessions.alice, sourceId, trigger, (tx, outcome) => audit.record(tx, {
+    tenantId, actorId: sessions.alice.userId, action: trigger === 'import' ? 'kb.import_requested' : 'kb.sync_triggered',
+    objectId: sourceId, metadata: { outcome },
+  })), 'waiting_bridge');
   await sql`update kb_sync_runs set status = 'queued' where source_id = ${sourceId} and status = 'waiting_bridge'`.execute(admin);
   const job = await kb.claim(sessions.alice, bridge);
   assert.ok(job);
