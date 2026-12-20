@@ -3335,6 +3335,74 @@ void test('during a rebuild the company permissions answer first, and a document
   await task.complete('完成');
 });
 
+void test('a sync that tightens documents while the permission service is down closes them at once, and channel answers wait', () =>
+  withRetrieval(async () => {
+    const { docs } = await scopeFixture();
+    const touched = [docs.company.id, docs.open.id, docs.shared.id].sort();
+    const closed = [docs.company.id, docs.shared.id];
+    const pages = ['範圍公司/甲.md', '範圍公司/丁.md', '範圍個人/丙.md'].map((path) => ({ file: join(vault, path), text: readFileSync(join(vault, path), 'utf8') }));
+    const [tightened, changed, shared] = pages;
+    const authz = sync.authz as { syncKbDoc: typeof sync.authz.syncKbDoc };
+    const original = authz.syncKbDoc.bind(sync.authz);
+    const commitPages = async (message: string) => {
+      git(['commit', '-am', message]);
+      assert.equal((await requestSync(sourceId)).status, 202);
+    };
+    const room = await scopeRoom('private');
+    const before = await askScope({ request: room });
+    assert.deepEqual([before.excerpts, before.attached], [scopeKinds, scopeKinds], 'control: both members read all three');
+    assert.ok(!before.prompt.includes(kbPendingNotice), 'control: nothing waits yet');
+    await before.complete('收緊前的答案');
+    try {
+      writeFileSync(tightened.file, tightened.text.replace('classification: 內部', 'classification: 極機密'));
+      writeFileSync(changed.file, changed.text + '\n多一行。\n');
+      const unshared = shared.text.replace(/^share:\n.*\n/m, '');
+      assert.notEqual(unshared, shared.text, 'control: it was shared with Bob');
+      writeFileSync(shared.file, unshared);
+      await commitPages('kb test: one document for the core tier only, one no longer shared');
+      await settled(admin, tenantId);
+      await sync.withRetryPaused(async () => {
+        authzDown();
+        try {
+          await syncOnce();
+        } finally {
+          // The service answers again, for everything but documents: what the sync left is still not confirmed.
+          authz.syncKbDoc = () => Promise.reject(new AuthzUnavailable());
+          outage.down = false;
+        }
+        const row = (await sql`select data_level from kb_docs where tenant_id = ${tenantId} and id = ${docs.company.id}`.execute(admin)).rows[0];
+        assert.deepEqual(row, { data_level: 'secret' }, 'control: the sync went through');
+        assert.deepEqual(await unconfirmed(), touched.map((id) => ({ object_type: 'kb_doc', object_id: id })), 'every document of the sync waits');
+        const named = await sync.authz.listReadableKbDocs(tenantId, people.bob.id);
+        for (const id of closed) {
+          assert.ok(named.includes(id), 'control: the permission service still names the document for Bob');
+          assert.equal((await call('bob', '/kb/docs/' + id)).status, 404, 'the database does not give it to him');
+        }
+        const waiting = await askScope({ request: room });
+        assert.deepEqual([waiting.excerpts, waiting.attached], [[], []], 'no knowledge with the question');
+        assert.ok(waiting.prompt.includes(kbPendingNotice + kbNoHitNotice), waiting.prompt);
+        assert.deepEqual(await waiting.complete('等待確認時的答案'), [], 'nor a source under the answer');
+      });
+      authz.syncKbDoc = original;
+      await settled(admin, tenantId);
+      const named = await sync.authz.listReadableKbDocs(tenantId, people.bob.id);
+      for (const id of closed) {
+        assert.ok(!named.includes(id), 'once confirmed');
+        assert.equal((await call('bob', '/kb/docs/' + id)).status, 404, 'and still not for Bob');
+      }
+      const next = await askScope({ request: room });
+      assert.deepEqual([next.excerpts, next.attached], [['unit'], ['unit']], 'what both members still read');
+      await next.complete('確認後的答案');
+    } finally {
+      authz.syncKbDoc = original;
+      for (const page of pages) writeFileSync(page.file, page.text);
+      await commitPages('kb test: the documents as they were');
+      await syncOnce();
+      await settled(admin, tenantId);
+    }
+    for (const id of closed) assert.equal((await call('bob', '/kb/docs/' + id)).status, 200, 'the document is back');
+  }));
+
 void test('a real Bridge import of more than 7 MiB still succeeds, one batch after another', async () => {
   // Nine files of just under the Bridge's 1 MiB per file: it sends a batch of almost 7 MiB, then the rest.
   const files = Array.from({ length: 9 }, (_, index) => `公開/大匯入-${String(index)}.md`);
