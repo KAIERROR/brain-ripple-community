@@ -194,8 +194,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 /* On a phone the people count, the notice and 「⋯」 take the next line whole instead of squeezing the name. */
 @media (max-width: 740px) {
   .conversation-header { flex-wrap: wrap; }
-  .conversation-header .header-end { flex-basis: 100%; margin-left: 0; }
-  .channel-more .more-menu-list { right: auto; left: 0; }
+  /* A topic that does not fit beside the name takes its own line too. */
+  .topic-menu { flex-basis: auto; }
+  /* 「⋯」 stays at the right edge, because its menu opens to the left. */
+  .conversation-header .header-end { flex-basis: 100%; margin-left: 0; justify-content: flex-end; }
 }
 .auto-speak-state { margin: 0; padding: .4rem .55rem; display: grid; gap: 2px; border-bottom: 1px solid var(--c-line); white-space: normal; }
 .auto-speak-state small { color: var(--c-text-2); }

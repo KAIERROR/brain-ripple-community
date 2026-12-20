@@ -63,7 +63,8 @@ test('核心圈建部門和專案；內圈只在自己的單位、沒有封存�
   await shot(alice, 'core-sidebar');
   // A group folds; the channel I am on stays. 「訊息」 opened one of my channels, so pick which one first.
   await nav.getByRole('button', { name: '# ' + department, exact: true }).click();
-  await expect(alice.getByRole('heading', { level: 1, name: '# ' + department })).toBeVisible();
+  await expect(nav.getByRole('button', { name: '# ' + department, exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(alice.getByRole('heading', { level: 1, name: department })).toBeVisible();
   await nav.getByRole('button', { name: '頻道', exact: true }).click();
   await expect(nav.getByRole('button', { name: '# ' + project, exact: true })).toHaveCount(0);
   await expect(nav.getByRole('button', { name: '# ' + department, exact: true })).toBeVisible();

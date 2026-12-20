@@ -29,6 +29,16 @@ const narrowerThanWords = (item: Locator) => item.evaluate(node => {
   return missing;
 });
 
+/** How far a box runs past the left and the right of the screen, as the page stood before anything scrolled it sideways. */
+const pastScreen = (item: Locator) => item.evaluate(node => {
+  const box = node.getBoundingClientRect();
+  let scrolled = window.scrollX;
+  for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+    if (parent !== document.documentElement && parent !== document.body) scrolled += parent.scrollLeft;
+  }
+  return { left: Math.max(0, -(box.left + scrolled)), right: Math.max(0, box.right + scrolled - window.innerWidth) };
+});
+
 /** Below 1100 px the second column opens over the page when 「訊息」 is clicked; it is closed to see the conversation. */
 async function closeColumn(page: Page) {
   const close = sidebar(page).getByRole('button', { name: '收起', exact: true });
@@ -74,5 +84,22 @@ for (const width of [720, 1120]) {
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 'the page runs past the screen').toBeLessThanOrEqual(0);
     await shot(page, `messages-${String(width)}-long-topic.png`);
+  });
+}
+
+for (const width of [390, 720, 1120]) {
+  test(`⋯ 選單打開時外框在畫面內（${String(width)} 寬，假資料）`, async ({ page }) => {
+    test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '只在本機預覽的假資料提供。');
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(configUrl('webUrl') + '/');
+    await signInHere(page);
+    await page.goto(configUrl('mockUrl'));
+    await category(page, '訊息');
+    await closeColumn(page);
+    await expect(page.getByRole('heading', { name: '# 產品' })).toBeVisible();
+    const more = await channelMore(page);
+    await expect(more.getByRole('button', { name: '頻道設定' })).toBeVisible();
+    await shot(page, `messages-${String(width)}-more-in-screen.png`);
+    expect(await pastScreen(more), 'the menu runs past the screen').toEqual({ left: 0, right: 0 });
   });
 }
