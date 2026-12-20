@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 import { column, folderCard, home, homeNumber, invite, phone, picture, revoke, signIn, signOutAll, waitingFolders } from './home-company-fixtures.ts';
 
@@ -56,31 +57,52 @@ test('管理員：新資料夾合成一張卡，算進首頁數字，按下去�
   }
 });
 
+/**
+ * Reads the home number while the card shows, makes the card go and expects exactly one less. Other tests sign in as
+ * Alice too and can add or settle her cards at any moment, so when the number moved for another reason the whole round
+ * is done again; the difference each round expects stays exactly one.
+ */
+async function oneLess(page: Page, round: (attempt: number) => Promise<{ hide: () => Promise<void> }>) {
+  let attempt = 0;
+  await expect(async () => {
+    const { hide } = await round(attempt++);
+    const before = await homeNumber(page);
+    await hide();
+    await expect.poll(() => homeNumber(page), { timeout: 3000 }).toBe(before - 1);
+  }).toPass({ timeout: 30_000 });
+}
+
 test('管理員：別人設定好了，回到頁面時卡片就不見；「晚點」只藏這幾個資料夾，有新的又會出現', async ({ browser }) => {
+  test.setTimeout(120_000);
   const alice = await signIn(browser, 'alice');
   const state = { folders: ['薪資表', '產品規格'] };
   await waitingFolders(alice, state);
   await home(alice);
   const card = folderCard(alice);
-  await expect(card.getByRole('heading')).toHaveText('2 個新資料夾，誰可以看？');
-  const before = await homeNumber(alice);
+  // Coming back is noticed at most once a second, so come back again until it is read.
+  const comeBackUntil = async (count: number) => {
+    await expect(async () => {
+      await alice.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+      await expect(card).toHaveCount(count, { timeout: 1500 });
+    }).toPass({ timeout: 10_000 });
+  };
 
   // Someone else set them up meanwhile: back on the page, the card is gone and the number is one less.
-  state.folders = [];
-  // Coming back is noticed at most once a second, so come back again until it is read.
-  await expect(async () => {
-    await alice.evaluate(() => { window.dispatchEvent(new Event('focus')); });
-    await expect(card).toHaveCount(0, { timeout: 1500 });
-  }).toPass({ timeout: 10_000 });
-  await expect.poll(() => homeNumber(alice)).toBe(before - 1);
+  await oneLess(alice, async () => {
+    state.folders = ['薪資表', '產品規格'];
+    await comeBackUntil(1);
+    await expect(card.getByRole('heading')).toHaveText('2 個新資料夾，誰可以看？');
+    return { hide: async () => { state.folders = []; await comeBackUntil(0); } };
+  });
 
-  // 「晚點」 hides the card for these folders, also after a reload; a new folder brings it back.
-  state.folders = ['薪資表'];
-  await alice.reload();
-  await expect(card.getByRole('heading')).toHaveText('1 個新資料夾，誰可以看？');
-  await card.getByRole('button', { name: '晚點' }).click();
-  await expect(card).toHaveCount(0);
-  await expect.poll(() => homeNumber(alice)).toBe(before - 1);
+  // 「晚點」 hides the card for these folders, also after a reload; a new folder brings it back. A round that is done
+  // again adds a folder, because the folders of the round before stay hidden.
+  await oneLess(alice, async attempt => {
+    state.folders = ['薪資表', ...Array.from({ length: attempt }, (_, index) => `暫存-${String(index + 1)}`)];
+    await comeBackUntil(1);
+    await expect(card.getByRole('heading')).toHaveText(`${String(state.folders.length)} 個新資料夾，誰可以看？`);
+    return { hide: async () => { await card.getByRole('button', { name: '晚點' }).click(); await expect(card).toHaveCount(0); } };
+  });
   await alice.reload();
   await expect(column(alice, '要你處理')).toBeVisible();
   await expect(card).toHaveCount(0);
@@ -90,7 +112,7 @@ test('管理員：別人設定好了，回到頁面時卡片就不見；「晚�
   // What 「晚點」 keeps on the device does not name the folders.
   const kept = await alice.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith('br-home-later-folders:')));
   expect(kept.length).toBe(1);
-  expect(JSON.stringify(kept)).not.toMatch(/薪資表|新專案/);
+  expect(JSON.stringify(kept)).not.toMatch(/薪資表|新專案|暫存/);
 });
 
 test('管理員：讀不到等設定的資料夾時，說讀不到，不說沒有要你處理的事', async ({ browser }) => {
