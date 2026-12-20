@@ -1,0 +1,13 @@
+# test: apps/api/test/dispatch-agent-tools.integration.ts
+# expect-red: the task claimed again is not told about it
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -166,7 +166,6 @@ export class DispatchBridge {
+       if (above(high, level)) continue;
+       const reads = readable.get(high) ?? await mayReadLevel(this.deps.sync, tx, session, high);
+       readable.set(high, reads);
+-      if (!reads) continue;
+       local ||= from_local ?? false;
+       limited ||= from_limited ?? false;
+       out.push({ ...row, assignee: party(assignee_kind, assignee_id) });

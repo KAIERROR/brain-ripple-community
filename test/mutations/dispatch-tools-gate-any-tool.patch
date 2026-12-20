@@ -1,0 +1,14 @@
+# test: apps/bridge/test/dispatch-tools.test.ts
+# expect-red: allowed name by name
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -328,7 +328,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+   if (toolName.startsWith(cuaToolPrefix) || toolName.startsWith(agentBrowserToolPrefix)) return decideComputerUse(input, toolName, toolInput, onReject, toolUseId);
+   if (toolName === 'mcp__task__request_level_raise') return { allow: true, reason: '' };
+   if (toolName === 'mcp__task__request_decision') return { allow: true, reason: '' };
+-  if (input.dispatch && cardToolNames(input.dispatch).has(toolName)) return { allow: true, reason: '' };
++  if (input.dispatch && toolName.startsWith('mcp__dispatch__')) return { allow: true, reason: '' };
+   if (toolName.startsWith('mcp__')) {
+     return decideUserMcp(input.userMcps, input.task.local, toolName, toolInput, input.tools.requestAction, onReject);
+   }

@@ -1,0 +1,14 @@
+# test: apps/api/test/dispatch-agent-tools.integration.ts
+# expect-red: inherits local-file and restricted-document protections from a card it reads
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -167,7 +167,7 @@ export class DispatchBridge {
+       const reads = readable.get(high) ?? await mayReadLevel(this.deps.sync, tx, session, high);
+       readable.set(high, reads);
+       if (!reads) continue;
+-      local ||= from_local ?? false;
++      void from_local;
+       limited ||= from_limited ?? false;
+       out.push({ ...row, assignee: party(assignee_kind, assignee_id) });
+     }
