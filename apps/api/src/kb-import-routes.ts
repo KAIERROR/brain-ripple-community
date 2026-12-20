@@ -29,7 +29,7 @@ export function kbImportRoutes({ previews, limiter, audit, orchestrator }: Pick<
     }
     throw new ApiError(refusal.refused);
   };
-  // Making a preview and reading one count alike: both ask about every member. One person's, in all their tabs.
+  // Making, reading and applying a preview share one quota per person, across tabs.
   const counted = (session: DbSession) => {
     if (!limiter.take(session.tenantId + ':' + session.userId)) {
       throw new ApiError('RATE_LIMITED', '預覽太頻繁了，請等一分鐘再試。');
@@ -59,6 +59,7 @@ export function kbImportRoutes({ previews, limiter, audit, orchestrator }: Pick<
     const { preview_version: version, confirmed } = await parseBody(c.req.raw, kbImportPreviewApply);
     const sourceId = c.req.param('id');
     const previewId = idParam(KbImportPreviewId, c.req.param('previewId'));
+    counted(session);
     const applied = await previews.apply(session, sourceId, previewId, { version, confirmed },
       (tx, saved, folder) => recordFolderSetting(tx, { audit, orchestrator }, session, folder, saved, previewId));
     if (applied === 'already_set_up') throw new ApiError('NOT_AWAITING');

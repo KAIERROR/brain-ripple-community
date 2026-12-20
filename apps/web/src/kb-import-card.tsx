@@ -7,7 +7,7 @@ import type { KbImportPreview } from './kb-setup-api.ts';
 import { tierName } from './tier-names.ts';
 
 export const reasonTexts: Record<KbImportReason, string> = {
-  sensitive_name: '檔名有薪資、合約這類字',
+  sensitive_name: '資料夾名、子資料夾名或檔名含有薪資、合約這類字',
   looks_personal: '名稱像是個人的資料夾',
   source_owner_only: '來源只有擁有者讀得到',
   source_few: '來源只分享給指定的人',
@@ -62,7 +62,7 @@ function FolderFacts({ folder }: { folder: KbImportFolder }) {
     <div className="kb-import-facts">
       <p>{folder.doc_count} 份文件{levels.length > 0 && `，設好後：${levels.join('、')}`}。</p>
       <p>建議等級「{levelNames[folder.suggested_level]}」{reasons && `（${reasons}）`}。</p>
-      {folder.sensitive_name_count > 0 && <p>有 {folder.sensitive_name_count} 個檔名含有薪資、合約這類字（檔名不列出）。</p>}
+      {folder.sensitive_name_count > 0 && <p>有 {folder.sensitive_name_count} 份文件的檔名或子資料夾名含有薪資、合約這類字（名稱不列出）。</p>}
       <p>來源：{source.complete_docs} 份有完整的分享名單，{source.unreadable_docs} 份沒有。
         {source.outside_accounts > 0 && `分享名單裡有 ${String(source.outside_accounts)} 個帳號不是成員。`}
         {source.groups > 0 && `分享給 ${String(source.groups)} 個群組。`}

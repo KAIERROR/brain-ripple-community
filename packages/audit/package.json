@@ -4,6 +4,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
+    "@brain-ripple/contracts": "workspace:*",
     "kysely": "0.29.9",
     "zod": "4.6.7"
   },

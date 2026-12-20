@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from 'kysely';
@@ -6,7 +7,7 @@ import type { KbImportPreview } from '@brain-ripple/contracts/kb';
 import { KbImportPreviewRetention } from '../src/kb-import-preview-retention.ts';
 import type { DbTransaction } from '../src/db.ts';
 import {
-  addDoc, addToChannel, addToGroup, addToUnit, admin, apply, auditsOf, call, channel, db, during, group, joinRows, leaveChannel,
+  addDoc, addToChannel, addToGroup, addToUnit, admin, apply, auditsOf, call, channel, companyDomain, db, during, group, joinRows, leaveChannel,
   leaveRows, leaveUnit, listsEveryone, people, preview, push, putBack, readLists, said, sees, sourceWith, staleOf, stateOf, sync,
   tenantId, tierRow, unit, waiting,
 } from './kb-import-preview-world.ts';
@@ -84,6 +85,25 @@ void test('a changed source list voids it', async () => {
     doc.list = null;
     return readLists(source);
   });
+});
+
+void test('changing the content of a source list under the same id voids the preview', async () => {
+  const source = await sourceWith([{ docs: [{ list: { entries: [{ type: 'anyone' }] } }] }]);
+  const [doc] = source.folders[0].docs;
+  const readList = async (tx: DbTransaction) => (await sql<{ id: string; complete: boolean; acl_hash: string }>`
+    select a.id, a.complete, a.acl_hash from kb_doc_source_acls d
+    join kb_source_acls a on a.tenant_id = d.tenant_id and a.id = d.acl_id
+    where d.tenant_id = ${tenantId} and d.doc_id = ${doc.id}`.execute(tx)).rows[0];
+
+  await voidedBy('same list id, new content', source, [], () => inOne(async (tx) => {
+    const before = await readList(tx);
+    const entries = JSON.stringify([{ type: 'domain', domain: companyDomain }]);
+    const hash = createHash('sha256').update(String(before.complete) + '\n' + entries).digest('hex');
+    assert.notEqual(hash, before.acl_hash);
+    await sql`update kb_source_acls set entries = ${entries}::jsonb, acl_hash = ${hash}
+      where tenant_id = ${tenantId} and id = ${before.id}`.execute(tx);
+    assert.deepEqual(await readList(tx), { ...before, acl_hash: hash });
+  }));
 });
 
 void test('a change outside the listed inputs, such as a department member or an agent\'s users, voids the preview', async () => {

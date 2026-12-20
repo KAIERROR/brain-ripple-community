@@ -1,5 +1,6 @@
 // Copyright (c) 2026 貝爾科技有限公司
 import { z } from 'zod';
+import { UserId } from '@brain-ripple/contracts';
 import { assertNoCredentialFields, assertNoCredentialPatterns } from './credentials.ts';
 import { maskRuleCodes } from './secret-mask.ts';
 
@@ -283,7 +284,7 @@ const metadata = z.union([
     confirmed: z.strictObject({ item_id: z.string().regex(/^ksp_[0-9a-f]{24}:[a-z_]{1,32}$/),
       kind: z.enum(['new_readers', 'below_suggestion', 'source_unreadable']) }).array().max(150),
     space_ids: z.string().regex(/^ksp_[0-9a-f]{24}$/).array().min(1).max(50),
-    new_reader_ids: objectId.array(), hidden_readers: z.number().int().nonnegative(),
+    new_reader_ids: UserId.array(), hidden_readers: z.number().int().nonnegative(),
     hidden_new_readers: z.number().int().nonnegative() }),
   z.strictObject({ preview_id: importPreviewId, reason: z.enum(['stale', 'tier_changed', 'expired']) }),
   z.strictObject({ rev: z.number().int().positive(), from_rev: z.number().int().positive().optional() }),

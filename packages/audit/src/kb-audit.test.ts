@@ -41,3 +41,19 @@ describe('knowledge move and rename audit records', () => {
     }
   });
 });
+
+describe('applied import preview audit records', () => {
+  it('accepts short and maximum-length user ids and refuses other ids', () => {
+    const preview_id = 'kip_' + 'a'.repeat(32);
+    const applied = (new_reader_ids: string[]) => () => parseAuditInput({
+      ...base, objectId: preview_id, action: 'kb.import_preview_applied',
+      metadata: { preview_id, confirmed: [], space_ids: ['ksp_' + 'b'.repeat(24)], new_reader_ids,
+        hidden_readers: 0, hidden_new_readers: 0 },
+    });
+
+    expect(applied(['usr_a', 'usr_' + 'x'.repeat(64)])).not.toThrow();
+    for (const id of ['usr_', 'agt_fake', 'usr_has space', 'usr_' + 'x'.repeat(65)]) {
+      expect(applied([id]), id).toThrow();
+    }
+  });
+});

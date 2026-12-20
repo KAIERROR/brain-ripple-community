@@ -1,7 +1,7 @@
 import type { KbImportReason } from '@brain-ripple/contracts/kb';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 
-/** Words that make a folder name look sensitive. The names of the files in a waiting folder are compared in the database
+/** Words that make a folder name look sensitive. The paths of files within a waiting folder are compared in the database
  *  with its own copy of this list (kb_sensitive_name_words), which only a migration changes; a test compares the two. */
 export const sensitiveNameWords = ['薪資', '人事', '合約', '財報', '報價', '身分證', '存摺'] as const;
 
@@ -13,7 +13,7 @@ export interface SourceAudience { complete: boolean; ownerOnly: boolean; domains
 
 export interface FolderFacts {
   folder: string;
-  /** How many file names hold one of the words above. */
+  /** How many documents have one of the words above in their path within the folder. */
   sensitiveNames: number;
   looksPersonal: boolean;
   /** One for every group of documents; null: the source gave no list for it. */

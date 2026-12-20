@@ -585,7 +585,7 @@ function knowledgePaths() {
   const source = scalarQuery('source_id', string);
   const bridge = { security: [{ bridgeToken: [] }] };
   const previewId = { name: 'previewId', in: 'path', required: true, schema: string };
-  const previewLimit = { 429: error('More than 10 previews made or read in a minute') };
+  const previewLimit = { 429: error('More than 10 combined preview creation, read or apply requests per person in a minute') };
   const closed = { ...ok(kbImportStale),
     description: 'PREVIEW_STALE with its reason, or PREVIEW_EXPIRED or NOT_AWAITING with only the error: preview again' };
   return {
@@ -615,7 +615,7 @@ function knowledgePaths() {
       parameters: [pathId, previewId], responses: { 200: ok(kbImportPreview), ...errors, ...previewLimit, 409: closed } } },
     '/api/kb/sources/{id}/import-previews/{previewId}/apply': { post: {
       summary: 'Set up every folder of your own preview, or none (core only)', parameters: [pathId, previewId],
-      requestBody: body(kbImportPreviewApply), responses: { 200: ok(kbSpaceList), ...errors, 409: closed,
+      requestBody: body(kbImportPreviewApply), responses: { 200: ok(kbSpaceList), ...errors, ...previewLimit, 409: closed,
         422: { ...ok(kbImportUnconfirmed), description: 'Items are not confirmed; nothing was changed and the preview stays open' } } } },
     '/api/kb/tree': { get: { summary: 'List readable documents', parameters: [source], responses: { 200: ok(kbTree), ...errors } } },
     '/api/kb/docs/{id}': { get: { summary: 'Read a permitted document and its links', parameters: [pathId],

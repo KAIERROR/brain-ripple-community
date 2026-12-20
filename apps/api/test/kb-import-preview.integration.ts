@@ -7,6 +7,7 @@ import type { KbImportPreview } from '@brain-ripple/contracts/kb';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import { withSession } from '../src/db.ts';
 import { sourceEmailHmac } from '../src/kb-source-acl.ts';
+import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { fakeSourceEmailKey, openSpaces } from './kb-space-fixture.ts';
 import {
   addToChannel, addToUnit, admin, apply, appWith, as, askedFor, auditsOf, batches, call, channel, companyDomain, db, everyone, group, hex,
@@ -693,6 +694,34 @@ void test('the 10 previews a minute are one person\'s, across tabs and sessions,
     assert.equal(said(await call('alice', pathOf(source, made), undefined, { through, session })), '429 RATE_LIMITED', session);
   }
   assert.equal((await call('boss', source.path, askedFor(source), { through })).status, 201, 'the next person has their own');
+});
+
+void test('creating and reading a preview use the same quota as applying it', async () => {
+  const source = await sourceWith([{}]);
+  await quiet();
+  let now = 0;
+  const through = appWith({ rateLimits: { importPreview: slidingWindowLimiter(2, 60_000, () => now) } });
+  const created = await call('alice', source.path, askedFor(source), { through });
+  assert.equal(created.status, 201, created.text);
+  const made = kbImportPreview.parse(created.json);
+  const path = pathOf(source, made);
+  assert.equal((await call('alice', path, undefined, { through, session: 'two' })).status, 200);
+
+  const batchesBefore = batches.asked.length;
+  const payload = { preview_version: made.preview_version, confirmed: itemsOf(made) };
+  const applyThis = () => call('alice', path + '/apply', payload, { through, session: 'three' });
+  assert.equal(said(await applyThis()), '429 RATE_LIMITED');
+  assert.equal(batches.asked.length, batchesBefore);
+  assert.equal(await stateOf(made), 'open');
+  assert.deepEqual(await waiting(source), [true]);
+  assert.deepEqual((await auditsOf(made.preview_id)).map(({ action }) => action), ['kb.import_preview_created']);
+  assert.deepEqual(await auditsOf(source.folders[0].spaceId), []);
+
+  now = 60_000;
+  const applied = await applyThis();
+  assert.equal(applied.status, 200, applied.text);
+  assert.equal(await stateOf(made), 'applied');
+  assert.deepEqual(await waiting(source), [false]);
 });
 
 // ---- Around it -------------------------------------------------------------------------------------------------------
