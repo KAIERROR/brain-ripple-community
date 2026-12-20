@@ -1270,6 +1270,9 @@ export class KbService {
         const saved = await this.saveSpace(tx, session, sourceId, folder, input, options.expectAwaiting === true,
           options.confirmAboveOwner === true);
         if (saved) await asApp(tx, () => options.record(tx, saved));
+        // Last, and in the transaction of the setting: both are there or neither. It locks them until the commit.
+        if (saved) await asApp(tx, () => this.sync.markAllPending(tx, session.tenantId, [{ type: 'kb_space', id: saved.spaceId },
+          ...saved.docIds.map((docId) => ({ type: 'kb_doc' as const, id: docId }))]));
         return saved;
       });
     } catch (error) {
@@ -1282,7 +1285,7 @@ export class KbService {
       throw error;
     }
     if (!applied) return null;
-    await this.pushSettings(session.tenantId, [{ type: 'kb_space', id: applied.spaceId },
+    await this.pushMarked(session.tenantId, [{ type: 'kb_space', id: applied.spaceId },
       ...applied.docIds.map((docId) => ({ type: 'kb_doc' as const, id: docId }))]);
     // Nothing of the folder was indexed while it waited. Queued after the setting is saved, never with it.
     if (applied.firstSetup && this.onSynced) {
@@ -1976,7 +1979,7 @@ export class KbService {
       const confirmed = await this.sync.flush(tenantId, objects);
       if (!confirmed) this.log('[kb] authz push pending; the reconciler will retry');
     } catch {
-      this.log('[kb] authz push failed; objects stay pending');
+      this.log('[kb] objects could not be marked as pending; nothing was pushed');
     }
   }
 
