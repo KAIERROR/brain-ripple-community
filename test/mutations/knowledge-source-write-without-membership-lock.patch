@@ -1,0 +1,17 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: knowledge source create can be retried when the membership lock is busy
+# expect-red: knowledge source update can be retried when the membership lock is busy
+# expect-red: knowledge source sync can be retried when the membership lock is busy
+# expect-red: knowledge source import can be retried when the membership lock is busy
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 657a905..7191c9b 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1236,7 +1236,6 @@ export class KbService {
+   /** Asked in the transaction that writes, whatever was answered when the request came in: the tier and the permission
+    *  the person has now. The lock is the one every tier change and removal takes, so the answer holds until commit. */
+   private async requireCoreNow(tx: DbTransaction, session: DbSession) {
+-    await lockMembership(tx, session.tenantId);
+     const core = (await sql<{ ok: boolean }>`select br_kb_is_core(br_user()) as ok`.execute(tx)).rows.at(0)?.ok;
+     if (core !== true) throw new ApiError('FORBIDDEN');
+     await asApp(tx, () => this.sync.require(tx, session, 'manage_knowledge'));

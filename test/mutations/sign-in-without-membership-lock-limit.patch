@@ -1,0 +1,14 @@
+# test: apps/api/test/auth.integration.ts
+# expect-red: mocked Google callback, session tenant, denied email, logout and audit hooks
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index a63d2c3b..ab6cd19b 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -282,7 +282,6 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+         const scopedAuth = makeAuth(tx, config, async (userId) => {
+           const { timeout } = (await sql<{ timeout: string }>`select current_setting('lock_timeout') as timeout`
+             .execute(tx)).rows[0];
+-          await sql`set local lock_timeout = '2s'`.execute(tx);
+           try {
+             await lockMembership(tx, bellTech);
+           } catch (error) {

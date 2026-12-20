@@ -1,0 +1,17 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: a knowledge sync request answers with a retryable response when the source lock is busy
+# expect-red: knowledge source create can be retried when the membership lock is busy
+# expect-red: knowledge source update can be retried when the membership lock is busy
+# expect-red: knowledge source sync can be retried when the membership lock is busy
+# expect-red: knowledge source import can be retried when the membership lock is busy
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1228,7 +1228,6 @@ export class KbService {
+         return write(tx);
+       }));
+     } catch (error) {
+-      if (errorCode(error) === '55P03') throw new ApiError('UNAVAILABLE');
+       throw error;
+     }
+   }

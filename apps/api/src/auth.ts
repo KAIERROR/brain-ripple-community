@@ -22,6 +22,7 @@ import { noticeGate } from './notice.ts';
 import { Orchestrator } from './orchestration.ts';
 import type { AppOptions, Session } from './app.ts';
 import { AgentAccess } from './agents.ts';
+import { errorCode } from './attachment-retention.ts';
 import { invitationAccepted, invitationCreate, invitationCreated, invitationList, invitationRecord, tier } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { AuthzUnavailable, unavailableAuthz } from './authz.ts';
@@ -277,8 +278,19 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
       const response = await withSystemTenant(db, bellTech, async (tx: DbTransaction) => {
         let loggedInUser: string | undefined;
         let driveLinked: string | undefined;
+        let membershipBusy = false;
         const scopedAuth = makeAuth(tx, config, async (userId) => {
-          await lockMembership(tx, bellTech);
+          const { timeout } = (await sql<{ timeout: string }>`select current_setting('lock_timeout') as timeout`
+            .execute(tx)).rows[0];
+          await sql`set local lock_timeout = '2s'`.execute(tx);
+          try {
+            await lockMembership(tx, bellTech);
+          } catch (error) {
+            membershipBusy = errorCode(error) === '55P03';
+            if (membershipBusy) throw new ApiError('UNAVAILABLE');
+            throw error;
+          }
+          await sql`select set_config('lock_timeout', ${timeout}, true)`.execute(tx);
           const user = await tx.selectFrom('user').select('email').where('id', '=', userId).executeTakeFirstOrThrow();
           const email = user.email.toLowerCase();
           const existing = await tx.selectFrom('member').select('id').where('organizationId', '=', bellTech)
@@ -305,7 +317,10 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
         const existing = path === '/api/auth/sign-out'
           ? await scopedAuth.api.getSession({ headers: request.headers, query: { disableRefresh: true } })
           : null;
-        const response = await scopedAuth.handler(request);
+        const response = await scopedAuth.handler(request).finally(() => {
+          // The auth handler can turn a failed callback into a redirect. A busy workspace is a retryable response.
+          if (membershipBusy) throw new ApiError('UNAVAILABLE');
+        });
         if (response.status >= 400 || ((callback || desktop) && !loggedInUser && !driveLinked)) throw new AuthRollback(response);
         if (callback && driveLinked && !loggedInUser) {
           await recordAs(audit, tx, driveLinked, { tenantId: bellTech, actorId: driveLinked, action: 'drive.linked' });
