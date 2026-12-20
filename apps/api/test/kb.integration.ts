@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo, Socket } from 'node:net';
 import type { Server } from 'node:http';
-import { after, before, test } from 'node:test';
+import { after, before, test, type TestContext } from 'node:test';
 import { serve } from '@hono/node-server';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from 'kysely';
@@ -1235,7 +1235,45 @@ void test('under an Agent position ceiling, a link to a document above it carrie
 
 // ---- Audit -----------------------------------------------------------------------------
 
-for (const operation of ['create', 'update', 'sync', 'import'] as const) {
+const sourceOperations = ['create', 'update', 'sync', 'import'] as const;
+type SourceOperation = typeof sourceOperations[number];
+const sourceSuccessStatus = { create: 201, update: 200, sync: 202, import: 202 };
+
+async function sourceWriteFixture(t: TestContext, operation: SourceOperation, who: Who) {
+  const nonce = randomUUID().slice(0, 8);
+  const sources = '/kb/sources';
+  const userId = people[who].id;
+  const fixture = await call(who, sources, {
+    name: 'Fixture', repo: 'example/source-' + nonce, sync_user_id: userId,
+  });
+  assert.equal(fixture.status, 201, JSON.stringify(fixture.json));
+  const fixtureId = kbSourceRecord.parse(fixture.json).id;
+  const path = sources + '/' + fixtureId;
+  const createRepo = 'example/new-' + nonce;
+  t.after(async () => {
+    await sql`delete from kb_sources where tenant_id = ${tenantId}
+      and (id = ${fixtureId} or repo = ${createRepo})`.execute(admin);
+  });
+  const request = {
+    create: () => call(who, sources, { name: 'New', repo: createRepo, sync_user_id: userId }),
+    update: () => call(who, path, { name: 'Changed' }, 'PATCH'),
+    sync: () => call(who, path + '/sync', undefined, 'POST'),
+    import: () => call(who, path + '/import', undefined, 'POST'),
+  }[operation];
+  const current = async () => ({
+    sources: (await sql`select to_jsonb(s) from kb_sources s where tenant_id = ${tenantId}
+      and (id = ${fixtureId} or repo = ${createRepo}) order by id`.execute(admin)).rows,
+    runs: (await sql`select to_jsonb(r) from kb_sync_runs r where tenant_id = ${tenantId}
+      and source_id = ${fixtureId} order by id`.execute(admin)).rows,
+    records: (await sql`select to_jsonb(a) from audit_records a where tenant_id = ${tenantId}
+      and (object_id = ${fixtureId} or (action = 'kb.source_created' and metadata->>'repo' = ${createRepo}))
+      order by seq`.execute(admin)).rows,
+    auditWrites: audited.length,
+  });
+  return { request, current };
+}
+
+for (const operation of sourceOperations) {
   void test('knowledge source ' + operation + ' uses the membership tier at write time', async (t) => {
     const caller = { tenantId, userId: people.bob.id };
     const changeTier = (tier: 'core' | 'inner') => admin.transaction().execute(async (tx) => {
@@ -1253,31 +1291,7 @@ for (const operation of ['create', 'update', 'sync', 'import'] as const) {
     });
     await changeTier('core');
     await refreshMembership();
-    const nonce = randomUUID().slice(0, 8);
-    const sources = '/kb/sources';
-    const fixture = await call('bob', sources, {
-      name: 'Fixture', repo: 'example/source-' + nonce, sync_user_id: caller.userId,
-    });
-    assert.equal(fixture.status, 201);
-    const fixtureId = kbSourceRecord.parse(fixture.json).id;
-    const path = sources + '/' + fixtureId;
-    const createRepo = 'example/new-' + nonce;
-    t.after(async () => {
-      await sql`delete from kb_sources where tenant_id = ${tenantId}
-        and (id = ${fixtureId} or repo = ${createRepo})`.execute(admin);
-    });
-    const request = {
-      create: () => call('bob', sources, { name: 'New', repo: createRepo, sync_user_id: caller.userId }),
-      update: () => call('bob', path, { name: 'Changed' }, 'PATCH'),
-      sync: () => call('bob', path + '/sync', undefined, 'POST'),
-      import: () => call('bob', path + '/import', undefined, 'POST'),
-    }[operation];
-    const current = async () => ({
-      sources: (await sql`select to_jsonb(s) from kb_sources s where tenant_id = ${tenantId}
-        and (id = ${fixtureId} or repo = ${createRepo}) order by id`.execute(admin)).rows,
-      runs: (await sql`select id from kb_sync_runs where source_id = ${fixtureId}`.execute(admin)).rows,
-      records: audited.length,
-    });
+    const { request, current } = await sourceWriteFixture(t, operation, 'bob');
     const before = await current();
     const require = sync.require.bind(sync);
     let checked = false;
@@ -1289,14 +1303,76 @@ for (const operation of ['create', 'update', 'sync', 'import'] as const) {
       }
     });
     try {
-      const answer = await request();
-      assert.equal(answer.status, 403, JSON.stringify(answer.json));
+      await expectError(request(), 403, 'FORBIDDEN');
       assert.deepEqual(await current(), before);
     } finally {
       gate.mock.restore();
       await changeTier('core');
     }
-    assert.equal((await request()).status, { create: 201, update: 200, sync: 202, import: 202 }[operation]);
+    assert.equal((await request()).status, sourceSuccessStatus[operation]);
+  });
+
+  void test('knowledge source ' + operation + ' checks current permission for a member who stays core', async (t) => {
+    const { request, current } = await sourceWriteFixture(t, operation, 'alice');
+    const before = await current();
+    const membershipTier = async () => (await sql<{ tier: string }>`select tier from member_tiers
+      where tenant_id = ${tenantId} and user_id = ${people.alice.id}`.execute(admin)).rows.at(0)?.tier;
+    const check = sync.authz.checkTenant.bind(sync.authz);
+    let checks = 0;
+    const permission = t.mock.method(sync.authz, 'checkTenant', async (...args: Parameters<typeof check>) => {
+      if (args[0] !== tenantId || args[1] !== people.alice.id || args[2] !== 'manage_knowledge') return check(...args);
+      checks += 1;
+      assert.equal(await membershipTier(), 'core');
+      // The permission service allows the initial check, then reports a revocation at the write check.
+      if (checks > 1) return false;
+      const allowed = await check(...args);
+      assert.equal(allowed, true);
+      return allowed;
+    });
+    try {
+      await expectError(request(), 403, 'FORBIDDEN');
+      assert.equal(checks, 2);
+      assert.equal(await membershipTier(), 'core');
+      assert.deepEqual(await current(), before);
+    } finally {
+      permission.mock.restore();
+    }
+    assert.equal((await request()).status, sourceSuccessStatus[operation]);
+  });
+
+  void test('knowledge source ' + operation + ' can be retried when the membership lock is busy', { timeout: 20_000 }, async (t) => {
+    const { request, current } = await sourceWriteFixture(t, operation, 'alice');
+    const before = await current();
+    const check = sync.authz.checkTenant.bind(sync.authz);
+    let accepted = 0;
+    const permission = t.mock.method(sync.authz, 'checkTenant', async (...args: Parameters<typeof check>) => {
+      const allowed = await check(...args);
+      if (allowed && args[0] === tenantId && args[1] === people.alice.id && args[2] === 'manage_knowledge') accepted += 1;
+      return allowed;
+    });
+    const attempt: { pending?: ReturnType<typeof request> } = {};
+    const response = await admin.transaction().execute(async (tx) => {
+      await lockMembership(tx, tenantId);
+      const watchdog = new AbortController();
+      try {
+        const pending = request();
+        attempt.pending = pending;
+        return await Promise.race([pending, delay(10_000, undefined, { signal: watchdog.signal })]);
+      } finally {
+        watchdog.abort();
+      }
+    });
+    if (!response) {
+      await attempt.pending;
+      assert.fail('the request must answer while the membership lock is still held');
+    }
+    assert.equal(accepted, 1, 'the initial permission check allowed the request');
+    permission.mock.restore();
+    assert.equal(response.status, 503, JSON.stringify(response.json));
+    const { error } = chatApiError.parse(response.json);
+    assert.deepEqual([error.code, error.retryable], ['UNAVAILABLE', true]);
+    assert.deepEqual(await current(), before);
+    assert.equal((await request()).status, sourceSuccessStatus[operation]);
   });
 }
 
