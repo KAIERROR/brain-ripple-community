@@ -1,0 +1,14 @@
+# test: apps/bridge/test/dispatch-tools.test.ts
+# expect-red: only a parent work item, no list and no card sent
+diff --git a/apps/bridge/src/dispatch-tools.ts b/apps/bridge/src/dispatch-tools.ts
+--- a/apps/bridge/src/dispatch-tools.ts
++++ b/apps/bridge/src/dispatch-tools.ts
+@@ -276,7 +276,7 @@
+         { wait_minutes: z.number().min(0).max(dispatchWaitMinutes).optional() }, handlers.dispatch_list),
+       tool('dispatch_review', '驗收你派出的卡：accept 通過、redo 退回修改（note 寫原因）、ask_origin 請提問人驗收',
+         { card_id, decision: z.enum(['accept', 'redo', 'ask_origin']), note: z.string().min(1).max(1000).optional() }, handlers.dispatch_review),
+-      ...(has.note ? [tool('dispatch_rollup_note', '驗收後，在上層工作項目寫一段彙整說明', { note: z.string().min(1).max(4000) },
++      ...(has.note && !has.targets ? [tool('dispatch_rollup_note', '驗收後，在上層工作項目寫一段彙整說明', { note: z.string().min(1).max(4000) },
+         handlers.dispatch_rollup_note)] : []),
+     ] : []),
+     ...(has.targets ? [

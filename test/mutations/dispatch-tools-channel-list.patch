@@ -1,0 +1,13 @@
+# test: apps/api/test/dispatch-agent-tools.integration.ts
+# expect-red: work that answers in a channel gets no list
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -122,7 +122,6 @@ export class DispatchBridge {
+    */
+   private async targets(tx: DbTransaction, session: DbSession, task: TaskRow, level: DataLevel) {
+     const { access, orchestrator } = this.deps;
+-    if (orchestrator.resultChannel(task) !== undefined) return undefined;
+     const items: NonNullable<BridgeTask['dispatch_targets']>['items'] = [];
+     try {
+       const usable = (await access.usable(tx, session)).filter((agent) => agent.id !== task.agent_id

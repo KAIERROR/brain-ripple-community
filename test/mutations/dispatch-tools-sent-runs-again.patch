@@ -1,0 +1,13 @@
+# test: apps/bridge/test/dispatch-tools.test.ts
+# expect-red: after a card was sent it is not run again
+diff --git a/apps/bridge/src/dispatch-tools.ts b/apps/bridge/src/dispatch-tools.ts
+--- a/apps/bridge/src/dispatch-tools.ts
++++ b/apps/bridge/src/dispatch-tools.ts
+@@ -129,7 +129,6 @@ export function dispatchRun(task: Task, tools: Pick<Run['tools'], 'emit' | 'onDi
+       if (!listed(input.to)) return { refused: 'target_cannot_read' };
+       const result = await emit({ type: 'dispatch_request', ...input, to: agent(input.to) });
+       if ('refused' in result) return result;
+-      acted = true;
+       const { card_id, version: created } = result;
+       if (card_id === undefined) return { refused: 'failed' };
+       const card: Sent = { card_id, version: created ?? 1, status: result.outcome === 'needs_confirm' ? 'needs_confirm' : 'pending', title: input.title,

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category } from './nav.ts';
+import { category, rail } from './nav.ts';
 import type { BrowserContext, Page } from '@playwright/test';
 import { agentApiPaths, staffRequestResult, taskTimeline } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
@@ -31,7 +31,7 @@ test('工作卡的「派工經過」：你 → 幕僚 → 寫手 → 校對，�
   const alice = await context.newPage();
   await alice.goto('/?as=alice');
   await alice.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(alice.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(alice)).toBeVisible();
   const writer = await createAgent(alice, labeled('寫手'));
   const checker = await createAgent(alice, labeled('校對'));
   await alice.reload();

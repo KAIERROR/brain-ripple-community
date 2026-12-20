@@ -5,6 +5,7 @@ import { bridgePairResult, bridgePaths } from '@brain-ripple/contracts/bridge';
 import { kbApiPaths, kbBridgePaths, kbClaimResponse, kbDocDetail, kbSourceRecord, kbTree } from '@brain-ripple/contracts/kb';
 import { readSynced } from './synced-read.ts';
 import { saveFolder } from './kb-folder-preview.ts';
+import { rail } from './nav.ts';
 
 type Who = 'alice' | 'bob' | 'dave';
 const contexts: BrowserContext[] = [];
@@ -18,7 +19,7 @@ async function signIn(browser: Browser, who: Who) {
   const page = await context.newPage();
   await page.goto('/?as=' + who);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return page;
 }
 

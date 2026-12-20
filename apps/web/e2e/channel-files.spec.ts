@@ -3,7 +3,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { channelCreate, channelRecord, dmOpen, dmRecord, memberList } from '@brain-ripple/contracts/chat';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { shownAtBothWidths } from './composer-pictures.ts';
-import { category, sidebar } from './nav.ts';
+import { category, rail, sidebar } from './nav.ts';
 import { showsRefusal, uploadRefusals } from './upload-refusals.ts';
 
 const contexts: BrowserContext[] = [];
@@ -17,7 +17,7 @@ async function signIn(browser: Browser, who: string) {
   const page = await context.newPage();
   await page.goto(`/?as=${who}`);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return page;
 }
 
@@ -172,7 +172,7 @@ test('核心圈移除帶附檔的訊息：移除者收不到即時移除通知�
     });
   });
   await alice.reload();
-  await expect(alice.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(alice)).toBeVisible();
   for (const page of [alice, bob]) await category(page, '訊息');
   const channelName = '移除附檔 ' + Math.random().toString(36).slice(2, 8);
   await sidebar(alice).getByRole('button', { name: '＋建立頻道' }).click();

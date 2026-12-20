@@ -6,6 +6,7 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { APIResponse, Browser, BrowserContext, Page, Request, WebSocketRoute } from '@playwright/test';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { readSynced } from './synced-read.ts';
+import { rail } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 export async function closeContexts() {
@@ -81,7 +82,7 @@ export async function signIn(browser: Browser, who: string, before?: (page: Page
   await page.goto(`/?as=${who}`);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   // On a busy machine the notice people read before joining can take longer than the default 5 s to step aside.
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(rail(page)).toBeVisible({ timeout: 10_000 });
   return page;
 }
 export const slow = { timeout: 10_000 };

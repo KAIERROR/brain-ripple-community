@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { desktopOnlyText, folderRefusalText } from '@brain-ripple/contracts/desktop';
 
-import { sidebar } from './nav.ts';
+import { rail, sidebar } from './nav.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const contexts: BrowserContext[] = [];
@@ -16,10 +16,10 @@ async function settings(browser: Browser, where: 'webUrl' | 'mockUrl') {
   const page = await context.newPage();
   await page.goto(configUrl('webUrl') + '/?as=bob');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   if (where === 'mockUrl') {
     await page.goto(configUrl('mockUrl'));
-    await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+    await expect(rail(page)).toBeVisible();
   }
   await page.getByRole('button', { name: '設定', exact: true }).click();
   return page.getByRole('region', { name: '這台 Mac' });

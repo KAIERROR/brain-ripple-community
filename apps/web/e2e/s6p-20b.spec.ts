@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { defaultTierLabels, invitationCreated, memberApiPaths, memberTierList, tierChangeApiPaths, workspaceApiPaths } from '@brain-ripple/contracts/members';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
-import { category, questionAtBothWidths } from './nav.ts';
+import { category, questionAtBothWidths, rail } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 import { closeContexts } from './close-contexts.ts';
 
@@ -16,7 +16,7 @@ async function signIn(browser: Browser, who: string) {
   const page = await context.newPage();
   await page.goto(`/?as=${who}`);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return page;
 }
 const sidebar = (page: Page) => page.getByRole('navigation', { name: '工作區' });
@@ -139,7 +139,7 @@ test('離開工作區：成員按了就登出；管理員看到會交給誰，�
   await invitee.getByRole('region', { name: '接受邀請' }).getByRole('button', { name: '用 Google 帳號登入' }).click();
   await invitee.getByRole('button', { name: '接受邀請' }).click();
   await invitee.getByRole('button', { name: '我已了解' }).click();
-  await expect(invitee.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(invitee)).toBeVisible();
 
   // Everyone sees who the admin is; a member who is not the admin just leaves.
   await invitee.getByRole('button', { name: '設定', exact: true }).click();

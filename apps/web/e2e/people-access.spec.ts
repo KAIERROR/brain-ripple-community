@@ -4,7 +4,7 @@ import { channelRecord } from '@brain-ripple/contracts/chat';
 import { defaultTierLabels, invitationCreated, memberApiPaths, memberTierList } from '@brain-ripple/contracts/members';
 import { orgUnitRoutes, orgUnitCreate } from '@brain-ripple/contracts/org-units';
 
-import { category, sidebar, signInHere } from './nav.ts';
+import { category, rail, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 
 const contexts: BrowserContext[] = [];
@@ -42,7 +42,7 @@ async function join(browser: Browser, alice: Page, guestOf?: string) {
   await card.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await card.getByRole('button', { name: '接受邀請' }).click();
   await page.getByRole('button', { name: '我已了解' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return 'Invitee ' + id;
 }
 

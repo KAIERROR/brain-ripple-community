@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext } from '@playwright/test';
 import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
+import { rail } from './nav.ts';
 
 const webUrl = () => String((test.info().config.metadata as Record<string, unknown>)['webUrl']);
 const contexts: BrowserContext[] = [];
@@ -35,7 +36,7 @@ async function extensions(browser: Browser, listed: Extensions, narrow = false) 
   const page = await context.newPage();
   await page.goto(webUrl() + '/?as=bob');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   await context.addInitScript(({ protocol, list }: { protocol: number; list: Extensions }) => {
     Object.assign(window, {
       isTauri: true,
@@ -51,7 +52,7 @@ async function extensions(browser: Browser, listed: Extensions, narrow = false) 
     });
   }, { protocol: DESKTOP_PROTOCOL, list: listed });
   await page.reload();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   await page.getByRole('button', { name: '設定', exact: true }).click();
   const mac = page.getByRole('region', { name: '這台 Mac' });
   await mac.getByRole('navigation', { name: '這台 Mac 的設定' }).getByRole('button', { name: 'Skills 與 MCP', exact: true }).click();

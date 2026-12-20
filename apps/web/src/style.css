@@ -699,6 +699,8 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .nav-shell { display: grid; grid-template-columns: 68px 236px; height: 100vh; min-height: 0; }
 @media (min-width: 1280px) { .nav-shell { grid-template-columns: 68px 320px; } }
+/* The home page has no second column: its board takes the width. */
+.nav-shell.no-column { grid-template-columns: 68px; }
 .rail { background: var(--c-rail); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 4px; overflow-y: auto; min-height: 0; }
 .rail-mark { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; margin-bottom: 6px; }
 .rail-pins, .rail-bottom { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; }

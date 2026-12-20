@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, named, openAgent, sidebar } from './nav.ts';
+import { category, named, openAgent, rail, sidebar } from './nav.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { agentApiPaths, staffMessagePage, staffRequestResult, taskList, taskRecord } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail, agentList, agentRecord } from '@brain-ripple/contracts/agents';
@@ -20,7 +20,7 @@ async function signIn(browser: Browser, who: 'alice' | 'carol') {
   const page = await context.newPage();
   await page.goto('/?as=' + who);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return page;
 }
 
@@ -215,7 +215,7 @@ test('取消或停止後，另一個分頁的核准卡即時消失', async ({ br
   await alice.reload();
   const other = await alice.context().newPage();
   await other.goto('/');
-  await expect(other.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(other)).toBeVisible();
   const cards = (page: Page) => page.getByRole('article', { name: /^核准卡：/ });
 
   const cancelled = await ask(alice, agent, '[A3] 取消後收卡', undefined, true);

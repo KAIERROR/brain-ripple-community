@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, sidebar } from './nav.ts';
+import { category, rail, sidebar } from './nav.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
 const contexts: BrowserContext[] = [];
@@ -13,7 +13,7 @@ async function signIn(browser: Browser, who: string) {
   const page = await context.newPage();
   await page.goto(`/?as=${who}`);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   // The shell opens on 首頁 now; DMs are listed under 對話.
   await category(page, '訊息');
   return page;

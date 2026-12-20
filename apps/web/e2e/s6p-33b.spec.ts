@@ -2,14 +2,14 @@ import { expect, test } from '@playwright/test';
 import { agentApiPaths, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
-import { category } from './nav.ts';
+import { category, rail } from './nav.ts';
 
 test('幕僚自動判為內部時：送出前和工作卡都不標「將送到你的個人 AI 帳號」', async ({ browser }) => {
   const context = await browser.newContext();
   const alice = await context.newPage();
   await alice.goto('/?as=alice');
   await alice.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(alice.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(alice)).toBeVisible();
   const created = await alice.request.post('/api/agents', { data: agentCreate.parse({
     name: '內部整理 ' + crypto.randomUUID().slice(0, 6), kind: 'personal', runtime: 'bridge', model: { engine: 'claude', model: '' },
     system_prompt: '本機測試用。', capability: { summary: '本機測試' }, scope: {},
@@ -46,7 +46,7 @@ test('機密背景頻道高於進階選的公開：送出前和工作卡都標�
   const bob = await context.newPage();
   await bob.goto('/?as=bob');
   await bob.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(bob.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(bob)).toBeVisible();
   const tag = crypto.randomUUID().slice(0, 6);
   const room = await bob.request.post('/api/channels', { data: channelCreate.parse({ name: '背景 ' + tag, visibility: 'private', data_level: 'confidential', member_ids: [] }) });
   expect(room.status()).toBe(201);

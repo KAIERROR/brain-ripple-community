@@ -234,6 +234,24 @@ const on = (type: string, card: Card, extra: object = {}) => ({ type, card_id: c
 
 const open = ['queued', 'waiting_bridge', 'running'];
 
+void test('a confidential card claim names only the candidate the asker can assign at that level', async () => {
+  const f = await fixture(['boss', 'other']);
+  const lead = await f.agent('boss');
+  const worker = await f.agent('boss');
+  await f.agent('boss', 'outer');
+  await f.agent('other', 'inner', 'personal');
+  const cardId = await f.dispatch('boss', await f.task(lead, 'boss'), bot(worker), { data_level: 'confidential' });
+  const [work] = await f.cardTasks(cardId);
+  const given = await f.claim('boss');
+  assert.ok(given);
+  assert.equal(given.task_id, work.id);
+  assert.equal(given.dispatch_card?.id, cardId);
+  const targets = given.dispatch_targets;
+  assert.ok(targets);
+  assert.deepEqual(targets.items.map((item) => item.id), [lead]);
+  assert.equal(targets.more, false);
+});
+
 void test('a card sent to an Agent opens one task for it, asked by the card\'s asker', async () => {
   const f = await fixture(['boss', 'doer']);
   const [lead, worker] = [await f.agent('boss'), await f.agent('boss')];

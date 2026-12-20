@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import { accountSummary, engineId, fallbackModel, modelPreference, reasoningEffort } from './agents.ts';
-import { AgentId, ApprovalId, BridgeId, DispatchCardId, TaskId, UserId } from './ids.ts';
+import { accountSummary, agentKind, engineId, fallbackModel, modelPreference, reasoningEffort } from './agents.ts';
+import { AgentId, ApprovalId, BridgeId, DispatchCardId, TaskId, UserId, WorkItemId } from './ids.ts';
 import { AttachmentId, attachmentMaxBytes, attachmentName, attachmentType } from './attachments.ts';
 import { computerUseRequest, desktopKey, desktopProof } from './desktop.ts';
 import { dispatchParty, dispatchStatus, returnCode } from './dispatch.ts';
@@ -64,6 +64,14 @@ export const heartbeatRequest = z.strictObject({
   computer_use_enabled: z.boolean().optional(),
   desktop_key_mismatch: z.boolean().optional(),
 });
+export const dispatchTargetsMax = 50;
+export const dispatchTargetSummaryMax = 120;
+/** A card a running task sent out, as its Agent may know it. title and note are other people's or Agents' words. */
+const dispatchedCard = z.object({
+  card_id: DispatchCardId, status: dispatchStatus, version: z.number().int(), title: z.string(), assignee: dispatchParty,
+  return_code: returnCode.nullable(), note: z.string().nullable(), redo_count: z.number().int(),
+});
+
 export const heartbeatResponse = z.object({
   // Clients only send the optional report after seeing this flag. Older servers have a strict request schema.
   device_capability_protocol: z.literal(1).optional(),
@@ -91,10 +99,8 @@ export const heartbeatResponse = z.object({
   }).array().optional(),
   // 補充指示 for running tasks. Claude: stream into the running session. Codex: stop and run again with them.
   instructions: z.object({ task_id: TaskId, id: z.string().max(80), body: z.string().max(4000) }).array().optional(),
-  dispatch_updates: z.object({
-    task_id: TaskId, card_id: DispatchCardId, kind: z.enum(['returned', 'transfer_approved', 'transfer_rejected', 'review_needed']),
-    status: dispatchStatus, version: z.number().int(), title: z.string(), assignee: dispatchParty,
-    return_code: returnCode.nullable(), note: z.string().nullable(), redo_count: z.number().int(),
+  dispatch_updates: dispatchedCard.extend({
+    task_id: TaskId, kind: z.enum(['returned', 'transfer_approved', 'transfer_rejected', 'review_needed']),
   }).array().optional(),
   local_key: LocalKey.optional(),
 });
@@ -127,6 +133,15 @@ export const bridgeTask = z.object({
     size: z.number().int().positive().max(attachmentMaxBytes), text: z.string().max(200000).optional(),
   })).max(5).optional(),
   approved_actions: z.array(z.object({ approval_id: ApprovalId, action: z.string().max(200), detail: z.string().max(4000) })).max(10).optional(),
+  dispatch_card: z.object({ id: DispatchCardId, version: z.number().int() }).optional(),
+  dispatch_targets: z.object({
+    items: z.object({ id: AgentId, kind: agentKind, name: z.string(), summary: z.string().max(dispatchTargetSummaryMax) }).array()
+      .min(1).max(dispatchTargetsMax),
+    // The list is not complete, and no next page comes: the Agent asks for narrower terms. Never a count of who was left out.
+    more: z.boolean(),
+  }).optional(),
+  dispatched: dispatchedCard.array().max(50).optional(),
+  dispatch_parent: z.object({ work_item_id: WorkItemId, version: z.number().int() }).optional(),
   /** Whether the Bridge should send text_delta events (only Agent DM tasks; channel tasks get the final text). */
   stream: z.boolean().optional(),
   local: z.boolean().optional(),
@@ -264,6 +279,7 @@ export const eventsResponse = z.object({
     outcome: z.enum(['allowed', 'pending', 'denied', 'created', 'needs_confirm', 'posted', 'confirm_card']),
     task_id: TaskId.optional(),
     card_id: DispatchCardId.optional(),
+    version: z.number().int().optional(),
     message_id: z.string().max(80).optional(),
     ask_group_id: z.string().max(80).optional(),
     error_kind: z.enum(['permission', 'hop_limit', 'loop', 'fanout_limit', 'auto_speak_off', 'guest_present',

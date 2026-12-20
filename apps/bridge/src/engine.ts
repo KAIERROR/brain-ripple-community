@@ -10,6 +10,8 @@ import type { FallbackReason } from '@brain-ripple/contracts/bridge';
 import { cutForSending, cutText } from '@brain-ripple/contracts/text';
 import type { z } from 'zod';
 
+import { dispatchRun } from './dispatch-tools.ts';
+import type { DispatchRun } from './dispatch-tools.ts';
 import { folderLog, folderStore, pruneVersions } from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
 import { githubContext, runGh } from './github.ts';
@@ -32,8 +34,10 @@ export interface LocalEngine {
     local?: LocalRun | undefined;
     denied?: readonly string[] | undefined;
     effort?: ReasoningEffort;
+    dispatch?: DispatchRun | undefined;
   }) => Promise<{ text: string; model: string }>;
   covers?: (task: Task, tools: Tools) => boolean;
+  takesCards?: boolean;
 }
 
 const quota = /usage limit|limit reached|rate.?limit|quota|credit balance|insufficient|too many requests|\b429\b|out of (credits|tokens)|overloaded/i;
@@ -89,8 +93,10 @@ export function classifyEngine(problem: unknown): FailureKind {
   return 'other';
 }
 
-export const failureMessages: Readonly<Record<FailureKind | 'provider' | 'acted', string>> = {
+export const failureMessages: Readonly<Record<FailureKind | 'provider' | 'acted' | 'no_cards' | 'handed', string>> = {
   provider: '本機 AI 的服務暫時出錯（過載或伺服器錯誤），備用模型也沒能完成。請稍後再試。',
+  no_cards: '這個 Agent 能用的本機 AI 不能處理派工卡（Codex 沒有交件工具）。請把它的模型改成 Claude，或把卡片改派給別人。',
+  handed: '這件工作已經派工、驗收或交出派工卡，之後本機 AI 中斷。為了避免重複，這件工作不自動重跑，請手動決定要不要重新交辦。',
   acted: '已經做過核准的對外動作，為了避免重複，這件工作不自動重跑，請手動決定要不要重新交辦。',
   auth: '登入失效。請到「連接我的 AI」重新登入。',
   quota: '本機 AI 帳號的額度用完。',
@@ -223,8 +229,13 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       chain = ids.map(id => ({ engine: id, model: preference === id ? task.agent.model.model : undefined }));
     }
     const legacy = fallbacks.length === 0;
-    const scope = localSetup?.scopeOf(task);
     const chosen = chain[0];
+    if (task.dispatch_card) {
+      chain = chain.filter(item => engines.find(engine => engine.id === item.engine)?.takesCards === true);
+      if (chain.length === 0) return { status: 'failed', text: failureMessages.no_cards, summary: '', account: task.allowed_accounts[0] ?? 'personal',
+        engine: 'mock', model_used: '', error_kind: 'unsupported' };
+    }
+    const scope = localSetup?.scopeOf(task);
     const codexRefused = scope !== undefined && chain.some(choice => choice.engine === 'codex');
     if (codexRefused) {
       chain = chain.filter(choice => choice.engine !== 'codex');
@@ -257,6 +268,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
     let primaryAccount: Account['account'] | undefined =
       mainAccount && task.allowed_accounts.includes(mainAccount.account) ? mainAccount.account : undefined;
     const done = { approvedA3: false };
+    const dispatch = dispatchRun(task, tools);
     const attemptTools: typeof tools = {
       ...tools,
       requestAction: async (request, takenOver) => {
@@ -332,7 +344,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       const denied = await otherScopeFolders(scope, localSetup?.roots);
       try {
         for (const file of files.values()) await writeFile(join(cwd, file.name), file.bytes, { mode: 0o600 });
-        const result = await engine.run({ model, cwd, task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }) });
+        const result = await engine.run({ model, cwd, task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }),
+          ...(dispatch && engine.takesCards && { dispatch }) });
         tools.signal.throwIfAborted();
         if (isMain && mainKey) failedAt.delete(mainKey);
         const text = cutForSending(result.text.trim(), 20000);
@@ -348,6 +361,9 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         // prompt and knowledge text (codex.ts never prints it), so only Claude's SDK-built reason is shown.
         const detail = engine.id === 'claude' && problem instanceof EngineFailure ? ': ' + cutText(problem.message, 300) : '';
         console.warn('[bridge] ' + task.task_id + ': ' + engine.id + ' failed (' + error_kind + (reason ? ', ' + reason : '') + ')' + detail);
+        if (dispatch?.acted() && (reason || error_kind === 'quota')) {
+          return { status: 'failed', text: failureMessages.handed, summary: '', ...lastAttempt, error_kind: 'blocked' };
+        }
         if (done.approvedA3 && (reason || error_kind === 'quota')) {
           return { status: 'failed', text: failureMessages.acted, summary: '', ...lastAttempt, error_kind: 'blocked' };
         }

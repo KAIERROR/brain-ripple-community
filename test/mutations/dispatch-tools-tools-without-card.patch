@@ -1,0 +1,14 @@
+# test: apps/bridge/test/dispatch-tools.test.ts
+# expect-red: a task without a card gets no dispatch server
+diff --git a/apps/bridge/src/dispatch-tools.ts b/apps/bridge/src/dispatch-tools.ts
+--- a/apps/bridge/src/dispatch-tools.ts
++++ b/apps/bridge/src/dispatch-tools.ts
+@@ -48,7 +48,7 @@ const open = (card: Sent) => !['done', 'stopped'].includes(card.status);
+ 
+ /** The card side of a run: one per claimed task, not per engine. undefined: no card, and nobody to send one to. */
+ export function dispatchRun(task: Task, tools: Pick<Run['tools'], 'emit' | 'onDispatchUpdate' | 'signal'>): DispatchRun | undefined {
+-  const own = task.dispatch_card;
++  const own = task.dispatch_card ?? { id: 'dsp_none', version: 1 };
+   const targets = task.dispatch_targets;
+   if (!own && !targets && !task.dispatched?.length) return undefined;
+   const parent = task.dispatch_parent;

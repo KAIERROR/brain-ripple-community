@@ -3,6 +3,7 @@ import type { Browser, BrowserContext, Page, WebSocketRoute } from '@playwright/
 import { staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { serverEvent } from '@brain-ripple/contracts/realtime';
+import { rail } from './nav.ts';
 
 const slow = { timeout: 20_000 };
 const card = (page: Page) => page.getByRole('region', { name: '幕僚今天替我做了' });
@@ -22,7 +23,7 @@ test.describe('real API', () => {
     await before?.(page);
     await page.goto(`/?as=${who}`);
     await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-    await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+    await expect(rail(page)).toBeVisible();
     return page;
   }
 

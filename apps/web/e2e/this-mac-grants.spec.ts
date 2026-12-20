@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page, Route } from '@playwright/test';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
+import { rail } from './nav.ts';
 
 const webUrl = () => String((test.info().config.metadata as Record<string, unknown>)['webUrl']);
 const contexts: BrowserContext[] = [];
@@ -42,7 +43,7 @@ async function open(browser: Browser, setup: (page: Page) => Promise<void>) {
   const page = await context.newPage();
   await page.goto(webUrl() + '/?as=bob');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   await context.addInitScript((protocol: number) => {
     const calls: string[] = [];
     Object.assign(window, {
@@ -69,7 +70,7 @@ async function open(browser: Browser, setup: (page: Page) => Promise<void>) {
   });
   await setup(page);
   await page.reload();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   expect(await page.evaluate(() => 'isTauri' in window)).toBe(true);
   await page.getByRole('button', { name: '設定', exact: true }).click();
   const mac = page.getByRole('region', { name: '這台 Mac' });

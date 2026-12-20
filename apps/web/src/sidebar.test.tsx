@@ -71,11 +71,15 @@ test('「Agent」 has its own search box and no 搜尋訊息 box; every other co
   const agents = sidebar({ section: 'agents' });
   expect(agents).not.toContain('搜尋訊息');
   expect(agents.match(/type="search"/g)).toHaveLength(1);
-  for (const section of ['home', 'chat', 'work', 'schedules', 'files', 'settings'] as const) {
+  for (const section of ['chat', 'work', 'schedules', 'files', 'settings'] as const) {
     const html = sidebar({ section });
     expect(html, section).toContain('<input type="search" aria-label="搜尋訊息"');
     expect(html.match(/type="search"/g), section).toHaveLength(1);
   }
+});
+
+test('the home page has no column: no 搜尋訊息 box, no company name, no list of its columns', () => {
+  expect(sidebar({ section: 'home' })).toBe('');
 });
 
 test('the search page is shown beside 「Agent」 when the search started there, beside 訊息 otherwise', () => {

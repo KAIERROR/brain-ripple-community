@@ -2,6 +2,7 @@ import { expect } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { bridgeList, bridgePaths } from '@brain-ripple/contracts/bridge';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
+import { rail } from './nav.ts';
 
 export async function desktopApp(browser: Browser, contexts: BrowserContext[], fake: Fake) {
   const context = await browser.newContext();
@@ -9,7 +10,7 @@ export async function desktopApp(browser: Browser, contexts: BrowserContext[], f
   const page = await context.newPage();
   await page.goto('/?as=bob');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   await asDesktopApp(context, fake);
   await page.goto('/?as=bob#/settings');
   await page.reload();
