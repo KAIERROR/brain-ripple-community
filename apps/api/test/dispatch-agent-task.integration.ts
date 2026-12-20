@@ -246,8 +246,10 @@ void test('a confidential card claim names only the candidate the asker can assi
   assert.ok(given);
   assert.equal(given.task_id, work.id);
   assert.equal(given.dispatch_card?.id, cardId);
-  assert.deepEqual(given.dispatch_targets?.items.map((item) => item.id), [lead]);
-  assert.equal(given.dispatch_targets?.more, false);
+  const targets = given.dispatch_targets;
+  assert.ok(targets);
+  assert.deepEqual(targets.items.map((item) => item.id), [lead]);
+  assert.equal(targets.more, false);
 });
 
 void test('a card sent to an Agent opens one task for it, asked by the card\'s asker', async () => {
