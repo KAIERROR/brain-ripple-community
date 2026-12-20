@@ -200,7 +200,6 @@ export class KbImportPreviews {
       return inputs.version === stored.version ? { stored, inputs } : this.close(tx, session, previewId, 'stale');
     });
     if ('refused' in found) return found;
-    if (found.inputs.mark.pending) throw syncing();
     const counted = await this.count(session, found.inputs, key);
     await withSession(this.db, session, (tx) => requireSameMark(tx, found.inputs.mark));
     return previewOf(previewId, found.stored.version, found.stored.expires_at, counted.folders);
@@ -434,10 +433,10 @@ async function requirePlace(tx: DbTransaction, session: DbSession, setting: KbIm
   if (readable.rows.length === 0) throw new ApiError('NOT_FOUND');
 }
 
-/** The relations are the ones the inputs were read with, and all of them have reached the permission service. */
+/** No relation changed since the inputs were read, so what OpenFGA answered in between is about those inputs. Nothing was
+ *  on its way to it then (a preview is only made when nothing is), and every later change raises a version. */
 async function requireSameMark(tx: DbTransaction, before: AuthzMark) {
-  const now = await authzMark(tx, false);
-  if (now.pending || now.fingerprint !== before.fingerprint) throw syncing();
+  if ((await authzMark(tx, false)).fingerprint !== before.fingerprint) throw syncing();
 }
 
 const askedOf = (stored: { folders: unknown }) => kbImportPreviewCreate.parse({ folders: stored.folders }).folders;
