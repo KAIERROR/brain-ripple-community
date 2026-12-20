@@ -1,0 +1,18 @@
+# test: apps/api/test/auth.integration.ts
+# expect-red: mocked Google callback, session tenant, denied email, logout and audit hooks
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index a63d2c3b..c223f0fb 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -317,10 +317,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+         const existing = path === '/api/auth/sign-out'
+           ? await scopedAuth.api.getSession({ headers: request.headers, query: { disableRefresh: true } })
+           : null;
+-        const response = await scopedAuth.handler(request).finally(() => {
+-          // The auth handler can turn a failed callback into a redirect. A busy workspace is a retryable response.
+-          if (membershipBusy) throw new ApiError('UNAVAILABLE');
+-        });
++        const response = await scopedAuth.handler(request);
+         if (response.status >= 400 || ((callback || desktop) && !loggedInUser && !driveLinked)) throw new AuthRollback(response);
+         if (callback && driveLinked && !loggedInUser) {
+           await recordAs(audit, tx, driveLinked, { tenantId: bellTech, actorId: driveLinked, action: 'drive.linked' });
