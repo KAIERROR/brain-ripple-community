@@ -1,0 +1,22 @@
+# test: apps/api/test/document-limits.integration.ts
+# expect-red: storing documents has its own rate limit, one for every kind of change
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 5a3c4a1..90f2be6 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -361,13 +361,13 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
+     if (!input.success) throw new ApiError('BAD_REQUEST');
+     const session = c.get('session');
+     const docId = c.req.param('id');
+-    const result = await storing(session, () => kb.moveDoc(session, docId, input.data, (tx, change) => audit.record(tx, {
++    const result = await kb.moveDoc(session, docId, input.data, (tx, change) => audit.record(tx, {
+       tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_moved', objectId: docId,
+       metadata: { rev: change.rev, from_space_id: change.from_space_id, to_space_id: input.data.space_id,
+         from_level: change.from_level, to_level: change.to_level, operation_id: change.operation_id,
+         // Under a new file name, like a rename: how many documents had their links rewritten (hidden ones are not counted).
+         ...(change.updated ? { updated_doc_count: change.updated.length } : {}) },
+-    })));
++    }));
+     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
+     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');
+     if (result.status === 'bad_request') throw new ApiError('BAD_REQUEST', '只能在同一個來源裡移動，路徑的第一層要是目標空間的資料夾。');

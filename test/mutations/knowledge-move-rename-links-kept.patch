@@ -1,0 +1,16 @@
+# test: apps/api/test/s5k-02-kb-import.integration.ts
+# expect-red: 2.3: a move under a new file name points the links at it like a rename; hidden ones are not named or counted
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index f580e51..8becc8a 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -911,8 +911,7 @@ export class KbService {
+           where tenant_id = ${session.tenantId} and id = ${docId} and rev = ${input.base_rev}`.execute(tx)).numAffectedRows;
+         if (written !== 1n) throw new Error('kb move: the locked row changed');
+         await this.sync.markPending(tx, session.tenantId, [{ type: 'kb_doc', id: docId }]);
+-        const relinked = renamed
+-          ? await this.relinkLinkers(tx, session, { linkers, rows, from: doc.path, to: path, origin: 'move', operationId }) : null;
++        const relinked = renamed ? { updated: [] as string[], not_updated: [] as KbNotUpdated } : null;
+         const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
+           ...(relinked ? { updated: relinked.updated } : {}) };
+         await record(tx, change); // last: it holds the tenant's audit lock until the commit
