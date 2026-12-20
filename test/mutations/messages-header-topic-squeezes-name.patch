@@ -1,0 +1,15 @@
+# test: apps/web/e2e/messages-header.spec.ts
+# expect-red: 主題名太長時只截主題
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index 446b2b0e..3f5d1b33 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -175,7 +175,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
+ .connection { font-size: .8rem; color: var(--c-wait-text); background: var(--c-wait-soft); border-radius: 6px; padding: 3px 8px; }
+ .conversation-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+ .conversation-header .header-end { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-shrink: 0; white-space: nowrap; color: var(--c-text-2); font-size: .85rem; }
+-.topic-menu { position: relative; min-width: 5rem; flex: 0 1000 auto; }
++.topic-menu { position: relative; min-width: 5rem; flex: 0 1 auto; }
+ .topic-menu-open { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; padding: .3rem .6rem; }
+ .topic-menu-open .label, .topic-menu-list .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .topic-menu-open .badge { flex-shrink: 0; }
