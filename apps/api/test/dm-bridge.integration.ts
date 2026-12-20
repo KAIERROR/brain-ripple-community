@@ -39,8 +39,10 @@ void test('a private request and its dispatch candidates go only to the Bridge p
 
   const given = await claim(owner.token, sent.task.id);
   assert.ok(given.prompt.includes(body));
-  const candidates = given.dispatch_targets?.items.map((item) => item.id);
-  assert.ok(candidates?.includes(candidate.id));
+  const targets = given.dispatch_targets;
+  assert.ok(targets);
+  const candidates = targets.items.map((item) => item.id);
+  assert.ok(candidates.includes(candidate.id));
   assert.ok(!candidates.includes(fixtures.alicesOwn.id));
   await complete(owner.token, sent.task.id, 'Done');
 });
