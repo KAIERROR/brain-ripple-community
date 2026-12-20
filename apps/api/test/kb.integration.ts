@@ -1270,21 +1270,22 @@ async function sourceWriteFixture(t: TestContext, operation: SourceOperation, wh
       order by seq`.execute(admin)).rows,
     auditWrites: audited.length,
   });
-  return { request, current };
+  return { request, current, fixtureId };
 }
+
+/** Bob's tier, changed as every tier change does: under the membership lock. */
+const changeTier = (tier: 'core' | 'inner') => admin.transaction().execute(async (tx) => {
+  await lockMembership(tx, tenantId);
+  await sql`update member_tiers set tier = ${tier} where tenant_id = ${tenantId} and user_id = ${people.bob.id}`.execute(tx);
+});
+const refreshMembership = async () => {
+  const object = { type: 'tenant', id: tenantId } as const;
+  await sync.markPendingCommitted(tenantId, object);
+  assert.ok(await sync.flush(tenantId, [object]));
+};
 
 for (const operation of sourceOperations) {
   void test('knowledge source ' + operation + ' uses the membership tier at write time', async (t) => {
-    const caller = { tenantId, userId: people.bob.id };
-    const changeTier = (tier: 'core' | 'inner') => admin.transaction().execute(async (tx) => {
-      await lockMembership(tx, tenantId);
-      await sql`update member_tiers set tier = ${tier} where tenant_id = ${tenantId} and user_id = ${caller.userId}`.execute(tx);
-    });
-    const refreshMembership = async () => {
-      const object = { type: 'tenant', id: tenantId } as const;
-      await sync.markPendingCommitted(tenantId, object);
-      assert.ok(await sync.flush(tenantId, [object]));
-    };
     t.after(async () => {
       await changeTier('inner');
       await refreshMembership();
@@ -1375,6 +1376,51 @@ for (const operation of sourceOperations) {
     assert.equal((await request()).status, sourceSuccessStatus[operation]);
   });
 }
+
+/** Returns once another session waits for a lock that the session `pid` holds. */
+async function someoneWaitsFor(pid: number) {
+  for (let i = 0; i < 250; i++) {
+    const waiting = (await sql`select from pg_stat_activity where ${pid}::int = any(pg_blocking_pids(pid))`
+      .execute(admin)).rows.length > 0;
+    if (waiting) return;
+    await delay(20);
+  }
+  assert.fail('no session waited for ' + String(pid));
+}
+
+void test('a source update or sync waiting behind a tier change takes the membership lock before the source and answers 403', { timeout: 60_000 }, async (t) => {
+  t.after(async () => {
+    await changeTier('inner');
+    await refreshMembership();
+  });
+  const bobTier = async () => (await sql<{ tier: string }>`select tier from member_tiers
+    where tenant_id = ${tenantId} and user_id = ${people.bob.id}`.execute(admin)).rows.at(0)?.tier;
+  for (const operation of ['update', 'sync'] as const) {
+    await changeTier('core');
+    await refreshMembership();
+    const { request, current, fixtureId } = await sourceWriteFixture(t, operation, 'bob');
+    const before = await current();
+    const tierChange = admin.transaction().execute(async (tx) => {
+      await sql`set local lock_timeout = '5s'`.execute(tx);
+      await lockMembership(tx, tenantId);
+      const pid = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows[0].pid;
+      const pending = request();
+      await someoneWaitsFor(pid);
+      // The waiting request holds no lock on the source yet, so the tier change locks the same row without waiting.
+      await sql`select id from kb_sources where tenant_id = ${tenantId} and id = ${fixtureId} for update nowait`.execute(tx);
+      await sql`update member_tiers set tier = 'inner' where tenant_id = ${tenantId} and user_id = ${people.bob.id}`.execute(tx);
+      return { pending };
+    }).then(({ pending }) => pending);
+    const watchdog = new AbortController();
+    const response = await Promise.race([tierChange, delay(15_000, undefined, { signal: watchdog.signal })])
+      .finally(() => { watchdog.abort(); });
+    if (!response) assert.fail(operation + ': the tier change and the request must both finish within the time limit');
+    // Not 503 (a lock wait that ran out) and not a deadlock: the request waited for the tier change, then saw it.
+    await expectError(Promise.resolve(response), 403, 'FORBIDDEN');
+    assert.equal(await bobTier(), 'inner', operation + ': the tier change committed');
+    assert.deepEqual(await current(), before, operation);
+  }
+});
 
 void test('a knowledge sync request answers with a retryable response when the source lock is busy', { timeout: 15_000 }, async (t) => {
   const fixture = await call('alice', '/kb/sources', {
