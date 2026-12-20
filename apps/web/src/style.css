@@ -203,7 +203,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .messages { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 10px 0; }
 .message { padding: 7px 16px; border-left: 3px solid transparent; }
 .message:hover { background: var(--c-hover); }
-.message.mentions-me { background: var(--c-surface); border-left-color: var(--c-wait-line); }
+.message.mentions-me { background: var(--c-ripple-faint); border-left: 4px solid var(--c-accent); }
+/* 提到你 in words, not only the color of the line. Dark text on lime is about 14:1. */
+.mention-tag { font-size: .72rem; font-weight: 600; border-radius: 4px; padding: 1px 6px; background: var(--c-accent); color: var(--c-on-accent); }
 .meta { display: flex; align-items: baseline; gap: 8px; font-size: .84rem; }
 .meta time, .edited { color: var(--c-text-2); font-size: .76rem; }
 .message .removed { color: var(--c-text-2); font-style: italic; margin: .2rem 0 0; }
@@ -872,12 +874,16 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .agent-message { background: var(--c-surface); border-left-color: var(--c-line-strong); }
 .agent-message .meta { flex-wrap: wrap; row-gap: 4px; }
 .agent-message-name { overflow-wrap: anywhere; }
-/* Always shown: other message links wait for the pointer, which a phone does not have. */
-.agent-message .reply-to { opacity: 1; }
+/* Above the text; always shown: other message links wait for the pointer, which a phone does not have. */
+.agent-message .reply-to { opacity: 1; display: block; margin: .25rem 0 0; padding: 0; text-decoration: none; color: var(--c-text-2); font-size: .8rem; text-align: left; }
+.agent-message .reply-to-whom { text-decoration: underline; }
+/* Under the text, small and gray; held replies in amber. Both above 4.5:1 on the surface. */
+.agent-ask { margin: .25rem 0 0; font-size: .76rem; color: var(--c-text-2); }
+.agent-held { color: var(--c-wait-text); }
 .agent-role { font-size: .8rem; color: var(--c-text-2); }
 .agent-tag { font-size: .72rem; border-radius: 4px; padding: 1px 6px; background: var(--c-chip); color: var(--c-chip-text); }
-.agent-tag.locked { background: var(--c-wait-soft); color: var(--c-wait-text); }
-.agent-message .locked-reply { color: var(--c-text-2); }
+.agent-tag.locked { background: var(--c-wait-soft); color: var(--c-wait-text); overflow-wrap: anywhere; }
+.agent-message .locked-reply { color: var(--c-wait-text); }
 .auto-speak { font-size: .8rem; border-radius: 6px; padding: 3px 8px; background: var(--c-chip); color: var(--c-chip-text); }
 /* My Agent's dealings with other people's Agents, and the home reminders. */
 .agent-a2a { border: 1px solid var(--c-line-strong); border-radius: 10px; padding: 12px 14px; margin: 12px 0; display: grid; gap: 8px; }

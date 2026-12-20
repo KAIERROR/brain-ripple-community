@@ -56,6 +56,8 @@ test('三人即時聊天：頻道、主題、提及、未讀、私訊隔離、�
   const mention = messages(bob).getByRole('listitem').filter({ hasText: '請看一下驗收清單' + suffix });
   await expect(mention).toBeVisible(live);
   await expect(mention).toHaveClass(/mentions-me/);
+  // Said in words beside the name, not only by the color of the line.
+  await expect(mention.locator('.meta .mention-tag')).toHaveText('提到你');
   await expect(mention.locator('.mention.me')).toHaveText('@Bob');
   const carolChannel = sidebar(carol).getByRole('button', { name: new RegExp('# ' + channelName) });
   await expect(carolChannel.getByLabel('1 則未讀')).toBeVisible(live);

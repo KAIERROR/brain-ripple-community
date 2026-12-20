@@ -31,7 +31,7 @@ import type { ChatState } from './use-chat.ts';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
-import { AgentMessageMeta, AgentMessageText, agentFields, isAgentMessage } from './agent-messages.tsx';
+import { AgentAskStatus, AgentMessageMeta, AgentMessageText, AgentReplyTo, agentFields, isAgentMessage } from './agent-messages.tsx';
 import type { AgentMessageFields } from './agent-messages.tsx';
 import { ChannelAgentSettings, channelAgentState, pauseCandidatesOf } from './channel-agent-settings.tsx';
 import { ChannelThreadNotice } from './personal-ai-notice.tsx';
@@ -70,9 +70,14 @@ export function isAgentLine(line: Line): line is Line & { agent: AgentMessageFie
   return line.kind === 'agent_message' && line.agent !== undefined;
 }
 
-/** An Agent's line: whose Agent, its tags, and its text (a locked reply shows only the fixed sentence). */
-export function AgentLine({ line, focused, ownerName, agentName, me, onReplyTo, menu, panel, pick }: {
+/**
+ * An Agent's line: who spoke on top, the message it answers above the text, how a group ask stands below it.
+ * A locked reply shows only the fixed sentence.
+ */
+export function AgentLine({ line, focused, ownerName, agentName, me, repliedAuthor, onReplyTo, menu, panel, pick }: {
   line: Line & { agent: AgentMessageFields }; focused: boolean; ownerName: string; agentName: string; me: string;
+  /** Who wrote the message this one answers, when it is loaded. */
+  repliedAuthor?: string | undefined;
   onReplyTo: (messageId: string) => void; menu?: ReactNode; panel?: ReactNode;
   pick?: { className: string; row: Pick<LiHTMLAttributes<HTMLLIElement>, 'onClick'>; box: ReactNode } | undefined;
 }) {
@@ -81,13 +86,15 @@ export function AgentLine({ line, focused, ownerName, agentName, me, onReplyTo, 
       {...pick?.row} data-id={line.id} aria-current={focused ? 'true' : undefined}>
       <div className="meta">
         {pick?.box}
-        <AgentMessageMeta fields={line.agent} ownerName={ownerName} agentName={agentName} onReplyTo={onReplyTo} />
+        <AgentMessageMeta fields={line.agent} ownerName={ownerName} agentName={agentName} />
         <time dateTime={line.created_at}>{timeFormat.format(new Date(line.created_at))}</time>
         {menu}
       </div>
       {panel}
+      <AgentReplyTo fields={line.agent} author={repliedAuthor} onReplyTo={onReplyTo} />
       {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p>
         : <AgentMessageText fields={line.agent} body={line.body} me={me} />}
+      <AgentAskStatus fields={line.agent} />
     </li>
   );
 }
@@ -781,6 +788,11 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const agentNameOf = (line: Line & { agent: AgentMessageFields }) => line.agent.agent_name ?? agentNames?.get(line.agent.agent_id) ?? 'Agent';
   /** Who a line's controls name: an Agent's own line is that Agent's, not its owner's. */
   const speaker = (line: Line) => isAgentLine(line) ? agentNameOf(line) : name(line.author_id);
+  // 「↩ 回覆 小研 的訊息」 names the message only when it is loaded; otherwise the line says 「較早的訊息」.
+  const authorOf = (messageId: string | undefined) => {
+    const replied = messageId === undefined ? undefined : lines.find(item => item.id === messageId);
+    return replied && speaker(replied);
+  };
   /** In a row while ticking: the checkbox; the whole row ticks too (a phone), except on a link or a button. */
   const pickBox = (line: Line) => ticked && !promoting && pickable(line) && (
     <input type="checkbox" className="pick" aria-label={'選取：' + speaker(line) + ' 的訊息'} checked={ticked.has(line.id)}
@@ -865,7 +877,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                   <button onClick={() => { onTopic(line.topic ?? undefined); }}>{line.topic}</button></li>,
                 isAgentLine(line) ? (
                   <AgentLine key={line.id} line={line} focused={line.id === focus} ownerName={name(line.agent.agent_owner_id)}
-                    agentName={agentNameOf(line)} me={me}
+                    agentName={agentNameOf(line)} me={me} repliedAuthor={authorOf(line.agent.reply_to)}
                     onReplyTo={showReplied} menu={controls.menu} panel={controls.panel}
                     pick={{ className: pickClass(line), row: pickRow(line), box: pickBox(line) }} />
                 ) : line.kind === 'agent_summary' ? (
@@ -899,6 +911,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                   <div className="meta">
                     {pickBox(line)}
                     <strong>{name(line.author_id)}</strong>
+                    {mentionsMe && <span className="mention-tag">提到你</span>}
                     <time dateTime={line.created_at}>{timeFormat.format(new Date(line.created_at))}</time>
                     {line.edited_at && <span className="edited">已編輯</span>}
                     {ownActions({ kind, mine, changes: !!dmChanges, left, deleted: !!line.deleted_by }).edit && !ticked && editing?.id !== line.id && (
