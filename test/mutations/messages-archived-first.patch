@@ -1,15 +1,15 @@
 # test: apps/web/src/sidebar.test.tsx
-# expect-red: unit channels are in the one channel list, open ones first; archived last, grey, 已封存
+# expect-red: unit channels are in the one channel list; archived ones at the very end, folded, grey, 已封存
 diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
-index 2b57f43..b8edc7c 100644
+index cbaf8cca..86a0c40f 100644
 --- a/apps/web/src/sidebar.tsx
 +++ b/apps/web/src/sidebar.tsx
-@@ -129,7 +129,7 @@ export function Sidebar({
+@@ -155,7 +155,7 @@ export function Sidebar({
      // One list: every channel I am in, then every DM. A department's or project's channel is a channel like any other;
      // the closed ones stay readable at the end.
      const mine = channels.filter(channel => channel.my_role !== null && (channel.unit !== null || !channel.archived));
--    const rows = [...mine.filter(channel => !channel.archived), ...mine.filter(channel => channel.archived)];
+-    const rows = mine.filter(channel => !channel.archived);
 +    const rows = mine;
+     const archived = mine.filter(channel => channel.archived);
      /** Folded, a group still shows what has something new and the page I am on. */
      const listed = <T extends { id: string }>(key: 'channels' | 'dms', view: 'channel' | 'dm', list: readonly T[]) => !folded.has(key) ? list
-       : list.filter(entry => (unread.get(entry.id)?.unread_count ?? 0) > 0 || (route.view === view && route.id === entry.id));

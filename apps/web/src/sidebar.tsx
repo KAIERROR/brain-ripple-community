@@ -1,6 +1,6 @@
 import type { Channel, Dm, Member, UnreadEntry } from '@brain-ripple/contracts/chat';
 import type { DmPastAgent } from '@brain-ripple/contracts/dm';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { dmNames, isGroupDm } from './dm-names.ts';
 import type { Section } from './nav/nav-model.ts';
@@ -8,6 +8,7 @@ import { categoryLabel, sectionsOf } from './nav/nav-model.ts';
 import type { Route } from './route.ts';
 import { sameRoute } from './route.ts';
 import { SearchBox } from './search.tsx';
+import { useMenuKeys } from './menu-keys.ts';
 import { pastAgentEntry } from './agent-thread/past-agents.ts';
 import { AgentList, listTime } from './agent-list.tsx';
 import type { AgentEntry, MessageSource } from './agent-list.tsx';
@@ -76,6 +77,40 @@ function MessageRow({ name, title, picture, channel = false, archived = false, c
   );
 }
 
+/** What the 「＋」 of 訊息 offers: a new channel only for who may create one, the public channels only for who may see them. */
+export function messageAddItems(canCreateChannel: boolean, canBrowsePublic: boolean): { to: Route; label: string }[] {
+  return [
+    ...canCreateChannel ? [{ to: { view: 'new-channel' } as const, label: '建立頻道' }] : [],
+    { to: { view: 'new-dm' }, label: '新私訊' },
+    ...canBrowsePublic ? [{ to: { view: 'browse' } as const, label: '瀏覽公開頻道' }] : [],
+  ];
+}
+
+/** The one 「＋」 of 訊息, beside the search box: a new channel (for who may create one), a new DM, the public channels. */
+export function MessageAdd({ route, items, onPick }: {
+  route: Route; items: readonly { to: Route; label: string }[]; onPick: (route: Route) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const onKeyDown = useMenuKeys(open, () => { setOpen(false); button.current?.focus(); }, list);
+  return (
+    <div className="message-add" onKeyDown={onKeyDown}
+      onBlur={event => { if (open && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+      <button ref={button} type="button" className="message-add-open" aria-label="新增頻道或私訊" title="新增頻道或私訊"
+        aria-haspopup="true" aria-expanded={open} onClick={() => { setOpen(value => !value); }}>＋</button>
+      {open && (
+        <div ref={list} className="more-menu-list" role="group" aria-label="新增頻道或私訊">
+          {items.map(item => (
+            <button key={item.label} type="button" aria-current={sameRoute(route, item.to) ? 'page' : undefined}
+              onClick={() => { setOpen(false); onPick(item.to); }}>{item.label}</button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** A section further down the page that a settings item scrolls to. */
 const jumpTo = (id: string) => {
   requestAnimationFrame(() => { document.getElementById(id)?.scrollIntoView({ block: 'start' }); });
@@ -120,31 +155,31 @@ export function Sidebar({
     // One list: every channel I am in, then every DM. A department's or project's channel is a channel like any other;
     // the closed ones stay readable at the end.
     const mine = channels.filter(channel => channel.my_role !== null && (channel.unit !== null || !channel.archived));
-    const rows = [...mine.filter(channel => !channel.archived), ...mine.filter(channel => channel.archived)];
+    const rows = mine.filter(channel => !channel.archived);
+    const archived = mine.filter(channel => channel.archived);
     /** Folded, a group still shows what has something new and the page I am on. */
     const listed = <T extends { id: string }>(key: 'channels' | 'dms', view: 'channel' | 'dm', list: readonly T[]) => !folded.has(key) ? list
       : list.filter(entry => (unread.get(entry.id)?.unread_count ?? 0) > 0 || (route.view === view && route.id === entry.id));
-    const heading = (key: 'channels' | 'dms', label: string, add: false | { to: Route; label: string }) => (
+    const heading = (key: 'channels' | 'dms', label: string) => (
       <div className="message-group">
         <h2 id={`nav-${key}`}>
           <button type="button" className="group-toggle" aria-expanded={!folded.has(key)} onClick={() => { fold(key); }}>{label}</button>
         </h2>
-        {add && <button type="button" className="message-add" aria-label={add.label} title={add.label}
-          aria-current={sameRoute(route, add.to) ? 'page' : undefined} onClick={() => { go(add.to); }}>＋</button>}
       </div>
     );
+    const channelRow = (channel: Channel) => (
+      <MessageRow key={channel.id} name={channel.name} title={'# ' + channel.name} channel archived={channel.archived} picture="#"
+        current={route.view === 'channel' && route.id === channel.id} unread={unread.get(channel.id)}
+        onOpen={() => { go({ view: 'channel', id: channel.id }); }} />
+    );
+    const archivedOpen = route.view === 'channel' && archived.some(channel => channel.id === route.id);
     body = <>
       <section data-section="channels" aria-labelledby="nav-channels">
-        {heading('channels', '頻道', canCreateChannel && { to: { view: 'new-channel' }, label: '＋建立頻道' })}
-        {listed('channels', 'channel', rows).map(channel => (
-          <MessageRow key={channel.id} name={channel.name} title={'# ' + channel.name} channel archived={channel.archived} picture="#"
-            current={route.view === 'channel' && route.id === channel.id} unread={unread.get(channel.id)}
-            onOpen={() => { go({ view: 'channel', id: channel.id }); }} />
-        ))}
-        {canBrowsePublic && !folded.has('channels') && item({ view: 'browse' }, '瀏覽公開頻道')}
+        {heading('channels', '頻道')}
+        {listed('channels', 'channel', rows).map(channelRow)}
       </section>
       <section data-section="dms" aria-labelledby="nav-dms">
-        {heading('dms', '私訊', { to: { view: 'new-dm' }, label: '＋新私訊' })}
+        {heading('dms', '私訊')}
         {listed('dms', 'dm', dms).map(dm => {
           const name = dmNames(dm, me, members);
           return <MessageRow key={dm.id} name={name} title={name} picture={isGroupDm(dm) ? '群' : Array.from(name)[0] ?? ''}
@@ -152,6 +187,13 @@ export function Sidebar({
             onOpen={() => { go({ view: 'dm', id: dm.id }); }} />;
         })}
       </section>
+      {/* Closed channels stay readable at the very end, folded unless one of them is open. */}
+      {archived.length > 0 && (
+        <details className="archived-channels" data-section="archived-channels" open={archivedOpen ? true : undefined}>
+          <summary>已封存的頻道（{archived.length}）</summary>
+          {archived.map(channelRow)}
+        </details>
+      )}
     </>;
   } else if (shown === 'work') {
     body = <section data-section="work">
@@ -202,7 +244,12 @@ export function Sidebar({
   return (
     <div className="sidebar-nav" data-shown={shown}>
       <div className="org">Bell Tech</div>
-      {shown !== 'agents' && <SearchBox onNavigate={target => { go(target); }} />}
+      {shown === 'chat' ? (
+        <div className="search-row">
+          <SearchBox onNavigate={target => { go(target); }} />
+          <MessageAdd route={route} onPick={target => { go(target); }} items={messageAddItems(canCreateChannel, canBrowsePublic)} />
+        </div>
+      ) : shown !== 'agents' && <SearchBox onNavigate={target => { go(target); }} />}
       <h2 className="section-title">{categoryLabel(shown)}</h2>
       {body}
     </div>

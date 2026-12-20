@@ -3,7 +3,7 @@ import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { answered, category, fromMore, moreList, openWork, rail, sidebar, signInHere } from './nav.ts';
+import { answered, category, fromMore, messageAdd, moreList, openWork, rail, sidebar, signInHere } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -79,7 +79,7 @@ test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只�
   await fromMore(page, '排程');
   await fromMore(page, '排程');
   await category(page, '訊息');
-  await sidebar(page).getByRole('button', { name: '瀏覽公開頻道' }).click();
+  await (await messageAdd(page)).getByRole('button', { name: '瀏覽公開頻道' }).click();
   await category(page, '首頁');
   await category(page, '訊息');
   await expect(page).toHaveURL(/#\/browse$/);
@@ -115,15 +115,18 @@ test('訊息清單：頻道在上、私訊在下，未讀看得到；各寬度�
   const people = await (await ivan.request.get('/api/members')).json() as { items: { id: string; name: string }[] };
   const idOf = (name: string) => people.items.find(person => person.name === name)?.id;
   const talk = await post(heidi, '/api/channels', { name: '產品討論-' + unique, visibility: 'public', member_ids: [idOf('Ivan')] });
-  await post(heidi, '/api/channels', { name: '設計審查-' + unique, visibility: 'public', member_ids: [] });
+  const review = await post(heidi, '/api/channels', { name: '設計審查-' + unique, visibility: 'public', member_ids: [] });
   await post(ivan, `/api/channels/${talk.id}/messages`, { topic: '假資料', body: '假資料三' });
   const dm = await post(ivan, '/api/dms', { user_id: idOf('Heidi') });
   for (const body of ['假資料一', '假資料二']) await post(ivan, `/api/dms/${dm.id}/messages`, { body });
   for (const width of [1280, 900, 390]) {
     await heidi.setViewportSize({ width, height: 800 });
     await heidi.goto('/');
+    // 「訊息」 opens the conversation seen last; it is not the one whose unread count is looked at here.
+    await heidi.evaluate(id => { localStorage.setItem('br-chat-last', JSON.stringify({ view: 'channel', id })); }, review.id);
     await heidi.reload();
     await category(heidi, '訊息');
+    await expect(heidi.getByRole('heading', { level: 1, name: '# 設計審查-' + unique })).toBeVisible();
     const list = sidebar(heidi);
     const channel = list.getByTitle('# 產品討論-' + unique, { exact: true });
     const person = list.getByTitle('Ivan', { exact: true });
@@ -143,10 +146,9 @@ test('窄螢幕：底部列只放首頁、Agent、訊息和「更多」，「停
   await expect(visible).toHaveText(['首頁', 'Agent', '訊息', '更多']);
   await expect(page.getByRole('button', { name: '停止 Agent 工作' })).toBeVisible();
   await category(page, '訊息');
-  await expect(sidebar(page).getByRole('button', { name: '＋新私訊' })).toBeVisible();
-  await sidebar(page).getByRole('button', { name: '＋新私訊' }).click();
+  await (await messageAdd(page)).getByRole('button', { name: '新私訊' }).click();
   // Picking a page closes the column.
-  await expect(sidebar(page).getByRole('button', { name: '＋新私訊' })).toBeHidden();
+  await expect(sidebar(page).getByRole('button', { name: '新增頻道或私訊' })).toBeHidden();
 });
 
 test('寬窄螢幕：停止的選單和確認框不被蓋住，取消和停我的都按得到', async ({ browser }) => {

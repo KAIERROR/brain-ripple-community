@@ -1,15 +1,14 @@
 # test: apps/web/e2e/agent-channel-messages.spec.ts
 # expect-red: 頻道裡的 Agent 訊息：誰的 Agent、等幾個回覆、鎖住的不顯示原文、回覆連回原訊息（假資料）
 diff --git a/apps/web/src/style.css b/apps/web/src/style.css
-index f1bcac97..8a31adc4 100644
+index 20e71400..675e4675 100644
 --- a/apps/web/src/style.css
 +++ b/apps/web/src/style.css
-@@ -140,7 +140,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
- .choices label { display: flex; gap: 8px; align-items: center; }
- .conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 18px clamp(14px, 3vw, 32px) 14px; }
- /* On a narrow screen the people count, the notice and the links go to the next line instead of squeezing the name. */
--.conversation-header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
-+.conversation-header { display: flex; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
- .conversation-header h1 { font-size: 1.35rem; min-width: 0; overflow-wrap: anywhere; }
- .connection { font-size: .8rem; color: var(--c-wait-text); background: var(--c-wait-soft); border-radius: 6px; padding: 3px 8px; }
- .conversation-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@@ -193,7 +193,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
+ .channel-more .more-menu-list { min-width: 16rem; }
+ /* On a phone the people count, the notice and 「⋯」 take the next line whole instead of squeezing the name. */
+ @media (max-width: 740px) {
+-  .conversation-header { flex-wrap: wrap; }
+   /* A topic that does not fit beside the name takes its own line too. */
+   .topic-menu { flex-basis: auto; }
+   /* 「⋯」 stays at the right edge, because its menu opens to the left. */

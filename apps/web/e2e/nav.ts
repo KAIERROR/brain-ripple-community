@@ -32,6 +32,62 @@ export async function openAgent(page: Page, name: string) {
   await sidebar(page).getByRole('button', { name, exact: true }).click();
 }
 
+/** A channel's topic menu in its title, opened: 全部主題, each topic with its unread count, then 「＋ 新主題…」. */
+export async function topicList(page: Page) {
+  const list = page.getByRole('group', { name: '選主題' });
+  if (!await list.isVisible()) await page.getByRole('button', { name: /^主題：/ }).click();
+  await expect(list).toBeVisible();
+  return list;
+}
+
+/** A check on the topic menu's list, opened for it and closed after, so the open list lies over nothing the test clicks next. */
+export async function inTopics(page: Page, check: (list: Locator) => Promise<unknown>) {
+  const list = await topicList(page);
+  try {
+    await check(list);
+  } finally {
+    if (await list.isVisible()) await page.getByRole('button', { name: /^主題：/ }).click();
+  }
+}
+
+/** Opens a topic of the channel shown from its title's menu; the name may start the button, before its unread count. */
+export async function pickTopic(page: Page, name: string | RegExp) {
+  await (await topicList(page)).getByRole('button', { name: typeof name === 'string' ? new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\#]/g, '\\$&') + '(\\s|$)') : name }).click();
+}
+
+/** Starts a topic not in the list yet: 「＋ 新主題…」 in the title's menu, then its name and Enter. */
+export async function newTopic(page: Page, name: string) {
+  await (await topicList(page)).getByRole('button', { name: '＋ 新主題…' }).click();
+  const field = page.getByRole('textbox', { name: '新主題的名稱' });
+  await field.fill(name);
+  await field.press('Enter');
+  await expect(page.getByRole('button', { name: /^主題：/ }).locator('.label')).toHaveText('主題：' + name);
+}
+
+/** A channel's 「⋯」 at the end of its title, opened: what 「Agent 可自動發言」 is, then 邀同事 and 頻道設定. */
+export async function channelMore(page: Page) {
+  const list = page.getByRole('group', { name: '頻道的更多選項' });
+  if (!await list.isVisible()) await page.getByRole('button', { name: /^更多選項，Agent 可自動發言：/ }).click();
+  await expect(list).toBeVisible();
+  return list;
+}
+
+/** The one 「＋」 beside the search box of 訊息, opened: 建立頻道, 新私訊, 瀏覽公開頻道. */
+export async function messageAdd(page: Page) {
+  const list = page.getByRole('group', { name: '新增頻道或私訊' });
+  if (!await list.isVisible()) await page.getByRole('button', { name: '新增頻道或私訊' }).click();
+  await expect(list).toBeVisible();
+  return list;
+}
+
+/** The folded group of archived channels at the end of 訊息, unfolded. */
+export async function archivedChannels(page: Page) {
+  const group = sidebar(page).locator('details.archived-channels');
+  if (await group.getAttribute('open') === null) await group.locator('summary').click();
+  await expect(group).toHaveAttribute('open', '');
+  return group;
+}
+
 export const moreList = (page: Page) => page.getByRole('list', { name: '更多項目' });
 
 /** Open 「更多」 (unless it is open: a second click closes it) and click a row: 排程, 知識庫, 資料表, 技能庫 or 決策紀錄. They are

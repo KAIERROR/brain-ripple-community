@@ -149,7 +149,7 @@ async function channelView(closed?: string) {
   if (!channel) throw new Error('mock has a channel');
   const send = vi.spyOn(api, 'sendMessage');
   const chat: ChatState = {
-    me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], unread: new Map(), status: 'open',
+    me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], listed: true, unread: new Map(), status: 'open',
     resync: 0, error: '', setError: vi.fn(), fail: vi.fn(), subscribe: () => () => undefined, refresh: vi.fn(),
     markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
@@ -204,7 +204,7 @@ function dmView(dm: Dm, here: readonly string[]) {
   const members = here.map(id => ({ id, name: id, image: null }));
   const chat: ChatState = {
     me: me.id, members, memberMap: new Map(members.map(member => [member.id, member])), channels: [], dms: [dm],
-    unread: new Map(), status: 'open', resync: 0, error: '', setError: vi.fn(), fail: vi.fn(),
+    listed: true, unread: new Map(), status: 'open', resync: 0, error: '', setError: vi.fn(), fail: vi.fn(),
     subscribe: () => () => undefined, refresh: vi.fn(), markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
   return renderToStaticMarkup(<Conversation api={api} chat={chat} kind="dm" id={dm.id} title="私訊" onTopic={vi.fn()} />);

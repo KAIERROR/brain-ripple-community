@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 
 import {
-  categoryLabel, clearClicks, countClick, defaultPins, firstRoute, foldedKey, forgetNav, localPins, moreCategories, movePin, pinsToSave,
-  railPins, railSection, readClicks, readPins, savePins, sectionsOf, togglePin,
+  categoryLabel, chatLastKey, chatStart, clearClicks, countClick, defaultPins, firstRoute, foldedKey, forgetNav, lastChat, localPins,
+  moreCategories, movePin, pinsToSave, railPins, railSection, readClicks, readPins, rememberChat, savePins, sectionsOf, togglePin,
 } from './nav-model.ts';
 
 function memoryStore() {
@@ -150,11 +150,12 @@ describe('click counts', () => {
     expect(readClicks(store)).toEqual({});
   });
 
-  test('forgetNav removes the pins, the counts and the folded Agent groups, nothing else', () => {
+  test('forgetNav removes the pins, the counts, the folded Agent groups and the last conversation, nothing else', () => {
     const store = memoryStore();
     savePins(['files'], store);
     countClick('agents', store);
     store.setItem(foldedKey, '["ungrouped"]');
+    rememberChat({ view: 'dm', id: 'dm_1' }, store);
     store.setItem('other', 'kept');
     forgetNav(store);
     expect([...store.data.keys()]).toEqual(['other']);
@@ -165,5 +166,47 @@ describe('click counts', () => {
     const store = memoryStore();
     store.setItem('br-nav-clicks', JSON.stringify({ agents: -3, chat: 2.5, files: 4, evil: 9 }));
     expect(readClicks(store)).toEqual({ files: 4 });
+  });
+});
+
+describe('where 「訊息」 opens', () => {
+  const channel = (id: string, mine = true, archived = false, unit: string | null = null) => ({ id, my_role: mine ? 'member' : null, archived, unit });
+
+  test('the last channel or DM opened is kept across reloads: which one only, never its topic or a message', () => {
+    const store = memoryStore();
+    expect(lastChat(store)).toBeUndefined();
+    rememberChat({ view: 'channel', id: 'chn_1', topic: '預算', focus: 'msg_9' }, store);
+    expect(store.data.get(chatLastKey)).toBe(JSON.stringify({ view: 'channel', id: 'chn_1' }));
+    expect(lastChat(store)).toEqual({ view: 'channel', id: 'chn_1' });
+    rememberChat({ view: 'dm', id: 'dm_2' }, store);
+    expect(lastChat(store)).toEqual({ view: 'dm', id: 'dm_2' });
+    // Other pages, 訊息's own included, leave it as it was.
+    for (const route of [{ view: 'search', query: '' }, { view: 'browse' }, { view: 'home' }] as const) rememberChat(route, store);
+    expect(lastChat(store)).toEqual({ view: 'dm', id: 'dm_2' });
+    for (const tampered of ['{"view":"agent-dm","id":"agt_1"}', '{"view":"channel","id":""}', '{"view":"dm","id":7}', 'nope', 'null']) {
+      store.setItem(chatLastKey, tampered);
+      expect(lastChat(store), tampered).toBeUndefined();
+    }
+  });
+
+  test('the last conversation while it is still in my list, else my first open channel as listed, else the page saying there is none', () => {
+    const channels = [channel('chn_other', false), channel('chn_closed', true, true, 'ou_1'), channel('chn_hidden', true, true), channel('chn_a'),
+      channel('chn_b')];
+    const dms = [{ id: 'dm_1' }];
+    expect(chatStart({ view: 'channel', id: 'chn_b' }, channels, dms)).toEqual({ view: 'channel', id: 'chn_b' });
+    expect(chatStart({ view: 'dm', id: 'dm_1' }, channels, dms)).toEqual({ view: 'dm', id: 'dm_1' });
+    // A closed department's or project's channel I was last in still opens: it stays readable at the end of the list.
+    expect(chatStart({ view: 'channel', id: 'chn_closed' }, channels, dms)).toEqual({ view: 'channel', id: 'chn_closed' });
+    // One I left, was never in, a closed one the list no longer shows, or a DM that is gone: my first channel that is not closed.
+    for (const gone of [{ view: 'channel', id: 'chn_other' }, { view: 'channel', id: 'chn_hidden' }, { view: 'channel', id: 'chn_gone' },
+      { view: 'dm', id: 'dm_gone' }, undefined] as const) {
+      expect(chatStart(gone, channels, dms), JSON.stringify(gone)).toEqual({ view: 'channel', id: 'chn_a' });
+    }
+    // A channel's id is never taken for a DM's, nor the other way round.
+    expect(chatStart({ view: 'dm', id: 'chn_b' }, channels, dms)).toEqual({ view: 'channel', id: 'chn_a' });
+    expect(chatStart({ view: 'channel', id: 'dm_1' }, channels, dms)).toEqual({ view: 'channel', id: 'chn_a' });
+    // No channel of mine open: a DM is not opened in its place, the page says how to start.
+    expect(chatStart(undefined, [channel('chn_other', false), channel('chn_closed', true, true, 'ou_1')], dms)).toEqual(firstRoute.chat);
+    expect(chatStart(undefined, [], [])).toEqual({ view: 'search', query: '' });
   });
 });

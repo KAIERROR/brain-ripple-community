@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
-import { category } from './nav.ts';
+import { category, messageAdd } from './nav.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const sidebar = (page: Page) => page.getByRole('navigation', { name: '工作區' });
@@ -57,7 +57,7 @@ test('頻道訊息升級成工作項：選單、勾選、誰看得到、建立�
 
 test('公開頻道可以升級成決策，會說決策是「機密」、誰看得到', async ({ page }) => {
   await openMock(page);
-  await sidebar(page).getByRole('button', { name: '瀏覽公開頻道' }).click();
+  await (await messageAdd(page)).getByRole('button', { name: '瀏覽公開頻道' }).click();
   await page.getByRole('button', { name: '加入 閒聊' }).click();
   await page.getByRole('textbox', { name: '訊息' }).fill('週五一起吃麵（假資料）');
   await page.getByRole('button', { name: '送出' }).click();

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { shownAtBothWidths } from './composer-pictures.ts';
-import { category, rail, sidebar } from './nav.ts';
+import { category, messageAdd, rail, sidebar } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -29,7 +29,7 @@ test('私訊（真 API）：編輯、刪除、附檔，對方即時看到；設�
   for (const page of [heidi, grace]) await category(page, '訊息');
 
   // Heidi opens the DM and says something; Grace opens it too.
-  await sidebar(heidi).getByRole('button', { name: '＋新私訊' }).click();
+  await (await messageAdd(heidi)).getByRole('button', { name: '新私訊' }).click();
   await heidi.getByRole('button', { name: '傳私訊給 Grace' }).click();
   const box = heidi.getByRole('textbox', { name: '訊息' });
   await box.fill('第一版 ' + suffix);
