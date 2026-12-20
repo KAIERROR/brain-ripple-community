@@ -13,6 +13,8 @@ pub const QUIT: &str = "tray-quit";
 pub fn status_text(status: BridgeStatus) -> String {
     match status.phase {
         Phase::NotPaired => "Bridge：尚未配對".to_string(),
+        Phase::KeychainUnreadable => "Bridge：讀不到鑰匙圈，請先解鎖".to_string(),
+        Phase::TokenDamaged => "Bridge：配對權杖壞了，請清除後重新配對".to_string(),
         Phase::NoNode => "Bridge：找不到 Node 22，請先安裝".to_string(),
         Phase::Starting | Phase::Restarting => "Bridge：連線中…".to_string(),
         Phase::Stopped => "Bridge：已停止".to_string(),
@@ -96,10 +98,24 @@ mod tests {
 
     #[test]
     fn says_what_the_bridge_is_doing() {
-        let at = |phase, running| status_text(BridgeStatus { phase, running });
+        let at = |phase, running| {
+            status_text(BridgeStatus {
+                phase,
+                running,
+                keys_left: false,
+            })
+        };
         assert_eq!(at(Phase::Running, 2), "Bridge：在線，2 件工作進行中");
         assert_eq!(at(Phase::Running, 0), "Bridge：在線，沒有進行中的工作");
         assert_eq!(at(Phase::NotPaired, 0), "Bridge：尚未配對");
+        assert_eq!(
+            at(Phase::KeychainUnreadable, 0),
+            "Bridge：讀不到鑰匙圈，請先解鎖"
+        );
+        assert_eq!(
+            at(Phase::TokenDamaged, 0),
+            "Bridge：配對權杖壞了，請清除後重新配對"
+        );
         assert_eq!(at(Phase::NoNode, 0), "Bridge：找不到 Node 22，請先安裝");
         assert_eq!(
             at(Phase::MemberLeft, 0),

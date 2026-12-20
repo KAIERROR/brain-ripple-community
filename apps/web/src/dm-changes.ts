@@ -6,7 +6,7 @@ import {
 import type { DmFile, DmFileUpload, DmMessage } from '@brain-ripple/contracts/chat';
 import { attachmentRejectionMessages } from '@brain-ripple/contracts/dm';
 
-import { apiFailure, errorCode, request } from './api.ts';
+import { request, uploadFailure } from './api.ts';
 
 export interface DmChangesApi {
   /** Author only, no time limit (the other person → 403; a deleted message → 409). */
@@ -41,7 +41,7 @@ export const httpDmChanges: DmChangesApi = {
     const form = new FormData();
     form.set('file', file);
     const response = await fetch(dmPersonPaths.files(id(dmId)), { method: 'POST', body: form, credentials: 'include' });
-    if (!response.ok) throw apiFailure(response.status, dmWriteMessages, await errorCode(response));
+    if (!response.ok) throw await uploadFailure(response, dmWriteMessages);
     return dmFileUpload.parse(await response.json());
   },
   async discard(dmId, fileId) {

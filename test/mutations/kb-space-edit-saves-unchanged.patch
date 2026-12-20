@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-space-edit.test.tsx
+# expect-red: the form opens with nothing to save until something is changed
+diff --git a/apps/web/src/kb-space-edit.tsx b/apps/web/src/kb-space-edit.tsx
+index 0c4421ce..c952e404 100644
+--- a/apps/web/src/kb-space-edit.tsx
++++ b/apps/web/src/kb-space-edit.tsx
+@@ -163,7 +163,7 @@ export function FolderChange({ api, space, choices, me, onSaved, onCancel }: {
+   }
+   return (
+     <FolderSetupForm space={shown} choices={offered} me={me} draft={draft} secondLook={false} busy={busy} error={error}
+-      heading="修改資料夾" note={after && <ChangeList changes={changes} />} canSubmit={changes.length > 0 && !stale}
++      heading="修改資料夾" note={after && <ChangeList changes={changes} />} canSubmit={!stale}
+       submitLabel={widens ? '下一步' : '儲存修改'}
+       onDraft={next => { setDraft(next); setFailed(''); }} onBack={() => undefined} onCancel={onCancel} onSubmit={save} />
+   );

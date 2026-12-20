@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: the admin confirms a second time before such a folder is opened to others
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -59,7 +59,7 @@
+ 
+ /** That choice takes a second confirmation. */
+ export const needsSecondLook = (space: KbSpace, draft: Draft) =>
+-  space.looks_personal === true && draft.kind !== undefined && draft.kind !== 'personal';
++  space.looks_personal === true && draft.kind === undefined;
+ 
+ /** A folder that holds more than its new owner may read: only the admin may still hand it over, and only to the person
+  *  its name points at. The server decides again. */

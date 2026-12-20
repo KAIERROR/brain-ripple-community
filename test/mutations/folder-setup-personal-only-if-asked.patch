@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: only the admin opens a folder that looks personal to others, whatever the request says
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index bae9e073..5ffb3604 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1203,7 +1203,7 @@ export class KbService {
+       const { looksPersonal, ownerId } = folderOwner(folder, await membersForFolders(tx, session.tenantId));
+       if (!looksPersonal) return null;
+       const toItsOwner = input.kind === 'personal' && ownerId !== null && input.owner_id === ownerId;
+-      if ((!toItsOwner || ownerId === session.userId) && !await isWorkspaceAdmin(tx)) throw new ApiError('FORBIDDEN');
++      if (expectAwaiting && (!toItsOwner || ownerId === session.userId) && !await isWorkspaceAdmin(tx)) throw new ApiError('FORBIDDEN');
+       return { toItsOwner };
+     }) : null;
+     const looksPersonal = personalLook !== null;

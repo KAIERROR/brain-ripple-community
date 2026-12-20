@@ -1,0 +1,10 @@
+# test: apps/api/test/stop-pauses-schedules.integration.ts
+# expect-red: only a signed-in core member pauses schedules
+diff --git a/apps/api/migrations/179-stop-pauses-schedules.sql b/apps/api/migrations/179-stop-pauses-schedules.sql
+--- a/apps/api/migrations/179-stop-pauses-schedules.sql
++++ b/apps/api/migrations/179-stop-pauses-schedules.sql
+@@ -41,3 +41,4 @@
+ 
+ REVOKE ALL ON FUNCTION br_stop_schedules(boolean), br_stop_schedules_apply(text[]) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_stop_schedules(boolean) TO brain_ripple_app;
++GRANT EXECUTE ON FUNCTION br_stop_schedules_apply(text[]) TO brain_ripple_app;

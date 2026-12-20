@@ -105,7 +105,7 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter 
         where tenant_id = ${session.tenantId} and title ilike ${pattern} order by updated_at desc, id limit ${refSearchMax}`
         .execute(tx).then((result) => result.rows) : [],
     ]));
-    const docs = wants('doc') ? (await kb.search(session, q, undefined, refSearchMax)).items : [];
+    const docs = wants('doc') ? (await kb.search(session, 'person', q, undefined, refSearchMax)).items : [];
     const lists = [
       work.map((row) => ({ type: 'work' as const, id: row.id, title: row.title, status: row.status })),
       decisions.map((row) => ({ type: 'decision' as const, id: row.id, title: row.title, status: row.status })),
@@ -169,7 +169,7 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter 
     if (!input.success) throw new ApiError('NOT_FOUND');
     const { doc_id, user_id } = input.data;
     const result = await withSession(db, session, async (tx) => {
-      let row: { removed_count: number; removed_via: ('sync' | 'mention')[]; still_in_frontmatter: boolean } | undefined;
+      let row: { removed_count: number; removed_via: ('sync' | 'mention' | 'request')[]; still_in_frontmatter: boolean } | undefined;
       try {
         row = (await sql<NonNullable<typeof row>>`select removed_count, removed_via, still_in_frontmatter
           from br_kb_share_revoke(${doc_id}, ${user_id})`.execute(tx)).rows.at(0);

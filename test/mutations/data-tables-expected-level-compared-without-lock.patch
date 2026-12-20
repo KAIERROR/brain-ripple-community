@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-api.integration.ts
+# expect-red: expected level: an update that waits for a concurrent edit is compared with the level that edit leaves
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index 2a0a3ccc..1bc1f5d6 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -445,7 +445,7 @@ export function tableRoutes(options: TableRouteOptions) {
+     const id = idParam(DataTableId, c.req.param('id'));
+     const input = await parseBody(c.req.raw, tableUpdate);
+     const { table, pushed } = await run(session, async (tx) => {
+-      const before = await writable(tx, session, id, true);
++      const before = await writable(tx, session, id);
+       // With the table locked, so a concurrent edit is either seen here or waits for this one.
+       if (input.expected_data_level !== undefined && input.expected_data_level !== before.data_level) {
+         throw new TableRefused('level_changed');

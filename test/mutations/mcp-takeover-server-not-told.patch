@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: a run without Computer Use calls nothing either while a person has this Mac
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 623d58ee..cae1d8ec 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -669,7 +669,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+       [agentBrowserServer]: agentBrowserMcpServer(computerUse.agentBrowser, computerUse.blockedHosts, takeover),
+     }),
+     ...(input.task.local === true && Object.fromEntries((input.userMcps?.servers ?? [])
+-      .map(server => [server.name, server.sdkServer(cuaCallTimeoutMs, input.userMcps?.takeover?.state)]))),
++      .map(server => [server.name, server.sdkServer(cuaCallTimeoutMs)]))),
+   };
+   return {
+     ...(input.executable && { pathToClaudeCodeExecutable: input.executable }),

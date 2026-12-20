@@ -1,0 +1,15 @@
+# test: apps/web/src/auth-shell-memory.test.tsx
+# expect-red: signed in as the Agent's owner, its page asks for the notes and shows them
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index 82b4d45..f2e6841 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -264,7 +264,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, noticeApi,
+       facts={{ me: user.id, canInvite: (permissions?.invite.length ?? 0) > 0, invitations,
+         alone: chat.members.length > 0 ? chat.members.length === 1 : undefined }} />;
+   } else if (route.view === 'agent') {
+-    main = <AgentPage key={route.id} agents={agents} id={route.id} me={user.id} toMemory={settingsOf === route.id}
++    main = <AgentPage key={route.id} agents={agents} id={route.id} me="" toMemory={settingsOf === route.id}
+       onDirect={agent => { navigate({ view: 'agent-dm', id: agent.id }); }} />;
+   } else if (route.view === 'agent-dm') {
+     const agent = agents.agentMap.get(route.id);

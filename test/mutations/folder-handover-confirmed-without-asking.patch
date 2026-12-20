@@ -1,0 +1,14 @@
+# test: apps/web/e2e/kb-folder-setup.spec.ts
+# expect-red: 超過對方上限的資料夾：管理員先看到警告、按了確認才送；核心圈只看到不能交
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -297,7 +297,7 @@ function FolderEditor({ api, space, choices, me, onSaved, onCancel }: {
+       onSubmit={() => {
+         if (busy || !setting || !maySave(space, setting, choices, me)) return;
+         if (needsSecondLook(space, draft) && !secondLook) { setSecondLook(true); return; }
+-        save(setting);
++        save(setting.kind === 'personal' ? { ...setting, confirm_above_owner: true } : setting);
+       }} />
+   );
+ }

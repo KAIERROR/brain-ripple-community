@@ -8,6 +8,7 @@ test('only direct-message file downloads and refusals are private-message audit 
   expect(isDmPrivateAudit({ action: 'access.denied' })).toBe(false);
   expect(isDmPrivateAudit({ action: 'attachment.downloaded' })).toBe(false);
   expect(isDmPrivateAudit({ action: 'kb.doc_opened' })).toBe(false);
+  expect(isDmPrivateAudit({ action: 'kb.passages_delivered' })).toBe(false);
   expect(isDmPrivateAudit({ action: 'channel_file.downloaded' })).toBe(false);
   expect(isDmPrivateAudit({ action: 'access.denied', metadata: { kind: 'channel_file' } })).toBe(false);
 });

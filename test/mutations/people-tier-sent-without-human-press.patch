@@ -1,0 +1,15 @@
+# test: apps/web/e2e/k5-human-click.spec.ts
+# expect-red: 人員與權限：改身分、移除成員，不認這次點擊就不送
+diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
+index 0e107a2b..16c98832 100644
+--- a/apps/web/src/people-access.tsx
++++ b/apps/web/src/people-access.tsx
+@@ -366,7 +366,7 @@ function People({ api, me, permissions, settings, channels, onInvite, onStale }:
+           onClose={() => { setEditing(undefined); setError(''); }}
+           onSave={(to, human) => {
+             void act(async () => {
+-              await human;
++              void human.catch(() => undefined);
+               const saved = await api.setTier(member.id, to);
+               setMembers(current => current?.map(item => item.id === saved.id ? { ...item, tier: saved.tier ?? to } : item));
+             }, `已把 ${member.name} 改成${tierLabel(settings, to)}。`);

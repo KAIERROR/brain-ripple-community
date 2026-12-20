@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: of the company pool remind core only
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index 197e713..5483ea0 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -207,7 +207,7 @@ async function readLimits(tx: DbTransaction, session: DbSession): Promise<AgentL
+     order by paused_at, id`.execute(tx)).rows;
+   const today = await limitToday(tx);
+   const streak = streakDays(await limitDays(tx, tenantId, userId), today);
+-  const company = await isCore(tx) ? streakDays(await limitDays(tx, tenantId, '@company'), today) : null;
++  const company = true ? streakDays(await limitDays(tx, tenantId, '@company'), today) : null;
+   return {
+     agents: agents.map((row) => ({ agent_id: row.agent_id, today: row.today, limit: limitOf('a2a_agent_daily') })),
+     mine: { today: mine?.today ?? 0, hour: mine?.hour ?? 0 },

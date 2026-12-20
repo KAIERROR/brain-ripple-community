@@ -1,0 +1,15 @@
+# test: apps/web/src/message-removal.test.tsx
+# expect-red: an Agent message removed by 核心圈 shows only the tombstone: not its text, not the locked sentence
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index 14f238a..9b6bcf5 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -81,7 +81,7 @@ export function AgentLine({ line, focused, ownerName, agentName, me, onReplyTo,
+         {menu}
+       </div>
+       {panel}
+-      {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p>
++      {false ? <p className="removed">{messageRemovedLabel}</p>
+         : <AgentMessageText fields={line.agent} body={line.body} me={me} />}
+     </li>
+   );

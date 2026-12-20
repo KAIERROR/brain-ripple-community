@@ -74,7 +74,7 @@ export function ApprovalEditor({ draft, fields, busy, onSend, onCancel }: {
   );
 }
 
-/** Left on 要我處理 after an edited send: what went out, with the original next to it. */
+/** Left on 要你處理 after an edited send: what went out, with the original next to it. */
 export function RevisedSendNote({ sent, agentName, onDismiss }: { sent: RevisedSend; agentName: string; onDismiss: () => void }) {
   return (
     <article className="approval-card revised" aria-label={'已編輯後送出：' + sent.action}>

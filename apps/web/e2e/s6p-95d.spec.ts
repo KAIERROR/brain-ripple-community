@@ -32,7 +32,7 @@ for (const times of [1, 4] as const) {
     own.open();
     await reconnect(link);
     // The page itself was read: the tombstone is there whatever the list does.
-    await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+    await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
 
     if (times === 4) {
       await meanwhile(bob, expect(reloadLine(bob)).toBeVisible({ timeout: 20_000 }));
@@ -115,16 +115,33 @@ test('頻道：重連後的重讀連試四次，每次等的時間是 1、2、4 
   const tag = tagged();
   const topic = '間隔-' + tag;
   const message = await post(alice, channel.id, topic, '舊內容 ' + tag);
+  const path = '/api/channels/' + channel.id + '/messages';
+  const own = ownReads(bob, path);
   await go(bob, topicHash(channel.id, topic));
   await expect(thread(bob).getByText('舊內容 ' + tag)).toBeVisible(slow);
 
   link.away = true;
+  // A read of the page's own (one sent again after a 429, say) is over or kept: none brings the edit before the
+  // reconnect, and the new content can only come from the reread counted below.
+  await own.park();
   await edit(alice, message.id, '新內容 ' + tag);
   await missed(link, 'message.edited', message.id);
-  const reads = await failWhile(bob, '/api/channels/' + channel.id + '/messages', () => reads.asked < 4);
+  const reads = await failWhile(bob, path, () => reads.asked < 4);
+  // Each wait is drawn: with the draw at 0.2 the page waits 850, 1700 and 3400 ms, not the 1, 2 and 4 s planned.
+  await bob.evaluate(() => {
+    Math.random = () => 0.2;
+    const set = window.setTimeout.bind(window);
+    const waits: number[] = [];
+    (window as unknown as { __waits: number[] }).__waits = waits;
+    window.setTimeout = ((run: () => void, ms?: number) => { waits.push(ms ?? 0); return set(run, ms); }) as typeof window.setTimeout;
+  });
+  await expect(thread(bob).getByText('舊內容 ' + tag)).toBeVisible();
+  own.open();
   await reconnect(link);
   await expect(thread(bob).getByText('新內容 ' + tag)).toBeVisible({ timeout: 25_000 });
   expect(reads.asked).toBe(4);
+  const waits = await bob.evaluate(() => (window as unknown as { __waits: number[] }).__waits);
+  expect(waits).toEqual(expect.arrayContaining([850, 1_700, 3_400]));
 
   const gaps = reads.at.slice(1, 4).map((time, index) => time - (reads.at[index] ?? 0));
   [1_000, 2_000, 4_000].forEach((planned, index) => {
@@ -161,7 +178,7 @@ test('頻道（全部主題）：斷線前問的主題清單在重連後才回�
   const state = { down: true };
   await failWhile(bob, list, () => state.down);
   await reconnect(link);
-  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
   old.release();
   await acted(bob, old);
   await meanwhile(bob, expect(reloadLine(bob)).toBeVisible({ timeout: 25_000 }));

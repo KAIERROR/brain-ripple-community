@@ -31,6 +31,7 @@ const desktopFailureText: Record<string, string> = {
   bridge_offline: '內建 Bridge 沒有在執行，請稍後再試。',
   local_not_allowed: '你的身分不能用本機資料夾。',
   invalid: '設定內容不正確。',
+  unsupported: '這個版本還不支援。',
   // K-5 refusals (notch.rs Refusal::message): a widening Computer Use change the app did not take as the person's.
   no_click: '請直接用滑鼠或觸控板按這個按鈕。',
   other_window: '請直接用滑鼠或觸控板按這個按鈕。',
@@ -63,6 +64,6 @@ export function tauriDesktop(): DesktopApi {
 /** The desktop app, the FAKE preview, or nothing (ordinary browser). */
 export function currentDesktop(): DesktopApi | undefined {
   if (isTauri()) return tauriDesktop();
-  if (import.meta.env['VITE_CHAT_MOCK'] === '1') return createMockDesktop();
+  if (import.meta.env.VITE_CHAT_MOCK === '1') return createMockDesktop();
   return undefined;
 }

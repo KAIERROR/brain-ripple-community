@@ -71,6 +71,8 @@ export const fallbackFailure = (reason: FallbackReason, message: string, retryAt
 
 const fallbackOf = (problem: unknown) => problem instanceof EngineFailure ? problem.fallback : undefined;
 
+export const approvalDetailMax = 3900;
+
 export const tooLongText = '這件工作超過時間上限被停下，請拆小一點再試。';
 export const timeLimitFailure = (minutes: number) =>
   new EngineFailure('other', 'Claude run exceeded ' + String(minutes) + ' minutes', undefined, null, tooLongText);
@@ -91,7 +93,7 @@ export function classifyEngine(problem: unknown): FailureKind {
   return 'other';
 }
 
-const messages: Record<FailureKind | 'provider' | 'acted' | 'no_cards' | 'handed', string> = {
+export const failureMessages: Readonly<Record<FailureKind | 'provider' | 'acted' | 'no_cards' | 'handed', string>> = {
   provider: '本機 AI 的服務暫時出錯（過載或伺服器錯誤），備用模型也沒能完成。請稍後再試。',
   no_cards: '這個 Agent 能用的本機 AI 不能處理派工卡（Codex 沒有交件工具）。請把它的模型改成 Claude，或把卡片改派給別人。',
   handed: '這件工作已經派工、驗收或交出派工卡，之後本機 AI 中斷。為了避免重複，這件工作不自動重跑，請手動決定要不要重新交辦。',
@@ -189,11 +191,21 @@ export interface LocalSetup {
 interface Choice { engine: LocalEngineId; model: string | undefined }
 
 export function executeWithEngines(engines: readonly LocalEngine[], order: ReadonlyMap<string, readonly LocalEngineId[]> = new Map(),
-  localSetup?: LocalSetup, options: { now?: () => number; github?: RunGh } = {}): BridgeExecution {
+  localSetup?: LocalSetup, options: {
+    now?: () => number;
+    github?: RunGh;
+    staffPlan?: BridgeExecution;
+  } = {}): BridgeExecution {
   const now = options.now ?? Date.now;
   // The main model of an agent with fallback models that failed recently (key agent/engine/model): when, and why.
   const failedAt = new Map<string, { at: number; reason: FallbackReason; model: string }>();
   return async (claimed, tools) => {
+    if (claimed.staff_plan) {
+      return options.staffPlan ? options.staffPlan(claimed, tools) : {
+        status: 'failed', text: failureMessages.unsupported, summary: '', error_kind: 'unsupported',
+        engine: 'claude', account: claimed.allowed_accounts[0] ?? 'personal', model_used: '',
+      };
+    }
     let task = claimed;
     if (task.github?.length) {
       try {
@@ -220,7 +232,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
     const chosen = chain[0];
     if (task.dispatch_card) {
       chain = chain.filter(item => engines.find(engine => engine.id === item.engine)?.takesCards === true);
-      if (chain.length === 0) return { status: 'failed', text: messages.no_cards, summary: '', account: task.allowed_accounts[0] ?? 'personal',
+      if (chain.length === 0) return { status: 'failed', text: failureMessages.no_cards, summary: '', account: task.allowed_accounts[0] ?? 'personal',
         engine: 'mock', model_used: '', error_kind: 'unsupported' };
     }
     const scope = localSetup?.scopeOf(task);
@@ -307,7 +319,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           [...folders.map(folder => folder.path), ...await (localSetup?.authorizedFolders ?? (() => Promise.resolve([])))()]);
         if (problem) {
           console.warn('[bridge] ' + task.task_id + ': local working folder ' + problem);
-          return { status: 'failed', text: messages.blocked, summary: '', error_kind: 'blocked', ...lastAttempt };
+          return { status: 'failed', text: failureMessages.blocked, summary: '', error_kind: 'blocked', ...lastAttempt };
         }
         const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))();
         try {
@@ -317,7 +329,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           // Clean-up never fails a task; it runs again next time.
         }
         local = {
-          conversationId: scope.conversationId, sessions: sessionStore(paths.sessions), limits,
+          key: scope.key, conversationId: scope.conversationId, sessions: sessionStore(paths.sessions), limits,
           projectsRoot: localSetup?.roots?.projectsRoot ?? (localSetup?.scopedConfig ? join(paths.configDir, 'projects') : defaultProjectsRoot()),
           ...(localSetup?.scopedConfig && { configDir: paths.configDir }),
           ...(folders.length > 0 && { folders: {
@@ -350,14 +362,14 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         const detail = engine.id === 'claude' && problem instanceof EngineFailure ? ': ' + cutText(problem.message, 300) : '';
         console.warn('[bridge] ' + task.task_id + ': ' + engine.id + ' failed (' + error_kind + (reason ? ', ' + reason : '') + ')' + detail);
         if (dispatch?.acted() && (reason || error_kind === 'quota')) {
-          return { status: 'failed', text: messages.handed, summary: '', ...lastAttempt, error_kind: 'blocked' };
+          return { status: 'failed', text: failureMessages.handed, summary: '', ...lastAttempt, error_kind: 'blocked' };
         }
         if (done.approvedA3 && (reason || error_kind === 'quota')) {
-          return { status: 'failed', text: messages.acted, summary: '', ...lastAttempt, error_kind: 'blocked' };
+          return { status: 'failed', text: failureMessages.acted, summary: '', ...lastAttempt, error_kind: 'blocked' };
         }
         if (legacy || !reason) {
           if (error_kind !== 'quota') {
-            const text = problem instanceof EngineFailure && problem.userText ? problem.userText : messages[error_kind];
+            const text = problem instanceof EngineFailure && problem.userText ? problem.userText : failureMessages[error_kind];
             return { status: 'failed', text, summary: '', error_kind, ...lastAttempt };
           }
           quotaSeen = true;
@@ -381,13 +393,13 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       }
     }
     if (quotaSeen && lastAttempt) return {
-      status: 'waiting_quota', text: messages.quota, summary: '', ...lastAttempt, error_kind: 'quota',
+      status: 'waiting_quota', text: failureMessages.quota, summary: '', ...lastAttempt, error_kind: 'quota',
       ...(retryAt && { retry_at: retryAt.toISOString() }),
     };
-    if (fallbackSeen && lastAttempt) return { status: 'failed', text: messages.provider, summary: '', ...lastAttempt, error_kind: 'other' };
+    if (fallbackSeen && lastAttempt) return { status: 'failed', text: failureMessages.provider, summary: '', ...lastAttempt, error_kind: 'other' };
     if (codexRefused && !lastAttempt) return { status: 'failed', text: localNeedsClaudeText, summary: '',
       account: task.allowed_accounts[0] ?? 'personal', engine: 'mock', model_used: '', error_kind: 'unsupported' };
-    return { status: 'failed', text: messages.auth, summary: '', account: task.allowed_accounts[0] ?? 'personal',
+    return { status: 'failed', text: failureMessages.auth, summary: '', account: task.allowed_accounts[0] ?? 'personal',
       engine: 'mock', model_used: '', error_kind: 'auth' };
   };
 }

@@ -1,0 +1,14 @@
+# test: apps/api/test/private-channels.integration.ts
+# expect-red: messages of a channel that turned private mark the work when it starts
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 8978013..1b0e860 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -587,7 +587,6 @@ export class Orchestrator {
+     const shown = threadAgentId ? await this.access.redactThread(tx, session, messages, threadAgentId)
+       : await this.access.redact(tx, session, messages);
+     for (const message of shown) {
+-      read.channels.push(message.channel_id);
+       items.push({ ref: 'message:' + message.id, text: asData('message', message.id,
+         '頻道 ' + message.channel_id + '／主題 ' + message.topic + '／作者 ' + message.author_id + '\n' + message.body
+         + (message.file_count > 0 ? '\n' + messageFilesForAgent(message.file_count) : '')) });

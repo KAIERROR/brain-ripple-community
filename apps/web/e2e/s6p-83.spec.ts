@@ -54,10 +54,9 @@ test('很長、沒有空白的名稱：第二欄和主題欄不會被橫向推�
   });
   await page.reload();
 
-  await category(page, '對話');
+  await category(page, '訊息');
   await expectCut(column(page), '# ' + channelName);
   await expectCut(column(page), memberName);
-  await expectCut(column(page), agentName + '（Agent）');
 
   await column(page).getByTitle('# ' + channelName, { exact: true }).click();
   await expectCut(page.getByRole('navigation', { name: '主題' }), topicName);
@@ -66,7 +65,7 @@ test('很長、沒有空白的名稱：第二欄和主題欄不會被橫向推�
   await expectCut(column(page), agentName);
 
   // Narrow window: the open channel's title wraps and its topic is cut, inside the screen.
-  await category(page, '對話');
+  await category(page, '訊息');
   await column(page).getByTitle('# ' + channelName, { exact: true }).click();
   await page.setViewportSize({ width: 390, height: 780 });
   // The topic strip scrolls sideways here by design, so the row itself is measured, not the strip.
@@ -76,6 +75,7 @@ test('很長、沒有空白的名稱：第二欄和主題欄不會被橫向推�
   expect(await fits(page.locator('.main')), 'the title widens the page').toBeLessThanOrEqual(0);
   expect(await fits(page.locator('.messages')), 'the topic mark widens the messages').toBeLessThanOrEqual(0);
   // The second column opens over the page in a narrow window.
-  await category(page, '對話');
+  await category(page, '訊息');
   await expectCut(column(page), '# ' + channelName);
+  await page.unrouteAll({ behavior: 'wait' });
 });

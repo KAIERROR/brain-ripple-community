@@ -1,0 +1,14 @@
+# test: packages/authz/src/fence.test.ts
+# expect-red: a change of several Writes: each has the mark, none passes 100 changes, and each is refused late
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index 631797f..e327e85 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -427,6 +427,7 @@ export function createAuthz(options: AuthzOptions): Authz {
+ 
+     /** One atomic Write of `deletes` and `writes` that only applies while `fence` is still the object's current one. */
+     async function fencedWrite(operation: string, object: string, fence: SyncFence, deletes: TupleKey[], writes: TupleKey[]) {
++      if (fence.moved) { await call(operation, () => client.write({ deletes, writes })); return; }
+       const next = `sync_mark:${randomUUID()}`;
+       const before = fence.mark;
+       await call(operation, () => client.write({

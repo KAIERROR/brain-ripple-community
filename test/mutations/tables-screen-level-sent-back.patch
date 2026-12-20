@@ -1,0 +1,15 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: saving the settings sends a level only if it differs from the one shown at opening, so a level raised elsewhere stays raised
+diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
+index 0f1ba3cf..ce9bb1e4 100644
+--- a/apps/web/src/data-tables-forms.tsx
++++ b/apps/web/src/data-tables-forms.tsx
+@@ -233,7 +233,7 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
+     const form = new FormData(event.currentTarget);
+     const name = formText(form, 'name');
+     const level = formText(form, 'level') as DataLevel | '';
+-    if (name) onSave({ name, description: formText(form, 'description'), ...levelUpdate(opened, level) }, seeAgain);
++    if (name) onSave({ name, description: formText(form, 'description'), ...(level && { data_level: level, expected_data_level: opened.seen }) }, seeAgain);
+   }}>
+     <h2>資料表設定</h2>
+     <label>名稱<input name="name" maxLength={60} required defaultValue={table.name} /></label>

@@ -1,10 +1,11 @@
 // 設定 ›「這台 Mac」: the FAKE desktop answers every command in the contract's shapes and reaches the refusals the
 // screens show; an ordinary browser gets only 「請在桌面 App 設定」.
-import { computerUseUnsupportedText, desktopCommands, desktopOnlyText, folderRefusalText, folderTrashReason } from '@brain-ripple/contracts/desktop';
+import { computerUseUnsupportedText, desktopCommands, desktopOnlyText, folderRefusalText, folderTrashReason, localExtensions } from '@brain-ripple/contracts/desktop';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 
 import { DesktopFailure } from './desktop-api.ts';
+import { ExtensionLists, extensionProblem } from './extensions.tsx';
 import { AddFolder, FolderLog } from './folders.tsx';
 import { createMockGrants } from './grants-api.ts';
 import { createMockDesktop } from './mock-desktop.ts';
@@ -87,9 +88,9 @@ describe('FAKE desktop (mock-desktop.ts)', () => {
 
   test('「這次對話都允許」 grants come from the server list (FAKE here) and 收回 removes them there', async () => {
     const grants = createMockGrants();
-    expect((await grants.list()).map(grant => grant.id)).toEqual(['cug_mock_safari']);
+    expect((await grants.list()).map(grant => grant.id)).toEqual(['cug_mock_safari', 'cug_mock_mcp']);
     await grants.revoke('cug_mock_safari');
-    expect(await grants.list()).toEqual([]);
+    expect((await grants.list()).map(grant => grant.id)).toEqual(['cug_mock_mcp']);
     await expect(grants.revoke('cug_mock_safari')).rejects.toThrow('已經失效');
   });
 
@@ -132,6 +133,70 @@ describe('FAKE desktop (mock-desktop.ts)', () => {
 });
 
 describe('screens', () => {
+  test('an MCP server whose settings changed must be turned on again; keys still in the keychain are named', async () => {
+    const desktop = createMockDesktop();
+    const listed = await desktop.call('extensions_list', {});
+    const [first] = listed.mcp_servers;
+    if (!first) throw new Error('no server');
+    const screen = (found: typeof listed) =>
+      renderToStaticMarkup(<ExtensionLists found={found} desktop={desktop} apply={() => Promise.resolve()} />);
+    const calm = screen({ ...listed, mcp_servers: [first] });
+    expect(calm).toContain('未啟用');
+    expect(calm).not.toContain('設定改過');
+    expect(calm).not.toContain('金鑰沒有刪掉');
+    expect(screen({ ...listed, mcp_servers: [{ ...first, changed: true }] })).toContain('設定改過，要重新打開');
+    // Turning it on again was tried and did not work: that is what the person needs to know.
+    expect(screen({ ...listed, mcp_servers: [{ ...first, changed: true, status: 'error' }] })).toContain('連不上');
+    expect(screen({ ...listed, keys_left: ['old-crm', 'notes'] })).toContain('金鑰沒有刪掉：old-crm、notes。');
+  });
+
+  test('CLAUDE.md and skills the Bridge does not read yet are not called missing', async () => {
+    const desktop = createMockDesktop();
+    const listed = await desktop.call('extensions_list', {});
+    const lists = (path: string) => renderToStaticMarkup(<ExtensionLists desktop={desktop} apply={() => Promise.resolve()}
+      found={{ ...listed, claude_md: { found: false, path, chars: 0, enabled: false }, skills: [] }} />);
+    expect(lists('').match(/這個版本還不支援/g)).toHaveLength(2);
+    expect(lists('')).not.toContain('沒有找到');
+    expect(lists('~/.claude/CLAUDE.md')).toContain('沒有找到 ~/.claude/CLAUDE.md。');
+  });
+
+  test('a Bridge that looked for CLAUDE.md and skills and found none says so', async () => {
+    const desktop = createMockDesktop();
+    const listed = await desktop.call('extensions_list', {});
+    const html = renderToStaticMarkup(<ExtensionLists desktop={desktop} apply={() => Promise.resolve()}
+      found={{ ...listed, claude_md: { found: false, path: '', chars: 0, enabled: false, changed: false }, skills: [] }} />);
+    expect(html).toContain('沒有找到 ~/.claude/CLAUDE.md。');
+    expect(html).toContain('~/.claude/skills 裡沒有 skill。');
+    expect(html).not.toContain('這個版本還不支援');
+  });
+
+  test('a CLAUDE.md or skill that changed or cannot be used says why', () => {
+    const desktop = createMockDesktop();
+    const path = '~/.claude/CLAUDE.md';
+    const skill = { id: 'skill_fake1', name: '週報', description: '假資料', path: '~/.claude/skills/weekly/SKILL.md' };
+    const screen = (state: { enabled: boolean; changed?: boolean; refused?: string }) => {
+      const html = renderToStaticMarkup(<ExtensionLists desktop={desktop} apply={() => Promise.resolve()}
+        found={localExtensions.parse({ claude_md: { found: true, path, chars: 10, ...state }, skills: [{ ...skill, ...state }], mcp_servers: [] })} />);
+      return {
+        changed: html.match(/檔案改過，要重新打開/g)?.length ?? 0,
+        refused: html.match(/現在不能打開：檔案太大。/g)?.length ?? 0,
+        disabled: html.match(/disabled=""/g)?.length ?? 0,
+      };
+    };
+    expect(screen({ enabled: false, changed: false })).toEqual({ changed: 0, refused: 0, disabled: 0 });
+    expect(screen({ enabled: false, changed: true })).toEqual({ changed: 2, refused: 0, disabled: 0 });
+    expect(screen({ enabled: false, changed: true, refused: '檔案太大。' })).toEqual({ changed: 2, refused: 2, disabled: 2 });
+    // One that is on can always be turned off.
+    expect(screen({ enabled: true, refused: '檔案太大。' })).toEqual({ changed: 0, refused: 0, disabled: 0 });
+  });
+
+  test('a no in the macOS question says that nothing changed', () => {
+    expect(extensionProblem(new DesktopFailure('refused'))).toBe('沒有更改，設定維持原樣。');
+    expect(extensionProblem(new DesktopFailure('no_permission'))).toContain('讀不到你的 Claude 設定檔');
+    expect(extensionProblem(new DesktopFailure('unsupported'))).toBe('這個版本還不支援。');
+    expect(extensionProblem(new DesktopFailure('computer_use_running'))).toContain('Agent 正在操作這台 Mac');
+  });
+
   test('an ordinary browser only says to use the desktop app', () => {
     const html = renderToStaticMarkup(<ThisMacSettings />);
     expect(html).toContain(desktopOnlyText);

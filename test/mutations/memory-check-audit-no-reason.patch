@@ -1,0 +1,14 @@
+# test: packages/audit/src/memory-audit.test.ts
+# expect-red: every memory action and its metadata pass the audit schema
+diff --git a/packages/audit/src/schema.ts b/packages/audit/src/schema.ts
+--- a/packages/audit/src/schema.ts
++++ b/packages/audit/src/schema.ts
+@@ -380,7 +380,7 @@
+   z.strictObject({ agent_id: objectId }),
+   z.strictObject({
+     agent_id: objectId,
+-    reason: z.enum(['not_allowed', 'secret', 'personal_id', 'payment_card', 'confidential', 'body_too_long', 'agent_full',
++    reason: z.enum(['not_allowed', 'secret', 'confidential', 'body_too_long', 'agent_full',
+       'task_limit', 'pinned_full']),
+     task_id: objectId.nullable(),
+   }),

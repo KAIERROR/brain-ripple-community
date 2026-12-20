@@ -1,5 +1,5 @@
 import { dmNotes } from '@brain-ripple/bridge-mock/transport';
-import { parseAccounts, parseScript } from '@brain-ripple/bridge-mock/scenario';
+import { parseAccounts, parseScript, staffPlanReply } from '@brain-ripple/bridge-mock/scenario';
 
 import { driveMessages } from '@brain-ripple/contracts/drive';
 import { cutText } from '@brain-ripple/contracts/text';
@@ -8,6 +8,7 @@ import { driveDataAnswer, kbAnswerText, kbDataAnswer, kbDataBlock } from './kb-q
 import { saveAnswer, searchAnswer } from './memory-qa.ts';
 import { ActionRejected, EngineFailure } from './engine.ts';
 import type { LocalEngine, LocalEngineId } from './engine.ts';
+import type { StaffPlanEngine } from './staff-plan.ts';
 
 const wait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
   if (signal.aborted) { reject(signal.reason as Error); return; }
@@ -166,4 +167,15 @@ export function fakeEngines(specs: readonly string[] = ['claude:personal:sonnet'
     };
     return [engine];
   });
+}
+
+export function fakeStaffPlan(): StaffPlanEngine {
+  return {
+    async run({ model, prompt, signal }) {
+      const reply = staffPlanReply(prompt);
+      if (reply.kind === 'silent') await wait(2_147_483_647, signal);
+      signal.throwIfAborted();
+      return { text: reply.kind === 'text' ? reply.text : '', model, tokens: 42 };
+    },
+  };
 }

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: a run without Computer Use calls nothing either while a person has this Mac
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 623d58ee..eef338d1 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -927,7 +927,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
+         if (input.task.local === true && local && options.userMcp) {
+           // Also when this run has no Computer Use: the person has the whole Mac.
+           const state = options.computerUse?.agentBrowser?.takeover;
+-          userMcps = await openRunMcps(options.userMcp(local.key), signal, state && { state, over: waiting(() => state.over(signal)) });
++          userMcps = await openRunMcps(options.userMcp(local.key), signal);
+           for (const label of userMcps.notices) await input.tools.emit([{ type: 'step', label: cutText(label, 200) }]);
+         }
+         for (;;) {

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-keys.test.ts
+# expect-red: a default keychain in another folder does not
+diff --git a/apps/bridge/src/user-mcp-keys.ts b/apps/bridge/src/user-mcp-keys.ts
+index 5de6ba3..0f7292d 100644
+--- a/apps/bridge/src/user-mcp-keys.ts
++++ b/apps/bridge/src/user-mcp-keys.ts
+@@ -104,7 +104,6 @@ export function userMcpKeyStore(profile = 'default', keychain?: string): UserMcp
+       const text = Buffer.from(JSON.stringify({ setting, server_key: serverKey, ...checked.data })).toString('base64');
+       const line = ['add-generic-password', '-U', ...item(setting), '-l', `"${userMcpKeyLabel}"`, '-w', text, ...where].join(' ') + '\n';
+       if (Buffer.byteLength(line) > maxLineBytes) throw new UserMcpKeysError('too_big');
+-      if (!keychain && !await isDefaultKeychainDenied()) throw new UserMcpKeysError('keychain');
+       const { code } = await run(['-i'], line);
+       const saved = code === 0 ? await read(setting, serverKey) : null;
+       if (JSON.stringify(saved) !== JSON.stringify(checked.data)) throw new UserMcpKeysError('keychain');

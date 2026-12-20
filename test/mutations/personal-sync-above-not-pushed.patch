@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a file that is now above the owner's tier writes no text, but what it takes away from its readers is taken
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 190eeb87..c035df48 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1582,7 +1582,6 @@ export class KbService {
+         if (existing) {
+           await this.tightenDoc(tx, session.tenantId, existing,
+             { declared: parsed.declared, level, archived: parsed.archived, shares: resolved });
+-          pending.push({ type: 'kb_doc', id: existing.id });
+         }
+         continue;
+       }

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: asks, calls the server through the Bridge, and ends the server with the run
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 3796aa4..572002c 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -670,7 +670,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+       [agentBrowserServer]: agentBrowserMcpServer(computerUse.agentBrowser, computerUse.blockedHosts, takeover),
+     }),
+     ...(input.task.local === true && Object.fromEntries((input.userMcps?.servers ?? [])
+-      .map(server => [server.name, server.sdkServer(cuaCallTimeoutMs, input.userMcps?.takeover?.state)]))),
++      .slice(0, 0).map(server => [server.name, server.sdkServer(cuaCallTimeoutMs, input.userMcps?.takeover?.state)]))),
+   };
+   return {
+     ...(input.executable && { pathToClaudeCodeExecutable: input.executable }),

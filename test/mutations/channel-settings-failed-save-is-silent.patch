@@ -1,0 +1,14 @@
+# test: apps/web/e2e/channel-agent-settings.spec.ts
+# expect-red: 頻道設定：存不起來就說明，開關留在原來的值，再按一次就好（假資料）
+diff --git a/apps/web/src/channel-agent-settings.tsx b/apps/web/src/channel-agent-settings.tsx
+index 9d32443..6d12fe2 100644
+--- a/apps/web/src/channel-agent-settings.tsx
++++ b/apps/web/src/channel-agent-settings.tsx
+@@ -110,7 +110,6 @@ export function ChannelAgentSettings({ api, channelId, enabled, owner, blocked,
+       setConfirming(false);
+       const { change: guestJoined, error: text } = afterFailedSave(problem);
+       if (guestJoined) onSaved(guestJoined);
+-      setError(text);
+     }).finally(() => { setBusy(false); });
+   };
+   const change = (work: () => Promise<void>) => {

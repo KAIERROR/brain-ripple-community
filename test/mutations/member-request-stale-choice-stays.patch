@@ -1,0 +1,14 @@
+# test: apps/web/e2e/home-member-requests.spec.ts
+# expect-red: 頻道內容變了：確認會被拒絕，選好的要重新選、重新看一次；之後再決定只是先收起來
+diff --git a/apps/web/src/member-requests.tsx b/apps/web/src/member-requests.tsx
+index 2089896d..ef3453a0 100644
+--- a/apps/web/src/member-requests.tsx
++++ b/apps/web/src/member-requests.tsx
+@@ -360,7 +360,6 @@ export function MemberRequestDialog({ opened: { request: first, talk }, requests
+     setAgain(false);
+     void deciding.run(async () => {
+       await sendDecision({ human, send, onStale: () => {
+-        setChoice(undefined);
+         setAgain(true);
+         reloadDetail();
+         reloadList();

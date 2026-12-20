@@ -317,23 +317,28 @@ void test('a task claimed again is told the cards it already sent, and no others
     assignee: { kind: 'agent', id: worker }, return_code: null, redo_count: 0, note: '名單好了' });
 });
 
-void test('a task claimed again and told what a run with local files wrote is a run with local files too', async () => {
+void test('a task claimed again inherits local-file and restricted-document protections from a card it reads', async () => {
   const f = await fixture(['boss']);
   const [lead, worker] = [await f.agent('boss', { kind: 'personal' }), await f.agent('boss', { kind: 'personal' })];
-  const [mine, another] = [await f.task(lead, 'boss'), await f.task(lead, 'boss')];
-  await f.claim('boss', mine);
-  await f.claim('boss', another);
-  const local = async (id: string) => (await sql<{ local_touched: boolean }>`select local_touched from agent_tasks where id = ${id}`.execute(admin)).rows[0].local_touched;
-  for (const [parent, touched] of [[mine, true], [another, false]] as const) {
+  const protections = async (id: string) => (await sql<{ local_touched: boolean; limited_touched: boolean }>`
+    select local_touched, limited_touched from agent_tasks where id = ${id}`.execute(admin)).rows[0];
+  for (const source of [
+    { local_touched: true, limited_touched: false },
+    { local_touched: false, limited_touched: true },
+    { local_touched: false, limited_touched: false },
+  ]) {
+    const parent = await f.task(lead, 'boss');
+    await f.claim('boss', parent);
     const sent = await f.sendCard('boss', parent, worker);
     const work = await f.cardTask('boss', sent);
-    await sql`update agent_tasks set local_touched = ${touched} where id = ${work.task_id}`.execute(admin);
+    await sql`update agent_tasks set local_touched = ${source.local_touched}, limited_touched = ${source.limited_touched}
+      where id = ${work.task_id}`.execute(admin);
     await f.does('boss', work.task_id, { type: 'dispatch_accept', card_id: sent, expected_version: 1 });
     await f.does('boss', work.task_id, { type: 'dispatch_submit', card_id: sent, expected_version: 2, summary: '檔案裡的內容' });
     await f.release(parent);
-    assert.equal(await local(parent), false, 'told nothing yet');
+    assert.deepEqual(await protections(parent), { local_touched: false, limited_touched: false }, 'told nothing yet');
     assert.equal((await f.claim('boss', parent)).dispatched?.[0].note, '檔案裡的內容');
-    assert.equal(await local(parent), touched);
+    assert.deepEqual(await protections(parent), source);
   }
 });
 

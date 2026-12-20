@@ -1,0 +1,15 @@
+# test: apps/web/src/schedule-limit.test.tsx
+# expect-red: A2 says what it allows, and that every later run uses it without asking
+diff --git a/apps/web/src/schedules-views.tsx b/apps/web/src/schedules-views.tsx
+index 6651a05..bbdfa54 100644
+--- a/apps/web/src/schedules-views.tsx
++++ b/apps/web/src/schedules-views.tsx
+@@ -223,7 +223,7 @@ export function ScheduleLimitField({ level, onPick }: { level: ActionLevel; onPi
+         </select>
+       </label>
+       {level !== 'A0' && (
+-        <p id="schedule-limit-note" role="status">{actionPromise(level)}。之後每次執行都用這個上限，不會再問。</p>
++        <p id="schedule-limit-note" role="status">{actionPromise(level)}。</p>
+       )}
+     </>
+   );

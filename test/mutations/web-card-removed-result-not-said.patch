@@ -1,0 +1,15 @@
+# test: apps/web/src/dispatch-card-removed.test.tsx
+# expect-red: a finished card whose result was removed says so in place of the result
+diff --git a/apps/web/src/dispatch-card.tsx b/apps/web/src/dispatch-card.tsx
+index e9c12f2..ba65f96 100644
+--- a/apps/web/src/dispatch-card.tsx
++++ b/apps/web/src/dispatch-card.tsx
+@@ -236,7 +236,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
+           ? `${name(card.dispatcher)}沒有把握，改問你驗收。${name(card.assignee)}交回了成果；自動驗收時間不變。`
+           : choices.review ? `等你驗收。${name(card.assignee)}交回了成果。` : `已送驗收，等${reviewerName}驗收。`}
+       </p>}
+-      {(card.status === 'submitted' || card.status === 'done') && outcome?.summary === taskRemovedLabel &&
++      {(card.status === 'submitted' || card.status === 'done') && false &&
+         <p className="notice">成果的文字{taskRemovedLabel}。</p>}
+       {(card.status === 'submitted' || card.status === 'done') && outcome?.summary && outcome.summary !== taskRemovedLabel &&
+         <details><summary>查看成果</summary><p className="dispatch-summary">{outcome.summary}</p>

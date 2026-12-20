@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-agent-messages.integration.ts
+# expect-red: the channel level, the task label, the work item level, a pause and a guest each decide
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+index 0cfafa2..a1887d0 100644
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -61,7 +61,7 @@ export async function checkTaskA2aSpeech(tx: DbTransaction, session: DbSession,
+   await lockChannels(tx, session, [entry.channel_id]);
+   const channel = (await sql<{ enabled: boolean; guests: boolean; paused: boolean; level: DataLevel;
+     audience_ceiling: DataLevel | null; human_started: boolean }>`select c.agent_auto_speak as enabled,
+-      br_channel_has_guest(c.id) as guests, coalesce(speaker.paused, true) as paused, c.data_level as level,
++      br_channel_has_guest(c.id) as guests, false as paused, c.data_level as level,
+       br_channel_floor(c.id) as audience_ceiling,
+       exists (select from messages m where m.tenant_id = c.tenant_id and m.channel_id = c.id
+         and m.id = ${entry.message_id} and m.topic = ${entry.topic} and m.author_id = ${session.userId} and m.kind = 'user' and m.deleted_at is null) as human_started

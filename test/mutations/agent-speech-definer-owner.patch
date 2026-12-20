@@ -1,0 +1,22 @@
+# test: apps/api/test/chat.integration.ts
+# expect-red: only the signed-in channel owner
+diff --git a/apps/api/migrations/128-channel-agent-auto-speak.sql b/apps/api/migrations/128-channel-agent-auto-speak.sql
+index 34916d3..35bf0e6 100644
+--- a/apps/api/migrations/128-channel-agent-auto-speak.sql
++++ b/apps/api/migrations/128-channel-agent-auto-speak.sql
+@@ -8,13 +8,13 @@ DECLARE
+   v_actor text := br_user();
+   v_enabled boolean;
+ BEGIN
+-  IF p_enabled IS NULL OR v_actor IS NULL OR br_channel_role(v_tenant, p_channel) IS DISTINCT FROM 'owner' THEN
++  IF p_enabled IS NULL OR v_actor IS NULL THEN
+     RETURN 'forbidden';
+   END IF;
+   SELECT c.agent_auto_speak INTO v_enabled FROM channels c
+     WHERE c.tenant_id = v_tenant AND c.id = p_channel
+     FOR NO KEY UPDATE;
+-  IF NOT FOUND OR br_channel_role(v_tenant, p_channel) IS DISTINCT FROM 'owner' THEN
++  IF NOT FOUND THEN
+     RETURN 'forbidden';
+   END IF;
+   -- Check after locking the row shared with the guest-join trigger.

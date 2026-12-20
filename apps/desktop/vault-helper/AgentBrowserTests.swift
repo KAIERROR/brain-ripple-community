@@ -17,11 +17,11 @@ private let home = "https://login.example.test/home"
 private let password = "Fake-pw-\"0001\"&密"
 private let itemID = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
 
+// Made once: the same item is the same bytes each time it is read.
+private let login = try? JSONEncoder().encode(VaultLoginItem(origins: ["https://login.example.test"], username: "someone", password: password,
+                                                             totp: .init(secret: "JBSWY3DPEHPK3PXP")))
 private struct Items: VaultItemSource {
-    func load(_ id: UUID) -> Data? {
-        id == itemID ? try? JSONEncoder().encode(VaultLoginItem(origins: ["https://login.example.test"], username: "someone", password: password,
-                                                                totp: .init(secret: "JBSWY3DPEHPK3PXP"))) : nil
-    }
+    func load(_ id: UUID) -> Data? { id == itemID ? login : nil }
 }
 
 /// A browser of the test's own: answers what a method's entry says, and records everything sent.
@@ -214,6 +214,20 @@ private struct AgentBrowserTests {
         check(soon { bridge.events.suffix(2) == ["document t1 2 \(form) ", "tab t1 2 \(form) Sign in"] }, "a page and its title are told")
         fake.title("P1", form, "Sign in (1)")
         check(bridge.cdp("Page.getFrameTree") != nil && bridge.events.last == "tab t1 2 \(form) Sign in (1)", "a title that changed is told with the next read")
+        fake.clear()
+        var flood = 500
+        let tab = "P\(1)", session = "S-" + tab // The fake's first tab.
+        fake.does { fake.answers["Target.getTargetInfo"] = { _, _ in
+            while flood > 0 { flood -= 1; fake.emit("Page.loadEventFired", [:], session) }
+            return ["targetInfo": ["targetId": tab, "url": form, "title": "Sign in (2)"]]
+        } }
+        fake.does { fake.emit("Page.loadEventFired", [:], "S-P1") }
+        let asked = soon { fake.sent("Target.getTargetInfo").count >= 2 }
+        usleep(200_000)
+        check(asked && fake.sent("Target.getTargetInfo").count == 2, "500 pieces of news ask for the title once more, not 500 times")
+        fake.title(tab, form, "Sign in (3)")
+        fake.does { fake.emit("Page.domContentEventFired", [:], session) }
+        check(soon { bridge.events.last == "tab t1 2 \(form) Sign in (3)" }, "and the next news asks again")
         check(bridge.ask(["op": "open"]) != nil && bridge.starts == 1 && bridge.events.last == "tab t1 2   locked", "open again starts nothing and locks what is there")
         // Another tab that arrives while newTab waits is not taken for it.
         fake.answers["Target.createTarget"] = { _, _ in fake.attach("X"); fake.attach("P9"); return ["targetId": "P9"] }

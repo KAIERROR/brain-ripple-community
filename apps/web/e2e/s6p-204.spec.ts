@@ -24,6 +24,8 @@ test('Agent 欄分組只用鍵盤：新增、改名、移入、移出、刪除�
   await signInHere(page);
   const tag = crypto.randomUUID().slice(0, 6);
   const kitName = 'Kit ' + tag;
+  // A person's first read of the folders sorts the Agents they have by then, so do that read before adding one.
+  expect((await page.request.get('/api/agent-folders')).ok()).toBe(true);
   await createAgent(page, kitName);
   await page.reload();
   await category(page, 'Agent');
@@ -54,16 +56,20 @@ test('Agent 欄分組只用鍵盤：新增、改名、移入、移出、刪除�
   expect(Math.abs(picture.x - (await box(section('ungrouped').getByRole('heading', { level: 2 }))).x)).toBeLessThan(1);
   await page.screenshot({ path: test.info().outputPath('s6p-204-list.png') });
 
-  // Create: Enter on 新增分組, type, Enter. Focus comes back to 新增分組.
-  const newFolder = column.getByRole('button', { name: '新增分組' });
-  await newFolder.focus();
+  // Create: Enter on 「＋」, Tab to 新增分組, Enter, type, Enter. Focus comes back to 「＋」.
+  const plus = column.getByRole('button', { name: '建立或新增分組' });
+  const newFolder = column.getByRole('button', { name: '新增分組', exact: true });
+  await plus.focus();
+  await page.keyboard.press('Enter');
+  await expect(newFolder).toBeVisible();
+  while (!await newFolder.evaluate(element => element === document.activeElement)) await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await expect(column.getByRole('textbox', { name: '分組名稱' })).toBeFocused();
   await page.keyboard.type('客戶 ' + tag);
   await page.keyboard.press('Enter');
   const first = column.getByRole('button', { name: '客戶 ' + tag, exact: true });
   await expect(first).toBeVisible();
-  await expect(newFolder).toBeFocused();
+  await expect(plus).toBeFocused();
 
   const heading = await box(first);
   const folderButton = await box(column.getByRole('button', { name: `「客戶 ${tag}」分組選項` }));
@@ -155,7 +161,7 @@ test('Agent 欄分組只用鍵盤：新增、改名、移入、移出、刪除�
   await page.keyboard.press('Enter');
   await expect(group.getByRole('button', { name: kitName, exact: true })).toBeVisible();
 
-  // Delete: one more press says the Agents go back to 未分組. Focus goes to 新增分組.
+  // Delete: one more press says the Agents go back to 未分組. Focus goes to 「＋」.
   await column.getByRole('button', { name: `「研究 ${tag}」分組選項` }).focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
@@ -166,13 +172,13 @@ test('Agent 欄分組只用鍵盤：新增、改名、移入、移出、刪除�
   await expect(column.getByRole('button', { name: '刪除分組' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(renamed).toHaveCount(0);
-  await expect(newFolder).toBeFocused();
+  await expect(plus).toBeFocused();
   await expect(section('ungrouped').getByRole('button', { name: kitName, exact: true })).toBeVisible();
 
   // Its conversation calls it 我的幕僚 too: the heading and the hint in the box (the server's own name never shows).
   await section('pinned').getByRole('button', { name: /^我的幕僚/ }).click();
   await expect(page.getByRole('heading', { name: '我的幕僚', exact: true, level: 1 })).toBeVisible();
-  await expect(page.locator('[data-placeholder="跟我的幕僚說要做什麼…"]')).toBeVisible();
+  await expect(page.locator('[data-placeholder*="我的幕僚"]')).toBeVisible();
   await expect(page.locator('body')).not.toContainText('幕僚 Agent');
 
   // Narrow window: the column opens over the page and the rows still fit.

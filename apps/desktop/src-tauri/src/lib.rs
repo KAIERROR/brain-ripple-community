@@ -1,3 +1,4 @@
+mod agent_browser;
 mod awake;
 mod bridge;
 mod code_check;
@@ -6,6 +7,7 @@ mod computer_use_app;
 mod cua_host;
 mod desktop_key;
 mod engine;
+mod extensions;
 mod folders;
 mod login;
 #[cfg(target_os = "macos")]
@@ -349,6 +351,11 @@ fn bridge_status(desktop: State<'_, Desktop>) -> BridgeStatus {
     desktop.bridge.status()
 }
 
+#[tauri::command]
+fn bridge_kept(desktop: State<'_, Desktop>) -> Vec<String> {
+    desktop.bridge.kept()
+}
+
 #[tauri::command(rename_all = "snake_case")]
 async fn bridge_connect(
     app: AppHandle,
@@ -374,7 +381,10 @@ async fn bridge_connect(
             return Err("請在 App 內完成配對。");
         }
         let pairing = pairing_of(bridge_id, tenant_id, user_id, has_new_key)?;
-        bridge::may_pair(bridge::read_token(desktop.bridge.store()))?;
+        bridge::may_pair(
+            bridge::read_token(desktop.bridge.store()),
+            desktop.bridge.status().phase,
+        )?;
         computer_use
             .paired(pairing)
             .map_err(|_| "無法存進鑰匙圈。")?;
@@ -424,7 +434,7 @@ async fn bridge_disconnect(
             return Err("無法刪除權杖。");
         }
         let identity = app.state::<computer_use_app::ComputerUse>().unpaired();
-        desktop.bridge.restart();
+        desktop.bridge.restart_without_keys();
         identity.map_err(|_| "無法清除桌面配對。")
     })
     .await
@@ -459,7 +469,7 @@ fn ask_work_limits(app: &AppHandle, question: &str) -> Result<(), &'static str> 
             app.state::<computer_use_app::ComputerUse>()
                 .blocking(Instant::now())
         },
-        || show_work_limits_question(app, question),
+        || says_change(&show_work_limits_question(app, question)),
     )
 }
 
@@ -476,24 +486,33 @@ fn show_work_limits_question<R: tauri::Runtime>(
         .blocking_show_with_result()
 }
 
-/// Not while Computer Use runs, whose clicks could press the dialog (K-5): no question then, and a yes does not count
-/// if it runs by the time of the answer.
-fn agreed(
+/// Every native question goes through here. Not while Computer Use runs, whose clicks could press the dialog: no
+/// question then, and a yes does not count if it runs by the time of the answer. `show` says if the person agreed.
+pub(crate) fn agreed(
     computer_use: impl Fn() -> bool,
-    show: impl FnOnce() -> MessageDialogResult,
+    show: impl FnOnce() -> bool,
 ) -> Result<(), &'static str> {
     if computer_use() {
         return Err("computer_use_running");
     }
-    let answer = show();
+    let yes = show();
     if computer_use() {
         return Err("computer_use_running");
     }
-    if says_change(&answer) {
+    if yes {
         Ok(())
     } else {
         Err("refused")
     }
+}
+
+/// `agreed` for a question with buttons: `yes` says which answer is one.
+fn agreed_by(
+    yes: impl FnOnce(&MessageDialogResult) -> bool,
+    computer_use: impl Fn() -> bool,
+    show: impl FnOnce() -> MessageDialogResult,
+) -> Result<(), &'static str> {
+    agreed(computer_use, || yes(&show()))
 }
 
 fn work_limits_buttons() -> MessageDialogButtons {
@@ -562,6 +581,7 @@ trait ServerSwitch {
     fn save(&mut self, origin: &str) -> Result<(), &'static str>;
     /// The window's server, and the Bridge's API and web when `bridge` (both to the one origin).
     fn switch(&mut self, origin: &str, bridge: bool);
+    /// Every caller has deleted the old server's token: the keys of the person's MCP servers go too.
     fn restart_bridge(&mut self);
 }
 
@@ -634,12 +654,12 @@ impl ServerSwitch for AppSwitch<'_> {
     }
 
     fn restart_bridge(&mut self) {
-        self.desktop.bridge.restart();
+        self.desktop.bridge.restart_without_keys();
     }
 }
 
 #[tauri::command]
-fn desktop_login_start(desktop: State<'_, Desktop>) -> Result<(), &'static str> {
+fn desktop_login_start(app: AppHandle, desktop: State<'_, Desktop>) -> Result<(), &'static str> {
     let server = desktop.server().ok_or("請先設定伺服器網址。")?;
     let pending = login::Pending::new()?;
     let url = pending.start_url(&server).ok_or("伺服器網址不正確。")?;
@@ -651,6 +671,7 @@ fn desktop_login_start(desktop: State<'_, Desktop>) -> Result<(), &'static str> 
         .login
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(pending);
+    end_agent_browser(app);
     std::process::Command::new("/usr/bin/open")
         .arg(url.as_str())
         .stdin(std::process::Stdio::null())
@@ -659,6 +680,21 @@ fn desktop_login_start(desktop: State<'_, Desktop>) -> Result<(), &'static str> 
         .spawn()
         .map(|_| ())
         .map_err(|_| "無法開啟瀏覽器。")
+}
+
+/// the page says that nobody is signed in any more (signed out, or the session ended).
+#[tauri::command]
+fn desktop_signed_out(app: AppHandle) {
+    end_agent_browser(app);
+}
+
+/// On its own thread: a browser that hangs takes seconds to end, and the window must not wait for it.
+fn end_agent_browser(app: AppHandle) {
+    thread::spawn(move || {
+        app.state::<computer_use_app::ComputerUse>()
+            .agent_browser
+            .stop()
+    });
 }
 
 fn login_callback(app: &AppHandle, url: &Url) {
@@ -1201,6 +1237,7 @@ pub fn run() {
             set_server_url,
             connect_retry,
             desktop_login_start,
+            desktop_signed_out,
             engine::engine_status,
             engine::engine_login,
             engine::engine_models,
@@ -1209,6 +1246,7 @@ pub fn run() {
             keep_awake_suggested,
             quit_request,
             bridge_status,
+            bridge_kept,
             bridge_connect,
             bridge_disconnect,
             folders::folders_list,
@@ -1217,6 +1255,9 @@ pub fn run() {
             folders::folder_update,
             folders::folder_revoke,
             folders::folder_log,
+            extensions::extensions_list,
+            extensions::extension_set,
+            extensions::mcp_accept_tools,
             computer_use_app::computer_use_get,
             computer_use_app::computer_use_set,
             computer_use_app::open_system_settings,
@@ -1231,7 +1272,12 @@ pub fn run() {
         .expect("failed to build Brain Ripple");
 
     app.run(|app, event| match event {
-        RunEvent::Exit => app.state::<Desktop>().bridge.shutdown(),
+        RunEvent::Exit => {
+            app.state::<Desktop>().bridge.shutdown();
+            app.state::<computer_use_app::ComputerUse>()
+                .agent_browser
+                .stop();
+        }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show_main(app),
         _ => {}
@@ -1289,6 +1335,20 @@ mod tests {
     pub(crate) fn not_in_user_database() -> bool {
         // SAFETY: getpwuid with this process's uid; only the null check is read.
         !cfg!(target_os = "macos") && unsafe { libc::getpwuid(libc::getuid()).is_null() }
+    }
+
+    /// Writes a script that the test then runs. A child process writes it and has ended when this returns. If this
+    /// process wrote it, a child that another test forks at that moment could still hold the file open for writing,
+    /// and Linux does not run such a file (ETXTBSY, "Text file busy").
+    pub(crate) fn write_script(path: &Path, text: &str) {
+        const WRITE: &str = r#"printf '%s' "$2" > "$1" && /bin/chmod 700 "$1""#;
+        let status = std::process::Command::new("/bin/sh")
+            .args(["-c", WRITE, "sh"])
+            .arg(path)
+            .arg(text)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{} was not written", path.display());
     }
 
     #[test]
@@ -1706,6 +1766,22 @@ mod tests {
     }
 
     #[test]
+    fn unpairing_and_a_server_switch_delete_the_mcp_keys() {
+        let unpair = command_body("bridge_disconnect");
+        assert!(
+            unpair.contains("desktop.bridge.restart_without_keys();"),
+            "{unpair}"
+        );
+        let source: String = include_str!("lib.rs").split_whitespace().collect();
+        let switch = source
+            .split("implServerSwitchforAppSwitch<'_>{")
+            .nth(1)
+            .unwrap();
+        assert!(switch
+            .contains("fnrestart_bridge(&mutself){self.desktop.bridge.restart_without_keys();}"));
+    }
+
+    #[test]
     fn saving_the_work_limits_asks_the_person() {
         let set = command_body("work_limits_set");
         assert!(
@@ -1718,26 +1794,24 @@ mod tests {
     fn the_question_checks_computer_use_before_and_after() {
         let ask = command_body("ask_work_limits");
         assert!(
-            ask.contains("agreed(||{app.state::<computer_use_app::ComputerUse>().blocking(Instant::now())},||show_work_limits_question(app,question),)"),
+            ask.contains("agreed(||{app.state::<computer_use_app::ComputerUse>().blocking(Instant::now())},||says_change(&show_work_limits_question(app,question)),)"),
             "ask_work_limits must give `agreed` the live Computer Use check and the real dialog: {ask}"
         );
     }
 
     #[test]
     fn computer_use_can_not_answer_for_the_person() {
-        use super::{agreed, CHANGE_WORK_LIMITS};
+        use super::agreed;
         use std::cell::Cell;
-        use tauri_plugin_dialog::MessageDialogResult as Answer;
-        let yes = || Answer::Custom(CHANGE_WORK_LIMITS.to_string());
-        assert_eq!(agreed(|| false, yes), Ok(()));
-        assert_eq!(agreed(|| false, || Answer::Cancel), Err("refused"));
+        assert_eq!(agreed(|| false, || true), Ok(()));
+        assert_eq!(agreed(|| false, || false), Err("refused"));
         // Running before the question: the dialog never shows.
         let shown = Cell::new(false);
         let outcome = agreed(
             || true,
             || {
                 shown.set(true);
-                yes()
+                true
             },
         );
         assert_eq!(outcome, Err("computer_use_running"));
@@ -1748,7 +1822,41 @@ mod tests {
             || running.get(),
             || {
                 running.set(true);
-                yes()
+                true
+            },
+        );
+        assert_eq!(outcome, Err("computer_use_running"));
+    }
+
+    #[test]
+    fn computer_use_can_not_answer_a_question_with_buttons() {
+        use super::agreed_by;
+        use std::cell::Cell;
+        use tauri_plugin_dialog::MessageDialogResult as Answer;
+        let is_yes = |answer: &Answer| matches!(answer, Answer::Yes);
+        // Only the answer that `yes` names counts.
+        assert_eq!(agreed_by(is_yes, || false, || Answer::Yes), Ok(()));
+        assert_eq!(agreed_by(is_yes, || false, || Answer::No), Err("refused"));
+        // Running before the question: the dialog never shows.
+        let shown = Cell::new(false);
+        let outcome = agreed_by(
+            is_yes,
+            || true,
+            || {
+                shown.set(true);
+                Answer::Yes
+            },
+        );
+        assert_eq!(outcome, Err("computer_use_running"));
+        assert!(!shown.get());
+        // Started while the dialog was open: its yes does not count.
+        let running = Cell::new(false);
+        let outcome = agreed_by(
+            is_yes,
+            || running.get(),
+            || {
+                running.set(true);
+                Answer::Yes
             },
         );
         assert_eq!(outcome, Err("computer_use_running"));
@@ -1774,7 +1882,7 @@ mod tests {
 
 #[cfg(all(test, target_os = "macos"))]
 mod work_limits_alert {
-    use super::{agreed, show_work_limits_question, WorkLimits};
+    use super::{agreed, says_change, show_work_limits_question, WorkLimits};
     use std::ffi::c_void;
     use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering::SeqCst};
     use std::sync::Mutex;
@@ -1840,7 +1948,7 @@ mod work_limits_alert {
             let outcome = new.clone().change(&path, &Mutex::new(()), |question| {
                 agreed(
                     || false,
-                    || show_work_limits_question(app.handle(), question),
+                    || says_change(&show_work_limits_question(app.handle(), question)),
                 )
             });
             assert_eq!(SHOWN.load(SeqCst), shown + 1, "{what}: one question");

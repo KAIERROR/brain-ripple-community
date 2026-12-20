@@ -34,6 +34,7 @@ export default [
         'no Bridge; it then clears claimed_by_bridge. Only the asker can set it, on their own task, and trigger ' +
         'agent_tasks_first_claim keeps first_claimed_at once set, so the task still counts as sent',
       br_use_computer_use_grant: 'finds the bridge the caller\'s own task runs on; the grant must name the same one',
+      br_use_mcp_grant: 'the same for a call of the caller\'s own MCP tool; the grant must name the same bridge',
     },
     why: asker,
   },
@@ -74,6 +75,10 @@ export default [
   {
     table: 'agent_tasks', columns: ['finished_at'],
     readBy: {
+      br_remove_task_output: 'through br_find_task_copies (169), when some events may no longer name the cards (a task older than 30 days, or one ' +
+        'removed before): the end of the time ' +
+        'in which the Agent wrote on cards. Only cards of the same asker count, so an asker changing it only changes which ' +
+        'words of that Agent on their own cards are cleared',
       br_attachment_sweep_tenants: retention('br_attachment_sweep_tenants'),
       br_purge_attachments: retention('br_purge_attachments'),
       br_stop_mine: stopWrites('br_stop_mine'),
@@ -154,6 +159,8 @@ export default [
         'at most sends them the fixed stuck-twice sentence about their own task once',
       br_bridge_sweep_tenants: 'lists companies with an open Bridge task for the sweep; an asker setting their own task ' +
         'open only makes the sweep visit their own company',
+      br_count_agent_mentions: 'counts personal mentions only on the asker\'s own task while it is running (k.status = ' +
+        '\'running\'); an asker who sets their own task back to running only lets their own finished task be counted',
       br_refresh_agent_status: 'shows the agent busy or waiting while it has open tasks; an asker can change only ' +
         'their own tasks, so at most the shown status of an agent is wrong until the next refresh (display only)',
       br_remove_message: 'reports each task the removed message started with its status; the API only skips the ' +
@@ -167,6 +174,8 @@ export default [
         'marking her own task ended only lets her point it at her own summary in its channel',
       br_set_task_status_message: 'only names "status" in its own error text (unknown status word); it takes the ' +
         'status word as a parameter and does not read this column',
+      br_count_open_tasks: 'counts the company\'s open tasks and answers a core member with one number; an asker ' +
+        'marking their own task finished only lowers that number, and br_stop_tenant would not stop the task either',
       br_make_computer_use_grant: 'only names status of approvals (p.status = approved); never reads ' +
         'agent_tasks.status',
       br_stop_approvals: 'stops pending approvals of finished tasks the caller asked or owns the agent of (or all, for ' +
@@ -200,6 +209,7 @@ export default [
   {
     table: 'agent_tasks', columns: ['updated_at'],
     readBy: {
+      br_remove_task_output: 'only names dispatch_rollups.updated_at (through br_find_task_copies, 169), not this column',
       br_dispatch_task_due: 'through br_dispatch_task_next, whether a cancelled or stopped task ended after the work ' +
         'was sent back (then no other is opened); only the asker\'s own task, for their own card',
       br_dispatch_task_guard: 'the same question (br_dispatch_task_next), before a card\'s task is made',
@@ -238,16 +248,17 @@ export default [
         'the Bridge their own, paired with a desktop key, switch on and key matching',
       br_use_computer_use_grant: 'through br_task_conversation, the same rule at each step; the grant also ' +
         'names the Bridge, so a step of a task on another Mac never matches it',
+      br_use_mcp_grant: 'through br_task_conversation, the same rule at each call of an MCP tool',
       br_takeover_begin: takeoverJudges('refuses a task the asker claimed to run on her own computer (claimed_local)'),
     },
     why: asker + '; set when a local Bridge claims the task (orchestration.ts claim)',
   },
   {
     table: 'agent_tasks', columns: ['account', 'action_ceiling', 'computer_use_seen', 'drive_touched', 'kb_level',
-      'kb_refs', 'model_used', 'restart_hold', 'restart_hold_at', 'run_record_id',
+      'kb_read', 'kb_refs', 'limited_touched', 'model_used', 'restart_hold', 'restart_hold_at', 'run_record_id',
       'memory_saves', 'skill_id', 'stream_seq', 'summary_level', 'tool_calls'], readBy: {},
     why: asker + '; no definer mentions these columns (cross-check above); trigger agent_tasks_levels_only_rise keeps ' +
-      'summary_level from going down. Open point for security: action_ceiling is CHECKed to A0–A3 only, and ' +
+      'summary_level from going down, and agent_tasks_limited_stays keeps limited_touched on. Open point for security: action_ceiling is CHECKed to A0–A3 only, and ' +
       'the API raises it only after an approved level raise (dm.ts:451). memory_saves (089) only counts the asker\'s own ' +
       'task\'s saves (MM-6, CHECK 0–5); lowering it lets the asker\'s own Agent save more notes for the asker only',
   },

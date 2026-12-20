@@ -1,0 +1,15 @@
+# test: apps/api/test/s6p-203-bridge-slots.integration.ts
+# expect-red: a large request whose content is not complete after 60 seconds is answered with 408 and gives its slots back
+# expect-red: content that keeps arriving slowly does not extend the 60 seconds
+diff --git a/apps/api/src/bridge-slots.ts b/apps/api/src/bridge-slots.ts
+--- a/apps/api/src/bridge-slots.ts
++++ b/apps/api/src/bridge-slots.ts
+@@ -14,7 +14,7 @@
+   /** Large requests of all Bridges together. A batch of changes counts here and for its owner only when it is large. */
+   all: 16,
+   /** How long the content of one large request may take to arrive. A Bridge itself gives up after 10 to 30 seconds. */
+-  largeBodyMs: 60_000,
++  largeBodyMs: 120_000,
+ } as const;
+ /** A slot is free again as soon as one request ends. The Bridge waits this long or its own backoff, whichever is longer. */
+ const retryAfterSeconds = 1;

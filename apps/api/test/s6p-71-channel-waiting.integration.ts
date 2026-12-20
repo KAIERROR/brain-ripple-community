@@ -106,7 +106,8 @@ before(async () => {
   const tenant = { type: 'tenant', id: tenantId } as const;
   await sync.markPendingCommitted(tenantId, tenant);
   assert.equal(await sync.flush(tenantId, [tenant]), true);
-  room = channelRecord.parse(await call('alice', '/channels', { name: 'room-' + suffix, visibility: 'private',
+  // Public: work that read a private channel posts only where to look, and these tests read its lines and answers.
+  room = channelRecord.parse(await call('alice', '/channels', { name: 'room-' + suffix, visibility: 'public',
     member_ids: [people.carol, people.gus, people.hank] })).id;
   const agent = async (who: Who, body: object) => agentDetail.parse(await call(who, '/agents', {
     system_prompt: '假資料。', runtime: 'bridge', model: { engine: 'claude', model: '' },
@@ -228,9 +229,9 @@ void test('a channel @ that waits from the start: one line, 進行中 when claim
   const waiting = await line('carol', topic, taskId);
   assert.deepEqual([waiting.kind, waiting.body, waiting.via_agent_id, waiting.origin, waiting.author_id],
     ['agent_summary', 'carol 交辦的工作等待中。', null, 'direct', people.carol]);
-  // Nothing about the agent, title, reason or Bridge, for anyone in the channel; nothing at all outside it.
+  // Nothing about the agent, title, reason or Bridge, for anyone in the channel, nor for eve outside it, as the room is public.
   assert.deepEqual((await line('gus', topic, taskId)).body, waiting.body);
-  assert.notEqual((await send('eve', 'GET', '/channels/' + room + '/messages?topic=' + encodeURIComponent(topic))).status, 200);
+  assert.deepEqual((await line('eve', topic, taskId)).body, waiting.body);
   assert.equal((await summaries('carol', topic)).length, 1);
 
   await beat();

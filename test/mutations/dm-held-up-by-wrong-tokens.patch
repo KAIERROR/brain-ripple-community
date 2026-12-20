@@ -1,0 +1,17 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: wrong Bridge tokens from one address hold up no DM there, and a member who leaves still gets the key
+diff --git a/apps/api/src/source-limit.ts b/apps/api/src/source-limit.ts
+index ebabef0..fe536e1 100644
+--- a/apps/api/src/source-limit.ts
++++ b/apps/api/src/source-limit.ts
+@@ -56,8 +56,8 @@ export class BridgeTokenGate {
+ 
+   /** How the token got in; null: the source has no slot left and the token is not a known one. */
+   enter(source: string, hash: string): 'known' | 'slot' | null {
+-    if (this.#known.has(hash)) return 'known';
+-    return this.#limiter.take(source) ? 'slot' : null;
++    if (!this.#limiter.take(source)) return null;
++    return this.#known.has(hash) ? 'known' : 'slot';
+   }
+ 
+   /** The database knows the token. `entry`: what enter() said for this request (two may come in with one new token). */

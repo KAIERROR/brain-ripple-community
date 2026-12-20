@@ -1,0 +1,15 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: a document a member lost is not used at claim before the permission service confirms it
+# expect-red: no source is listed under an answer before the permission service confirms a change
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1582,7 +1582,7 @@
+       return await this.kbAudience(tx, session, task);
+     } catch (error) {
+       if (!(error instanceof AuthzUnavailable)) throw error;
+-      return { docs: new Set(), maxLevel: 'public' }; // fail closed, as in knowledgeContext
++      return null;
+     }
+   }
+ 

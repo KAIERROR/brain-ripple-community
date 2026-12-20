@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is another server: off, its keys deleted, and the person is told until they decide again
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..44fb96f 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -313,7 +313,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+               accepted.set(entry.id, entry.accepted.id);
+               on.push({ id: entry.id, name: entry.name, has_keys: entry.accepted.has_keys, address,
+                 accepted: { server_key: entry.server_key, tools: entry.accepted.tools }, accepted_id: codeOf(entry.accepted.id, address) });
+-            } else if (source) changed.push(entry.name);
++            }
+           }
+           if (on.length < open.length) void tidy(key).catch(() => undefined);
+           if (on.length > 0) await cwdOf(root);

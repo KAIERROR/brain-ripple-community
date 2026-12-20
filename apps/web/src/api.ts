@@ -1,3 +1,4 @@
+import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
 import { googleRedirect, joinNoticeRequired, sessionView } from '@brain-ripple/contracts/auth';
 import { isTauri } from '@tauri-apps/api/core';
 import { DesktopMismatch, desktopInvoke } from './desktop-ipc.tsx';
@@ -13,7 +14,8 @@ const resource = {
 };
 
 export class ApiFailure extends Error {
-  constructor(readonly status: number, override?: Readonly<Record<number, string>>, readonly code?: string) {
+  constructor(readonly status: number, override?: Readonly<Record<number, string>>, readonly code?: string,
+    readonly body?: unknown) {
     const messages: Readonly<Record<number, string>> = {
       400: '請檢查填寫的資料後再試一次。',
       401: '登入已失效，請重新登入。',
@@ -39,9 +41,9 @@ export function onUnauthorized(handler: () => void) {
 }
 
 /** The error for a failed response; a 401 also tells the registered handler first. Use for every API fetch. */
-export function apiFailure(status: number, messages?: Readonly<Record<number, string>>, code?: string) {
+export function apiFailure(status: number, messages?: Readonly<Record<number, string>>, code?: string, body?: unknown) {
   if (status === 401) unauthorized?.();
-  return new ApiFailure(status, messages, code);
+  return new ApiFailure(status, messages, code, body);
 }
 
 /** The error.code of a failed response's JSON body (the server's { error: { code, message } }), if any. */
@@ -49,6 +51,24 @@ export async function errorCode(response: Response) {
   try {
     const body = await response.clone().json() as { error?: { code?: unknown } } | null;
     return typeof body?.error?.code === 'string' ? body.error.code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A refused upload: over an upload limit it says which one (attachmentLimitMessages), else the messages by status. */
+export async function uploadFailure(response: Response, messages: Readonly<Record<number, string>>) {
+  const code = await errorCode(response);
+  const limit = code === 'UPLOAD_LIMIT_MEMBER' || code === 'UPLOAD_LIMIT_WORKSPACE' ? attachmentLimitMessages[code] : undefined;
+  return apiFailure(response.status, limit ? { ...messages, [response.status]: limit } : messages, code);
+}
+
+/** The server's own sentence of a failed response, only when it is one of `known`: other server text is never shown. */
+export async function knownSentence(response: Response, known: ReadonlySet<string>) {
+  try {
+    const body = await response.json() as { error?: { message?: unknown } };
+    const sentence = body.error?.message;
+    return typeof sentence === 'string' && known.has(sentence) ? sentence : undefined;
   } catch {
     return undefined;
   }
@@ -138,7 +158,8 @@ export async function request(
   });
   if (!response.ok) {
     const said = worded.includes(response.status) ? await errorText(response) : undefined;
-    throw apiFailure(response.status, said ? { ...messages, [response.status]: said } : messages, await errorCode(response));
+    const code = await errorCode(response);
+    throw apiFailure(response.status, said ? { ...messages, [response.status]: said } : messages, code, code === undefined ? undefined : await response.json());
   }
   if (response.status === 204) return null;
   const text = await response.text();
@@ -172,9 +193,9 @@ export async function getSession() {
 export type SignInProvider = 'google' | 'github';
 
 /** Signing in answers 503 when this environment has no Google sign-in set up. */
-export const signInMessages = { 503: '此環境尚未設定 Google 登入，請聯絡工作區管理員。' } as const;
+export const signInMessages = { 503: '此環境尚未設定 Google 登入，請聯絡主要管理員。' } as const;
 /** …and GitHub's own 503 (LOGIN_PROVIDER_UNAVAILABLE) when GitHub is not set up. */
-export const githubSignInMessages = { 503: '此環境尚未設定 GitHub 登入，請改用 Google 登入或聯絡工作區管理員。' } as const;
+export const githubSignInMessages = { 503: '此環境尚未設定 GitHub 登入，請改用 Google 登入或聯絡主要管理員。' } as const;
 
 const providerKey = 'br-sign-in-provider';
 

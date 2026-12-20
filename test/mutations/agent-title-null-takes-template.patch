@@ -1,0 +1,15 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: title is set at creation, changed and removed by whoever may rename it; only who may use the Agent reads it
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index f059661..158ecde 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -553,7 +553,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+     const input = await parse(c.req.raw, agentCreate);
+     const template = templates.find((item) => item.id === input.template_id);
+     if (input.template_id && !template) throw new ApiError('BAD_REQUEST');
+-    const title = input.title === undefined ? template?.name ?? null : input.title;
++    const title = input.title ?? template?.name ?? null;
+     refuseSameFallback(input.model, input.fallback_models ?? []);
+     const id = 'agt_' + randomUUID();
+     const team = input.kind === 'team';

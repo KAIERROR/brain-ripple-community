@@ -1,0 +1,15 @@
+# test: apps/web/src/take-over-work.test.tsx
+# expect-red: B sees the button on the lines the server marks, also when the text is the Agent's detail; the asker never does
+diff --git a/apps/web/src/takeover.ts b/apps/web/src/takeover.ts
+index 1202a87..539fc92 100644
+--- a/apps/web/src/takeover.ts
++++ b/apps/web/src/takeover.ts
+@@ -8,7 +8,7 @@ export interface TakeoverLine {
+ }
+ 
+ export function offersTakeover(line: TakeoverLine, me: string) {
+-  return line.offers_takeover === true && line.author_id !== me && !line.deleted_at && !line.deleted_by;
++  return line.offers_takeover === true && !line.deleted_at && !line.deleted_by;
+ }
+ 
+ export const takeoverButton = '改由我接手';

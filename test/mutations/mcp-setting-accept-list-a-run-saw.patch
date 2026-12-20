@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: a list that only a run saw is shown first, also when the person accepts the one on their screen
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..6c8a5f4 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -190,7 +190,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+   async function acceptTools(root: string, now: { state: ExtensionsState; sources: readonly UserMcpSource[] }, entry: McpEntry) {
+     const address = now.sources.find(isFrom(entry))?.launch()?.address;
+     if (!entry.accepted || !address) throw new Refused('refused');
+-    const known = shown.get(entry.id) ?? entry.accepted.tools;
++    const known = seen.get(entry.id)?.tools ?? entry.accepted.tools;
+     const tools = await toolsNow(root, entry, address, entry.accepted.has_keys);
+     if (!tools) {
+       seen.set(entry.id, { status: 'error', tools: known });

@@ -1,0 +1,15 @@
+# test: apps/web/src/member-requests.test.tsx
+# expect-red: only a channel owner can add somebody: said before pressing, and with no channel of my own it cannot be picked
+diff --git a/apps/web/src/member-requests.tsx b/apps/web/src/member-requests.tsx
+index 2089896d..e16af65e 100644
+--- a/apps/web/src/member-requests.tsx
++++ b/apps/web/src/member-requests.tsx
+@@ -65,7 +65,7 @@ export interface MemberRequests extends ReturnType<typeof memberRequestCards> {
+ 
+ /** Only a channel's owner can add people to it; a department's or project's channel follows its own members. */
+ export const channelsToAddTo = (channels: readonly Channel[]) =>
+-  channels.filter(channel => channel.my_role === 'owner' && !channel.archived && channel.unit === null);
++  channels.filter(channel => channel.my_role !== null && !channel.archived && channel.unit === null);
+ 
+ export function useMemberRequests({ api, me, tier, settings, isAdmin, channels }: {
+   api: MemberRequestsApi; me: string; tier: Tier | undefined; settings: TierSettings | undefined; isAdmin: boolean;

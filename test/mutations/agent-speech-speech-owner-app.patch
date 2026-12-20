@@ -1,0 +1,15 @@
+# test: apps/api/test/decisions.integration.ts
+# expect-red: a held Agent speech draft is a private card
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+index 4e5a65b..254af55 100644
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -83,7 +83,7 @@ export class DecisionCards {
+       where a.tenant_id = ${session.tenantId} and a.id = ${task.agent_id} and a.owner_id = ${session.userId}) as owned`
+       .execute(tx)).rows.at(0);
+     // The existing card belongs to the asker. The different-owner flow needs a dedicated owner's inbox.
+-    if (!speaker?.owned) return deny;
++    if (!speaker) return deny;
+     const category: Record<A2aSpeechReviewReason, string> = {
+       account: '帳號或驗證碼', money: '金額', permission: '權限', commitment: '承諾',
+       people_and_legal: '人事或法務', unclassified: '未分類內容',

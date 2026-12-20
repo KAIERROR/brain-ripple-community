@@ -1,0 +1,14 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: nothing is sent from a closed panel, and a request on its way is neither closed nor sent twice
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -37,7 +37,7 @@
+     case 'ask-everyone': return state.step === 'menu' ? { step: 'confirm', count: 'loading' } : state;
+     case 'send': {
+       const from = action.scope === 'mine' ? 'menu' : 'confirm';
+-      if (state.step !== from) return state;
++      if (state.step !== from && !(state.step === 'idle' && action.scope === 'mine')) return state;
+       return { step: 'stopping', scope: action.scope, count: state.step === 'confirm' ? state.count : 'unknown' };
+     }
+     case 'close': return state.step === 'stopping' ? state : { step: 'idle' };
