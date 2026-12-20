@@ -71,7 +71,8 @@ test('the card says who would read the folder and why each item is asked, in cou
     '來源看不出原本誰能讀', '2 份文件的來源沒有給出完整的分享名單', '另有 1 位是經由你看不到的頻道或群組',
     '每一項都勾了才能套用。', '24 小時內有效', '回去改']) expect(html).toContain(said);
   expect(html).not.toMatch(/\.md|薪資明細|分享給整個網域/);
-  expect(html).not.toContain('重新預覽');
+  // The words are in the note about the 24 hours; the button is what is not offered.
+  expect(html).not.toMatch(/<button[^>]*>重新預覽<\/button>/);
   // Each reason the server may give has words of its own.
   expect(new Set(Object.values(reasonTexts)).size).toBe(Object.keys(reasonTexts).length);
   const level = card([{ ...below, chosen_level: null }]);
@@ -85,5 +86,5 @@ test('a refused preview says why and cannot be applied; a new one is offered onl
   expect(refused).toMatch(/<button[^>]*>重新預覽<\/button>/);
   const ticked = card([newReaders], { closed: true });
   expect(ticked).toMatch(/<fieldset disabled="">/);
-  expect(ticked).not.toContain('重新預覽');
+  expect(ticked).not.toMatch(/<button[^>]*>重新預覽<\/button>/);
 });

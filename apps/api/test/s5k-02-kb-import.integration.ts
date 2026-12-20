@@ -1199,6 +1199,9 @@ void test('project knowledge uses the project level, human membership and sync s
 
   const owner = openDb(inScratch(adminUrl));
   try {
+    // No sign-in makes a person with an Agent's id, and a preview asks the permission service about every member: the
+    // made-up one above would make each later preview of this workspace 503, so it leaves again.
+    await sql`delete from "member" where "organizationId" = ${tenantId} and "userId" = ${agentId}`.execute(owner);
     await sql`update org_units set data_level = 'internal' where tenant_id = ${tenantId} and id = ${unitId}`.execute(owner);
   } finally {
     await owner.destroy();

@@ -31,10 +31,12 @@ export async function openSpaces(admin: Kysely<Database>, tenantId: string, spac
 
 interface Answer { status: number; json: unknown }
 type Send<A> = (path: string, body: object, method: 'POST' | 'PUT') => Promise<A>;
+/** The body of a folder's PUT: its folder and the setting, written out or spread in. */
+interface SpaceInput { folder: string; [field: string]: unknown }
 
 /** A folder's first setting over the API: preview it, confirm every item the server lists, apply. Answers like the PUT of
  *  a folder that is set up already: the saved setting, or the first answer that is not a yes. `input` is the PUT's body. */
-export async function setUpFolder<A extends Answer>(send: Send<A>, sourceId: string, input: { folder: string }): Promise<A> {
+export async function setUpFolder<A extends Answer>(send: Send<A>, sourceId: string, input: SpaceInput): Promise<A> {
   const { folder } = input;
   // Applying a preview always expects a waiting folder, so there is nothing to say about it.
   const setting = Object.fromEntries(Object.entries(input).filter(([name]) => name !== 'folder' && name !== 'expect_awaiting'));
@@ -54,7 +56,7 @@ export async function setUpFolder<A extends Answer>(send: Send<A>, sourceId: str
 }
 
 /** Saves a setting the way the page does: the first one of a folder goes through a preview, every later one is a PUT. */
-export async function saveSpace<A extends Answer>(send: Send<A>, sourceId: string, input: { folder: string }): Promise<A> {
+export async function saveSpace<A extends Answer>(send: Send<A>, sourceId: string, input: SpaceInput): Promise<A> {
   const saved = await send('/kb/sources/' + sourceId + '/spaces', input, 'PUT');
   const code = (saved.json as { error?: { code?: string } } | null)?.error?.code;
   return saved.status === 409 && code === 'PREVIEW_REQUIRED' ? setUpFolder(send, sourceId, input) : saved;

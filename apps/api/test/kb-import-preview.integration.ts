@@ -139,7 +139,9 @@ void test('who the preview says will read is who reads after apply, in the permi
       { level: 'confidential', shares: [{ subject: 'channel', subject_id: shared }] }, { level: 'secret' }],
       setting: { kind: 'channel', channel_id: place, classification: null }, readers: { alice: 4, bob: 3, dave: 1, carol: 1, gina: 1 } },
     { docs: [{ level: 'public', shares: [user('gina')] }, { level: 'internal', shares: [user('carol')] }, { level: 'secret' }],
-      setting: { kind: 'personal', owner_id: people.bob.id, classification: null }, readers: { bob: 3, carol: 1, gina: 1 } },
+      // Bob may not read the secret one: like the PUT, applying asks the admin to say they saw that.
+      setting: { kind: 'personal', owner_id: people.bob.id, classification: null, confirm_above_owner: true },
+      readers: { bob: 3, carol: 1, gina: 1 } },
     { docs: [{ level: 'public', shares: [user('gina')] }, { level: 'internal' }, { level: 'confidential' }],
       setting: { kind: 'unit', unit_id: project, classification: null }, readers: { alice: 3, carol: 2, gina: 1 } },
   ];
@@ -248,9 +250,10 @@ void test('a pending change on any permission object, not only the workspace row
 
 void test('a permission change while the answers come in makes no preview', needsFga, async () => {
   const source = await sourceWith([{}]);
-  const made = await preview(source);
+  // The channel comes first: a new one is a permission change too, and would leave the preview out of date.
   const place = { type: 'channel', id: await channel(['alice']) } as const;
   await quiet();
+  const made = await preview(source);
   const whileAsked = async (request: () => ReturnType<typeof call>) => {
     let changed = false;
     batches.fault = async () => {
@@ -586,7 +589,7 @@ void test('the applied audit names (a) by member id and gives hidden readers as 
   assert.equal((await apply(source, made)).status, 200);
   const applied = (await auditsOf(made.preview_id)).at(-1);
   assert.equal(applied?.action, 'kb.import_preview_applied');
-  assert.deepEqual([applied?.metadata.new_reader_ids, applied?.metadata.hidden_readers, applied?.metadata.hidden_new_readers],
+  assert.deepEqual([applied.metadata.new_reader_ids, applied.metadata.hidden_readers, applied.metadata.hidden_new_readers],
     [[people.bob.id], 1, 1]);
   assert.ok(!JSON.stringify(applied).includes(people.carol.id));
 });

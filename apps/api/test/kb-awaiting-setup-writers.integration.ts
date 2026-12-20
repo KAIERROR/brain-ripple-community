@@ -49,7 +49,8 @@ function readSql(sqlText: string, where: string, allowed: { clears: boolean; cre
       const [, column, value] = /^"?(\w+)"?\s*=\s*([\s\S]+)$/.exec(assignment) ?? [];
       if (!column) refuse('columns');
       else if (column.toLowerCase() === 'awaiting_setup') {
-        if (!/^false$/i.test(value)) refuse('expression');
+        // An update in a migration's function body or EXECUTE string runs on to the quote that ends it.
+        if (!/^false$/i.test(value.replace(/\s*(?:\$\w*\$|')$/, ''))) refuse('expression');
         else if (allowed.clears) found.writes.push(where + ' clears');
         else refuse('clears');
       }
@@ -89,10 +90,9 @@ function constantText(node: ts.Node): string | undefined {
 }
 
 function functionAround(node: ts.Node, file: ts.SourceFile) {
-  for (let at: ts.Node | undefined = node; at; at = at.parent) {
-    if ((ts.isMethodDeclaration(at) || ts.isFunctionDeclaration(at)) && at.name) return at.name.getText(file);
-  }
-  return '(file)';
+  const around = ts.findAncestor(node, (at): at is ts.MethodDeclaration | ts.FunctionDeclaration =>
+    (ts.isMethodDeclaration(at) || ts.isFunctionDeclaration(at)) && at.name !== undefined);
+  return around?.name?.getText(file) ?? '(file)';
 }
 
 /** What the SQL in one file of the server writes to kb_spaces. */
@@ -142,7 +142,7 @@ function readMigration(source: string, name: string): Found {
 }
 
 const filesOf = (folder: URL, ending: RegExp) => readdirSync(folder, { recursive: true, encoding: 'utf8' })
-  .filter((name) => ending.test(name) && !/\.test\.ts$/.test(name)).sort().map((name) => ({ name, text: readFileSync(new URL(name, folder), 'utf8') }));
+  .filter((name) => ending.test(name) && !name.endsWith('.test.ts')).sort().map((name) => ({ name, text: readFileSync(new URL(name, folder), 'utf8') }));
 
 void test('only saveSpace clears awaiting_setup and only the sync creates folders', () => {
   const server = filesOf(new URL('../src/', import.meta.url), /\.ts$/).map(({ name, text }) => readServer(text, name));

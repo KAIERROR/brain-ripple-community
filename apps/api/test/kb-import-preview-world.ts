@@ -311,7 +311,7 @@ export async function addDoc(source: Source, folder: Folder, input: DocInput) {
 
 // ---- Previews --------------------------------------------------------------------------------------------------------
 export type Setting = { classification?: DataLevel | null; max_level?: DataLevel | null } & (
-  { kind: 'tenant' } | { kind: 'channel'; channel_id: string } | { kind: 'personal'; owner_id: string } | { kind: 'unit'; unit_id: string });
+  { kind: 'tenant' } | { kind: 'channel'; channel_id: string } | { kind: 'personal'; owner_id: string; confirm_above_owner?: boolean } | { kind: 'unit'; unit_id: string });
 /** What a folder here needs no confirming with: its source named everybody who reads it, and few people is confidential. */
 export const plain: Setting = { kind: 'tenant', classification: 'confidential' };
 

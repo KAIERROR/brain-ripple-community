@@ -117,7 +117,9 @@ void test('the real server masks its own secrets in what a Bridge writes back', 
     assert.ok(healthy, stderr);
 
     const said = secrets.join(' 和 ');
-    const events = await bridge('/tasks/' + task + '/events', { events: [{ type: 'step', label: '讀取設定 ' + said }] });
+    // One step a secret: all of them in one label are longer than a step may be.
+    const events = await bridge('/tasks/' + task + '/events',
+      { events: secrets.map((secret) => ({ type: 'step', label: '讀取設定 ' + secret })) });
     assert.equal(events.status, 200, await events.clone().text());
     const done = await bridge('/tasks/' + task + '/complete', {
       status: 'succeeded', text: '完成。設定是 ' + said, summary: '用了 ' + fake.BETTER_AUTH_SECRET, engine: 'claude',
