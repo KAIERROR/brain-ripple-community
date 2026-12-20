@@ -222,10 +222,10 @@ async function assertDoneOnce(what: Action, target: Target, recordsBefore: numbe
   assert.deepEqual(pushed, what === 'move' || what === 'purge' ? [target.docId] : [], what + ': OpenFGA is told once');
 }
 
-const asAlice = (path: string, method: string, body?: object) => app.request('/api/kb' + path, {
+const asAlice = (path: string, method: string, body?: object) => Promise.resolve(app.request('/api/kb' + path, {
   method, headers: { cookie: people.alice.id, 'content-type': 'application/json' },
   ...(body && { body: JSON.stringify(body) }),
-});
+}));
 
 for (const operation of ['create source', 'update source', 'request sync', 'request import'] as const) {
   void test(operation + ' commits together with its audit record', async () => {

@@ -143,6 +143,7 @@ void test('mocked Google callback, session tenant, denied email, logout and audi
     }
   });
   assert.ok(busy, 'sign-in answers while the membership lock is still held');
+  // Kept before its body is read below: a body that was read cannot be copied.
   await keepAnswer(busy);
   assert.equal(busy.status, 503);
   assert.equal(z.object({ error: z.object({ code: z.literal('UNAVAILABLE'), retryable: z.literal(true) }) })
