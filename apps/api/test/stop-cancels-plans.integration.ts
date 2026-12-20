@@ -159,7 +159,8 @@ void test('a plan without a record of when it was asked for cannot be confirmed'
   assert.equal(answer.status, 409, answer.text);
   assert.deepEqual(await w.sentOf(t, request), []);
   assert.equal(await w.statusOf(t, unknown), 'proposed');
-  // The plan it is a copy of has its record.
+  // The plan it is a copy of has its record. A plan task belongs to one plan, so the copy goes first.
+  await sql`delete from staff_plans where tenant_id = ${t.tenantId} and id = ${unknown}`.execute(w.admin);
   assert.equal((await w.confirm(t, 'kai', planId)).status, 200);
 });
 

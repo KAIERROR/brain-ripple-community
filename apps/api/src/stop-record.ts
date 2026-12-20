@@ -1,4 +1,4 @@
-import { sql } from 'kysely';
+import { type RawBuilder, sql } from 'kysely';
 import type { DbSession, DbTransaction } from './db.ts';
 
 /** Audit records read at a time, newest first, along the (tenant_id, seq) key. */
@@ -20,7 +20,7 @@ export async function stopSinceAsked(tx: DbTransaction, session: DbSession, plan
   let newest: string | null = null;
   let before: string | null = null;
   do {
-    const older = before === null ? sql`` : sql`and seq < ${before}::bigint`;
+    const older: RawBuilder<unknown> = before === null ? sql`` : sql`and seq < ${before}::bigint`;
     const page: AuditPage | undefined = (await sql<AuditPage>`with page as materialized (
         select seq, action, object_id, actor_id, metadata, recorded_at from audit_records
         where tenant_id = ${session.tenantId} ${older} order by seq desc limit ${auditPage}),
