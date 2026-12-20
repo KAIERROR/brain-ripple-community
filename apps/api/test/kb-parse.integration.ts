@@ -249,7 +249,7 @@ void test('2.3: a rename rewrites only the links that resolved to the old file n
     ['[[公告欄]] [w](https://x.test/公告.md) [h](#公告) [o](其他.md)', '公開/公告.md', '公開/告示.md',
       '[[公告欄]] [w](https://x.test/公告.md) [h](#公告) [o](其他.md)', 0],
     // A wiki link and a Markdown link over the same text: the first one is rewritten, the rest is not cut up.
-    ['[l](a[[x/公告.md#z]]) 後面', '公開/公告.md', '公開/告示.md', '[l](a[[公開/告示.md#z]]) 後面', 1],
+    ['[l](a[[x/公告.md#z]]) 後面', '公開/公告.md', '公開/告示.md', '[l](a[[x/告示.md#z]]) 後面', 1],
   ];
   for (const [body, from, to, out, count] of cases) {
     assert.deepEqual(rewriteLinksTo(body, from, to, kbMaxFileBytes), { body: out, count }, body);

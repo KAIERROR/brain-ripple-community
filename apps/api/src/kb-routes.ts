@@ -7,7 +7,7 @@ import { sql } from 'kysely';
 
 import {
   KbDocId, kbChangesRequest, kbChangesResponse, kbClaimResponse, kbCompleteRequest, kbDocArchive, kbDocDetail, kbDocRestore,
-  kbDocSave, kbDocMove, kbDocPurged, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbQaSearchRequest, kbRevision,
+  kbDocSave, kbDocMove, kbDocMoved, kbDocPurged, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbQaSearchRequest, kbRevision,
   kbRevisionList,
   kbSearchQuery, kbSearchResult, kbSpaceList, kbSpaceRecord, kbSpaceUpdate, kbSourceCreate, kbSourceList,
   kbShareConflict, kbShareLevelSuggestion, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
@@ -51,6 +51,10 @@ import type { DriveService } from './drive.ts';
 import { driveExcludedBy, driveUnavailableResult } from './drive.ts';
 
 const isFinal = (status: string) => (finalTaskStatuses as readonly string[]).includes(status);
+// A new name for a document, by a rename or a move: one a [[link]] cannot hold, or one that would push its own text past
+// the limit through its links to itself.
+const badNameMessage = '名稱不能有 [ ] | # 這幾個符號，不然其他文件連不到它。';
+const tooLargeMessage = '改成這個名稱後，文件裡連到自己的連結會讓內容超過 1 MiB 的上限，請換短一點的名稱。';
 import type { openDb } from './db.ts';
 
 type Db = ReturnType<typeof openDb>;
@@ -360,11 +364,15 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     const result = await storing(session, () => kb.moveDoc(session, docId, input.data, (tx, change) => audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_moved', objectId: docId,
       metadata: { rev: change.rev, from_space_id: change.from_space_id, to_space_id: input.data.space_id,
-        from_level: change.from_level, to_level: change.to_level, operation_id: change.operation_id },
+        from_level: change.from_level, to_level: change.to_level, operation_id: change.operation_id,
+        // Under a new file name, like a rename: how many documents had their links rewritten (hidden ones are not counted).
+        ...(change.updated ? { updated_doc_count: change.updated.length } : {}) },
     })));
     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (result.status === 'bad_request') throw new ApiError('BAD_REQUEST', '只能在同一個來源裡移動，路徑的第一層要是目標空間的資料夾。');
+    if (result.status === 'bad_name') throw new ApiError('BAD_REQUEST', badNameMessage);
+    if (result.status === 'too_large') throw new ApiError('PAYLOAD_TOO_LARGE', tooLargeMessage);
     if (result.status === 'conflict') {
       throw new ApiError('CONFLICT', result.reason === 'stale' ? '這份文件已有人存了新版本，請重新載入再改。'
         : result.reason === 'level_above_space' ? '這份文件的資料等級高於目標空間的上限，不能搬進去。'
@@ -372,7 +380,10 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     }
     // Committed and audited, but OpenFGA has not confirmed it: unreadable until then.
     if (result.status === 'unconfirmed') throw new ApiError('UNAVAILABLE');
-    return c.json(kbDocSaved.parse({ rev: result.rev, changed: result.changed }));
+    // A new file name answers like a rename; the same name answers as before.
+    return c.json(kbDocMoved.parse(result.not_updated && result.updated
+      ? { rev: result.rev, changed: result.changed, updated: result.updated, not_updated: result.not_updated }
+      : { rev: result.rev, changed: result.changed }));
   });
   routes.post('/kb/docs/:id/rename', async (c) => {
     const input = kbDocRename.safeParse(await readBody(c.req.raw));
@@ -388,10 +399,8 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (result.status === 'bad_request') throw new ApiError('BAD_REQUEST', '改名只能在同一個空間裡，換空間請用移動。');
-    if (result.status === 'bad_name') throw new ApiError('BAD_REQUEST', '名稱不能有 [ ] | # 這幾個符號，不然其他文件連不到它。');
-    if (result.status === 'too_large') {
-      throw new ApiError('PAYLOAD_TOO_LARGE', '改成這個名稱後，文件裡連到自己的連結會讓內容超過 1 MiB 的上限，請換短一點的名稱。');
-    }
+    if (result.status === 'bad_name') throw new ApiError('BAD_REQUEST', badNameMessage);
+    if (result.status === 'too_large') throw new ApiError('PAYLOAD_TOO_LARGE', tooLargeMessage);
     if (result.status === 'conflict') {
       throw new ApiError('CONFLICT', result.reason === 'stale' ? '這份文件已有人存了新版本，請重新載入再改。'
         : '這個位置已經有同名的文件，請換一個名稱。');

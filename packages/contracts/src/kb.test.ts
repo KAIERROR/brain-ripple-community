@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { kbApiPaths, kbChange, kbChangesRequest, kbCompleteRequest, kbPath, kbSearchQuery, kbSpaceUpdate, kbSyncErrorKind } from './kb.ts';
+import { kbApiPaths, kbChange, kbChangesRequest, kbCompleteRequest, kbDocMoved, kbPath, kbSearchQuery, kbSpaceUpdate, kbSyncErrorKind } from './kb.ts';
 
 test('kb paths stay inside the vault and are Markdown', () => {
   for (const ok of ['README.md', '產品/路線圖.md', 'a/b/c.MD', '.obsidian-free/x.md']) expect(kbPath.safeParse(ok).success, ok).toBe(true);
@@ -35,4 +35,11 @@ test('space settings and search defaults', () => {
     { kind: 'personal', folder: '個人', owner_id: 'usr_ming', classification: null, expect_awaiting: true });
   expect(kbSearchQuery.parse({ q: ' 權限 ' })).toEqual({ q: '權限', limit: 20 });
   expect(kbApiPaths.sourceSpaces('kbs_1')).toBe('/api/kb/sources/kbs_1/spaces');
+});
+
+test('a move under a new file name answers like a rename; under the same name, as a save', () => {
+  const renamed = { rev: 3, changed: true, updated: ['kbd_a'], not_updated: [{ doc_id: 'kbd_b', path: '專案/唯讀.md' }] };
+  expect(kbDocMoved.parse(renamed)).toEqual(renamed);
+  expect(kbDocMoved.parse({ rev: 3, changed: true })).toEqual({ rev: 3, changed: true });
+  expect(kbDocMoved.safeParse({ rev: -1, changed: true }).success).toBe(false);
 });

@@ -49,7 +49,7 @@ import {
 } from '@brain-ripple/contracts/dm';
 import {
   kbChangesRequest, kbChangesResponse, kbClaimResponse, kbCompleteRequest, kbDocArchive, kbDocDetail, kbDocMove, kbDocRestore, kbDocSave,
-  kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbTrashList,
+  kbDocMoved, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbTrashList,
   kbRevision, kbRevisionList,
   kbSearchResult, kbShareLevelSuggestion, kbShareConflict, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
   kbSourceCreate, kbSourceList, kbSourceRecord, kbSourceUpdate, kbSpaceList, kbSpaceRecord, kbSpaceUpdate,
@@ -629,8 +629,8 @@ function knowledgePaths() {
       parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/untrash': { post: { summary: 'Take out of the trash (manage right)',
       parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
-    '/api/kb/docs/{id}/move': { post: { summary: 'Move to another space of the same source (edit right here, add right there)',
-      parameters: [pathId], requestBody: body(kbDocMove), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
+    '/api/kb/docs/{id}/move': { post: { summary: 'Move to another space of the same source (edit right here, add right there); under a new file name, links follow as in a rename',
+      parameters: [pathId], requestBody: body(kbDocMove), responses: { 200: ok(kbDocMoved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/rename': { post: { summary: 'Rename inside the space; links in documents the caller may edit follow',
       parameters: [pathId], requestBody: body(kbDocRename), responses: { 200: ok(kbDocRenamed), ...errors, ...documentLimited } } },
     '/api/kb/trash': { get: { summary: 'Trashed documents the caller may manage, newest first',

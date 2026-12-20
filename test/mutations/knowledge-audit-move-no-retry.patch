@@ -2,10 +2,10 @@
 # expect-red: after one deadlock the action is tried again: one change, one record
 # expect-red: a second deadlock answers 503 and leaves nothing behind
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 01ece94..c914d82 100644
+index f748207..9278f6e 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -880,7 +880,7 @@
+@@ -908,7 +908,7 @@ export class KbService {
      const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
      let result: Awaited<ReturnType<KbService['moveDoc']>>;
      try {
@@ -14,10 +14,10 @@ index 01ece94..c914d82 100644
          // The target space is locked before the document, in saveSpace's order: what was decided above about its kind,
          // floor and ceiling must still be so, and then holds until commit.
          const same = (await asKnowledge(tx, async () => (await sql<{ same: boolean }>`select kind = ${space.kind}
-@@ -908,7 +908,7 @@
-         const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId };
+@@ -948,7 +948,7 @@ export class KbService {
+           ...(relinked ? { updated: relinked.updated } : {}) };
          await record(tx, change); // last: it holds the tenant's audit lock until the commit
-         return { status: 'saved' as const, changed: true, ...change };
+         return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: relinked.not_updated } : {}) };
 -      }));
 +      });
      } catch (error) {
