@@ -1,0 +1,41 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import { category, sidebar, signInHere } from './nav.ts';
+
+const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+const column = (page: Page, label: string) => page.getByRole('region', { name: new RegExp('^' + label) });
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await signInHere(page);
+});
+
+test('home has no second column, other pages still have one: the board starts beside the rail, and 搜尋訊息 is under 訊息', async ({ page }) => {
+  const box = async (selector: string) => {
+    const found = await page.locator(selector).first().boundingBox();
+    if (!found) throw new Error(selector + ' is not on the page');
+    return found;
+  };
+  for (const [width, viewport] of [
+    ['wide', { width: 1440, height: 900 }], ['smallest-window', { width: 1000, height: 700 }], ['phone', { width: 390, height: 844 }],
+  ] as const) {
+    await page.setViewportSize(viewport);
+    await category(page, '首頁');
+    await expect(column(page, '要你處理')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('跟我的幕僚說要做什麼…', { exact: true })).toBeVisible();
+    await expect(page.locator('.second-column')).toHaveCount(0);
+    await expect(sidebar(page).getByRole('searchbox', { name: '搜尋訊息' })).toHaveCount(0);
+    await expect(sidebar(page).getByText('Bell Tech', { exact: true })).toHaveCount(0);
+    await expect(sidebar(page).getByRole('button', { name: '總覽', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '停止 Agent 工作' })).toBeVisible();
+    if (width !== 'phone') {
+      const railBox = await box('.rail');
+      expect(Math.abs((await box('.main')).x - (railBox.x + railBox.width))).toBeLessThan(1);
+    }
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: test.info().outputPath('home-no-column-' + width + '.png'), fullPage: true });
+    await category(page, '訊息');
+    await expect(sidebar(page).getByRole('searchbox', { name: '搜尋訊息' })).toBeVisible();
+  }
+});

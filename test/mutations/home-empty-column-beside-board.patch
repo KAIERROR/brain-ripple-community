@@ -1,4 +1,4 @@
-# test: apps/web/e2e/home-board.spec.ts
+# test: apps/web/e2e/workspace-home-column.spec.ts
 # expect-red: home has no second column, other pages still have one
 diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
 index 2379b817..715b933b 100644

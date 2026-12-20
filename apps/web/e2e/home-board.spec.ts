@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { agentApiPaths, approvalList, taskRecord } from '@brain-ripple/contracts/a2a';
 import type { AgentTask } from '@brain-ripple/contracts/a2a';
 
-import { category, rail, sidebar, signInHere } from './nav.ts';
+import { rail, signInHere } from './nav.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const shot = async (page: Page, name: string) => { await page.screenshot({ path: test.info().outputPath(name + '.png'), fullPage: true }); };
@@ -49,36 +49,6 @@ for (const { name, width, side } of [
     });
   });
 }
-
-test('home has no second column, other pages still have one: the board starts beside the rail, and 搜尋訊息 is under 訊息', async ({ page }) => {
-  const box = async (selector: string) => {
-    const found = await page.locator(selector).first().boundingBox();
-    if (!found) throw new Error(selector + ' is not on the page');
-    return found;
-  };
-  for (const [width, viewport] of [
-    ['wide', { width: 1440, height: 900 }], ['smallest-window', { width: 1000, height: 700 }], ['phone', { width: 390, height: 844 }],
-  ] as const) {
-    await page.setViewportSize(viewport);
-    if (width === 'wide') await openMock(page);
-    else await category(page, '首頁');
-    await expect(column(page, '要你處理')).toBeVisible(slow);
-    await expect(page.getByText('跟我的幕僚說要做什麼…', { exact: true })).toBeVisible();
-    await expect(page.locator('.second-column')).toHaveCount(0);
-    await expect(sidebar(page).getByRole('searchbox', { name: '搜尋訊息' })).toHaveCount(0);
-    await expect(sidebar(page).getByText('Bell Tech', { exact: true })).toHaveCount(0);
-    await expect(sidebar(page).getByRole('button', { name: '總覽', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: '停止 Agent 工作' })).toBeVisible();
-    if (width !== 'phone') {
-      const railBox = await box('.rail');
-      expect(Math.abs((await box('.main')).x - (railBox.x + railBox.width))).toBeLessThan(1);
-    }
-    expect(await overflow(page)).toBeLessThanOrEqual(0);
-    await shot(page, 'home-no-column-' + width);
-    await category(page, '訊息');
-    await expect(sidebar(page).getByRole('searchbox', { name: '搜尋訊息' })).toBeVisible();
-  }
-});
 
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
