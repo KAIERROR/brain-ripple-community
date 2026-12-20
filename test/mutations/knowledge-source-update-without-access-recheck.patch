@@ -1,5 +1,6 @@
 # test: apps/api/test/kb.integration.ts
 # expect-red: knowledge source update uses the membership tier at write time
+# expect-red: knowledge source update checks current permission for a member who stays core
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
 index 657a905c..2d4bc1bf 100644
 --- a/apps/api/src/kb.ts
