@@ -370,7 +370,7 @@ export class AgentMemory {
         source_task_id, source_channel_id, source_work_item_id, source_message_id, external, from_limited)
       values (${id}, ${session.tenantId}, ${task.agent_id}, ${task.origin_user_id}, ${input.body}, ${status}, 'agent',
         ${level}, ${task.id}, ${channelId}, ${workItemId}, ${messageId}, ${external}::text[],
-        ${task.limited_touched ?? false})`.execute(tx);
+        ${(task.limited_touched ?? false) || (task.local_touched ?? false)})`.execute(tx);
     await sql`update agent_tasks set memory_saves = memory_saves + 1
       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
     await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'memory.created',
