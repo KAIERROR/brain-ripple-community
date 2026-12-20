@@ -1,0 +1,15 @@
+# test: apps/web/src/people-access.test.tsx
+# expect-red: the line under a name: departments, channels only for a guest and never as if they were all, the email only in a search
+diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
+index 91cc14e..124025f 100644
+--- a/apps/web/src/people-access.tsx
++++ b/apps/web/src/people-access.tsx
+@@ -51,7 +51,7 @@ export function memberLine(member: MemberDetail, searching: boolean) {
+   return [
+     member.departments.map(unit => unit.name).join('、'),
+     channels && (channels.length > 0 ? '可以進：' + channels.map(channel => '# ' + channel.name).join('、') : '沒有加入你看得到的頻道'),
+-    searching && member.email,
++    member.email,
+     new Date(member.joined_at).toLocaleDateString('zh-TW') + ' 加入',
+   ].filter(Boolean).join(' · ');
+ }

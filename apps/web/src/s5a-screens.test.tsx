@@ -17,12 +17,13 @@ import {
 import { DecisionCardView } from './cards/decision-card.tsx';
 import { applyInboxEvent } from './cards/use-inbox.ts';
 import { shownDecisions } from './decisions-views.tsx';
-import { myOwnAgents, needsMeCount } from './home.tsx';
+import { errorMessage, myOwnAgents, needsMeCount } from './home.tsx';
 import { createMockS5aLists } from './mock-s5a.ts';
 import { parseRoute, routeHash } from './route.ts';
 import { skillRefusalText } from './s5a-api.ts';
 import type { DecisionView } from './s5a-api.ts';
-import { cronFor, cronWords, lastRunWords, schedulableAgents, tokenOnce } from './schedules-views.tsx';
+import { cronFor, cronWords, lastRunWords, resumeWords, schedulableAgents, scheduleStateWords, testRunFailure,
+  tokenOnce } from './schedules-views.tsx';
 import { initialInstall, installableAgents, skillMarkdown, skillPreview } from './skills-views.tsx';
 
 const me = 'usr_alice';
@@ -46,7 +47,7 @@ const approval = (extra: Partial<Approval> = {}): Approval => ({
   expires_at: iso(now + hour), ...extra,
 });
 const agent = (id: string, kind: Agent['kind'], owner: string, extra: Partial<Agent> = {}): Agent => ({
-  id, tenant_id: 'tnt_x', kind, name: id, avatar: null, owner_id: owner, runtime: 'bridge', model: { engine: 'claude', model: '' },
+  id, tenant_id: 'tnt_x', kind, name: id, avatar: null, title: null, owner_id: owner, runtime: 'bridge', model: { engine: 'claude', model: '' },
   scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: id, skills: [], examples: [] },
   home_channel_id: null, status: 'idle', template_id: null, created_at: iso(now), updated_at: iso(now), my_use: 'approve', ...extra,
 });
@@ -175,7 +176,7 @@ describe('approval card states (保留草稿)', () => {
 });
 
 describe('inbox and progress', () => {
-  test('only my cards enter 要我處理; kept drafts arrive by event; a finished task clears its cards', () => {
+  test('only my cards enter 要你處理; kept drafts arrive by event; a finished task clears its cards', () => {
     const empty = { cards: [], kept: [] };
     expect(applyInboxEvent(empty, { type: 'decision_card.requested', card: card({ origin_user_id: 'usr_bob' }) }, me)).toEqual(empty);
     const withCard = applyInboxEvent(empty, { type: 'decision_card.requested', card: card() }, me);
@@ -286,6 +287,36 @@ describe('skills: the install picker offers only my own agents', () => {
 
   test('ticked at first: installed ones among those offered', () => {
     expect(initialInstall({ installed_agent_ids: ['agt_mine', 'agt_team', 'agt_gone'] }, installableAgents(agents, me))).toEqual(['agt_mine']);
+  });
+
+  test('a schedule 「停止」 paused tells its owner to turn it back on, and anyone else who can', () => {
+    const paused = { enabled: false, disabled_reason: 'emergency_stop', completed_at: null } as const;
+    expect(scheduleStateWords(paused, true)).toBe('按停止時暫停，需要你按恢復');
+    expect(scheduleStateWords(paused, false)).toBe('按停止時暫停，要設定的人按恢復');
+    expect(scheduleStateWords({ ...paused, disabled_reason: 'by_person' }, true)).toBe('已關閉');
+    expect(scheduleStateWords({ ...paused, enabled: true, disabled_reason: null }, true)).toBe('開啟中');
+  });
+
+  test('a test run refused because 「停止」 paused the schedule says to press 恢復; other refusals keep their words', () => {
+    const paused = { enabled: false, disabled_reason: 'emergency_stop' } as const;
+    const refused = new ApiFailure(409, { 409: '這一筆剛被變更或已經處理過，請重新整理。' }, 'CONFLICT');
+    expect(errorMessage(testRunFailure(refused, paused))).toBe('這個排程在按「停止」時暫停了，請先按「恢復」再試跑。');
+    expect(testRunFailure(refused, { enabled: true, disabled_reason: null })).toBe(refused);
+    expect(testRunFailure(refused, { ...paused, disabled_reason: 'by_person' })).toBe(refused);
+    const gone = new ApiFailure(404, undefined, 'NOT_FOUND');
+    expect(testRunFailure(gone, paused)).toBe(gone);
+    const other = new ApiFailure(409);
+    expect(testRunFailure(other, paused)).toBe(other);
+  });
+
+  test('turning a paused schedule back on: events and conditions say they start from now and nothing from the pause runs', () => {
+    const events = '恢復後只看新的事件：暫停期間發生的不會補跑，之後發生的會跑。想現在跑一次，恢復後按「立即試跑」。';
+    const condition = '恢復後只看新的變化：現在已經成立的條件不會跑，之後才成立的會跑。想現在跑一次，恢復後按「立即試跑」。';
+    const goesOn = '恢復後，這個排程照原本的設定繼續執行。';
+    expect(resumeWords({ kind: 'event', event: 'task.succeeded' })).toBe(events);
+    expect(resumeWords({ kind: 'condition', condition: 'work_item.done', object_id: 'wi_fake', every_minutes: 15 })).toBe(condition);
+    expect(resumeWords({ kind: 'cron', cron: '0 9 * * *', timezone: 'Asia/Taipei' })).toBe(goesOn);
+    expect(resumeWords({ kind: 'webhook' })).toBe(goesOn);
   });
 
   test('schedules: my own agents; company agents only for the core tier and not ask-only', () => {

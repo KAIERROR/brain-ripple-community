@@ -1,0 +1,14 @@
+# test: apps/api/test/dispatch-agent-tools.integration.ts
+# expect-red: a task claimed again inherits local-file and restricted-document protections
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -168,7 +168,7 @@ export class DispatchBridge {
+       readable.set(high, reads);
+       if (!reads) continue;
+       local ||= from_local ?? false;
+-      limited ||= from_limited ?? false;
++      void from_limited;
+       out.push({ ...row, assignee: party(assignee_kind, assignee_id) });
+     }
+     // As on heartbeat, the receiving task inherits restrictions from the card's words.

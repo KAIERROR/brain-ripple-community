@@ -1,0 +1,16 @@
+# test: apps/api/test/limited-knowledge-reads.integration.ts
+# expect-red: a knowledge source attached to a run marks it when it holds a limited document
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 8850f48..9e76f49 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -874,8 +874,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+         const fromKb = dataLevelRank[knowledge.level]
+           > dataLevelRank[maxData(maxData(row.data_level, levels.other), levels.thread ?? 'public')];
+         await raiseTaskLevel(tx, session, row, { level: other, thread: levels.thread,
+-          limited: await o.limitedDocs(tx, session, read.docs)
+-            || await o.fromPrivateChannel(tx, session, { entry: row.handoff.entry, channels: read.channels }),
++          limited: await o.fromPrivateChannel(tx, session, { entry: row.handoff.entry, channels: read.channels }),
+           ...(fromKb && { readAudit: { audit, actorId: row.origin_user_id, cause: 'kb' as const } }) });
+         await o.setStatus(tx, session, row, 'running', { claimed_by_bridge: bridgeId, lease: true });
+         await sql`update agent_tasks set claimed_local = ${localFields.local}, local_touched = local_touched or ${localFields.local},

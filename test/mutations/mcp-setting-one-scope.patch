@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: has the servers of its own workspace and person only
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..3b9998e 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -78,7 +78,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+     queue = result.catch(() => undefined);
+     return result;
+   };
+-  const rootOf = (key: string) => scopePaths({ key }, roots).root;
++  const rootOf = (key: string) => scopePaths({ key: key && 'all' }, roots).root;
+ 
+   /** Null: the settings file is there and cannot be read, so it is not known which servers are gone. */
+   async function sourcesNow() {

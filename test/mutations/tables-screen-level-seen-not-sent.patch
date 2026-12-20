@@ -1,0 +1,12 @@
+# test: apps/web/src/data-tables-api.test.ts
+# expect-red: a changed level is saved with the level the form opened with; an unchanged one sends neither
+diff --git a/apps/web/src/data-tables-api.ts b/apps/web/src/data-tables-api.ts
+index 8e71060b..0914d52d 100644
+--- a/apps/web/src/data-tables-api.ts
++++ b/apps/web/src/data-tables-api.ts
+@@ -181,4 +181,4 @@ export function openedLevel(viewer: Viewer, seen: DataLevel): OpenedLevel {
+ }
+ /** The level part of a save: nothing while the choice is the one shown at opening, else the choice with the level the person saw. */
+ export const levelUpdate = (opened: OpenedLevel, chosen: DataLevel | ''): Pick<TableUpdate, 'data_level' | 'expected_data_level'> =>
+-  chosen && chosen !== opened.level ? { data_level: chosen, expected_data_level: opened.seen } : {};
++  chosen && chosen !== opened.level ? { data_level: chosen } : {};

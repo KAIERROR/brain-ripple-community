@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: every time it is turned on, and an address with another short password, is another decision
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..518530e 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -38,7 +38,7 @@ class Refused extends Error {
+ }
+ 
+ const codeOf = (accepted: string, address: UserMcpWritten['address']) =>
+-  createHash('sha256').update(accepted + '\n' + canonicalJson(address)).digest('base64url');
++  createHash('sha256').update(accepted).digest('base64url');
+ const sameTools = (one: readonly McpTool[], other: readonly McpTool[]) => {
+   const text = (tools: readonly McpTool[]) => tools.map(({ tool, schema_hash }) => tool + ' ' + schema_hash).sort().join('\n');
+   return text(one) === text(other);

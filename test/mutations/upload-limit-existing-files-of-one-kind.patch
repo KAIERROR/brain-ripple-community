@@ -1,0 +1,17 @@
+# test: apps/api/test/attachment-limits.integration.ts
+# expect-red: a database that already holds more than the limits migrates, keeps its files and counts the last 24 hours
+diff --git a/apps/api/migrations/163-attachment-limits.sql b/apps/api/migrations/163-attachment-limits.sql
+index 0325c39..c29b000 100644
+--- a/apps/api/migrations/163-attachment-limits.sql
++++ b/apps/api/migrations/163-attachment-limits.sql
+@@ -38,9 +38,7 @@ REVOKE ALL ON attachment_uploads FROM PUBLIC;
+ -- The files of the last 24 hours count from the start.
+ INSERT INTO attachment_uploads (tenant_id, owner_id, bytes, uploaded_at)
+   SELECT u.tenant_id, u.owner_id, u.size, u.created_at FROM (
+-    SELECT tenant_id, owner_id, size, created_at FROM attachments
+-    UNION ALL SELECT tenant_id, owner_id, size, created_at FROM dm_files
+-    UNION ALL SELECT tenant_id, owner_id, size, created_at FROM channel_files) u
++    SELECT tenant_id, owner_id, size, created_at FROM channel_files) u
+   WHERE u.size > 0 AND u.created_at > now() - interval '24 hours';
+ 
+ -- The workspace's sum reads only these indexes, never the stored bytes.

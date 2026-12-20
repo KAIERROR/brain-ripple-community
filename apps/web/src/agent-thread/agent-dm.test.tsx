@@ -1,10 +1,22 @@
+import { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import type { Approval } from '@brain-ripple/contracts/a2a';
 
+import type { Agent } from '../agents-api.ts';
+import { createMockAgents } from '../mock-agents.ts';
+import { createMockMemory } from '../mock-memory.ts';
 import type { AgentsState } from '../use-agents.ts';
-import { ApprovalInline } from './agent-dm.tsx';
+import { AgentDm, ApprovalInline } from './agent-dm.tsx';
 import type { DmApi } from './dm-api.ts';
+import { installFakeDom, press } from './fake-dom.ts';
+
+// The message box is an editor that needs a real browser; these tests look at the title bar only.
+vi.mock('../composer/rich-input.tsx', () => ({ RichInput: () => null }));
+const page = installFakeDom();
+const { createRoot } = await import('react-dom/client');
+let close = () => { /* set by openDm */ };
+afterEach(() => { act(() => { close(); }); close = () => { /* closed */ }; });
 
 const card: Approval = {
   id: 'apr_1', tenant_id: 'tnt_x', task_id: 'tsk_1', agent_id: 'agt_pm', origin_user_id: 'usr_alice',
@@ -36,4 +48,106 @@ test('the card that fills a login keeps the name\'s writing direction inside the
   expect(html).toContain('填入：<bdi>密碼</bdi>');
   expect(html).toContain('網站：<bdi>https://shop.example.test</bdi>');
   expect(html).not.toContain('fill_login');
+});
+
+/** Lets the mock workspace answer what the last render or press asked for. */
+const answered = () => act(async () => { await new Promise(resolve => { setTimeout(resolve, 20); }); });
+
+/** An Agent's DM on the mock workspace (FAKE data: two notes wait), with a way to hand the Agent to someone else. */
+async function openDm(owner: 'usr_me' | 'usr_other', kind: Agent['kind'] = 'personal') {
+  const api = createMockAgents({ id: 'usr_me', name: '我' }, { stepMs: 0 });
+  const found = (await api.agents()).find(item => item.kind === 'personal' && item.owner_id === 'usr_me');
+  if (!found) throw new Error('預期假工作區有我的 Agent');
+  // This memory answers whoever asks, as a server with a broken check would: only the screen holds the number back.
+  const notes = createMockMemory({ id: 'usr_me' }, id => ({ id, name: found.name, kind: 'personal', owner_id: 'usr_me' }));
+  const read = notes.list.bind(notes);
+  const list = vi.spyOn(notes, 'list');
+  const state = {
+    api: { ...api, memory: notes }, staff: [], tasks: new Map(), approvals: [], agents: [found], agentMap: new Map(), openTasks: [],
+    loaded: true, resync: 0, addStaff: vi.fn(), remember: vi.fn(), settle: vi.fn(), report: vi.fn(),
+  } as unknown as AgentsState;
+  const onSettings = vi.fn();
+  const box = page.createElement('div');
+  page.body.appendChild(box);
+  const root = createRoot(box as unknown as Element);
+  close = () => { root.unmount(); page.body.removeChild(box); };
+  const show = async (ownerId: string) => {
+    const agent: Agent = { ...found, kind, owner_id: ownerId };
+    act(() => {
+      root.render(<AgentDm agents={state} agent={agent} channels={[]} me="usr_me" subscribe={() => () => undefined} onSettings={onSettings} />);
+    });
+    await answered();
+  };
+  const settings = () => {
+    const button = box.all(node => node.tagName === 'BUTTON' && (node.getAttribute('aria-label') ?? '').startsWith('Agent 設定'))[0];
+    if (!button) throw new Error('標題列沒有設定按鈕：' + box.textContent);
+    return button;
+  };
+  /** What the settings button is called, and the number on it ('' for none). */
+  const said = () => [settings().getAttribute('aria-label'), settings().textContent];
+  await show(owner);
+  return { list, read, show, settings, said, onSettings };
+}
+
+test('my Agent: the settings button says how many notes wait, and still opens the settings', async () => {
+  const { list, settings, said, onSettings } = await openDm('usr_me');
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(said()).toEqual(['Agent 設定，2 則記憶待確認', '2']);
+  expect(settings().getAttribute('title')).toBe('Agent 設定，2 則記憶待確認');
+  // The number is in the name already: not read out twice.
+  expect(settings().all(node => node.textContent === '2').map(node => node.getAttribute('aria-hidden'))).toEqual(['true']);
+  act(() => { press(settings()); });
+  expect(onSettings).toHaveBeenCalledTimes(1);
+});
+
+test('someone else\'s Agent: its conversation asks for no notes and shows no number', async () => {
+  const { list, said } = await openDm('usr_other');
+  expect(list).not.toHaveBeenCalled();
+  expect(said()).toEqual(['Agent 設定', '']);
+});
+
+test('the staff Agent has no notes of its own: nothing is asked', async () => {
+  const { list, said } = await openDm('usr_me', 'staff');
+  expect(list).not.toHaveBeenCalled();
+  expect(said()).toEqual(['Agent 設定', '']);
+});
+
+test('the Agent goes to someone else while its conversation is open: the number goes, and nothing more is asked', async () => {
+  const { list, show, said } = await openDm('usr_me');
+  await show('usr_other');
+  expect(said()).toEqual(['Agent 設定', '']);
+  expect(list).toHaveBeenCalledTimes(1);
+  // Mine again: asked again.
+  await show('usr_me');
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(said()).toEqual(['Agent 設定，2 則記憶待確認', '2']);
+});
+
+test('an answer that comes after the Agent went to someone else puts no number on the settings button', async () => {
+  const { list, read, show, said } = await openDm('usr_other');
+  let answer = () => { /* set below */ };
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  list.mockImplementationOnce(async (id, query) => { await held; return read(id, query); });
+  await show('usr_me');
+  expect(list).toHaveBeenCalledTimes(1);
+  await show('usr_other');
+  act(() => { answer(); });
+  await answered();
+  expect(said()).toEqual(['Agent 設定', '']);
+});
+
+test('no note waits: no number', async () => {
+  const { list, show, said } = await openDm('usr_other');
+  list.mockResolvedValueOnce({ items: [], pending_count: 0, total: 0, pinned_bytes: 0, hidden_above_level: 0, max_data_level: 'internal' });
+  await show('usr_me');
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(said()).toEqual(['Agent 設定', '']);
+});
+
+test('the notes cannot be read: the conversation goes on without a number', async () => {
+  const { list, show, said } = await openDm('usr_other');
+  list.mockRejectedValueOnce(new Error('offline'));
+  await show('usr_me');
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(said()).toEqual(['Agent 設定', '']);
 });

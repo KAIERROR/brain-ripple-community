@@ -1,0 +1,15 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: finds an ID with spaces
+# expect-red: finds a card with spaces
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -223,7 +223,7 @@
+ }
+ 
+ /** What people write between the characters of a number: spaces and dashes. */
+-const numberGap = String.raw`[\s\p{Pd}\u2212]*`;
++const numberGap = String.raw`[\p{Pd}\u2212]*`;
+ /** A digit in a keycap, and everything but plain and full-width characters, spaces and dashes. */
+ const numberSign = /[0-9]\u20e3|[^\p{ASCII}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
+ /**

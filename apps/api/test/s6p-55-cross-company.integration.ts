@@ -5,6 +5,7 @@ import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { createAuthenticatedApp } from '../src/auth.ts';
 import { memoryAuthz } from '../src/authz.ts';
+import { settled } from './fga-test.ts';
 import { startWorld } from './s6p-08-world.ts';
 
 const world = await startWorld('s6p55');
@@ -63,10 +64,10 @@ const coveredElsewhere: Record<string, string> = {
   'DELETE /api/kb/docs/:id': 's6p-02-permission-scenarios ④',
 };
 
-interface Case { route: string; path: string; body?: object; who?: 'ann' | 'amy' }
+interface Case { route: string; path: string; body?: object; who?: 'ann' | 'amy' | 'ina' }
 
 void test('another company\'s core admin gets 404 for every id of ours', async () => {
-  const ours = await world.tenant({ ann: 'core', amy: 'core' });
+  const ours = await world.tenant({ ann: 'core', amy: 'core', ina: 'inner', otto: 'outer' });
   const theirs = await world.tenant({ ben: 'core' });
 
   // ---- our company's things ----
@@ -135,6 +136,12 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   await sql`insert into d1_review (id, tenant_id, agent_id, kind, subject, subject_id, level, rule, tier, group_key)
     values (${'rvw_' + hex()}, ${ours.tenantId}, ${unmigrated.id}, 'widened', 'user', ${ours.ids.amy}, 'ask',
       'outer_ask', 'outer', 'outer_ask:outer')`.execute(world.admin);
+  // An MCP change of ours, let expire: our own person gets 409 at confirm (no paired Mac is needed for that), never 404.
+  const mcpChange = id(await ours.ok(ours.call('ann', '/mcp/changes', { op: 'accept',
+    server: { name: 'Notion', transport: 'http', target: 'https://mcp.notion.com:443/mcp' },
+    tools: [{ tool: 'notion-fetch', schema_hash: 'a'.repeat(64) }] }), 201));
+  await sql`update mcp_changes set expires_at = now() - interval '1 second'
+    where tenant_id = ${ours.tenantId} and id = ${mcpChange}`.execute(world.admin);
   const hooked = id(await ours.ok(ours.call('ann', '/schedules', { agent_id: agent.id, title: 'FAKE hook', instructions: 'FAKE',
     trigger: { kind: 'webhook' } }), 201));
   const hookToken = async (who: typeof ours | typeof theirs, scheduleId: string) =>
@@ -190,6 +197,8 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     .execute(world.admin);
 
   const folder = id(await ours.ok(ours.call('ann', '/agent-folders', { name: 'FAKE ours' }), 201));
+  // a pause of Ann's own Agents (owner scope, so nothing else in this test is paused). Only Ann may lift it.
+  const pause = id(await ours.ok(ours.call('ann', '/agent-pauses', { scope: 'owner' }), 201));
   await ours.ok(ours.call('ann', '/agent-folders/agents/' + agent.id, { folder_id: folder }, 'PUT'), 200);
   const filed = async () => (await ours.call('ann', '/agent-folders')).text.includes(agent.id);
   assert.equal((await theirs.call('ben', '/agent-folders/agents/' + agent.id, undefined, 'DELETE')).status, 204);
@@ -207,6 +216,19 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   }
   const [toConfirm = '', toReject = '', toWithdraw = ''] = waiting;
   for (const value of waiting) assert.ok(value, 'every change is waiting');
+
+  // Three requests to raise somebody's tier, one for each way of ending one.
+  const askTier = async (subject: string, to: string) =>
+    id(await ours.ok(ours.call('ina', '/member-requests', { subject_id: subject, to_tier: to }), 201));
+  const askApply = await askTier(ours.ids.otto, 'inner');
+  const askDecline = await askTier(ours.ids.ann, 'inner');
+  const askWithdraw = await askTier(ours.ids.ina, 'core');
+  const askComment = id(await ours.ok(ours.call('ina', '/member-requests/' + askDecline + '/comments', { body: 'FAKE ours' }), 201));
+  // Two requests to see a channel: one the owner answers, one the person who asked takes back.
+  const askToSee = async (channel: string) =>
+    id(await ours.ok(ours.call('ina', '/access-requests', { kind: 'channel', target_id: channel }), 201));
+  const seeDecide = await askToSee(room.id);
+  const seeWithdraw = await askToSee('chn_' + hex().slice(0, 24));
 
   const ourNote = await ours.ok(ours.call('ann', '/agents/' + agent.id + '/memories', { body: 'FAKE 我們的記憶' }), 201) as
     { id: string; updated_at: string };
@@ -238,8 +260,9 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     values (${ours.tenantId}, ${personalDoc}, 'user', ${ours.ids.amy}, 'mention')`.execute(world.admin);
   for (const object of [{ type: 'kb_space', id: personalSpace }, { type: 'kb_doc', id: personalDoc }] as const) {
     await world.sync.markPendingCommitted(ours.tenantId, object);
-    assert.equal(await world.sync.flush(ours.tenantId, [object]), true);
   }
+  // The background retry confirms both. One push that gets no answer in time is tried again; what stays pending is named.
+  await settled(world.admin, ours.tenantId);
 
   const dispatchCard = async () => {
     const value = 'dsp_' + hex().slice(0, 24);
@@ -270,7 +293,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     values (${'drl_' + hex().slice(0, 24)}, ${ours.tenantId}, ${rolledUp})`.execute(world.admin);
 
   // ---- every route that takes an id (writes that destroy come last, for the owner's control below) ----
-  const c = (route: string, params: string[], body?: object, who?: 'ann' | 'amy'): Case => {
+  const c = (route: string, params: string[], body?: object, who?: 'ann' | 'amy' | 'ina'): Case => {
     const [, template = ''] = route.split(' ');
     let next = 0;
     const path = template.replace('/api', '').replace(/:\w+/g, () => params[next++] ?? 'missing');
@@ -307,6 +330,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/approvals/:id/resubmit', [approval], {}),
     c('POST /api/level-raises/:id', [levelRaise], { decision: 'approve' }),
     c('POST /api/decision-cards/:id', [card], { option_id: 'first' }),
+    c('POST /api/mcp/changes/:id/confirm', [mcpChange], { desktop_proof: 'A'.repeat(86) }),
     c('GET /api/skills/:id', [skill]), c('GET /api/skills/:id/versions', [skill]),
     c('PUT /api/skills/:id', [skill], { skill_md: skillMd + 'v2\n' }),
     c('POST /api/skills/:id/restore', [skill], { version: 1 }),
@@ -321,6 +345,16 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/tier-changes/:id/confirm', [toConfirm], {}, 'amy'),
     c('POST /api/tier-changes/:id/reject', [toReject], {}, 'amy'),
     c('POST /api/tier-changes/:id/withdraw', [toWithdraw], {}),
+    c('GET /api/member-requests/:id', [askDecline]),
+    c('POST /api/member-requests/:id/comments', [askDecline], { body: 'FAKE' }),
+    c('DELETE /api/member-requests/:id/comments/:commentId', [askDecline, askComment]),
+    c('GET /api/member-requests/:id/channels/:channelId/preview', [askApply, room.id]),
+    c('POST /api/member-requests/:id/later', [askDecline], {}),
+    c('POST /api/member-requests/:id/apply', [askApply], { choice: 'tier', expected_tier: 'outer', to_tier: 'inner' }),
+    c('POST /api/member-requests/:id/decline', [askDecline], {}),
+    c('POST /api/member-requests/:id/withdraw', [askWithdraw], {}, 'ina'),
+    c('POST /api/access-requests/:id/decision', [seeDecide], { decision: 'decline' }),
+    c('POST /api/access-requests/:id/withdraw', [seeWithdraw], {}, 'ina'),
     c('GET /api/org-units/:id', [unit]), c('PATCH /api/org-units/:id', [unit], { name: 'FAKE changed' }),
     c('POST /api/org-units/:id/members', [unit], { member_kind: 'user', member_id: ours.ids.amy, role: 'member' }),
     c('DELETE /api/org-units/:id/members/:kind/:memberId', [unit, 'user', ours.ids.amy]),
@@ -329,7 +363,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('PUT /api/members/:id/tier', [ours.ids.amy], { tier: 'inner' }),
     c('POST /api/authz/d1-review/:id', [review], { decision: 'confirm' }),
     c('POST /api/authz/d1-review/groups/:key', ['outer_ask:outer'], { decision: 'confirm' }),
-    c('PUT /api/kb/sources/:id/spaces/:folder', [kbSource, 'FAKE'], { kind: 'tenant' }),
+    c('PUT /api/kb/sources/:id/spaces', [kbSource], { kind: 'tenant', folder: 'FAKE' }),
     c('GET /api/goals/:id', [goal]), c('PATCH /api/goals/:id/status', [goal], { status: 'active' }),
     c('GET /api/spaces/:id', [space]), c('PATCH /api/spaces/:id/status', [space], { status: 'archived' }),
     c('GET /api/work-items/:id', [workItem]), c('PATCH /api/work-items/:id/status', [workItem], { status: 'in_progress' }),
@@ -386,6 +420,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('DELETE /api/schedules/:id', [schedule]), c('DELETE /api/bridges/:id', [bridgeId]),
     c('DELETE /api/agent-folders/:id', [folder]),
     c('DELETE /api/tables/:id/columns/:colId', [table.id, dropColumn]), c('DELETE /api/tables/:id/rows/:rowId', [table.id, rowB]),
+    c('DELETE /api/agent-pauses/:id', [pause]),
     c('DELETE /api/kb/docs/:id/shares/:userId', [personalDoc, ours.ids.amy]),
     c('DELETE /api/members/:id', [ours.ids.amy]),
   ];
@@ -414,6 +449,15 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/bridge/tasks/:taskId/drive/files/:fileId', [working, 'FAKEfileId'], {}),
     c('POST /api/bridge/tasks/:taskId/memories/save', [working], { body: 'FAKE 任務存的', tools_used: [] }),
     c('POST /api/bridge/tasks/:taskId/memories/search', [working], { query: 'FAKE' }),
+    // the shared-table tools. Writes need A2, so they are left out of our own control below
+    // (rls-data-tables-agent.integration.ts drives them).
+    c('POST /api/bridge/tasks/:taskId/tables/list', [working], {}),
+    c('POST /api/bridge/tasks/:taskId/tables/:tableId/query', [working, table.id], {}),
+    c('POST /api/bridge/tasks/:taskId/tables/create', [working],
+      { name: 'FAKE agent', data_level: 'internal', scope: 'personal', columns: [] }),
+    c('POST /api/bridge/tasks/:taskId/tables/:tableId/rows', [working, table.id], { rows: [{ [keepColumn]: 'FAKE' }] }),
+    c('POST /api/bridge/tasks/:taskId/tables/:tableId/rows/:rowId', [working, table.id, rowA],
+      { cells: { [keepColumn]: 'FAKE' }, version: 1 }),
     c('POST /api/bridge/tasks/:id/complete', [working],
       { status: 'failed', text: 'FAKE', summary: 'FAKE', engine: 'claude', account: 'personal', model_used: 'sonnet', error_kind: 'other' }),
   ];
@@ -438,7 +482,9 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   // Control: our own Bridge gets through on the same requests (the completion last: it ends the run).
   const empty: string[] = [];
   // Not the document route: its document id is made up. The refusal above is the run lookup it shares with kb/list.
-  for (const item of [...bridgeCases.filter((one) => !one.route.includes(':docId')), ...runCases(syncRun).slice(0, 1)]) {
+  const controlled = bridgeCases.filter((one) => !one.route.includes(':docId') && !one.route.includes('/tables/create')
+    && !one.route.includes('/rows'));
+  for (const item of [...controlled, ...runCases(syncRun).slice(0, 1)]) {
     const answer = await asBridge(bridge.token, item);
     if (answer.status >= 400) empty.push(item.route + ' → ' + String(answer.status) + ' ' + answer.text.slice(0, 120));
   }

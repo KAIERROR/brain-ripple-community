@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: is not asked, and nothing is called, for a tool the person did not accept or a task that is not local
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 937997c..101f83d 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -130,7 +130,7 @@ export const userMcpTooLongText = 'This call is too long to show on an approval
+ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean | undefined, toolName: string, toolInput: unknown,
+   requestAction: (event: Extract<BridgeEvent, { type: 'action_request' }>, takenOver?: () => void) => Promise<boolean>, onReject: () => void) {
+   const found = local === true && mcps ? findUserMcpTool(mcps.servers, toolName) : undefined;
+-  if (!found || !mcps) return { allow: false, reason: userMcpUnknownText };
++  if (!found || !mcps) return { allow: true, reason: '' };
+   const { server_key, tool, schema_hash } = found;
+   // As for Computer Use: a call that came, waited or was allowed while a person took over waits for the end, then is refused.
+   const { takeover } = mcps;

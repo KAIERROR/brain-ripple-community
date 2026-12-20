@@ -2,7 +2,7 @@
 // masking engine output. Fake keys only, built at run time so no file holds a whole credential.
 import { describe, expect, it } from 'vitest';
 import { assertNoCredentialPatterns, credentialRules } from './credentials.ts';
-import { maskRuleCodes, maskSecrets, maskedText, maxScanChars } from './secret-mask.ts';
+import { basicCredential, maskRuleCodes, maskSecrets, maskedText, maxScanChars } from './secret-mask.ts';
 
 const repeat = (text: string, length: number) => text.repeat(Math.ceil(length / text.length)).slice(0, length);
 const alnum = (length: number) => repeat('a1B2c3D4e5F6g7H8', length);
@@ -89,6 +89,47 @@ describe('maskSecrets', () => {
       expect(maskSecrets(hit).value, hit).toContain(maskedText);
       expect(maskSecrets(hit).value, hit).not.toContain(alnum(16).slice(0, 12));
     }
+  });
+
+  // `echo user:password | base64` adds a line break before encoding: \n, or \r\n on Windows.
+  const maskedOnce = (hit: string) => {
+    const masked = maskSecrets(hit);
+    expect(masked.value, JSON.stringify(hit)).toContain(maskedText);
+    expect(masked.counts, JSON.stringify(hit)).toEqual({ basic: 1 });
+  };
+
+  it('a 「Basic」 user and password that ends in one or more line breaks is masked', () => {
+    for (const end of ['\n', '\n\n', '\n\n\n']) maskedOnce('Authorization: Basic ' + btoa('alice:' + alnum(12) + end));
+  });
+
+  it('a 「Basic」 user and password that ends in a Windows line break is masked', () => {
+    for (const end of ['\r\n', '\r\n\r\n']) maskedOnce('Authorization: Basic ' + btoa('alice:' + alnum(12) + end));
+  });
+
+  it('a 「Basic」 user and password with a tab in the password is masked', () => {
+    maskedOnce('basic ' + btoa('svc:' + alnum(8) + '\t' + alnum(4)).replace(/=+$/, ''));
+  });
+
+  it('a 「Basic」 token with a line break in the middle, or other control characters, is left as it is', () => {
+    for (const plain of ['alice:' + alnum(6) + '\n' + alnum(6), 'alice\r\n:' + alnum(12), 'alice:' + alnum(12) + '\u0001', 'alice:' + alnum(12) + '\n\u0001']) {
+      const token = 'Basic ' + btoa(plain);
+      expect(basicCredential(token), JSON.stringify(plain)).toBe(false);
+      expect(maskSecrets('Authorization: ' + token).value, JSON.stringify(plain)).toBe('Authorization: ' + token);
+    }
+  });
+
+  it('a 「Basic」 user and password after a 「Basic」 that is not one is still masked', () => {
+    const text = 'learn basic TypeScript, then Authorization: Basic ' + btoa('alice:' + alnum(12) + '\r\n');
+    const masked = maskSecrets(text);
+    expect(masked.value.startsWith('learn basic TypeScript, then ')).toBe(true);
+    expect(masked.value).toContain(maskedText);
+    expect(masked.counts).toEqual({ basic: 1 });
+  });
+
+  it('a 「Basic」 token with a long run of line breaks before its last letter is read in under a second', () => {
+    const started = performance.now();
+    expect(basicCredential('Basic ' + btoa('\n'.repeat(200_000) + 'x'))).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it('masks the whole token past the part a rule needs, and the key under a PEM header with no END line', () => {

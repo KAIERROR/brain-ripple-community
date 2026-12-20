@@ -57,7 +57,7 @@ before(async () => {
   assert.ok(await authzSync.flush(tenantId, [{ type: 'tenant', id: tenantId }]));
 });
 
-const relaxed = () => Object.fromEntries(['post', 'create', 'member', 'read'].map((bucket) =>
+const relaxed = () => Object.fromEntries(['post', 'upload', 'create', 'member', 'read'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const apps = Object.fromEntries(Object.entries(people).map(([key, person]) =>
   [key, createApp(db, () => Promise.resolve({ tenantId, userId: person.id }), audit, { rateLimits: relaxed(), authzSync })])) as Record<Person, ReturnType<typeof createApp>>;

@@ -4,7 +4,9 @@ import { channelRecord, dmMessageRecord, dmRecord, messageRecord } from '@brain-
 import { serverEvent } from '@brain-ripple/contracts/realtime';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { APIResponse, Browser, BrowserContext, Page, Request, WebSocketRoute } from '@playwright/test';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { readSynced } from './synced-read.ts';
+import { rail } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 export async function closeContexts() {
@@ -80,7 +82,7 @@ export async function signIn(browser: Browser, who: string, before?: (page: Page
   await page.goto(`/?as=${who}`);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   // On a busy machine the notice people read before joining can take longer than the default 5 s to step aside.
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(rail(page)).toBeVisible({ timeout: 10_000 });
   return page;
 }
 export const slow = { timeout: 10_000 };
@@ -333,7 +335,7 @@ export const nextRead = (page: Page, path: string) => page.waitForResponse(respo
 /** The error line of a read after a reconnect that failed every time. */
 export const reloadLine = (page: Page) => page.getByRole('alert').filter({ has: page.getByRole('button', { name: '重新載入' }) });
 export const hashOf = (page: Page) => page.evaluate(() => decodeURIComponent(location.hash));
-/** Alice and Bob signed in; the realtime connection of `reader` can be cut. */
+/** Alice and Bob signed in; the realtime connection of `reader` is there and can be cut. */
 export async function pair(browser: Browser, reader: 'alice' | 'bob' = 'bob') {
   const links: Link[] = [];
   const cut = async (page: Page) => { links.push(await cuttable(page)); };
@@ -341,6 +343,8 @@ export async function pair(browser: Browser, reader: 'alice' | 'bob' = 'bob') {
     signIn(browser, 'bob', reader === 'bob' ? cut : undefined)]);
   const link = links[0];
   if (!link) throw new Error('the reader has no realtime connection');
+  // The server sends events from its hello on: what somebody does before that never comes to the reader as an event.
+  await expect.poll(() => (events.get(link.page) ?? []).some(event => event.type === 'hello'), slow).toBe(true);
   return { alice, bob, link };
 }
 export const topicHash = (channelId: string, topic: string) => '#/channel/' + channelId + '/' + encodeURIComponent(topic);
@@ -355,8 +359,8 @@ export async function removeOnPage(alice: Page, messageId: string) {
     await route.fulfill({ response: await untilNotBusy(() => route.fetch(), 2000, 65_000, 70_000) });
   });
   await thread(alice).locator(`li[data-id="${messageId}"]`).getByRole('button', { name: '更多：Alice 的訊息' }).click();
-  await alice.getByRole('menuitem', { name: '以核心圈身分移除' }).click();
-  const form = alice.getByRole('form', { name: '以核心圈身分移除' });
+  await alice.getByRole('menuitem', { name: `以${defaultTierLabels.core}身分移除` }).click();
+  const form = alice.getByRole('form', { name: `以${defaultTierLabels.core}身分移除` });
   await form.getByRole('radio', { name: '金鑰、密碼或權杖' }).check();
   await form.getByRole('button', { name: '確認移除' }).click();
 }

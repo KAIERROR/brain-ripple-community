@@ -27,7 +27,7 @@ void test('every production bucket has a fixture limiter, 10 times as wide', () 
   const fixture = limits();
   const production = defaultRateLimits();
   assert.deepEqual(Object.keys(fixture).sort(), Object.keys(production).sort());
-  const pinned = { post: 20, create: 10, member: 30, read: 120, agent: 30, search: 60,
+  const pinned = { post: 20, upload: 20, document: 30, create: 10, member: 30, read: 120, agent: 30, search: 60,
     webhook: 60, invitation: 60, badToken: 30 };
   const fresh = defaultRateLimits();
   assert.deepEqual(Object.fromEntries(Object.entries(fresh).map(([bucket, limiter]) =>
@@ -57,7 +57,7 @@ void test('the wide limit is a window like production\'s: full, then open again 
 });
 
 void test('the production windows are pinned: post 10 s, every other bucket 60 s', () => {
-  const windows = { post: 10_000, create: 60_000, member: 60_000, read: 60_000, agent: 60_000, search: 60_000,
+  const windows = { post: 10_000, upload: 60_000, document: 60_000, create: 60_000, member: 60_000, read: 60_000, agent: 60_000, search: 60_000,
     webhook: 60_000, invitation: 60_000, badToken: 60_000 };
   mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   try {

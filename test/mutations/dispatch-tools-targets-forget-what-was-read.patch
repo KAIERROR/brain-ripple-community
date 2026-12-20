@@ -1,0 +1,14 @@
+# test: apps/api/test/dispatch-agent-tools.integration.ts
+# expect-red: lists only the Agents its asker may hand work to
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -99,7 +99,7 @@ export class DispatchBridge {
+   /** What a claim tells the Bridge about cards: the task's own, whom it may send one to, and those it sent out before. */
+   async claimed(tx: DbTransaction, session: DbSession, task: TaskRow, { level, workItem }: { level: DataLevel; workItem?: string | undefined }) {
+     const own = task.dispatch_card_id ? await loadCard(tx, session, task.dispatch_card_id, false) : undefined;
+-    const targets = await this.targets(tx, session, task, maxData(levelOf(task), level));
++    const targets = await this.targets(tx, session, task, task.data_level);
+     const dispatched = await this.dispatched(tx, session, task, level);
+     const rollup = workItem === undefined ? undefined : (await sql<{ version: number }>`select version from dispatch_rollups
+       where tenant_id = ${session.tenantId} and parent_work_item_id = ${workItem}`.execute(tx)).rows.at(0);

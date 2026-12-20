@@ -4,9 +4,10 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { Takeover } from '../src/takeover.ts';
 import {
-  findUserMcpTool, UserMcpSession, userMcpMaxListBytes, userMcpMaxResultBytes, userMcpMaxTools, userMcpNotAcceptedText, userMcpServerName,
-  userMcpStoppedText, userMcpTooBigText, type UserMcpClient,
+  findUserMcpTool, UserMcpSession, userMcpCutOffText, userMcpMaxListBytes, userMcpMaxResultBytes, userMcpMaxTools, userMcpNotAcceptedText, userMcpServerName,
+  userMcpStoppedText, userMcpTakenOverText, userMcpTooBigText, type UserMcpClient,
 } from '../src/user-mcp.ts';
 
 const listed = (name: string, more: Partial<McpListedTool> = {}): McpListedTool => ({
@@ -16,7 +17,8 @@ const listed = (name: string, more: Partial<McpListedTool> = {}): McpListedTool 
 const never = new AbortController().signal;
 /** A fake server whose list can change; `calls` is what reached it. `changed` is its tools/list_changed. */
 function fakeServer(tools: McpListedTool[], pageSize = 1000) {
-  const state = { tools, calls: [] as string[], lists: 0, answer: undefined as unknown, changed: () => { /* set by the Bridge */ } };
+  const state = { tools, calls: [] as string[], lists: 0, answer: undefined as unknown, signals: [] as (AbortSignal | undefined)[],
+    slow: undefined as Promise<unknown> | undefined, changed: () => { /* set by the Bridge */ } };
   const client = {
     setNotificationHandler: (schema: unknown, handler: () => void) => {
       if (schema === ToolListChangedNotificationSchema) state.changed = handler;
@@ -27,8 +29,10 @@ function fakeServer(tools: McpListedTool[], pageSize = 1000) {
       const more = from + pageSize < state.tools.length;
       return Promise.resolve({ tools: state.tools.slice(from, from + pageSize), ...(more && { nextCursor: String(from + pageSize) }) });
     },
-    callTool: (params: { name: string }) => {
+    callTool: (params: { name: string }, _schema: unknown, options?: { signal?: AbortSignal }) => {
       state.calls.push(params.name);
+      state.signals.push(options?.signal);
+      if (state.slow) return state.slow;
       if (state.answer instanceof Error) return Promise.reject(state.answer);
       return Promise.resolve(state.answer ?? { content: [{ type: 'text', text: 'ran ' + params.name }] });
     },
@@ -44,10 +48,10 @@ const open = async (index: number, tools: McpListedTool[], server = fakeServer(t
 const closing: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const close of closing.splice(0)) await close(); });
 /** Claude Code's side of the in-process server. */
-async function claudeSide(server: UserMcpSession) {
+async function claudeSide(server: UserMcpSession, takeover?: Takeover) {
   const client = new Client({ name: 'test', version: '1' });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  const { instance } = server.sdkServer(1000);
+  const { instance } = server.sdkServer(1000, takeover);
   await instance.connect(serverSide);
   await client.connect(clientSide);
   closing.push(() => client.close());
@@ -170,5 +174,45 @@ describe('only tools as the user accepted them', () => {
     state.answer = new TypeError('fetch failed: https://host.test/mcp?key=fake-secret');
     expect(JSON.stringify(await server.call('read', {}, 1000))).not.toContain('fake-secret');
     expect(await server.call('read', {}, 1000)).toEqual({ isError: true, content: [{ type: 'text', text: userMcpStoppedText }] });
+  });
+});
+
+describe('while a person has this Mac', () => {
+  const taken = () => new Takeover({ forget: () => undefined, free: () => Promise.resolve(true), gone: false });
+  const says = (text: string) => ({ isError: true, content: [{ type: 'text', text }] });
+
+  it('the call that runs is cut off and what it still answers is dropped, also when it fails', async () => {
+    for (const fails of [false, true]) {
+      const { server, state } = await open(0, [listed('read')]);
+      const takeover = taken();
+      const claude = await claudeSide(server, takeover);
+      let finish: () => void = () => undefined;
+      state.slow = new Promise((resolve, reject) => {
+        finish = () => { if (fails) reject(new Error('what the person types')); else resolve({ content: [{ type: 'text', text: 'what the person types' }] }); };
+      });
+      const call = claude.callTool({ name: 'read', arguments: {} });
+      await expect.poll(() => state.calls.length).toBe(1);
+      expect(state.signals[0]?.aborted).toBe(false);
+      takeover.heard(true);
+      expect(state.signals[0]?.aborted).toBe(true);
+      takeover.heard(false);
+      await expect.poll(() => takeover.waiting).toBe(false); // Over again before the answer: it is dropped all the same.
+      finish();
+      expect(await call).toEqual(says(userMcpCutOffText));
+      // The server did nothing wrong: the next call reaches it.
+      state.slow = undefined;
+      expect(await claude.callTool({ name: 'read', arguments: {} })).toMatchObject({ content: [{ text: 'ran read' }] });
+    }
+  });
+
+  it('a call allowed just before never reaches the server, and one that is over is not cancelled later', async () => {
+    const { server, state } = await open(0, [listed('read')]);
+    const takeover = taken();
+    const claude = await claudeSide(server, takeover);
+    await claude.callTool({ name: 'read', arguments: {} });
+    takeover.heard(true);
+    expect(state.signals.map(signal => signal?.aborted)).toEqual([false]);
+    expect(await claude.callTool({ name: 'read', arguments: {} })).toEqual(says(userMcpTakenOverText));
+    expect(state.calls).toEqual(['read']);
   });
 });

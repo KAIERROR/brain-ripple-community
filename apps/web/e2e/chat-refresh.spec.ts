@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { channelCreate } from '@brain-ripple/contracts/chat';
-import { category, sidebar } from './nav.ts';
+import { category, rail, sidebar } from './nav.ts';
 
 /** chat-refresh.ts catchUpGapMs (the web app's module is not loaded here). */
 const catchUpGapMs = 5_000;
@@ -12,7 +12,7 @@ test('成員名單讀取遇到 503：其他清單照常顯示，私訊一連串�
   const own = await setup.newPage();
   await own.goto('/?as=gina');
   await own.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(own.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(own)).toBeVisible();
   const room = '清單照常 ' + tag;
   expect((await own.request.post('/api/channels', { data: channelCreate.parse({ name: room, visibility: 'private', member_ids: [] }) })).status()).toBe(201);
   await setup.close();
@@ -31,11 +31,12 @@ test('成員名單讀取遇到 503：其他清單照常顯示，私訊一連串�
     && response.request().method() === 'GET' && response.status() === 200);
   await page.goto('/?as=gina');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
 
   const banner = page.locator('.error.banner');
   await expect(banner).toHaveText('服務暫時忙碌，請稍後再試。');
-  await expect.poll(() => reads).toBe(2);
+  // The page's own read and the one when the realtime connection is there, each sent once more by itself.
+  await expect.poll(() => reads).toBe(4);
   await channels;
   await category(page, '訊息');
   await expect(sidebar(page).getByRole('button', { name: new RegExp('# ' + room) })).toBeVisible();
@@ -46,7 +47,7 @@ test('成員名單讀取遇到 503：其他清單照常顯示，私訊一連串�
   const heidi = await other.newPage();
   await heidi.goto('/?as=heidi');
   await heidi.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(heidi.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(heidi)).toBeVisible();
   const dm = (await (await heidi.request.post('/api/dms', { data: { user_id: ginaId } })).json()) as { id: string };
   const burst = reads;
   const began = Date.now();
@@ -80,7 +81,7 @@ async function busyOnce(page: Page, path: string) {
 }
 
 for (const { name, link, who, path, shown } of [
-  { name: '成員頁', link: '成員', who: 'alice', path: '/api/members', shown: (page: Page) => page.getByRole('table', { name: '成員與職等' }).locator('tr[data-member]').first() },
+  { name: '人員與權限', link: '人員與權限', who: 'alice', path: '/api/members/details', shown: (page: Page) => page.locator('li[data-member]').first() },
   { name: '邀請', link: '邀請', who: 'gina', path: '/api/invitations', shown: (page: Page) => page.getByRole('form', { name: '邀請成員' }) },
 ]) {
   test(`${name}的清單第一次回 503（權限同步中）：自動再讀一次，照常顯示，不出錯誤`, async ({ browser }) => {
@@ -88,11 +89,17 @@ for (const { name, link, who, path, shown } of [
     const page = await context.newPage();
     const read = (wanted: string) => page.waitForResponse(response => new URL(response.url()).pathname === wanted
       && response.request().method() === 'GET' && response.status() === 200);
+    let connected = false;
+    page.on('websocket', socket => { socket.on('framereceived', frame => { connected ||= String(frame.payload).includes('"type":"hello"'); }); });
     await page.goto('/?as=' + who);
-    const listed = Promise.all(sidebarLists.map(read));
+    // The app reads the invitations right after signing in too (the company's cards on the home page): wait for that
+    // read as well, so the one counted below is the page's own.
+    const listed = Promise.all([...sidebarLists, ...(path === '/api/invitations' ? [path] : [])].map(read));
     await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-    await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+    await expect(rail(page)).toBeVisible();
     await listed;
+    // The lists are read again when the realtime connection is there: not one of the reads counted below.
+    await expect.poll(() => connected).toBe(true);
     await category(page, '設定');
     const reads = await busyOnce(page, path);
     const answered = read(path);
@@ -111,7 +118,7 @@ test('開新私訊時，晚到的舊清單不會把剛開的私訊蓋掉', async
     const page = await context.newPage();
     await page.goto('/?as=' + who);
     await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-    await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+    await expect(rail(page)).toBeVisible();
     return { context, page };
   };
   // Bob is a member (listed under 新私訊) once he has signed in.

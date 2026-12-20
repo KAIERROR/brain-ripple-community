@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a call let through by its person's mark is audited each time
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index c3dc36a5..740091a5 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1691,7 +1691,6 @@ export class Orchestrator {
+       return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
+     }
+     if (request.level !== 'A3') {
+-      if (request.mcp && request.mcpByMark) await auditAllowedByMark(tx, session, this.audit, task.id, request.mcp);
+       return { outcome: 'allowed' as const };
+     }
+     if (!checks.highRisk) return { outcome: 'denied' as const };

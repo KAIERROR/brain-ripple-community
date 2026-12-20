@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-cancels-plans.integration.ts
+# expect-red: an own stop cancels the open plan of the person who pressed
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+index ce26318..39d9e95 100644
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -34,7 +34,7 @@ async function stopTasks(tx: DbTransaction, scope: StopScope) {
+ async function cancelPlans(tx: DbTransaction, session: DbSession, scope: StopScope) {
+   if (scope === 'tenant') return (await sql<CancelledPlan>`select plan_id, owner_id from br_cancel_proposed_plans()`.execute(tx)).rows;
+   return (await sql<CancelledPlan>`with open_cards as materialized (select id from staff_plans
+-      where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and status = 'proposed' order by id for update)
++      where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and status = 'proposed' and false order by id for update)
+     update staff_plans p set status = 'cancelled', decided_at = now() from open_cards o
+       where p.tenant_id = ${session.tenantId} and p.id = o.id returning p.id as plan_id, p.owner_id`.execute(tx)).rows;
+ }

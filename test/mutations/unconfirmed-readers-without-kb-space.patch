@@ -1,0 +1,14 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: kb_space waits alone for its confirmation: an answer in a channel uses no document
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -333,7 +333,7 @@
+ export const audienceTtlMs = 15_000;
+ const audienceBatch = 8;
+ /** Every kind of object that decides who may read a document. */
+-const readerTypes: readonly SyncedType[] = ['tenant', 'group', 'channel', 'org_unit', 'kb_space', 'kb_doc'];
++const readerTypes: readonly SyncedType[] = ['tenant', 'group', 'channel', 'org_unit', 'kb_doc'];
+ export const kbEmptyAudienceNotice = '這個頻道的成員沒有共同讀得到的知識庫文件，所以這次不會附上知識庫內容。'
+   + '如果回答需要公司文件，請在回答裡說明這一點，並建議提問人改用私訊詢問。';
+ export const kbCardAudienceNotice = '這張派工卡還有其他人會看，目前沒有可以用在卡片上的知識庫文件，所以這次不會附上知識庫內容。'

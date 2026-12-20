@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: when the server refuses a project for its level, the text says to pick a lower one
+diff --git a/apps/web/src/kb-setup-api.ts b/apps/web/src/kb-setup-api.ts
+--- a/apps/web/src/kb-setup-api.ts
++++ b/apps/web/src/kb-setup-api.ts
+@@ -43,7 +43,7 @@
+   },
+   async setSpace(sourceId, folder, input) {
+     return kbSpaceRecord.parse(await request(kbApiPaths.sourceSpaces(encodeURIComponent(sourceId)),
+-      kbSpaceUpdate.parse({ ...input, folder }), 'PUT', input.kind === 'unit' ? projectSetupMessages : setupMessages));
++      kbSpaceUpdate.parse({ ...input, folder }), 'PUT', setupMessages));
+   },
+   async projects() {
+     return orgUnitList.parse(await request(orgUnitRoutes.list)).items

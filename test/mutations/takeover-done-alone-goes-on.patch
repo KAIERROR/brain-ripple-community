@@ -1,0 +1,15 @@
+# test: apps/bridge/test/agent-browser-takeover.test.ts
+# expect-red: 「done」 alone is not enough: a person may still type a password here
+diff --git a/apps/bridge/src/takeover.ts b/apps/bridge/src/takeover.ts
+index f751ceaa..511e39d3 100644
+--- a/apps/bridge/src/takeover.ts
++++ b/apps/bridge/src/takeover.ts
+@@ -118,7 +118,7 @@ export class Takeover {
+   #ready() {
+     if (!this.#waiting || this.#heard) return false;
+     if (!this.#own) return true;
+-    return this.#own.answer === 'ended' || (this.#own.answer === 'done' && (this.#own.back || this.#browser.gone));
++    return this.#own.answer === 'ended' || this.#own.answer === 'done';
+   }
+ 
+   /** Asked again on every heartbeat, event and answer until the helper is free. */

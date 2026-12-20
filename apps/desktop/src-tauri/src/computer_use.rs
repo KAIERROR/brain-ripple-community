@@ -11,7 +11,8 @@ pub const ACTIVE_EVENT: &str = "computer-use://active";
 pub const HOLD: Duration = Duration::from_millis(1500);
 /// Brain Ripple's own bundle id (K-5): never a Computer Use target.
 pub const BRAIN_RIPPLE: &str = "com.belltech.brainripple";
-/// Keychains and password managers (K-4); the same list the Bridge refuses (apps/bridge/src/computer-use.ts).
+/// Keychains and password managers, our own vault helper included, whatever the settings say; the same
+/// list the Bridge refuses (apps/bridge/src/computer-use.ts).
 pub const PASSWORD_APPS: &[(&str, &str)] = &[
     ("com.apple.keychainaccess", "鑰匙圈存取"),
     ("com.apple.Passwords", "密碼"),
@@ -22,6 +23,7 @@ pub const PASSWORD_APPS: &[(&str, &str)] = &[
     ("com.dashlane.Dashlane", "Dashlane"),
     ("org.keepassxc.keepassxc", "KeePassXC"),
     ("com.enpass.Enpass", "Enpass"),
+    ("com.belltech.brainripple.vault", "Brain Ripple 密碼庫"),
 ];
 
 // ---- While a step runs -----------------------------------------------------------------------------------------
@@ -724,6 +726,53 @@ mod tests {
         assert_eq!(json["status"]["screen_recording"], "not_granted");
         assert_eq!(json["status"]["browser"], "agent_profile");
         assert!(json.get("grants").is_none());
+    }
+
+    /// the app's list and the Bridge's list (apps/bridge/src/computer-use.ts) are the same, and both have our
+    /// own vault helper: an Agent never reads or clicks its windows.
+    #[test]
+    fn the_bridge_refuses_the_same_password_apps() {
+        let bridge = include_str!("../../../bridge/src/computer-use.ts");
+        let list = bridge.split("passwordApps: readonly string[] = [").nth(1);
+        let list = list.unwrap().split("];").next().unwrap();
+        let code: String = list
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or_default())
+            .collect();
+        let mut theirs: Vec<&str> = code.split('\'').skip(1).step_by(2).collect();
+        let mut ours: Vec<&str> = PASSWORD_APPS.iter().map(|(id, _)| *id).collect();
+        theirs.sort_unstable();
+        ours.sort_unstable();
+        assert_eq!(theirs, ours);
+        assert!(ours.contains(&"com.belltech.brainripple.vault"));
+    }
+
+    /// No setting opens it: the app refuses the change, and a stored 「允許」 is not used either.
+    #[test]
+    fn no_setting_lets_an_agent_use_the_vault_helper() {
+        let id = "com.belltech.brainripple.vault";
+        assert_eq!(fixed_of(id), Some(Fixed::Passwords));
+        let update: Update = serde_json::from_value(serde_json::json!({
+            "app": { "bundle_id": id, "decision": "allow" },
+        }))
+        .unwrap();
+        let mut prefs = Prefs::default();
+        let name_of = |_: &str| Some("Brain Ripple".to_string());
+        assert_eq!(prefs.apply(update, (true, true), name_of), Err("refused"));
+        prefs.apps.push(AppEntry {
+            bundle_id: id.into(),
+            name: "Brain Ripple".into(),
+            decision: AppDecision::Allow,
+        });
+        let sent = prefs.settings(true, true).apps;
+        let rows: Vec<_> = sent.iter().filter(|row| row.bundle_id == id).collect();
+        assert!(!rows.is_empty());
+        for row in rows {
+            assert_eq!(
+                (row.decision, row.fixed),
+                (AppDecision::Deny, Some(Fixed::Passwords))
+            );
+        }
     }
 
     #[test]

@@ -54,7 +54,7 @@ for (const { view, which, opener } of removals) {
 
     await expect(thread(bob)).toHaveAttribute('aria-busy', 'false', slow);
     await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible(slow);
-    await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除');
+    await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除');
     await expect(bob.getByText('hunter2-' + tag)).toHaveCount(0);
     const stored = messagePage.parse(await (await bob.request.get('/api/channels/' + channel.id + '/messages')).json()).items;
     const now = stored.find(item => item.id === secret.id)?.topic;
@@ -88,7 +88,7 @@ test('頻道（全部主題）：第一頁還在載入時同主題的回覆先�
   read.release();
 
   await expect(thread(bob)).toHaveAttribute('aria-busy', 'false', slow);
-  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
   await expect(thread(bob).locator(`li[data-id="${reply.id}"]`)).toContainText('回覆新文 ' + tag, slow);
   await expect(bob.getByText('回覆舊文 ' + tag)).toHaveCount(0);
   await expect(bob.getByText('hunter2-' + tag)).toHaveCount(0);
@@ -122,7 +122,7 @@ test('頻道（主題）：較早的一頁還在載入時一則被編輯、一�
   const line = thread(bob).getByRole('listitem').filter({ hasText: '新內容 ' + tag });
   await expect(line).toBeVisible(slow);
   await expect(line.getByText('已編輯')).toBeVisible();
-  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
   await expect(bob.getByText('舊內容 ' + tag)).toHaveCount(0);
   await expect(bob.getByText('hunter2-' + tag)).toHaveCount(0);
 });
@@ -251,7 +251,7 @@ for (const { view, which, opener } of removals) {
     await expect(thread(bob).getByText('舊內容 ' + tag)).toBeVisible();
     await reconnect(link);
 
-    await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+    await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
     await expect(bob.getByText('hunter2-' + tag)).toHaveCount(0);
     const line = thread(bob).getByRole('listitem').filter({ hasText: '新內容 ' + tag });
     await expect(line).toBeVisible(slow);
@@ -382,7 +382,7 @@ for (const view of ['全部主題', '主題'] as const) {
     // The page read because of the reconnect is back first (the held one has not reached the page yet).
     await (await again).finished();
     if (view === '全部主題') {
-      await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+      await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
       await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible();
       await expect(bob.getByText('sk-' + tag)).toHaveCount(0);
     }
@@ -391,7 +391,7 @@ for (const view of ['全部主題', '主題'] as const) {
 
     await expect(bob.getByText('hunter2-' + tag)).toHaveCount(0);
     if (view === '全部主題') {
-      await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除');
+      await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除');
       await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible();
       await expect(bob.getByText('sk-' + tag)).toHaveCount(0);
       await expect(thread(bob)).toHaveAttribute('aria-busy', 'false');
@@ -423,12 +423,12 @@ test('頻道（全部主題）：連續兩次重連，第一次重讀的那一�
   await missed(link, 'message.deleted', secret.id);
   await missedRename(link, secret.id);
   await reconnect(link);
-  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
   await expect(bob.getByText('sk-' + tag)).toHaveCount(0);
   read.release();
   await acted(bob, read);
 
-  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除');
+  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除');
   await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible();
   await expect(bob.getByText('sk-' + tag)).toHaveCount(0);
   await expect(bob.getByText('hunter2-' + tag)).toHaveCount(0);
@@ -490,7 +490,7 @@ for (const kind of ['頻道', '私訊'] as const) {
         return {
           path: '/api/channels/' + channel.id + '/messages', hash: '#/channel/' + channel.id + '/' + encodeURIComponent(topic),
           say: (body: string) => post(alice, channel.id, topic, body), change: edit, drop: remove,
-          changed: 'message.edited', dropped: 'message.deleted', gone: '已由核心圈移除', whole: true,
+          changed: 'message.edited', dropped: 'message.deleted', gone: '已由管理員移除', whole: true,
         } as const;
       },
       私訊: async () => {

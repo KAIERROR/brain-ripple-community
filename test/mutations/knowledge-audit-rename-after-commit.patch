@@ -2,10 +2,10 @@
 # expect-red: a record that cannot be written undoes the change; the same request then goes through
 # expect-red: the change and its record are one transaction, the record last
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index f580e51..6ce05a6 100644
+index f748207..61446d3 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -987,7 +987,6 @@ export class KbService {
+@@ -1018,7 +1018,6 @@ export class KbService {
          const { updated, not_updated } = await this.relinkLinkers(tx, session,
            { linkers: found.from, rows, from: doc.path, to: input.path, origin: 'rename', operationId });
          const change = { rev, from_path: doc.path, operation_id: operationId, updated };
@@ -13,7 +13,7 @@ index f580e51..6ce05a6 100644
          return { status: 'saved' as const, changed: true, ...change, not_updated };
        }));
      } catch (error) {
-@@ -996,6 +995,8 @@ export class KbService {
+@@ -1027,6 +1026,8 @@ export class KbService {
        throw error;
      }
      if (result.status !== 'saved') return result;

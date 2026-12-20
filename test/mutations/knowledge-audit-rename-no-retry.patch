@@ -2,10 +2,10 @@
 # expect-red: after one deadlock the action is tried again: one change, one record
 # expect-red: a second deadlock answers 503 and leaves nothing behind
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index f580e51..5b7af77 100644
+index f748207..9641ee6 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -975,7 +975,7 @@ export class KbService {
+@@ -1006,7 +1006,7 @@ export class KbService {
      const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
      let result: Awaited<ReturnType<KbService['renameDoc']>>;
      try {
@@ -14,7 +14,7 @@ index f580e51..5b7af77 100644
          const rows = await this.lockForRelink(tx, session.tenantId, docId, found.from);
          const self = rows.find((row) => row.id === docId);
          if (!self) return { status: 'forbidden' as const };
-@@ -989,7 +989,7 @@ export class KbService {
+@@ -1020,7 +1020,7 @@ export class KbService {
          const change = { rev, from_path: doc.path, operation_id: operationId, updated };
          await record(tx, change); // last: it holds the tenant's audit lock until the commit
          return { status: 'saved' as const, changed: true, ...change, not_updated };

@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page, Route } from '@playwright/test';
+import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
+import { rail } from './nav.ts';
 
 const webUrl = () => String((test.info().config.metadata as Record<string, unknown>)['webUrl']);
 const contexts: BrowserContext[] = [];
@@ -41,8 +43,8 @@ async function open(browser: Browser, setup: (page: Page) => Promise<void>) {
   const page = await context.newPage();
   await page.goto(webUrl() + '/?as=bob');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
-  await context.addInitScript(() => {
+  await expect(rail(page)).toBeVisible();
+  await context.addInitScript((protocol: number) => {
     const calls: string[] = [];
     Object.assign(window, {
       isTauri: true, __desktopCalls: calls,
@@ -50,7 +52,7 @@ async function open(browser: Browser, setup: (page: Page) => Promise<void>) {
         transformCallback: () => 0,
         invoke: (command: string, args: unknown) => {
           calls.push(command + ' ' + JSON.stringify(args ?? {}));
-          if (command === 'desktop_protocol') return Promise.resolve(3);
+          if (command === 'desktop_protocol') return Promise.resolve(protocol);
           if (command === 'computer_use_get') return Promise.resolve({
             status: { screen_recording: 'granted', accessibility: 'granted', enabled: true, browser: 'agent_profile', supported: true },
             apps: [{ bundle_id: 'com.apple.Safari', name: 'Safari', decision: 'allow', fixed: null }],
@@ -60,7 +62,7 @@ async function open(browser: Browser, setup: (page: Page) => Promise<void>) {
         },
       },
     });
-  });
+  }, DESKTOP_PROTOCOL);
   const sent: string[] = [];
   page.on('request', request => {
     const url = new URL(request.url());
@@ -68,7 +70,7 @@ async function open(browser: Browser, setup: (page: Page) => Promise<void>) {
   });
   await setup(page);
   await page.reload();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   expect(await page.evaluate(() => 'isTauri' in window)).toBe(true);
   await page.getByRole('button', { name: '設定', exact: true }).click();
   const mac = page.getByRole('region', { name: '這台 Mac' });

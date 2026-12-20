@@ -15,7 +15,7 @@ import { agentDetail, agentRecord } from '@brain-ripple/contracts/agents';
 import { bridgePairResult } from '@brain-ripple/contracts/bridge';
 import { channelRecord } from '@brain-ripple/contracts/chat';
 import { kbDocDetail, kbSearchResult, kbSourceList, kbSourceRecord, kbSpaceList, kbSyncRunList, kbTree } from '@brain-ripple/contracts/kb';
-import { memberWithTier } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, memberWithTier } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { aiMayProcess } from '@brain-ripple/contracts/policy';
 import { syncKnowledgeOnce } from '../../bridge/src/kb-sync.ts';
@@ -207,7 +207,7 @@ void test('(9) 權 12: exception list, exclusion list and 「更外圈可提問�
   assert.deepEqual(await f.noticed('排除名單'), ['alice', 'carol']);
   const opened = await f.call('alice', path, { guest_ask: true }, 'PATCH');
   assert.equal(opened.status, 200, opened.text);
-  assert.deepEqual(await f.noticed('「更外圈可提問」（已開啟）'), ['bob', 'carol']);
+  assert.deepEqual(await f.noticed(`「${defaultTierLabels.guest}可提問」（已開啟）`), ['bob', 'carol']);
   // The same lists again: nothing changed, nobody is told again.
   assert.equal((await f.call('alice', path, { grants: [{ subject: 'user', user_id: f.ids.erin, level: 'assign' }] }, 'PATCH')).status, 200);
   assert.deepEqual(await f.noticed('例外名單（可交辦／可提問）'), ['bob', 'carol']);
@@ -277,7 +277,7 @@ void test('(4)(5)(7) knowledge base: nobody reads a new folder until it is set; 
       and path = ${path}`.execute(admin)).rows[0]?.id ?? '';
     const reads = async (who: string, path: string) => (await f.call(who, '/kb/docs/' + await docId(path))).status === 200;
     const setSpace = async (folder: string, setting: object) => {
-      const set = await f.call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder), setting, 'PUT');
+      const set = await f.call('alice', '/kb/sources/' + sourceId + '/spaces', { ...setting, folder }, 'PUT');
       assert.equal(set.status, 200, set.text);
     };
 

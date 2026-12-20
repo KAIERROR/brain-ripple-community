@@ -85,6 +85,19 @@ export function resultAfter(result: MessageSearchResult, changes: readonly HitCh
   return { ...result, items, total: result.total === null ? null : Math.max(0, result.total - gone) };
 }
 
+/** The hits to show beside a list of my channels: one in a channel I am no longer in goes as soon as the channel does. */
+export function hitsIn(items: readonly MessageSearchHit[], channels: ChatState['channels']): MessageSearchHit[] {
+  const mine = new Set(channels.filter(channel => channel.my_role !== null).map(channel => channel.id));
+  return items.filter(hit => hit.kind === 'dm' || mine.has(hit.channel_id));
+}
+
+export const hitRoute = (hit: MessageSearchHit): Route => hit.kind === 'channel'
+  ? { view: 'channel', id: hit.channel_id, topic: hit.topic, focus: hit.id }
+  : { view: 'dm', id: hit.dm_id, focus: hit.id };
+
+/** The search page for this text, with no other condition. */
+export const searchRoute = (text: string): Route => ({ view: 'search', query: formToQuery({ ...queryToForm(''), q: text }) });
+
 /** Sidebar box: Enter opens the search page with what was typed. */
 export function SearchBox({ onNavigate }: { onNavigate: (route: Route) => void }) {
   const [text, setText] = useState('');
@@ -92,7 +105,7 @@ export function SearchBox({ onNavigate }: { onNavigate: (route: Route) => void }
     <form role="search" className="search-box" aria-label="搜尋訊息" onSubmit={event => {
       event.preventDefault();
       if (!text.trim()) return;
-      onNavigate({ view: 'search', query: formToQuery({ ...queryToForm(''), q: text }) });
+      onNavigate(searchRoute(text));
     }}>
       <input type="search" aria-label="搜尋訊息" placeholder="搜尋訊息" value={text} maxLength={searchLimits.query}
         onChange={event => { setText(event.currentTarget.value); }} />
@@ -105,13 +118,18 @@ export function SearchView(props: { api: ChatApi; chat: ChatState; query: string
   return <SearchPage key={props.query} {...props} />;
 }
 
-function SearchPage({ api, chat, query, onNavigate }: {
-  api: ChatApi; chat: ChatState; query: string; onNavigate: (route: Route) => void;
+const failureWords = (failure: unknown) => failure instanceof ApiFailure ? failure.message : '目前無法搜尋，請稍後再試。';
+
+/**
+ * The messages found for a search page's query, kept right while they are on screen: an edited or removed message, a
+ * renamed topic and a reconnection all change them. An empty query, or one the server would refuse, sends nothing.
+ * They are kept in memory only. `words` says what went wrong (the same function each time).
+ */
+export function useMessageSearch({ api, chat, query, words = failureWords }: {
+  api: ChatApi; chat: Pick<ChatState, 'fail' | 'subscribe' | 'resync'>; query: string; words?: (failure: unknown) => string;
 }) {
   const submitted = queryToForm(query);
-  const problem = submitted.q ? searchQueryProblem(submitted.q) : null;
-  const searchable = Boolean(submitted.q) && !problem;
-  const [form, setForm] = useState(submitted);
+  const searchable = Boolean(submitted.q) && !searchQueryProblem(submitted.q);
   const [result, setResult] = useState<MessageSearchResult>();
   const [moreLoading, setMoreLoading] = useState(false);
   const [error, setError] = useState('');
@@ -154,11 +172,11 @@ function SearchPage({ api, chat, query, onNavigate }: {
     }, (failure: unknown) => {
       if (!active) return;
       if (failure instanceof ApiFailure && failure.status === 401) { fail(failure); return; }
-      setError(failure instanceof ApiFailure ? failure.message : '目前無法搜尋，請稍後再試。');
+      setError(words(failure));
       setRereadFailed(reread);
     }).finally(over);
     return () => { active = false; };
-  }, [again, api, fail, query, reloads, resync]);
+  }, [again, api, fail, query, reloads, resync, words]);
 
   useEffect(() => subscribe(event => {
     if (event.type === 'message.edited' || event.type === 'message.deleted'
@@ -188,20 +206,28 @@ function SearchPage({ api, chat, query, onNavigate }: {
       }
     } catch (failure) {
       if (failure instanceof ApiFailure && failure.status === 401) fail(failure);
-      else setError(failure instanceof ApiFailure ? failure.message : '目前無法搜尋，請稍後再試。');
+      else setError(words(failure));
     } finally {
       over();
       setMoreLoading(false);
     }
   }
 
+  const reload = () => { setError(''); setRereadFailed(false); setReloads(count => count + 1); };
+  return { result, error, rereadFailed, loading, more, reload };
+}
+
+function SearchPage({ api, chat, query, onNavigate }: {
+  api: ChatApi; chat: ChatState; query: string; onNavigate: (route: Route) => void;
+}) {
+  const submitted = queryToForm(query);
+  const problem = submitted.q ? searchQueryProblem(submitted.q) : null;
+  const [form, setForm] = useState(submitted);
+  const terms = searchTerms(submitted.q);
+  const { result, error, rereadFailed, loading, more, reload } = useMessageSearch({ api, chat, query });
+
   const joined = chat.channels.filter(channel => channel.my_role !== null);
   const name = (userId: string) => chat.memberMap.get(userId)?.name ?? '成員';
-  const open = (hit: MessageSearchHit) => {
-    onNavigate(hit.kind === 'channel'
-      ? { view: 'channel', id: hit.channel_id, topic: hit.topic, focus: hit.id }
-      : { view: 'dm', id: hit.dm_id, focus: hit.id });
-  };
   const set = (key: keyof SearchForm) => (event: { currentTarget: { value: string } }) => {
     const value = event.currentTarget.value;
     setForm(current => ({ ...current, [key]: value }));
@@ -242,7 +268,7 @@ function SearchPage({ api, chat, query, onNavigate }: {
       {problem && <p className="error" role="alert">{problem}</p>}
       {error && <p className={rereadFailed ? 'error reread-failed' : 'error'} role="alert">{error}
         {rereadFailed && result && maybeStale}
-        {rereadFailed && <button type="button" onClick={() => { setError(''); setRereadFailed(false); setReloads(count => count + 1); }}>重新載入</button>}</p>}
+        {rereadFailed && <button type="button" onClick={reload}>重新載入</button>}</p>}
       {result && (
         <p role="status" className="search-count">
           {result.total === null ? '' : result.total_capped ? `超過 ${String(searchLimits.scan)} 則符合，顯示最新的；可以加上篩選縮小範圍。` : `共 ${String(result.total)} 則符合。`}
@@ -253,7 +279,7 @@ function SearchPage({ api, chat, query, onNavigate }: {
         <ol className="search-results" aria-label="搜尋結果">
           {result.items.map(hit => (
             <li key={hit.id}>
-              <button type="button" className="search-hit" onClick={() => { open(hit); }}>
+              <button type="button" className="search-hit" onClick={() => { onNavigate(hitRoute(hit)); }}>
                 <span className="meta">
                   <span className="where">{hitPlace(hit, chat)}</span>
                   <strong>{name(hit.author_id)}</strong>

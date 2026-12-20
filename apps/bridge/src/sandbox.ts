@@ -44,7 +44,7 @@ export function browserData(home = homedir()) {
     // macOS: Chromium family, Firefox, Safari and WebKit, and the system cookie stores.
     ...['Google', 'Chromium', 'Microsoft Edge', 'Microsoft Edge Beta', 'Microsoft Edge Dev', 'Microsoft Edge Canary',
       'BraveSoftware', 'Vivaldi', 'Arc', 'Dia', 'Comet', 'Thorium', 'Yandex', 'Orion', 'com.operasoftware.Opera',
-      'com.operasoftware.OperaGX', 'Firefox', 'zen'].map((name) => join(support, name)),
+      'com.operasoftware.OperaGX', 'Firefox', 'zen', 'CuaDriver'].map((name) => join(support, name)),
     join(library, 'Safari'), join(library, 'SafariTechnologyPreview'), join(library, 'WebKit'),
     ...['com.apple.Safari', 'com.apple.SafariTechnologyPreview', 'com.duckduckgo.macos.browser']
       .map((name) => join(library, 'Containers', name)),

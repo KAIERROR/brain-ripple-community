@@ -1,0 +1,15 @@
+# test: apps/web/e2e/people-access.spec.ts
+# expect-red: 改身分失敗：視窗說明原因，名單還是原本的身分
+diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
+index c6d0a2c..af0b3eb 100644
+--- a/apps/web/src/people-access.tsx
++++ b/apps/web/src/people-access.tsx
+@@ -244,7 +244,7 @@ function People({ api, me, permissions, settings, channels, onInvite, onStale }:
+       setDone(said);
+       setEditing(undefined);
+     } catch (problem) {
+-      setError(actionProblem(problem));
++      setError('');
+       if (problem instanceof ApiFailure && problem.status === 403) onStale();
+     } finally {
+       setBusy(false);

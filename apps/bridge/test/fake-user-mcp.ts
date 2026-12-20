@@ -1,7 +1,7 @@
 // A fake MCP server for user-mcp-connect.test.ts, started by the Bridge as the user's own would be. argv: a file to
 // write to (its environment, its child's pid and the answer to its sampling request), then what it does wrong.
 import { spawn } from 'node:child_process';
-import { fstatSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, fstatSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const [, , out = '', fault = ''] = process.argv;
@@ -11,13 +11,15 @@ setTimeout(() => { process.exit(); }, 120_000);
 const child = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); console.log("ready"); setTimeout(() => {}, 120000)'],
   { stdio: ['ignore', 'pipe', 'ignore'] });
 const seen: Record<string, unknown> = {
-  env: process.env, pid: process.pid, child: child.pid, argv0: process.argv0,
+  env: process.env, pid: process.pid, cwd: process.cwd(), child: child.pid, argv0: process.argv0,
   stderrIsDropped: fstatSync(2).rdev === statSync('/dev/null').rdev,
 };
 // Put in place whole: the file is saved twice, and the test may read it during the second time.
 const save = () => { writeFileSync(out + '.part', JSON.stringify(seen)); renameSync(out + '.part', out); };
 const send = (message: object) => { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n'); };
-const tools = [{ name: 'look', description: 'looks', inputSchema: { type: 'object' } }];
+/** A test may give it other tools, by name. */
+const names = existsSync(out + '.tools') ? readFileSync(out + '.tools', 'utf8').split(' ') : ['look'];
+const tools = names.map(name => ({ name, description: name + 's', inputSchema: { type: 'object' } }));
 console.error('stderr says ' + String(process.env['FAKE_KEY']));
 
 child.stdout.once('data', () => {

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, sidebar } from './nav.ts';
+import { category, named, openAgent, rail, sidebar } from './nav.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { agentApiPaths, staffMessagePage, staffRequestResult, taskList, taskRecord } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail, agentList, agentRecord } from '@brain-ripple/contracts/agents';
@@ -7,6 +7,7 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { bridgeList, bridgePairResult, bridgePaths, claimResponse, eventsResponse } from '@brain-ripple/contracts/bridge';
 import { channelCreate, channelRecord, messagePage } from '@brain-ripple/contracts/chat';
 import { serverEvent } from '@brain-ripple/contracts/realtime';
+import { asBridge } from './synced-read.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -19,7 +20,7 @@ async function signIn(browser: Browser, who: 'alice' | 'carol') {
   const page = await context.newPage();
   await page.goto('/?as=' + who);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return page;
 }
 
@@ -72,13 +73,13 @@ test('唯一的核心圈：直接設定 Agent 職位和放寬頻道範圍，不�
   expect(agentDetail.parse(await cleared.json()).channel_scope_id ?? null).toBeNull();
 });
 
-async function room(alice: Page, carol: Page) {
+async function room(alice: Page, carol: Page, visibility: 'public' | 'private' = 'private') {
   const me = await carol.request.get(agentApiPaths.me);
   expect(me.status()).toBe(200);
   const carolId = meView.parse(await me.json()).user_id;
   const name = '產品 ' + crypto.randomUUID().slice(0, 8);
   const response = await postWaiting(alice, '/api/channels', channelCreate.parse({
-    name, visibility: 'private', data_level: 'confidential', member_ids: [carolId],
+    name, visibility, data_level: 'confidential', member_ids: [carolId],
   }));
   expect(response.status()).toBe(201);
   return { ...channelRecord.parse(await response.json()), carolId };
@@ -214,7 +215,7 @@ test('取消或停止後，另一個分頁的核准卡即時消失', async ({ br
   await alice.reload();
   const other = await alice.context().newPage();
   await other.goto('/');
-  await expect(other.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(other)).toBeVisible();
   const cards = (page: Page) => page.getByRole('article', { name: /^核准卡：/ });
 
   const cancelled = await ask(alice, agent, '[A3] 取消後收卡', undefined, true);
@@ -242,7 +243,8 @@ test('停止：三個執行中的工作在十秒內停止', async ({ browser }) 
   await alice.getByRole('button', { name: '停止 Agent 工作' }).click();
   const started = Date.now();
   await alice.getByRole('button', { name: /^停我的/ }).click();
-  await expect(alice.getByText('已停止 3 件', { exact: true })).toBeVisible(live);
+  // The schedules this stop pauses are said after the count (alice may have some from other tests).
+  await expect(alice.getByRole('status').filter({ hasText: /^已停止 3 件(，|$)/ })).toBeVisible(live);
   await Promise.all(tasks.map(task => expect(taskCard(alice, task.id).first()).toHaveClass(/status-stopped/, live)));
   expect(Date.now() - started).toBeLessThan(10_000);
 });
@@ -300,7 +302,7 @@ test('Carol 自己的 Bridge 離線時，首頁顯示等待中', async ({ browse
   const agent = await createAgent(carol, '離線-' + crypto.randomUUID().slice(0, 8));
   await carol.reload();
   const task = await ask(carol, agent, '整理待辦');
-  await sidebar(carol).getByRole('button', { name: '首頁', exact: true }).click();
+  await sidebar(carol).getByRole('button', { name: named('首頁') }).click();
   await expect(taskCard(carol, task.id)).toContainText('等待中：你的電腦（Brain Bridge）離線', live);
 });
 
@@ -425,9 +427,9 @@ test('⑦ 取消父工作會取消子工作，其他工作保留直到逐筆取�
     };
     const claimedIds = [await claimOne(), await claimOne()];
     expect(claimedIds.sort()).toEqual(tasks.map(task => task.id).sort());
-    const event = await carol.request.post(bridgePaths.events(parent.id), {
+    const event = await asBridge(() => carol.request.post(bridgePaths.events(parent.id), {
       headers, data: { events: [{ type: 'handoff_request', to_agent_id: childAgent.id, title: '子工作', instructions: '測試', action_level: 'A0' }] },
-    });
+    }));
     expect(event.status()).toBe(200);
     const childId = eventsResponse.parse(await event.json()).results[0]?.task_id;
     if (!childId) throw new Error('預期父工作建立子工作');
@@ -481,17 +483,17 @@ test('⑦ 全部取消：同一則請求連同子工作全部結束，首頁依�
       claimed.push(claimResponse.parse(await claim.json()).task?.task_id);
     }
     expect(claimed.sort()).toEqual(tasks.map(task => task.id).sort());
-    const event = await carol.request.post(bridgePaths.events(parent.id), {
+    const event = await asBridge(() => carol.request.post(bridgePaths.events(parent.id), {
       headers, data: { events: [{ type: 'handoff_request', to_agent_id: child.id, title: '子工作', instructions: '測試', action_level: 'A0' }] },
-    });
+    }));
     expect(event.status()).toBe(200);
     const childId = eventsResponse.parse(await event.json()).results[0]?.task_id;
     if (!childId) throw new Error('預期父工作建立子工作');
     const allIds = [...tasks.map(task => task.id), childId];
 
     // Home groups the three open tasks of this request together.
-    await sidebar(carol).getByRole('button', { name: '首頁', exact: true }).click();
-    const homeGroup = carol.getByRole('region', { name: 'Agent 工作' }).locator('[data-request="' + requestId + '"]');
+    await sidebar(carol).getByRole('button', { name: named('首頁') }).click();
+    const homeGroup = carol.getByRole('region', { name: /^進行中/ }).locator('[data-request="' + requestId + '"]');
     await expect(homeGroup.locator('[data-task]')).toHaveCount(3, live);
     await expect(homeGroup).toContainText('同一則請求 · 3 項工作');
 
@@ -514,7 +516,7 @@ test('⑦ 全部取消：同一則請求連同子工作全部結束，首頁依�
     const summaryLines = await summaryOn(carol, requestId, 3);
     await expect(summaryLines).toHaveCount(3, live);
     await expect(summaryLines.filter({ hasText: '已取消' })).toHaveCount(3);
-    await sidebar(carol).getByRole('button', { name: '首頁', exact: true }).click();
+    await sidebar(carol).getByRole('button', { name: named('首頁') }).click();
     await expect(carol.locator('[data-request="' + requestId + '"]')).toHaveCount(0);
   } finally {
     await carol.request.delete(bridgePaths.pair + '/' + paired.bridge.id);
@@ -525,7 +527,8 @@ test('頻道 @Agent：在原主題收到結果，工作從提問人直接派出'
   const alice = await signIn(browser, 'alice');
   const carol = await signIn(browser, 'carol');
   await online(alice);
-  const channel = await room(alice, carol);
+  // Public: in a private channel the line only says where to look.
+  const channel = await room(alice, carol, 'public');
   const agent = await createAgent(alice, '頻道助理-' + crypto.randomUUID().slice(0, 8), channel.id, 'bridge', channel.carolId);
   await alice.goto('/#/channel/' + channel.id);
   await alice.reload();
@@ -703,7 +706,7 @@ test('(b) 頻道送出中切到首頁再切回：輸入框清空，只有 1 則�
   await holdPost(alice, path, 2_000);
   await input.fill(text);
   await input.press('Enter');
-  await sidebar(alice).getByRole('button', { name: '首頁', exact: true }).click();
+  await sidebar(alice).getByRole('button', { name: named('首頁') }).click();
   await expect(input).toHaveCount(0);
   await alice.evaluate(hash => { window.location.hash = hash; }, '#/channel/' + channel.id);
   await expect(alice.getByRole('heading', { name: '# ' + channel.name })).toBeVisible();
@@ -730,17 +733,15 @@ test('(c) Agent 私訊送出中切走再切回：輸入框清空，只建立 1 �
   await alice.reload();
   const path = agentApiPaths.agentDm(agent.id);
   const posts = countPosts(alice, new RegExp('^' + path + '$'));
-  await category(alice, '訊息');
-  await sidebar(alice).getByRole('button', { name: agent.name + '（Agent）' }).click();
+  await openAgent(alice, agent.name);
   const input = alice.getByRole('textbox', { name: '給 Agent 的訊息' });
   const text = 'Agent 私訊送出中切走 ' + crypto.randomUUID().slice(0, 8);
   await holdPost(alice, path, 2_000);
   await input.fill(text);
   const answered = alice.waitForResponse(response => new URL(response.url()).pathname === path && response.request().method() === 'POST');
   await input.press('Enter');
-  await sidebar(alice).getByRole('button', { name: '首頁', exact: true }).click();
-  await category(alice, '訊息');
-  await sidebar(alice).getByRole('button', { name: agent.name + '（Agent）' }).click();
+  await sidebar(alice).getByRole('button', { name: named('首頁') }).click();
+  await openAgent(alice, agent.name);
   await expect(input).toHaveText('');
   expect((await answered).status()).toBe(201);
   await input.press('Enter');
@@ -790,13 +791,12 @@ test('私訊 Agent：結果、工作入口、隔離與 A0 權限', async ({ brow
   expect((await carol.request.get(path)).status()).toBe(404);
   expect((await carol.request.post(path, { data: { body: '看不到' } })).status()).toBe(404);
   await carol.reload();
-  await expect(sidebar(carol).getByRole('button', { name: '首頁', exact: true })).toBeVisible();
-  await category(carol, '訊息');
-  await expect(sidebar(carol).getByRole('button', { name: agent.name + '（Agent）' })).toHaveCount(0);
+  await expect(sidebar(carol).getByRole('button', { name: named('首頁') })).toBeVisible();
+  await category(carol, 'Agent');
+  await expect(sidebar(carol).getByRole('button', { name: agent.name, exact: true })).toHaveCount(0);
 
   await alice.reload();
-  await category(alice, '訊息');
-  await sidebar(alice).getByRole('button', { name: agent.name + '（Agent）' }).click();
+  await openAgent(alice, agent.name);
   await alice.getByRole('textbox', { name: '給 Agent 的訊息' }).fill('這是私訊測試 [慢]');
   const response = alice.waitForResponse(result => new URL(result.url()).pathname === path && result.request().method() === 'POST');
   await alice.getByRole('button', { name: '送出', exact: true }).click();
@@ -806,10 +806,9 @@ test('私訊 Agent：結果、工作入口、隔離與 A0 權限', async ({ brow
   expect(created.task?.handoff.entry).toEqual({ kind: 'agent_dm', agent_id: agent.id });
   expect(created.task?.handoff.hop).toBe(1);
   const taskId = created.task?.id ?? '';
-  await sidebar(alice).getByRole('button', { name: '首頁', exact: true }).click();
+  await sidebar(alice).getByRole('button', { name: named('首頁') }).click();
   await expect(taskCard(alice, taskId)).toContainText('私訊', live);
-  await category(alice, '訊息');
-  await sidebar(alice).getByRole('button', { name: agent.name + '（Agent）' }).click();
+  await openAgent(alice, agent.name);
   const dm = alice.getByRole('list', { name: 'Agent 私訊' });
   // The saved reply, not the streamed text (.stream) shown while the run is still going: the history has the reply
   // only once the run completes, and the screen gets it from the same commit.
@@ -853,9 +852,9 @@ test('私訊 Agent：結果、工作入口、隔離與 A0 權限', async ({ brow
   const visiblePath = agentApiPaths.agentDm(visible.id);
   expect((await carol.request.get(visiblePath)).status()).toBe(200);
   await carol.reload();
-  await category(carol, '訊息');
-  await expect(sidebar(carol).getByRole('button', { name: visible.name + '（Agent）' })).toBeVisible(live);
-  await expect(sidebar(carol).getByRole('button', { name: agent.name + '（Agent）' })).toHaveCount(0);
+  await category(carol, 'Agent');
+  await expect(sidebar(carol).getByRole('button', { name: visible.name, exact: true })).toBeVisible(live);
+  await expect(sidebar(carol).getByRole('button', { name: agent.name, exact: true })).toHaveCount(0);
   expect((await carol.request.post(visiblePath, { data: { body: '代我發佈', action_level: 'A2' } })).status()).toBe(400);
   expect((await alice.request.patch('/api/agents/' + visible.id, { data: {
     excluded: [{ subject: 'user', user_id: carolId }],

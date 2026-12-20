@@ -1,0 +1,16 @@
+# test: apps/api/test/attachment-limits.integration.ts
+# expect-red: the database refuses a file over a limit that the API role inserts directly
+diff --git a/apps/api/migrations/163-attachment-limits.sql b/apps/api/migrations/163-attachment-limits.sql
+index 0325c39..77f3459 100644
+--- a/apps/api/migrations/163-attachment-limits.sql
++++ b/apps/api/migrations/163-attachment-limits.sql
+@@ -109,9 +109,6 @@ CREATE FUNCTION br_attachment_limit() RETURNS trigger
+     RETURN NULL;
+   END $$;
+ REVOKE ALL ON FUNCTION br_attachment_limit() FROM PUBLIC;
+-CREATE TRIGGER attachments_limit AFTER INSERT ON attachments FOR EACH ROW EXECUTE FUNCTION br_attachment_limit();
+-CREATE TRIGGER dm_files_limit AFTER INSERT ON dm_files FOR EACH ROW EXECUTE FUNCTION br_attachment_limit();
+-CREATE TRIGGER channel_files_limit AFTER INSERT ON channel_files FOR EACH ROW EXECUTE FUNCTION br_attachment_limit();
+ 
+ -- The two configured limits, not any usage: the API compares them with its own settings when it starts.
+ CREATE FUNCTION br_attachment_limit_settings() RETURNS TABLE (member_daily_bytes bigint, workspace_bytes bigint)

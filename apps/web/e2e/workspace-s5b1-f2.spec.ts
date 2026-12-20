@@ -7,20 +7,22 @@ const signInButton = (page: Page) => page.getByRole('button', { name: '用 Googl
 const inbox = (page: Page) => page.getByRole('region', { name: '派工卡' });
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 
-test('(S5b1-F2) 正式網頁登入前後都沒有派工卡，也不讀派工資料', async ({ browser }) => {
+test('(S5b1-F2) 正式網頁登入前後都沒有派工卡；登入前不讀派工資料，登入後只讀要我驗收的', async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
   const reads: string[] = [];
   page.on('request', (request: Request) => {
-    if (/^\/api\/.*dispatch/.test(new URL(request.url()).pathname)) reads.push(request.method() + ' ' + request.url());
+    if (/^\/api\/.*dispatch/.test(new URL(request.url()).pathname)) reads.push(request.method() + ' ' + new URL(request.url()).pathname + new URL(request.url()).search);
   });
   await page.goto('/?as=bob');
   await expect(signInButton(page)).toBeVisible();
   await expect(inbox(page)).toHaveCount(0);
-  await signInHere(page);
-  await expect(page.getByRole('heading', { name: /^要我處理/ })).toBeVisible();
-  await expect(inbox(page)).toHaveCount(0);
   expect(reads).toEqual([]);
+  await signInHere(page);
+  await expect(page.getByRole('heading', { name: /^要你處理/ })).toBeVisible();
+  await expect(inbox(page)).toHaveCount(0);
+  await expect.poll(() => reads[0]).toBe('GET /api/dispatch-cards?box=waiting');
+  expect(reads.filter(read => !read.startsWith('GET /api/dispatch-cards'))).toEqual([]);
   await context.close();
 });
 

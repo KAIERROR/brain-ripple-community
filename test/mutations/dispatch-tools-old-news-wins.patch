@@ -1,0 +1,13 @@
+# test: apps/bridge/test/dispatch-tools.test.ts
+# expect-red: the versions are the service
+diff --git a/apps/bridge/src/dispatch-tools.ts b/apps/bridge/src/dispatch-tools.ts
+--- a/apps/bridge/src/dispatch-tools.ts
++++ b/apps/bridge/src/dispatch-tools.ts
+@@ -66,7 +66,6 @@ export function dispatchRun(task: Task, tools: Pick<Run['tools'], 'emit' | 'onDi
+     const card: Sent = { card_id, status, version, title, assignee, return_code, note, redo_count };
+     const known = cards.get(card.card_id);
+     // An answer to a later step may have come first: what it left stays.
+-    if (known && known.version > card.version) return;
+     cards.set(card.card_id, card);
+     news.set(card.card_id, kind);
+     wake?.();

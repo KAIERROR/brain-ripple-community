@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-text-removal.integration.ts
+# expect-red: removing the output of the task that sent a card out clears its title, reason and expected output everywhere
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 7c13daf..2f399e5 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -156,7 +156,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+       v_head := '派工卡「' || v_card.title || '」';
+       UPDATE staff_messages SET body = '派工卡「' || v_label || '」' || substr(body, length(v_head) + 1)
+         WHERE tenant_id = p_tenant AND owner_id = v_card.origin_user_id AND role = 'staff'
+-          AND request_id = ANY (v_requests) AND starts_with(body, v_head);
++          AND request_id = ANY (v_requests) AND starts_with(body, v_head) AND false;
+       GET DIAGNOSTICS v_count = ROW_COUNT; v_staff := v_staff + v_count;
+       UPDATE work_items SET title = v_label WHERE tenant_id = p_tenant AND id = v_card.work_item_id;
+       UPDATE dispatch_cards SET reason = v_label, expected_output = v_label WHERE tenant_id = p_tenant AND id = v_card.id;

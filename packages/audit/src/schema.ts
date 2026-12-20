@@ -22,15 +22,24 @@ export const auditActions = [
   'agent.created', 'agent.updated', 'agent.grants_changed',
   'group.created', 'group.member_added', 'group.member_removed',
   'handoff.created', 'task.status_changed', 'approval.requested', 'approval.decided', 'agent.emergency_stop',
-  'approval.reaction_refused',
+  'approval.reaction_refused', 'approval.delivery_refused',
   'bridge.paired', 'bridge.revoked',
   'bridge.desktop_key_mismatch',
   'computer_use.step_allowed', 'computer_use.grant_made', 'computer_use.grant_ended',
   'computer_use.step_voided',
   'mcp.call_voided',
+  'mcp.call_allowed',
+  'mcp.call_allowed_by_mark',
+  'mcp.server_accepted', 'mcp.tool_marked', 'mcp.mark_revoked',
   'member.tier_changed', 'member.revoked', 'tenant.tiers_display_changed', 'tenant.admin_designee_changed',
   'member.tier_change_requested', 'member.tier_change_cooling', 'member.tier_change_confirmed',
   'member.tier_change_rejected', 'member.tier_change_withdrawn', 'member.tier_change_expired', 'member.tier_change_void',
+  // Requests to raise a tier: ids, the tier asked for and how it ended. Never a comment's text, nor the channel.
+  'member_request.created', 'member_request.applied', 'member_request.declined', 'member_request.withdrawn',
+  'member_request.expired', 'member_request.void', 'member_request.comment_removed',
+  // Requests to see a channel or a personal document: ids and the kind only, never which channel or document.
+  'access_request.created', 'access_request.granted', 'access_request.declined', 'access_request.withdrawn',
+  'access_request.expired', 'access_request.void',
   'invitation.created', 'invitation.canceled', 'invitation.accepted',
   'invitation.first_core_created',
   'workspace.admin_transferred', 'member.left',
@@ -68,6 +77,9 @@ export const auditActions = [
   'task.output_removed', 'task.attachment_removed',
   'staff_plan.created', 'staff_plan.fallback',
   'staff_plan.proposed', 'staff_plan.confirmed', 'staff_plan.cancelled',
+  // Agent to Agent: a pause added or lifted (object = the pause; scope and ids only), and an Agent message the
+  // limits refused (object = the speaking task; ids and the refusal kind only, never the text or the topic).
+  'agent.paused', 'agent.unpaused', 'agent_message.refused',
   // 「請你接手」 cards and payment approvals: ids, the site's origin, the reason, amounts in minor units and the
   // currency. Never a card number, a security code, what the person typed or the Agent's note.
   'takeover.requested', 'takeover.decided', 'takeover.reopened',
@@ -86,6 +98,9 @@ export const auditActions = [
   // shared tables (object = the table): its shape and level, column ids and kinds, never a name or a cell.
   'table.created', 'table.renamed', 'table.level_changed', 'table.archived',
   'table.column_added', 'table.column_updated', 'table.column_removed',
+  // an Agent's rows into a table (count only) and its change of one row (the row id); people's cell edits are not
+  // audited one by one. The agent and the task are named on these and on an Agent's table.created.
+  'table.rows_added', 'table.row_updated',
   'task.taken_over', 'task.takeover_refused',
   'memory.created', 'memory.updated', 'memory.pinned', 'memory.unpinned', 'memory.deleted', 'memory.rejected',
   'memory.confirmed', 'memory.refused',
@@ -93,11 +108,14 @@ export const auditActions = [
 ] as const;
 
 export const auditSystemActions = [
+  'access_request.expired',
   'agent.position_change_expired',
   'agent.position_change_void',
   'decision_card.timed_out',
   'member.tier_change_expired',
   'member.tier_change_void',
+  'member_request.expired',
+  'member_request.void',
   'message.removal_expired',
   'schedule.fired',
 ] as const satisfies readonly (typeof auditActions)[number][];
@@ -123,6 +141,17 @@ const metadata = z.union([
   z.strictObject({ act: z.enum(['read', 'click', 'type', 'key', 'scroll', 'navigate', 'launch', 'fill']), bundle_id: z.string().min(1).max(255),
     via: z.literal('grant'), grant_id: objectId }),
   z.strictObject({ approval_id: objectId, bundle_id: z.string().min(1).max(255) }),
+  z.strictObject({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+    grant_id: objectId }),
+  z.strictObject({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+    via: z.literal('mark') }),
+  // MCP changes the person confirmed on their Mac: what server and tool, never a target nor an argument.
+  z.strictObject({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool_count: z.number().int().nonnegative().max(500),
+    turned_off: z.number().int().nonnegative().max(500) }),
+  z.strictObject({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+    mark_id: objectId }),
+  z.strictObject({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+    mark_id: objectId, reason: z.enum(['schema_changed', 'tool_off']) }),
   z.strictObject({ end_reason: z.enum(['taken_back', 'replaced', 'expired', 'new_conversation', 'new_pairing', 'bridge_revoked',
     'switch_off', 'key_mismatch', 'emergency_stop']) }),
   z.strictObject({ stage: z.enum(['callback', 'sign_in', 'desktop_redeem']) }),
@@ -156,6 +185,8 @@ const metadata = z.union([
   z.strictObject({ data_level: dataLevel, via: z.enum(['bridge', 'agent']), task_id: objectId, agent_id: objectId }),
   z.strictObject({ conversation_id: objectId, data_level: dataLevel.optional(), via: z.literal('web') }),
   z.strictObject({ kind: z.enum(['attachment', 'kb_doc']), result: z.literal('not_accessible') }),
+  // A task's level rises: with a shared table here, with the knowledge base or Drive below.
+  z.strictObject({ from: dataLevel, to: dataLevel, cause: z.literal('table') }),
   z.strictObject({ kind: z.enum(['dm_file', 'channel_file']), result: z.literal('not_accessible'), conversation_id: objectId }),
   z.strictObject({ from: dataLevel, to: dataLevel, cause: z.enum(['kb', 'drive']) }),
   // Passages handed over with a claim or as search results.
@@ -163,7 +194,7 @@ const metadata = z.union([
   z.strictObject({ conversation_id: objectId, shared_count: z.number().int().nonnegative(),
     skipped_count: z.number().int().nonnegative() }),
   z.strictObject({ user_id: objectId, removed_count: z.number().int().positive(),
-    removed_via: z.enum(['sync', 'mention']).array().min(1).max(2) }),
+    removed_via: z.enum(['sync', 'mention', 'request']).array().min(1).max(3) }),
   z.strictObject({ member_count: z.number().int().nonnegative() }),
   z.strictObject({ grant_count: z.number().int().nonnegative().nullable(), excluded_count: z.number().int().nonnegative().nullable().optional(),
     guest_ask_before: z.boolean().optional(), guest_ask_after: z.boolean().optional() }),
@@ -171,6 +202,10 @@ const metadata = z.union([
   z.strictObject({ from_user_id: objectId.nullable(), to_user_id: objectId, reason: z.enum(['handover', 'leave', 'bell_tech']) }),
   z.strictObject({ reason: z.enum(['inviter_demoted', 'inviter_removed', 'inviter_lost_right', 'bell_tech']) }),
   z.strictObject({ target_id: objectId, kind: z.enum(['downgrade', 'remove', 'promote', 'scope']), to_tier: tier.nullable() }),
+  z.strictObject({ member_id: objectId, requester_id: objectId, to_tier: tier, outcome: z.enum(['tier', 'channel']).optional() }),
+  // A request to see a channel or a personal document: never which one, so the audit log does not show a personal document exists.
+  z.strictObject({ kind: z.enum(['channel', 'doc']), requester_id: objectId }),
+  z.strictObject({ comment_id: objectId, author_id: objectId }),
   z.strictObject({ position_before: tier.nullable(), position_after: tier, sole_core: z.literal(true).optional() }),
   z.strictObject({ agent_id: objectId, review_kind: z.enum(['approve_grant', 'channel_grant', 'role_grant', 'widened']),
     batch_id: z.string().regex(/^bat_[a-f0-9]{32}$/).optional(),
@@ -191,7 +226,8 @@ const metadata = z.union([
   }),
   z.strictObject({
     fields: z.enum(['name', 'system_prompt', 'model', 'scope', 'capability', 'open_to_outer', 'guest_ask', 'channel_scope_id',
-      'reasoning_effort', 'fallback_models']).array().min(1),
+      'reasoning_effort', 'fallback_models', 'avatar', 'title', 'accept_agent_questions']).array().min(1),
+    accept_agent_questions: z.boolean().optional(),
     prompt_length: z.number().int().nonnegative().optional(),
     prompt_sha256: sha256.optional(),
     sole_core: z.literal(true).optional(),
@@ -205,7 +241,8 @@ const metadata = z.union([
     parent_task_id: objectId.nullable(),
   }),
   z.strictObject({ task_id: objectId, action_level: z.literal('A3') }),
-  z.strictObject({ scope: z.enum(['mine', 'tenant']), task_count: z.number().int().nonnegative() }),
+  z.strictObject({ scope: z.enum(['mine', 'tenant']), task_count: z.number().int().nonnegative(),
+    schedule_count: z.number().int().nonnegative() }),
   z.strictObject({
     engine: z.enum(['claude', 'codex', 'gemini', 'mock']),
     account: z.enum(['personal', 'company']),
@@ -216,7 +253,11 @@ const metadata = z.union([
   z.strictObject({
     scope: z.enum(['personal', 'channel', 'tenant']), channel_id: objectId.nullable(),
     data_level: z.enum(['public', 'internal', 'confidential', 'secret']), columns: z.number().int().min(0).max(30),
+    agent_id: objectId.optional(), task_id: objectId.optional(),
   }),
+  // table.rows_added and table.row_updated by an Agent.
+  z.strictObject({ rows: z.number().int().min(1).max(50), agent_id: objectId, task_id: objectId }),
+  z.strictObject({ row_id: objectId, agent_id: objectId, task_id: objectId }),
   // table.column_added, table.column_updated (which fields changed), table.column_removed.
   z.strictObject({
     column_id: objectId,
@@ -228,7 +269,8 @@ const metadata = z.union([
   z.strictObject({ outcome: state }),
   z.strictObject({ kind: state, classification: z.enum(['public', 'internal', 'confidential', 'secret']).nullable(),
     max_level: z.enum(['public', 'internal', 'confidential', 'secret']).nullable().optional(),
-    first_setup: z.literal(true).optional(), looks_personal: z.boolean().optional() }),
+    first_setup: z.literal(true).optional(), looks_personal: z.boolean().optional(),
+    above_owner_level: z.literal(true).optional() }),
   z.strictObject({ rev: z.number().int().positive(), from_rev: z.number().int().positive().optional() }),
   z.strictObject({ space_id: z.string().regex(/^ksp_[0-9a-f]{24}$/), doc_count: z.number().int().positive() }),
   z.strictObject({ doc_count: z.number().int().nonnegative(), bytes: z.number().int().positive() }),
@@ -341,6 +383,18 @@ const metadata = z.union([
     removed_count: z.number().int().nonnegative().max(100),
     patterns_sha256: sha256,
   }),
+  // agent.paused / agent.unpaused (agent_id: one Agent, else every Agent in the scope).
+  z.strictObject({
+    pause_scope: z.enum(['owner', 'channel', 'tenant']),
+    agent_id: objectId.optional(),
+    channel_id: objectId.optional(),
+  }),
+  // agent_message.refused by a limit (daily, hourly, the same thread without a person in between).
+  z.strictObject({
+    channel_id: objectId,
+    agent_id: objectId,
+    error_kind: z.enum(['daily_limit', 'hourly_limit', 'thread_limit']),
+  }),
   z.strictObject({
     source: z.enum(['bridge_events', 'bridge_complete', 'cloud']),
     masked: z.strictObject({
@@ -393,7 +447,8 @@ const metadata = z.union([
   z.strictObject({ agent_id: objectId }),
   z.strictObject({
     agent_id: objectId,
-    reason: z.enum(['not_allowed', 'secret', 'confidential', 'body_too_long', 'agent_full', 'task_limit', 'pinned_full']),
+    reason: z.enum(['not_allowed', 'secret', 'personal_id', 'payment_card', 'confidential', 'body_too_long', 'agent_full',
+      'task_limit', 'pinned_full']),
     task_id: objectId.nullable(),
   }),
   z.strictObject({

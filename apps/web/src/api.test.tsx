@@ -1,6 +1,10 @@
+import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
 import { afterEach, expect, test, vi } from 'vitest';
 
+import { httpDmApi } from './agent-thread/dm-api.ts';
+import type { AgentsApi } from './agents-api.ts';
 import { ApiFailure, apiFailure, onUnauthorized, request } from './api.ts';
+import { httpChannelFiles } from './channel-files.ts';
 import { httpDmChanges } from './dm-changes.ts';
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -53,4 +57,21 @@ test('unregistering an older handler leaves the newer one in place', () => {
   expect(first).not.toHaveBeenCalled();
   expect(second).toHaveBeenCalledOnce();
   offSecond();
+});
+
+test('an upload over a limit says which limit, for each kind of file', async () => {
+  const file = new File(['x'], 'a.txt', { type: 'text/plain' });
+  const agentDm = httpDmApi({} as AgentsApi, () => () => undefined);
+  const uploads = [() => httpDmChanges.upload('dm_1', file), () => httpChannelFiles.upload('chn_1', file),
+    () => agentDm.upload('agt_1', file, 'internal')];
+  for (const upload of uploads) {
+    for (const code of ['UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE'] as const) {
+      vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(
+        { error: { code, message: 'not shown as received', retryable: false } }, { status: 422 }))));
+      const problem = await upload().catch((error: unknown) => error);
+      expect(problem).toBeInstanceOf(ApiFailure);
+      expect((problem as ApiFailure).message).toBe(attachmentLimitMessages[code]);
+      expect((problem as ApiFailure).status).toBe(422);
+    }
+  }
 });

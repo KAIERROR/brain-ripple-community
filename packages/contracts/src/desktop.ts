@@ -84,9 +84,20 @@ export const folderLogEntry = z.object({
 export const folderTrashReason = 'moved_to_trash';
 export const folderLogQuery = z.strictObject({ folder_id: LocalId.optional(), limit: z.number().int().min(1).max(500).default(100) });
 
-export const localClaudeMd = z.object({ found: z.boolean(), path: z.string().max(4096), chars: z.number().int().nonnegative(), enabled: z.boolean() });
+/** The hash of a whole file. */
+const fileHash = z.string().regex(/^[0-9a-f]{64}$/);
+const ownText = {
+  changed: z.boolean().optional(),
+  refused: z.string().max(300).optional(),
+  hash: fileHash.optional(),
+};
+export const localClaudeMd = z.object({
+  found: z.boolean(), path: z.string().max(4096), chars: z.number().int().nonnegative(), enabled: z.boolean(), ...ownText,
+});
 export const localSkill = z.object({
   id: LocalId, name: z.string().max(100), description: z.string().max(1000), path: z.string().max(4096), enabled: z.boolean(),
+  chars: z.number().int().nonnegative().optional(),
+  ...ownText,
 });
 export const localMcpServer = z.object({
   id: LocalId,
@@ -95,13 +106,24 @@ export const localMcpServer = z.object({
   /** The command or URL, for display. Header VALUES are in the keychain and never cross this boundary. */
   target: z.string().max(1000),
   has_headers: z.boolean(),
+  /** The names of its environment variables (stdio) or headers, so the person sees which keys it is given. Never values. */
+  key_names: z.string().max(100).array().max(500).optional(),
   enabled: z.boolean(),
   status: z.enum(['off', 'ok', 'error', 'tools_changed']),
   tools: z.string().max(200).array().max(500),
+  changed: z.boolean().optional(),
 });
-export const localExtensions = z.object({ claude_md: localClaudeMd, skills: localSkill.array(), mcp_servers: localMcpServer.array() });
-export const extensionToggle = z.strictObject({ kind: z.enum(['claude_md', 'skill', 'mcp_server']), id: LocalId.optional(), enabled: z.boolean() })
-  .refine(input => (input.kind === 'claude_md') === (input.id === undefined), 'id for skills and MCP servers only');
+export const localExtensions = z.object({
+  claude_md: localClaudeMd, skills: localSkill.array(), mcp_servers: localMcpServer.array(),
+  keys_left: z.string().max(100).array().optional(),
+});
+const toggle = { kind: z.enum(['claude_md', 'skill', 'mcp_server']), id: LocalId.optional(), enabled: z.boolean() };
+const idFits = (input: { kind: string; id?: string | undefined }) => (input.kind === 'claude_md') === (input.id === undefined);
+const idRule = 'id for skills and MCP servers only';
+/** What the page may ask of the App. It never names a hash: which file the person was asked about is not the page's to say. */
+export const extensionToggle = z.strictObject(toggle).refine(idFits, idRule);
+export const appExtensionToggle = z.strictObject({ ...toggle, hash: fileHash.optional() }).refine(idFits, idRule)
+  .refine(input => (input.hash !== undefined) === (input.enabled && input.kind !== 'mcp_server'), 'hash to turn on CLAUDE.md or a skill only');
 
 export const macPermission = z.enum(['granted', 'not_granted', 'needs_restart', 'unknown']); // unknown counts as not granted
 export const computerUseStatus = z.object({
@@ -204,10 +226,10 @@ export const touchIdConfirm = z.strictObject({ action: humanAction, reason: z.st
 export const desktopKey = z.string().regex(/^[A-Za-z0-9_-]{43}$/); // 32 bytes, base64url without padding
 export const desktopProof = z.string().regex(/^[A-Za-z0-9_-]{86}$/); // 64 bytes, base64url without padding
 export const desktopProofFields = z.strictObject({
-  kind: z.enum(['approval', 'decision', 'tier_change', 'takeover']),
+  kind: z.enum(['approval', 'decision', 'tier_change', 'takeover', 'mcp_change']),
   id: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
-  /** approval: 'approve'; decision: the option id; tier_change: 'confirm'; takeover: 'done'. Rejecting (a takeover's
-   *  cancel and reopen too) never needs a proof. */
+  /** approval: 'approve'; decision: the option id; tier_change: 'confirm'; takeover: 'done'; mcp_change: its op
+   *  ('accept' or 'mark_readonly'), always once. Rejecting (a takeover's cancel and reopen too) never needs a proof. */
   answer: z.string().regex(/^[a-z0-9_-]{1,32}$/),
   /** conversation_app only on a computer_use card: 「這次對話、這個 App 都允許」. */
   scope: z.enum(['once', 'conversation_app']),
@@ -233,10 +255,9 @@ export const bridgeStdinIdentity = z.strictObject({
 });
 export type BridgeStdinIdentity = z.infer<typeof bridgeStdinIdentity>;
 
-export const bridgeStdinCua = z.strictObject({
-  socket: z.string().startsWith('/').max(103),
-  token: z.string().regex(/^[0-9a-f]{64}$/),
-});
+const appSocket = { socket: z.string().startsWith('/').max(103), token: z.string().regex(/^[0-9a-f]{64}$/) };
+export const bridgeStdinCua = z.strictObject({ ...appSocket, agent_browser: z.strictObject(appSocket).optional() });
+export type BridgeStdinAgentBrowser = NonNullable<z.infer<typeof bridgeStdinCua>['agent_browser']>;
 export type BridgeStdinCua = z.infer<typeof bridgeStdinCua>;
 
 export const desktopConfirm = z.strictObject({

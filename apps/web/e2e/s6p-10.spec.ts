@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext } from '@playwright/test';
+import { rail } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -12,7 +13,7 @@ async function signIn(browser: Browser, who: string) {
   const page = await context.newPage();
   await page.goto(`/?as=${who}`);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return page;
 }
 
@@ -21,7 +22,7 @@ test('「停止」只給核心圈：內圈和外圈看不到按鈕，直接呼�
   await expect(alice.getByRole('button', { name: '停止 Agent 工作' })).toBeVisible();
   for (const who of ['bob', 'carol']) {
     const page = await signIn(browser, who);
-    // Until /api/me answers nobody counts as core (use-agents isAdmin), so the button never shows, even briefly.
+    // While /api/me is still being read the button shows to everyone (stopShown); once the answer is in, it is gone.
     await expect(page.getByRole('button', { name: '設定', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '停止 Agent 工作' })).toHaveCount(0);
     const origin = new URL(page.url()).origin;

@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-space-edit.test.tsx
+# expect-red: into a personal space is narrower only from everyone into my own; taking the floor off there is wider
+diff --git a/apps/web/src/kb-space-edit.tsx b/apps/web/src/kb-space-edit.tsx
+index 0c4421ce..0cfee244 100644
+--- a/apps/web/src/kb-space-edit.tsx
++++ b/apps/web/src/kb-space-edit.tsx
+@@ -72,7 +72,7 @@ export function changesOf(before: KbSpaceInput, after: KbSpaceInput, choices: Se
+   // A personal space has no floor (its owner reads all of it): moving a folder there takes its floor off, and the
+   // documents' own lower levels then apply to anyone they are shared with.
+   const floor = (setting: KbSpaceInput) => setting.kind === 'personal' ? null : setting.classification;
+-  if (before.kind !== 'personal' && floorRank(floor(before)) !== floorRank(floor(after))) {
++  if (before.kind !== 'personal' && after.kind !== 'personal' && floorRank(floor(before)) !== floorRank(floor(after))) {
+     changes.push({ widens: floorRank(floor(after)) < floorRank(floor(before)),
+       text: `資料等級：從「${levelText(floor(before))}」改成「${levelText(floor(after))}」` });
+   }

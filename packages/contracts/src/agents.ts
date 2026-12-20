@@ -10,6 +10,9 @@ const groupName = z.string().trim().min(1).max(60);
 const name = z.string().trim().min(1).max(60).regex(/^[^[\]\r\n]*$/u, 'Agent 名稱不能有「[」「]」或換行。')
   .refine((value) => value.toLowerCase() !== 'agent', 'Agent 名稱不能只叫「Agent」。');
 
+export const agentTitleMax = 40;
+export const agentTitle = z.string().trim().min(1).max(agentTitleMax).regex(/^[^[\]\r\n]*$/u, '職稱不能有「[」「]」或換行。');
+
 export const agentKind = z.enum(['staff', 'personal', 'team']);
 export type AgentKind = z.infer<typeof agentKind>;
 
@@ -99,6 +102,7 @@ export const agentCreate = z.strictObject({
   kind: z.enum(['personal', 'team']),
   name,
   avatar: agentAvatar.nullable().optional(),
+  title: agentTitle.nullable().optional(),
   system_prompt: z.string().trim().min(1).max(20000),
   runtime: agentRuntime,
   model: modelPreference,
@@ -125,7 +129,7 @@ export const grantRefusalMessages = {
   approve: '核准權由 Agent 職位和人的高風險核准權決定，不能用使用名單給。',
   channel: '頻道授權已改成「頻道專屬 Agent」：請設定 channel_scope_id。',
   role: '角色授權已改成 Agent 職位：請設定 position。',
-  open_to_outer: '「開放給外圈」已改成 Agent 職位：請把 position 設為外圈。',
+  open_to_outer: 'open_to_outer 已改成 Agent 職位：請把 position 設為 outer。',
 } as const;
 
 export const agentStatus = z.enum(['idle', 'busy', 'waiting', 'stopped']);
@@ -136,6 +140,7 @@ export const agentRecord = z.object({
   kind: agentKind,
   name: z.string(),
   avatar: agentAvatar.nullable().catch(null),
+  title: z.string().nullable().catch(null),
   owner_id: UserId,
   runtime: agentRuntime,
   model: modelPreference,
@@ -165,6 +170,9 @@ export const agentDetail = agentRecord.extend({
   open_to_outer: z.boolean().nullable().optional(),
   guest_ask: z.boolean().nullable().optional(),
   excluded: useExclusion.array().nullable().optional(),
+  // the stored choice about questions from other people's Agents. Only the owner of a personal Agent reads it; null
+  // otherwise. Optional as above.
+  accept_agent_questions: z.boolean().nullable().optional(),
 });
 
 export const mentionMode = z.enum(['assign', 'ask']);
@@ -180,6 +188,7 @@ export const agentUpdate = z.strictObject({
   channel_scope_id: ChannelId.nullable().optional(),
   name: name.optional(),
   avatar: agentAvatar.nullable().optional(),
+  title: agentTitle.nullable().optional(),
   system_prompt: z.string().trim().min(1).max(20000).optional(),
   model: modelPreference.optional(),
   reasoning_effort: reasoningEffort.nullable().optional(),
@@ -190,6 +199,8 @@ export const agentUpdate = z.strictObject({
   open_to_outer: z.boolean().optional(),
   guest_ask: z.boolean().optional(),
   excluded: useExclusion.array().max(50).optional(),
+  // the owner of a personal Agent only. Stores the choice (false: not accepting) and audits it.
+  accept_agent_questions: z.boolean().optional(),
 });
 
 export const d1ReviewRule = z.enum(['approve_by_tier', 'assign_by_tier', 'extra_assign', 'outer_ask', 'scope_ask', 'guest_ask', 'extra_ask']);

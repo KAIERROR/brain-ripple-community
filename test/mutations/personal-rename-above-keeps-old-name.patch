@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a file renamed and now above the owner's tier stays the same document under its new name
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 190eeb87..1075e854 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1573,7 +1573,7 @@ export class KbService {
+           await addFolders(change.path, space);
+           existing = from;
+         } else {
+-          await this.deleteDoc(tx, session.tenantId, run.source_id, change.from, pending);
++          if (!above) await this.deleteDoc(tx, session.tenantId, run.source_id, change.from, pending);
+           deleted++;
+         }
+       }

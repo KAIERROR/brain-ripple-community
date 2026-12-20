@@ -63,7 +63,7 @@ before(async () => {
 });
 
 // The shared fixture people do many writes; their limits are relaxed. Limit tests use fresh people with defaults.
-const relaxed = () => Object.fromEntries(['post', 'create', 'member', 'read'].map((bucket) =>
+const relaxed = () => Object.fromEntries(['post', 'upload', 'create', 'member', 'read'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const apps = Object.fromEntries(Object.entries(people).map(([key, person]) =>
   [key, createApp(db, () => Promise.resolve({ tenantId, userId: person.id }), audit, { rateLimits: relaxed(), authzSync })])) as Record<Person, ReturnType<typeof createApp>>;
@@ -451,27 +451,29 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
     where prosecdef and pronamespace = 'public'::regnamespace
     and proname not in ('br_core_tier_change_tenants', 'br_core_tier_tenure') order by proname`.execute(admin);
   assert.deepEqual(helpers.rows.map((row) => row.proname),
-    ['br_a2a_target', 'br_admin_add_channel_exception', 'br_admin_channel_rows_above_tier',
+    ['br_a2a_target', 'br_access_request_owners', 'br_access_request_tenants', 'br_access_requests_member_left',
+      'br_access_requests_to_me', 'br_access_target_owned', 'br_admin_add_channel_exception', 'br_admin_channel_rows_above_tier',
       'br_admin_resolve_channel_row', 'br_admin_successor', 'br_agent_core_by_admin',
       'br_agent_positions', 'br_apply_first_core_invitation', 'br_apply_invitation', 'br_approval_data_level',
+      'br_attachment_limit', 'br_attachment_limit_settings', 'br_attachment_refusal', 'br_attachment_room',
       'br_attachment_sweep_tenants', 'br_authz_agent', 'br_authz_agent_confirm', 'br_authz_agent_for_admin',
       'br_authz_agent_lock', 'br_authz_channel_members', 'br_authz_channel_members_for_admin', 'br_authz_data_table',
       'br_authz_kb_doc', 'br_authz_kb_space', 'br_authz_mark_pending', 'br_authz_org_unit', 'br_authz_tiers',
       'br_authz_tiers_for_core', 'br_authz_unsynced_agents', 'br_bridge_by_token', 'br_bridge_left_member',
       'br_bridge_sweep_tenants', 'br_can_add_member', 'br_can_list_unit', 'br_can_read_channel',
-      'br_cancel_inviter_invitations', 'br_cancel_stale_core_invitations', 'br_cancel_stale_invitations',
+      'br_cancel_inviter_invitations', 'br_cancel_proposed_plans', 'br_cancel_stale_core_invitations', 'br_cancel_stale_invitations',
       'br_channel_file_sweep_tenants', 'br_channel_floor', 'br_channel_has_guest', 'br_channel_member_level_ok',
-      'br_channel_role', 'br_channel_unit_member_guard', 'br_count_agent_mentions', 'br_count_agent_usage',
-      'br_count_open_tasks', 'br_departed_dm_file_tenants', 'br_departed_export', 'br_departed_may_sign_in',
+      'br_channel_role', 'br_channel_unit_member_guard', 'br_close_access_request', 'br_comment_member_change', 'br_count_agent_mentions', 'br_count_agent_usage',
+      'br_count_open_tasks', 'br_decide_member_change', 'br_departed_dm_file_tenants', 'br_departed_export', 'br_departed_may_sign_in',
       'br_departed_tenants', 'br_disable_auto_speak_on_guest_join', 'br_dispatch_archive', 'br_dispatch_auto_accept',
       'br_dispatch_auto_accept_due', 'br_dispatch_auto_accepted_people', 'br_dispatch_cap_hit',
       'br_dispatch_confirm_owner', 'br_dispatch_in_company', 'br_dispatch_overdue', 'br_dispatch_party',
       'br_dispatch_reads_level', 'br_dispatch_reclaim_withdraw', 'br_dispatch_reclaimable',
       'br_dispatch_rollup_cards', 'br_dispatch_rollup_reader', 'br_dispatch_task_due', 'br_dispatch_task_guard',
       'br_dispatch_withdraw_on_close', 'br_dm_file_sweep_tenants', 'br_dm_group_open', 'br_dm_pair_members',
-      'br_dm_peer_present', 'br_dt_can_manage', 'br_dt_can_read', 'br_dt_can_write', 'br_dt_count_children',
+      'br_dm_peer_present', 'br_document_limit', 'br_dt_can_manage', 'br_dt_can_read', 'br_dt_can_write', 'br_dt_count_children',
       'br_dt_guard_column_removal', 'br_dt_limit_tables', 'br_dt_visible',
-      'br_end_computer_use_grants', 'br_first_core_admin', 'br_first_core_invitation_open',
+      'br_end_computer_use_grants', 'br_first_core_admin', 'br_first_core_invitation_open', 'br_hold_access_request',
       'br_invitation_inviter_may_invite', 'br_is_admin', 'br_is_dm_member', 'br_is_first_core_invitation',
       'br_is_workspace_admin', 'br_join_as_fixture', 'br_kb_bridge_online', 'br_kb_can_add', 'br_kb_can_edit',
       'br_kb_can_manage', 'br_kb_can_place', 'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision',
@@ -480,28 +482,37 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_kb_move_revision_space', 'br_kb_personal_purge_tenants', 'br_kb_purge', 'br_kb_purge_personal_space',
       'br_kb_resolve_share', 'br_kb_revision_level',
       'br_kb_revision_level_raise', 'br_kb_set_share_links', 'br_kb_setup_folders', 'br_kb_share_check',
-      'br_kb_share_on_mention', 'br_kb_share_revoke', 'br_kb_share_to_company', 'br_kb_space_ceiling', 'br_kb_space_project_only',
+      'br_kb_share_on_mention', 'br_kb_share_on_request', 'br_kb_share_revoke', 'br_kb_share_to_company', 'br_kb_space_ceiling', 'br_kb_space_project_only',
       'br_kb_tenants', 'br_kb_unfreeze_returned_personal_spaces', 'br_kb_user_can_read', 'br_keep_workspace_admin',
       'br_keep_workspace_admin_member',
       'br_leave_workspace', 'br_lock_message_tasks', 'br_make_computer_use_grant', 'br_mark_digested',
+      'br_member_change_access', 'br_member_change_channel_facts', 'br_member_change_tenants',
       'br_member_default_tier', 'br_memory_channel_has_guest', 'br_message_files_gone', 'br_message_not_empty',
-      'br_message_refs_gone', 'br_message_removal_target', 'br_notification_due', 'br_notify', 'br_notify_system',
+      'br_message_refs_gone', 'br_message_removal_target', 'br_my_access_requests', 'br_my_member_change_requests', 'br_notification_due', 'br_notify', 'br_notify_system',
       'br_org_unit_agent_gone', 'br_org_unit_level_check', 'br_org_unit_member_guard', 'br_owns_agent',
       'br_promotion_sweep_tenants', 'br_purge_attachments', 'br_purge_channel_files', 'br_purge_departed_dm_files',
       'br_purge_dm_files', 'br_purge_kb_unanswered', 'br_purge_member_attachments', 'br_purge_task_events',
       'br_read_rank', 'br_reads_item_space', 'br_reads_space', 'br_reads_work_item', 'br_ref_conversation_people',
-      'br_refresh_agent_status', 'br_remove_member', 'br_remove_member_rows', 'br_remove_message',
-      'br_remove_message_promotions', 'br_remove_task_attachment', 'br_remove_task_output', 'br_schedule_by_webhook',
+      'br_refresh_agent_status', 'br_remove_member', 'br_remove_member_change_comment', 'br_remove_member_rows', 'br_remove_message',
+      'br_remove_message_promotions', 'br_remove_task_attachment', 'br_remove_task_output', 'br_request_access', 'br_request_member_change', 'br_schedule_by_webhook',
       'br_schedule_tenants', 'br_search_messages', 'br_set_channel_agent_auto_speak', 'br_set_task_result_message_id',
-      'br_set_task_status_message', 'br_set_task_status_message_id', 'br_shares_unit', 'br_space_all_done',
+      'br_set_task_status_message', 'br_set_task_status_message_id', 'br_shares_unit', 'br_snooze_member_change', 'br_space_all_done',
       'br_stale_core_invitation_tenants', 'br_stale_invitation_tenants', 'br_stop_approvals', 'br_stop_decision_cards',
-      'br_stop_level_raises', 'br_stop_mine', 'br_stop_takeovers', 'br_stop_tenant', 'br_sweep_bridge_tasks',
+      'br_stop_level_raises', 'br_stop_mine', 'br_stop_schedules', 'br_stop_schedules_apply', 'br_stop_takeovers',
+      'br_stop_tenant', 'br_sweep_access_requests', 'br_sweep_bridge_tasks',
+      'br_sweep_member_changes', 'br_synced_document_limit',
       'br_takeover_begin', 'br_takeover_link', 'br_takeover_notice', 'br_task_is_scheduled', 'br_task_wait_enter',
       'br_tier', 'br_tier_change_agent', 'br_tier_lowered_channels', 'br_transfer_workspace_admin', 'br_unit_add_ok',
       'br_unit_lead', 'br_unit_lead_of', 'br_unit_leads', 'br_unit_manager', 'br_unit_member', 'br_unit_open',
       'br_unit_overseer', 'br_unit_remove_ok', 'br_unit_space', 'br_use_computer_use_grant',
-      'br_use_mcp_grant', 'br_workspace_admin']);
-  for (const row of helpers.rows) assert.deepEqual(row.proconfig, ['search_path=pg_catalog, public, pg_temp'], row.proname);
+      'br_use_mcp_grant', 'br_void_stale_member_changes', 'br_voided_member_changes', 'br_withdraw_access_request',
+      'br_withdraw_member_change',
+      'br_workspace_admin']);
+  // br_stop_schedules_apply also clears the person for its own body only, so trigger 111 lets it pause others' schedules.
+  const ownConfig: Record<string, string[]> = { br_stop_schedules_apply: ['app.user_id='] };
+  for (const row of helpers.rows) {
+    assert.deepEqual(row.proconfig, ['search_path=pg_catalog, public, pg_temp', ...ownConfig[row.proname] ?? []], row.proname);
+  }
   await assert.rejects(withSystemTenant(db, tenantId, (tx) => sql`create temp table channels (id text)`.execute(tx)), { code: '42501' });
 });
 
@@ -854,8 +865,14 @@ const threadAdmin = () => {
   return admin;
 };
 const threadFgaUrl = process.env.OPENFGA_TEST_URL;
-const threadSync = new TestAuthzSync(db, threadFgaUrl ? openFgaAuthz({ apiUrl: threadFgaUrl, ...fgaTestOptions }) : memoryAuthz(),
-  () => undefined);
+/** These tests use OpenFGA without the server's withTimeout, so a failed write ends as a bare 500: name the call and why. */
+const reportFga = (operation: string, error: unknown) => {
+  const message = (value: unknown) => (value instanceof Error ? value.message : String(value)).slice(0, 300);
+  const cause = error instanceof Error && error.cause !== undefined ? ' <- ' + message(error.cause) : '';
+  console.error('[openfga] ' + operation + ': ' + message(error) + cause);
+};
+const threadSync = new TestAuthzSync(db,
+  threadFgaUrl ? openFgaAuthz({ apiUrl: threadFgaUrl, ...fgaTestOptions, onError: reportFga }) : memoryAuthz(), () => undefined);
 const threadOrchestrator = new Orchestrator(db, audit, new AgentAccess(threadSync), { log: () => undefined });
 
 
@@ -915,8 +932,9 @@ async function threadFixture(tiers: Record<string, Tier>) {
   const bridgeCall = (token: string, resource: string, body: object) => request('/bridge' + resource, {
     method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
-  const channel = async (owner: string, members: string[], level: 'internal' | 'confidential' = 'confidential') => {
-    const created = await call(owner, '/channels', { name: 'room-' + randomUUID().slice(0, 8), visibility: 'private', data_level: level,
+  const channel = async (owner: string, members: string[], level: 'internal' | 'confidential' = 'confidential',
+    visibility: 'private' | 'public' = 'private') => {
+    const created = await call(owner, '/channels', { name: 'room-' + randomUUID().slice(0, 8), visibility, data_level: level,
       member_ids: members.map((name) => ids[name]) });
     assert.equal(created.status, 201, created.text);
     return channelRecord.parse(created.json).id;
@@ -998,7 +1016,8 @@ const threadMention = (agent: { name: string; id: string }) => '@[' + agent.name
 
 void test('the thread is the topic up to the @; removed, other topics and later posts stay out; the answer is posted (B)', async () => {
   const f = await threadFixture({ alice: 'core', bob: 'inner' });
-  const room = await f.channel('alice', ['bob']);
+  // A public channel: work that read a private one posts only where to look, without its answer.
+  const room = await f.channel('alice', ['bob'], 'confidential', 'public');
   const agent = await f.teamAgent('inner');
   const token = await f.bridge('alice');
   const before = await f.post('bob', room, '前面的討論：報價要改成三個方案');
@@ -1037,7 +1056,7 @@ void test('the thread is the topic up to the @; removed, other topics and later 
 
 void test('an Agent answer only some members may read is carried as its general line', async () => {
   const f = await threadFixture({ alice: 'core', gus: 'inner' });
-  const room = await f.channel('alice', ['gus']);
+  const room = await f.channel('alice', ['gus'], 'confidential', 'public');
   const first = await f.teamAgent('inner', [], 'bridge', ['gus']);
   const second = await f.teamAgent('inner', ['gus']);
   const token = await f.bridge('alice');

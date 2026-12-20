@@ -23,7 +23,7 @@ import { syncDatabaseUrl } from '../src/deployment-guard.ts';
 import { KbService } from '../src/kb.ts';
 import { kbVectorDims } from '../src/kb-vectors.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
-import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
+import { fgaTestOptions, settled, TestAuthzSync } from './fga-test.ts';
 import { type FixtureTier, joinAsFixture } from './fixture-member.ts';
 
 const url = process.env.DATABASE_URL;
@@ -58,11 +58,18 @@ const people = { alice: person('alice'), bob: person('bob'), ivan: person('ivan'
 type Who = keyof typeof people;
 const tier: Record<Who, FixtureTier> = { alice: 'core', bob: 'core', ivan: 'inner', olivia: 'outer', gina: 'guest' };
 
+// Says in the test's output when a permission push is late. Only the fixed sentences of the two services, and only up to
+// a colon: what follows one can be the text of an error.
+const permissionLog = (message: string) => {
+  const sentence = /^\[(?:authz|kb)\] [^:\r\n]+/.exec(message)?.[0];
+  if (sentence) console.log(sentence);
+};
+
 const openFgaUrl = process.env.OPENFGA_TEST_URL;
 const fga = openFgaUrl ? openFgaAuthz({ apiUrl: openFgaUrl, ...fgaTestOptions }) : memoryAuthz();
-const sync = new TestAuthzSync(db, withTimeout(fga, openFgaUrl ? 2500 : 1000), () => undefined, { syncDb });
+const sync = new TestAuthzSync(db, withTimeout(fga, openFgaUrl ? 2500 : 1000), permissionLog, { syncDb });
 const access = new AgentAccess(sync);
-const relaxed = () => Object.fromEntries(['post', 'create', 'member', 'read', 'agent'].map((bucket) =>
+const relaxed = () => Object.fromEntries(['post', 'document', 'create', 'member', 'read', 'agent'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 // A cookie names the person; "or_tenant=other" puts Alice's id in another company (the cross-company case).
 const resolveSession = (request: Request) => {
@@ -72,7 +79,7 @@ const resolveSession = (request: Request) => {
   const tenant = /(?:^|;\s*)or_tenant=other/.test(cookie) ? otherTenant : tenantId;
   return Promise.resolve(found ? { tenantId: tenant, userId: found.id } : null);
 };
-const kb = new KbService(db, sync, () => undefined);
+const kb = new KbService(db, sync, permissionLog);
 // The person's own AI, faked: counts what reaches it.
 const asked: { title: string; text: string }[] = [];
 let aiAnswer: DataLevel | 'fail' = 'public';
@@ -186,9 +193,15 @@ async function call(who: Who, path: string, body?: object, extraCookie = '') {
   const text = await response.text();
   return { status: response.status, json: text ? JSON.parse(text) as unknown : null, text };
 }
-const share = (who: Who, docId: string, spaceId: string, level: DataLevel, extraCookie = '',
-  replace: { expected_revision?: number; force?: boolean } = {}) =>
-  call(who, '/kb/docs/' + docId + '/share-to-company', { space_id: spaceId, data_level: level, ...replace }, extraCookie);
+/** A copy stays closed to everyone until its permissions are confirmed, and a slow push is sent again in the background.
+ *  So a successful share waits for that: a 200 or a 404 after it is then about the rules, not the timing. */
+async function share(who: Who, docId: string, spaceId: string, level: DataLevel, extraCookie = '',
+  replace: { expected_revision?: number; force?: boolean } = {}) {
+  const answer = await call(who, '/kb/docs/' + docId + '/share-to-company',
+    { space_id: spaceId, data_level: level, ...replace }, extraCookie);
+  if (answer.status === 200 || answer.status === 201) await settled(admin, tenantId);
+  return answer;
+}
 const suggest = (who: Who, docId: string, extraCookie = '') =>
   call(who, '/kb/docs/' + docId + '/share-to-company/suggest-level', {}, extraCookie);
 const copyRow = async (id: string) => (await sql<{ path: string; data_level: string; rev: number;
@@ -208,6 +221,7 @@ async function addNote(name: string, body: string) {
     'internal', ${commit}, 1)`.execute(admin);
   await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id });
   await sync.flush(tenantId, [{ type: 'kb_doc', id }]);
+  await settled(admin, tenantId); // a push that timed out is sent again in the background
   return id;
 }
 
@@ -443,6 +457,9 @@ void test('224d4207 必修 2: two shares at once of an original that has a copy:
     const second = await racingShares(id, 'secret', 'confidential');
     assert.deepEqual(second.rows.map((row) => [row.copy_level, row.created]), [['secret', false]]);
     assert.equal((await copyRow(copy))?.data_level, 'secret');
+    assert.equal((await call('ivan', '/kb/docs/' + copy)).status, 404);
+    // racingShares calls the function itself, so nothing has waited for the new level yet: closed before and after.
+    await settled(admin, tenantId);
     assert.equal((await call('ivan', '/kb/docs/' + copy)).status, 404);
   });
 

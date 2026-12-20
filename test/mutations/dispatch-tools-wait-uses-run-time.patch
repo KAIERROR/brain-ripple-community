@@ -1,0 +1,15 @@
+# test: apps/bridge/test/dispatch-tools.test.ts
+# expect-red: does not use up the run
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index ef36cb9..0544cd1 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -781,7 +781,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
+           return level;
+         }) }),
+       };
+-      const dispatch = input.dispatch && { ...input.dispatch, wait: waiting(input.dispatch.wait) };
++      const dispatch = input.dispatch && { ...input.dispatch, wait: input.dispatch.wait };
+       const executable = install?.status === 'ok' ? install.path : await located();
+       if (!executable) throw new EngineFailure(install?.status === 'outdated' ? 'unsupported' : 'missing', 'Claude Code not usable');
+       if (!(await trusted(executable))) throw new EngineFailure('missing', 'Claude Code is not signed by Anthropic');

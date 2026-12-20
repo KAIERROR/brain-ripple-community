@@ -1,0 +1,14 @@
+# test: apps/api/test/s6p-02-permission-scenarios.integration.ts
+# expect-red: 貼回公開頻道的答案最高只用到內部，私人頻道可以更高
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1552,7 +1552,7 @@
+       where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);
+     const members = (await sql<{ user_id: string }>`select user_id from channel_members
+       where tenant_id = ${session.tenantId} and channel_id = ${channelId} order by user_id`.execute(tx)).rows;
+-    const channelMax: DataLevel = channel?.visibility === 'private' ? 'secret' : 'internal';
++    const channelMax: DataLevel = channel?.visibility === 'private' ? 'secret' : 'secret';
+     const maxLevel = dataLevelRank[ceiling] < dataLevelRank[channelMax] ? ceiling : channelMax;
+     const key = [session.tenantId, task.id, channelId, channel?.visibility ?? '', maxLevel, stamp, ...members.map((m) => m.user_id)].join('|');
+     const cached = this.audiences.get(key);

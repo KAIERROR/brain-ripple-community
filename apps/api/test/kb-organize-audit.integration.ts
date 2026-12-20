@@ -11,8 +11,10 @@ import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import { openDb } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
+import type { RateBucket } from '../src/chat.ts';
 import { KbService } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
+import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
 
 const url = process.env.DATABASE_URL;
@@ -61,10 +63,13 @@ sync.flush = (tenant, objects) => {
   pushed.push(...objects.map((object) => object.id));
   return pushConfirms ? flush(tenant, objects) : Promise.resolve(false);
 };
+// The tests make more changes in a minute than one person may; the limit itself is tested in document-limits.
+const relaxed = () => Object.fromEntries(['post', 'document', 'create', 'member', 'read', 'agent'].map((bucket) =>
+  [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const app = createApp(db, (request) => {
   const userId = request.headers.get('cookie') ?? '';
   return Promise.resolve(Object.values(people).some((person) => person.id === userId) ? { tenantId, userId } : null);
-}, watchedAudit, { authzSync: sync, kb, bridgeTokenPepper: 'test-pepper-' + run,
+}, watchedAudit, { authzSync: sync, kb, rateLimits: relaxed(), bridgeTokenPepper: 'test-pepper-' + run,
   orchestrator: new Orchestrator(db, watchedAudit, new AgentAccess(sync), { log: () => undefined }) });
 
 before(async () => {
@@ -216,6 +221,142 @@ async function assertDoneOnce(what: Action, target: Target, recordsBefore: numbe
   assert.deepEqual(indexed, what === 'purge' ? [] : [sourceId], what + ': the vector index is queued once');
   assert.deepEqual(pushed, what === 'move' || what === 'purge' ? [target.docId] : [], what + ': OpenFGA is told once');
 }
+
+const asAlice = (path: string, method: string, body?: object) => Promise.resolve(app.request('/api/kb' + path, {
+  method, headers: { cookie: people.alice.id, 'content-type': 'application/json' },
+  ...(body && { body: JSON.stringify(body) }),
+}));
+
+for (const operation of ['create source', 'update source', 'request sync', 'request import'] as const) {
+  void test(operation + ' commits together with its audit record', async () => {
+    const hex = randomUUID().replaceAll('-', '');
+    const ownSource = 'kbs_audit_' + hex;
+    const repo = 'example/audit-' + hex;
+    const path = '/sources/' + ownSource;
+    const create = () => asAlice('/sources', 'POST', { name: 'Fixture', repo, sync_user_id: people.alice.id });
+    await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
+      values (${ownSource}, ${tenantId}, 'Original', ${'example/setup-' + hex}, 'main', ${people.alice.id}, 60, ${people.alice.id})`
+      .execute(admin);
+    const actByOperation = {
+      'create source': { call: create, code: 201, action: 'kb.source_created' },
+      'update source': { call: () => asAlice(path, 'PATCH', { name: 'Changed' }), code: 200, action: 'kb.source_updated' },
+      'request sync': { call: () => asAlice(path + '/sync', 'POST'), code: 202, action: 'kb.sync_triggered' },
+      'request import': { call: () => asAlice(path + '/import', 'POST'), code: 202, action: 'kb.import_requested' },
+    }[operation];
+    const snapshot = async () => ({
+      sources: (await sql`select to_jsonb(s) from kb_sources s where tenant_id = ${tenantId}
+        and (id = ${ownSource} or repo = ${repo}) order by id`.execute(admin)).rows,
+      runs: (await sql`select to_jsonb(r) from kb_sync_runs r where tenant_id = ${tenantId}
+        and source_id = ${ownSource} order by id`.execute(admin)).rows,
+      audit: await records(),
+    });
+    const before = await snapshot();
+    startCounting();
+    const failed = await during(refuse('P0001'), actByOperation.call);
+    assert.equal(failed.status, 500);
+    assert.equal(written, 1);
+    assert.deepEqual(await snapshot(), before);
+
+    startCounting();
+    const done = await actByOperation.call();
+    assert.equal(done.status, actByOperation.code, await done.clone().text());
+    const after = await snapshot();
+    assert.equal(written, 1);
+    assert.deepEqual(after.audit.slice(before.audit.length).map(({ action, actor_id }) => [action, actor_id]),
+      [[actByOperation.action, people.alice.id]]);
+    assert.notDeepEqual(after.sources, before.sources);
+    if (operation === 'request sync' || operation === 'request import') assert.equal(after.runs.length, 1);
+  });
+}
+
+for (const operation of ['edit', 'restore'] as const) {
+  void test('a document ' + operation + ' stores its version and audit together and queues indexing once', async () => {
+    const target = await makeTarget();
+    const edit = (body: string, baseRev: number) =>
+      asAlice('/docs/' + target.docId + '/body', 'PUT', { body, base_rev: baseRev });
+    if (operation === 'restore') assert.equal((await edit('Second version', 1)).status, 200);
+    const change = operation === 'edit' ? () => edit('Second version', 1)
+      : () => asAlice('/docs/' + target.docId + '/restore', 'POST', { rev: 1, base_rev: 2 });
+    const [was, before] = [await stored(target), await records()];
+    startCounting();
+    assert.equal((await during(refuse('P0001'), change)).status, 500);
+    assert.equal(written, 1);
+    assert.deepEqual(await stored(target), was);
+    assert.deepEqual(await records(), before);
+    assert.deepEqual(indexed, []);
+
+    startCounting();
+    const done = await during((tx) => written === 1 ? refuse('40P01')(tx) : Promise.resolve(), change);
+    assert.equal(done.status, 200, await done.clone().text());
+    const rev = operation === 'edit' ? 2 : 3;
+    assert.equal(await revOf(target.docId), rev);
+    assert.deepEqual(await versionsOf(target.docId), Array.from({ length: rev }, (_, i) => i + 1));
+    assert.deepEqual((await records()).slice(before.length).map(({ action, actor_id, object_id }) =>
+      [action, actor_id, object_id]), [[operation === 'edit' ? 'kb.doc_edited' : 'kb.doc_restored', people.alice.id, target.docId]]);
+    assert.deepEqual([written, indexed], [2, [sourceId]]);
+  });
+}
+
+/** Returns once another session waits for a lock that the session `pid` holds. */
+async function someoneWaitsFor(pid: number) {
+  for (let i = 0; i < 250; i++) {
+    const waiting = (await sql`select from pg_stat_activity where ${pid}::int = any(pg_blocking_pids(pid))`
+      .execute(admin)).rows.length > 0;
+    if (waiting) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail('no session waited for ' + String(pid));
+}
+
+void test('an edit whose retry finds a newer version answers 409 and queues no indexing or link rebuild', { timeout: 30_000 }, async () => {
+  const target = await makeTarget();
+  const path = target.folder + '/' + target.name + '.md';
+  const newer = '見 [[連過來的' + target.name + ']]';
+  // Fails the commit of an edit of this document, after its version, its record and the code before the commit ran.
+  const fault = 'kb_commit_fault_' + randomUUID().replaceAll('-', '').slice(0, 12);
+  await sql.raw(`create function ${fault}() returns trigger language plpgsql as $f$ begin
+      if new.tenant_id = '${tenantId}' and new.doc_id = '${target.docId}' and new.origin = 'edit' then
+        raise exception 'injected deadlock' using errcode = '40P01';
+      end if;
+      return null; end $f$;
+    create constraint trigger ${fault} after insert on kb_revisions deferrable initially deferred
+      for each row execute function ${fault}();`).execute(admin);
+  const other: { save?: Promise<void> } = {};
+  try {
+    const before = await records();
+    startCounting();
+    const answer = await during(async (tx) => {
+      if (written !== 1) return;
+      const pid = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows[0].pid;
+      // Another save of the document waits for the first attempt and commits before the second attempt reads it.
+      other.save = admin.transaction().execute(async (save) => {
+        await sql`set local lock_timeout = '10s'`.execute(save);
+        await sql`update kb_docs set body = ${newer}, rev = 2, updated_at = now()
+          where tenant_id = ${tenantId} and id = ${target.docId}`.execute(save);
+        await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit)
+          values (${tenantId}, ${target.docId}, 2, ${path}, ${target.name}, ${newer}, 'sync', now(), ${'b'.repeat(40)})`
+          .execute(save);
+      });
+      await someoneWaitsFor(pid);
+    }, () => asAlice('/docs/' + target.docId + '/body', 'PUT', { body: 'Second version', base_rev: 1 }));
+    assert.ok(other.save, 'the first attempt wrote its record');
+    await other.save;
+    assert.equal(answer.status, 409, await answer.clone().text());
+    assert.equal(written, 1, 'the first attempt was undone with its record, and the second one records nothing');
+    assert.deepEqual(indexed, [], 'no indexing is queued');
+    assert.deepEqual(await records(), before);
+    const doc = (await sql<{ rev: number; links_rev: number; body: string }>`select rev, links_rev, body from kb_docs
+      where tenant_id = ${tenantId} and id = ${target.docId}`.execute(admin)).rows.at(0);
+    assert.deepEqual(doc, { rev: 2, links_rev: 1, body: newer }, 'the links are not rebuilt');
+    const links = (await sql`select ord from kb_links where tenant_id = ${tenantId} and from_doc_id = ${target.docId}`
+      .execute(admin)).rows;
+    assert.deepEqual(links, []);
+    assert.deepEqual(await versionsOf(target.docId), [1, 2]);
+  } finally {
+    await other.save?.catch(() => undefined);
+    await sql.raw(`drop trigger ${fault} on kb_revisions; drop function ${fault}()`).execute(admin);
+  }
+});
 
 void test('a record that cannot be written undoes the change; the same request then goes through', async () => {
   for (const what of organizing) {

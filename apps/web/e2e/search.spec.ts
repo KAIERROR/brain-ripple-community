@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelRecord, messageCreate, messageRecord } from '@brain-ripple/contracts/chat';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { category, rail } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 
 
@@ -16,7 +17,7 @@ async function signIn(browser: Browser, who: string) {
   const page = await context.newPage();
   await page.goto(`/?as=${who}`);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(rail(page)).toBeVisible({ timeout: 30_000 });
   return page;
 }
 
@@ -58,7 +59,8 @@ test('搜尋：側欄搜尋、關鍵字標出、點結果跳回較早的原訊�
     for (let index = 0; index < 26; index += 1) await post(page, channel.id, `進度 ${String(half * 26 + index)}`);
   }));
 
-  // Frank searches from the sidebar box.
+  // Frank searches from the box of 訊息 (the home page has no column).
+  await category(frank, '訊息');
   const box = frank.getByRole('navigation', { name: '工作區' }).getByRole('searchbox', { name: '搜尋訊息' });
   await box.fill(word);
   await box.press('Enter');

@@ -7,11 +7,14 @@ import { agentApiPaths, approvalList, hiddenAgentId, hiddenUserId, staffMessageP
 import { scheduleApiPaths } from '@brain-ripple/contracts/schedules';
 import { skillInstall } from '@brain-ripple/contracts/skills';
 import { agentCreate } from '@brain-ripple/contracts/agents';
+import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
 import type { TaskTimeline } from '@brain-ripple/contracts/a2a';
 import { createApp } from '../src/app.ts';
 import { openDb } from '../src/db.ts';
 import { agentRefs, currentAgentNames, redactAgents } from '../src/agents.ts';
 import { firstSentence } from '../src/task-timeline.ts';
+import { startWorld } from './s6p-08-world.ts';
+import { planCompany } from './staff-plan-world.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -414,4 +417,38 @@ void test('cancelling a task whose Agent the asker cannot use answers the masked
   assert.deepEqual([card.hidden, card.agent_id, card.status, card.handoff.hop], [true, hiddenAgentId, 'cancelled', 1]);
   assert.deepEqual([card.handoff.task.title, card.handoff.task.instructions], ['第 1 跳的工作', '請幫我整理報價']);
   for (const leak of [bens, 'Ben 的助理']) assert.equal(text.includes(leak), false, leak);
+});
+
+void test('the task cards of work a 幕僚 plan sent out read the label once the plan task\'s output is removed', async () => {
+  const world = await startWorld('task-cards-plan', { orchestration: { staffAiPlan: true } });
+  try {
+    const f = await planCompany(world);
+    const { requestId, taskId, texts } = await f.planned();
+    const work = await f.sent(requestId);
+    assert.equal(work.length, 2);
+    const cards = async () => {
+      const list = taskList.parse(await f.t.ok(f.t.call('kai', '/tasks'), 200)).items
+        .filter((item) => work.some((task) => task.id === item.id));
+      const single = [];
+      for (const task of work) single.push(taskRecord.parse(await f.t.ok(f.t.call('kai', '/tasks/' + task.id), 200)));
+      return { list, single };
+    };
+    const first = await cards();
+    assert.deepEqual(first.list.map((item) => item.id).sort(), work.map((task) => task.id).sort());
+    assert.deepEqual(first.list.map((item) => item.handoff.task.instructions).sort(), texts.slice(1).sort());
+
+    await f.remove(taskId);
+    const after = await cards();
+    // The cards are still there and read alike; only the words the plan's AI wrote are the label now.
+    assert.deepEqual(after.list.map((item) => item.id).sort(), work.map((task) => task.id).sort());
+    for (const item of after.list) {
+      assert.deepEqual([item.handoff.task.title, item.handoff.task.instructions], [taskRemovedLabel, taskRemovedLabel]);
+      assert.deepEqual(item, after.single.find((one) => one.id === item.id));
+    }
+    assert.deepEqual(after.list.map((item) => item.status).sort(), first.list.map((item) => item.status).sort());
+    const read = JSON.stringify(after);
+    for (const text of texts) assert.equal(read.includes(text), false, text + ' is still read');
+  } finally {
+    await world.close();
+  }
 });

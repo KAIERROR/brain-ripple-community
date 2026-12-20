@@ -3,8 +3,8 @@ import { Hono } from 'hono';
 import { sql } from 'kysely';
 import { templates } from '@brain-ripple/agent-templates';
 import {
-  agentAvatar, agentCreate, agentDetail, agentKind, agentList, agentPositionUpdate, agentRecord, agentTemplateList, agentUpdate,
-  d1ReviewDecision, fallbackModel, modelPreference, d1ReviewGroupKey, d1ReviewList, d1ReviewPaths, d1ReviewRecord, grantRefusalMessages, groupCreate, groupList, groupRecord,
+  agentAvatar, agentAvatars, agentCreate, agentDetail, agentKind, agentList, agentPositionUpdate, agentRecord, agentTemplateList, agentUpdate,
+  d1ReviewDecision, defaultAvatarFor, fallbackModel, modelPreference, d1ReviewGroupKey, d1ReviewList, d1ReviewPaths, d1ReviewRecord, grantRefusalMessages, groupCreate, groupList, groupRecord,
 } from '@brain-ripple/contracts/agents';
 import type {
   Agent, AgentAvatar, D1Review, D1ReviewRemedy, FallbackModel, ReasoningEffort, UseExclusion, UseGrant,
@@ -24,6 +24,7 @@ import type { D1Decided } from './d1-migration.ts';
 import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
+import { tierNames } from './tier-names.ts';
 import { isWorkspaceAdmin, lockMembership, requireWorkspaceAdmin } from './members.ts';
 import type { TierChanges } from './members.ts';
 import type { RateLimiter } from './rate-limit.ts';
@@ -112,6 +113,9 @@ interface AgentRow {
   position_tier: Tier | null; channel_scope_id: string | null;
   reasoning_effort: ReasoningEffort | null; fallback_models: unknown;
   avatar: string | null;
+  title: string | null;
+  // Whether other people's Agents may ask this one (migration 119).
+  accept_agent_questions: boolean;
 }
 
 export async function tenantRole(tx: DbTransaction, session: DbSession) {
@@ -274,9 +278,20 @@ export function readAvatar(value: string | null | undefined, agentId: string): A
   return parsed.success ? parsed.data : null;
 }
 
+async function unusedAvatar(tx: DbTransaction, session: DbSession, agentId: string, templateId: string | undefined): Promise<AgentAvatar> {
+  const own = (await sql<Pick<AgentRow, 'id' | 'avatar' | 'template_id'>>`select id, avatar, template_id from agents
+    where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and kind = 'personal'`.execute(tx)).rows;
+  const shown = own.map((row) => readAvatar(row.avatar, row.id) ?? defaultAvatarFor(row.id, 'personal', row.template_id));
+  const uses = (code: AgentAvatar) => shown.filter((other) => other === code).length;
+  const first = defaultAvatarFor(agentId, 'personal', templateId);
+  if (uses(first) === 0) return first;
+  return agentAvatars.filter((code) => code !== 'av01').reduce<AgentAvatar>((best, code) => uses(code) < uses(best) ? code : best, 'av02');
+}
+
 function toAgent(row: AgentRow, level: UseLevel): Agent {
   return agentRecord.parse({
     id: row.id, tenant_id: row.tenant_id, kind: row.kind, name: row.name, avatar: readAvatar(row.avatar, row.id),
+    title: row.title,
     owner_id: row.owner_id,
     runtime: row.runtime, model: row.model, scope: row.scope, capability: row.capability,
     reasoning_effort: row.reasoning_effort, fallback_models: readFallbackModels(row.fallback_models, row.id),
@@ -383,12 +398,12 @@ async function accessLists(tx: DbTransaction, session: DbSession, agentId: strin
 }
 
 /** The notice to the other core members: which lists changed, never who is on them. */
-function accessListNotice(actor: string, before: Awaited<ReturnType<typeof accessLists>> | null,
+function accessListNotice(actor: string, guest: string, before: Awaited<ReturnType<typeof accessLists>> | null,
   after: Awaited<ReturnType<typeof accessLists>>) {
   const parts: string[] = [];
   if ((before?.grants ?? '[]') !== after.grants) parts.push('例外名單（可交辦／可提問）');
   if ((before?.excluded ?? '[]') !== after.excluded) parts.push('排除名單');
-  if ((before?.guestAsk ?? false) !== after.guestAsk) parts.push('「更外圈可提問」' + (after.guestAsk ? '（已開啟）' : '（已關閉）'));
+  if ((before?.guestAsk ?? false) !== after.guestAsk) parts.push(`「${guest}可提問」` + (after.guestAsk ? '（已開啟）' : '（已關閉）'));
   if (parts.length === 0) return null;
   return `${actor} ${before ? '修改了' : '建立'}公司 Agent「${after.name}」${before ? '的' : '時設定了'}${parts.join('、')}，`
     + '已立即生效。請到 Agent 設定頁查看。';
@@ -474,8 +489,9 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
     return toAgent(row, 'ask');
   };
   const notifyAgentCore = async (tx: DbTransaction, session: DbSession, agentName: string, before: Tier | null) => {
-    await changes.notifyCoreChange(tx, session, [], `管理員 ${await actorName(tx, session)} 已把公司 Agent「${agentName}」`
-      + (before ? '的職位升到核心圈' : '的職位設為核心圈') + '，立即生效。');
+    const { core } = await tierNames(tx, session.tenantId);
+    await changes.notifyCoreChange(tx, session, [], `主要管理員 ${await actorName(tx, session)} 已把公司 Agent「${agentName}」`
+      + (before ? '的職位升到' : '的職位設為') + core + '，立即生效。');
   };
   // One open position or scope change per agent (core_tier_changes, subject 'agent').
   const refuseOpenChange = async (tx: DbTransaction, session: DbSession, agentId: string) => {
@@ -528,6 +544,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       open_to_outer: manager && team ? found.row.open_to_outer : null,
       guest_ask: manager && team ? found.row.guest_ask : null,
       excluded,
+      accept_agent_questions: manager && found.row.kind === 'personal' ? found.row.accept_agent_questions : null,
     });
   };
 
@@ -540,7 +557,9 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
     const session = c.get('session');
     takeSlot(session);
     const input = await parse(c.req.raw, agentCreate);
-    if (input.template_id && !templates.some((template) => template.id === input.template_id)) throw new ApiError('BAD_REQUEST');
+    const template = templates.find((item) => item.id === input.template_id);
+    if (input.template_id && !template) throw new ApiError('BAD_REQUEST');
+    const title = input.title === undefined ? template?.name ?? null : input.title;
     refuseSameFallback(input.model, input.fallback_models ?? []);
     const id = 'agt_' + randomUUID();
     const team = input.kind === 'team';
@@ -576,13 +595,15 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
         await validateGrants(tx, session, grants);
         if (input.channel_scope_id) await requireChannel(tx, session, input.channel_scope_id);
       }
+      const avatar = input.avatar === undefined && !team ? await unusedAvatar(tx, session, id, input.template_id) : input.avatar ?? null;
       await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability,
-          home_channel_id, template_id, open_to_outer, guest_ask, position_tier, channel_scope_id, reasoning_effort, fallback_models, avatar)
+          home_channel_id, template_id, open_to_outer, guest_ask, position_tier, channel_scope_id, reasoning_effort, fallback_models, avatar,
+          title)
         values (${id}, ${session.tenantId}, ${input.kind}, ${input.name}, ${session.userId}, ${input.system_prompt},
           ${input.runtime}, ${JSON.stringify(input.model)}, ${JSON.stringify(input.scope)}, ${JSON.stringify(input.capability)},
           ${input.home_channel_id ?? null}, ${input.template_id ?? null}, false, ${input.guest_ask ?? false},
           ${start}, ${team ? input.channel_scope_id ?? null : null}, ${input.reasoning_effort ?? null},
-          ${JSON.stringify(input.fallback_models ?? [])}, ${input.avatar ?? null})`.execute(tx);
+          ${JSON.stringify(input.fallback_models ?? [])}, ${avatar}, ${title})`.execute(tx);
       if (team) {
         await replaceGrants(tx, session, id, grants);
         if (input.excluded) await replaceExclusions(tx, session, id, input.excluded);
@@ -605,7 +626,8 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
         await notifyAgentCore(tx, session, input.name, null);
       }
       if (team) {
-        const notice = accessListNotice(await actorName(tx, session), null, await accessLists(tx, session, id));
+        const notice = accessListNotice(await actorName(tx, session), (await tierNames(tx, session.tenantId)).guest, null,
+          await accessLists(tx, session, id));
         if (notice) await changes.notifyOtherCores(tx, session, notice);
       }
       // OpenFGA write inside the transaction: if it fails, nothing is created (fail closed).
@@ -657,6 +679,8 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       if (found.row.kind === 'team') await sync.require(tx, session, 'manage_team_agents');
       else if (found.row.owner_id !== session.userId) throw new ApiError('FORBIDDEN');
       if (sharing && found.row.kind !== 'team') throw new ApiError('BAD_REQUEST');
+      // only a personal Agent has the switch; its owner is the only one who reaches this line for one.
+      if (input.accept_agent_questions !== undefined && found.row.kind !== 'personal') throw new ApiError('BAD_REQUEST');
       refuseLegacyClose(found.row, input.open_to_outer);
       return found.row.kind;
     });
@@ -682,7 +706,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       }
       const listsBefore = regrant ? await accessLists(tx, session, agentId) : null;
       const changes = Object.entries({
-        name: input.name, avatar: input.avatar, system_prompt: input.system_prompt,
+        name: input.name, avatar: input.avatar, title: input.title, system_prompt: input.system_prompt,
         model: input.model && JSON.stringify(input.model), scope: input.scope && JSON.stringify(input.scope),
         reasoning_effort: input.reasoning_effort,
         fallback_models: input.fallback_models && JSON.stringify(input.fallback_models),
@@ -690,6 +714,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
         open_to_outer: input.open_to_outer,
         guest_ask: input.guest_ask,
         channel_scope_id: input.channel_scope_id,
+        accept_agent_questions: input.accept_agent_questions,
       }).filter(([, value]) => value !== undefined);
       if (input.channel_scope_id) await requireChannel(tx, session, input.channel_scope_id);
       if (changes.length > 0) {
@@ -700,6 +725,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
           metadata: {
             fields: changes.map(([column]) => column),
             ...(input.system_prompt ? { prompt_length: input.system_prompt.length, prompt_sha256: sha256(input.system_prompt) } : {}),
+            ...(input.accept_agent_questions !== undefined ? { accept_agent_questions: input.accept_agent_questions } : {}),
           },
         });
       }
@@ -716,7 +742,8 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
           metadata: { grant_count: grants?.length ?? null, excluded_count: input.excluded?.length ?? null,
             ...(guestAskChanged ? { guest_ask_before: listsBefore.guestAsk, guest_ask_after: listsAfter.guestAsk } : {}) },
         });
-        const notice = accessListNotice(await actorName(tx, session), listsBefore, listsAfter);
+        const notice = accessListNotice(await actorName(tx, session), (await tierNames(tx, session.tenantId)).guest,
+          listsBefore, listsAfter);
         if (notice) await tierChanges.notifyOtherCores(tx, session, notice);
         await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
       }
