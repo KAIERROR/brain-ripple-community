@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { Audit } from './audit-port.ts';
+import { channelArchivedFor } from './channel-archived.ts';
 import { notify } from './chat.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
@@ -70,6 +71,8 @@ async function takeOverIn(tx: DbTransaction, o: Orchestrator, audit: Audit, sess
   if (begun.channel_id !== channelId || !oldId || !askerId || !agentId || !topic || !entryId || !reason) {
     throw new Refused('not_found');
   }
+  // br_takeover_begin holds the channel row, so it cannot become archived before this commits.
+  if (await channelArchivedFor(tx, session, channelId)) throw new Refused('not_allowed');
   const stopped = begun.stopped_tasks ?? [];
   const dispatched = await stopDispatched(tx, session, o, stopped.map((task) => ({ id: task.id, origin_user_id: askerId })));
   const agents = [...new Set([agentId, ...stopped.map((item) => item.agent_id)])].sort();
