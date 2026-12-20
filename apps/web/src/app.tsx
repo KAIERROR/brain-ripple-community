@@ -13,7 +13,7 @@ import {
 import type { StaffContext } from './agents-views.tsx';
 import type { ChatApi } from './chat-api.ts';
 import { httpChatApi } from './chat-api.ts';
-import { BrowseChannels, ChannelPeople, NewChannel, NewDm } from './chat-views.tsx';
+import { BrowseChannels, ChannelPeople, inviteRoute, NewChannel, NewDm } from './chat-views.tsx';
 import { Conversation } from './conversation.tsx';
 import { useInbox } from './cards/use-inbox.ts';
 import { usePromotions } from './cards/use-promotions.ts';
@@ -307,13 +307,14 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   let main;
   if (route.view === 'channel') {
     const channel = chat.channels.find(item => item.id === route.id);
+    const invite = channel && inviteRoute(channel, canInvite, canManageMembers);
     main = <Conversation api={api_} chat={chat} kind="channel" id={route.id} topic={route.topic} focus={route.focus}
       title={channel ? (channel.unit ? channel.name : '# ' + channel.name) : '頻道'} agentNames={agentNames}
       headerExtra={channel && <>
         {channel.unit && <UnitChannelLinks unit={channel.unit} onNavigate={navigate} />}
-        <ChannelPeople key={channel.id} chat={chat} count={channel.member_count} canInvite={canInvite && !channel.archived}
-          canManageMembers={canManageMembers} onNavigate={navigate} />
+        <ChannelPeople key={channel.id} chat={chat} count={channel.member_count} />
       </>}
+      onInvite={invite && (() => { navigate(invite); })}
       closed={channel?.unit && channel.archived ? '這個' + (channel.unit.kind === 'project' ? '專案' : '部門') + '已封存，不能再發訊息。' : undefined}
       removal={agents.tier === 'core' && removalApi ? removalApi : undefined}
       onForbidden={() => { void agents.refresh(); }}

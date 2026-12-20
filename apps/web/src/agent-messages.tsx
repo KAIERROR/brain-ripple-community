@@ -75,11 +75,10 @@ export function askStatusText(summary: (Omit<AskSummary, 'deadline_at'> & { dead
   return `等 ${String(waiting)} 個 Agent 回覆中${heldText}`;
 }
 
-/** The channel allows Agents to speak on their own; the top of the channel says so. */
+/** The channel allows Agents to speak on their own; the title row says so. */
 export function autoSpeakOn(channel: object | undefined) {
   return !!channel && 'agent_auto_speak' in channel && channel.agent_auto_speak === true;
 }
-export const autoSpeakNotice = '這個頻道允許 Agent 自動發言';
 
 export interface AgentMessageMetaProps {
   fields: AgentMessageFields;

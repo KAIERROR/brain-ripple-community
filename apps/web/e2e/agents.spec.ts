@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, named, openAgent, rail, sidebar } from './nav.ts';
+import { category, named, newTopic, openAgent, rail, sidebar } from './nav.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { agentApiPaths, staffMessagePage, staffRequestResult, taskList, taskRecord } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail, agentList, agentRecord } from '@brain-ripple/contracts/agents';
@@ -532,10 +532,10 @@ test('頻道 @Agent：在原主題收到結果，工作從提問人直接派出'
   const agent = await createAgent(alice, '頻道助理-' + crypto.randomUUID().slice(0, 8), channel.id, 'bridge', channel.carolId);
   await alice.goto('/#/channel/' + channel.id);
   await alice.reload();
-  await expect(alice.getByRole('textbox', { name: '主題', exact: true })).toBeVisible();
+  await expect(alice.getByRole('button', { name: /^主題：/ })).toBeVisible();
   const thread = alice.getByRole('list', { name: '訊息', exact: true });
   const input = alice.getByRole('textbox', { name: '訊息', exact: true });
-  await alice.getByRole('textbox', { name: '主題', exact: true }).fill('直接提問');
+  await newTopic(alice, '直接提問');
   await input.fill('@' + agent.name);
   await expect(alice.getByRole('option', { name: new RegExp('^' + agent.name) }).locator('.agent-avatar')).toHaveAttribute('aria-hidden', 'true');
   await alice.getByRole('option', { name: new RegExp('^' + agent.name) }).click();
@@ -603,7 +603,7 @@ test('頻道 @ 自己的幕僚：選單列「我的幕僚」，原主題出現�
   await alice.goto('/#/channel/' + channel.id);
   await alice.reload();
   const topic = '問幕僚 ' + tag;
-  await alice.getByRole('textbox', { name: '主題', exact: true }).fill(topic);
+  await newTopic(alice, topic);
   const input = alice.getByRole('textbox', { name: '訊息', exact: true });
   // Alice's menu says 「我的幕僚」; the message she sends says 「幕僚」.
   await input.fill('@我的幕僚');
@@ -669,7 +669,7 @@ async function holdPost(page: Page, path: string, ms: number) {
   }, { times: 1 });
 }
 
-test('(a) 主題頁改主題名稱後送出：輸入框清空，再按 Enter 不重送', async ({ browser }) => {
+test('(a) 主題頁換到新主題後送出：輸入框清空，再按 Enter 不重送', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
   const carol = await signIn(browser, 'carol');
   const channel = await room(alice, carol);
@@ -678,7 +678,7 @@ test('(a) 主題頁改主題名稱後送出：輸入框清空，再按 Enter 不
   await alice.reload();
   const posts = countPosts(alice, /\/api\/channels\/[^/]+\/messages$/);
   const input = alice.getByRole('textbox', { name: '訊息', exact: true });
-  await alice.getByRole('textbox', { name: '主題', exact: true }).fill('新主題');
+  await newTopic(alice, '新主題');
   const text = '改主題後送出 ' + crypto.randomUUID().slice(0, 8);
   await input.fill(text);
   await input.press('Enter');

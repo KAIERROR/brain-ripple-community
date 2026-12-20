@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, rail, sidebar } from './nav.ts';
+import { category, newTopic, pickTopic, rail, sidebar, topicList } from './nav.ts';
 import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelMemberList, channelRecord, markRead, unreadEntry, unreadSummary } from '@brain-ripple/contracts/chat';
@@ -45,7 +45,7 @@ test('三人即時聊天：頻道、主題、提及、未讀、私訊隔離、�
   // Out of the channel but still in 對話, so its count shows in the second column.
   await sidebar(carol).getByRole('button', { name: '＋新私訊' }).click();
 
-  await alice.getByRole('textbox', { name: '主題' }).fill('S2 驗收');
+  await newTopic(alice, 'S2 驗收');
   const box = alice.getByRole('textbox', { name: '訊息' });
   await box.pressSequentially('@Bo');
   await expect(alice.getByRole('option', { name: 'Bob' })).toBeVisible();
@@ -127,7 +127,7 @@ test('只看單一主題時，其他主題的未讀保留，左側欄數字與 @
   await expect(bob.getByRole('heading', { name: '# ' + channelName })).toHaveCount(0);
 
   const post = async (topic: string, body: string, mentionBob = false) => {
-    await grace.getByRole('textbox', { name: '主題' }).fill(topic);
+    await newTopic(grace, topic);
     const box = grace.getByRole('textbox', { name: '訊息' });
     if (mentionBob) {
       await box.pressSequentially('@Bo');
@@ -185,17 +185,18 @@ test('只看單一主題時，其他主題的未讀保留，左側欄數字與 @
   // Open only topic Y (same page, so the realtime connection stays up): @ goes away, X keeps 2.
   await bob.evaluate(hash => { window.location.hash = hash; }, channelHash + '/Y');
   await expect(messages(bob).getByText('Y 第一則 ' + suffix)).toBeVisible();
-  const topics = bob.getByRole('navigation', { name: '主題' });
   await matchesServer(2, 0);
   await expect(otherChannel.getByLabel('2 則未讀')).toBeVisible();
   await expect(otherChannel.locator('.mention-badge')).toHaveCount(0);
-  await expect(topics.getByRole('button', { name: /^X/ }).getByLabel('2 則未讀')).toBeVisible();
-  await expect(topics.getByRole('button', { name: /^Y/ }).locator('.badge')).toHaveCount(0);
+  await expect((await topicList(bob)).getByRole('button', { name: /^X/ }).getByLabel('2 則未讀')).toBeVisible();
+  await expect((await topicList(bob)).getByRole('button', { name: /^Y/ }).locator('.badge')).toHaveCount(0);
+  // The title says the same for the topics not shown.
+  await expect(bob.getByRole('button', { name: /^主題：Y/ }).getByLabel('其他主題 2 則未讀')).toBeVisible();
 
   // A new message in another topic adds one before the old HTTP read answer gets back.
   await post('X', 'X 第三則 ' + suffix);
   await matchesServer(3, 0);
-  await expect(topics.getByRole('button', { name: /^X/ }).getByLabel('3 則未讀')).toBeVisible();
+  await expect((await topicList(bob)).getByRole('button', { name: /^X/ }).getByLabel('3 則未讀')).toBeVisible();
   const topicsRefreshed = bob.waitForResponse('**/api/channels/' + channelId + '/topics');
   if (!releaseRead) throw new Error('read response gate was not initialized');
   releaseRead();
@@ -251,9 +252,9 @@ test('只看單一主題時，其他主題的未讀保留，左側欄數字與 @
   await deliverBeforeRead();
   await expect(otherChannel.locator('.badge')).toHaveCount(0);
 
-  await topics.getByRole('button', { name: '全部主題' }).click();
+  await pickTopic(bob, '全部主題');
   await expect(messages(bob).getByText('X 第一則 ' + suffix)).toBeVisible();
-  await expect(topics.locator('.badge')).toHaveCount(0);
+  await expect((await topicList(bob)).locator('.badge')).toHaveCount(0);
   await matchesServer(0, 0);
   await expect(otherChannel.locator('.badge')).toHaveCount(0);
   await bob.reload();
@@ -343,7 +344,7 @@ for (const order of ['依序', '逆序'] as const) {
     await readX.fetched();
 
     const readY = holdRead('Y', 0);
-    await other.getByRole('navigation', { name: '主題' }).getByRole('button', { name: /^Y/ }).click();
+    await pickTopic(other, /^Y/);
     await expect(messages(other).getByText('Y 未讀')).toBeVisible();
     await readY.fetched();
     await expect(channelButton(bob).getByLabel(/則未讀/)).toHaveCount(0);
@@ -360,7 +361,7 @@ for (const order of ['依序', '逆序'] as const) {
 }
 
 const slow = { timeout: 10_000 };
-test('草稿依頻道＋主題分開保存，主題欄一起保留；送出只清掉那一份', async ({ browser }) => {
+test('草稿依頻道＋主題分開保存，全部主題的草稿連同要送去的主題一起保留；送出只清掉那一份', async ({ browser }) => {
   const bob = await signIn(browser, 'bob');
   const suffix = Math.random().toString(36).slice(2, 8);
   const channelName = '草稿 ' + suffix;
@@ -370,34 +371,28 @@ test('草稿依頻道＋主題分開保存，主題欄一起保留；送出只�
   await bob.getByRole('button', { name: '建立頻道', exact: true }).click();
   await expect(bob.getByRole('heading', { name: '# ' + channelName })).toBeVisible(slow);
   const box = bob.getByRole('textbox', { name: '訊息' });
-  const topicField = bob.getByRole('textbox', { name: '主題' });
   for (const topic of ['甲', '乙']) {
-    await topicField.fill(topic);
+    await newTopic(bob, topic);
     await box.pressSequentially(topic + ' 開頭 ' + suffix);
     await box.press('Enter');
     await expect(messages(bob).getByText(topic + ' 開頭 ' + suffix)).toBeVisible(slow);
   }
-  const topics = bob.getByRole('navigation', { name: '主題' });
-  // The topic's own button: its name, then an unread count or nothing (甲 must not match 甲#topic).
-  const topicButton = (topic: string) => topics.getByRole('button', { name: new RegExp('^' + topic.replace(/[#]/g, '\\$&') + '(\\s|$)') });
+  // From the title's menu (甲 must not match 甲#topic), then the title says which one is shown.
   const open = async (topic: string) => {
-    await topicButton(topic).click();
-    await expect(topicButton(topic)).toHaveAttribute('aria-current', 'page');
+    await pickTopic(bob, topic);
+    await expect(bob.getByRole('button', { name: /^主題：/ }).locator('.label')).toHaveText('主題：' + topic);
   };
+  const destination = bob.locator('.composer .destination');
 
   await open('甲');
   await box.pressSequentially('草稿甲');
-  await topicField.fill('甲-改');
   await open('乙');
   await expect(box).toHaveText('');
-  await expect(topicField).toHaveValue('乙');
   await box.pressSequentially('草稿乙');
   await open('甲');
   await expect(box).toHaveText('草稿甲');
-  await expect(topicField).toHaveValue('甲-改');
   await open('乙');
   await expect(box).toHaveText('草稿乙');
-  await expect(topicField).toHaveValue('乙');
 
   // Sending in 乙 clears only 乙's draft.
   await box.press('Enter');
@@ -405,18 +400,32 @@ test('草稿依頻道＋主題分開保存，主題欄一起保留；送出只�
   await expect(box).toHaveText('');
   await open('甲');
   await expect(box).toHaveText('草稿甲');
-  await expect(topicField).toHaveValue('甲-改');
 
+  // In 全部主題 the newest line is in 乙: a draft started there keeps 乙 as where it goes, also after leaving and coming back.
+  await open('全部主題');
+  await expect(box).toHaveText('');
+  await expect(destination).toHaveText('送到主題「乙」');
+  await box.pressSequentially('草稿全部');
+  await open('甲');
+  await expect(box).toHaveText('草稿甲');
+  await open('全部主題');
+  await expect(box).toHaveText('草稿全部');
+  await expect(destination).toHaveText('送到主題「乙」');
+  await box.press('Enter');
+  await expect(messages(bob).getByText('草稿全部')).toBeVisible(slow);
+  await expect(box).toHaveText('');
   await open('乙');
-  await topicField.fill('甲#topic');
+  await expect(messages(bob).getByText('草稿全部')).toBeVisible();
+
+  await newTopic(bob, '甲#topic');
   await box.pressSequentially('收尾 ' + suffix);
   await box.press('Enter');
   await expect(messages(bob).getByText('收尾 ' + suffix)).toBeVisible(slow);
+  await open('乙');
   await open('甲#topic');
   await box.pressSequentially('稿X');
   await open('甲');
   await expect(box).toHaveText('草稿甲');
-  await expect(topicField).toHaveValue('甲-改');
 });
 
 test('私人頻道的 @ 選單：打開時重新取得成員（30 秒快取），成員異動的即時事件也更新', async ({ browser }) => {
@@ -566,10 +575,10 @@ test('移除開主題那則後，開著的畫面換成新主題名稱：主題�
     expect(response.status(), await response.text()).toBe(201);
   };
   const tag = () => 'FAKE-TOPIC-' + Math.random().toString(36).slice(2, 8);
-  const topicNav = bob.getByRole('navigation', { name: '主題' });
   const renamed = /^已由管理員移除 · [0-9a-f]{6}/;
   const gone = async (old: string) => {
-    await expect(topicNav.getByRole('button', { name: renamed })).toBeVisible();
+    // The view follows the new name, so the title's menu is drawn again: its button says the name, open or not.
+    await expect(bob.getByRole('button', { name: /^主題：/ }).locator('.label')).toHaveText(new RegExp('^主題：' + renamed.source.slice(1)));
     await expect.poll(async () => (await bob.content()).includes(old) || decodeURIComponent(bob.url()).includes(old)).toBe(false);
   };
 
@@ -577,7 +586,7 @@ test('移除開主題那則後，開著的畫面換成新主題名稱：主題�
   const long = tag();
   const opening = await post(alice, long, 'FAKE opening line');
   for (let index = 1; index <= 51; index += 1) await post(index % 2 ? bob : alice, long, 'filler ' + String(index));
-  await topicNav.getByRole('button', { name: new RegExp('^' + long) }).click();
+  await pickTopic(bob, long);
   await expect(messages(bob).getByText('filler 51')).toBeVisible();
   await expect(messages(bob).getByText('FAKE opening line')).toHaveCount(0);
   await remove(opening);
@@ -586,7 +595,7 @@ test('移除開主題那則後，開著的畫面換成新主題名稱：主題�
   await expect(messages(bob).getByText('filler 51')).toBeVisible();
 
   // A short topic in the all-topics view: its lines are renamed in place.
-  await topicNav.getByRole('button', { name: '全部主題' }).click();
+  await pickTopic(bob, '全部主題');
   const short = tag();
   const first = await post(alice, short, 'FAKE short opening');
   await post(bob, short, 'FAKE short reply');

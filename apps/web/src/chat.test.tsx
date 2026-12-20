@@ -3,7 +3,7 @@ import { expect, test, vi } from 'vitest';
 import { extractMentions, mentionToken } from '@brain-ripple/contracts/chat';
 import type { Channel, Dm, Member, UnreadEntry } from '@brain-ripple/contracts/chat';
 import { listTime } from './agent-list.tsx';
-import { ChannelPeople } from './chat-views.tsx';
+import { ChannelPeople, inviteRoute } from './chat-views.tsx';
 
 import {
   draftStore, imeComposing, insertMention, matchMembers, mentionQuery, menuMembers, MessageBody, sendDraft, unreadDividerIndex,
@@ -248,10 +248,11 @@ test('the ＋ of each group: a new channel only for who may create one, a new DM
 });
 
 test('beside a channel title: how many people, and 邀同事 only for who may invite', () => {
-  const render = (canInvite: boolean) => renderToStaticMarkup(
-    <ChannelPeople chat={{ refresh: vi.fn() }} count={5} canInvite={canInvite} canManageMembers={false} onNavigate={vi.fn()} />);
-  expect(render(true)).toBe('<span class="channel-people">成員 5 人</span><button type="button" class="link">邀同事</button>');
-  expect(render(false)).toBe('<span class="channel-people">成員 5 人</span>');
+  expect(renderToStaticMarkup(<ChannelPeople chat={{ refresh: vi.fn() }} count={5} />)).toBe('<span class="channel-people">5 人</span>');
+  expect(inviteRoute({ archived: false }, true, false)).toEqual({ view: 'invites' });
+  expect(inviteRoute({ archived: false }, true, true)).toEqual({ view: 'people' });
+  expect(inviteRoute({ archived: false }, false, true)).toBeUndefined();
+  expect(inviteRoute({ archived: true }, true, true)).toBeUndefined();
 });
 
 test('a group DM row says how many people first, then everyone but me', () => {

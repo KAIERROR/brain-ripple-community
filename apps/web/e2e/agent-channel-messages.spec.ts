@@ -1,12 +1,14 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { category, sidebar, signInHere } from './nav.ts';
+import { category, pickTopic, sidebar, signInHere } from './nav.ts';
 
 // playwright.config.ts metadata: the main page (the only origin the sign-in fixture trusts) and the mock page.
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const messages = (page: Page) => page.getByRole('list', { name: '訊息' });
 const line = (page: Page, text: string) => messages(page).locator('li.message', { hasText: text });
-const notice = '這個頻道允許 Agent 自動發言';
+// The words in the title row while 「Agent 可自動發言」 is on (1280 wide; below 900 px they say 「Agent 自動發言」).
+const notice = (page: Page, wide = true) => page.getByText(wide ? 'Agent 可自動發言' : 'Agent 自動發言', { exact: true });
+const more = (page: Page, state: '開' | '關') => page.getByRole('button', { name: '更多選項，Agent 可自動發言：' + state });
 
 /** The text is drawn on one line: one row of boxes, whatever the width of the page. */
 async function onOneLine(item: Locator) {
@@ -27,10 +29,12 @@ test('頻道裡的 Agent 訊息：誰的 Agent、等幾個回覆、鎖住的不�
   // Only the channel that turned it on says so.
   await sidebar(page).getByText('# 工程', { exact: true }).click();
   await expect(page.getByRole('heading', { name: '# 工程' })).toBeVisible();
-  await expect(page.getByText(notice)).toHaveCount(0);
+  await expect(notice(page)).toHaveCount(0);
+  await expect(more(page, '關')).toBeVisible();
   await sidebar(page).getByText('# 產品', { exact: true }).click();
-  await expect(page.getByText(notice)).toBeVisible();
-  await page.getByRole('navigation', { name: '主題' }).getByRole('button', { name: /^Agent 互傳/ }).click();
+  await expect(notice(page)).toBeVisible();
+  await expect(more(page, '開')).toBeVisible();
+  await pickTopic(page, /^Agent 互傳/);
 
   const ask = line(page, '請問 S2 驗收清單裡的私訊隔離測試');
   await expect(ask).toContainText('Alice 的個人 Agent');
@@ -53,10 +57,11 @@ test('頻道裡的 Agent 訊息：誰的 Agent、等幾個回覆、鎖住的不�
   await page.screenshot({ path: test.info().outputPath('agent-channel-messages.png') });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByText(notice)).toBeVisible();
+  await expect(notice(page, false)).toBeVisible();
   await expect(locked).toBeVisible();
   // The notice leaves the channel's name whole, and nothing reaches past the side of the screen.
   await onOneLine(page.getByRole('heading', { name: '# 產品' }));
+  expect(await page.getByRole('heading', { name: '# 產品' }).evaluate(node => node.scrollWidth - node.clientWidth), 'the name is cut').toBeLessThanOrEqual(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   for (const item of await messages(page).locator('.agent-message').all()) {
     expect(await item.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);

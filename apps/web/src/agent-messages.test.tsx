@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { messageRecord } from '@brain-ripple/contracts/chat';
 
 import {
-  AgentMessageMeta, AgentMessageText, agentFields, agentRoleLabel, askStatusText, autoSpeakNotice, autoSpeakOn, isAgentMessage, lockedLabels,
+  AgentMessageMeta, AgentMessageText, agentFields, agentRoleLabel, askStatusText, autoSpeakOn, isAgentMessage, lockedLabels,
   lockedSentence,
 } from './agent-messages.tsx';
 import type { AgentChannelMessage, AgentMessageFields } from './agent-messages.tsx';
@@ -71,7 +71,6 @@ test('a reply links back to the message it answers; a question has no link', () 
 });
 
 test('the channel top says Agents may speak only when the channel turned it on', () => {
-  expect(autoSpeakNotice).toBe('這個頻道允許 Agent 自動發言');
   expect(autoSpeakOn({ agent_auto_speak: true })).toBe(true);
   expect(autoSpeakOn({ agent_auto_speak: false })).toBe(false);
   expect(autoSpeakOn({})).toBe(false);

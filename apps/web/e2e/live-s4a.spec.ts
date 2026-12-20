@@ -5,7 +5,7 @@ import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
 import { bridgeList, bridgePaths } from '@brain-ripple/contracts/bridge';
 import { channelCreate, channelRecord, messagePage } from '@brain-ripple/contracts/chat';
-import { openAgent, rail } from './nav.ts';
+import { newTopic, openAgent, rail } from './nav.ts';
 
 test.setTimeout(300_000);
 
@@ -51,7 +51,7 @@ test('S4-a 真機：頻道 @Agent 用本機 Claude 完成，結果回同一串',
   await alice.goto('/#/channel/' + channel.id);
   await alice.reload();
   const input = alice.getByRole('textbox', { name: '訊息', exact: true });
-  await alice.getByRole('textbox', { name: '主題', exact: true }).fill('真機驗收');
+  await newTopic(alice, '真機驗收');
   await input.fill('@' + agent.name);
   await alice.getByRole('option', { name: new RegExp('^' + agent.name) }).click();
   await input.pressSequentially('台灣最高的山叫什麼名字？');
