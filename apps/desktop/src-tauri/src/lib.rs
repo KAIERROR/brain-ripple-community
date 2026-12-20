@@ -7,6 +7,7 @@ mod computer_use_app;
 mod cua_host;
 mod desktop_key;
 mod engine;
+mod extensions;
 mod folders;
 mod login;
 #[cfg(target_os = "macos")]
@@ -433,7 +434,7 @@ async fn bridge_disconnect(
             return Err("無法刪除權杖。");
         }
         let identity = app.state::<computer_use_app::ComputerUse>().unpaired();
-        desktop.bridge.restart();
+        desktop.bridge.restart_without_keys();
         identity.map_err(|_| "無法清除桌面配對。")
     })
     .await
@@ -505,6 +506,15 @@ pub(crate) fn agreed(
     }
 }
 
+/// `agreed` for a question with buttons: `yes` says which answer is one.
+fn agreed_by(
+    yes: impl FnOnce(&MessageDialogResult) -> bool,
+    computer_use: impl Fn() -> bool,
+    show: impl FnOnce() -> MessageDialogResult,
+) -> Result<(), &'static str> {
+    agreed(computer_use, || yes(&show()))
+}
+
 fn work_limits_buttons() -> MessageDialogButtons {
     MessageDialogButtons::YesNoCancelCustom(
         KEEP_WORK_LIMITS.to_string(),
@@ -571,6 +581,7 @@ trait ServerSwitch {
     fn save(&mut self, origin: &str) -> Result<(), &'static str>;
     /// The window's server, and the Bridge's API and web when `bridge` (both to the one origin).
     fn switch(&mut self, origin: &str, bridge: bool);
+    /// Every caller has deleted the old server's token: the keys of the person's MCP servers go too.
     fn restart_bridge(&mut self);
 }
 
@@ -643,7 +654,7 @@ impl ServerSwitch for AppSwitch<'_> {
     }
 
     fn restart_bridge(&mut self) {
-        self.desktop.bridge.restart();
+        self.desktop.bridge.restart_without_keys();
     }
 }
 
@@ -1244,6 +1255,9 @@ pub fn run() {
             folders::folder_update,
             folders::folder_revoke,
             folders::folder_log,
+            extensions::extensions_list,
+            extensions::extension_set,
+            extensions::mcp_accept_tools,
             computer_use_app::computer_use_get,
             computer_use_app::computer_use_set,
             computer_use_app::open_system_settings,
@@ -1321,6 +1335,20 @@ mod tests {
     pub(crate) fn not_in_user_database() -> bool {
         // SAFETY: getpwuid with this process's uid; only the null check is read.
         !cfg!(target_os = "macos") && unsafe { libc::getpwuid(libc::getuid()).is_null() }
+    }
+
+    /// Writes a script that the test then runs. A child process writes it and has ended when this returns. If this
+    /// process wrote it, a child that another test forks at that moment could still hold the file open for writing,
+    /// and Linux does not run such a file (ETXTBSY, "Text file busy").
+    pub(crate) fn write_script(path: &Path, text: &str) {
+        const WRITE: &str = r#"printf '%s' "$2" > "$1" && /bin/chmod 700 "$1""#;
+        let status = std::process::Command::new("/bin/sh")
+            .args(["-c", WRITE, "sh"])
+            .arg(path)
+            .arg(text)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{} was not written", path.display());
     }
 
     #[test]
@@ -1738,6 +1766,22 @@ mod tests {
     }
 
     #[test]
+    fn unpairing_and_a_server_switch_delete_the_mcp_keys() {
+        let unpair = command_body("bridge_disconnect");
+        assert!(
+            unpair.contains("desktop.bridge.restart_without_keys();"),
+            "{unpair}"
+        );
+        let source: String = include_str!("lib.rs").split_whitespace().collect();
+        let switch = source
+            .split("implServerSwitchforAppSwitch<'_>{")
+            .nth(1)
+            .unwrap();
+        assert!(switch
+            .contains("fnrestart_bridge(&mutself){self.desktop.bridge.restart_without_keys();}"));
+    }
+
+    #[test]
     fn saving_the_work_limits_asks_the_person() {
         let set = command_body("work_limits_set");
         assert!(
@@ -1779,6 +1823,40 @@ mod tests {
             || {
                 running.set(true);
                 true
+            },
+        );
+        assert_eq!(outcome, Err("computer_use_running"));
+    }
+
+    #[test]
+    fn computer_use_can_not_answer_a_question_with_buttons() {
+        use super::agreed_by;
+        use std::cell::Cell;
+        use tauri_plugin_dialog::MessageDialogResult as Answer;
+        let is_yes = |answer: &Answer| matches!(answer, Answer::Yes);
+        // Only the answer that `yes` names counts.
+        assert_eq!(agreed_by(is_yes, || false, || Answer::Yes), Ok(()));
+        assert_eq!(agreed_by(is_yes, || false, || Answer::No), Err("refused"));
+        // Running before the question: the dialog never shows.
+        let shown = Cell::new(false);
+        let outcome = agreed_by(
+            is_yes,
+            || true,
+            || {
+                shown.set(true);
+                Answer::Yes
+            },
+        );
+        assert_eq!(outcome, Err("computer_use_running"));
+        assert!(!shown.get());
+        // Started while the dialog was open: its yes does not count.
+        let running = Cell::new(false);
+        let outcome = agreed_by(
+            is_yes,
+            || running.get(),
+            || {
+                running.set(true);
+                Answer::Yes
             },
         );
         assert_eq!(outcome, Err("computer_use_running"));

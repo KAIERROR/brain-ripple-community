@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: opens it, then keeps its keys in the keychain and only names and hashes in a file of this user
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -167,7 +167,7 @@
+       }
+       const tools = await toolsNow(root, entry, written.address, source.has_keys);
+       if (tools) {
+-        const on: McpEntry = { ...entry, changed: false, accepted: { id: newAcceptedId(), has_keys: source.has_keys, tools: [...tools] } };
++        const on: McpEntry = { ...entry, changed: false, accepted: { id: Object.values(written.keys.env)[0] ?? newAcceptedId(), has_keys: source.has_keys, tools: [...tools] } };
+         const state = { ...off, keys_left: source.has_keys ? others : off.keys_left,
+           mcp_servers: off.mcp_servers.map(item => (item === entry ? on : item)) };
+         await saveExtensions(root, state);

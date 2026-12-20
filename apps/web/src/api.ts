@@ -1,3 +1,4 @@
+import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
 import { googleRedirect, joinNoticeRequired, sessionView } from '@brain-ripple/contracts/auth';
 import { isTauri } from '@tauri-apps/api/core';
 import { DesktopMismatch, desktopInvoke } from './desktop-ipc.tsx';
@@ -53,6 +54,13 @@ export async function errorCode(response: Response) {
   } catch {
     return undefined;
   }
+}
+
+/** A refused upload: over an upload limit it says which one (attachmentLimitMessages), else the messages by status. */
+export async function uploadFailure(response: Response, messages: Readonly<Record<number, string>>) {
+  const code = await errorCode(response);
+  const limit = code === 'UPLOAD_LIMIT_MEMBER' || code === 'UPLOAD_LIMIT_WORKSPACE' ? attachmentLimitMessages[code] : undefined;
+  return apiFailure(response.status, limit ? { ...messages, [response.status]: limit } : messages, code);
 }
 
 /** The server's own sentence of a failed response, only when it is one of `known`: other server text is never shown. */

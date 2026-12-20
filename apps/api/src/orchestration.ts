@@ -38,6 +38,7 @@ import { withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
 import { AuthzUnavailable } from './authz.ts';
+import type { SyncedType } from './authz.ts';
 import { ApiError } from './http.ts';
 import { tierNames } from './tier-names.ts';
 import { askersOwn, localTouchedRefusal } from './local-scope.ts';
@@ -47,6 +48,7 @@ import { sweepStaffPlans } from './staff-plan.ts';
 import type { StaffPlanProposalHandler } from './staff-plan.ts';
 import { contextNoteText, initialLevels, summaryLevel } from './task-levels.ts';
 import type { ContextNote } from './task-levels.ts';
+import { summaryOnCard } from './takeover-lines.ts';
 import { takeoverWaiting, voidedByTakeover } from './takeover-waiting.ts';
 
 type Db = ReturnType<typeof openDb>;
@@ -103,6 +105,8 @@ export interface OrchestrationOptions {
   staffPlanTimeoutMs?: number;
   staffPlanProposal?: StaffPlanProposalHandler;
   takeoverApprovalWaitMs?: number;
+  /** One Bridge may have at most bridgeSlotLimits.requests requests with content at the same time. Default off. */
+  limitBridgeRequests?: boolean;
 }
 
 export const takeoverApprovalWaitDefaultMs = 3_600_000;
@@ -128,7 +132,10 @@ export interface TaskRow {
   created_at: Date; updated_at: Date; handoff: Handoff; request_id: string; kb_refs?: KbRef[]; kb_level?: DataLevel | null;
   output_removed_at?: Date | null;
   drive_touched?: boolean; kb_read?: boolean;
-  /** It read a document not open to the whole company, or words from a run that did: what it writes stays with the asker. */
+  /**
+   * It was given something not open to the whole company (a document, a file attached to a direct message, a message of a
+   * channel that is not public), or words from a run that was: what it writes stays with the asker.
+   */
   limited_touched?: boolean;
   claimed_local?: boolean; local_touched?: boolean; computer_use_seen?: boolean;
   origin?: TaskOrigin;
@@ -332,10 +339,16 @@ type Context = Handoff['context'];
 
 export const audienceTtlMs = 15_000;
 const audienceBatch = 8;
+/** Every kind of object that decides who may read a document. */
+const readerTypes: readonly SyncedType[] = ['tenant', 'group', 'channel', 'org_unit', 'kb_space', 'kb_doc'];
 export const kbEmptyAudienceNotice = '這個頻道的成員沒有共同讀得到的知識庫文件，所以這次不會附上知識庫內容。'
   + '如果回答需要公司文件，請在回答裡說明這一點，並建議提問人改用私訊詢問。';
 export const kbCardAudienceNotice = '這張派工卡還有其他人會看，目前沒有可以用在卡片上的知識庫文件，所以這次不會附上知識庫內容。'
   + '如果回答需要公司文件，請在回答裡說明這一點。';
+
+/** The readers cannot be confirmed right now. This says nothing about what they share, so the two notices above do not fit. */
+export const kbPendingNotice = '權限正在確認中，所以這次不會附上知識庫內容。'
+  + '如果回答需要公司文件，請在回答裡告訴提問人：「權限正在確認中，請稍後再問」。';
 
 export class Orchestrator {
   readonly access: AgentAccess;
@@ -350,6 +363,7 @@ export class Orchestrator {
   private readonly audiences = new Map<string, { at: number; audience: KbAudience }>();
   readonly staffPlan: { enabled: boolean; perDay: number; timeoutMs: number; proposal?: StaffPlanProposalHandler | undefined };
   readonly takeoverApprovalWaitMs: number;
+  readonly limitBridgeRequests: boolean;
 
   constructor(db: Db, audit: Audit, access: AgentAccess, options: OrchestrationOptions = {}) {
     this.db = db;
@@ -364,6 +378,7 @@ export class Orchestrator {
       timeoutMs: options.staffPlanTimeoutMs ?? staffPlanTimeoutMs, proposal: options.staffPlanProposal,
     };
     this.takeoverApprovalWaitMs = takeoverApprovalWait(options.takeoverApprovalWaitMs);
+    this.limitBridgeRequests = options.limitBridgeRequests ?? false;
     this.cloud = new CloudRunner(this, options.cloudSlowSteps ?? 30, options.cloudStepMs ?? 1000, this.log,
       options.authzGraceMs ?? 120_000, options.authzRetryMs ?? 1000);
   }
@@ -554,9 +569,25 @@ export class Orchestrator {
     return { context: { ...thread, source_ids: [] }, note: null };
   }
 
-  /** `read` collects the knowledge documents that are in the result, for the task's own marks. */
+  /**
+   * Is one of these from a channel that is not public: the message a task was asked with (`entry`), the channels, the
+   * messages? A channel or message that is gone, or that the asker no longer sees, counts.
+   */
+  async fromPrivateChannel(tx: DbTransaction, session: DbSession, given: { entry: Handoff['entry']; channels: readonly string[];
+    messages?: readonly string[] }) {
+    const channels = [...given.channels, ...(given.entry?.kind === 'channel' ? [given.entry.channel_id] : [])];
+    const messages = given.messages ?? [];
+    if (channels.length + messages.length === 0) return false;
+    return (await sql<{ found: boolean }>`select exists (select from unnest(${channels}::text[]) as x (id)
+        where not exists (select from channels c where c.tenant_id = ${session.tenantId} and c.id = x.id and c.visibility = 'public'))
+      or exists (select from unnest(${messages}::text[]) as x (id)
+        where not exists (select from messages m join channels c on c.tenant_id = m.tenant_id and c.id = m.channel_id
+          where m.tenant_id = ${session.tenantId} and m.id = x.id and c.visibility = 'public')) as found`.execute(tx)).rows[0].found;
+  }
+
+  /** `read` collects the knowledge documents that are in the result, and the channels of its messages, for the task's own marks. */
   async assembleContext(tx: DbTransaction, session: DbSession, context: Context, until?: Date, threadAgentId?: string,
-    audience?: KbAudience | null, read: string[] = []) {
+    audience?: KbAudience | null, read: { docs: string[]; channels: string[] } = { docs: [], channels: [] }) {
     const { context: kept } = await this.resolveContext(tx, session, context);
     const items: { ref: string; text: string }[] = [];
     interface Row {
@@ -587,6 +618,7 @@ export class Orchestrator {
     const shown = threadAgentId ? await this.access.redactThread(tx, session, messages, threadAgentId)
       : await this.access.redact(tx, session, messages);
     for (const message of shown) {
+      read.channels.push(message.channel_id);
       items.push({ ref: 'message:' + message.id, text: asData('message', message.id,
         '頻道 ' + message.channel_id + '／主題 ' + message.topic + '／作者 ' + message.author_id + '\n' + message.body
         + (message.file_count > 0 ? '\n' + messageFilesForAgent(message.file_count) : '')) });
@@ -601,7 +633,7 @@ export class Orchestrator {
         where tenant_id = ${session.tenantId} and id = any(${kept.source_ids}::text[])`.execute(tx)).rows;
       for (const row of rows) {
         const extracted = await this.extractors?.extract(tx, session, row, audience);
-        read.push(...extracted?.docs ?? []);
+        read.docs.push(...extracted?.docs ?? []);
         const text = extracted ? extracted.text : row.title + '\n' + row.kind + ' ' + row.uri;
         items.push({ ref: 'source:' + row.id, text: asData('source', row.id, text) });
       }
@@ -992,8 +1024,9 @@ export class Orchestrator {
   }
 
   /**
-   * Channel summary on the asker's behalf. Confidential and secret work shows a general status only, without
-   * title, result or agent. Other work stores a separate detail for readers who can use its Agent.
+   * Channel summary on the asker's behalf. Confidential and secret work, and work with the limited mark, shows a general
+   * status only, without title, result or agent; the limited one also says to look on the card.
+   * Other work stores a separate detail for readers who can use its Agent.
    */
   async localRefused(tx: DbTransaction, session: DbSession, taskId: string, reason: LocalRefusal) {
     await this.audit.record(tx, {
@@ -1014,10 +1047,16 @@ export class Orchestrator {
       .execute(tx)).rows.at(0)?.role;
     if (!member) return;
     const { asker, byStaff, subject } = await this.summaryActor(tx, session, task);
-    const general = dataLevelRank[summaryLevel(task)] >= dataLevelRank.confidential;
+    // limited_touched is the one mark of what only some people may read: a limited document, a private channel, a file
+    // sent to the Agent, and a note or card words written by a run with the mark, inherited by sub-tasks. Such work
+    // shows no title or result here, whatever its level, since the channel's members are not those people.
+    // local_touched was refused above; Drive and knowledge reads raise summary_level, which `general` already reads.
+    const limited = task.limited_touched ?? false;
+    const general = limited || dataLevelRank[summaryLevel(task)] >= dataLevelRank.confidential;
     const status = outcomeWords[task.status] ?? '已結束';
     const actor = byStaff ? asker + ' 的幕僚' : asker;
-    const body = stage === 'dispatch' ? asker + ' 的幕僚已分派一項工作。' : subject + status + '。';
+    const body = (stage === 'dispatch' ? asker + ' 的幕僚已分派一項工作。' : subject + status + '。')
+      + (limited ? summaryOnCard : '');
     let agentSummary;
     if (!general) {
       const agent = this.agentToken(task.agent_id);
@@ -1337,6 +1376,9 @@ export class Orchestrator {
       : input.runtime === 'cloud' ? 'queued' : await this.resumeStatus(tx, session);
     const placement = { status };
     const waitChannel = waitingStatuses.has(status) ? statusChannelOf(body) : undefined;
+    // Marked from the start: a cloud Agent is never claimed, and the message a task was asked with is its instructions.
+    const limited = (input.inherit?.limitedTouched ?? false) || await this.fromPrivateChannel(tx, session, { entry: body.entry,
+      channels: body.context.channel_id ? [body.context.channel_id] : [], messages: body.context.message_ids });
     if (waitChannel) await lockChannels(tx, session, [waitChannel]);
     await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
         summary_level, thread_level, context_note, kb_level, kb_read, drive_touched, local_touched, limited_touched, origin,
@@ -1345,7 +1387,7 @@ export class Orchestrator {
         ${input.runtime}, ${input.dataLevel}, ${input.requestId}, ${input.summaryLevel ?? null}, ${input.threadLevel ?? null},
         ${input.contextNote ?? null}, ${input.inherit?.kbLevel ?? null}, ${input.inherit?.kbRead ?? false},
         ${input.inherit?.driveTouched ?? false}, ${input.inherit?.localTouched ?? false},
-        ${input.inherit?.limitedTouched ?? false}, ${input.origin ?? 'person'},
+        ${limited}, ${input.origin ?? 'person'},
         ${input.workOrigin}, ${input.actionLevelChosen ?? false},
         ${refusal ? 'permission' : null},
         ${refusal ? chainRefusalMessages((await tierNames(tx, session.tenantId)).core)[refusal.reason] : null},
@@ -1482,6 +1524,18 @@ export class Orchestrator {
   }
 
   /**
+   * The version of everything that decides who may read a document. Refuses while the permission service has not
+   * confirmed all of it: its lists for the members of a channel could still hold a right that was taken away.
+   */
+  private async readersStamp(tx: DbTransaction, session: DbSession) {
+    const row = (await sql<{ pending: boolean; stamp: string }>`select coalesce(bool_or(version <> synced_version), false) as pending,
+        coalesce(sum(version), 0)::text as stamp
+      from authz_sync where tenant_id = ${session.tenantId} and object_type in (${sql.join(readerTypes)})`.execute(tx)).rows.at(0);
+    if (row?.pending !== false) throw new AuthzUnavailable();
+    return row.stamp;
+  }
+
+  /**
    * The given documents the whole company reads: in a company-wide folder that is set up. Any other id is left out.
    * The kb_docs read rule already hides a folder that is not set up; `not s.awaiting_setup` is a second guard that holds
    * on its own, also where that rule lets every document through.
@@ -1533,15 +1587,14 @@ export class Orchestrator {
       const onCard = await this.cardAudience(tx, session, task, ceiling);
       return onCard ?? (ceiling === 'secret' ? null : { docs: null, maxLevel: ceiling });
     }
+    // Read before any reuse, and compared again once the permission service has answered for every member.
+    const stamp = await this.readersStamp(tx, session);
     const channel = (await sql<{ visibility: string }>`select visibility from channels
       where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);
     const members = (await sql<{ user_id: string }>`select user_id from channel_members
       where tenant_id = ${session.tenantId} and channel_id = ${channelId} order by user_id`.execute(tx)).rows;
     const channelMax: DataLevel = channel?.visibility === 'private' ? 'secret' : 'internal';
     const maxLevel = dataLevelRank[ceiling] < dataLevelRank[channelMax] ? ceiling : channelMax;
-    const stamp = (await sql<{ stamp: string }>`select coalesce(sum(version), 0)::text || ':' || coalesce(sum(synced_version), 0)::text
-        as stamp from authz_sync where tenant_id = ${session.tenantId} and object_type in ('tenant', 'group', 'kb_space', 'kb_doc')`
-      .execute(tx)).rows.at(0)?.stamp ?? '';
     const key = [session.tenantId, task.id, channelId, channel?.visibility ?? '', maxLevel, stamp, ...members.map((m) => m.user_id)].join('|');
     const cached = this.audiences.get(key);
     if (cached && Date.now() - cached.at < audienceTtlMs) return cached.audience;
@@ -1556,6 +1609,7 @@ export class Orchestrator {
       }
       if (docs?.size && channel.visibility !== 'private') docs = await this.companyDocs(tx, session, docs);
     }
+    if (stamp !== await this.readersStamp(tx, session)) throw new AuthzUnavailable();
     const audience = { docs: docs ?? new Set<string>(), maxLevel };
     if (this.audiences.size >= 500) this.audiences.clear();
     this.audiences.set(key, { at: Date.now(), audience });
@@ -1579,10 +1633,12 @@ export class Orchestrator {
     // A dispatch card's task is looked up by what the card asks for, not by the server's fixed sentence.
     const question = card ? cutText(card.title + '\n' + card.expected_output, 2000) : root?.handoff.task.instructions ?? null;
     let audience: KbAudience | null = null;
+    let waiting = false;
     try {
       if (question) audience = await this.kbAudience(tx, session, task);
     } catch (error) {
       if (!(error instanceof AuthzUnavailable)) throw error;
+      waiting = true;
       audience = { docs: new Set(), maxLevel: 'public' }; // fail closed: no knowledge rather than too much
     }
     const found = question && this.knowledge
@@ -1603,6 +1659,7 @@ export class Orchestrator {
     return {
       items: found.map((hit) => ({ ref: 'kb:' + hit.ref.doc_id, text: asData('kb', hit.ref.doc_id, kbContextText(hit)) })),
       notice: refs.length > 0 ? kbNotice
+        : waiting ? kbPendingNotice + kbNoHitNotice
         : (nothingShared ? (card ? kbCardAudienceNotice : kbEmptyAudienceNotice) : '') + (question ? kbNoHitNotice : ''),
       level: maxKbLevel(refs),
       // The documents in `items`, each once, for the claim to record when it hands the work out.
@@ -1910,8 +1967,9 @@ export class Orchestrator {
     const raw = await this.askerWords(tx, session, task) ?? '';
     const words = auditQuestion(raw);
     // A question that holds a key is not kept, checked on the whole text before it is cut: a key across the 200th
-    // character would otherwise leave its first part.
-    const question = !words ? '（沒有題目）' : credentialFree(raw) ? words : '（題目疑似含有金鑰，未記錄）';
+    // character would otherwise leave its first part. The question of marked work is a fixed sentence there.
+    const question = task.limited_touched ? '（限定內容，未記錄）'
+      : !words ? '（沒有題目）' : credentialFree(raw) ? words : '（題目疑似含有金鑰，未記錄）';
     await this.audit.record(tx, {
       tenantId: session.tenantId, actorId: task.origin_user_id, action: 'kb.question_answered', objectId: task.id,
       metadata: { has_source: outcome.hasSource, citation_count: Math.min(outcome.citationCount, 1000) },

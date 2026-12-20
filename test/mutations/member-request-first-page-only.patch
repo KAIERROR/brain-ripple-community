@@ -1,0 +1,15 @@
+# test: apps/web/src/member-requests-api.test.ts
+# expect-red: the list is read to its last page; core asks for the open ones only, others for all of theirs
+diff --git a/apps/web/src/member-requests-api.ts b/apps/web/src/member-requests-api.ts
+index d2fa6945..8df60894 100644
+--- a/apps/web/src/member-requests-api.ts
++++ b/apps/web/src/member-requests-api.ts
+@@ -44,7 +44,7 @@ export const httpMemberRequestsApi: MemberRequestsApi = {
+       const page: z.infer<typeof memberRequestList> = memberRequestList.parse(await request(memberRequestApiPaths.list + (query && '?' + query)));
+       if (before !== null && page.next_before === before) throw new Error('List cursor did not advance');
+       items.push(...page.items);
+-      before = page.next_before;
++      before = null;
+     } while (before !== null);
+     return items;
+   },

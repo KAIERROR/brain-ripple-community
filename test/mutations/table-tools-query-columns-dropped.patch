@@ -1,15 +1,15 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: a query answers with the columns, so an Agent can add to a table it has never seen; people get rows only
 diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
-index b51bfd5..7b10bc4 100644
+index 0d3ce85..090f623 100644
 --- a/apps/api/src/tables-agent.ts
 +++ b/apps/api/src/tables-agent.ts
-@@ -129,7 +129,7 @@ export function tableTools(options: TableRouteOptions) {
+@@ -164,7 +164,7 @@ export function tableTools(options: TableRouteOptions) {
        for (let attempt = 0; attempt < 2; attempt += 1) {
          const table = await audienceTable(task, id);
          const { page, columns, level } = await store.queryRows(asker(task), id, input);
--        if (level === table.data_level) return { page: { ...page, columns }, level: level as DataLevel };
-+        if (level === table.data_level) return { page: { ...page, columns: columns.slice(0, 0) }, level: level as DataLevel };
+-        if (level === table.data_level) return { page: { ...page, columns }, level: level as DataLevel, narrow: narrowTable(table) };
++        if (level === table.data_level) return { page: { ...page, columns: columns.slice(0, 0) }, level: level as DataLevel, narrow: narrowTable(table) };
        }
        throw new ApiError('CONFLICT');
      },

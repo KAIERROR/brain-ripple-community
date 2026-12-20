@@ -1,0 +1,16 @@
+# test: apps/api/test/table-tools-personal-only.integration.ts
+# expect-red: table_create: a task on the computer of its asker makes a personal table only, and is not told whether a name is taken
+# expect-red: a task that took over from one on the computer of its asker writes to the personal tables of the asker only
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 44a46f6..b3c3636 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -176,7 +176,7 @@ export function tableTools(options: TableRouteOptions) {
+       needsA2(task);
+       // Before the database is asked anything; again in the write's transaction, where the task may be higher.
+       newLevel(task, task.dataLevel, input.data_level);
+-      return store.createTable(asker(task), input, writeFor(task, lock, undefined, input.scope));
++      return store.createTable(asker(task), input, writeFor(task, async (tx) => ({ ...await lock(tx), local: false }), undefined, input.scope));
+     },
+ 
+     /** table_insert (A2): up to 20 rows. The answer holds only the cells sent, so the task is not raised. */

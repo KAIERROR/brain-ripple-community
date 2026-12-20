@@ -202,6 +202,10 @@ function chatPaths() {
     scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
   ];
   const limited = { 429: chatError('More than 20 posts in 10 seconds (channels and DMs combined)') };
+  const uploadLimited = {
+    422: chatError('UPLOAD_LIMIT_MEMBER: the uploader reached their 24-hour limit; UPLOAD_LIMIT_WORKSPACE: the workspace has no room left. Task, DM and channel files count together; no usage is returned'),
+    429: chatError('More than 20 uploads in 60 seconds (task, DM and channel files combined)'),
+  };
   const manyInvitations = { 429: chatError('more than 60 requests per minute from one network address (Retry-After)') };
   const peerLeft = { 409: chatError('Conflict; DM_PEER_LEFT when the other person has left the workspace (the DM is read-only)') };
   const requestLimit = { 429: chatError('More than 20 member request changes in a minute') };
@@ -334,7 +338,7 @@ function chatPaths() {
       parameters: [pathId],
       requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
         properties: { file: { type: 'string', format: 'binary' } } } } } },
-      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...peerLeft, ...limited } } },
+      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...peerLeft, ...uploadLimited } } },
     '/api/dms/{id}/files/{fileId}': {
       get: { summary: 'Download a sent file (both people) or your own unsent file', parameters: [pathId, fileIdParam],
         responses: { 200: { description: 'The file', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
@@ -346,7 +350,7 @@ function chatPaths() {
       parameters: [pathId],
       requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
         properties: { file: { type: 'string', format: 'binary' } } } } } },
-      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...limited } } },
+      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...uploadLimited } } },
     '/api/channels/{id}/files/{fileId}': {
       get: { summary: 'Download a sent file (readers of the channel) or your own unsent file', parameters: [pathId, fileIdParam],
         responses: { 200: { description: 'The file', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
@@ -543,7 +547,9 @@ function orchestrationPaths() {
     [dmApiPaths.attachments('{id}')]: { post: { summary: 'Upload an attachment (multipart: file, data_level); a refused file is 201 with status rejected and is not stored',
       parameters: [pathId], requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
         properties: { file: { type: 'string', format: 'binary' }, data_level: { type: 'string', enum: ['public', 'internal', 'confidential', 'secret'] } } } } } },
-      responses: { 201: ok(attachmentRecord, 'Stored or rejected'), 413: chatError('Body too large'), ...failure } } },
+      responses: { 201: ok(attachmentRecord, 'Stored or rejected'), 413: chatError('Body too large'), ...failure,
+        422: chatError('UPLOAD_LIMIT_MEMBER or UPLOAD_LIMIT_WORKSPACE: an upload limit is reached (no usage is returned)'),
+        429: chatError('More than 20 uploads in 60 seconds (task, DM and channel files combined)') } } },
     [dmApiPaths.attachmentRetention]: { get: { summary: 'How long attachments stay: sent ones sent_days after their task finished (default 365), unsent ones 24 hours',
       responses: { 200: ok(attachmentRetention), ...failure } } },
     [dmApiPaths.attachment('{id}')]: {
@@ -591,7 +597,7 @@ function knowledgePaths() {
       responses: { 200: ok(kbSyncRunList), ...errors } } },
     '/api/kb/sources/{id}/spaces': { get: { summary: 'List vault spaces (core only)', parameters: [pathId],
       responses: { 200: ok(kbSpaceList), ...errors } },
-    put: { summary: 'Set space access; the folder is in the body (core only)', parameters: [pathId],
+    put: { summary: 'Set space access; the folder is in the body (core only; 409 ABOVE_OWNER_LEVEL when it holds more than its new owner may read)', parameters: [pathId],
       requestBody: body(kbSpaceUpdate), responses: { 200: ok(kbSpaceRecord), ...errors } } },
     '/api/kb/tree': { get: { summary: 'List readable documents', parameters: [source], responses: { 200: ok(kbTree), ...errors } } },
     '/api/kb/docs/{id}': { get: { summary: 'Read a permitted document and its links', parameters: [pathId],
@@ -793,7 +799,8 @@ function tablePaths() {
     content: json({ type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'retryable'],
       properties: { code: { type: 'string', enum: codes }, message: string, retryable: { type: 'boolean' } } } } }),
   });
-  const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row', 'needs_level', 'level_down']).options;
+  const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row', 'level_changed', 'needs_level',
+    'level_down', 'personal_only']).options;
   const errors = {
     400: refusal('Invalid input: error.code is BAD_REQUEST, invalid_cells or invalid_filter',
       ['BAD_REQUEST', 'invalid_cells', 'invalid_filter']),
@@ -817,8 +824,11 @@ function tablePaths() {
     '/api/tables/{id}': {
       get: { summary: 'A table and its columns', parameters: [pathId], responses: { 200: ok(tableDetail), ...errors } },
       patch: { summary: 'Rename or describe; the table\'s creator, a channel owner or the core tier also changes the level ' +
-        '(lowering is for the core tier) or archives (no undo)', parameters: [pathId],
-        requestBody: body(tableUpdate), responses: { 200: ok(tableDetail), ...errors } },
+        '(lowering is for the core tier) or archives (no undo). An update with data_level needs expected_data_level, the level ' +
+        'the client last saw; without it the answer is 400', parameters: [pathId],
+        requestBody: body(tableUpdate), responses: { 200: ok(tableDetail), ...errors,
+          409: refusal('Refused and nothing is saved: error.code is ' + [...conflicts, 'level_changed'].join(' | ')
+            + '. level_changed: the table is not at expected_data_level', [...conflicts, 'level_changed']) } },
     },
     '/api/tables/{id}/columns': {
       post: { summary: 'Add a column', parameters: [pathId], requestBody: body(tableColumnCreate),
@@ -863,16 +873,18 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?: 
   const read = { ...ended, 409: { description: 'CONFLICT: the task has ended, or the table\'s level kept changing during the call. '
     + 'No row and no column comes back' } };
   const lost = 'the asker may no longer use what this task has read, or the task only makes a plan';
+  const personalOnly = 'personal_only (the task may have used files on the asker\'s computer, or has read a table, document or '
+    + 'file that not the whole company may read, so it writes only to the asker\'s own personal tables)';
   const created = {
-    403: { description: 'FORBIDDEN (a level above the asker\'s tier, or ' + lost + ') or needs_level (writes need action level A2); '
-      + 'error.code says which' },
+    403: { description: 'FORBIDDEN (a level above the asker\'s tier, or ' + lost + '), needs_level (writes need action level A2) or '
+      + personalOnly + '; error.code says which' },
     404: { description: 'A channel the asker is not in, or a level above what this task\'s answer may show (the same answer for both)' },
     409: { description: 'CONFLICT (the task has ended) or another refusal as above; nothing was created; error.code says which' } };
   const moved = 'CONFLICT (the task has ended, or the table\'s level changed during the call) or another refusal as above; '
     + 'nothing was written; error.code says which';
   const written = {
     403: { description: 'FORBIDDEN (the asker can read this table but not write to it, or ' + lost + '), needs_level (writes need '
-      + 'action level A2) or level_down (the task has read data above this table\'s level); error.code says which' },
+      + 'action level A2), level_down (the task has read data above this table\'s level) or ' + personalOnly + '; error.code says which' },
     409: { description: moved } };
   const changed = { ...written, 409: { description: moved + '. stale_row comes with the current row, and raises the task to the '
     + 'table\'s level' } };

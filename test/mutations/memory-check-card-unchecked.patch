@@ -1,0 +1,14 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: gives each kind its own reason, a password first
+# expect-red: reads past an emoji selector that cleaning keeps
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -276,5 +276,5 @@
+   const text = stripInvisible(body);
+   if (memoryLooksSecret(text)) return 'secret';
+   if (memoryHasPersonalId(text)) return 'personal_id';
+-  return memoryHasPaymentCard(text) ? 'payment_card' : null;
+-}
++  return null;
++}

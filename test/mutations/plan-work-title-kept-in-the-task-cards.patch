@@ -1,0 +1,15 @@
+# test: apps/api/test/task-timeline.integration.ts
+# expect-red: the task cards of work a 幕僚 plan sent out read the label once the plan task's output is removed
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 9b52038..242d04d 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -112,7 +112,7 @@ CREATE FUNCTION br_clear_task_copies(p_tenant text, p_task text, p_found jsonb)
+         FROM agent_tasks k JOIN handoffs h ON h.tenant_id = k.tenant_id AND h.id = k.handoff_id
+         WHERE k.tenant_id = p_tenant AND k.id IN (SELECT jsonb_array_elements_text(p_found->'tasks')) ORDER BY k.id
+     LOOP
+-      UPDATE handoffs SET body = jsonb_set(jsonb_set(body, '{task,title}', to_jsonb(v_label)),
++      UPDATE handoffs SET body = jsonb_set(body,
+           CASE WHEN v_child.of_card THEN ARRAY['task', 'expected_output'] ELSE ARRAY['task', 'instructions'] END,
+           to_jsonb(v_label), false)
+         WHERE tenant_id = p_tenant AND id = v_child.handoff_id;

@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { meView } from '@brain-ripple/contracts/auth';
-import { bridgePairResult, bridgePaths } from '@brain-ripple/contracts/bridge';
-import { kbApiPaths, kbBridgePaths, kbClaimResponse, kbSourceRecord, kbSpaceList } from '@brain-ripple/contracts/kb';
+import { kbApiPaths, kbSpaceList } from '@brain-ripple/contracts/kb';
 import { memberApiPaths, memberTierList } from '@brain-ripple/contracts/members';
 import { orgUnitDetail, orgUnitRoutes } from '@brain-ripple/contracts/org-units';
 import { fromMore, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
+import { seed } from './kb-folder-seed.ts';
 import { closeContexts } from './close-contexts.ts';
 
 const contexts: BrowserContext[] = [];
@@ -19,33 +19,6 @@ async function signIn(browser: Browser, who: 'alice' | 'bob') {
   await page.goto('/?as=' + who);
   await signInHere(page);
   return page;
-}
-
-/** Alice adds a source and her own Bridge syncs three folders into it; none is set yet. */
-async function seed(alice: Page) {
-  const tag = crypto.randomUUID().slice(0, 6);
-  const paired = bridgePairResult.parse(await (await alice.request.post(bridgePaths.pair, { data: { device_name: 'e2e 資料夾設定 ' + tag } })).json());
-  const bearer = { authorization: 'Bearer ' + paired.token };
-  expect((await alice.request.post(bridgePaths.heartbeat, { headers: bearer, data: { accounts: [], running_task_ids: [] } })).status()).toBe(200);
-  const me = meView.parse(await readSynced(alice, '/api/me'));
-  const created = await alice.request.post(kbApiPaths.sources, { data: {
-    name: '資料夾設定 ' + tag, repo: 'belltech/e2e-setup-' + tag, sync_user_id: me.user_id,
-  } });
-  expect(created.status()).toBe(201);
-  const source = kbSourceRecord.parse(await created.json());
-  // 409: the background sweep already queued the first scheduled run for the new source; claim that one.
-  expect([202, 409]).toContain((await alice.request.post(kbApiPaths.sourceSync(source.id))).status());
-  const { job } = kbClaimResponse.parse(await (await alice.request.post(kbBridgePaths.claim, { headers: bearer, data: {} })).json());
-  if (job?.source_id !== source.id) throw new Error('the sync run was not handed to Alice\'s Bridge');
-  const head = 'b'.repeat(40);
-  const changes = ['營運', 'Alice的筆記', '合約'].map(folder => ({
-    op: 'upsert', path: `${folder}/薪資明細${tag}.md`, content: `# 薪資明細 ${tag}\n\n假資料。\n`,
-  }));
-  expect((await alice.request.post(kbBridgePaths.changes(job.run_id), { headers: bearer, data: { head_commit: head, changes } })).status()).toBe(200);
-  expect((await alice.request.post(kbBridgePaths.complete(job.run_id), { headers: bearer, data: { status: 'succeeded', head_commit: head } })).status()).toBe(204);
-  const spaces = async () => kbSpaceList.parse(await (await alice.request.get(kbApiPaths.sourceSpaces(source.id))).json()).items;
-  return { tag, me: me.user_id, sourceId: source.id, spaces,
-    cleanup: () => alice.request.delete(bridgePaths.pair + '/' + paired.bridge.id) };
 }
 
 /** FAKE: which folders look personal, and whose name each one points at. Everything else comes from the server. */
@@ -224,6 +197,75 @@ test('不是管理員的核心圈：疑似個人的只能設給建議的那位�
     await form.getByRole('button', { name: '儲存設定' }).click();
     await expect(form.getByRole('alert')).toContainText('設定沒有存：你不能這樣改這個資料夾');
     await expect(form.getByRole('radio', { name: '個人空間' })).toBeChecked();
+  } finally {
+    await cleanup();
+  }
+});
+
+test('超過對方上限的資料夾：管理員先看到警告、按了確認才送；核心圈只看到不能交', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const { tag, sourceId, spaces, cleanup } = await seed(alice);
+  try {
+    const bob = await signIn(browser, 'bob'); // so that Bob is a member
+    await expect(sidebar(bob)).toBeVisible();
+    const bobId = meView.parse(await readSynced(bob, '/api/me')).user_id;
+    await withFacts(alice, sourceId, { 合約: bobId });
+    // FAKE: the server's answer for a folder above Bob's limit; a confirmed request goes to the real server.
+    const sent: unknown[] = [];
+    await alice.route('**' + kbApiPaths.sourceSpaces(sourceId), route => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      const body = route.request().postDataJSON() as { confirm_above_owner?: boolean };
+      sent.push(body);
+      return body.confirm_above_owner === true ? route.continue() : route.fulfill({ status: 409,
+        json: { error: { code: 'ABOVE_OWNER_LEVEL', message: '裡面有超過對方上限的內容。', retryable: false } } });
+    });
+    // FAKE: first the list names Bob as the admin, so Alice is a core member who is not.
+    let admin = 'Bob';
+    await alice.route('**' + memberApiPaths.members, async route => {
+      const response = await route.fetch();
+      const { items } = memberTierList.parse(await response.json());
+      await route.fulfill({ response, json: { items: items.map(member => ({ ...member, is_admin: member.name === admin })) } });
+    });
+    const toBob = { folder: '合約', kind: 'personal', owner_id: bobId, classification: null, expect_awaiting: true };
+    const folders = await openFolders(alice, tag);
+    const open = folders.getByRole('button', { name: '設定資料夾「合約」' });
+    const form = folders.getByRole('form', { name: '設定資料夾：合約' });
+    const warning = folders.getByRole('group', { name: '確定交給對方：合約' });
+    await open.click();
+    await expect(form).toContainText('只有主要管理員可以（目前是Bob）');
+    await form.getByRole('button', { name: '儲存設定' }).click();
+    await expect(form.getByRole('alert')).toHaveText('設定沒有存：這個資料夾不能由你交給這位成員，請主要管理員處理。');
+    await expect(warning).toHaveCount(0);
+    await folders.screenshot({ path: test.info().outputPath('folder-above-owner-core.png') });
+    expect(sent).toEqual([toBob]);
+
+    admin = 'Alice';
+    await alice.reload();
+    await openFolders(alice, tag);
+    await open.click();
+    await expect(form.getByRole('radio', { name: '全公司' })).toBeEnabled();
+    await form.getByRole('button', { name: '儲存設定' }).click();
+    for (const [size, width, height] of [['wide', 1280, 800], ['narrow', 390, 844]] as const) {
+      await alice.setViewportSize({ width, height });
+      await expect(warning).toContainText('「合約」裡面有超過Bob上限的內容。');
+      await expect(warning).toContainText('這次確認會留下紀錄。');
+      // Which level, which file and how many are not on screen.
+      await expect(warning).not.toContainText(/薪資明細|機密|\d/);
+      await warning.scrollIntoViewIfNeeded();
+      expect(await warning.evaluate(element => [element, ...element.querySelectorAll('button')]
+        .every(item => item.scrollWidth <= item.clientWidth && item.getBoundingClientRect().right <= window.innerWidth)), size).toBe(true);
+      await warning.screenshot({ path: test.info().outputPath(`folder-above-owner-${size}.png`) });
+    }
+    // Nothing is sent by the warning itself, nor by going back.
+    expect(sent).toEqual([toBob, toBob]);
+    await warning.getByRole('button', { name: '回去改' }).click();
+    await expect(form.getByLabel('哪一位')).toHaveValue(bobId);
+    expect((await spaces()).find(space => space.folder === '合約')?.awaiting_setup).toBe(true);
+    await form.getByRole('button', { name: '儲存設定' }).click();
+    await warning.getByRole('button', { name: '確定交給Bob' }).click();
+    await expect(folders.getByRole('status')).toHaveText('已設定「合約」。');
+    expect(sent).toEqual([toBob, toBob, toBob, { ...toBob, confirm_above_owner: true }]);
+    expect((await spaces()).find(space => space.folder === '合約')).toMatchObject({ kind: 'personal', owner_id: bobId, awaiting_setup: false });
   } finally {
     await cleanup();
   }

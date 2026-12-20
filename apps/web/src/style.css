@@ -339,6 +339,10 @@ td select { max-width: 165px; min-width: 105px; padding: .35rem .45rem; }
 .task-grid > .task-card + .task-card, .request-group > .task-grid { border-top: 1px solid var(--c-line); }
 .task-card > :not(.work-row), .work-row-details { margin-left: 38px; }
 .task-card > :not(.work-row):last-child { margin-bottom: 10px; }
+/* A company card has no avatar column, so its text starts at the edge. */
+.task-card.company-card { padding: 12px 14px; }
+.task-card.company-card > *, .task-card.company-card > :last-child { margin: 0; }
+.company-card .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .work-row > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 0 -8px; padding: 4px 8px; border-radius: 8px; cursor: pointer; list-style: none; }
 /* The ring stays on the line: it never crosses what opens under it. */
 .work-row > summary:focus-visible { outline: 3px solid var(--c-focus); outline-offset: -3px; }
@@ -548,6 +552,10 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .kb-setup-form fieldset legend { padding: 0; margin-bottom: 4px; }
 .kb-setup-form label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .kb-setup-form select { max-width: 100%; }
+.kb-set-folders > summary { cursor: pointer; }
+.kb-set-folders > section > ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.kb-source-list .kb-set-folders li { display: block; padding: 8px 10px; background: var(--c-raised); }
+.kb-space-changes { margin: 0; padding-left: 18px; }
 @media (max-width: 740px) {
   .kb-source-list { grid-template-columns: minmax(0, 1fr); }
   .kb-source-list > li { flex-wrap: wrap; }
@@ -1065,6 +1073,23 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .people-dialog-actions { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
 .people-dialog-actions .danger-link { margin-left: auto; color: var(--c-danger-text); }
 .people-dialog .tier-chips { display: flex; flex-wrap: wrap; }
+.request-who { margin: 0 0 6px; font-size: .84rem; overflow-wrap: anywhere; }
+.request-thread { display: grid; gap: 14px; max-height: 38vh; margin: 14px 0; padding: 0 0 2px; overflow-y: auto; list-style: none; }
+.request-thread li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
+.request-thread .avatar { display: grid; place-items: center; }
+.request-thread p { margin: 0; }
+.request-author { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: .84rem; overflow-wrap: anywhere; }
+.request-remove { margin-left: auto; }
+.request-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.request-channel select { display: block; width: 100%; margin-top: 4px; }
+.request-preview ul { margin: 4px 0; padding-left: 1.3em; }
+.request-preview p { margin: 0; }
+.request-preview, .request-channel { overflow-wrap: anywhere; }
+.request-comment { display: grid; gap: 4px; margin-top: 16px; }
+.request-comment p { margin: 0; font-size: .84rem; }
+.request-comment button { justify-self: end; min-height: 40px; }
+.requests-ended ul { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.requests-ended summary { min-height: 40px; align-content: center; font-size: .84rem; }
 .tier-chips + .tier-chips { margin-top: 14px; }
 .tier-chips legend { margin-bottom: 8px; color: var(--c-text-2); }
 .tier-chip { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--c-control); border-radius: 999px; }

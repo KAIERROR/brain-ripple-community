@@ -25,6 +25,7 @@ import {
 import { cutText } from '@brain-ripple/contracts/text';
 import type { z } from 'zod';
 import { readFallbackModels } from './agents.ts';
+import { attended } from './attended.ts';
 import { AuthzUnavailable } from './authz.ts';
 import type { Audit } from './audit-port.ts';
 import { endGrants, grantMade, grantsEnded, makeGrant, requireCardProof, requireDesktopProof } from './computer-use.ts';
@@ -33,7 +34,7 @@ import { mcpArgsText, mcpCardDetail, mcpLevelFor, mcpMatchText, mcpRefusal, says
 import { mcpCallTarget } from './mcp-risk-table.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
-import { bridgeSlots } from './bridge-slots.ts';
+import { bridgeSlotLimits, bridgeSlots } from './bridge-slots.ts';
 import { recordPassagesDelivered } from './kb-delivery-audit.ts';
 import { kbBridgePaths, kbChangesRoute } from './kb-routes.ts';
 import { heartbeatLocalKey, localClaim, localKey } from './local-scope.ts';
@@ -644,7 +645,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
     await o.access.sync.awaitTenantSynced(row.tenant_id);
     await next();
   });
-  const slots = bridgeSlots();
+  const slots = bridgeSlots(bridgeSlotLimits, o.limitBridgeRequests);
   routes.use('/kb/runs/:id/changes', slots.changes);
   routes.use('*', except(kbChangesRoute, slots.large));
   routes.use('*', except(kbBridgePaths, bridgeLimit));
@@ -880,9 +881,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         const { found, context: allowedContext } = access;
         const threadAgentId = row.thread_level ? row.agent_id : undefined;
         const audience = allowedContext.source_ids.length > 0 ? await o.channelAudience(tx, session, row) : null;
-        const sourceDocs: string[] = [];
+        const read: { docs: string[]; channels: string[] } = { docs: [], channels: [] };
         const compiled = await o.compilePrompt(tx, session, row,
-          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience, sourceDocs), threadAgentId);
+          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience, read), threadAgentId);
         const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
         const levels = o.contextLevels(summaryLevel(row), access, Boolean(row.thread_level));
         const other = maxData(levels.other, knowledge.level);
@@ -934,7 +935,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         const fromKb = dataLevelRank[knowledge.level]
           > dataLevelRank[maxData(maxData(row.data_level, levels.other), levels.thread ?? 'public')];
         await raiseTaskLevel(tx, session, row, { level: other, thread: levels.thread,
-          limited: await o.limitedDocs(tx, session, sourceDocs),
+          limited: await o.limitedDocs(tx, session, read.docs)
+            || await o.fromPrivateChannel(tx, session, { entry: row.handoff.entry, channels: read.channels }),
           ...(fromKb && { readAudit: { audit, actorId: row.origin_user_id, cause: 'kb' as const } }) });
         await o.setStatus(tx, session, row, 'running', { claimed_by_bridge: bridgeId, lease: true });
         await sql`update agent_tasks set claimed_local = ${localFields.local}, local_touched = local_touched or ${localFields.local},
@@ -983,8 +985,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
             ...(raw.type === 'action_request' && !raw.computer_use && {
               same: { action: event.action, match: matchOf(raw) } }) }));
         }
-        // a payment is an A3 action (only in a run a person started; any other is refused below without asking).
-        else if (event.type === 'payment_request' && task.origin === 'person') {
+        // a payment is an A3 action (only in an attended run; any other is refused below without asking).
+        else if (event.type === 'payment_request' && await attended(tx, session, task)) {
           actions.set(index, await o.actionChecks(tx, session, task, { level: 'A3' }));
         }
         else if (event.type === 'handoff_request') handoffs.set(index, await o.handoffChecks(tx, session, task, event));
@@ -1107,7 +1109,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
               out.push({ index, outcome: 'denied' });
               continue;
             }
-            if (raw.computer_use && asksEachTime(raw.computer_use) && row.origin !== 'person') {
+            if (raw.computer_use && asksEachTime(raw.computer_use) && !await attended(tx, session, row)) {
               out.push({ index, outcome: 'denied', reason: 'unattended' });
               continue;
             }
@@ -1144,7 +1146,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
               ...('approvalId' in asked && { approval_id: asked.approvalId }),
               ...('issued_at' in asked && { issued_at: asked.issued_at }) });
           } else if (event.type === 'takeover_request' || event.type === 'payment_request') {
-            if (row.origin !== 'person') {
+            if (!await attended(tx, session, row)) {
               out.push({ index, outcome: 'denied', reason: 'unattended' });
               continue;
             }

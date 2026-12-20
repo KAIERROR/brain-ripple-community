@@ -16,7 +16,8 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 pub const REPLY_PREFIX: &str = "BRIDGE_REPLY ";
 pub const MAX_LINE: usize = 64 * 1024;
 pub const TIMEOUT: Duration = Duration::from_secs(10);
-/// The Bridge's whitelist (desktop-folders.ts folderCommandNames); nothing else is ever sent.
+/// The Bridge's whitelist (desktop-folders.ts folderCommandNames, extensions.ts extensionCommandNames); nothing else is
+/// ever sent.
 pub const BRIDGE_COMMANDS: &[&str] = &[
     "folders_list",
     "folder_check",
@@ -24,6 +25,9 @@ pub const BRIDGE_COMMANDS: &[&str] = &[
     "folder_update",
     "folder_revoke",
     "folder_log",
+    "extensions_list",
+    "extension_set",
+    "mcp_accept_tools",
 ];
 /// desktopError: what the page may receive.
 const ERRORS: &[&str] = &[
@@ -34,6 +38,7 @@ const ERRORS: &[&str] = &[
     "bridge_offline",
     "local_not_allowed",
     "invalid",
+    "unsupported",
 ];
 
 /// desktop.ts folderDataLevel, lowest first.
@@ -252,7 +257,7 @@ impl Channel {
     }
 }
 
-fn channel(app: &AppHandle) -> Arc<Channel> {
+pub fn channel(app: &AppHandle) -> Arc<Channel> {
     app.state::<crate::Desktop>().bridge.channel()
 }
 

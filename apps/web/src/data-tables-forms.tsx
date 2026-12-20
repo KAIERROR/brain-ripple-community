@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import type { MouseEvent, SubmitEvent } from 'react';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 
-import { levelChoices } from './data-tables-api.ts';
+import { levelChoices, levelUpdate, openedLevel } from './data-tables-api.ts';
 import type {
   Cell, Cells, Column, ColumnCreate, ColumnKind, DataTablesApi, TableChannel, TableDetail, TableScope, TableUpdate, Viewer,
 } from './data-tables-api.ts';
@@ -11,6 +11,7 @@ import { errorMessage } from './home.tsx';
 import { levelNames } from './kb-api.ts';
 import { imeComposing } from './mentions.tsx';
 import { ignoreHeldEnter, pressedTooSoon } from './stop-work.tsx';
+import { tierName } from './tier-names.ts';
 
 export interface Named { id: string; name: string }
 const maxChoices = 50;
@@ -186,7 +187,7 @@ export function ColumnForm({ column, busy, message, onSave, onRemove, onCancel }
     {column && <small>欄位裡已經有資料時，要先清空才能改型別。</small>}
     {kind === 'select' && <label>選項，每行一個<textarea name="choices" rows={3} defaultValue={column?.options?.choices.join('\n')} /></label>}
     <label className="data-table-check"><input type="checkbox" name="required" defaultChecked={column?.required ?? false} />必填</label>
-    {column && !onRemove && <small>只有建立者、頻道擁有者和核心圈可以刪除欄位。</small>}
+    {column && !onRemove && <small>只有建立者、頻道擁有者和{tierName('core')}可以刪除欄位。</small>}
     <Notice text={problem || message} />
     <div className="data-table-actions">
       <button type="submit" className="primary" disabled={busy}>儲存欄位</button>
@@ -211,32 +212,34 @@ function LevelSelect({ levels, value }: { levels: readonly DataLevel[]; value: D
     {levels.map(level => <option key={level} value={level}>{levelNames[level]}</option>)}</select></label>;
 }
 
-/** `manage`: may also change the level and archive the table. */
+/** `manage`: may also change the level and archive the table. `onSave` of a save gets `seeAgain`: call it with the table read again when its
+ * level had changed, and the level choice starts over from that level. The name and the description keep what was typed. */
 export function TableSettings({ table, viewer, manage, busy, message, onSave, onCancel }: {
   table: TableDetail; viewer: Viewer; manage: boolean; busy: boolean; message: string;
-  onSave: (next: TableUpdate) => void; onCancel: () => void;
+  onSave: (next: TableUpdate, seeAgain?: (latest: TableDetail) => void) => void; onCancel: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const second = useSecondPress();
   // The level the form showed as it opened, and its choices: kept, not read from `table`. The table may be read again while the
   // form is open, after someone raised its level. The choice still shows the older level then, so the level is sent only when it
-  // differs from the one shown at opening: an untouched choice, or one changed and changed back, sends no level.
-  const [opened] = useState(() => {
-    const levels = levelChoices(viewer, table.data_level);
-    return { level: levels.includes(table.data_level) ? table.data_level : levels.at(-1) ?? table.data_level, levels };
-  });
+  // differs from the one shown at opening: an untouched choice, or one changed and changed back, sends no level. A level that is sent
+  // goes with the one the person saw, so the server can tell when it has changed since.
+  const [opened, setOpened] = useState(() => ({ ...openedLevel(viewer, table.data_level), times: 0 }));
+  const seeAgain = (latest: TableDetail) => {
+    setOpened(({ times }) => ({ ...openedLevel(viewer, latest.data_level), times: times + 1 }));
+  };
   return <form className="data-table-form" aria-label="資料表設定" onSubmit={event => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const name = formText(form, 'name');
     const level = formText(form, 'level') as DataLevel | '';
-    if (name) onSave({ name, description: formText(form, 'description'), ...(level && level !== opened.level && { data_level: level }) });
+    if (name) onSave({ name, description: formText(form, 'description'), ...levelUpdate(opened, level) }, seeAgain);
   }}>
     <h2>資料表設定</h2>
     <label>名稱<input name="name" maxLength={60} required defaultValue={table.name} /></label>
     <label>說明<textarea name="description" maxLength={2000} rows={2} defaultValue={table.description} /></label>
-    {manage ? <LevelSelect levels={opened.levels} value={opened.level} />
-      : <small>只有建立者、頻道擁有者和核心圈可以改資料等級或封存。</small>}
+    {manage ? <LevelSelect key={opened.times} levels={opened.levels} value={opened.level} />
+      : <small>只有建立者、頻道擁有者和{tierName('core')}可以改資料等級或封存。</small>}
     <Notice text={message} />
     <div className="data-table-actions">
       <button type="submit" className="primary" disabled={busy}>儲存設定</button>
@@ -256,11 +259,13 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
   </form>;
 }
 
-const scopeNotes: Readonly<Record<TableScope, string>> = {
-  personal: '只有你看得到，也只有你能改。',
-  channel: '頻道成員裡，職等看得到這個等級的人都能看和改；更外圈只能看。',
-  tenant: '公司裡職等看得到這個等級的人都能看；只有你和核心圈能改。',
-};
+/** Who may read and change a new table in this place. Built at each call, because the workspace's group names load after this module. */
+export function scopeNote(scope: TableScope) {
+  if (scope === 'channel') return `頻道成員裡，職等看得到這個等級的人都能看和改；${tierName('guest')}只能看。`;
+  if (scope === 'tenant') return `公司裡職等看得到這個等級的人都能看；只有你和${tierName('core')}能改。`;
+  return '只有你看得到，也只有你能改。';
+}
+
 export function NewTable({ api, viewer, channels, onCreated, onCancel }: {
   api: DataTablesApi; viewer: Viewer; channels: readonly TableChannel[]; onCreated: (id: string) => void; onCancel: () => void;
 }) {
@@ -287,7 +292,7 @@ export function NewTable({ api, viewer, channels, onCreated, onCancel }: {
       <option value="channel" disabled={!open.length}>頻道</option>
       <option value="tenant">全公司</option>
     </select></label>
-    <small>{scopeNotes[scope]}</small>
+    <small>{scopeNote(scope)}</small>
     {scope === 'channel' && <label>哪個頻道<select name="channel" required>
       {open.map(channel => <option key={channel.id} value={channel.id}>{channel.name}</option>)}</select></label>}
     <LevelSelect levels={levelChoices(viewer)} value="internal" />

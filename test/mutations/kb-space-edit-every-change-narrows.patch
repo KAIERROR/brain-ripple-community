@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-space-edit.test.tsx
+# expect-red: each change says whether more people may read the folder (放寬) or fewer (收緊)
+diff --git a/apps/web/src/kb-space-edit.tsx b/apps/web/src/kb-space-edit.tsx
+index 0c4421ce..7b1bcb34 100644
+--- a/apps/web/src/kb-space-edit.tsx
++++ b/apps/web/src/kb-space-edit.tsx
+@@ -66,7 +66,7 @@ export function changesOf(before: KbSpaceInput, after: KbSpaceInput, choices: Se
+   if (before.kind !== after.kind || target(before) !== target(after)) {
+     const narrows = before.kind === 'tenant'
+       && (after.kind === 'channel' || after.kind === 'unit' || (after.kind === 'personal' && after.owner_id === me));
+-    changes.push({ widens: !narrows,
++    changes.push({ widens: false,
+       text: `讀得到的人：從「${readersText(before, choices, me)}」改成「${readersText(after, choices, me)}」` });
+   }
+   // A personal space has no floor (its owner reads all of it): moving a folder there takes its floor off, and the

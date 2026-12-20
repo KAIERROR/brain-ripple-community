@@ -1,6 +1,8 @@
 // The 記憶 tab speaks memoryApiPaths, and a refusal shows only the contract's own sentences.
 import { afterEach, expect, test, vi } from 'vitest';
-import { memoryApiPaths, memoryRefusalMessages } from '@brain-ripple/contracts/memory';
+import {
+  memoryApiPaths, memoryBodyMax, memoryBodyRawMax, memoryHasPersonalId, memoryRefusalMessages,
+} from '@brain-ripple/contracts/memory';
 
 import { ApiFailure } from '../api.ts';
 import { createMockMemory } from '../mock-memory.ts';
@@ -14,6 +16,9 @@ const record = {
   source: { task_id: null, task_title: null, channel_id: null, channel_name: null, work_item_id: null, external: [] },
   created_at: stamp, updated_at: stamp,
 };
+// Computed, not anyone's: nine characters with the digit that fits. And the public test card number.
+const nationalId = Array.from({ length: 10 }, (_, digit) => 'F13050719' + String(digit)).find(id => memoryHasPersonalId(id)) ?? '';
+const unfit = [['密碼：abc123', 'secret'], ['客戶 ' + nationalId, 'personal_id'], ['客戶的卡 4111 1111 1111 1111', 'payment_card']] as const;
 const refusal = (message: string) => Response.json({ error: { code: 'BAD_REQUEST', message, retryable: false } }, { status: 400 });
 
 test('a 400 shows the contract\'s sentence; anything else the server writes reads as the general one', async () => {
@@ -25,6 +30,16 @@ test('a 400 shows the contract\'s sentence; anything else the server writes read
   expect((other as ApiFailure).message).toBe(memoryMessages[400]);
   expect((other as ApiFailure).message).not.toContain('hunter22');
   await expect(httpMemoryApi.update('mem_1', { pinned: true, updated_at: stamp })).rejects.toThrow(memoryRefusalMessages.pinned_full);
+});
+
+test('adding, editing and confirming a note each show why its text was refused', async () => {
+  for (const [, reason] of unfit) {
+    const sentence = memoryRefusalMessages[reason];
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(refusal(sentence))));
+    await expect(httpMemoryApi.create('agt_1', { body: '一則' })).rejects.toThrow(sentence);
+    await expect(httpMemoryApi.update('mem_1', { body: '一則', updated_at: stamp })).rejects.toThrow(sentence);
+    await expect(httpMemoryApi.confirm('mem_1', stamp)).rejects.toThrow(sentence);
+  }
 });
 
 test('the owner routes, the search words only in the request, 404 as the owner-only sentence', async () => {
@@ -74,4 +89,59 @@ test('FAKE mock: markers, someone else\'s Agent, and the same limits as the cont
   const added = await mock.create('agt_mine', { body: '新的一則' });
   await mock.update(added.id, { body: '改過', updated_at: added.updated_at });
   await expect(mock.update(added.id, { body: '用舊的時間', updated_at: added.updated_at })).rejects.toMatchObject({ status: 409 });
+});
+
+/** FAKE mock with one Agent of the owner's; `waitingBody` is what its first waiting note says. */
+function mockOf(waitingBody?: string) {
+  const agent = { id: 'agt_mine', name: '研究助理', kind: 'personal', owner_id: 'usr_me' };
+  return createMockMemory({ id: 'usr_me' }, () => agent, { slowMs: 0, ...(waitingBody !== undefined && { waitingBody }) });
+}
+
+test('FAKE mock: adding a note refuses a password, an ID number and a card number', async () => {
+  const mock = mockOf();
+  const before = await mock.list('agt_mine');
+  for (const [body, reason] of unfit) {
+    await expect(mock.create('agt_mine', { body }), reason).rejects.toThrow(memoryRefusalMessages[reason]);
+  }
+  expect(await mock.list('agt_mine')).toEqual(before);
+});
+
+test('FAKE mock: editing a note refuses a password, an ID number and a card number', async () => {
+  const mock = mockOf();
+  const note = await mock.create('agt_mine', { body: '客戶喜歡簡短回覆' });
+  for (const [body, reason] of unfit) {
+    await expect(mock.update(note.id, { body, updated_at: note.updated_at }), reason).rejects.toThrow(memoryRefusalMessages[reason]);
+  }
+  expect((await mock.list('agt_mine')).items).toContainEqual(note);
+});
+
+test('FAKE mock: confirming a note refuses a password, an ID number and a card number, and the note keeps waiting', async () => {
+  for (const [body, reason] of [...unfit, ['密\u0007碼：abc123', 'secret'] as const]) {
+    const mock = mockOf(body);
+    const before = await mock.list('agt_mine');
+    const note = before.items.find(item => item.body === body);
+    if (!note) throw new Error('預期有一則待確認');
+    await expect(mock.confirm(note.id, note.updated_at), reason).rejects.toThrow(memoryRefusalMessages[reason]);
+    expect(await mock.list('agt_mine')).toEqual(before);
+    await mock.reject(note.id);
+  }
+});
+
+test('FAKE mock: only a text that is too long is called too long', async () => {
+  const mock = mockOf();
+  const note = await mock.create('agt_mine', { body: '客戶喜歡簡短回覆' });
+  for (const [body, sentence] of [['字'.repeat(memoryBodyMax + 1), memoryRefusalMessages.body_too_long], [' ', memoryMessages[400]]] as const) {
+    await expect(mock.create('agt_mine', { body })).rejects.toThrow(sentence);
+    await expect(mock.update(note.id, { body, updated_at: note.updated_at })).rejects.toThrow(sentence);
+  }
+});
+
+test('FAKE mock: a text over the limit before cleaning is called too long', async () => {
+  const mock = mockOf();
+  const note = await mock.create('agt_mine', { body: '客戶喜歡簡短回覆' });
+  const before = await mock.list('agt_mine');
+  const body = '字' + '\u200b'.repeat(memoryBodyRawMax);
+  await expect(mock.create('agt_mine', { body })).rejects.toThrow('每則記憶最多 500 字。');
+  await expect(mock.update(note.id, { body, updated_at: note.updated_at })).rejects.toThrow('每則記憶最多 500 字。');
+  expect(await mock.list('agt_mine')).toEqual(before);
 });

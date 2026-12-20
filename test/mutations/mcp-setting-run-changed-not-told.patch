@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: is asked for again when the settings changed, and the settings page is told how each server was found
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 7da83d0f..15f87560 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -75,7 +75,6 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal, take
+   const acceptedIds = new Map(settings.flatMap(({ accepted, accepted_id }) => (accepted_id ? [[accepted.server_key, accepted_id] as const] : [])));
+   return { ...run, names, acceptedIds, takeover, isOn: key => setup.isOn(idOf(key)), notices: [
+     ...(unread ? ['讀不到你的 MCP 設定，這次沒有用到任何一台'] : []),
+-    ...changed.map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.changed),
+     ...left.map(({ server_key, reason }) => 'MCP ' + nameOf(server_key) + '這次沒有用到：' + whyNot[reason]),
+     ...run.servers.filter(isChanged)
+       .map(server => 'MCP ' + nameOf(server.accepted.server_key) + '的工具變了：新的和改過的要你確認後才會用'),

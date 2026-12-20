@@ -58,7 +58,7 @@ interface Due {
   tell: 'ended' | 'redo_limit' | null; tell_request_id: string | null;
 }
 type Refusal = AgentTakeRefusal | 'asker_cannot_read' | 'cloud_agent';
-interface Opening { agentId: string; card: CardRow | undefined; level: DataLevel | undefined; refusal: Refusal | null; stamp: string }
+interface Opening { agentId: string; level: DataLevel | undefined; refusal: Refusal | null; stamp: string }
 
 /**
  * The only instruction of a card's task, the server's own words. Title, reason and expected output were written by an Agent
@@ -240,10 +240,10 @@ export class DispatchTasks {
     const level = card && cardLevel(card);
     const refusal = level === undefined || !await this.mayReadCard(tx, asker, card) ? 'asker_cannot_read'
       : await agentTakeRefusal(access, orchestrator, tx, asker, agentId, level);
-    if (refusal !== null) return { agentId, card, level, refusal, stamp };
+    if (refusal !== null) return { agentId, level, refusal, stamp };
     // The cloud runner is a demo that answers with fixed text: that must never pass for work done on a card.
     const cloud = (await access.confirmedLevelOf(tx, asker, agentId))?.row.runtime === 'cloud';
-    return { agentId, card, level, refusal: cloud ? 'cloud_agent' : null, stamp };
+    return { agentId, level, refusal: cloud ? 'cloud_agent' : null, stamp };
   }
 
   private async mayReadCard(tx: DbTransaction, asker: DbSession, card: CardRow | undefined) {
@@ -274,13 +274,15 @@ export class DispatchTasks {
   }
 
   /** Tells the asker, once per card, Agent and time the work was sent back, why the card waits without a task. */
-  private async refuse(tx: DbTransaction, asker: DbSession, cardId: string, { agentId, card }: Opening, refusal: Refusal) {
+  private async refuse(tx: DbTransaction, asker: DbSession, cardId: string, { agentId, level }: Opening, refusal: Refusal) {
     const { orchestrator: o } = this.deps;
+    // Read again: its title may have been removed while the permission questions were asked.
+    const card = await loadCard(tx, asker, cardId, false);
     const requestId = requestOf(cardId, agentId, card?.redo_count ?? 0);
     const told = (await sql<{ told: boolean }>`select exists (select from staff_messages where tenant_id = ${asker.tenantId}
       and owner_id = ${asker.userId} and request_id = ${requestId}) as told`.execute(tx)).rows[0].told;
     if (told) return;
-    const name = card && refusal !== 'asker_cannot_read' ? '「' + card.title + '」' : '';
+    const name = card && refusal !== 'asker_cannot_read' && cardLevel(card) === level ? '「' + card.title + '」' : '';
     await o.staffSay(tx, asker, 'staff', '派工卡' + name + '還沒有開始：' + (refusal === 'asker_cannot_read' ? '' : o.agentToken(agentId) + ' ')
       + refusalReason[refusal] + '卡片留在' + statusWords(card) + refusalNext(refusal), { request_id: requestId });
     await this.audit.record(tx, { tenantId: asker.tenantId, actorId: asker.userId, action: 'dispatch.task_refused', objectId: cardId,

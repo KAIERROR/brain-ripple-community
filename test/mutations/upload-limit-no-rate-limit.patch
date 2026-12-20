@@ -1,0 +1,34 @@
+# test: apps/api/test/attachment-limits.integration.ts
+# expect-red: uploads have their own rate limit, one for the three kinds and apart from messages
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index bd6cf8c..2467cd5 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -950,7 +950,6 @@ export function chatRoutes(db: Db, audit: Audit, {
+ 
+   chat.post('/dms/:id/files', async (c) => {
+     const session = c.get('session');
+-    takeSlot('upload', session);
+     const dmId = param(c.req.param('id'));
+     // A declared length over the limit is refused before reading; an undeclared one is capped by app.ts bodyLimit.
+     if (Number(c.req.header('content-length') ?? 0) > attachmentUploadMaxBytes) throw new ApiError('PAYLOAD_TOO_LARGE');
+@@ -1036,7 +1035,6 @@ export function chatRoutes(db: Db, audit: Audit, {
+ 
+   chat.post('/channels/:id/files', async (c) => {
+     const session = c.get('session');
+-    takeSlot('upload', session);
+     const channelId = param(c.req.param('id'));
+     if (Number(c.req.header('content-length') ?? 0) > attachmentUploadMaxBytes) throw new ApiError('PAYLOAD_TOO_LARGE');
+     if (c.req.header('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'multipart/form-data') throw new ApiError('BAD_REQUEST');
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index c80a5c4..23407fd 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -663,7 +663,6 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, uploadLimi
+ 
+   routes.post(strip(dmApiPaths.attachments(':agentId')), async (c) => {
+     const session = c.get('session');
+-    if (!uploadLimiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
+     const agentId = agentParam(c.req.param('agentId'));
+     const length = Number(c.req.header('content-length') ?? 'NaN');
+     if (!Number.isFinite(length)) throw new ApiError('BAD_REQUEST');

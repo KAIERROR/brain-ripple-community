@@ -20,6 +20,7 @@ import { notificationSentence } from '../src/notifications.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { takeoverApprovalWaitSetting } from '../src/server-options.ts';
+import { summaryOnCard } from '../src/takeover-lines.ts';
 import { contextNoteText } from '../src/task-levels.ts';
 
 const url = process.env.DATABASE_URL;
@@ -160,6 +161,25 @@ async function ask(topic: string, bridgeOnline = false) {
   assert.equal(found.length, 1, 'the post started one task');
   return { task: found[0]?.id ?? '', entry: asked.id };
 }
+/**
+ * `run` while the room is public. Work asked in a private channel is marked: it dispatches nothing and its channel line
+ * only says where to look. Tests of what is dispatched or posted ask while the room is public; the room is private again after.
+ */
+async function inPublic<T>(run: () => Promise<T>) {
+  const set = async (visibility: 'public' | 'private') => {
+    await sql`update channels set visibility = ${visibility} where tenant_id = ${tenantId} and id = ${room}`.execute(admin);
+    await sync.markPendingCommitted(tenantId, { type: 'channel', id: room });
+    assert.equal(await sync.flush(tenantId, [{ type: 'channel', id: room }]), true);
+  };
+  await set('public');
+  try {
+    return await run();
+  } finally {
+    await set('private');
+  }
+}
+/** As `ask`, while the room is public: the work carries no mark, so it may dispatch. */
+const askOpen = (topic: string) => inPublic(() => ask(topic));
 const press = (who: Who, messageId: string) =>
   send(who, 'POST', '/channels/' + room + '/messages/' + messageId + '/take-over', {});
 async function takeOver(who: Who, messageId: string) {
@@ -292,9 +312,30 @@ void test('1, 20: a task that failed without waiting is taken over from its resu
   assert.ok(!JSON.stringify(created).includes(result));
 });
 
+void test('a failed task whose output was removed is not taken over: refused and recorded, and the task stays as it was', async () => {
+  const { task: old } = await ask('removed-' + suffix, true);
+  await claim(old);
+  const response = await bridge('/tasks/' + old + '/complete', { status: 'failed', text: result, summary: '',
+    engine: 'claude', account: 'company', model_used: 'sonnet' });
+  assert.equal(response.status, 204, await response.clone().text());
+  await offline();
+  const { result_message_id: line } = await row(old);
+  assert.ok(line);
+  await call('alice', '/tasks/' + old + '/output-removal', { reason: 'personal_data' }, 200);
+  const before = await row(old);
+
+  await refused('bob', line);
+  assert.deepEqual((await audits('task.takeover_refused', line)).map((item) => [item.actor_id, item.metadata]),
+    [[people.bob, { reason: 'not_allowed' }]]);
+  assert.deepEqual(await audits('task.taken_over', old), []);
+  assert.deepEqual(await row(old), before);
+  assert.deepEqual([before.status, before.taken_over_by, before.taken_over_task_id], ['failed', null, null]);
+});
+
 // `workOrigin` 'a2a' only keeps the memory out; `origin` stays 'person'. A rule that keeps an Agent-to-Agent answer off the
 // channel must not also hold back this one: people in the thread wait for it.
-void test('1: the answer of a taken-over task is posted in the thread the question was asked in', async () => {
+// In a public room: in a private one, the work taken over is marked and its line says only where to look.
+void test('1: the answer of a taken-over task is posted in the thread the question was asked in', () => inPublic(async () => {
   const topic = 'answered-' + suffix;
   const { task: old } = await ask(topic);
   const created = await takeOver('dave', await lineOf(old));
@@ -308,7 +349,7 @@ void test('1: the answer of a taken-over task is posted in the thread the questi
   assert.equal((await row(created.id)).status, 'succeeded');
   const carrying = (await thread('dave', topic)).filter((item) => JSON.stringify(item).includes(answer));
   assert.equal(carrying.length, 1, 'one message of the thread carries the answer');
-});
+}));
 
 void test('1, 2, 6: an approval card waiting over the hour: taken over, cards stopped with B as actor, A\'s approve is refused',
   async () => {
@@ -774,7 +815,7 @@ async function toldStopped(id: string) {
 
 void test('an approval waiting over the hour, taken over: the card A\'s task dispatched stops, with an audit record',
   async () => {
-    const { task: old } = await ask('dispatched-approval-' + suffix);
+    const { task: old } = await askOpen('dispatched-approval-' + suffix);
     const card = await dispatchFrom(old, 'dave');
     await pendingCard(old, 61);
     await takeOver('bob', await lineOf(old));
@@ -783,7 +824,7 @@ void test('an approval waiting over the hour, taken over: the card A\'s task dis
   });
 
 void test('A left the workspace, taken over: the card her task dispatched stops too', async () => {
-  const { task: old } = await ask('dispatched-left-' + suffix);
+  const { task: old } = await askOpen('dispatched-left-' + suffix);
   const card = await dispatchFrom(old, 'dave');
   const line = await lineOf(old);
   await sql`delete from "member" where "organizationId" = ${tenantId} and "userId" = ${people.carol}`.execute(admin);
@@ -799,7 +840,7 @@ void test('A left the workspace, taken over: the card her task dispatched stops 
 });
 
 void test('taken over: each person doing a card that stopped is told once, A too, but not B who took the work over', async () => {
-  const { task: old } = await ask('dispatched-told-' + suffix);
+  const { task: old } = await askOpen('dispatched-told-' + suffix);
   const [daves, own, bobs] = [await dispatchFrom(old, 'dave'), await dispatchFrom(old, 'carol'), await dispatchFrom(old, 'bob')];
   await pendingCard(old, 61);
   await takeOver('bob', await lineOf(old));
@@ -811,7 +852,7 @@ void test('taken over: each person doing a card that stopped is told once, A too
 });
 
 void test('a card a sub-task dispatched stops with A\'s task', async () => {
-  const { task: old } = await ask('dispatched-below-' + suffix);
+  const { task: old } = await askOpen('dispatched-below-' + suffix);
   const sub = await subTaskBefore(old);
   const [above, below] = [await dispatchFrom(old, 'dave'), await dispatchFrom(sub, 'dave')];
   await pendingCard(old, 61);
@@ -822,7 +863,7 @@ void test('a card a sub-task dispatched stops with A\'s task', async () => {
 });
 
 void test('a task that had failed, taken over: its open card stops', async () => {
-  const { task: old } = await ask('dispatched-failed-' + suffix);
+  const { task: old } = await askOpen('dispatched-failed-' + suffix);
   const card = await dispatchFrom(old, 'dave');
   await sql`update agent_tasks set status = 'failed', finished_at = now() where tenant_id = ${tenantId} and id = ${old}`.execute(admin);
   await takeOver('bob', await lineOf(old));
@@ -830,7 +871,7 @@ void test('a task that had failed, taken over: its open card stops', async () =>
 });
 
 void test('self card: an approval waiting over the hour, taken over: the card A gave herself stops', async () => {
-  const { task: old } = await ask('self-approval-' + suffix);
+  const { task: old } = await askOpen('self-approval-' + suffix);
   const card = await dispatchFrom(old, 'carol');
   await pendingCard(old, 61);
   await takeOver('bob', await lineOf(old));
@@ -839,7 +880,7 @@ void test('self card: an approval waiting over the hour, taken over: the card A 
 });
 
 void test('self card: a task that had failed, taken over: the card A gave herself stops', async () => {
-  const { task: old } = await ask('self-failed-' + suffix);
+  const { task: old } = await askOpen('self-failed-' + suffix);
   const card = await dispatchFrom(old, 'carol');
   await sql`update agent_tasks set status = 'failed', finished_at = now() where tenant_id = ${tenantId} and id = ${old}`.execute(admin);
   await takeOver('bob', await lineOf(old));
@@ -847,7 +888,7 @@ void test('self card: a task that had failed, taken over: the card A gave hersel
 });
 
 void test('self card: A left the workspace, taken over: the card A gave herself stops', async () => {
-  const { task: old } = await ask('self-left-' + suffix);
+  const { task: old } = await askOpen('self-left-' + suffix);
   const card = await dispatchFrom(old, 'carol');
   const line = await lineOf(old);
   await sql`delete from "member" where "organizationId" = ${tenantId} and "userId" = ${people.carol}`.execute(admin);
@@ -881,7 +922,7 @@ async function dispatchToAgent(old: string) {
 
 // Nothing here runs the sweep: what is stopped, the take-over itself stopped.
 void test('a card given to an Agent: its task stops with the take-over, not at the next sweep', async () => {
-  const { task: old } = await ask('dispatched-agent-' + suffix);
+  const { task: old } = await askOpen('dispatched-agent-' + suffix);
   const { card, work } = await dispatchToAgent(old);
   await pendingCard(old, 61);
   const taken = await takeOver('bob', await lineOf(old));
@@ -891,7 +932,7 @@ void test('a card given to an Agent: its task stops with the take-over, not at t
 });
 
 void test('a card given to an Agent: its task stops too when A left the workspace', async () => {
-  const { task: old } = await ask('dispatched-agent-left-' + suffix);
+  const { task: old } = await askOpen('dispatched-agent-left-' + suffix);
   const { card, work } = await dispatchToAgent(old);
   const line = await lineOf(old);
   await sql`delete from "member" where "organizationId" = ${tenantId} and "userId" = ${people.carol}`.execute(admin);
@@ -906,7 +947,7 @@ void test('a card given to an Agent: its task stops too when A left the workspac
 });
 
 void test('a finished card, and one of another task, stay as they are when A\'s task is taken over', async () => {
-  const [{ task: old }, { task: another }] = [await ask('dispatched-done-' + suffix), await ask('dispatched-other-' + suffix)];
+  const [{ task: old }, { task: another }] = [await askOpen('dispatched-done-' + suffix), await askOpen('dispatched-other-' + suffix)];
   const done = await dispatchFrom(old, 'carol');
   for (const [step, body] of [['accept', {}], ['submit', { summary: '好了' }]] as const) {
     const version = (await sql<{ version: number }>`select version from dispatch_cards where tenant_id = ${tenantId}
@@ -922,7 +963,7 @@ void test('a finished card, and one of another task, stay as they are when A\'s 
 });
 
 void test('no audit record of the takeover carries the card\'s text or A\'s message', async () => {
-  const { task: old } = await ask('dispatched-audit-' + suffix);
+  const { task: old } = await askOpen('dispatched-audit-' + suffix);
   const card = await dispatchFrom(old, 'dave');
   await pendingCard(old, 61);
   const from = (await sql<{ seq: string }>`select coalesce(max(seq), 0)::text as seq from audit_records
@@ -981,7 +1022,7 @@ async function nothingOpen() {
   const stopped = await send('alice', 'POST', '/stop', { scope: 'tenant' });
   assert.equal(stopped.status, 200, await stopped.clone().text());
 }
-async function finish(taskId: string, status: 'failed' | 'succeeded') {
+async function finish(taskId: string, status: 'failed' | 'cancelled' | 'succeeded') {
   await claim(taskId);
   const response = await bridge('/tasks/' + taskId + '/complete', { status, text: result, summary: '',
     engine: 'claude', account: 'company', model_used: 'sonnet' });
@@ -989,7 +1030,8 @@ async function finish(taskId: string, status: 'failed' | 'succeeded') {
   await offline();
 }
 
-void test('the server marks waiting, failed and cancelled lines for every reader alike, and no other line', async () => {
+// In a public room: in a private one, the work is marked and its line says only where to look.
+void test('the server marks waiting, failed and cancelled lines for every reader alike, and no other line', () => inPublic(async () => {
   await nothingOpen();
   const name = (what: string) => 'offers-' + what + '-' + suffix;
   const direct = await ask(name('direct'), true);
@@ -1021,9 +1063,10 @@ void test('the server marks waiting, failed and cancelled lines for every reader
     assert.deepEqual((await thread(who, name('cancelled'))).filter((item) => item.offers_takeover), [], 'removed, for ' + who);
   }
   assert.equal((await row(waiting.task)).status, 'stopped');
-});
+}));
 
-void test('waited, failed, then taken over: everyone reads 已由 … 接手, and nobody is offered it again', async () => {
+// In a public room: in a private one, the work is marked and its line says only where to look.
+void test('waited, failed, then taken over: everyone reads 已由 … 接手, and nobody is offered it again', () => inPublic(async () => {
   await nothingOpen();
   const topic = 'offers-taken-' + suffix;
   const { task: old } = await ask(topic);
@@ -1039,6 +1082,34 @@ void test('waited, failed, then taken over: everyone reads 已由 … 接手, an
     const line = (await thread(who, topic)).find((item) => item.author_id === people.carol && item.kind === 'agent_summary');
     assert.equal(line?.body, 'carol 交辦的工作已由 bob 接手。', who);
     assert.equal(line.offers_takeover, undefined, who);
+  }
+}));
+
+void test('work asked in a private channel that failed or was cancelled is offered too, and the work taken over is marked', async () => {
+  const marked = async (taskId: string) => (await sql<{ marked: boolean }>`select limited_touched as marked from agent_tasks
+    where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin)).rows.at(0)?.marked;
+  for (const [status, words] of [['failed', '失敗'], ['cancelled', '已取消']] as const) {
+    await nothingOpen();
+    const topic = 'offers-private-' + status + '-' + suffix;
+    const { task: old } = await ask(topic, true);
+    assert.equal(await marked(old), true);
+    await finish(old, status);
+    for (const who of readers) {
+      assert.equal((await summaryFor(who, topic)).body, 'carol 交辦的工作' + words + '。' + summaryOnCard, who);
+    }
+    await offers(topic, true, words + ' in a private channel');
+    const line = (await summaryFor('bob', topic)).id;
+    if (status === 'failed') {
+      const created = await takeOver('bob', line);
+      assert.deepEqual([(await row(old)).taken_over_task_id, await marked(created.id)], [created.id, true]);
+    } else {
+      // Every cancelled line offers it, whatever the reason; only work whose card expired is taken over, so this press is not.
+      await refused('bob', line);
+      const after = await row(old);
+      assert.deepEqual([after.status, after.taken_over_by, after.taken_over_task_id], ['cancelled', null, null]);
+      assert.deepEqual((await audits('task.takeover_refused', line)).map((item) => [item.actor_id, item.metadata]),
+        [[people.bob, { reason: 'not_allowed' }]]);
+    }
   }
 });
 

@@ -3,12 +3,12 @@
 diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
 --- a/apps/web/src/kb-setup.tsx
 +++ b/apps/web/src/kb-setup.tsx
-@@ -47,7 +47,7 @@
+@@ -52,7 +52,7 @@
  
  export const maySave = (space: KbSpace, setting: KbSpaceInput, choices: SetupChoices, me: string) =>
    space.looks_personal !== true || choices.admin?.id === me
 -  || (setting.kind === 'personal' && setting.owner_id === allowedOwner(space, choices, me)?.id);
 +  || setting.kind === 'personal';
  
- /** That choice takes a second confirmation. */
- export const needsSecondLook = (space: KbSpace, draft: Draft) =>
+ export const notYoursToHandOver = '設定沒有存：這個資料夾不能由你交給這位成員，請主要管理員處理。';
+ export const notForThisPerson = '設定沒有存：這個資料夾不能交給這位成員，請改選別的對象。';

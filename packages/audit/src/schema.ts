@@ -269,7 +269,8 @@ const metadata = z.union([
   z.strictObject({ outcome: state }),
   z.strictObject({ kind: state, classification: z.enum(['public', 'internal', 'confidential', 'secret']).nullable(),
     max_level: z.enum(['public', 'internal', 'confidential', 'secret']).nullable().optional(),
-    first_setup: z.literal(true).optional(), looks_personal: z.boolean().optional() }),
+    first_setup: z.literal(true).optional(), looks_personal: z.boolean().optional(),
+    above_owner_level: z.literal(true).optional() }),
   z.strictObject({ rev: z.number().int().positive(), from_rev: z.number().int().positive().optional() }),
   z.strictObject({ space_id: z.string().regex(/^ksp_[0-9a-f]{24}$/), doc_count: z.number().int().positive() }),
   z.strictObject({ doc_count: z.number().int().nonnegative(), bytes: z.number().int().positive() }),
@@ -446,7 +447,8 @@ const metadata = z.union([
   z.strictObject({ agent_id: objectId }),
   z.strictObject({
     agent_id: objectId,
-    reason: z.enum(['not_allowed', 'secret', 'confidential', 'body_too_long', 'agent_full', 'task_limit', 'pinned_full']),
+    reason: z.enum(['not_allowed', 'secret', 'personal_id', 'payment_card', 'confidential', 'body_too_long', 'agent_full',
+      'task_limit', 'pinned_full']),
     task_id: objectId.nullable(),
   }),
   z.strictObject({

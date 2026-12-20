@@ -8,6 +8,7 @@ import type { AgentAccess } from './agents.ts';
 import { lockChannels } from './chat.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError } from './http.ts';
+import { readTaskRow } from './orchestration.ts';
 import type { Orchestrator, TaskRow } from './orchestration.ts';
 import { actionFor, dispatchTo } from './staff.ts';
 import type { StaffOutcome } from './staff.ts';
@@ -187,6 +188,8 @@ export async function confirmStaffPlan(o: Orchestrator, tx: DbTransaction, sessi
   const plan = await lockOwnPlan(tx, session, planId);
   if (plan.status === 'cancelled') throw new ApiError('CONFLICT', staffPlanCancelledText);
   if (plan.status !== 'proposed' || plan.expired || !plan.level || !plan.plan_task_id) throw new ApiError('CONFLICT');
+  // Its words were removed with the plan task's output: there is nothing left to send out.
+  if ((await readTaskRow(tx, session, plan.plan_task_id))?.output_removed_at) throw new ApiError('CONFLICT');
   if (wanted && above(wanted, plan.level)) throw new ApiError('BAD_REQUEST', '確認的等級不能比卡上的高。');
   const confirmedLevel = wanted ?? plan.level;
   const items = plan.items ?? [];

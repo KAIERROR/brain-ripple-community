@@ -6,6 +6,7 @@ import type {
 } from './kb-api.ts';
 import { levelNames, spaceName } from './kb-api.ts';
 import { FolderSetup } from './kb-setup.tsx';
+import { SetFolders } from './kb-space-edit.tsx';
 import type { FolderSetupContext } from './kb-setup.tsx';
 import type { Route } from './route.ts';
 import { unansweredNotice } from './kb-unanswered.tsx';
@@ -183,7 +184,9 @@ const sourceStatus: Record<KbSource['status'], string> = {
 };
 const errorKinds = { auth: 'GitHub 登入失效', not_found: '找不到 repo 或分支', network: '網路問題', too_large: '檔案太大', other: '其他錯誤',
   import_incomplete: '有檔案超過 1 MiB 或是捷徑（symlink），匯入沒有完成，仍以 GitHub 為準；檔名寫在同步那台電腦的 Bridge 紀錄',
-  import_empty: '分支裡沒有可匯入的 Markdown 檔（沒有 .md，或全在「不給 AI 用」清單裡），匯入沒有完成，仍以 GitHub 為準' } as const;
+  import_empty: '分支裡沒有可匯入的 Markdown 檔（沒有 .md，或全在「不給 AI 用」清單裡），匯入沒有完成，仍以 GitHub 為準',
+  above_owner_level: '有檔案的等級高於個人空間擁有者能看的等級，這些檔案沒有同步進來，其他照常同步',
+  import_above_owner_level: '有檔案的等級高於個人空間擁有者能看的等級，匯入沒有完成，仍以 GitHub 為準' } as const;
 
 export function SourcesPanel({ api, sources, onChanged, setup }: {
   api: KbApi; sources: KbSource[]; onChanged: () => void;
@@ -224,6 +227,7 @@ export function SourcesPanel({ api, sources, onChanged, setup }: {
                   {last && <p className="muted">最近一次：新增或更新 {last.upserted}、刪除 {last.deleted}、改名 {last.renamed}</p>}
                   <SyncFindings source={source} run={last} />
                   {setup && <FolderSetup sourceId={source.id} waiting={source.awaiting_setup_folders ?? []} context={setup} onChanged={onChanged} />}
+                  {setup && <SetFolders sourceId={source.id} reloadKey={source} context={setup} onChanged={onChanged} />}
                 </div>
                 <button type="button" className="outline" disabled={busy === source.id
                   || ['queued', 'syncing', 'waiting_bridge'].includes(source.status)} onClick={() => {

@@ -18,7 +18,7 @@ after(() => admin.destroy());
 // data; member and invitation do, and are isolated by the code (every query binds the company, E-3) with their
 // grants pinned below (E-2). Add RLS and FORCE to them before a second real company joins.
 const withoutRls = ['account', 'brain_ripple_migrations', 'invitation', 'member', 'organization', 'session', 'user', 'verification'];
-const ownerOnly = ['first_core_invitations', 'member_departures'];
+const ownerOnly = ['attachment_limits', 'attachment_upload_locks', 'attachment_uploads', 'first_core_invitations', 'member_departures'];
 // The roles the API runs as. brain_ripple (the migration owner) is not one of them.
 const appRoles = ['brain_ripple_app', 'brain_ripple_knowledge'];
 
@@ -402,4 +402,27 @@ void test('(migration 145): the upgrade marks the old Agent DMs of today\'s memb
     throw new Error('roll back');
   }), /roll back/);
   assert.deepEqual(marked, [{ user_id: stays, at_end: true }]);
+});
+
+void test('(migration 169): the helpers of an output removal are run by no role; only the removal and the takeover are the app\'s', async () => {
+  // The helpers clear what an Agent wrote in dispatch cards and plans, for any task id they are given, and one of them is the
+  // only caller an accepted result lets change it. They are plain functions: the definer removal calls them as their owner.
+  const roles = [...appRoles, 'brain_ripple_sync'];
+  const { rows } = await sql<{ name: string; definer: boolean; pinned: boolean; roles: string[]; public: boolean }>`select
+      p.oid::regprocedure::text as name, p.prosecdef as definer,
+      coalesce('search_path=pg_catalog, public, pg_temp' = any(p.proconfig), false) as pinned,
+      array(select r from unnest(${sql.val(roles)}::text[]) r where has_function_privilege(r, p.oid, 'execute') order by r) as roles,
+      exists (select from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0) as public
+    from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('br_find_task_copies', 'br_lock_task_copies',
+      'br_clear_task_copies', 'br_remove_task_output', 'br_takeover_begin')
+    order by p.oid::regprocedure::text collate "C"`.execute(admin);
+  const helper = { definer: false, pinned: true, roles: [], public: false };
+  const app = { definer: true, pinned: true, roles: ['brain_ripple_app'], public: false };
+  assert.deepEqual(rows, [
+    { name: 'br_clear_task_copies(text,text,jsonb)', ...helper },
+    { name: 'br_find_task_copies(text,text)', ...helper },
+    { name: 'br_lock_task_copies(text,text)', ...helper },
+    { name: 'br_remove_task_output(text)', ...app },
+    { name: 'br_takeover_begin(text,interval)', ...app },
+  ]);
 });

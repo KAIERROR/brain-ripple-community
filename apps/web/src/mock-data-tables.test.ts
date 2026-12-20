@@ -43,7 +43,16 @@ test('two tables may share a name at different levels, never at the same one', a
   const input = { name: '我的待辦', description: '', scope: 'personal' as const, columns: [] };
   await expect(api.create({ ...input, data_level: 'internal' })).rejects.toMatchObject({ status: 409, code: 'name_taken' });
   const twin = await api.create({ ...input, data_level: 'confidential' });
-  await expect(api.update(twin.id, { data_level: 'internal' })).rejects.toMatchObject({ status: 409, code: 'name_taken' });
+  await expect(api.update(twin.id, { data_level: 'internal', expected_data_level: 'confidential' })).rejects
+    .toMatchObject({ status: 409, code: 'name_taken' });
+});
+
+test('an update with a level the table no longer has is refused and changes nothing', async () => {
+  const api = createMockDataTables(me);
+  await expect(api.update('dt_mock_notes', { name: '新名稱', data_level: 'public', expected_data_level: 'confidential' })).rejects
+    .toMatchObject({ status: 409, code: 'level_changed' });
+  expect(await api.get('dt_mock_notes')).toMatchObject({ name: '我的待辦', data_level: 'internal' });
+  expect(await api.update('dt_mock_notes', { data_level: 'public', expected_data_level: 'internal' })).toMatchObject({ data_level: 'public' });
 });
 
 test('removing a column takes the Agent label off the rows it changed', async () => {

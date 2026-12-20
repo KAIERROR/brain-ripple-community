@@ -1,6 +1,6 @@
 // Fake tables for the VITE_CHAT_MOCK preview, behind the same interface as the HTTP client (data-tables-api.ts).
 // Lives in memory: a reload starts over. Keeps the server's rules the screen shows: duplicate names, required cells,
-// a kind change only on an empty column, and the row version.
+// a kind change only on an empty column, the row version, and the level last seen.
 import { refused, StaleRow } from './data-tables-api.ts';
 import type { Cell, Cells, Column, DataTablesApi, Row, RowFilter, TableDetail } from './data-tables-api.ts';
 import { ApiFailure } from './api.ts';
@@ -84,6 +84,7 @@ export function createMockDataTables(userId: string): DataTablesApi {
     },
     async update(id, input) {
       const table = find(id);
+      if (input.expected_data_level !== undefined && input.expected_data_level !== table.detail.data_level) throw refused(409, 'level_changed');
       checkName({ ...table.detail, name: input.name ?? table.detail.name, data_level: input.data_level ?? table.detail.data_level }, id);
       table.detail = {
         ...table.detail, name: input.name ?? table.detail.name, description: input.description ?? table.detail.description,

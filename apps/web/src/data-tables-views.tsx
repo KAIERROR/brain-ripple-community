@@ -163,6 +163,7 @@ export interface Leave {
   go: () => void;
 }
 const leaveText = '有修改還沒存到，確定離開';
+const levelChangedText = '這張表的等級剛被改過，這次沒有儲存。已換成最新的等級，你填的名稱和說明還在；要改等級請重新選，再按儲存。';
 
 interface RowView { filters: RowFilter[]; sort?: Sort; cursors: string[] }
 
@@ -325,9 +326,17 @@ function TableView({ api, id, viewer, channels, people, leave, onBack }: {
     {!panel && <Notice text={message} />}
     <div onChange={typedInForm}>
       {access.write && panel === 'settings' && <TableSettings table={table} viewer={viewer} manage={access.manage} busy={busy} message={message}
-        onCancel={closePanel} onSave={next => {
+        onCancel={closePanel} onSave={(next, seeAgain) => {
           run(async () => {
-            await api.update(id, next);
+            try {
+              await api.update(id, next);
+            } catch (failure) {
+              if (!(failure instanceof ApiFailure && failure.code === 'level_changed')) throw failure;
+              // Nothing was saved. Show the table as it is now and leave the next save to the person: the level is never sent again by itself.
+              reload();
+              seeAgain?.(await api.get(id));
+              throw new ApiFailure(409, { 409: levelChangedText }, failure.code);
+            }
             if (next.archived) { onBack(); return; }
             closePanel();
             reload();

@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-text-removal.integration.ts
+# expect-red: outputs removed before this was added are cleared by the migration, and a second run changes nothing
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 7c13daf..f2dc88d 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -22,7 +22,7 @@ CREATE FUNCTION br_find_task_copies(p_tenant text, p_task text) RETURNS jsonb
+   ), lost AS (
+     -- Some of the events may no longer say which card, even when others still do: deleted 30 days after they were
+     -- written (008), which never happens to a task younger than that, or cleared by an earlier removal (132).
+-    SELECT t.created_at < now() - interval '30 days' OR t.output_removed_at IS NOT NULL AS ids FROM t
++    SELECT t.created_at < now() - interval '30 days' AS ids FROM t
+   ), cards AS (
+     SELECT c.id, c.parent_task_id IS NOT DISTINCT FROM t.id AS sent_out
+       FROM t JOIN dispatch_cards c ON c.tenant_id = p_tenant AND c.origin_user_id = t.origin_user_id

@@ -1,13 +1,13 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: s no from a takeover, which stops nothing
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index 299e7de..59b1e05 100644
+index 937997c..5b70f47 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -126,7 +126,6 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
-   const ok = await requestAction({ type: 'action_request', level: 'A3', action: mcpAction(found), detail,
-     mcp: { server_key, tool, schema_hash, args_sha256, args_json } }, () => { held.takenOver = true; });
-   if (ok) return { allow: true, reason: '' };
+@@ -163,7 +163,6 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
+   const turnedOff = ok && await off();
+   if (taken()) return await refusedAfter();
+   if (ok) return turnedOff ? { allow: false, reason: userMcpTurnedOffText } : { allow: true, reason: '' };
 -  if (held.takenOver) return { allow: false, reason: userMcpTakenOverText };
    onReject();
    return { allow: false, reason: userMcpRefusedText };

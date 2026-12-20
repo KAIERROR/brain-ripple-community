@@ -1,0 +1,15 @@
+# test: apps/web/src/member-requests.test.tsx
+# expect-red: who decides sees who it is about and who can read along; nothing can be pressed before the discussion is read
+diff --git a/apps/web/src/member-requests.tsx b/apps/web/src/member-requests.tsx
+index 2089896d..d51695c6 100644
+--- a/apps/web/src/member-requests.tsx
++++ b/apps/web/src/member-requests.tsx
+@@ -408,7 +408,7 @@ export function MemberRequestDialog({ opened: { request: first, talk }, requests
+       {!open && <p className="tier-effect" role="status">{request.view === 'reviewer'
+         ? '這筆申請已經結案：' + reviewEnded(request, settings) : '結果：' + ownState(request, settings) + '。'}</p>}
+       {open && request.view === 'reviewer' && <RequestChoices request={request} requests={requests} choice={choice} channelId={channelId}
+-        busy={busy || !ready} preview={preview} onChoice={pick} onChannel={id => { setChannelId(id); setAgain(false); }} />}
++        busy={busy} preview={preview} onChoice={pick} onChannel={id => { setChannelId(id); setAgain(false); }} />}
+       {open && <RequestCommentBox reviewer={reviewer} draft={draft} busy={busy} first={talk} onDraft={setDraft} onSend={() => {
+         talkAbout(async () => { await api.comment(first.id, draft); setDraft(''); });
+       }} />}

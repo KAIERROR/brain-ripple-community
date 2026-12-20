@@ -1,3 +1,4 @@
+import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
 import { dmPeerLeftMessage } from '@brain-ripple/contracts/chat';
 import type { ChatErrorCode } from '@brain-ripple/contracts/chat';
 import type { MiddlewareHandler } from 'hono';
@@ -29,12 +30,15 @@ export const errors = {
   TRANSFER_CAP: [409, '這張卡已經轉交 3 次，不能再轉交。'],
   HANDLED_BEFORE: [409, '這張卡經手過這個對象，不能再交回去。'],
   TARGET_CANNOT_READ: [422, '這個對象不能接這張卡。'],
-  CARD_WORDS_LIMITED: [422, '卡片內容用到對方看不到的文件。'],
+  CARD_WORDS_LIMITED: [422, '這件工作用過只有部分人看得到的內容，也可能來自 Agent 的記憶，只能派給你自己的 Agent。要請別人做，請自己把交代內容傳給對方。'],
   REASON_REQUIRED: [422, '請寫下原因。'],
   RETURNED_BY_TARGET: [409, '這個對象退回過這張卡，請改派別人。'],
   NOT_ALLOWED_NOW: [409, '這張卡現在不能做這個動作。'],
   NOT_SUBMITTED: [409, '這張卡現在沒有在等驗收。'],
   TAKEOVER_NOT_ALLOWED: [409, '請交辦的人停止或等交辦的人。'],
+  ABOVE_OWNER_LEVEL: [409, '裡面有超過對方上限的內容。'],
+  UPLOAD_LIMIT_MEMBER: [422, attachmentLimitMessages.UPLOAD_LIMIT_MEMBER],
+  UPLOAD_LIMIT_WORKSPACE: [422, attachmentLimitMessages.UPLOAD_LIMIT_WORKSPACE],
 } as const satisfies Record<ChatErrorCode, readonly [number, string]>;
 
 export class ApiError extends Error {

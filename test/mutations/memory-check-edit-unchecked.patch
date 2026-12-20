@@ -1,0 +1,14 @@
+# test: apps/api/test/memory-content-check.integration.ts
+# expect-red: editing a note refuses a password, an ID number and a card number, each with its own reason
+diff --git a/apps/api/src/memory-routes.ts b/apps/api/src/memory-routes.ts
+--- a/apps/api/src/memory-routes.ts
++++ b/apps/api/src/memory-routes.ts
+@@ -219,8 +219,6 @@
+     if (row.updated_at.getTime() !== Date.parse(input.updated_at)) throw new ApiError('CONFLICT');
+     const body = input.body ?? row.body;
+     const pinned = input.pinned ?? row.pinned;
+-    const unfit = input.body === undefined ? null : this.contentRefusal(input.body);
+-    if (unfit) await this.refuse(tx, session, row.agent_id, unfit);
+     if (pinned && (input.body !== undefined || !row.pinned)
+       && await this.pinnedBytes(tx, session, row.agent_id, id) + bytes(body) > memoryPinnedMaxBytes) {
+       await this.refuse(tx, session, row.agent_id, 'pinned_full');

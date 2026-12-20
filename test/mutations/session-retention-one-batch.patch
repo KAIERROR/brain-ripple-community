@@ -1,0 +1,15 @@
+# test: apps/api/test/auth-session-retention.integration.ts
+# expect-red: more expired sessions than one batch are all deleted in one run
+diff --git a/apps/api/src/session-retention.ts b/apps/api/src/session-retention.ts
+index 58c7120a..016714f7 100644
+--- a/apps/api/src/session-retention.ts
++++ b/apps/api/src/session-retention.ts
+@@ -59,7 +59,7 @@ export class SessionRetention {
+         where s.id = picked.id and s."expiresAt" < ${expiredBefore}`.execute(this.db);
+       const count = Number(result.numAffectedRows ?? 0n);
+       deleted += count;
+-      if (count < this.batchSize) break;
++      break;
+     }
+     if (deleted > 0) this.log('[sessions] removed ' + String(deleted) + ' expired sessions');
+     return { deleted };

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a sync leaves out a file above what the personal space's owner may read, writes the rest, and keeps only how many
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 190eeb87..73854e24 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1560,7 +1560,7 @@ export class KbService {
+       let above = false;
+       if (info.kind === 'personal' && !info.frozen) {
+         const ceiling = await ceilingOf(space);
+-        above = ceiling === null || dataLevelRank[level] > dataLevelRank[ceiling];
++        above = ceiling === null;
+       }
+       let existing = await docAt(change.path);
+       if (change.op === 'rename') {
