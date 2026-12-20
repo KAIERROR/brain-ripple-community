@@ -1,0 +1,15 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: a link written with a folder keeps that folder when the document it names gets a new file name, in a move or a rename
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index a5db210..1cf7161 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -241,7 +241,7 @@ export function rewriteLinksTo(body: string, oldPath: string, newPath: string, m
+     if (fileKey(target) !== oldKey) continue;
+     const withMd = /\.md$/i.test(target);
+     // A folder stays as it was written, as in a Markdown link below: links resolve by the file name alone.
+-    const next = target.slice(0, target.lastIndexOf('/') + 1) + newName.replace(/\.md$/i, '') + (withMd ? '.md' : '');
++    const next = (target.includes('/') ? newPath : newName).replace(/\.md$/i, '') + (withMd ? '.md' : '');
+     const lead = written.length - written.trimStart().length;
+     edits.push({ start: link.start + lead, end: link.start + lead + target.length, text: next });
+   }

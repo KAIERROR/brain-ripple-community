@@ -240,7 +240,8 @@ export function rewriteLinksTo(body: string, oldPath: string, newPath: string, m
     const target = written.trim();
     if (fileKey(target) !== oldKey) continue;
     const withMd = /\.md$/i.test(target);
-    const next = (target.includes('/') ? newPath : newName).replace(/\.md$/i, '') + (withMd ? '.md' : '');
+    // A folder stays as it was written, as in a Markdown link below: links resolve by the file name alone.
+    const next = target.slice(0, target.lastIndexOf('/') + 1) + newName.replace(/\.md$/i, '') + (withMd ? '.md' : '');
     const lead = written.length - written.trimStart().length;
     edits.push({ start: link.start + lead, end: link.start + lead + target.length, text: next });
   }
@@ -261,7 +262,7 @@ export function rewriteLinksTo(body: string, oldPath: string, newPath: string, m
     from = edit.end;
   }
   if (changes.length === 0) return { body, count: 0 };
-  // Every edit writes one of a few names: each is measured once.
+  // Many edits write the same text: each text is measured once.
   const sizes = new Map<string, number>();
   let bytes = kbUtf8Bytes(body);
   for (const { start, end, text } of changes) {
