@@ -398,7 +398,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
         approvals[index] = { ...approval, status: 'stopped' };
         emit({ type: 'approval.decided', approval: { ...approval, status: 'stopped' } });
       }
-      return Promise.resolve({ stopped_task_ids: stopped, deadline_at: new Date(Date.now() + 10000).toISOString() });
+      return Promise.resolve({ stopped_task_ids: stopped, deadline_at: new Date(Date.now() + 10000).toISOString(), complete: true });
     },
     stopCount: () => options.role === 'member' ? Promise.reject(new ApiFailure(403))
       : Promise.resolve(tasks.filter(task => !finalTaskStatuses.includes(task.status)).length),

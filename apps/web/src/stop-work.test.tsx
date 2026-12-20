@@ -79,13 +79,13 @@ describe('the steps', () => {
   test('a failure is a failure, not 0 stopped', () => {
     const stopping: StopState = { step: 'stopping', scope: 'tenant', count: 3 };
     expect(nextStop(stopping, { type: 'failed', message: '連不上伺服器' })).toEqual({ step: 'error', message: '連不上伺服器' });
-    expect(nextStop(stopping, { type: 'stopped', count: 2 })).toEqual({ step: 'done', count: 2 });
+    expect(nextStop(stopping, { type: 'stopped', count: 2, complete: true })).toEqual({ step: 'done', count: 2, complete: true });
   });
 });
 
 describe('the panels', () => {
   test('「停止」 shows for the core tier in every step, and never for anyone else', () => {
-    const steps: StopState[] = [{ step: 'idle' }, { step: 'menu' }, { step: 'confirm', count: 4 }, { step: 'done', count: 1 }, { step: 'error', message: '失敗' }];
+    const steps: StopState[] = [{ step: 'idle' }, { step: 'menu' }, { step: 'confirm', count: 4 }, { step: 'done', count: 1, complete: true }, { step: 'error', message: '失敗' }];
     for (const step of steps) {
       expect(html(step), step.step).toContain('aria-label="停止 Agent 工作"');
       expect(html(step, false), step.step).toBe('');
@@ -121,10 +121,24 @@ describe('the panels', () => {
   });
 
   test('the result is the server\'s number; a failure says why and no number', () => {
-    expect(html({ step: 'done', count: 3 })).toMatch(/role="status">已停止 3 件</);
+    expect(html({ step: 'done', count: 3, complete: true })).toMatch(/role="status">已停止 3 件</);
     const failed = html({ step: 'error', message: '連不上伺服器' });
     expect(failed).toMatch(/role="alert">連不上伺服器</);
     expect(failed).not.toContain('已停止');
+  });
+
+  test('a stop that is not complete asks for another press instead of reading like a plain success', () => {
+    const state = nextStop({ step: 'stopping', scope: 'mine', count: 'unknown' }, { type: 'stopped', count: 2, complete: false });
+    expect(state).toEqual({ step: 'done', count: 2, complete: false });
+    const incomplete = html(state);
+    expect(incomplete).toContain('<p class="stop-panel" role="alert">停止沒有全部完成，請再按一次。已停止 2 件</p>');
+    expect(incomplete).not.toContain('role="status"');
+    // The schedules it did pause are named here too.
+    expect(html({ step: 'done', count: 2, pausedSchedules: 1, complete: false }))
+      .toContain('role="alert">停止沒有全部完成，請再按一次。已停止 2 件，也暫停了 1 個排程。');
+    // The button to press again is right there, and the press opens the choice again.
+    expect(incomplete).toContain('aria-label="停止 Agent 工作"');
+    expect(nextStop(state, { type: 'toggle' })).toEqual({ step: 'menu' });
   });
 
   test('both ways of stopping say schedules pause too, and who turns them back on', () => {
@@ -135,9 +149,9 @@ describe('the panels', () => {
   });
 
   test('the result names the schedules the server paused, and only a number it gave', () => {
-    expect(nextStop({ step: 'stopping', scope: 'mine', count: 'unknown' }, { type: 'stopped', count: 1, pausedSchedules: 2 }))
-      .toEqual({ step: 'done', count: 1, pausedSchedules: 2 });
-    expect(html({ step: 'done', count: 3, pausedSchedules: 2 })).toMatch(/role="status">已停止 3 件，也暫停了 2 個排程。設定的人要到「排程」頁按「恢復」。</);
+    expect(nextStop({ step: 'stopping', scope: 'mine', count: 'unknown' }, { type: 'stopped', count: 1, pausedSchedules: 2, complete: true }))
+      .toEqual({ step: 'done', count: 1, pausedSchedules: 2, complete: true });
+    expect(html({ step: 'done', count: 3, pausedSchedules: 2, complete: true })).toMatch(/role="status">已停止 3 件，也暫停了 2 個排程。設定的人要到「排程」頁按「恢復」。</);
     // No schedule paused, or a server that does not say: nothing about schedules, never 「0 個排程」.
     expect(stoppedWords(3, 0)).toBe('已停止 3 件');
     expect(stoppedWords(3)).toBe('已停止 3 件');
