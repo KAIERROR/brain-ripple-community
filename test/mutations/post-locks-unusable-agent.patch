@@ -1,0 +1,14 @@
+# test: apps/api/test/lock-order.integration.ts
+# expect-red: a post that @s an Agent its author cannot use does not lock that Agent's row
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -596,7 +596,7 @@
+         const looked = new Set(mentionedIds.slice(0, 50));
+         await orchestrator.lockDependents(tx, session, [], ownStaff && targetsOf
+           ? await targetsOf(orchestrator, tx, session, { body: input.body, actionLevel: defaultActionCeiling.channel, channel: true })
+-          : (await agents.usable(tx, session, 'team')).filter((agent) => looked.has(agent.id)).map((agent) => agent.id));
++          : [...looked]);
+       }
+       if (fileIds.length > 0) {
+         const ready = (await sql<{ id: string }>`select id from channel_files where tenant_id = ${session.tenantId}
