@@ -159,7 +159,7 @@ export function forgetNav(store = storage()) {
 
 // ---- where 「訊息」 opens --------------------------------------------------------------------------------------------
 
-export type ChatPlace = { view: 'channel' | 'dm'; id: string };
+export interface ChatPlace { view: 'channel' | 'dm'; id: string }
 /** The channel or DM last opened, kept across reloads (only which one, never a topic or a message). */
 export function rememberChat(route: Route, store = storage()) {
   if (route.view !== 'channel' && route.view !== 'dm') return;
