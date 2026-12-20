@@ -1407,7 +1407,8 @@ void test('a source update or sync waiting behind a tier change takes the member
       const pending = request();
       await someoneWaitsFor(pid);
       // The waiting request holds no lock on the source yet, so the tier change locks the same row without waiting.
-      await sql`select id from kb_sources where tenant_id = ${tenantId} and id = ${fixtureId} for update nowait`.execute(tx);
+      await assert.doesNotReject(sql`select id from kb_sources where tenant_id = ${tenantId} and id = ${fixtureId}
+        for update nowait`.execute(tx), operation + ': the waiting request holds no lock on the source');
       await sql`update member_tiers set tier = 'inner' where tenant_id = ${tenantId} and user_id = ${people.bob.id}`.execute(tx);
       return { pending };
     }).then(({ pending }) => pending);
