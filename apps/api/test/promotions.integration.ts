@@ -164,6 +164,29 @@ void test('channel messages become a work item at once, at the channel level, wi
   for (const text of [title, first.body, third.body, room.name]) assert.ok(!logged.includes(text), 'the audit log names no text');
 });
 
+void test('messages of an archived channel still become a work item and a decision', async () => {
+  const f = await fixture({ alice: 'core' });
+  const room = await f.channel('alice', 'public', 'public');
+  const message = await f.post('alice', room.id, 'FAKE agreed before the archive ' + randomUUID());
+  await sql`update channels set archived = true where tenant_id = ${f.tenantId} and id = ${room.id}`.execute(admin);
+  await f.expectError(f.call('alice', '/channels/' + room.id + '/messages', { topic: 'general', body: 'FAKE late' }),
+    409, 'CHANNEL_ARCHIVED');
+  for (const [kind, prefix] of [['work_item', 'wi_'], ['decision', 'dec_']] as const) {
+    const made = await f.call('alice', '/promotions', {
+      source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: kind, title: 'FAKE ' + kind,
+      ...(kind === 'decision' ? { note: 'FAKE we do it' } : {}),
+    });
+    assert.equal(made.status, 201, kind + ' ' + JSON.stringify(made.json));
+    const objectId = promotionMade.parse(made.json).object_id;
+    assert.ok(objectId.startsWith(prefix), kind);
+    const copied = (await (kind === 'work_item'
+      ? sql<{ text: string }>`select description as text from work_items where tenant_id = ${f.tenantId} and id = ${objectId}`
+      : sql<{ text: string }>`select context as text from decisions where tenant_id = ${f.tenantId} and id = ${objectId}`)
+      .execute(admin)).rows[0]?.text;
+    assert.ok(copied?.includes(message.body), kind + ' carries the old message');
+  }
+});
+
 void test('a decision only comes from a public channel', async () => {
   const f = await fixture({ alice: 'core' });
   for (const level of ['public']) {
