@@ -104,6 +104,12 @@ describe('GrantList', () => {
     expect(html.match(/>收回</g)).toHaveLength(3);
   });
 
+  test('the list says that a takeover does not end what is allowed, and an empty list does not', () => {
+    const says = '你接手操作再交還後，這些允許仍然有效。不想留著，請按「收回」。';
+    expect(render([mcpGrant('cug_m', 'search_docs')])).toContain(says);
+    expect(render([])).not.toContain(says);
+  });
+
   test('empty, not loaded yet, and an error', () => {
     expect(render([])).toContain('目前沒有。');
     expect(render(undefined)).not.toContain('目前沒有。');

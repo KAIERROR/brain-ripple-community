@@ -18,26 +18,52 @@ export default [
       'once a mark was taken back, so a mark never comes back',
   },
   {
-    table: 'mcp_servers', columns: ['name', 'enabled'],
-    readBy: {},
-    why: ownRow('mcp_servers_own') + '; the name is only shown, and enabled can only make the person\'s own calls stop',
+    table: 'mcp_servers', columns: ['enabled'],
+    readBy: {
+      br_make_mcp_grant: 'makes no grant for a tool the caller does not have accepted and on since before the card was made',
+      br_use_mcp_grant: 'lets no call through for a tool the caller does not have accepted and on since before the grant was made',
+    },
+    why: ownRow('mcp_servers_own') + '; enabled can only make the person\'s own calls stop',
   },
   {
     table: 'mcp_servers', columns: ['accepted_at'],
-    readBy: {},
+    readBy: {
+      br_make_mcp_grant: 'makes no grant for a tool the caller does not have accepted and on since before the card was made',
+      br_use_mcp_grant: 'lets no call through for a tool the caller does not have accepted and on since before the grant was made',
+    },
     why: ownRow('mcp_servers_own') + '; trigger br_mcp_accepted_now writes the database\'s time on every change, so it ' +
       'can never be set back to before a card was made',
   },
   {
-    table: 'mcp_tools_accepted', columns: ['schema_hash', 'enabled'],
-    readBy: {},
+    table: 'mcp_tools_accepted', columns: ['schema_hash'],
+    readBy: {
+      br_make_mcp_grant: 'makes no grant for a tool the caller does not have accepted and on since before the card was made',
+      br_use_mcp_grant: 'lets no call through for a tool the caller does not have accepted and on since before the grant was made',
+    },
+    why: ownRow('mcp_tools_accepted_own') + '; CHECK limits schema_hash to a sha256; a changed hash is a new tool that ' +
+      'no older mark or card matches',
+  },
+  {
+    table: 'mcp_tools_accepted', columns: ['enabled'],
+    readBy: {
+      br_make_mcp_grant: 'makes no grant for a tool the caller does not have accepted and on since before the card was made',
+      br_use_mcp_grant: 'lets no call through for a tool the caller does not have accepted and on since before the grant was made',
+    },
     why: ownRow('mcp_tools_accepted_own') + '; CHECK limits schema_hash to a sha256; a changed hash is a new tool that ' +
       'no older mark or card matches',
   },
   {
     table: 'mcp_tools_accepted', columns: ['accepted_at'],
-    readBy: {},
+    readBy: {
+      br_make_mcp_grant: 'makes no grant for a tool the caller does not have accepted and on since before the card was made',
+      br_use_mcp_grant: 'lets no call through for a tool the caller does not have accepted and on since before the grant was made',
+    },
     why: ownRow('mcp_tools_accepted_own') + '; trigger br_mcp_accepted_now writes the database\'s time on every change',
+  },
+  {
+    table: 'mcp_servers', columns: ['name'],
+    readBy: {},
+    why: ownRow('mcp_servers_own') + '; the name is only shown',
   },
   {
     table: 'mcp_changes', columns: ['content', 'used_at'],

@@ -235,6 +235,8 @@ interface ApprovalRow {
   status: Approval['status']; decided_by: string | null; decided_at: Date | null; created_at: Date; expires_at: Date;
   data_level: DataLevel | null; consumed_at?: Date | null; resubmitted_from?: string | null;
   kind: 'action' | 'computer_use'; computer_use: ComputerUseRequest | null; requested_by_bridge: string | null;
+  /** The MCP call it is for; the card itself never shows these (toApproval). */
+  mcp_server_key?: string | null; mcp_tool?: string | null; mcp_accepted_id?: string | null;
 }
 export const confidentialApprovalDetail = '機密工作，詳情只給提問人';
 /** Action category only, e.g. "doc.edit" → "doc". */
@@ -1788,14 +1790,16 @@ export class Orchestrator {
       }
     }
     const approvalId = 'apr_' + randomUUID();
-    // A Computer Use card has no match: approved for one step, it never lets another request through.
+    // A Computer Use card has no match: approved for one step, it never lets another request through. An MCP card keeps
+    // which call it is for, as the Bridge sent it: a grant is made from these columns only.
     const card = (await sql<{ created_at: Date }>`insert into approvals (id, tenant_id, task_id, agent_id, origin_user_id,
         action, detail, requested_by_bridge, match_hmac, kind, computer_use,
-        mcp_server_key, mcp_tool, mcp_schema_hash, mcp_args_sha256)
+        mcp_server_key, mcp_tool, mcp_schema_hash, mcp_args_sha256, mcp_accepted_id)
       values (${approvalId}, ${session.tenantId}, ${task.id}, ${task.agent_id}, ${session.userId}, ${action},
         ${detail}, ${task.claimed_by_bridge}, ${step ? null : request.match}, ${step ? 'computer_use' : 'action'},
         ${step ? JSON.stringify(step) : null}::jsonb, ${request.mcp?.server_key ?? null}, ${request.mcp?.tool ?? null},
-        ${request.mcp?.schema_hash ?? null}, ${request.mcp?.args_sha256 ?? null}) returning created_at`.execute(tx)).rows[0];
+        ${request.mcp?.schema_hash ?? null}, ${request.mcp?.args_sha256 ?? null}, ${request.mcp?.accepted_id ?? null})
+      returning created_at`.execute(tx)).rows[0];
     await this.audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'approval.requested', objectId: approvalId,
       metadata: { task_id: task.id, action_level: 'A3' },

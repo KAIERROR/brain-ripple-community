@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: an approval kept for an MCP call counts for the same arguments and the same tool only
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -94,7 +94,7 @@
+  * account is not one for another. Never longer than 300 characters, so nothing of it is ever cut off.
+  */
+ export const mcpMatchText = (call: McpCall, detail: string) => ['mcp v1', call.schema_hash, call.args_sha256,
+-  createHash('sha256').update(detail).digest('hex'), call.accepted_id ?? ''].join('\n');
++  createHash('sha256').update(detail).digest('hex')].join('\n');
+ 
+ /** Lets the call through without a card when its person allowed this tool for this conversation, and audits it. */
+ export async function letCallThrough(tx: DbTransaction, session: DbSession, audit: Audit, taskId: string, call: McpCall) {

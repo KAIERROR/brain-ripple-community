@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a call that does not say which time its server was turned on is allowed once only
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -352,7 +352,7 @@
+         throw new ApiError('BAD_REQUEST');
+       }
+       // Only the card of an MCP call that says which time its server was turned on has a tool to allow.
+-      const tool = scope === 'conversation_tool' && card.mcp_server_key && card.mcp_tool && card.mcp_accepted_id
++      const tool = scope === 'conversation_tool' && card.mcp_server_key && card.mcp_tool
+         ? { server_key: card.mcp_server_key, tool: card.mcp_tool } : null;
+       if (scope === 'conversation_tool' && !tool) throw new ApiError('BAD_REQUEST');
+       const proven = decision === 'approve' && (step ?? tool) !== null;

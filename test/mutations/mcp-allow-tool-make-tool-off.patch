@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a tool or server turned off, or off and on again, asks again: the grant from before is not for it
+diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
+--- a/apps/api/migrations/182-make-mcp-grant.sql
++++ b/apps/api/migrations/182-make-mcp-grant.sql
+@@ -58,7 +58,7 @@ CREATE FUNCTION br_make_mcp_grant(p_approval text) RETURNS TABLE (grant_id text,
+         AND EXISTS (SELECT FROM mcp_tools_accepted ma JOIN mcp_servers ms
+             ON ms.tenant_id = ma.tenant_id AND ms.user_id = ma.user_id AND ms.server_key = ma.server_key
+           WHERE ma.tenant_id = p.tenant_id AND ma.user_id = p.origin_user_id AND ma.server_key = p.mcp_server_key
+-            AND ma.tool = p.mcp_tool AND ma.schema_hash = p.mcp_schema_hash AND ma.enabled AND ms.enabled
++            AND ma.tool = p.mcp_tool AND ma.schema_hash = p.mcp_schema_hash AND ms.enabled
+             AND ma.accepted_at <= p.created_at AND ms.accepted_at <= p.created_at
+             AND br_mcp_remote(ms.transport, ms.target_norm))
+         AND t.data_level NOT IN ('confidential', 'secret')

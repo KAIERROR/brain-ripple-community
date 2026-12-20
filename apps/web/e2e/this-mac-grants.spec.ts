@@ -17,6 +17,9 @@ type FakeGrant = ReturnType<typeof grant>;
 const mcpGrant = (id: string, server_key: string, tool: string) => ({ ...shared, id, mcp: { server_key, tool } });
 type FakeMcpGrant = ReturnType<typeof mcpGrant>;
 
+/** Above the list, and only while there is something to take back. */
+const stays = '你接手操作再交還後，這些允許仍然有效。不想留著，請按「收回」。';
+
 /** A pretend server for GET /api/computer-use/grants and DELETE /api/computer-use/grants/:id. */
 function fakeServer(items: FakeGrant[], listStatus = 200, mcpItems?: FakeMcpGrant[]) {
   return async (page: Page) => {
@@ -96,7 +99,9 @@ test('MCP tools of the same name are told apart by their code; 收回 takes back
     [mcpGrant('cug_m1', '0a1b'.repeat(8), 'search_docs'), mcpGrant('cug_m2', '2c3d'.repeat(8), 'search_docs')]));
   const list = cu.getByRole('list', { name: '這次對話都允許' });
   await expect(list.getByRole('listitem').filter({ hasText: 'MCP 工具 search_docs' })).toHaveCount(2);
+  await expect(cu.getByText(stays, { exact: true })).toBeVisible();
   await list.screenshot({ path: test.info().outputPath('grants-app-and-mcp.png') });
+  await cu.screenshot({ path: test.info().outputPath('grants-section-wide.png') });
   await list.getByRole('listitem').filter({ hasText: 'MCP 代號 2c3d2c3d。' }).getByRole('button', { name: '收回' }).click();
   await expect(list.getByRole('listitem')).toHaveCount(2);
   await expect(list).toContainText('測試助理（假資料） · Safari');
@@ -119,13 +124,19 @@ test('a tool name of 128 characters stays inside its card in a narrow window', a
   })).toBe(true);
   await expect.poll(() => card.evaluate(item => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(0);
   await cu.getByRole('list', { name: '這次對話都允許' }).screenshot({ path: test.info().outputPath('grants-narrow-long-name.png') });
+  const sentence = cu.getByText(stays, { exact: true });
+  await expect(sentence).toBeVisible();
+  await expect.poll(() => sentence.evaluate(item => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(0);
+  await cu.screenshot({ path: test.info().outputPath('grants-section-narrow.png') });
 });
 
 test('empty list, a list that fails, a list the server does not have yet', async ({ browser }) => {
   const empty = await open(browser, fakeServer([]));
   await expect(empty.cu).toContainText('目前沒有。');
+  await expect(empty.cu.getByText(stays, { exact: true })).toHaveCount(0);
   const broken = await open(browser, fakeServer([], 500));
   await expect(broken.cu.getByRole('alert')).toBeVisible();
+  await expect(broken.cu.getByText(stays, { exact: true })).toHaveCount(0);
   const missing = await open(browser, fakeServer([], 404));
   await expect(missing.cu.getByRole('alert')).toContainText('伺服器還不支援這份清單');
   await expect(missing.cu.getByRole('alert')).not.toContainText('失效');
