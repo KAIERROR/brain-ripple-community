@@ -1,0 +1,15 @@
+# test: apps/bridge/test/memory-mcp.test.ts
+# expect-red: reaches the model only through dispatch_list
+# expect-red: with the prior dispatch_list in the tool record
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -269,7 +269,7 @@ export function approvalDetail(toolInput: unknown, unsandboxed = false) {
+ 
+ export async function decideTool(input: Run, toolName: string, toolInput: unknown, onReject: () => void = () => undefined, toolUseId?: string) {
+   const decision = await toolDecision(input, toolName, toolInput, onReject, toolUseId);
+-  if (decision.allow) input.toolsUsed?.add(toolName);
++  if (decision.allow && !toolName.startsWith('mcp__dispatch__')) input.toolsUsed?.add(toolName);
+   return decision;
+ }
+ 

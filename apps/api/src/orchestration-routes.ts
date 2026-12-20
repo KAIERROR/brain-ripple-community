@@ -927,6 +927,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           ...(await o.driveAllowed(tx, session, row) && { drive: true }),
           ...extras,
           ...(approved.length > 0 && { approved_actions: approved }),
+          ...await dispatch.claimed(tx, session, row, { level, workItem: allowedContext.work_item_id }),
           ...(memoryFields && { memory: memoryFields }),
           ...localFields,
           external_services: await externalServices(tx, session.tenantId),

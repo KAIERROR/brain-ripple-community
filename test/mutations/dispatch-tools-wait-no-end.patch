@@ -1,0 +1,13 @@
+# test: apps/bridge/test/dispatch-tools.test.ts
+# expect-red: for good after 20 minutes in all
+diff --git a/apps/bridge/src/dispatch-tools.ts b/apps/bridge/src/dispatch-tools.ts
+--- a/apps/bridge/src/dispatch-tools.ts
++++ b/apps/bridge/src/dispatch-tools.ts
+@@ -110,7 +110,6 @@ export function dispatchRun(task: Task, tools: Pick<Run['tools'], 'emit' | 'onDi
+         tools.signal.addEventListener('abort', end, { once: true });
+         wake = end;
+       });
+-      waitLeft -= Date.now() - started;
+       tools.signal.throwIfAborted();
+       return news.size > 0 ? 'news' : 'nothing';
+     },
