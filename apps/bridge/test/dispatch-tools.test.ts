@@ -132,6 +132,9 @@ describe('dispatcher tools', () => {
     const parent = { work_item_id: 'wi_parent', version: 1 };
     expect(dispatchRun(task({ dispatch_card: undefined, dispatch_parent: parent }), service().tools)).toBeUndefined();
     expect([...cardToolNames(runOf(service(), task({ dispatch_parent: parent })))]).not.toContain('mcp__dispatch__dispatch_rollup_note');
+
+    const eligible = runOf(service(), task({ dispatch_parent: parent, dispatch_targets: targets }));
+    expect([...cardToolNames(eligible)]).toContain('mcp__dispatch__dispatch_rollup_note');
   });
 
   it('a list that is not complete has no next page: it asks to narrow down, never says there are more or how many', async () => {

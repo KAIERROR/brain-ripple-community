@@ -25,6 +25,26 @@ import {
 } from './dm-world.ts';
 import { settled } from './fga-test.ts';
 
+void test('a private request and its dispatch candidates go only to the Bridge paired by the asker', async (t) => {
+  const owner = await rawBridge('carol');
+  t.after(() => owner.retire());
+  const other = await rawBridge('alice');
+  t.after(() => other.retire());
+  const candidate = await agent('carol', 'personal');
+  const body = unique('private request');
+  const sent = await send('carol', fixtures.carolsOwn.id, body);
+  const otherClaim = await bridgeCall(other.token, '/claim', {});
+  assert.equal(otherClaim.status, 200);
+  assert.deepEqual(otherClaim.json, { task: null });
+
+  const given = await claim(owner.token, sent.task.id);
+  assert.ok(given.prompt.includes(body));
+  const candidates = given.dispatch_targets?.items.map((item) => item.id);
+  assert.ok(candidates?.includes(candidate.id));
+  assert.ok(!candidates.includes(fixtures.alicesOwn.id));
+  await complete(owner.token, sent.task.id, 'Done');
+});
+
 // ---- 停止、補充指示 -------------------------------------------------------------------------------
 
 void test('stop ends a running DM task within 1 s; a 補充指示 reaches a running Claude task in the same run', async (t) => {
