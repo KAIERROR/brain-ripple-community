@@ -1,0 +1,14 @@
+# test: apps/api/test/document-limits.integration.ts
+# expect-red: a database that already holds documents keeps them all and counts every kind of version of the last 24 hours
+diff --git a/apps/api/migrations/184-document-limits.sql b/apps/api/migrations/184-document-limits.sql
+--- a/apps/api/migrations/184-document-limits.sql
++++ b/apps/api/migrations/184-document-limits.sql
+@@ -88,7 +88,7 @@ CREATE TRIGGER kb_sync_runs_limit AFTER UPDATE OF status ON kb_sync_runs
+ -- Versions of the last 24 hours count from the start.
+ INSERT INTO attachment_uploads (tenant_id, owner_id, bytes, uploaded_at)
+   SELECT tenant_id, author_id, size, created_at FROM kb_revisions
+-  WHERE author_id IS NOT NULL AND size > 0 AND created_at > now() - interval '24 hours';
++  WHERE origin IN ('edit', 'restore') AND size > 0 AND created_at > now() - interval '24 hours';
+ 
+ -- Why a sync or an import stopped: the workspace has no room for what it brings.
+ ALTER TABLE kb_sync_runs DROP CONSTRAINT kb_sync_runs_error_kind_check;

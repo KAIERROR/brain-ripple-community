@@ -16,6 +16,7 @@ import {
 import type { AuthzUnavailable } from './authz.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { withSession } from './db.ts';
+import { uploadLimitOf } from './attachment-limits.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import type { Audit } from './audit-port.ts';
 import type { WithDenialAudit } from './access-denial-audit.ts';
@@ -45,7 +46,7 @@ import {
 import { DataRowId, DataTableId } from '@brain-ripple/contracts';
 import { finalTaskStatuses } from '@brain-ripple/contracts/a2a';
 import { DriveFileId, driveReadResult, driveSearchRequest, driveSearchResult } from '@brain-ripple/contracts/drive';
-import { aiExcludeDefaults, aiExcludeSettings, aiExcludeUpdate, kbFrozenPersonalSpaces } from '@brain-ripple/contracts/kb';
+import { aiExcludeDefaults, aiExcludeSettings, aiExcludeUpdate, kbFrozenPersonalSpaces, kbLimitMessages } from '@brain-ripple/contracts/kb';
 import type { DriveService } from './drive.ts';
 import { driveExcludedBy, driveUnavailableResult } from './drive.ts';
 
@@ -58,6 +59,8 @@ type Session2 = DbSession;
 
 export interface KbRouteOptions {
   db: Db; audit: Audit; kb: KbService; sync: AuthzSync; readLimiter: RateLimiter; withDenialAudit: WithDenialAudit;
+  /** Every request that stores a version of a document takes a slot here, one count per person for all of them. */
+  documentLimiter: RateLimiter;
   orchestrator: Orchestrator;
 }
 
@@ -72,8 +75,25 @@ async function notifyFolderSetup(tx: DbTransaction, orchestrator: Orchestrator, 
   }
 }
 
-export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, orchestrator }: KbRouteOptions) {
+export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, documentLimiter, orchestrator }: KbRouteOptions) {
   const routes = new Hono<Session>();
+
+  /**
+   * Around every write that stores a version, which is a full copy of the document: the person's rate limit first,
+   * then the answer in words for documents when the database finds no room (migration 184). No usage is in it.
+   */
+  const storing = async <T>(session: Session2, operation: () => Promise<T>): Promise<T> => {
+    if (!documentLimiter.take(session.tenantId + ':' + session.userId)) {
+      throw new ApiError('RATE_LIMITED', '文件改得太頻繁，這次沒有存，請稍後再試。');
+    }
+    try {
+      return await operation();
+    } catch (problem) {
+      const limit = uploadLimitOf(problem);
+      if (limit) throw new ApiError(limit, kbLimitMessages[limit]);
+      throw problem;
+    }
+  };
 
   const requireCore = (session: Session2) =>
     withSession(db, session, (tx) => sync.require(tx, session, 'manage_knowledge'));
@@ -242,11 +262,11 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     const input = kbShareToCompanyRequest.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const docId = c.req.param('id');
-    const outcome = await kb.shareToCompany(session, docId, input.data, (tx, copy) => audit.record(tx, {
+    const outcome = await storing(session, () => kb.shareToCompany(session, docId, input.data, (tx, copy) => audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_shared_to_company', objectId: copy.copy_id,
       metadata: { origin_doc_id: docId, space_id: copy.space_id, data_level: copy.data_level, rev: copy.rev,
         created: copy.created },
-    }));
+    })));
     if (outcome.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (outcome.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (outcome.status === 'conflict') {
@@ -294,7 +314,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
   });
 
   const save = async (session: DbSession, docId: string, input: Parameters<KbService['saveDoc']>[2]) => {
-    const result = await kb.saveDoc(session, docId, input);
+    const result = await storing(session, () => kb.saveDoc(session, docId, input));
     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (result.status === 'conflict') throw new ApiError('CONFLICT', '這份文件已有人存了新版本，請重新載入再改。');
@@ -321,13 +341,13 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
   const organize = async (session: DbSession, docId: string,
     input: Parameters<KbService['organizeDoc']>[2]) => {
     const { action } = input;
-    const result = await kb.organizeDoc(session, docId, input, (tx, { rev }) => audit.record(tx, {
+    const result = await storing(session, () => kb.organizeDoc(session, docId, input, (tx, { rev }) => audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId,
       action: action === 'archive' || action === 'unarchive' ? 'kb.doc_archived'
         : action === 'trash' ? 'kb.doc_trashed' : 'kb.doc_untrashed',
       objectId: docId,
       metadata: { rev, ...(action === 'archive' || action === 'unarchive' ? { archived: action === 'archive' } : {}) },
-    }));
+    })));
     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (result.status === 'conflict') throw new ApiError('CONFLICT', '這份文件已有人存了新版本，請重新載入再改。');
@@ -354,11 +374,11 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const session = c.get('session');
     const docId = c.req.param('id');
-    const result = await kb.moveDoc(session, docId, input.data, (tx, change) => audit.record(tx, {
+    const result = await storing(session, () => kb.moveDoc(session, docId, input.data, (tx, change) => audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_moved', objectId: docId,
       metadata: { rev: change.rev, from_space_id: change.from_space_id, to_space_id: input.data.space_id,
         from_level: change.from_level, to_level: change.to_level, operation_id: change.operation_id },
-    }));
+    })));
     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (result.status === 'bad_request') throw new ApiError('BAD_REQUEST', '只能在同一個來源裡移動，路徑的第一層要是目標空間的資料夾。');
@@ -377,11 +397,11 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     const session = c.get('session');
     const docId = c.req.param('id');
     const hash = (path: string) => createHash('sha256').update(session.tenantId + '\0' + path).digest('hex');
-    const result = await kb.renameDoc(session, docId, input.data, (tx, change) => audit.record(tx, {
+    const result = await storing(session, () => kb.renameDoc(session, docId, input.data, (tx, change) => audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_renamed', objectId: docId,
       metadata: { rev: change.rev, from_path_hash: hash(change.from_path), to_path_hash: hash(input.data.path),
         operation_id: change.operation_id, updated_doc_count: change.updated.length },
-    }));
+    })));
     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (result.status === 'bad_request') throw new ApiError('BAD_REQUEST', '改名只能在同一個空間裡，換空間請用移動。');

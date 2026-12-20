@@ -26,6 +26,10 @@ const shareSource = 'copies it from the caller\'s own personal document (only it
   'a colleague\'s edit of the copy only makes the next share write a version (theirs stays in kb_revisions). Who ' +
   'may share, the space and the level do not depend on it';
 
+const sameAsNow = 'compared with the new version only when the workspace is full and the version goes to the trash: it ' +
+  'passes if it is the document as it is now (184). That spares this version the workspace total, never the ' +
+  'person\'s 24 hours; who may add a version is up to policy kb_edit_app on kb_revisions';
+
 export default [
   {
     table: 'kb_docs', columns: ['body'],
@@ -35,6 +39,7 @@ export default [
       br_kb_move_revision_space: moved,
       br_kb_docs_organize_guard: 'compares NEW.body with OLD.body only to tell a text edit (needs the edit right) ' +
         'from leaving the archive or trash; never copies it',
+      br_document_limit: sameAsNow,
     },
     why: edit,
   },
@@ -55,6 +60,7 @@ export default [
       br_kb_move_revision_space: moved,
       br_kb_docs_organize_guard: 'compares NEW.title with OLD.title only to tell a text edit from leaving the archive ' +
         'or trash; never copies it',
+      br_document_limit: sameAsNow,
     },
     why: edit,
   },
@@ -101,6 +107,7 @@ export default [
         'only to someone who may read that document',
       br_kb_docs_organize_guard: 'checks the new path\'s first folder is the new space\'s folder; the unique ' +
         '(tenant_id, source_id, path) gives 409 on a clash',
+      br_document_limit: sameAsNow,
     },
     why: organize,
   },
@@ -161,6 +168,9 @@ export default [
         '(trigger) and the purge right is checked as well, so a person can only purge what they may already trash',
       br_kb_user_can_read: 'a trashed document is readable to no one, so it is never shared by @; leaving the trash ' +
         'needs br_kb_can_manage (trigger)',
+      br_document_limit: 'read only when the workspace is full and a new version goes to the trash: it must be NULL, so a ' +
+        'document already in the trash gets no further version past the workspace total (184); the person\'s 24 hours ' +
+        'still count it, and who may add a version is up to policy kb_edit_app on kb_revisions',
     },
     why: organize,
   },

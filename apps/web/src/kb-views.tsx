@@ -186,7 +186,8 @@ const errorKinds = { auth: 'GitHub 登入失效', not_found: '找不到 repo 或
   import_incomplete: '有檔案超過 1 MiB 或是捷徑（symlink），匯入沒有完成，仍以 GitHub 為準；檔名寫在同步那台電腦的 Bridge 紀錄',
   import_empty: '分支裡沒有可匯入的 Markdown 檔（沒有 .md，或全在「不給 AI 用」清單裡），匯入沒有完成，仍以 GitHub 為準',
   above_owner_level: '有檔案的等級高於個人空間擁有者能看的等級，這些檔案沒有同步進來，其他照常同步',
-  import_above_owner_level: '有檔案的等級高於個人空間擁有者能看的等級，匯入沒有完成，仍以 GitHub 為準' } as const;
+  import_above_owner_level: '有檔案的等級高於個人空間擁有者能看的等級，匯入沒有完成，仍以 GitHub 為準',
+  workspace_full: '工作區的空間已滿，這次的內容都沒有存進來。請先刪除不需要的附檔，或聯絡管理員，再同步一次' } as const;
 
 export function SourcesPanel({ api, sources, onChanged, setup }: {
   api: KbApi; sources: KbSource[]; onChanged: () => void;
@@ -324,30 +325,22 @@ const originNames: Record<KbRevisionSummary['origin'], string> = {
   rename: '改名', move: '移動', archive: '封存', unarchive: '取消封存', trash: '移到垃圾桶', untrash: '從垃圾桶救回',
   share: '分享到公司',
 };
-export function VersionsPanel({ api, doc, onRestored }: { api: KbApi; doc: KbDocDetail; onRestored: () => void }) {
-  const [items, setItems] = useState<KbRevisionSummary[]>();
-  const [open, setOpen] = useState<KbRevision>();
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let active = true;
-    api.revisions(doc.id).then(next => { if (active) setItems(next); }, (problem: unknown) => {
-      if (active) setError(errorText(problem));
-    });
-    return () => { active = false; };
-  }, [api, doc.id, doc.rev]);
-  const show = (rev: number) => {
-    setError(''); setConfirming(false);
-    api.revision(doc.id, rev).then(setOpen, (problem: unknown) => { setError(errorText(problem)); });
-  };
-  const restore = () => {
-    if (!open || doc.rev === undefined) return;
-    setBusy(true); setError('');
-    api.restore(doc.id, open.rev, doc.rev).then(() => {
-      setOpen(undefined); setConfirming(false); onRestored();
-    }, (problem: unknown) => { setError(errorText(problem)); }).finally(() => { setBusy(false); });
-  };
+export interface VersionsState {
+  /** The version being compared with the current text. */
+  open: KbRevision | undefined;
+  confirming: boolean;
+  error: string;
+}
+/** A restore the server refused (no room, for one): the comparison and the question stay, with the reason above. */
+export const restoreRefused = (state: VersionsState, problem: unknown): VersionsState =>
+  ({ ...state, error: errorText(problem) });
+
+/** The version list and the comparison, without loading: rendered as-is by the tests. */
+export function VersionsView({ doc, items, state, busy, onShow, onConfirming, onRestore, onClose }: {
+  doc: KbDocDetail; items: KbRevisionSummary[] | undefined; state: VersionsState; busy: boolean;
+  onShow: (rev: number) => void; onConfirming: (confirming: boolean) => void; onRestore: () => void; onClose: () => void;
+}) {
+  const { open, confirming, error } = state;
   const who = (item: KbRevisionSummary) => item.author_name ?? (item.author_id ? '成員' : '未知');
   return (
     <section aria-label="版本紀錄" className="kb-versions">
@@ -356,7 +349,7 @@ export function VersionsPanel({ api, doc, onRestored }: { api: KbApi; doc: KbDoc
       {!items ? <p className="muted">載入中…</p> : items.length === 0 ? <p className="muted">還沒有版本紀錄。</p>
         : <ol className="kb-list">{items.map(item => <li key={item.rev}>
           <button type="button" aria-pressed={open?.rev === item.rev}
-            onClick={() => { show(item.rev); }}>
+            onClick={() => { onShow(item.rev); }}>
             第 {item.rev} 版{item.rev === doc.rev ? '（目前）' : ''}
           </button>
           <span className="muted"> · {originNames[item.origin]} · {who(item)} · {dateTime.format(new Date(item.authored_at))}</span>
@@ -365,14 +358,43 @@ export function VersionsPanel({ api, doc, onRestored }: { api: KbApi; doc: KbDoc
         <div><h3>第 {open.rev} 版</h3><pre>{open.body}</pre></div>
         <div><h3>目前（第 {doc.rev ?? '—'} 版）</h3><pre>{doc.body}</pre></div>
         {doc.editable && open.rev !== doc.rev && (!confirming
-          ? <button type="button" onClick={() => { setConfirming(true); }}>還原成第 {open.rev} 版</button>
+          ? <button type="button" onClick={() => { onConfirming(true); }}>還原成第 {open.rev} 版</button>
           : <p>還原會新增一版，舊版本都會保留。
-            <button type="button" disabled={busy} onClick={restore}>確定還原</button>
-            <button type="button" disabled={busy} onClick={() => { setConfirming(false); }}>取消</button></p>)}
-        <button type="button" onClick={() => { setOpen(undefined); }}>關閉對照</button>
+            <button type="button" disabled={busy} onClick={onRestore}>確定還原</button>
+            <button type="button" disabled={busy} onClick={() => { onConfirming(false); }}>取消</button></p>)}
+        <button type="button" onClick={onClose}>關閉對照</button>
       </div>}
     </section>
   );
+}
+
+export function VersionsPanel({ api, doc, onRestored }: { api: KbApi; doc: KbDocDetail; onRestored: () => void }) {
+  const [items, setItems] = useState<KbRevisionSummary[]>();
+  const [state, setState] = useState<VersionsState>({ open: undefined, confirming: false, error: '' });
+  const [busy, setBusy] = useState(false);
+  const change = (part: Partial<VersionsState>) => { setState(current => ({ ...current, ...part })); };
+  useEffect(() => {
+    let active = true;
+    api.revisions(doc.id).then(next => { if (active) setItems(next); }, (problem: unknown) => {
+      if (active) setState(current => ({ ...current, error: errorText(problem) }));
+    });
+    return () => { active = false; };
+  }, [api, doc.id, doc.rev]);
+  const show = (rev: number) => {
+    change({ error: '', confirming: false });
+    api.revision(doc.id, rev).then(open => { change({ open }); }, (problem: unknown) => { change({ error: errorText(problem) }); });
+  };
+  const restore = () => {
+    if (!state.open || doc.rev === undefined) return;
+    setBusy(true);
+    change({ error: '' });
+    api.restore(doc.id, state.open.rev, doc.rev).then(() => {
+      change({ open: undefined, confirming: false });
+      onRestored();
+    }, (problem: unknown) => { setState(current => restoreRefused(current, problem)); }).finally(() => { setBusy(false); });
+  };
+  return <VersionsView doc={doc} items={items} state={state} busy={busy} onShow={show} onRestore={restore}
+    onConfirming={confirming => { change({ confirming }); }} onClose={() => { change({ open: undefined }); }} />;
 }
 
 export function KnowledgeDoc({ api, id, anchor, onOpen }: {

@@ -61,6 +61,9 @@ const editMessages = {
 
 const id = (value: string) => encodeURIComponent(value);
 
+/** A refusal for lack of room comes in the server's words (kbLimitMessages). */
+const worded = [422] as const;
+
 export const httpKbApi: KbApi = {
   async tree() { return kbTree.parse(await request(kbApiPaths.tree, undefined, 'GET', messages)); },
   async doc(docId) { return kbDocDetail.parse(await request(kbApiPaths.doc(id(docId)), undefined, 'GET', messages)); },
@@ -87,7 +90,7 @@ export const httpKbApi: KbApi = {
     return kbRevision.parse(await request(kbApiPaths.docRevision(id(docId), rev), undefined, 'GET', messages));
   },
   async restore(docId, rev, baseRev) {
-    return kbDocSaved.parse(await request(kbApiPaths.docRestore(id(docId)), { rev, base_rev: baseRev }, 'POST', editMessages));
+    return kbDocSaved.parse(await request(kbApiPaths.docRestore(id(docId)), { rev, base_rev: baseRev }, 'POST', editMessages, worded));
   },
   async shareSpaces(docId) {
     return kbShareSpaceList.parse(await request(kbApiPaths.shareSpaces(id(docId)), undefined, 'GET', messages)).items;
@@ -100,7 +103,7 @@ export const httpKbApi: KbApi = {
       return kbShareToCompanyResult.parse(await request(kbApiPaths.shareToCompany(id(docId)), {
         space_id: spaceId, data_level: level,
         ...(replaceRevision !== undefined && { expected_revision: replaceRevision, force: true }),
-      }, 'POST', shareMessages));
+      }, 'POST', shareMessages, worded));
     } catch (problem) {
       const conflict = problem instanceof ApiFailure && problem.status === 409
         ? kbShareConflict.safeParse(problem.body) : undefined;

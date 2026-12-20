@@ -63,7 +63,7 @@ const agents = {} as Record<Person, string>;
 const dms = {} as Record<Person, string>;
 const channels = {} as Record<Person, string>;
 
-const buckets: RateBucket[] = ['post', 'upload', 'create', 'member', 'read', 'agent', 'search'];
+const buckets: RateBucket[] = ['post', 'upload', 'document', 'create', 'member', 'read', 'agent', 'search'];
 const relaxed = () => Object.fromEntries(buckets.map((bucket) =>
   [bucket, slidingWindowLimiter(10_000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const appWith = (rateLimits: ReturnType<typeof relaxed>) => createApp(db,
