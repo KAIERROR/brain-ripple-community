@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-plans-order.integration.ts
+# expect-red: cloud work is told to end before the plans are tried again, and a held plan does not hold the stop
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+index 908667b..7b16716 100644
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -128,7 +128,7 @@ export async function emergencyStop(o: Orchestrator, audit: Audit, dispatchTasks
+     try {
+       const more = await o.run(session, async (tx) => {
+         // What is left of the time, shared out: a plan that stays locked does not use it up before the last attempt.
+-        const stopped = await cancelThenStop(tx, session, scope, (end - performance.now()) / (followUps - attempt + 1));
++        const stopped = await cancelThenStop(tx, session, scope, togetherMs);
+         await settle(o, audit, tx, session, scope, stopped);
+         return stopped.tasks;
+       });

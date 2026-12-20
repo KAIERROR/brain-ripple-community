@@ -350,6 +350,9 @@ export const stopResult = z.object({
   deadline_at: timestamp,
   /** Schedules this stop turned off (disabled_reason emergency_stop); each stays off until its owner turns it on. */
   paused_schedule_count: z.number().int().nonnegative().optional(),
+  /** false when the open 幕僚 plans could not be cancelled, also not on a retry. What is listed stays stopped, but work
+   *  from a plan confirmed at that moment may still run: tell the person to press stop again. */
+  complete: z.boolean(),
 });
 // How many tasks a `tenant` stop would stop right now, for the person about to confirm it. A number and nothing else:
 // the core tier does not get to see whose tasks they are. A read that fails is an error, never 0.

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, Ref } from 'react';
 
 import { failure } from './agents-views.tsx';
+import { stopIncompleteText } from './agents-api.ts';
 import { ApiFailure } from './api.ts';
 import { pressedByHuman } from './human-press.ts';
 import { tierName } from './tier-names.ts';
@@ -23,17 +24,18 @@ export type StopState =
   | { step: 'menu' }
   | { step: 'confirm'; count: KnownCount }
   | { step: 'stopping'; scope: StopScope; count: KnownCount }
-  | { step: 'done'; count: number; pausedSchedules?: number | undefined }
+  | { step: 'done'; count: number; pausedSchedules?: number | undefined; complete: boolean }
   | { step: 'error'; message: string };
 
 export type StopAction =
   | { type: 'toggle' } | { type: 'close' } | { type: 'ask-everyone' } | { type: 'counted'; count: KnownCount }
-  | { type: 'send'; scope: StopScope } | { type: 'stopped'; count: number; pausedSchedules?: number | undefined } | { type: 'failed'; message: string };
+  | { type: 'send'; scope: StopScope } | { type: 'stopped'; count: number; pausedSchedules?: number | undefined; complete: boolean }
+  | { type: 'failed'; message: string };
 
 /** My own work: 「停止」, 「停我的」. Everyone's: one more press, on the question that says how many. */
 export function nextStop(state: StopState, action: StopAction): StopState {
   switch (action.type) {
-    case 'stopped': return { step: 'done', count: action.count, pausedSchedules: action.pausedSchedules };
+    case 'stopped': return { step: 'done', count: action.count, pausedSchedules: action.pausedSchedules, complete: action.complete };
     case 'failed': return { step: 'error', message: action.message };
     case 'counted': return state.step === 'confirm' ? { step: 'confirm', count: action.count } : state;
     case 'ask-everyone': return state.step === 'menu' ? { step: 'confirm', count: 'loading' } : state;
@@ -144,7 +146,10 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
           <button type="button" autoFocus disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>
         </div>
       )}
-      {state.step === 'done' && <p className="stop-panel" role="status">{stoppedWords(state.count, state.pausedSchedules)}</p>}
+      {state.step === 'done' && state.complete && <p className="stop-panel" role="status">{stoppedWords(state.count, state.pausedSchedules)}</p>}
+      {state.step === 'done' && !state.complete && (
+        <p className="stop-panel" role="alert">{stopIncompleteText}。{stoppedWords(state.count, state.pausedSchedules)}</p>
+      )}
       {state.step === 'error' && <p className="stop-panel" role="alert">{state.message}</p>}
     </>
   );
@@ -205,7 +210,8 @@ export function StopWork({ agents }: { agents: AgentsState }) {
     if (next === state) return;
     setState(next);
     human.then(() => api.stop(scope)).then(result => {
-      setState(current => nextStop(current, { type: 'stopped', count: result.stopped_task_ids.length, pausedSchedules: result.paused_schedule_count }));
+      setState(current => nextStop(current, { type: 'stopped', count: result.stopped_task_ids.length,
+        pausedSchedules: result.paused_schedule_count, complete: result.complete }));
       void refresh();
     }, (problem: unknown) => {
       setState(current => nextStop(current, { type: 'failed', message: stopFailure(problem) }));

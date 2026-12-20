@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-plans-order.integration.ts
+# expect-red: a confirmation that outlasts the stop is refused at its end, and what it made is undone
+diff --git a/apps/api/src/staff-plan-dispatch.ts b/apps/api/src/staff-plan-dispatch.ts
+index a3af883..62828cd 100644
+--- a/apps/api/src/staff-plan-dispatch.ts
++++ b/apps/api/src/staff-plan-dispatch.ts
+@@ -222,7 +222,7 @@ export async function confirmStaffPlan(o: Orchestrator, tx: DbTransaction, sessi
+     if (dispatched.cloudStart) cloudStarts.push(dispatched.task.id);
+   }
+   await o.lockAudit(tx, session);
+-  if (await stoppedAfter(tx, session, asked.newest)) throw new ApiError('CONFLICT', staffPlanCancelledText);
++  if (await stoppedAfter(tx, session, asked.newest) && plan.expired) throw new ApiError('CONFLICT', staffPlanCancelledText);
+   await sql`update staff_plans set status = 'confirmed', decided_at = now(), level = ${confirmedLevel},
+       items = ${JSON.stringify(sent.map((entry) => entry.item))}::jsonb
+     where tenant_id = ${session.tenantId} and id = ${plan.id}`.execute(tx);

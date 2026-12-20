@@ -106,7 +106,7 @@ test('a pause carries no text, and the list and the usage card carry nothing abo
 test('a stop says how many schedules it paused, and a schedule can say a stop paused it', async () => {
   const { stopResult } = await import('./a2a.ts');
   const { scheduleDisabledReason } = await import('./schedules.ts');
-  const stopped = { stopped_task_ids: [], deadline_at: '2026-12-18T00:00:00.000Z' };
+  const stopped = { stopped_task_ids: [], deadline_at: '2026-12-18T00:00:00.000Z', complete: true };
   expect(stopResult.parse({ ...stopped, paused_schedule_count: 2 }).paused_schedule_count).toBe(2);
   expect(stopResult.safeParse({ ...stopped, paused_schedule_count: -1 }).success).toBe(false);
   expect(stopResult.safeParse({ ...stopped, paused_schedule_count: 1.5 }).success).toBe(false);

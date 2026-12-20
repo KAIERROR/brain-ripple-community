@@ -51,7 +51,12 @@ export async function checkUploadRoom(tx: DbTransaction, bytes: number): Promise
   if (refused === 'workspace') throw new ApiError('UPLOAD_LIMIT_WORKSPACE');
 }
 
-/** The answer for the database's own refusal (br_attachment_limit). */
+/** The answer for the database's own refusal (br_attachment_limit, br_document_limit, br_synced_document_limit). */
 export function uploadLimitCode(dbCode: unknown) {
   return dbCode === 'BR001' ? 'UPLOAD_LIMIT_MEMBER' as const : dbCode === 'BR002' ? 'UPLOAD_LIMIT_WORKSPACE' as const : undefined;
+}
+
+/** The same for anything caught: undefined when it is not the database refusing for lack of room. */
+export function uploadLimitOf(problem: unknown) {
+  return uploadLimitCode(problem && typeof problem === 'object' && 'code' in problem ? problem.code : undefined);
 }
