@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: an opening that waits for the stop opens no task and logs no failure
+diff --git a/apps/api/src/dispatch-tasks.ts b/apps/api/src/dispatch-tasks.ts
+--- a/apps/api/src/dispatch-tasks.ts
++++ b/apps/api/src/dispatch-tasks.ts
+@@ -225,7 +225,7 @@
+         if (row) rows.push(row, ...await o.openDescendants(tx, asker, id));
+       }
+       await o.lockDependents(tx, asker, rows.map((row) => row.id), opening?.refusal === null ? [opening.agentId] : [], [cardId]);
+-      const now = (await this.due(tx, cardId)).at(0);
++      const now = before;
+       if (!now) return null;
+       const stopping = rows.filter((row) => !before.stop_task_ids.includes(row.id) || now.stop_task_ids.includes(row.id));
+       const stopped = await o.stopTasks(tx, asker, stopping, 'cancelled', '派工卡已停止、收回或改派，這件工作已取消。');

@@ -1,10 +1,9 @@
 # test: apps/api/test/stop-pauses-schedules.integration.ts
 # expect-red: a firing that locked its schedule first finishes
 diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
-index 726ebc7..889f901 100644
 --- a/apps/api/src/emergency-stop.ts
 +++ b/apps/api/src/emergency-stop.ts
-@@ -95,9 +95,6 @@ function stopOnce(o: Orchestrator, audit: Audit, session: DbSession, scope: Stop
+@@ -116,9 +116,6 @@
    return o.run(session, async (tx) => {
      const core = (await sql<{ core: boolean }>`select br_is_admin() as core`.execute(tx)).rows.at(0)?.core === true;
      if (!core) throw new ApiError('FORBIDDEN');
@@ -12,13 +11,13 @@ index 726ebc7..889f901 100644
 -    // on it in a circle, and a task a firing committed just before is stopped below with the rest.
 -    const paused = await pauseSchedules(tx, scope);
      // Before the plans: a plan whose task is stopped here never becomes a card, one that ended before is a card by now.
-     const stopped: Stopped = { tasks: await stopTasks(tx, scope), plans: [] };
-     let complete = true;
-@@ -112,6 +109,7 @@ function stopOnce(o: Orchestrator, audit: Audit, session: DbSession, scope: Stop
+     const stopped: Stopped = { tasks: await stopTasks(tx, scope), plans: [], cards: [] };
+     let plansDone = true;
+@@ -133,6 +130,7 @@
        o.log('[stop] open plans not cancelled with the stop (' + errorCode(error) + ')');
      }
      await sql`release savepoint open_plans`.execute(tx);
 +    const paused = await pauseSchedules(tx, scope);
-     await settle(o, audit, tx, session, scope, stopped);
-     // Ids and the two changed fields only: no title, owner or instructions.
-     for (const scheduleId of paused) {
+     // After every task of the stop, before what settle locks: cards are locked after tasks, as where a card's task opens.
+     let cardsDone = true;
+     await sql`savepoint waiting_cards`.execute(tx);

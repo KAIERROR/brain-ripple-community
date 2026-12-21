@@ -1,5 +1,6 @@
 import { notify } from './chat.ts';
 import { deleteDriveGrant } from './drive.ts';
+import type { DeletedDriveGrant, DriveService } from './drive.ts';
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { sql } from 'kysely';
@@ -7,11 +8,13 @@ import {
   aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberApiPaths, memberDetailList, memberTierList, memberWithTier, ownTierLabels, repeatsTierName, soleAdminDuty, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeave, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
+import { tierAtLeast } from '@brain-ripple/contracts/members';
 import type { AboveTierResolve, AboveTierRow, Tier, TierChange } from '@brain-ripple/contracts/members';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
 import type { Audit } from './audit-port.ts';
 import { requireDesktopProof } from './computer-use.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { AuthzObject, AuthzObjectType, AuthzSync } from './authz-sync.ts';
 import { withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
@@ -112,7 +115,7 @@ interface ChangeRow {
   target_name: string; requested_by_name: string;
   created_at: Date; expires_at: Date | null; effective_at: Date | null;
 }
-interface Revocation { objects: AuthzObject[]; taskIds: string[] }
+interface Revocation { objects: AuthzObject[]; taskIds: string[]; driveGrant?: DeletedDriveGrant | null }
 type ChangeDecision = 'confirm' | 'reject' | 'withdraw';
 type Resolution = 'confirmed' | 'rejected' | 'withdrawn' | 'expired' | 'void';
 const activeStates = ['pending_confirmation', 'cooling_down'];
@@ -215,12 +218,15 @@ async function tierLabel(tx: DbTransaction, tenantId: string, tier: Tier) {
 }
 
 export class TierChanges {
+  private readonly drive: Pick<DriveService, 'revoke'> | undefined;
   private readonly db: Db;
   private readonly audit: Audit;
   private readonly sync: AuthzSync;
   private readonly orchestrator: Orchestrator;
 
-  constructor(db: Db, audit: Audit, sync: AuthzSync, orchestrator: Orchestrator) {
+  /** `drive` ends a removed member's grant at Google; the caller that only sweeps does not need it. */
+  constructor(db: Db, audit: Audit, sync: AuthzSync, orchestrator: Orchestrator, drive?: Pick<DriveService, 'revoke'>) {
+    this.drive = drive;
     this.db = db;
     this.audit = audit;
     this.sync = sync;
@@ -467,6 +473,7 @@ export class TierChanges {
     await assertTierVisible(tx, session.tenantId, to);
     const core = before.tier === 'core' || to === 'core';
     if (core) await requireWorkspaceAdmin(tx);
+    if (before.tier !== to && tierAtLeast(to, before.tier)) await refuseWhileComputerUse(tx, session);
     const work = before.tier === to ? undefined
       : core ? await this.changeCore(tx, session, target, before.tier, to)
         : await this.applyMember(tx, session, target, before.tier, to);
@@ -493,6 +500,7 @@ export class TierChanges {
       await asUser(tx, userId);
     }
     let objects: AuthzObject[];
+    let driveGrant: DeletedDriveGrant | null = null;
     if (to === null) {
       const rows = (await sql<{ object_type: AuthzObjectType | 'org_unit_vacant'; object_id: string }>`
         select distinct object_type, object_id from br_remove_member(${target}) order by object_type, object_id
@@ -507,7 +515,8 @@ export class TierChanges {
         metadata: { tier: before } });
       await this.auditInviterCancellations(tx, tenantId, userId, target, 'inviter_removed');
       // Review 3: a removed member's Google Drive grant goes too (they can no longer press 「中斷連結」 themselves).
-      if (await deleteDriveGrant(tx, target)) {
+      driveGrant = await deleteDriveGrant(tx, target);
+      if (driveGrant) {
         await this.audit.record(tx, { tenantId, actorId: userId, action: 'drive.unlinked', objectId: target });
       }
     } else {
@@ -534,13 +543,13 @@ export class TierChanges {
     await asUser(tx, target);
     const taskIds = await this.orchestrator.revokeMemberWork(tx, { tenantId, userId: target });
     await asUser(tx, userId);
-    return { objects, taskIds };
+    return { objects, taskIds, driveGrant };
   }
 
   async publish(tenantId: string, work?: Revocation) {
     if (!work) return;
     this.orchestrator.cloud.abort(work.taskIds);
-    await this.sync.flush(tenantId, work.objects);
+    await Promise.all([this.sync.flush(tenantId, work.objects), this.drive?.revoke(work.driveGrant)]);
   }
 
   private async resolve(tx: DbTransaction, tenantId: string, row: ChangeRow, status: Resolution, actorId: string | null) {
@@ -646,6 +655,7 @@ export class TierChanges {
       const member = (await sql<{ tier: Tier }>`select tier from br_authz_tiers_for_core() where user_id = ${to}`.execute(tx)).rows.at(0);
       if (!member) throw new ApiError('NOT_FOUND');
       if (member.tier !== 'core') throw new ApiError('BAD_REQUEST');
+      await refuseWhileComputerUse(tx, session);
       await this.handOver(tx, session, to, 'handover');
       return workspaceAdminResult.parse({ admin_user_id: to });
     });
@@ -677,6 +687,7 @@ export class TierChanges {
         const next = await adminSuccessor(tx);
         if (expectedSuccessor !== undefined && expectedSuccessor !== next?.user_id) throw new ApiError('SUCCESSOR_CHANGED');
         if (!next) throw new ApiError('CONFLICT', workspaceLeaveRefusal);
+        await refuseWhileComputerUse(tx, session);
         if (next.tier !== 'core') {
           revocations.push(await this.applyMember(tx, session, next.user_id, next.tier, 'core', { succession: true }));
         }
@@ -691,7 +702,8 @@ export class TierChanges {
       }
       await this.audit.record(tx, { tenantId, actorId: userId, action: 'member.left', objectId: userId, metadata: { tier } });
       await this.auditInviterCancellations(tx, tenantId, userId, userId, 'inviter_removed');
-      if (await deleteDriveGrant(tx, userId)) {
+      const driveGrant = await deleteDriveGrant(tx, userId);
+      if (driveGrant) {
         await this.audit.record(tx, { tenantId, actorId: userId, action: 'drive.unlinked', objectId: userId });
       }
       await this.voidStaleRequests(tx, tenantId);
@@ -700,7 +712,7 @@ export class TierChanges {
         if (row.requested_by === userId) await this.resolve(tx, tenantId, row, 'void', null);
       }
       const taskIds = await this.orchestrator.revokeMemberWork(tx, session);
-      return [...revocations, { objects, taskIds }];
+      return [...revocations, { objects, taskIds, driveGrant }];
     });
     for (const entry of work) await this.publish(tenantId, entry);
   }

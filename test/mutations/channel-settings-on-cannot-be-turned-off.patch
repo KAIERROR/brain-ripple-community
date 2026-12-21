@@ -1,0 +1,15 @@
+# test: apps/web/src/channel-agent-settings.test.tsx
+# expect-red: a channel that still has it on says it does nothing yet, and its owner can turn it off
+diff --git a/apps/web/src/channel-agent-settings.tsx b/apps/web/src/channel-agent-settings.tsx
+index 8f644ad8..f2165df8 100644
+--- a/apps/web/src/channel-agent-settings.tsx
++++ b/apps/web/src/channel-agent-settings.tsx
+@@ -133,7 +133,7 @@ export function ChannelAgentSettingsView(props: ChannelAgentSettingsViewProps) {
+       {enabled ? (
+         <>
+           <label className="switch-row">
+-            <input type="checkbox" role="switch" checked disabled={!owner || busy} aria-describedby="auto-speak-note" onChange={props.onTurnOff} />
++            <input type="checkbox" role="switch" checked disabled aria-describedby="auto-speak-note" onChange={props.onTurnOff} />
+             <span>{autoSpeakLabel}</span>
+             <span className="muted">已開</span>
+           </label>

@@ -1,11 +1,12 @@
 import { Hono } from 'hono';
 import { sql } from 'kysely';
-import { agentApiPaths, computerUseGrantList, finalTaskStatuses } from '@brain-ripple/contracts/a2a';
+import { agentApiPaths, computerUseGrantList } from '@brain-ripple/contracts/a2a';
 import type { McpCall } from '@brain-ripple/contracts/bridge';
 import { asksEachTime, computerUseElsewhereText, desktopOnlyApproveText } from '@brain-ripple/contracts/desktop';
 import type { ComputerUseRequest, DesktopProofFields } from '@brain-ripple/contracts/desktop';
 import type { Audit } from './audit-port.ts';
 import { hiddenAgentMention } from './agents.ts';
+import { computerUseMayRun } from './computer-use-guard.ts';
 import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { desktopProofValid } from './desktop-proof.ts';
@@ -14,13 +15,6 @@ import { ApiError } from './http.ts';
 export type GrantEndReason = 'taken_back' | 'expired' | 'new_conversation' | 'new_pairing' | 'bridge_revoked' | 'switch_off'
   | 'key_mismatch' | 'emergency_stop';
 export interface EndedGrant { grant_id: string; reason: GrantEndReason | 'replaced' }
-
-/** The caller has a run that may use Computer Use: every approve of theirs needs a desktop proof. */
-async function computerUseMayRun(tx: DbTransaction, session: DbSession) {
-  return (await sql<{ found: boolean }>`select exists (select from agent_tasks where tenant_id = ${session.tenantId}
-    and origin_user_id = ${session.userId} and computer_use_seen and status <> all(${finalTaskStatuses}::text[])) as found`
-    .execute(tx)).rows[0].found;
-}
 
 /**
  * Checks the proof of an approve (a decision card's option, a core-tier confirmation) that is not a computer_use card:

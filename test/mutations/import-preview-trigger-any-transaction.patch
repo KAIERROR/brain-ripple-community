@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-import-preview-database.integration.ts
+# expect-red: the database refuses to clear awaiting_setup without a preview applied by the same person in the same transaction
+diff --git a/apps/api/migrations/175-kb-import-preview.sql b/apps/api/migrations/175-kb-import-preview.sql
+index 5fd53183..5fc5fefc 100644
+--- a/apps/api/migrations/175-kb-import-preview.sql
++++ b/apps/api/migrations/175-kb-import-preview.sql
+@@ -307,7 +307,6 @@ CREATE FUNCTION br_kb_spaces_first_setup_guard() RETURNS trigger
+         OR NOT EXISTS (SELECT FROM kb_import_previews p
+           WHERE p.tenant_id = OLD.tenant_id AND p.source_id = OLD.source_id AND p.status = 'applied'
+             AND p.created_by = br_user()
+-            AND p.decided_xid = pg_current_xact_id()
+             AND EXISTS (SELECT FROM jsonb_array_elements(p.folders) f WHERE f.value->>'folder' = OLD.folder))) THEN
+       RAISE EXCEPTION 'a first setting needs a preview applied by the same person in the same transaction'
+         USING ERRCODE = 'insufficient_privilege';

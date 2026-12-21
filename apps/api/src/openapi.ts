@@ -50,6 +50,7 @@ import {
 import {
   kbChangesRequest, kbChangesResponse, kbClaimResponse, kbCompleteRequest, kbDocArchive, kbDocDetail, kbDocMove, kbDocRestore, kbDocSave,
   kbDocMoved, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbTrashList,
+  kbImportPreview, kbImportPreviewApply, kbImportPreviewCreate, kbImportStale, kbImportUnconfirmed,
   kbRevision, kbRevisionList,
   kbSearchResult, kbShareLevelSuggestion, kbShareConflict, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
   kbSourceCreate, kbSourceList, kbSourceRecord, kbSourceUpdate, kbSpaceList, kbSpaceRecord, kbSpaceUpdate,
@@ -208,6 +209,7 @@ function chatPaths() {
   };
   const manyInvitations = { 429: chatError('more than 60 requests per minute from one network address (Retry-After)') };
   const peerLeft = { 409: chatError('Conflict; DM_PEER_LEFT when the other person has left the workspace (the DM is read-only)') };
+  const archived = { 409: chatError('Conflict; CHANNEL_ARCHIVED when the channel is archived (it stays readable)') };
   const requestLimit = { 429: chatError('More than 20 member request changes in a minute') };
   const commentIdParam = { name: 'commentId', in: 'path', required: true, schema: { type: 'string' } };
   const requestChannelParam = { name: 'channelId', in: 'path', required: true, schema: { type: 'string' } };
@@ -305,10 +307,10 @@ function chatPaths() {
       get: { summary: 'List messages oldest to newest', parameters: [pathId, scalarQuery('topic', string), ...page],
         responses: { 200: ok(messagePage), ...chatFailure } },
       post: { summary: 'Post message (members only). @ of your own 幕僚 makes it a 幕僚 request; the reply comes back to the topic', parameters: [pathId], requestBody: body(messageCreate),
-        responses: { 201: ok(messageRecord, 'Created'), ...chatFailure, ...limited } },
+        responses: { 201: ok(messageRecord, 'Created'), ...chatFailure, ...archived, ...limited } },
     },
     '/api/messages/{id}': { patch: { summary: 'Edit own message', parameters: [pathId], requestBody: body(messageEdit),
-      responses: { 200: ok(messageRecord), ...chatFailure } } },
+      responses: { 200: ok(messageRecord), ...chatFailure, ...archived } } },
     '/api/messages/{id}/removal': { post: { summary: 'Ask to remove a channel message (core; at once for a single core member)',
       parameters: [pathId], requestBody: body(messageRemovalCreate),
       responses: { 201: ok(messageRemovalRecord, 'Requested or removed'), ...chatFailure, ...limited } } },
@@ -350,7 +352,7 @@ function chatPaths() {
       parameters: [pathId],
       requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
         properties: { file: { type: 'string', format: 'binary' } } } } } },
-      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...uploadLimited } } },
+      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...archived, ...uploadLimited } } },
     '/api/channels/{id}/files/{fileId}': {
       get: { summary: 'Download a sent file (readers of the channel) or your own unsent file', parameters: [pathId, fileIdParam],
         responses: { 200: { description: 'The file', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
@@ -583,6 +585,10 @@ function knowledgePaths() {
   const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
   const source = scalarQuery('source_id', string);
   const bridge = { security: [{ bridgeToken: [] }] };
+  const previewId = { name: 'previewId', in: 'path', required: true, schema: string };
+  const previewLimit = { 429: error('More than 10 combined preview creation, read or apply requests per person in a minute') };
+  const closed = { ...ok(kbImportStale),
+    description: 'PREVIEW_STALE with its reason, or PREVIEW_EXPIRED or NOT_AWAITING with only the error: preview again' };
   return {
     '/api/kb/sources': {
       get: { summary: 'List vaults (core only)', responses: { 200: ok(kbSourceList), ...errors } },
@@ -601,8 +607,17 @@ function knowledgePaths() {
       responses: { 200: ok(kbSyncRunList), ...errors } } },
     '/api/kb/sources/{id}/spaces': { get: { summary: 'List vault spaces (core only)', parameters: [pathId],
       responses: { 200: ok(kbSpaceList), ...errors } },
-    put: { summary: 'Set space access; the folder is in the body (core only; 409 ABOVE_OWNER_LEVEL when it holds more than its new owner may read)', parameters: [pathId],
+    put: { summary: 'Set space access; the folder is in the body (core only; 409 ABOVE_OWNER_LEVEL when it holds more than its new owner may read, 409 PREVIEW_REQUIRED when it waits for its first setting)', parameters: [pathId],
       requestBody: body(kbSpaceUpdate), responses: { 200: ok(kbSpaceRecord), ...errors } } },
+    '/api/kb/sources/{id}/import-previews': { post: { summary: 'Preview who would read what after the first setting of folders (core only)',
+      parameters: [pathId], requestBody: body(kbImportPreviewCreate),
+      responses: { 201: ok(kbImportPreview), ...errors, ...previewLimit, 409: error('NOT_AWAITING: a folder is missing or already set up') } } },
+    '/api/kb/sources/{id}/import-previews/{previewId}': { get: { summary: 'Count your own open preview again (core only)',
+      parameters: [pathId, previewId], responses: { 200: ok(kbImportPreview), ...errors, ...previewLimit, 409: closed } } },
+    '/api/kb/sources/{id}/import-previews/{previewId}/apply': { post: {
+      summary: 'Set up every folder of your own preview, or none (core only; 400 while your Computer Use may run: nothing was changed and the preview stays open)', parameters: [pathId, previewId],
+      requestBody: body(kbImportPreviewApply), responses: { 200: ok(kbSpaceList), ...errors, ...previewLimit, 409: closed,
+        422: { ...ok(kbImportUnconfirmed), description: 'Items are not confirmed; nothing was changed and the preview stays open' } } } },
     '/api/kb/tree': { get: { summary: 'List readable documents', parameters: [source], responses: { 200: ok(kbTree), ...errors } } },
     '/api/kb/docs/{id}': { get: { summary: 'Read a permitted document and its links', parameters: [pathId],
       responses: { 200: ok(kbDocDetail), ...errors } } },

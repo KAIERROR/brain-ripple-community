@@ -21,7 +21,8 @@ import { ApiError, errorBody, readBody } from './http.ts';
 import type { Audit } from './audit-port.ts';
 import type { WithDenialAudit } from './access-denial-audit.ts';
 import { coreMemberIds, notifyPeople } from './members.ts';
-import type { KbService, KbSpaceSetting } from './kb.ts';
+import { requireProject, spaceSettingOf } from './kb.ts';
+import type { FolderSetting, KbService, KbSpaceSetting, SavedSpace, SaveRefusal } from './kb.ts';
 import type { AuthzSync } from './authz-sync.ts';
 import type { Orchestrator } from './orchestration.ts';
 import { ceilingOf, maxData, readTaskRow } from './orchestration.ts';
@@ -34,6 +35,7 @@ import { inAudience } from './kb-answer.ts';
 import { recordPassagesDelivered } from './kb-delivery-audit.ts';
 import type { DeliveredDoc } from './kb-delivery-audit.ts';
 import { raiseTaskLevel } from './task-levels.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { LevelRaiseCause } from './task-levels.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { customExcludes, excludePatterns, filterSyncChanges } from './ai-exclude.ts';
@@ -78,6 +80,34 @@ async function notifyFolderSetup(tx: DbTransaction, orchestrator: Orchestrator, 
     await notifyPeople(tx, orchestrator, session, [setting.owner_id], `知識庫的資料夾「${name}」設成你的個人空間了，只有你和你分享的人讀得到。`);
   }
 }
+
+/** The audit row of a saved setting, and the notices when it was the folder's first one, in the transaction that saved it. */
+export async function recordFolderSetting(tx: DbTransaction, { audit, orchestrator }: Pick<KbRouteOptions, 'audit' | 'orchestrator'>,
+  session: DbSession, { folder, setting }: FolderSetting, saved: SavedSpace, previewId?: string) {
+  await audit.record(tx, {
+    tenantId: session.tenantId, actorId: session.userId, action: 'kb.space_updated', objectId: saved.spaceId,
+    metadata: { kind: setting.kind, classification: setting.classification,
+      ...(setting.max_level === undefined ? {} : { max_level: saved.maxLevel }),
+      ...(saved.firstSetup && { first_setup: true, looks_personal: saved.looksPersonal }),
+      ...(saved.aboveOwner && { above_owner_level: true }),
+      ...(previewId !== undefined && { preview_id: previewId }) },
+  });
+  if (saved.firstSetup) await notifyFolderSetup(tx, orchestrator, session, folder, setting);
+}
+
+export function folderSettingRefused(refusal: SaveRefusal) {
+  if (refusal === 'already_set_up') return new ApiError('CONFLICT', '這個資料夾剛剛已經有人設定好了，請重新整理再看。');
+  if (refusal === 'preview_required') return new ApiError('PREVIEW_REQUIRED');
+  // Not which level, which document or how many.
+  if (refusal === 'above_owner_level') return new ApiError('ABOVE_OWNER_LEVEL');
+  return new ApiError('CONFLICT', '空間裡已有文件（含封存和垃圾桶裡的）或空間的最低等級高於這個上限，請選更高的上限。');
+}
+
+export const spaceRecordOf = (sourceId: string, { folder, setting }: FolderSetting, maxLevel: DataLevel | null) =>
+  kbSpaceRecord.parse({
+    source_id: sourceId, folder, kind: setting.kind, channel_id: setting.channel_id,
+    owner_id: setting.owner_id, unit_id: setting.unit_id ?? null, classification: setting.classification, max_level: maxLevel,
+  });
 
 export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, documentLimiter, orchestrator }: KbRouteOptions) {
   const routes = new Hono<Session>();
@@ -183,45 +213,28 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     const { folder } = input.data;
     if (input.data.kind === 'unit') {
       const unitId = input.data.unit_id;
-      const unitKind = await withSession(db, session, async (tx) => (await sql<{ kind: string }>`select kind from org_units
-        where tenant_id = ${session.tenantId} and id = ${unitId}`.execute(tx)).rows.at(0)?.kind);
-      if (!unitKind) throw new ApiError('NOT_FOUND');
-      if (unitKind !== 'project') throw new ApiError('UNIT_NOT_PROJECT');
+      await withSession(db, session, (tx) => requireProject(tx, session, unitId));
     }
-    const base = input.data.kind === 'channel'
-      ? { kind: 'channel' as const, channel_id: input.data.channel_id, owner_id: null }
-      : input.data.kind === 'personal'
-        ? { kind: 'personal' as const, channel_id: null, owner_id: input.data.owner_id }
-        : input.data.kind === 'unit'
-          ? { kind: 'unit' as const, channel_id: null, owner_id: null, unit_id: input.data.unit_id }
-          : { kind: 'tenant' as const, channel_id: null, owner_id: null };
-    const setting: KbSpaceSetting = { ...base, classification: input.data.classification ?? null,
-      max_level: input.data.max_level };
+    const setting = spaceSettingOf(input.data);
+    const current = (await kb.listSpaces(session, c.req.param('id'))).find((space) => space.folder === folder);
+    const rank = (level: DataLevel | null) => level === null ? -1 : dataLevelRank[level];
+    const ceilingKept = (from: DataLevel | null, to: DataLevel | null | undefined) => to === undefined || to === from
+      || (from !== null && to !== null && dataLevelRank[to] < dataLevelRank[from]);
+    // A folder nobody has set up yet is closed to everyone, whatever its row says: the first setting always opens it.
+    if (current && (current.awaiting_setup || !(current.kind === setting.kind && current.channel_id === setting.channel_id
+      && current.owner_id === setting.owner_id && current.unit_id === (setting.unit_id ?? null)
+      && rank(setting.classification ?? null) >= rank(current.classification)
+      && ceilingKept(current.max_level, setting.max_level)))) {
+      await withSession(db, session, (tx) => refuseWhileComputerUse(tx, session));
+    }
     const applied = await kb.updateSpace(session, c.req.param('id'), folder, setting, {
       expectAwaiting: input.data.expect_awaiting,
       confirmAboveOwner: input.data.kind === 'personal' && input.data.confirm_above_owner,
-      record: async (tx, saved) => {
-        await audit.record(tx, {
-          tenantId: session.tenantId, actorId: session.userId, action: 'kb.space_updated', objectId: saved.spaceId,
-          metadata: { kind: setting.kind, classification: setting.classification,
-            ...(setting.max_level === undefined ? {} : { max_level: saved.maxLevel }),
-            ...(saved.firstSetup && { first_setup: true, looks_personal: saved.looksPersonal }),
-            ...(saved.aboveOwner && { above_owner_level: true }) },
-        });
-        if (saved.firstSetup) await notifyFolderSetup(tx, orchestrator, session, folder, setting);
-      },
+      record: (tx, saved) => recordFolderSetting(tx, { audit, orchestrator }, session, { folder, setting }, saved),
     });
     if (!applied) throw new ApiError('NOT_FOUND');
-    if (applied === 'already_set_up') throw new ApiError('CONFLICT', '這個資料夾剛剛已經有人設定好了，請重新整理再看。');
-    // Not which level, which document or how many.
-    if (applied === 'above_owner_level') throw new ApiError('ABOVE_OWNER_LEVEL');
-    if (applied === 'level_above_space') {
-      throw new ApiError('CONFLICT', '空間裡已有文件（含封存和垃圾桶裡的）或空間的最低等級高於這個上限，請選更高的上限。');
-    }
-    return c.json(kbSpaceRecord.parse({
-      source_id: c.req.param('id'), folder, kind: setting.kind, channel_id: setting.channel_id,
-      owner_id: setting.owner_id, unit_id: setting.unit_id ?? null, classification: setting.classification, max_level: applied.max_level,
-    }));
+    if (typeof applied === 'string') throw folderSettingRefused(applied);
+    return c.json(spaceRecordOf(c.req.param('id'), { folder, setting }, applied.max_level));
   });
 
   routes.get('/kb/tree', async (c) => {
@@ -476,6 +489,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     await withSession(db, session, async (tx) => {
       await sync.require(tx, session, 'manage_knowledge');
       const before = await customExcludes(tx, session.tenantId);
+      if (before.some((pattern) => !next.includes(pattern))) await refuseWhileComputerUse(tx, session);
       await sql`insert into tenant_settings (tenant_id, ai_exclude) values (${session.tenantId}, ${next}::text[])
         on conflict (tenant_id) do update set ai_exclude = excluded.ai_exclude, updated_at = now()`.execute(tx);
       await audit.record(tx, {

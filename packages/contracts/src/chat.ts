@@ -215,6 +215,10 @@ export const dmRecord = z.object({
 export type Dm = z.infer<typeof dmRecord>;
 export const dmPeerLeftMessage = '對方已離開工作區，這則私訊只能讀，不能再發訊息。';
 export const dmList = z.object({ items: dmRecord.array() });
+/** 409 CHANNEL_ARCHIVED: a member posts, uploads or edits in an archived channel. */
+export const channelArchivedMessage = '頻道已封存，只能讀，不能再發言、上傳檔案或編輯訊息。';
+/** The step on a task's page, for its asker, when its channel is archived and takes no line of it. */
+export const channelArchivedStep = '頻道封存期間，這項工作的狀態和結果不會貼到頻道，請在這裡看。';
 
 export const dmPersonMaxFiles = 5;
 
@@ -394,6 +398,7 @@ export const chatApiError = z.strictObject({
       'PAYLOAD_TOO_LARGE', 'RATE_LIMITED', 'INTERNAL', 'UNAVAILABLE',
       'SUCCESSOR_CHANGED',
       'DM_PEER_LEFT',
+      'CHANNEL_ARCHIVED',
       'guest_present',
       'NO_TARGET',
       'INVITATION_CHANNEL_LEVEL',
@@ -404,6 +409,7 @@ export const chatApiError = z.strictObject({
       'TAKEOVER_NOT_ALLOWED',
       'ABOVE_OWNER_LEVEL',
       'UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE',
+      'NOT_AWAITING', 'PREVIEW_REQUIRED', 'PREVIEW_STALE', 'PREVIEW_EXPIRED', 'UNCONFIRMED',
     ]),
     message: z.string(),
     retryable: z.boolean(),

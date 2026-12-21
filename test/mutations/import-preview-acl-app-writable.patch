@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-import-preview-database.integration.ts
+# expect-red: the app role cannot write or read a source list
+diff --git a/apps/api/migrations/175-kb-import-preview.sql b/apps/api/migrations/175-kb-import-preview.sql
+index 5fd53183..481447ee 100644
+--- a/apps/api/migrations/175-kb-import-preview.sql
++++ b/apps/api/migrations/175-kb-import-preview.sql
+@@ -51,6 +51,7 @@ REVOKE ALL ON kb_source_acls, kb_doc_source_acls FROM PUBLIC;
+ -- Only the sync writes and reads them, and a list is replaced, never changed. No grant to the app role: an
+ -- administrator could otherwise add a list that says everybody could see a folder before.
+ GRANT SELECT, INSERT, DELETE ON kb_source_acls, kb_doc_source_acls TO brain_ripple_knowledge;
++GRANT SELECT, INSERT, UPDATE, DELETE ON kb_source_acls, kb_doc_source_acls TO brain_ripple_app;
+ CREATE POLICY kb_write ON kb_source_acls FOR ALL TO brain_ripple_knowledge
+   USING (tenant_id = br_tenant() AND br_kb_writer()) WITH CHECK (tenant_id = br_tenant() AND br_kb_writer());
+ CREATE POLICY kb_write ON kb_doc_source_acls FOR ALL TO brain_ripple_knowledge

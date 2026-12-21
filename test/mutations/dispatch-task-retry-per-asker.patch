@@ -1,16 +1,17 @@
 # test: apps/api/test/dispatch-agent-task.integration.ts
 # expect-red: one request has three tries in all, however many askers it settles
 diff --git a/apps/api/src/dispatch-tasks.ts b/apps/api/src/dispatch-tasks.ts
-index 7558a8c..51e1b31 100644
 --- a/apps/api/src/dispatch-tasks.ts
 +++ b/apps/api/src/dispatch-tasks.ts
-@@ -154,8 +154,7 @@ export class DispatchTasks {
- 
-   /** After tasks of these askers were stopped, and with them the cards they sent out: those cards' tasks stop too. */
+@@ -158,10 +158,9 @@
+    * a task cannot be read.
+    */
    async settleStopped(tenantId: string, askers: Iterable<string>) {
 -    const retries = this.retries();
--    for (const userId of new Set(askers)) await this.attempt(retries, () => this.stopBelow({ tenantId, userId }));
-+    for (const userId of new Set(askers)) await this.attempt(this.retries(), () => this.stopBelow({ tenantId, userId }));
-   }
- 
-   /** Only AuthzUnavailable is tried again. The waits hold no transaction, and nothing of a failed try is used by the next. */
+     const everyone = [...new Set(askers)];
+     let settled = true;
+-    for (const userId of everyone) settled = await this.attempt(retries, () => this.stopBelow({ tenantId, userId })) && settled;
++    for (const userId of everyone) settled = await this.attempt(this.retries(), () => this.stopBelow({ tenantId, userId })) && settled;
+     for (const userId of everyone) {
+       const left = await withSession(this.db, { tenantId, userId }, (tx) => this.due(tx, null))
+         .then((due) => due.some((row) => row.stop_task_ids.length > 0), (error: unknown) => {

@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: a unit archived a moment earlier stays archived: the unarchive behind it waits for Computer Use, a rename keeps it
+diff --git a/apps/api/src/org-unit-routes.ts b/apps/api/src/org-unit-routes.ts
+index 369b5e66..98fe8f29 100644
+--- a/apps/api/src/org-unit-routes.ts
++++ b/apps/api/src/org-unit-routes.ts
+@@ -251,7 +251,6 @@ export function orgUnitRoutes(db: Db, audit: Audit, sync: AuthzSync) {
+     const result = await guarded(() => withSession(db, session, async (tx) => {
+       const core = await sync.check(tx, session, 'manage_units');
+       // One change at a time, read after the lock: what follows compares with `before` and writes its other fields back.
+-      await sql`select id from org_units where tenant_id = ${session.tenantId} and id = ${id} for no key update`.execute(tx);
+       const before = (await readUnits(tx, session, core, { id })).at(0);
+       // A reader who may not see the unit gets the same 404 as for a unit that does not exist; one who sees only its name
+       // (inner, not a member) may not change it.

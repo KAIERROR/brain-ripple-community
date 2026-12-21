@@ -15,6 +15,7 @@ import { openFgaAuthz } from '../src/authz-openfga.ts';
 import type { AuthzObject } from '../src/authz-sync.ts';
 import { openDb, withSession } from '../src/db.ts';
 import { TestAuthzSync, fgaTestOptions } from './fga-test.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -140,8 +141,9 @@ async function world() {
   const others: AuthzObject[] = [];
   const space = async (kind: string, unit: string | null = null) => {
     const id = newId('ksp');
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, unit_id)
-      values (${id}, ${t}, ${source}, ${id}, ${kind}, ${kind === 'personal' ? boss : null}, ${unit})`.execute(admin);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, unit_id, awaiting_setup)
+      values (${id}, ${t}, ${source}, ${id}, ${kind}, ${kind === 'personal' ? boss : null}, ${unit}, true)`.execute(admin);
+    await openSpaces(admin, t, [id]);
     others.push({ type: 'kb_space', id });
     return id;
   };
@@ -315,7 +317,7 @@ void test('the state to push is read after the fence, never before it', { timeou
   }
 });
 
-void test('what waits is pushed in a fixed order: the company, groups, channels, Agents, then everything else by id', { timeout: 60_000 }, async () => {
+void test('what waits is pushed in a fixed order: the company, groups, channels, Agents, then everything else by id, documents last', { timeout: 60_000 }, async () => {
   const { t, kinds, others } = await world();
   const more = [newId('grp'), newId('grp')].map((id) => ({ type: 'group', id }) as const);
   for (const { id } of more) {
@@ -327,8 +329,9 @@ void test('what waits is pushed in a fixed order: the company, groups, channels,
     where tenant_id = ${t} and version <> synced_version`.execute(admin)).rows;
   assert.deepEqual([...new Set(waiting.map((object) => object.type))].sort(), Object.keys(kinds).sort(), 'control: every kind of object waits');
   const first = ['tenant', 'group', 'channel', 'agent'];
+  // Of everything else the documents are last: there can be many, and their spaces go before them.
   const place = ({ type, id }: { type: string; id: string }) =>
-    [first.includes(type) ? first.indexOf(type) : first.length, type, id].join(' ');
+    [first.includes(type) ? first.indexOf(type) : first.length + (type === 'kb_doc' ? 1 : 0), type, id].join(' ');
   const sent: { type: string; id: string }[] = [];
   const order = new TestAuthzSync(db, { ...inner,
     // Every push asks for its fence once, before anything else.

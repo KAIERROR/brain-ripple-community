@@ -47,25 +47,28 @@ async function setup() {
   const bridge = await t.bridge('ann');
   // A core agent: its tasks may hold secret, like Ann.
   const company = await t.company('ann', { position: 'core', confirmer: 'bea' });
-  /** A task at `level` of a company agent, or of `agent`, asked by Ann alone, claimed by her Bridge, starting at internal. */
-  async function task(level: 'A1' | 'A2', agent: { id: string } = company) {
+  /**
+   * A task at `level` of a company agent, or of `agent`, asked by Ann alone, claimed by her Bridge (or by `on`, another
+   * one of hers), starting at internal.
+   */
+  async function task(level: 'A1' | 'A2', agent: { id: string } = company, on = bridge) {
     const sent = await t.askDm('ann', agent.id, 'FAKE 整理表格', { action_level: 'A1' });
     const id = sent.task?.id ?? '';
     const job = await t.until(async () => {
-      const claimed = await bridge.claim();
+      const claimed = await on.claim();
       return claimed?.task_id === id && claimed;
     }, 'claim');
     // FAKE: the task starts at internal, so what the tools list and refuse is fixed here.
     await sql`update agent_tasks set data_level = 'internal' where tenant_id = ${t.tenantId} and id = ${id}`.execute(world.admin);
     if (level === 'A2') {
       // The real way up: the runner asks, the asker approves.
-      const asked = await bridge.events(id, [{ type: 'level_raise_request', to_level: 'A2', reason: 'FAKE 要寫表格' }]);
+      const asked = await on.events(id, [{ type: 'level_raise_request', to_level: 'A2', reason: 'FAKE 要寫表格' }]);
       assert.equal(asked.results[0]?.outcome, 'pending', asked.text);
       const raise = (await sql<{ id: string }>`select id from level_raises where tenant_id = ${t.tenantId} and task_id = ${id}`
         .execute(world.admin)).rows[0]?.id ?? '';
       await t.ok(t.call('ann', '/level-raises/' + raise, { decision: 'approve' }), 200);
     }
-    const tool = (path: string, body: object = {}) => bridge.send('/tasks/' + id + '/tables' + path, body);
+    const tool = (path: string, body: object = {}) => on.send('/tasks/' + id + '/tables' + path, body);
     /** The task's level raises in the audit, oldest first: who, and the whole metadata. */
     const raises = async () => (await t.auditRows('task.level_raised')).filter((entry) => entry.object_id === id)
       .map((entry) => [entry.actor_id, entry.metadata]);
@@ -977,18 +980,20 @@ for (const { when, status, code, change } of [
   void test('a task that ' + when + ' while its write came in writes nothing', async () => {
     const { t, bridge, task } = await setup();
     await t.bridge('bea');
+    let on = bridge;
     for (const { what, path, body } of eachWrite(await changedTable(t, 'FAKE 寫入前'))) {
-      const { id, raises } = await task('A2', await t.company('ann', { position: 'core', confirmer: 'bea' }));
+      const { id, raises } = await task('A2', await t.company('ann', { position: 'core', confirmer: 'bea' }), on);
       const before = await stored(t.tenantId);
-      const answer = await changedBeforeBody(t, bridge.token, id, path, body, () => change(t, id));
+      const answer = await changedBeforeBody(t, on.token, id, path, body, () => change(t, id));
       assert.deepEqual([answer.status, refusal(answer.json)], [status, code], what + ': ' + answer.text);
       assert.ok(!answer.text.includes('FAKE'), what + ': nothing of a table in the answer');
       assert.deepEqual(await stored(t.tenantId), before, what + ': nothing written');
       assert.deepEqual(await raises(), [], what);
-      // FAKE: an ordinary task of a working Bridge again, so that its asker can end it and the next one can start.
+      // FAKE: an ordinary task again, so that its asker can end it and the next one can start.
       await sql`update agent_tasks set origin = 'person' where tenant_id = ${t.tenantId} and id = ${id}`.execute(world.admin);
-      await sql`update bridges set revoked_at = null where tenant_id = ${t.tenantId}`.execute(world.admin);
       if (when !== 'was cancelled') await t.ok(t.call('ann', '/tasks/' + id + '/cancel', {}), 200);
+      // A revoked Bridge stays revoked: the next task runs on a new one of Ann's.
+      if (when === 'had its Bridge revoked') on = await t.bridge('ann');
     }
   });
 }

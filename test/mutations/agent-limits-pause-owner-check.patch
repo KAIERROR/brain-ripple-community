@@ -1,5 +1,5 @@
 # test: apps/api/test/agent-limits.integration.ts
-# expect-red: owner pause
+# expect-red: owner pause: one
 diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
 index edfd5c8..d662ac0 100644
 --- a/apps/api/src/agent-limits.ts

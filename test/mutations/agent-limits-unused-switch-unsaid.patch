@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-limits-settings.test.tsx
+# expect-red: the page shows the switch, this Agent’s 今天 12／15 則 and my total 21／30 則
+diff --git a/apps/web/src/agent-a2a-settings.tsx b/apps/web/src/agent-a2a-settings.tsx
+index c3fddb04..6c5bdf1e 100644
+--- a/apps/web/src/agent-a2a-settings.tsx
++++ b/apps/web/src/agent-a2a-settings.tsx
+@@ -90,7 +90,6 @@ export function AgentA2aSettingsView({ limits, agentId, accept, busy, error, onA
+             <span>{acceptLabel}</span>
+             <span className="muted">{accept ? '接受' : '不接受'}</span>
+           </label>
+-          <p id="accept-note" className="muted">{acceptUnusedText}</p>
+         </>
+       )}
+       {limits === 'loading' ? <p className="muted" role="status">載入中…</p>

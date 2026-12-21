@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-import-batches.integration.ts
+# expect-red: an import into a source that was synced before: new versions, files that are gone removed, links by the same rule
+diff --git a/apps/api/src/kb-import.ts b/apps/api/src/kb-import.ts
+index b35b559c..471e30ac 100644
+--- a/apps/api/src/kb-import.ts
++++ b/apps/api/src/kb-import.ts
+@@ -93,9 +93,6 @@ export async function writeImported(tx: DbTransaction, run: ImportRun, docs: rea
+         ${folders.map((folder) => folder.path)}::text[]) as f(id, space_id, path)
+       on conflict (tenant_id, source_id, path) do nothing`.execute(tx);
+   }
+-  if (kept.length > 0) {
+-    await sql`delete from kb_doc_shares where tenant_id = ${run.tenantId} and doc_id = any(${keptIds}::text[]) and via = 'sync'`.execute(tx);
+-  }
+   const shares = docs.flatMap((doc) => doc.shares.map((share) => ({ doc: doc.id, ...share })));
+   if (shares.length > 0) {
+     await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id)

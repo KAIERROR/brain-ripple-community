@@ -1,0 +1,15 @@
+# test: apps/web/src/api.test.tsx
+# expect-red: pairing a Mac, or saving a skill, while Computer Use may run says why, not the general 400 text
+diff --git a/apps/web/src/api.ts b/apps/web/src/api.ts
+index 628e6db..b356447 100644
+--- a/apps/web/src/api.ts
++++ b/apps/web/src/api.ts
+@@ -156,7 +156,7 @@ export async function request(
+     ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+   });
+   if (!response.ok) {
+-    const known = await refusalMessages(response, messages);
++    const known = messages;
+     const said = worded.includes(response.status) ? await errorText(response) : undefined;
+     const code = await errorCode(response);
+     throw apiFailure(response.status, said ? { ...known, [response.status]: said } : known, code, code === undefined ? undefined : await response.json());

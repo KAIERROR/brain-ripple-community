@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: a preview writes nothing to the permission service
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index 00659783..e170a05d 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -648,6 +648,8 @@ export function createAuthz(options: AuthzOptions): Authz {
+           } }));
+         });
+         const readers = docs.map((): string[] => []);
++        const written = questions[0]?.item.contextual_tuples.tuple_keys;
++        if (written?.length) await call('previewKbReaders', () => client.write({ writes: written }));
+         const ask = async (batch: typeof questions) => {
+           const { result } = await call('previewKbReaders', () => plainApi.batchCheck(storeId, {
+             checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),

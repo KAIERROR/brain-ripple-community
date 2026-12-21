@@ -22,6 +22,8 @@ export default [
   {
     table: 'channels', columns: ['archived'],
     readBy: {
+      br_kb_setup_preview_people: 'part of one hash of who a waiting folder would open to, so archiving or restoring the ' +
+        'channel only makes a core member preview again; who reads is decided elsewhere',
       br_kb_can_share_to: 'no share into an archived channel (it only narrows: the tier, member and level rules ' +
         'still apply, so restoring a channel gives its members back only what they had before)',
       br_kb_resolve_share: 'resolves a "#name" share entry only to a channel that is NOT c.archived; the caller of the ' +

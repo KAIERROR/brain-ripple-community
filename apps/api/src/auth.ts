@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthEndpoint } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
+import { symmetricDecrypt } from 'better-auth/crypto';
 import { defaultAc, defaultRoles } from 'better-auth/plugins/organization/access';
 import type { OrganizationOptions } from 'better-auth/plugins/organization';
 import { organization } from 'better-auth/plugins';
@@ -33,6 +34,7 @@ import { assertTierVisible, lockMembership, notifyCoreChange, requireWorkspaceAd
 import { withSession, withSystemTenant } from './db.ts';
 import { defaultRateLimits } from './chat.ts';
 import { ApiError, closeAfterTooLarge, errorBody, errorBodyOf, errors, readBody } from './http.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import { tierNames } from './tier-names.ts';
 import { limitBySource } from './source-limit.ts';
 import type { DbTransaction, openDb } from './db.ts';
@@ -231,7 +233,9 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
   const agentAccess = options.agentAccess ?? new AgentAccess(sync);
   const kb = options.kb ?? new KbService(db, sync);
   const driveClient: DriveClient | undefined = options.driveClient ?? (config.google ? googleDriveClient() : undefined);
-  const drive = options.drive ?? new DriveService(db, driveClient, betterAuthDriveTokens(db, auth.api));
+  const drive = options.drive ?? new DriveService(db, driveClient, betterAuthDriveTokens(db, auth.api), {
+    openToken: async (stored) => symmetricDecrypt({ key: (await auth.$context).secretConfig, data: stored }),
+  });
   const extractors = new ExtractorRegistry(urlExtractor());
   extractors.register(kbExtractor(sync.authz));
   const orchestrator = options.orchestrator ?? new Orchestrator(db, audit, agentAccess,
@@ -497,6 +501,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
     }
     const invite = await withSession(db, session, async (tx) => {
       await lockMembership(tx, session.tenantId);
+      await refuseWhileComputerUse(tx, session);
       const scoped = makeAuth(tx, config, undefined, undefined, {
         beforeCreateInvitation: async ({ inviter, organization }) => {
           if (inviter.id !== session.userId || organization.id !== session.tenantId) throw new ApiError('FORBIDDEN');
@@ -642,11 +647,12 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
     const origin = c.req.header('origin');
     if (origin && !trustedOrigins.has(origin)) throw new ApiError('FORBIDDEN');
     const session = await requireMember(c.req.raw);
-    await withSession(db, session, async (tx) => {
-      if (await drive.unlink(tx, session.userId)) {
-        await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'drive.unlinked' });
-      }
+    const grant = await withSession(db, session, async (tx) => {
+      const deleted = await drive.unlink(tx, session.userId);
+      if (deleted) await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'drive.unlinked' });
+      return deleted;
     });
+    await drive.revoke(grant);
     return c.body(null, 204);
   });
 

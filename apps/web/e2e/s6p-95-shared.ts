@@ -142,6 +142,14 @@ export async function reconnect(link: Link) {
   }, { intervals: [50], timeout: 10_000 }).toBe(true);
 }
 export const thread = (page: Page) => page.getByRole('list', { name: '訊息' });
+/**
+ * The first read of the conversation the page just opened is over, also when it failed. Lines can be there before
+ * that, each from its own live event, and the read then still brings what the server has by the time it gets there.
+ * Call it before changing something the page must not know about, unless the test holds that read itself.
+ */
+export async function opened(page: Page) {
+  await expect(thread(page)).toHaveAttribute('aria-busy', 'false', slow);
+}
 export const userId = async (page: Page) => meView.parse(await readSynced(page, '/api/me')).user_id;
 export const tagged = () => Math.random().toString(36).slice(2, 8);
 

@@ -1,5 +1,5 @@
 import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
-import { dmPeerLeftMessage } from '@brain-ripple/contracts/chat';
+import { channelArchivedMessage, dmPeerLeftMessage } from '@brain-ripple/contracts/chat';
 import type { ChatErrorCode } from '@brain-ripple/contracts/chat';
 import type { MiddlewareHandler } from 'hono';
 
@@ -16,6 +16,7 @@ export const errors = {
   UNAVAILABLE: [503, '服務暫時無法使用，請稍後再試。'],
   SUCCESSOR_CHANGED: [409, '接手的主要管理員已經換人，請重新確認後再離開。'],
   DM_PEER_LEFT: [409, dmPeerLeftMessage],
+  CHANNEL_ARCHIVED: [409, channelArchivedMessage],
   guest_present: [409, '頻道有訪客，無法開啟 Agent 自動發言。'],
   NO_TARGET: [422, '你目前不能用這些 Agent，沒有派出。'],
   INVITATION_CHANNEL_LEVEL: [400, '有頻道的等級高過受邀職等，請拿掉後再邀請；對方加入後，請主要管理員用例外加入這個頻道。'],
@@ -39,6 +40,11 @@ export const errors = {
   ABOVE_OWNER_LEVEL: [409, '裡面有超過對方上限的內容。'],
   UPLOAD_LIMIT_MEMBER: [422, attachmentLimitMessages.UPLOAD_LIMIT_MEMBER],
   UPLOAD_LIMIT_WORKSPACE: [422, attachmentLimitMessages.UPLOAD_LIMIT_WORKSPACE],
+  NOT_AWAITING: [409, '有資料夾已經不在等設定了，請重新整理再看。'],
+  PREVIEW_REQUIRED: [409, '這個資料夾還沒設定過，請先預覽誰會讀得到，確認後再套用。'],
+  PREVIEW_STALE: [409, '預覽之後有東西變了，請重新預覽再確認。'],
+  PREVIEW_EXPIRED: [409, '這份預覽已經超過 24 小時，請重新預覽。'],
+  UNCONFIRMED: [422, '還有項目沒有確認，沒有套用任何設定。'],
 } as const satisfies Record<ChatErrorCode, readonly [number, string]>;
 
 export class ApiError extends Error {

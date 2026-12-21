@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-import-card.test.tsx
+# expect-red: only the ids of the server's items are sent back, in its order
+diff --git a/apps/web/src/kb-import-card.tsx b/apps/web/src/kb-import-card.tsx
+index 4d753e0c..e3835ec4 100644
+--- a/apps/web/src/kb-import-card.tsx
++++ b/apps/web/src/kb-import-card.tsx
+@@ -25,7 +25,7 @@ export const itemsOf = (preview: KbImportPreview) => preview.folders.flatMap(fol
+ export const mayApply = (items: readonly KbImportItem[], ticked: ReadonlySet<string>) => items.every(item => ticked.has(item.item_id));
+ /** What is sent back: the ids of the server's items that are ticked, nothing else. */
+ export const confirmedOf = (items: readonly KbImportItem[], ticked: ReadonlySet<string>) =>
+-  items.flatMap(item => ticked.has(item.item_id) ? [item.item_id] : []);
++  items.length >= 0 ? [...ticked] : [];
+ 
+ const readerName = (reader: Reader) => reader.is_you ? '你' : reader.name;
+ const readerLine = (reader: Reader) =>

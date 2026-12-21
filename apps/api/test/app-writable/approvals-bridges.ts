@@ -80,9 +80,8 @@ export default [
       br_use_computer_use_grant: usesGrant + 'only on their own bridge WHERE revoked_at IS NULL',
       br_use_mcp_grant: usesMcpGrant + 'only on their own bridge WHERE revoked_at IS NULL',
     },
-    why: bridgeOwn + '; the API only writes coalesce(revoked_at, now()) (orchestration-routes.ts:448). Open point for ' +
-      'security: nothing in the database stops the owner setting it back to NULL; a trigger that only ' +
-      'allows NULL to a time would make revoking final',
+    why: bridgeOwn + '; the API only writes coalesce(revoked_at, now()) (orchestration-routes.ts:569), and trigger ' +
+      'bridges_revoked_final (188) makes revoking final: a revoked_at that is set changes neither to NULL nor to another time',
   },
   {
     table: 'decision_cards', columns: ['status'],

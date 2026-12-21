@@ -2,22 +2,26 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { sql } from 'kysely';
 
-import type { KbChange, KbRevisionSummary, KbSource } from '@brain-ripple/contracts/kb';
+import type { KbChange, KbImportSetting, KbRevisionSummary, KbSource } from '@brain-ripple/contracts/kb';
 import { isAiExcluded, kbMaxFileBytes, kbSourceRecord, kbUtf8Bytes } from '@brain-ripple/contracts/kb';
 import { dataLevelRank, tierDataCeiling, type DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
 import { errorCode } from './attachment-retention.ts';
 import { uploadLimitOf } from './attachment-limits.ts';
 import { ApiError } from './http.ts';
+import { type ImportedDoc, shareNames, sharesOf, type StoredDoc, storedDocs, writeImported } from './kb-import.ts';
+import { fileKey, insertLinks, linkRow, type LinkRow, linksFrom, linkTargets, retargetLinks } from './kb-links.ts';
 import { markdownLinkSpans, markdownLinkTargets, wikiLinkSpans, wikiLinks } from './kb-parse.ts';
 import type { KbSpace as PortKbSpace } from './authz.ts';
 import type { AuthzSync } from './authz-sync.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { withSession } from './db.ts';
 import { excludePatterns, withoutExcludedDocs } from './ai-exclude.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import { type FolderMember, folderOwner } from './kb-folder-owner.ts';
 import { isWorkspaceAdmin, lockMembership } from './members.ts';
 import { retryDeadlockOnce } from './message-removal.ts';
+import { takeTurn, turnDue } from './turns.ts';
 
 /** Space settings row (kb_spaces): kind, binding and the optional classification floor. */
 export interface KbSpaceSetting {
@@ -29,12 +33,31 @@ export interface KbSpaceSetting {
   max_level?: DataLevel | null;
 }
 
+/** The setting a request asks for, with the fields of the other kinds empty. */
+export function spaceSettingOf(input: KbImportSetting): KbSpaceSetting {
+  const base = input.kind === 'channel' ? { kind: input.kind, channel_id: input.channel_id, owner_id: null }
+    : input.kind === 'personal' ? { kind: input.kind, channel_id: null, owner_id: input.owner_id }
+    : input.kind === 'unit' ? { kind: input.kind, channel_id: null, owner_id: null, unit_id: input.unit_id }
+    : { kind: input.kind, channel_id: null, owner_id: null };
+  return { ...base, classification: input.classification ?? null, max_level: input.max_level };
+}
+
+/** A knowledge space is bound to a project, never to a department. */
+export async function requireProject(tx: DbTransaction, session: DbSession, unitId: string) {
+  const kind = (await sql<{ kind: string }>`select kind from org_units
+    where tenant_id = ${session.tenantId} and id = ${unitId}`.execute(tx)).rows.at(0)?.kind;
+  if (!kind) throw new ApiError('NOT_FOUND');
+  if (kind !== 'project') throw new ApiError('UNIT_NOT_PROJECT');
+}
+
 class CeilingBelowDocs extends Error {}
 /** A folder that would become someone's personal space holds more than their tier may read. */
 class AboveNewOwner extends Error {}
 class ExcludedOriginal extends Error {}
 
 class AlreadySetUp extends Error {}
+class PreviewRequired extends Error {}
+class MissingFolder extends Error {}
 
 /** What a save did: first_setup = the folder waited for this. looks_personal is told only then. aboveOwner = the admin
  *  handed someone's notes to them although they hold more than that person's tier may read. */
@@ -42,6 +65,21 @@ export interface SavedSpace {
   spaceId: string; maxLevel: DataLevel | null; docIds: string[]; firstSetup: boolean; looksPersonal: boolean;
   aboveOwner: boolean;
 }
+
+/** What the permission service has to be told after these saves: every folder, and every document that is in one. */
+const savedObjects = (saved: readonly SavedSpace[]) => saved.flatMap((space) => [
+  { type: 'kb_space' as const, id: space.spaceId }, ...space.docIds.map((docId) => ({ type: 'kb_doc' as const, id: docId }))]);
+
+/** confirmAboveOwner: the workspace admin hands over a folder of someone's notes that holds more than their tier may read. */
+export interface FolderSetting { folder: string; setting: KbSpaceSetting; confirmAboveOwner?: boolean }
+
+/** Folders to save together. fromPreview: the import preview applied in this transaction, which a folder that waits for
+ *  its first setting needs. `record` runs once for every saved folder, in the API's own role. */
+export interface FolderBatch {
+  folders: readonly FolderSetting[]; expectAwaiting: boolean; fromPreview: string | null;
+  record: (tx: DbTransaction, saved: SavedSpace, folder: FolderSetting) => Promise<void>;
+}
+export type SaveRefusal = 'level_above_space' | 'above_owner_level' | 'already_set_up' | 'preview_required';
 
 type Db = ReturnType<typeof openDb>;
 type Log = (message: string) => void;
@@ -86,7 +124,7 @@ export function withKbSync<T>(db: Db, tenantId: string, operation: (tx: DbTransa
 }
 
 /** A part of a knowledge transaction in the API's own role (members, permissions, audit, notices); whose it is stays. */
-async function asApp<T>(tx: DbTransaction, operation: () => Promise<T>) {
+export async function asApp<T>(tx: DbTransaction, operation: () => Promise<T>) {
   await sql`set local role none`.execute(tx);
   const result = await operation();
   await sql`set local role brain_ripple_knowledge`.execute(tx);
@@ -109,6 +147,13 @@ async function asKbWriter<T>(tx: DbTransaction, userId: string, operation: () =>
   await sql`select set_config('app.user_id', ${userId}, true), set_config('app.kb_sync', '', true)`.execute(tx);
   return result;
 }
+
+/** Whether this transaction is the one in which the caller applied the preview, and the folder is one of the preview's. */
+const appliedHere = async (tx: DbTransaction, session: DbSession, sourceId: string, folder: string, previewId: string | null) =>
+  previewId !== null && (await sql`select 1 from kb_import_previews p
+    where p.tenant_id = ${session.tenantId} and p.id = ${previewId} and p.source_id = ${sourceId}
+      and p.created_by = ${session.userId} and p.status = 'applied' and p.decided_xid = pg_current_xact_id()
+      and exists (select from jsonb_array_elements(p.folders) f where f.value->>'folder' = ${folder})`.execute(tx)).rows.length > 0;
 
 const membersForFolders = async (tx: DbTransaction, tenantId: string) => (await sql<FolderMember>`
   select u.id, u.name, u.email from "member" m join "user" u on u.id = m."userId"
@@ -163,11 +208,6 @@ export function parseFrontmatter(raw: string): Record<string, string | string[]>
 export function anchorOf(text: string): string {
   return text.trim().toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
 }
-
-/** Vault-relative file name without directories or .md, lower-cased: the link re-resolution key. */
-export const fileKey = (path: string) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '').toLowerCase();
-export const linkRows = (links: KbLink[]) => links.map((link, ord) => ({ ord, raw: link.raw, target: link.target,
-  target_key: fileKey(link.target), anchor: link.anchor }));
 
 export function parseHeading(line: string): { depth: number; text: string } | null {
   const marks = /^#{1,6}\s/.exec(line);
@@ -224,6 +264,18 @@ export function parseDoc(path: string, raw: string): ParsedDoc {
     title: title || fileKey(path), body, declared, archived: String(fields.archived).trim() === 'true',
     share, headings, links,
   };
+}
+
+/** What parseDoc made of a change of an import. Kept by the change itself, so a change read again is parsed again. */
+const parsedAhead = new WeakMap<KbChange, ParsedDoc>();
+
+/** Parses the files that are not parsed yet. Other requests get a turn in between: an import is every file there is. */
+async function parseAhead(changes: readonly KbChange[]) {
+  for (const change of changes) {
+    if (change.op === 'delete' || parsedAhead.has(change)) continue;
+    parsedAhead.set(change, parseDoc(change.path, change.content));
+    if (turnDue()) await takeTurn();
+  }
 }
 
 /** A Markdown link target's file name, escaped where a link target would end or change meaning. */
@@ -296,7 +348,7 @@ function renamedText(row: { path: string; title: string; body: string }, path: s
 }
 /** A readable document that links to the one being renamed or moved, and whether the caller may edit it. */
 interface KbLinker { id: string; path: string; can_edit: boolean }
-interface KbLockedDoc { id: string; path: string; rev: number; title: string; body: string }
+interface KbLockedDoc { id: string; space_id: string; path: string; rev: number; title: string; body: string }
 type KbNotUpdated = { doc_id: string; path: string }[];
 
 // ---- Rows -------------------------------------------------------------------------------------
@@ -349,6 +401,18 @@ export interface KbShareResult {
 }
 export interface KbShareConflict { status: 'conflict'; revision: number; modified_at: Date }
 export interface KbUnresolvedShares { doc_id: string; path: string; names: string[]; owner_id: string | null; new: boolean }
+
+/**
+ * A new path that takes a file out of the 「AI 不讀」 list lets the AI read it: that opens access, so it waits while the
+ * caller's Computer Use may run. Staying in the list, or going into it, does not wait. Call it under the row lock.
+ */
+async function refuseLeavingAiExcludeWhileComputerUse(tx: DbTransaction, session: DbSession, from: string, to: string) {
+  const patterns = await excludePatterns(tx, session.tenantId);
+  if (isAiExcluded(from, patterns) && !isAiExcluded(to, patterns)) await refuseWhileComputerUse(tx, session);
+}
+
+/** How long the last request of a sync or an import goes on pushing its documents to OpenFGA. */
+const syncPushMs = 5000;
 
 export class KbService {
   readonly db: Db;
@@ -632,6 +696,7 @@ export class KbService {
     let changedSource: string | null = null;
     try {
       copy = await withSession(this.db, session, async (tx) => {
+        await refuseWhileComputerUse(tx, session);
         const row = (await sql<{ copy_id: string; copy_rev: number; copy_level: DataLevel; created: boolean;
           changed: boolean; copy_path: string; copy_source: string; original_path: string; original_body: string;
           conflict: boolean; modified_at: Date | null }>`
@@ -644,7 +709,7 @@ export class KbService {
         }
         if (row.changed) {
           changedSource = row.copy_source;
-          const links = linkRows(parseDoc(row.copy_path, '---\n---\n' + row.original_body).links);
+          const links = parseDoc(row.copy_path, '---\n---\n' + row.original_body).links.map(linkRow);
           await sql`select br_kb_set_share_links(${session.tenantId}, ${row.copy_id},
             ${JSON.stringify(links)}::jsonb)`.execute(tx);
         }
@@ -826,6 +891,7 @@ export class KbService {
       const already = input.action === 'archive' ? doc.archived : input.action === 'unarchive' ? !doc.archived
         : input.action === 'trash' ? doc.trashed : !doc.trashed;
       if (already) return { status: 'saved' as const, rev: doc.rev, changed: false };
+      if (input.action === 'untrash') await refuseWhileComputerUse(tx, session);
       const rev = doc.rev + 1;
       await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at)
         values (${session.tenantId}, ${docId}, ${rev}, ${doc.path}, ${doc.title}, ${doc.body}, ${input.action},
@@ -922,6 +988,8 @@ export class KbService {
         const row = rows.find((locked) => locked.id === docId);
         if (!row) return { status: 'forbidden' as const };
         if (row.rev !== input.base_rev) return { status: 'conflict' as const, reason: 'stale' as const, rev: row.rev };
+        if (space.id !== row.space_id) await refuseWhileComputerUse(tx, session);
+        await refuseLeavingAiExcludeWhileComputerUse(tx, session, row.path, path);
         const rev = row.rev + 1;
         // Under a new name the document's own links to itself follow it in the same version, as in a rename.
         let text: ReturnType<typeof renamedText> | null = null;
@@ -1012,6 +1080,7 @@ export class KbService {
         const self = rows.find((row) => row.id === docId);
         if (!self) return { status: 'forbidden' as const };
         if (self.rev !== input.base_rev) return { status: 'conflict' as const, reason: 'stale' as const, rev: self.rev };
+        await refuseLeavingAiExcludeWhileComputerUse(tx, session, self.path, input.path);
         // The renamed document's own links to itself follow the new name in the same version.
         const own = rewriteLinksTo(self.body, doc.path, input.path, kbMaxFileBytes);
         if (own.body === null) return { status: 'too_large' as const };
@@ -1061,7 +1130,7 @@ export class KbService {
    */
   private async lockForRelink(tx: DbTransaction, tenantId: string, docId: string, linkers: KbLinker[]): Promise<KbLockedDoc[]> {
     const ids = [docId, ...linkers.filter((row) => row.can_edit).map((row) => row.id)];
-    return (await sql<KbLockedDoc>`select d.id, d.path, d.rev, d.title, d.body from kb_docs d
+    return (await sql<KbLockedDoc>`select d.id, d.space_id, d.path, d.rev, d.title, d.body from kb_docs d
       where d.tenant_id = ${tenantId} and d.id = any(${ids}::text[])
       order by d.id for update of d`.execute(tx)).rows;
   }
@@ -1250,17 +1319,44 @@ export class KbService {
   async updateSpace(session: DbSession, sourceId: string, folder: string, input: KbSpaceSetting,
     options: { expectAwaiting?: boolean; confirmAboveOwner?: boolean;
       record: (tx: DbTransaction, saved: SavedSpace) => Promise<void> }):
-    Promise<{ space_id: string; max_level: DataLevel | null } | 'level_above_space' | 'above_owner_level' | 'already_set_up' | null> {
-    let applied: SavedSpace | null;
+    Promise<{ space_id: string; max_level: DataLevel | null } | SaveRefusal | null> {
+    const result = await this.saveFolders(session, sourceId, async (tx) => {
+      await this.requireCoreNow(tx, session);
+      return { folders: [{ folder, setting: input, confirmAboveOwner: options.confirmAboveOwner === true }],
+        expectAwaiting: options.expectAwaiting === true, fromPreview: null, record: options.record };
+    });
+    if (typeof result === 'string') return result;
+    if (!result || 'stop' in result) return null;
+    const [saved] = result.saved;
+    return { space_id: saved.spaceId, max_level: saved.maxLevel };
+  }
+
+  /** Saves the settings of a batch of folders, all of them or none, in one transaction as the caller. `prepare` runs
+   *  first in it, asks who the caller is (requireCoreNow) and says what to save; with `stop` it ends the transaction
+   *  there, and what it wrote itself is kept. null: one of the folders does not exist. */
+  async saveFolders<Stop>(session: DbSession, sourceId: string,
+    prepare: (tx: DbTransaction) => Promise<FolderBatch | { stop: Stop }>):
+    Promise<{ saved: SavedSpace[] } | { stop: Stop } | SaveRefusal | null> {
+    let result: { saved: SavedSpace[] } | { stop: Stop };
     try {
-      applied = await this.withCoreWrite(session, async (tx) => {
-        const saved = await this.saveSpace(tx, session, sourceId, folder, input, options.expectAwaiting === true,
-          options.confirmAboveOwner === true);
-        if (saved) await asApp(tx, () => options.record(tx, saved));
-        return saved;
+      result = await this.withWriteLimits(session, async (tx) => {
+        const batch = await prepare(tx);
+        if ('stop' in batch) return batch;
+        const saved: SavedSpace[] = [];
+        for (const asked of batch.folders) {
+          const space = await this.saveSpace(tx, session, sourceId, asked, batch);
+          if (!space) throw new MissingFolder();
+          await asApp(tx, () => batch.record(tx, space, asked));
+          saved.push(space);
+        }
+        // Last, and in the transaction of the settings: all are there or none. It locks them until the commit.
+        await asApp(tx, () => this.sync.markAllPending(tx, session.tenantId, savedObjects(saved)));
+        return { saved };
       });
     } catch (error) {
+      if (error instanceof MissingFolder) return null;
       if (error instanceof AlreadySetUp) return 'already_set_up';
+      if (error instanceof PreviewRequired) return 'preview_required';
       if (error instanceof AboveNewOwner) return 'above_owner_level';
       if (error instanceof CeilingBelowDocs
         || (error instanceof Error && 'constraint' in error && error.constraint === 'kb_spaces_project_level')) {
@@ -1268,24 +1364,31 @@ export class KbService {
       }
       throw error;
     }
-    if (!applied) return null;
-    await this.pushSettings(session.tenantId, [{ type: 'kb_space', id: applied.spaceId },
-      ...applied.docIds.map((docId) => ({ type: 'kb_doc' as const, id: docId }))]);
+    if ('stop' in result) return result;
+    await this.pushMarked(session.tenantId, savedObjects(result.saved));
     // Nothing of the folder was indexed while it waited. Queued after the setting is saved, never with it.
-    if (applied.firstSetup && this.onSynced) {
+    if (result.saved.some((space) => space.firstSetup) && this.onSynced) {
       try { await this.onSynced(session.tenantId, sourceId); } catch {
         this.log('[kb] queueing the vector index after a folder was set up failed; the next edit or sync queues it again');
       }
     }
-    return { space_id: applied.spaceId, max_level: applied.maxLevel };
+    return result;
   }
 
   /** Membership is checked before any source or folder rows are locked. */
-  private async withCoreWrite<T>(session: DbSession, write: (tx: DbTransaction) => Promise<T>) {
+  private withCoreWrite<T>(session: DbSession, write: (tx: DbTransaction) => Promise<T>) {
+    return this.withWriteLimits(session, async (tx) => {
+      await this.requireCoreNow(tx, session);
+      return write(tx);
+    });
+  }
+
+  /** A transaction as the caller that waits two seconds at most for each lock, then answers that the service is busy,
+   *  and that runs once more after a deadlock. `write` asks who the caller is (requireCoreNow) before it locks a row. */
+  private async withWriteLimits<T>(session: DbSession, write: (tx: DbTransaction) => Promise<T>) {
     try {
       return await retryDeadlockOnce(() => withKb(this.db, session, async (tx) => {
         await sql`set local lock_timeout = '2s'`.execute(tx);
-        await this.requireCoreNow(tx, session);
         return write(tx);
       }));
     } catch (error) {
@@ -1296,15 +1399,16 @@ export class KbService {
 
   /** Asked in the transaction that writes, whatever was answered when the request came in: the tier and the permission
    *  the person has now. The lock is the one every tier change and removal takes, so the answer holds until commit. */
-  private async requireCoreNow(tx: DbTransaction, session: DbSession) {
+  async requireCoreNow(tx: DbTransaction, session: DbSession) {
     await lockMembership(tx, session.tenantId);
     const core = (await sql<{ ok: boolean }>`select br_kb_is_core(br_user()) as ok`.execute(tx)).rows.at(0)?.ok;
     if (core !== true) throw new ApiError('FORBIDDEN');
     await asApp(tx, () => this.sync.require(tx, session, 'manage_knowledge'));
   }
 
-  private async saveSpace(tx: DbTransaction, session: DbSession, sourceId: string, folder: string,
-    input: KbSpaceSetting, expectAwaiting: boolean, confirmAboveOwner: boolean): Promise<SavedSpace | null> {
+  private async saveSpace(tx: DbTransaction, session: DbSession, sourceId: string,
+    { folder, setting: input, confirmAboveOwner = false }: FolderSetting,
+    { expectAwaiting, fromPreview }: Pick<FolderBatch, 'expectAwaiting' | 'fromPreview'>): Promise<SavedSpace | null> {
     const space = (await sql<{ id: string; kind: string; owner_id: string | null; max_level: DataLevel | null;
       awaiting_setup: boolean }>`
       select id, kind, owner_id, max_level, awaiting_setup
@@ -1312,6 +1416,10 @@ export class KbService {
       .execute(tx)).rows.at(0);
     if (!space) return null;
     if (expectAwaiting && !space.awaiting_setup) throw new AlreadySetUp();
+    // The first setting only follows a preview that the same person applied in this very transaction.
+    if (space.awaiting_setup && !await asApp(tx, () => appliedHere(tx, session, sourceId, folder, fromPreview))) {
+      throw new PreviewRequired();
+    }
     // A folder that looks like one person's notes: a core member may only hand it to the person it looks like, and not
     // when that is themselves (they could read it, then open it to all). Anything else is the workspace admin's. Asked
     // here, with the members as they are now: what the request or an older page says is no way around it.
@@ -1555,6 +1663,24 @@ export class KbService {
       for update of r, s`.execute(tx)).rows.at(0);
   }
 
+  /** The files of an import, read and parsed before the lock that every change to the members waits for. Asks what
+   *  activeRun asks, without its row locks, and finds nothing for any other run. Only work done early: under the locks
+   *  the run and the people are asked again, and so is whether these are still the batches. */
+  private async readAhead(session: DbSession, bridgeId: string, runId: string, headCommit: string) {
+    const batches = await withKbSync(this.db, session.tenantId, async (tx) => (await sql<{ digest: string; changes: KbChange[] }>`
+      select b.digest, b.changes from kb_sync_batches b
+        join kb_sync_runs r on r.tenant_id = b.tenant_id and r.id = b.run_id
+        join kb_sources s on s.tenant_id = r.tenant_id and s.id = r.source_id
+      where b.tenant_id = ${session.tenantId} and b.run_id = ${runId} and r.trigger = 'import' and r.status = 'running'
+        and r.bridge_id = ${bridgeId} and r.lease_until > now() and r.head_commit = ${headCommit}
+        and s.sync_user_id = ${session.userId} and br_kb_is_core(s.sync_user_id) and s.canonical = 'github'
+        and r.base_commit is null
+      order by b.received_at, b.digest`.execute(tx)).rows);
+    const changes = batches.flatMap((batch) => batch.changes);
+    await parseAhead(changes);
+    return { digests: batches.map((batch) => batch.digest), changes };
+  }
+
   /** Takes the lock of every tier change and removal before any row, as requireCoreNow does, when the run is an import.
    *  The trigger of a run never changes, so it is read without a lock. */
   private async lockForImport(tx: DbTransaction, tenantId: string, runId: string) {
@@ -1562,6 +1688,21 @@ export class KbService {
       and trigger = 'import'`.execute(tx)).rows.length > 0;
     if (importing) await lockMembership(tx, tenantId);
     return importing;
+  }
+
+  /** Every change the Bridge sent for this run, in order. A batch is kept under the hash of its content, and a run that is
+   *  claimed again loses its batches. Where the hashes are those of `ahead` in the same order, so are the changes; otherwise
+   *  they are read again. */
+  private async batchedChanges(tx: DbTransaction, tenantId: string, runId: string,
+    ahead: { digests: readonly string[]; changes: readonly KbChange[] } | null): Promise<readonly KbChange[]> {
+    if (ahead) {
+      const digests = (await sql<{ digest: string }>`select digest from kb_sync_batches
+        where tenant_id = ${tenantId} and run_id = ${runId} order by received_at, digest`.execute(tx)).rows.map((row) => row.digest);
+      if (digests.join() === ahead.digests.join()) return ahead.changes;
+    }
+    return (await sql<{ changes: KbChange[] }>`select changes from kb_sync_batches
+      where tenant_id = ${tenantId} and run_id = ${runId}
+      order by received_at, digest`.execute(tx)).rows.flatMap((row) => row.changes);
   }
 
   /** Whether the person whose Bridge brings the import and the one who asked for it both have the tier and the permission
@@ -1630,10 +1771,27 @@ export class KbService {
         pending.push({ type: 'kb_space', id: created });
       }
     }
-    const docAt = async (path: string) => (await sql<{ id: string; space_id: string; unresolved_share: string[]; rev: number;
-      title: string; body: string; declared_level: DataLevel; data_level: DataLevel }>`
-      select id, space_id, unresolved_share, rev, title, body, declared_level, data_level from kb_docs
-      where tenant_id = ${session.tenantId} and source_id = ${run.source_id} and path = ${path}`.execute(tx)).rows.at(0);
+    // A sync asks and writes file by file. An import is every file of the source: what it needs to know is read once for
+    // all of them, and the files are written many at a time.
+    const importing = run.trigger === 'import';
+    if (importing) await parseAhead(changes);
+    const stored = importing ? await storedDocs(tx, session.tenantId, run.source_id) : null;
+    const names = importing ? await shareNames(tx, changes.flatMap((change) => parsedAhead.get(change) ?? [])) : null;
+    const spaceLevels = importing ? new Map((await sql<{ id: string; classification: DataLevel | null }>`select id, classification
+      from kb_spaces where tenant_id = ${session.tenantId} and id = any(${[...spaceIds.values()]}::text[])`.execute(tx)).rows
+      .map((row) => [row.id, row.classification])) : null;
+    // The paths an import has asked about or removed. What was there at the start answers for a path once; after that a
+    // file of this import may have changed it.
+    const touched = new Set<string>();
+    const docAt = async (path: string): Promise<(StoredDoc & { title?: string; body?: string }) | undefined> => {
+      if (stored && !touched.has(path)) {
+        touched.add(path);
+        return stored.get(path);
+      }
+      return (await sql<StoredDoc & { title: string; body: string }>`
+        select id, space_id, unresolved_share, rev, title, body, declared_level, data_level from kb_docs
+        where tenant_id = ${session.tenantId} and source_id = ${run.source_id} and path = ${path}`.execute(tx)).rows.at(0);
+    };
     const addFolders = async (path: string, space: string) => {
       for (const folderPath of folderPrefixes(path)) {
         await sql`insert into kb_folders (id, tenant_id, source_id, space_id, path)
@@ -1641,21 +1799,44 @@ export class KbService {
           on conflict (tenant_id, source_id, path) do nothing`.execute(tx);
       }
     };
+    const waiting: ImportedDoc[] = [];
+    let waitingChars = 0;
+    const linksOf = new Map<string, KbLink[]>();
+    const foldersWritten = new Set<string>();
+    const writeWaiting = async () => {
+      if (waiting.length === 0) return;
+      const newPaths = new Map(waiting.flatMap((doc) => folderPrefixes(doc.path).map((path) => [path, doc.space] as const))
+        .filter(([path]) => !foldersWritten.has(path)));
+      await writeImported(tx, { tenantId: session.tenantId, sourceId: run.source_id, runId, headCommit }, waiting,
+        [...newPaths].map(([path, space]) => ({ id: folderId(), space, path })));
+      for (const path of newPaths.keys()) foldersWritten.add(path);
+      waiting.length = 0;
+      waitingChars = 0;
+    };
     for (const change of changes) {
+      if (turnDue()) await takeTurn();
+      // A path that comes again, a rename and a delete are about what is in the database, so what waits goes there first.
+      if (change.op !== 'upsert' || touched.has(change.path) || waiting.length >= 200
+        || waitingChars + change.content.length > 1_000_000) {
+        await writeWaiting();
+      }
       if (change.op === 'delete') {
+        touched.add(change.path);
         if (await this.deleteDoc(tx, session.tenantId, run.source_id, change.path, pending)) deleted++;
         continue;
       }
-      const parsed = parseDoc(change.path, change.content);
+      const parsed = parsedAhead.get(change) ?? parseDoc(change.path, change.content);
       const folder = change.path.includes('/') ? change.path.slice(0, change.path.indexOf('/')) : '';
       const space = spaceIds.get(folder);
       if (!space) throw new Error('Knowledge space is missing');
       const info = await infoOf(space);
-      const resolved = parsed.share.length === 0 || info.frozen ? [] : (await sql<{ entry: string; subject: string; subject_id: string }>`
+      const resolved = parsed.share.length === 0 || info.frozen ? [] : names ? sharesOf(parsed.share, names)
+        : (await sql<{ entry: string; subject: string; subject_id: string }>`
         select entry, subject, subject_id from br_kb_resolve_share(${parsed.share}::text[])`.execute(tx)).rows;
       const matched = new Set(resolved.map((row) => row.entry));
       const missing = info.frozen ? [] : [...new Set(parsed.share.filter((entry) => !matched.has(entry)))].slice(0, 50);
-      const spaceLevel = (await sql<{ classification: DataLevel | null }>`select classification from kb_spaces
+      const spaceLevel = spaceLevels ? spaceLevels.get(space)
+        : (await sql<{ classification: DataLevel | null }>`select classification from kb_spaces
         where tenant_id = ${session.tenantId} and id = ${space}`.execute(tx)).rows[0].classification;
       const level = maxData(parsed.declared, spaceLevel ?? 'public');
       // Its owner reads everything in a personal space, so a file above what their tier may read now is left out and the
@@ -1691,6 +1872,21 @@ export class KbService {
         continue;
       }
       const doc = existing?.id ?? id('kbd_');
+      pending.push({ type: 'kb_doc', id: doc });
+      upserted++;
+      unresolvedShares += missing.length;
+      if (missing.length > 0) {
+        const before = new Set(existing?.unresolved_share ?? []);
+        unresolved.push({ doc_id: doc, path: change.path, names: missing, owner_id: info.kind === 'personal' ? info.owner_id : null,
+          new: missing.some((name) => !before.has(name)) });
+      }
+      if (importing) {
+        waiting.push({ id: doc, isNew: !existing, rev: (existing?.rev ?? 0) + 1, path: change.path, space, level, parsed, missing,
+          shares: resolved, author: change.author ?? null, authoredAt: change.authored_at ?? null });
+        waitingChars += change.content.length;
+        linksOf.set(doc, parsed.links);
+        continue;
+      }
       await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level,
           data_level, archived, headings, share, commit, seen_run, unresolved_share)
         values (${doc}, ${session.tenantId}, ${run.source_id}, ${space}, ${change.path}, ${parsed.title},
@@ -1701,12 +1897,11 @@ export class KbService {
           archived = excluded.archived, headings = excluded.headings, share = excluded.share,
           commit = excluded.commit, seen_run = excluded.seen_run, unresolved_share = excluded.unresolved_share,
           updated_at = now()`.execute(tx);
-      const importing = run.trigger === 'import';
-      if (importing || existing?.title !== parsed.title || existing.body !== parsed.body) {
+      if (existing?.title !== parsed.title || existing.body !== parsed.body) {
         const rev = (existing?.rev ?? 0) + 1;
         await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_name, authored_at, commit)
           values (${session.tenantId}, ${doc}, ${rev}, ${change.path}, ${parsed.title}, ${parsed.body},
-            ${importing ? 'import' : 'sync'}, ${change.author ?? null}, ${change.authored_at ?? sql`now()`}, ${headCommit})`
+            'sync', ${change.author ?? null}, ${change.authored_at ?? sql`now()`}, ${headCommit})`
           .execute(tx);
         // The links below are built from this text in the same transaction (094 links_rev).
         await sql`update kb_docs set rev = ${rev}, links_rev = ${rev} where tenant_id = ${session.tenantId} and id = ${doc}`
@@ -1714,45 +1909,29 @@ export class KbService {
       }
       await addFolders(change.path, space);
       await sql`delete from kb_doc_shares where tenant_id = ${session.tenantId} and doc_id = ${doc} and via = 'sync'`.execute(tx);
-      unresolvedShares += missing.length;
       for (const row of resolved) {
         await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id)
           values (${session.tenantId}, ${doc}, ${row.subject}, ${row.subject_id}) on conflict do nothing`.execute(tx);
       }
-      if (missing.length > 0) {
-        const before = new Set(existing?.unresolved_share ?? []);
-        unresolved.push({ doc_id: doc, path: change.path, names: missing, owner_id: info.kind === 'personal' ? info.owner_id : null,
-          new: missing.some((name) => !before.has(name)) });
-      }
       await sql`delete from kb_links where tenant_id = ${session.tenantId} and from_doc_id = ${doc}`.execute(tx);
-      for (const link of linkRows(parsed.links)) {
-        await sql`insert into kb_links (tenant_id, from_doc_id, ord, raw, target, target_key, anchor)
-          values (${session.tenantId}, ${doc}, ${link.ord}, ${link.raw}, ${link.target}, ${link.target_key},
-          ${link.anchor})`.execute(tx);
-      }
-      pending.push({ type: 'kb_doc', id: doc });
-      upserted++;
+      await insertLinks(tx, session.tenantId, linksFrom(doc, parsed.links, () => null));
     }
+    await writeWaiting();
     // Re-resolve links that point at renamed, created or deleted files (by file-name key).
     const docs = (await sql<{ id: string; path: string }>`select id, path from kb_docs
       where tenant_id = ${session.tenantId} and source_id = ${run.source_id}`.execute(tx)).rows;
-    const byKey = new Map<string, string[]>();
-    for (const doc of docs) {
-      const key = fileKey(doc.path);
-      byKey.set(key, [...(byKey.get(key) ?? []), doc.id]);
-    }
-    const openLinks = (await sql<{ from_doc_id: string; ord: number; target_key: string }>`
-      select l.from_doc_id, l.ord, l.target_key from kb_links l join kb_docs d
+    const targetOf = await linkTargets(docs);
+    const openLinks = (await sql<{ from_doc_id: string; ord: number; target_key: string; to_doc_id: string | null }>`
+      select l.from_doc_id, l.ord, l.target_key, l.to_doc_id from kb_links l join kb_docs d
       on d.tenant_id = l.tenant_id and d.id = l.from_doc_id
       where l.tenant_id = ${session.tenantId} and d.source_id = ${run.source_id}
         and (l.to_doc_id is null or l.target_key = any(${[...affectedKeys]}::text[]))`.execute(tx)).rows;
-    for (const link of openLinks) {
-      const candidates = byKey.get(link.target_key);
-      // Quartz/Foam rule: a unique file-name match resolves; ambiguous or missing targets stay broken.
-      const target = candidates?.length === 1 ? candidates[0] : null;
-      await sql`update kb_links set to_doc_id = ${target} where tenant_id = ${session.tenantId}
-        and from_doc_id = ${link.from_doc_id} and ord = ${link.ord}`.execute(tx);
-    }
+    await retargetLinks(tx, session.tenantId, openLinks, targetOf);
+    // An import's own links are written here, once and with their targets. A document it removed again has none.
+    const importedLinks = function* (): Generator<LinkRow> {
+      for (const { id: doc } of docs) yield* linksFrom(doc, linksOf.get(doc) ?? [], targetOf);
+    };
+    await insertLinks(tx, session.tenantId, importedLinks());
     const forCore = unresolved.slice(0, 200).map((item) => ({ doc_id: item.doc_id, path: item.path, names: item.names }));
     await sql`update kb_sync_runs set upserted = ${upserted}, deleted = ${deleted},
       renamed = ${renamed}, unresolved_shares = ${unresolvedShares}, unresolved_share_list = ${JSON.stringify(forCore)}::jsonb,
@@ -1770,9 +1949,7 @@ export class KbService {
       let outcome = full ? 'failed' as const : status, kind = full ? 'workspace_full' : errorKind;
       let pending: { type: 'kb_space' | 'kb_doc'; id: string }[] = [];
       let unresolved: KbUnresolvedShares[] = [];
-      const changes = outcome === 'succeeded' ? (await sql<{ changes: KbChange[] }>`select changes from kb_sync_batches
-          where tenant_id = ${session.tenantId} and run_id = ${runId}
-          order by received_at, digest`.execute(tx)).rows.flatMap((row) => row.changes) : [];
+      const changes = outcome === 'succeeded' ? await this.batchedChanges(tx, session.tenantId, runId, importing ? ahead : null) : [];
       if (outcome === 'succeeded' && run.trigger === 'import') {
         if (skipped > 0) [outcome, kind] = ['failed', 'import_incomplete'];
         else if (!changes.some((change) => change.op !== 'delete')) [outcome, kind] = ['failed', 'import_empty'];
@@ -1820,8 +1997,13 @@ export class KbService {
       await sql`delete from kb_sync_batches where tenant_id = ${session.tenantId} and run_id = ${runId}`.execute(tx);
       await sql`update kb_sync_runs set status = ${outcome}, head_commit = ${headCommit}, error_kind = ${kind},
         skipped = ${left}, finished_at = now() where tenant_id = ${session.tenantId} and id = ${runId}`.execute(tx);
+      // Last, and in the transaction of the documents: both are there or neither. It locks every touched object until
+      // the commit.
+      await asApp(tx, () => this.sync.markAllPending(tx, session.tenantId, pending));
       return { sourceId: run.source_id, outcome, pending, unresolved };
     });
+    const ahead = status === 'succeeded' && headCommit && skipped === 0
+      ? await this.readAhead(session, bridgeId, runId, headCommit) : null;
     let done: Awaited<ReturnType<typeof finish>>;
     try {
       done = await finish(false);
@@ -1832,7 +2014,7 @@ export class KbService {
       done = await finish(true);
     }
     if (!done) return false;
-    await this.pushSettings(session.tenantId, done.pending);
+    await this.pushMarked(session.tenantId, done.pending, syncPushMs);
     await this.refreshSourceStatus(session.tenantId, [done.sourceId]);
     if (done.unresolved.length > 0 && this.onUnresolvedShares) {
       try {
@@ -1889,8 +2071,15 @@ export class KbService {
       const confirmed = await this.sync.flush(tenantId, objects);
       if (!confirmed) this.log('[kb] authz push pending; the reconciler will retry');
     } catch {
-      this.log('[kb] authz push failed; objects stay pending');
+      this.log('[kb] objects could not be marked as pending; nothing was pushed');
     }
+  }
+
+  /** After the commit of a change that marked all it touched: pushes that in the order it comes, a space before its
+   *  documents, and starts no further object once `limitMs` has passed. What is left stays pending until the reconciler
+   *  pushes it, and nobody reads a document that is pending. */
+  private async pushMarked(tenantId: string, objects: readonly { type: 'kb_space' | 'kb_doc'; id: string }[], limitMs?: number) {
+    if (!await this.sync.flush(tenantId, objects, limitMs)) this.log('[kb] authz push pending; the reconciler will retry');
   }
 
   /** Background sweep: due sources, offline Bridges, expired leases. */

@@ -19,6 +19,7 @@ import { stripInvisible } from '@brain-ripple/contracts/sidebar';
 import { masked } from '@brain-ripple/audit';
 import type { z } from 'zod';
 import type { Audit } from './audit-port.ts';
+import { refusePromptWhileComputerUse } from './computer-use-guard.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, readBody } from './http.ts';
 import { taskToolCallLimit } from './kb-routes.ts';
@@ -203,6 +204,7 @@ export class AgentMemory {
     if (pinned && await this.pinnedBytes(tx, session, agentId) + bytes(input.body) > memoryPinnedMaxBytes) {
       await this.refuse(tx, session, agentId, 'pinned_full');
     }
+    await refusePromptWhileComputerUse(tx, session, [agentId]);
     const id = 'mem_' + randomUUID();
     await sql`insert into agent_memories (id, tenant_id, agent_id, owner_id, body, pinned, status, written_by, data_level)
       values (${id}, ${session.tenantId}, ${agentId}, ${session.userId}, ${input.body}, ${pinned}, 'active', 'owner',
@@ -226,6 +228,7 @@ export class AgentMemory {
       && await this.pinnedBytes(tx, session, row.agent_id, id) + bytes(body) > memoryPinnedMaxBytes) {
       await this.refuse(tx, session, row.agent_id, 'pinned_full');
     }
+    if (body !== row.body || (pinned && !row.pinned)) await refusePromptWhileComputerUse(tx, session, [row.agent_id]);
     await sql`update agent_memories set body = ${body}, pinned = ${pinned}, updated_at = now()
       where tenant_id = ${session.tenantId} and id = ${id}`.execute(tx);
     const actions = [
@@ -254,6 +257,7 @@ export class AgentMemory {
     // Last, so only the owner of a note they may read learns why. A refused note stays pending, its text as it was.
     const unfit = this.contentRefusal(memoryCleanText(row.body));
     if (unfit) await this.refuse(tx, session, row.agent_id, unfit);
+    await refusePromptWhileComputerUse(tx, session, [row.agent_id]);
     await sql`update agent_memories set status = 'active', updated_at = now()
       where tenant_id = ${session.tenantId} and id = ${id}`.execute(tx);
     await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'memory.confirmed',

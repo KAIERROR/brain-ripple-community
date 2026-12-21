@@ -467,7 +467,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   }), [id, kind, late, loadTopics, renameTopic, rereadTopics, subscribe, topic]);
 
   const dmChanges = kind === 'dm' ? api.dmChanges : undefined;
-  const canTakeOver = kind === 'channel' && api.takeOver !== undefined;
+  const canTakeOver = kind === 'channel' && !closed && api.takeOver !== undefined;
   const channelFiles = kind === 'channel' ? api.channelFiles : undefined;
   const fileUrl = dmChanges ? (fileId: string) => dmChanges.fileUrl(id, fileId)
     : channelFiles && ((fileId: string) => channelFiles.fileUrl(id, fileId));
@@ -914,7 +914,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                     {mentionsMe && <span className="mention-tag">提到你</span>}
                     <time dateTime={line.created_at}>{timeFormat.format(new Date(line.created_at))}</time>
                     {line.edited_at && <span className="edited">已編輯</span>}
-                    {ownActions({ kind, mine, changes: !!dmChanges, left, deleted: !!line.deleted_by }).edit && !ticked && editing?.id !== line.id && (
+                    {!closed && ownActions({ kind, mine, changes: !!dmChanges, left, deleted: !!line.deleted_by }).edit && !ticked && editing?.id !== line.id && (
                       <button className="link" onClick={() => { setDeleting(undefined); setEditing({ id: line.id, text: line.body }); }}>編輯</button>
                     )}
                     {ownActions({ kind, mine, changes: !!dmChanges, left, deleted: !!line.deleted_by }).remove && !ticked && deleting !== line.id && (

@@ -1,14 +1,13 @@
 # test: apps/api/test/kb-folder-setup-lock.integration.ts
 # expect-red: a permission that is being changed is not taken from before the change when the setting is written
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 2e5d6d6..c4d1bed 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1184,7 +1184,6 @@ export class KbService {
+@@ -1283,7 +1283,6 @@
      await lockMembership(tx, session.tenantId);
      const core = (await sql<{ ok: boolean }>`select br_kb_is_core(br_user()) as ok`.execute(tx)).rows.at(0)?.ok;
      if (core !== true) throw new ApiError('FORBIDDEN');
 -    await asApp(tx, () => this.sync.require(tx, session, 'manage_knowledge'));
    }
  
-   private async saveSpace(tx: DbTransaction, session: DbSession, sourceId: string, folder: string,
+   private async saveSpace(tx: DbTransaction, session: DbSession, sourceId: string,

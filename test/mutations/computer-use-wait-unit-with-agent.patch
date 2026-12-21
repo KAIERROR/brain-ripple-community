@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, groups, units, an Agent's lists and AI exclude rules that let more in wait
+diff --git a/apps/api/src/org-unit-routes.ts b/apps/api/src/org-unit-routes.ts
+index b4c234a6..3d03266f 100644
+--- a/apps/api/src/org-unit-routes.ts
++++ b/apps/api/src/org-unit-routes.ts
+@@ -200,7 +200,6 @@ export function orgUnitRoutes(db: Db, audit: Audit, sync: AuthzSync) {
+       const company = await companyAgents(tx, session.tenantId, agents);
+       if (agents.some((agentId) => !company.has(agentId))) throw new ApiError('NOT_COMPANY_AGENT');
+       // Company Agents in one unit may pass work to each other without asking, also in a new unit.
+-      if (agents.length > 0) await refuseWhileComputerUse(tx, session);
+       await sql`insert into org_units (id, tenant_id, kind, name, description, due_on, data_level, created_by)
+         values (${id}, ${session.tenantId}, ${input.kind}, ${input.name}, ${input.description}, ${input.due_on},
+           ${input.data_level}, ${session.userId})`.execute(tx);

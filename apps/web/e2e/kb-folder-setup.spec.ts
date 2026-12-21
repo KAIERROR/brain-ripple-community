@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test';
-import type { Browser, BrowserContext, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { meView } from '@brain-ripple/contracts/auth';
-import { kbApiPaths, kbSpaceList } from '@brain-ripple/contracts/kb';
+import { kbApiPaths, kbImportPreview, kbSpaceList } from '@brain-ripple/contracts/kb';
 import { memberApiPaths, memberTierList } from '@brain-ripple/contracts/members';
 import { orgUnitDetail, orgUnitRoutes } from '@brain-ripple/contracts/org-units';
 import { fromMore, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 import { seed } from './kb-folder-seed.ts';
+import { saveFolder } from './kb-folder-preview.ts';
 import { closeContexts } from './close-contexts.ts';
 
 const contexts: BrowserContext[] = [];
@@ -38,6 +39,42 @@ async function openFolders(page: Page, tag: string) {
     .getByRole('region', { name: '等設定的資料夾' });
 }
 
+/** The card that shows the folder's preview. */
+const cardOf = (folders: Locator, folder: string) => folders.getByRole('group', { name: '看過再套用：' + folder });
+
+/** Clicks until the preview is on screen: one is refused while a permission change is still on its way, and the page says
+ *  so and keeps the button. */
+async function preview(folders: Locator, folder: string, button: Locator) {
+  const card = cardOf(folders, folder);
+  await expect(async () => {
+    if (await card.count() === 0) await button.click({ timeout: 2_000 });
+    await expect(card).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 20_000 });
+  return card;
+}
+
+/** Nothing is ticked for the admin, and applying waits until every item the server listed is; then it is applied. */
+async function confirmAll(card: Locator) {
+  const apply = card.getByRole('button', { name: '套用設定' });
+  const boxes = card.getByRole('checkbox');
+  // The seeded documents come with no list from the source, so there is always something to confirm.
+  await expect(boxes).not.toHaveCount(0);
+  const listed = await boxes.all();
+  expect(listed.length, 'the card is still on screen').toBeGreaterThan(0);
+  for (const box of listed) {
+    await expect(box).not.toBeChecked();
+    await expect(apply).toBeDisabled();
+    await box.check();
+  }
+  await expect(card.getByRole('checkbox', { checked: true })).toHaveCount(listed.length);
+  await expect(apply).toBeEnabled();
+  await apply.click();
+}
+
+/** The element and its buttons fit the window, nothing cut off or wider than the screen. */
+const fits = (element: Locator) => element.evaluate(node => [node, ...node.querySelectorAll('button')]
+  .every(item => item.scrollWidth <= item.clientWidth && item.getBoundingClientRect().right <= window.innerWidth));
+
 test('核心圈在來源設定新資料夾：看不到檔名，設好就解鎖；一般成員沒有這一區', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
   const { tag, spaces, cleanup } = await seed(alice);
@@ -52,7 +89,7 @@ test('核心圈在來源設定新資料夾：看不到檔名，設好就解鎖�
 
     await folders.getByRole('button', { name: '設定資料夾「營運」' }).click();
     const form = folders.getByRole('form', { name: '設定資料夾：營運' });
-    const save = form.getByRole('button', { name: '儲存設定' });
+    const save = form.getByRole('button', { name: '下一步' });
     for (const kind of ['個人空間', '頻道', '專案', '全公司']) await expect(form.getByRole('radio', { name: kind })).not.toBeChecked();
     await expect(save).toBeDisabled();
     await form.getByRole('radio', { name: '全公司' }).check();
@@ -70,7 +107,12 @@ test('核心圈在來源設定新資料夾：看不到檔名，設好就解鎖�
       .every(item => item.getBoundingClientRect().right <= window.innerWidth))).toBe(true);
     await alice.screenshot({ path: test.info().outputPath('folder-setup-form-phone.png') });
     if (desktop) await alice.setViewportSize(desktop);
-    await save.click();
+    const card = await preview(folders, '營運', save);
+    await expect(card).toContainText('設好後全公司的人就讀得到');
+    await expect(card).not.toContainText('薪資明細');
+    // Nothing is set before the card is confirmed.
+    expect((await spaces()).find(space => space.folder === '營運')?.awaiting_setup).toBe(true);
+    await confirmAll(card);
     await expect(folders.getByRole('status')).toHaveText('已設定「營運」。');
     await expect(folders.locator('.kb-setup-row')).toHaveCount(2);
     expect((await spaces()).find(space => space.folder === '營運')).toMatchObject({ kind: 'tenant', classification: 'internal', awaiting_setup: false });
@@ -106,7 +148,7 @@ test('設給專案：等級不能高過專案；專案有了知識資料夾，�
     await form.getByLabel('資料等級').selectOption({ label: '至少「內部」' });
     await expect(form.getByRole('note')).toContainText(`專案「${project}」的成員就讀得到`);
     await folders.screenshot({ path: test.info().outputPath('folder-setup-project.png') });
-    await form.getByRole('button', { name: '儲存設定' }).click();
+    await confirmAll(await preview(folders, '營運', form.getByRole('button', { name: '下一步' })));
     await expect(folders.getByRole('status')).toHaveText('已設定「營運」。');
     expect((await spaces()).find(space => space.folder === '營運')).toMatchObject({ kind: 'unit', unit_id: id, classification: 'internal', awaiting_setup: false });
 
@@ -141,7 +183,7 @@ test('疑似個人的資料夾：先選好個人空間，管理員改成別的�
     await again.screenshot({ path: test.info().outputPath('folder-setup-second-look.png') });
     // Nothing is sent before the second confirmation.
     expect((await spaces()).find(space => space.folder === 'Alice的筆記')?.awaiting_setup).toBe(true);
-    await again.getByRole('button', { name: '確定不是個人的，照這樣設' }).click();
+    await confirmAll(await preview(folders, 'Alice的筆記', again.getByRole('button', { name: '確定不是個人的，照這樣設' })));
     await expect(folders.getByRole('status')).toHaveText('已設定「Alice的筆記」。');
 
     // Someone else sets 合約 while the form is open: their setting stays.
@@ -149,9 +191,10 @@ test('疑似個人的資料夾：先選好個人空間，管理員改成別的�
     const contract = folders.getByRole('form', { name: '設定資料夾：合約' });
     await contract.getByRole('radio', { name: '全公司' }).check();
     await contract.getByLabel('資料等級').selectOption({ label: '至少「內部」' });
-    expect((await alice.request.put(kbApiPaths.sourceSpaces(sourceId), { data: { folder: '合約', kind: 'personal', owner_id: me, classification: null } })).status()).toBe(200);
-    await contract.getByRole('button', { name: '儲存設定' }).click();
+    expect(await saveFolder(alice, sourceId, { folder: '合約', kind: 'personal', owner_id: me, classification: null })).toBe(200);
+    await contract.getByRole('button', { name: '下一步' }).click();
     await expect(contract.getByRole('alert')).toContainText('剛剛有人改過這個資料夾');
+    await expect(cardOf(folders, '合約')).toHaveCount(0);
     expect((await spaces()).find(space => space.folder === '合約')?.kind).toBe('personal');
   } finally {
     await cleanup();
@@ -192,10 +235,11 @@ test('不是管理員的核心圈：疑似個人的只能設給建議的那位�
     await expect(form.getByLabel('哪一位')).toHaveValue(bobId);
     await expect(form.getByLabel('哪一位').locator('option')).toHaveText(['請選擇', 'Bob']);
     await folders.screenshot({ path: test.info().outputPath('folder-setup-not-admin.png') });
-    await alice.route('**' + kbApiPaths.sourceSpaces(sourceId),
-      route => route.request().method() === 'PUT' ? route.fulfill({ status: 403, json: { error: 'forbidden' } }) : route.fallback());
-    await form.getByRole('button', { name: '儲存設定' }).click();
+    await alice.route('**' + kbApiPaths.importPreviews(sourceId),
+      route => route.request().method() === 'POST' ? route.fulfill({ status: 403, json: { error: 'forbidden' } }) : route.fallback());
+    await form.getByRole('button', { name: '下一步' }).click();
     await expect(form.getByRole('alert')).toContainText('設定沒有存：你不能這樣改這個資料夾');
+    await expect(cardOf(folders, '合約')).toHaveCount(0);
     await expect(form.getByRole('radio', { name: '個人空間' })).toBeChecked();
   } finally {
     await cleanup();
@@ -210,13 +254,26 @@ test('超過對方上限的資料夾：管理員先看到警告、按了確認�
     await expect(sidebar(bob)).toBeVisible();
     const bobId = meView.parse(await readSynced(bob, '/api/me')).user_id;
     await withFacts(alice, sourceId, { 合約: bobId });
-    // FAKE: the server's answer for a folder above Bob's limit; a confirmed request goes to the real server.
+    // The previews the page asks for, made by the real server; one refused while permissions sync is asked again.
     const sent: unknown[] = [];
-    await alice.route('**' + kbApiPaths.sourceSpaces(sourceId), route => {
-      if (route.request().method() !== 'PUT') return route.fallback();
-      const body = route.request().postDataJSON() as { confirm_above_owner?: boolean };
-      sent.push(body);
-      return body.confirm_above_owner === true ? route.continue() : route.fulfill({ status: 409,
+    const confirmedPreviews = new Set<string>();
+    await alice.route('**' + kbApiPaths.importPreviews(sourceId), async route => {
+      const response = await route.fetch();
+      if (response.status() !== 503) {
+        const body = route.request().postDataJSON() as { folders: { setting: { confirm_above_owner?: boolean } }[] };
+        sent.push(body);
+        if (response.status() === 201 && body.folders[0]?.setting.confirm_above_owner === true) {
+          confirmedPreviews.add(kbImportPreview.parse(await response.json()).preview_id);
+        }
+      }
+      await route.fulfill({ response });
+    });
+    // FAKE: the server's answer for a folder above Bob's limit when its preview is applied; a confirmed one goes to the
+    // real server. The refusal takes half a second, so the refused card is always still on screen after the click.
+    await alice.route('**' + kbApiPaths.importPreviews(sourceId) + '/*/apply', async route => {
+      if ([...confirmedPreviews].some(id => route.request().url().includes(`/${id}/apply`))) { await route.continue(); return; }
+      await new Promise(resolve => setTimeout(resolve, 500));
+      await route.fulfill({ status: 409,
         json: { error: { code: 'ABOVE_OWNER_LEVEL', message: '裡面有超過對方上限的內容。', retryable: false } } });
     });
     // FAKE: first the list names Bob as the admin, so Alice is a core member who is not.
@@ -226,14 +283,15 @@ test('超過對方上限的資料夾：管理員先看到警告、按了確認�
       const { items } = memberTierList.parse(await response.json());
       await route.fulfill({ response, json: { items: items.map(member => ({ ...member, is_admin: member.name === admin })) } });
     });
-    const toBob = { folder: '合約', kind: 'personal', owner_id: bobId, classification: null, expect_awaiting: true };
+    const toBobSetting = { kind: 'personal', owner_id: bobId, classification: null };
+    const toBob = { folders: [{ folder: '合約', setting: toBobSetting }] };
     const folders = await openFolders(alice, tag);
     const open = folders.getByRole('button', { name: '設定資料夾「合約」' });
     const form = folders.getByRole('form', { name: '設定資料夾：合約' });
     const warning = folders.getByRole('group', { name: '確定交給對方：合約' });
     await open.click();
     await expect(form).toContainText('只有主要管理員可以（目前是Bob）');
-    await form.getByRole('button', { name: '儲存設定' }).click();
+    await confirmAll(await preview(folders, '合約', form.getByRole('button', { name: '下一步' })));
     await expect(form.getByRole('alert')).toHaveText('設定沒有存：這個資料夾不能由你交給這位成員，請主要管理員處理。');
     await expect(warning).toHaveCount(0);
     await folders.screenshot({ path: test.info().outputPath('folder-above-owner-core.png') });
@@ -244,7 +302,7 @@ test('超過對方上限的資料夾：管理員先看到警告、按了確認�
     await openFolders(alice, tag);
     await open.click();
     await expect(form.getByRole('radio', { name: '全公司' })).toBeEnabled();
-    await form.getByRole('button', { name: '儲存設定' }).click();
+    await confirmAll(await preview(folders, '合約', form.getByRole('button', { name: '下一步' })));
     for (const [size, width, height] of [['wide', 1280, 800], ['narrow', 390, 844]] as const) {
       await alice.setViewportSize({ width, height });
       await expect(warning).toContainText('「合約」裡面有超過Bob上限的內容。');
@@ -261,11 +319,86 @@ test('超過對方上限的資料夾：管理員先看到警告、按了確認�
     await warning.getByRole('button', { name: '回去改' }).click();
     await expect(form.getByLabel('哪一位')).toHaveValue(bobId);
     expect((await spaces()).find(space => space.folder === '合約')?.awaiting_setup).toBe(true);
-    await form.getByRole('button', { name: '儲存設定' }).click();
-    await warning.getByRole('button', { name: '確定交給Bob' }).click();
+    await confirmAll(await preview(folders, '合約', form.getByRole('button', { name: '下一步' })));
+    // The refused card stays on screen until the warning replaces it; looked for sooner, it would pass for the next one.
+    await expect(warning).toBeVisible();
+    await expect(cardOf(folders, '合約')).toHaveCount(0);
+    // Said yes: the confirmed setting is previewed and confirmed again before it is applied.
+    await confirmAll(await preview(folders, '合約', warning.getByRole('button', { name: '確定交給Bob' })));
     await expect(folders.getByRole('status')).toHaveText('已設定「合約」。');
-    expect(sent).toEqual([toBob, toBob, toBob, { ...toBob, confirm_above_owner: true }]);
+    expect(sent).toEqual([toBob, toBob, toBob, { folders: [{ folder: '合約', setting: { ...toBobSetting, confirm_above_owner: true } }] }]);
     expect((await spaces()).find(space => space.folder === '合約')).toMatchObject({ kind: 'personal', owner_id: bobId, awaiting_setup: false });
+  } finally {
+    await cleanup();
+  }
+});
+
+test('an expired preview says so and keeps what was chosen; a new preview starts unticked and has to be ticked again', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const { tag, sourceId, spaces, cleanup } = await seed(alice);
+  try {
+    const folders = await openFolders(alice, tag);
+    await folders.getByRole('button', { name: '設定資料夾「營運」' }).click();
+    const form = folders.getByRole('form', { name: '設定資料夾：營運' });
+    await form.getByRole('radio', { name: '全公司' }).check();
+    await form.getByLabel('資料等級').selectOption({ label: '至少「內部」' });
+    const next = form.getByRole('button', { name: '下一步' });
+    const card = await preview(folders, '營運', next);
+    // Going back keeps what was chosen.
+    await card.getByRole('button', { name: '回去改' }).click();
+    await expect(form.getByRole('radio', { name: '全公司' })).toBeChecked();
+    await expect(form.getByLabel('資料等級')).toHaveValue('internal');
+    await preview(folders, '營運', next);
+    const boxes = card.getByRole('checkbox');
+    const apply = card.getByRole('button', { name: '套用設定' });
+    const again = card.getByRole('button', { name: '重新預覽' });
+    await expect(boxes).not.toHaveCount(0);
+    const count = await boxes.count();
+    await expect(again).toHaveCount(0);
+    const pictures = async (name: string) => {
+      for (const [size, width, height] of [['wide', 1280, 800], ['narrow', 390, 844]] as const) {
+        await alice.setViewportSize({ width, height });
+        await card.scrollIntoViewIfNeeded();
+        expect(await fits(card), `${name} ${size}`).toBe(true);
+        await card.screenshot({ path: test.info().outputPath(`folder-preview-${name}-${size}.png`) });
+      }
+      await alice.setViewportSize({ width: 1280, height: 800 });
+    };
+    await pictures('card');
+    for (const box of await boxes.all()) await box.check();
+
+    // FAKE: once, the server says the preview is too old; the next apply goes to the real server.
+    let expired = false;
+    await alice.route('**' + kbApiPaths.importPreviews(sourceId) + '/*/apply', route => {
+      if (expired) return route.fallback();
+      expired = true;
+      return route.fulfill({ status: 409, json: { error: { code: 'PREVIEW_EXPIRED', message: '這份預覽已經過期。', retryable: false } } });
+    });
+    await apply.click();
+    await expect(card.getByRole('alert')).toHaveText('設定沒有套用：這份預覽已經超過 24 小時。請重新預覽，看過再確認。');
+    await expect(apply).toBeDisabled();
+    await expect(again).toBeEnabled();
+    // Nothing chosen is cleared, and nothing was set.
+    await expect(card).toContainText('設好後全公司的人就讀得到');
+    for (const box of await boxes.all()) await expect(box).toBeChecked();
+    expect((await spaces()).find(space => space.folder === '營運')?.awaiting_setup).toBe(true);
+    await pictures('error');
+
+    // Asked again while permissions still sync: the page says so and keeps the button.
+    await expect(async () => {
+      if (await again.isVisible()) await again.click({ timeout: 2_000 });
+      await expect(boxes.first()).toBeEnabled({ timeout: 5_000 });
+    }).toPass({ timeout: 20_000 });
+    // A new preview of the same folder: its items have the same ids as before, and none is ticked from the old one.
+    await expect(card.getByRole('alert')).toHaveCount(0);
+    await expect(again).toHaveCount(0);
+    await expect(boxes).toHaveCount(count);
+    for (const box of await boxes.all()) await expect(box).not.toBeChecked();
+    await expect(apply).toBeDisabled();
+    await pictures('again');
+    await confirmAll(card);
+    await expect(folders.getByRole('status')).toHaveText('已設定「營運」。');
+    expect((await spaces()).find(space => space.folder === '營運')).toMatchObject({ kind: 'tenant', classification: 'internal', awaiting_setup: false });
   } finally {
     await cleanup();
   }

@@ -14,6 +14,7 @@ import { attachmentMaxBytes, attachmentUploadMaxBytes } from '@brain-ripple/cont
 import { agentApiPaths, staffRequestResult, taskRecord } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, claimResponse, eventsResponse } from '@brain-ripple/contracts/bridge';
+import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
@@ -26,6 +27,7 @@ import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
 import { Orchestrator, readTaskRow } from '../src/orchestration.ts';
 import { contextNoteText } from '../src/task-levels.ts';
+import { mayRunComputerUse } from './computer-use-run.ts';
 import { fgaTestOptions, settled, TestAuthzSync } from './fga-test.ts';
 import { joinAsFixture } from './fixture-member.ts';
 
@@ -475,14 +477,18 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_dt_guard_column_removal', 'br_dt_limit_tables', 'br_dt_visible',
       'br_end_computer_use_grants', 'br_first_core_admin', 'br_first_core_invitation_open', 'br_hold_access_request',
       'br_invitation_inviter_may_invite', 'br_is_admin', 'br_is_dm_member', 'br_is_first_core_invitation',
-      'br_is_workspace_admin', 'br_join_as_fixture', 'br_kb_bridge_online', 'br_kb_can_add', 'br_kb_can_edit',
+      'br_is_workspace_admin', 'br_join_as_fixture', 'br_kb_apply_import_preview', 'br_kb_bridge_online', 'br_kb_can_add', 'br_kb_can_edit',
       'br_kb_can_manage', 'br_kb_can_place', 'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision',
-      'br_kb_can_see_space', 'br_kb_can_share_to', 'br_kb_docs_organize_guard', 'br_kb_due_personal_spaces',
-      'br_kb_freeze_departed_personal_spaces', 'br_kb_frozen_personal_spaces', 'br_kb_is_core', 'br_kb_is_member',
-      'br_kb_move_revision_space', 'br_kb_personal_purge_tenants', 'br_kb_purge', 'br_kb_purge_personal_space',
+      'br_kb_can_see_space', 'br_kb_can_share_to', 'br_kb_close_import_preview', 'br_kb_create_import_preview',
+      'br_kb_delete_closed_import_previews', 'br_kb_docs_organize_guard', 'br_kb_due_personal_spaces',
+      'br_kb_freeze_departed_personal_spaces', 'br_kb_frozen_personal_spaces', 'br_kb_import_preview_tenants',
+      'br_kb_import_previews_member_left', 'br_kb_is_core', 'br_kb_is_member', 'br_kb_lock_import_preview', 'br_kb_lock_preview_places',
+      'br_kb_move_revision_space', 'br_kb_personal_purge_tenants', 'br_kb_preview_authz_mark', 'br_kb_purge', 'br_kb_purge_personal_space',
       'br_kb_resolve_share', 'br_kb_revision_level',
-      'br_kb_revision_level_raise', 'br_kb_set_share_links', 'br_kb_setup_folders', 'br_kb_share_check',
-      'br_kb_share_on_mention', 'br_kb_share_on_request', 'br_kb_share_revoke', 'br_kb_share_to_company', 'br_kb_space_ceiling', 'br_kb_space_project_only',
+      'br_kb_revision_level_raise', 'br_kb_set_share_links', 'br_kb_setup_folders', 'br_kb_setup_preview_acls',
+      'br_kb_setup_preview_docs', 'br_kb_setup_preview_people', 'br_kb_share_check',
+      'br_kb_share_on_mention', 'br_kb_share_on_request', 'br_kb_share_revoke', 'br_kb_share_to_company', 'br_kb_source_acls_unused', 'br_kb_space_ceiling', 'br_kb_space_project_only',
+      'br_kb_spaces_first_setup_guard',
       'br_kb_tenants', 'br_kb_unfreeze_returned_personal_spaces', 'br_kb_user_can_read', 'br_keep_workspace_admin',
       'br_keep_workspace_admin_member',
       'br_leave_workspace', 'br_lock_message_tasks', 'br_make_computer_use_grant', 'br_make_mcp_grant', 'br_mark_digested',
@@ -499,7 +505,7 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_set_task_status_message', 'br_set_task_status_message_id', 'br_shares_unit', 'br_snooze_member_change', 'br_space_all_done',
       'br_stale_core_invitation_tenants', 'br_stale_invitation_tenants', 'br_stop_approvals', 'br_stop_decision_cards',
       'br_stop_level_raises', 'br_stop_mine', 'br_stop_schedules', 'br_stop_schedules_apply', 'br_stop_takeovers',
-      'br_stop_tenant', 'br_sweep_access_requests', 'br_sweep_bridge_tasks',
+      'br_stop_tenant', 'br_stop_waiting_cards', 'br_sweep_access_requests', 'br_sweep_bridge_tasks',
       'br_sweep_member_changes', 'br_synced_document_limit',
       'br_takeover_begin', 'br_takeover_link', 'br_takeover_notice', 'br_task_is_scheduled', 'br_task_wait_enter',
       'br_tier', 'br_tier_change_agent', 'br_tier_lowered_channels', 'br_transfer_workspace_admin', 'br_unit_add_ok',
@@ -562,6 +568,31 @@ void test('events, audit records and notifications never contain message text', 
   } finally {
     await listener.close();
   }
+});
+
+void test('while Computer Use may run, adding someone else to a channel waits; joining, posting and a DM do not', async () => {
+  assert.ok(admin);
+  await withSession(db, { tenantId, userId: people.b.id }, (tx) => sql`select br_create_staff(${tenantId}, ${people.b.id})`.execute(tx));
+  const own = await createChannel('b', 'private');
+  const open = await createChannel('a', 'public');
+  const add = () => call('b', '/channels/' + own.id + '/members', { user_id: people.c.id });
+  const work = await mayRunComputerUse(admin, tenantId, people.b.id);
+  try {
+    const waits = await add();
+    assert.equal(waits.status, 400);
+    assert.equal(chatApiError.parse(waits.json).error.message, computerUseRunningText);
+    assert.equal((await call('c', '/channels/' + own.id)).status, 404, 'nobody was added');
+    // What opens nothing to anybody else goes on.
+    assert.equal((await call('b', '/channels/' + open.id + '/members', { user_id: people.b.id })).status, 201);
+    await post('b', open.id, '邊跑邊聊');
+    const dm = dmRecord.parse((await call('b', '/dms', { user_id: people.c.id })).json);
+    assert.equal((await call('b', '/dms/' + dm.id + '/messages', { body: '私訊照樣送出' })).status, 201);
+    // The run is b's own: it holds up nobody else.
+    assert.equal((await call('a', '/channels/' + open.id + '/members', { user_id: people.c.id })).status, 201);
+  } finally {
+    await work.stop();
+  }
+  assert.equal((await add()).status, 201);
 });
 
 
@@ -748,6 +779,25 @@ void test('DM files are typed by content, sent once, readable by both people onl
   assert.deepEqual((await auditOf(sent.id)).at(-1), { action: 'dm_message.deleted', metadata: { conversation_id: dm.id, file_count: 2 } });
   const everything = JSON.stringify([await auditOf(note.id), await auditOf(picture.id), await auditOf(sent.id)]);
   assert.ok(!everything.includes('notes.txt') && !everything.includes('meeting notes'));
+});
+
+void test('an archived channel takes no post; its members still send, edit, attach and read in their DM', async () => {
+  assert.ok(admin, 'DATABASE_ADMIN_TEST_URL is required');
+  const channel = await createChannel('a', 'private', [people.b.id]);
+  const dm = dmRecord.parse((await call('a', '/dms', { user_id: people.b.id })).json);
+  await sql`update channels set archived = true where tenant_id = ${tenantId} and id = ${channel.id}`.execute(admin);
+  await expectError(call('b', '/channels/' + channel.id + '/messages', { topic: 'general', body: 'late' }), 409, 'CHANNEL_ARCHIVED');
+
+  const unreadBefore = await dmUnread('b', dm.id);
+  const file = await ready('a', dm.id, 'still here ' + run, 'still.txt', 'text/plain');
+  const sent = await call('a', '/dms/' + dm.id + '/messages', { body: 'still talking', file_ids: [file.id] });
+  assert.equal(sent.status, 201, JSON.stringify(sent.json));
+  const message = dmMessageRecord.parse(sent.json);
+  assert.equal(await dmUnread('b', dm.id), unreadBefore + 1);
+  const edited = await call('a', '/dm-messages/' + message.id, { body: 'still talking, edited' }, 'PATCH');
+  assert.equal(edited.status, 200, JSON.stringify(edited.json));
+  const seen = dmMessagePage.parse((await call('b', '/dms/' + dm.id + '/messages')).json).items.find((item) => item.id === message.id);
+  assert.deepEqual([seen?.body, seen?.files.map((item) => item.id)], ['still talking, edited', [file.id]]);
 });
 
 void test('a DM file whose download cannot be recorded is not given: 500 and no bytes', async () => {

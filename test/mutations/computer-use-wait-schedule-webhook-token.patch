@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, schedules, prompts, skills, levels, members and pairing that open access wait
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+index 0607f02..ea0c8d9 100644
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -398,7 +398,6 @@ export class ScheduleService {
+       if (!row) throw new ApiError('NOT_FOUND');
+       if (row.owner_id !== session.userId) throw new ApiError('FORBIDDEN');
+       if (row.trigger.kind !== 'webhook') throw new ApiError('CONFLICT');
+-      if (actionLevelRank[row.action_level] > 0) await refuseWhileComputerUse(tx, session);
+       await sql`update schedules set webhook_token_hash = ${hashWebhookToken(token)}, updated_at = now()
+         where tenant_id = ${session.tenantId} and id = ${id}`.execute(tx);
+       await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId,

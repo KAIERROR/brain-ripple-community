@@ -1,0 +1,14 @@
+# test: apps/api/test/claim-levels.integration.ts
+# expect-red: a claim and its read records are saved together
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1001,7 +1001,7 @@
+         if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');
+         await dm.recordHandedOver(tx, session, row, handedOver);
+         await recordPassagesDelivered(audit, tx, row, 'claim', knowledge.docs);
+-        await recordDocsOpened(audit, tx, row, opened);
++        await recordDocsOpened(audit, tx, row, opened).catch(() => undefined);
+         return job;
+       });
+       if (task === 'retry') continue;

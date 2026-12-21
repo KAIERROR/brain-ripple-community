@@ -14,6 +14,7 @@ import { tableDetail, tableQaPage } from '@brain-ripple/contracts/tables';
 import { createApp } from '../src/app.ts';
 import type { AuditInput } from '../src/audit-port.ts';
 import { withSession, withSystemTenant } from '../src/db.ts';
+import { ExtractorRegistry, kbExtractor, urlExtractor } from '../src/extractors.ts';
 import { KbAnswer } from '../src/kb-answer.ts';
 import type { KbHit } from '../src/kb-answer.ts';
 import { localKey } from '../src/local-scope.ts';
@@ -24,6 +25,7 @@ import {
   fixtures, access, auditFor, card, recordingAudit, relaxed, resolveSession, scope, sync, unique,
 } from './dm-world.ts';
 import { settled } from './fga-test.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 void test('a private request and its dispatch candidates go only to the Bridge paired by the asker', async (t) => {
   const owner = await rawBridge('carol');
@@ -140,7 +142,11 @@ void test('in a DM the asker reads that their running task may control their Mac
   assert.equal(beat.status, 200, JSON.stringify(beat.json));
 
   const sent = await send('carol', fixtures.carolsOwn.id, '整理備忘錄');
-  t.after(() => call('carol', api(dmApiPaths.stop(sent.task.id)), {}));
+  t.after(async () => {
+    await call('carol', api(dmApiPaths.stop(sent.task.id)), {});
+    // A stopped run holds up a new pairing for 10 more seconds; the tests after this one pair at once.
+    await sql`update agent_tasks set finished_at = finished_at - interval '11 seconds' where id = ${sent.task.id}`.execute(admin);
+  });
   assert.equal(sent.task.computer_use_possible, false, 'the answer to the message: it has not started');
   await claim(token, sent.task.id);
   assert.equal((await task('carol', sent.task.id)).computer_use_possible, true);
@@ -178,6 +184,8 @@ void test('in a DM a takeover request opens a card for the asker; in work anothe
     assert.deepEqual([result.outcome, result.reason, 'takeover_id' in result], [outcome, reason, made === 1], work);
     assert.equal(await takeovers(id), made, work);
     assert.equal((await call('carol', '/tasks/' + id + '/cancel', {})).status, 200);
+    // A cancelled run holds up a new pairing for 10 more seconds; the tests after this one pair at once.
+    await sql`update agent_tasks set finished_at = finished_at - interval '11 seconds' where id = ${id}`.execute(admin);
   }
 });
 
@@ -473,18 +481,19 @@ const rareWords = () => (hex().match(/.{3}/g) ?? []).map((digits) => String.from
 
 let companySpace: Promise<{ source: string; space: string }> | undefined;
 /** A company document everyone with the clearance may read; its title and its text both have `words`, its file name starts with `file`. */
-async function kbDoc(words: string, level: 'public' | 'internal', file = '') {
+async function kbDoc(words: string, level: 'public' | 'internal' | 'confidential', file = '') {
   const { source, space } = await (companySpace ??= (async () => {
     const made = { source: 'kbs_' + hex(), space: 'ksp_' + hex() };
     await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
       values (${made.source}, ${tenantId}, ${'Delivered passages ' + run}, 'fixture/vault', 'main', ${people.alice.id}, 60, ${people.alice.id})`.execute(admin);
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind)
-      values (${made.space}, ${tenantId}, ${made.source}, '公司', 'tenant')`.execute(admin);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, awaiting_setup)
+      values (${made.space}, ${tenantId}, ${made.source}, '公司', 'tenant', true)`.execute(admin);
+    await openSpaces(admin, tenantId, [made.space]);
     await sync.markPendingCommitted(tenantId, { type: 'kb_space', id: made.space });
     assert.equal(await sync.flush(tenantId, [{ type: 'kb_space', id: made.space }]), true);
     return made;
   })());
-  const doc = { id: 'kbd_' + hex(), title: '假標題' + words, text: '假資料內文' + words, data_level: level };
+  const doc = { id: 'kbd_' + hex(), title: '假標題' + words, text: '假資料內文' + words, data_level: level, source };
   await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
     values (${doc.id}, ${tenantId}, ${source}, ${space}, ${'p/' + file + doc.id + '.md'}, ${doc.title}, ${doc.text}, ${level}, ${level},
       ${'a'.repeat(40)})`.execute(admin);
@@ -735,12 +744,13 @@ void test('a claim refused by chain_reach after the lookup leaves no record', as
   const lookup = withLookup(t);
   lookup.change = (hits) => { lowered = true; return hits; };
   const bridge = await rawBridge('frank');
-  const sent = await send('frank', own.id, words, { conversation: 'new' });
+  // The message is public and the document is internal.
+  const sent = await send('frank', own.id, words, { conversation: 'new', advanced: { data_level: 'public' } });
   const answer = await bridgeCall(bridge.token, '/claim', {});
   assert.deepEqual(claimResponse.parse(answer.json), { task: null });
   assert.deepEqual(lookup.found.map((hit) => hit.ref.doc_id), [doc.id], 'control: the lookup had found the document');
   const refused = await task('frank', sent.task.id);
-  assert.deepEqual([refused.status, refused.error_kind], ['failed', 'permission']);
+  assert.deepEqual([refused.status, refused.error_kind, refused.error_message], ['failed', 'permission', '權限已變更，工作未執行。']);
   assert.deepEqual(auditFor(own.id).filter((entry) => entry.action === 'authz.agent_refused').map((entry) => entry.metadata),
     [{ agent_id: own.id, stage: 'claim', reason: 'chain_reach' }], 'the refusal itself is kept');
   assert.deepEqual(await deliveries({ docs: [doc] }), []);
@@ -801,6 +811,50 @@ void test('reading a whole document stays one kb.doc_opened', async () => {
   assert.deepEqual(auditFor(doc.id).map((entry) => [entry.action, entry.metadata?.via]), [['kb.doc_opened', 'agent']]);
   assert.deepEqual(await deliveries({ task: sent.task.id }), []);
   await complete(bridge.token, sent.task.id, '好');
+  await bridge.retire();
+});
+
+void test('a direct message with a source has the level of its claim context', async (t) => {
+  const extractors = new ExtractorRegistry(urlExtractor());
+  extractors.register(kbExtractor(sync.authz));
+  Object.assign(orchestrator, { extractors });
+  t.after(() => { Object.assign(orchestrator, { extractors: undefined }); });
+  const words = rareWords();
+  const doc = await kbDoc(words, 'confidential');
+  // The knowledge base as a source.
+  const source = 'src_' + hex();
+  await sql`insert into sources (id, tenant_id, kind, uri, title, created_by, data_level)
+    values (${source}, ${tenantId}, 'kb', ${doc.source}, '附上的來源', ${people.frank.id}, 'public')`.execute(admin);
+  const ask = (agentId: string) => send('frank', agentId, '整理一下附上的資料', { conversation: 'new',
+    advanced: { data_level: 'internal', context: { message_ids: [], source_ids: [source] } } });
+  const opened = (taskId: string) => auditFor(doc.id).filter((entry) => entry.metadata?.task_id === taskId)
+    .map((entry) => [entry.action, entry.actorId, entry.metadata]);
+  const bridge = await rawBridge('frank');
+
+  // An outer team Agent.
+  const room = await call('alice', '/channels', { name: unique('room'), visibility: 'public', member_ids: [people.frank.id] });
+  assert.equal(room.status, 201, JSON.stringify(room.json));
+  const made = await call('alice', '/agents', { kind: 'team', name: unique('外圈助理'), system_prompt: '你是測試 Agent。', runtime: 'bridge',
+    model: { engine: 'claude', model: '' }, scope, capability: card, home_channel_id: channelRecord.parse(room.json).id, position: 'outer',
+    grants: [{ subject: 'user', user_id: people.frank.id, level: 'assign' }] });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  await settled(admin, tenantId);
+  const refused = await ask(agentDetail.parse(made.json).id);
+  const answer = await bridgeCall(bridge.token, '/claim', {});
+  assert.deepEqual([answer.status, claimResponse.parse(answer.json)], [200, { task: null }]);
+  const failed = await task('frank', refused.task.id);
+  assert.deepEqual([failed.status, failed.error_kind, failed.error_message],
+    ['failed', 'permission', '附上的來源裡有這個 Agent 不能看的內容，工作未執行。請改用別的 Agent，或拿掉來源再試。']);
+  assert.deepEqual(opened(refused.task.id), []);
+
+  // Frank's own Agent.
+  const own = await agent('frank', 'personal');
+  const given = await ask(own.id);
+  const claimed = await claim(bridge.token, given.task.id);
+  assert.deepEqual([claimed.data_level, JSON.stringify(claimed).includes(words)], ['confidential', true]);
+  assert.deepEqual(opened(given.task.id), [['kb.doc_opened', people.frank.id,
+    { data_level: 'confidential', via: 'agent', task_id: given.task.id, agent_id: own.id }]]);
+  await complete(bridge.token, given.task.id, '好');
   await bridge.retire();
 });
 

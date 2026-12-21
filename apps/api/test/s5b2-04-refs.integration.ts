@@ -9,6 +9,7 @@ import { withSession } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
 import { settled } from './fga-test.ts';
 import { startWorld } from './s6p-08-world.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 const world = await startWorld('s5b204');
 after(world.close);
@@ -26,8 +27,9 @@ async function knowledge(tenantId: string, syncUser: string) {
     const known = spaces.get(folder);
     if (known) return known;
     const id = 'ksp_' + hex();
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id)
-      values (${id}, ${tenantId}, ${source}, ${folder}, ${owner ? 'personal' : 'tenant'}, ${owner})`.execute(world.admin);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+      values (${id}, ${tenantId}, ${source}, ${folder}, ${owner ? 'personal' : 'tenant'}, ${owner}, true)`.execute(world.admin);
+    await openSpaces(world.admin, tenantId, [id]);
     spaces.set(folder, id);
     await world.sync.markPendingCommitted(tenantId, { type: 'kb_space', id });
     assert.equal(await world.sync.flush(tenantId, [{ type: 'kb_space', id }]), true);
@@ -465,8 +467,10 @@ void test('br_kb_user_can_read gives the same answer as br_kb_can_read for each 
     values (${s.ours.tenantId}, ${unit}, 'user', ${s.ours.ids.dan}, 'member', ${s.ours.ids.ann})`.execute(world.admin);
   const unitSpace = 'ksp_' + hex();
   const unitDoc = 'kbd_' + hex();
-  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, unit_id) select ${unitSpace}, tenant_id, source_id, '專案', 'unit', ${unit}
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, unit_id, awaiting_setup)
+    select ${unitSpace}, tenant_id, source_id, '專案', 'unit', ${unit}, true
     from kb_docs where tenant_id = ${s.ours.tenantId} and id = ${s.open}`.execute(world.admin);
+  await openSpaces(world.admin, s.ours.tenantId, [unitSpace]);
   await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
     select ${unitDoc}, tenant_id, source_id, ${unitSpace}, ${'p/' + unitDoc + '.md'}, '專案文件 假資料', '假資料', 'internal', 'internal', commit
       from kb_docs where tenant_id = ${s.ours.tenantId} and id = ${s.open}`.execute(world.admin);

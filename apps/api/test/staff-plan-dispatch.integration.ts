@@ -7,6 +7,7 @@ import type { StaffPlanProposal } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { claimResponse, eventsResponse } from '@brain-ripple/contracts/bridge';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
+import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { paymentVerifyResponse } from '@brain-ripple/contracts/takeover-payment';
 import { AgentAccess } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
@@ -15,6 +16,7 @@ import { withSession } from '../src/db.ts';
 import { Orchestrator, readTaskRow } from '../src/orchestration.ts';
 import { staffPlanExpiredText } from '../src/staff-plan-dispatch.ts';
 import { sweepStaffPlans } from '../src/staff-plan.ts';
+import { mayRunComputerUse } from './computer-use-run.ts';
 import { startWorld } from './s6p-08-world.ts';
 
 let world: Awaited<ReturnType<typeof startWorld>>;
@@ -370,6 +372,30 @@ void test('the confirm may lower the level (A2: the A3 action is denied), never 
   assert.equal((await bridge.claim())?.task_id, child.id);
   assert.equal(await bridge.act(child.id), 'denied');
   assert.equal(await approvals(t, child.id), 0);
+});
+
+void test('while Computer Use may run, a card above A1 is not confirmed; at A1, or cancelled, it does not wait', async () => {
+  const { t, mailer } = await company();
+  const bridge = await planBridge(t, 'kai');
+  const kept = await makeCard(t, bridge, 'A3', [target(mailer)]);
+  const low = await makeCard(t, bridge, 'A2', [target(mailer)]);
+  const dropped = await makeCard(t, bridge, 'A2', [target(mailer)]);
+  const work = await mayRunComputerUse(world.admin, t.tenantId, t.ids.kai);
+  for (const body of [{}, { level: 'A2' }]) {
+    const refused = await confirm(t, 'kai', kept.planId, body);
+    assert.equal(refused.status, 400, refused.text);
+    assert.ok(refused.text.includes(computerUseRunningText), refused.text);
+  }
+  const row = await planRow(t, kept.requestId);
+  assert.deepEqual([row.status, row.level], ['proposed', 'A3'], 'the card still waits');
+  assert.deepEqual(await sentOf(t, kept.requestId), []);
+  assert.deepEqual(await t.auditRows('staff_plan.confirmed'), []);
+  await t.ok(confirm(t, 'kai', low.planId, { level: 'A1' }), 200);
+  assert.deepEqual((await sentOf(t, low.requestId)).map((task) => task.action_level), ['A1']);
+  await t.ok(cancel(t, 'kai', dropped.planId), 200);
+  await work.stop();
+  await t.ok(confirm(t, 'kai', kept.planId), 200);
+  assert.deepEqual((await sentOf(t, kept.requestId)).map((task) => task.action_level), ['A3']);
 });
 
 void test('10: a card is decided once: again, cancelled or expired → 409', async () => {

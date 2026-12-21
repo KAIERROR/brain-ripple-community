@@ -1,0 +1,21 @@
+# test: apps/api/test/kb-import-preview-voids.integration.ts
+# expect-red: a flow that holds the project row, such as removing its last manager, waits for the apply, and a committed one voids it
+diff --git a/apps/api/migrations/175-kb-import-preview.sql b/apps/api/migrations/175-kb-import-preview.sql
+index 5fd53183..ed773f4d 100644
+--- a/apps/api/migrations/175-kb-import-preview.sql
++++ b/apps/api/migrations/175-kb-import-preview.sql
+@@ -231,14 +231,6 @@ CREATE FUNCTION br_kb_lock_preview_places(p_id text) RETURNS void
+     PERFORM FROM kb_spaces s WHERE s.tenant_id = br_tenant() AND s.source_id = v_source
+         AND s.folder IN (SELECT f.value->>'folder' FROM jsonb_array_elements(v_folders) f)
+       ORDER BY s.folder FOR UPDATE;
+-    PERFORM FROM channels c WHERE c.tenant_id = br_tenant() AND c.id IN (
+-        SELECT f.value->'setting'->>'channel_id' FROM jsonb_array_elements(v_folders) f
+-        UNION
+-        SELECT x.subject_id FROM kb_spaces s JOIN kb_docs d ON d.tenant_id = s.tenant_id AND d.space_id = s.id
+-          JOIN kb_doc_shares x ON x.tenant_id = d.tenant_id AND x.doc_id = d.id AND x.subject = 'channel'
+-          WHERE s.tenant_id = br_tenant() AND s.source_id = v_source
+-            AND s.folder IN (SELECT f.value->>'folder' FROM jsonb_array_elements(v_folders) f))
+-      ORDER BY c.id FOR SHARE;
+     PERFORM FROM org_units u WHERE u.tenant_id = br_tenant()
+         AND u.id IN (SELECT f.value->'setting'->>'unit_id' FROM jsonb_array_elements(v_folders) f)
+       ORDER BY u.id FOR SHARE;

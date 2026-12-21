@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, lowering a table's data level waits; raising it, a rename and the archive do not
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index de96482f..691d7c74 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -453,7 +453,7 @@ export function tableRoutes(options: TableRouteOptions) {
+         throw new TableRefused('level_changed');
+       }
+       // A lower level lets more Agents read the table, so it waits while Computer Use may run; a higher one does not.
+-      if (input.data_level && dataLevelRank[input.data_level] < dataLevelRank[before.data_level as DataLevel]) {
++      if (input.data_level && input.data_level !== before.data_level) {
+         await refuseWhileComputerUse(tx, session);
+       }
+       const columns = await columnsOf(tx, session, id);

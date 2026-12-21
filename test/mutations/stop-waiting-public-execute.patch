@@ -1,0 +1,11 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: the database refuses the stop of waiting cards below the core tier
+diff --git a/apps/api/migrations/185-stop-waiting-cards.sql b/apps/api/migrations/185-stop-waiting-cards.sql
+--- a/apps/api/migrations/185-stop-waiting-cards.sql
++++ b/apps/api/migrations/185-stop-waiting-cards.sql
+@@ -94,5 +94,4 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
+     END LOOP;
+   END $$;
+ 
+-REVOKE ALL ON FUNCTION br_stop_waiting_cards(boolean) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_stop_waiting_cards(boolean) TO brain_ripple_app;

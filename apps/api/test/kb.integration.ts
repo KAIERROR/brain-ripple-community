@@ -25,7 +25,7 @@ import { tableDetail, tableQaPage } from '@brain-ripple/contracts/tables';
 import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
 import type { AuditInput } from '../src/audit-port.ts';
-import { AuthzUnavailable, memoryAuthz, withTimeout } from '../src/authz.ts';
+import { AuthzUnavailable, withTimeout } from '../src/authz.ts';
 import { fgaTestOptions, settled, TestAuthzSync } from './fga-test.ts';
 import type { Authz } from '../src/authz.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
@@ -43,6 +43,8 @@ import type { KbAudience } from '../src/kb-answer.ts';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { type FixtureTier, joinAsFixture } from './fixture-member.ts';
+import { fakeSourceEmailKey, openSpaces, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
+import { RecentTrouble } from './recent-trouble.ts';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -115,21 +117,25 @@ const gated = (inner: Authz): Authz => {
     checkDataTable: (...args) => guard(() => inner.checkDataTable(...args)),
     canReadKbDoc: (...args) => guard(() => inner.canReadKbDoc(...args)),
     listReadableKbDocs: (...args) => guard(() => inner.listReadableKbDocs(...args)),
+    previewKbReaders: (...args) => guard(() => inner.previewKbReaders(...args)),
   };
 };
 const fga = openFgaUrl
   ? openFgaAuthz({
     apiUrl: 'http://127.0.0.1:' + String((fgaProxy.address() as AddressInfo).port), ...fgaTestOptions,
   })
-  : gated(memoryAuthz());
-const sync = new TestAuthzSync(db, withTimeout(fga, openFgaUrl ? 2500 : 1000), () => undefined);
+  : gated(previewingMemoryAuthz());
+// No test here is about a slow permission service (they cut it off or refuse a call), so the limit only has to stop a
+// call that never answers. Calls over 2.5 s are printed at the end, also when every test passed.
+const trouble = new RecentTrouble(2500);
+const sync = new TestAuthzSync(db, withTimeout(trouble.authz(fga), openFgaUrl ? 10_000 : 1000), (message) => { trouble.note(message); });
 const access = new AgentAccess(sync);
 const audited: AuditInput[] = [];
 const recordingAudit = { async record(tx: Parameters<typeof audit.record>[0], input: AuditInput) {
   await audit.record(tx, input);
   audited.push(input);
 } };
-const relaxed = () => Object.fromEntries(['post', 'document', 'create', 'member', 'read', 'agent'].map((bucket) =>
+const relaxed = () => Object.fromEntries(['post', 'document', 'create', 'member', 'read', 'agent', 'importPreview'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const resolveSession = (request: Request): Promise<DbSession | null> => {
   const userId = /(?:^|;\s*)or_user=([^;]+)/.exec(request.headers.get('cookie') ?? '')?.[1];
@@ -141,7 +147,8 @@ const extractors = new ExtractorRegistry(urlExtractor());
 extractors.register(kbExtractor(sync.authz));
 const orchestrator = new Orchestrator(db, recordingAudit, access, { log: () => undefined, extractors });
 const app = createApp(db, resolveSession, recordingAudit, {
-  agentAccess: access, rateLimits: relaxed(), orchestrator, bridgeTokenPepper: 'test-pepper-' + run, kb,
+  agentAccess: access, rateLimits: relaxed(), orchestrator, bridgeTokenPepper: 'test-pepper-' + run, claimWaitMs: 500, kb,
+  sourceEmailHmacKey: fakeSourceEmailKey,
 });
 process.env.PGAPPNAME = 'brain-ripple-kb-test';
 let server: Server;
@@ -199,7 +206,11 @@ before(async () => {
   assert.ok(await sync.flush(tenantId, [{ type: 'tenant', id: tenantId }]));
   await sql`update tenant_settings set admin_user_id = ${people.alice.id} where tenant_id = ${tenantId}`.execute(admin);
   server = await new Promise<Server>((resolve) => {
-    const started = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 }, () => { resolve(started as Server); });
+    const started = serve({ fetch: async (request: Request, env: object) => {
+      const response = await app.fetch(request, env);
+      if (response.status >= 400) trouble.note(request.method + ' ' + new URL(request.url).pathname + ' -> ' + String(response.status));
+      return response;
+    }, hostname: '127.0.0.1', port: 0 }, () => { resolve(started as Server); });
   });
   base = '127.0.0.1:' + String((server.address() as AddressInfo).port);
 });
@@ -211,6 +222,7 @@ after(async () => {
   await db.destroy();
   await admin.destroy();
   rmSync(vault, { recursive: true, force: true });
+  if (trouble.slow.length > 0) console.error('Slow, though within the limits:\n  ' + trouble.slow.join('\n  '));
 });
 
 // ---- Helpers -------------------------------------------------------------------------
@@ -256,6 +268,23 @@ async function requestSync(id: string) {
   return call('alice', '/kb/sources/' + id + '/sync', undefined, 'POST');
 }
 
+/** Runs one step of a helper. When it fails, prints what the product hid: the last errors and the marks still waiting. */
+async function explained<T>(what: string, slowMs: number, work: () => Promise<T>): Promise<T> {
+  try {
+    return await trouble.watch(what, work, slowMs);
+  } catch (error) {
+    const waiting = await unconfirmed().then((rows) => rows.map((row) => row.object_type + ' ' + row.object_id).join(', '),
+      () => 'not known, the database did not answer');
+    console.error(what + ' failed. Permission marks still waiting: ' + (waiting || 'none') + '. Lately:\n' + trouble.report());
+    throw error;
+  }
+}
+
+/** Enough for a slow machine; it only has to stop a round that hangs. A round over 10 s is printed at the end. */
+const syncLimitMs = 60_000;
+const bridgeSync = (token: string, fixture: string | undefined) => explained('knowledge sync', 10_000, () =>
+  syncKnowledgeOnce('http://' + base, token, AbortSignal.timeout(syncLimitMs), fixture));
+
 /** Runs one sync round as the sync user's Bridge: claim → post the vault diff → complete. */
 async function syncOnce() {
   const alice = bridges.alice;
@@ -263,24 +292,26 @@ async function syncOnce() {
   assert.ok(alice && bob);
   const other = await bridgeCall(bob.token, '/kb/claim', {});
   assert.deepEqual(other.json, { job: null }, 'another Bridge must not claim this run');
-  assert.equal(await syncKnowledgeOnce('http://' + base, alice.token, AbortSignal.timeout(10_000), vault), true);
+  assert.equal(await bridgeSync(alice.token, vault), true);
 }
 
 /** A team Agent Alice creates and lets Bob ask; dispatchDirect refuses a staff Agent. */
 async function teamAgentForBob(runtime: 'bridge' | 'cloud' = 'cloud') {
-  const { status, json } = await call('alice', '/agents', {
-    kind: 'team', name: '知識 Agent ' + randomUUID().slice(0, 8), system_prompt: '你是測試 Agent。', runtime,
-    model: { engine: 'claude', model: '' }, scope: { space_ids: [], channel_ids: [], tools: [] },
-    capability: { summary: '測試用', skills: [], examples: [] },
-    home_channel_id: await teamHomeChannel(), position: 'outer',
-    grants: [{ subject: 'user', user_id: people.bob.id, level: 'assign' }],
+  return explained('creating a team Agent', 10_000, async () => {
+    const { status, json } = await call('alice', '/agents', {
+      kind: 'team', name: '知識 Agent ' + randomUUID().slice(0, 8), system_prompt: '你是測試 Agent。', runtime,
+      model: { engine: 'claude', model: '' }, scope: { space_ids: [], channel_ids: [], tools: [] },
+      capability: { summary: '測試用', skills: [], examples: [] },
+      home_channel_id: await teamHomeChannel(), position: 'outer',
+      grants: [{ subject: 'user', user_id: people.bob.id, level: 'assign' }],
+    });
+    assert.equal(status, 201, JSON.stringify(json));
+    const id = (json as { id: string }).id;
+    await sql`update agents set position_tier = 'inner' where tenant_id = ${tenantId} and id = ${id}`.execute(admin);
+    await sync.markPendingCommitted(tenantId, { type: 'agent', id });
+    assert.ok(await sync.flush(tenantId, [{ type: 'agent', id }]));
+    return id;
   });
-  assert.equal(status, 201, JSON.stringify(json));
-  const id = (json as { id: string }).id;
-  await sql`update agents set position_tier = 'inner' where tenant_id = ${tenantId} and id = ${id}`.execute(admin);
-  await sync.markPendingCommitted(tenantId, { type: 'agent', id });
-  assert.ok(await sync.flush(tenantId, [{ type: 'agent', id }]));
-  return id;
 }
 
 /** A private channel Alice owns, required as a team Agent's home channel. */
@@ -351,8 +382,8 @@ void test('the first sync indexes every document with its resolved level, shares
   assert.ok(listed.every((space) => space.kind === 'tenant' && space.classification === 'secret'));
   assert.equal((await search('carol', '公司公告')).total, 0);
   for (const space of listed) {
-    const opened = await call('alice', '/kb/sources/' + sourceId + '/spaces',
-      { folder: space.folder, kind: 'tenant', classification: null }, 'PUT');
+    const opened = await saveSpace((path, body, method) => call('alice', path, body, method), sourceId,
+      { folder: space.folder, kind: 'tenant', classification: null });
     assert.equal(opened.status, 200, JSON.stringify(opened.json));
   }
 });
@@ -454,7 +485,7 @@ void test('M-3 runner side: a Bridge refuses to clone a repo that is not on its 
   const triggered = await requestSync(sourceId);
   assert.equal(triggered.status, 202, JSON.stringify(triggered.json));
   // No fixture vault and an empty allow-list: the run is refused before `gh` is ever called.
-  assert.equal(await syncKnowledgeOnce('http://' + base, alice.token, AbortSignal.timeout(10_000), undefined, new Set()), true);
+  assert.equal(await bridgeSync(alice.token, undefined), true);
   const run = kbSyncRunList.parse((await call('alice', '/kb/sources/' + sourceId + '/runs')).json).items[0];
   assert.equal(run.status, 'failed');
   assert.equal(run.error_kind, 'not_found');
@@ -474,9 +505,11 @@ void test('M-4 (D8): the core tier cannot take over or open up someone else\'s p
 void test('a folder is named in the request body, never in the path: the root is the empty name and the old path is gone', async () => {
   const spaces = '/kb/sources/' + sourceId + '/spaces';
   const rootId = 'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24);
-  await sql`insert into kb_spaces (id, tenant_id, source_id, folder) values (${rootId}, ${tenantId}, ${sourceId}, '')`.execute(admin);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, awaiting_setup)
+    values (${rootId}, ${tenantId}, ${sourceId}, '', true)`.execute(admin);
   try {
-    const root = await call('alice', spaces, { folder: '', kind: 'tenant', classification: 'internal' }, 'PUT');
+    const root = await saveSpace((path, body, method) => call('alice', path, body, method), sourceId,
+      { folder: '', kind: 'tenant', classification: 'internal' });
     assert.equal(root.status, 200, JSON.stringify(root.json));
     assert.equal((root.json as { folder: string }).folder, '');
     const saved = await sql<{ classification: string | null }>`select classification from kb_spaces where id = ${rootId}`.execute(admin);
@@ -824,8 +857,9 @@ void test('a rename or move that cannot be recorded leaves the document as it wa
           ${people.alice.id}, 'postgres', now(), ${commit})`.execute(tx);
       for (const [id, folder, floor] of [[from, '原處', null], [to, '別處', 'internal']] as const) {
         await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
-          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', ${floor}, false)`.execute(tx);
+          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', ${floor}, true)`.execute(tx);
       }
+      await openSpaces(tx, tenantId, [from, to]);
       await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
           commit, rev, links_rev)
         values (${docId}, ${tenantId}, ${ownSource}, ${from}, '原處/舊名.md', '舊名', '假資料', 'public', 'public',
@@ -894,8 +928,9 @@ void test('a move under a new file name takes a name a link can hold and keeps i
           ${people.alice.id}, 'postgres', now(), ${commit})`.execute(tx);
       for (const [id, folder, floor] of [[from, '原處', null], [to, '別處', 'internal']] as const) {
         await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
-          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', ${floor}, false)`.execute(tx);
+          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', ${floor}, true)`.execute(tx);
       }
+      await openSpaces(tx, tenantId, [from, to]);
       await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
           commit, rev, links_rev)
         values (${docId}, ${tenantId}, ${ownSource}, ${from}, '原處/舊名.md', '舊名', ${body}, 'public', 'public',
@@ -966,8 +1001,9 @@ void test('a move under a file name another document of the source has leaves th
           ${people.alice.id}, 'postgres', now(), ${commit})`.execute(tx);
       for (const [id, folder, floor] of [[from, '原處', null], [to, '別處', 'internal']] as const) {
         await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
-          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', ${floor}, false)`.execute(tx);
+          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', ${floor}, true)`.execute(tx);
       }
+      await openSpaces(tx, tenantId, [from, to]);
       for (const [id, path, title, body] of docs) {
         await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
             commit, rev, links_rev)
@@ -1030,8 +1066,9 @@ void test('a link written with a folder keeps that folder when the document it n
           ${people.alice.id}, 'postgres', now(), ${commit})`.execute(tx);
       for (const [id, folder] of [[from, '原處'], [to, '別處']] as const) {
         await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
-          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', null, false)`.execute(tx);
+          values (${id}, ${tenantId}, ${ownSource}, ${folder}, 'tenant', null, true)`.execute(tx);
       }
+      await openSpaces(tx, tenantId, [from, to]);
       for (const [id, path, title, body] of docs) {
         await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
             commit, rev, links_rev)
@@ -2376,9 +2413,9 @@ void test('a default-excluded file is never synced; an admin pattern keeps a doc
   const salarySource = (await sql<{ source_id: string }>`select source_id from kb_docs where tenant_id = ${tenantId}
     and path = '人資/薪資/2026.md'`.execute(admin)).rows;
   assert.equal(salarySource.length, 1, 'one source stored the salary sheet');
-  const salarySpace = await call('alice', '/kb/sources/' + salarySource[0].source_id + '/spaces', {
+  const salarySpace = await saveSpace((path, body, method) => call('alice', path, body, method), salarySource[0].source_id, {
     folder: '人資', kind: 'tenant', classification: 'secret',
-  }, 'PUT');
+  });
   assert.equal(salarySpace.status, 200, JSON.stringify(salarySpace.json));
   // Not excluded yet: the core tier finds and reads the salary sheet.
   const before = await search('alice', '薪資測試表');
@@ -2681,7 +2718,8 @@ async function makeScope() {
     ['範圍單位', { kind: 'unit', unit_id: (project.json as { id: string }).id }],
     ['範圍個人', { kind: 'personal', owner_id: people.alice.id }],
   ] as const) {
-    const saved = await call('alice', '/kb/sources/' + sourceId + '/spaces', { folder, ...setting, classification: null }, 'PUT');
+    const saved = await saveSpace((path, body, method) => call('alice', path, body, method), sourceId,
+      { folder, ...setting, classification: null });
     assert.equal(saved.status, 200, JSON.stringify(saved.json));
   }
   const idOf = async (path: string) => {
@@ -2746,7 +2784,9 @@ const channelText = async (who: Who, channelId: string) => {
 
 /** Bob asks the topic's question at one of the entrances and his Bridge claims the task. */
 async function askScope(entrance: { message: string } | { request: string } | 'dm' | 'dm with the source', topic = scopeTopic) {
-  const { agent, docs, workSourceId } = await scopeFixture();
+  const { agent: shared, docs, workSourceId } = await scopeFixture();
+  // A direct message with the source goes to Bob's own Agent.
+  const agent = entrance === 'dm with the source' ? await personalAgent('bob') : shared;
   const bob = bridges.bob;
   assert.ok(bob);
   await bridgeCall(bob.token, '/heartbeat', { accounts: [{ engine: 'claude', account: 'personal', models: ['sonnet'] }], running_task_ids: [] });
@@ -2771,7 +2811,12 @@ async function askScope(entrance: { message: string } | { request: string } | 'd
   const id = taskId;
   const claimed = await waitUntil(async () => {
     const answer = claimResponse.parse((await bridgeCall(bob.token, '/claim', {})).json).task;
-    return answer?.task_id === id ? answer : undefined;
+    if (answer?.task_id === id) return answer;
+    // A failed task is not claimed any more: stop at once, with its message.
+    const row = (await sql<{ status: string; error_message: string | null }>`select status, error_message from agent_tasks
+      where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows.at(0);
+    assert.notEqual(row?.status, 'failed', 'claim ' + id + ': ' + (row?.error_message ?? ''));
+    return undefined;
   }, 10_000, 'claim ' + id);
   assert.ok(claimed);
   const path = '/tasks/' + id;
@@ -3335,6 +3380,186 @@ void test('during a rebuild the company permissions answer first, and a document
   await task.complete('完成');
 });
 
+void test('a sync that tightens documents while the permission service is down closes them at once, and channel answers wait', () =>
+  withRetrieval(async () => {
+    const { docs } = await scopeFixture();
+    const touched = [docs.company.id, docs.open.id, docs.shared.id].sort();
+    const closed = [docs.company.id, docs.shared.id];
+    const pages = ['範圍公司/甲.md', '範圍公司/丁.md', '範圍個人/丙.md'].map((path) => ({ file: join(vault, path), text: readFileSync(join(vault, path), 'utf8') }));
+    const [tightened, changed, shared] = pages;
+    const authz = sync.authz as { syncKbDoc: typeof sync.authz.syncKbDoc };
+    const original = authz.syncKbDoc.bind(sync.authz);
+    const commitPages = async (message: string) => {
+      git(['commit', '-am', message]);
+      assert.equal((await requestSync(sourceId)).status, 202);
+    };
+    const room = await scopeRoom('private');
+    const before = await askScope({ request: room });
+    assert.deepEqual([before.excerpts, before.attached], [scopeKinds, scopeKinds], 'control: both members read all three');
+    assert.ok(!before.prompt.includes(kbPendingNotice), 'control: nothing waits yet');
+    await before.complete('收緊前的答案');
+    try {
+      writeFileSync(tightened.file, tightened.text.replace('classification: 內部', 'classification: 極機密'));
+      writeFileSync(changed.file, changed.text + '\n多一行。\n');
+      const unshared = shared.text.replace(/^share:\n.*\n/m, '');
+      assert.notEqual(unshared, shared.text, 'control: it was shared with Bob');
+      writeFileSync(shared.file, unshared);
+      await commitPages('kb test: one document for the core tier only, one no longer shared');
+      await settled(admin, tenantId);
+      await sync.withRetryPaused(async () => {
+        authzDown();
+        try {
+          await syncOnce();
+        } finally {
+          // The service answers again, for everything but documents: what the sync left is still not confirmed.
+          authz.syncKbDoc = () => Promise.reject(new AuthzUnavailable());
+          outage.down = false;
+        }
+        const row = (await sql`select data_level from kb_docs where tenant_id = ${tenantId} and id = ${docs.company.id}`.execute(admin)).rows[0];
+        assert.deepEqual(row, { data_level: 'secret' }, 'control: the sync went through');
+        assert.deepEqual(await unconfirmed(), touched.map((id) => ({ object_type: 'kb_doc', object_id: id })), 'every document of the sync waits');
+        const named = await sync.authz.listReadableKbDocs(tenantId, people.bob.id);
+        for (const id of closed) {
+          assert.ok(named.includes(id), 'control: the permission service still names the document for Bob');
+          assert.equal((await call('bob', '/kb/docs/' + id)).status, 404, 'the database does not give it to him');
+        }
+        const waiting = await askScope({ request: room });
+        assert.deepEqual([waiting.excerpts, waiting.attached], [[], []], 'no knowledge with the question');
+        assert.ok(waiting.prompt.includes(kbPendingNotice + kbNoHitNotice), waiting.prompt);
+        assert.deepEqual(await waiting.complete('等待確認時的答案'), [], 'nor a source under the answer');
+      });
+      authz.syncKbDoc = original;
+      await settled(admin, tenantId);
+      const named = await sync.authz.listReadableKbDocs(tenantId, people.bob.id);
+      for (const id of closed) {
+        assert.ok(!named.includes(id), 'once confirmed');
+        assert.equal((await call('bob', '/kb/docs/' + id)).status, 404, 'and still not for Bob');
+      }
+      const next = await askScope({ request: room });
+      assert.deepEqual([next.excerpts, next.attached], [['unit'], ['unit']], 'what both members still read');
+      await next.complete('確認後的答案');
+    } finally {
+      authz.syncKbDoc = original;
+      for (const page of pages) writeFileSync(page.file, page.text);
+      await commitPages('kb test: the documents as they were');
+      await syncOnce();
+      await settled(admin, tenantId);
+    }
+    for (const id of closed) assert.equal((await call('bob', '/kb/docs/' + id)).status, 200, 'the document is back');
+  }));
+
+const companyFolder = '範圍公司';
+const setCompanyFolder = (classification: 'secret' | null) =>
+  call('alice', '/kb/sources/' + sourceId + '/spaces', { folder: companyFolder, kind: 'tenant', classification }, 'PUT');
+/** The folder and its documents: how far the mark of each has counted, and the transactions that wrote the row and the mark. */
+const companyFolderMarks = async () => (await sql<{ object_type: 'kb_doc' | 'kb_space'; object_id: string; version: string; written: string;
+  marked: string }>`
+  with s as (select id, xmin::text as written from kb_spaces
+      where tenant_id = ${tenantId} and source_id = ${sourceId} and folder = ${companyFolder}),
+    o as (select 'kb_space' as type, s.id, s.written from s
+      union all select 'kb_doc', d.id, d.xmin::text from kb_docs d join s on s.id = d.space_id where d.tenant_id = ${tenantId})
+  select a.object_type, a.object_id, a.version::text, o.written, a.xmin::text as marked
+  from o join authz_sync a on a.tenant_id = ${tenantId} and a.object_type = o.type and a.object_id = o.id
+  order by a.object_type, a.object_id`.execute(admin)).rows;
+
+void test('a folder that is tightened while the permission service is down waits from its own transaction on, and channel answers wait', () =>
+  withRetrieval(async () => {
+    const { docs } = await scopeFixture();
+    const closed = [docs.company.id, docs.open.id, docs.internal.id];
+    const authz = sync.authz as { syncKbDoc: typeof sync.authz.syncKbDoc; syncKbSpace: typeof sync.authz.syncKbSpace };
+    const original = { syncKbDoc: authz.syncKbDoc.bind(sync.authz), syncKbSpace: authz.syncKbSpace.bind(sync.authz) };
+    const room = await scopeRoom('private');
+    await settled(admin, tenantId);
+    const before = await askScope({ request: room });
+    assert.deepEqual(before.excerpts, scopeKinds, 'control: both members read all three');
+    await before.complete('收緊資料夾前的答案');
+    try {
+      await settled(admin, tenantId);
+      await sync.withRetryPaused(async () => {
+        const marks = await companyFolderMarks();
+        assert.deepEqual(marks.map((mark) => mark.object_id).filter((id) => closed.includes(id)), [...closed].sort(), 'control');
+        // It takes no folder and no document. It still answers: a service that answers nothing refuses the setting itself.
+        authz.syncKbDoc = () => Promise.reject(new AuthzUnavailable());
+        authz.syncKbSpace = () => Promise.reject(new AuthzUnavailable());
+        const saved = await setCompanyFolder('secret');
+        assert.equal(saved.status, 200, JSON.stringify(saved.json));
+        const now = await companyFolderMarks();
+        assert.deepEqual(await unconfirmed(), now.map(({ object_type, object_id }) => ({ object_type, object_id })),
+          'the folder and every document in it wait');
+        assert.deepEqual(now.map((mark) => Number(mark.version)), marks.map((mark) => Number(mark.version) + 1), 'each is marked once');
+        // The transaction that wrote a row is on it. A push that is refused leaves neither row written again.
+        for (const mark of now) assert.equal(mark.marked, mark.written, mark.object_type + ': the mark and the setting are of one transaction');
+        const named = await sync.authz.listReadableKbDocs(tenantId, people.bob.id);
+        for (const id of closed) {
+          assert.ok(named.includes(id), 'control: the permission service still names the document for Bob');
+          assert.equal((await call('bob', '/kb/docs/' + id)).status, 404, 'the database does not give it to him');
+        }
+        const waiting = await askScope({ request: room });
+        assert.deepEqual([waiting.excerpts, waiting.attached], [[], []], 'no knowledge with the question');
+        assert.ok(waiting.prompt.includes(kbPendingNotice + kbNoHitNotice), waiting.prompt);
+        assert.deepEqual(await waiting.complete('等待資料夾確認時的答案'), [], 'nor a source under the answer');
+      });
+      Object.assign(authz, original);
+      await settled(admin, tenantId);
+      const named = await sync.authz.listReadableKbDocs(tenantId, people.bob.id);
+      for (const id of closed) assert.ok(!named.includes(id), 'once confirmed');
+      const next = await askScope({ request: room });
+      assert.deepEqual([next.excerpts, next.attached], [['unit', 'shared'], ['unit', 'shared']], 'what both members still read');
+      await next.complete('資料夾確認後的答案');
+    } finally {
+      Object.assign(authz, original);
+      assert.equal((await setCompanyFolder(null)).status, 200);
+      await settled(admin, tenantId);
+    }
+    for (const id of closed) assert.equal((await call('bob', '/kb/docs/' + id)).status, 200, 'the document is back');
+  }));
+
+void test('when a document of a folder cannot be marked, the folder keeps its setting, and it is set when sent again', async () => {
+  const { docs } = await scopeFixture();
+  await settled(admin, tenantId);
+  const state = async () => {
+    const row = (await sql<{ classification: string | null; levels: Record<string, string>; recorded: number }>`
+      select s.classification, (select jsonb_object_agg(d.id, d.data_level) from kb_docs d
+          where d.tenant_id = s.tenant_id and d.space_id = s.id) as levels,
+        (select count(*)::int from audit_records r where r.tenant_id = s.tenant_id and r.action = 'kb.space_updated' and r.object_id = s.id) as recorded
+      from kb_spaces s where s.tenant_id = ${tenantId} and s.source_id = ${sourceId} and s.folder = ${companyFolder}`.execute(admin)).rows[0];
+    assert.ok(row);
+    return row;
+  };
+  const before = await state();
+  assert.deepEqual([before.classification, before.levels[docs.company.id]], [null, 'internal'], 'control');
+  const kept = async (why: string) => {
+    assert.deepEqual(await state(), before, why);
+    assert.deepEqual(await unconfirmed(), [], why + ': nor is anything marked');
+  };
+  const markOf = sql`tenant_id = ${tenantId} and object_type = 'kb_doc' and object_id = ${docs.internal.id}`;
+  const setMark = (version: string) =>
+    sql`update authz_sync set version = ${version}::bigint, synced_version = ${version}::bigint where ${markOf}`.execute(admin);
+  const version = (await companyFolderMarks()).find((mark) => mark.object_id === docs.internal.id)?.version;
+  assert.ok(version);
+  try {
+    // The counter of one document is at its end, so that its next mark is an error of the database.
+    await setMark('9223372036854775807');
+    await expectError(setCompanyFolder('secret'), 500);
+    await kept('an error');
+    await setMark(version);
+    // A push holds the mark of its document. One that takes longer than a setting waits for a lock refuses the setting.
+    await admin.transaction().execute(async (tx) => {
+      await sql`select from authz_sync where ${markOf} for update`.execute(tx);
+      await expectError(setCompanyFolder('secret'), 503, 'UNAVAILABLE');
+    });
+    await kept('a long push');
+    assert.equal((await setCompanyFolder('secret')).status, 200);
+    await settled(admin, tenantId);
+    const after = await state();
+    assert.deepEqual([after.classification, after.levels[docs.company.id], after.recorded], ['secret', 'secret', before.recorded + 1]);
+  } finally {
+    if ((await companyFolderMarks()).find((mark) => mark.object_id === docs.internal.id)?.version === '9223372036854775807') await setMark(version);
+    assert.equal((await setCompanyFolder(null)).status, 200);
+    await settled(admin, tenantId);
+  }
+});
+
 void test('a real Bridge import of more than 7 MiB still succeeds, one batch after another', async () => {
   // Nine files of just under the Bridge's 1 MiB per file: it sends a batch of almost 7 MiB, then the rest.
   const files = Array.from({ length: 9 }, (_, index) => `公開/大匯入-${String(index)}.md`);
@@ -3348,7 +3573,7 @@ void test('a real Bridge import of more than 7 MiB still succeeds, one batch aft
   assert.equal((await requestSync(sourceId)).status, 202);
   const alice = bridges.alice;
   assert.ok(alice);
-  assert.equal(await syncKnowledgeOnce('http://' + base, alice.token, AbortSignal.timeout(60_000), vault), true);
+  assert.equal(await bridgeSync(alice.token, vault), true);
   const stored = async () => (await sql<{ count: number }>`select count(*)::int as count from kb_docs where tenant_id = ${tenantId}
     and source_id = ${sourceId} and path like '公開/大匯入-%'`.execute(admin)).rows[0]?.count;
   assert.equal(await stored(), files.length);

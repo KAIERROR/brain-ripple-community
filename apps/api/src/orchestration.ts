@@ -17,7 +17,7 @@ import type { ComputerUseRequest } from '@brain-ripple/contracts/desktop';
 import { dmMaxRaise, dmReply } from '@brain-ripple/contracts/dm';
 import type { WorkOrigin } from '@brain-ripple/contracts/memory';
 import { cutText } from '@brain-ripple/contracts/text';
-import { messageFilesForAgent } from '@brain-ripple/contracts/chat';
+import { channelArchivedStep, messageFilesForAgent } from '@brain-ripple/contracts/chat';
 import type { AgentAccess } from './agents.ts';
 import type { ExtractorRegistry } from './extractors.ts';
 import { StreamTails, credentialFree, maskSecrets, masked, minExactLength } from '@brain-ripple/audit';
@@ -27,11 +27,14 @@ import {
   questionSha256, withFooter,
 } from './kb-answer.ts';
 import type { KbAnswer, KbAudience, KbRef } from './kb-answer.ts';
+import type { DeliveredDoc } from './kb-delivery-audit.ts';
 import { agentIdMention, agentMentionPattern, agentRefs, redactAgents } from './agents.ts';
 import type { Audit } from './audit-port.ts';
 import { channelMessageSource, insertChannelMessage, lockChannels, notify } from './chat.ts';
 import type { RealtimeKind } from './chat.ts';
+import { channelArchivedFor } from './channel-archived.ts';
 import { letStepThrough, stepsAccepted } from './computer-use.ts';
+import { bridgeOnlineMs } from './computer-use-guard.ts';
 import { mcpCardHolds } from './mcp-accepted.ts';
 import { auditAllowedByMark, letCallThrough } from './mcp-calls.ts';
 import { withSession, withSystemTenant } from './db.ts';
@@ -54,7 +57,6 @@ import { takeoverWaiting, voidedByTakeover } from './takeover-waiting.ts';
 type Db = ReturnType<typeof openDb>;
 type Log = (message: string) => void;
 
-export const bridgeOnlineMs = 10_000;
 export const leaseMs = 30_000;
 const iso = (value: Date | string | null) => value === null ? null : new Date(value).toISOString();
 const lockTenantAudit = (tx: DbTransaction, tenantId: string) =>
@@ -62,6 +64,8 @@ const lockTenantAudit = (tx: DbTransaction, tenantId: string) =>
 const isFinal = (status: string) => (finalTaskStatuses as readonly string[]).includes(status);
 type DataTier = 'core' | 'inner' | 'outer' | 'guest';
 export type TaskOrigin = 'person' | 'schedule' | 'staff_plan';
+/** A knowledge document of an attached source; `ref` is the context item its text is in. */
+export interface SourceDoc extends DeliveredDoc { ref: string }
 export interface ChainRefusal { agentId: string; reason: 'position_mismatch' | 'chain_owner' | 'chain_reach' }
 
 type FoundAgent = Awaited<ReturnType<AgentAccess['confirmedLevelOf']>>;
@@ -587,9 +591,12 @@ export class Orchestrator {
           where m.tenant_id = ${session.tenantId} and m.id = x.id and c.visibility = 'public')) as found`.execute(tx)).rows[0].found;
   }
 
-  /** `read` collects the knowledge documents that are in the result, and the channels of its messages, for the task's own marks. */
+  /**
+   * `read` collects the knowledge documents that are in the result, each with the item it is in, and the channels of its
+   * messages, for the task's own marks.
+   */
   async assembleContext(tx: DbTransaction, session: DbSession, context: Context, until?: Date, threadAgentId?: string,
-    audience?: KbAudience | null, read: { docs: string[]; channels: string[] } = { docs: [], channels: [] }) {
+    audience?: KbAudience | null, read: { docs: SourceDoc[]; channels: string[] } = { docs: [], channels: [] }) {
     const { context: kept } = await this.resolveContext(tx, session, context);
     const items: { ref: string; text: string }[] = [];
     interface Row {
@@ -635,9 +642,10 @@ export class Orchestrator {
         where tenant_id = ${session.tenantId} and id = any(${kept.source_ids}::text[])`.execute(tx)).rows;
       for (const row of rows) {
         const extracted = await this.extractors?.extract(tx, session, row, audience);
-        read.docs.push(...extracted?.docs ?? []);
+        const ref = 'source:' + row.id;
+        read.docs.push(...(extracted?.docs ?? []).map((doc) => ({ ...doc, ref })));
         const text = extracted ? extracted.text : row.title + '\n' + row.kind + ' ' + row.uri;
-        items.push({ ref: 'source:' + row.id, text: asData('source', row.id, text) });
+        items.push({ ref, text: asData('source', row.id, text) });
       }
     }
     return items.slice(0, 100);
@@ -1036,6 +1044,43 @@ export class Orchestrator {
     });
   }
 
+  /** Whether the task's line in `channelId` stays as it is because the channel is archived; its page says so, once. */
+  private async lineFrozen(tx: DbTransaction, session: DbSession, taskId: string, channelId: string) {
+    if (!await channelArchivedFor(tx, session, channelId)) return false;
+    await this.channelArchivedNote(tx, session, taskId);
+    return true;
+  }
+
+  /** One step on the task's page, with the task's next seq as AgentDm.stream gives it; only the asker reads it. */
+  private async channelArchivedNote(tx: DbTransaction, session: DbSession, taskId: string) {
+    const noted = (await sql`select 1 from task_events where tenant_id = ${session.tenantId} and task_id = ${taskId}
+      and type = 'step' and payload->>'label' = ${channelArchivedStep} limit 1`.execute(tx)).rows.length > 0;
+    if (noted) return;
+    const seq = (await sql<{ stream_seq: number }>`update agent_tasks set stream_seq = stream_seq + 1
+      where tenant_id = ${session.tenantId} and id = ${taskId} returning stream_seq`.execute(tx)).rows.at(0)?.stream_seq;
+    if (!seq) throw new Error('Stream seq not assigned');
+    await sql`insert into task_events (tenant_id, task_id, type, payload, seq)
+      values (${session.tenantId}, ${taskId}, 'step', ${JSON.stringify({ type: 'step', label: channelArchivedStep })}, ${seq})`
+      .execute(tx);
+    await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: taskId, kind: 'task.stream',
+      user_id: session.userId, seq });
+  }
+
+  /**
+   * A channel message for a task. In an archived channel nothing is posted (undefined): the task goes on as it would,
+   * without a retry, and its page says why, once.
+   */
+  private async postForTask(tx: DbTransaction, session: DbSession, taskId: string,
+    input: Parameters<typeof insertChannelMessage>[3]) {
+    try {
+      return await insertChannelMessage(tx, session, this.audit, input);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== 'CHANNEL_ARCHIVED') throw error;
+      await this.channelArchivedNote(tx, session, taskId);
+      return undefined;
+    }
+  }
+
   async channelSummary(tx: DbTransaction, session: DbSession, task: TaskRow, stage: 'dispatch' | 'result') {
     const direct = task.handoff.entry?.kind === 'channel' ? task.handoff.entry : undefined;
     const channelId = this.summaryChannel(task);
@@ -1070,6 +1115,7 @@ export class Orchestrator {
     }
     const own = stage === 'result' ? await this.statusMessageAt(tx, session, task.id) : undefined;
     if (own) {
+      if (await this.lineFrozen(tx, session, task.id, own.channel_id)) return;
       if (own.last) {
         if (agentSummary) {
           await sql`insert into agent_summary_details (tenant_id, message_id, agent_id, body, task_id)
@@ -1083,10 +1129,11 @@ export class Orchestrator {
       if (task.status !== 'succeeded') return;
       if (agentSummary) await this.rewriteStatusMessage(tx, session, task.id, 'succeeded_below');
     }
-    const posted = await insertChannelMessage(tx, session, this.audit, {
+    const posted = await this.postForTask(tx, session, task.id, {
       channelId, topic: (direct?.topic ?? task.handoff.context.topic ?? 'Agent 工作').slice(0, 60), body, kind: 'agent_summary', agentSummary,
       origin: direct ? 'direct' : 'staff',
     });
+    if (!posted) return;
     if (stage === 'result' && direct) {
       const recorded = (await sql<{ ok: boolean }>`select br_set_task_result_message_id(${task.id}, ${posted}) as ok`
         .execute(tx)).rows.at(0)?.ok;
@@ -1136,7 +1183,9 @@ export class Orchestrator {
     if (known) {
       const word: StatusWord | undefined = waitingStatuses.has(to) ? 'waiting' : to === 'running' ? 'running'
         : isFinal(to) ? (to in outcomeWords ? to as StatusWord : 'ended') : undefined;
-      if (word) await this.rewriteStatusMessage(tx, session, task.id, word);
+      if (word && !await this.lineFrozen(tx, session, task.id, channelId)) {
+        await this.rewriteStatusMessage(tx, session, task.id, word);
+      }
       return;
     }
     const { subject } = await this.summaryActor(tx, session, task);
@@ -1147,10 +1196,11 @@ export class Orchestrator {
       .execute(tx)).rows.at(0)?.role;
     if (!member) return;
     const direct = task.handoff.entry?.kind === 'channel' ? task.handoff.entry : undefined;
-    const id = await insertChannelMessage(tx, session, this.audit, {
+    const id = await this.postForTask(tx, session, task.id, {
       channelId, topic: (direct?.topic ?? task.handoff.context.topic ?? 'Agent 工作').slice(0, 60), body: subject + '等待中。',
       kind: 'agent_summary', origin: direct ? 'direct' : 'staff',
     });
+    if (!id) return;
     const recorded = (await sql<{ ok: boolean }>`select br_set_task_status_message_id(${task.id}, ${id}) as ok`.execute(tx)).rows.at(0)?.ok;
     if (!recorded) throw new Error('The status message was not recorded for its task');
   }
@@ -1220,7 +1270,7 @@ export class Orchestrator {
     }
     const role = (await sql<{ role: string | null }>`select br_channel_role(${session.tenantId}, ${channelId}) as role`
       .execute(tx)).rows.at(0)?.role;
-    if (role) await insertChannelMessage(tx, session, this.audit, {
+    if (role) await this.postForTask(tx, session, task.id, {
       channelId, topic: (direct?.topic ?? task.handoff.context.topic ?? 'Agent 工作').slice(0, 60), body: message,
       kind: 'agent_summary', origin: direct ? 'direct' : 'staff',
     });
@@ -1963,8 +2013,7 @@ export class Orchestrator {
         drive_touched
       from agent_tasks where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx)).rows.at(0);
     const liveRead = Boolean(read?.kb_read) || Boolean(read?.drive_touched);
-    // kb_level also rises with a shared table. A task that read only tables asked the knowledge base nothing, whatever
-    // its answer says, so its question is not kept.
+    // kb_level also rises with shared tables and attached sources. Questions are kept for lookups in the knowledge base.
     if (read?.kb_level && !liveRead) return;
     const outcome = knowledgeOutcome({ answer, resolvedClaimCitations, claimHits: task.kb_refs?.length ?? 0, liveRead });
     if (!outcome.knowledge) return;

@@ -1,12 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
-import { kbSpaceRecord } from '@brain-ripple/contracts/kb';
+import { kbImportPreview, kbSpaceRecord } from '@brain-ripple/contracts/kb';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { ApiFailure } from './api.ts';
-import { httpKbSetupApi, isAboveOwner, projectSetupMessages, setupErrorText, setupMessages } from './kb-setup-api.ts';
-import type { KbSetupApi, KbSpace, KbSpaceInput } from './kb-setup-api.ts';
-import { afterRefusal, allowedOwner, FolderSetupForm, HandOverWarning, levelsFor, maySave, mayUseKind, needsSecondLook, notForThisPerson, notYoursToHandOver, outcomeText, saveFolder, settingOf, startDraft, WaitingFolder } from './kb-setup.tsx';
+import { httpKbImportApi, httpKbSetupApi, importRefusalTexts, isAboveOwner, previewRefusal, previewTooOften, projectSetupMessages, setupErrorText, setupMessages } from './kb-setup-api.ts';
+import type { KbImportApi, KbImportPreview, KbSetupApi, KbSpace, KbSpaceInput } from './kb-setup-api.ts';
+import { afterRefusal, allowedOwner, FolderSetupForm, HandOverWarning, levelsFor, maySave, mayUseKind, needsSecondLook, notForThisPerson, notYoursToHandOver, outcomeText, previewFolder, settingOf, startDraft, WaitingFolder } from './kb-setup.tsx';
 import type { Draft, SetupChoices } from './kb-setup.tsx';
 
 const space = (extra: Partial<KbSpace> = {}): KbSpace => kbSpaceRecord.parse({
@@ -173,19 +173,24 @@ test('the form says who will read the folder before it is saved', () => {
 const apiWith = (now: KbSpace[]) => {
   const setSpace = vi.fn((_source: string, folder: string, input: KbSpaceInput) => Promise.resolve(space({ folder, kind: input.kind })));
   const api: KbSetupApi = { spaces: () => Promise.resolve(now), setSpace, projects: () => Promise.resolve([]) };
-  return { api, setSpace };
+  const preview = vi.fn(() => Promise.resolve({} as KbImportPreview));
+  const importApi: KbImportApi = { preview, apply: () => Promise.resolve([]) };
+  return { api, setSpace, importApi, preview };
 };
 const toTenant: KbSpaceInput = { kind: 'tenant', classification: 'internal' };
 
 test('a folder someone else has just set, or that now looks personal, is not overwritten', async () => {
   for (const now of [[], [space({ awaiting_setup: false })], [space({ looks_personal: true })]]) {
-    const { api, setSpace } = apiWith(now);
-    await expect(saveFolder(api, space(), toTenant)).rejects.toThrow(setupMessages[409]);
+    const { api, setSpace, importApi, preview } = apiWith(now);
+    await expect(previewFolder(api, importApi, space(), toTenant)).rejects.toThrow(setupMessages[409]);
     expect(setSpace).not.toHaveBeenCalled();
+    expect(preview).not.toHaveBeenCalled();
   }
-  const { api, setSpace } = apiWith([space()]);
-  await saveFolder(api, space(), toTenant);
-  expect(setSpace).toHaveBeenCalledWith('kbs_main', '業務', { ...toTenant, expect_awaiting: true });
+  const { api, setSpace, importApi, preview } = apiWith([space()]);
+  await previewFolder(api, importApi, space(), toTenant);
+  expect(preview).toHaveBeenCalledWith('kbs_main', '業務', toTenant);
+  // A waiting folder is never written straight away: only an applied preview sets it.
+  expect(setSpace).not.toHaveBeenCalled();
 });
 
 test('a refusal says what was not saved and why, and the choice stays on screen', () => {
@@ -274,4 +279,53 @@ test('the client names the folder in the body, never in the path, and lists open
   expect(await httpKbSetupApi.projects()).toEqual([
     { id: 'ou_open', name: 'ou_open', level: 'internal', taken: false }, { id: 'ou_bound', name: 'ou_bound', level: 'internal', taken: true },
   ]);
+});
+
+const failure = (status: number, code?: string, extra: object = {}) =>
+  new ApiFailure(status, setupMessages, code, code === undefined ? undefined : { error: { code, message: 'x', retryable: false }, ...extra });
+
+test('each refusal of a preview says what happened, and a new preview is offered only where one may go through', () => {
+  expect(previewRefusal(failure(409, 'PREVIEW_STALE', { reason: 'stale' }))).toEqual({ error: importRefusalTexts.stale, again: true });
+  // Another tier: a new preview would show something else, so the page is read again first.
+  expect(previewRefusal(failure(409, 'PREVIEW_STALE', { reason: 'tier_changed' }))).toEqual({ error: importRefusalTexts.tierChanged, again: false });
+  expect(previewRefusal(failure(409, 'PREVIEW_EXPIRED'))).toEqual({ error: importRefusalTexts.expired, again: true });
+  expect(previewRefusal(failure(422, 'UNCONFIRMED', { missing: [] }))).toEqual({ error: importRefusalTexts.unconfirmed, again: true });
+  expect(previewRefusal(failure(409, 'NOT_AWAITING'))).toEqual({ error: importRefusalTexts.notAwaiting, again: false });
+  expect(previewRefusal(failure(429, 'RATE_LIMITED'))).toEqual({ error: previewTooOften, again: true });
+  expect(previewRefusal(failure(503, 'UNAVAILABLE'))).toEqual({ error: importRefusalTexts.unavailable, again: true });
+  for (const text of Object.values(importRefusalTexts)) expect(text).toMatch(/設定(沒有|還沒有)套用/);
+  expect(previewTooOften).not.toContain('發文');
+  expect(importRefusalTexts.expired).toContain('重新預覽');
+  // Anything else reads as before.
+  expect(previewRefusal(new Error(setupMessages[409]))).toEqual({ error: setupMessages[409], again: false });
+  expect(previewRefusal(failure(403, 'FORBIDDEN'))).toEqual({ error: setupMessages[403], again: false });
+  expect(previewRefusal(new Error('network'))).toEqual({ error: '設定沒有存，請稍後再試。', again: false });
+});
+
+test('the client sends the folder and its setting to preview, and back only the version and the confirmed ids', async () => {
+  const shown = kbImportPreview.parse({ preview_id: 'kip_' + '2'.repeat(32), preview_version: 'f'.repeat(64), expires_at: '2026-12-21T00:00:00Z',
+    folders: [], needs_confirmation: 0 });
+  const calls: [string, string | undefined, unknown][] = [];
+  vi.stubGlobal('fetch', (path: string, init: RequestInit) => {
+    calls.push([path, init.method, typeof init.body === 'string' ? JSON.parse(init.body) : undefined]);
+    return Promise.resolve(Response.json(path.endsWith('/apply') ? { items: [space({ awaiting_setup: false })] } : shown, { status: 201 }));
+  });
+  expect(await httpKbImportApi.preview('kbs_main', '產品 規劃', toTenant)).toEqual(shown);
+  const confirmed = ['ksp_' + 'b'.repeat(24) + ':source_unreadable'];
+  expect(await httpKbImportApi.apply('kbs_main', shown, confirmed)).toEqual([space({ awaiting_setup: false })]);
+  expect(calls).toEqual([
+    ['/api/kb/sources/kbs_main/import-previews', 'POST', { folders: [{ folder: '產品 規劃', setting: toTenant }] }],
+    [`/api/kb/sources/kbs_main/import-previews/${shown.preview_id}/apply`, 'POST', { preview_version: shown.preview_version, confirmed }],
+  ]);
+});
+
+test('too many previews get a sentence of their own, and a project keeps its own reasons', async () => {
+  let answer = Response.json({ error: { code: 'RATE_LIMITED', message: 'x', retryable: true } }, { status: 429 });
+  vi.stubGlobal('fetch', () => Promise.resolve(answer));
+  const refused = (input: KbSpaceInput) => httpKbImportApi.preview('kbs_main', '業務', input).then(() => '', (problem: unknown) => previewRefusal(problem).error);
+  expect(await refused(toTenant)).toBe(previewTooOften);
+  answer = Response.json({ error: { code: 'CONFLICT', message: 'x', retryable: false } }, { status: 409 });
+  expect(await refused({ kind: 'unit', unit_id: 'ou_web', classification: 'internal' })).toBe(projectSetupMessages[409]);
+  answer = Response.json({ error: { code: 'FORBIDDEN', message: 'x', retryable: false } }, { status: 403 });
+  expect(await refused(toTenant)).toBe(setupMessages[403]);
 });
