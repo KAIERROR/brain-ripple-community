@@ -1456,8 +1456,8 @@ export class KbService {
       await asKbWriter(tx, session.userId, () => sql`select br_kb_lock_owner_tier(${input.owner_id})`.execute(tx));
     }
     const space = (await sql<{ id: string; kind: string; owner_id: string | null; max_level: DataLevel | null;
-      awaiting_setup: boolean }>`
-      select id, kind, owner_id, max_level, awaiting_setup
+      awaiting_setup: boolean; frozen_at: Date | null }>`
+      select id, kind, owner_id, max_level, awaiting_setup, frozen_at
       from kb_spaces where tenant_id = ${session.tenantId} and source_id = ${sourceId} and folder = ${folder} for update`
       .execute(tx)).rows.at(0);
     if (!space) return null;
@@ -1541,7 +1541,10 @@ export class KbService {
     }));
     // A setting that would hold a document people read now is refused. A folder that waited had no reader yet: its
     // documents above the ceiling are held, and the save stands. Outside personal spaces the floor stays within the ceiling.
-    if ((!space.awaiting_setup && marked.docs.some((doc) => doc.newly_held)) || (input.kind !== 'personal'
+    // A personal space that is frozen because its owner left has no reader either: a higher floor holds what it raises,
+    // which is then not in the owner's export any more, and the save stands.
+    const ownerLeft = input.kind === 'personal' && sameOwner && space.frozen_at !== null;
+    if ((!space.awaiting_setup && !ownerLeft && marked.docs.some((doc) => doc.newly_held)) || (input.kind !== 'personal'
       && (marked.ceiling === null || dataLevelRank[input.classification ?? 'public'] > dataLevelRank[marked.ceiling]))) {
       throw new CeilingBelowDocs();
     }

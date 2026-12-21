@@ -1,0 +1,16 @@
+# test: apps/api/test/s5k-02-kb-import.integration.ts
+# expect-red: an edit share through a group counts next to a view share to the same person
+# expect-red: an edit share through a channel counts next to a view share to the same person
+diff --git a/apps/api/migrations/187-kb-document-share-roles.sql b/apps/api/migrations/187-kb-document-share-roles.sql
+index bfe0117..bd79890 100644
+--- a/apps/api/migrations/187-kb-document-share-roles.sql
++++ b/apps/api/migrations/187-kb-document-share-roles.sql
+@@ -18,6 +18,8 @@ CREATE OR REPLACE FUNCTION br_kb_can_manage(p_tenant text, p_doc text) RETURNS b
+                     WHERE m.tenant_id = p_tenant AND m.unit_id = sp.unit_id
+                       AND m.member_kind = 'user' AND m.member_id = br_user()))
+               OR EXISTS (SELECT FROM kb_doc_shares x WHERE x.tenant_id = p_tenant AND x.doc_id = d.id
++                    AND NOT EXISTS (SELECT FROM kb_doc_shares v WHERE v.tenant_id = p_tenant AND v.doc_id = d.id
++                      AND v.role = 'view' AND v.subject = 'user' AND v.subject_id = br_user())
+                     AND x.role = 'edit' AND (
+                       (x.subject = 'user' AND x.subject_id = br_user())
+                       OR (x.subject = 'group' AND EXISTS (SELECT FROM group_members g WHERE g.tenant_id = p_tenant

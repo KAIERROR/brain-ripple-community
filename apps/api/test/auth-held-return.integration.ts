@@ -9,6 +9,7 @@ import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import { openDb } from '../src/db.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 // Coming back through the real sign-in and the accept route: what the new tier does not read is held, and recorded.
 const url = process.env.DATABASE_URL;
@@ -123,8 +124,9 @@ void test('who comes back by an invitation into a lower tier: what that tier doe
   try {
     await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
       values (${sourceId}, ${tenantId}, 'FAKE', ${'example/' + run}, 'main', ${admitting}, 60, ${admitting})`.execute(admin);
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id)
-      values (${spaceId}, ${tenantId}, ${sourceId}, ${folder}, 'personal', ${user})`.execute(admin);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+      values (${spaceId}, ${tenantId}, ${sourceId}, ${folder}, 'personal', ${user}, true)`.execute(admin);
+    await openSpaces(admin, tenantId, [spaceId]);
     for (const [id, level] of [[above, 'confidential'], [fits, 'internal']]) {
       await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
         values (${id}, ${tenantId}, ${sourceId}, ${spaceId}, ${folder + '/' + id + '.md'}, 'FAKE', 'FAKE', ${level}, ${level},

@@ -77,6 +77,7 @@ const people = {
   liam: { id: 'usr_kbdep_liam_' + run, tier: 'inner' },
   mila: { id: 'usr_kbdep_mila_' + run, tier: 'inner' },
   nell: { id: 'usr_kbdep_nell_' + run, tier: 'inner' },
+  ruth: { id: 'usr_kbdep_ruth_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -376,6 +377,33 @@ void test('a document above their level is left out of the export, which says ho
   assert.ok(!all.includes('ABOVE BODY'));
   assert.deepEqual((await exportAudits('mona')).map((row) => row.metadata),
     [{ doc_count: 1, bytes: response.bytes.length, part: 1, part_count: 1 }]);
+});
+
+void test('what a higher lowest level holds after they left is out of the export too, and the note counts it without a reason', async () => {
+  const [first, second, own] = [await personal('ruth', 'first.md', 'FAKE raised title', 'FAKE RAISED BODY'),
+    await personal('ruth', 'second.md', 'FAKE raised title', 'FAKE RAISED BODY'), await personal('ruth', 'own.md', 'FAKE Ruth')];
+  await sql`update kb_docs set declared_level = 'confidential', data_level = 'confidential'
+    where tenant_id = ${tenantId} and id = ${own}`.execute(admin);
+  await remove('ruth');
+  const folder = 'personal-ruth-' + run;
+  const saved = await call('alice', '/api/kb/sources/' + sourceId + '/spaces', 'PUT',
+    { folder, kind: 'personal', owner_id: people.ruth.id, classification: 'confidential' });
+  assert.equal(saved.status, 200, saved.bytes.toString());
+  assert.equal((JSON.parse(saved.bytes.toString()) as { held_count?: number }).held_count, 2);
+  const held = (await sql<{ id: string }>`select id from kb_docs where tenant_id = ${tenantId} and space_id = ${spaces.ruth}
+    and held`.execute(admin)).rows.map((row) => row.id).sort();
+  assert.deepEqual(held, [first, second].sort());
+
+  const response = await call('ruth', departedApiPaths.export(tenantId));
+  assert.equal(response.status, 200, response.bytes.toString());
+  const files = unzip(response.bytes);
+  assert.deepEqual([...files.keys()].sort(), [infoFile, 'not-included.txt', folder + '/own.md']);
+  const note = files.get('not-included.txt') ?? '';
+  assert.ok(note.startsWith('這次匯出共有 2 篇文件'), note);
+  assert.ok(!note.includes('離開時'), 'it was held later, so the note does not say that it was above their level that day');
+  const all = [...files.keys(), ...files.values()].join('\n');
+  assert.ok(!['first', 'second', 'raised', 'RAISED'].some((word) => all.includes(word)), 'no path, no title and no text');
+  assert.deepEqual((await exportAudits('ruth')).map((row) => row.metadata), [{ doc_count: 1, bytes: response.bytes.length, part: 1, part_count: 1 }]);
 });
 
 void test('past the grace the export answers 404 and the list drops the workspace', async () => {

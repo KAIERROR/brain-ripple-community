@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: the folder of someone who left still takes no lowest level above its own ceiling
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 21530cda..0ea19afa 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1507,7 +1507,7 @@
+     // Someone's personal space with a max_level below its own floor, or below a document of a folder that waited (archived
+     // and trashed ones too: the writer sees every row), is refused, and the transaction keeps the old setting.
+     if (input.kind === 'personal' && maxLevel !== null
+-      && [input.classification ?? 'public', ...(space.awaiting_setup ? docs.map((doc) => doc.data_level) : [])]
++      && [...(space.awaiting_setup ? docs.map((doc) => doc.data_level) : [])]
+         .some((level) => dataLevelRank[level] > dataLevelRank[maxLevel])) throw new CeilingBelowDocs();
+     // A folder that becomes someone's personal space can hold nothing above what their tier may read, versions made there
+     // included, a custom max_level or not. A personal space that keeps its owner is not asked again and allows nothing new.

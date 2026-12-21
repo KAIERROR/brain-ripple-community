@@ -121,6 +121,7 @@ test('the sources page counts what is held; a personal space names levels only, 
   expect(html).toContain('專案的等級調高之後，要再存一次這個資料夾的空間設定才會放行');
   expect(html).toContain('把空間的上限調高，或在來源把文件的等級改低再同步一次，就會放行');
   expect(html).toContain('個人空間不同：只列份數和等級，要提高本人的層級或那個空間的上限，在來源改低不一定會放行');
+  expect(html).toContain('主人離開期間扣住的文件，調低等級也不會放回，要等本人回來。');
   expect(renderToStaticMarkup(<SyncFindings source={{ held_folders: [] }} />)).toBe('');
 });
 
