@@ -16,6 +16,7 @@ import { TierChanges } from '../src/members.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { mayRunComputerUse } from './computer-use-run.ts';
 import { TestAuthzSync } from './fga-test.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -76,9 +77,10 @@ async function fixture(tiers: Record<string, Tier>, changes: TierChanges = tierC
       values (${sourceId}, ${tenantId}, 'FAKE', 'example/fake', 'main', ${first}, 60, ${first})`.execute(tx);
     for (const [name, id] of Object.entries(ids)) {
       spaces[name] = 'ksp_' + hex().slice(0, 24);
-      await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id)
-        values (${spaces[name]}, ${tenantId}, ${sourceId}, ${'personal-' + name}, 'personal', ${id})`.execute(tx);
+      await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+        values (${spaces[name]}, ${tenantId}, ${sourceId}, ${'personal-' + name}, 'personal', ${id}, true)`.execute(tx);
     }
+    await openSpaces(tx, tenantId, Object.values(spaces));
   });
   const object = { type: 'tenant', id: tenantId } as const;
   await sync.markPendingCommitted(tenantId, object);
@@ -124,9 +126,9 @@ async function fixture(tiers: Record<string, Tier>, changes: TierChanges = tierC
     where tenant_id = ${tenantId} and id = ${id} and refused_at is not null`.execute(admin)).rows.at(0);
   const inChannel = async (id: string, who: string) => (await sql`select 1 from channel_members where tenant_id = ${tenantId}
     and channel_id = ${id} and user_id = ${ids[who]}`.execute(admin)).rows.length;
-  const shares = async (docId: string, who: string) => (await sql<{ via: string }>`select via from kb_doc_shares
+  const shares = async (docId: string, who: string) => (await sql<{ via: string; role: string }>`select via, role from kb_doc_shares
     where tenant_id = ${tenantId} and doc_id = ${docId} and subject = 'user' and subject_id = ${ids[who]}`.execute(admin))
-    .rows.map((row) => row.via);
+    .rows.map((row) => row.via + ' ' + row.role);
   async function records() {
     const chain = await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId));
     assert.equal(chain.firstBreak, null);
@@ -291,7 +293,7 @@ void test('the owner of a personal document shares it once the tier reads its le
   const [toOpen, toSecret] = [await f.ask('ivy', 'doc', open), await f.ask('ivy', 'doc', secret)];
   assert.deepEqual((await f.toMe('alice')).length, 0, 'core does not see a personal document');
   assert.equal((await f.decide('ian', toOpen, 'grant')).status, 200);
-  assert.deepEqual(await f.shares(open, 'ivy'), ['request']);
+  assert.deepEqual(await f.shares(open, 'ivy'), ['request edit']);
   assert.equal((await f.decide('ian', toSecret, 'grant')).status, 409);
   assert.deepEqual(await f.shares(secret, 'ivy'), []);
   // As a share by @: only what the owner can read now. A document in the trash is not handed out.
@@ -329,7 +331,7 @@ void test('while the owner\'s Computer Use may run, a yes waits and the request 
   await waits(toPaper);
   await run.stop('11 seconds');
   for (const id of [toPaper, toRoom]) assert.equal((await f.decide('ian', id, 'grant')).status, 200);
-  assert.deepEqual(await f.shares(paper, 'ivy'), ['request']);
+  assert.deepEqual(await f.shares(paper, 'ivy'), ['request edit']);
   assert.equal(await f.inChannel(room, 'ivy'), 1);
   assert.deepEqual((await f.records()).map((row) => row.action).filter((action) => action !== 'access_request.created'),
     ['access_request.declined', 'access_request.granted', 'access_request.granted'], 'a waiting yes leaves no record');

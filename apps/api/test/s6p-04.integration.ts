@@ -23,11 +23,11 @@ import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { TestAuthzSync } from './fga-test.ts';
-import { memoryAuthz } from '../src/authz.ts';
 import { openDb } from '../src/db.ts';
 import { KbService } from '../src/kb.ts';
 import { TierChanges } from '../src/members.ts';
 import { Orchestrator } from '../src/orchestration.ts';
+import { fakeSourceEmailKey, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -35,7 +35,7 @@ if (!url || !adminUrl) throw new Error('Set the local migrated fixture database 
 const db = openDb(url);
 const admin = openDb(adminUrl);
 const fgaUrl = process.env.OPENFGA_TEST_URL;
-const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz(),
+const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : previewingMemoryAuthz(),
   () => undefined);
 const kb = new KbService(db, sync, () => undefined);
 const tenantOf = new Map<string, string>();
@@ -45,7 +45,7 @@ const app = createApp(db, (request) => {
   const userId = request.headers.get('cookie') ?? '';
   const tenantId = tenantOf.get(userId);
   return Promise.resolve(tenantId ? { tenantId, userId } : null);
-}, audit, { authzSync: sync, kb, bridgeTokenPepper: 'test-pepper-' + randomUUID(), orchestrator, tierChanges });
+}, audit, { authzSync: sync, kb, sourceEmailHmacKey: fakeSourceEmailKey, bridgeTokenPepper: 'test-pepper-' + randomUUID(), orchestrator, tierChanges });
 let server: Server;
 let base = '';
 
@@ -277,7 +277,7 @@ void test('(4)(5)(7) knowledge base: nobody reads a new folder until it is set; 
       and path = ${path}`.execute(admin)).rows[0]?.id ?? '';
     const reads = async (who: string, path: string) => (await f.call(who, '/kb/docs/' + await docId(path))).status === 200;
     const setSpace = async (folder: string, setting: object) => {
-      const set = await f.call('alice', '/kb/sources/' + sourceId + '/spaces', { ...setting, folder }, 'PUT');
+      const set = await saveSpace((path, body, method) => f.call('alice', path, body, method), sourceId, { ...setting, folder });
       assert.equal(set.status, 200, set.text);
     };
 

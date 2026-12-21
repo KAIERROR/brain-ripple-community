@@ -9,6 +9,7 @@ import { withSession } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
 import { settled } from './fga-test.ts';
 import { startWorld } from './s6p-08-world.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 const world = await startWorld('s5b204');
 after(world.close);
@@ -26,8 +27,9 @@ async function knowledge(tenantId: string, syncUser: string) {
     const known = spaces.get(folder);
     if (known) return known;
     const id = 'ksp_' + hex();
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id)
-      values (${id}, ${tenantId}, ${source}, ${folder}, ${owner ? 'personal' : 'tenant'}, ${owner})`.execute(world.admin);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+      values (${id}, ${tenantId}, ${source}, ${folder}, ${owner ? 'personal' : 'tenant'}, ${owner}, true)`.execute(world.admin);
+    await openSpaces(world.admin, tenantId, [id]);
     spaces.set(folder, id);
     await world.sync.markPendingCommitted(tenantId, { type: 'kb_space', id });
     assert.equal(await world.sync.flush(tenantId, [{ type: 'kb_space', id }]), true);
@@ -241,9 +243,9 @@ void test('@ shares: checked first, only a personal document of the owner, a too
   const shared = refShareResult.parse(await s.ours.ok(s.ours.call('ann', '/refs/share', { conversation, doc_id: s.annNotes }), 200));
   // Cat (guest) is below internal: skipped, never shared with.
   assert.deepEqual(shared, { shared: 1, skipped: 1 });
-  assert.deepEqual((await sql<{ subject_id: string; via: string }>`select subject_id, via from kb_doc_shares
+  assert.deepEqual((await sql<{ subject_id: string; via: string; role: string }>`select subject_id, via, role from kb_doc_shares
     where tenant_id = ${s.ours.tenantId} and doc_id in (${s.annNotes}, ${s.secret})`.execute(world.admin)).rows,
-  [{ subject_id: s.ours.ids.bob, via: 'mention' }]);
+  [{ subject_id: s.ours.ids.bob, via: 'mention', role: 'edit' }]);
   assert.equal((await page(s.ours, 'bob', s.room.id))[0]?.refs[0]?.visible, true);
   assert.equal((await s.ours.call('bob', '/kb/docs/' + s.annNotes)).status, 200, 'the permission service has it too');
   assert.equal((await s.ours.call('cat', '/kb/docs/' + s.annNotes)).status, 404);
@@ -465,8 +467,10 @@ void test('br_kb_user_can_read gives the same answer as br_kb_can_read for each 
     values (${s.ours.tenantId}, ${unit}, 'user', ${s.ours.ids.dan}, 'member', ${s.ours.ids.ann})`.execute(world.admin);
   const unitSpace = 'ksp_' + hex();
   const unitDoc = 'kbd_' + hex();
-  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, unit_id) select ${unitSpace}, tenant_id, source_id, '專案', 'unit', ${unit}
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, unit_id, awaiting_setup)
+    select ${unitSpace}, tenant_id, source_id, '專案', 'unit', ${unit}, true
     from kb_docs where tenant_id = ${s.ours.tenantId} and id = ${s.open}`.execute(world.admin);
+  await openSpaces(world.admin, s.ours.tenantId, [unitSpace]);
   await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
     select ${unitDoc}, tenant_id, source_id, ${unitSpace}, ${'p/' + unitDoc + '.md'}, '專案文件 假資料', '假資料', 'internal', 'internal', commit
       from kb_docs where tenant_id = ${s.ours.tenantId} and id = ${s.open}`.execute(world.admin);

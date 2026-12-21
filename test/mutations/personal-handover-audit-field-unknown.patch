@@ -3,13 +3,12 @@
 diff --git a/packages/audit/src/schema.ts b/packages/audit/src/schema.ts
 --- a/packages/audit/src/schema.ts
 +++ b/packages/audit/src/schema.ts
-@@ -252,8 +252,7 @@
-   z.strictObject({ outcome: state }),
+@@ -273,7 +273,7 @@
    z.strictObject({ kind: state, classification: z.enum(['public', 'internal', 'confidential', 'secret']).nullable(),
      max_level: z.enum(['public', 'internal', 'confidential', 'secret']).nullable().optional(),
--    first_setup: z.literal(true).optional(), looks_personal: z.boolean().optional(),
--    above_owner_level: z.literal(true).optional() }),
-+    first_setup: z.literal(true).optional(), looks_personal: z.boolean().optional() }),
-   z.strictObject({ rev: z.number().int().positive(), from_rev: z.number().int().positive().optional() }),
-   z.strictObject({ space_id: z.string().regex(/^ksp_[0-9a-f]{24}$/), doc_count: z.number().int().positive() }),
-   z.strictObject({ doc_count: z.number().int().nonnegative(), bytes: z.number().int().positive() }),
+     first_setup: z.literal(true).optional(), looks_personal: z.boolean().optional(),
+-    above_owner_level: z.literal(true).optional(), preview_id: importPreviewId.optional() }),
++    preview_id: importPreviewId.optional() }),
+   // An import preview: numbers when it is made; who would newly read something, by id, when it is applied.
+   z.strictObject({ preview_id: importPreviewId, source_id: objectId, folder_count: z.number().int().min(1).max(50),
+     new_readers: importItemCount, below_suggestion: importItemCount, source_unreadable: importItemCount }),

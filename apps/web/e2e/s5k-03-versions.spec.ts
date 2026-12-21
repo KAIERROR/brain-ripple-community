@@ -4,6 +4,7 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { bridgePairResult, bridgePaths } from '@brain-ripple/contracts/bridge';
 import { kbApiPaths, kbBridgePaths, kbClaimResponse, kbDocDetail, kbSourceRecord, kbTree } from '@brain-ripple/contracts/kb';
 import { readSynced } from './synced-read.ts';
+import { saveFolder } from './kb-folder-preview.ts';
 import { rail } from './nav.ts';
 
 type Who = 'alice' | 'bob' | 'dave';
@@ -57,8 +58,7 @@ test('版本紀錄：匯入後可對照舊版並還原成新的一版，訪客�
     expect([202, 409]).toContain((await alice.request.post(kbApiPaths.sourceSync(source.id))).status());
     await runOnce(alice, bearer, source.id, '第一版', tag, 'a'.repeat(40));
     for (const [folder, classification] of [['公開', 'public'], ['內部', 'internal']] as const) {
-      expect((await alice.request.put(kbApiPaths.sourceSpaces(source.id), { data: { folder, kind: 'tenant', classification } })).status())
-        .toBe(200);
+      expect(await saveFolder(alice, source.id, { folder, kind: 'tenant', classification })).toBe(200);
     }
     expect((await alice.request.post(kbApiPaths.sourceImport(source.id))).status()).toBe(202);
     const job = await runOnce(alice, bearer, source.id, '第二版', tag, 'b'.repeat(40));

@@ -27,7 +27,7 @@ import { syncDatabaseUrl } from '../src/deployment-guard.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import {
-  decidedMessage, declinedAgainMessage, decisionLevelMessage, expiredMessage, privateChannelMessage, removedMessageMessage,
+  channelAuthor, decidedMessage, declinedAgainMessage, decisionLevelMessage, expiredMessage, privateChannelMessage, removedMessageMessage,
   staleMessage, sweepPromotions,
 } from '../src/promotions.ts';
 
@@ -772,4 +772,69 @@ void test('a DM message of files only is copied as just the note, with no empty 
     where tenant_id = ${f.tenantId} and id = ${objectId}`.execute(admin)).rows[0]?.description ?? '';
   assert.deepEqual(copiedBodies(description), [withText.body + '\n（附件未複製）', '（附件未複製）']);
   assert.ok(!description.includes('FAKE-hidden-name') && !description.includes('att_s5k01h_'), 'no file name or id');
+});
+
+/** What an Agent posted in a channel for `asker`, written by the admin role: the app role cannot insert one (119). */
+async function agentPost(at: { tenantId: string; channelId: string; asker: string; owner: string; name: string; body: string }) {
+  const part = randomUUID();
+  const [agentId, handoffId, taskId, id] = ['agt_', 'hnd_', 'tsk_', 'msg_'].map((prefix) => prefix + 's5k01_' + part);
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability)
+      values (${agentId}, ${at.tenantId}, 'personal', ${at.name}, ${at.owner}, 'FAKE', 'bridge',
+        ${JSON.stringify({ engine: 'claude', model: '' })}, ${JSON.stringify({ space_ids: [], channel_ids: [], tools: [] })},
+        ${JSON.stringify({ summary: 'FAKE', skills: [], examples: [] })})`.execute(tx);
+    await sql`insert into handoffs (id, tenant_id, origin_user_id, to_agent_id, hop, body)
+      values (${handoffId}, ${at.tenantId}, ${at.asker}, ${agentId}, 1, '{}'::jsonb)`.execute(tx);
+    await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level,
+        request_id, finished_at)
+      values (${taskId}, ${at.tenantId}, ${handoffId}, ${agentId}, ${at.asker}, 'succeeded', 'bridge', 'public',
+        ${'req_' + part}, now())`.execute(tx);
+    await sql`with numbered as (update channels set last_seq = last_seq + 1
+        where tenant_id = ${at.tenantId} and id = ${at.channelId} returning last_seq)
+      insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind, agent_id, task_id, expects_reply, depth)
+      select ${id}, ${at.tenantId}, ${at.channelId}, last_seq, 'general', ${at.body}, ${at.asker}, 'agent_message', ${agentId},
+        ${taskId}, false, 1 from numbered`.execute(tx);
+  });
+  return { id, agentId };
+}
+
+/** The author of each copied block (the line above the text, before the time), in order. */
+const copiedAuthors = (copy: string) => copy.split('\n\n').map((block) => / · \d{4}-/.exec(block))
+  .filter((found) => found !== null).map((found) => found.input.slice(0, found.index));
+
+void test('the copy says an Agent wrote what an Agent wrote, and who asked it; people keep their own lines', async () => {
+  const f = await fixture({ alice: 'core', bob: 'inner', carol: 'inner' });
+  const room = await f.channel('alice', 'public', 'public', ['carol']);
+  const at = { tenantId: f.tenantId, channelId: room.id, asker: f.ids.alice, owner: f.ids.alice };
+  const before = await f.post('alice', room.id, 'FAKE by alice ' + randomUUID());
+  const spoken = 'FAKE by the Agent ' + randomUUID();
+  const agent = await agentPost({ ...at, name: 'FAKE 小研', body: spoken });
+  const later = await f.post('carol', room.id, 'FAKE by carol ' + randomUUID());
+  // A held message: its row stores the fixed sentence of the server and never the draft, so that is all there is to copy.
+  const fixed = '這題涉及金額，我不能自動回。已請負責人確認';
+  const held = await agentPost({ ...at, name: 'FAKE 小帳', body: fixed });
+
+  // bob cannot read alice's own Agent, and still gets its name.
+  assert.equal((await f.call('bob', '/agents/' + agent.agentId)).status, 404);
+  const authors = ['Fake alice', 'FAKE 小研（Agent，Fake alice 交辦）', 'Fake carol', 'FAKE 小帳（Agent，Fake alice 交辦）'];
+  for (const [target, table, text] of [['work_item', 'work_items', 'description'], ['decision', 'decisions', 'context']] as const) {
+    const made = await f.call('bob', '/promotions', {
+      source_kind: 'channel', channel_id: room.id, message_ids: [before.id, agent.id, later.id, held.id], target_kind: target,
+      title: 'FAKE-TITLE-' + randomUUID(),
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    const copy = (await sql<{ copy: string }>`select ${sql.ref(text)} as copy from ${sql.table(table)}
+      where tenant_id = ${f.tenantId} and id = ${promotionMade.parse(made.json).object_id}`.execute(admin)).rows[0]?.copy ?? '';
+    assert.deepEqual(copiedAuthors(copy), authors, target);
+    assert.deepEqual(copiedBodies(copy), [before.body, spoken, later.body, fixed], target);
+  }
+});
+
+void test('an Agent whose name is not found is still called an Agent, never the person who asked', () => {
+  const line = (kind: string, author: string | null, name: string | null) => channelAuthor({ kind, author, agent_name: name });
+  assert.equal(line('agent_message', 'Fake alice', null), 'Agent（Fake alice 交辦）');
+  assert.equal(line('agent_message', null, null), 'Agent（不明的人 交辦）');
+  assert.equal(line('user', 'Fake alice', null), 'Fake alice');
+  assert.equal(line('agent_summary', 'Fake alice', null), 'Fake alice');
+  assert.equal(line('user', null, null), null);
 });

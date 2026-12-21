@@ -25,6 +25,7 @@ import {
   fixtures, access, auditFor, card, recordingAudit, relaxed, resolveSession, scope, sync, unique,
 } from './dm-world.ts';
 import { settled } from './fga-test.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 void test('a private request and its dispatch candidates go only to the Bridge paired by the asker', async (t) => {
   const owner = await rawBridge('carol');
@@ -485,8 +486,9 @@ async function kbDoc(words: string, level: 'public' | 'internal' | 'confidential
     const made = { source: 'kbs_' + hex(), space: 'ksp_' + hex() };
     await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
       values (${made.source}, ${tenantId}, ${'Delivered passages ' + run}, 'fixture/vault', 'main', ${people.alice.id}, 60, ${people.alice.id})`.execute(admin);
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind)
-      values (${made.space}, ${tenantId}, ${made.source}, '公司', 'tenant')`.execute(admin);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, awaiting_setup)
+      values (${made.space}, ${tenantId}, ${made.source}, '公司', 'tenant', true)`.execute(admin);
+    await openSpaces(admin, tenantId, [made.space]);
     await sync.markPendingCommitted(tenantId, { type: 'kb_space', id: made.space });
     assert.equal(await sync.flush(tenantId, [{ type: 'kb_space', id: made.space }]), true);
     return made;

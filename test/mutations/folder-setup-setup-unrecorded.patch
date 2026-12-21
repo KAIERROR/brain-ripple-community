@@ -1,14 +1,14 @@
 # test: apps/api/test/kb-folder-setup-lock.integration.ts
 # expect-red: a waiting folder is there for nobody, by any way in; once set it opens as it was set
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 0a221629..2c7368a7 100644
+index a048925b..9f5e249c 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1269,7 +1269,6 @@ export class KbService {
-       applied = await this.withCoreWrite(session, async (tx) => {
-         const saved = await this.saveSpace(tx, session, sourceId, folder, input, options.expectAwaiting === true,
-           options.confirmAboveOwner === true);
--        if (saved) await asApp(tx, () => options.record(tx, saved));
-         // Last, and in the transaction of the setting: both are there or neither. It locks them until the commit.
-         if (saved) await asApp(tx, () => this.sync.markAllPending(tx, session.tenantId, [{ type: 'kb_space', id: saved.spaceId },
-           ...saved.docIds.map((docId) => ({ type: 'kb_doc' as const, id: docId }))]));
+@@ -1331,7 +1331,6 @@ export class KbService {
+         for (const asked of batch.folders) {
+           const space = await this.saveSpace(tx, session, sourceId, asked, batch);
+           if (!space) throw new MissingFolder();
+-          await asApp(tx, () => batch.record(tx, space, asked));
+           saved.push(space);
+         }
+         // Last, and in the transaction of the settings: all are there or none. It locks them until the commit.

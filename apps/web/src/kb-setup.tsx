@@ -4,8 +4,9 @@ import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 
 import { levelNames, spaceName } from './kb-api.ts';
-import { isAboveOwner, setupErrorText, setupMessages } from './kb-setup-api.ts';
-import type { Choice, KbSetupApi, KbSpace, KbSpaceInput, ProjectChoice } from './kb-setup-api.ts';
+import { ImportPreviewCard } from './kb-import-card.tsx';
+import { httpKbImportApi, isAboveOwner, previewRefusal, setupErrorText, setupMessages } from './kb-setup-api.ts';
+import type { Choice, KbImportApi, KbImportPreview, KbSetupApi, KbSpace, KbSpaceInput, ProjectChoice } from './kb-setup-api.ts';
 import { tierName } from './tier-names.ts';
 
 export type SpaceKind = KbSpaceInput['kind'];
@@ -259,30 +260,71 @@ export function WaitingFolder({ space, onOpen }: { space: KbSpace; onOpen?: (() 
   );
 }
 
-export async function saveFolder(api: KbSetupApi, seen: KbSpace, input: KbSpaceInput) {
+/** A waiting folder is first set by applying a preview of it. One that someone else has set meanwhile, or that now looks
+ *  personal when it did not, is not previewed: the form would be for another folder. */
+export async function previewFolder(api: KbSetupApi, importApi: KbImportApi, seen: KbSpace, input: KbSpaceInput) {
   const now = (await api.spaces(seen.source_id)).find(space => space.folder === seen.folder);
   if (now?.awaiting_setup !== true || (now.looks_personal === true) !== (seen.looks_personal === true)) throw new Error(setupMessages[409]);
-  return api.setSpace(seen.source_id, seen.folder, { ...input, expect_awaiting: true });
+  return importApi.preview(seen.source_id, seen.folder, input);
 }
 
-function FolderEditor({ api, space, choices, me, onSaved, onCancel }: {
-  api: KbSetupApi; space: KbSpace; choices: SetupChoices; me: string; onSaved: () => void; onCancel: () => void;
+/** The preview on screen: what it was made of, and what the server last said about it. */
+interface Shown { input: KbSpaceInput; preview: KbImportPreview; closed: boolean; again: boolean }
+
+function FolderEditor({ api, importApi, space, choices, me, onSaved, onCancel }: {
+  api: KbSetupApi; importApi: KbImportApi; space: KbSpace; choices: SetupChoices; me: string; onSaved: () => void; onCancel: () => void;
 }) {
   const [draft, setDraft] = useState(() => startDraft(space, choices));
   const [secondLook, setSecondLook] = useState(false);
   const [aboveOwner, setAboveOwner] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [shown, setShown] = useState<Shown>();
+  const [working, setWorking] = useState<'apply' | 'again'>();
   const setting = settingOf(draft, choices);
+  /** From the form or a warning: a preview, which sets nothing yet. */
   const save = (input: KbSpaceInput) => {
     setBusy(true);
     setError('');
-    saveFolder(api, space, input).then(onSaved, (problem: unknown) => {
-      const next = afterRefusal(problem, space, input, choices, me);
-      setAboveOwner(next.ask);
-      setError(next.error);
-    }).finally(() => { setBusy(false); });
+    previewFolder(api, importApi, space, input).then(preview => { setShown({ input, preview, closed: false, again: false }); },
+      (problem: unknown) => {
+        setAboveOwner(afterRefusal(problem, space, input, choices, me).ask);
+        setError(previewRefusal(problem).error);
+      }).finally(() => { setBusy(false); });
   };
+  if (shown) {
+    const { input, preview } = shown;
+    const refused = (problem: unknown) => {
+      const next = previewRefusal(problem);
+      setShown({ ...shown, closed: true, again: next.again });
+      setError(next.error);
+    };
+    return (
+      <ImportPreviewCard key={preview.preview_id} preview={preview} outcome={outcomeText(input, choices, me)} working={working}
+        error={error} closed={shown.closed} again={shown.again}
+        onApply={confirmed => {
+          if (working) return;
+          setWorking('apply');
+          setError('');
+          importApi.apply(space.source_id, preview, confirmed).then(onSaved, (problem: unknown) => {
+            if (!isAboveOwner(problem)) { refused(problem); return; }
+            // Only the admin is asked; the confirmed setting is previewed again before it is applied.
+            const next = afterRefusal(problem, space, input, choices, me);
+            setShown(undefined);
+            setAboveOwner(next.ask);
+            setError(next.error);
+          }).finally(() => { setWorking(undefined); });
+        }}
+        onAgain={() => {
+          if (working) return;
+          setWorking('again');
+          setError('');
+          previewFolder(api, importApi, space, input).then(next => { setShown({ input, preview: next, closed: false, again: false }); },
+            refused).finally(() => { setWorking(undefined); });
+        }}
+        onBack={() => { setShown(undefined); setError(''); }} />
+    );
+  }
   if (aboveOwner && setting?.kind === 'personal') {
     return (
       <HandOverWarning space={space} setting={setting} choices={choices} me={me} busy={busy} error={error}
@@ -292,6 +334,7 @@ function FolderEditor({ api, space, choices, me, onSaved, onCancel }: {
   }
   return (
     <FolderSetupForm space={space} choices={choices} me={me} draft={draft} secondLook={secondLook} busy={busy} error={error}
+      submitLabel="下一步"
       onDraft={next => { setDraft(next); setError(''); }}
       onBack={() => { setSecondLook(false); setError(''); }}
       onCancel={onCancel}
@@ -305,6 +348,8 @@ function FolderEditor({ api, space, choices, me, onSaved, onCancel }: {
 
 export interface FolderSetupContext {
   api: KbSetupApi;
+  /** The first setting of a folder: preview, then apply. */
+  importApi?: KbImportApi | undefined;
   me: string;
   people: readonly Choice[];
   channels: readonly Choice[];
@@ -320,7 +365,7 @@ export function FolderSetup({ sourceId, waiting, context, onChanged }: {
   context: FolderSetupContext;
   onChanged: () => void;
 }) {
-  const { api, me, people, channels, loadAdmin } = context;
+  const { api, importApi = httpKbImportApi, me, people, channels, loadAdmin } = context;
   const [spaces, setSpaces] = useState<KbSpace[]>();
   const [projects, setProjects] = useState<readonly ProjectChoice[]>([]);
   const [admin, setAdmin] = useState<Choice>();
@@ -363,7 +408,7 @@ export function FolderSetup({ sourceId, waiting, context, onChanged }: {
         {spaces?.map(space => (
           <li key={space.folder}>
             <WaitingFolder space={space} onOpen={open === space.folder ? undefined : () => { setOpen(space.folder); setSaved(''); }} />
-            {open === space.folder && <FolderEditor api={api} space={space} choices={{ people, channels, projects, admin }} me={me}
+            {open === space.folder && <FolderEditor api={api} importApi={importApi} space={space} choices={{ people, channels, projects, admin }} me={me}
               onCancel={() => { setOpen(undefined); }}
               onSaved={() => {
                 setOpen(undefined);

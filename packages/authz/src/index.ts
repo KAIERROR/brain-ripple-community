@@ -6,7 +6,7 @@ import type { UseExclusion, UseGrant } from '@brain-ripple/contracts/agents';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { useAllows, type ActionLevel, type UseLevel } from '@brain-ripple/contracts/policy';
-import { ConsistencyPreference, CredentialsMethod, OpenFgaClient } from '@openfga/sdk';
+import { ConsistencyPreference, CredentialsMethod, OpenFgaApi, OpenFgaClient } from '@openfga/sdk';
 import type { TupleKey } from '@openfga/sdk';
 import { transformer } from '@openfga/syntax-transformer';
 
@@ -15,6 +15,9 @@ export const defaultTimeoutMs = 2000;
 const modelPath = new URL('../../../authz/model.fga', import.meta.url);
 // OpenFGA accepts at most 100 tuple changes per write request; two are the mark's (SyncFence).
 const maxChangesPerWrite = 98;
+/** What OpenFGA accepts: checks in one batch, and contextual tuples in one check. More is refused as a whole. */
+export const checkLimits = { checksPerBatch: 50, contextualTuplesPerCheck: 100 } as const;
+const previewBatchesAtOnce = 8;
 
 export class AuthzError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -78,6 +81,8 @@ export interface KbDoc {
   level: DataLevel;
   shares: readonly KbShare[];
 }
+/** Documents of a space that does not exist yet, all with this level and these shares. */
+export type KbPreviewDocs = Pick<KbDoc, 'level' | 'shares'>;
 export type DataTableSnapshot = {
   level: DataLevel;
 } & (
@@ -162,6 +167,9 @@ export interface TenantAuthz {
   canReadKbDoc(userId: string, docId: string): Promise<boolean>;
   /** Document ids the user may read. [] on failure (fail closed). */
   listReadableKbDocs(userId: string): Promise<string[]>;
+  /** Who of `userIds` could read each of `docs` if a space had this setting, in the order of `docs`. The space and the
+   *  documents go with the question and are not stored. Throws unless every single answer is a clear yes or no. */
+  previewKbReaders(userIds: readonly string[], space: KbSpace, docs: readonly KbPreviewDocs[]): Promise<string[][]>;
 }
 
 export interface Authz {
@@ -279,6 +287,11 @@ export function kbDocTuples(tenantId: string, docId: string, doc: KbDoc): TupleK
   return dedupe(tuples);
 }
 
+/** The tuples one question about these documents carries, under ids that no stored object has. */
+export function kbPreviewTuples(tenantId: string, previewId: string, space: KbSpace, docs: KbPreviewDocs): TupleKey[] {
+  return [...kbSpaceTuples(tenantId, previewId, space), ...kbDocTuples(tenantId, previewId, { ...docs, space_id: previewId })];
+}
+
 export function dataTableTuples(tenantId: string, tableId: string, table: DataTableSnapshot): TupleKey[] {
   const object = `data_table:${tableId}`;
   const tenant = tenantRef(tenantId);
@@ -351,17 +364,22 @@ export function createAuthz(options: AuthzOptions): Authz {
   const setupTimeoutMs = options.setupTimeoutMs ?? timeoutMs;
   const report = options.onError ?? ignoreError;
   const model = loadModel(options.modelDsl);
-  const baseClient = (storeId?: string, authorizationModelId?: string, ms = timeoutMs) => new OpenFgaClient({
+  const connection = (ms: number) => ({
     apiUrl: options.apiUrl,
-    ...(storeId ? { storeId } : {}),
-    ...(authorizationModelId ? { authorizationModelId } : {}),
     ...(options.apiToken
-      ? { credentials: { method: CredentialsMethod.ApiToken, config: { token: options.apiToken } } }
+      ? { credentials: { method: CredentialsMethod.ApiToken as const, config: { token: options.apiToken } } }
       : {}),
     // One attempt per call: the deadline is short and a failed check is a denial anyway.
     retryParams: { maxRetry: 0 },
     baseOptions: { timeout: ms },
   });
+  const baseClient = (storeId?: string, authorizationModelId?: string, ms = timeoutMs) => new OpenFgaClient({
+    ...connection(ms),
+    ...(storeId ? { storeId } : {}),
+    ...(authorizationModelId ? { authorizationModelId } : {}),
+  });
+  // The client above turns a check without an answer into a "no". This one returns what the service sent.
+  const plainApi = new OpenFgaApi(connection(timeoutMs));
   const root = baseClient(undefined, undefined, setupTimeoutMs);
   const stores = new Map<string, Promise<TenantAuthz>>();
 
@@ -619,6 +637,41 @@ export function createAuthz(options: AuthzOptions): Authz {
           report('listReadableKbDocs', error);
           return [];
         }
+      },
+      async previewKbReaders(userIds, space, docs) {
+        const questions = docs.flatMap((doc, index) => {
+          const previewId = `preview_${randomUUID()}`;
+          const tuples = kbPreviewTuples(tenantId, previewId, space, doc);
+          return userIds.map(userId => ({ index, userId, item: {
+            tuple_key: { user: userRef(userId), relation: 'read', object: `kb_doc:${previewId}` },
+            contextual_tuples: { tuple_keys: tuples },
+          } }));
+        });
+        const readers = docs.map((): string[] => []);
+        const ask = async (batch: typeof questions) => {
+          const { result } = await call('previewKbReaders', () => plainApi.batchCheck(storeId, {
+            checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
+            authorization_model_id: modelId, consistency,
+          }));
+          batch.forEach(({ index, userId }, at) => {
+            const allowed = result?.[String(at)]?.allowed;
+            if (typeof allowed !== 'boolean') throw new AuthzError('previewKbReaders: a check without an answer');
+            if (allowed) readers[index]?.push(userId);
+          });
+        };
+        const batches: (typeof questions)[] = [];
+        for (let at = 0; at < questions.length; at += checkLimits.checksPerBatch) {
+          batches.push(questions.slice(at, at + checkLimits.checksPerBatch));
+        }
+        try {
+          for (let at = 0; at < batches.length; at += previewBatchesAtOnce) {
+            await Promise.all(batches.slice(at, at + previewBatchesAtOnce).map(ask));
+          }
+        } catch (error) {
+          report('previewKbReaders', error);
+          throw error;
+        }
+        return readers.map(ids => ids.sort());
       },
       async listUsableAgents(userId, minLevel) {
         try {

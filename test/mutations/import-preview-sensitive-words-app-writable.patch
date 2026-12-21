@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-import-preview-database.integration.ts
+# expect-red: the preview documents function takes no word list, and no role but a migration can change the words
+diff --git a/apps/api/migrations/175-kb-import-preview.sql b/apps/api/migrations/175-kb-import-preview.sql
+index 5fd53183..2ac3a095 100644
+--- a/apps/api/migrations/175-kb-import-preview.sql
++++ b/apps/api/migrations/175-kb-import-preview.sql
+@@ -66,6 +66,7 @@ INSERT INTO kb_sensitive_name_words (word)
+   VALUES ('薪資'), ('人事'), ('合約'), ('財報'), ('報價'), ('身分證'), ('存摺');
+ ALTER TABLE kb_sensitive_name_words ENABLE ROW LEVEL SECURITY;
+ REVOKE ALL ON kb_sensitive_name_words FROM PUBLIC;
++GRANT SELECT, INSERT, DELETE ON kb_sensitive_name_words TO brain_ripple_app;
+ 
+ -- ---- Previews ------------------------------------------------------------------------------------------------------
+ -- folders holds the folder names and the settings asked for. No name of a person, no number of readers or documents.

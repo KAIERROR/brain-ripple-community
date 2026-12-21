@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-preview-database.integration.ts
+# expect-red: every new definer function has no PUBLIC execute and a fixed search_path
+diff --git a/apps/api/migrations/175-kb-import-preview.sql b/apps/api/migrations/175-kb-import-preview.sql
+index 5fd53183..efe8a22b 100644
+--- a/apps/api/migrations/175-kb-import-preview.sql
++++ b/apps/api/migrations/175-kb-import-preview.sql
+@@ -321,7 +321,7 @@ REVOKE ALL ON FUNCTION br_kb_source_acls_unused(), br_kb_setup_preview_docs(text
+   br_kb_setup_preview_acls(text, text), br_kb_setup_preview_people(text, text, text, text),
+   br_kb_preview_authz_mark(boolean), br_kb_create_import_preview(text, text, text, jsonb, text[]),
+   br_kb_lock_import_preview(text, text), br_kb_lock_preview_places(text),
+-  br_kb_apply_import_preview(text, text, text[]), br_kb_close_import_preview(text, text),
++  br_kb_apply_import_preview(text, text, text[]),
+   br_kb_import_previews_member_left(), br_kb_import_preview_tenants(), br_kb_delete_closed_import_previews(),
+   br_kb_spaces_first_setup_guard()
+   FROM PUBLIC;

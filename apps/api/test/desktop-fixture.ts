@@ -7,7 +7,7 @@ import { serve } from '@hono/node-server';
 
 import type { Server } from 'node:http';
 import { createAuthenticated } from '../src/auth.ts';
-import { memoryAuthz, withTimeout } from '../src/authz.ts';
+import { withTimeout } from '../src/authz.ts';
 import { openFgaFromEnv } from '../src/authz-openfga.ts';
 import { openDb } from '../src/db.ts';
 import { fixtureDriveClient, fixtureDriveToken } from '../src/drive.ts';
@@ -16,6 +16,7 @@ import { driveScope } from '@brain-ripple/contracts/drive';
 import { TierChanges } from '../src/members.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import { fixtureRateLimits, userOfKey } from './fixture-rate-limits.ts';
+import { fakeSourceEmailKey, previewingMemoryAuthz } from './kb-space-fixture.ts';
 
 const databaseUrl = process.env.WO6_TEST_DATABASE_URL;
 const database = databaseUrl ? URL.parse(databaseUrl) : null;
@@ -148,9 +149,10 @@ const { app, resolveSession, trustedOrigins, agentAccess, authzSync, orchestrato
   initialTier: (email) => email === identities.alice.email ? 'core' : email === identities.carol.email
     ? 'outer' : email === identities.dave.email ? 'guest' : 'inner',
 }, audit, {
-  authz: withTimeout(openFgaFromEnv(process.env, (message) => { console.warn(message); }) ?? memoryAuthz(), 2500),
+  authz: withTimeout(openFgaFromEnv(process.env, (message) => { console.warn(message); }) ?? previewingMemoryAuthz(), 2500),
   orchestration: { cloudStepMs: 300 },
   driveClient: fixtureDriveClient(driveFiles),
+  sourceEmailHmacKey: fakeSourceEmailKey,
   authzSyncDb,
   notice: { preaccepted: allowedEmails },
   rateLimits: fixtureRateLimits((key) => strictUsers.has(userOfKey(key))),

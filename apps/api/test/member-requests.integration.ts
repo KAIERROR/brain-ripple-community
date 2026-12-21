@@ -441,8 +441,8 @@ void test('a channel that changed after the preview needs a new look; a new mess
   const changes: [string, () => Promise<unknown>][] = [
     ['its level', () => sql`update channels set data_level = 'public' where tenant_id = ${f.tenantId} and id = ${room}`.execute(admin)],
     ['who may see it', () => sql`update channels set visibility = 'private' where tenant_id = ${f.tenantId} and id = ${room}`.execute(admin)],
-    ['a folder', () => sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, channel_id)
-      values (${'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24)}, ${f.tenantId}, ${source}, 'FAKE folder', 'channel', ${room})`.execute(admin)],
+    ['a folder', () => sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, channel_id, awaiting_setup)
+      values (${'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24)}, ${f.tenantId}, ${source}, 'FAKE folder', 'channel', ${room}, true)`.execute(admin)],
     ['its first message', post],
   ];
   for (const [what, change] of changes) {
