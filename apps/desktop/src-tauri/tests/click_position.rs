@@ -383,7 +383,8 @@ tell('ready');
         })
     }
 
-    /// One press: what the app saw and what the page told. A press the page did not see is made again; one it saw never is.
+    /// One press: what the app saw and what the page told. A press that only one side saw is made again: without
+    /// two places there is nothing to compare.
     fn press(
         window: &WebviewWindow,
         told: &Receiver<Told>,
@@ -401,7 +402,11 @@ tell('ready');
                     let &[detail, x, y, left, top, width, height, ..] = numbers.as_slice() else {
                         return Err(format!("the page told {numbers:?}"));
                     };
-                    let click = macos::take_click().ok_or("the app saw no press")?;
+                    // Another mouse event may come right after the press, and the app then forgets the press.
+                    let Some(click) = macos::take_click() else {
+                        println!("    {clicked} at {at:?}: the app has no press, once more");
+                        continue;
+                    };
                     println!(
                         "    {clicked} at {at:?}: app {:?}, page {numbers:?}",
                         click.up
@@ -423,7 +428,7 @@ tell('ready');
                 ),
             }
         }
-        Err(format!("the page saw no press at {at:?}"))
+        Err(format!("no press at {at:?} that both sides saw"))
     }
 
     /// Presses near the left, near the bottom right, and just below the title bar.
