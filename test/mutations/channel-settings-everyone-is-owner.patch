@@ -1,15 +1,15 @@
 # test: apps/web/src/channel-agent-settings.test.tsx
 # expect-red: only the owner of the channel counts as its owner, and the panel follows the row in the list
 diff --git a/apps/web/src/channel-agent-settings.tsx b/apps/web/src/channel-agent-settings.tsx
-index 9d32443..1f7a693 100644
+index 8f644ad8..80b0b306 100644
 --- a/apps/web/src/channel-agent-settings.tsx
 +++ b/apps/web/src/channel-agent-settings.tsx
-@@ -61,7 +61,7 @@ export function guestBlocked(channel: object | undefined) {
+@@ -53,7 +53,7 @@ export function pausedName(item: AgentPause, candidates: readonly PauseCandidate
  
  /** What the panel shows for a channel: always the row in the channel list, so it follows every later change. */
  export function channelAgentState(channel: (Partial<AutoSpeakChannel> & { my_role?: string | null | undefined }) | undefined) {
--  return { enabled: autoSpeakOn(channel), owner: channel?.my_role === 'owner', blocked: guestBlocked(channel) };
-+  return { enabled: autoSpeakOn(channel), owner: true, blocked: guestBlocked(channel) };
+-  return { enabled: autoSpeakOn(channel), owner: channel?.my_role === 'owner' };
++  return { enabled: autoSpeakOn(channel), owner: true };
  }
  
  export function afterSave(channel: AutoSpeakChannel): AutoSpeakState {

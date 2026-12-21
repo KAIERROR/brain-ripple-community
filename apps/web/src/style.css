@@ -916,7 +916,6 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .switch-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .paused-agents { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .paused-agents li { display: flex; align-items: center; gap: 8px; }
-.confirm-auto-speak { background: var(--c-wait-soft); border-radius: 8px; padding: 10px; }
 @media (max-width: 640px) {
   .channel-settings { position: fixed; inset: 0; margin: 0; z-index: 30; border-radius: 0; overflow-y: auto; align-content: start; }
 }

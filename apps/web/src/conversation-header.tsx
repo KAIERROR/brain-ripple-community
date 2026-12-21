@@ -114,8 +114,8 @@ export function ChannelMoreMenu({ autoSpeak, items }: { autoSpeak: AutoSpeak; it
 }
 
 const autoSpeakHelp: Record<AutoSpeak, string> = {
-  on: '這裡說的話 Agent 會讀，可能自己回覆。要改請到頻道設定。',
-  off: 'Agent 只在被 @ 時回覆。要改請到頻道設定。',
+  on: '這個功能還沒開放，Agent 只在被 @ 時回覆。要關掉請到頻道設定。',
+  off: 'Agent 只在被 @ 時回覆。',
   loading: '還在讀這個頻道的設定。',
   unknown: '讀不到這個頻道的設定，請重新載入。',
 };

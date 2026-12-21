@@ -71,6 +71,7 @@ for (const width of [720, 1120]) {
     // ⋯ open: what 「Agent 可自動發言」 is and what it means here, readable.
     const more = await channelMore(page);
     await expect(more.getByRole('note')).toContainText('Agent 可自動發言：開');
+    await expect(more.getByRole('note')).toContainText('這個功能還沒開放，Agent 只在被 @ 時回覆。要關掉請到頻道設定。');
     await shot(page, `messages-${String(width)}-more-open.png`);
     expect(await lowContrast(page, '.conversation-header')).toEqual([]);
     await page.keyboard.press('Escape');
