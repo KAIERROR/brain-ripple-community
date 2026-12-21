@@ -514,6 +514,7 @@ export class TierChanges {
       }
       await this.audit.record(tx, { tenantId, actorId: userId, action: 'member.revoked', objectId: target,
         metadata: { tier: before } });
+      await auditHeld(tx, this.audit, tenantId, userId);
       await this.auditInviterCancellations(tx, tenantId, userId, target, 'inviter_removed');
       // Review 3: a removed member's Google Drive grant goes too (they can no longer press 「中斷連結」 themselves).
       driveGrant = await deleteDriveGrant(tx, target);
@@ -703,6 +704,7 @@ export class TierChanges {
         await notify(tx, { tenant_id: tenantId, scope: 'channel', conversation_id: object.id, kind: 'channel.member_removed', user_id: userId });
       }
       await this.audit.record(tx, { tenantId, actorId: userId, action: 'member.left', objectId: userId, metadata: { tier } });
+      await auditHeld(tx, this.audit, tenantId, userId);
       await this.auditInviterCancellations(tx, tenantId, userId, userId, 'inviter_removed');
       const driveGrant = await deleteDriveGrant(tx, userId);
       if (driveGrant) {

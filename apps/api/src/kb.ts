@@ -492,7 +492,7 @@ export class KbService {
         select source_id, id, path, unresolved_share from kb_docs where tenant_id = ${session.tenantId}
           and cardinality(unresolved_share) > 0 order by source_id, path`.execute(tx)).rows,
     }));
-    // Documents above their space's ceiling. The two functions decide what this person is told (166).
+    // Documents above their space's ceiling. The two functions decide what this person is told (198).
     const held = await withSession(this.db, session, async (tx) => ({
       counts: (await sql<{ source_id: string; folder: string; personal: boolean; data_level: DataLevel | null; doc_count: number }>`
         select source_id, folder, personal, data_level, doc_count from br_kb_held_counts()
@@ -1053,7 +1053,9 @@ export class KbService {
           ? await this.relinkLinkers(tx, session, { linkers, rows, from: doc.path, to: path, origin: 'move', operationId }) : null;
         const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
           ...(relinked ? { updated: relinked.updated } : {}) };
-        await record(tx, change); // last: it holds the tenant's audit lock until the commit
+        // The audit rows last: they hold the tenant's audit lock until the commit.
+        await this.onHeld?.(tx, session.tenantId, session.userId);
+        await record(tx, change);
         return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: relinked.not_updated } : {}) };
       }));
     } catch (error) {
@@ -1507,11 +1509,11 @@ export class KbService {
     if (input.kind === 'personal' && maxLevel !== null
       && [input.classification ?? 'public', ...(space.awaiting_setup ? docs.map((doc) => doc.data_level) : [])]
         .some((level) => dataLevelRank[level] > dataLevelRank[maxLevel])) throw new CeilingBelowDocs();
-    // The owner of a personal space reads every document and version in it whatever the level, so a folder that becomes
-    // someone's personal space can hold nothing above what their tier may read, a custom max_level or not. A personal
-    // space that keeps its owner stays as it was. A folder of notes that looks like theirs may hold more, but the look is
-    // only a name: handing that over is for the workspace admin, who has to say so (`confirmAboveOwner`), and the audit
-    // record keeps it. The tier is read under the membership lock taken above.
+    // A folder that becomes someone's personal space can hold nothing above what their tier may read, versions made there
+    // included, a custom max_level or not. A personal space that keeps its owner is not asked again and allows nothing new.
+    // A folder of notes that looks like theirs may hold more, but the look is only a name: handing that over is for the
+    // workspace admin, who has to say so (`confirmAboveOwner`), and the audit record keeps it. The tier is read under the
+    // membership lock taken above.
     const sameOwner = !space.awaiting_setup && space.kind === 'personal' && space.owner_id === input.owner_id;
     let aboveOwner = false;
     if (input.kind === 'personal' && !sameOwner) {
@@ -1528,6 +1530,8 @@ export class KbService {
         .some((level) => dataLevelRank[level] > dataLevelRank[ownerCeiling]);
       const handedOver = ownNotes && admin && confirmAboveOwner;
       if (aboveOwner && !handedOver) throw new AboveNewOwner();
+      // What was confirmed: the documents that are here now stay readable to this owner. What comes later is not covered.
+      if (aboveOwner) await asApp(tx, () => sql`select br_kb_allow_owner(${space.id})`.execute(tx));
     }
     // The kind, the project, the owner or the ceiling may have changed: mark every document of the space again, both ways.
     const marked = await asKbWriter(tx, session.userId, async () => ({
