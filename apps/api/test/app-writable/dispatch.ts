@@ -20,7 +20,7 @@ const autoAccept = 'br_dispatch_auto_accept (the 72-hour job, system session onl
 const rollup = 'policy dispatch_rollup_change (USING and WITH CHECK tenant_id = br_tenant() AND ' +
   'br_dispatch_rollup_reader(parent_work_item_id)); trigger dispatch_rollups_guard: only the parent work item\'s owner or ' +
   'a dispatcher of one of its child cards writes the note, as themselves (an Agent through its owner or the asker); ' +
-  'version and updated_at come from the stored row and the server clock; no definer reads the note';
+  'version and updated_at come from the stored row and the server clock; a definer only replaces a removed note';
 const capCount = 'br_dispatch_cap_hit counts the asker\'s own automatic cards (auto AND status <> needs_confirm) of today ' +
   '(Asia/Taipei), this hour and per assignee, and the task of each Agent they were sent on to; it answers only for the session\'s own user (p_origin = br_user()), so a ' +
   'change can only lower the caller\'s own count';
@@ -36,6 +36,11 @@ const reclaimable = 'br_dispatch_reclaimable answers only the card\'s own asker 
 const confirmOwner = 'br_dispatch_confirm_owner, the trigger that hands a confirmed card\'s work item to its executor ' +
   '(or the Agent\'s owner), only from the asker. It runs only on needs_confirm to pending, after the guard: only the asker ' +
   'confirms, and the executor is the one the card was made with';
+const clears = 'a core member removes a task\'s output (through plain helper br_clear_task_copies, 169): ';
+const onlyClears = clears + 'it replaces words on cards that task sent out or wrote on, and never reads or writes this column. ';
+const stopWaiting = 'br_stop_waiting_cards, a core member\'s stop: it locks the waiting cards of the stop\'s scope and ' +
+  'stops the ones that would start by themselves (asker\'s confirmation, or an Agent that would get a task now), then ' +
+  'writes stopped as the table owner; ';
 
 export default [
   {
@@ -52,6 +57,8 @@ export default [
         '(a party as a handler); the guard keeps the stored list as above, so nobody adds themselves to be reminded',
       br_dispatch_auto_accepted_people: acceptedPeople + 'only parties (br_dispatch_party_of); the guard keeps the stored ' +
         'list as above, so nobody adds themselves to be told',
+      br_remove_task_output: clears + 'the Agents in it, only to compute the request ids of the notices that quote the card\'s ' +
+        'title, in the asker\'s own messages. The guard keeps the stored list, so no other notice is found',
     },
     why: card + ': handler_ids is rebuilt from OLD on every app write',
   },
@@ -76,6 +83,7 @@ export default [
         'withdraws that card\'s pending request',
       br_dispatch_task_guard: cardTask,
       br_dispatch_task_due: cardDue + '. The guard allows only the transitions of dispatchTransitions',
+      br_remove_task_output: onlyClears + 'It only names agent_tasks.status and staff_plans.status',
       br_notify: notifyParty + 'the same needs_confirm rule as br_dispatch_party',
       br_notify_system: notifyParty + 'the same needs_confirm rule as br_dispatch_party; an automatic ' +
         'acceptance is told only about a done card with accepted_by_kind auto, which only the job writes',
@@ -84,6 +92,8 @@ export default [
       br_dispatch_overdue: overdue + 'only cards in pending, in_progress or transfer_pending are owed reminders; the guard ' +
         'allows only the transitions of dispatchTransitions, so a party moves a card in or out of that set only the way ' +
         'the buttons do, and a reminder goes only to the card\'s own parties',
+      br_stop_waiting_cards: stopWaiting + 'it picks cards by status. The guard allows only the transitions of ' +
+        'dispatchTransitions, so a party can only move a card the way the buttons do; it also names agent_tasks.status',
     },
     why: review + ': status follows the transition table; submitted → done or in_progress only by the current reviewer',
   },
@@ -134,6 +144,8 @@ export default [
       br_dispatch_reclaimable: reclaimable + '. It names whose level is checked (a person, or an Agent by its position or ' +
         'its owner); the guard changes the executor only on an approved transfer or a new dispatch',
       br_dispatch_confirm_owner: confirmOwner,
+      br_stop_waiting_cards: stopWaiting + 'an Agent\'s card is in scope when the caller owns that Agent. The guard ' +
+        'changes the executor only on an approved transfer or a new dispatch, same company',
     },
     why: card + ': a new executor only through a transfer or a new dispatch, same company, never a previous handler',
   },
@@ -150,6 +162,8 @@ export default [
       br_dispatch_reclaimable: reclaimable + '. It names whose level is checked (a person, or an Agent by its position or ' +
         'its owner); the guard changes the executor only on an approved transfer or a new dispatch',
       br_dispatch_confirm_owner: confirmOwner,
+      br_stop_waiting_cards: stopWaiting + 'an Agent\'s card is in scope when the caller owns that Agent. The guard ' +
+        'changes the executor only on an approved transfer or a new dispatch, same company',
     },
     why: card + ': a new executor only through a transfer or a new dispatch, same company, never a previous handler',
   },
@@ -161,6 +175,9 @@ export default [
       br_dispatch_reclaim_withdraw: 'when the asker reclaims a card waiting on a transfer, withdraws its request ' +
         'still pending (WHERE status = pending), sets the database timestamp and clears the decision actor; it decides ' +
         'nothing from these columns',
+      ...(column === 'status' && { br_remove_task_output: onlyClears + 'A request of that Agent loses its reason whatever its status',
+        br_stop_waiting_cards: stopWaiting + 'it only reports whether the card\'s pending request was withdrawn by ' +
+          'trigger dispatch_cards_withdraw_on_close; it decides nothing from this column' }),
     },
     why: 'policy dispatch_transfer_change (USING and WITH CHECK tenant_id = br_tenant() AND br_dispatch_party(tenant_id, ' +
       'card_id)); trigger dispatch_transfer_requests_guard: decided or withdrawn once, the request text never changes, ' +
@@ -180,7 +197,10 @@ export default [
     readBy: {
       br_dispatch_auto_accept: autoAccept + '; it writes ' + column + ' from the locked row and the clock, never trusts it',
       ...(column === 'updated_at' && { br_dispatch_task_due: cardDue + '. It only orders the cards, newest change first',
-        br_dispatch_task_guard: cardTask + '; br_dispatch_task_next names only agent_tasks.updated_at, not this column' }),
+        br_dispatch_task_guard: cardTask + '; br_dispatch_task_next names only agent_tasks.updated_at, not this column',
+        br_remove_task_output: onlyClears + 'It only names agent_tasks.updated_at and dispatch_rollups.updated_at' }),
+      br_stop_waiting_cards: stopWaiting + 'it writes ' + column + ' from the locked row and the clock, never reads it to ' +
+        'decide' + (column === 'updated_at' ? '; br_dispatch_task_next names only agent_tasks.updated_at' : ''),
     },
     why: card + ': version and updated_at are set by the trigger from the stored row and the server clock',
   })),
@@ -190,6 +210,10 @@ export default [
       br_dispatch_task_due: cardDue + '. Through br_dispatch_task_next: from the fourth time an Agent sends the work back no ' +
         'task is opened, and the asker is told',
       br_dispatch_task_guard: cardTask + '. Through br_dispatch_task_next, the same limit',
+      br_stop_waiting_cards: stopWaiting + 'through br_dispatch_task_next (and its copy for a transfer), the same limit: a ' +
+        'card an Agent sent back a fourth time would not start, so it is left as it is',
+      br_remove_task_output: clears + 'how many request ids of notices to compute (one per time the work was sent back); the ' +
+        'guard counts it, at most one more on a redo',
     },
     why: review + ': redo_count is OLD + 1 on a redo with a reason event, kept otherwise (a CHECK keeps it at least 0)',
   },
@@ -198,16 +222,42 @@ export default [
     readBy: {
       br_dispatch_archive: 'only names dispatch_card_events.note (the last submission\'s summary); it inserts an ' +
         'empty rollup and never reads dispatch_rollups.note',
+      br_remove_task_output: clears + 'replaces a note with the label when that task\'s Agent wrote it; a note is never copied',
+    },
+    why: rollup,
+  },
+  ...(['note_by_id', 'note_by_kind'] as const).map((column) => ({
+    table: 'dispatch_rollups', columns: [column],
+    readBy: {
+      br_remove_task_output: clears + 'whether that task\'s Agent wrote the note. The guard takes the author from who is signed ' +
+        'in, so nobody puts their note under another name to keep it, or another\'s under the Agent\'s to clear it',
+    },
+    why: rollup,
+  })),
+  {
+    table: 'dispatch_rollups', columns: ['updated_at'],
+    readBy: {
+      br_remove_task_output: clears + 'when some events may no longer say which parent the task wrote on, whether the Agent\'s note ' +
+        'dates from the time the task ran. The guard sets it from the server clock',
     },
     why: rollup,
   },
   {
+    table: 'dispatch_cards', columns: ['status_before_request'],
+    readBy: {
+      br_stop_waiting_cards: stopWaiting + 'a card waiting for a transfer decision stops when it would start on going back ' +
+        'to this status; it then clears it. The trigger sets it from the stored status on a transfer request only',
+    },
+    why: card + ': status_before_request is set by the trigger from the stored row on a transfer request and cleared when ' +
+      'the request is decided or withdrawn',
+  },
+  {
     table: 'dispatch_cards',
-    columns: ['returned_by', 'status_before_request', 'submitted_at', 'transfer_count'],
+    columns: ['returned_by', 'submitted_at', 'transfer_count'],
     readBy: {},
-    why: card + ': returned_by, status_before_request and submitted_at are set by the ' +
+    why: card + ': returned_by and submitted_at are set by the ' +
       'trigger from the stored row and the server clock; transfer_count moves only by one with an approved transfer and a ' +
       'CHECK keeps it at most 3; no definer trusts these columns',
   },
-  { table: 'dispatch_rollups', columns: ['note_by_id', 'note_by_kind', 'updated_at', 'version'], readBy: {}, why: rollup },
+  { table: 'dispatch_rollups', columns: ['version'], readBy: {}, why: rollup },
 ] satisfies AppWritable[];

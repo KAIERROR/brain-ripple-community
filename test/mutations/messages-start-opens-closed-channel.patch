@@ -1,0 +1,14 @@
+# test: apps/web/src/nav/nav-model.test.tsx
+# expect-red: the last conversation while it is still in my list
+diff --git a/apps/web/src/nav/nav-model.ts b/apps/web/src/nav/nav-model.ts
+index 78971a91..cd783aaa 100644
+--- a/apps/web/src/nav/nav-model.ts
++++ b/apps/web/src/nav/nav-model.ts
+@@ -181,6 +181,6 @@ export function chatStart(last: ChatPlace | undefined,
+   const listed = (channel: typeof channels[number]) => channel.my_role !== null && (channel.unit !== null || !channel.archived);
+   if (last?.view === 'channel' && channels.some(channel => channel.id === last.id && listed(channel))) return last;
+   if (last?.view === 'dm' && dms.some(dm => dm.id === last.id)) return last;
+-  const first = channels.find(channel => channel.my_role !== null && !channel.archived);
++  const first = channels.find(channel => channel.my_role !== null);
+   return first ? { view: 'channel', id: first.id } : firstRoute.chat;
+ }

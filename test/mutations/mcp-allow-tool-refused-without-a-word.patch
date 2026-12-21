@@ -1,0 +1,13 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a task that touched confidential data or Drive asks every time, with and without a grant
+diff --git a/apps/api/src/computer-use.ts b/apps/api/src/computer-use.ts
+--- a/apps/api/src/computer-use.ts
++++ b/apps/api/src/computer-use.ts
+@@ -100,7 +100,6 @@
+ /** Makes the grant of a card just approved with scope conversation_tool; refused whole when the database makes none. */
+ export async function makeMcpGrant(tx: DbTransaction, approvalId: string) {
+   const made = (await sql<MadeGrant>`select * from br_make_mcp_grant(${approvalId})`.execute(tx)).rows.at(0);
+-  if (!made) throw new ApiError('BAD_REQUEST');
+   return made;
+ }
+ 

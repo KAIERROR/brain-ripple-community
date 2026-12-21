@@ -1,0 +1,15 @@
+# test: apps/web/src/message-merge.test.ts
+# expect-red: lines that did leave it take the view along, and nothing more is read without a doubt
+diff --git a/apps/web/src/message-merge.ts b/apps/web/src/message-merge.ts
+index 9eaf649..04f671d 100644
+--- a/apps/web/src/message-merge.ts
++++ b/apps/web/src/message-merge.ts
+@@ -70,7 +70,7 @@ export async function wentTo<T extends Version>(
+     for (const item of await before(oldest.id)) ids.delete(item.id);
+     if (ids.size === 0) return undefined;
+   }
+-  return { to: undefined };
++  return undefined;
+ }
+ 
+ export function newestOnly<T extends Version>(held: readonly T[], page: readonly T[]): T[] {

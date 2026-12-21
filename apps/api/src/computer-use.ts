@@ -1,10 +1,12 @@
 import { Hono } from 'hono';
 import { sql } from 'kysely';
-import { agentApiPaths, computerUseGrantList, finalTaskStatuses } from '@brain-ripple/contracts/a2a';
+import { agentApiPaths, computerUseGrantList } from '@brain-ripple/contracts/a2a';
+import type { McpCall } from '@brain-ripple/contracts/bridge';
 import { asksEachTime, computerUseElsewhereText, desktopOnlyApproveText } from '@brain-ripple/contracts/desktop';
 import type { ComputerUseRequest, DesktopProofFields } from '@brain-ripple/contracts/desktop';
 import type { Audit } from './audit-port.ts';
 import { hiddenAgentMention } from './agents.ts';
+import { computerUseMayRun } from './computer-use-guard.ts';
 import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { desktopProofValid } from './desktop-proof.ts';
@@ -13,13 +15,6 @@ import { ApiError } from './http.ts';
 export type GrantEndReason = 'taken_back' | 'expired' | 'new_conversation' | 'new_pairing' | 'bridge_revoked' | 'switch_off'
   | 'key_mismatch' | 'emergency_stop';
 export interface EndedGrant { grant_id: string; reason: GrantEndReason | 'replaced' }
-
-/** The caller has a run that may use Computer Use: every approve of theirs needs a desktop proof. */
-async function computerUseMayRun(tx: DbTransaction, session: DbSession) {
-  return (await sql<{ found: boolean }>`select exists (select from agent_tasks where tenant_id = ${session.tenantId}
-    and origin_user_id = ${session.userId} and computer_use_seen and status <> all(${finalTaskStatuses}::text[])) as found`
-    .execute(tx)).rows[0].found;
-}
 
 /**
  * Checks the proof of an approve (a decision card's option, a core-tier confirmation) that is not a computer_use card:
@@ -38,14 +33,15 @@ export async function requireDesktopProof(tx: DbTransaction, session: DbSession,
 }
 
 /**
- * Checks the approve of a computer_use card: only the Mac that asked, still paired, with its switch on. Locks that
- * Bridge's row, so call it before the task is locked; unpairing or the switch going off waits, or is seen here.
+ * Checks the approve of a computer_use card, or of an MCP card allowed for the conversation: only the Mac that asked,
+ * still paired, and for a step with its switch on (an MCP tool needs no Computer Use). Locks that Bridge's row, so call
+ * it before the task is locked; unpairing or the switch going off waits, or is seen here.
  */
 export async function requireCardProof(tx: DbTransaction, session: DbSession,
   card: { id: string; requested_by_bridge: string | null; created_at: Date }, scope: DesktopProofFields['scope'], proof: string | undefined) {
   const mac = (await sql<{ id: string; desktop_key: string }>`select id, desktop_key from bridges where tenant_id = ${session.tenantId}
     and id = ${card.requested_by_bridge} and owner_id = ${session.userId} and revoked_at is null and desktop_key is not null
-    and not desktop_key_mismatch and computer_use_enabled for update`.execute(tx)).rows.at(0);
+    and not desktop_key_mismatch and (computer_use_enabled or ${scope === 'conversation_tool'}) for update`.execute(tx)).rows.at(0);
   if (!mac || !desktopProofValid(mac.desktop_key, { kind: 'approval', id: card.id, answer: 'approve', scope, bridge_id: mac.id,
     tenant_id: session.tenantId, user_id: session.userId, issued_at: card.created_at.toISOString() }, proof)) {
     throw new ApiError('BAD_REQUEST', computerUseElsewhereText);
@@ -82,24 +78,38 @@ export async function letStepThrough(tx: DbTransaction, session: DbSession, audi
   return true;
 }
 
-export async function mcpGrantFor(tx: DbTransaction, taskId: string, tool: { server_key: string; tool: string; schema_hash: string }) {
+export async function mcpGrantFor(tx: DbTransaction, taskId: string, tool: Omit<McpCall, 'args_sha256' | 'args_json'>) {
   return (await sql<{ id: string | null }>`
-    select br_use_mcp_grant(${taskId}, ${tool.server_key}, ${tool.tool}, ${tool.schema_hash}) as id`.execute(tx)).rows[0]?.id ?? null;
+    select br_use_mcp_grant(${taskId}, ${tool.server_key}, ${tool.tool}, ${tool.schema_hash}, ${tool.accepted_id ?? null}) as id`
+    .execute(tx)).rows[0]?.id ?? null;
 }
+
+interface MadeGrant { grant_id: string; ended_id: string | null; ended_reason: EndedGrant['reason'] | null }
 
 /** Makes the grant of a card just approved with scope conversation_app. The caller audits the result (grantMade). */
 export async function makeGrant(tx: DbTransaction, approvalId: string) {
-  return (await sql<{ grant_id: string; ended_id: string | null; ended_reason: EndedGrant['reason'] | null }>`
-    select * from br_make_computer_use_grant(${approvalId})`.execute(tx)).rows.at(0);
+  return (await sql<MadeGrant>`select * from br_make_computer_use_grant(${approvalId})`.execute(tx)).rows.at(0);
 }
 
-export async function grantMade(tx: DbTransaction, session: DbSession, audit: Audit, approvalId: string, bundleId: string,
-  made: Awaited<ReturnType<typeof makeGrant>>) {
+/** Makes the grant of a card just approved with scope conversation_tool; refused whole when the database makes none. */
+export async function makeMcpGrant(tx: DbTransaction, approvalId: string) {
+  const made = (await sql<MadeGrant>`select * from br_make_mcp_grant(${approvalId})`.execute(tx)).rows.at(0);
+  if (!made) throw new ApiError('BAD_REQUEST');
+  return made;
+}
+
+/** Audits a grant just made, and the one it replaced: what it is for by its identity only, never a target, what was sent
+ *  or the accepted id. */
+export async function grantMade(tx: DbTransaction, session: DbSession, audit: Audit, approvalId: string,
+  about: { bundle_id: string } | { server_key: string; tool: string }, made: MadeGrant | undefined) {
   if (!made) return;
   if (made.ended_id && made.ended_reason) await grantsEnded(tx, session, audit, [{ grant_id: made.ended_id, reason: made.ended_reason }]);
-  await audit.record(tx, {
+  await audit.record(tx, 'bundle_id' in about ? {
     tenantId: session.tenantId, actorId: session.userId, action: 'computer_use.grant_made', objectId: made.grant_id,
-    metadata: { approval_id: approvalId, bundle_id: bundleId },
+    metadata: { approval_id: approvalId, bundle_id: about.bundle_id },
+  } : {
+    tenantId: session.tenantId, actorId: session.userId, action: 'mcp.grant_made', objectId: made.grant_id,
+    metadata: { server_key: about.server_key, tool: about.tool, grant_id: made.grant_id },
   });
 }
 

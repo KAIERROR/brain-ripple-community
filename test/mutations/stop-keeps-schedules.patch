@@ -1,0 +1,19 @@
+# test: apps/api/test/stop-pauses-schedules.integration.ts
+# expect-red: stop (mine) pauses the schedules the caller set up
+# expect-red: stop (everyone) pauses every running schedule of this company
+# expect-red: a paused cron schedule fires nothing
+# expect-red: a paused webhook schedule answers 401
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -116,9 +116,7 @@
+   return o.run(session, async (tx) => {
+     const core = (await sql<{ core: boolean }>`select br_is_admin() as core`.execute(tx)).rows.at(0)?.core === true;
+     if (!core) throw new ApiError('FORBIDDEN');
+-    // Schedules first, then tasks: a firing locks its schedule row before it starts a task, so this order never waits
+-    // on it in a circle, and a task a firing committed just before is stopped below with the rest.
+-    const paused = await pauseSchedules(tx, scope);
++    const paused: string[] = [];
+     // Before the plans: a plan whose task is stopped here never becomes a card, one that ended before is a card by now.
+     const stopped: Stopped = { tasks: await stopTasks(tx, scope), plans: [], cards: [] };
+     let plansDone = true;

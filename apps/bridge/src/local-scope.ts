@@ -57,6 +57,7 @@ export function localScopeOf(task: { conversation_id?: string | undefined; agent
 
 /** What a local Claude run gets from the Bridge (engine.ts → claude.ts). */
 export interface LocalRun {
+  key: string;
   conversationId: string;
   sessions: SessionStore;
   limits: RunLimits;

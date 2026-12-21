@@ -1,0 +1,14 @@
+# test: apps/api/test/bridge-request-load.integration.ts
+# expect-red: a Bridge at its request limit keeps its heartbeat, claims and finishes its tasks in time and loses nothing
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -597,7 +597,7 @@
+     await o.access.sync.awaitTenantSynced(row.tenant_id);
+     await next();
+   });
+-  const slots = bridgeSlots(bridgeSlotLimits, o.limitBridgeRequests);
++  const slots = bridgeSlots(bridgeSlotLimits);
+   routes.use('/kb/runs/:id/changes', slots.changes);
+   routes.use('*', except(kbChangesRoute, slots.large));
+   routes.use('*', except(kbBridgePaths, bridgeLimit));

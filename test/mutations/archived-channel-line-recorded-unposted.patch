@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-archived-channel.integration.ts
+# expect-red: archived while its work runs out of quota: the work waits, neither its line nor the notice is posted
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index e214db5e..d2dde5fb 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1193,7 +1193,6 @@ export class Orchestrator {
+       channelId, topic: (direct?.topic ?? task.handoff.context.topic ?? 'Agent 工作').slice(0, 60), body: subject + '等待中。',
+       kind: 'agent_summary', origin: direct ? 'direct' : 'staff',
+     });
+-    if (!id) return;
+     const recorded = (await sql<{ ok: boolean }>`select br_set_task_status_message_id(${task.id}, ${id}) as ok`.execute(tx)).rows.at(0)?.ok;
+     if (!recorded) throw new Error('The status message was not recorded for its task');
+   }

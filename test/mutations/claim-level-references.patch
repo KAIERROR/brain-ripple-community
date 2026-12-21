@@ -1,0 +1,14 @@
+# test: apps/api/test/claim-levels.integration.ts
+# expect-red: task levels and read records follow the references of the claim context
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -930,7 +930,7 @@
+         const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
+         // The knowledge documents of the sources in the context.
+         const given = new Set(compiled.context.map((item) => item.ref));
+-        const opened = read.docs.filter((doc) => given.has(doc.ref));
++        const opened = read.docs;
+         const openedLevel = opened.reduce<DataLevel>((top, doc) => maxData(top, doc.data_level), 'public');
+         const kbLevel = maxData(knowledge.level, openedLevel);
+         const levels = o.contextLevels(summaryLevel(row), access, Boolean(row.thread_level));

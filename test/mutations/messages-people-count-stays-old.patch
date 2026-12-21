@@ -1,0 +1,15 @@
+# test: apps/web/e2e/channel-people.spec.ts
+# expect-red: 頻道標題旁的人數：別人加入後，再打開頻道看到新的人數
+diff --git a/apps/web/src/chat-views.tsx b/apps/web/src/chat-views.tsx
+index ae58cc12..a354a2a2 100644
+--- a/apps/web/src/chat-views.tsx
++++ b/apps/web/src/chat-views.tsx
+@@ -96,7 +96,7 @@ function useFreshLists(chat: Pick<ChatState, 'refresh'>) {
+ /** Beside a channel's title: how many people are in it (邀同事 is in the title's 「⋯」).
+  *  Nobody is told when a colleague joins a public channel, so the count is read again each time a channel is opened. */
+ export function ChannelPeople({ chat, count }: { chat: Pick<ChatState, 'refresh'>; count: number }) {
+-  useFreshLists(chat);
++  void chat;
+   return <span className="channel-people">{count} 人</span>;
+ }
+ 

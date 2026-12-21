@@ -1,0 +1,16 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: knowledge source sync uses the membership tier at write time
+# expect-red: knowledge source import uses the membership tier at write time
+# expect-red: knowledge source sync checks current permission for a member who stays core
+# expect-red: knowledge source import checks current permission for a member who stays core
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 657a905c..bd2ad90e 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1396,5 +1396,5 @@ export class KbService {
+   async triggerSync(session: DbSession, sourceId: string, trigger: 'manual' | 'import',
+     record: RecordChange<'queued' | 'waiting_bridge'>): Promise<'queued' | 'waiting_bridge' | 'busy' | 'imported' | null> {
+-    return this.withCoreWrite(session, async (tx) => {
++    return withKb(this.db, session, async (tx) => {
+       const result = await asKbWriter(tx, session.userId, async () => {
+         const source = (await sql<{ sync_user_id: string; canonical: string }>`select sync_user_id, canonical

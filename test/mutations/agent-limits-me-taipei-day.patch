@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: the day turns at Asia/Taipei midnight
+diff --git a/apps/api/src/limits.ts b/apps/api/src/limits.ts
+index 4b2c020..c899a9a 100644
+--- a/apps/api/src/limits.ts
++++ b/apps/api/src/limits.ts
+@@ -24,7 +24,7 @@ export function limitOf(name: LimitName): number {
+ }
+ 
+ /** Start of today's Asia/Taipei day (timestamptz), the same expression as br_count_agent_usage (119). */
+-export const dayStart = sql<Date>`(date_trunc('day', now() at time zone 'Asia/Taipei') at time zone 'Asia/Taipei')`;
++export const dayStart = sql<Date>`(date_trunc('day', now() at time zone 'UTC') at time zone 'UTC')`;
+ /** Start of this hour (timestamptz). Whole hours are the same in UTC and Asia/Taipei (+08:00, no daylight time). */
+ export const hourStart = sql<Date>`(date_trunc('hour', now() at time zone 'UTC') at time zone 'UTC')`;
+ /** The Asia/Taipei date (date) of a timestamptz expression. */

@@ -1,0 +1,20 @@
+# test: apps/api/test/attachment-limits.integration.ts
+# expect-red: a deleted file still counts for its member until 24 hours after the upload
+diff --git a/apps/api/migrations/184-document-limits.sql b/apps/api/migrations/184-document-limits.sql
+--- a/apps/api/migrations/184-document-limits.sql
++++ b/apps/api/migrations/184-document-limits.sql
+@@ -23,8 +23,12 @@ CREATE OR REPLACE FUNCTION br_attachment_refusal(p_tenant text, p_owner text, p_
+       RAISE EXCEPTION 'attachment limits: the function owner cannot bypass row security' USING ERRCODE = '42501';
+     END IF;
+     SELECT * INTO STRICT v_limits FROM attachment_limits;
+-    SELECT coalesce(sum(u.bytes), 0) INTO v_member FROM attachment_uploads u
+-      WHERE u.tenant_id = p_tenant AND u.owner_id = p_owner AND u.uploaded_at > now() - interval '24 hours';
++    SELECT coalesce(sum(u.size), 0) INTO v_member FROM (
++      SELECT a.size, a.owner_id, a.created_at FROM attachments a WHERE a.tenant_id = p_tenant
++      UNION ALL SELECT d.size, d.owner_id, d.created_at FROM dm_files d WHERE d.tenant_id = p_tenant
++      UNION ALL SELECT c.size, c.owner_id, c.created_at FROM channel_files c WHERE c.tenant_id = p_tenant
++      UNION ALL SELECT k.size, k.author_id, k.created_at FROM kb_revisions k WHERE k.tenant_id = p_tenant) u
++      WHERE u.owner_id = p_owner AND u.created_at > now() - interval '24 hours';
+     IF v_member + p_more > v_limits.member_daily_bytes THEN RETURN 'member'; END IF;
+     SELECT coalesce(sum(u.size), 0) INTO v_workspace FROM (
+       SELECT a.size FROM attachments a WHERE a.tenant_id = p_tenant

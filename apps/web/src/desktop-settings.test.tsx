@@ -12,8 +12,8 @@ vi.mock('@tauri-apps/api/core', () => ({
   isTauri: () => inApp }));
 
 const {
-  alreadyPairedText, memberLeftKeptPairText, bridgeStatus, builtInBridgeText, BuiltInBridgeRefused, connectBuiltInBridge, desktopSettings,
-  DesktopBehaviorForm, DesktopBehaviorSettings, KeepAwakeSuggestionView, leftBehindText, pairThisComputer,
+  alreadyPairedText, memberLeftKeptPairText, tokenDamagedPairText, bridgeStatus, builtInBridgeText, BuiltInBridgeRefused, connectBuiltInBridge, desktopSettings,
+  DesktopBehaviorForm, DesktopBehaviorSettings, KeepAwakeSuggestionView, KeysLeft, leftBehindText, pairThisComputer,
 } = await import('./desktop-settings.tsx');
 const { DesktopMismatch, resetDesktopReady } = await import('./desktop-ipc.tsx');
 
@@ -64,6 +64,18 @@ test('describes the built-in Bridge', () => {
   expect(builtInBridgeText({ phase: 'member_left', running: 0 })).toContain('工作資料已刪除');
   expect(builtInBridgeText({ phase: 'member_left_data_kept', running: 0 })).toContain('有本機工作資料沒刪掉');
   expect(builtInBridgeText({ phase: 'member_left_data_kept', running: 0 })).not.toContain('已刪除');
+});
+
+test('unpairing that left keys in the keychain says so, next to the state of the Bridge', () => {
+  const said = (status: unknown) => renderToStaticMarkup(<KeysLeft bridge={bridgeStatus.parse(status)} />);
+  const told = said({ phase: 'not_paired', running: 0, keys_left: true });
+  expect(told).toContain('金鑰沒有刪掉');
+  expect(told).toContain('下次啟動時會再刪一次');
+  expect(told).toContain('「Brain Ripple MCP」');
+  expect(said({ phase: 'not_paired', running: 0, keys_left: false })).toBe('');
+  // An app from before this field.
+  expect(said({ phase: 'not_paired', running: 0 })).toBe('');
+  expect(renderToStaticMarkup(<KeysLeft bridge={undefined} />)).toBe('');
 });
 
 test('suggests keep-awake with a button, never turning it on by itself', () => {
@@ -138,6 +150,26 @@ test('after leaving, pairing again: straight on when all was deleted, else says 
   expect(kept.pairBridge).not.toHaveBeenCalled();
   expect(memberLeftKeptPairText).toContain('中斷配對');
   expect(memberLeftKeptPairText).not.toContain('已經配對');
+});
+
+test('no token, a locked keychain and a damaged token read differently; only the damaged one is refused here', async () => {
+  const texts = (['not_paired', 'keychain_unreadable', 'token_damaged'] as const).map(phase => {
+    expect(bridgeStatus.parse({ phase, running: 0 }).phase).toBe(phase);
+    return builtInBridgeText({ phase, running: 0 });
+  });
+  expect(new Set(texts).size).toBe(3);
+  expect(texts[1]).toContain('解鎖');
+  expect(texts[2]).toContain('清除權杖');
+  expect(texts[2]).not.toContain('解鎖');
+  const damaged = pairingApi();
+  desktop('token_damaged', () => Promise.reject(new Error('must not be called')));
+  await expect(pairThisComputer(damaged, 'Mac')).rejects.toThrow(tokenDamagedPairText);
+  expect(damaged.pairBridge).not.toHaveBeenCalled();
+  expect(tokenDamagedPairText).not.toContain('解鎖');
+  // The phase can be old: the app itself reads the keychain again and answers.
+  const unlocked = pairingApi();
+  desktop('keychain_unreadable', () => Promise.resolve(null));
+  expect(await pairThisComputer(unlocked, 'Mac')).toEqual({ device: 'Mac' });
 });
 
 test('the desktop app refuses the token: its words are shown and the new device is revoked', async () => {

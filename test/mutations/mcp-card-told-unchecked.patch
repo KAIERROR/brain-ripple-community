@@ -1,0 +1,14 @@
+# test: apps/api/test/s5d-01e-takeover-stop.integration.ts
+# expect-red: an MCP approval made before its tool was accepted again is used on no path
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -790,7 +790,7 @@
+         kind: string; scope: 'once' | 'conversation_app' | 'conversation_tool' | null; desktop_proof: string | null; voided: boolean;
+         refused: boolean }>`update approvals a set delivered_at = now(),
+           -- An MCP card no longer for a tool its person has on, or past its time, stops: the Bridge hears no.
+-          status = case when a.status = 'approved' and not ${mcpCardHolds(true)} then 'stopped' else a.status end,
++          status = a.status,
+           -- Answering the Bridge that asked uses an approval up.
+           consumed_at = case when a.status = 'approved'
+             -- a payment card is used by POST payments/verify (submit), never by its delivery.

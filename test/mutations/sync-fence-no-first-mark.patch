@@ -1,0 +1,15 @@
+# test: packages/authz/src/fence.test.ts
+# expect-red: also when neither push found a mark: only one of two first pushes is taken
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index 631797f..f8beeb8 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -431,7 +431,7 @@ export function createAuthz(options: AuthzOptions): Authz {
+       const before = fence.mark;
+       await call(operation, () => client.write({
+         deletes: [...(before === null ? [] : [markTuple(before, object)]), ...deletes],
+-        writes: [markTuple(next, object), ...(before === null ? [markTuple(firstMark, object)] : []), ...writes],
++        writes: [markTuple(next, object), ...writes],
+       }));
+       fence.mark = next;
+       fence.moved = true;

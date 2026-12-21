@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: servers are off and their keys deleted, also one the person is no longer in
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..714e222 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -228,7 +228,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+   async function everywhere(change: (root: string, state: ExtensionsState) => Promise<ExtensionsState>) {
+     const scopes = join(roots.dataRoot ?? bridgeDataRoot(), 'scopes');
+     let clean = true;
+-    for (const name of await readdir(scopes).catch(() => [])) {
++    for (const name of (await readdir(scopes).catch(() => [])).slice(0, 1)) {
+       const root = join(scopes, name);
+       const { state, lost } = await takeExtensions(root);
+       const { keys_left } = await change(root, state);

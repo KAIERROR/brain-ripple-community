@@ -1,0 +1,15 @@
+# test: apps/web/src/nav/nav-model.test.tsx
+# expect-red: the last channel or DM opened is kept across reloads
+diff --git a/apps/web/src/nav/nav-model.ts b/apps/web/src/nav/nav-model.ts
+index 78971a91..be28d043 100644
+--- a/apps/web/src/nav/nav-model.ts
++++ b/apps/web/src/nav/nav-model.ts
+@@ -163,7 +163,7 @@ export type ChatPlace = { view: 'channel' | 'dm'; id: string };
+ /** The channel or DM last opened, kept across reloads (only which one, never a topic or a message). */
+ export function rememberChat(route: Route, store = storage()) {
+   if (route.view !== 'channel' && route.view !== 'dm') return;
+-  try { store?.setItem(chatLastKey, JSON.stringify({ view: route.view, id: route.id })); } catch { /* not kept */ }
++  try { store?.setItem(chatLastKey, JSON.stringify(route)); } catch { /* not kept */ }
+ }
+ export function lastChat(store = storage()): ChatPlace | undefined {
+   try {

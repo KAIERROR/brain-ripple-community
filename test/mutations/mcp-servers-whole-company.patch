@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-mcp-tools.integration.ts
+# expect-red: only its person reads an accepted MCP server and its tools, and only in the company they accepted it in
+diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
+index 5618c3e..89cadb9 100644
+--- a/apps/api/migrations/176-mcp-tool-approval.sql
++++ b/apps/api/migrations/176-mcp-tool-approval.sql
+@@ -145,7 +145,7 @@ GRANT SELECT, INSERT (id, tenant_id, user_id, op, content) ON mcp_changes TO bra
+ GRANT UPDATE (content, used_at) ON mcp_changes TO brain_ripple_app;
+ 
+ CREATE POLICY mcp_servers_own ON mcp_servers TO brain_ripple_app
+-  USING (tenant_id = br_tenant() AND user_id = br_user())
++  USING (tenant_id = br_tenant())
+   WITH CHECK (tenant_id = br_tenant() AND user_id = br_user());
+ CREATE POLICY mcp_tools_accepted_own ON mcp_tools_accepted TO brain_ripple_app
+   USING (tenant_id = br_tenant() AND user_id = br_user())

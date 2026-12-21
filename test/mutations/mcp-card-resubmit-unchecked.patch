@@ -1,0 +1,14 @@
+# test: apps/api/test/s5d-01e-takeover-stop.integration.ts
+# expect-red: a kept MCP card is sent again and handed on only while its tool is the one accepted
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 28309bc9..61f0ba3a 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -454,7 +454,6 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
+       // a kept payment card is not sent again; the next payment asks with the page as it is then.
+       if (card.action === paymentAction) throw new ApiError('CONFLICT');
+       // an MCP card is sent again only while its tool is the one its person has on; the new card has its own time.
+-      if (!card.holds) throw new ApiError('CONFLICT');
+       // Checked like a new A3 request: the caller still asks this agent at A3 and may approve high-risk actions.
+       const found = await o.access.confirmedLevelOf(tx, session, card.agent_id);
+       if (!found || !useAllows(found.level, 'A3') || !await o.access.sync.check(tx, session, 'approve_high_risk')) {

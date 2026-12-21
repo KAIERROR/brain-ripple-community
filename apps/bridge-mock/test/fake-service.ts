@@ -7,9 +7,11 @@ import {
 import { kbClaimResponse, kbCompleteRequest, kbDocDetail, kbSearchResult, kbTree } from '@brain-ripple/contracts/kb';
 import type { kbSyncJob } from '@brain-ripple/contracts/kb';
 import {
-  memoryBridgeSave, memoryBridgeSaveResult, memoryBridgeSearch, memoryBridgeSearchResult, memoryToolIsInternal,
+  memoryBridgeSave, memoryBridgeSaveResult, memoryBridgeSearch, memoryBridgeSearchResult, memoryContentRefusal,
+  memoryToolIsInternal,
 } from '@brain-ripple/contracts/memory';
 import type { MemoryBridgeSaveResult } from '@brain-ripple/contracts/memory';
+import { bridgeTakeoverState, takeoverPaths } from '@brain-ripple/contracts/takeover-payment';
 import type { z } from 'zod';
 
 export const now = () => performance.now();
@@ -31,10 +33,17 @@ export interface FakeService {
   violations: string[];
   push(task: Partial<Task> & { task_id: string; prompt: string }): void;
   cancel(...taskIds: string[]): void;
+  /** Without `extra`: names the task's latest card, as the service does. */
   decide(taskId: string, decision: 'approve' | 'reject' | 'keep_draft', extra?: ApprovalExtra): void;
   cards: Map<string, { approval_id: string; issued_at: string }[]>;
+  /** events: false = an older service, whose 'pending' replies do not name the card. */
+  namesCards: { events: boolean };
+  /** Holds the reply to an action request, so a heartbeat can answer its card first. A status replaces the reply (lost). */
+  beforeActionReply?: () => Promise<number | undefined>;
   registered: { desktopKey: string | null | undefined };
   takeover: { waiting: boolean };
+  /** what a takeover_request gets: a card in this state, no card for a reason, or a plain status code. */
+  takeoverCard: { denied?: 'unattended' | 'takeover_waiting'; state: 'waiting' | 'done' | 'cancelled' | 'expired' | number };
   deviceReports: { service: 'asks' | 'silent' | 'rejects' };
   answerDecision(taskId: string, answer: { option_id: string | null; note?: string; outcome?: 'answered' | 'timeout_recommended' | 'timeout_cancel' }): void;
   decideRaise(taskId: string, decision: 'approve' | 'reject', ceiling: 'A0' | 'A1' | 'A2'): void;
@@ -113,10 +122,15 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
       waiters.splice(0).forEach(wake => { wake(); });
     },
     cancel(...taskIds) { taskIds.forEach(id => cancels.add(id)); },
-    decide(taskId, decision, extra = {}) { approvals.set(taskId, { decision, ...extra }); },
+    decide(taskId, decision, extra) {
+      const card = service.cards.get(taskId)?.at(-1);
+      approvals.set(taskId, { decision, ...(extra ?? (decision !== 'keep_draft' && card && { approval_id: card.approval_id })) });
+    },
     cards: new Map(),
+    namesCards: { events: true },
     registered: { desktopKey: undefined },
     takeover: { waiting: false },
+    takeoverCard: { state: 'waiting' },
     deviceReports: { service: 'silent' },
     answerDecision(taskId, answer) {
       decisions.set(taskId, { option_id: answer.option_id, note: answer.note ?? '', outcome: answer.outcome ?? 'answered' });
@@ -217,14 +231,19 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
         const list = service.events.get(events[1]) ?? [];
         list.push(...parsed.events);
         service.events.set(events[1], list);
-        const results = parsed.events.flatMap((event, index): { index: number; outcome: Outcome; reason?: 'takeover_waiting'; task_id?: string; approval_id?: string; issued_at?: string }[] => {
-          if (event.type === 'action_request' && event.computer_use && service.takeover.waiting) {
+        const results = parsed.events.flatMap((event, index): { index: number; outcome: Outcome; reason?: 'takeover_waiting' | 'unattended'; task_id?: string; approval_id?: string; issued_at?: string; takeover_id?: string }[] => {
+          if (event.type === 'takeover_request') {
+            const { denied } = service.takeoverCard;
+            return [denied ? { index, outcome: 'denied' as const, reason: denied } : { index, outcome: 'pending' as const, takeover_id: 'tko_1' }];
+          }
+          if (event.type === 'action_request' && (event.computer_use ?? event.mcp) && service.takeover.waiting) {
             return [{ index, outcome: 'denied' as const, reason: 'takeover_waiting' as const }];
           }
-          if (event.type === 'action_request' && event.computer_use && service.outcomes.action === 'pending') {
+          if (event.type === 'action_request' && service.outcomes.action === 'pending') {
             const card = { approval_id: `apr_cu${String(cardCount += 1)}`, issued_at: new Date(Date.UTC(2026, 11, 6, 8, 0, cardCount)).toISOString() };
             service.cards.set(events[1] ?? '', [...service.cards.get(events[1] ?? '') ?? [], card]);
-            return [{ index, outcome: 'pending' as const, ...card }];
+            return [{ index, outcome: 'pending' as const, ...(service.namesCards.events && { approval_id: card.approval_id }),
+              ...((event.computer_use ?? event.mcp) && { issued_at: card.issued_at }) }];
           }
           if (event.type === 'action_request') return [{ index, outcome: service.outcomes.action }];
           if (event.type === 'level_raise_request') return [{ index, outcome: service.outcomes.raise }];
@@ -236,7 +255,15 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
           }
           return [];
         });
+        const lost = parsed.events.some(event => event.type === 'action_request') ? await exposed.current?.beforeActionReply?.() : undefined;
+        if (lost !== undefined) { send(response, lost); return; }
         { send(response, 200, eventsResponse.parse({ results })); return; }
+      }
+      if (path === takeoverPaths.bridgeState('tko_1')) {
+        const { state } = service.takeoverCard;
+        service.answers.push({ path, status: typeof state === 'number' ? state : 200 });
+        if (typeof state === 'number') { send(response, state, { error: { code: 'FAKE' } }); return; }
+        { send(response, 200, bridgeTakeoverState.parse({ id: 'tko_1', state })); return; }
       }
       const complete = /^\/api\/bridge\/tasks\/([^/]+)\/complete$/.exec(path);
       if (complete?.[1]) {
@@ -302,6 +329,8 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
           if (!parsed) { send(response, 400); return; }
           const answer = exposed.current?.memorySaveAnswer;
           if (answer) { send(response, 200, memoryBridgeSaveResult.parse(answer)); return; }
+          const reason = memoryContentRefusal(parsed.body);
+          if (reason) { send(response, 200, memoryBridgeSaveResult.parse({ outcome: 'refused', reason })); return; }
           const id = 'mem_fake' + String(service.memoryNotes.length + 1);
           service.memoryNotes.push({ id, body: parsed.body });
           // Missing tools_used counts as external (MM-4), like the service.

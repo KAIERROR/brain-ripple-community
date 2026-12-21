@@ -1,0 +1,16 @@
+# test: apps/bridge-mock/test/desktop-proof.test.ts
+# expect-red: counts only the yes that names its own card
+# expect-red: a command does not run on the yes of another card
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 4264482..77b547f 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -758,7 +758,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+       return;
+     }
+     if (usedApprovalIds.has(id)) return; // a repeat
+-    const answer = task.waiting.get(id);
++    const answer = task.waiting.get(id) ?? [...task.waiting.values()][0];
+     if (answer) answer(entry);
+     else task.early.set(id, entry);
+   }

@@ -1,0 +1,17 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: a level below the suggestion needs confirming, and the same level does not
+diff --git a/apps/api/src/kb-import-preview.ts b/apps/api/src/kb-import-preview.ts
+index d3ab5ad3..221841d9 100644
+--- a/apps/api/src/kb-import-preview.ts
++++ b/apps/api/src/kb-import-preview.ts
+@@ -396,10 +396,6 @@ export class KbImportPreviews {
+     if (newReaders.length > 0 || hiddenNew.size > 0) {
+       items.push({ item_id: itemId(space.id, 'new_readers'), kind: 'new_readers', readers: newReaders, hidden_new_readers: hiddenNew.size });
+     }
+-    if (below > 0) {
+-      items.push({ item_id: itemId(space.id, 'below_suggestion'), kind: 'below_suggestion', chosen_level: setting.classification,
+-        suggested_level: suggested.level, doc_count: below, reasons: suggested.reasons });
+-    }
+     if (unreadableDocs > 0) {
+       items.push({ item_id: itemId(space.id, 'source_unreadable'), kind: 'source_unreadable', doc_count: unreadableDocs,
+         readers: unreadable.readers(members, session.userId), hidden_readers: hiddenUnreadable.size });

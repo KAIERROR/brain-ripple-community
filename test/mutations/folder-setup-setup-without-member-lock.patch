@@ -1,0 +1,13 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: who is moved to another tier or removed while the request is on its way sets nothing
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1280,7 +1280,6 @@
+   /** Asked in the transaction that writes, whatever was answered when the request came in: the tier and the permission
+    *  the person has now. The lock is the one every tier change and removal takes, so the answer holds until commit. */
+   async requireCoreNow(tx: DbTransaction, session: DbSession) {
+-    await lockMembership(tx, session.tenantId);
+     const core = (await sql<{ ok: boolean }>`select br_kb_is_core(br_user()) as ok`.execute(tx)).rows.at(0)?.ok;
+     if (core !== true) throw new ApiError('FORBIDDEN');
+     await asApp(tx, () => this.sync.require(tx, session, 'manage_knowledge'));

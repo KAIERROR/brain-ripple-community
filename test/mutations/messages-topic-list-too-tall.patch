@@ -1,0 +1,15 @@
+# test: apps/web/e2e/messages-header.spec.ts
+# expect-red: 主題很多時，主題清單不長過畫面，而且捲得到最後一個（390、1120 寬，假資料）
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index b0b30e8e..9a55cab5 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -181,8 +181,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
+ .topic-menu-open .label, .topic-menu-list .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .topic-menu-open .badge { flex-shrink: 0; }
+ .topic-menu-list { position: absolute; left: 0; top: calc(100% + 4px); z-index: 6; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: min(280px, 80vw); padding: 4px; background: var(--c-raised); border: 1px solid var(--c-line-strong); border-radius: 8px; box-shadow: 0 6px 18px var(--c-shadow); }
+-/* Many topics scroll inside the list instead of running past the bottom of the screen. */
+-.topic-menu-list { max-height: min(60vh, 420px); overflow-y: auto; }
+ .topic-menu-list button { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; border-color: transparent; background: transparent; }
+ .topic-menu-list button:hover { background: var(--c-hover); }
+ .topic-menu-list [aria-current] { font-weight: 650; }

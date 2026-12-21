@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: one item not confirmed applies nothing, and the preview stays open
+diff --git a/apps/api/src/kb-import-preview.ts b/apps/api/src/kb-import-preview.ts
+index d3ab5ad3..04fe5d0a 100644
+--- a/apps/api/src/kb-import-preview.ts
++++ b/apps/api/src/kb-import-preview.ts
+@@ -230,7 +230,7 @@ export class KbImportPreviews {
+       // Only the page is old: the preview it should have shown can still be applied.
+       if (input.version !== stored.version) return { stop: { refused: 'PREVIEW_STALE', reason: 'stale' } };
+       const missing = stored.required_items.filter((item) => !input.confirmed.includes(item));
+-      if (missing.length > 0 || input.confirmed.some((item) => !stored.required_items.includes(item))) {
++      if ((input.confirmed.length === 0 && missing.length > 0) || input.confirmed.some((item) => !stored.required_items.includes(item))) {
+         return { stop: { refused: 'UNCONFIRMED', missing } };
+       }
+       if (readers?.version !== stored.version) throw syncing();

@@ -9,6 +9,7 @@ import {
 import type { SignInProvider } from './api.ts';
 import { SignInButtons } from './sign-in-buttons.tsx';
 import { BrainRippleLogo } from './brand/brain-ripple-logo.tsx';
+import { desktopSignedOut } from './desktop-ipc.tsx';
 import { errorMessage } from './home.tsx';
 import { invitationIn, rememberInvitationLink, takeInvitationLink } from './invitation-link.ts';
 import type { MembersApi } from './members-api.ts';
@@ -36,6 +37,7 @@ interface Drafts { clear: () => void; claim: (user: string) => void }
 export function expire(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
   drafts.clear();
   forgetNav(store);
+  desktopSignedOut();
   return { user: undefined, error: expiredText };
 }
 
@@ -43,6 +45,7 @@ export function expire(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
 export function signedOut(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
   drafts.clear();
   forgetNav(store);
+  desktopSignedOut();
   return { user: undefined, error: '' };
 }
 
@@ -82,6 +85,7 @@ export function signOutFailed(problem: unknown, drafts: Pick<Drafts, 'clear'>): 
     return 'expired';
   }
   drafts.clear();
+  desktopSignedOut();
   return 'still-signed-in';
 }
 

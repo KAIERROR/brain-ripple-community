@@ -1,0 +1,103 @@
+import { expect, test } from '@playwright/test';
+import type { Browser, BrowserContext } from '@playwright/test';
+import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
+import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
+import { rail } from './nav.ts';
+
+const webUrl = () => String((test.info().config.metadata as Record<string, unknown>)['webUrl']);
+const contexts: BrowserContext[] = [];
+test.afterEach(async () => { await Promise.all(contexts.splice(0).map(context => context.close())); });
+
+type Extensions = DesktopOutput<'extensions_list'>;
+
+/** FAKE DATA: what an App that reads the files sends when they changed, one is refused and a key was left behind. */
+const changedFiles: Extensions = {
+  claude_md: { found: true, path: '/Users/me/.claude/CLAUDE.md', chars: 1840, enabled: false, changed: true },
+  skills: [
+    { id: 'lsk_fakeweekly', name: 'weekly-report', description: '整理本週完成事項（假資料）', path: '/Users/me/.claude/skills/weekly-report', enabled: false, changed: true },
+    { id: 'lsk_fakehuge', name: 'huge-notes', description: '很長的筆記（假資料）', path: '/Users/me/.claude/skills/huge-notes', enabled: false, refused: '檔案太大。' },
+  ],
+  mcp_servers: [
+    { id: 'mcp_fakecrm', name: 'crm-fake', transport: 'stdio', target: 'npx crm-fake-mcp', has_headers: true, key_names: ['CRM_TOKEN'], enabled: false, status: 'off', tools: ['find_customer'], changed: true },
+  ],
+  keys_left: ['old-crm-fake'],
+};
+
+/** FAKE DATA: an older App that does not read CLAUDE.md or skills yet. */
+const olderApp: Extensions = {
+  claude_md: { found: false, path: '', chars: 0, enabled: false },
+  skills: [],
+  mcp_servers: [],
+};
+
+async function extensions(browser: Browser, listed: Extensions, narrow = false) {
+  const context = await browser.newContext();
+  contexts.push(context);
+  const page = await context.newPage();
+  await page.goto(webUrl() + '/?as=bob');
+  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await expect(rail(page)).toBeVisible();
+  await context.addInitScript(({ protocol, list }: { protocol: number; list: Extensions }) => {
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        transformCallback: () => 0,
+        invoke: (command: string) => {
+          if (command === 'desktop_protocol') return Promise.resolve(protocol);
+          if (command === 'extensions_list') return Promise.resolve(list);
+          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+          return Promise.reject('not in this fake');
+        },
+      },
+    });
+  }, { protocol: DESKTOP_PROTOCOL, list: listed });
+  await page.reload();
+  await expect(rail(page)).toBeVisible();
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  const mac = page.getByRole('region', { name: '這台 Mac' });
+  await mac.getByRole('navigation', { name: '這台 Mac 的設定' }).getByRole('button', { name: 'Skills 與 MCP', exact: true }).click();
+  if (narrow) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '收起', exact: true }).click();
+  }
+  return { page, ext: mac.getByRole('region', { name: '我的 skills、CLAUDE.md、MCP' }) };
+}
+
+async function seesChangedFiles(ext: Awaited<ReturnType<typeof extensions>>['ext']) {
+  const claudeMd = ext.getByRole('switch', { name: /載入我的 CLAUDE.md/ });
+  await expect(claudeMd.locator('xpath=..')).toContainText('檔案改過，要重新打開');
+  await expect(claudeMd).toBeEnabled();
+  const skills = ext.getByRole('list', { name: 'Skills' });
+  await expect(skills.getByRole('listitem').filter({ hasText: 'weekly-report' })).toContainText('檔案改過，要重新打開');
+  await expect(ext.getByRole('switch', { name: '啟用 weekly-report' })).toBeEnabled();
+  await expect(skills.getByRole('listitem').filter({ hasText: 'huge-notes' })).toContainText('現在不能打開：檔案太大。');
+  await expect(ext.getByRole('switch', { name: '啟用 huge-notes' })).toBeDisabled();
+  await expect(ext).toContainText('金鑰沒有刪掉：old-crm-fake。Brain Ripple 下次啟動時會再刪一次。');
+  const crm = ext.getByRole('list', { name: 'MCP' }).getByRole('listitem').filter({ hasText: 'crm-fake' });
+  await expect(crm).toContainText('設定改過，要重新打開');
+  await expect(crm).not.toContainText('未啟用');
+  await expect(ext).not.toContainText('這個版本還不支援');
+}
+
+test('wide: files that changed, a refused skill, an MCP whose settings changed and a key left behind each say so', async ({ browser }) => {
+  const { ext } = await extensions(browser, changedFiles);
+  await seesChangedFiles(ext);
+  await ext.screenshot({ path: test.info().outputPath('extension-states-wide.png') });
+});
+
+test('narrow: the same states fit inside their cards', async ({ browser }) => {
+  const { ext } = await extensions(browser, changedFiles, true);
+  await seesChangedFiles(ext);
+  for (const card of await ext.getByRole('listitem').all()) {
+    await expect.poll(() => card.evaluate(item => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(0);
+  }
+  await ext.screenshot({ path: test.info().outputPath('extension-states-narrow.png') });
+});
+
+test('an older App: CLAUDE.md and skills say this version does not support them yet, not that they are missing', async ({ browser }) => {
+  const { ext } = await extensions(browser, olderApp);
+  await expect(ext.getByText('這個版本還不支援。')).toHaveCount(2);
+  await expect(ext).not.toContainText('沒有找到');
+  await expect(ext).toContainText('你的 Claude 設定裡沒有 MCP。');
+  await ext.screenshot({ path: test.info().outputPath('extension-states-older-app.png') });
+});

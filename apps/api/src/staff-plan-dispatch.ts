@@ -1,22 +1,29 @@
 import { finalTaskStatuses, hiddenAgentId, hiddenTaskInstructions, staffPlanRecord } from '@brain-ripple/contracts/a2a';
 import type { StaffPlanRecord } from '@brain-ripple/contracts/a2a';
 import type { ActionLevel } from '@brain-ripple/contracts/policy';
-import { actionLevelRank, maxFanOut, maxHops, maxTasksPerRequest, useAllows } from '@brain-ripple/contracts/policy';
+import { actionLevelRank, defaultActionCeiling, maxFanOut, maxHops, maxTasksPerRequest, useAllows } from '@brain-ripple/contracts/policy';
 import { sql } from 'kysely';
 import { agentIdMention, agentRefs, redactAgents } from './agents.ts';
 import type { AgentAccess } from './agents.ts';
 import { lockChannels } from './chat.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError } from './http.ts';
+import { readTaskRow } from './orchestration.ts';
 import type { Orchestrator, TaskRow } from './orchestration.ts';
 import { actionFor, dispatchTo } from './staff.ts';
 import type { StaffOutcome } from './staff.ts';
 import type { StaffPlanProposalHandler, StaffPlanRow } from './staff-plan.ts';
+import { stoppedAfter, stopSinceAsked } from './stop-record.ts';
 
 /** A card waits this long for the owner. */
 export const staffPlanCardMs = 24 * 60 * 60 * 1000;
 /** The staff assistant's line when a card ran out of time. */
 export const staffPlanExpiredText = '這張確認卡過期了，要的話再跟我說一次';
+/** The answer (409) to confirming a card that was cancelled, or that an emergency stop came after. */
+export const staffPlanCancelledText = '這張確認卡已經取消，沒有派出任何工作。';
+/** How far back confirming looks for the plan's first record: a card's life starts when the plan is done, a little after it. */
+const askedWithinMs = staffPlanCardMs + 60 * 60 * 1000;
 /** The plan task's own summary (never what the AI wrote). */
 const planTaskSummary = '幕僚已拆好交辦。';
 
@@ -148,11 +155,16 @@ export const dispatchStaffPlan: StaffPlanProposalHandler = async (o, tx, session
 
 // ---- The card -------------------------------------------------------------------------------------------------------
 
-/** The owner's plan, locked: its channel first (lock order), then the row. 404 for anyone else's. */
-async function lockOwnPlan(tx: DbTransaction, session: DbSession, planId: string) {
+/** The owner's plan, not locked. 404 for anyone else's. */
+async function ownPlan(tx: DbTransaction, session: DbSession, planId: string) {
   const found = await readPlan(tx, session, planId);
   if (found?.owner_id !== session.userId) throw new ApiError('NOT_FOUND');
-  const channelId = found.input.context.channel_id;
+  return found;
+}
+
+/** The owner's plan, locked: its channel first (lock order), then the row. 404 for anyone else's. */
+async function lockOwnPlan(tx: DbTransaction, session: DbSession, planId: string) {
+  const channelId = (await ownPlan(tx, session, planId)).input.context.channel_id;
   if (channelId) await lockChannels(tx, session, [channelId]);
   const plan = (await sql<PlanRow & { expired: boolean }>`select *, expires_at <= now() as expired from staff_plans
     where tenant_id = ${session.tenantId} and id = ${planId} and owner_id = ${session.userId} for update`.execute(tx)).rows.at(0);
@@ -164,15 +176,26 @@ async function lockOwnPlan(tx: DbTransaction, session: DbSession, planId: string
  * POST /api/staff/plans/:id/confirm. Only a proposed card of the caller, not past its time (409). `level` may lower
  * the card's level, never raise it (400). Every agent is checked again as the owner now (permissions may have
  * changed); the ones left are sent out at min(their level, the confirmed level). Nobody left: the card is cancelled
- * and the route answers 422 NO_TARGET after the commit.
+ * and the route answers 422 NO_TARGET after the commit. An emergency stop since the owner asked refuses it (409) even
+ * when that stop could not cancel the card itself: looked for before any lock, and again for the records added since,
+ * with the audit lock held, because a stop and a confirmation both end with that lock.
  */
 export async function confirmStaffPlan(o: Orchestrator, tx: DbTransaction, session: DbSession, planId: string,
   wanted: ActionLevel | undefined) {
+  await ownPlan(tx, session, planId);
+  const asked = await stopSinceAsked(tx, session, planId, askedWithinMs);
+  if (asked === 'unknown') throw new ApiError('CONFLICT');
+  if (asked === 'stopped') throw new ApiError('CONFLICT', staffPlanCancelledText);
   const plan = await lockOwnPlan(tx, session, planId);
+  if (plan.status === 'cancelled') throw new ApiError('CONFLICT', staffPlanCancelledText);
   if (plan.status !== 'proposed' || plan.expired || !plan.level || !plan.plan_task_id) throw new ApiError('CONFLICT');
+  // Its words were removed with the plan task's output: there is nothing left to send out.
+  if ((await readTaskRow(tx, session, plan.plan_task_id))?.output_removed_at) throw new ApiError('CONFLICT');
   if (wanted && above(wanted, plan.level)) throw new ApiError('BAD_REQUEST', '確認的等級不能比卡上的高。');
   const confirmedLevel = wanted ?? plan.level;
   const items = plan.items ?? [];
+  // The same as asking for that level now (POST /staff/requests). At the level a request gets by itself nothing waits.
+  if (above(confirmedLevel, defaultActionCeiling.staff)) await refuseWhileComputerUse(tx, session);
   const kept: (Checked & { item: PlanItem })[] = [];
   for (const item of items) {
     const checked = await recheck(o, tx, session, plan, item.agent_id, lower(item.level, confirmedLevel), true);
@@ -204,6 +227,8 @@ export async function confirmStaffPlan(o: Orchestrator, tx: DbTransaction, sessi
     tasks.push(dispatched.task);
     if (dispatched.cloudStart) cloudStarts.push(dispatched.task.id);
   }
+  await o.lockAudit(tx, session);
+  if (await stoppedAfter(tx, session, asked.newest)) throw new ApiError('CONFLICT', staffPlanCancelledText);
   await sql`update staff_plans set status = 'confirmed', decided_at = now(), level = ${confirmedLevel},
       items = ${JSON.stringify(sent.map((entry) => entry.item))}::jsonb
     where tenant_id = ${session.tenantId} and id = ${plan.id}`.execute(tx);

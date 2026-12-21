@@ -1,0 +1,14 @@
+# test: apps/web/src/dispatch-card-stopped.test.tsx
+# expect-red: confirming a stopped card says that it is stopped and reloads it
+diff --git a/apps/web/src/dispatch-api.ts b/apps/web/src/dispatch-api.ts
+--- a/apps/web/src/dispatch-api.ts
++++ b/apps/web/src/dispatch-api.ts
+@@ -61,7 +61,7 @@
+     return undefined;
+   }
+   const said = (failure.body as { error?: { message?: unknown } } | undefined)?.error?.message;
+-  return said === stoppedCardSentence ? stoppedCardSentence : '這項工作已經變了。請確認最新狀態再試一次。';
++  return '這項工作已經變了。請確認最新狀態再試一次。';
+ }
+
+ /** One child result under 成果總整理: readable ones carry their card, the rest say only that they exist. */

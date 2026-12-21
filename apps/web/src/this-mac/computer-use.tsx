@@ -155,6 +155,7 @@ export function GrantList({ items, error, busy, onRevoke }: {
   return (
     <>
       <h4>「這次對話都允許」</h4>
+      {items && items.length > 0 && <p className="muted">你接手操作再交還後，這些允許仍然有效。不想留著，請按「收回」。</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {items && (items.length === 0 ? <p className="empty">目前沒有。</p> : (
         <ul className="card-list grant-list" aria-label="這次對話都允許">

@@ -1,18 +1,22 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit, verifyAudit } from '@brain-ripple/audit';
 import { agentDetail } from '@brain-ripple/contracts/agents';
+import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import {
-  aboveTierRow, aboveTierRowList, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, workspaceAdminResult, workspaceApiPaths,
+  aboveTierRow, aboveTierRowList, defaultTierLabels, memberDetailList, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, workspaceAdminResult, workspaceApiPaths,
   workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
-import type { Tier } from '@brain-ripple/contracts/members';
+import type { MemberDetail, Tier } from '@brain-ripple/contracts/members';
+import { driveScope } from '@brain-ripple/contracts/drive';
 import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { memoryAuthz, tenantPermissionMinimum } from '../src/authz.ts';
+import { mayRunComputerUse } from './computer-use-run.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import { lockMembership, staffNoticePlain, TierChanges, workspaceAdmin } from '../src/members.ts';
@@ -34,7 +38,7 @@ after(async () => {
   await admin.destroy();
 });
 
-async function fixture(tiers: Record<string, Tier>, young: string[] = []) {
+async function fixture(tiers: Record<string, Tier>, young: string[] = [], changes = tierChanges) {
   const suffix = randomUUID().slice(0, 8);
   const tenantId = 'tnt_wo68_' + suffix;
   const ids = Object.fromEntries(Object.keys(tiers).map((name) => [name, 'usr_wo68_' + name + '_' + suffix]));
@@ -61,13 +65,13 @@ async function fixture(tiers: Record<string, Tier>, young: string[] = []) {
     const who = request.headers.get('cookie');
     const userId = who ? ids[who] : undefined;
     return Promise.resolve(userId ? { tenantId, userId } : null);
-  }, audit, { authzSync: sync, orchestrator, tierChanges });
+  }, audit, { authzSync: sync, orchestrator, tierChanges: changes });
   async function call(who: string, resource: string, method = 'GET', body?: object) {
     const response = await app.request('/api' + resource, {
       method, headers: { cookie: who, ...(body ? { 'content-type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    return { status: response.status, body: response.status === 204 ? null : await response.json() as unknown };
+    return { status: response.status, cache: response.headers.get('cache-control'), body: response.status === 204 ? null : await response.json() as unknown };
   }
   async function tierOf(who: string) {
     return (await sql<{ tier: Tier }>`select tier from member_tiers where tenant_id = ${tenantId}
@@ -154,6 +158,73 @@ void test('the first core member is the one admin; everyone sees who it is, only
   assert.equal(await adminOf(f), f.ids.alice);
 });
 
+void test('a workspace keeps only the tier names it chose; the others follow the defaults', async () => {
+  const f = await fixture({ alice: 'core', bob: 'inner' });
+  const stored = async () => (await sql<{ labels: unknown }>`select tier_labels as labels from tenant_settings
+    where tenant_id = ${f.tenantId}`.execute(admin)).rows[0]?.labels;
+  const shown = async () => tierSettings.parse((await f.call('bob', '/tier-settings')).body).tier_labels;
+  const save = async (tier_labels: Partial<Record<Tier, string>>) => {
+    const saved = await f.call('alice', '/tier-settings', 'PUT', { tier_labels });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(tierSettings.parse(saved.body).tier_labels, await shown());
+  };
+  assert.deepEqual(await shown(), defaultTierLabels);
+  // The settings form sends all four names.
+  await save({ ...defaultTierLabels, inner: 'Leads' });
+  assert.deepEqual(await stored(), { inner: 'Leads' });
+  assert.deepEqual(await shown(), { ...defaultTierLabels, inner: 'Leads' });
+  await save({ guest: 'Partners' });
+  assert.deepEqual(await stored(), { inner: 'Leads', guest: 'Partners' });
+  await save({ inner: defaultTierLabels.inner });
+  assert.deepEqual(await stored(), { guest: 'Partners' });
+});
+
+void test('two tiers cannot carry the same name', async () => {
+  const f = await fixture({ alice: 'core' });
+  const shown = async () => tierSettings.parse((await f.call('alice', '/tier-settings')).body).tier_labels;
+  const save = (body: object) => f.call('alice', '/tier-settings', 'PUT', body);
+  assert.equal((await save({ tier_labels: { outer: 'Crew' } })).status, 200);
+  for (const tier_labels of [{ inner: 'Crew' }, { inner: ' Crew ' }, { outer: defaultTierLabels.core },
+    { inner: 'Same', guest: 'Same' }]) {
+    const refused = await save({ tier_labels });
+    assert.equal(refused.status, 400, JSON.stringify(tier_labels));
+    assert.equal((refused.body as { error: { message: string } }).error.message, tierNameTaken);
+  }
+  assert.deepEqual(await shown(), { ...defaultTierLabels, outer: 'Crew' });
+  // Names may change places, and a name given up is free again.
+  assert.equal((await save({ tier_labels: { core: defaultTierLabels.inner, inner: defaultTierLabels.core } })).status, 200);
+  assert.equal((await save({ tier_labels: { outer: 'Team', guest: 'Crew' } })).status, 200);
+  // A workspace that has two alike from before may still change which tiers it hides.
+  await sql`update tenant_settings set tier_labels = ${JSON.stringify({ outer: 'Same', guest: 'Same' })}::jsonb
+    where tenant_id = ${f.tenantId}`.execute(admin);
+  assert.equal((await save({ hidden_tiers: ['guest'] })).status, 200);
+});
+
+void test('the migration drops stored names that were the old defaults and keeps every other name', async () => {
+  const old = { core: '核心圈', inner: '內圈', outer: '外圈', guest: '更外圈' };
+  const migration = readFileSync(new URL('../migrations/173-tier-label-defaults.sql', import.meta.url), 'utf8');
+  for (const [before, after] of [
+    [old, {}],
+    [{ ...old, inner: 'Leads' }, { inner: 'Leads' }],
+    // The old default of another tier is this workspace's own choice here.
+    [{ ...old, guest: '外圈' }, { guest: '外圈' }],
+    [{ outer: 'Crew' }, { outer: 'Crew' }],
+    // Another tier already carries the new default: the one it belongs to keeps the name people have been reading.
+    [{ ...old, outer: defaultTierLabels.core }, { core: old.core, outer: defaultTierLabels.core }],
+    [{ guest: defaultTierLabels.inner }, { inner: old.inner, guest: defaultTierLabels.inner }],
+    // Not when the workspace named that one too.
+    [{ ...old, core: 'Owners', outer: defaultTierLabels.core }, { core: 'Owners', outer: defaultTierLabels.core }],
+    [{}, {}],
+  ]) {
+    const f = await fixture({ alice: 'core' });
+    await sql`update tenant_settings set tier_labels = ${JSON.stringify(before)}::jsonb where tenant_id = ${f.tenantId}`.execute(admin);
+    await sql.raw(migration).execute(admin);
+    assert.deepEqual((await sql<{ labels: unknown }>`select tier_labels as labels from tenant_settings
+      where tenant_id = ${f.tenantId}`.execute(admin)).rows[0]?.labels, after);
+    assert.deepEqual(tierSettings.parse((await f.call('alice', '/tier-settings')).body).tier_labels, { ...defaultTierLabels, ...after });
+  }
+});
+
 void test('after the migration every workspace with a core member has exactly one admin, who is core', async () => {
   await fixture({ alice: 'core', bob: 'inner' });
   const broken = (await sql<{ tenant_id: string }>`select t.tenant_id from (select distinct tenant_id from member_tiers
@@ -230,7 +301,7 @@ void test('the admin hands over to a core member; the old admin loses the right 
   assert.equal(handed.status, 200);
   assert.equal(workspaceAdminResult.parse(handed.body).admin_user_id, f.ids.bob);
   assert.equal(await adminOf(f), f.ids.bob);
-  assert.deepEqual(await notices(f, ['bob', 'alice', 'carol'], '把工作區管理員交給'), [1, 1, 0]);
+  assert.deepEqual(await notices(f, ['bob', 'alice', 'carol'], '把主要管理員交給'), [1, 1, 0]);
   assert.equal((await f.call('alice', tierPath(f.ids.carol), 'PUT', { tier: 'core' })).status, 403);
   assert.equal((await f.call('alice', adminPath, 'POST', { user_id: f.ids.alice })).status, 403);
   assert.equal((await f.call('bob', tierPath(f.ids.alice), 'PUT', { tier: 'inner' })).status, 200);
@@ -289,6 +360,34 @@ void test('with no core member left, the earliest inner, else outer, is promoted
   await nobody.auditActions();
 });
 
+void test('a removed core member and an admin who leaves each lose their own Google Drive grant, at Google too', async () => {
+  const held = async (id: string) => (await sql<{ refreshToken: string | null }>`select "refreshToken" from "account"
+    where "userId" = ${id}`.execute(admin)).rows.map((row) => row.refreshToken);
+  const asked: { stored: string | null; left: (string | null)[] }[] = [];
+  const f = await fixture({ alice: 'core', bob: 'core', carol: 'inner' }, [], new TierChanges(db, audit, sync, orchestrator, {
+    async revoke(grant) {
+      if (!grant) return;
+      // Read on another connection: the token is gone there only once the change is committed.
+      asked.push({ stored: grant.stored, left: await held((grant.stored ?? '').replace('stored:', '')) });
+    },
+  }));
+  for (const id of Object.values(f.ids)) {
+    await sql`insert into "account" (id, "accountId", "providerId", "userId", "refreshToken", scope, "createdAt", "updatedAt")
+      values (${'acc_' + randomUUID()}, ${'google-' + id}, 'google', ${id}, ${'stored:' + id}, ${'openid,' + driveScope}, now(), now())`
+      .execute(admin);
+  }
+  const ended = (who: string) => ({ stored: 'stored:' + f.ids[who], left: [null] });
+
+  assert.equal((await f.call('alice', member(f.ids.bob), 'DELETE')).status, 204);
+  assert.deepEqual(asked, [ended('bob')]);
+  // No core member is left: Carol is promoted and takes over in the same change, and keeps her grant.
+  assert.equal((await leaveAs(f, 'alice')).status, 204);
+  assert.equal(await adminOf(f), f.ids.carol);
+  assert.deepEqual(asked, [ended('bob'), ended('alice')]);
+  assert.deepEqual(await held(f.ids.carol), ['stored:' + f.ids.carol]);
+  assert.equal((await f.auditActions()).filter((action) => action === 'drive.unlinked').length, 2);
+});
+
 void test('people\'s open requests and agent promotions to core are voided by the sweep', async () => {
   const f = await fixture({ alice: 'core', bob: 'core', carol: 'inner' });
   const id = 'tch_' + randomUUID().replaceAll('-', '');
@@ -315,7 +414,7 @@ void test('(選 B): a company agent\'s core position is the admin\'s alone; inne
   const made = await companyAgent(f, 'alice', 'core');
   assert.equal(made.status, 201, JSON.stringify(made.body));
   assert.equal(agentDetail.parse(made.body).position, 'core');
-  assert.deepEqual(await notices(f, ['alice', 'bob', 'guest'], '職位設為核心圈'), [1, 1, 0]);
+  assert.deepEqual(await notices(f, ['alice', 'bob', 'guest'], `職位設為${defaultTierLabels.core}`), [1, 1, 0]);
 
   const outer = agentDetail.parse((await companyAgent(f, 'bob', 'outer')).body);
   const position = '/agents/' + outer.id + '/position';
@@ -414,6 +513,105 @@ void test('no core row by INSERT or by the fixture helper unless you are the adm
   await assert.rejects(asApp(f, 'bob', (tx) => sql`select br_join_as_fixture('core')`.execute(tx)), { code: '42501' });
   await assert.rejects(asApp(f, 'carol', (tx) => sql`select br_join_as_fixture('core')`.execute(tx)), { code: '42501' });
   assert.equal(await f.tierOf('carol'), 'inner', 'the fixture helper did not make carol core');
+});
+
+void test('the only core member\'s Agent level, its channel scope, core and the admin wait while Computer Use may run', async () => {
+  const f = await fixture({ alice: 'core', carol: 'inner' });
+  const agentId = agentDetail.parse((await companyAgent(f, 'alice', 'outer')).body).id;
+  const refused = async (answer: ReturnType<typeof f.call>) => {
+    const { status, body } = await answer;
+    assert.equal(status, 400, JSON.stringify(body));
+    assert.ok(JSON.stringify(body).includes(computerUseRunningText), JSON.stringify(body));
+  };
+  const agentRow = async () => (await sql<{ position_tier: Tier; channel_scope_id: string | null }>`select position_tier,
+    channel_scope_id from agents where tenant_id = ${f.tenantId} and id = ${agentId}`.execute(admin)).rows[0];
+  const at = (position: Tier) => f.call('alice', '/agents/' + agentId + '/position', 'PUT', { position });
+  const scope = (channelId: string | null) => f.call('alice', '/agents/' + agentId, 'PATCH', { channel_scope_id: channelId });
+  const room = await f.call('alice', '/channels', 'POST', { name: 'cu-wait-' + randomUUID().slice(0, 8), visibility: 'public' });
+  const roomId = (room.body as { id: string }).id;
+  const narrowed = await scope(roomId);
+  assert.equal(narrowed.status, 200, JSON.stringify(narrowed.body));
+
+  const work = await mayRunComputerUse(admin, f.tenantId, f.ids.alice);
+  await refused(at('inner')); // the only core member decides alone
+  await refused(at('core')); // the admin decides alone
+  await refused(scope(null));
+  assert.deepEqual(await agentRow(), { position_tier: 'outer', channel_scope_id: roomId }, 'nothing was written');
+  await refused(f.call('alice', tierPath(f.ids.carol), 'PUT', { tier: 'core' }));
+  assert.equal(await f.tierOf('carol'), 'inner');
+  assert.equal((await at('guest')).status, 200, 'a lower level never waits');
+  assert.equal((await f.call('alice', tierPath(f.ids.carol), 'PUT', { tier: 'outer' })).status, 200);
+
+  await work.stop();
+  assert.equal((await scope(null)).status, 200);
+  assert.equal((await at('inner')).status, 200);
+  assert.equal((await f.call('alice', tierPath(f.ids.carol), 'PUT', { tier: 'core' })).status, 200);
+
+  // The admin, once there is someone to hand over to.
+  const again = await mayRunComputerUse(admin, f.tenantId, f.ids.alice);
+  const handOver = () => f.call('alice', '/workspace/admin', 'POST', { user_id: f.ids.carol });
+  const workspaceAdminId = async () => (await sql<{ admin_user_id: string | null }>`select admin_user_id from tenant_settings
+    where tenant_id = ${f.tenantId}`.execute(admin)).rows.at(0)?.admin_user_id;
+  await refused(handOver());
+  assert.equal(await workspaceAdminId(), f.ids.alice);
+  await again.stop();
+  assert.equal((await handOver()).status, 200);
+  assert.equal(await workspaceAdminId(), f.ids.carol);
+  await f.auditActions();
+});
+
+void test('the admin leaves only when no Computer Use may run; nobody else who leaves waits', async () => {
+  const f = await fixture({ alice: 'core', carol: 'inner', dave: 'outer' });
+  const state = async () => ({ admin: await adminOf(f), alice: await f.tierOf('alice'), carol: await f.tierOf('carol') });
+  const before = await state();
+  const work = await mayRunComputerUse(admin, f.tenantId, f.ids.alice);
+  const refused = await leaveAs(f, 'alice');
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.ok(JSON.stringify(refused.body).includes(computerUseRunningText), JSON.stringify(refused.body));
+  assert.deepEqual(await state(), before, 'the admin, the levels and the members are as they were');
+  const members = await mayRunComputerUse(admin, f.tenantId, f.ids.dave);
+  await members.stop('0 seconds'); // just stopped: still counts for 10 seconds
+  assert.equal((await leaveAs(f, 'dave')).status, 204, 'a member who leaves only loses access');
+  await work.stop();
+  assert.equal((await leaveAs(f, 'alice')).status, 204);
+  assert.deepEqual([await adminOf(f), await f.tierOf('carol')], [f.ids.carol, 'core']);
+  await f.auditActions();
+});
+
+async function creationWaits(f: Fixture, position: Tier) {
+  const written = async () => (await sql<{ agents: string; records: string; notices: string }>`select
+    (select count(*) from agents where tenant_id = ${f.tenantId}) as agents,
+    (select count(*) from audit_records where tenant_id = ${f.tenantId} and action like 'agent.%') as records,
+    (select count(*) from staff_messages where tenant_id = ${f.tenantId}) as notices`.execute(admin)).rows[0];
+  const work = await mayRunComputerUse(admin, f.tenantId, f.ids.alice);
+  const before = await written();
+  const { status, body } = await companyAgent(f, 'alice', position);
+  assert.equal(status, 400, JSON.stringify(body));
+  assert.ok(JSON.stringify(body).includes(computerUseRunningText), JSON.stringify(body));
+  assert.deepEqual(await written(), before, 'no agent, no record, no notice');
+  await work.stop();
+  const created = await companyAgent(f, 'alice', position);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(agentDetail.parse(created.body).position, position);
+}
+
+void test('the admin creates an Agent at core only when no Computer Use may run', async () => {
+  await creationWaits(await fixture({ alice: 'core', bob: 'core' }), 'core');
+});
+
+void test('the only core member creates an Agent at inner only when no Computer Use may run', async () => {
+  await creationWaits(await fixture({ alice: 'core', carol: 'inner' }), 'inner');
+});
+
+void test('creating an Agent at outer or guest, or at inner when another core member confirms, does not wait', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const work = await mayRunComputerUse(admin, f.tenantId, f.ids.alice);
+  for (const [position, start] of [['outer', 'outer'], ['guest', 'guest'], ['inner', 'outer']] as const) {
+    const created = await companyAgent(f, 'alice', position);
+    assert.equal(created.status, 201, position + ' ' + JSON.stringify(created.body));
+    assert.equal(agentDetail.parse(created.body).position, start);
+  }
+  await work.stop();
 });
 
 void test('a company agent\'s position becomes core in the database only by the admin', async () => {
@@ -1059,6 +1257,78 @@ async function unitRole(f: Fixture, unit: string, who: string) {
     and member_id = ${f.ids[who]}`.execute(admin)).rows.at(0)?.role;
 }
 
+/** The member details as `who` (core) gets them: one person's entry by fixture name. */
+async function detailsOf(f: Fixture, who: string) {
+  const answer = await f.call(who, '/members/details');
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  assert.equal(answer.cache, 'no-store');
+  const { items } = memberDetailList.parse(answer.body);
+  assert.deepEqual(answer.body, { items }, 'nothing beyond the contract');
+  assert.deepEqual(items.map((row) => row.id).sort(), Object.values(f.ids).sort(), 'everyone in this workspace and nobody else');
+  return (name: string): MemberDetail => {
+    const found = items.find((row) => row.id === f.ids[name]);
+    assert.ok(found, name);
+    return found;
+  };
+}
+
+void test('the member details give core each person\'s email and departments, and nothing of it goes to the audit', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core', ivy: 'inner', gus: 'guest' });
+  const dept = await unitOf(f, 'alice', 'internal', { member_ids: [f.ids.ivy] });
+  const project = await unitOf(f, 'alice', 'internal', { kind: 'project', member_ids: [f.ids.ivy] });
+  const closed = await unitOf(f, 'alice', 'internal', { member_ids: [f.ids.ivy] });
+  await sql`update org_units set archived = true where tenant_id = ${f.tenantId} and id = ${closed.id}`.execute(admin);
+  const before = (await f.auditActions()).length;
+  for (const who of ['alice', 'bob']) {
+    const detail = await detailsOf(f, who);
+    assert.deepEqual(detail('ivy').departments.map((unit) => unit.id), [dept.id], 'neither ' + project.id + ' nor ' + closed.id);
+    assert.deepEqual(detail('gus').departments, []);
+    for (const name of Object.keys(f.ids)) assert.equal(detail(name).email, f.ids[name] + '@example.test');
+    assert.deepEqual([detail('alice').is_admin, detail('bob').is_admin], [true, false]);
+  }
+  assert.equal((await f.auditActions()).length, before);
+  const kept = await sql`select 1 from audit_records where tenant_id = ${f.tenantId}
+    and metadata::text like ${'%@example.test%'}`.execute(admin);
+  assert.equal(kept.rows.length, 0);
+});
+
+void test('the member details list a guest\'s channels, only those the reader may see; nobody else\'s', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core', carol: 'inner', gus: 'guest' });
+  const shared = await channelOf(f, 'alice', 'public', ['gus', 'carol']);
+  const closed = await channelOf(f, 'alice', 'internal', ['gus']);
+  const hidden = await channelOf(f, 'carol', 'public', ['gus']);
+  await sql`update channels set archived = true where tenant_id = ${f.tenantId} and id = ${closed}`.execute(admin);
+  const dept = await unitOf(f, 'alice', 'internal');
+  assert.equal((await joinUnit(f, 'alice', dept.id, 'gus')).status, 201);
+  const alices = await detailsOf(f, 'alice');
+  assert.deepEqual(alices('gus').channels?.map((channel) => channel.id).sort(), [shared, dept.channel].sort(),
+    'neither ' + closed + ' nor ' + hidden);
+  for (const name of ['alice', 'bob', 'carol']) assert.equal('channels' in alices(name), false, name);
+  // Another core member is in none of them, and as core sees who is in a department anyway.
+  assert.deepEqual((await detailsOf(f, 'bob'))('gus').channels?.map((channel) => channel.id), [dept.channel]);
+});
+
+for (const tier of ['inner', 'outer', 'guest'] as const) {
+  void test('the member details are refused to ' + tier, async () => {
+    const f = await fixture({ alice: 'core', me: tier });
+    const refused = await f.call('me', '/members/details');
+    assert.equal(refused.status, 403);
+    assert.doesNotMatch(JSON.stringify(refused.body), /@|departments|channels/);
+  });
+}
+
+void test('the member list every page reads has no email, departments or channels, for core too', async () => {
+  const f = await fixture({ alice: 'core', ivy: 'inner', otto: 'outer', gus: 'guest' });
+  await unitOf(f, 'alice', 'internal', { member_ids: [f.ids.ivy] });
+  await channelOf(f, 'alice', 'public', ['gus']);
+  for (const who of Object.keys(f.ids)) {
+    const { body } = await f.call(who, '/members');
+    const fields = new Set((body as { items: object[] }).items.flatMap((row) => Object.keys(row)));
+    assert.deepEqual([...fields].sort(), who === 'alice' ? ['id', 'image', 'is_admin', 'joined_at', 'name', 'tier']
+      : ['id', 'image', 'is_admin', 'name'], who);
+  }
+});
+
 void test('only the workspace admin brings someone below the level into a department or project, as an exception',
   async () => {
     const f = await fixture({ alice: 'core', gina: 'core', ivy: 'inner', ina: 'inner', otto: 'outer', gus: 'guest' });
@@ -1070,7 +1340,7 @@ void test('only the workspace admin brings someone below the level into a depart
       ['gina', project, 'otto']] as const) {
       const refused = await joinUnit(f, who, unit.id, person);
       assert.equal(refused.status, 403, who + ': ' + JSON.stringify(refused.body));
-      assert.match(JSON.stringify(refused.body), /請管理員來加/, who + ' is told who can');
+      assert.match(JSON.stringify(refused.body), /請主要管理員來加/, who + ' is told who can');
       assert.deepEqual([await unitRole(f, unit.id, person), await rowOf(f, unit.channel, person)], [undefined, undefined], who);
     }
     // The same in the list a unit is made with: nothing of the unit stays.
@@ -1104,7 +1374,7 @@ void test('a lowered person leaves the unit channel and stays in the unit; the a
     assert.deepEqual([await rowOf(f, dept.channel, 'ivy'), await unitRole(f, dept.id, 'ivy')], [undefined, 'member']);
     assert.deepEqual(await reads(f, 'ivy', [dept.channel]), [false]);
     // The notice names the way back that works for a unit; the channel page's exception add does not.
-    assert.deepEqual(await notices(f, ['ina', 'ivy'], '請管理員在這個部門或專案裡把人移除，再重新加入'), [1, 0]);
+    assert.deepEqual(await notices(f, ['ina', 'ivy'], '請主要管理員在這個部門或專案裡把人移除，再重新加入'), [1, 0]);
     assert.deepEqual(await notices(f, ['ina'], '例外加入'), [0]);
     // Straight through the channel: refused for the admin too, in the API and by the database function alone. ivy is still
     // in the unit, so 081's channel_members_unit_guard would let this row in.
@@ -1225,7 +1495,7 @@ void test('remove and keep, each audited with reason tier_sweep; the owners, els
   assert.equal(removed.status, 200, JSON.stringify(removed.body));
   assert.equal(aboveTierRow.parse(removed.body).member.id, f.ids.bob);
   assert.deepEqual([await rowOf(f, theirs, 'bob'), await reads(f, 'bob', [theirs])], [undefined, [false]]);
-  assert.deepEqual(await notices(f, ['carol', 'bob'], '管理員清查後已讓這位成員退出頻道「S6p-159 confidential」'), [1, 0]);
+  assert.deepEqual(await notices(f, ['carol', 'bob'], '主要管理員清查後已讓這位成員退出頻道「S6p-159 confidential」'), [1, 0]);
   assert.equal((await resolveRow(f, 'alice', theirs, 'bob', 'remove')).status, 404, 'gone: nothing to decide');
   // Its only owner taken out: the workspace admin hears it, without the name of a channel the admin does not read.
   assert.deepEqual(await readsMessages(f, 'alice', solo), false);

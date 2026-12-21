@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a card that was held stops in the follow-up
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -187,7 +187,7 @@
+         const stopped: Stopped = plansLeft ? await cancelThenStop(tx, session, scope, until - performance.now())
+           : { tasks: [], plans: [], cards: [] };
+         let cardsStopped = true;
+-        if (cardsLeft) {
++        if (cardsLeft && attempt > followUps) {
+           part = 'waiting cards not stopped';
+           // A card that is still held does not undo the plans cancelled just above.
+           await sql`savepoint waiting_cards`.execute(tx);

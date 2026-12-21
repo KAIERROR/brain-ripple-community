@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: only the asker's own list names the Mac that may allow a card's tool, until the card is answered
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -329,7 +329,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
+       const bridges = await mcpToolBridges(tx, session);
+       return views.map((view) => {
+         const bridge = view.hidden ? undefined : bridges.get(view.id);
+-        return bridge === undefined ? view : { ...view, allow_tool_bridge_id: bridge };
++        return bridge === undefined ? view : view;
+       });
+     });
+     return c.json(approvalList.parse({ items }));

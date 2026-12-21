@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/agent-dm.test.tsx
+# expect-red: the staff Agent has no notes of its own: nothing is asked
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -117,7 +117,7 @@
+   // How many notes wait for the owner, on the settings button; the Agent's page says the rest. Only the owner's own Agents
+   // are asked, once each time the conversation opens, and the number goes when the Agent changes owner.
+   const [memory] = useState<MemoryApi>(() => api.memory ?? httpMemoryApi);
+-  const ownsMemory = agent.kind !== 'staff' && agent.owner_id === me;
++  const ownsMemory = agent.owner_id === me;
+   const [waitingNotes, setWaitingNotes] = useState(0);
+   useEffect(() => {
+     if (!ownsMemory) return undefined;

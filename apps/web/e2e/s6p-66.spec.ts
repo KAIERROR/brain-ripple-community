@@ -4,14 +4,14 @@ import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, dmLimits, dmSend, dmSendResult } from '@brain-ripple/contracts/dm';
-import { category } from './nav.ts';
+import { openAgent, rail } from './nav.ts';
 
 test('Agent 私訊：之前的工作一件也沒載入，仍照伺服器標「機密」與「將送到你的個人 AI 帳號」', async ({ browser }) => {
   const context = await browser.newContext();
   const ivan = await context.newPage();
   await ivan.goto('/?as=ivan');
   await ivan.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(ivan.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(ivan)).toBeVisible();
   const tag = crypto.randomUUID().slice(0, 6);
   const room = await ivan.request.post('/api/channels', { data: channelCreate.parse({ name: '舊背景 ' + tag, visibility: 'private', data_level: 'confidential', member_ids: [] }) });
   expect(room.status()).toBe(201);
@@ -50,11 +50,10 @@ test('Agent 私訊：之前的工作一件也沒載入，仍照伺服器標「�
       : route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'not found', retryable: false } } });
   });
   await ivan.reload();
-  await category(ivan, '訊息');
-  await ivan.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: agent.name + '（Agent）' }).click();
+  await openAgent(ivan, agent.name);
   const form = ivan.getByRole('form', { name: '私訊 Agent' });
   const notice = form.getByRole('note').filter({ hasText: '將送到你的個人 AI 帳號' });
-  await expect(ivan.getByText('第 5 輪 ' + tag)).toBeVisible();
+  await expect(ivan.getByRole('list', { name: 'Agent 私訊' }).getByText('第 5 輪 ' + tag)).toBeVisible();
   await expect.poll(() => blocked.length).toBeGreaterThan(0);
   await expect(form).toContainText('自動判斷：資料等級最高到「機密」');
   await expect(notice).toHaveText('將送到你的個人 AI 帳號：這則機密資料會由你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。');

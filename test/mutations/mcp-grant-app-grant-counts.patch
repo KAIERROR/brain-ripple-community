@@ -1,19 +1,26 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: an App grant in the same conversation lets no MCP call through
-diff --git a/apps/api/migrations/160-use-mcp-grant.sql b/apps/api/migrations/160-use-mcp-grant.sql
-index 62824cf..30d402d 100644
---- a/apps/api/migrations/160-use-mcp-grant.sql
-+++ b/apps/api/migrations/160-use-mcp-grant.sql
-@@ -9,9 +9,9 @@ CREATE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_tool text, p_
-         AND g.conversation_start_id = c.start_id
-         AND g.bridge_id = b.id
-     WHERE t.tenant_id = br_tenant() AND t.id = p_task AND t.origin_user_id = br_user()
+diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
+--- a/apps/api/migrations/182-make-mcp-grant.sql
++++ b/apps/api/migrations/182-make-mcp-grant.sql
+@@ -100,14 +100,14 @@ CREATE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_tool text, p_
+       -- A tool turned off, or off and on again, since the grant was made asks again.
+       AND EXISTS (SELECT FROM mcp_tools_accepted ma JOIN mcp_servers ms
+           ON ms.tenant_id = ma.tenant_id AND ms.user_id = ma.user_id AND ms.server_key = ma.server_key
+-        WHERE ma.tenant_id = g.tenant_id AND ma.user_id = g.user_id AND ma.server_key = g.server_key
+-          AND ma.tool = g.tool AND ma.schema_hash = g.schema_hash AND ma.enabled AND ms.enabled
++        WHERE ma.tenant_id = g.tenant_id AND ma.user_id = g.user_id AND ma.server_key = p_server_key
++          AND ma.tool = p_tool AND ma.schema_hash = p_schema_hash AND ma.enabled AND ms.enabled
+           AND ma.accepted_at <= g.created_at AND ms.accepted_at <= g.created_at
+           AND br_mcp_remote(ms.transport, ms.target_norm))
 -      AND g.server_key = p_server_key
 -      AND g.tool = p_tool
 -      AND g.schema_hash = p_schema_hash
+-      AND g.accepted_id = p_accepted_id
 +      AND coalesce(g.server_key, p_server_key) = p_server_key
 +      AND coalesce(g.tool, p_tool) = p_tool
 +      AND coalesce(g.schema_hash, p_schema_hash) = p_schema_hash
++      AND coalesce(g.accepted_id, p_accepted_id) = p_accepted_id
        AND g.ended_at IS NULL
        AND g.expires_at > clock_timestamp()
        AND b.owner_id = br_user() AND b.revoked_at IS NULL AND b.desktop_key IS NOT NULL AND NOT b.desktop_key_mismatch

@@ -1,0 +1,15 @@
+# test: apps/web/e2e/kb-folder-edit.spec.ts
+# expect-red: 修改時剛被別人改過就不蓋掉；後端拒絕時說明原因，設定不變
+diff --git a/apps/web/src/kb-space-edit.tsx b/apps/web/src/kb-space-edit.tsx
+index 0c4421ce..72ee74ce 100644
+--- a/apps/web/src/kb-space-edit.tsx
++++ b/apps/web/src/kb-space-edit.tsx
+@@ -124,7 +124,7 @@ export function FolderChange({ api, space, choices, me, onSaved, onCancel }: {
+   api: KbSetupApi; space: KbSpace; choices: SetupChoices; me: string; onSaved: () => void; onCancel: () => void;
+ }) {
+   // The form keeps the folder as it was when opened: the list may be read again while it is open.
+-  const [seen] = useState(space);
++  const seen = space;
+   const [draft, setDraft] = useState(() => draftOf(seen));
+   const [secondLook, setSecondLook] = useState(false);
+   const [busy, setBusy] = useState(false);

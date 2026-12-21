@@ -1,0 +1,17 @@
+# test: apps/api/test/auth-session-retention.integration.ts
+# expect-red: start registers a daily job, and the job fails when the sweep fails, naming the error code only
+diff --git a/apps/api/src/session-retention.ts b/apps/api/src/session-retention.ts
+index c0155030..2e6fd0f2 100644
+--- a/apps/api/src/session-retention.ts
++++ b/apps/api/src/session-retention.ts
+@@ -42,9 +42,7 @@
+       } catch (error) {
+         const code = errorCode(error);
+         this.log('[sessions] expired session cleanup failed (' + code + ')');
+-        // pg-boss stores the error; keep it to a code so no row or text lands in pgboss.job (no `cause` on purpose).
+-        // eslint-disable-next-line preserve-caught-error
+-        throw new Error('expired session cleanup failed (' + code + ')');
++        throw new Error('expired session cleanup failed (' + code + ')', { cause: error });
+       }
+     });
+     await scheduler.schedule(sessionRetentionQueue, sessionRetentionCron, {}, 'sweep');

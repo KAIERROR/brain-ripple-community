@@ -1,0 +1,15 @@
+# test: apps/web/e2e/chat.spec.ts
+# expect-red: 「訊息」打開對話
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index e4864d86..3760dd3d 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -278,7 +278,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
+     // The home page has no column to open: a link followed from its board shows that page, not a column over it.
+     setColumnOpen(next !== 'home');
+     const seen = lastSeen.current.get(next);
+-    if (next !== 'chat' || (seen && !(seen.view === 'search' && seen.query === ''))) { navigate(seen ?? firstRoute[next]); return; }
++    if (true || (seen && !(seen.view === 'search' && seen.query === ''))) { navigate(seen ?? firstRoute[next]); return; }
+     if (chat.listed) { navigate(chatStart(lastChat(), chat.channels, chat.dms)); return; }
+     chatStarting.current = true;
+     navigate(firstRoute.chat);

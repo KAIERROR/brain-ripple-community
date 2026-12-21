@@ -1,0 +1,15 @@
+# test: apps/api/test/orchestration.integration.ts
+# expect-red: the request limit of a Bridge reaches its routes from the Orchestrator: on, the next request waits outside; off, it is read
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 4bd0846..874eaf7 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -667,7 +667,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+     await o.access.sync.awaitTenantSynced(row.tenant_id);
+     await next();
+   });
+-  const slots = bridgeSlots(bridgeSlotLimits, o.limitBridgeRequests);
++  const slots = bridgeSlots(bridgeSlotLimits);
+   routes.use('/kb/runs/:id/changes', slots.changes);
+   routes.use('*', except(kbChangesRoute, slots.large));
+   routes.use('*', except(kbBridgePaths, bridgeLimit));

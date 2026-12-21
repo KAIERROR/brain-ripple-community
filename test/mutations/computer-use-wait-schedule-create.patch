@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, schedules, prompts, skills, levels, members and pairing that open access wait
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+index 0607f02..a030157 100644
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -268,7 +268,6 @@ export class ScheduleService {
+     const id = 'sch_' + randomUUID();
+     const row = await withSession(this.db, session, async (tx) => {
+       const { company } = await this.checkAgent(tx, session, input.agent_id, input.action_level);
+-      if (actionLevelRank[input.action_level] > 0) await refuseWhileComputerUse(tx, session);
+       await sql`insert into schedules (id, tenant_id, owner_id, agent_id, company, title, instructions, trigger, completion,
+           action_level, data_level, enabled, event_cursor)
+         values (${id}, ${session.tenantId}, ${session.userId}, ${input.agent_id}, ${company}, ${input.title},

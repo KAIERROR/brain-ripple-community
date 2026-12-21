@@ -1,0 +1,14 @@
+# test: apps/api/test/claim-levels.integration.ts
+# expect-red: question counts leave out a task that read only its source
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -992,7 +992,7 @@
+             || await o.fromPrivateChannel(tx, session, { entry: row.handoff.entry, channels: read.channels }),
+           ...(fromKb && { readAudit: { audit, actorId: row.origin_user_id, cause: 'kb' as const } }) });
+         // kbRead is for lookups only.
+-        if (opened.length > 0) await raiseTaskLevel(tx, session, row, { level: openedLevel, kb: true });
++        if (opened.length > 0) await raiseTaskLevel(tx, session, row, { level: openedLevel, kb: true, kbRead: true });
+         await o.setStatus(tx, session, row, 'running', { claimed_by_bridge: bridgeId, lease: true });
+         await sql`update agent_tasks set claimed_local = ${localFields.local}, local_touched = local_touched or ${localFields.local},
+             computer_use_seen = computer_use_seen or ${localFields.local && active.computer_use_enabled}

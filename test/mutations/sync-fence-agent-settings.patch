@@ -1,0 +1,15 @@
+# test: apps/api/test/authz-agent-push.integration.ts
+# expect-red: an older Agent push stopped before its settings is refused
+diff --git a/apps/api/src/authz-openfga.ts b/apps/api/src/authz-openfga.ts
+index a5b4e76..eb4dc84 100644
+--- a/apps/api/src/authz-openfga.ts
++++ b/apps/api/src/authz-openfga.ts
+@@ -62,7 +62,7 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
+       }
+       if (policy) {
+         const { position, ...settings } = policy;
+-        await tenant.writeAgentPolicy(agentId, settings, fence);
++        await tenant.writeAgentPolicy(agentId, settings);
+         await tenant.writeAgentPosition(agentId, policy.team ? position : null, fence);
+       }
+       await tenant.writeAgentGrants(agentId, grants.map(toUseGrant), fence);

@@ -1,9 +1,9 @@
 import {
-  channelFilePaths, dmFileRefusalMessage, dmFileUpload, messageCreate, messageRecord,
+  channelArchivedMessage, channelFilePaths, dmFileRefusalMessage, dmFileUpload, messageCreate, messageRecord,
 } from '@brain-ripple/contracts/chat';
 import type { DmFileUpload, Message } from '@brain-ripple/contracts/chat';
 
-import { apiFailure, errorCode, request } from './api.ts';
+import { request, uploadFailure } from './api.ts';
 
 export interface ChannelFilesApi {
   /** One file for this channel: ready, or rejected with the reason (not stored). Someone who cannot post → 404. */
@@ -26,7 +26,7 @@ export const httpChannelFiles: ChannelFilesApi = {
     const form = new FormData();
     form.set('file', file);
     const response = await fetch(channelFilePaths.files(id(channelId)), { method: 'POST', body: form, credentials: 'include' });
-    if (!response.ok) throw apiFailure(response.status, channelFileMessages, await errorCode(response));
+    if (!response.ok) throw await uploadFailure(response, { ...channelFileMessages, 409: channelArchivedMessage });
     return dmFileUpload.parse(await response.json());
   },
   async discard(channelId, fileId) {
@@ -34,7 +34,7 @@ export const httpChannelFiles: ChannelFilesApi = {
   },
   async send(channelId, topic, body, fileIds) {
     return messageRecord.parse(await request(`/api/channels/${id(channelId)}/messages`,
-      messageCreate.parse({ topic, body, file_ids: [...fileIds] }), 'POST', channelFileMessages));
+      messageCreate.parse({ topic, body, file_ids: [...fileIds] }), 'POST', channelFileMessages, [409]));
   },
   fileUrl: (channelId, fileId) => channelFilePaths.file(id(channelId), id(fileId)),
 };

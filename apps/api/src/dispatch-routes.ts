@@ -21,6 +21,7 @@ import { asUser, withSession } from './db.ts';
 import { notifyDispatchEvent } from './dispatch-notify.ts';
 import type { DispatchTasks } from './dispatch-tasks.ts';
 import { ApiError, readBody } from './http.ts';
+import { askersOwn } from './local-scope.ts';
 import type { Orchestrator } from './orchestration.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { agentTakeRefusal, mayReadLevel, readableLevels } from './work-claims.ts';
@@ -108,10 +109,11 @@ export async function loadCard(tx: DbTransaction, session: DbSession, id: string
     where c.tenant_id = ${session.tenantId} and c.id = ${id} ${lock ? sql`for update of c` : sql``}`.execute(tx)).rows.at(0);
 }
 
-/** Has a run that used local files written on this card? Then what is on it stays with the asker. */
-export async function hasLocalWords(tx: DbTransaction, session: DbSession, cardId: string) {
-  return (await sql<{ ok: boolean }>`select exists (select from dispatch_card_events e
-    where e.tenant_id = ${session.tenantId} and e.card_id = ${cardId} and e.from_local) as ok`.execute(tx)).rows[0].ok;
+/** Has a run that used local files, or read documents not open to the whole company, written on this card? */
+export async function cardWords(tx: DbTransaction, session: DbSession, cardId: string) {
+  return (await sql<{ local: boolean; limited: boolean }>`select coalesce(bool_or(e.from_local), false) as local,
+      coalesce(bool_or(e.from_limited), false) as limited from dispatch_card_events e
+    where e.tenant_id = ${session.tenantId} and e.card_id = ${cardId}`.execute(tx)).rows[0];
 }
 
 async function readCard(tx: DbTransaction, session: DbSession, sync: AuthzSync, id: string, lock: boolean) {
@@ -148,20 +150,22 @@ export async function guarded<T>(work: () => Promise<T>): Promise<T> {
 
 export interface DispatchDeps { sync: AuthzSync; access: AgentAccess; orchestrator: Orchestrator }
 
-/** `local`: its words come from a run that used local files (K-2). */
-export interface CardActor { party: DispatchParty; ownerId: string; local?: boolean }
+/** `local`: its words come from a run that used local files (K-2); `limited`: from one that read limited documents. */
+export interface CardActor { party: DispatchParty; ownerId: string; local?: boolean; limited?: boolean }
 const personActor = (session: DbSession): CardActor => ({ party: party('user', session.userId), ownerId: session.userId });
 
 /** Each step of a card, for the person's routes and the Bridge alike: who may, when, what is written, event and audit. */
 export function dispatchCards(audit: Audit, { sync, access, orchestrator }: DispatchDeps) {
   const event = async (tx: DbTransaction, session: DbSession, card: CardRow, type: DispatchEventType,
-    extra: { actor?: DispatchParty; returnCode?: ReturnCode; note?: string | null; local?: boolean | undefined; byRule?: true; accepted?: boolean;
+    extra: { actor?: DispatchParty; returnCode?: ReturnCode; note?: string | null; words?: Pick<CardActor, 'local' | 'limited'>; byRule?: true;
+      accepted?: boolean;
       reclaimed?: { transferWithdrawn: boolean }; notify?: false } = {}) => {
     const actor = extra.actor ?? party('user', session.userId);
     const eventId = 'dce_' + randomUUID();
-    await sql`insert into dispatch_card_events (id, tenant_id, card_id, type, actor_kind, actor_id, return_code, note, from_local)
+    await sql`insert into dispatch_card_events (id, tenant_id, card_id, type, actor_kind, actor_id, return_code, note, from_local,
+        from_limited)
       values (${eventId}, ${session.tenantId}, ${card.id}, ${type}, ${actor.kind}, ${actor.id},
-        ${extra.returnCode ?? null}, ${extra.note ?? null}, ${extra.local ?? false})`.execute(tx);
+        ${extra.returnCode ?? null}, ${extra.note ?? null}, ${extra.words?.local ?? false}, ${extra.words?.limited ?? false})`.execute(tx);
     if (extra.notify !== false) {
       await notifyDispatchEvent(tx, session, orchestrator, card.id, { eventId, type, actor, before: card });
     }
@@ -184,6 +188,13 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
     if (item === undefined) return false;
     const level = cardLevel({ ...card, item_level: item.data_level });
     return targetHolds(tx, { tenantId: session.tenantId, userId: card.origin_user_id }, level, target);
+  };
+
+  /** Words from a local run, or one that read limited documents, stay with the asker and their own Agents: `to` reads next. */
+  const passOn = async (tx: DbTransaction, session: DbSession, card: CardRow, to: DispatchParty, actor?: CardActor) => {
+    const words = await cardWords(tx, session, card.id);
+    if (!actor?.local && !actor?.limited && !words.local && !words.limited) return;
+    if (!await askersOwn(tx, session.tenantId, card.origin_user_id, partyKey(to))) throw new ApiError('CARD_WORDS_LIMITED');
   };
 
   const rulesHold = async (tx: DbTransaction, session: DbSession, card: CardRow, target: DispatchParty) => {
@@ -221,6 +232,7 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
    * False when the request is not there for `session` to approve (row security hid it): nothing moved.
    */
   const approve = async (tx: DbTransaction, session: DbSession, card: CardRow, request: TransferRow, by: 'user' | 'agent_rule') => {
+    await passOn(tx, session, card, party(request.to_kind, request.to_id));
     const decided = await sql`update dispatch_transfer_requests set status = 'approved', decided_by_kind = ${by}
       where tenant_id = ${card.tenant_id} and id = ${request.id} and status = 'pending'`.execute(tx);
     if (decided.numAffectedRows !== 1n) return false;
@@ -253,6 +265,7 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
   const accept = async (tx: DbTransaction, session: DbSession, card: CardRow, actor: CardActor) => {
     requireExecutor(card, actor);
     requireStatus(card, 'pending');
+    await passOn(tx, session, card, actor.party);
     await asActor(tx, session, actor, () => setStatus(tx, card, 'in_progress'));
     await event(tx, session, card, 'accepted', { actor: actor.party });
   };
@@ -262,7 +275,7 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
     requireExecutor(card, actor);
     requireStatus(card, 'pending', 'in_progress');
     await asActor(tx, session, actor, () => setStatus(tx, card, 'returned'));
-    await event(tx, session, card, 'returned', { actor: actor.party, returnCode: input.return_code, note: input.reason, local: actor.local });
+    await event(tx, session, card, 'returned', { actor: actor.party, returnCode: input.return_code, note: input.reason, words: actor });
   };
 
   const askTransfer = async (tx: DbTransaction, session: DbSession, card: CardRow, actor: CardActor,
@@ -273,6 +286,7 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
     if (card.transfer_count >= 3) throw new ApiError('TRANSFER_CAP');
     if (card.handler_ids.includes(partyKey(input.to))) throw new ApiError('HANDLED_BEFORE');
     if (!(answers.holds ?? await targetMayHold(tx, session, card, input.to))) throw new ApiError('TARGET_CANNOT_READ');
+    await passOn(tx, session, card, input.to, actor);
     const request = await asActor(tx, session, actor, async () => {
       await setStatus(tx, card, 'transfer_pending');
       return (await sql<TransferRow>`insert into dispatch_transfer_requests (id, tenant_id, card_id,
@@ -282,7 +296,7 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
     });
     const requested = { ...card, status: 'transfer_pending' as const };
     const byRules = await rulesApprove(tx, session, requested, request, actor.ownerId, answers.rules);
-    await event(tx, session, card, 'transfer_requested', { actor: actor.party, note: input.reason, local: actor.local,
+    await event(tx, session, card, 'transfer_requested', { actor: actor.party, note: input.reason, words: actor,
       ...(byRules && { notify: false as const }) });
     if (byRules) await approveByRules(tx, session, requested, request);
   };
@@ -292,10 +306,10 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
     requireStatus(card, 'in_progress');
     await asActor(tx, session, actor, () => setStatus(tx, card, 'submitted'));
     if (await statusNow(tx, card) === 'done') {
-      await event(tx, session, card, 'self_completed', { actor: actor.party, note: summary, local: actor.local });
+      await event(tx, session, card, 'self_completed', { actor: actor.party, note: summary, words: actor });
       await archive(tx, session, card);
     } else {
-      await event(tx, session, card, 'submitted', { actor: actor.party, note: summary, local: actor.local });
+      await event(tx, session, card, 'submitted', { actor: actor.party, note: summary, words: actor });
     }
   };
 
@@ -306,6 +320,7 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
     if (card.handler_ids.includes(partyKey(to))) throw new ApiError('HANDLED_BEFORE');
     if (partyKey(to) === partyKey(actor.party)) throw new ApiError('NOT_ALLOWED_NOW');
     if (!(holds ?? await targetMayHold(tx, session, card, to))) throw new ApiError('TARGET_CANNOT_READ');
+    await passOn(tx, session, card, to, actor);
     const moved = await sql`update dispatch_cards set status = 'pending', assignee_kind = ${to.kind}, assignee_id = ${to.id}
       where tenant_id = ${card.tenant_id} and id = ${card.id}`.execute(tx);
     if (moved.numAffectedRows !== 1n) throw new ApiError('FORBIDDEN');
@@ -323,7 +338,7 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
       await event(tx, session, card, 'reviewed', { actor: actor.party, accepted: true });
       await archive(tx, session, card);
     } else {
-      await event(tx, session, card, 'redo', { actor: actor.party, note: input.note ?? null, local: actor.local, accepted: false });
+      await event(tx, session, card, 'redo', { actor: actor.party, note: input.note ?? null, words: actor, accepted: false });
       await setStatus(tx, card, 'in_progress');
     }
   };
@@ -352,7 +367,7 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
         ...(writer.kind === 'agent' && { agent_id: writer.id }) } });
   };
 
-  return { event, targetHolds, targetMayHold, rulesHold, requireStatus, setStatus, archive, approve, accept, giveBack, askTransfer,
+  return { event, targetHolds, targetMayHold, passOn, rulesHold, requireStatus, setStatus, archive, approve, accept, giveBack, askTransfer,
     submit, redispatch, review, askOrigin, writeNote };
 }
 
@@ -360,7 +375,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
   const routes = new Hono<{ Variables: { session: DbSession } }>();
   const { sync, limiter } = deps;
   const cards = dispatchCards(audit, deps);
-  const { event, targetMayHold, requireStatus, setStatus, approve } = cards;
+  const { event, targetMayHold, passOn, requireStatus, setStatus, approve } = cards;
 
   const respond = async (tx: DbTransaction, session: DbSession, id: string) => {
     const row = await readCard(tx, session, sync, id, false);
@@ -370,24 +385,37 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
 
   /**
    * One write on one card: lock it, compare the version, run the change, answer the card as it is now. `counted`: the
-   * route already took this request from the rate limit. Once committed, the card's Agent gets its task or loses it, for the
-   * card's asker; a failure there leaves the change standing and the sweep tries again.
+   * route already took this request from the rate limit. `before`: a check of the locked card that answers ahead of the
+   * version. Once committed, the card's Agent gets its task or loses it, for the card's asker; a failure there leaves the
+   * change standing and the sweep tries again.
    */
   const write = async <B extends { expected_version?: number }>(
     c: Context<{ Variables: { session: DbSession } }>, body: B,
     change: (tx: DbTransaction, session: DbSession, card: CardRow, body: B) => Promise<void>, counted = false,
+    before?: (session: DbSession, card: CardRow) => void,
   ) => {
     const session = c.get('session');
     if (!counted && !limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
     const id = cardId(c.req.param('id'));
     const { record, asker } = await guarded(() => withSession(db, session, async (tx) => {
       const card = await readCard(tx, session, sync, id, true);
+      before?.(session, card);
       if (body.expected_version !== undefined && body.expected_version !== card.version) throw new ApiError('CARD_CHANGED');
       await change(tx, session, card, body);
       return { record: await respond(tx, session, id), asker: card.origin_user_id };
     }));
     await deps.tasks.settle({ tenantId: session.tenantId, userId: asker }, id);
     return record;
+  };
+
+  /**
+   * A stop changes the card's version, so its asker, the only one who confirms, is told why ahead of the version: the
+   * card is stopped for good. Anyone else gets the usual answers.
+   */
+  const stoppedBeforeConfirm = (session: DbSession, card: CardRow) => {
+    if (card.origin_user_id === session.userId && card.status === 'stopped') {
+      throw new ApiError('NOT_ALLOWED_NOW', '這張卡已停止，不能再確認。需要的話請重新派一張。');
+    }
   };
 
   const isExecutor = (session: DbSession, card: CardRow) => card.assignee_kind === 'user' && card.assignee_id === session.userId;
@@ -551,10 +579,11 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
       requireStatus(card, 'needs_confirm');
       // Confirmed, it is the asker's own dispatch: still a target who may hold it, and no longer automatic.
       if (!await targetMayHold(tx, session, card, party(card.assignee_kind, card.assignee_id))) throw new ApiError('TARGET_CANNOT_READ');
+      await passOn(tx, session, card, party(card.assignee_kind, card.assignee_id));
       await sql`update dispatch_cards set status = 'pending', auto = false
         where tenant_id = ${card.tenant_id} and id = ${card.id}`.execute(tx);
       await event(tx, session, card, 'confirmed');
-    }))));
+    }, false, stoppedBeforeConfirm))));
 
   routes.post('/dispatch-cards/:id/redispatch', async (c) => c.json(dispatchCardRecord.parse(
     await write(c, await parse(c.req.raw, dispatchRedispatch), (tx, session, card, input) =>

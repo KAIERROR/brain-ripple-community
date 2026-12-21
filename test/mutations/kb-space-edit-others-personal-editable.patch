@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-space-edit.test.tsx
+# expect-red: someone else's personal space has no 修改; my own does
+diff --git a/apps/web/src/kb-space-edit.tsx b/apps/web/src/kb-space-edit.tsx
+index 0c4421ce..6063f950 100644
+--- a/apps/web/src/kb-space-edit.tsx
++++ b/apps/web/src/kb-space-edit.tsx
+@@ -28,7 +28,7 @@ export function draftOf(space: KbSpace): Draft {
+ 
+ /** Someone else's personal space: only they may change it (the server refuses anyone else). */
+ export const othersPersonal = (space: KbSpace, me: string) =>
+-  space.kind === 'personal' && space.owner_id !== null && space.owner_id !== me;
++  space.kind === 'personal' && space.owner_id === null;
+ 
+ /** The folder's own project is offered again: it is "taken" only by this folder. */
+ export const choicesFor = (space: KbSpace, choices: SetupChoices): SetupChoices => ({

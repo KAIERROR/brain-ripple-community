@@ -44,6 +44,20 @@ test('unpairing is on the app\'s own page, only when paired', () => {
   expect(html).toContain('先在這裡中斷');
 });
 
+test('a damaged token offers 「清除權杖」; a locked keychain only says to unlock it', () => {
+  const clear = vi.fn();
+  const page = (phase: 'token_damaged' | 'keychain_unreadable', error = '') =>
+    BridgePairing({ bridge: { phase, running: 0 }, error, onDisconnect: clear });
+  const damaged = page('token_damaged', '無法清除權杖，請再試一次。');
+  const html = renderToStaticMarkup(damaged);
+  expect(html).toContain('權杖壞了');
+  expect(html).toContain('>清除權杖</button>');
+  expect(html).toContain('無法清除權杖，請再試一次。');
+  const locked = renderToStaticMarkup(page('keychain_unreadable'));
+  expect(locked).toContain('解鎖');
+  expect(locked).not.toContain('<button');
+});
+
 test('after leaving with data kept, a disconnect or a server change asks first; otherwise it goes on', () => {
   const kept = { phase: 'member_left_data_kept', running: 0 } as const;
   const url = 'https://brain.bell-tech.com';

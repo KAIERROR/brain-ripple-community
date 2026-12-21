@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent } from 'react';
+import type { LiHTMLAttributes, MouseEvent, ReactNode } from 'react';
 import { dmFilesExpiredLabel, dmPeerLeftMessage, extractMentions, limits, messageRemovedLabel } from '@brain-ripple/contracts/chat';
 import type { DmFile, DmFileUpload, DmMessage, Member, Message, MessageRemoval, MessageRemovalReason } from '@brain-ripple/contracts/chat';
 
@@ -10,11 +10,12 @@ import { RateLimitNotice, useRateLimit } from './rate-limit.tsx';
 import type { ChatApi, Page, Topic } from './chat-api.ts';
 import { AgentText } from './agent-text.tsx';
 import { channelDraftKey, draftStore, matchMembers, menuMembers, MessageBody, sendDraft, unreadDividerIndex, useDraft } from './mentions.tsx';
-import { lateChanges, merge, missing, newestOnly, removedByAdmin } from './message-merge.ts';
+import { asFarAs, lateChanges, merge, newestOnly, reachesBack, removedByAdmin, wentTo } from './message-merge.ts';
 import { maybeStale, rereadWithRetries } from './reread.ts';
 import type { TopicRename } from './message-merge.ts';
 import { failureStatus, failureText, PendingRemoval, RemovalForm, RemovalResult, removeSummaries } from './message-removal.tsx';
 import type { MessageRemovalApi, RemovalDecision } from './message-removal.tsx';
+import { AutoSpeakWords, autoSpeakOf, ChannelMoreMenu, startedTopic, startTopic, TopicMenu } from './conversation-header.tsx';
 import { MessageMenu } from './message-menu.tsx';
 import type { MessageAction } from './message-menu.tsx';
 import { PromoteBar, PromoteForm, promoteLabel, PromoteResult, promoteSource, togglePick } from './promote-dialog.tsx';
@@ -30,6 +31,9 @@ import type { ChatState } from './use-chat.ts';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
+import { AgentAskStatus, AgentMessageMeta, AgentMessageText, AgentReplyTo, agentFields, isAgentMessage } from './agent-messages.tsx';
+import type { AgentMessageFields } from './agent-messages.tsx';
+import { ChannelAgentSettings, channelAgentState, pauseCandidatesOf } from './channel-agent-settings.tsx';
 import { ChannelThreadNotice } from './personal-ai-notice.tsx';
 import { deletedLabel, dmChangeLimit, dmDeleteQuestion, dmTooManyFiles, fileProblem, fileSize, isDeleted, isImage, rejectionText } from './dm-changes.ts';
 import { offersTakeover } from './takeover.ts';
@@ -47,6 +51,8 @@ export interface Line {
   mentions: string[];
   kind?: 'user' | 'agent_summary' | 'agent_message';
   via_agent_id?: string | null;
+  // An Agent speaking in the channel on its own (Agent to Agent); only the server's stamped fields.
+  agent?: AgentMessageFields | undefined;
   deleted_at?: string | null | undefined;
   deleted_by?: 'author' | 'admin' | null | undefined;
   files?: DmFile[] | undefined;
@@ -59,7 +65,46 @@ export function summaryActor(line: Pick<Line, 'origin'>) {
   return line.origin === 'direct' ? ' 直接交辦' : ' 的幕僚';
 }
 
-function fromChannel(message: Message): Line {
+/** A line an Agent posted on its own; the conversation shows it with AgentLine, never as a person's line. */
+export function isAgentLine(line: Line): line is Line & { agent: AgentMessageFields } {
+  return line.kind === 'agent_message' && line.agent !== undefined;
+}
+
+/**
+ * An Agent's line: who spoke on top, the message it answers above the text, how a group ask stands below it.
+ * A locked reply shows only the fixed sentence.
+ */
+export function AgentLine({ line, focused, ownerName, agentName, me, repliedAuthor, onReplyTo, menu, panel, pick }: {
+  line: Line & { agent: AgentMessageFields }; focused: boolean; ownerName: string; agentName: string; me: string;
+  /** Who wrote the message this one answers, when it is loaded. */
+  repliedAuthor?: string | undefined;
+  onReplyTo: (messageId: string) => void; menu?: ReactNode; panel?: ReactNode;
+  pick?: { className: string; row: Pick<LiHTMLAttributes<HTMLLIElement>, 'onClick'>; box: ReactNode } | undefined;
+}) {
+  return (
+    <li className={'message agent-message' + (line.agent.locked ? ' locked' : '') + (focused ? ' focused' : '') + (pick?.className ?? '')}
+      {...pick?.row} data-id={line.id} aria-current={focused ? 'true' : undefined}>
+      <div className="meta">
+        {pick?.box}
+        <AgentMessageMeta fields={line.agent} ownerName={ownerName} agentName={agentName} />
+        <time dateTime={line.created_at}>{timeFormat.format(new Date(line.created_at))}</time>
+        {menu}
+      </div>
+      {panel}
+      <AgentReplyTo fields={line.agent} author={repliedAuthor} onReplyTo={onReplyTo} />
+      {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p>
+        : <AgentMessageText fields={line.agent} body={line.body} me={me} />}
+      <AgentAskStatus fields={line.agent} />
+    </li>
+  );
+}
+
+export function fromChannel(message: Message): Line {
+  if (isAgentMessage(message)) {
+    const { id, topic, body, author_id, mentions, created_at, edited_at, deleted_at, deleted_by } = message;
+    return { id, topic, body, author_id, mentions, created_at, edited_at, deleted_at, deleted_by, kind: 'agent_message',
+      via_agent_id: null, agent: agentFields(message) };
+  }
   return { ...message, topic: message.topic };
 }
 function fromDm(message: DmMessage): Line {
@@ -88,6 +133,8 @@ export interface ConversationProps {
   requests?: PromotionRequests | undefined;
   onForbidden?: (() => void) | undefined;
   headerExtra?: React.ReactNode;
+  /** 邀同事 in the channel's 「⋯」, for who may invite. */
+  onInvite?: (() => void) | undefined;
   closed?: string | undefined;
 }
 
@@ -112,7 +159,7 @@ export function Conversation(props: ConversationProps) {
 }
 
 function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNames, agentOptions, staffAgent, focus, removal, onForbidden,
-  headerExtra, closed, tierName = tier => defaultTierLabels[tier], tier, requests, removed, setRemoved }: ConversationProps & { removed: Removed | undefined; setRemoved: (next: Removed | undefined) => void }) {
+  headerExtra, onInvite, closed, tierName = tier => defaultTierLabels[tier], tier, requests, removed, setRemoved }: ConversationProps & { removed: Removed | undefined; setRemoved: (next: Removed | undefined) => void }) {
   const { me, memberMap, members, subscribe, resync, markRead, fail } = chat;
   const [lines, setLines] = useState<Line[]>([]);
   const linesRef = useRef<Line[]>([]);
@@ -131,6 +178,10 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const [olderLoading, setOlderLoading] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [focusMissing, setFocusMissing] = useState(false);
+  // 「回覆 → 原訊息」 pointed at a message that is not loaded (or was removed).
+  const [replyMissing, setReplyMissing] = useState(false);
+  // The channel whose 「頻道設定」 is open.
+  const [settingsFor, setSettingsFor] = useState<string>();
   // Undefined until the server's list has been read once.
   const [listed, setListed] = useState<Topic[]>();
   const topics = listed ?? noTopics;
@@ -332,10 +383,10 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
 
   // Whether a page has been shown yet: the first one, or the one read after a reconnect in its place.
   const placed = useRef(false);
-  // A search result: older pages are read until the message is there.
-  const reach = useCallback(async (page: Page<Line>) => {
+  // Older pages are read, at most `rounds` of them, until `there`.
+  const readBack = useCallback(async (page: Page<Line>, there: (items: readonly Line[]) => boolean, rounds = focusPages) => {
     let { items, has_more: more } = page;
-    for (let round = 0; focus && more && round < focusPages && !items.some(line => line.id === focus); round += 1) {
+    for (let round = 0; more && round < rounds && !there(items); round += 1) {
       const oldest = items[0]?.id;
       if (!oldest) break;
       const older = await fetchPage({ before: oldest });
@@ -343,7 +394,10 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       more = older.has_more;
     }
     return { items, more };
-  }, [fetchPage, focus]);
+  }, [fetchPage]);
+  // A search result: back to that message.
+  const reach = useCallback((page: Page<Line>) =>
+    readBack(page, items => !focus || items.some(line => line.id === focus)), [focus, readBack]);
   // The view opens at the search result, or says the message is not there; without one, at the unread divider.
   const aim = useCallback((items: readonly Line[]) => {
     const found = focus ? items.some(line => line.id === focus) : false;
@@ -413,13 +467,13 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   }), [id, kind, late, loadTopics, renameTopic, rereadTopics, subscribe, topic]);
 
   const dmChanges = kind === 'dm' ? api.dmChanges : undefined;
-  const canTakeOver = kind === 'channel' && api.takeOver !== undefined;
+  const canTakeOver = kind === 'channel' && !closed && api.takeOver !== undefined;
   const channelFiles = kind === 'channel' ? api.channelFiles : undefined;
   const fileUrl = dmChanges ? (fileId: string) => dmChanges.fileUrl(id, fileId)
     : channelFiles && ((fileId: string) => channelFiles.fileUrl(id, fileId));
   const composerFiles: ComposerFiles | undefined = dmChanges
-    ? { upload: file => dmChanges.upload(id, file), discard: fileId => dmChanges.discard(id, fileId) }
-    : channelFiles && { upload: file => channelFiles.upload(id, file), discard: fileId => channelFiles.discard(id, fileId) };
+    ? { seenBy: dmRow && !isGroupDm(dmRow) ? 'other' : 'group', upload: file => dmChanges.upload(id, file), discard: fileId => dmChanges.discard(id, fileId) }
+    : channelFiles && { seenBy: isPrivate ? 'private' : 'public', upload: file => channelFiles.upload(id, file), discard: fileId => channelFiles.discard(id, fileId) };
   const [deleting, setDeleting] = useState<string>();
   const [picked, setPicked] = useState<ReadonlySet<string>>();
   const [promoting, setPromoting] = useState(false);
@@ -440,18 +494,23 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       try {
         const held = linesRef.current;
         const jump = focus !== undefined && !placed.current;
+        // The first connection comes right after the page's own read: the reader stays where that read put them (at a
+        // search result further back, say), so all of it is read again, not only the newest page.
+        const stay = firstResync.current === 0 && resync <= 1 && placed.current && held.length > 0;
         const read = await rereadWithRetries(async () => {
           const latest = await fetchPage({});
           // A topic's own view, and a removal renamed the topic (the old name may be the removed text): the page of
           // the old name no longer has the lines. The view moves to the name they have now, as it does for
           // topic.renamed; when they are further back than the channel's newest page, to all topics.
-          const left = kind === 'channel' && topic ? missing(held, latest.items, latest.has_more) : [];
-          if (left.length > 0) {
-            const went = new Set(left.map(line => line.id));
-            const now = (await api.messages(id, {})).items.find(item => went.has(item.id))?.topic;
-            if (now !== topic) return { moved: true as const, to: now };
-          }
-          return { moved: false as const, ...(jump ? await reach(latest) : { items: latest.items, more: latest.has_more }) };
+          const went = kind === 'channel' && topic ? await wentTo(held, latest, topic,
+            async () => (await api.messages(id, {})).items, async oldest => (await fetchPage({ before: oldest })).items) : undefined;
+          if (went) return { moved: true as const, to: went.to };
+          if (jump) return { moved: false as const, ...await reach(latest) };
+          if (!stay) return { moved: false as const, items: latest.items, more: latest.has_more };
+          // One page more than the first read: messages may have come since.
+          const back = await readBack(latest, items => reachesBack(items, held), focusPages + 1);
+          const items = asFarAs(back.items, held);
+          return { moved: false as const, items, more: back.more || items.length < back.items.length };
         }, wanted);
         if (!wanted()) return;
         if (read.moved) { followTopic(read.to); return; }
@@ -462,6 +521,8 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
         else if (!placed.current || held.length === 0) scrollMode.current = { kind: 'divider' };
         // Where the reader was may be gone: back to the newest line.
         else if (oldest && held.some(line => line.created_at.localeCompare(oldest.created_at) < 0)) scrollMode.current = { kind: 'bottom' };
+        // A message came before the connection was there: shown as one that comes live.
+        else if (stay && read.items.at(-1)?.id !== held.at(-1)?.id && nearBottom(list.current)) scrollMode.current = { kind: 'bottom' };
         placed.current = true;
         clearReread();
         land(read.items, true);
@@ -480,10 +541,11 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
         if (wanted()) setLoading(false);
       }
     })();
-  }, [aim, api, clearReread, failReread, fetchPage, focus, followTopic, handle, id, kind, land, late, reach, readTopics, reloads, resync, topic]);
+  }, [aim, api, clearReread, failReread, fetchPage, focus, followTopic, handle, id, kind, land, late, reach, readBack, readTopics, reloads, resync,
+    topic]);
 
   const nameGone = kind === 'channel' && topic !== undefined && !loading && lines.length === 0
-    && listed !== undefined && !listed.some(item => item.topic === topic);
+    && listed !== undefined && !listed.some(item => item.topic === topic) && startedTopic(id) !== topic;
   useEffect(() => {
     if (nameGone) followTopic();
   }, [followTopic, nameGone]);
@@ -560,6 +622,8 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       scrollMode.current = { kind: 'bottom' };
       setLines(current => merge(current, [line]));
       if (kind === 'channel' && topic && sendTopic !== topic) onTopic(sendTopic);
+      // Sent to, the topic is listed from now on, and a later rename or removal may take it away as any other.
+      if (kind === 'channel' && startedTopic(id) === sendTopic) startTopic(id, undefined);
       void loadTopics();
       return true;
     } catch (problem) {
@@ -615,6 +679,30 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const left = dmMembers !== undefined && (peerGone === id || peerLeft(dmMembers, me,
     peerKnown ? members : freshMembers?.peer === peer ? freshMembers.list : [], dmRow));
   const composerTopic = topic ?? lines.at(-1)?.topic ?? topics[0]?.topic ?? defaultTopic;
+
+  // The channel's settings, when the API has them. Agents that can be paused here: those that spoke in this channel
+  // and the company Agents the reader can use.
+  const channelRow = kind === 'channel' ? chat.channels.find(item => item.id === id) : undefined;
+  const settingsApi = kind === 'channel' ? api.channelAgentSettings : undefined;
+  const agentState = channelAgentState(channelRow);
+  const autoSpeak = autoSpeakOf(channelRow, chat.error !== '');
+  // A topic picked from the title while typing in 「全部主題」 takes the draft along: that is how its destination changes.
+  const pickTopic = (next: string | undefined, isNew: boolean) => {
+    startTopic(id, isNew ? next : undefined);
+    if (!topic && next && draftStore.get(channelDraftKey(id))) {
+      draftStore.moveChannelMessage(id, '', next);
+      if (!draftStore.get(channelDraftKey(id))) draftStore.set(topicDraftKey(channelDraftKey(id)), '');
+    }
+    onTopic(next);
+  };
+  const pauseCandidates = pauseCandidatesOf(lines, agentOptions ?? [], agentNames);
+
+  // 「回覆 → 原訊息」 scrolls to the message it answers when it is on screen.
+  const showReplied = (messageId: string) => {
+    const target = list.current?.querySelector(`[data-id="${CSS.escape(messageId)}"]`);
+    setReplyMissing(!target);
+    target?.scrollIntoView({ block: 'center' });
+  };
 
   const tombstone = (messageId: string) => {
     setLines(current => current.map(item => item.id === messageId ? removedByAdmin(item) : item));
@@ -697,9 +785,17 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       .then(answer => { stopPicking(); setPromoted(answer); }, (problem: unknown) => { setPromoteError(failureText(problem)); })
       .finally(() => { setPromoteBusy(false); });
   };
+  const agentNameOf = (line: Line & { agent: AgentMessageFields }) => line.agent.agent_name ?? agentNames?.get(line.agent.agent_id) ?? 'Agent';
+  /** Who a line's controls name: an Agent's own line is that Agent's, not its owner's. */
+  const speaker = (line: Line) => isAgentLine(line) ? agentNameOf(line) : name(line.author_id);
+  // 「↩ 回覆 小研 的訊息」 names the message only when it is loaded; otherwise the line says 「較早的訊息」.
+  const authorOf = (messageId: string | undefined) => {
+    const replied = messageId === undefined ? undefined : lines.find(item => item.id === messageId);
+    return replied && speaker(replied);
+  };
   /** In a row while ticking: the checkbox; the whole row ticks too (a phone), except on a link or a button. */
   const pickBox = (line: Line) => ticked && !promoting && pickable(line) && (
-    <input type="checkbox" className="pick" aria-label={'選取：' + name(line.author_id) + ' 的訊息'} checked={ticked.has(line.id)}
+    <input type="checkbox" className="pick" aria-label={'選取：' + speaker(line) + ' 的訊息'} checked={ticked.has(line.id)}
       disabled={!ticked.has(line.id) && pickedIds.length >= promotionMaxMessages}
       onChange={() => { setPicked(togglePick(new Set(pickedIds), line.id)); }} />
   );
@@ -711,7 +807,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   } : {};
   const pickClass = (line: Line) => !ticked || !pickable(line) ? '' : ticked.has(line.id) ? ' picking picked' : ' picking';
   const menuFor = (line: Line, more: readonly MessageAction[]) => ticked ? null
-    : <MessageMenu author={name(line.author_id)} actions={[
+    : <MessageMenu author={speaker(line)} actions={[
       ...(source && pickable(line) ? [{ label: promoteLabel(source), onPick: () => { startPicking(line.id); } }] : []), ...more]} />;
   const removalControls = (line: Line) => {
     if (!removal || kind !== 'channel' || line.deleted_by) return { menu: menuFor(line, []), panel: null };
@@ -719,7 +815,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
     const author = name(line.author_id);
     return {
       menu: menuFor(line, open || removing === line.id ? []
-        : [{ label: '以核心圈身分移除', danger: true, onPick: () => { setRemovalError(''); setRemoving(line.id); } }]),
+        : [{ label: `以${tierName('core')}身分移除`, danger: true, onPick: () => { setRemovalError(''); setRemoving(line.id); } }]),
       panel: open ? <PendingRemoval removal={open} me={me} busy={removalBusy} onDecide={decision => { decideRemoval(open, decision); }} />
         : removing === line.id ? <RemovalForm author={author} busy={removalBusy} error={removalError}
           onSubmit={reason => { askRemoval(line.id, reason); }} onCancel={() => { setRemoving(undefined); }} /> : null,
@@ -729,10 +825,18 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   return (
     <section className={`conversation ${kind}`} aria-label={title}>
       <header className="conversation-header">
-        <h1>{title}</h1>
+        <h1 title={title}>{title}</h1>
+        {kind === 'channel' && <TopicMenu topics={topics} topic={topic} onTopic={pickTopic} />}
         {closed && <span className="archived-badge">已封存</span>}
-        {headerExtra}
         {left && <span className="left-badge">已離開</span>}
+        <div className="header-end">
+          {headerExtra}
+          {kind === 'channel' && <AutoSpeakWords autoSpeak={autoSpeak} />}
+          {kind === 'channel' && <ChannelMoreMenu autoSpeak={autoSpeak} items={[
+            ...onInvite ? [{ label: '邀同事', onPick: onInvite }] : [],
+            ...settingsApi ? [{ label: '頻道設定', onPick: () => { setSettingsFor(id); } }] : [],
+          ]} />}
+        </div>
         {chat.status !== 'open' && <span className="connection" role="status">
           {chat.status === 'connecting' ? '連線中…' : '連線中斷，正在重新連線…'}
         </span>}
@@ -740,20 +844,13 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       {[...new Set([error, topicsProblem])].filter(text => text && text !== rereadProblem).map(text => <p key={text} className="error" role="alert">{text}</p>)}
       {rereadProblem && <p className="error reread-failed" role="alert">{rereadProblem}{maybeStale}
         <button type="button" onClick={() => { setError(''); setTopicsProblem(''); clearReread(); setLoading(true); setReloads(count => count + 1); }}>重新載入</button></p>}
+      {settingsApi && settingsFor === id && (
+        <ChannelAgentSettings key={id} api={settingsApi} channelId={id} {...agentState} candidates={pauseCandidates}
+          onClose={() => { setSettingsFor(undefined); }} onSaved={change => { chat.changeChannel(id, change); }} />
+      )}
+      {replyMissing && <p className="muted" role="status">原訊息不在目前載入的範圍：可能已移除，或要往上捲動載入更早的訊息。</p>}
       {focusMissing && <p className="muted" role="status">找不到這則訊息：可能已刪除，或太早而沒有自動載入，請往上捲動載入更早的訊息。</p>}
       <div className="conversation-body">
-        {kind === 'channel' && (
-          <nav className="topics" aria-label="主題">
-            <button aria-current={topic ? undefined : 'page'} onClick={() => { onTopic(undefined); }}>全部主題</button>
-            {topics.map(item => (
-              <button key={item.topic} title={item.topic} aria-current={item.topic === topic ? 'page' : undefined}
-                onClick={() => { onTopic(item.topic); }}>
-                <span className="label">{item.topic}</span>
-                {item.unread_count > 0 && <span className="badge" aria-label={`${String(item.unread_count)} 則未讀`}>{item.unread_count}</span>}
-              </button>
-            ))}
-          </nav>
-        )}
         <div className="thread">
           {removal && removed && (
             <RemovalResult key={removed.removal.id} removal={removed.removal} topic={removed.topic} describe={describeSummary}
@@ -768,7 +865,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
             onScroll={event => { if (event.currentTarget.scrollTop < 60) void loadOlder(); }}>
             {hasMore && <li className="older"><button disabled={olderLoading} onClick={() => { void loadOlder(); }}>
               {olderLoading ? '載入中…' : '載入更早的訊息'}</button></li>}
-            {!loading && lines.length === 0 && <li className="empty">{closed ? '沒有留下訊息。' : '還沒有訊息，說聲嗨吧。'}</li>}
+            {!loading && lines.length === 0 && <li className="empty">{closed ? '沒有留下訊息。' : topic ? '這個主題還沒有訊息，說聲嗨吧。' : '還沒有訊息，說聲嗨吧。'}</li>}
             {lines.map((line, index) => {
               const mine = line.author_id === me;
               const mentionsMe = line.mentions.includes(me);
@@ -778,7 +875,12 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                 index === dividerIndex && <li key="divider" className="unread-divider" role="separator">以下是新訊息</li>,
                 showTopic && <li key={`topic-${line.id}`} className="topic-mark">
                   <button onClick={() => { onTopic(line.topic ?? undefined); }}>{line.topic}</button></li>,
-                line.kind === 'agent_summary' ? (
+                isAgentLine(line) ? (
+                  <AgentLine key={line.id} line={line} focused={line.id === focus} ownerName={name(line.agent.agent_owner_id)}
+                    agentName={agentNameOf(line)} me={me} repliedAuthor={authorOf(line.agent.reply_to)}
+                    onReplyTo={showReplied} menu={controls.menu} panel={controls.panel}
+                    pick={{ className: pickClass(line), row: pickRow(line), box: pickBox(line) }} />
+                ) : line.kind === 'agent_summary' ? (
                   <li key={line.id} className={'message agent-summary' + (line.id === focus ? ' focused' : '') + pickClass(line)} data-id={line.id}
                     {...pickRow(line)}
                     aria-current={line.id === focus ? 'true' : undefined}>
@@ -809,9 +911,10 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                   <div className="meta">
                     {pickBox(line)}
                     <strong>{name(line.author_id)}</strong>
+                    {mentionsMe && <span className="mention-tag">提到你</span>}
                     <time dateTime={line.created_at}>{timeFormat.format(new Date(line.created_at))}</time>
                     {line.edited_at && <span className="edited">已編輯</span>}
-                    {ownActions({ kind, mine, changes: !!dmChanges, left, deleted: !!line.deleted_by }).edit && !ticked && editing?.id !== line.id && (
+                    {!closed && ownActions({ kind, mine, changes: !!dmChanges, left, deleted: !!line.deleted_by }).edit && !ticked && editing?.id !== line.id && (
                       <button className="link" onClick={() => { setDeleting(undefined); setEditing({ id: line.id, text: line.body }); }}>編輯</button>
                     )}
                     {ownActions({ kind, mine, changes: !!dmChanges, left, deleted: !!line.deleted_by }).remove && !ticked && deleting !== line.id && (
@@ -863,6 +966,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
             : <Composer kind={kind} draftKey={kind === 'channel' ? channelDraftKey(id, topic) : 'dm:' + id} members={others} agentOptions={agentOptions}
               ownStaff={kind === 'channel' && staffAgent ? { agent: staffAgent, me } : undefined}
               defaultTopic={composerTopic} onSend={send} files={composerFiles}
+              destination={kind === 'channel' && !topic ? { listed: listed?.map(item => item.topic), archived: channelRow?.archived === true } : undefined}
               onMenuOpen={isPrivate ? () => { loadMembers(false); } : undefined} />}
         </div>
       </div>
@@ -870,7 +974,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   );
 }
 
-const topicDraftKey = (draftKey: string) => 'topic-draft:' + draftKey;
+export const topicDraftKey = (draftKey: string) => 'topic-draft:' + draftKey;
 
 const memberCache = new Map<string, { ids: readonly string[]; at: number }>();
 const membersFreshMs = 30_000;
@@ -914,21 +1018,29 @@ export function composerCandidates(kind: 'channel' | 'dm', members: readonly Mem
   ];
 }
 
-export function Composer({ kind, draftKey, members, defaultTopic, onSend, onMenuOpen, agentOptions = [], ownStaff, files }: {
+/** Where a message typed in 「全部主題」 goes. `listed` is undefined until the channel's topics are read. */
+export interface Destination { listed: readonly string[] | undefined; archived: boolean }
+
+export function Composer({ kind, draftKey, members, defaultTopic, destination, onSend, onMenuOpen, agentOptions = [], ownStaff, files }: {
   kind: 'channel' | 'dm';
   draftKey: string;
   members: readonly Member[];
   agentOptions?: readonly Agent[] | undefined;
   ownStaff?: { agent: Agent; me: string } | undefined;
   defaultTopic: string;
+  /** Set in 「全部主題」: the destination is said under the box, and kept from the first letter typed. */
+  destination?: Destination | undefined;
   onSend: (body: string, topic: string, fileIds?: readonly string[]) => Promise<boolean>;
   onMenuOpen?: (() => void) | undefined;
   files?: ComposerFiles | undefined;
 }) {
   const [text] = useDraft(draftKey);
-  const [storedTopic, setStoredTopic] = useDraft(topicDraftKey(draftKey));
-  const typedTopic = storedTopic ? storedTopic.slice(1) : undefined;
-  const topic = typedTopic ?? defaultTopic;
+  // The destination kept when typing started: '=' and a listed topic, or '~' and one the channel did not list yet.
+  const [locked, setLocked] = useDraft(topicDraftKey(draftKey));
+  // What the line under the box says is what is sent: one value for both.
+  const topic = destination && locked ? locked.slice(1) : defaultTopic;
+  const listed = destination?.listed;
+  const gone = !!destination && !!locked && (destination.archived || (locked.startsWith('=') && !!listed && !listed.includes(topic)));
   const [sending, setSending] = useState(false);
   const [pending, setPending] = useState<PendingFile[]>([]);
   const removedWhileUploading = useRef(new Set<string>());
@@ -937,11 +1049,17 @@ export function Composer({ kind, draftKey, members, defaultTopic, onSend, onMenu
   const candidates = (query: string) => composerCandidates(kind, members, mentionableAgents, ownStaff, query);
   const uploading = pending.some(item => item.status === 'uploading');
   const ready = pending.flatMap(item => item.status === 'ready' && item.record ? [item.record.id] : []);
-  const canSend = !sending && !uploading && (text.trim() !== '' || ready.length > 0);
+  const canSend = !sending && !uploading && !gone && (text.trim() !== '' || ready.length > 0);
+  // Typing starts: keep where it goes, even if a message then comes in another topic. Sent or emptied: free again.
+  useEffect(() => {
+    if (!destination || sending) return;
+    if (text && !locked) setLocked((listed?.includes(defaultTopic) ? '=' : '~') + defaultTopic);
+    else if (!text && locked) setLocked('');
+  }, [destination, sending, text, locked, listed, defaultTopic, setLocked]);
 
   async function submit() {
     const body = text.trim();
-    const sendTopic = topic.trim() || defaultTopic;
+    const sendTopic = topic;
     if (!canSend) return;
     if (limit.limited && Date.now() < limit.limited.retryAt) return;
     setSending(true);
@@ -988,11 +1106,6 @@ export function Composer({ kind, draftKey, members, defaultTopic, onSend, onMenu
 
   return (
     <form className="composer" aria-label="發送訊息" onSubmit={event => { event.preventDefault(); void submit(); }}>
-      {kind === 'channel' && (
-        <label className="topic-field">主題
-          <input value={topic} maxLength={limits.topic} onChange={event => { setStoredTopic('=' + event.currentTarget.value); }} />
-        </label>
-      )}
       {pending.length > 0 && (
         <ul className="pending-files" aria-label="要送出的附檔">
           {pending.map(item => (
@@ -1010,19 +1123,25 @@ export function Composer({ kind, draftKey, members, defaultTopic, onSend, onMenu
           ))}
         </ul>
       )}
+      {files && <FilesAudience seenBy={files.seenBy} files={pending} />}
       <div className="composer-input">
-        {files && (
-          <label className="attach-button" title="附加檔案（文字、Markdown、PDF、圖片，每個最多 10 MB，一次最多 5 個）">
-            附檔
-            <input type="file" multiple aria-label="附加檔案" accept=".txt,.md,.markdown,.pdf,.png,.jpg,.jpeg,.gif,.webp"
-              onChange={event => { attach(event.currentTarget.files); event.currentTarget.value = ''; }} />
-          </label>
-        )}
         <RichInput draftKey={draftKey} ariaLabel="訊息" placeholder="輸入訊息，按 Enter 送出；打 @ 可以提及成員"
           maxLength={limits.body} candidates={candidates}
           emptyHint={kind === 'dm' ? '要找私訊外的人，請到頻道 @ 對方' : undefined}
           onEnter={() => { void submit(); }} onMenuOpen={onMenuOpen} />
-        <button className="primary" type="submit" disabled={!canSend}>送出</button>
+      </div>
+      <div className="composer-row">
+        {files && (
+          <label className="attach-button" aria-label="附檔" title="附加檔案（文字、Markdown、PDF、圖片，每個最多 10 MB，一次最多 5 個）">
+            <span aria-hidden="true">＋</span>
+            <input type="file" multiple aria-label="附加檔案" accept=".txt,.md,.markdown,.pdf,.png,.jpg,.jpeg,.gif,.webp"
+              onChange={event => { attach(event.currentTarget.files); event.currentTarget.value = ''; }} />
+          </label>
+        )}
+        {destination && (gone
+          ? <p className="destination gone" role="alert">這個主題已經不在了，請重新選</p>
+          : <p className="destination" title={topic}>送到主題「<strong>{topic}</strong>」</p>)}
+        <button className="primary send" type="submit" disabled={!canSend}>送出</button>
       </div>
       {kind === 'channel' && <ChannelThreadNotice text={text} agents={mentionableAgents} ownStaff={ownStaff} />}
       <RateLimitNotice limited={limit.limited} busy={sending} onRetry={() => { void submit(); }} />
@@ -1030,7 +1149,20 @@ export function Composer({ kind, draftKey, members, defaultTopic, onSend, onMenu
   );
 }
 
+/**
+ * Who can open the files of a sent message. A public channel can be read without joining it. While a channel or a direct
+ * message is not in the list yet, the wider one is said.
+ */
+const filesSeenBy = {
+  public: '看得到這個公開頻道的人都看得到這些檔案，包括還沒加入的同事',
+  private: '頻道裡的人都看得到這些檔案',
+  group: '群組裡的人都看得到這些檔案',
+  other: '對方看得到這些檔案',
+};
+type FilesSeenBy = keyof typeof filesSeenBy;
+
 export interface ComposerFiles {
+  seenBy: FilesSeenBy;
   upload(file: File): Promise<DmFileUpload>;
   discard(fileId: string): Promise<void>;
 }
@@ -1041,6 +1173,12 @@ interface PendingFile {
   status: 'uploading' | 'ready' | 'rejected';
   record?: DmFile | undefined;
   reason?: string | undefined;
+}
+
+/** Said once a file is picked, before it is sent: who will see it. Refused files are not sent, so they need no word. */
+export function FilesAudience({ seenBy, files }: { seenBy: FilesSeenBy; files: readonly Pick<PendingFile, 'status'>[] }) {
+  if (!files.some(file => file.status !== 'rejected')) return null;
+  return <p className="files-audience" role="note">送出後，{filesSeenBy[seenBy]}。</p>;
 }
 
 export function FilesExpiredNote({ count }: { count: number | undefined }) {

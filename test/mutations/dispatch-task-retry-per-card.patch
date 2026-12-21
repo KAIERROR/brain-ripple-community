@@ -1,0 +1,17 @@
+# test: apps/api/test/dispatch-agent-task.integration.ts
+# expect-red: the cards of one Bridge batch share what the request may spend on trying again
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 5ba86be..da7e972 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1187,9 +1187,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+     if (results === false) throw new ApiError('FORBIDDEN');
+     for (const id of cloudStarts) o.cloud.start(session, id);
+     // Cards the Agent sent out, sent on, gave back or stopped in this batch.
+-    const retries = dispatchTasks.retries();
+     for (const id of new Set(results.flatMap((result) => 'card_id' in result && result.card_id ? [result.card_id] : []))) {
+-      await dispatchTasks.settle(session, id, retries);
++      await dispatchTasks.settle(session, id);
+     }
+     return c.json(eventsResponse.parse({ results }));
+   });

@@ -1,12 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { fromMore } from './nav.ts';
+import { fromMore, rail } from './nav.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { meView } from '@brain-ripple/contracts/auth';
 import { bridgePairResult, bridgePaths } from '@brain-ripple/contracts/bridge';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import {
   aiExcludeApiPath, aiExcludeSettings, kbApiPaths, kbBridgePaths, kbClaimResponse, kbSearchResult, kbSourceRecord,
 } from '@brain-ripple/contracts/kb';
 import { readSynced } from './synced-read.ts';
+import { saveFolder } from './kb-folder-preview.ts';
 
 type Who = 'alice' | 'bob' | 'carol' | 'dave';
 const contexts: BrowserContext[] = [];
@@ -20,7 +22,7 @@ async function signIn(browser: Browser, who: Who) {
   const page = await context.newPage();
   await page.goto('/?as=' + who);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return page;
 }
 
@@ -32,8 +34,7 @@ const vaultFor = (tag: string, word: string) => [
 
 async function openFolders(alice: Page, sourceId: string) {
   for (const folder of ['公開', '內部', '專案']) {
-    const set = await alice.request.put(kbApiPaths.sourceSpace(sourceId, folder), { data: { kind: 'tenant', classification: null } });
-    expect(set.status()).toBe(200);
+    expect(await saveFolder(alice, sourceId, { folder, kind: 'tenant', classification: null })).toBe(200);
   }
 }
 
@@ -121,7 +122,7 @@ test('來源的常駐清單：等核心圈設定的資料夾、分享名稱對�
     const item = alice.getByRole('region', { name: '來源' }).locator('li').filter({ hasText: 'belltech/e2e-vault-' + tag });
     const findings = item.locator('.kb-sync-findings');
     await expect(findings).toContainText('最近一次同步：發現 3 個新資料夾');
-    await expect(findings.getByRole('note')).toContainText('3 個資料夾等核心圈設定：');
+    await expect(findings.getByRole('note')).toContainText(`3 個資料夾等${defaultTierLabels.core}設定：`);
     const shares = findings.locator('details');
     // The list of shares names documents: it leaves out those of a folder that waits.
     await expect(shares).toHaveCount(0);

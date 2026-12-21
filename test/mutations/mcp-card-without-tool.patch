@@ -1,0 +1,13 @@
+# test: apps/api/test/rls-mcp-tools.integration.ts
+# expect-red: an MCP card cannot be written without the tool it is for, even when it claims to be from before
+diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
+--- a/apps/api/migrations/182-make-mcp-grant.sql
++++ b/apps/api/migrations/182-make-mcp-grant.sql
+@@ -6,6 +6,7 @@
+   ADD CONSTRAINT approvals_mcp_whole CHECK (
+     num_nonnulls(mcp_server_key, mcp_tool, mcp_schema_hash, mcp_args_sha256) = 4
+     OR num_nonnulls(mcp_server_key, mcp_tool, mcp_schema_hash, mcp_args_sha256, mcp_accepted_id) = 0),
++  DROP CONSTRAINT approvals_mcp_identity,
+   DROP CONSTRAINT approvals_scope_check,
+   ADD CONSTRAINT approvals_scope_check CHECK (scope IN ('once', 'conversation_app', 'conversation_tool')),
+   -- The answer that allows the tool for the conversation: on an MCP card only, and only with the proof of the Mac that asked.

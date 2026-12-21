@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { tierAtLeast, tiers as allTiers } from '@brain-ripple/contracts/members';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type {
-  AgentPolicy, AgentPositionTuples, DataTablePermission, DataTableSnapshot, KbDoc, KbShare, KbSpace, OrgUnitPeople, TenantPermission, Tier,
+  AgentPolicy, AgentPositionTuples, DataTablePermission, DataTableSnapshot, KbDoc, KbPreviewDocs, KbShare, KbSpace, OrgUnitPeople, SyncedType,
+  SyncFence, TenantPermission, Tier,
 } from '@brain-ripple/authz';
 
 import { d1Level } from './d1.ts';
@@ -12,7 +14,7 @@ export type { AgentPositionTuples, Tier };
 export type { TenantPermission };
 import type { UseLevel } from '@brain-ripple/contracts/policy';
 
-export type { KbDoc, KbShare, KbSpace, OrgUnitPeople };
+export type { KbDoc, KbPreviewDocs, KbShare, KbSpace, OrgUnitPeople, SyncedType, SyncFence };
 export type { DataLevel };
 
 export type { UseLevel };
@@ -29,30 +31,39 @@ export interface RoleTuple { user_id: string; role: string }
 
 export interface Authz {
   ensureStore(tenantId: string): Promise<void>;
-  writeAgentGrants(tenantId: string, agentId: string, ownerId: string | null, grants: readonly GrantTuple[], policy?: AgentAuthzPolicy): Promise<void>;
+  /**
+   * take it before reading the state to push and pass it to the write: the write is then refused when a newer
+   * push of the object wrote in between, also when it only lands long after its caller gave up. Every write
+   * asks for it, so a push that forgets it does not compile.
+   */
+  syncFence(tenantId: string, type: SyncedType, id: string): Promise<SyncFence>;
+  writeAgentGrants(tenantId: string, agentId: string, ownerId: string | null, grants: readonly GrantTuple[], policy: AgentAuthzPolicy | undefined, fence: SyncFence): Promise<void>;
   agentPosition(tenantId: string, agentId: string): Promise<AgentPositionTuples>;
   checkAgentTenant(tenantId: string, agentId: string, permission: TenantPermission): Promise<boolean>;
   /** A company agent's use level on another agent (each hop of a chain). Throws when OpenFGA cannot answer. */
   agentUseLevel(tenantId: string, actingAgentId: string, agentId: string): Promise<UseLevel | null>;
   /** Replaces channel#member (every row) and channel#owner (role owner). */
-  syncChannelMembers(tenantId: string, channelId: string, members: readonly RoleTuple[]): Promise<void>;
-  syncGroupMembers(tenantId: string, groupId: string, userIds: readonly string[]): Promise<void>;
-  syncOrgUnit(tenantId: string, unitId: string, people: OrgUnitPeople): Promise<void>;
+  syncChannelMembers(tenantId: string, channelId: string, members: readonly RoleTuple[], fence: SyncFence): Promise<void>;
+  syncGroupMembers(tenantId: string, groupId: string, userIds: readonly string[], fence: SyncFence): Promise<void>;
+  syncOrgUnit(tenantId: string, unitId: string, people: OrgUnitPeople, fence: SyncFence): Promise<void>;
   /** Replaces tenant#member (everyone) and tenant#admin (Better Auth role owner or admin). */
-  syncTenantTiers(tenantId: string, members: readonly TierTuple[]): Promise<void>;
+  syncTenantTiers(tenantId: string, members: readonly TierTuple[], fence: SyncFence): Promise<void>;
   checkTenant(tenantId: string, userId: string, permission: TenantPermission): Promise<boolean>;
   canJoinPublic(tenantId: string, userId: string, channelId: string): Promise<boolean>;
   useLevel(tenantId: string, userId: string, agentId: string): Promise<UseLevel | null>;
   /** Agents on which the user has at least minLevel. */
   listUsableAgents(tenantId: string, userId: string, minLevel: UseLevel): Promise<string[]>;
-  syncKbSpace(tenantId: string, spaceId: string, space: KbSpace): Promise<void>;
+  syncKbSpace(tenantId: string, spaceId: string, space: KbSpace, fence: SyncFence): Promise<void>;
   /** Replaces the kb_doc tuples; null removes them (deleted document). */
-  syncKbDoc(tenantId: string, docId: string, doc: KbDoc | null): Promise<void>;
-  syncDataTable(tenantId: string, tableId: string, snapshot: DataTableSnapshot | null): Promise<void>;
+  syncKbDoc(tenantId: string, docId: string, doc: KbDoc | null, fence: SyncFence): Promise<void>;
+  syncDataTable(tenantId: string, tableId: string, snapshot: DataTableSnapshot | null, fence: SyncFence): Promise<void>;
   checkDataTable(tenantId: string, userId: string, tableId: string, permission: DataTablePermission): Promise<boolean>;
   /** Whether the user may read the document (fail closed). */
   canReadKbDoc(tenantId: string, userId: string, docId: string): Promise<boolean>;
   listReadableKbDocs(tenantId: string, userId: string): Promise<string[]>;
+  /** Who of `userIds` could read each of `docs` if a space had this setting. Nothing is stored. Throws when OpenFGA
+   *  cannot answer every part of it: a reader that is missing here would be one nobody is asked to confirm. */
+  previewKbReaders(tenantId: string, userIds: readonly string[], space: KbSpace, docs: readonly KbPreviewDocs[]): Promise<string[][]>;
 }
 
 export class AuthzUnavailable extends Error {
@@ -63,9 +74,12 @@ export class AuthzUnavailable extends Error {
 
 export const isTenantAdminRole = (role: string) => role === 'owner' || role === 'admin';
 
+// One question about a whole folder: many batches, each with the client's own short deadline.
+const previewTimeoutMs = 20_000;
+
 export function withTimeout(inner: Authz, timeoutMs = 2000): Authz {
-  const bounded = <T>(operation: () => Promise<T>) => new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => { reject(new AuthzUnavailable()); }, timeoutMs);
+  const bounded = <T>(operation: () => Promise<T>, ms = timeoutMs) => new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => { reject(new AuthzUnavailable()); }, ms);
     timer.unref();
     operation().then((value) => {
       clearTimeout(timer);
@@ -77,6 +91,7 @@ export function withTimeout(inner: Authz, timeoutMs = 2000): Authz {
   });
   return {
     ensureStore: (...args) => bounded(() => inner.ensureStore(...args)),
+    syncFence: (...args) => bounded(() => inner.syncFence(...args)),
     writeAgentGrants: (...args) => bounded(() => inner.writeAgentGrants(...args)),
     syncChannelMembers: (...args) => bounded(() => inner.syncChannelMembers(...args)),
     syncGroupMembers: (...args) => bounded(() => inner.syncGroupMembers(...args)),
@@ -95,6 +110,7 @@ export function withTimeout(inner: Authz, timeoutMs = 2000): Authz {
     checkDataTable: (...args) => bounded(() => inner.checkDataTable(...args)),
     canReadKbDoc: (...args) => bounded(() => inner.canReadKbDoc(...args)),
     listReadableKbDocs: (...args) => bounded(() => inner.listReadableKbDocs(...args)),
+    previewKbReaders: (...args) => bounded(() => inner.previewKbReaders(...args), previewTimeoutMs),
   };
 }
 
@@ -102,6 +118,7 @@ export function withTimeout(inner: Authz, timeoutMs = 2000): Authz {
 // are visible (they are recognised from local ownership).
 export const unavailableAuthz: Authz = {
   ensureStore: () => Promise.reject(new AuthzUnavailable()),
+  syncFence: () => Promise.reject(new AuthzUnavailable()),
   writeAgentGrants: () => Promise.reject(new AuthzUnavailable()),
   syncChannelMembers: () => Promise.reject(new AuthzUnavailable()),
   syncGroupMembers: () => Promise.reject(new AuthzUnavailable()),
@@ -120,6 +137,7 @@ export const unavailableAuthz: Authz = {
   checkDataTable: () => Promise.reject(new AuthzUnavailable()),
   canReadKbDoc: () => Promise.reject(new AuthzUnavailable()),
   listReadableKbDocs: () => Promise.reject(new AuthzUnavailable()),
+  previewKbReaders: () => Promise.reject(new AuthzUnavailable()),
 };
 
 interface TenantState {
@@ -134,6 +152,8 @@ interface TenantState {
   kbSpaces: Map<string, KbSpace>;
   kbDocs: Map<string, KbDoc>;
   dataTables: Map<string, DataTableSnapshot>;
+  /** 'type:id' → the current mark (SyncFence). */
+  marks: Map<string, string>;
 }
 
 export const tenantPermissionMinimum: Readonly<Record<TenantPermission, Tier>> = {
@@ -174,6 +194,8 @@ export interface MemoryAuthz extends Authz {
   /** Test control: added latency per call. */
   delayMs: number;
   writeDelayMs?: number;
+  /** Fixtures (memory only) may leave the fence out; AuthzSync gets an Authz, where it is required. */
+  syncTenantTiers(tenantId: string, members: readonly TierTuple[], fence?: SyncFence): Promise<void>;
 }
 
 export function memoryAuthz(): MemoryAuthz {
@@ -184,7 +206,7 @@ export function memoryAuthz(): MemoryAuthz {
       tenant = {
         owners: new Map(), grants: new Map(), channelMembers: new Map(), groupMembers: new Map(), orgUnits: new Map(),
         tiers: new Map(), policies: new Map(), positions: new Map(), kbSpaces: new Map(), kbDocs: new Map(),
-        dataTables: new Map(),
+        dataTables: new Map(), marks: new Map(),
       };
       tenants.set(tenantId, tenant);
     }
@@ -194,6 +216,18 @@ export function memoryAuthz(): MemoryAuthz {
   const gate = async (write: boolean) => {
     if (control.delayMs > 0) await new Promise((resolve) => { setTimeout(resolve, control.delayMs); });
     if (control.down || (write && control.failWrites)) throw new AuthzUnavailable();
+  };
+  // like a fenced Write in OpenFGA: refused unless the object's mark is still the one the push started from.
+  const write = async (tenantId: string, type: SyncedType, id: string, given: SyncFence | undefined) => {
+    await gate(true);
+    const tenant = state(tenantId);
+    const key = type + ':' + id;
+    const fence = given ?? { mark: tenant.marks.get(key) ?? null, moved: false };
+    if (fence.mark !== (tenant.marks.get(key) ?? null)) throw new AuthzUnavailable();
+    fence.mark = randomUUID();
+    fence.moved = true;
+    tenant.marks.set(key, fence.mark);
+    return tenant;
   };
   const strictest = (found: readonly Tier[]) => allTiers.find(tier => found.includes(tier)) ?? null;
   const loosest = (found: readonly Tier[]) => [...allTiers].reverse().find(tier => found.includes(tier)) ?? null;
@@ -220,9 +254,12 @@ export function memoryAuthz(): MemoryAuthz {
       await gate(true);
       state(tenantId);
     },
-    async writeAgentGrants(tenantId: string, agentId: string, ownerId: string | null, grants: readonly GrantTuple[], policy?: AgentAuthzPolicy) {
-      await gate(true);
-      const tenant = state(tenantId);
+    async syncFence(tenantId: string, type: SyncedType, id: string) {
+      await gate(false);
+      return { mark: state(tenantId).marks.get(type + ':' + id) ?? null, moved: false };
+    },
+    async writeAgentGrants(tenantId: string, agentId: string, ownerId: string | null, grants: readonly GrantTuple[], policy?: AgentAuthzPolicy, fence?: SyncFence) {
+      const tenant = await write(tenantId, 'agent', agentId, fence);
       if (ownerId === null && !policy) {
         tenant.owners.delete(agentId);
         tenant.grants.delete(agentId);
@@ -241,21 +278,17 @@ export function memoryAuthz(): MemoryAuthz {
       tenant.grants.set(agentId, grants.filter((grant) => (grant.subject === 'user' || grant.subject === 'group')
         && grant.level !== 'approve').map((grant) => ({ ...grant })));
     },
-    async syncChannelMembers(tenantId: string, channelId: string, members: readonly RoleTuple[]) {
-      await gate(true);
-      state(tenantId).channelMembers.set(channelId, new Set(members.map((member) => member.user_id)));
+    async syncChannelMembers(tenantId: string, channelId: string, members: readonly RoleTuple[], fence?: SyncFence) {
+      (await write(tenantId, 'channel', channelId, fence)).channelMembers.set(channelId, new Set(members.map((member) => member.user_id)));
     },
-    async syncGroupMembers(tenantId: string, groupId: string, userIds: readonly string[]) {
-      await gate(true);
-      state(tenantId).groupMembers.set(groupId, new Set(userIds));
+    async syncGroupMembers(tenantId: string, groupId: string, userIds: readonly string[], fence?: SyncFence) {
+      (await write(tenantId, 'group', groupId, fence)).groupMembers.set(groupId, new Set(userIds));
     },
-    async syncOrgUnit(tenantId: string, unitId: string, people: OrgUnitPeople) {
-      await gate(true);
-      state(tenantId).orgUnits.set(unitId, { leads: [...people.leads], members: [...people.members], agents: [...people.agents] });
+    async syncOrgUnit(tenantId: string, unitId: string, people: OrgUnitPeople, fence?: SyncFence) {
+      (await write(tenantId, 'org_unit', unitId, fence)).orgUnits.set(unitId, { leads: [...people.leads], members: [...people.members], agents: [...people.agents] });
     },
-    async syncTenantTiers(tenantId: string, members: readonly TierTuple[]) {
-      await gate(true);
-      state(tenantId).tiers = new Map(members.map((member) => [member.user_id, member.tier]));
+    async syncTenantTiers(tenantId: string, members: readonly TierTuple[], fence?: SyncFence) {
+      (await write(tenantId, 'tenant', tenantId, fence)).tiers = new Map(members.map((member) => [member.user_id, member.tier]));
     },
     async checkTenant(tenantId: string, userId: string, permission: TenantPermission) {
       await gate(false);
@@ -301,21 +334,19 @@ export function memoryAuthz(): MemoryAuthz {
         return level !== null && levelAtLeast(level, minLevel);
       });
     },
-    async syncKbSpace(tenantId: string, spaceId: string, space: KbSpace) {
-      await gate(true);
-      state(tenantId).kbSpaces.set(spaceId, { ...space });
+    async syncKbSpace(tenantId: string, spaceId: string, space: KbSpace, fence?: SyncFence) {
+      (await write(tenantId, 'kb_space', spaceId, fence)).kbSpaces.set(spaceId, { ...space });
     },
-    async syncKbDoc(tenantId: string, docId: string, doc: KbDoc | null) {
-      await gate(true);
+    async syncKbDoc(tenantId: string, docId: string, doc: KbDoc | null, fence?: SyncFence) {
+      const tenant = await write(tenantId, 'kb_doc', docId, fence);
       if (doc === null) {
-        state(tenantId).kbDocs.delete(docId);
+        tenant.kbDocs.delete(docId);
         return;
       }
-      state(tenantId).kbDocs.set(docId, { ...doc, shares: [...doc.shares] });
+      tenant.kbDocs.set(docId, { ...doc, shares: [...doc.shares] });
     },
-    async syncDataTable(tenantId: string, tableId: string, snapshot: DataTableSnapshot | null) {
-      await gate(true);
-      const tables = state(tenantId).dataTables;
+    async syncDataTable(tenantId: string, tableId: string, snapshot: DataTableSnapshot | null, fence?: SyncFence) {
+      const tables = (await write(tenantId, 'data_table', tableId, fence)).dataTables;
       if (snapshot === null) tables.delete(tableId);
       else tables.set(tableId, { ...snapshot });
     },
@@ -343,6 +374,8 @@ export function memoryAuthz(): MemoryAuthz {
       return [...tenant.kbDocs.entries()].filter(([, doc]) => kbCanReadDoc(tenant, userId, doc))
         .map(([docId]) => docId).sort();
     },
+    // Only OpenFGA answers this one: the rules above are not a second place that decides who reads a new folder.
+    previewKbReaders: () => Promise.reject(new AuthzUnavailable()),
   });
 }
 
@@ -355,6 +388,7 @@ export function withFaults(inner: Authz): MemoryAuthz {
   };
   return Object.assign(control, {
     ensureStore: async (...args: Parameters<Authz['ensureStore']>) => { await gate(true); await inner.ensureStore(...args); },
+    syncFence: async (...args: Parameters<Authz['syncFence']>) => { await gate(false); return inner.syncFence(...args); },
     writeAgentGrants: async (...args: Parameters<Authz['writeAgentGrants']>) => { await gate(true); await inner.writeAgentGrants(...args); },
     syncChannelMembers: async (...args: Parameters<Authz['syncChannelMembers']>) => { await gate(true); await inner.syncChannelMembers(...args); },
     syncGroupMembers: async (...args: Parameters<Authz['syncGroupMembers']>) => { await gate(true); await inner.syncGroupMembers(...args); },
@@ -373,5 +407,6 @@ export function withFaults(inner: Authz): MemoryAuthz {
     checkDataTable: async (...args: Parameters<Authz['checkDataTable']>) => { await gate(false); return inner.checkDataTable(...args); },
     canReadKbDoc: async (...args: Parameters<Authz['canReadKbDoc']>) => { await gate(false); return inner.canReadKbDoc(...args); },
     listReadableKbDocs: async (...args: Parameters<Authz['listReadableKbDocs']>) => { await gate(false); return inner.listReadableKbDocs(...args); },
+    previewKbReaders: async (...args: Parameters<Authz['previewKbReaders']>) => { await gate(false); return inner.previewKbReaders(...args); },
   });
 }

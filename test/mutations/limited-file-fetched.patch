@@ -1,0 +1,14 @@
+# test: apps/api/test/private-files.integration.ts
+# expect-red: a run is marked when it fetches a file
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 81931db..d0a02eb 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -353,7 +353,6 @@ export class AgentDm {
+         and removed_at is null ${task ? sql`and task_id = ${task.id}` : sql``}`.execute(tx)).rows.at(0);
+     if (!row) throw new ApiError('NOT_FOUND');
+     // Committed before the route answers with the bytes.
+-    if (task) await raiseTaskLevel(tx, session, task, { limited: true });
+     await this.audit.record(tx, {
+       tenantId: session.tenantId, actorId: task?.origin_user_id ?? session.userId,
+       action: 'attachment.downloaded', objectId: attachmentId,

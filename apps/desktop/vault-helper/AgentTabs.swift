@@ -41,6 +41,7 @@ struct AgentTabs {
         var seen: [String]
         /// Not nil while a fill runs: its documents wait until the fill was answered (E-7).
         var held: [Arrival]?
+        var unsaid = false
     }
 
     struct Arrival { let doc: Int; let url: String; let opens: Bool }
@@ -103,6 +104,7 @@ struct AgentTabs {
         tab.doc = arrival.doc
         tab.url = url
         tab.title = ""
+        tab.unsaid = false
         tab.epoch += 1
         let waits = tab.held != nil
         if waits { tab.held?.append(arrival) }
@@ -131,6 +133,7 @@ struct AgentTabs {
     mutating func moved(target: String, url: String) -> [AgentEvent] {
         guard var tab = byTarget[target], !tab.fresh, tab.url != url else { return [] }
         tab.url = url
+        tab.unsaid = tab.held != nil
         byTarget[target] = tab
         return tab.locked || tab.held != nil || quiet ? [] : [Self.announce(tab)]
     }
@@ -139,6 +142,7 @@ struct AgentTabs {
     mutating func titled(target: String, url: String, title: String) -> [AgentEvent] {
         guard var tab = byTarget[target], !tab.fresh, tab.url == url, tab.title != title else { return [] }
         tab.title = title
+        tab.unsaid = tab.held != nil
         byTarget[target] = tab
         return tab.locked || tab.held != nil || quiet ? [] : [Self.announce(tab)]
     }
@@ -198,7 +202,10 @@ struct AgentTabs {
     mutating func fillEnds(target: String) -> [AgentEvent] {
         guard let held = byTarget[target]?.held else { return [] }
         byTarget[target]?.held = nil
-        return held.flatMap { settle(target, $0) }
+        let told = held.flatMap { settle(target, $0) }
+        guard let tab = byTarget[target], tab.unsaid else { return told }
+        byTarget[target]?.unsaid = false
+        return tab.locked || quiet ? told : told + [Self.announce(tab)]
     }
 
     // MARK: From the desktop app, and the last check

@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: the list names no Mac on a card of an Agent its reader may not see
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -328,7 +328,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
+       const views = await maskApprovals(tx, session, o.access, rows.map((row) => toApproval(row, session.userId)));
+       const bridges = await mcpToolBridges(tx, session);
+       return views.map((view) => {
+-        const bridge = view.hidden ? undefined : bridges.get(view.id);
++        const bridge = bridges.get(view.id);
+         return bridge === undefined ? view : { ...view, allow_tool_bridge_id: bridge };
+       });
+     });

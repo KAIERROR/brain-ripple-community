@@ -1,3 +1,4 @@
+import { kbLimitMessages } from '@brain-ripple/contracts/kb';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
@@ -58,6 +59,27 @@ test('nothing to share to, loading, an existing copy and a refusal each say so',
   expect(panel({ copies })).toContain('已有一份（是舊的，這次會更新它）');
   expect(panel({ error: '不能分享到這個空間或這個等級。請換一個空間或等級。' }))
     .toContain('role="alert">不能分享到這個空間或這個等級。');
+});
+
+test('no room for the copy: the reason is shown, and the chosen space and level stay so it can be tried again', async () => {
+  const space = 'ksp_' + 'a'.repeat(24);
+  for (const code of ['UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE'] as const) {
+    vi.stubGlobal('fetch', () => Promise.resolve(Response.json(
+      { error: { code, message: kbLimitMessages[code], retryable: false } }, { status: 422 })));
+    try {
+      const problem = await httpKbApi.shareToCompany('kbd_note', space, 'internal').catch((caught: unknown) => caught);
+      expect(problem).toBeInstanceOf(ApiFailure);
+      const error = (problem as ApiFailure).message;
+      expect(error).toBe(kbLimitMessages[code]);
+      const html = panel({ spaceId: 'ksp_inner', level: 'confidential', error });
+      expect(html).toContain('role="alert">' + kbLimitMessages[code]);
+      expect(html).toMatch(/<input type="radio"[^>]*checked=""[^>]*value="ksp_inner"|<input type="radio"[^>]*value="ksp_inner"[^>]*checked=""/);
+      expect(html).toContain('<option value="confidential" selected="">機密</option>');
+      expect(html).not.toMatch(/<button type="submit"[^>]*disabled/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
 });
 
 test('a copy somebody edited: the question with the time, 「仍要分享」 and 「取消」 instead of 「確認分享」', () => {

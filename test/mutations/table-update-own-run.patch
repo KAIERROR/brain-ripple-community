@@ -1,0 +1,15 @@
+# test: apps/api/test/table-tools-personal-only.integration.ts
+# expect-red: table_update: a task on the computer of its asker changes rows in the personal tables of the asker only
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 44a46f6..5d51469 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -194,7 +194,7 @@ export function tableTools(options: TableRouteOptions) {
+     async update(task: TableTask, id: string, rowId: string, input: z.infer<typeof tableRowUpdate>, lock: LockTask) {
+       needsA2(task);
+       const table = await audienceTable(task, id);
+-      return store.updateRow(asker(task), id, rowId, input, writeFor(task, lock, table.data_level));
++      return store.updateRow(asker(task), id, rowId, input, writeFor(task, async (tx) => ({ ...await lock(tx), local: false }), table.data_level));
+     },
+   };
+ }

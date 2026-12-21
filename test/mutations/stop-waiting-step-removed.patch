@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a waiting card stops with the stop and the sweep opens nothing
+# expect-red: confirming a card after the stop answers 409 and opens no task
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -137,7 +137,6 @@
+     let cardsDone = true;
+     await sql`savepoint waiting_cards`.execute(tx);
+     try {
+-      stopped.cards.push(...await stopWaiting(tx, scope, statementMs));
+     } catch (error) {
+       cardsDone = false;
+       await sql`rollback to savepoint waiting_cards`.execute(tx);

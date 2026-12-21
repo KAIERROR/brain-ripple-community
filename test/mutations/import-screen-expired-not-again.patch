@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: each refusal of a preview says what happened, and a new preview is offered only where one may go through
+diff --git a/apps/web/src/kb-setup-api.ts b/apps/web/src/kb-setup-api.ts
+index fbaec835..e7a36f3d 100644
+--- a/apps/web/src/kb-setup-api.ts
++++ b/apps/web/src/kb-setup-api.ts
+@@ -105,7 +105,7 @@ export function previewRefusal(problem: unknown): { error: string; again: boolea
+       return kbImportStale.safeParse(problem.body).data?.reason === 'tier_changed'
+         ? { error: importRefusalTexts.tierChanged, again: false } : { error: importRefusalTexts.stale, again: true };
+     }
+-    if (problem.code === 'PREVIEW_EXPIRED') return { error: importRefusalTexts.expired, again: true };
++    if (problem.code === 'PREVIEW_EXPIRED') return { error: importRefusalTexts.expired, again: false };
+     if (problem.code === 'UNCONFIRMED') return { error: importRefusalTexts.unconfirmed, again: true };
+     if (problem.code === 'NOT_AWAITING') return { error: importRefusalTexts.notAwaiting, again: false };
+     if (problem.status === 429) return { error: importRefusalTexts.tooOften, again: true };

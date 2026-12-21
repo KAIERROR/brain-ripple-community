@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: a damaged list is moved aside before a new one is written in its place
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+index 14a823d..adcab36 100644
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -78,7 +78,6 @@ export const loadExtensions = async (root: string) => (await readExtensions(root
+  */
+ export async function takeExtensions(root: string): Promise<{ state: ExtensionsState; own: boolean; lost: boolean }> {
+   const { state, own, damaged } = await readExtensions(root);
+-  if (damaged) await rename(fileOf(root), damagedOf(root)).catch(() => undefined);
+   const lost = damaged || await lstat(damagedOf(root)).then(() => true, () => false);
+   return { state, own, lost };
+ }

@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { SafeFill } from './safe-fill.ts';
 import type { FillOutcome, VaultHelper } from './safe-fill.ts';
+import { Takeover, cutOffText, takenOverText } from './takeover.ts';
 
 /** The number of a tab's main document: given by the helper, higher for every new document in any tab. */
 const docId = z.number().int().positive();
@@ -45,6 +46,8 @@ export type CdpMethod = keyof typeof cdpMethods;
 /** The signed helper, one connection per Bridge. Nothing here starts or ends a person's turn, or undoes a stop (E-10):
  *  that only comes from the desktop app. */
 export interface HelperLink extends VaultHelper {
+  /** The helper ended or never answered: every request rejects with HelperGone, until the Bridge starts again. */
+  readonly gone: boolean;
   /** The Agent browser's process id, null when it is not running. */
   status(): Promise<{ pid: number | null }>;
   /** Starts the browser, or finds it running. No parameters (D-1). */
@@ -84,12 +87,19 @@ interface Tab {
   /** the names of the vault items for this document, from list_logins. They stay while the tab is closed to
    *  reading, so a second field can still be filled, and go with the document (E-4). */
   logins: ReadonlyMap<string, string>;
+  /** False until the window shows its first page. A locked tab says nothing about its page: it counts as having one. */
+  page: boolean;
 }
 
 /** Why a step could not run, in words for the agent. Never the browser's own error text: it may quote the page. */
 export class BrowserRefusal extends Error {}
 export const closedTabReason = 'This tab may hold a filled password or code. Until it shows a new page it only takes click, fill_login, navigate and close_tab.';
 export const unknownLoginReason = 'Use an item_id from list_logins of this page. A page that has changed needs a new read_page and list_logins.';
+
+/** The helper is not there (any more). */
+export class HelperGone extends Error {}
+export const browserGoneReason = 'The Agent browser cannot be used now. It comes back when Brain Ripple starts its Bridge again.';
+export const noPageReason = 'This window has no page yet. Open an address in it with navigate, or try again in a moment.';
 
 const changedReason = 'The page changed. Read it again.';
 
@@ -146,6 +156,9 @@ function treeLines(nodes: readonly AxNode[], documentId: number, refs: Set<numbe
   return lines;
 }
 
+/** What the agent knows of a document it has not read. */
+const unread = (): Pick<Tab, 'refs' | 'seen' | 'logins'> => ({ refs: new Set(), seen: false, logins: new Map() });
+
 type Blocked = (url: string) => boolean;
 
 /** `p<document>n<element>` */
@@ -163,17 +176,39 @@ export class AgentBrowser {
   readonly #pids = new Set<number>();
   #connected: Promise<void> | undefined;
   #opened = false;
+  /** 「請你接手」: while a person has the browser, nothing here runs. */
+  readonly takeover: Takeover;
 
   constructor(link: HelperLink) {
     this.#link = link;
     this.#safe = new SafeFill(link);
+    this.takeover = new Takeover({
+      forget: () => { for (const tab of this.#tabs.values()) Object.assign(tab, unread()); },
+      free: () => this.#free(),
+      get gone() { return link.gone; },
+    });
     link.onEvent(event => { this.#event(event); });
     link.onClose(() => {
       for (const tabId of this.#tabs.keys()) this.#safe.removed(tabId);
       this.#tabs.clear();
       this.#connected = undefined;
       this.#opened = false;
+      this.takeover.ended();
     });
+  }
+
+  /** The helper ended or cannot be reached. */
+  get gone() { return this.#link.gone; }
+
+  /** Does the helper answer again? It opens nothing while a person has the browser, nor after a stop. Not asked when no
+   *  browser runs: that would start one. */
+  async #free() {
+    try {
+      if ((await this.#link.status()).pid !== null) await this.#link.open();
+      return true;
+    } catch {
+      return this.#link.gone;
+    }
   }
 
   async pids(): Promise<ReadonlySet<number> | undefined> {
@@ -181,6 +216,11 @@ export class AgentBrowser {
     const told = (async () => {
       const { pid } = await this.#link.status();
       if (pid !== null) this.#pids.add(pid);
+      // The person closed the browser: the next step that needs it opens it again.
+      else if (this.#opened) {
+        this.#connected = undefined;
+        this.#opened = false;
+      }
       return this.#pids;
     })();
     const late = new Promise<undefined>(resolve => { timer = setTimeout(() => { resolve(undefined); }, pidWaitMs); });
@@ -215,6 +255,7 @@ export class AgentBrowser {
   /** Every tab; of one that is closed to reading, only its id. */
   async list(blocked: Blocked) {
     await this.connect();
+    this.#quiet();
     return [...this.#tabs].map(([tabId, tab]) => (this.#safe.closed(tabId) ? { tab_id: tabId, closed_to_reading: true }
       : blocked(tab.url) ? { tab_id: tabId, not_allowed: true } : { tab_id: tabId, title: tab.title, url: tab.url }));
   }
@@ -276,7 +317,9 @@ export class AgentBrowser {
     const tab = this.#check(tool, tabId);
     const fills = this.#safe.epoch(tabId);
     const before = tab.doc;
+    const { round } = this.takeover;
     const found = await work(tab);
+    if (this.takeover.round !== round) throw new BrowserRefusal(cutOffText);
     if (this.#safe.epoch(tabId) !== fills || tab.doc !== before) throw new BrowserRefusal(changedReason);
     if (blocked(tab.url)) throw new BrowserRefusal('This page may not be read.');
     return done(tab, found);
@@ -341,10 +384,16 @@ export class AgentBrowser {
 
   // ---- Tabs ----------------------------------------------------------------------------------------------------------
 
+  #quiet() {
+    if (this.takeover.waiting) throw new BrowserRefusal(takenOverText);
+  }
+
   #check(tool: string, tabId: string) {
+    this.#quiet();
     const tab = this.#tabs.get(tabId);
     if (!tab) throw new BrowserRefusal('There is no such tab. Use list_tabs.');
     if (!this.#safe.allows(tool, tabId)) throw new BrowserRefusal(closedTabReason);
+    if (!tab.page && tool !== 'navigate' && tool !== 'close_tab') throw new BrowserRefusal(noPageReason);
     return tab;
   }
 
@@ -360,6 +409,7 @@ export class AgentBrowser {
     // Something this Bridge does not know may be a lock: close every tab.
     if (!parsed.success || parsed.data.event === 'lock_all') {
       for (const [tabId, tab] of this.#tabs) this.#safe.locked(tabId, tab.doc);
+      if (parsed.success) this.takeover.back();
       return;
     }
     const event = parsed.data;
@@ -370,11 +420,12 @@ export class AgentBrowser {
     }
     let tab = this.#tabs.get(event.tabId);
     if (!tab) {
-      tab = { url: '', title: '', doc: 0, refs: new Set(), seen: false, logins: new Map() };
+      tab = { url: '', title: '', doc: 0, page: false, ...unread() };
       this.#tabs.set(event.tabId, tab);
       this.#safe.added(event.tabId, !this.#opened, event.docId);
     }
-    if (event.docId > tab.doc) Object.assign(tab, { doc: event.docId, refs: new Set(), seen: false, logins: new Map() });
+    if (event.docId > tab.doc) Object.assign(tab, { doc: event.docId, ...unread() });
+    if (event.event === 'document' || event.locked || !/^(about:|$)/i.test(event.url)) tab.page = true;
     if (event.event === 'tab' && event.locked) {
       this.#safe.locked(event.tabId, tab.doc);
       return;
@@ -390,10 +441,15 @@ export class AgentBrowser {
   }
 
   async #ask<T>(work: () => Promise<T>): Promise<T> {
+    this.#quiet();
+    const { round } = this.takeover;
     try {
-      return await work();
-    } catch {
-      throw new BrowserRefusal('The browser did not do this step.');
+      const answer = await work();
+      if (this.takeover.round === round) return answer;
+    } catch (problem) {
+      if (problem instanceof HelperGone) throw new BrowserRefusal(browserGoneReason);
+      if (this.takeover.round === round) throw new BrowserRefusal('The browser did not do this step.');
     }
+    throw new BrowserRefusal(cutOffText);
   }
 }

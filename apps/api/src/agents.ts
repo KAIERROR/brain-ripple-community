@@ -3,8 +3,8 @@ import { Hono } from 'hono';
 import { sql } from 'kysely';
 import { templates } from '@brain-ripple/agent-templates';
 import {
-  agentAvatar, agentCreate, agentDetail, agentKind, agentList, agentPositionUpdate, agentRecord, agentTemplateList, agentUpdate,
-  d1ReviewDecision, fallbackModel, modelPreference, d1ReviewGroupKey, d1ReviewList, d1ReviewPaths, d1ReviewRecord, grantRefusalMessages, groupCreate, groupList, groupRecord,
+  agentAvatar, agentAvatars, agentCreate, agentDetail, agentKind, agentList, agentPositionUpdate, agentRecord, agentTemplateList, agentUpdate,
+  d1ReviewDecision, defaultAvatarFor, fallbackModel, modelPreference, d1ReviewGroupKey, d1ReviewList, d1ReviewPaths, d1ReviewRecord, grantRefusalMessages, groupCreate, groupList, groupRecord,
 } from '@brain-ripple/contracts/agents';
 import type {
   Agent, AgentAvatar, D1Review, D1ReviewRemedy, FallbackModel, ReasoningEffort, UseExclusion, UseGrant,
@@ -19,11 +19,13 @@ import type { Audit } from './audit-port.ts';
 import { AuthzUnavailable, higherLevel, useLevels } from './authz.ts';
 import type { GrantTuple, UseLevel } from './authz.ts';
 import type { AuthzSync } from './authz-sync.ts';
+import { refusePromptWhileComputerUse, refuseWhileComputerUse } from './computer-use-guard.ts';
 import { planD1 } from './d1-migration.ts';
 import type { D1Decided } from './d1-migration.ts';
 import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
+import { tierNames } from './tier-names.ts';
 import { isWorkspaceAdmin, lockMembership, requireWorkspaceAdmin } from './members.ts';
 import type { TierChanges } from './members.ts';
 import type { RateLimiter } from './rate-limit.ts';
@@ -112,6 +114,9 @@ interface AgentRow {
   position_tier: Tier | null; channel_scope_id: string | null;
   reasoning_effort: ReasoningEffort | null; fallback_models: unknown;
   avatar: string | null;
+  title: string | null;
+  // Whether other people's Agents may ask this one (migration 119).
+  accept_agent_questions: boolean;
 }
 
 export async function tenantRole(tx: DbTransaction, session: DbSession) {
@@ -274,9 +279,20 @@ export function readAvatar(value: string | null | undefined, agentId: string): A
   return parsed.success ? parsed.data : null;
 }
 
+async function unusedAvatar(tx: DbTransaction, session: DbSession, agentId: string, templateId: string | undefined): Promise<AgentAvatar> {
+  const own = (await sql<Pick<AgentRow, 'id' | 'avatar' | 'template_id'>>`select id, avatar, template_id from agents
+    where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and kind = 'personal'`.execute(tx)).rows;
+  const shown = own.map((row) => readAvatar(row.avatar, row.id) ?? defaultAvatarFor(row.id, 'personal', row.template_id));
+  const uses = (code: AgentAvatar) => shown.filter((other) => other === code).length;
+  const first = defaultAvatarFor(agentId, 'personal', templateId);
+  if (uses(first) === 0) return first;
+  return agentAvatars.filter((code) => code !== 'av01').reduce<AgentAvatar>((best, code) => uses(code) < uses(best) ? code : best, 'av02');
+}
+
 function toAgent(row: AgentRow, level: UseLevel): Agent {
   return agentRecord.parse({
     id: row.id, tenant_id: row.tenant_id, kind: row.kind, name: row.name, avatar: readAvatar(row.avatar, row.id),
+    title: row.title,
     owner_id: row.owner_id,
     runtime: row.runtime, model: row.model, scope: row.scope, capability: row.capability,
     reasoning_effort: row.reasoning_effort, fallback_models: readFallbackModels(row.fallback_models, row.id),
@@ -369,6 +385,11 @@ async function replaceExclusions(tx: DbTransaction, session: DbSession, agentId:
   }
 }
 
+async function groupIsExcluded(tx: DbTransaction, session: DbSession, groupId: string) {
+  return (await sql<{ found: boolean }>`select exists (select from agent_exclusions where tenant_id = ${session.tenantId}
+    and subject = 'group' and subject_id = ${groupId}) as found`.execute(tx)).rows[0].found;
+}
+
 async function accessLists(tx: DbTransaction, session: DbSession, agentId: string) {
   const grants = await readGrants(tx, session, agentId);
   const excluded = (await sql<{ subject: string; subject_id: string }>`select subject, subject_id from agent_exclusions
@@ -382,13 +403,23 @@ async function accessLists(tx: DbTransaction, session: DbSession, agentId: strin
   };
 }
 
+type AccessLists = Awaited<ReturnType<typeof accessLists>>;
+export function opensAccess(before: AccessLists, after: AccessLists) {
+  const held = new Map((JSON.parse(before.grants) as [string, string, UseLevel][])
+    .map(([subject, id, level]) => [JSON.stringify([subject, id]), useLevels.indexOf(level)]));
+  const kept = new Set((JSON.parse(after.excluded) as [string, string][]).map((entry) => JSON.stringify(entry)));
+  return (!before.guestAsk && after.guestAsk)
+    || (JSON.parse(after.grants) as [string, string, UseLevel][])
+      .some(([subject, id, level]) => useLevels.indexOf(level) > (held.get(JSON.stringify([subject, id])) ?? -1))
+    || (JSON.parse(before.excluded) as [string, string][]).some((entry) => !kept.has(JSON.stringify(entry)));
+}
+
 /** The notice to the other core members: which lists changed, never who is on them. */
-function accessListNotice(actor: string, before: Awaited<ReturnType<typeof accessLists>> | null,
-  after: Awaited<ReturnType<typeof accessLists>>) {
+function accessListNotice(actor: string, guest: string, before: AccessLists | null, after: AccessLists) {
   const parts: string[] = [];
   if ((before?.grants ?? '[]') !== after.grants) parts.push('例外名單（可交辦／可提問）');
   if ((before?.excluded ?? '[]') !== after.excluded) parts.push('排除名單');
-  if ((before?.guestAsk ?? false) !== after.guestAsk) parts.push('「更外圈可提問」' + (after.guestAsk ? '（已開啟）' : '（已關閉）'));
+  if ((before?.guestAsk ?? false) !== after.guestAsk) parts.push(`「${guest}可提問」` + (after.guestAsk ? '（已開啟）' : '（已關閉）'));
   if (parts.length === 0) return null;
   return `${actor} ${before ? '修改了' : '建立'}公司 Agent「${after.name}」${before ? '的' : '時設定了'}${parts.join('、')}，`
     + '已立即生效。請到 Agent 設定頁查看。';
@@ -452,6 +483,15 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       throw error;
     }
   };
+  const settled = async <T>(tenantId: string, agentId: string, marked: boolean, change: () => Promise<T>): Promise<T> => {
+    try {
+      return await change();
+    } catch (error) {
+      if (error instanceof AuthzUnavailable) throw error;
+      if (marked) await sync.flush(tenantId, [{ type: 'agent', id: agentId }]);
+      throw error;
+    }
+  };
   const requireAdmin = async (tx: DbTransaction, session: DbSession) => {
     await sync.require(tx, session, 'manage_tiers');
   };
@@ -474,8 +514,9 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
     return toAgent(row, 'ask');
   };
   const notifyAgentCore = async (tx: DbTransaction, session: DbSession, agentName: string, before: Tier | null) => {
-    await changes.notifyCoreChange(tx, session, [], `管理員 ${await actorName(tx, session)} 已把公司 Agent「${agentName}」`
-      + (before ? '的職位升到核心圈' : '的職位設為核心圈') + '，立即生效。');
+    const { core } = await tierNames(tx, session.tenantId);
+    await changes.notifyCoreChange(tx, session, [], `主要管理員 ${await actorName(tx, session)} 已把公司 Agent「${agentName}」`
+      + (before ? '的職位升到' : '的職位設為') + core + '，立即生效。');
   };
   // One open position or scope change per agent (core_tier_changes, subject 'agent').
   const refuseOpenChange = async (tx: DbTransaction, session: DbSession, agentId: string) => {
@@ -528,6 +569,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       open_to_outer: manager && team ? found.row.open_to_outer : null,
       guest_ask: manager && team ? found.row.guest_ask : null,
       excluded,
+      accept_agent_questions: manager && found.row.kind === 'personal' ? found.row.accept_agent_questions : null,
     });
   };
 
@@ -540,7 +582,9 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
     const session = c.get('session');
     takeSlot(session);
     const input = await parse(c.req.raw, agentCreate);
-    if (input.template_id && !templates.some((template) => template.id === input.template_id)) throw new ApiError('BAD_REQUEST');
+    const template = templates.find((item) => item.id === input.template_id);
+    if (input.template_id && !template) throw new ApiError('BAD_REQUEST');
+    const title = input.title === undefined ? template?.name ?? null : input.title;
     refuseSameFallback(input.model, input.fallback_models ?? []);
     const id = 'agt_' + randomUUID();
     const team = input.kind === 'team';
@@ -576,13 +620,16 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
         await validateGrants(tx, session, grants);
         if (input.channel_scope_id) await requireChannel(tx, session, input.channel_scope_id);
       }
+      if (toCore || (promotion && sole)) await refuseWhileComputerUse(tx, session);
+      const avatar = input.avatar === undefined && !team ? await unusedAvatar(tx, session, id, input.template_id) : input.avatar ?? null;
       await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability,
-          home_channel_id, template_id, open_to_outer, guest_ask, position_tier, channel_scope_id, reasoning_effort, fallback_models, avatar)
+          home_channel_id, template_id, open_to_outer, guest_ask, position_tier, channel_scope_id, reasoning_effort, fallback_models, avatar,
+          title)
         values (${id}, ${session.tenantId}, ${input.kind}, ${input.name}, ${session.userId}, ${input.system_prompt},
           ${input.runtime}, ${JSON.stringify(input.model)}, ${JSON.stringify(input.scope)}, ${JSON.stringify(input.capability)},
           ${input.home_channel_id ?? null}, ${input.template_id ?? null}, false, ${input.guest_ask ?? false},
           ${start}, ${team ? input.channel_scope_id ?? null : null}, ${input.reasoning_effort ?? null},
-          ${JSON.stringify(input.fallback_models ?? [])}, ${input.avatar ?? null})`.execute(tx);
+          ${JSON.stringify(input.fallback_models ?? [])}, ${avatar}, ${title})`.execute(tx);
       if (team) {
         await replaceGrants(tx, session, id, grants);
         if (input.excluded) await replaceExclusions(tx, session, id, input.excluded);
@@ -605,7 +652,8 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
         await notifyAgentCore(tx, session, input.name, null);
       }
       if (team) {
-        const notice = accessListNotice(await actorName(tx, session), null, await accessLists(tx, session, id));
+        const notice = accessListNotice(await actorName(tx, session), (await tierNames(tx, session.tenantId)).guest, null,
+          await accessLists(tx, session, id));
         if (notice) await changes.notifyOtherCores(tx, session, notice);
       }
       // OpenFGA write inside the transaction: if it fails, nothing is created (fail closed).
@@ -635,18 +683,19 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       if (widening) {
         if (Object.keys(input).length !== 1) throw new ApiError('BAD_REQUEST');
         await sync.markPendingCommitted(session.tenantId, { type: 'agent', id: agentId });
-        const result = await run(session, async (tx) => {
+        const result = await settled(session.tenantId, agentId, true, () => run(session, async (tx) => {
           const row = await managedAgent(tx, session, agentId, true);
           if (row.channel_scope_id === null || row.channel_scope_id === scopeTo) throw new ApiError('CONFLICT');
           await refuseOpenChange(tx, session, agentId);
           if (scopeTo) await requireChannel(tx, session, scopeTo);
           if (await changes.soleCore(tx, session)) {
+            await refuseWhileComputerUse(tx, session);
             await changes.applyAgentScope(tx, session, agentId, scopeTo, true);
             await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
             return { agent: await detail(tx, session, agentId) };
           }
           return { change: await changes.requestAgentScope(tx, session, agentId, row.channel_scope_id, scopeTo) };
-        });
+        }));
         await sync.flush(session.tenantId, [{ type: 'agent', id: agentId }]);
         return result.change ? c.json(result.change, 202) : c.json(result.agent);
       }
@@ -657,12 +706,14 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       if (found.row.kind === 'team') await sync.require(tx, session, 'manage_team_agents');
       else if (found.row.owner_id !== session.userId) throw new ApiError('FORBIDDEN');
       if (sharing && found.row.kind !== 'team') throw new ApiError('BAD_REQUEST');
+      // only a personal Agent has the switch; its owner is the only one who reaches this line for one.
+      if (input.accept_agent_questions !== undefined && found.row.kind !== 'personal') throw new ApiError('BAD_REQUEST');
       refuseLegacyClose(found.row, input.open_to_outer);
       return found.row.kind;
     });
     const regrant = sharing && precheck === 'team';
     if (regrant) await sync.markPendingCommitted(session.tenantId, { type: 'agent', id: agentId });
-    const updated = await run(session, async (tx) => {
+    const updated = await settled(session.tenantId, agentId, regrant, () => run(session, async (tx) => {
       const before = (await sql<AgentRow>`select * from agents where tenant_id = ${session.tenantId} and id = ${agentId}
         for update`.execute(tx)).rows.at(0);
       if (!before) throw new ApiError('NOT_FOUND');
@@ -675,6 +726,9 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       if (input.system_prompt !== undefined && before.kind !== 'team') {
         await assertInstructionsFit(tx, session, before, { systemPrompt: input.system_prompt });
       }
+      if (input.system_prompt !== undefined) await refusePromptWhileComputerUse(tx, session, [agentId]);
+      // Turning it on lets other people's Agents ask this one: that opens access, so it waits. Turning it off does not.
+      if (input.accept_agent_questions === true && !before.accept_agent_questions) await refuseWhileComputerUse(tx, session);
       const grants = input.grants?.map(toTuple);
       if (input.model || input.fallback_models) {
         refuseSameFallback(input.model ?? modelPreference.parse(before.model),
@@ -682,7 +736,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       }
       const listsBefore = regrant ? await accessLists(tx, session, agentId) : null;
       const changes = Object.entries({
-        name: input.name, avatar: input.avatar, system_prompt: input.system_prompt,
+        name: input.name, avatar: input.avatar, title: input.title, system_prompt: input.system_prompt,
         model: input.model && JSON.stringify(input.model), scope: input.scope && JSON.stringify(input.scope),
         reasoning_effort: input.reasoning_effort,
         fallback_models: input.fallback_models && JSON.stringify(input.fallback_models),
@@ -690,6 +744,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
         open_to_outer: input.open_to_outer,
         guest_ask: input.guest_ask,
         channel_scope_id: input.channel_scope_id,
+        accept_agent_questions: input.accept_agent_questions,
       }).filter(([, value]) => value !== undefined);
       if (input.channel_scope_id) await requireChannel(tx, session, input.channel_scope_id);
       if (changes.length > 0) {
@@ -700,6 +755,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
           metadata: {
             fields: changes.map(([column]) => column),
             ...(input.system_prompt ? { prompt_length: input.system_prompt.length, prompt_sha256: sha256(input.system_prompt) } : {}),
+            ...(input.accept_agent_questions !== undefined ? { accept_agent_questions: input.accept_agent_questions } : {}),
           },
         });
       }
@@ -710,18 +766,21 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
         }
         if (input.excluded) await replaceExclusions(tx, session, agentId, input.excluded);
         const listsAfter = await accessLists(tx, session, agentId);
+        // Thrown here, the whole change rolls back, whatever else it held.
+        if (listsBefore && opensAccess(listsBefore, listsAfter)) await refuseWhileComputerUse(tx, session);
         const guestAskChanged = listsBefore !== null && listsBefore.guestAsk !== listsAfter.guestAsk;
         await audit.record(tx, {
           tenantId: session.tenantId, actorId: session.userId, action: 'agent.grants_changed', objectId: agentId,
           metadata: { grant_count: grants?.length ?? null, excluded_count: input.excluded?.length ?? null,
             ...(guestAskChanged ? { guest_ask_before: listsBefore.guestAsk, guest_ask_after: listsAfter.guestAsk } : {}) },
         });
-        const notice = accessListNotice(await actorName(tx, session), listsBefore, listsAfter);
+        const notice = accessListNotice(await actorName(tx, session), (await tierNames(tx, session.tenantId)).guest,
+          listsBefore, listsAfter);
         if (notice) await tierChanges.notifyOtherCores(tx, session, notice);
         await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
       }
       return detail(tx, session, agentId);
-    });
+    }));
     return c.json(updated);
   });
 
@@ -733,7 +792,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
     // Pending first (committed), so a push that lands before a failed commit stays visible as pending.
     await run(session, (tx) => managedAgent(tx, session, agentId));
     await sync.markPendingCommitted(session.tenantId, { type: 'agent', id: agentId });
-    const result = await run(session, async (tx) => {
+    const result = await settled(session.tenantId, agentId, true, () => run(session, async (tx) => {
       if (position === 'core') await lockMembership(tx, session.tenantId);
       const row = await managedAgent(tx, session, agentId, true);
       const before = row.position_tier;
@@ -746,19 +805,21 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       await refuseOpenChange(tx, session, agentId);
       if (position === 'core') {
         await requireWorkspaceAdmin(tx);
+        await refuseWhileComputerUse(tx, session);
         await changes.applyAgentPosition(tx, session, agentId, before, position);
         await notifyAgentCore(tx, session, row.name, before);
         await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
         return { agent: await managedView(tx, session, agentId) };
       }
       if (await changes.soleCore(tx, session)) {
+        await refuseWhileComputerUse(tx, session);
         await changes.applyAgentPosition(tx, session, agentId, before, position, session.userId, true);
         await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
         return { agent: await managedView(tx, session, agentId) };
       }
       // before null = a first position: the request keeps null, so confirming it still matches (must-fix 3).
       return { change: await changes.requestAgentPromotion(tx, session, agentId, before, position) };
-    });
+    }));
     await sync.flush(session.tenantId, [{ type: 'agent', id: agentId }]);
     return result.change ? c.json(result.change, 202) : c.json(result.agent);
   });
@@ -824,7 +885,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       return found.agent_id;
     });
     await sync.markPendingCommitted(session.tenantId, { type: 'agent', id: target });
-    const review = await run(session, async (tx) => {
+    const review = await settled(session.tenantId, target, true, () => run(session, async (tx) => {
       const agent = await managedAgent(tx, session, target, true);
       const row = (await lockedRows(tx, session, sql`r.id = ${reviewId}`)).at(0);
       if (!row) throw new ApiError('NOT_FOUND');
@@ -838,6 +899,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       } else if (remedy) {
         throw new ApiError('BAD_REQUEST');
       }
+      if (decision === 'confirm') await refuseWhileComputerUse(tx, session);
       let regrant = false;
       if (migrated && decision === 'confirm' && row.kind === 'approve_grant' && (row.subject === 'user' || row.subject === 'group')) {
         // A3 approval is never granted: the same subject gets an assign exception (extra_assign).
@@ -860,7 +922,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       await decide(tx, session, row, decision, remedy ?? null, null);
       if (regrant) await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: row.agent_id });
       return toReview((await readReviews(tx, session, [reviewId]))[0]);
-    });
+    }));
     await sync.flush(session.tenantId, [{ type: 'agent', id: target }]);
     return c.json(review);
   });
@@ -885,6 +947,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
         and r.kind = 'widened' and r.agent_id = any(${open}::text[])`));
       if (rows.length === 0) throw new ApiError('NOT_FOUND');
       if (remedy) await checkRemedies(tx, session, rows.map((row) => ({ ...row, status: 'dropped' as const, remedy, decided_by: session.userId })));
+      if (decision === 'confirm') await refuseWhileComputerUse(tx, session);
       const batchId = 'bat_' + randomUUID().replaceAll('-', '');
       for (const row of rows) await decide(tx, session, row, decision, remedy ?? null, batchId);
       return (await readReviews(tx, session, rows.map((row) => row.id))).map(toReview);
@@ -939,7 +1002,12 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
     const [changed, group] = await run(session, async (tx) => {
       await requireAdmin(tx, session);
       if ((await readGroups(tx, session, groupId)).length === 0) throw new ApiError('NOT_FOUND');
-      if (add) await memberCheck(tx, session, [userId]);
+      if (add) {
+        await memberCheck(tx, session, [userId]);
+        await refuseWhileComputerUse(tx, session);
+      } else if (await groupIsExcluded(tx, session, groupId)) {
+        await refuseWhileComputerUse(tx, session);
+      }
       const result = add
         ? await sql`insert into group_members (tenant_id, group_id, user_id) values (${session.tenantId}, ${groupId}, ${userId})
             on conflict do nothing`.execute(tx)

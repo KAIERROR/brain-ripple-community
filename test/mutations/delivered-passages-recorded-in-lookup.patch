@@ -1,0 +1,33 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: a claim refused by chain_reach after the lookup leaves no record
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -979,7 +979,6 @@
+           where tenant_id = ${session.tenantId} and id = ${row.id} and restart_hold is not null`.execute(tx);
+         if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');
+         await dm.recordHandedOver(tx, session, row, handedOver);
+-        await recordPassagesDelivered(audit, tx, row, 'claim', knowledge.docs);
+         await recordDocsOpened(audit, tx, row, opened);
+         return job;
+       });
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -28,6 +28,7 @@
+ } from './kb-answer.ts';
+ import type { KbAnswer, KbAudience, KbRef } from './kb-answer.ts';
+ import type { DeliveredDoc } from './kb-delivery-audit.ts';
++import { recordPassagesDelivered } from './kb-delivery-audit.ts';
+ import { agentIdMention, agentMentionPattern, agentRefs, redactAgents } from './agents.ts';
+ import type { Audit } from './audit-port.ts';
+ import { channelMessageSource, insertChannelMessage, lockChannels, notify } from './chat.ts';
+@@ -1595,6 +1596,8 @@
+     task.kb_refs = refs;
+     task.kb_level = kbLevel;
+     task.limited_touched = (task.limited_touched ?? false) || limited;
++    const read = new Map(refs.map((ref) => [ref.doc_id, { id: ref.doc_id, data_level: ref.level }]));
++    await recordPassagesDelivered(this.audit, tx, task, 'claim', [...read.values()]);
+     const nothingShared = Boolean(question && audience?.docs?.size === 0);
+     return {
+       items: found.map((hit) => ({ ref: 'kb:' + hit.ref.doc_id, text: asData('kb', hit.ref.doc_id, kbContextText(hit)) })),

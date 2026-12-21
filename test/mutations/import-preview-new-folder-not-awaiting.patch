@@ -1,0 +1,19 @@
+# test: apps/api/test/kb-import-preview-database.integration.ts
+# expect-red: a folder cannot be created already set up
+diff --git a/apps/api/migrations/175-kb-import-preview.sql b/apps/api/migrations/175-kb-import-preview.sql
+index 5fd53183..9b201f58 100644
+--- a/apps/api/migrations/175-kb-import-preview.sql
++++ b/apps/api/migrations/175-kb-import-preview.sql
+@@ -296,12 +296,6 @@ CREATE FUNCTION br_kb_delete_closed_import_previews() RETURNS bigint
+ CREATE FUNCTION br_kb_spaces_first_setup_guard() RETURNS trigger
+   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    IF TG_OP = 'INSERT' THEN
+-      IF NOT NEW.awaiting_setup THEN
+-        RAISE EXCEPTION 'a knowledge folder starts waiting for its first setting' USING ERRCODE = 'insufficient_privilege';
+-      END IF;
+-      RETURN NEW;
+-    END IF;
+     IF OLD.awaiting_setup AND NOT NEW.awaiting_setup AND (
+         (NEW.tenant_id, NEW.source_id, NEW.folder) IS DISTINCT FROM (OLD.tenant_id, OLD.source_id, OLD.folder)
+         OR NOT EXISTS (SELECT FROM kb_import_previews p

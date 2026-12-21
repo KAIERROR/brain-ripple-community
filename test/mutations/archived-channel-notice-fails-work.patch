@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-archived-channel.integration.ts
+# expect-red: archived while its work runs out of quota: the work waits, neither its line nor the notice is posted
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index e214db5e..015a130f 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1263,7 +1263,7 @@ export class Orchestrator {
+     }
+     const role = (await sql<{ role: string | null }>`select br_channel_role(${session.tenantId}, ${channelId}) as role`
+       .execute(tx)).rows.at(0)?.role;
+-    if (role) await this.postForTask(tx, session, task.id, {
++    if (role) await insertChannelMessage(tx, session, this.audit, {
+       channelId, topic: (direct?.topic ?? task.handoff.context.topic ?? 'Agent 工作').slice(0, 60), body: message,
+       kind: 'agent_summary', origin: direct ? 'direct' : 'staff',
+     });

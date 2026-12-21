@@ -1,0 +1,13 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: each thing that keeps a tool from being allowed takes the Mac off its card
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -124,7 +124,6 @@
+       and a.origin_user_id = ${session.userId}
+       and a.status = 'pending'
+       and a.mcp_accepted_id is not null
+-      and a.resubmitted_from is null
+       and ${mcpCardHolds(true)}
+       and br_mcp_remote(s.transport, s.target_norm)
+       and exists (select from br_task_conversation(a.task_id))

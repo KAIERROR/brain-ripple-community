@@ -1,0 +1,15 @@
+# test: apps/api/test/claim-levels.integration.ts
+# expect-red: a task has the highest level in its claim context
+# expect-red: a claim context is within the level the Agent reads
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -936,7 +936,7 @@
+         const levels = o.contextLevels(summaryLevel(row), access, Boolean(row.thread_level));
+         const other = maxData(levels.other, kbLevel);
+         const levelWith = (read: DataLevel) => maxData(maxData(row.data_level, maxData(levels.other, read)), levels.thread ?? 'public');
+-        const level = levelWith(kbLevel);
++        const level = levelWith(knowledge.level);
+         const ceiling = dataLevelRank[await o.chainCeiling(tx, session, row.handoff.chain)];
+         if (dataLevelRank[level] > ceiling) {
+           await o.refuseChain(tx, session, { agentId: row.agent_id, reason: 'chain_reach' }, 'claim');

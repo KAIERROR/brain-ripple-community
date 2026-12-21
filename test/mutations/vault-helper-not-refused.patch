@@ -1,0 +1,14 @@
+# test: apps/bridge/test/computer-use.test.ts
+# expect-red: Brain Ripple, password apps, denied and admin-blocked apps are refused; allow and ask decide the card
+diff --git a/apps/bridge/src/computer-use.ts b/apps/bridge/src/computer-use.ts
+index d09a901f..18e8b3f9 100644
+--- a/apps/bridge/src/computer-use.ts
++++ b/apps/bridge/src/computer-use.ts
+@@ -101,7 +101,6 @@ export const brainRippleBundleId = 'com.belltech.brainripple';
+ export const passwordApps: readonly string[] = [
+   'com.apple.keychainaccess', 'com.apple.Passwords', 'com.agilebits.onepassword7', 'com.1password.1password',
+   'com.bitwarden.desktop', 'com.lastpass.LastPass', 'com.dashlane.Dashlane', 'org.keepassxc.keepassxc', 'com.enpass.Enpass',
+-  'com.belltech.brainripple.vault', // Our own vault helper. The same list as PASSWORD_APPS in apps/desktop/src-tauri/src/computer_use.rs.
+ ];
+ export const browsers: readonly string[] = [
+   'com.apple.Safari', 'com.google.Chrome', 'com.microsoft.edgemac', 'com.brave.Browser', 'org.mozilla.firefox', 'company.thebrowser.Browser',

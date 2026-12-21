@@ -1,0 +1,13 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: a claim records each document it hands passages of once, and every claim again
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -979,7 +979,6 @@
+           where tenant_id = ${session.tenantId} and id = ${row.id} and restart_hold is not null`.execute(tx);
+         if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');
+         await dm.recordHandedOver(tx, session, row, handedOver);
+-        await recordPassagesDelivered(audit, tx, row, 'claim', knowledge.docs);
+         await recordDocsOpened(audit, tx, row, opened);
+         return job;
+       });

@@ -7,7 +7,7 @@ import { serve } from '@hono/node-server';
 
 import type { Server } from 'node:http';
 import { createAuthenticated } from '../src/auth.ts';
-import { memoryAuthz, withTimeout } from '../src/authz.ts';
+import { withTimeout } from '../src/authz.ts';
 import { openFgaFromEnv } from '../src/authz-openfga.ts';
 import { openDb } from '../src/db.ts';
 import { fixtureDriveClient, fixtureDriveToken } from '../src/drive.ts';
@@ -16,6 +16,7 @@ import { driveScope } from '@brain-ripple/contracts/drive';
 import { TierChanges } from '../src/members.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import { fixtureRateLimits, userOfKey } from './fixture-rate-limits.ts';
+import { fakeSourceEmailKey, previewingMemoryAuthz } from './kb-space-fixture.ts';
 
 const databaseUrl = process.env.WO6_TEST_DATABASE_URL;
 const database = databaseUrl ? URL.parse(databaseUrl) : null;
@@ -44,6 +45,7 @@ const identities = {
   ivan: { sub: 'fixture-ivan', email: 'ivan@example.test', name: 'Ivan' },
   judy: { sub: 'fixture-judy', email: 'judy@example.test', name: 'Judy' },
   lena: { sub: 'fixture-lena', email: 'lena@example.test', name: 'Lena' },
+  mina: { sub: 'fixture-mina', email: 'mina@example.test', name: 'Mina' },
   nora: { sub: 'fixture-nora', email: 'nora@example.test', name: 'Nora' },
   mallory: { sub: 'fixture-mallory', email: 'mallory@example.test', name: 'Mallory' },
 } as const;
@@ -55,7 +57,7 @@ function identityFor(value: string | null | undefined): Identity {
   return identities[identityKey(value)];
 }
 // Everyone e2e/join.setup.ts joins before the first spec (the same list, checked by scripts/test-files-collected.test.mjs).
-const joinedFirst = ['default', 'alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'grace', 'heidi', 'gina', 'ivan', 'judy', 'lena'];
+const joinedFirst = ['default', 'alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'grace', 'heidi', 'gina', 'ivan', 'judy', 'lena', 'mina'];
 const joinLater = ['nora'];
 const allowedEmails = new Set([...joinedFirst, ...joinLater].map(key => identities[key as IdentityKey].email));
 function knownIdentity(value: string | null | undefined): IdentityKey | undefined {
@@ -147,9 +149,10 @@ const { app, resolveSession, trustedOrigins, agentAccess, authzSync, orchestrato
   initialTier: (email) => email === identities.alice.email ? 'core' : email === identities.carol.email
     ? 'outer' : email === identities.dave.email ? 'guest' : 'inner',
 }, audit, {
-  authz: withTimeout(openFgaFromEnv(process.env, (message) => { console.warn(message); }) ?? memoryAuthz(), 2500),
+  authz: withTimeout(openFgaFromEnv(process.env, (message) => { console.warn(message); }) ?? previewingMemoryAuthz(), 2500),
   orchestration: { cloudStepMs: 300 },
   driveClient: fixtureDriveClient(driveFiles),
+  sourceEmailHmacKey: fakeSourceEmailKey,
   authzSyncDb,
   notice: { preaccepted: allowedEmails },
   rateLimits: fixtureRateLimits((key) => strictUsers.has(userOfKey(key))),

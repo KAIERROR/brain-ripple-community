@@ -1,0 +1,15 @@
+# test: apps/web/src/conversation-header.test.tsx
+# expect-red: not read yet, or not readable, is never said to be off
+# expect-red: is not open, only while it is on, shorter in a narrow window
+diff --git a/apps/web/src/conversation-header.tsx b/apps/web/src/conversation-header.tsx
+--- a/apps/web/src/conversation-header.tsx
++++ b/apps/web/src/conversation-header.tsx
+@@ -110,7 +110,7 @@ export function ChannelMoreMenu({ autoSpeak, items }: { autoSpeak: AutoSpeak; it
+ }
+ 
+ /** On has no effect while the feature is not open, so every place that says it is on says that too. */
+-const autoSpeakOn = 'Agent 自動發言（還沒開放）';
++const autoSpeakOn = 'Agent 自動發言';
+ const autoSpeakState = (autoSpeak: AutoSpeak) =>
+   (autoSpeak === 'on' ? autoSpeakOn : 'Agent 自動發言') + '：' + autoSpeakWords[autoSpeak];
+ 

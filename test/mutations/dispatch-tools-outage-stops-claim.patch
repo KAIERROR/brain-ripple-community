@@ -1,0 +1,13 @@
+# test: apps/api/test/dispatch-agent-tools.integration.ts
+# expect-red: the work runs, without a list
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -136,7 +136,6 @@
+       }
+       return items.length > 0 ? { items, more } : undefined;
+     } catch (error) {
+-      if (error instanceof AuthzUnavailable) return undefined;
+       throw error;
+     }
+   }

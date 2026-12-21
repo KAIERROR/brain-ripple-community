@@ -1,0 +1,15 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: a removed core member and an admin who leaves each lose their own Google Drive grant, at Google too
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index b7543514..d5cb5c3f 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -644,7 +644,7 @@ export class TierChanges {
+       : `主要管理員 ${admin} 已把 ${person} 從${await tierLabel(tx, session.tenantId, before)}調整為`
+         + `${await tierLabel(tx, session.tenantId, to)}，立即生效。`;
+     await this.notifyCoreChange(tx, session, to === null ? [] : [target], text);
+-    return work;
++    return { objects: work.objects, taskIds: work.taskIds };
+   }
+ 
+   async transferAdmin(session: DbSession, to: string) {

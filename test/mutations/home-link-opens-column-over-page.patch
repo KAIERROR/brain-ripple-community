@@ -1,0 +1,15 @@
+# test: apps/web/e2e/workspace-home-column.spec.ts
+# expect-red: a link followed from the home board opens its page
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index e4864d86..874fb933 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -276,7 +276,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
+     setPicked(next);
+     setMoreOpen(false);
+     // The home page has no column to open: a link followed from its board shows that page, not a column over it.
+-    setColumnOpen(next !== 'home');
++    setColumnOpen(true);
+     const seen = lastSeen.current.get(next);
+     if (next !== 'chat' || (seen && !(seen.view === 'search' && seen.query === ''))) { navigate(seen ?? firstRoute[next]); return; }
+     if (chat.listed) { navigate(chatStart(lastChat(), chat.channels, chat.dms)); return; }

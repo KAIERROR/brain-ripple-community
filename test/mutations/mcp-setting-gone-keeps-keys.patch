@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: happens by itself when the server is gone from the settings file
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..c49c21f 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -54,7 +54,7 @@ function matched(state: ExtensionsState, sources: readonly UserMcpSource[]): Ext
+       changed: old !== undefined && (old.changed || old.accepted !== null), accepted: null };
+   });
+   const gone = state.mcp_servers.filter(entry => !mcp_servers.includes(entry));
+-  return { ...state, mcp_servers, keys_left: [...state.keys_left, ...gone.flatMap(keysOf)] };
++  return { ...state, mcp_servers, keys_left: gone.length > 0 ? state.keys_left : state.keys_left };
+ }
+ 
+ /** How an open server was last seen. In memory: after a start every server that is on counts as fine until it is used. */

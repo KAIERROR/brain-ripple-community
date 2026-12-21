@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, lifting a pause of Agent messages waits; adding one does not
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index ff6f5c1..c9f95bc 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -163,7 +163,6 @@ export function agentLimitRoutes(db: Db, audit: Audit) {
+         : pause.scope === 'channel' ? await channelOwner(tx, session, pause.channel_id)
+           : await isCore(tx);
+       if (!allowed) throw new ApiError('FORBIDDEN');
+-      await refuseWhileComputerUse(tx, session);
+       const deleted = await sql`delete from agent_auto_pauses where tenant_id = ${session.tenantId} and id = ${id.data}`
+         .execute(tx);
+       // Lifted by someone else meanwhile.

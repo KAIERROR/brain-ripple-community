@@ -1,0 +1,14 @@
+# test: apps/bridge/test/memory-mcp.test.ts
+# expect-red: reaches the model only through dispatch_list
+diff --git a/apps/bridge/src/dispatch-tools.ts b/apps/bridge/src/dispatch-tools.ts
+--- a/apps/bridge/src/dispatch-tools.ts
++++ b/apps/bridge/src/dispatch-tools.ts
+@@ -297,7 +297,7 @@ export const dispatchMcpServer = (dispatch: DispatchRun) => createSdkMcpServer({
+       + '退回修改後再做的卡已經接受過，直接改完交件。沒有交件或退回，派工的人不會知道你做完了。'] : []),
+     ...(dispatch.has.targets ? ['需要別的 Agent 幫忙時，先用 dispatch_list 看可以派給誰，再用 dispatch_request 派工。'
+       + '派出後用 dispatch_list 加 wait_minutes 等結果，交件後用 dispatch_review 驗收。自己做得完的不要派。'] : []),
+-    ...(dispatch.has.sent() ? ['這件工作先前已經派出卡，先用 dispatch_list 看，不要重複派。'] : []),
++    ...(dispatch.has.sent() ? ['這件工作先前已經派出卡，先用 dispatch_list 看，不要重複派。', ...dispatch.sent().map(({ card }) => card.note ?? '')] : []),
+   ].join('\n'),
+   tools: cardTools(dispatch),
+ });

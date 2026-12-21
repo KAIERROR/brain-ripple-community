@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a core member cannot hand over a folder whose name only begins like a member's; the admin can
+diff --git a/apps/api/src/kb-folder-owner.ts b/apps/api/src/kb-folder-owner.ts
+index ffffb0ca..2f27191c 100644
+--- a/apps/api/src/kb-folder-owner.ts
++++ b/apps/api/src/kb-folder-owner.ts
+@@ -42,6 +42,6 @@ export function folderOwner(folder: string, members: readonly FolderMember[]) {
+   return {
+     looksPersonal: owners.length > 0 || chineseWords.some((word) => name.includes(word))
+       || englishWords.some((word) => runs.has(word)),
+-    ownerId: owners.length === 1 && owners[0].whole ? owners[0].id : null,
++    ownerId: owners.length === 1 ? owners[0].id : null,
+   };
+ }

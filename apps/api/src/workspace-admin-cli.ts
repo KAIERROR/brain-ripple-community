@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { audit } from '@brain-ripple/audit';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { openDb } from './db.ts';
 import { WorkspaceAdminRefused, setWorkspaceAdmin } from './workspace-admin.ts';
 
@@ -19,8 +20,8 @@ const db = openDb(url);
 try {
   const result = await setWorkspaceAdmin(db, audit, values.tenant, values.user);
   console.log(result.changed
-    ? `工作區管理員：${result.from ?? '（無）'} → ${result.to}（已寫稽核，已通知新管理員和全體核心圈）`
-    : `${result.to} 已經是工作區管理員，沒有變更。`);
+    ? `主要管理員：${result.from ?? '（無）'} → ${result.to}（已寫稽核，已通知新的主要管理員和全體${defaultTierLabels.core}）`
+    : `${result.to} 已經是主要管理員，沒有變更。`);
 } catch (error) {
   if (!(error instanceof WorkspaceAdminRefused)) throw error;
   console.error(error.message);

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/dispatch-tools.test.ts
+# expect-red: only a listed Agent and only a card of this task
+diff --git a/apps/bridge/src/dispatch-tools.ts b/apps/bridge/src/dispatch-tools.ts
+--- a/apps/bridge/src/dispatch-tools.ts
++++ b/apps/bridge/src/dispatch-tools.ts
+@@ -139,8 +139,7 @@ export function dispatchRun(task: Task, tools: Pick<Run['tools'], 'emit' | 'onDi
+       return { card };
+     }),
+     onSent: (cardId, step) => queued(async () => {
+-      const card = cards.get(cardId);
+-      if (!card) return 'not_found';
++      const card = cards.get(cardId) ?? { card_id: cardId, version: 1, status: 'submitted', title: '', assignee: agent(''), return_code: null, note: null, redo_count: 0 } as Sent;
+       if (step.type === 'dispatch_redispatch' && !listed(step.to)) return 'target_cannot_read';
+       const result = await emit({ ...step, ...(step.type === 'dispatch_redispatch' && { to: agent(step.to) }),
+         card_id: cardId, expected_version: card.version } as BridgeEvent);
