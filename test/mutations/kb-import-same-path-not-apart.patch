@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-batches.integration.ts
+# expect-red: a path that comes twice in one import has both versions and the last text; renames and deletes count in order
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index a18f810c..1cfdee54 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1659,7 +1659,7 @@ export class KbService {
+     for (const change of changes) {
+       if (turnDue()) await takeTurn();
+       // A path that comes again, a rename and a delete are about what is in the database, so what waits goes there first.
+-      if (change.op !== 'upsert' || touched.has(change.path) || waiting.length >= 200
++      if (change.op !== 'upsert' || waiting.length >= 200
+         || waitingChars + change.content.length > 1_000_000) {
+         await writeWaiting();
+       }

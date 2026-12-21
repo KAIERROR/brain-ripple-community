@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-batches.integration.ts
+# expect-red: every link to a page follows it when it arrives and when its name is there twice, also the last link
+diff --git a/apps/api/src/kb-links.ts b/apps/api/src/kb-links.ts
+index 5622ede1..669cb2d5 100644
+--- a/apps/api/src/kb-links.ts
++++ b/apps/api/src/kb-links.ts
+@@ -55,7 +55,7 @@ async function* pieces<T extends object>(rows: Iterable<T | undefined>, charsOf:
+     piece.push(row);
+     held += chars;
+   }
+-  if (piece.length > 0) yield piece;
++  if (piece.length >= 1000) yield piece;
+ }
+ 
+ export async function insertLinks(tx: DbTransaction, tenantId: string, links: Iterable<LinkRow>) {
