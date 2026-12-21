@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a stopped transfer is withdrawn and has one audit record
+diff --git a/apps/api/src/dispatch-stop.ts b/apps/api/src/dispatch-stop.ts
+--- a/apps/api/src/dispatch-stop.ts
++++ b/apps/api/src/dispatch-stop.ts
+@@ -55,9 +55,5 @@
+   for (const card of cards) {
+     await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'dispatch.stopped', objectId: card.card_id,
+       metadata: { status: card.previous_status } });
+-    if (card.transfer_withdrawn) {
+-      await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'dispatch.transfer_withdrawn',
+-        objectId: card.card_id, metadata: { status: 'transfer_pending', stopped: true } });
+-    }
+   }
+ }

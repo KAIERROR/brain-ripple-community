@@ -1,0 +1,938 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { after, test } from 'node:test';
+import { sql } from 'kysely';
+import pg from 'pg';
+import { audit } from '@brain-ripple/audit';
+import { finalTaskStatuses, stopResult } from '@brain-ripple/contracts/a2a';
+import { eventsResponse } from '@brain-ripple/contracts/bridge';
+import type { Tier } from '@brain-ripple/contracts/members';
+import { AgentAccess } from '../src/agents.ts';
+import { createApp } from '../src/app.ts';
+import { memoryAuthz } from '../src/authz.ts';
+import { openFgaAuthz } from '../src/authz-openfga.ts';
+import { openDb, withSession, withSystemTenant } from '../src/db.ts';
+import type { DbTransaction } from '../src/db.ts';
+import { DispatchTasks } from '../src/dispatch-tasks.ts';
+import { Orchestrator } from '../src/orchestration.ts';
+import { bridgeTokenHash } from '../src/orchestration-routes.ts';
+import { slidingWindowLimiter } from '../src/rate-limit.ts';
+import { TestAuthzSync } from './fga-test.ts';
+
+// 「停止」 also stops the dispatch cards that have not started yet and would start by themselves.
+
+const url = process.env.DATABASE_URL;
+const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
+if (!url || !adminUrl) throw new Error('Set the local migrated fixture database URLs');
+const db = openDb(url);
+const admin = openDb(adminUrl);
+type Db = typeof db;
+const fgaUrl = process.env.OPENFGA_TEST_URL;
+const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz(),
+  () => undefined);
+const pepper = 'test-pepper-' + randomUUID();
+const tenantOf = new Map<string, string>();
+const access = new AgentAccess(sync);
+/** What the stop says about the parts it could not do. */
+const stopLog: string[] = [];
+const orchestrator = new Orchestrator(db, audit, access, { log: (line) => { if (line.startsWith('[stop] ')) stopLog.push(line); } });
+const logged: string[] = [];
+/** What the routes do after a commit, and the sweep every 5 minutes. */
+const tasks = new DispatchTasks(db, audit, { sync, access, orchestrator }, { log: (message) => { logged.push(message); } });
+const app = createApp(db, (request) => {
+  const userId = request.headers.get('cookie') ?? '';
+  const tenantId = tenantOf.get(userId);
+  return Promise.resolve(tenantId ? { tenantId, userId } : null);
+}, audit, { authzSync: sync, agentAccess: access, orchestrator, bridgeTokenPepper: pepper, claimWaitMs: 0,
+  rateLimits: { post: slidingWindowLimiter(1000, 10_000) } });
+after(async () => {
+  await db.destroy();
+  await admin.destroy();
+});
+
+interface Card {
+  id: string; status: string; version: number; work_item_id: string; assignee_id: string; origin_user_id: string;
+  status_before_request: string | null; auto: boolean; redo_count: number;
+}
+interface CardTask { id: string; agent_id: string; status: string }
+interface Waiting { card_id: string; origin_user_id: string; previous_status: string; transfer_withdrawn: boolean }
+
+const open = ['queued', 'waiting_bridge', 'running'];
+const ended = (status: string) => (finalTaskStatuses as readonly string[]).includes(status);
+const note = '停止 Agent 時，這張卡還沒開工，已一起停止。';
+const stoppedSentence = '這張卡已停止，不能再確認。需要的話請重新派一張。';
+const sleep = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/** A workspace of fake people (inner unless `tiers` says otherwise), each with a 幕僚. */
+async function fixture(names: string[], tiers: Record<string, Tier> = {}) {
+  const suffix = randomUUID().slice(0, 8);
+  const tenantId = 'tnt_stopwait_' + suffix;
+  const ids = Object.fromEntries(names.map((name) => [name, 'usr_stopwait_' + name + '_' + suffix]));
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into tenants (id, name) values (${tenantId}, 'stop waiting cards fixture')`.execute(tx);
+    await sql`insert into "organization" (id, name, slug, "createdAt") values (${tenantId}, 'stop waiting cards fixture', ${tenantId}, now())`.execute(tx);
+    for (const name of names) {
+      const id = ids[name];
+      tenantOf.set(id, tenantId);
+      await tx.insertInto('user').values({ id, name, email: id + '@example.test', emailVerified: true }).execute();
+      await tx.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId: id, role: 'member', createdAt: new Date() }).execute();
+      await sql`update member_tiers set tier = ${tiers[name] ?? 'inner'}, updated_at = now() - interval '10 days'
+        where tenant_id = ${tenantId} and user_id = ${id}`.execute(tx);
+      await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability)
+        values (${'agt_' + randomUUID()}, ${tenantId}, 'staff', '幕僚', ${id}, 'test', 'cloud', '{"engine":"claude","model":""}',
+          '{"space_ids":[],"channel_ids":[],"tools":[]}', '{"summary":"test","skills":[],"examples":[]}')`.execute(tx);
+    }
+  });
+  const push = async (object: { type: 'tenant' | 'agent'; id: string }) => {
+    await sync.markPendingCommitted(tenantId, object);
+    assert.equal(await sync.flush(tenantId, [object]), true);
+  };
+  await push({ type: 'tenant', id: tenantId });
+  const tier = async (name: string, to: Tier) => {
+    await sql`update member_tiers set tier = ${to}, updated_at = now() - interval '10 days'
+      where tenant_id = ${tenantId} and user_id = ${ids[name]}`.execute(admin);
+    await push({ type: 'tenant', id: tenantId });
+  };
+  /** A team Agent on a Bridge. */
+  const agent = async (owner: string) => {
+    const id = 'agt_' + randomUUID();
+    const channel = 'chn_' + randomUUID();
+    await sql`insert into channels (id, tenant_id, name, description, visibility, created_by)
+      values (${channel}, ${tenantId}, ${'agent-home-' + id.slice(4, 12)}, '', 'private', ${ids[owner]})`.execute(admin);
+    await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability,
+        home_channel_id, position_tier)
+      values (${id}, ${tenantId}, 'team', ${'派工 ' + id.slice(4, 12)}, ${ids[owner]}, 'test', 'bridge', '{"engine":"claude","model":""}',
+        '{"space_ids":[],"channel_ids":[],"tools":[]}', '{"summary":"test","skills":[],"examples":[]}', ${channel}, 'inner')`.execute(admin);
+    await push({ type: 'agent', id });
+    return id;
+  };
+  const bridges = new Map<string, { id: string; token: string }>();
+  const bridgeOf = async (name: string) => {
+    const had = bridges.get(name);
+    if (had) return had;
+    const id = 'brg_' + randomUUID().slice(0, 12);
+    const token = createHash('sha256').update(id).digest('base64url');
+    await sql`insert into bridges (id, tenant_id, owner_id, device_name, token_hash, last_seen_at)
+      values (${id}, ${tenantId}, ${ids[name]}, 'test', ${bridgeTokenHash(pepper, token)}, now())`.execute(admin);
+    bridges.set(name, { id, token });
+    return { id, token };
+  };
+  /** A running task of `agentId` that `asker` asked, claimed by the asker's Bridge. */
+  const task = async (agentId: string, asker: string) => {
+    const id = 'tsk_' + randomUUID().slice(0, 12);
+    const bridge = await bridgeOf(asker);
+    await sql`insert into handoffs (id, tenant_id, origin_user_id, to_agent_id, hop, body)
+      values (${'hnd_' + id.slice(4)}, ${tenantId}, ${ids[asker]}, ${agentId}, 1, ${JSON.stringify({
+        version: 1, id: 'hnd_' + id.slice(4), tenant_id: tenantId, origin_user_id: ids[asker],
+        chain: [{ kind: 'user', id: ids[asker] }, { kind: 'agent', id: agentId }], hop: 1, to_agent_id: agentId, action_level: 'A1',
+        data_level: 'internal', task: { title: '派工測試', instructions: '派工測試', expected_output: '' },
+        context: { message_ids: [], source_ids: [] }, entry: { kind: 'agent_dm', agent_id: agentId },
+        parent_task_id: null, request_id: 'req_' + id.slice(4), created_at: new Date().toISOString() })}::jsonb)`.execute(admin);
+    await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
+        claimed_by_bridge)
+      values (${id}, ${tenantId}, ${'hnd_' + id.slice(4)}, ${agentId}, ${ids[asker]}, 'running', 'bridge', 'internal',
+        ${'req_' + id.slice(4)}, ${bridge.id})`.execute(admin);
+    return id;
+  };
+  const bridgeCall = async (who: string, path: string, body: object) => {
+    const response = await app.request('/api/bridge' + path, { method: 'POST',
+      headers: { authorization: 'Bearer ' + (await bridgeOf(who)).token, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const text = await response.text();
+    return { status: response.status, text, json: text ? JSON.parse(text) as unknown : null };
+  };
+  /** Sends one batch as `who`'s Bridge; the result of each event. */
+  const send = async (who: string, taskId: string, ...events: object[]) => {
+    const answer = await bridgeCall(who, '/tasks/' + taskId + '/events', { events });
+    assert.equal(answer.status, 200, answer.text);
+    return eventsResponse.parse(answer.json).results;
+  };
+  /** One event's answer as [outcome, reason]. */
+  const said = async (who: string, taskId: string, event: object) => {
+    const [result] = await send(who, taskId, event);
+    return [result.outcome, result.reason];
+  };
+  /** The tasks of a card, oldest first. */
+  const cardTasks = async (id: string) => (await sql<CardTask>`select id, agent_id, status from agent_tasks
+    where tenant_id = ${tenantId} and dispatch_card_id = ${id} order by created_at, id`.execute(admin)).rows;
+  /** `who`'s Bridge runs the last task of the card; its id. */
+  const start = async (who: string, id: string) => {
+    const { id: work } = (await cardTasks(id)).at(-1) ?? { id: '' };
+    await sql`update agent_tasks set status = 'running', claimed_by_bridge = ${(await bridgeOf(who)).id} where id = ${work}`.execute(admin);
+    return work;
+  };
+  /** `who`'s Bridge reports the end of a task. */
+  const finish = async (who: string, taskId: string, status = 'succeeded') => {
+    const answer = await bridgeCall(who, '/tasks/' + taskId + '/complete',
+      { status, text: '結束', summary: '結束', engine: 'claude', account: 'personal', model_used: 'sonnet' });
+    assert.equal(answer.status, 204, answer.text);
+  };
+  /** As if the server went away between the card's change and its task: the card has none. */
+  const forget = async (id: string, unfinishedOnly = false) => {
+    // A task opened more than ten seconds after the Bridge was last seen waits for it, and that wait is counted.
+    const which = sql`select id from agent_tasks where tenant_id = ${tenantId} and dispatch_card_id = ${id}
+      and (${!unfinishedOnly}::boolean or not (status = any (${[...finalTaskStatuses]}::text[])))`;
+    await sql`delete from task_wait_entries where tenant_id = ${tenantId} and task_id in (${which})`.execute(admin);
+    await sql`delete from agent_tasks where tenant_id = ${tenantId} and id in (${which})`.execute(admin);
+  };
+  const told = async (who: string) => (await sql<{ body: string }>`select body from staff_messages where tenant_id = ${tenantId}
+    and owner_id = ${ids[who]} and body like '派工卡%' order by created_at`.execute(admin)).rows.map((row) => row.body);
+  const notified = async (who: string) => (await sql<{ n: number }>`select count(*)::int as n from notifications
+    where tenant_id = ${tenantId} and recipient_id = ${ids[who]} and kind = 'dispatch.stopped'`.execute(admin)).rows[0].n;
+  const settle = (who: string, id: string) => tasks.settle({ tenantId, userId: ids[who] }, id);
+  const card = async (id: string) => (await sql<Card>`select * from dispatch_cards where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows[0];
+  const audits = async (action: string, objectId?: string) => (await sql<{ metadata: Record<string, unknown> }>`select metadata from audit_records
+    where tenant_id = ${tenantId} and action = ${action} and (${objectId ?? null}::text is null or object_id = ${objectId ?? null})
+    order by seq`.execute(admin)).rows.map((row) => row.metadata);
+  const as = <T>(name: string, work: (tx: DbTransaction) => Promise<T>) => withSession(db, { tenantId, userId: ids[name] }, work);
+  /** A person's route, as `who`. */
+  const call = async (who: string, path: string, body: object) => {
+    const response = await app.request('/api' + path, { method: 'POST',
+      headers: { cookie: ids[who], 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: response.status, text: await response.text() };
+  };
+  /** The Agent dispatches; the card's id. */
+  const dispatch = async (who: string, taskId: string, to: { kind: string; id: string }, extra: object = {}) => {
+    const [result] = await send(who, taskId, request(to, extra));
+    assert.equal(result.outcome, 'created', result.reason);
+    assert.ok(result.card_id);
+    return result.card_id;
+  };
+  /** `who` presses 「停止」. */
+  const stop = async (who: string, scope: 'mine' | 'tenant' = 'mine') => {
+    const answer = await call(who, '/stop', { scope });
+    assert.equal(answer.status, 200, answer.text);
+    return stopResult.parse(JSON.parse(answer.text));
+  };
+  /** The database function on its own, as `who`. */
+  const stopWaiting = (who: string, everyone = false) => as(who, async (tx) =>
+    (await sql<Waiting>`select * from br_stop_waiting_cards(${everyone}::boolean)`.execute(tx)).rows);
+  /** The card's 'stopped' events. */
+  const stops = async (id: string) => (await sql<{ actor_kind: string; actor_id: string; note: string | null }>`select actor_kind,
+      actor_id, note from dispatch_card_events where tenant_id = ${tenantId} and card_id = ${id} and type = 'stopped'
+    order by occurred_at, id`.execute(admin)).rows;
+  /** The card's last transfer request. */
+  const transferOf = async (id: string) => (await sql<{ id: string; status: string }>`select id, status from dispatch_transfer_requests
+    where tenant_id = ${tenantId} and card_id = ${id} order by created_at desc, id desc limit 1`.execute(admin)).rows.at(0);
+  return { tenantId, ids, tier, agent, task, send, said, start, finish, cardTasks, forget, told, notified, settle, card, audits, as, call,
+    dispatch, stop, stopWaiting, stops, transferOf };
+}
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+const request = (to: { kind: string; id: string }, extra: object = {}) =>
+  ({ type: 'dispatch_request', to, title: '整理名單', reason: '請幫忙整理', expected_output: '一份名單', ...extra });
+const user = (id: string) => ({ kind: 'user', id });
+const bot = (id: string) => ({ kind: 'agent', id });
+const on = (type: string, card: Card, extra: object = {}) => ({ type, card_id: card.id, expected_version: card.version, ...extra });
+const errorOf = (text: string) => (JSON.parse(text) as { error: { code: string; message: string } }).error;
+
+/** A pending card of `worker` with no task yet (as if the server went away), its dispatching task already ended. */
+async function waitingCard(f: Fixture, asker = 'boss', worker?: string, extra: object = {}) {
+  const lead = await f.agent(asker);
+  const from = await f.task(lead, asker);
+  const to = worker ?? await f.agent(asker);
+  const id = await f.dispatch(asker, from, bot(to), extra);
+  await f.forget(id);
+  await f.finish(asker, from);
+  return { id, from, lead, worker: to };
+}
+
+/** Dispatches until the asker's cap is reached; the card that waits for the asker's confirmation. The others are retired. */
+async function overCap(f: Fixture, from: string, to: { kind: string; id: string }, asker = 'boss') {
+  const made: string[] = [];
+  for (let sent = 0; sent < 10; sent += 1) {
+    const [result] = await f.send(asker, from, request(to));
+    if (result.outcome === 'needs_confirm') {
+      for (const id of made) {
+        await f.forget(id);
+        await sql`update dispatch_cards set status = 'stopped', auto = false where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+      }
+      return result.card_id ?? '';
+    }
+    assert.equal(result.outcome, 'created', result.reason);
+    made.push(result.card_id ?? '');
+  }
+  return assert.fail('the cap was never reached');
+}
+
+/** A card `worker` was given by `lead`, accepted and handed in once. */
+async function handedIn(f: Fixture) {
+  const [lead, worker] = [await f.agent('boss'), await f.agent('boss')];
+  const from = await f.task(lead, 'boss');
+  const id = await f.dispatch('boss', from, bot(worker));
+  const work = await f.start('boss', id);
+  assert.deepEqual(await f.said('boss', work, on('dispatch_accept', await f.card(id))), ['allowed', undefined]);
+  assert.deepEqual(await f.said('boss', work, on('dispatch_submit', await f.card(id), { summary: '做好了' })), ['allowed', undefined]);
+  return { from, id, lead, worker, work };
+}
+
+/** Sent back by its Agent after its task ended, no new task yet, then offered for transfer to `doer`: back, it would start. */
+async function offeredAfterRedo(f: Fixture) {
+  const handed = await handedIn(f);
+  const { from, id, worker, work } = handed;
+  await f.finish('boss', work);
+  assert.deepEqual(await f.said('boss', from, on('dispatch_review', await f.card(id), { decision: 'redo', note: '再改一下' })),
+    ['allowed', undefined]);
+  await f.forget(id, true);
+  const run = await f.task(worker, 'boss');
+  assert.deepEqual(await f.said('boss', run, on('dispatch_transfer', await f.card(id), { to: user(f.ids.doer), reason: '他比較熟' })),
+    ['allowed', undefined]);
+  await f.finish('boss', from);
+  const card = await f.card(id);
+  assert.deepEqual([card.status, card.status_before_request, card.redo_count], ['transfer_pending', 'in_progress', 1]);
+  return { ...handed, run };
+}
+
+/** A transaction that holds what `take` locks until it is released or committed. */
+async function hold(take: (tx: DbTransaction) => Promise<unknown>, pool: Db = admin) {
+  const tx = await pool.startTransaction().execute();
+  let held = true;
+  const end = async (commit: boolean) => {
+    if (!held) return;
+    held = false;
+    await (commit ? tx.commit() : tx.rollback()).execute();
+  };
+  try {
+    const { rows: [{ pid }] } = await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx);
+    await take(tx);
+    return { pid, release: () => end(false), commit: () => end(true) };
+  } catch (error) {
+    await end(false);
+    throw error;
+  }
+}
+const holdCard = (f: Fixture, id: string) => hold((tx) =>
+  sql`select from dispatch_cards where tenant_id = ${f.tenantId} and id = ${id} for update`.execute(tx));
+const holdAgent = (f: Fixture, id: string) => hold((tx) =>
+  sql`select from agents where tenant_id = ${f.tenantId} and id = ${id} for update`.execute(tx));
+/** The lock every audit record of this company takes first. */
+const holdAudit = (f: Fixture) => hold((tx) =>
+  sql`select pg_advisory_xact_lock(hashtextextended(${'brain_ripple.audit:' + f.tenantId}, 0))`.execute(tx));
+
+/** Resolves once a statement like `like` waits, directly or through others, for the backend `holder`. */
+async function waitsFor(holder: number, like: string) {
+  const end = Date.now() + 10_000;
+  for (;;) {
+    const { rows: [row] } = await sql<{ waits: boolean }>`with recursive blocked (pid) as (
+        select a.pid from pg_stat_activity a where ${holder}::int = any (pg_blocking_pids(a.pid))
+        union
+        select a.pid from pg_stat_activity a join blocked b on b.pid = any (pg_blocking_pids(a.pid)))
+      select exists (select from blocked b join pg_stat_activity a on a.pid = b.pid where a.query like ${like}) as waits`.execute(admin);
+    if (row.waits) return;
+    if (Date.now() > end) assert.fail('nothing like ' + like + ' waited');
+    await sleep(5);
+  }
+}
+
+async function until(check: () => boolean, what: string) {
+  const end = Date.now() + 10_000;
+  while (!check()) {
+    if (Date.now() > end) assert.fail(what);
+    await sleep(5);
+  }
+}
+
+/** `count` copies of a card, each with a work item of its own, written straight to the database; their ids. */
+async function copyCards(f: Fixture, template: string, count: number, status: (n: number) => string = () => 'pending') {
+  const tag = randomUUID().slice(0, 8);
+  const ids = Array.from({ length: count }, (_, n) => 'dsp_copy_' + tag + '_' + String(n + 1));
+  const statuses = Array.from({ length: count }, (_, n) => status(n + 1));
+  await sql`insert into work_items select (jsonb_populate_record(null::work_items, to_jsonb(w)
+      || jsonb_build_object('id', 'wi_copy_' || ${tag} || '_' || n))).*
+    from work_items w, generate_series(1, ${count}::int) n
+    where w.tenant_id = ${f.tenantId} and w.id = (select work_item_id from dispatch_cards where tenant_id = ${f.tenantId} and id = ${template})`
+    .execute(admin);
+  await sql`insert into dispatch_cards select (jsonb_populate_record(null::dispatch_cards, to_jsonb(c)
+      || jsonb_build_object('id', 'dsp_copy_' || ${tag} || '_' || n, 'work_item_id', 'wi_copy_' || ${tag} || '_' || n,
+        'status', (${statuses}::text[])[n], 'status_before_request', null, 'auto', false, 'version', 1, 'redo_count', 0))).*
+    from dispatch_cards c, generate_series(1, ${count}::int) n where c.tenant_id = ${f.tenantId} and c.id = ${template}`.execute(admin);
+  return ids;
+}
+
+/** A copy of an ended task for each card (pending, of the Agent that holds it), with `status`; their ids. */
+async function copyTasks(f: Fixture, taskId: string, cards: readonly string[], status: string) {
+  const ids = cards.map(() => 'tsk_copy_' + randomUUID().replaceAll('-', '').slice(0, 16));
+  await sql`insert into agent_tasks select (jsonb_populate_record(null::agent_tasks, to_jsonb(t) || jsonb_build_object(
+      'id', (${ids}::text[])[n], 'dispatch_card_id', (${cards}::text[])[n], 'status', ${status}, 'status_message_id', null,
+      'result_message_id', null, 'claimed_by_bridge', null, 'lease_until', null, 'finished_at', now()))).*
+    from agent_tasks t, generate_series(1, ${cards.length}::int) n where t.tenant_id = ${f.tenantId} and t.id = ${taskId}`.execute(admin);
+  return ids;
+}
+
+/** The plan of the statement that locks the cards inside br_stop_waiting_cards, logged by auto_explain; rolled back. */
+async function stopPlan(f: Fixture, who: string) {
+  const client = new pg.Client({ connectionString: adminUrl });
+  await client.connect();
+  const lines: string[] = [];
+  client.on('notice', (notice) => { lines.push(notice.message ?? ''); });
+  try {
+    await client.query('begin');
+    await client.query(`select set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true)`, [f.tenantId, f.ids[who]]);
+    await client.query(`load 'auto_explain'`);
+    await client.query(`set local auto_explain.log_min_duration = 0`);
+    await client.query(`set local auto_explain.log_nested_statements = on`);
+    await client.query(`set local auto_explain.log_analyze = on`);
+    await client.query(`set local client_min_messages = log`);
+    const { rows } = await client.query<{ card_id: string }>(`select card_id from br_stop_waiting_cards(false)`);
+    await client.query('rollback');
+    return { plan: lines.filter((line) => line.includes('WITH picked')).join('\n'), cards: rows.map((row) => row.card_id) };
+  } finally {
+    await client.end();
+  }
+}
+
+void test('a waiting card stops with the stop and the sweep opens nothing', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { id, lead, worker } = await waitingCard(f);
+  const confirming = await overCap(f, await f.task(lead, 'boss'), bot(worker));
+  // Its dispatching task ended too: only the stop of waiting cards can stop it.
+  await sql`update agent_tasks set status = 'succeeded', finished_at = now() where tenant_id = ${f.tenantId}
+    and id = (select parent_task_id from dispatch_cards where tenant_id = ${f.tenantId} and id = ${confirming})`.execute(admin);
+  assert.equal((await f.stop('boss')).complete, true);
+  for (const card of [id, confirming]) {
+    assert.equal((await f.card(card)).status, 'stopped', card);
+    assert.deepEqual(await f.stops(card), [{ actor_kind: 'user', actor_id: f.ids.boss, note }]);
+    assert.equal(await f.settle('boss', card), true);
+  }
+  // What the sweep of this company reads: nothing left to open.
+  const due = await withSystemTenant(db, f.tenantId, async (tx) =>
+    (await sql<{ card_id: string }>`select card_id from br_dispatch_task_due(null)`.execute(tx)).rows.map((row) => row.card_id));
+  assert.deepEqual(due.filter((card) => card === id || card === confirming), []);
+  assert.deepEqual([await f.cardTasks(id), await f.cardTasks(confirming)], [[], []]);
+});
+
+void test('a waiting card whose parent task ended before the stop stops too', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { from, id, work } = await handedIn(f);
+  await f.finish('boss', work);
+  assert.deepEqual(await f.said('boss', from, on('dispatch_review', await f.card(id), { decision: 'redo', note: '再改一下' })),
+    ['allowed', undefined]);
+  await f.forget(id, true);
+  await f.finish('boss', from, 'failed');
+  assert.equal((await f.stop('boss')).complete, true);
+  assert.equal((await f.card(id)).status, 'stopped');
+  assert.deepEqual(await f.audits('dispatch.stopped', id), [{ status: 'in_progress' }]);
+  assert.deepEqual((await f.cardTasks(id)).map((task) => task.status), ['succeeded']);
+});
+
+void test('an opening that waits for the stop opens no task and logs no failure', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { id } = await waitingCard(f);
+  const failures = logged.length;
+  const stopping = await hold(async (tx) => {
+    await sql`select set_config('app.tenant_id', ${f.tenantId}, true), set_config('app.user_id', ${f.ids.boss}, true)`.execute(tx);
+    assert.deepEqual((await sql<Waiting>`select * from br_stop_waiting_cards(false)`.execute(tx)).rows.map((row) => row.card_id), [id]);
+  }, db);
+  const settling = f.settle('boss', id);
+  try {
+    await waitsFor(stopping.pid, '%dispatch_cards%for update%');
+  } finally {
+    await stopping.commit();
+  }
+  assert.equal(await settling, true);
+  assert.deepEqual(await f.cardTasks(id), []);
+  assert.equal((await f.card(id)).status, 'stopped');
+  assert.deepEqual(logged.slice(failures), []);
+});
+
+void test('a task opened just before the stop ends with it', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { id, worker } = await waitingCard(f);
+  const agentRow = await holdAgent(f, worker);
+  const settling = f.settle('boss', id);
+  let stopping: ReturnType<typeof f.stop> | undefined;
+  try {
+    // The opening holds the card and waits for the Agent's row.
+    await waitsFor(agentRow.pid, '%br_refresh_agent_status%');
+    stopping = f.stop('boss');
+    await waitsFor(agentRow.pid, '%br_stop_waiting_cards%');
+  } finally {
+    await agentRow.release();
+  }
+  assert.equal(await settling, true);
+  assert.ok(stopping);
+  assert.equal((await stopping).complete, true);
+  assert.equal((await f.card(id)).status, 'stopped');
+  const opened = await f.cardTasks(id);
+  assert.equal(opened.length, 1);
+  assert.ok(ended(opened[0].status), opened[0].status);
+});
+
+void test('a stop and an opening of the same cards finish without a deadlock', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const [lead, worker] = [await f.agent('boss'), await f.agent('boss')];
+  const from = await f.task(lead, 'boss');
+  const id = await f.dispatch('boss', from, bot(worker));
+  await f.forget(id);
+  const parent = await hold((tx) => sql`select from agent_tasks where tenant_id = ${f.tenantId} and id = ${from}
+    for no key update`.execute(tx));
+  const stopping = f.stop('boss');
+  try {
+    await waitsFor(parent.pid, '%br_stop_mine%');
+    // The stop waits for a task and holds no card yet: the card is locked after every task.
+    await assert.doesNotReject(admin.transaction().execute(async (tx) => {
+      const { rows } = await sql`select id from dispatch_cards where tenant_id = ${f.tenantId} and id = ${id} for update nowait`.execute(tx);
+      assert.equal(rows.length, 1);
+    }), 'the stop holds the card while it waits for a task');
+    assert.equal(await f.settle('boss', id), true);
+    assert.equal((await f.cardTasks(id)).length, 1);
+  } finally {
+    await parent.release();
+  }
+  assert.equal((await stopping).complete, true);
+  assert.equal((await f.card(id)).status, 'stopped');
+  for (const opened of await f.cardTasks(id)) assert.ok(ended(opened.status), opened.status);
+});
+
+void test('confirming a card after the stop answers 409 and opens no task', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { lead, worker } = await waitingCard(f);
+  const from = await f.task(lead, 'boss');
+  const id = await overCap(f, from, bot(worker));
+  await f.finish('boss', from);
+  const before = await f.card(id);
+  assert.equal(before.status, 'needs_confirm');
+  assert.equal((await f.stop('boss')).complete, true);
+  for (const version of [before.version, (await f.card(id)).version]) {
+    const confirmed = await f.call('boss', '/dispatch-cards/' + id + '/confirm', { expected_version: version });
+    assert.equal(confirmed.status, 409, confirmed.text);
+    assert.deepEqual([errorOf(confirmed.text).code, errorOf(confirmed.text).message], ['NOT_ALLOWED_NOW', stoppedSentence]);
+  }
+  assert.deepEqual([await f.cardTasks(id), (await f.card(id)).status], [[], 'stopped']);
+});
+
+void test('a card made after the stop opens its task', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { id, lead, worker } = await waitingCard(f);
+  assert.equal((await f.stop('boss')).complete, true);
+  assert.equal((await f.card(id)).status, 'stopped');
+  const made = await f.dispatch('boss', await f.task(lead, 'boss'), bot(worker));
+  const [opened, ...more] = await f.cardTasks(made);
+  assert.deepEqual([more.length, open.includes(opened.status), (await f.card(made)).status], [0, true, 'pending']);
+});
+
+void test('a stop for everyone leaves the cards of another company', async () => {
+  const f = await fixture(['boss', 'ben'], { ben: 'core' });
+  const g = await fixture(['boss'], { boss: 'core' });
+  const { id } = await waitingCard(f);
+  const { id: other } = await waitingCard(g);
+  const [said, notices] = [await f.told('boss'), await f.notified('boss')];
+  assert.equal((await f.stop('ben', 'tenant')).complete, true);
+  assert.equal((await f.card(id)).status, 'stopped');
+  assert.deepEqual(await f.stops(id), [{ actor_kind: 'user', actor_id: f.ids.ben, note }]);
+  // Someone else's stop of the whole company tells the asker nothing: the card shows it.
+  assert.deepEqual([await f.told('boss'), await f.notified('boss')], [said, notices]);
+  assert.deepEqual([(await g.card(other)).status, await g.stops(other)], ['pending', []]);
+  assert.deepEqual(await g.stopWaiting('boss', true), [{ card_id: other, origin_user_id: g.ids.boss, previous_status: 'pending',
+    transfer_withdrawn: false }]);
+});
+
+void test('each stopped card has one audit record with its earlier status and a second stop adds none', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { id, lead, worker } = await waitingCard(f);
+  const from = await f.task(lead, 'boss');
+  const confirming = await overCap(f, from, bot(worker));
+  await f.finish('boss', from);
+  assert.equal((await f.stop('boss')).complete, true);
+  const expected = [[{ status: 'pending' }], [{ status: 'needs_confirm' }]];
+  assert.deepEqual([await f.audits('dispatch.stopped', id), await f.audits('dispatch.stopped', confirming)], expected);
+  const versions = [(await f.card(id)).version, (await f.card(confirming)).version];
+  assert.equal((await f.stop('boss')).complete, true);
+  assert.deepEqual([await f.audits('dispatch.stopped', id), await f.audits('dispatch.stopped', confirming)], expected);
+  assert.deepEqual([(await f.card(id)).version, (await f.card(confirming)).version], versions);
+  assert.deepEqual([(await f.stops(id)).length, (await f.stops(confirming)).length], [1, 1]);
+});
+
+void test('stopping waiting cards reads them through the index', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { id } = await waitingCard(f);
+  // Ten thousand cards that are done or stopped next to the one that waits.
+  await copyCards(f, id, 10_000, (n) => (n % 2 === 0 ? 'done' : 'stopped'));
+  await sql`analyze dispatch_cards`.execute(admin);
+  const { plan, cards } = await stopPlan(f, 'boss');
+  assert.deepEqual(cards, [id]);
+  assert.ok(plan.includes('dispatch_cards_waiting'), plan);
+  assert.doesNotMatch(plan, /Seq Scan on dispatch_cards/);
+});
+
+for (const approve of [false, true]) {
+  void test((approve ? 'approving' : 'rejecting') + ' a transfer after the stop answers 409 and opens no task', async () => {
+    const f = await fixture(['boss', 'doer'], { boss: 'core' });
+    const { id } = await offeredAfterRedo(f);
+    const offered = await f.transferOf(id);
+    assert.equal((await f.stop('boss')).complete, true);
+    assert.equal((await f.card(id)).status, 'stopped');
+    const decided = await f.call('boss', '/dispatch-cards/' + id + '/transfer-requests/' + (offered?.id ?? '') + '/decide',
+      { expected_version: (await f.card(id)).version, approve });
+    assert.equal(decided.status, 409, decided.text);
+    assert.equal(errorOf(decided.text).code, 'NOT_ALLOWED_NOW');
+    assert.equal((await f.card(id)).status, 'stopped');
+    assert.deepEqual((await f.cardTasks(id)).filter((task) => !ended(task.status)), []);
+  });
+}
+
+void test('a card sent back and then offered for transfer stops too', async () => {
+  const f = await fixture(['boss', 'doer'], { boss: 'core' });
+  const { id } = await offeredAfterRedo(f);
+  assert.equal((await f.stop('boss')).complete, true);
+  const card = await f.card(id);
+  assert.deepEqual([card.status, card.status_before_request], ['stopped', null]);
+  assert.deepEqual(await f.stops(id), [{ actor_kind: 'user', actor_id: f.ids.boss, note }]);
+  assert.deepEqual(await f.audits('dispatch.stopped', id), [{ status: 'transfer_pending' }]);
+});
+
+void test('a stopped transfer is withdrawn and has one audit record', async () => {
+  const f = await fixture(['boss', 'doer'], { boss: 'core' });
+  const { id } = await offeredAfterRedo(f);
+  const offered = await f.transferOf(id);
+  assert.equal(offered?.status, 'pending');
+  const [row] = await f.stopWaiting('boss');
+  assert.deepEqual(row, { card_id: id, origin_user_id: f.ids.boss, previous_status: 'transfer_pending', transfer_withdrawn: true });
+  assert.deepEqual(await f.transferOf(id), { id: offered?.id, status: 'withdrawn' });
+  const card = await f.card(id);
+  assert.deepEqual([card.status, card.status_before_request], ['stopped', null]);
+
+  // Through 「停止」: one record for the card and one for its request.
+  const g = await fixture(['boss', 'doer'], { boss: 'core' });
+  const { id: other } = await offeredAfterRedo(g);
+  assert.equal((await g.stop('boss')).complete, true);
+  assert.equal((await g.transferOf(other))?.status, 'withdrawn');
+  assert.deepEqual(await g.audits('dispatch.stopped', other), [{ status: 'transfer_pending' }]);
+  assert.deepEqual(await g.audits('dispatch.transfer_withdrawn', other), [{ status: 'transfer_pending', stopped: true }]);
+});
+
+void test('a transfer that would not start work again is left as it is', async () => {
+  const f = await fixture(['boss', 'doer'], { boss: 'core' });
+  const [lead, worker] = [await f.agent('boss'), await f.agent('boss')];
+  const from = await f.task(lead, 'boss');
+  const id = await f.dispatch('boss', from, bot(worker));
+  const work = await f.start('boss', id);
+  assert.deepEqual(await f.said('boss', work, on('dispatch_accept', await f.card(id))), ['allowed', undefined]);
+  await f.finish('boss', work);
+  // Its task ended and nothing was sent back: back in progress, it would get no task.
+  const run = await f.task(worker, 'boss');
+  assert.deepEqual(await f.said('boss', run, on('dispatch_transfer', await f.card(id), { to: user(f.ids.doer), reason: '他比較熟' })),
+    ['allowed', undefined]);
+  await f.finish('boss', from);
+  const before = await f.card(id);
+  assert.deepEqual([before.status, before.status_before_request], ['transfer_pending', 'in_progress']);
+  assert.equal((await f.stop('boss')).complete, true);
+  const after = await f.card(id);
+  assert.deepEqual([after.status, after.version, after.status_before_request], ['transfer_pending', before.version, 'in_progress']);
+  assert.equal((await f.transferOf(id))?.status, 'pending');
+  assert.deepEqual(await f.stops(id), []);
+});
+
+void test('a card confirmed while the stop waits for it stops too', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { lead, worker } = await waitingCard(f);
+  const from = await f.task(lead, 'boss');
+  const id = await overCap(f, from, bot(worker));
+  await f.finish('boss', from);
+  const records = await holdAudit(f);
+  // The confirmation holds the card and waits to write its audit record.
+  const version = (await f.card(id)).version;
+  const confirming = f.call('boss', '/dispatch-cards/' + id + '/confirm', { expected_version: version });
+  let stopping: ReturnType<typeof f.stopWaiting> = Promise.resolve([]);
+  try {
+    await waitsFor(records.pid, '%pg_advisory_xact_lock(hashtextextended(%');
+    stopping = f.stopWaiting('boss');
+    await waitsFor(records.pid, '%br_stop_waiting_cards%');
+  } finally {
+    await records.release();
+  }
+  const [confirmed, rows] = await Promise.all([confirming, stopping]);
+  assert.equal(confirmed.status, 200, confirmed.text);
+  assert.deepEqual(rows.filter((row) => row.card_id === id).map((row) => row.previous_status), ['pending']);
+  assert.equal((await f.card(id)).status, 'stopped');
+  assert.deepEqual(await f.cardTasks(id), []);
+});
+
+void test('a transfer rejected while the stop waits for the card stops too', async () => {
+  const f = await fixture(['boss', 'doer'], { boss: 'core' });
+  const { id } = await offeredAfterRedo(f);
+  const offered = await f.transferOf(id);
+  const records = await holdAudit(f);
+  const version = (await f.card(id)).version;
+  const rejecting = f.call('boss', '/dispatch-cards/' + id + '/transfer-requests/' + (offered?.id ?? '') + '/decide',
+    { expected_version: version, approve: false });
+  let stopping: ReturnType<typeof f.stopWaiting> = Promise.resolve([]);
+  try {
+    await waitsFor(records.pid, '%pg_advisory_xact_lock(hashtextextended(%');
+    stopping = f.stopWaiting('boss');
+    await waitsFor(records.pid, '%br_stop_waiting_cards%');
+  } finally {
+    await records.release();
+  }
+  const [rejected, rows] = await Promise.all([rejecting, stopping]);
+  assert.equal(rejected.status, 200, rejected.text);
+  assert.deepEqual(rows.filter((row) => row.card_id === id).map((row) => [row.previous_status, row.transfer_withdrawn]),
+    [['in_progress', false]]);
+  assert.deepEqual([(await f.card(id)).status, (await f.transferOf(id))?.status], ['stopped', 'rejected']);
+  assert.deepEqual((await f.cardTasks(id)).filter((task) => !ended(task.status)), []);
+});
+
+void test('the database refuses the stop of waiting cards below the core tier', async () => {
+  const f = await fixture(['boss', 'amy'], { boss: 'core' });
+  const { id } = await waitingCard(f);
+  for (const everyone of [false, true]) await assert.rejects(f.stopWaiting('amy', everyone), { code: '42501' });
+  await assert.rejects(withSystemTenant(db, f.tenantId, (tx) => sql`select * from br_stop_waiting_cards(false)`.execute(tx)),
+    { code: '42501' }, 'no signed-in person');
+  await assert.rejects(f.as('boss', (tx) => sql`select * from br_stop_waiting_cards(null::boolean)`.execute(tx)), { code: '22004' });
+  for (const role of ['brain_ripple_knowledge', 'brain_ripple_sync']) {
+    await assert.rejects(admin.transaction().execute(async (tx) => {
+      await sql.raw('set local role ' + role).execute(tx);
+      await sql`select set_config('app.tenant_id', ${f.tenantId}, true), set_config('app.user_id', ${f.ids.boss}, true)`.execute(tx);
+      await sql`select * from br_stop_waiting_cards(false)`.execute(tx);
+    }), { code: '42501' }, role);
+  }
+  assert.deepEqual([(await f.card(id)).status, await f.stops(id)], ['pending', []]);
+});
+
+void test('a stop for my work leaves the cards of others', async () => {
+  const f = await fixture(['boss', 'ben'], { boss: 'core' });
+  const { id: bens } = await waitingCard(f, 'ben');
+  // Given to an Agent of the person who stops: theirs to stop, whoever sent it.
+  const { id: toBoss } = await waitingCard(f, 'ben', await f.agent('boss'));
+  assert.equal((await f.stop('boss')).complete, true);
+  assert.deepEqual([(await f.card(bens)).status, (await f.card(toBoss)).status], ['pending', 'stopped']);
+  assert.deepEqual(await f.stops(toBoss), [{ actor_kind: 'user', actor_id: f.ids.boss, note }]);
+});
+
+void test('a waiting card stops when its asker no longer reads its level', async () => {
+  const f = await fixture(['boss', 'ben'], { boss: 'core' });
+  const { id } = await waitingCard(f, 'ben', await f.agent('boss'), { data_level: 'confidential' });
+  await f.tier('ben', 'outer');
+  assert.equal((await f.stop('boss')).complete, true);
+  assert.equal((await f.card(id)).status, 'stopped');
+  assert.deepEqual(await f.audits('dispatch.stopped', id), [{ status: 'pending' }]);
+});
+
+void test('a held card does not keep the stop from being stored', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { id, worker } = await waitingCard(f);
+  const running = await f.task(worker, 'boss');
+  const lines = stopLog.length;
+  const held = await holdCard(f, id);
+  // Let go after a while in any case, so that a stop that waits for the card ends and is seen.
+  const letGo = setTimeout(() => { void held.release(); }, 3000);
+  const started = performance.now();
+  let result: Awaited<ReturnType<typeof f.stop>>;
+  try {
+    result = await f.stop('boss');
+  } finally {
+    clearTimeout(letGo);
+    await held.release();
+  }
+  assert.ok(performance.now() - started < 3000, 'the stop waited for the card');
+  assert.equal(result.complete, false);
+  assert.deepEqual(result.stopped_task_ids, [running]);
+  assert.equal((await f.card(id)).status, 'pending');
+  const { rows } = await sql<{ status: string }>`select status from agent_tasks where id = ${running}`.execute(admin);
+  assert.equal(rows[0].status, 'stopped');
+  assert.equal((await f.audits('agent.emergency_stop')).length, 1);
+  assert.deepEqual(stopLog.slice(lines), ['[stop] waiting cards not stopped with the stop (57014)',
+    ...[1, 2, 3].map((attempt) => '[stop] waiting cards not stopped after the stop, attempt ' + String(attempt) + ' (57014)')]);
+});
+
+void test('a card that was held stops in the follow-up', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { id } = await waitingCard(f);
+  const lines = stopLog.length;
+  const held = await holdCard(f, id);
+  const stopping = f.stop('boss');
+  try {
+    await until(() => stopLog.length > lines, 'the stop said nothing about the card');
+  } finally {
+    await held.release();
+  }
+  assert.equal((await stopping).complete, true);
+  assert.deepEqual(stopLog.slice(lines), ['[stop] waiting cards not stopped with the stop (57014)']);
+  assert.equal((await f.card(id)).status, 'stopped');
+  assert.deepEqual(await f.audits('dispatch.stopped', id), [{ status: 'pending' }]);
+});
+
+void test('a stop whose new task did not end is not reported as complete', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const [lead, worker] = [await f.agent('boss'), await f.agent('boss')];
+  const from = await f.task(lead, 'boss');
+  const id = await f.dispatch('boss', from, bot(worker));
+  await f.finish('boss', from);
+  const [{ id: work }] = await f.cardTasks(id);
+  // The card's task does not end, whatever ends it.
+  const name = 'keep_open_' + randomUUID().replaceAll('-', '').slice(0, 12);
+  await sql.raw(`create function ${name}() returns trigger language plpgsql as $$ begin return null; end $$`).execute(admin);
+  try {
+    await sql.raw(`create trigger ${name} before update of status on agent_tasks for each row
+      when (new.tenant_id = '${f.tenantId}' and new.id = '${work}' and new.status in ('cancelled', 'stopped'))
+      execute function ${name}()`).execute(admin);
+    assert.equal((await f.stop('boss')).complete, false);
+    assert.equal((await f.card(id)).status, 'stopped');
+    assert.ok(open.includes((await f.cardTasks(id))[0].status));
+  } finally {
+    await sql.raw(`drop trigger if exists ${name} on agent_tasks`).execute(admin);
+    await sql.raw(`drop function ${name}()`).execute(admin);
+    await sql`update agent_tasks set status = 'cancelled', finished_at = now() where id = ${work}`.execute(admin);
+  }
+});
+
+void test('someone else who confirms a stopped card learns nothing new', async () => {
+  const f = await fixture(['boss', 'doer'], { boss: 'core' });
+  const helper = await f.agent('doer');
+  const { lead } = await waitingCard(f);
+  const from = await f.task(lead, 'boss');
+  const id = await overCap(f, from, bot(helper));
+  await f.finish('boss', from);
+  assert.equal((await f.stop('boss')).complete, true);
+  assert.equal((await f.card(id)).status, 'stopped');
+  const confirmed = await f.call('doer', '/dispatch-cards/' + id + '/confirm', { expected_version: (await f.card(id)).version });
+  assert.equal(confirmed.status, 403, confirmed.text);
+  assert.equal(confirmed.text.includes('已停止'), false, confirmed.text);
+});
+
+void test('an older copy of a stopped card cannot be changed', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { id, worker } = await waitingCard(f);
+  const old = await f.card(id);
+  assert.equal((await f.stop('boss')).complete, true);
+  const now = await f.card(id);
+  assert.deepEqual([now.status, now.version], ['stopped', old.version + 1]);
+  const stale = await f.call('boss', '/dispatch-cards/' + id + '/cancel', { expected_version: old.version, reason: '不用了' });
+  assert.equal(stale.status, 409, stale.text);
+  assert.equal(errorOf(stale.text).code, 'CARD_CHANGED');
+  const current = await f.call('boss', '/dispatch-cards/' + id + '/cancel', { expected_version: now.version, reason: '不用了' });
+  assert.equal(current.status, 409, current.text);
+  assert.equal(errorOf(current.text).code, 'NOT_ALLOWED_NOW');
+  const run = await f.task(worker, 'boss');
+  assert.deepEqual(await f.said('boss', run, on('dispatch_accept', old)), ['denied', 'card_changed']);
+  assert.equal((await f.card(id)).version, now.version);
+});
+
+/** A card's status and its last task (minutes after the start, created and updated), its last redo and how often. */
+interface Case {
+  label: string; status: 'pending' | 'in_progress'; task?: [string, number, number]; other?: boolean;
+  redo?: 'agent' | 'user'; count?: number; next: string | null;
+}
+const cases: Case[] = [
+  { label: 'pending, no task', status: 'pending', next: 'open' },
+  { label: 'pending, its task ended', status: 'pending', task: ['succeeded', 5, 8], next: 'ended' },
+  { label: 'pending, only another Agent had a task', status: 'pending', task: ['cancelled', 5, 8], other: true, next: 'open' },
+  { label: 'in progress, no task and nothing sent back', status: 'in_progress', next: null },
+  { label: 'sent back by an Agent after its task', status: 'in_progress', task: ['succeeded', 5, 8], redo: 'agent', count: 1, next: 'open' },
+  { label: 'sent back before its last task', status: 'in_progress', task: ['succeeded', 15, 18], redo: 'agent', count: 1, next: 'ended' },
+  { label: 'its task cancelled after it was sent back', status: 'in_progress', task: ['cancelled', 5, 12], redo: 'agent', count: 1,
+    next: 'ended' },
+  { label: 'its task cancelled before it was sent back', status: 'in_progress', task: ['cancelled', 5, 8], redo: 'agent', count: 1,
+    next: 'open' },
+  { label: 'sent back by an Agent a fourth time', status: 'in_progress', task: ['succeeded', 5, 8], redo: 'agent', count: 4,
+    next: 'redo_limit' },
+  { label: 'sent back by a person a fourth time', status: 'in_progress', task: ['succeeded', 5, 8], redo: 'user', count: 4, next: 'open' },
+  { label: 'sent back, the Agent that holds it never had a task', status: 'in_progress', task: ['succeeded', 15, 18], other: true,
+    redo: 'agent', count: 1, next: 'open' },
+  { label: 'its task stopped as it was sent back', status: 'in_progress', task: ['stopped', 5, 10], redo: 'agent', count: 1, next: 'ended' },
+  { label: 'in progress, its task failed', status: 'in_progress', task: ['failed', 5, 8], next: 'ended' },
+  { label: 'pending, its task held by policy', status: 'pending', task: ['blocked_policy', 5, 8], redo: 'agent', count: 1, next: 'ended' },
+];
+
+void test('a card waiting for a transfer decision stops exactly when going back would open its task', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const [lead, worker, other] = [await f.agent('boss'), await f.agent('boss'), await f.agent('boss')];
+  const template = await f.dispatch('boss', await f.task(lead, 'boss'), bot(worker));
+  const [{ id: templateTask }] = await f.cardTasks(template);
+  const start = Date.now() - 3_600_000;
+  const at = (minutes: number) => new Date(start + minutes * 60_000).toISOString();
+  const direct = await copyCards(f, template, cases.length);
+  const waiting = await copyCards(f, template, cases.length);
+  for (const [index, row] of cases.entries()) {
+    for (const [card, transfer] of [[direct[index], false], [waiting[index], true]] as const) {
+      if (row.task) {
+        const [taskId] = await copyTasks(f, templateTask, [card], row.task[0]);
+        await sql`update agent_tasks set created_at = ${at(row.task[1])}::timestamptz, updated_at = ${at(row.task[2])}::timestamptz,
+          finished_at = ${at(row.task[2])}::timestamptz where tenant_id = ${f.tenantId} and id = ${taskId}`.execute(admin);
+      }
+      if (row.other) {
+        await sql`update dispatch_cards set assignee_id = ${other}, handler_ids = array['agent:' || ${other}]
+          where tenant_id = ${f.tenantId} and id = ${card}`.execute(admin);
+      }
+      if (row.redo) {
+        await sql`insert into dispatch_card_events (id, tenant_id, card_id, type, actor_kind, actor_id, note, occurred_at)
+          values (${'dce_' + randomUUID().replaceAll('-', '')}, ${f.tenantId}, ${card}, 'redo', ${row.redo},
+            ${row.redo === 'agent' ? lead : f.ids.boss}, '再改', ${at(10)}::timestamptz)`.execute(admin);
+      }
+      await sql`update dispatch_cards set status = ${transfer ? 'transfer_pending' : row.status},
+          status_before_request = ${transfer ? row.status : null}, redo_count = ${row.count ?? 0}
+        where tenant_id = ${f.tenantId} and id = ${card}`.execute(admin);
+    }
+  }
+  // The template is out of the way: stopped, its task ended.
+  await sql`update agent_tasks set status = 'cancelled', finished_at = now() where tenant_id = ${f.tenantId} and id = ${templateTask}`.execute(admin);
+  await sql`update dispatch_cards set status = 'stopped', auto = false where tenant_id = ${f.tenantId} and id = ${template}`.execute(admin);
+  for (const [index, row] of cases.entries()) {
+    const { rows } = await sql<{ next: string | null }>`select br_dispatch_task_next(${f.tenantId}, ${direct[index]}) as next`.execute(admin);
+    assert.equal(rows[0].next, row.next, row.label);
+  }
+  const opening = cases.flatMap((row, index) => (row.next === 'open' ? [direct[index], waiting[index]] : [])).sort();
+  const stopped = (await f.stopWaiting('boss')).map((row) => row.card_id).sort();
+  for (const [index, row] of cases.entries()) {
+    assert.equal(stopped.includes(direct[index]), row.next === 'open', row.label);
+    assert.equal(stopped.includes(waiting[index]), row.next === 'open', row.label + ', waiting for a transfer decision');
+  }
+  assert.deepEqual(stopped, opening);
+});
+
+void test('stopping leaves two thousand started cards whose task ended in under half a second', async (t) => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const [lead, worker] = [await f.agent('boss'), await f.agent('boss')];
+  const template = await f.dispatch('boss', await f.task(lead, 'boss'), bot(worker));
+  const work = await f.start('boss', template);
+  assert.deepEqual(await f.said('boss', work, on('dispatch_accept', await f.card(template))), ['allowed', undefined]);
+  await f.finish('boss', work);
+  const cards = await copyCards(f, template, 2000);
+  await copyTasks(f, work, cards, 'succeeded');
+  await sql`update dispatch_cards set status = 'in_progress' where tenant_id = ${f.tenantId} and id = any (${cards}::text[])`.execute(admin);
+  await sql`analyze dispatch_cards`.execute(admin);
+  await sql`analyze agent_tasks`.execute(admin);
+  const { ms, rows } = await f.as('boss', async (tx) => {
+    const started = performance.now();
+    const { rows: stopped } = await sql<Waiting>`select * from br_stop_waiting_cards(false)`.execute(tx);
+    return { ms: performance.now() - started, rows: stopped };
+  });
+  t.diagnostic('stopping beside 2000 started cards took ' + ms.toFixed(1) + ' ms');
+  assert.deepEqual(rows, []);
+  assert.ok(ms < 500, String(Math.round(ms)) + ' ms');
+});
+
+void test('a card that stays held does not undo the plans cancelled in the follow-up', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { id, worker } = await waitingCard(f);
+  const running = await f.task(worker, 'boss');
+  const plan = 'spl_' + randomUUID().slice(0, 8);
+  await sql`insert into staff_plans (id, tenant_id, owner_id, request_id, status, input, candidate_ids, expires_at)
+    values (${plan}, ${f.tenantId}, ${f.ids.boss}, ${'req_' + plan.slice(4)}, 'proposed', '{}'::jsonb, '{}'::text[], now() + interval '1 hour')`
+    .execute(admin);
+  const lines = stopLog.length;
+  const heldCard = await holdCard(f, id);
+  let result: Awaited<ReturnType<typeof f.stop>>;
+  try {
+    const heldPlan = await hold((tx) =>
+      sql`select from staff_plans where tenant_id = ${f.tenantId} and id = ${plan} for update`.execute(tx));
+    const stopping = f.stop('boss');
+    try {
+      await until(() => stopLog.length >= lines + 2, 'the stop said nothing about the plan and the card');
+    } finally {
+      await heldPlan.release();
+    }
+    result = await stopping;
+  } finally {
+    await heldCard.release();
+  }
+  assert.deepEqual(stopLog.slice(lines, lines + 2), ['[stop] open plans not cancelled with the stop (57014)',
+    '[stop] waiting cards not stopped with the stop (57014)']);
+  assert.equal(result.complete, false);
+  assert.deepEqual(result.stopped_task_ids, [running]);
+  const { rows } = await sql<{ status: string }>`select status from staff_plans where tenant_id = ${f.tenantId} and id = ${plan}`.execute(admin);
+  assert.equal(rows[0].status, 'cancelled');
+  assert.equal((await f.audits('staff_plan.cancelled', plan)).length, 1);
+  assert.equal((await f.card(id)).status, 'pending');
+  assert.deepEqual(await f.audits('dispatch.stopped', id), []);
+  assert.equal((await f.audits('agent.emergency_stop')).length, 1);
+});

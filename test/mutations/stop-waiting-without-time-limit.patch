@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a held card does not keep the stop from being stored
+# expect-red: a card that was held stops in the follow-up
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -74,7 +74,7 @@
+  */
+ async function stopWaiting(tx: DbTransaction, scope: StopScope, limitMs: number) {
+   const usual = await usualTimeout(tx);
+-  await statementTimeout(tx, limitOf(limitMs));
++  await statementTimeout(tx, '0');
+   const cards = await stopWaitingCards(tx, scope === 'tenant');
+   await statementTimeout(tx, usual);
+   return cards;

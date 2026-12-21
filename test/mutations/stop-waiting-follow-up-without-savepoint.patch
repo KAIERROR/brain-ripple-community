@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a card that stays held does not undo the plans cancelled in the follow-up
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -195,7 +195,7 @@
+             stopped.cards = await stopWaiting(tx, scope, until - performance.now());
+           } catch (error) {
+             cardsStopped = false;
+-            await sql`rollback to savepoint waiting_cards`.execute(tx);
++            throw error;
+             o.log('[stop] ' + part + ' after the stop, attempt ' + String(attempt) + ' (' + errorCode(error) + ')');
+           }
+           await sql`release savepoint waiting_cards`.execute(tx);

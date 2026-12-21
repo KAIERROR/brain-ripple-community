@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: someone else who confirms a stopped card learns nothing new
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -413,7 +413,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
+    * card is stopped for good. Anyone else gets the usual answers.
+    */
+   const stoppedBeforeConfirm = (session: DbSession, card: CardRow) => {
+-    if (card.origin_user_id === session.userId && card.status === 'stopped') {
++    if (card.status === 'stopped') {
+       throw new ApiError('NOT_ALLOWED_NOW', '這張卡已停止，不能再確認。需要的話請重新派一張。');
+     }
+   };

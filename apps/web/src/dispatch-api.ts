@@ -52,6 +52,18 @@ export function changedUnderYou(failure: unknown) {
     && (failure.code === 'CARD_CHANGED' || failure.code === 'NOT_SUBMITTED');
 }
 
+/** The server's answer to 確認 on a card that a stop ended: the only server sentence shown for that refusal. */
+export const stoppedCardSentence = '這張卡已停止，不能再確認。需要的話請重新派一張。';
+
+/** 409 NOT_ALLOWED_NOW to 確認: the card no longer waits for it. The sentence when the server says a stop ended it. */
+export function confirmRefusal(command: DispatchCommand, failure: unknown) {
+  if (command.type !== 'confirm' || !(failure instanceof ApiFailure) || failure.status !== 409 || failure.code !== 'NOT_ALLOWED_NOW') {
+    return undefined;
+  }
+  const said = (failure.body as { error?: { message?: unknown } } | undefined)?.error?.message;
+  return said === stoppedCardSentence ? stoppedCardSentence : '這項工作已經變了。請確認最新狀態再試一次。';
+}
+
 /** One child result under 成果總整理: readable ones carry their card, the rest say only that they exist. */
 export type RollupLink =
   | { visible: true; card_id: string; work_item_id: string; title: string; status: DispatchStatus; accepted_at: string | null }

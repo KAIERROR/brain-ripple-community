@@ -152,10 +152,25 @@ export class DispatchTasks {
     });
   }
 
-  /** After tasks of these askers were stopped, and with them the cards they sent out: those cards' tasks stop too. */
+  /**
+   * After tasks of these askers were stopped, and with them the cards they sent out: those cards' tasks stop too. True
+   * only when nothing is left to stop of their cards afterwards: stopBelow also ends quietly after its last round, or when
+   * a task cannot be read.
+   */
   async settleStopped(tenantId: string, askers: Iterable<string>) {
     const retries = this.retries();
-    for (const userId of new Set(askers)) await this.attempt(retries, () => this.stopBelow({ tenantId, userId }));
+    const everyone = [...new Set(askers)];
+    let settled = true;
+    for (const userId of everyone) settled = await this.attempt(retries, () => this.stopBelow({ tenantId, userId })) && settled;
+    for (const userId of everyone) {
+      const left = await withSession(this.db, { tenantId, userId }, (tx) => this.due(tx, null))
+        .then((due) => due.some((row) => row.stop_task_ids.length > 0), (error: unknown) => {
+          this.failed(error);
+          return true;
+        });
+      if (left) settled = false;
+    }
+    return settled;
   }
 
   /** Only AuthzUnavailable is tried again. The waits hold no transaction, and nothing of a failed try is used by the next. */

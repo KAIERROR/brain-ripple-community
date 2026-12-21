@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a transfer that would not start work again is left as it is
+# expect-red: a card waiting for a transfer decision stops exactly when going back would open its task
+diff --git a/apps/api/migrations/185-stop-waiting-cards.sql b/apps/api/migrations/185-stop-waiting-cards.sql
+--- a/apps/api/migrations/185-stop-waiting-cards.sql
++++ b/apps/api/migrations/185-stop-waiting-cards.sql
+@@ -68,7 +68,7 @@
+              EXISTS (SELECT FROM agent_tasks t WHERE t.tenant_id = c.tenant_id AND t.dispatch_card_id = c.id
+                AND t.status NOT IN ('blocked_policy', 'succeeded', 'failed', 'cancelled', 'stopped'))
+              OR (c.status IN ('pending', 'in_progress') AND br_dispatch_task_next(c.tenant_id, c.id) = 'open')
+-             OR (c.status = 'transfer_pending' AND CASE
++             OR (c.status = 'transfer_pending') OR (false AND CASE
+                  WHEN last.status NOT IN ('blocked_policy', 'succeeded', 'failed', 'cancelled', 'stopped') THEN NULL
+                  WHEN last.status IN ('cancelled', 'stopped') AND last.updated_at >= redo.occurred_at THEN 'ended'
+                  WHEN c.status_before_request = 'in_progress' AND redo.occurred_at > coalesce(last.created_at, '-infinity')

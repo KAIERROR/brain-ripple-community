@@ -1,0 +1,17 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a task opened just before the stop ends with it
+# expect-red: a stop and an opening of the same cards finish without a deadlock
+diff --git a/apps/api/migrations/185-stop-waiting-cards.sql b/apps/api/migrations/185-stop-waiting-cards.sql
+--- a/apps/api/migrations/185-stop-waiting-cards.sql
++++ b/apps/api/migrations/185-stop-waiting-cards.sql
+@@ -65,9 +65,7 @@
+        WHERE c.tenant_id = v_tenant AND c.id = ANY (v_locked)
+          AND (c.status = 'needs_confirm'
+            OR (c.assignee_kind = 'agent' AND (
+-             EXISTS (SELECT FROM agent_tasks t WHERE t.tenant_id = c.tenant_id AND t.dispatch_card_id = c.id
+-               AND t.status NOT IN ('blocked_policy', 'succeeded', 'failed', 'cancelled', 'stopped'))
+-             OR (c.status IN ('pending', 'in_progress') AND br_dispatch_task_next(c.tenant_id, c.id) = 'open')
++             (c.status IN ('pending', 'in_progress') AND br_dispatch_task_next(c.tenant_id, c.id) = 'open')
+              OR (c.status = 'transfer_pending' AND CASE
+                  WHEN last.status NOT IN ('blocked_policy', 'succeeded', 'failed', 'cancelled', 'stopped') THEN NULL
+                  WHEN last.status IN ('cancelled', 'stopped') AND last.updated_at >= redo.occurred_at THEN 'ended'
