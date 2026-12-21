@@ -1,14 +1,15 @@
 # test: apps/api/test/kb-link-repairs-access.integration.ts
-# expect-red: both roles of the API read the same rows, by the same right
+# expect-red: each function is for the role that needs it, and for nobody else
 diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
-index 2518c1f4..94b493db 100644
+index f22dc2dc..b7024b6d 100644
 --- a/apps/api/migrations/193-kb-link-repairs.sql
 +++ b/apps/api/migrations/193-kb-link-repairs.sql
-@@ -58,7 +58,6 @@ CREATE FUNCTION br_kb_link_place(p_tenant text, p_doc text) RETURNS boolean
+@@ -63,7 +63,7 @@ CREATE FUNCTION br_kb_link_place(p_tenant text, p_doc text) RETURNS boolean
+         AND (sp.kind <> 'tenant' OR br_kb_is_core(br_user())));
    END $$;
  REVOKE ALL ON FUNCTION br_kb_link_place(text, text) FROM PUBLIC;
- GRANT EXECUTE ON FUNCTION br_kb_link_place(text, text) TO brain_ripple_app, brain_ripple_knowledge;
--GRANT EXECUTE ON FUNCTION br_kb_can_manage(text, text) TO brain_ripple_knowledge;
+-GRANT EXECUTE ON FUNCTION br_kb_link_place(text, text) TO brain_ripple_app;
++GRANT EXECUTE ON FUNCTION br_kb_link_place(text, text) TO brain_ripple_app, brain_ripple_knowledge;
  
  ALTER TABLE kb_link_attempts ENABLE ROW LEVEL SECURITY;
  ALTER TABLE kb_link_attempts FORCE ROW LEVEL SECURITY;

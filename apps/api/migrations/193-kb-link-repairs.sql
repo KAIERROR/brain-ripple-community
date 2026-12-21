@@ -63,8 +63,7 @@ CREATE FUNCTION br_kb_link_place(p_tenant text, p_doc text) RETURNS boolean
         AND (sp.kind <> 'tenant' OR br_kb_is_core(br_user())));
   END $$;
 REVOKE ALL ON FUNCTION br_kb_link_place(text, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION br_kb_link_place(text, text) TO brain_ripple_app, brain_ripple_knowledge;
-GRANT EXECUTE ON FUNCTION br_kb_can_manage(text, text) TO brain_ripple_knowledge;
+GRANT EXECUTE ON FUNCTION br_kb_link_place(text, text) TO brain_ripple_app;
 
 ALTER TABLE kb_link_attempts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE kb_link_attempts FORCE ROW LEVEL SECURITY;
@@ -87,14 +86,14 @@ CREATE POLICY kb_read_app ON kb_link_repairs FOR SELECT TO brain_ripple_app
   USING (tenant_id = br_tenant() AND br_kb_can_manage(tenant_id, doc_id) AND br_kb_link_place(tenant_id, doc_id)
     AND EXISTS (SELECT FROM kb_docs d WHERE d.tenant_id = kb_link_repairs.tenant_id AND d.id = kb_link_repairs.doc_id
       AND d.trashed_at IS NULL));
+-- The knowledge role reads them as the sync writer only, for the background work. A person reads them through the API's
+-- role, so the knowledge role is given neither br_kb_can_manage nor br_kb_link_place.
 CREATE POLICY kb_read ON kb_link_attempts FOR SELECT TO brain_ripple_knowledge
-  USING (tenant_id = br_tenant() AND (br_kb_writer()
-      OR (br_kb_can_manage(tenant_id, doc_id) AND br_kb_link_place(tenant_id, doc_id)))
+  USING (tenant_id = br_tenant() AND br_kb_writer()
     AND EXISTS (SELECT FROM kb_docs d WHERE d.tenant_id = kb_link_attempts.tenant_id AND d.id = kb_link_attempts.doc_id
       AND d.trashed_at IS NULL));
 CREATE POLICY kb_read ON kb_link_repairs FOR SELECT TO brain_ripple_knowledge
-  USING (tenant_id = br_tenant() AND (br_kb_writer()
-      OR (br_kb_can_manage(tenant_id, doc_id) AND br_kb_link_place(tenant_id, doc_id)))
+  USING (tenant_id = br_tenant() AND br_kb_writer()
     AND EXISTS (SELECT FROM kb_docs d WHERE d.tenant_id = kb_link_repairs.tenant_id AND d.id = kb_link_repairs.doc_id
       AND d.trashed_at IS NULL));
 

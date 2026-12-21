@@ -1,15 +1,15 @@
 # test: apps/api/test/kb-link-repairs-access.integration.ts
-# expect-red: both roles of the API read the same rows, by the same right
+# expect-red: a person reads the rows through the API's role by the manage right, and none through the knowledge role
 diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
-index 2518c1f4..eb9a2a26 100644
+index f22dc2dc..efeb7a77 100644
 --- a/apps/api/migrations/193-kb-link-repairs.sql
 +++ b/apps/api/migrations/193-kb-link-repairs.sql
-@@ -86,7 +86,7 @@ CREATE POLICY kb_read ON kb_link_attempts FOR SELECT TO brain_ripple_knowledge
+@@ -93,7 +93,7 @@ CREATE POLICY kb_read ON kb_link_attempts FOR SELECT TO brain_ripple_knowledge
+     AND EXISTS (SELECT FROM kb_docs d WHERE d.tenant_id = kb_link_attempts.tenant_id AND d.id = kb_link_attempts.doc_id
        AND d.trashed_at IS NULL));
  CREATE POLICY kb_read ON kb_link_repairs FOR SELECT TO brain_ripple_knowledge
-   USING (tenant_id = br_tenant() AND (br_kb_writer()
--      OR (br_kb_can_manage(tenant_id, doc_id) AND br_kb_link_place(tenant_id, doc_id)))
-+      OR (br_kb_can_read(tenant_id, doc_id) AND br_kb_link_place(tenant_id, doc_id)))
+-  USING (tenant_id = br_tenant() AND br_kb_writer()
++  USING (tenant_id = br_tenant() AND (br_kb_writer() OR br_kb_can_read(tenant_id, doc_id))
      AND EXISTS (SELECT FROM kb_docs d WHERE d.tenant_id = kb_link_repairs.tenant_id AND d.id = kb_link_repairs.doc_id
        AND d.trashed_at IS NULL));
  
