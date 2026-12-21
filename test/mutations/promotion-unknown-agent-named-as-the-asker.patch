@@ -1,0 +1,15 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: an Agent whose name is not found is still called an Agent
+diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
+index c873c6bf..9fdf011c 100644
+--- a/apps/api/src/promotions.ts
++++ b/apps/api/src/promotions.ts
+@@ -71,7 +71,7 @@ function withFileNote(message: CopiedMessage & { has_files: boolean }): CopiedMe
+ export function channelAuthor(message: { kind: string; author: string | null; agent_name: string | null }) {
+   if (message.kind !== 'agent_message') return message.author;
+   const askedBy = (message.author ?? '不明的人') + ' 交辦';
+-  return message.agent_name === null ? 'Agent（' + askedBy + '）' : message.agent_name + '（Agent，' + askedBy + '）';
++  return message.agent_name === null ? message.author : message.agent_name + '（Agent，' + askedBy + '）';
+ }
+ 
+ /** The chosen messages, one block each in seq order (author, time, text), and a last line naming where they came from. */
