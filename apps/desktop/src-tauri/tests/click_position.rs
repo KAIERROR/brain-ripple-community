@@ -34,11 +34,7 @@ mod real_windows {
         macos,
         notch::{self, Action, Click, DomClick, DomRect, Surface},
     };
-    use objc2::{
-        class, msg_send,
-        runtime::{AnyObject, Bool, Imp, Sel},
-        sel,
-    };
+    use objc2::{class, msg_send, runtime::AnyObject};
     use objc2_foundation::{NSPoint, NSRect};
     use std::{
         fmt::Display,
@@ -68,7 +64,6 @@ mod real_windows {
 <button>press</button>
 <script>
 const tell = (what, ...numbers) => fetch(`${location.pathname}/${what}?${numbers.join()}`);
-addEventListener('mousedown', event => tell('down', event.clientX, event.clientY), true);
 document.querySelector('button').addEventListener('click', event => {
   const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
   tell('click', event.detail, event.clientX, event.clientY, left, top, width, height, innerWidth, innerHeight);
@@ -145,6 +140,8 @@ tell('ready');
             .plugin(tauri_nspanel::init())
             .register_uri_scheme_protocol("clicktest", move |_, request| answer(&sender, &request))
             .setup(move |app| {
+                // The panel first: while it is made, the app is out of sight for a moment and takes its windows along.
+                let notch = notch_window(app.handle())?;
                 // The app's own window settings; only the page is another one, and the page also takes a press while the
                 // window is behind others: nobody brings this process to the front.
                 let windows = &app.config().app.windows;
@@ -154,7 +151,6 @@ tell('ready');
                 let main = WebviewWindowBuilder::from_config(app, &main)?
                     .accept_first_mouse(true)
                     .build()?;
-                let notch = notch_window(app.handle())?;
                 macos::watch_clicks();
                 std::thread::spawn(move || {
                     let failed = all(&main, &notch, &told).unwrap_or_else(|why| {
@@ -356,45 +352,16 @@ tell('ready');
     }
 
     /// What decides whether a window takes a press.
-    fn state(window: &WebviewWindow, at: (f64, f64)) -> Result<String, String> {
-        with_window(window, move |window| unsafe {
-            let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-            let active: bool = msg_send![app, isActive];
-            let policy: isize = msg_send![app, activationPolicy];
-            let key: bool = msg_send![window, isKeyWindow];
-            let visible: bool = msg_send![window, isVisible];
-            let occlusion: usize = msg_send![window, occlusionState];
-            let number: isize = msg_send![window, windowNumber];
-            let view = hit(window, at);
-            let view = view.as_ref().map(|view| view.class().name());
-            format!("active {active}, policy {policy}, key {key}, visible {visible}, occlusion {occlusion}, number {number}, view {view:?}")
-        })
-    }
-
-    /// The view under a point of the window.
-    unsafe fn hit(window: &AnyObject, at: (f64, f64)) -> *mut AnyObject {
-        let content: *mut AnyObject = msg_send![window, contentView];
-        let frame: *mut AnyObject = msg_send![content, superview];
-        msg_send![frame, hitTest: NSPoint::new(at.0, at.1)]
-    }
-
-    extern "C-unwind" fn yes(_: *mut AnyObject, _: Sel) -> Bool {
-        Bool::YES
-    }
-
-    /// The window says it is the key window, also when this process is not in front.
-    fn say_key(window: &WebviewWindow) -> Result<(), String> {
-        with_window(window, |window| unsafe {
-            let own = std::ptr::from_ref(window.class()).cast_mut();
-            let yes: extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool = yes;
-            let yes: Imp = std::mem::transmute(yes);
-            objc2::ffi::class_replaceMethod(own, sel!(isKeyWindow), yes, c"B@:".as_ptr());
-            objc2::ffi::class_replaceMethod(own, sel!(isMainWindow), yes, c"B@:".as_ptr());
+    fn state(window: &WebviewWindow) -> Result<String, String> {
+        with_window(window, |window| {
+            let visible: bool = unsafe { msg_send![window, isVisible] };
+            let key: bool = unsafe { msg_send![window, isKeyWindow] };
+            format!("visible {visible}, key {key}")
         })
     }
 
     /// Posts one half of a press to this window: `at` is in points from its bottom-left corner.
-    fn post(window: &WebviewWindow, kind: usize, at: (f64, f64), way: u8) -> Result<(), String> {
+    fn post(window: &WebviewWindow, kind: usize, at: (f64, f64)) -> Result<(), String> {
         with_window(window, move |window| unsafe {
             let number: isize = msg_send![window, windowNumber];
             let info: *mut AnyObject = msg_send![class!(NSProcessInfo), processInfo];
@@ -412,22 +379,7 @@ tell('ready');
                 pressure: 1.0f32,
             ];
             let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-            match way {
-                3 => {
-                    let _: () = msg_send![window, sendEvent: event];
-                }
-                4 => {
-                    let view = hit(window, at);
-                    let _: () = if kind == LEFT_MOUSE_DOWN {
-                        msg_send![view, mouseDown: event]
-                    } else {
-                        msg_send![view, mouseUp: event]
-                    };
-                }
-                _ => {
-                    let _: () = msg_send![app, postEvent: event, atStart: false];
-                }
-            }
+            let _: () = msg_send![app, postEvent: event, atStart: false];
         })
     }
 
@@ -438,37 +390,18 @@ tell('ready');
         at: (f64, f64),
     ) -> Result<(Click, DomClick), String> {
         let clicked = format!("/{}/click", window.label());
-        for way in 0..5 {
-            if way == 1 {
-                window.set_focus().map_err(text)?;
-                sleep(Duration::from_secs(1));
-            }
-            if way == 2 {
-                say_key(window)?;
-            }
-            println!("    way {way}: {}", state(window, at)?);
+        for _ in 0..5 {
             while told.try_recv().is_ok() {}
             macos::take_click();
-            post(window, LEFT_MOUSE_DOWN, at, way)?;
+            post(window, LEFT_MOUSE_DOWN, at)?;
             sleep(Duration::from_millis(50));
-            post(window, LEFT_MOUSE_UP, at, way)?;
-            let mut answer = told.recv_timeout(Duration::from_secs(2));
-            while let Ok((path, numbers)) = &answer {
-                if !path.ends_with("/down") {
-                    break;
-                }
-                println!("    {path}: {numbers:?}");
-                answer = told.recv_timeout(Duration::from_secs(2));
-            }
-            match answer {
+            post(window, LEFT_MOUSE_UP, at)?;
+            match told.recv_timeout(Duration::from_secs(2)) {
                 Ok((path, numbers)) if path == clicked => {
                     let &[detail, x, y, left, top, width, height, ..] = numbers.as_slice() else {
                         return Err(format!("the page told {numbers:?}"));
                     };
-                    let Some(click) = macos::take_click() else {
-                        println!("    way {way}: page {numbers:?}, but the app saw no press");
-                        continue;
-                    };
+                    let click = macos::take_click().ok_or("the app saw no press")?;
                     println!(
                         "    {clicked} at {at:?}: app {:?}, page {numbers:?}",
                         click.up
@@ -484,8 +417,9 @@ tell('ready');
                 }
                 Ok(other) => return Err(format!("the page told {other:?}")),
                 Err(_) => println!(
-                    "    {clicked} at {at:?}: no answer, the app saw {:?}, once more",
-                    macos::take_click().map(|click| click.up)
+                    "    {clicked} at {at:?}: no answer, the app saw {:?}, {}, once more",
+                    macos::take_click().map(|click| click.up),
+                    state(window)?
                 ),
             }
         }
