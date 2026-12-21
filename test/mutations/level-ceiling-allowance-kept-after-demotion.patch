@@ -1,6 +1,7 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: an owner who loses a tier keeps nothing that was confirmed, not even after getting the tier back
 # expect-red: saving a folder again for the same owner confirms nothing, whatever the request says
+# expect-red: a demotion that comes while a folder is being confirmed waits for it, and then holds what was confirmed
 diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
 index d65c9ca0..55bab4e4 100644
 --- a/apps/api/migrations/198-kb-level-ceiling.sql

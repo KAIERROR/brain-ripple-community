@@ -1,5 +1,6 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: a held company copy takes no new text from its original
+# expect-red: a held company copy that was changed there is not overwritten by a forced share, and nothing is told about it
 diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
 index d65c9ca0..60e35e75 100644
 --- a/apps/api/migrations/198-kb-level-ceiling.sql

@@ -1,5 +1,6 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: raising a ceiling releases what fits now and keeps the rest; what was held before refuses no setting
+# expect-red: after a project's level goes up, its folder gives the documents back when its settings are saved again
 diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
 index d65c9ca0..5dd09992 100644
 --- a/apps/api/migrations/198-kb-level-ceiling.sql
