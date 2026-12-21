@@ -31,6 +31,8 @@ membershipSpecs.push('**/home-company.spec.ts', '**/members-home.spec.ts');
 membershipSpecs.push('**/people-access.spec.ts');
 // Invites people, changes their tier, and counts Alice's home page.
 membershipSpecs.push('**/home-member-requests.spec.ts');
+// A folder preview goes stale when anyone's membership or access changes, so nothing else may run beside this one.
+membershipSpecs.push('**/kb-folder-setup.spec.ts');
 const testIgnore = [...(useDemo ? ['**/agent-thread.spec.ts', '**/this-mac.spec.ts', '**/k5-human-click.spec.ts'] : ['**/agents.spec.ts']), ...(live ? [] : ['**/live-s4a.spec.ts', '**/live-s4b.spec.ts'])];
 
 // CI: this machine's share of the specs (E2E_PART=1/2, scripts/ci-part.mjs). Not --shard: `main` is a dependency of
