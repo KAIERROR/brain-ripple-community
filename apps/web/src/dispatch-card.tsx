@@ -4,7 +4,7 @@ import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
 import { useEffect, useRef, useState } from 'react';
 
 import { ApiFailure } from './api.ts';
-import { changedUnderYou, isSelfDispatch, maxCancelReason, maxDispatchFiles, maxRedoNote } from './dispatch-api.ts';
+import { changedUnderYou, confirmRefusal, isSelfDispatch, maxCancelReason, maxDispatchFiles, maxRedoNote } from './dispatch-api.ts';
 import type { DispatchApi, DispatchChoice, DispatchCommand, DispatchOutcome } from './dispatch-api.ts';
 import { RollupPanel } from './dispatch-rollup.tsx';
 import { levelNames } from './kb-api.ts';
@@ -135,8 +135,13 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
       // 收回並改派: when the asker also dispatched it, the 改派 form opens on the returned card right away.
       if (command.type === 'reclaim' && dispatchActions(next, me).redispatch) setForm('redispatch');
     } catch (failure) {
+      const refused = confirmRefusal(command, failure);
       if (changedUnderYou(failure)) {
         setError('這項工作已經變了。請確認最新狀態再試一次。');
+        await onReload();
+      } else if (refused !== undefined) {
+        // A stopped card stays stopped: read it again, so it shows as it is now, and say why.
+        setError(refused);
         await onReload();
       } else {
         const missing = failure instanceof ApiFailure && failure.status === 404;

@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { after, test } from 'node:test';
+import { sql } from 'kysely';
+import type { KbChange } from '@brain-ripple/contracts/kb';
+import { AuthzUnavailable, memoryAuthz } from '../src/authz.ts';
+import type { Authz } from '../src/authz.ts';
+import type { AuthzObject } from '../src/authz-sync.ts';
+import { openDb } from '../src/db.ts';
+import { KbService } from '../src/kb.ts';
+import { settled, TestAuthzSync } from './fga-test.ts';
+
+// What waits for the permission service when there is a lot of it: in which order it is pushed, what is let through in
+// between, and that nothing is lost when the process ends. The clock is the test's own; nothing waits for real seconds.
+const url = process.env.DATABASE_URL;
+const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
+if (!url || !adminUrl) throw new Error('Set the local migrated fixture database URLs');
+const db = openDb(url);
+const admin = openDb(adminUrl);
+after(async () => {
+  await db.destroy();
+  await admin.destroy();
+});
+const retry = { off: 'the test pushes by hand, one round at a time' };
+const newId = (prefix: string) => prefix + '_' + randomUUID().replaceAll('-', '').slice(0, 24);
+
+/** A workspace with one person, all of it confirmed by `authz`. */
+async function workspace(authz: Authz) {
+  const tenantId = newId('tnt'), userId = newId('usr');
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into tenants (id, name) values (${tenantId}, 'retry fixture')`.execute(tx);
+    await sql`insert into "organization" (id, name, slug, "createdAt") values (${tenantId}, 'retry fixture', ${tenantId}, now())`.execute(tx);
+    await tx.insertInto('user').values({ id: userId, name: userId, email: userId + '@example.test', emailVerified: true }).execute();
+    await tx.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId, role: 'member', createdAt: new Date() }).execute();
+    await sql`update member_tiers set tier = 'core' where tenant_id = ${tenantId} and user_id = ${userId}`.execute(tx);
+  });
+  const sync = new TestAuthzSync(db, authz, () => undefined, { retry });
+  const mark = async (...objects: AuthzObject[]) => {
+    for (const object of objects) await sync.markPendingCommitted(tenantId, object);
+  };
+  const confirm = async (object: AuthzObject) => {
+    await mark(object);
+    assert.equal(await sync.flush(tenantId, [object]), true);
+  };
+  await confirm({ type: 'tenant', id: tenantId });
+  const waiting = async () => (await sql<{ name: string }>`select object_type || ' ' || object_id as name from authz_sync
+    where tenant_id = ${tenantId} and version <> synced_version
+    order by object_type || ' ' || object_id collate "C"`.execute(admin)).rows.map((row) => row.name);
+  assert.deepEqual(await waiting(), [], 'control');
+  return { tenantId, userId, mark, confirm, waiting };
+}
+
+/** A permission service that takes `takes` milliseconds for every object on a clock of its own. `during` runs in the
+ *  middle of a push; `sent` has the objects in the order they came. */
+function slow(authz: Authz, takes: number, during: (object: AuthzObject) => unknown = () => undefined) {
+  let time = 0;
+  const sent: string[] = [];
+  const sync = new TestAuthzSync(db, {
+    ...authz,
+    // Every push asks for its fence once, before anything else.
+    syncFence: async (tenantId, type, id) => {
+      sent.push(type + ' ' + id);
+      time += takes;
+      await during({ type, id });
+      return authz.syncFence(tenantId, type, id);
+    },
+  }, () => undefined, { now: () => time, retry });
+  return { sync, sent };
+}
+
+// The database knows none of these: pushing one takes away what the permission service has of it.
+const docs = (count: number) => Array.from({ length: count }, (_, i): AuthzObject => ({ type: 'kb_doc', id: 'kbd_' + String(i + 10) }));
+const names = (objects: readonly AuthzObject[]) => objects.map((object) => object.type + ' ' + object.id);
+
+void test('while many documents wait, a company or channel change that comes in between goes before the rest of them', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const { tenantId, mark, waiting } = await workspace(authz);
+  const many = docs(12), space = { type: 'kb_space', id: 'ksp_1' } as const;
+  const urgent: AuthzObject[] = [{ type: 'tenant', id: tenantId }, { type: 'channel', id: 'chn_1' }];
+  await mark(...many, space);
+  const { sync, sent } = slow(authz, 1000, async ({ id }) => {
+    if (id === many[1].id) await mark(...urgent);
+  });
+  assert.equal(await sync.reconcile(tenantId), true, 'everything is confirmed');
+  // The space first; five pushes are five seconds, after which the list is read again.
+  assert.deepEqual(sent, names([space, ...many.slice(0, 4), ...urgent, ...many.slice(4)]));
+  assert.deepEqual(await waiting(), []);
+});
+
+void test('a push that alone takes longer than the retry waits before it looks again still gets every object through', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const { tenantId, mark, waiting } = await workspace(authz);
+  const some = docs(3);
+  await mark(...some);
+  const { sync, sent } = slow(authz, 6000);
+  assert.equal(await sync.reconcile(tenantId), true);
+  assert.deepEqual(sent, names(some), 'each of them once');
+  assert.deepEqual(await waiting(), []);
+});
+
+void test('a push that fails ends the round: it is not tried again at once, also when the time is up', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const { tenantId, mark, waiting } = await workspace(authz);
+  const some = docs(4);
+  await mark(...some);
+  let isDown = true;
+  const { sync, sent } = slow(authz, 6000, ({ id }) => {
+    if (isDown && id === some[1].id) throw new AuthzUnavailable();
+  });
+  assert.equal(await sync.reconcile(tenantId), false);
+  assert.deepEqual(sent, names(some.slice(0, 2)));
+  assert.deepEqual(await waiting(), names(some.slice(1)));
+  isDown = false;
+  assert.equal(await sync.reconcile(tenantId), true, 'the next round goes on with what is left');
+  assert.deepEqual(await waiting(), []);
+});
+
+void test('the retry can be stopped while many documents wait; they are pushed after the next start', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const { tenantId, mark, waiting } = await workspace(authz);
+  const many = docs(12);
+  await mark(...many);
+  const sent = await new Promise<string[]>((resolve, reject) => {
+    let isStopping = false;
+    const pushing: ReturnType<typeof slow> = slow(authz, 1000, async ({ id }) => {
+      if (id !== many[1].id || isStopping) return;
+      isStopping = true;
+      // Long enough that more rounds are due: they must not go on after the stop either.
+      await new Promise((next) => setTimeout(next, 50));
+      pushing.sync.stop().then(() => { resolve([...pushing.sent]); }, reject);
+    });
+    pushing.sync.start([tenantId], 5);
+  });
+  assert.deepEqual(sent, names([{ type: 'tenant', id: tenantId }, ...many.slice(0, 4)]), 'the five of the segment under way');
+  assert.deepEqual(await waiting(), names(many.slice(4)));
+  const next = slow(authz, 1000);
+  next.sync.start([tenantId], 5);
+  try {
+    await settled(admin, tenantId);
+  } finally {
+    await next.sync.stop();
+  }
+});
+
+const commit = 'c'.repeat(40);
+/** The person's Bridge has sent these files for a source of its own, in which the folder 頁 is set up for everybody;
+ *  `finish` is the last request, which writes them. */
+async function sentFiles({ tenantId, userId, confirm }: Awaited<ReturnType<typeof workspace>>, kb: KbService, trigger: 'schedule' | 'import',
+  paths: readonly string[]) {
+  const sourceId = newId('kbs'), bridge = newId('brg'), runId = newId('kbr'), space = newId('ksp'), session = { tenantId, userId };
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
+      values (${sourceId}, ${tenantId}, 'FAKE retry', ${'example/fake-' + sourceId}, 'main', ${userId}, 60, ${userId})`.execute(tx);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, awaiting_setup)
+      values (${space}, ${tenantId}, ${sourceId}, '頁', 'tenant', false)`.execute(tx);
+    await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status, requested_by)
+      values (${runId}, ${tenantId}, ${sourceId}, ${trigger}, 'queued', ${trigger === 'import' ? userId : null})`.execute(tx);
+  });
+  await confirm({ type: 'kb_space', id: space });
+  assert.equal((await kb.claim(session, bridge))?.run_id, runId);
+  const changes = paths.map((path): KbChange => ({ op: 'upsert', path, content: '---\nclassification: public\n---\n\n內容\n',
+    author: 'FAKE Writer', authored_at: '2026-01-02T03:04:05+08:00' }));
+  assert.equal(await kb.applyChanges(session, bridge, runId, commit, changes), changes.length);
+  const stored = async () => (await sql<{ id: string }>`select id from kb_docs where tenant_id = ${tenantId} and source_id = ${sourceId}
+    order by path collate "C"`.execute(admin)).rows.map((row) => row.id);
+  return { session, sourceId, stored, finish: () => kb.complete(session, bridge, runId, 'succeeded', commit, null) };
+}
+
+void test('a sync pushes its new spaces before its documents, also when there is no time for all of them', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const home = await workspace(authz);
+  const { sync, sent } = slow(authz, 1000);
+  // Each folder is met after documents of the one before.
+  const sending = await sentFiles(home, new KbService(db, sync, () => undefined), 'schedule',
+    ['甲', '乙'].flatMap((folder) => [1, 2, 3].map((page) => folder + '/' + String(page) + '.md')));
+  assert.equal(await sending.finish(), true);
+  assert.deepEqual(sent.map((name) => name.split(' ')[0]), ['kb_space', 'kb_space', 'kb_doc', 'kb_doc', 'kb_doc']);
+  assert.deepEqual((await home.waiting()).map((name) => name.split(' ')[0]), ['kb_doc', 'kb_doc', 'kb_doc']);
+});
+
+void test('when the process ends between the commit and the push, the new documents are read after the restart or the next retry', { timeout: 60_000 }, async () => {
+  for (const trigger of ['schedule', 'import'] as const) {
+    for (const way of ['restart', 'retry'] as const) {
+      const say = trigger + ', ' + way + ': ';
+      const authz = memoryAuthz();
+      const home = await workspace(authz);
+      const dying = new TestAuthzSync(db, authz, () => undefined, { retry });
+      dying.flush = () => Promise.reject(new Error('the process ends here'));
+      const sending = await sentFiles(home, new KbService(db, dying, () => undefined), trigger, ['頁/一.md', '頁/二.md']);
+      await assert.rejects(sending.finish(), /the process ends here/);
+      const written = await sending.stored();
+      assert.equal(written.length, 2, say + 'both are committed');
+      assert.deepEqual(await home.waiting(), written.map((id) => 'kb_doc ' + id).sort(), say + 'and wait');
+      const seen = async (sync: TestAuthzSync) => {
+        const tree = JSON.stringify(await new KbService(db, sync, () => undefined).tree(sending.session, 'person', sending.sourceId));
+        return written.filter((id) => tree.includes(id));
+      };
+      // After a restart the in-memory permission service is empty, as it is for a new API process.
+      const next = new TestAuthzSync(db, way === 'restart' ? memoryAuthz() : authz, () => undefined, { retry });
+      assert.deepEqual(await seen(next), [], say + 'nobody reads them yet');
+      assert.equal(await (way === 'restart' ? next.rebuild(home.tenantId) : next.reconcile(home.tenantId)), true, say + 'confirmed');
+      assert.deepEqual(await home.waiting(), [], say + 'nothing waits');
+      assert.deepEqual(await seen(next), written, say + 'now they are read');
+    }
+  }
+});

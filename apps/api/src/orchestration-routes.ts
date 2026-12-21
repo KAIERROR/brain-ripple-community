@@ -18,6 +18,7 @@ import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { bridgeNotMemberError, bridgeTask } from '@brain-ripple/contracts/bridge';
 import { asksEachTime } from '@brain-ripple/contracts/desktop';
 import { dataLevelRank, emergencyStopDeadlineMs, useAllows } from '@brain-ripple/contracts/policy';
+import type { DataLevel } from '@brain-ripple/contracts/policy';
 import {
   bridgeTakeoverState, paymentAction, paymentDetail, paymentVerifyRequest, paymentVerifyResponse, takeoverList,
   takeoverResolve,
@@ -37,7 +38,7 @@ import { mcpCallTarget } from './mcp-risk-table.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import { bridgeSlotLimits, bridgeSlots } from './bridge-slots.ts';
-import { recordPassagesDelivered } from './kb-delivery-audit.ts';
+import { recordDocsOpened, recordPassagesDelivered } from './kb-delivery-audit.ts';
 import { kbBridgePaths, kbChangesRoute } from './kb-routes.ts';
 import { heartbeatLocalKey, localClaim, localKey } from './local-scope.ts';
 import {
@@ -45,7 +46,7 @@ import {
   toStaffMessage, toTask,
 } from './orchestration.ts';
 import type { AgentMemory } from './memory-routes.ts';
-import type { ActionChecks, HandoffChecks, Orchestrator, TaskRow } from './orchestration.ts';
+import type { ActionChecks, HandoffChecks, Orchestrator, SourceDoc, TaskRow } from './orchestration.ts';
 import { approvalMatch, ceilingOf } from './orchestration.ts';
 import { raiseTaskLevel, summaryLevel } from './task-levels.ts';
 import {
@@ -71,6 +72,7 @@ import {
 } from './takeover-payment.ts';
 import { heldByTakeover, lockTakeovers, takeoverStops, takeoverWaiting, voidedByTakeover } from './takeover-waiting.ts';
 
+const sourceAboveAgent = '附上的來源裡有這個 Agent 不能看的內容，工作未執行。請改用別的 Agent，或拿掉來源再試。';
 const iso = (value: Date | string | null) => value === null ? null : new Date(value).toISOString();
 const isFinal = (status: string) => (finalTaskStatuses as readonly string[]).includes(status);
 const openStatuses: TaskStatus[] = ['queued', 'waiting_bridge', 'waiting_quota', 'running', 'awaiting_approval',
@@ -894,16 +896,26 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         const { found, context: allowedContext } = access;
         const threadAgentId = row.thread_level ? row.agent_id : undefined;
         const audience = allowedContext.source_ids.length > 0 ? await o.channelAudience(tx, session, row) : null;
-        const read: { docs: string[]; channels: string[] } = { docs: [], channels: [] };
+        const read: { docs: SourceDoc[]; channels: string[] } = { docs: [], channels: [] };
         const compiled = await o.compilePrompt(tx, session, row,
           await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience, read), threadAgentId);
         const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
+        // The knowledge documents of the sources in the context.
+        const given = new Set(compiled.context.map((item) => item.ref));
+        const opened = read.docs.filter((doc) => given.has(doc.ref));
+        const openedLevel = opened.reduce<DataLevel>((top, doc) => maxData(top, doc.data_level), 'public');
+        const kbLevel = maxData(knowledge.level, openedLevel);
         const levels = o.contextLevels(summaryLevel(row), access, Boolean(row.thread_level));
-        const other = maxData(levels.other, knowledge.level);
-        const level = maxData(maxData(row.data_level, other), levels.thread ?? 'public');
-        if (dataLevelRank[level] > dataLevelRank[await o.chainCeiling(tx, session, row.handoff.chain)]) {
+        const other = maxData(levels.other, kbLevel);
+        const levelWith = (read: DataLevel) => maxData(maxData(row.data_level, maxData(levels.other, read)), levels.thread ?? 'public');
+        const level = levelWith(kbLevel);
+        const ceiling = dataLevelRank[await o.chainCeiling(tx, session, row.handoff.chain)];
+        if (dataLevelRank[level] > ceiling) {
           await o.refuseChain(tx, session, { agentId: row.agent_id, reason: 'chain_reach' }, 'claim');
-          await o.setStatus(tx, session, row, 'failed', { error_kind: 'permission', error_message: '權限已變更，工作未執行。' });
+          // The message is about the documents when the task is within the ceiling without them.
+          const forDocs = dataLevelRank[levelWith(knowledge.level)] <= ceiling;
+          await o.setStatus(tx, session, row, 'failed', { error_kind: 'permission',
+            error_message: forDocs ? sourceAboveAgent : '權限已變更，工作未執行。' });
           return 'retry';
         }
         const { instructions, handedOver, ...extras } = await dm.claimExtras(tx, session, row, level);
@@ -946,12 +958,14 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           external_services: await externalServices(tx, session.tenantId),
         });
         const resuming = row.status === 'waiting_quota';
-        const fromKb = dataLevelRank[knowledge.level]
+        const fromKb = dataLevelRank[kbLevel]
           > dataLevelRank[maxData(maxData(row.data_level, levels.other), levels.thread ?? 'public')];
         await raiseTaskLevel(tx, session, row, { level: other, thread: levels.thread,
-          limited: await o.limitedDocs(tx, session, read.docs)
+          limited: await o.limitedDocs(tx, session, opened.map((doc) => doc.id))
             || await o.fromPrivateChannel(tx, session, { entry: row.handoff.entry, channels: read.channels }),
           ...(fromKb && { readAudit: { audit, actorId: row.origin_user_id, cause: 'kb' as const } }) });
+        // kbRead is for lookups only.
+        if (opened.length > 0) await raiseTaskLevel(tx, session, row, { level: openedLevel, kb: true });
         await o.setStatus(tx, session, row, 'running', { claimed_by_bridge: bridgeId, lease: true });
         await sql`update agent_tasks set claimed_local = ${localFields.local}, local_touched = local_touched or ${localFields.local},
             computer_use_seen = computer_use_seen or ${localFields.local && active.computer_use_enabled}
@@ -961,6 +975,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');
         await dm.recordHandedOver(tx, session, row, handedOver);
         await recordPassagesDelivered(audit, tx, row, 'claim', knowledge.docs);
+        await recordDocsOpened(audit, tx, row, opened);
         return job;
       });
       if (task === 'retry') continue;

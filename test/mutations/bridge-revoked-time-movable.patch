@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-bridge-revoked.integration.ts
+# expect-red: the revoke time cannot be moved, earlier or later
+diff --git a/apps/api/migrations/188-bridge-revoked-final.sql b/apps/api/migrations/188-bridge-revoked-final.sql
+--- a/apps/api/migrations/188-bridge-revoked-final.sql
++++ b/apps/api/migrations/188-bridge-revoked-final.sql
+@@ -6,7 +6,7 @@
+ CREATE FUNCTION br_bridge_revoked_final() RETURNS trigger
+   LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    IF OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS DISTINCT FROM OLD.revoked_at THEN
++    IF OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NULL THEN
+       RAISE EXCEPTION 'a revoked Brain Bridge stays revoked' USING ERRCODE = 'check_violation';
+     END IF;
+     RETURN NEW;

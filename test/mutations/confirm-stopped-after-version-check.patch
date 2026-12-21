@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: confirming a card after the stop answers 409 and opens no task
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -399,8 +399,8 @@
+     const id = cardId(c.req.param('id'));
+     const { record, asker } = await guarded(() => withSession(db, session, async (tx) => {
+       const card = await readCard(tx, session, sync, id, true);
++      if (body.expected_version !== undefined && body.expected_version !== card.version) throw new ApiError('CARD_CHANGED');
+       before?.(session, card);
+-      if (body.expected_version !== undefined && body.expected_version !== card.version) throw new ApiError('CARD_CHANGED');
+       await change(tx, session, card, body);
+       return { record: await respond(tx, session, id), asker: card.origin_user_id };
+     }));

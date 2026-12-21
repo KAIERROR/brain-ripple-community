@@ -1,0 +1,18 @@
+# test: apps/api/test/claim-levels.integration.ts
+# expect-red: a source gives its 20 newest documents
+diff --git a/apps/api/src/extractors.ts b/apps/api/src/extractors.ts
+--- a/apps/api/src/extractors.ts
++++ b/apps/api/src/extractors.ts
+@@ -73,10 +73,10 @@
+       const rows = (await sql<KbRow>`select id, source_id, path, title, body, data_level, updated_at
+         from kb_docs where tenant_id = ${session.tenantId} and source_id = ${source.uri}
+         and id = any(${readable}::text[]) and not archived and trashed_at is null
+-        order by updated_at desc limit ${maxDocs}`.execute(tx)).rows.filter((row) => inAudience(audience, row));
++        order by updated_at desc limit ${maxDocs + 1}`.execute(tx)).rows.filter((row) => inAudience(audience, row));
+       if (rows.length === 0) return null;
+       // Plain text: the orchestrator wraps it as one <data> item and escapes any nested tag-like content.
+-      const text = rows.map((row) => row.title + '\n' + row.body).join('\n\n');
++      const text = rows.slice(0, maxDocs).map((row) => row.title + '\n' + row.body).join('\n\n');
+       return { title: source.title, text, docs: rows.map(({ id, data_level }) => ({ id, data_level })) };
+     },
+   };

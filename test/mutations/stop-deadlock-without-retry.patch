@@ -1,15 +1,14 @@
 # test: apps/api/test/stop-plans-order.integration.ts
 # expect-red: a stop that Postgres ends for a deadlock starts over and still stops everything
 diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
-index ce26318..1d6a8d2 100644
 --- a/apps/api/src/emergency-stop.ts
 +++ b/apps/api/src/emergency-stop.ts
-@@ -112,7 +112,7 @@ function stopOnce(o: Orchestrator, audit: Audit, session: DbSession, scope: Stop
-  * with, also not afterwards: what was stopped stays stopped, but work confirmed at that moment may still run.
+@@ -167,7 +167,7 @@
+  * stopped, but work confirmed or opened at that moment may still run.
   */
  export async function emergencyStop(o: Orchestrator, audit: Audit, dispatchTasks: DispatchTasks, session: DbSession, scope: StopScope) {
 -  const first = await retryDeadlockOnce(() => stopOnce(o, audit, session, scope));
 +  const first = await stopOnce(o, audit, session, scope);
    const tasks = [...first.tasks];
-   let { complete } = first;
-   // Cloud work ends now, not after the follow-up.
+   const cards = [...first.cards];
+   let { plansDone, cardsDone } = first;

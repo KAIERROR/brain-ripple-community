@@ -27,6 +27,7 @@ import {
   questionSha256, withFooter,
 } from './kb-answer.ts';
 import type { KbAnswer, KbAudience, KbRef } from './kb-answer.ts';
+import type { DeliveredDoc } from './kb-delivery-audit.ts';
 import { agentIdMention, agentMentionPattern, agentRefs, redactAgents } from './agents.ts';
 import type { Audit } from './audit-port.ts';
 import { channelMessageSource, insertChannelMessage, lockChannels, notify } from './chat.ts';
@@ -63,6 +64,8 @@ const lockTenantAudit = (tx: DbTransaction, tenantId: string) =>
 const isFinal = (status: string) => (finalTaskStatuses as readonly string[]).includes(status);
 type DataTier = 'core' | 'inner' | 'outer' | 'guest';
 export type TaskOrigin = 'person' | 'schedule' | 'staff_plan';
+/** A knowledge document of an attached source; `ref` is the context item its text is in. */
+export interface SourceDoc extends DeliveredDoc { ref: string }
 export interface ChainRefusal { agentId: string; reason: 'position_mismatch' | 'chain_owner' | 'chain_reach' }
 
 type FoundAgent = Awaited<ReturnType<AgentAccess['confirmedLevelOf']>>;
@@ -588,9 +591,12 @@ export class Orchestrator {
           where m.tenant_id = ${session.tenantId} and m.id = x.id and c.visibility = 'public')) as found`.execute(tx)).rows[0].found;
   }
 
-  /** `read` collects the knowledge documents that are in the result, and the channels of its messages, for the task's own marks. */
+  /**
+   * `read` collects the knowledge documents that are in the result, each with the item it is in, and the channels of its
+   * messages, for the task's own marks.
+   */
   async assembleContext(tx: DbTransaction, session: DbSession, context: Context, until?: Date, threadAgentId?: string,
-    audience?: KbAudience | null, read: { docs: string[]; channels: string[] } = { docs: [], channels: [] }) {
+    audience?: KbAudience | null, read: { docs: SourceDoc[]; channels: string[] } = { docs: [], channels: [] }) {
     const { context: kept } = await this.resolveContext(tx, session, context);
     const items: { ref: string; text: string }[] = [];
     interface Row {
@@ -636,9 +642,10 @@ export class Orchestrator {
         where tenant_id = ${session.tenantId} and id = any(${kept.source_ids}::text[])`.execute(tx)).rows;
       for (const row of rows) {
         const extracted = await this.extractors?.extract(tx, session, row, audience);
-        read.docs.push(...extracted?.docs ?? []);
+        const ref = 'source:' + row.id;
+        read.docs.push(...(extracted?.docs ?? []).map((doc) => ({ ...doc, ref })));
         const text = extracted ? extracted.text : row.title + '\n' + row.kind + ' ' + row.uri;
-        items.push({ ref: 'source:' + row.id, text: asData('source', row.id, text) });
+        items.push({ ref, text: asData('source', row.id, text) });
       }
     }
     return items.slice(0, 100);
@@ -2006,8 +2013,7 @@ export class Orchestrator {
         drive_touched
       from agent_tasks where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx)).rows.at(0);
     const liveRead = Boolean(read?.kb_read) || Boolean(read?.drive_touched);
-    // kb_level also rises with a shared table. A task that read only tables asked the knowledge base nothing, whatever
-    // its answer says, so its question is not kept.
+    // kb_level also rises with shared tables and attached sources. Questions are kept for lookups in the knowledge base.
     if (read?.kb_level && !liveRead) return;
     const outcome = knowledgeOutcome({ answer, resolvedClaimCitations, claimHits: task.kb_refs?.length ?? 0, liveRead });
     if (!outcome.knowledge) return;
