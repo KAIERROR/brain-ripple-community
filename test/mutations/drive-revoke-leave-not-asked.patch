@@ -1,0 +1,15 @@
+# test: apps/api/test/drive-revoke.integration.ts
+# expect-red: leaving the workspace deletes the tokens and asks Google to revoke them, whatever Google answers
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index 624f834f..74e7f4e0 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -707,7 +707,7 @@ export class TierChanges {
+         if (row.requested_by === userId) await this.resolve(tx, tenantId, row, 'void', null);
+       }
+       const taskIds = await this.orchestrator.revokeMemberWork(tx, session);
+-      return [...revocations, { objects, taskIds, driveGrant }];
++      return [...revocations, { objects, taskIds }];
+     });
+     for (const entry of work) await this.publish(tenantId, entry);
+   }
