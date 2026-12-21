@@ -34,7 +34,11 @@ mod real_windows {
         macos,
         notch::{self, Action, Click, DomClick, DomRect, Surface},
     };
-    use objc2::{class, msg_send, runtime::AnyObject};
+    use objc2::{
+        class, msg_send,
+        runtime::{AnyObject, Bool, Imp, Sel},
+        sel,
+    };
     use objc2_foundation::{NSPoint, NSRect};
     use std::{
         fmt::Display,
@@ -64,6 +68,7 @@ mod real_windows {
 <button>press</button>
 <script>
 const tell = (what, ...numbers) => fetch(`${location.pathname}/${what}?${numbers.join()}`);
+addEventListener('mousedown', event => tell('down', event.clientX, event.clientY), true);
 document.querySelector('button').addEventListener('click', event => {
   const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
   tell('click', event.detail, event.clientX, event.clientY, left, top, width, height, innerWidth, innerHeight);
@@ -350,8 +355,46 @@ tell('ready');
         settle(window)
     }
 
+    /// What decides whether a window takes a press.
+    fn state(window: &WebviewWindow, at: (f64, f64)) -> Result<String, String> {
+        with_window(window, move |window| unsafe {
+            let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let active: bool = msg_send![app, isActive];
+            let policy: isize = msg_send![app, activationPolicy];
+            let key: bool = msg_send![window, isKeyWindow];
+            let visible: bool = msg_send![window, isVisible];
+            let occlusion: usize = msg_send![window, occlusionState];
+            let number: isize = msg_send![window, windowNumber];
+            let view = hit(window, at);
+            let view = view.as_ref().map(|view| view.class().name());
+            format!("active {active}, policy {policy}, key {key}, visible {visible}, occlusion {occlusion}, number {number}, view {view:?}")
+        })
+    }
+
+    /// The view under a point of the window.
+    unsafe fn hit(window: &AnyObject, at: (f64, f64)) -> *mut AnyObject {
+        let content: *mut AnyObject = msg_send![window, contentView];
+        let frame: *mut AnyObject = msg_send![content, superview];
+        msg_send![frame, hitTest: NSPoint::new(at.0, at.1)]
+    }
+
+    extern "C-unwind" fn yes(_: *mut AnyObject, _: Sel) -> Bool {
+        Bool::YES
+    }
+
+    /// The window says it is the key window, also when this process is not in front.
+    fn say_key(window: &WebviewWindow) -> Result<(), String> {
+        with_window(window, |window| unsafe {
+            let own = std::ptr::from_ref(window.class()).cast_mut();
+            let yes: extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool = yes;
+            let yes: Imp = std::mem::transmute(yes);
+            objc2::ffi::class_replaceMethod(own, sel!(isKeyWindow), yes, c"B@:".as_ptr());
+            objc2::ffi::class_replaceMethod(own, sel!(isMainWindow), yes, c"B@:".as_ptr());
+        })
+    }
+
     /// Posts one half of a press to this window: `at` is in points from its bottom-left corner.
-    fn post(window: &WebviewWindow, kind: usize, at: (f64, f64)) -> Result<(), String> {
+    fn post(window: &WebviewWindow, kind: usize, at: (f64, f64), way: u8) -> Result<(), String> {
         with_window(window, move |window| unsafe {
             let number: isize = msg_send![window, windowNumber];
             let info: *mut AnyObject = msg_send![class!(NSProcessInfo), processInfo];
@@ -369,7 +412,22 @@ tell('ready');
                 pressure: 1.0f32,
             ];
             let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-            let _: () = msg_send![app, postEvent: event, atStart: false];
+            match way {
+                3 => {
+                    let _: () = msg_send![window, sendEvent: event];
+                }
+                4 => {
+                    let view = hit(window, at);
+                    let _: () = if kind == LEFT_MOUSE_DOWN {
+                        msg_send![view, mouseDown: event]
+                    } else {
+                        msg_send![view, mouseUp: event]
+                    };
+                }
+                _ => {
+                    let _: () = msg_send![app, postEvent: event, atStart: false];
+                }
+            }
         })
     }
 
@@ -380,18 +438,37 @@ tell('ready');
         at: (f64, f64),
     ) -> Result<(Click, DomClick), String> {
         let clicked = format!("/{}/click", window.label());
-        for _ in 0..5 {
+        for way in 0..5 {
+            if way == 1 {
+                window.set_focus().map_err(text)?;
+                sleep(Duration::from_secs(1));
+            }
+            if way == 2 {
+                say_key(window)?;
+            }
+            println!("    way {way}: {}", state(window, at)?);
             while told.try_recv().is_ok() {}
             macos::take_click();
-            post(window, LEFT_MOUSE_DOWN, at)?;
+            post(window, LEFT_MOUSE_DOWN, at, way)?;
             sleep(Duration::from_millis(50));
-            post(window, LEFT_MOUSE_UP, at)?;
-            match told.recv_timeout(Duration::from_secs(2)) {
+            post(window, LEFT_MOUSE_UP, at, way)?;
+            let mut answer = told.recv_timeout(Duration::from_secs(2));
+            while let Ok((path, numbers)) = &answer {
+                if !path.ends_with("/down") {
+                    break;
+                }
+                println!("    {path}: {numbers:?}");
+                answer = told.recv_timeout(Duration::from_secs(2));
+            }
+            match answer {
                 Ok((path, numbers)) if path == clicked => {
                     let &[detail, x, y, left, top, width, height, ..] = numbers.as_slice() else {
                         return Err(format!("the page told {numbers:?}"));
                     };
-                    let click = macos::take_click().ok_or("the app saw no press")?;
+                    let Some(click) = macos::take_click() else {
+                        println!("    way {way}: page {numbers:?}, but the app saw no press");
+                        continue;
+                    };
                     println!(
                         "    {clicked} at {at:?}: app {:?}, page {numbers:?}",
                         click.up
