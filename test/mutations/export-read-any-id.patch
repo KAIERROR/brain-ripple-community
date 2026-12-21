@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: the database leaves out a document outside the personal space of the caller
-diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
-index c745f7af..c049c845 100644
---- a/apps/api/migrations/181-kb-departed-export-version.sql
-+++ b/apps/api/migrations/181-kb-departed-export-version.sql
-@@ -141,7 +141,7 @@ CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..eed1ea42 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -145,7 +145,7 @@ CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])
            jsonb_build_object('title', r.title, 'classification', r.declared_level), r.created_at
          FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
          JOIN kb_revisions r ON r.tenant_id = doc.tenant_id AND r.doc_id = doc.id AND r.rev = doc.departed_rev

@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/memory-api.test.ts
+# expect-red: FAKE mock: only a text that is too long is called too long
+diff --git a/apps/web/src/mock-memory.ts b/apps/web/src/mock-memory.ts
+--- a/apps/web/src/mock-memory.ts
++++ b/apps/web/src/mock-memory.ts
+@@ -127,7 +127,7 @@ export function createMockMemory(me: { id: string }, agentOf: (agentId: string)
+     async create(agentId, input) {
+       const list = await own(agentId);
+       const parsed = memoryCreate.safeParse(input);
+-      if (!parsed.success) throw badRequest(input.body);
++      if (!parsed.success) throw refused('body_too_long');
+       if (dataLevelRank[parsed.data.data_level] > dataLevelRank[ceiling]) throw refused('not_allowed');
+       check(parsed.data.body);
+       if (list.length >= memoryAgentMax) throw refused('agent_full');

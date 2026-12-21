@@ -1,0 +1,14 @@
+# test: apps/api/test/s6p-203-bridge-slots.integration.ts
+# expect-red: batches of knowledge changes and all other routes share the request limit, and each request counts once
+diff --git a/apps/api/src/bridge-slots.ts b/apps/api/src/bridge-slots.ts
+--- a/apps/api/src/bridge-slots.ts
++++ b/apps/api/src/bridge-slots.ts
+@@ -84,7 +84,7 @@
+       if (large || kind === 'changes') wanted.push([kind + ':' + bridgeId, limits[kind]]);
+       if (large) wanted.push(['owner:' + session.userId, limits.owner], ['all', limits.all]);
+       const ofAnySize = 'requests:' + bridgeId;
+-      if (limitRequests && hasContent(c)) wanted.push([ofAnySize, limits.requests]);
++      if (limitRequests && hasContent(c) && kind !== 'changes') wanted.push([ofAnySize, limits.requests]);
+       const full = wanted.find(([key, limit]) => (held.get(key) ?? 0) >= limit);
+       if (full) {
+         // Connection: close for the same reason as a 413 (http.ts closeAfterTooLarge): the body is still on its way.

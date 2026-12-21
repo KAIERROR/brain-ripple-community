@@ -1,0 +1,15 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: a list that is loading or could not be read is not 0
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+index d7aac1d..2020bb1 100644
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -11,7 +11,7 @@ export type KnownCount = number | 'loading' | 'unknown';
+ 
+ /** My own running tasks. A list that is still loading or could not be read is never 0. */
+ export function myRunningCount(read: AgentsState['openTasksRead'], openTasks: readonly Pick<AgentTask, 'status'>[]): KnownCount {
+-  if (read !== 'ok') return read === 'failed' ? 'unknown' : 'loading';
++  if (read !== 'ok') return read === 'failed' ? 0 : 'loading';
+   return openTasks.filter(task => task.status === 'running').length;
+ }
+ 

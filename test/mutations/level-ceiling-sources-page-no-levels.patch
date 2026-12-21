@@ -1,12 +1,12 @@
 # test: apps/web/src/kb-views.test.tsx
 # expect-red: the sources page counts what is held; a personal space names levels only, and paths are listed where they came
 diff --git a/apps/web/src/kb-views.tsx b/apps/web/src/kb-views.tsx
-index 5c2f551..faccb1f 100644
+index 4da655cb..7d393756 100644
 --- a/apps/web/src/kb-views.tsx
 +++ b/apps/web/src/kb-views.tsx
-@@ -272,7 +272,7 @@
+@@ -290,7 +290,7 @@
            <p className="muted">把空間的上限調高，或在來源把文件的等級改低再同步一次，就會放行。沒有寫等級的文件會當成「{levelNames.confidential}」。
-             專案的等級調高之後，要再存一次這個資料夾的空間設定才會放行。個人空間只列份數和等級，可以提高本人的層級。</p>
+             專案的等級調高之後，要再存一次這個資料夾的空間設定才會放行。個人空間不同：只列份數和等級，要提高本人的層級或那個空間的上限，在來源改低不一定會放行。</p>
            <ul>{held.map(folder => (
 -            <li key={folder.folder}>{spaceName(folder.folder)}：{folder.personal ? heldLevels(folder.levels) : `${String(folder.doc_count)} 份`}
 +            <li key={folder.folder}>{spaceName(folder.folder)}：{`${String(folder.doc_count)} 份`}

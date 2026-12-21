@@ -1,0 +1,14 @@
+# test: apps/api/test/claim-levels.integration.ts
+# expect-red: each claim records the documents in its context once
+diff --git a/apps/api/src/kb-delivery-audit.ts b/apps/api/src/kb-delivery-audit.ts
+--- a/apps/api/src/kb-delivery-audit.ts
++++ b/apps/api/src/kb-delivery-audit.ts
+@@ -26,7 +26,7 @@
+ /** One `kb.doc_opened` record for each full document of a claim. Call it last, as above. */
+ export async function recordDocsOpened(audit: Audit, tx: DbTransaction,
+   task: { id: string; tenant_id: string; origin_user_id: string; agent_id: string }, docs: readonly DeliveredDoc[]) {
+-  for (const doc of new Map(docs.map((given) => [given.id, given])).values()) {
++  for (const doc of docs) {
+     await audit.record(tx, {
+       tenantId: task.tenant_id, actorId: task.origin_user_id, action: 'kb.doc_opened', objectId: doc.id,
+       metadata: { data_level: doc.data_level, via: 'agent', task_id: task.id, agent_id: task.agent_id },

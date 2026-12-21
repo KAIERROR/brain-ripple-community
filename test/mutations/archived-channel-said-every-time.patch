@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-archived-channel.integration.ts
+# expect-red: archived while its work waits: the work ends, its line stays as it was and its page says why once
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index e214db5e..949103b1 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1048,7 +1048,6 @@ export class Orchestrator {
+   private async channelArchivedNote(tx: DbTransaction, session: DbSession, taskId: string) {
+     const noted = (await sql`select 1 from task_events where tenant_id = ${session.tenantId} and task_id = ${taskId}
+       and type = 'step' and payload->>'label' = ${channelArchivedStep} limit 1`.execute(tx)).rows.length > 0;
+-    if (noted) return;
+     const seq = (await sql<{ stream_seq: number }>`update agent_tasks set stream_seq = stream_seq + 1
+       where tenant_id = ${session.tenantId} and id = ${taskId} returning stream_seq`.execute(tx)).rows.at(0)?.stream_seq;
+     if (!seq) throw new Error('Stream seq not assigned');

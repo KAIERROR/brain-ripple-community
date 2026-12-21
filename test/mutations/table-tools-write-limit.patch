@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: write limit: the writes of an Agent count as writes of its asker, 429 past it and nothing changes; others and reads go on
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 74ddea0..7c24ea5 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -80,7 +80,7 @@ export function tableTools(options: TableRouteOptions) {
+   return {
+     /** Called before the body is read, like the asker's own requests. */
+     takeRead: (task: TableTask) => { take(readLimiter, task); },
+-    takeWrite: (task: TableTask) => { take(limiter, task); },
++    takeWrite: (task: TableTask) => { void task; },
+ 
+     async list(task: TableTask) {
+       const tables = (await store.listTables(asker(task)))

@@ -1,0 +1,14 @@
+# test: apps/api/test/dispatch-agent-tools.integration.ts
+# expect-red: is told the cards it already sent, and no others
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -154,7 +154,7 @@ export class DispatchBridge {
+         left join lateral (select e.return_code, e.note, e.from_local, e.from_limited from dispatch_card_events e
+           where e.tenant_id = c.tenant_id and e.card_id = c.id
+           and e.type = c.status and c.status in ('returned', 'submitted') order by e.occurred_at desc, e.id desc limit 1) last on true
+-      where c.tenant_id = ${session.tenantId} and c.parent_task_id = ${task.id} and c.dispatcher_kind = 'agent'
++      where c.tenant_id = ${session.tenantId} and c.dispatcher_kind = 'agent'
+         and c.dispatcher_id = ${task.agent_id} and c.origin_user_id = ${task.origin_user_id}
+       order by c.created_at desc, c.id limit 50`.execute(tx)).rows;
+     const out: NonNullable<BridgeTask['dispatched']> = [];

@@ -1,0 +1,14 @@
+# test: apps/api/test/dispatch-agent-tools.integration.ts
+# expect-red: the server leaves out whom the asker may not hand work to
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -130,7 +130,7 @@ export class DispatchBridge {
+       const asked = usable.slice(0, 2 * dispatchTargetsMax);
+       let more = asked.length < usable.length;
+       for (const agent of asked) {
+-        if (await agentTakeRefusal(access, orchestrator, tx, session, agent.id, level) !== null) continue;
++        if (await agentTakeRefusal(access, orchestrator, tx, session, agent.id, level) !== null) { more = true; continue; }
+         if (items.length === dispatchTargetsMax) { more = true; break; }
+         items.push({ id: agent.id, kind: agent.kind, name: agent.name, summary: cutText(agent.capability.summary, dispatchTargetSummaryMax) });
+       }

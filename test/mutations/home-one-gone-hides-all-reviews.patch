@@ -1,0 +1,15 @@
+# test: apps/web/src/home-board.test.tsx
+# expect-red: only cards handed in to me are read; one that is gone between the two reads does not hide the others
+diff --git a/apps/web/src/dispatch-reviews.ts b/apps/web/src/dispatch-reviews.ts
+index 99336c0..5f690fe 100644
+--- a/apps/web/src/dispatch-reviews.ts
++++ b/apps/web/src/dispatch-reviews.ts
+@@ -38,7 +38,7 @@ export function httpReviewsApi(me: string): DispatchApi {
+       read.set(card.id, card);
+       return [card];
+     } catch (failure) {
+-      if (failure instanceof ApiFailure && failure.status === 404) return [];
++      if (failure instanceof ApiFailure && failure.status === 410) return [];
+       throw failure;
+     }
+   };

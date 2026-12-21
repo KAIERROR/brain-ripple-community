@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, schedules, prompts, skills, levels, members and pairing that open access wait
+diff --git a/apps/api/src/skills.ts b/apps/api/src/skills.ts
+index 5f5c9de..93e0432 100644
+--- a/apps/api/src/skills.ts
++++ b/apps/api/src/skills.ts
+@@ -227,7 +227,6 @@ export function skillRoutes(db: Db, audit: Audit, { limiter }: SkillRouteOptions
+     const skill = await readSkill(c.req.raw);
+     return c.json(await run(session, async (tx) => {
+       const row = await lockSkill(tx, session, skillId);
+-      await refuseForInstalled(tx, session, skillId);
+       const version = await writeVersion(tx, session, row, skill);
+       await audit.record(tx, {
+         tenantId: session.tenantId, actorId: session.userId, action: 'skill.updated', objectId: skillId,

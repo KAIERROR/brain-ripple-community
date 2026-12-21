@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: 5001 documents export in two parts, none missing or twice, and each part checks the grace again
-diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
-index c745f7af..367a7695 100644
---- a/apps/api/migrations/181-kb-departed-export-version.sql
-+++ b/apps/api/migrations/181-kb-departed-export-version.sql
-@@ -128,7 +128,7 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..aa62462b 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -132,7 +132,7 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
            AND s.frozen_at IS NOT NULL
            AND NOT s.awaiting_setup
            AND NOT doc.held

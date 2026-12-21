@@ -1,0 +1,14 @@
+# test: apps/web/src/sidebar-jump.test.tsx
+# expect-red: 側欄點擊次數 in settings scrolls to its section
+diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
+index 6debdfca..6dcd082a 100644
+--- a/apps/web/src/sidebar.tsx
++++ b/apps/web/src/sidebar.tsx
+@@ -91,7 +91,6 @@ export function Sidebar({
+   const shown = section ?? sectionsOf(route)[0] ?? 'home';
+   const go = (target: Route, jump?: 'nav-clicks') => {
+     onNavigate(target);
+-    if (jump) jumpTo(jump);
+     onPicked?.();
+   };
+   const item = (target: Route, label: string, extra?: React.ReactNode, jump?: 'nav-clicks') => (

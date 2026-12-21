@@ -1,0 +1,14 @@
+# test: apps/web/e2e/first-connection.spec.ts
+# expect-red: 開頁時的第一次讀取晚回來
+diff --git a/apps/web/src/cards/use-inbox.ts b/apps/web/src/cards/use-inbox.ts
+index 886dba5..0b749d1 100644
+--- a/apps/web/src/cards/use-inbox.ts
++++ b/apps/web/src/cards/use-inbox.ts
+@@ -48,7 +48,6 @@ export async function readInbox(
+   const turn = ++order.asked;
+   const [cards, kept] = await Promise.allSettled([api.decisionCards(), api.keptApprovals()]);
+   const newest = (list: 'cards' | 'kept') => {
+-    if (turn < order[list]) return false;
+     order[list] = turn;
+     return true;
+   };

@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-thread/agent-memory.test.tsx
+# expect-red: every fixed code of the contract for why a note waits has words of its own
+diff --git a/apps/web/src/agent-thread/agent-memory.tsx b/apps/web/src/agent-thread/agent-memory.tsx
+--- a/apps/web/src/agent-thread/agent-memory.tsx
++++ b/apps/web/src/agent-thread/agent-memory.tsx
+@@ -25,7 +25,6 @@ const toolWords: Readonly<Record<string, string>> = {
+ const externalWords: Readonly<Record<string, string>> = {
+   webhook: '由 webhook 觸發的工作', no_tool_record: '沒有工具使用紀錄', drive: '雲端硬碟', local: '本機檔案或指令',
+   guest_channel: '有訪客的頻道', a2a: '別人的 Agent',
+-  dispatched: 'Agent 派出的工作',
+ };
+ export const deniedText = '只有這個 Agent 的主人看得到它的記憶。';
+ export const emptyText = '還沒有記憶。Agent 在對話裡學到的事會出現在這裡，你也可以自己新增。';

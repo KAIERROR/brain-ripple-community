@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-text-removal.integration.ts
+# expect-red: outputs removed before this was added are cleared by the migration, and a second run changes nothing
+diff --git a/apps/api/migrations/169-dispatch-text-removal.sql b/apps/api/migrations/169-dispatch-text-removal.sql
+index 7c13daf..3f3af4b 100644
+--- a/apps/api/migrations/169-dispatch-text-removal.sql
++++ b/apps/api/migrations/169-dispatch-text-removal.sql
+@@ -556,7 +556,7 @@ DO $$
+ DECLARE
+   v_task record;
+ BEGIN
+-  FOR v_task IN SELECT tenant_id, id FROM agent_tasks WHERE output_removed_at IS NOT NULL ORDER BY tenant_id, id LOOP
++  FOR v_task IN SELECT tenant_id, id FROM agent_tasks WHERE output_removed_at IS NOT NULL ORDER BY tenant_id, id LIMIT 0 LOOP
+     PERFORM br_clear_task_copies(v_task.tenant_id, v_task.id, br_lock_task_copies(v_task.tenant_id, v_task.id));
+   END LOOP;
+ END $$;

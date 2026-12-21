@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: what others do later changes nothing for who left before: someone else leaves, and comes back
-diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
-index c745f7af..68d65b11 100644
---- a/apps/api/migrations/181-kb-departed-export-version.sql
-+++ b/apps/api/migrations/181-kb-departed-export-version.sql
-@@ -103,7 +103,7 @@ CREATE OR REPLACE FUNCTION br_kb_unfreeze_returned_personal_spaces() RETURNS tri
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..575518cc 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -107,7 +107,7 @@ CREATE OR REPLACE FUNCTION br_kb_unfreeze_returned_personal_spaces() RETURNS tri
          SET frozen_at = NULL
          WHERE tenant_id = OLD.tenant_id AND kind = 'personal' AND owner_id = OLD.user_id AND frozen_at IS NOT NULL;
        FOR v_space IN SELECT s.id FROM kb_spaces s WHERE s.tenant_id = OLD.tenant_id AND s.kind = 'personal'

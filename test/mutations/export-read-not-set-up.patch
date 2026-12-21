@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: the database gives no document of a folder that is not set up, also when asked for it by id
-diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
-index c745f7af..ab26fb00 100644
---- a/apps/api/migrations/181-kb-departed-export-version.sql
-+++ b/apps/api/migrations/181-kb-departed-export-version.sql
-@@ -143,7 +143,6 @@ CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..72a15907 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -147,7 +147,6 @@ CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])
          JOIN kb_revisions r ON r.tenant_id = doc.tenant_id AND r.doc_id = doc.id AND r.rev = doc.departed_rev
          WHERE doc.tenant_id = p_tenant AND doc.id = ANY (p_ids) AND s.owner_id = br_user()
            AND s.frozen_at IS NOT NULL

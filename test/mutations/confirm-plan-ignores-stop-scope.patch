@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-cancels-plans.integration.ts
+# expect-red: a company stop refuses my confirmation even when it could not cancel my plan
+diff --git a/apps/api/src/stop-record.ts b/apps/api/src/stop-record.ts
+index 95aa654..331f0ae 100644
+--- a/apps/api/src/stop-record.ts
++++ b/apps/api/src/stop-record.ts
+@@ -6,7 +6,7 @@ const auditPage = 500;
+ 
+ /** The emergency stops that end this person's work: one for the whole workspace, or one they pressed for their own. */
+ const endsMine = (session: DbSession) => sql`action = 'agent.emergency_stop'
+-  and (metadata ->> 'scope' = 'tenant' or actor_id = ${session.userId})`;
++  and actor_id = ${session.userId}`;
+ 
+ interface AuditPage { newest: string | null; oldest: string | null; asked: boolean; stopped: boolean; too_old: boolean | null }
+ 

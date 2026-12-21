@@ -1,0 +1,15 @@
+# test: apps/api/test/document-limits.integration.ts
+# expect-red: storing documents has its own rate limit, one for every kind of change
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -59,9 +59,6 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
+    * then the answer in words for documents when the database finds no room (migration 184). No usage is in it.
+    */
+   const storing = async <T>(session: Session2, operation: () => Promise<T>): Promise<T> => {
+-    if (!documentLimiter.take(session.tenantId + ':' + session.userId)) {
+-      throw new ApiError('RATE_LIMITED', '文件改得太頻繁，這次沒有存，請稍後再試。');
+-    }
+     try {
+       return await operation();
+     } catch (problem) {

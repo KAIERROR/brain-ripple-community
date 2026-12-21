@@ -78,12 +78,15 @@ enum VaultIndex {
     }
 
     /// Ends what stopped halfway, before the list is shown to the person: a line whose item is gone, and an item without
-    /// a line, which nobody can see or fill. `numbers`: every item there is, nil when that cannot be read.
+    /// a line, which nobody can see or fill. `numbers`: every item there is, nil when that cannot be read. A first save
+    /// that stopped leaves one item and no index; more items than that mean the index is lost, and then nothing goes.
     static func tidy(lockFile: String, wait: TimeInterval = 5, numbers: () -> [UUID]?, read: (UUID) -> (status: OSStatus, data: Data?),
                      store: (Data, UUID) -> OSStatus, remove: (UUID) -> OSStatus, look: (UUID) -> OSStatus) -> Bool {
         guard let lock = locked(lockFile, wait: wait) else { return false }
         defer { close(lock) }
-        guard let before = saved(read(number)), let there = numbers() else { return false }
+        let index = read(number)
+        guard let before = saved(index), let there = numbers() else { return false }
+        guard index.status == errSecSuccess || there.count < 2 else { return false }
         for id in Set(there).subtracting(before.map(\.itemID)).subtracting([number]) {
             _ = remove(id)
             guard look(id) == errSecItemNotFound else { return false }
@@ -124,7 +127,7 @@ enum VaultIndex {
     }
 
     /// Nil when there is an index and it cannot be read.
-    private static func saved(_ found: (status: OSStatus, data: Data?)) -> [VaultListing]? {
+    static func saved(_ found: (status: OSStatus, data: Data?)) -> [VaultListing]? {
         if found.status == errSecItemNotFound { return [] }
         guard found.status == errSecSuccess, let data = found.data else { return nil }
         return try? JSONDecoder().decode([VaultListing].self, from: data)

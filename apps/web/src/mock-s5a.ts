@@ -18,15 +18,18 @@ import type { Skill } from '@brain-ripple/contracts/skills';
 import type { z } from 'zod';
 
 import { reactionRefused } from './agents-api.ts';
-import { ApiFailure } from './api.ts';
+import { ApiFailure, uploadFailure } from './api.ts';
 import { previewHash, revisionProblem, type ApprovalRevision, type EditableDraft, type EditableField } from './approval-edit.ts';
 import { readSkillMd } from './s5a-api.ts';
+import { mockRemoveWork } from './mock-work-removal.ts';
 
 const tenant = 'tnt_demo';
 let clock = Date.parse('2026-12-05T02:00:00Z');
 const now = () => { clock += 1000; return new Date(clock).toISOString(); };
 let serial = 0;
 const next = (prefix: string) => { serial += 1; return `${prefix}_s5a${String(serial).padStart(5, '0')}`; };
+/** A file with one of these in its name is refused as by a server with no room left, in other words than the screen's. */
+const uploadLimitCodes = ['UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE'];
 type ScheduleRun = NonNullable<Schedule['last_run']>;
 const final = new Set<AgentTask['status']>(['succeeded', 'failed', 'cancelled', 'stopped', 'blocked_policy']);
 
@@ -319,6 +322,11 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       if (!attachmentName.safeParse(file.name).success) return Promise.reject(new ApiFailure(400));
       const size = file.bytes.length;
       if (size > attachmentUploadMaxBytes) return Promise.reject(new ApiFailure(413));
+      const code = uploadLimitCodes.find(item => file.name.includes(item));
+      if (code) {
+        const answer = Response.json({ error: { code, message: 'not shown as received', retryable: false } }, { status: 422 });
+        return uploadFailure(answer, {}).then(failure => Promise.reject(failure));
+      }
       const type = size === 0 || size > attachmentMaxBytes ? null : attachmentTypeOf(file.bytes, file.type, file.name);
       const level: DataLevel = file.name.includes('機密') ? 'confidential' : dataLevel;
       const rejection = size > attachmentMaxBytes ? 'too_large' as const : size === 0 ? 'empty' as const
@@ -331,6 +339,10 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       return Promise.resolve(record);
     },
 
+    removeWork: mockRemoveWork({
+      me: me.id, task: id => tasks.get(id), putTask: task => { tasks.set(task.id, task); },
+      threads: () => threads.values(), files: attachments, emit,
+    }),
     stop(taskId: string) {
       const task = update(taskId, { status: 'cancelled' });
       if (!task) return Promise.reject(new ApiFailure(409));
@@ -495,6 +507,33 @@ export function createMockS5aLists(me: { id: string; name: string }, ownAgentIds
       action_level: 'A1', data_level: 'internal', enabled: true, disabled_reason: null, completed_at: null, next_run_at: '2026-12-06T00:00:00.000Z',
       last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
     },
+    {
+      // Paused by 「停止」: off until its owner turns it back on.
+      id: 'sch_mock_paused', owner_id: me.id, agent_id: ownAgentIds[0] ?? 'agt_s5a_research', title: '每月一號對帳（假資料，按停止時暫停）',
+      instructions: '核對上個月的帳。', trigger: { kind: 'cron', cron: '0 9 1 * *', timezone: 'Asia/Taipei' }, completion: { kind: 'never' },
+      action_level: 'A1', data_level: 'internal', enabled: false, disabled_reason: 'emergency_stop', completed_at: null, next_run_at: null,
+      last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
+    },
+    {
+      // Event and condition schedules paused by 「停止」: turning them back on says they start from now.
+      id: 'sch_mock_paused_event', owner_id: me.id, agent_id: ownAgentIds[0] ?? 'agt_s5a_research', title: '工作完成時通知（假資料，按停止時暫停）',
+      instructions: '通知工作完成。', trigger: { kind: 'event', event: 'task.succeeded' }, completion: { kind: 'never' },
+      action_level: 'A1', data_level: 'internal', enabled: false, disabled_reason: 'emergency_stop', completed_at: null, next_run_at: null,
+      last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
+    },
+    {
+      id: 'sch_mock_paused_condition', owner_id: me.id, agent_id: ownAgentIds[0] ?? 'agt_s5a_research', title: '工作項完成時收尾（假資料，按停止時暫停）',
+      instructions: '整理收尾事項。', trigger: { kind: 'condition', condition: 'work_item.done', object_id: 'wi_mock_fake', every_minutes: 15 },
+      completion: { kind: 'never' },
+      action_level: 'A1', data_level: 'internal', enabled: false, disabled_reason: 'emergency_stop', completed_at: null, next_run_at: null,
+      last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
+    },
+    {
+      id: 'sch_mock_company_paused', owner_id: 'usr_mock_other', agent_id: 'agt_mock_company', title: '每週五寄出週報（假資料，別人設定的、按停止時暫停）',
+      instructions: '寄出本週週報。', trigger: { kind: 'cron', cron: '0 17 * * 5', timezone: 'Asia/Taipei' }, completion: { kind: 'never' },
+      action_level: 'A1', data_level: 'internal', enabled: false, disabled_reason: 'emergency_stop', completed_at: null, next_run_at: null,
+      last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
+    },
   ];
   const runs = new Map<string, ScheduleRun[]>(schedules.flatMap(item => item.last_run ? [[item.id, [item.last_run]] as const] : []));
   const decision = (id: string, title: string, status: DecisionView['status'], extra: Partial<DecisionView> = {}): DecisionView => ({
@@ -646,6 +685,8 @@ export function createMockS5aLists(me: { id: string; name: string }, ownAgentIds
     testRun(scheduleId: string): Promise<ScheduleRun> {
       const hit = findSchedule(scheduleId);
       if (!hit) return Promise.reject(new ApiFailure(404));
+      // Like the server: no test run of a schedule 「停止」 paused until its owner turns it back on.
+      if (!hit.found.enabled && hit.found.disabled_reason === 'emergency_stop') return Promise.reject(new ApiFailure(409, undefined, 'CONFLICT'));
       const run: ScheduleRun = {
         id: next('run'), schedule_id: scheduleId, task_id: null, test: true, status: 'queued', location: 'owner_bridge', folded: 0, started_at: now(), finished_at: null,
       };

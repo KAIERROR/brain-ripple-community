@@ -1,0 +1,16 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is never done by itself: a server of the settings file is listed, off, and not started
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..749f12e 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -51,7 +51,8 @@ function matched(state: ExtensionsState, sources: readonly UserMcpSource[]): Ext
+     const old = state.mcp_servers.find(entry => isFrom(entry)(source));
+     if (old?.server_key === source.server_key) return old;
+     return { id: newSettingId(), source: source.source, name: source.name, server_key: source.server_key,
+-      changed: old !== undefined && (old.changed || old.accepted !== null), accepted: null };
++      changed: old !== undefined && (old.changed || old.accepted !== null),
++      accepted: old ? null : { id: newAcceptedId(), has_keys: false, tools: [] } };
+   });
+   const gone = state.mcp_servers.filter(entry => !mcp_servers.includes(entry));
+   return { ...state, mcp_servers, keys_left: [...state.keys_left, ...gone.flatMap(keysOf)] };

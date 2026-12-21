@@ -1,0 +1,10 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: the database keeps what an MCP card is for whole, and 「都允許」 off a card without a proof
+diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
+--- a/apps/api/migrations/182-make-mcp-grant.sql
++++ b/apps/api/migrations/182-make-mcp-grant.sql
+@@ -117,3 +117,4 @@
+ GRANT EXECUTE ON FUNCTION br_mcp_remote(text, text), br_make_mcp_grant(text), br_use_mcp_grant(text, text, text, text, text) TO brain_ripple_app;
+ -- The list of cards asks whether a task is in a conversation. Plain SQL, so the row rules of the caller still hold.
+ GRANT EXECUTE ON FUNCTION br_task_conversation(text) TO brain_ripple_app;
++GRANT UPDATE (mcp_tool) ON approvals TO brain_ripple_app;

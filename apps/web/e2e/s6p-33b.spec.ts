@@ -2,14 +2,14 @@ import { expect, test } from '@playwright/test';
 import { agentApiPaths, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
-import { category } from './nav.ts';
+import { category, rail } from './nav.ts';
 
 test('幕僚自動判為內部時：送出前和工作卡都不標「將送到你的個人 AI 帳號」', async ({ browser }) => {
   const context = await browser.newContext();
   const alice = await context.newPage();
   await alice.goto('/?as=alice');
   await alice.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(alice.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(alice)).toBeVisible();
   const created = await alice.request.post('/api/agents', { data: agentCreate.parse({
     name: '內部整理 ' + crypto.randomUUID().slice(0, 6), kind: 'personal', runtime: 'bridge', model: { engine: 'claude', model: '' },
     system_prompt: '本機測試用。', capability: { summary: '本機測試' }, scope: {},
@@ -35,7 +35,8 @@ test('幕僚自動判為內部時：送出前和工作卡都不標「將送到�
   if (!task) throw new Error('預期幕僚把工作交給 ' + agent.name);
   expect(task.handoff.data_level).toBe('internal');
   const card = alice.locator('[data-task="' + task.id + '"]').first();
-  await expect(card).toBeVisible();
+  await card.locator('.work-row > summary').click();
+  await expect(card.getByText('實際模型')).toBeVisible();
   await expect(card.getByRole('note').filter({ hasText: '將送到你的個人 AI 帳號' })).toHaveCount(0);
   await context.close();
 });
@@ -45,7 +46,7 @@ test('機密背景頻道高於進階選的公開：送出前和工作卡都標�
   const bob = await context.newPage();
   await bob.goto('/?as=bob');
   await bob.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(bob.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(bob)).toBeVisible();
   const tag = crypto.randomUUID().slice(0, 6);
   const room = await bob.request.post('/api/channels', { data: channelCreate.parse({ name: '背景 ' + tag, visibility: 'private', data_level: 'confidential', member_ids: [] }) });
   expect(room.status()).toBe(201);
@@ -81,6 +82,7 @@ test('機密背景頻道高於進階選的公開：送出前和工作卡都標�
   if (!task) throw new Error('預期幕僚把工作交給 ' + agent.name);
   expect(task.handoff.data_level).toBe('confidential');
   const card = bob.locator('[data-task="' + task.id + '"]').first();
+  await card.locator('.work-row > summary').click();
   await expect(card.getByRole('note')).toHaveText('將送到你的個人 AI 帳號');
   await context.close();
 });

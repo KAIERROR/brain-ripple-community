@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: the database gives no held document, also when asked for it by id
-diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
-index c745f7af..4dc02bdc 100644
---- a/apps/api/migrations/181-kb-departed-export-version.sql
-+++ b/apps/api/migrations/181-kb-departed-export-version.sql
-@@ -144,7 +144,6 @@ CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..7c473ee0 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -148,7 +148,6 @@ CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])
          WHERE doc.tenant_id = p_tenant AND doc.id = ANY (p_ids) AND s.owner_id = br_user()
            AND s.frozen_at IS NOT NULL
            AND NOT s.awaiting_setup

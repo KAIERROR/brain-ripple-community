@@ -1,14 +1,14 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: who leaves locks their documents in one order: they and another change of two documents never wait for each other
-diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
-index c745f7af..461606d1 100644
---- a/apps/api/migrations/181-kb-departed-export-version.sql
-+++ b/apps/api/migrations/181-kb-departed-export-version.sql
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..e6668585 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
 @@ -85,7 +85,6 @@ CREATE OR REPLACE FUNCTION br_kb_freeze_departed_personal_spaces() RETURNS trigg
            AND frozen_at IS NULL
          RETURNING id)
      SELECT array_agg(f.id) INTO v_spaces FROM frozen f;
 -    PERFORM FROM kb_docs d WHERE d.tenant_id = NEW.tenant_id AND d.space_id = ANY (v_spaces) ORDER BY d.id FOR UPDATE;
      UPDATE kb_docs SET departed_rev = rev WHERE tenant_id = NEW.tenant_id AND space_id = ANY (v_spaces);
-     RETURN NEW;
-   END $$;
+     WITH ended AS (DELETE FROM kb_owner_allowances a WHERE a.tenant_id = NEW.tenant_id AND a.owner_id = NEW.user_id
+         RETURNING a.space_id)

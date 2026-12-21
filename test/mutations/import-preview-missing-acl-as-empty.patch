@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: a document without a complete source list needs confirming
+diff --git a/apps/api/src/kb-import-preview.ts b/apps/api/src/kb-import-preview.ts
+index d3ab5ad3..2f5b5441 100644
+--- a/apps/api/src/kb-import-preview.ts
++++ b/apps/api/src/kb-import-preview.ts
+@@ -346,7 +346,7 @@ export class KbImportPreviews {
+       const shown = group.shares.filter(({ subject, subject_id }) =>
+         subject === 'user' || (subject === 'channel' && openChannels.has(subject_id)));
+       const list = group.acl_id === null ? undefined : listOf.get(group.acl_id);
+-      return { docs: group.docs, level, list, trusted: list?.complete === true, all: ask(level, group.shares), shown: ask(level, shown) };
++      return { docs: group.docs, level, list, trusted: list === undefined || list.complete, all: ask(level, group.shares), shown: ask(level, shown) };
+     });
+     const target = spaceSettingOf(setting);
+     if (questions.some((one) => kbPreviewTuples(session.tenantId, 'preview_', target, one).length > checkLimits.contextualTuplesPerCheck)) {

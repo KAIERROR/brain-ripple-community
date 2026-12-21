@@ -1,0 +1,16 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: knowledge source create uses the membership tier at write time
+# expect-red: knowledge source create checks current permission for a member who stays core
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 657a905c..f9fdc10d 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -421,7 +421,7 @@ export class KbService {
+       interval_minutes: interval, status: 'idle', head_commit: null, last_synced_at: null, last_error: null,
+       web_url: webUrl(input.repo, input.branch), created_at: new Date().toISOString(),
+     });
+-    await this.withCoreWrite(session, async (tx) => {
++    await withKb(this.db, session, async (tx) => {
+       if (input.sync_user_id !== session.userId) throw new ApiError('FORBIDDEN');
+       await asKbWriter(tx, session.userId, () => sql`insert into kb_sources
+         (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)

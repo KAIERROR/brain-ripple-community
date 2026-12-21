@@ -1,0 +1,24 @@
+# test: apps/api/test/kb-organize-audit.integration.ts
+# expect-red: a record that cannot be written undoes the change; the same request then goes through
+# expect-red: the change and its record are one transaction, the record last
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index f748207..61446d3 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1018,7 +1018,6 @@ export class KbService {
+         const { updated, not_updated } = await this.relinkLinkers(tx, session,
+           { linkers: found.from, rows, from: doc.path, to: input.path, origin: 'rename', operationId });
+         const change = { rev, from_path: doc.path, operation_id: operationId, updated };
+-        await record(tx, change); // last: it holds the tenant's audit lock until the commit
+         return { status: 'saved' as const, changed: true, ...change, not_updated };
+       }));
+     } catch (error) {
+@@ -1027,6 +1026,8 @@ export class KbService {
+       throw error;
+     }
+     if (result.status !== 'saved') return result;
++    const { rev, from_path, updated } = result;
++    await withSession(this.db, session, (tx) => record(tx, { rev, from_path, updated, operation_id: operationId }));
+     for (const changed of [docId, ...result.updated]) {
+       try { await this.relinkDoc(session.tenantId, changed); } catch {
+         this.log('[kb] rebuilding the links after a rename failed; the next read of this document rebuilds them');

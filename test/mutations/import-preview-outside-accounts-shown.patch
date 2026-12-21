@@ -1,0 +1,26 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: no outside account or group of the source is in any answer or audit
+diff --git a/apps/api/src/kb-import-preview.ts b/apps/api/src/kb-import-preview.ts
+index 9f52407e..7ec312b3 100644
+--- a/apps/api/src/kb-import-preview.ts
++++ b/apps/api/src/kb-import-preview.ts
+@@ -419,6 +419,7 @@ export class KbImportPreviews {
+         outside_accounts: new Set(lists.flatMap(({ users }) => users).filter((hash) => !memberHashes.has(hash))).size,
+         groups: Math.max(0, ...lists.map((list) => list.folder_groups)),
+         link_anyone: lists.some((list) => list.link_anyone), domain_wide: lists.some(({ domains }) => domains.length > 0),
++        domains: lists.flatMap(({ domains }) => domains),
+       },
+       readers_after: all.readers(members, session.userId).map((reader) => ({ ...reader,
+         seen_in_source: unlisted.has(reader.user_id) ? false : listed.has(reader.user_id) ? true : null })),
+diff --git a/packages/contracts/src/kb.ts b/packages/contracts/src/kb.ts
+index a7a920d3..9783cd3d 100644
+--- a/packages/contracts/src/kb.ts
++++ b/packages/contracts/src/kb.ts
+@@ -187,6 +187,7 @@ export const kbImportFolder = z.strictObject({
+     complete_docs: z.int().nonnegative(), unreadable_docs: z.int().nonnegative(),
+     /** Accounts in the source's lists that are no member's verified email. */
+     outside_accounts: z.int().nonnegative(), groups: z.int().nonnegative(), link_anyone: z.boolean(), domain_wide: z.boolean(),
++    domains: z.string().array(),
+   }),
+   readers_after: kbImportReader.array(),
+   /** Members who would read a document only through a channel or group the caller cannot see into: a number, no names.

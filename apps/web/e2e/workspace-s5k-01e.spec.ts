@@ -9,7 +9,7 @@ import { category, rail, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 
 const signInButton = (page: Page) => page.getByRole('button', { name: '用 Google 帳號登入' });
-const needsMe = (page: Page) => page.getByRole('region', { name: /^要我處理/ });
+const needsMe = (page: Page) => page.getByRole('region', { name: /^要你處理/ });
 const ask = (page: Page, dmId: string) => needsMe(page).locator(`a[href="#/dm/${dmId}"]`);
 const card = (page: Page, title: string) => page.getByRole('article', { name: '同意卡：' + title });
 

@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: what others do later changes nothing for who left before: someone else leaves, and comes back
-diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
-index c745f7af..8c2d8a93 100644
---- a/apps/api/migrations/181-kb-departed-export-version.sql
-+++ b/apps/api/migrations/181-kb-departed-export-version.sql
-@@ -155,7 +155,7 @@ CREATE OR REPLACE FUNCTION br_departed_export_held(p_tenant text) RETURNS int
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..c9665114 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -159,7 +159,7 @@ CREATE OR REPLACE FUNCTION br_departed_export_held(p_tenant text) RETURNS int
      PERFORM br_departed_export_check(p_tenant);
      RETURN (SELECT count(*)::int
        FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id

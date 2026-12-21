@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, groups, units, an Agent's lists and AI exclude rules that let more in wait
+diff --git a/apps/api/src/org-unit-routes.ts b/apps/api/src/org-unit-routes.ts
+index ae779098..f89b5b06 100644
+--- a/apps/api/src/org-unit-routes.ts
++++ b/apps/api/src/org-unit-routes.ts
+@@ -257,7 +257,6 @@ export function orgUnitRoutes(db: Db, audit: Audit, sync: AuthzSync) {
+       if ('name_only' in before) throw new ApiError('FORBIDDEN');
+       if (input.due_on !== undefined && input.due_on !== null && before.kind !== 'project') throw new ApiError('BAD_REQUEST');
+       // An archived unit does not let its company Agents pass work to each other; back from the archive, it does again.
+-      if (before.archived && input.archived === false && await hasAgents(tx, session, id)) await refuseWhileComputerUse(tx, session);
+       // What this reader may change is enforced in the database (policy unit_update: core, lead, 督導; trigger: archive only
+       // by core or the 督導). A rename also renames the channel (trigger org_units_cascade, policy unit_channel_change).
+       const changed = (await sql<{ id: string }>`update org_units set

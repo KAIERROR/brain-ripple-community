@@ -1,0 +1,16 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, a DM upgrade, a knowledge space, a share and an access review wait
+diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
+index 54edb0a..98b9664 100644
+--- a/apps/api/src/promotions.ts
++++ b/apps/api/src/promotions.ts
+@@ -307,9 +307,6 @@ async function decide(tx: DbTransaction, audit: Audit, session: DbSession, id: s
+     await notifyPerson(tx, session.tenantId, 'promotion.decided', id, other);
+     return { stale: true as const };
+   }
+-  await refuseWhileComputerUse(tx, session);
+-  // The asker chose the space; a guest may not see it (107 br_reads_space). The database refuses the work item as well;
+-  // here it is a 403 instead of a 500, and the request stays pending: they can decline, or the asker withdraws.
+   if (row.space_id) {
+     const space = await tx.selectFrom('spaces').select('id').where('tenant_id', '=', session.tenantId)
+       .where('id', '=', row.space_id).executeTakeFirst();

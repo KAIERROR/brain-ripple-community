@@ -7,7 +7,7 @@ import { sql } from 'kysely';
 
 import {
   KbDocId, kbChangesRequest, kbChangesResponse, kbClaimResponse, kbCompleteRequest, kbDocArchive, kbDocDetail, kbDocRestore,
-  kbDocSave, kbDocMove, kbDocPurged, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbQaSearchRequest, kbRevision,
+  kbDocSave, kbDocMove, kbDocMoved, kbDocPurged, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbQaSearchRequest, kbRevision,
   kbRevisionList,
   kbSearchQuery, kbSearchResult, kbSpaceList, kbSpaceRecord, kbSpaceUpdate, kbSourceCreate, kbSourceList,
   kbShareConflict, kbShareLevelSuggestion, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
@@ -16,29 +16,47 @@ import {
 import type { AuthzUnavailable } from './authz.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { withSession } from './db.ts';
+import { uploadLimitOf } from './attachment-limits.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import type { Audit } from './audit-port.ts';
 import type { WithDenialAudit } from './access-denial-audit.ts';
 import { coreMemberIds, notifyPeople } from './members.ts';
-import type { KbService, KbSpaceSetting } from './kb.ts';
+import { requireProject, spaceSettingOf } from './kb.ts';
+import type { FolderSetting, KbService, KbSpaceSetting, SavedSpace, SaveRefusal } from './kb.ts';
 import type { AuthzSync } from './authz-sync.ts';
 import type { Orchestrator } from './orchestration.ts';
 import { ceilingOf, maxData, readTaskRow } from './orchestration.ts';
+import type { TaskRow } from './orchestration.ts';
 import { mayHoldWebSearch } from './external-services.ts';
+import { idParam, parseBody, tableSummaryOf } from './tables.ts';
+import { narrowTable } from './tables-agent.ts';
+import type { LockTask, TableTools } from './tables-agent.ts';
 import { inAudience } from './kb-answer.ts';
+import { recordPassagesDelivered } from './kb-delivery-audit.ts';
+import type { DeliveredDoc } from './kb-delivery-audit.ts';
 import { raiseTaskLevel } from './task-levels.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
+import type { LevelRaiseCause } from './task-levels.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { customExcludes, excludePatterns, filterSyncChanges } from './ai-exclude.ts';
 import type { KbAudience } from './kb-answer.ts';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
-import type { DataLevel } from '@brain-ripple/contracts/policy';
+import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
+import {
+  tableCreate, tableList, tableQaInsert, tableQaPage, tableQaQuery, tableRowList, tableRowUpdate,
+} from '@brain-ripple/contracts/tables';
+import { DataRowId, DataTableId } from '@brain-ripple/contracts';
 import { finalTaskStatuses } from '@brain-ripple/contracts/a2a';
 import { DriveFileId, driveReadResult, driveSearchRequest, driveSearchResult } from '@brain-ripple/contracts/drive';
-import { aiExcludeDefaults, aiExcludeSettings, aiExcludeUpdate, kbFrozenPersonalSpaces } from '@brain-ripple/contracts/kb';
+import { aiExcludeDefaults, aiExcludeSettings, aiExcludeUpdate, kbFrozenPersonalSpaces, kbLimitMessages } from '@brain-ripple/contracts/kb';
 import type { DriveService } from './drive.ts';
 import { driveExcludedBy, driveUnavailableResult } from './drive.ts';
 
 const isFinal = (status: string) => (finalTaskStatuses as readonly string[]).includes(status);
+// A new name for a document, by a rename or a move: one a [[link]] cannot hold, or one that would push its own text past
+// the limit through its links to itself.
+const badNameMessage = '名稱不能有 [ ] | # 這幾個符號，不然其他文件連不到它。';
+const tooLargeMessage = '改成這個名稱後，文件裡連到自己的連結會讓內容超過 1 MiB 的上限，請換短一點的名稱。';
 import type { openDb } from './db.ts';
 
 type Db = ReturnType<typeof openDb>;
@@ -47,6 +65,8 @@ type Session2 = DbSession;
 
 export interface KbRouteOptions {
   db: Db; audit: Audit; kb: KbService; sync: AuthzSync; readLimiter: RateLimiter; withDenialAudit: WithDenialAudit;
+  /** Every request that stores a version of a document takes a slot here, one count per person for all of them. */
+  documentLimiter: RateLimiter;
   orchestrator: Orchestrator;
 }
 
@@ -61,8 +81,55 @@ async function notifyFolderSetup(tx: DbTransaction, orchestrator: Orchestrator, 
   }
 }
 
-export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, orchestrator }: KbRouteOptions) {
+/** The audit row of a saved setting, and the notices when it was the folder's first one, in the transaction that saved it. */
+export async function recordFolderSetting(tx: DbTransaction, { audit, orchestrator }: Pick<KbRouteOptions, 'audit' | 'orchestrator'>,
+  session: DbSession, { folder, setting }: FolderSetting, saved: SavedSpace, previewId?: string) {
+  await audit.record(tx, {
+    tenantId: session.tenantId, actorId: session.userId, action: 'kb.space_updated', objectId: saved.spaceId,
+    metadata: { kind: setting.kind, classification: setting.classification,
+      ...(setting.max_level === undefined ? {} : { max_level: saved.maxLevel }),
+      ...(saved.firstSetup && { first_setup: true, looks_personal: saved.looksPersonal }),
+      ...(saved.aboveOwner && { above_owner_level: true }),
+      ...(previewId !== undefined && { preview_id: previewId }) },
+  });
+  if (saved.firstSetup) await notifyFolderSetup(tx, orchestrator, session, folder, setting);
+}
+
+export function folderSettingRefused(refusal: SaveRefusal) {
+  if (refusal === 'already_set_up') return new ApiError('CONFLICT', '這個資料夾剛剛已經有人設定好了，請重新整理再看。');
+  if (refusal === 'preview_required') return new ApiError('PREVIEW_REQUIRED');
+  // Not which level, which document or how many.
+  if (refusal === 'above_owner_level') return new ApiError('ABOVE_OWNER_LEVEL');
+  return new ApiError('CONFLICT', '空間裡已有文件（含封存和垃圾桶裡的）或空間的最低等級高於這個上限，請選更高的上限。');
+}
+
+export const spaceRecordOf = (sourceId: string, { folder, setting }: FolderSetting, maxLevel: DataLevel | null,
+  heldCount: number) =>
+  kbSpaceRecord.parse({
+    source_id: sourceId, folder, kind: setting.kind, channel_id: setting.channel_id,
+    owner_id: setting.owner_id, unit_id: setting.unit_id ?? null, classification: setting.classification, max_level: maxLevel,
+    held_count: heldCount,
+  });
+
+export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, documentLimiter, orchestrator }: KbRouteOptions) {
   const routes = new Hono<Session>();
+
+  /**
+   * Around every write that stores a version, which is a full copy of the document: the person's rate limit first,
+   * then the answer in words for documents when the database finds no room (migration 184). No usage is in it.
+   */
+  const storing = async <T>(session: Session2, operation: () => Promise<T>): Promise<T> => {
+    if (!documentLimiter.take(session.tenantId + ':' + session.userId)) {
+      throw new ApiError('RATE_LIMITED', '文件改得太頻繁，這次沒有存，請稍後再試。');
+    }
+    try {
+      return await operation();
+    } catch (problem) {
+      const limit = uploadLimitOf(problem);
+      if (limit) throw new ApiError(limit, kbLimitMessages[limit]);
+      throw problem;
+    }
+  };
 
   const requireCore = (session: Session2) =>
     withSession(db, session, (tx) => sync.require(tx, session, 'manage_knowledge'));
@@ -78,13 +145,10 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     await requireCore(session);
     const input = kbSourceCreate.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
-    const source = await kb.createSource(session, input.data);
-    await withSession(db, session, async (tx) => {
-      await audit.record(tx, {
-        tenantId: session.tenantId, actorId: session.userId, action: 'kb.source_created',
-        objectId: source.id, metadata: { repo: source.repo, sync_user_id: source.sync_user_id },
-      });
-    });
+    const source = await kb.createSource(session, input.data, (tx, saved) => audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId, action: 'kb.source_created',
+      objectId: saved.id, metadata: { repo: saved.repo, sync_user_id: saved.sync_user_id },
+    }));
     return c.json(kbSourceRecord.parse(source), 201);
   });
 
@@ -101,44 +165,33 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     await requireCore(session);
     const input = kbSourceUpdate.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
-    const updated = await kb.updateSource(session, c.req.param('id'), input.data);
-    if (!updated) throw new ApiError('NOT_FOUND');
-    await withSession(db, session, (tx) => audit.record(tx, {
+    const updated = await kb.updateSource(session, c.req.param('id'), input.data, (tx, sourceId) => audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'kb.source_updated',
-      objectId: updated, metadata: { fields: Object.keys(input.data).sort() },
+      objectId: sourceId, metadata: { fields: Object.keys(input.data).sort() },
     }));
+    if (!updated) throw new ApiError('NOT_FOUND');
     const after = (await kb.listSources(session)).find((source) => source.id === updated);
     if (!after) throw new ApiError('NOT_FOUND');
     return c.json(kbSourceRecord.parse(after));
   });
 
-  routes.post('/kb/sources/:id/sync', async (c) => {
-    const session = c.get('session');
+  const requestSync = async (session: DbSession, sourceId: string, trigger: 'manual' | 'import') => {
     await requireCore(session);
-    const outcome = await kb.triggerSync(session, c.req.param('id'));
+    const outcome = await kb.triggerSync(session, sourceId, trigger, (tx, status) => audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId,
+      action: trigger === 'import' ? 'kb.import_requested' : 'kb.sync_triggered',
+      objectId: sourceId, metadata: { outcome: status },
+    }));
     if (!outcome) throw new ApiError('NOT_FOUND');
     if (outcome === 'busy' || outcome === 'imported') throw new ApiError('CONFLICT');
-    await withSession(db, session, (tx) => audit.record(tx, {
-      tenantId: session.tenantId, actorId: session.userId, action: 'kb.sync_triggered', objectId: c.req.param('id'),
-      metadata: { outcome },
-    }));
-    const run = (await kb.runs(session, c.req.param('id')))[0];
-    return c.json(run, 202);
-  });
+    return (await kb.runs(session, sourceId))[0];
+  };
 
-  routes.post('/kb/sources/:id/import', async (c) => {
-    const session = c.get('session');
-    await requireCore(session);
-    const outcome = await kb.triggerSync(session, c.req.param('id'), 'import');
-    if (!outcome) throw new ApiError('NOT_FOUND');
-    if (outcome === 'busy' || outcome === 'imported') throw new ApiError('CONFLICT');
-    await withSession(db, session, (tx) => audit.record(tx, {
-      tenantId: session.tenantId, actorId: session.userId, action: 'kb.import_requested', objectId: c.req.param('id'),
-      metadata: { outcome },
-    }));
-    const run = (await kb.runs(session, c.req.param('id')))[0];
-    return c.json(run, 202);
-  });
+  routes.post('/kb/sources/:id/sync', async (c) =>
+    c.json(await requestSync(c.get('session'), c.req.param('id'), 'manual'), 202));
+
+  routes.post('/kb/sources/:id/import', async (c) =>
+    c.json(await requestSync(c.get('session'), c.req.param('id'), 'import'), 202));
 
   routes.get('/kb/sources/:id/runs', async (c) => {
     const session = c.get('session');
@@ -154,50 +207,36 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     return c.json(kbSpaceList.parse({ items: await kb.listSpaces(session, c.req.param('id')) }));
   });
 
-  routes.put('/kb/sources/:id/spaces/:folder', async (c) => {
+  routes.put('/kb/sources/:id/spaces', async (c) => {
     const session = c.get('session');
     await requireCore(session);
-    const folder = c.req.param('folder') === '%2F' ? '' : decodeURIComponent(c.req.param('folder'));
     const input = kbSpaceUpdate.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
+    const { folder } = input.data;
     if (input.data.kind === 'unit') {
       const unitId = input.data.unit_id;
-      const unitKind = await withSession(db, session, async (tx) => (await sql<{ kind: string }>`select kind from org_units
-        where tenant_id = ${session.tenantId} and id = ${unitId}`.execute(tx)).rows.at(0)?.kind);
-      if (!unitKind) throw new ApiError('NOT_FOUND');
-      if (unitKind !== 'project') throw new ApiError('UNIT_NOT_PROJECT');
+      await withSession(db, session, (tx) => requireProject(tx, session, unitId));
     }
-    const base = input.data.kind === 'channel'
-      ? { kind: 'channel' as const, channel_id: input.data.channel_id, owner_id: null }
-      : input.data.kind === 'personal'
-        ? { kind: 'personal' as const, channel_id: null, owner_id: input.data.owner_id }
-        : input.data.kind === 'unit'
-          ? { kind: 'unit' as const, channel_id: null, owner_id: null, unit_id: input.data.unit_id }
-          : { kind: 'tenant' as const, channel_id: null, owner_id: null };
-    const setting: KbSpaceSetting = { ...base, classification: input.data.classification ?? null,
-      max_level: input.data.max_level };
+    const setting = spaceSettingOf(input.data);
+    const current = (await kb.listSpaces(session, c.req.param('id'))).find((space) => space.folder === folder);
+    const rank = (level: DataLevel | null) => level === null ? -1 : dataLevelRank[level];
+    const ceilingKept = (from: DataLevel | null, to: DataLevel | null | undefined) => to === undefined || to === from
+      || (from !== null && to !== null && dataLevelRank[to] < dataLevelRank[from]);
+    // A folder nobody has set up yet is closed to everyone, whatever its row says: the first setting always opens it.
+    if (current && (current.awaiting_setup || !(current.kind === setting.kind && current.channel_id === setting.channel_id
+      && current.owner_id === setting.owner_id && current.unit_id === (setting.unit_id ?? null)
+      && rank(setting.classification ?? null) >= rank(current.classification)
+      && ceilingKept(current.max_level, setting.max_level)))) {
+      await withSession(db, session, (tx) => refuseWhileComputerUse(tx, session));
+    }
     const applied = await kb.updateSpace(session, c.req.param('id'), folder, setting, {
       expectAwaiting: input.data.expect_awaiting,
-      record: async (tx, saved) => {
-        await audit.record(tx, {
-          tenantId: session.tenantId, actorId: session.userId, action: 'kb.space_updated', objectId: saved.spaceId,
-          metadata: { kind: setting.kind, classification: setting.classification,
-            ...(setting.max_level === undefined ? {} : { max_level: saved.maxLevel }),
-            ...(saved.firstSetup && { first_setup: true, looks_personal: saved.looksPersonal }) },
-        });
-        if (saved.firstSetup) await notifyFolderSetup(tx, orchestrator, session, folder, setting);
-      },
+      confirmAboveOwner: input.data.kind === 'personal' && input.data.confirm_above_owner,
+      record: (tx, saved) => recordFolderSetting(tx, { audit, orchestrator }, session, { folder, setting }, saved),
     });
     if (!applied) throw new ApiError('NOT_FOUND');
-    if (applied === 'already_set_up') throw new ApiError('CONFLICT', '這個資料夾剛剛已經有人設定好了，請重新整理再看。');
-    if (applied === 'level_above_space') {
-      throw new ApiError('CONFLICT', '空間裡已有文件（含封存和垃圾桶裡的）或空間的最低等級高於這個上限，請選更高的上限。');
-    }
-    return c.json(kbSpaceRecord.parse({
-      source_id: c.req.param('id'), folder, kind: setting.kind, channel_id: setting.channel_id,
-      owner_id: setting.owner_id, unit_id: setting.unit_id ?? null, classification: setting.classification, max_level: applied.max_level,
-      held_count: applied.held_count,
-    }));
+    if (typeof applied === 'string') throw folderSettingRefused(applied);
+    return c.json(spaceRecordOf(c.req.param('id'), { folder, setting }, applied.max_level, applied.held_count));
   });
 
   routes.get('/kb/tree', async (c) => {
@@ -228,11 +267,11 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     const input = kbShareToCompanyRequest.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const docId = c.req.param('id');
-    const outcome = await kb.shareToCompany(session, docId, input.data, (tx, copy) => audit.record(tx, {
+    const outcome = await storing(session, () => kb.shareToCompany(session, docId, input.data, (tx, copy) => audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_shared_to_company', objectId: copy.copy_id,
       metadata: { origin_doc_id: docId, space_id: copy.space_id, data_level: copy.data_level, rev: copy.rev,
         created: copy.created },
-    }));
+    })));
     if (outcome.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (outcome.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (outcome.status === 'conflict') {
@@ -280,17 +319,14 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
   });
 
   const save = async (session: DbSession, docId: string, input: Parameters<KbService['saveDoc']>[2]) => {
-    const result = await kb.saveDoc(session, docId, input);
+    const result = await storing(session, () => kb.saveDoc(session, docId, input, (tx, { rev, origin }) => audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId,
+      action: origin === 'restore' ? 'kb.doc_restored' : 'kb.doc_edited', objectId: docId,
+      metadata: { rev, ...('restore' in input && { from_rev: input.restore }) },
+    })));
     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (result.status === 'conflict') throw new ApiError('CONFLICT', '這份文件已有人存了新版本，請重新載入再改。');
-    if (result.changed) {
-      await withSession(db, session, (tx) => audit.record(tx, {
-        tenantId: session.tenantId, actorId: session.userId,
-        action: result.origin === 'restore' ? 'kb.doc_restored' : 'kb.doc_edited', objectId: docId,
-        metadata: { rev: result.rev, ...('restore' in input && { from_rev: input.restore }) },
-      }));
-    }
     return kbDocSaved.parse({ rev: result.rev, changed: result.changed });
   };
   routes.put('/kb/docs/:id/body', async (c) => {
@@ -306,21 +342,17 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
 
   const organize = async (session: DbSession, docId: string,
     input: Parameters<KbService['organizeDoc']>[2]) => {
-    const result = await kb.organizeDoc(session, docId, input);
+    const { action } = input;
+    const result = await storing(session, () => kb.organizeDoc(session, docId, input, (tx, { rev }) => audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId,
+      action: action === 'archive' || action === 'unarchive' ? 'kb.doc_archived'
+        : action === 'trash' ? 'kb.doc_trashed' : 'kb.doc_untrashed',
+      objectId: docId,
+      metadata: { rev, ...(action === 'archive' || action === 'unarchive' ? { archived: action === 'archive' } : {}) },
+    })));
     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (result.status === 'conflict') throw new ApiError('CONFLICT', '這份文件已有人存了新版本，請重新載入再改。');
-    if (result.changed) {
-      const { action } = input;
-      await withSession(db, session, (tx) => audit.record(tx, {
-        tenantId: session.tenantId, actorId: session.userId,
-        action: action === 'archive' || action === 'unarchive' ? 'kb.doc_archived'
-          : action === 'trash' ? 'kb.doc_trashed' : 'kb.doc_untrashed',
-        objectId: docId,
-        metadata: { rev: result.rev, ...(action === 'archive' || action === 'unarchive'
-          ? { archived: action === 'archive' } : {}) },
-      }));
-    }
     return kbDocSaved.parse({ rev: result.rev, changed: result.changed });
   };
   routes.post('/kb/docs/:id/archive', async (c) => {
@@ -344,50 +376,49 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const session = c.get('session');
     const docId = c.req.param('id');
-    const result = await kb.moveDoc(session, docId, input.data);
+    const result = await storing(session, () => kb.moveDoc(session, docId, input.data, (tx, change) => audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_moved', objectId: docId,
+      metadata: { rev: change.rev, from_space_id: change.from_space_id, to_space_id: input.data.space_id,
+        from_level: change.from_level, to_level: change.to_level, operation_id: change.operation_id,
+        // Under a new file name, like a rename: how many documents had their links rewritten (hidden ones are not counted).
+        ...(change.updated ? { updated_doc_count: change.updated.length } : {}) },
+    })));
     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (result.status === 'bad_request') throw new ApiError('BAD_REQUEST', '只能在同一個來源裡移動，路徑的第一層要是目標空間的資料夾。');
+    if (result.status === 'bad_name') throw new ApiError('BAD_REQUEST', badNameMessage);
+    if (result.status === 'too_large') throw new ApiError('PAYLOAD_TOO_LARGE', tooLargeMessage);
     if (result.status === 'conflict') {
       throw new ApiError('CONFLICT', result.reason === 'stale' ? '這份文件已有人存了新版本，請重新載入再改。'
         : result.reason === 'level_above_space' ? '這份文件的資料等級高於目標空間的上限，不能搬進去。'
           : '這個位置已經有同名的文件，請換一個名稱。');
     }
-    // Committed either way: a move OpenFGA has not confirmed is audited too, then answers 503 (unreadable until then).
-    if (result.changed) {
-      await withSession(db, session, (tx) => audit.record(tx, {
-        tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_moved', objectId: docId,
-        metadata: { rev: result.rev, from_space_id: result.from_space_id, to_space_id: input.data.space_id,
-          from_level: result.from_level, to_level: result.to_level, operation_id: result.operation_id },
-      }));
-    }
+    // Committed and audited, but OpenFGA has not confirmed it: unreadable until then.
     if (result.status === 'unconfirmed') throw new ApiError('UNAVAILABLE');
-    return c.json(kbDocSaved.parse({ rev: result.rev, changed: result.changed }));
+    // A new file name answers like a rename; the same name answers as before.
+    return c.json(kbDocMoved.parse(result.not_updated && result.updated
+      ? { rev: result.rev, changed: result.changed, updated: result.updated, not_updated: result.not_updated }
+      : { rev: result.rev, changed: result.changed }));
   });
   routes.post('/kb/docs/:id/rename', async (c) => {
     const input = kbDocRename.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const session = c.get('session');
     const docId = c.req.param('id');
-    const result = await kb.renameDoc(session, docId, input.data);
+    const hash = (path: string) => createHash('sha256').update(session.tenantId + '\0' + path).digest('hex');
+    const result = await storing(session, () => kb.renameDoc(session, docId, input.data, (tx, change) => audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_renamed', objectId: docId,
+      metadata: { rev: change.rev, from_path_hash: hash(change.from_path), to_path_hash: hash(input.data.path),
+        operation_id: change.operation_id, updated_doc_count: change.updated.length },
+    })));
     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');
     if (result.status === 'bad_request') throw new ApiError('BAD_REQUEST', '改名只能在同一個空間裡，換空間請用移動。');
-    if (result.status === 'bad_name') throw new ApiError('BAD_REQUEST', '名稱不能有 [ ] | # 這幾個符號，不然其他文件連不到它。');
-    if (result.status === 'too_large') {
-      throw new ApiError('PAYLOAD_TOO_LARGE', '改成這個名稱後，文件裡連到自己的連結會讓內容超過 1 MiB 的上限，請換短一點的名稱。');
-    }
+    if (result.status === 'bad_name') throw new ApiError('BAD_REQUEST', badNameMessage);
+    if (result.status === 'too_large') throw new ApiError('PAYLOAD_TOO_LARGE', tooLargeMessage);
     if (result.status === 'conflict') {
       throw new ApiError('CONFLICT', result.reason === 'stale' ? '這份文件已有人存了新版本，請重新載入再改。'
         : '這個位置已經有同名的文件，請換一個名稱。');
-    }
-    if (result.changed && result.operation_id) {
-      const hash = (path: string) => createHash('sha256').update(session.tenantId + '\0' + path).digest('hex');
-      await withSession(db, session, (tx) => audit.record(tx, {
-        tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_renamed', objectId: docId,
-        metadata: { rev: result.rev, from_path_hash: hash(result.from_path), to_path_hash: hash(input.data.path),
-          operation_id: result.operation_id, updated_doc_count: result.updated.length },
-      }));
     }
     return c.json(kbDocRenamed.parse({ rev: result.rev, changed: result.changed, updated: result.updated,
       not_updated: result.not_updated }));
@@ -460,6 +491,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
     await withSession(db, session, async (tx) => {
       await sync.require(tx, session, 'manage_knowledge');
       const before = await customExcludes(tx, session.tenantId);
+      if (before.some((pattern) => !next.includes(pattern))) await refuseWhileComputerUse(tx, session);
       await sql`insert into tenant_settings (tenant_id, ai_exclude) values (${session.tenantId}, ${next}::text[])
         on conflict (tenant_id) do update set ai_exclude = excluded.ai_exclude, updated_at = now()`.execute(tx);
       await audit.record(tx, {
@@ -491,7 +523,7 @@ const kbBridgeLimit = bodyLimit({ maxSize: 256 * 1024, onError: (c) => c.json(er
  *  The limits that cover a whole group run for it too, so they must skip it. */
 export const kbChangesRoute = '/api/bridge/kb/runs/:id/changes';
 export const kbBridgePaths = ['/api/bridge/kb/*', '/api/bridge/tasks/:taskId/kb/*', '/api/bridge/tasks/:taskId/drive/*',
-  '/api/bridge/tasks/:taskId/memories/*'];
+  '/api/bridge/tasks/:taskId/memories/*', '/api/bridge/tasks/:taskId/tables/*'];
 
 export function kbBridgeRoutes({ db, kb, tokenLookup }: {
   db: Db;
@@ -548,9 +580,11 @@ export function kbBridgeRoutes({ db, kb, tokenLookup }: {
 
 export const taskToolCallLimit = 24;
 
-export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }: {
+export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, tables }: {
   kb: KbService;
   orchestrator: Orchestrator;
+  /** The shared-table tools (undefined: not mounted). */
+  tables?: TableTools;
   drive?: DriveService;
   audit: Audit;
   tokenLookup: (token: string) => Promise<{ tenantId: string; userId: string; bridgeId: string } | null>;
@@ -570,6 +604,23 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
   interface ClaimedTask {
     tenantId: string; originUserId: string; agentId: string; audience: KbAudience | null; dataLevel: DataLevel;
     drive: 'ok' | 'channel' | 'tier';
+    /** For the table tools: their action check, audit and audience channel. */
+    taskId: string; actionCeiling: ActionLevel; channelId: string | null;
+  }
+
+  /** The task, locked after its Bridge, as long as it runs and this Bridge holds it. */
+  async function heldTask(tx: DbTransaction, { session, bridgeId }: { session: DbSession; bridgeId: string }, taskId: string) {
+    const active = (await sql`select 1 from bridges
+      where tenant_id = ${session.tenantId} and id = ${bridgeId} and revoked_at is null
+      for update`.execute(tx)).rows.at(0);
+    if (!active) throw new ApiError('UNAUTHORIZED');
+    const row = await readTaskRow(tx, session, taskId, true);
+    if (!row) throw new ApiError('NOT_FOUND');
+    // A finished task answers 409 to any Bridge: nobody keeps reading after completion.
+    if (isFinal(row.status)) throw new ApiError('CONFLICT');
+    if (row.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
+    if (row.origin === 'staff_plan') throw new ApiError('FORBIDDEN');
+    return row;
   }
 
   /** Shared guard: the task must exist, be claimed by this Bridge and still pass the asker's access checks. */
@@ -578,16 +629,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
     const { session, bridgeId } = c.get('bridge');
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(taskId)) throw new ApiError('NOT_FOUND');
     const answer = await orchestrator.run(session, async (tx) => {
-      const active = (await sql`select 1 from bridges
-        where tenant_id = ${session.tenantId} and id = ${bridgeId} and revoked_at is null
-        for update`.execute(tx)).rows.at(0);
-      if (!active) throw new ApiError('UNAUTHORIZED');
-      const row = await readTaskRow(tx, session, taskId, true);
-      if (!row) throw new ApiError('NOT_FOUND');
-      // A finished task answers 409 to any Bridge: nobody keeps reading after completion.
-      if (isFinal(row.status)) throw new ApiError('CONFLICT');
-      if (row.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
-      if (row.origin === 'staff_plan') throw new ApiError('FORBIDDEN');
+      const row = await heldTask(tx, { session, bridgeId }, taskId);
       // AuthzUnavailable propagates → 503 UNAVAILABLE (retryable): the runner keeps the task and retries.
       if (!await orchestrator.taskAccess(tx, session, row)) {
         await orchestrator.failForPermission(tx, session, row);
@@ -605,6 +647,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
         audience: searchable ? { docs: audience?.docs ?? null,
           maxLevel: audience && dataLevelRank[audience.maxLevel] < dataLevelRank.confidential ? audience.maxLevel : 'confidential' as const }
           : audience,
+        taskId: row.id, actionCeiling: ceilingOf(row), channelId: orchestrator.resultChannel(row) ?? null,
       };
     });
     if (!answer) throw new ApiError('FORBIDDEN');
@@ -615,21 +658,34 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
    * Whatever the runner reads raises the task's data level to the most sensitive document in the answer,
    * before the content leaves the service. The channel summary and task views follow that level, so a
    * confidential document read for a core-circle asker is never posted in full to a wider channel.
+   * `cause` goes into the audit record, which can never be corrected: each caller names what it read. `docs` are the
+   * documents the answer names: one not open to the whole company marks the task (limited_touched), and so does Drive.
+   * `narrow`: the answer names a table that not the whole company reads (tables-agent narrowTable), which marks it too.
    */
   async function raiseLevel(c: { get: (key: 'bridge') => { session: DbSession; bridgeId: string } }, taskId: string,
-    levels: DataLevel[], driveTouched = false) {
-    if (!levels.length) return;
-    const top = levels.reduce(maxData);
+    levels: DataLevel[], cause: LevelRaiseCause, passagesOf: DeliveredDoc[] = [], docs: string[] = [], narrow = false) {
+    if (!levels.length && !docs.length && !narrow) return;
     const { session, bridgeId } = c.get('bridge');
     await orchestrator.run(session, async (tx) => {
       const row = await readTaskRow(tx, session, taskId, true);
       if (!row?.claimed_by_bridge || row.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
       if (isFinal(row.status)) throw new ApiError('CONFLICT');
-      const before = row.data_level;
-      await raiseTaskLevel(tx, session, row, { level: top, kb: true, drive: driveTouched,
-        readAudit: { audit, actorId: row.origin_user_id, cause: driveTouched ? 'drive' : 'kb' } });
-      if (row.data_level !== before) await orchestrator.notice(tx, session, 'task.updated', taskId, row.origin_user_id);
+      const limited = narrow || cause === 'drive' || await orchestrator.limitedDocs(tx, session, docs);
+      // A list names documents without raising the level: only the mark.
+      if (levels.length) await raiseLocked(tx, session, row, levels.reduce(maxData), cause, limited);
+      else await raiseTaskLevel(tx, session, row, { limited });
+      // Search results only; a whole document and Drive content have their own records.
+      await recordPassagesDelivered(audit, tx, row, 'search', passagesOf);
     });
+  }
+
+  /** The raise itself, for a caller that holds the task's row lock. */
+  async function raiseLocked(tx: DbTransaction, session: DbSession, row: TaskRow, level: DataLevel, cause: LevelRaiseCause,
+    limited = false) {
+    const before = row.data_level;
+    await raiseTaskLevel(tx, session, row, { level, kb: true, kbRead: cause === 'kb', drive: cause === 'drive', limited,
+      readAudit: { audit, actorId: row.origin_user_id, cause } });
+    if (row.data_level !== before) await orchestrator.notice(tx, session, 'task.updated', row.id, row.origin_user_id);
   }
 
   routes.post('/tasks/:taskId/kb/list', async (c) => {
@@ -640,6 +696,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
     const tree = { items: all.items.map((space) => ({ ...space, docs: space.docs.filter((doc) => inAudience(task.audience, doc)
       && dataLevelRank[doc.data_level] <= dataLevelRank[task.dataLevel]) }))
       .filter((space) => space.docs.length > 0) };
+    // Titles are content too: naming a document marks the task. A list does not raise its level.
+    await raiseLevel(c, taskId, [], 'kb', [], tree.items.flatMap((space) => space.docs.map((doc) => doc.id)));
     return c.json(tree);
   });
 
@@ -651,7 +709,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
       input.data.query, undefined, input.data.limit));
     const items = found.items.filter((hit) => inAudience(task.audience, hit.doc));
     const result = task.audience ? { items, total: items.length } : found;
-    await raiseLevel(c, c.req.param('taskId'), result.items.map(hit => hit.doc.data_level));
+    await raiseLevel(c, c.req.param('taskId'), result.items.map(hit => hit.doc.data_level), 'kb', result.items.map(hit => hit.doc),
+      result.items.map((hit) => hit.doc.id));
     return c.json(result);
   });
 
@@ -678,7 +737,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
           ? { ...link, doc_id: null, anchor: null } : link;
       }),
     } : parsed;
-    await raiseLevel(c, taskId, [detail.data_level, ...detail.backlinks.map(link => link.data_level)]);
+    const read = [detail, ...detail.backlinks];
+    await raiseLevel(c, taskId, read.map((item) => item.data_level), 'kb', [], read.map((item) => item.id));
     return c.json(detail);
   });
 
@@ -692,7 +752,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
     const patterns = await orchestrator.run(session, (tx) => excludePatterns(tx, task.tenantId));
     const result = drive ? await drive.search(task.originUserId, input.data.query, input.data.limit,
       driveExcludedBy(patterns)) : driveUnavailableResult('not_linked');
-    if (result.status === 'ok' && result.items.length) await raiseLevel(c, taskId, ['confidential'], true);
+    if (result.status === 'ok' && result.items.length) await raiseLevel(c, taskId, ['confidential'], 'drive');
     return c.json(driveSearchResult.parse(result));
   });
 
@@ -708,7 +768,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
     const result = drive ? await drive.read(task.originUserId, fileId.data, driveExcludedBy(patterns))
       : driveUnavailableResult('not_linked');
     if (result.status === 'ok') {
-      await raiseLevel(c, taskId, ['confidential'], true);
+      await raiseLevel(c, taskId, ['confidential'], 'drive');
       await orchestrator.run(session, (tx) => audit.record(tx, {
         tenantId: task.tenantId, actorId: task.originUserId, action: 'drive.file_read', objectId: taskId,
         metadata: { drive_file_id: fileId.data },
@@ -716,6 +776,56 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit }
     }
     return c.json(driveReadResult.parse(result));
   });
+
+  // Shared tables (tables-agent.ts). A query and a change raise the task before what is stored leaves; writes are A2 and
+  // never level down. A write locks the task first and the table after it, in its own transaction.
+  if (tables) {
+    const lockTask = (c: { get: (key: 'bridge') => { session: DbSession; bridgeId: string } }, taskId: string): LockTask =>
+      async (tx) => {
+        const { session, bridgeId } = c.get('bridge');
+        const row = await heldTask(tx, { session, bridgeId }, taskId);
+        return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
+          local: row.local_touched ?? false, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
+      };
+    const tableId = (c: { req: { param: (name: 'tableId') => string | undefined } }) => idParam(DataTableId, c.req.param('tableId'));
+    routes.post('/tasks/:taskId/tables/list', async (c) => {
+      const taskId = c.req.param('taskId');
+      const task = await claimedTask(c, taskId);
+      tables.takeRead(task);
+      await readBody(c.req.raw);
+      const listed = await tables.list(task);
+      // Names are content too: naming a narrow table marks the task. A list does not raise its level.
+      await raiseLevel(c, taskId, [], 'table', [], [], listed.some(narrowTable));
+      return c.json(tableList.parse({ items: listed.map(tableSummaryOf) }));
+    });
+    routes.post('/tasks/:taskId/tables/create', async (c) => {
+      const task = await claimedTask(c, c.req.param('taskId'));
+      tables.takeWrite(task);
+      return c.json(await tables.create(task, await parseBody(c.req.raw, tableCreate), lockTask(c, task.taskId)), 201);
+    });
+    routes.post('/tasks/:taskId/tables/:tableId/query', async (c) => {
+      const taskId = c.req.param('taskId');
+      const task = await claimedTask(c, taskId);
+      tables.takeRead(task);
+      const { page, level, narrow } = await tables.query(task, tableId(c), await parseBody(c.req.raw, tableQaQuery));
+      await raiseLevel(c, taskId, [level], 'table', [], [], narrow);
+      return c.json(tableQaPage.parse(page));
+    });
+    routes.post('/tasks/:taskId/tables/:tableId/rows', async (c) => {
+      const task = await claimedTask(c, c.req.param('taskId'));
+      tables.takeWrite(task);
+      const items = await tables.insert(task, tableId(c), await parseBody(c.req.raw, tableQaInsert),
+        lockTask(c, task.taskId));
+      return c.json(tableRowList.parse({ items }), 201);
+    });
+    routes.post('/tasks/:taskId/tables/:tableId/rows/:rowId', async (c) => {
+      const task = await claimedTask(c, c.req.param('taskId'));
+      tables.takeWrite(task);
+      const rowId = idParam(DataRowId, c.req.param('rowId'));
+      return c.json(await tables.update(task, tableId(c), rowId, await parseBody(c.req.raw, tableRowUpdate),
+        lockTask(c, task.taskId)));
+    });
+  }
 
   return routes;
 }

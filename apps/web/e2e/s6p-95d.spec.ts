@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { signIn, slow, missed, missedRename, reconnect, thread, tagged, hold, acted, go, room, post, edit, remove, badGateway, failing, ownReads, reloadLine, pair, topicHash, missedNew, searchHash, busySentence, failWhile, meanwhile, closeContexts } from './s6p-95-shared.ts';
+import { signIn, slow, missed, missedRename, reconnect, thread, opened, tagged, hold, acted, go, room, post, edit, remove, badGateway, failing, ownReads, reloadLine, pair, topicHash, missedNew, searchHash, busySentence, failWhile, meanwhile, closeContexts } from './s6p-95-shared.ts';
+import { inTopics } from './nav.ts';
 
 test.afterEach(closeContexts);
 
@@ -15,33 +16,33 @@ for (const times of [1, 4] as const) {
     const topic = '誤貼金鑰 sk-' + tag;
     const secret = await post(alice, channel.id, topic, '密碼是 hunter2-' + tag);
     await post(alice, channel.id, topic, '後面的回覆 ' + tag);
-    const topics = bob.getByRole('navigation', { name: '主題' });
     const list = '/api/channels/' + channel.id + '/topics';
     const own = ownReads(bob, list);
     await go(bob, '#/channel/' + channel.id);
-    await expect(topics.getByText('sk-' + tag)).toBeVisible(slow);
+    await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toBeVisible(slow));
     await expect(thread(bob).getByText('hunter2-' + tag)).toBeVisible(slow);
+    await opened(bob);
 
     link.away = true;
     await own.park();
     await remove(alice, secret.id);
     await missed(link, 'message.deleted', secret.id);
     await missedRename(link, secret.id);
-    await expect(topics.getByText('sk-' + tag)).toBeVisible();
+    await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toBeVisible());
     const lists = await failing(bob, list, times);
     own.open();
     await reconnect(link);
     // The page itself was read: the tombstone is there whatever the list does.
-    await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+    await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
 
     if (times === 4) {
       await meanwhile(bob, expect(reloadLine(bob)).toBeVisible({ timeout: 20_000 }));
       expect(lists.asked).toBe(4);
       await expect(reloadLine(bob)).toContainText('畫面可能不是最新');
-      await expect(topics.getByText('sk-' + tag)).toBeVisible();
+      await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toBeVisible());
       await reloadLine(bob).getByRole('button', { name: '重新載入' }).click();
     }
-    await meanwhile(bob, expect(topics.getByText('sk-' + tag)).toHaveCount(0, slow));
+    await meanwhile(bob, inTopics(bob, list => expect(list.getByText('sk-' + tag)).toHaveCount(0, slow)));
     expect(lists.asked).toBe(times + 1);
     await expect(reloadLine(bob)).toHaveCount(0);
     await expect(bob.locator('.error')).toHaveCount(0);
@@ -61,12 +62,12 @@ for (const reread of ['fails', 'works'] as const) {
     const topic = '誤貼金鑰 sk-' + tag;
     const secret = await post(alice, channel.id, topic, '密碼是 hunter2-' + tag);
     await post(alice, channel.id, topic, '後面的回覆 ' + tag);
-    const topics = bob.getByRole('navigation', { name: '主題' });
     const list = '/api/channels/' + channel.id + '/topics';
     const own = ownReads(bob, list);
     await go(bob, '#/channel/' + channel.id);
-    await expect(topics.getByText('sk-' + tag)).toBeVisible(slow);
+    await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toBeVisible(slow));
     await expect(thread(bob).getByText('hunter2-' + tag)).toBeVisible(slow);
+    await opened(bob);
 
     link.away = true;
     await own.park();
@@ -74,7 +75,7 @@ for (const reread of ['fails', 'works'] as const) {
     await missed(link, 'message.deleted', secret.id);
     await missedRename(link, secret.id);
     await missedNew(link, (await post(alice, channel.id, '別的主題 ' + tag, '離線時的新訊息 ' + tag)).id);
-    await expect(topics.getByText('sk-' + tag)).toBeVisible();
+    await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toBeVisible());
     const state = { down: true, asked: 0 };
     await bob.route(url => url.pathname === list, async route => {
       if (route.request().method() !== 'GET' || !state.down) { await route.fallback(); return; }
@@ -90,13 +91,13 @@ for (const reread of ['fails', 'works'] as const) {
 
     if (reread === 'fails') {
       await meanwhile(bob, expect(reloadLine(bob)).toBeVisible({ timeout: 25_000 }));
-      await expect(topics.getByText('sk-' + tag)).toBeVisible();
+      await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toBeVisible());
       state.down = false;
       await reloadLine(bob).getByRole('button', { name: '重新載入' }).click();
-      await expect(topics.getByText('sk-' + tag)).toHaveCount(0, slow);
+      await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toHaveCount(0, slow));
       await expect(bob.locator('.error')).toHaveCount(0);
     } else {
-      await expect(topics.getByText('sk-' + tag)).toHaveCount(0, slow);
+      await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toHaveCount(0, slow));
       await expect(reloadLine(bob)).toHaveCount(0);
     }
     // The view did read on its own while the reread's read was on its way: without that this checks nothing.
@@ -115,16 +116,34 @@ test('頻道：重連後的重讀連試四次，每次等的時間是 1、2、4 
   const tag = tagged();
   const topic = '間隔-' + tag;
   const message = await post(alice, channel.id, topic, '舊內容 ' + tag);
+  const path = '/api/channels/' + channel.id + '/messages';
+  const own = ownReads(bob, path);
   await go(bob, topicHash(channel.id, topic));
   await expect(thread(bob).getByText('舊內容 ' + tag)).toBeVisible(slow);
+  await opened(bob);
 
   link.away = true;
+  // A read of the page's own (one sent again after a 429, say) is over or kept: none brings the edit before the
+  // reconnect, and the new content can only come from the reread counted below.
+  await own.park();
   await edit(alice, message.id, '新內容 ' + tag);
   await missed(link, 'message.edited', message.id);
-  const reads = await failWhile(bob, '/api/channels/' + channel.id + '/messages', () => reads.asked < 4);
+  const reads = await failWhile(bob, path, () => reads.asked < 4);
+  // Each wait is drawn: with the draw at 0.2 the page waits 850, 1700 and 3400 ms, not the 1, 2 and 4 s planned.
+  await bob.evaluate(() => {
+    Math.random = () => 0.2;
+    const set = window.setTimeout.bind(window);
+    const waits: number[] = [];
+    (window as unknown as { __waits: number[] }).__waits = waits;
+    window.setTimeout = ((run: () => void, ms?: number) => { waits.push(ms ?? 0); return set(run, ms); }) as typeof window.setTimeout;
+  });
+  await expect(thread(bob).getByText('舊內容 ' + tag)).toBeVisible();
+  own.open();
   await reconnect(link);
   await expect(thread(bob).getByText('新內容 ' + tag)).toBeVisible({ timeout: 25_000 });
   expect(reads.asked).toBe(4);
+  const waits = await bob.evaluate(() => (window as unknown as { __waits: number[] }).__waits);
+  expect(waits).toEqual(expect.arrayContaining([850, 1_700, 3_400]));
 
   const gaps = reads.at.slice(1, 4).map((time, index) => time - (reads.at[index] ?? 0));
   [1_000, 2_000, 4_000].forEach((planned, index) => {
@@ -143,16 +162,16 @@ test('頻道（全部主題）：斷線前問的主題清單在重連後才回�
   const fresh = '新主題-' + tag;
   const secret = await post(alice, channel.id, topic, '密碼是 hunter2-' + tag);
   await post(alice, channel.id, topic, '後面的回覆 ' + tag);
-  const topics = bob.getByRole('navigation', { name: '主題' });
   const list = '/api/channels/' + channel.id + '/topics';
   await go(bob, '#/channel/' + channel.id);
-  await expect(topics.getByText('sk-' + tag)).toBeVisible(slow);
+  await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toBeVisible(slow));
   await expect(thread(bob).getByText('hunter2-' + tag)).toBeVisible(slow);
+  await opened(bob);
 
   const old = await hold(bob, list);
   await post(alice, channel.id, fresh, '新主題的第一則 ' + tag);
   await old.inFlight;
-  await expect(topics.getByText(fresh)).toHaveCount(0);
+  await inTopics(bob, list => expect(list.getByText(fresh)).toHaveCount(0));
 
   link.away = true;
   await remove(alice, secret.id);
@@ -161,18 +180,18 @@ test('頻道（全部主題）：斷線前問的主題清單在重連後才回�
   const state = { down: true };
   await failWhile(bob, list, () => state.down);
   await reconnect(link);
-  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
   old.release();
   await acted(bob, old);
   await meanwhile(bob, expect(reloadLine(bob)).toBeVisible({ timeout: 25_000 }));
   // The answer that came late was left out: it is older than the reconnect, and it may have the old name.
-  await expect(topics.getByText(fresh)).toHaveCount(0);
-  await expect(topics.getByText('sk-' + tag)).toBeVisible();
+  await inTopics(bob, list => expect(list.getByText(fresh)).toHaveCount(0));
+  await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toBeVisible());
 
   state.down = false;
   await reloadLine(bob).getByRole('button', { name: '重新載入' }).click();
-  await expect(topics.getByText(fresh)).toBeVisible(slow);
-  await expect(topics.getByText('sk-' + tag)).toHaveCount(0);
+  await inTopics(bob, list => expect(list.getByText(fresh)).toBeVisible(slow));
+  await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toHaveCount(0));
   await expect(bob.locator('.error')).toHaveCount(0);
   await expect(bob.getByText('sk-' + tag)).toHaveCount(0);
 });
@@ -185,10 +204,9 @@ test('頻道（全部主題）：主題改名後清單連試四次都讀不到�
   const topic = '誤貼金鑰 sk-' + tag;
   const secret = await post(alice, channel.id, topic, '密碼是 hunter2-' + tag);
   await post(alice, channel.id, topic, '後面的回覆 ' + tag);
-  const topics = bob.getByRole('navigation', { name: '主題' });
   const list = '/api/channels/' + channel.id + '/topics';
   await go(bob, '#/channel/' + channel.id);
-  await expect(topics.getByText('sk-' + tag)).toBeVisible(slow);
+  await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toBeVisible(slow));
   await expect(thread(bob).getByText('hunter2-' + tag)).toBeVisible(slow);
   const state = { down: true };
   const lists = await failWhile(bob, list, () => state.down);
@@ -198,7 +216,7 @@ test('頻道（全部主題）：主題改名後清單連試四次都讀不到�
   await meanwhile(bob, expect(reloadLine(bob)).toBeVisible({ timeout: 25_000 }));
   expect(lists.asked).toBeGreaterThanOrEqual(4);
   await expect(reloadLine(bob)).toContainText('畫面可能不是最新');
-  await expect(topics.getByText('sk-' + tag)).toBeVisible();
+  await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toBeVisible());
   // The view's own list reads failed with the same sentence: one line says it.
   await expect(bob.getByRole('alert').filter({ hasText: busySentence })).toHaveCount(1);
   await bob.screenshot({ path: test.info().outputPath('s6p-95d-topics-reload.png') });
@@ -206,8 +224,8 @@ test('頻道（全部主題）：主題改名後清單連試四次都讀不到�
   // The list can be read again: the next live read brings it, and nothing is left of the failure.
   state.down = false;
   await post(alice, channel.id, '別的主題 ' + tag, '之後的訊息 ' + tag);
-  await expect(topics.getByText('sk-' + tag)).toHaveCount(0, slow);
-  await expect(topics.getByText('別的主題 ' + tag)).toBeVisible();
+  await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toHaveCount(0, slow));
+  await inTopics(bob, list => expect(list.getByText('別的主題 ' + tag)).toBeVisible());
   await expect(reloadLine(bob)).toHaveCount(0);
   await expect(bob.locator('.error')).toHaveCount(0);
   await expect(bob.getByRole('alert')).toHaveCount(0);
@@ -220,17 +238,16 @@ test('頻道（全部主題）：主題改名後清單第一次讀不到，自�
   const topic = '誤貼金鑰 sk-' + tag;
   const secret = await post(alice, channel.id, topic, '密碼是 hunter2-' + tag);
   await post(alice, channel.id, topic, '後面的回覆 ' + tag);
-  const topics = bob.getByRole('navigation', { name: '主題' });
   const list = '/api/channels/' + channel.id + '/topics';
   await go(bob, '#/channel/' + channel.id);
-  await expect(topics.getByText('sk-' + tag)).toBeVisible(slow);
+  await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toBeVisible(slow));
   await expect(thread(bob).getByText('hunter2-' + tag)).toBeVisible(slow);
   const until = { time: Number.POSITIVE_INFINITY };
   const lists = await failWhile(bob, list, () => Date.now() < until.time);
   until.time = Date.now() + 1_600;
   await remove(alice, secret.id);
 
-  await expect(topics.getByText('sk-' + tag)).toHaveCount(0, { timeout: 15_000 });
+  await inTopics(bob, list => expect(list.getByText('sk-' + tag)).toHaveCount(0, { timeout: 15_000 }));
   expect(lists.asked).toBeGreaterThanOrEqual(2);
   await expect(reloadLine(bob)).toHaveCount(0);
   await expect(bob.locator('.error')).toHaveCount(0);
@@ -311,9 +328,9 @@ test('頻道（全部主題）：改名後清單的錯誤行還在時重連、�
   const secret = await post(alice, channel.id, topic, '密碼是 hunter2-' + tag);
   const other = await post(alice, channel.id, '別的 ' + tag, '舊內文 old-' + tag);
   await post(alice, channel.id, topic, '後面的回覆 ' + tag);
-  const topics = bob.getByRole('navigation', { name: '主題' });
   await go(bob, '#/channel/' + channel.id);
   await expect(thread(bob).getByText('舊內文 old-' + tag)).toBeVisible(slow);
+  await opened(bob);
   const listState = { down: true };
   await failWhile(bob, '/api/channels/' + channel.id + '/topics', () => listState.down);
   await remove(alice, secret.id);
@@ -333,7 +350,7 @@ test('頻道（全部主題）：改名後清單的錯誤行還在時重連、�
 
   listState.down = false;
   await post(alice, channel.id, '之後 ' + tag, '之後的訊息 ' + tag);
-  await expect(topics.getByText('之後 ' + tag)).toBeVisible(slow);
+  await inTopics(bob, list => expect(list.getByText('之後 ' + tag)).toBeVisible(slow));
   // The page is still the one from before the reconnect, with the removed text.
   await expect(thread(bob).getByText('舊內文 old-' + tag)).toBeVisible();
   await expect(reloadLine(bob)).toBeVisible({ timeout: 3_000 });

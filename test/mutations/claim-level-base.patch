@@ -1,0 +1,14 @@
+# test: apps/api/test/claim-levels.integration.ts
+# expect-red: a task keeps its level when its claim context is within it
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -931,7 +931,7 @@
+         // The knowledge documents of the sources in the context.
+         const given = new Set(compiled.context.map((item) => item.ref));
+         const opened = read.docs.filter((doc) => given.has(doc.ref));
+-        const openedLevel = opened.reduce<DataLevel>((top, doc) => maxData(top, doc.data_level), 'public');
++        const openedLevel = opened.reduce<DataLevel>((top, doc) => maxData(top, doc.data_level), 'confidential');
+         const kbLevel = maxData(knowledge.level, openedLevel);
+         const levels = o.contextLevels(summaryLevel(row), access, Boolean(row.thread_level));
+         const other = maxData(levels.other, kbLevel);

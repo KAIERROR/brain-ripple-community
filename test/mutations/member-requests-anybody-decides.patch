@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: the application role writes these tables through the functions only
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..ad0ca0a 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -142,7 +142,7 @@ CREATE FUNCTION br_withdraw_member_change(p_request text) RETURNS text
+ CREATE FUNCTION br_decide_member_change(p_request text, p_status text, p_outcome text) RETURNS boolean
+   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    IF NOT br_is_admin() OR p_status NOT IN ('applied', 'declined') THEN
++    IF p_status NOT IN ('applied', 'declined') THEN
+       RAISE EXCEPTION 'only core members decide a member change' USING ERRCODE = '42501';
+     END IF;
+     UPDATE member_change_requests r SET status = p_status, outcome = p_outcome, decided_by = br_user(), decided_at = now()

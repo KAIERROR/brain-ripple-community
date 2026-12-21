@@ -1,0 +1,15 @@
+# test: apps/bridge/test/agent-browser-takeover.test.ts
+# expect-red: only a run that has Computer Use, and such a run keeps Computer Use on at the service until it ends
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 38a0067e..35f2d57b 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -809,7 +809,7 @@ export async function computerUseFor(local: boolean | undefined, setup: ClaudeEn
+   if (local !== true || !setup?.cua || !setup.host.acknowledged || !setup.host.desktopKeyMatches) return undefined;
+   const reread = () => readComputerUseSettings(setup.settingsFile, setup.identity, setup.host);
+   const settings = await reread();
+-  if (!settings || !computerUseOffered(local, settings)) return undefined;
++  if (!settings || (!setup.agentBrowser && !computerUseOffered(local, settings))) return undefined;
+   const tools = await setup.cua();
+   if (!tools) return undefined;
+   return {

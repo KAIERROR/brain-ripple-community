@@ -1,0 +1,19 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: while a group change waits for its confirmation a DM keeps its documents and a channel gets none
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1543,12 +1543,11 @@
+   async kbAudience(tx: DbTransaction, session: DbSession, task: TaskRow): Promise<KbAudience | null> {
+     const ceiling = await this.chainCeiling(tx, session, task.handoff.chain);
+     const channelId = this.resultChannel(task);
++    const stamp = await this.readersStamp(tx, session);
+     if (!channelId) {
+       const onCard = await this.cardAudience(tx, session, task, ceiling);
+       return onCard ?? (ceiling === 'secret' ? null : { docs: null, maxLevel: ceiling });
+     }
+-    // Read before any reuse, and compared again once the permission service has answered for every member.
+-    const stamp = await this.readersStamp(tx, session);
+     const channel = (await sql<{ visibility: string }>`select visibility from channels
+       where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);
+     const members = (await sql<{ user_id: string }>`select user_id from channel_members

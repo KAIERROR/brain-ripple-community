@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: a share above the ceiling of the folder it goes to leaves no copy there, and gets the fixed answer
-diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
-index df4b08c..df070d6 100644
---- a/apps/api/migrations/166-kb-level-ceiling.sql
-+++ b/apps/api/migrations/166-kb-level-ceiling.sql
-@@ -438,6 +438,10 @@ CREATE OR REPLACE FUNCTION br_kb_share_to_company(p_tenant text, p_doc text, p_s
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..7807f5f3 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -580,6 +580,10 @@
    END $$;
  REVOKE ALL ON FUNCTION br_kb_share_to_company(text, text, text, text, int, boolean) FROM PUBLIC;
  GRANT EXECUTE ON FUNCTION br_kb_share_to_company(text, text, text, text, int, boolean) TO brain_ripple_app;

@@ -1,0 +1,15 @@
+# test: apps/web/src/chat.test.tsx
+# expect-red: beside a channel title: how many people, and 邀同事 only for who may invite
+diff --git a/apps/web/src/chat-views.tsx b/apps/web/src/chat-views.tsx
+index ae58cc12..0b7ecf1f 100644
+--- a/apps/web/src/chat-views.tsx
++++ b/apps/web/src/chat-views.tsx
+@@ -102,7 +102,7 @@ export function ChannelPeople({ chat, count }: { chat: Pick<ChatState, 'refresh'
+ 
+ /** Where 邀同事 in a channel's 「⋯」 leads, or undefined when it is not shown: only for who may invite, never in an archived channel. */
+ export function inviteRoute(channel: { archived?: boolean | undefined }, canInvite: boolean, canManageMembers: boolean): Route | undefined {
+-  if (!canInvite || channel.archived === true) return undefined;
++  if (channel.archived === true) return undefined;
+   return { view: canManageMembers ? 'people' : 'invites' };
+ }
+ 

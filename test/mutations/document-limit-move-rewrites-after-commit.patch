@@ -1,0 +1,29 @@
+# test: apps/api/test/document-limits.integration.ts
+# expect-red: a move under a new file name counts every document it rewrites, and without room for all of them changes none
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 06e962d8..d4daaf9c 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1049,8 +1049,8 @@
+           where tenant_id = ${session.tenantId} and id = ${docId} and rev = ${input.base_rev}`.execute(tx)).numAffectedRows;
+         if (written !== 1n) throw new Error('kb move: the locked row changed');
+         await this.sync.markPending(tx, session.tenantId, [{ type: 'kb_doc', id: docId }]);
+-        const relinked = renamed
+-          ? await this.relinkLinkers(tx, session, { linkers, rows, from: doc.path, to: path, origin: 'move', operationId }) : null;
++        const relinked = renamed ? { updated: linkers.filter((linker) => linker.can_edit).map((linker) => linker.id),
++          not_updated: [] as KbNotUpdated } : null;
+         const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
+           ...(relinked ? { updated: relinked.updated } : {}) };
+         // The audit rows last: they hold the tenant's audit lock until the commit.
+@@ -1064,6 +1064,11 @@
+       throw error;
+     }
+     if (result.status !== 'saved') return result;
++    if (renamed) {
++      const relinked = await withSession(this.db, session, async (tx) => this.relinkLinkers(tx, session, { linkers,
++        rows: await this.lockForRelink(tx, session.tenantId, docId, linkers), from: doc.path, to: path, origin: 'move', operationId }));
++      result = { ...result, updated: relinked.updated, not_updated: relinked.not_updated };
++    }
+     for (const changed of [docId, ...(result.updated ?? [])]) {
+       try { await this.relinkDoc(session.tenantId, changed); } catch {
+         this.log('[kb] rebuilding the links after a move failed; the next read of this document rebuilds them');

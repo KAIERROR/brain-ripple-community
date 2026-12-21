@@ -1,0 +1,13 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: while a change waits for its confirmation the Agent is told to have the question asked again later
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1618,7 +1618,6 @@
+     return {
+       items: found.map((hit) => ({ ref: 'kb:' + hit.ref.doc_id, text: asData('kb', hit.ref.doc_id, kbContextText(hit)) })),
+       notice: refs.length > 0 ? kbNotice
+-        : waiting ? kbPendingNotice + kbNoHitNotice
+         : (nothingShared ? (card ? kbCardAudienceNotice : kbEmptyAudienceNotice) : '') + (question ? kbNoHitNotice : ''),
+       level: maxKbLevel(refs),
+       // The documents in `items`, each once, for the claim to record when it hands the work out.

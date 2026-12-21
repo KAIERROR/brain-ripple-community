@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: the core tier is told how many are held, and the path only where they read; the owner of a personal space gets levels
-diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
-index 1d81b27..5baf9d7 100644
---- a/apps/api/migrations/166-kb-level-ceiling.sql
-+++ b/apps/api/migrations/166-kb-level-ceiling.sql
-@@ -494,7 +494,7 @@
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..26627bf5 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -639,7 +639,7 @@
    AS $$
      SELECT s.source_id, s.folder, d.path
        FROM kb_docs d JOIN kb_spaces s ON s.tenant_id = d.tenant_id AND s.id = d.space_id

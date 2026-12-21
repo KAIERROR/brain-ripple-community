@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, a DM upgrade, a knowledge space, a share and an access review wait
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 4a9d2fea..d559cc31 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -196,7 +196,6 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
+       && current.owner_id === setting.owner_id && current.unit_id === (setting.unit_id ?? null)
+       && rank(setting.classification ?? null) >= rank(current.classification)
+       && ceilingKept(current.max_level, setting.max_level)))) {
+-      await withSession(db, session, (tx) => refuseWhileComputerUse(tx, session));
+     }
+     const applied = await kb.updateSpace(session, c.req.param('id'), folder, setting, {
+       expectAwaiting: input.data.expect_awaiting,

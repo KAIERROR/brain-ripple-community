@@ -3,6 +3,7 @@ import type { Channel, Dm, Member, UnreadEntry } from '@brain-ripple/contracts/c
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
 import { ApiFailure } from './api.ts';
+import type { AutoSpeakState } from './channel-agent-settings.tsx';
 import type { ChatApi } from './chat-api.ts';
 import { catchUpGate, readSnapshot, snapshotProblem } from './chat-refresh.ts';
 
@@ -40,6 +41,9 @@ export function useChat(api: ChatApi, me: string, onUnauthorized: () => void) {
   const [dms, dmList] = useSnapshotList<Dm>();
   const [unread, setUnread] = useState(new Map<string, UnreadEntry>());
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
+  // Whether both my channels and my DMs have come in once (until then, an empty list means nothing yet).
+  const [listed, setListed] = useState(false);
+  const came = useRef({ channels: false, dms: false });
   const [resync, setResync] = useState(0);
   const [error, setError] = useState('');
   const listeners = useRef(new Set<Listener>());
@@ -99,6 +103,9 @@ export function useChat(api: ChatApi, me: string, onUnauthorized: () => void) {
     // Each part that came in is shown; a part that failed keeps what was there.
     applyChannels(snapshot.channels.ok ? snapshot.channels.value : undefined);
     applyDms(snapshot.dms.ok ? snapshot.dms.value : undefined);
+    if (snapshot.channels.ok) came.current.channels = true;
+    if (snapshot.dms.ok) came.current.dms = true;
+    if (came.current.channels && came.current.dms) setListed(true);
     if (snapshot.members.ok) setMembers(snapshot.members.value);
     if (problem === undefined) setError('');
     else fail(problem);
@@ -191,9 +198,13 @@ export function useChat(api: ChatApi, me: string, onUnauthorized: () => void) {
     (b.last_message_at ?? b.created_at).localeCompare(a.last_message_at ?? a.created_at)), [dms]);
 
   return {
-    me, members, memberMap, channels, dms: sortedDms, unread, status, resync, error, setError, fail,
+    me, members, memberMap, channels, dms: sortedDms, listed, unread, status, resync, error, setError, fail,
     subscribe, refresh, markRead,
     addChannel: (channel: Channel) => { channelList.change(current => upsert(current, channel)); },
+    /** Puts a saved setting into the list, the only place the screen reads it from. A channel left meanwhile stays out. */
+    changeChannel: (id: string, change: AutoSpeakState) => {
+      channelList.change(current => current.map(channel => channel.id === id ? { ...channel, ...change } : channel));
+    },
     addDm: (dm: Dm) => { dmList.change(current => upsert(current, dm)); },
   };
 }

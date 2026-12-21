@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-owner.integration.ts
+# expect-red: a Chinese name that may be part of a longer one looks personal and names nobody
+diff --git a/apps/api/src/kb-folder-owner.ts b/apps/api/src/kb-folder-owner.ts
+index ffffb0ca..3b278e23 100644
+--- a/apps/api/src/kb-folder-owner.ts
++++ b/apps/api/src/kb-folder-owner.ts
+@@ -37,7 +37,7 @@ export function folderOwner(folder: string, members: readonly FolderMember[]) {
+     const inChinese = hasChinese.test(person) && person.length >= 2 && name.includes(person);
+     const whole = (inChinese && standsAlone(name, person)) || (!hasChinese.test(person) && person.length >= 3 && runs.has(person))
+       || (mailbox.length >= 3 && runs.has(mailbox));
+-    return inChinese || whole ? [{ id: member.id, whole }] : [];
++    return whole ? [{ id: member.id, whole }] : [];
+   });
+   return {
+     looksPersonal: owners.length > 0 || chineseWords.some((word) => name.includes(word))

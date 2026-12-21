@@ -1,0 +1,14 @@
+# test: apps/api/test/private-channels.integration.ts
+# expect-red: the message that asks for work marks it when it starts, if its channel turned private
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -989,7 +989,7 @@
+           > dataLevelRank[maxData(maxData(row.data_level, levels.other), levels.thread ?? 'public')];
+         await raiseTaskLevel(tx, session, row, { level: other, thread: levels.thread,
+           limited: await o.limitedDocs(tx, session, opened.map((doc) => doc.id))
+-            || await o.fromPrivateChannel(tx, session, { entry: row.handoff.entry, channels: read.channels }),
++            || await o.fromPrivateChannel(tx, session, { entry: undefined, channels: read.channels }),
+           ...(fromKb && { readAudit: { audit, actorId: row.origin_user_id, cause: 'kb' as const } }) });
+         // kbRead is for lookups only.
+         if (opened.length > 0) await raiseTaskLevel(tx, session, row, { level: openedLevel, kb: true });

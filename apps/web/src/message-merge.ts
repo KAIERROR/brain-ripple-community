@@ -48,11 +48,44 @@ export function missing<T extends Version>(held: readonly T[], page: readonly T[
   return held.filter(line => !ids.has(line.id) && (!more || (oldest !== undefined && line.created_at.localeCompare(oldest.created_at) > 0)));
 }
 
+/**
+ * A topic's view after a reconnect: `undefined` when its lines are still under this name, else the name they have now
+ * (`to: undefined` when they are further back than the channel's newest page, so nobody knows).
+ * The server pages in the order messages were stored, `created_at` is when each was begun: of two people's messages at
+ * the same moment, the one with the later time may be the last line before the page. So before the view gives up the
+ * topic, `before` reads the page that comes before this one, under the same name. It is asked only when in doubt.
+ */
+export async function wentTo<T extends Version>(
+  held: readonly T[], page: { items: readonly T[]; has_more: boolean }, topic: string,
+  newest: () => Promise<readonly { id: string; topic: string }[]>,
+  before: (id: string) => Promise<readonly { id: string }[]>,
+): Promise<{ to: string | undefined } | undefined> {
+  const left = missing(held, page.items, page.has_more);
+  if (left.length === 0) return undefined;
+  const ids = new Set(left.map(line => line.id));
+  const found = (await newest()).find(item => ids.has(item.id));
+  if (found) return found.topic === topic ? undefined : { to: found.topic };
+  const oldest = page.items[0];
+  if (page.has_more && oldest) {
+    for (const item of await before(oldest.id)) ids.delete(item.id);
+    if (ids.size === 0) return undefined;
+  }
+  return { to: undefined };
+}
+
 export function newestOnly<T extends Version>(held: readonly T[], page: readonly T[]): T[] {
   const ids = new Set(page.map(line => line.id));
   const newest = page.at(-1);
   return merge(held.filter(line => ids.has(line.id) || !newest || order(line, newest) > 0), page);
 }
+
+/** Whether `page` starts at the oldest line of `held`, or before it. */
+export const reachesBack = <T extends Version>(page: readonly T[], held: readonly T[]) =>
+  page[0] !== undefined && held[0] !== undefined && order(page[0], held[0]) <= 0;
+
+/** `page` from the oldest line of `held` on: nothing comes in above what the reader has on screen. */
+export const asFarAs = <T extends Version>(page: readonly T[], held: readonly T[]): T[] =>
+  page.filter(line => held[0] === undefined || order(line, held[0]) >= 0);
 
 /**
  * The changes that arrive while a page is being read (the first page, an older one, the catch-up after a reconnect),

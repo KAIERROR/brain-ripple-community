@@ -1,0 +1,13 @@
+# test: apps/api/test/limited-knowledge-reads.integration.ts
+# expect-red: work under way before the mark existed is marked when it had read any knowledge or Drive
+diff --git a/apps/api/migrations/168-limited-knowledge-marks.sql b/apps/api/migrations/168-limited-knowledge-marks.sql
+index 4ef3a64..3a2050b 100644
+--- a/apps/api/migrations/168-limited-knowledge-marks.sql
++++ b/apps/api/migrations/168-limited-knowledge-marks.sql
+@@ -27,5 +27,5 @@ UPDATE dispatch_card_events e SET from_limited = true
+     AND e.occurred_at >= t.created_at;
+ -- An Agent's notes outlive the task they came from: a finished task counts too, and so does one that is gone.
+ UPDATE agent_memories m SET from_limited = true
+-  WHERE m.written_by = 'agent' AND NOT EXISTS (SELECT FROM agent_tasks t
++  WHERE false AND NOT EXISTS (SELECT FROM agent_tasks t
+     WHERE t.tenant_id = m.tenant_id AND t.id = m.source_task_id AND t.kb_level IS NULL AND NOT t.drive_touched);

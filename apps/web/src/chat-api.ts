@@ -20,6 +20,7 @@ import type { DmChangesApi } from './dm-changes.ts';
 import { httpPromotions } from './promotions-api.ts';
 import type { PromotionsApi } from './promotions-api.ts';
 import { connectRealtime } from './realtime.ts';
+import type { ChannelAgentSettingsApi } from './channel-agent-settings.tsx';
 
 export type Topic = ReturnType<typeof topicList.parse>['items'][number];
 export interface Page<Item> { items: Item[]; has_more: boolean }
@@ -60,12 +61,17 @@ export interface ChatApi {
   promotions?: PromotionsApi | undefined;
   channelFiles?: ChannelFilesApi | undefined;
   attachmentRetention?: (() => Promise<AttachmentRetention>) | undefined;
+  // 「允許 Agent 自動發言」 and the channel's paused Agents. Only the made-up data has it; without it a channel has no
+  // 「頻道設定」.
+  channelAgentSettings?: ChannelAgentSettingsApi | undefined;
   takeOver?: ((channelId: string, messageId: string) => Promise<{ id: string }>) | undefined;
 }
 
 // Unreadable conversations answer 404 by design, so say so without revealing that they exist.
 const chatMessages = { 404: '找不到這個對話，或你沒有權限。', 429: '發太快了，請稍等幾秒。' };
 const send = (path: string, body?: object, method?: string) => request(path, body, method, chatMessages);
+// A channel's 409 is the server's own sentence, e.g. that the channel is archived.
+const write = (path: string, body: object, method = 'POST') => request(path, body, method, chatMessages, [409]);
 const groupMessages = { ...chatMessages, 400: '群組私訊要 3 到 9 人（含你）。', 404: '名單裡有人不能加進群組私訊（可能已離開工作區），請重新選。' };
 const id = (value: string) => encodeURIComponent(value);
 
@@ -98,10 +104,10 @@ export const httpChatApi: ChatApi = {
     return messagePage.parse(await send(`/api/channels/${id(channelId)}/messages${query(cursor)}`));
   },
   async sendMessage(channelId, topic, body) {
-    return messageRecord.parse(await send(`/api/channels/${id(channelId)}/messages`, messageCreate.parse({ topic, body })));
+    return messageRecord.parse(await write(`/api/channels/${id(channelId)}/messages`, messageCreate.parse({ topic, body })));
   },
   async editMessage(messageId, body) {
-    return messageRecord.parse(await send(`/api/messages/${id(messageId)}`, messageEdit.parse({ body }), 'PATCH'));
+    return messageRecord.parse(await write(`/api/messages/${id(messageId)}`, messageEdit.parse({ body }), 'PATCH'));
   },
   async markChannelRead(channelId, messageId, topic) {
     // The server answers with the conversation's new unread entry; the UI shows exactly that.

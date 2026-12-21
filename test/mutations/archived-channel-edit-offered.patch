@@ -1,0 +1,15 @@
+# test: apps/web/e2e/archived-channel.spec.ts
+# expect-red: an archived channel refuses an open edit, a post and a file, then offers no edit or take-over button (wide)
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index 397e7520..6e13b8e3 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -914,7 +914,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+                     {mentionsMe && <span className="mention-tag">提到你</span>}
+                     <time dateTime={line.created_at}>{timeFormat.format(new Date(line.created_at))}</time>
+                     {line.edited_at && <span className="edited">已編輯</span>}
+-                    {!closed && ownActions({ kind, mine, changes: !!dmChanges, left, deleted: !!line.deleted_by }).edit && !ticked && editing?.id !== line.id && (
++                    {ownActions({ kind, mine, changes: !!dmChanges, left, deleted: !!line.deleted_by }).edit && !ticked && editing?.id !== line.id && (
+                       <button className="link" onClick={() => { setDeleting(undefined); setEditing({ id: line.id, text: line.body }); }}>編輯</button>
+                     )}
+                     {ownActions({ kind, mine, changes: !!dmChanges, left, deleted: !!line.deleted_by }).remove && !ticked && deleting !== line.id && (

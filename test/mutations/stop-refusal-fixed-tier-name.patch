@@ -1,0 +1,15 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: the refusal names the core tier the way this workspace calls it
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+index 80ef5e4..dcba0f5 100644
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -69,7 +69,7 @@ export function stopShown(identity: AgentsState['identity'], isCore: boolean) {
+ }
+ 
+ /** The server said no: this person is not in the core tier, and none of the work stopped. The tier has this workspace's name. */
+-export const stopRefused = () => `只有${tierName('core')}可以停止 Agent 工作，這次沒有停掉任何工作。`;
++export const stopRefused = () => `只有核心圈可以停止 Agent 工作，這次沒有停掉任何工作。`;
+ 
+ export function stopFailure(problem: unknown) {
+   return problem instanceof ApiFailure && problem.status === 403 ? stopRefused() : failure(problem);

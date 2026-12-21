@@ -1,11 +1,11 @@
 # test: apps/api/test/kb-folder-setup-lock.integration.ts
 # expect-red: a waiting folder is there for nobody, by any way in; once set it opens as it was set
 # expect-red: a share name that matches nobody in a waiting folder is told to nobody, not even to the folder's owner
-diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
-index 1d81b27..3c67d99 100644
---- a/apps/api/migrations/166-kb-level-ceiling.sql
-+++ b/apps/api/migrations/166-kb-level-ceiling.sql
-@@ -214,7 +214,7 @@
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..44dd6738 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -355,7 +355,7 @@
           d AS (SELECT d.id, d.data_level, s.kind, s.channel_id, s.owner_id, s.unit_id FROM kb_docs d
                   JOIN kb_spaces s ON s.tenant_id = d.tenant_id AND s.id = d.space_id
                  WHERE d.tenant_id = p_tenant AND d.id = p_doc AND s.frozen_at IS NULL

@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: a sync into the folder of someone who left changes no mark there; what it adds or raises is held
-diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
-index c745f7af..aeba902c 100644
---- a/apps/api/migrations/181-kb-departed-export-version.sql
-+++ b/apps/api/migrations/181-kb-departed-export-version.sql
-@@ -127,7 +127,6 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..16ada413 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -131,7 +131,6 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
          WHERE doc.tenant_id = p_tenant AND s.owner_id = br_user()
            AND s.frozen_at IS NOT NULL
            AND NOT s.awaiting_setup

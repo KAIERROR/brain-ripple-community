@@ -26,6 +26,10 @@ const retention = (fn: string) => `${fn} times attachment retention from coalesc
   'attachment at another task). Open point for ' +
   'security: a finished_at in the future keeps the asker\'s own files past retention, like attachments.task_id';
 
+/** No trigger keeps these two from going down: only the API writes them, and it only ever raises them (task-levels.ts). */
+const onlyRaised = asker + '; the API only raises it (task-levels.ts). An asker who lowered it on their own task would only let ' +
+  'their own calls through under a grant of their own';
+
 export default [
   {
     table: 'agent_tasks', columns: ['claimed_by_bridge'],
@@ -45,8 +49,26 @@ export default [
         'agent_tasks_levels_only_rise refuses any lowering, so a change only makes the approval stricter',
       br_notify: 'reads agent_tasks only for origin_user_id (br_notify_party); the data_level it names is ' +
         'dispatch_cards.data_level and work_items.data_level (br_dispatch_party_of through br_dispatch_tier_reads), not this column',
+      br_make_mcp_grant: 'makes no grant from a card of a confidential or secret task',
+      br_use_mcp_grant: 'lets no call of a confidential or secret task through without a card',
     },
     why: asker + '; trigger agent_tasks_levels_only_rise: the data level never goes down',
+  },
+  {
+    table: 'agent_tasks', columns: ['drive_touched'],
+    readBy: {
+      br_make_mcp_grant: 'makes no grant from a card of a task that has touched Drive',
+      br_use_mcp_grant: 'lets no call of a task that has touched Drive through without a card',
+    },
+    why: onlyRaised,
+  },
+  {
+    table: 'agent_tasks', columns: ['kb_level'],
+    readBy: {
+      br_make_mcp_grant: 'makes no grant from a card of a task that read a confidential or secret document',
+      br_use_mcp_grant: 'lets no call of a task that read a confidential or secret document through without a card',
+    },
+    why: onlyRaised,
   },
   {
     table: 'agent_tasks', columns: ['error_kind'],
@@ -75,6 +97,10 @@ export default [
   {
     table: 'agent_tasks', columns: ['finished_at'],
     readBy: {
+      br_remove_task_output: 'through br_find_task_copies (169), when some events may no longer name the cards (a task older than 30 days, or one ' +
+        'removed before): the end of the time ' +
+        'in which the Agent wrote on cards. Only cards of the same asker count, so an asker changing it only changes which ' +
+        'words of that Agent on their own cards are cleared',
       br_attachment_sweep_tenants: retention('br_attachment_sweep_tenants'),
       br_purge_attachments: retention('br_purge_attachments'),
       br_stop_mine: stopWrites('br_stop_mine'),
@@ -174,6 +200,7 @@ export default [
         'marking their own task finished only lowers that number, and br_stop_tenant would not stop the task either',
       br_make_computer_use_grant: 'only names status of approvals (p.status = approved); never reads ' +
         'agent_tasks.status',
+      br_make_mcp_grant: 'only names status of approvals (p.status = approved); never reads agent_tasks.status',
       br_stop_approvals: 'stops pending approvals of finished tasks the caller asked or owns the agent of (or all, for ' +
         'a core member); an asker finishing their own task only stops their own approvals',
       br_stop_decision_cards: 'stops pending decision cards of finished tasks; the asker can only finish their own',
@@ -183,6 +210,9 @@ export default [
       br_stop_takeovers: 'cancels waiting takeover cards of finished tasks; the asker can only finish their own',
       br_stop_tenant: 'picks every open task of the company for a core member\'s emergency stop, then writes stopped; ' +
         'a task its asker marked finished is not open any more',
+      br_stop_waiting_cards: 'a core member\'s stop: it stops a waiting card that still has an open task, and ' +
+        'through br_dispatch_task_next one whose Agent would get a task now; an asker finishing their own task only ' +
+        'changes whether their own card is stopped or left for its next task, which the guard still checks',
       br_sweep_bridge_tasks: 'picks stale Bridge tasks (running, awaiting_approval, awaiting_decision, queued) and puts ' +
         'them back in the queue; only the asker\'s own tasks move',
       br_takeover_begin: takeoverJudges('decides the case from status (failed, waiting_bridge, open, ' +
@@ -205,6 +235,7 @@ export default [
   {
     table: 'agent_tasks', columns: ['updated_at'],
     readBy: {
+      br_remove_task_output: 'only names dispatch_rollups.updated_at (through br_find_task_copies, 169), not this column',
       br_dispatch_task_due: 'through br_dispatch_task_next, whether a cancelled or stopped task ended after the work ' +
         'was sent back (then no other is opened); only the asker\'s own task, for their own card',
       br_dispatch_task_guard: 'the same question (br_dispatch_task_next), before a card\'s task is made',
@@ -214,6 +245,8 @@ export default [
         'not this column',
       br_stop_mine: stopWrites('br_stop_mine'),
       br_stop_tenant: stopWrites('br_stop_tenant'),
+      br_stop_waiting_cards: 'through br_dispatch_task_next, whether a cancelled or stopped task ended after the ' +
+        'work was sent back; only the asker\'s own task, for their own card, whose next task the guard still checks',
       br_sweep_bridge_tasks: 'sets updated_at when it puts a stale Bridge task back in the queue; writes, does not ' +
         'read it',
       br_takeover_begin: takeoverStops,
@@ -241,6 +274,7 @@ export default [
         'caller\'s own task claimed as local (t.origin_user_id = br_user() AND t.claimed_local). An asker setting it on ' +
         'their own task gains nothing more: the card must still be theirs, approved by them with a desktop proof, and ' +
         'the Bridge their own, paired with a desktop key, switch on and key matching',
+      br_make_mcp_grant: 'through br_task_conversation, the same rule for a grant of one MCP tool',
       br_use_computer_use_grant: 'through br_task_conversation, the same rule at each step; the grant also ' +
         'names the Bridge, so a step of a task on another Mac never matches it',
       br_use_mcp_grant: 'through br_task_conversation, the same rule at each call of an MCP tool',
@@ -249,11 +283,11 @@ export default [
     why: asker + '; set when a local Bridge claims the task (orchestration.ts claim)',
   },
   {
-    table: 'agent_tasks', columns: ['account', 'action_ceiling', 'computer_use_seen', 'drive_touched', 'kb_level',
-      'kb_refs', 'model_used', 'restart_hold', 'restart_hold_at', 'run_record_id',
+    table: 'agent_tasks', columns: ['account', 'action_ceiling', 'computer_use_seen',
+      'kb_read', 'kb_refs', 'limited_touched', 'model_used', 'restart_hold', 'restart_hold_at', 'run_record_id',
       'memory_saves', 'skill_id', 'stream_seq', 'summary_level', 'tool_calls'], readBy: {},
     why: asker + '; no definer mentions these columns (cross-check above); trigger agent_tasks_levels_only_rise keeps ' +
-      'summary_level from going down. Open point for security: action_ceiling is CHECKed to A0–A3 only, and ' +
+      'summary_level from going down, and agent_tasks_limited_stays keeps limited_touched on. Open point for security: action_ceiling is CHECKed to A0–A3 only, and ' +
       'the API raises it only after an approved level raise (dm.ts:451). memory_saves (089) only counts the asker\'s own ' +
       'task\'s saves (MM-6, CHECK 0–5); lowering it lets the asker\'s own Agent save more notes for the asker only',
   },

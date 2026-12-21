@@ -1,0 +1,22 @@
+# test: apps/api/test/kb-organize-audit.integration.ts
+# expect-red: request import commits together with its audit record
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 657a905c..2d1a3715 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1397,3 +1397,3 @@ export class KbService {
+     record: RecordChange<'queued' | 'waiting_bridge'>): Promise<'queued' | 'waiting_bridge' | 'busy' | 'imported' | null> {
+-    return this.withCoreWrite(session, async (tx) => {
++    const outcome = await this.withCoreWrite(session, async (tx) => {
+       const result = await asKbWriter(tx, session.userId, async () => {
+@@ -1414,5 +1414,9 @@ export class KbService {
+       });
+-      if (result === 'queued' || result === 'waiting_bridge') await asApp(tx, () => record(tx, result));
++      if ((result === 'queued' || result === 'waiting_bridge') && trigger !== 'import') await asApp(tx, () => record(tx, result));
+       return result;
+     });
++    if ((outcome === 'queued' || outcome === 'waiting_bridge') && trigger === 'import') {
++      await withKb(this.db, session, (tx) => asApp(tx, () => record(tx, outcome)));
++    }
++    return outcome;
+   }

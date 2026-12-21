@@ -1,0 +1,16 @@
+# test: apps/web/src/data-tables-views.test.tsx
+# expect-red: the notes on who may change a table use the group names of the workspace, also when they load after the module
+# expect-red: the notes on who may change a table use the default group names until the workspace has its own
+diff --git a/apps/web/src/data-tables-forms.tsx b/apps/web/src/data-tables-forms.tsx
+index dfb237ce..394e4158 100644
+--- a/apps/web/src/data-tables-forms.tsx
++++ b/apps/web/src/data-tables-forms.tsx
+@@ -187,7 +187,7 @@ export function ColumnForm({ column, busy, message, onSave, onRemove, onCancel }
+     {column && <small>欄位裡已經有資料時，要先清空才能改型別。</small>}
+     {kind === 'select' && <label>選項，每行一個<textarea name="choices" rows={3} defaultValue={column?.options?.choices.join('\n')} /></label>}
+     <label className="data-table-check"><input type="checkbox" name="required" defaultChecked={column?.required ?? false} />必填</label>
+-    {column && !onRemove && <small>只有建立者、頻道擁有者和{tierName('core')}可以刪除欄位。</small>}
++    {column && !onRemove && <small>只有建立者、頻道擁有者和核心圈可以刪除欄位。</small>}
+     <Notice text={problem || message} />
+     <div className="data-table-actions">
+       <button type="submit" className="primary" disabled={busy}>儲存欄位</button>

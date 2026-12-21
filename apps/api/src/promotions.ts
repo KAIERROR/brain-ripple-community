@@ -14,6 +14,7 @@ import type { Audit } from './audit-port.ts';
 import type { AuthzSync } from './authz-sync.ts';
 import { notify, readDms, readDmMessagesById } from './chat.ts';
 import { withSession, withSystemTenant } from './db.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
 import type { RateLimiter } from './rate-limit.ts';
@@ -61,6 +62,16 @@ function withFileNote(message: CopiedMessage & { has_files: boolean }): CopiedMe
   const { has_files: hasFiles, ...copied } = message;
   if (!hasFiles) return copied;
   return { ...copied, body: copied.body === '' ? fileNote : copied.body + '\n' + fileNote };
+}
+
+/**
+ * Who a copied channel message is by. author_id of an Agent's message is the person whose task it is, so the copy names
+ * the Agent and says who asked; an unknown Agent name never leaves that person alone on the line.
+ */
+export function channelAuthor(message: { kind: string; author: string | null; agent_name: string | null }) {
+  if (message.kind !== 'agent_message') return message.author;
+  const askedBy = (message.author ?? '不明的人') + ' 交辦';
+  return message.agent_name === null ? 'Agent（' + askedBy + '）' : message.agent_name + '（Agent，' + askedBy + '）';
 }
 
 /** The chosen messages, one block each in seq order (author, time, text), and a last line naming where they came from. */
@@ -137,11 +148,16 @@ async function promoteChannel(tx: DbTransaction, audit: Audit, session: DbSessio
   }
   await lockMessageCopies(tx, session.tenantId, input.message_ids, 'promotion');
   // has_files under RLS: this reader reads the channel, so it sees the files of its live messages (110 channel_file_read).
-  const messages = (await sql<CopiedMessage & { has_files: boolean }>`select m.id, u.name as author, m.created_at, m.body,
-      m.deleted_at, exists (select from channel_files f where f.tenant_id = m.tenant_id and f.message_id = m.id) as has_files
+  // agent_name: the definer br_a2a_target, because this reader may not read another person's Agent (119).
+  const rows = (await sql<CopiedMessage & { has_files: boolean; kind: string; agent_name: string | null }>`select m.id,
+      u.name as author, m.kind, m.created_at, m.body, m.deleted_at,
+      case when m.kind = 'agent_message' then (select t.name from br_a2a_target(m.agent_id) t) end as agent_name,
+      exists (select from channel_files f where f.tenant_id = m.tenant_id and f.message_id = m.id) as has_files
     from messages m left join "user" u on u.id = m.author_id
     where m.tenant_id = ${session.tenantId} and m.channel_id = ${input.channel_id} and m.id = any(${input.message_ids}::text[])
     order by m.seq`.execute(tx)).rows;
+  const messages = rows.map(({ kind, agent_name: agentName, ...message }) =>
+    ({ ...message, author: channelAuthor({ kind, author: message.author, agent_name: agentName }) }));
   // A message of another channel, or one this reader cannot see, is not in this source.
   if (messages.length !== input.message_ids.length) throw new ApiError('NOT_FOUND');
   if (messages.some((message) => message.deleted_at !== null)) throw new ApiError('CONFLICT', removedMessageMessage);
@@ -306,6 +322,7 @@ async function decide(tx: DbTransaction, audit: Audit, session: DbSession, id: s
     await notifyPerson(tx, session.tenantId, 'promotion.decided', id, other);
     return { stale: true as const };
   }
+  await refuseWhileComputerUse(tx, session);
   // The asker chose the space; a guest may not see it (107 br_reads_space). The database refuses the work item as well;
   // here it is a 403 instead of a 500, and the request stays pending: they can decline, or the asker withdraws.
   if (row.space_id) {

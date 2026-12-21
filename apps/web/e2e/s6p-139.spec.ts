@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-import { category, fromMore, sidebar, signInHere } from './nav.ts';
+import { openWork, sidebar, signInHere } from './nav.ts';
 
-test('工作：第二欄五頁，第一次打開我負責的工作項；可領取只列待接的', async ({ page }) => {
+test('工作：從首頁的連結打開，第二欄五頁；可領取只列待接的', async ({ page }) => {
   await page.goto('/?as=alice');
   await signInHere(page);
-  await fromMore(page, '工作');
+  await openWork(page);
   await expect(page).toHaveURL(/#\/work-items$/);
   await expect(page.getByRole('heading', { name: '我負責的工作項', level: 1 })).toBeVisible();
   await expect(sidebar(page).locator('section[data-section="work"] button'))
@@ -35,10 +35,6 @@ test('工作：第二欄五頁，第一次打開我負責的工作項；可領�
   await sidebar(page).getByRole('button', { name: '我在等的' }).click();
   await expect(page).toHaveURL(/#\/work-items\/waiting$/);
   await expect(page.getByRole('heading', { name: '我在等', level: 2 })).toBeVisible();
-  // The category reopens on the page last seen in it, also after a reload of that address.
-  await category(page, '首頁');
-  await fromMore(page, '工作');
-  await expect(page).toHaveURL(/#\/work-items\/waiting$/);
   await page.reload();
   await expect(page.getByRole('heading', { name: '我在等', level: 2 })).toBeVisible();
 });
@@ -46,7 +42,7 @@ test('工作：第二欄五頁，第一次打開我負責的工作項；可領�
 test('工作：別人負責的待接項目不在「我負責的」，在「可領取」', async ({ browser, page }) => {
   const tag = crypto.randomUUID().slice(0, 8);
   const create = async (on: Page, title: string) => {
-    await fromMore(on, '工作');
+    await openWork(on);
     await on.getByRole('button', { name: '新增工作項' }).click();
     await on.getByRole('form', { name: '新增工作項' }).getByLabel('標題').fill(title);
     await on.getByRole('button', { name: '建立工作項' }).click();

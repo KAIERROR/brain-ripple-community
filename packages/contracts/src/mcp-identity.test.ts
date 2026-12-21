@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { bridgeEvent } from './bridge.ts';
 import {
-  canonicalJson, compareMcpTools, isMcpToolName, maskArgv, mcpSchemaHash, mcpServerKey, mcpTargetIsClean, mcpTargetNorm, mcpTools,
+  canonicalJson, compareMcpTools, isMcpToolName, maskArgv, mcpAction, mcpArgsHash, mcpReservedTarget, mcpSchemaHash, mcpServerKey, mcpTargetIsClean,
+  mcpTargetNorm, mcpTools,
 } from './mcp-identity.ts';
 
 // A fake value, put together here so that secret scanners do not take it for a real token.
@@ -652,5 +654,60 @@ describe('names read lower case with no - or _', () => {
   it('keeps session alone and names that only start with session', async () => {
     const plain = ['x', 'session=work', '--session', 'work', 'SESSION=work', 'sessionIdle=3', 'session_count=2', 'MYSESSION_ID=work'];
     expect(await same(plain)).toEqual(plain);
+  });
+});
+
+describe('one call of a tool', () => {
+  const mcp = { server_key: 'a'.repeat(32), tool: 'search.docs-v2', schema_hash: 'b'.repeat(64), args_sha256: 'c'.repeat(64),
+    args_json: '{"query":"假資料","page_id":"page-1"}' };
+  const asks = (extra: object = {}) =>
+    bridgeEvent.safeParse({ type: 'action_request', level: 'A3', action: mcpAction(mcp), detail: '{}', mcp: { ...mcp, ...extra } }).success;
+
+  it('is named by its server key and tool, and fits the action of a card', () => {
+    expect(mcpAction(mcp)).toBe('mcp.' + 'a'.repeat(32) + '.search.docs-v2');
+    const longest = { ...mcp, tool: 't'.repeat(128) };
+    expect(mcpAction(longest).length).toBeLessThanOrEqual(200);
+    expect(asks({ tool: longest.tool })).toBe(true);
+  });
+
+  it('hashes its arguments whatever the order of their names, and tells every other difference', async () => {
+    // Worked out with Python's hashlib over {"a":1,"b":["x","y"]}.
+    expect(await mcpArgsHash({ b: ['x', 'y'], a: 1 })).toBe('4af3259836a1c825190abb561173c89a9e564dd8933f61d69e10d9d94bf307d6');
+    const all = await Promise.all([{ a: 1 }, { a: '1' }, { a: [1] }, { A: 1 }, {}, { a: 1, b: null }].map(mcpArgsHash));
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('goes to the service with the whole identity and nothing else', () => {
+    expect(asks()).toBe(true);
+    for (const extra of [{ server_key: 'A'.repeat(32) }, { server_key: 'a'.repeat(31) }, { tool: 'a__b' }, { tool: '' }, { tool: 'a b' },
+      { tool: 't'.repeat(129) }, { schema_hash: 'b'.repeat(63) }, { args_sha256: undefined }, { read_only: true },
+      { args_json: undefined }, { args_json: 'x'.repeat(4001) }]) {
+      expect(asks(extra), JSON.stringify(extra).slice(0, 80)).toBe(false);
+    }
+    expect(asks({ args_json: 'x'.repeat(4000) })).toBe(true);
+  });
+
+  it('may say which decision of the person turned the server on, and nothing that looks like an address or a key', () => {
+    expect(asks({ accepted_id: 'Ab_-'.repeat(11) })).toBe(true);
+    for (const accepted_id of ['', 'short', 'x'.repeat(65), 'me@example.test/0123', 'Bearer 0123456789abc', null, 7]) {
+      expect(asks({ accepted_id }), String(accepted_id)).toBe(false);
+    }
+  });
+});
+
+describe('mcpReservedTarget', () => {
+  it('keeps any stdio command named cua-driver for Computer Use, in any folder or case', () => {
+    for (const argv of [['cua-driver'], ['/Applications/Brain Ripple.app/Contents/MacOS/cua-driver', 'mcp'],
+      ['CUA-Driver'], ['C:\\tools\\cua-driver.exe'], ['./cua-driver', '--socket', '/tmp/x']]) {
+      expect(mcpReservedTarget('stdio', JSON.stringify(argv)), JSON.stringify(argv)).toBe(true);
+    }
+  });
+
+  it('leaves other commands, another program starting it, web servers and what is not an argv', () => {
+    for (const target of [JSON.stringify(['cua-driver-notes']), JSON.stringify(['npx', 'cua-driver']),
+      JSON.stringify(['sh', '-c', 'cua-driver']), JSON.stringify([]), '"cua-driver"', 'not json']) {
+      expect(mcpReservedTarget('stdio', target), target).toBe(false);
+    }
+    expect(mcpReservedTarget('http', 'https://cua-driver.example.test:443/mcp')).toBe(false);
   });
 });

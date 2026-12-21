@@ -1,0 +1,15 @@
+# test: apps/web/e2e/staff-start.spec.ts
+# expect-red: someone with an AI connected opens on the home page, and is not asked again
+diff --git a/apps/web/src/staff-start.tsx b/apps/web/src/staff-start.tsx
+index a15d06c..26a67f6 100644
+--- a/apps/web/src/staff-start.tsx
++++ b/apps/web/src/staff-start.tsx
+@@ -108,7 +108,7 @@ export function useStaffFirst(api: Pick<AgentsApi, 'bridges'>, me: string, openS
+       const hash = window.location.hash;
+       const first = opensStaffFirst({ hash, opened: openedBefore(), link, skipped: readSkipped(me) });
+       // Decided once, also for someone who needs no first steps: the home page does not wait for this again.
+-      if (hash === '' && link.state !== 'failed') saveOpened();
++      if (first) saveOpened();
+       if (first) openStaff();
+     });
+     return () => { active = false; };

@@ -1,10 +1,10 @@
 # test: apps/api/test/rls-catalog.integration.ts
 # expect-red: every SECURITY DEFINER function pins search_path and is not executable by PUBLIC
-diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
-index c745f7af..7ef17dc6 100644
---- a/apps/api/migrations/181-kb-departed-export-version.sql
-+++ b/apps/api/migrations/181-kb-departed-export-version.sql
-@@ -133,7 +133,7 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..621cb5bb 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -137,7 +137,7 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
  
  CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])
    RETURNS TABLE (path text, title text, body text, frontmatter jsonb, updated_at timestamptz)

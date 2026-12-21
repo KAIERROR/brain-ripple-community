@@ -1,0 +1,18 @@
+# test: apps/api/test/s5k-02-kb-import.integration.ts
+# expect-red: 2.3: a move under a new file name points the links at it like a rename; hidden ones are not named or counted
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index a1111fa..256667b 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -365,9 +365,8 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
+     // Committed and audited, but OpenFGA has not confirmed it: unreadable until then.
+     if (result.status === 'unconfirmed') throw new ApiError('UNAVAILABLE');
+     // A new file name answers like a rename; the same name answers as before.
+-    return c.json(kbDocMoved.parse(result.not_updated && result.updated
+-      ? { rev: result.rev, changed: result.changed, updated: result.updated, not_updated: result.not_updated }
+-      : { rev: result.rev, changed: result.changed }));
++    return c.json(kbDocMoved.parse({ rev: result.rev, changed: result.changed, updated: result.updated ?? [],
++      not_updated: result.not_updated ?? [] }));
+   });
+   routes.post('/kb/docs/:id/rename', async (c) => {
+     const input = kbDocRename.safeParse(await readBody(c.req.raw));

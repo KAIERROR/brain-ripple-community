@@ -1,9 +1,9 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: what others do later changes nothing for who left before: someone else leaves, and comes back
-diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
-index c745f7af..98a6062d 100644
---- a/apps/api/migrations/181-kb-departed-export-version.sql
-+++ b/apps/api/migrations/181-kb-departed-export-version.sql
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..ddf26bbc 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
 @@ -81,7 +81,7 @@ CREATE OR REPLACE FUNCTION br_kb_freeze_departed_personal_spaces() RETURNS trigg
      WITH frozen AS (
        UPDATE kb_spaces

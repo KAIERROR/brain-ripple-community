@@ -1,0 +1,14 @@
+# test: apps/api/test/s6p-203-bridge-slots.integration.ts
+# expect-red: with the request limit on, the 33rd request of one Bridge is refused unread until one has ended
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -597,7 +597,7 @@
+     await o.access.sync.awaitTenantSynced(row.tenant_id);
+     await next();
+   });
+-  const slots = bridgeSlots(bridgeSlotLimits, o.limitBridgeRequests);
++  const slots = bridgeSlots(bridgeSlotLimits);
+   routes.use('/kb/runs/:id/changes', slots.changes);
+   routes.use('*', except(kbChangesRoute, slots.large));
+   routes.use('*', except(kbBridgePaths, bridgeLimit));

@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-space-edit.test.tsx
+# expect-red: each change says whether more people may read the folder (放寬) or fewer (收緊)
+diff --git a/apps/web/src/kb-space-edit.tsx b/apps/web/src/kb-space-edit.tsx
+index 0c4421ce..8622d74f 100644
+--- a/apps/web/src/kb-space-edit.tsx
++++ b/apps/web/src/kb-space-edit.tsx
+@@ -73,7 +73,7 @@ export function changesOf(before: KbSpaceInput, after: KbSpaceInput, choices: Se
+   // documents' own lower levels then apply to anyone they are shared with.
+   const floor = (setting: KbSpaceInput) => setting.kind === 'personal' ? null : setting.classification;
+   if (before.kind !== 'personal' && floorRank(floor(before)) !== floorRank(floor(after))) {
+-    changes.push({ widens: floorRank(floor(after)) < floorRank(floor(before)),
++    changes.push({ widens: floorRank(floor(after)) > floorRank(floor(before)),
+       text: `資料等級：從「${levelText(floor(before))}」改成「${levelText(floor(after))}」` });
+   }
+   return changes;

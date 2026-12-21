@@ -1,7 +1,7 @@
 # test: apps/api/test/kb-vectors-held.integration.ts
 # expect-red: a held document loses its vectors at once and its text never reaches the embedder; released, it is indexed again
 diff --git a/apps/api/src/kb-vectors.ts b/apps/api/src/kb-vectors.ts
-index 99d2134..19df692 100644
+index 99d2134c..19df6925 100644
 --- a/apps/api/src/kb-vectors.ts
 +++ b/apps/api/src/kb-vectors.ts
 @@ -164,7 +164,7 @@

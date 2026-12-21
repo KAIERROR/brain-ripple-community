@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a held document the AI never reads is in the list of paths too, so the count and the list agree
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 1edebb0c..8545a686 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -499,7 +499,8 @@
+         select source_id, folder, personal, data_level, doc_count from br_kb_held_counts()
+         order by source_id, folder, data_level`.execute(tx)).rows,
+       paths: (await sql<{ source_id: string; folder: string; path: string }>`
+-        select source_id, folder, path from br_kb_held_paths() order by source_id, path`.execute(tx)).rows,
++        select source_id, folder, path from br_kb_held_paths() order by source_id, path`.execute(tx)).rows
++        .filter((doc) => !isAiExcluded(doc.path, patterns)),
+     }));
+     const heldFolders = (source: string) => {
+       const counts = held.counts.filter((row) => row.source_id === source);

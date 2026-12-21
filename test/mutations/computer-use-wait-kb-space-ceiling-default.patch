@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, a DM upgrade, a knowledge space, a share and an access review wait
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 4a9d2fea..108b83e9 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -190,7 +190,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
+     const current = (await kb.listSpaces(session, c.req.param('id'))).find((space) => space.folder === folder);
+     const rank = (level: DataLevel | null) => level === null ? -1 : dataLevelRank[level];
+     const ceilingKept = (from: DataLevel | null, to: DataLevel | null | undefined) => to === undefined || to === from
+-      || (from !== null && to !== null && dataLevelRank[to] < dataLevelRank[from]);
++      || (from !== null && (to === null || dataLevelRank[to] < dataLevelRank[from]));
+     // A folder nobody has set up yet is closed to everyone, whatever its row says: the first setting always opens it.
+     if (current && (current.awaiting_setup || !(current.kind === setting.kind && current.channel_id === setting.channel_id
+       && current.owner_id === setting.owner_id && current.unit_id === (setting.unit_id ?? null)

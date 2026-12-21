@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: the warning says who will read the whole folder and that it is recorded, not which level, file or how many
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -236,7 +236,7 @@
+   return (
+     <div className="kb-setup-form" role="group" aria-label={'確定交給對方：' + name}>
+       <p role="alert"><strong>「{name}」裡面有超過{owner}上限的內容。</strong>交出去後，{owner}讀得到整個資料夾。</p>
+-      <p>{outcomeText(setting, choices, me)}這次確認會留下紀錄。</p>
++      <p>{outcomeText(setting, choices, me)}</p>
+       {error && <p className="error" role="alert">{error}</p>}
+       <div className="form-actions">
+         <button type="button" className="primary" disabled={busy} onClick={onConfirm}>{busy ? '儲存中…' : `確定交給${owner}`}</button>

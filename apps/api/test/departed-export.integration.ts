@@ -26,6 +26,7 @@ import { ApiError, errorBody, errorBodyOf, errors } from '../src/http.ts';
 import { withKbSync } from '../src/kb.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { joinAsFixture } from './fixture-member.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -92,7 +93,7 @@ const people = {
 type Who = keyof typeof people;
 
 const sync = new AuthzSync(db, memoryAuthz());
-const relaxed = () => Object.fromEntries(['post', 'create', 'member', 'read', 'agent'].map((bucket) =>
+const relaxed = () => Object.fromEntries(['post', 'document', 'create', 'member', 'read', 'agent'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const cookieUser = (request: Request) => {
   const userId = /(?:^|;\s*)kbdep_user=([^;]+)/.exec(request.headers.get('cookie') ?? '')?.[1];
@@ -125,11 +126,12 @@ before(async () => {
     values (${sourceId}, ${tenantId}, 'FAKE', 'example/fake', 'main', ${people.alice.id}, 60, ${people.alice.id})`.execute(admin);
   for (const who of Object.keys(people) as Who[]) {
     spaces[who] = 'ksp_' + hex().slice(0, 24);
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id)
-      values (${spaces[who]}, ${tenantId}, ${sourceId}, ${'personal-' + who + '-' + run}, 'personal', ${people[who].id})`.execute(admin);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+      values (${spaces[who]}, ${tenantId}, ${sourceId}, ${'personal-' + who + '-' + run}, 'personal', ${people[who].id}, true)`.execute(admin);
   }
-  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification)
-    values (${company}, ${tenantId}, ${sourceId}, ${'company-' + run}, 'tenant', 'public')`.execute(admin);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
+    values (${company}, ${tenantId}, ${sourceId}, ${'company-' + run}, 'tenant', 'public', true)`.execute(admin);
+  await openSpaces(admin, tenantId, [...Object.values(spaces), company]);
 });
 
 after(async () => {
@@ -991,7 +993,7 @@ void test('the database gives no document of a folder that is not set up, also w
   assert.equal(await asDeparted('pete', exportHeld), 0, 'the number held');
 });
 
-// ---- The version of the moment they left (migration 181) -------------------------------------------------------------
+// ---- The version of the moment they left (migration 201) -------------------------------------------------------------
 
 void test('what changes after they left is not theirs: name, title, text, level and time are those of the moment they left', async () => {
   const folder = 'personal-omar-' + run;
@@ -1112,10 +1114,10 @@ void test('the sync writer may not choose the version: only leaving and coming b
   await assert.rejects(update(null), refused, 'a version taken away');
 });
 
-void test('migration 181 stops when the functions it replaces are not there yet', async () => {
-  const migration = readFileSync(new URL('../migrations/181-kb-departed-export-version.sql', import.meta.url), 'utf8');
+void test('migration 201 stops when the functions it replaces are not there yet', async () => {
+  const migration = readFileSync(new URL('../migrations/201-kb-departed-export-version.sql', import.meta.url), 'utf8');
   const check = /^DO \$\$ BEGIN[\s\S]*?^END \$\$;$/m.exec(migration)?.[0];
-  assert.ok(check, 'migration 181 looks before it starts');
+  assert.ok(check, 'migration 201 looks before it starts');
   const after = (change: string) => admin.transaction().execute(async (tx) => {
     await sql.raw(change).execute(tx);
     await sql.raw(check).execute(tx);
@@ -1123,14 +1125,14 @@ void test('migration 181 stops when the functions it replaces are not there yet'
   });
   await assert.rejects(after('select 1'), /the check passed/, 'control: all of them are there');
   for (const [change, first] of [
-    ['alter table kb_docs rename column held to held_before', 166],
-    ['alter function br_kb_recheck_space(text, text) rename to br_kb_recheck_before', 166],
-    ['alter function br_departed_export_held(text) rename to br_departed_held_before', 166],
-    ['alter function br_departed_export_check(text) rename to br_departed_check_before', 172],
-    ['alter function br_departed_export_index(text) rename to br_departed_index_before', 172],
-    ['alter function br_departed_export(text, text[]) rename to br_departed_before', 172],
+    ['alter table kb_docs rename column held to held_before', 198],
+    ['alter function br_kb_recheck_space(text, text) rename to br_kb_recheck_before', 198],
+    ['alter function br_departed_export_held(text) rename to br_departed_held_before', 198],
+    ['alter function br_departed_export_check(text) rename to br_departed_check_before', 199],
+    ['alter function br_departed_export_index(text) rename to br_departed_index_before', 199],
+    ['alter function br_departed_export(text, text[]) rename to br_departed_before', 199],
   ] as const) {
-    await assert.rejects(after(change), new RegExp(`migration ${String(first)} \\(.*\\) must run before 181`), change);
+    await assert.rejects(after(change), new RegExp(`migration ${String(first)} \\(.*\\) must run before 201`), change);
   }
 });
 

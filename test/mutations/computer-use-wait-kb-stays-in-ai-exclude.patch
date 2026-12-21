@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, a document keeps its space and stays in the trash; a rename and the archive do not wait
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 38fa6ca5..d182780e 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -367,7 +367,7 @@ export interface KbUnresolvedShares { doc_id: string; path: string; names: strin
+  */
+ async function refuseLeavingAiExcludeWhileComputerUse(tx: DbTransaction, session: DbSession, from: string, to: string) {
+   const patterns = await excludePatterns(tx, session.tenantId);
+-  if (isAiExcluded(from, patterns) && !isAiExcluded(to, patterns)) await refuseWhileComputerUse(tx, session);
++  if (isAiExcluded(from, patterns)) await refuseWhileComputerUse(tx, session);
+ }
+ 
+ /** How long the last request of a sync or an import goes on pushing its documents to OpenFGA. */

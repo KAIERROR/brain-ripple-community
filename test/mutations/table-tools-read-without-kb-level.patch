@@ -1,0 +1,15 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: an asker demoted during the run gets no answer built from a shared table they can no longer read
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 1484928..70e287a 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -659,7 +659,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+   async function raiseLocked(tx: DbTransaction, session: DbSession, row: TaskRow, level: DataLevel, cause: LevelRaiseCause,
+     limited = false) {
+     const before = row.data_level;
+-    await raiseTaskLevel(tx, session, row, { level, kb: true, kbRead: cause === 'kb', drive: cause === 'drive', limited,
++    await raiseTaskLevel(tx, session, row, { level, kb: cause !== 'table', kbRead: cause === 'kb', drive: cause === 'drive', limited,
+       readAudit: { audit, actorId: row.origin_user_id, cause } });
+     if (row.data_level !== before) await orchestrator.notice(tx, session, 'task.updated', row.id, row.origin_user_id);
+   }

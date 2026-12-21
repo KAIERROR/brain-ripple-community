@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a held card does not keep the stop from being stored
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -140,7 +140,7 @@
+       stopped.cards.push(...await stopWaiting(tx, scope, statementMs));
+     } catch (error) {
+       cardsDone = false;
+-      await sql`rollback to savepoint waiting_cards`.execute(tx);
++      throw error;
+       o.log('[stop] waiting cards not stopped with the stop (' + errorCode(error) + ')');
+     }
+     await sql`release savepoint waiting_cards`.execute(tx);

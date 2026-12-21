@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a tool allowed for the conversation runs again without a card, Computer Use on
+diff --git a/apps/api/src/computer-use.ts b/apps/api/src/computer-use.ts
+--- a/apps/api/src/computer-use.ts
++++ b/apps/api/src/computer-use.ts
+@@ -114,7 +114,7 @@
+     tenantId: session.tenantId, actorId: session.userId, action: 'computer_use.grant_made', objectId: made.grant_id,
+     metadata: { approval_id: approvalId, bundle_id: about.bundle_id },
+   } : {
+-    tenantId: session.tenantId, actorId: session.userId, action: 'mcp.grant_made', objectId: made.grant_id,
++    tenantId: session.tenantId, actorId: session.userId, action: 'computer_use.grant_made', objectId: made.grant_id,
+     metadata: { server_key: about.server_key, tool: about.tool, grant_id: made.grant_id },
+   });
+ }

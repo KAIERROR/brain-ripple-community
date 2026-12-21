@@ -1,9 +1,9 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: who leaves while a sync writes to their folder takes what that sync wrote, also the document it adds
-diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
-index c745f7af..83194bf7 100644
---- a/apps/api/migrations/181-kb-departed-export-version.sql
-+++ b/apps/api/migrations/181-kb-departed-export-version.sql
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..cbe46166 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
 @@ -75,6 +75,9 @@ CREATE OR REPLACE FUNCTION br_kb_freeze_departed_personal_spaces() RETURNS trigg
    AS $$
    DECLARE v_spaces text[];
@@ -20,6 +20,6 @@ index c745f7af..83194bf7 100644
      SELECT array_agg(f.id) INTO v_spaces FROM frozen f;
 -    PERFORM FROM kb_docs d WHERE d.tenant_id = NEW.tenant_id AND d.space_id = ANY (v_spaces) ORDER BY d.id FOR UPDATE;
 -    UPDATE kb_docs SET departed_rev = rev WHERE tenant_id = NEW.tenant_id AND space_id = ANY (v_spaces);
-     RETURN NEW;
-   END $$;
- 
+     WITH ended AS (DELETE FROM kb_owner_allowances a WHERE a.tenant_id = NEW.tenant_id AND a.owner_id = NEW.user_id
+         RETURNING a.space_id)
+       INSERT INTO kb_owner_allowance_ends (tenant_id, space_id, reason, doc_count)

@@ -1,0 +1,15 @@
+# test: apps/web/e2e/channel-people.spec.ts
+# expect-red: 已封存的專案頻道：標題旁有人數，「⋯」裡沒有「邀同事」
+diff --git a/apps/web/src/chat-views.tsx b/apps/web/src/chat-views.tsx
+index ae58cc12..f6a4d0f1 100644
+--- a/apps/web/src/chat-views.tsx
++++ b/apps/web/src/chat-views.tsx
+@@ -102,7 +102,7 @@ export function ChannelPeople({ chat, count }: { chat: Pick<ChatState, 'refresh'
+ 
+ /** Where 邀同事 in a channel's 「⋯」 leads, or undefined when it is not shown: only for who may invite, never in an archived channel. */
+ export function inviteRoute(channel: { archived?: boolean | undefined }, canInvite: boolean, canManageMembers: boolean): Route | undefined {
+-  if (!canInvite || channel.archived === true) return undefined;
++  if (!canInvite) return undefined;
+   return { view: canManageMembers ? 'people' : 'invites' };
+ }
+ 

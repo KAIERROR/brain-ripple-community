@@ -1,9 +1,9 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: the sync writer may not choose the version: only leaving and coming back set it
-diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
-index c745f7af..a7139812 100644
---- a/apps/api/migrations/181-kb-departed-export-version.sql
-+++ b/apps/api/migrations/181-kb-departed-export-version.sql
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..f3dfbbb6 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
 @@ -35,8 +35,6 @@ CREATE FUNCTION br_kb_docs_departed_rev_guard() RETURNS trigger
      RETURN NEW;
    END $$;

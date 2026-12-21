@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-archived-channel.integration.ts
+# expect-red: archived before its work has a line: nothing is posted and the work ends
+# expect-red: archived at the moment its work completes: the work ends, nothing is posted and no message is recorded
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index e214db5e..18e2c16b 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1126,7 +1126,6 @@ export class Orchestrator {
+       channelId, topic: (direct?.topic ?? task.handoff.context.topic ?? 'Agent 工作').slice(0, 60), body, kind: 'agent_summary', agentSummary,
+       origin: direct ? 'direct' : 'staff',
+     });
+-    if (!posted) return;
+     if (stage === 'result' && direct) {
+       const recorded = (await sql<{ ok: boolean }>`select br_set_task_result_message_id(${task.id}, ${posted}) as ok`
+         .execute(tx)).rows.at(0)?.ok;

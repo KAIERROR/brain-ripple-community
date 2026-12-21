@@ -1,0 +1,15 @@
+# test: apps/web/src/conversation-header.test.tsx
+# expect-red: a kept topic that is gone or archived is not sent elsewhere
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index 47c19611..64ae2bbd 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -1027,7 +1027,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
+   // What the line under the box says is what is sent: one value for both.
+   const topic = destination && locked ? locked.slice(1) : defaultTopic;
+   const listed = destination?.listed;
+-  const gone = !!destination && !!locked && (destination.archived || (locked.startsWith('=') && !!listed && !listed.includes(topic)));
++  const gone = !!destination && !!locked && destination.archived;
+   const [sending, setSending] = useState(false);
+   const [pending, setPending] = useState<PendingFile[]>([]);
+   const removedWhileUploading = useRef(new Set<string>());

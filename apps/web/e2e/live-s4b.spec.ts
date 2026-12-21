@@ -6,6 +6,7 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { bridgeList, bridgePairResult, bridgePaths } from '@brain-ripple/contracts/bridge';
 import { channelCreate, channelRecord, messagePage } from '@brain-ripple/contracts/chat';
 import { kbApiPaths, kbBridgePaths, kbClaimResponse, kbSearchResult, kbSourceRecord } from '@brain-ripple/contracts/kb';
+import { newTopic, openAgent, rail } from './nav.ts';
 
 test.setTimeout(300_000);
 
@@ -13,7 +14,7 @@ async function signIn(browser: Browser, who: 'alice' | 'carol') {
   const page = await (await browser.newContext()).newPage();
   await page.goto('/?as=' + who);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return page;
 }
 
@@ -90,7 +91,7 @@ test('S4-b 真機：私訊 Agent 依知識庫回答，附可點的文件連結',
   expect(task?.result ?? '').toContain('八十萬');
   expect(task?.result ?? '').toContain('[[kb:' + roadmapId);
   await alice.reload();
-  await alice.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: agent.name + '（Agent）' }).click();
+  await openAgent(alice, agent.name);
   const dm = alice.getByRole('list', { name: 'Agent 私訊' });
   const link = dm.locator('a.kb-link').first();
   await expect(link).toBeVisible({ timeout: 30_000 });
@@ -111,7 +112,7 @@ test('S4-b 真機：頻道裡有外圈成員時，Agent 不用機密知識', asy
   await alice.goto('/#/channel/' + channel.id);
   await alice.reload();
   const input = alice.getByRole('textbox', { name: '訊息', exact: true });
-  await alice.getByRole('textbox', { name: '主題', exact: true }).fill('知識驗收');
+  await newTopic(alice, '知識驗收');
   await input.fill('@' + agent.name);
   await alice.getByRole('option', { name: new RegExp('^' + agent.name) }).click();
   await input.pressSequentially(`代號青鳥${tag}的第二季計畫預算多少？`);

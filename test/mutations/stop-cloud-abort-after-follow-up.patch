@@ -1,0 +1,22 @@
+# test: apps/api/test/stop-plans-order.integration.ts
+# expect-red: cloud work is told to end before the plans are tried again, and a held plan does not hold the stop
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -171,8 +171,6 @@
+   const tasks = [...first.tasks];
+   const cards = [...first.cards];
+   let { plansDone, cardsDone } = first;
+-  // Cloud work ends now, not after the follow-up.
+-  o.cloud.abort(first.tasks.map((row) => row.task_id));
+   const end = performance.now() + togetherMs;
+   for (let attempt = 1; !(plansDone && cardsDone) && attempt <= followUps; attempt += 1) {
+     const plansLeft = !plansDone;
+@@ -202,6 +200,7 @@
+       o.log('[stop] ' + part + ' after the stop, attempt ' + String(attempt) + ' (' + errorCode(error) + ')');
+     }
+   }
++  o.cloud.abort(first.tasks.map((row) => row.task_id));
+   // A task opened for a waiting card just before the stop locked it ends here, with the tasks below the stopped ones.
+   const settled = await dispatchTasks.settleStopped(session.tenantId,
+     [...tasks.map((row) => row.origin_user_id), ...cards.map((row) => row.origin_user_id)]);

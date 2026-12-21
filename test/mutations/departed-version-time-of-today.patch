@@ -1,10 +1,10 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: what changes after they left is not theirs: name, title, text, level and time are those of the moment they left
-diff --git a/apps/api/migrations/181-kb-departed-export-version.sql b/apps/api/migrations/181-kb-departed-export-version.sql
-index c745f7af..8b92dfe4 100644
---- a/apps/api/migrations/181-kb-departed-export-version.sql
-+++ b/apps/api/migrations/181-kb-departed-export-version.sql
-@@ -138,7 +138,7 @@ CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..e5877669 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -142,7 +142,7 @@ CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])
      PERFORM br_departed_export_check(p_tenant);
      RETURN QUERY
        SELECT r.path, r.title, r.body,

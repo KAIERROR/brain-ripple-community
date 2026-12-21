@@ -4,10 +4,10 @@ import { sql } from 'kysely';
 import { AgentId } from '@brain-ripple/contracts';
 import { finalTaskStatuses } from '@brain-ripple/contracts/a2a';
 import {
-  MemoryId, memoryAgentMax, memoryApiPaths, memoryBodyMax, memoryBridgeSave, memoryBridgeSaveResult, memoryBridgeSearch,
-  memoryBridgeSearchResult, memoryConfirm, memoryCreate, memoryList, memoryListQuery, memoryLooksSecret, memoryOrigins,
-  memoryPinnedMaxBytes, memoryRecord, memoryRefusalMessages, memorySearchMax, memoryTaskSaveMax, memoryToolCode, memoryToolIsInternal,
-  memoryUpdate,
+  MemoryId, memoryAgentMax, memoryApiPaths, memoryBodyTooLong, memoryBridgeSave, memoryBridgeSaveResult, memoryBridgeSearch,
+  memoryBridgeSearchResult, memoryCleanText, memoryConfirm, memoryContentRefusal, memoryCreate, memoryList, memoryListQuery,
+  memoryOrigins, memoryPinnedMaxBytes, memoryRecord, memoryRefusalMessages, memorySearchMax, memoryTaskSaveMax, memoryToolCode,
+  memoryToolIsInternal, memoryUpdate,
 } from '@brain-ripple/contracts/memory';
 import type {
   BridgeTaskMemory, MemoryBridgeSaveResult, MemoryBridgeSearchResult, MemoryList, MemoryRecord, MemoryRefusal,
@@ -15,15 +15,18 @@ import type {
 import { bridgePaths } from '@brain-ripple/contracts/bridge';
 import { dataLevel as dataLevelSchema, dataLevelRank } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
+import { stripInvisible } from '@brain-ripple/contracts/sidebar';
 import { masked } from '@brain-ripple/audit';
 import type { z } from 'zod';
 import type { Audit } from './audit-port.ts';
+import { refusePromptWhileComputerUse } from './computer-use-guard.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, readBody } from './http.ts';
 import { taskToolCallLimit } from './kb-routes.ts';
 import { maxData, readTaskRow } from './orchestration.ts';
 import type { Orchestrator, TaskRow } from './orchestration.ts';
 import type { RateLimiter } from './rate-limit.ts';
+import { raiseTaskLevel } from './task-levels.ts';
 
 const levels = dataLevelSchema.options;
 
@@ -70,9 +73,12 @@ export class AgentMemory {
     this.audit = audit;
   }
 
-  /** MM-7: what the stored-secret mask finds, or memory's own rule (password, PIN or code with a value). */
-  looksSecret(body: string) {
-    return masked(this.o.maskEngineOutput(body).counts) || memoryLooksSecret(body);
+  /**
+   * MM-7: why a note's text may not be kept, or null. The add, the edit, the save during a task and the confirm all ask
+   * this, with the cleaned text. First the contract's checks, then what the stored-secret mask finds.
+   */
+  contentRefusal(body: string) {
+    return memoryContentRefusal(body) ?? (masked(this.o.maskEngineOutput(stripInvisible(body)).counts) ? 'secret' : null);
   }
 
   /** The asker's own Agent, locked; anyone else's, a 幕僚 Agent or none → 404 (same answer for all three). */
@@ -189,7 +195,8 @@ export class AgentMemory {
     await this.ownAgent(tx, session, agentId);
     const ceiling = await this.ceiling(tx, session);
     if (dataLevelRank[input.data_level] > dataLevelRank[ceiling]) await this.refuse(tx, session, agentId, 'not_allowed');
-    if (this.looksSecret(input.body)) await this.refuse(tx, session, agentId, 'secret');
+    const unfit = this.contentRefusal(input.body);
+    if (unfit) await this.refuse(tx, session, agentId, unfit);
     const count = (await sql<{ n: number }>`select count(*)::int as n from agent_memories m
       where m.tenant_id = ${session.tenantId} and m.agent_id = ${agentId}`.execute(tx)).rows.at(0)?.n ?? 0;
     if (count >= memoryAgentMax) await this.refuse(tx, session, agentId, 'agent_full');
@@ -197,6 +204,7 @@ export class AgentMemory {
     if (pinned && await this.pinnedBytes(tx, session, agentId) + bytes(input.body) > memoryPinnedMaxBytes) {
       await this.refuse(tx, session, agentId, 'pinned_full');
     }
+    await refusePromptWhileComputerUse(tx, session, [agentId]);
     const id = 'mem_' + randomUUID();
     await sql`insert into agent_memories (id, tenant_id, agent_id, owner_id, body, pinned, status, written_by, data_level)
       values (${id}, ${session.tenantId}, ${agentId}, ${session.userId}, ${input.body}, ${pinned}, 'active', 'owner',
@@ -214,11 +222,13 @@ export class AgentMemory {
     if (row.updated_at.getTime() !== Date.parse(input.updated_at)) throw new ApiError('CONFLICT');
     const body = input.body ?? row.body;
     const pinned = input.pinned ?? row.pinned;
-    if (input.body !== undefined && this.looksSecret(body)) await this.refuse(tx, session, row.agent_id, 'secret');
+    const unfit = input.body === undefined ? null : this.contentRefusal(input.body);
+    if (unfit) await this.refuse(tx, session, row.agent_id, unfit);
     if (pinned && (input.body !== undefined || !row.pinned)
       && await this.pinnedBytes(tx, session, row.agent_id, id) + bytes(body) > memoryPinnedMaxBytes) {
       await this.refuse(tx, session, row.agent_id, 'pinned_full');
     }
+    if (body !== row.body || (pinned && !row.pinned)) await refusePromptWhileComputerUse(tx, session, [row.agent_id]);
     await sql`update agent_memories set body = ${body}, pinned = ${pinned}, updated_at = now()
       where tenant_id = ${session.tenantId} and id = ${id}`.execute(tx);
     const actions = [
@@ -244,6 +254,10 @@ export class AgentMemory {
     const row = await this.ownNote(tx, session, id);
     if (row.status !== 'pending') throw new ApiError('NOT_FOUND');
     if (row.updated_at.getTime() !== Date.parse(input.updated_at)) throw new ApiError('CONFLICT');
+    // Last, so only the owner of a note they may read learns why. A refused note stays pending, its text as it was.
+    const unfit = this.contentRefusal(memoryCleanText(row.body));
+    if (unfit) await this.refuse(tx, session, row.agent_id, unfit);
+    await refusePromptWhileComputerUse(tx, session, [row.agent_id]);
     await sql`update agent_memories set status = 'active', updated_at = now()
       where tenant_id = ${session.tenantId} and id = ${id}`.execute(tx);
     await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'memory.confirmed',
@@ -266,9 +280,10 @@ export class AgentMemory {
   }
 
   /**
-   * MM-2: where this task's answer may go. Work tied to a channel or a work item (a channel @, or anything whose
-   * result or context is a channel, a schedule's included) reads only notes from that same channel or work item, or
-   * notes the owner wrote. An Agent DM with neither reads all of them.
+   * MM-2: where this task's answer may go. Work tied to a channel (a channel @, or anything whose result or context is
+   * a channel, a schedule's included) reads only notes from that same channel, or notes the owner wrote, also when it
+   * carries a work item. Work with a work item and no channel reads notes from that work item, or notes the owner
+   * wrote. An Agent DM with neither reads all of them.
    */
   scope(task: TaskRow) {
     const channelId = this.o.resultChannel(task) ?? task.handoff.context.channel_id ?? null;
@@ -278,8 +293,8 @@ export class AgentMemory {
   private scoped(task: TaskRow) {
     const { channelId, workItemId, limited } = this.scope(task);
     if (!limited) return sql``;
-    return sql`and (m.written_by = 'owner' ${channelId ? sql`or m.source_channel_id = ${channelId}` : sql``}
-      ${workItemId ? sql`or m.source_work_item_id = ${workItemId}` : sql``})`;
+    return sql`and (m.written_by = 'owner'
+      or ${channelId ? sql`m.source_channel_id = ${channelId}` : sql`m.source_work_item_id = ${workItemId}`})`;
   }
   private taskLevel(task: TaskRow) {
     return maxData(task.data_level, task.kb_level ?? 'public');
@@ -330,10 +345,10 @@ export class AgentMemory {
   /** Spec 第 3 節 存記憶的檢查順序 2–8 (1 is the route's claimedTask). Every refusal is audited and answers 200. */
   async bridgeSave(tx: DbTransaction, session: DbSession, task: TaskRow, raw: unknown): Promise<MemoryBridgeSaveResult> {
     const parsed = memoryBridgeSave.safeParse(raw);
-    // A body over the limit (and nothing else wrong) is a refusal the Agent can explain; any other bad shape is a bad
-    // request. Nothing of the long body is kept.
+    // A body over a limit, raw or once cleaned (and nothing else wrong), is a refusal the Agent can explain; any other bad
+    // shape is a bad request. Nothing of the long body is kept, and one over the raw limit is not cleaned.
     const tooLong = !parsed.success && typeof raw === 'object' && raw !== null && 'body' in raw && typeof raw.body === 'string'
-      && raw.body.trim().length > memoryBodyMax
+      && memoryBodyTooLong(raw.body)
       && memoryBridgeSave.safeParse({ ...raw, body: '-' }).success;
     if (!parsed.success && !tooLong) throw new ApiError('BAD_REQUEST');
     if (!await this.taskGate(tx, session, task, true)) return this.refuseTask(tx, session, task, 'not_allowed');
@@ -341,7 +356,8 @@ export class AgentMemory {
     if (dataLevelRank[level] >= dataLevelRank.confidential) return this.refuseTask(tx, session, task, 'confidential');
     if (!parsed.success) return this.refuseTask(tx, session, task, 'body_too_long');
     const input = parsed.data;
-    if (this.looksSecret(input.body)) return this.refuseTask(tx, session, task, 'secret');
+    const unfit = this.contentRefusal(input.body);
+    if (unfit) return this.refuseTask(tx, session, task, unfit);
     const saves = (await sql<{ n: number }>`select memory_saves::int as n from agent_tasks
       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx)).rows.at(0)?.n ?? memoryTaskSaveMax;
     if (saves >= memoryTaskSaveMax) return this.refuseTask(tx, session, task, 'task_limit');
@@ -355,9 +371,10 @@ export class AgentMemory {
     const messageId = entry?.kind === 'channel' ? entry.message_id : task.message_id ?? null;
     const id = 'mem_' + randomUUID();
     await sql`insert into agent_memories (id, tenant_id, agent_id, owner_id, body, status, written_by, data_level,
-        source_task_id, source_channel_id, source_work_item_id, source_message_id, external)
+        source_task_id, source_channel_id, source_work_item_id, source_message_id, external, from_limited)
       values (${id}, ${session.tenantId}, ${task.agent_id}, ${task.origin_user_id}, ${input.body}, ${status}, 'agent',
-        ${level}, ${task.id}, ${channelId}, ${workItemId}, ${messageId}, ${external}::text[])`.execute(tx);
+        ${level}, ${task.id}, ${channelId}, ${workItemId}, ${messageId}, ${external}::text[],
+        ${(task.limited_touched ?? false) || (task.local_touched ?? false)})`.execute(tx);
     await sql`update agent_tasks set memory_saves = memory_saves + 1
       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
     await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'memory.created',
@@ -376,14 +393,15 @@ export class AgentMemory {
     const terms = memoryTerms(parsed.data.query);
     if (terms.length === 0) return memoryBridgeSearchResult.parse({ outcome: 'found', items: [] });
     const levels = dataLevelSchema.options.filter((l) => dataLevelRank[l] <= dataLevelRank[this.taskLevel(task)]);
-    const rows = (await sql<MemoryRow>`select ${memoryColumns} from agent_memories m
+    const rows = (await sql<MemoryRow & { from_limited: boolean }>`select ${memoryColumns}, m.from_limited from agent_memories m
       where m.tenant_id = ${session.tenantId} and m.agent_id = ${task.agent_id} and m.status = 'active'
         and m.data_level = any(${levels}::text[]) ${this.scoped(task)} and ${memoryIndexed(terms)}
       order by m.pinned desc, m.updated_at desc, m.id`.execute(tx)).rows;
+    const hits = rows.filter((row) => memoryHas(row.body, terms)).slice(0, parsed.data.limit);
+    await raiseTaskLevel(tx, session, task, { limited: hits.some((row) => row.from_limited) });
     return memoryBridgeSearchResult.parse({
       outcome: 'found',
-      items: rows.filter((row) => memoryHas(row.body, terms)).slice(0, parsed.data.limit)
-        .map((row) => ({ id: row.id, body: row.body, data_level: row.data_level, written_by: row.written_by })),
+      items: hits.map((row) => ({ id: row.id, body: row.body, data_level: row.data_level, written_by: row.written_by })),
     });
   }
 
@@ -391,11 +409,12 @@ export class AgentMemory {
   async claimMemory(tx: DbTransaction, session: DbSession, task: TaskRow, level: DataLevel): Promise<BridgeTaskMemory | undefined> {
     if (!await this.taskGate(tx, session, task)) return undefined;
     const levels = dataLevelSchema.options.filter((l) => dataLevelRank[l] <= dataLevelRank[level]);
-    const pinned = (await sql<{ id: string; body: string }>`select m.id, m.body from agent_memories m
+    const pinned = (await sql<{ id: string; body: string; from_limited: boolean }>`select m.id, m.body, m.from_limited from agent_memories m
       where m.tenant_id = ${session.tenantId} and m.agent_id = ${task.agent_id} and m.status = 'active' and m.pinned
         and m.data_level = any(${levels}::text[]) ${this.scoped(task)}
       order by m.created_at, m.id limit ${memoryAgentMax}`.execute(tx)).rows;
-    return { tools: true, pinned };
+    await raiseTaskLevel(tx, session, task, { limited: pinned.some((row) => row.from_limited) });
+    return { tools: true, pinned: pinned.map(({ id, body }) => ({ id, body })) };
   }
 
   private async reread(tx: DbTransaction, session: DbSession, id: string) {
@@ -487,7 +506,7 @@ export function memoryRoutes({ memory, orchestrator: o, limiter }: {
     takeSlot(session);
     const id = param(MemoryId, c.req.param('id'));
     const body = await input(memoryConfirm, c.req.raw);
-    return c.json(await o.run(session, (tx) => memory.confirm(tx, session, id, body)));
+    return c.json(await run(session, (tx) => memory.confirm(tx, session, id, body)));
   });
 
   routes.post(strip(memoryApiPaths.reject(':id')), async (c) => {

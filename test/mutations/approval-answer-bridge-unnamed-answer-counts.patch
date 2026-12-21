@@ -1,0 +1,15 @@
+# test: apps/bridge-mock/test/approval-match.test.ts
+# expect-red: an answer without a card id approves nothing, now or later
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 6a5ad3f..4c02744 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -718,7 +718,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+     const id = entry.approval_id;
+     if (id === undefined) {
+       // It names no card, so it approves nothing: a no for the steps that wait now, and never kept for a later one.
+-      for (const answer of [...task.waiting.values()]) answer({ task_id: entry.task_id, decision: 'reject' });
++      for (const answer of [...task.waiting.values()]) answer(entry);
+       return;
+     }
+     if (usedApprovalIds.has(id)) return; // a repeat

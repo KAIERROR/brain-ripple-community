@@ -10,7 +10,7 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import { skillApiPaths, skillList } from '@brain-ripple/contracts/skills';
 
 import type { AgentsApi } from '../agents-api.ts';
-import { apiFailure, fetchWithLimits, request } from '../api.ts';
+import { apiFailure, fetchWithLimits, knownSentence, request, uploadFailure } from '../api.ts';
 
 export interface DmApi {
   limits(agentId: string): Promise<DmLimits>;
@@ -48,15 +48,7 @@ const knownRefusals: ReadonlySet<string> = new Set([...Object.values(dmRefusalMe
  * A 400 on a send says why (dmRefusalMessages: the level, the 「進階」 limit, an attachment; or the skill). Only those
  * fixed sentences are shown: anything else the server might put in a 400 (a parse error, a name) reads as dmMessages.
  */
-async function refusal(response: Response): Promise<string | undefined> {
-  try {
-    const body = await response.json() as { error?: { message?: unknown } };
-    const reason = body.error?.message;
-    return typeof reason === 'string' && knownRefusals.has(reason) ? reason : undefined;
-  } catch {
-    return undefined;
-  }
-}
+const refusal = (response: Response) => knownSentence(response, knownRefusals);
 
 async function post(path: string, body: object | FormData): Promise<unknown> {
   const form = body instanceof FormData;
@@ -65,8 +57,9 @@ async function post(path: string, body: object | FormData): Promise<unknown> {
     ...(form ? { body } : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   if (response.ok) return response.json();
-  const reason = response.status === 400 ? await refusal(response) : undefined;
-  throw apiFailure(response.status, reason ? { ...dmMessages, 400: reason } : dmMessages);
+  const reason = response.status === 400 ? await refusal(form ? response.clone() : response) : undefined;
+  const messages = reason ? { ...dmMessages, 400: reason } : dmMessages;
+  throw form ? await uploadFailure(response, messages) : apiFailure(response.status, messages);
 }
 
 export function httpDmApi(api: Pick<AgentsApi, 'decide'>, subscribe: (onEvent: (event: ServerEvent) => void) => () => void): DmApi {

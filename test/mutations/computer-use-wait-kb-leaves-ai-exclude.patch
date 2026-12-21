@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, a document keeps its space and stays in the trash; a rename and the archive do not wait
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 329d5949..0650231a 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1026,7 +1026,6 @@ export class KbService {
+         const self = rows.find((row) => row.id === docId);
+         if (!self) return { status: 'forbidden' as const };
+         if (self.rev !== input.base_rev) return { status: 'conflict' as const, reason: 'stale' as const, rev: self.rev };
+-        await refuseLeavingAiExcludeWhileComputerUse(tx, session, self.path, input.path);
+         // The renamed document's own links to itself follow the new name in the same version.
+         const own = rewriteLinksTo(self.body, doc.path, input.path, kbMaxFileBytes);
+         if (own.body === null) return { status: 'too_large' as const };

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/dispatch-tools.test.ts
+# expect-red: only a parent work item, no list and no card sent
+diff --git a/apps/bridge/src/dispatch-tools.ts b/apps/bridge/src/dispatch-tools.ts
+--- a/apps/bridge/src/dispatch-tools.ts
++++ b/apps/bridge/src/dispatch-tools.ts
+@@ -271,7 +271,7 @@ export function cardTools(dispatch: DispatchRun) {
+       ...(has.targets ? [tool('dispatch_transfer', '把這件工作的派工卡轉交給另一個 Agent', { to, reason: z.string().min(1).max(2000) },
+         handlers.dispatch_transfer)] : []),
+     ] : []),
+-    ...(has.targets || has.sent() ? [
++    ...(has.targets || has.sent() || has.note ? [
+       tool('dispatch_list', '列出可以派工的 Agent 和這件工作已經派出的卡。wait_minutes 大於 0 時，先等到有卡片變化或時間到',
+         { wait_minutes: z.number().min(0).max(dispatchWaitMinutes).optional() }, handlers.dispatch_list),
+       tool('dispatch_review', '驗收你派出的卡：accept 通過、redo 退回修改（note 寫原因）、ask_origin 請提問人驗收',

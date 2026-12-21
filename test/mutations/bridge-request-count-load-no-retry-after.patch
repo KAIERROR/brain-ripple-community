@@ -1,0 +1,14 @@
+# test: apps/api/test/bridge-request-load.integration.ts
+# expect-red: a Bridge at its request limit keeps its heartbeat, claims and finishes its tasks in time and loses nothing
+diff --git a/apps/api/src/bridge-slots.ts b/apps/api/src/bridge-slots.ts
+--- a/apps/api/src/bridge-slots.ts
++++ b/apps/api/src/bridge-slots.ts
+@@ -90,7 +90,7 @@
+         // Connection: close for the same reason as a 413 (http.ts closeAfterTooLarge): the body is still on its way.
+         const message = full[0] === ofAnySize ? '同時處理的請求太多，請稍後再試。' : '同時處理的大型請求太多，請稍後再試。';
+         return c.json(errorBody('RATE_LIMITED', message), 429,
+-          { 'retry-after': String(retryAfterSeconds), connection: 'close' });
++          { connection: 'close' });
+       }
+       for (const [key] of wanted) add(key, 1);
+       const body = large ? timeBody(c, limits.largeBodyMs) : undefined;

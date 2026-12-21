@@ -1,0 +1,14 @@
+# test: apps/web/e2e/agent-channel-messages.spec.ts
+# expect-red: 頻道裡的 Agent 訊息：誰的 Agent、等幾個回覆、鎖住的不顯示原文、回覆連回原訊息（假資料）
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index 20e71400..675e4675 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -193,7 +193,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
+ .channel-more .more-menu-list { min-width: 16rem; }
+ /* On a phone the people count, the notice and 「⋯」 take the next line whole instead of squeezing the name. */
+ @media (max-width: 740px) {
+-  .conversation-header { flex-wrap: wrap; }
+   /* A topic that does not fit beside the name takes its own line too. */
+   .topic-menu { flex-basis: auto; }
+   /* 「⋯」 stays at the right edge, because its menu opens to the left. */

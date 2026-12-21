@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a kept draft sent again is for the same call, and for one call only
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -476,7 +476,7 @@
+           match_hmac, mcp_server_key, mcp_tool, mcp_schema_hash, mcp_args_sha256, mcp_accepted_id)
+         values (${id}, ${session.tenantId}, ${task.id}, ${task.agent_id}, ${session.userId}, ${card.action}, ${card.detail},
+           ${approvalId}, ${card.match_hmac}, ${card.mcp_server_key}, ${card.mcp_tool}, ${card.mcp_schema_hash},
+-          ${card.mcp_args_sha256}, ${card.mcp_accepted_id})`.execute(tx);
++          ${card.mcp_args_sha256}, ${null})`.execute(tx);
+       await audit.record(tx, {
+         tenantId: session.tenantId, actorId: session.userId, action: 'approval.resubmitted', objectId: approvalId,
+         metadata: { task_id: task.id, approval_id: id },

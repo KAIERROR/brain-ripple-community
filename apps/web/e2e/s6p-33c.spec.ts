@@ -5,7 +5,8 @@ import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, bridgePaths, claimResponse, completeRequest, eventsRequest } from '@brain-ripple/contracts/bridge';
 import { dmApiPaths, dmSendResult } from '@brain-ripple/contracts/dm';
 import { driveQaBridgePaths, driveReadResult } from '@brain-ripple/contracts/drive';
-import { category } from './nav.ts';
+import { category, rail } from './nav.ts';
+import { asBridge } from './synced-read.ts';
 
 const erinFile = 'fixtureDriveErinNotes0001';
 
@@ -16,7 +17,7 @@ test('執行中讀了 Drive、等級升到機密的工作：工作卡改標「�
   const noticed = erin.waitForResponse(response => new URL(response.url()).pathname === joinNoticePaths.notice, { timeout: 30_000 });
   await erin.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await noticed;
-  await expect(erin.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(erin)).toBeVisible();
 
   // Erin links her (fixture) Drive in settings, as drive.spec does; a rerun on the same server finds it linked.
   const linked = async () => (await (await erin.request.get('/api/drive')).json() as { linked?: boolean }).linked === true;
@@ -36,7 +37,8 @@ test('執行中讀了 Drive、等級升到機密的工作：工作卡改標「�
   const agent = agentDetail.parse(await created.json());
   const paired = bridgePairResult.parse(await (await erin.request.post(bridgePaths.pair, { data: { device_name: 'e2e 等級 ' + tag } })).json());
   const bearer = { authorization: 'Bearer ' + paired.token };
-  const bridge = (path: string, data: object) => erin.request.post(path, { headers: bearer, data });
+  // Other tests change people's access meanwhile; the server then answers a retryable 503.
+  const bridge = (path: string, data: object) => asBridge(() => erin.request.post(path, { headers: bearer, data }));
   try {
     expect((await bridge(bridgePaths.heartbeat, { accounts: [{ engine: 'claude', account: 'personal', models: [] }],
       running_task_ids: [] })).status()).toBe(200);
@@ -56,6 +58,8 @@ test('執行中讀了 Drive、等級升到機密的工作：工作卡改標「�
 
     await category(erin, '首頁');
     const card = erin.locator('article[data-task="' + task.id + '"]').first();
+    // Opened once: it stays open while the task changes.
+    await card.locator('.work-row > summary').click();
     await expect(card.getByRole('definition').filter({ hasText: '·' })).toHaveText(/ · 內部$/);
     await expect(card.getByRole('note')).toHaveCount(0);
 

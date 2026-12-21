@@ -2,16 +2,15 @@
 # expect-red: a ceiling that is lowered while a sync adds a document above it is refused; the document stays readable
 # expect-red: a folder is not bound to a project below one of its documents, also when no ceiling is set; nothing changes
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 416d78c..9b22f13 100644
+index 2fbb635c..2b1ac1bb 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1208,8 +1208,7 @@
-     // The space's own floor above its ceiling is refused, and so is a setting that would hold a document people read now
-     // (archived and trashed ones too: this runs as the sync writer, which sees every row). The transaction keeps the old
-     // setting. A folder that waited had no reader yet: its documents above the ceiling are held, and the save stands.
--    if (ceiling === null || dataLevelRank[input.classification ?? 'public'] > dataLevelRank[ceiling]
--      || (!space.awaiting_setup && docs.some((doc) => doc.newly_held))) throw new CeilingBelowDocs();
-+    if (ceiling === null || dataLevelRank[input.classification ?? 'public'] > dataLevelRank[ceiling]) throw new CeilingBelowDocs();
-     return { spaceId: space.id, maxLevel, docIds: docs.map((doc) => doc.id), firstSetup: space.awaiting_setup, looksPersonal,
-       heldCount: docs.filter((doc) => doc.held).length };
-   }
+@@ -1541,7 +1541,7 @@
+     }));
+     // A setting that would hold a document people read now is refused. A folder that waited had no reader yet: its
+     // documents above the ceiling are held, and the save stands. Outside personal spaces the floor stays within the ceiling.
+-    if ((!space.awaiting_setup && marked.docs.some((doc) => doc.newly_held)) || (input.kind !== 'personal'
++    if ((input.kind !== 'personal'
+       && (marked.ceiling === null || dataLevelRank[input.classification ?? 'public'] > dataLevelRank[marked.ceiling]))) {
+       throw new CeilingBelowDocs();
+     }
