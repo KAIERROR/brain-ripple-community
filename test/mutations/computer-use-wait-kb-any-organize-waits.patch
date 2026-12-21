@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, a document keeps its space and stays in the trash; a rename and the archive do not wait
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index eb33aac..8f79955 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -707,7 +707,7 @@ export class KbService {
+       const already = input.action === 'archive' ? doc.archived : input.action === 'unarchive' ? !doc.archived
+         : input.action === 'trash' ? doc.trashed : !doc.trashed;
+       if (already) return { status: 'saved' as const, rev: doc.rev, changed: false };
+-      if (input.action === 'untrash') await refuseWhileComputerUse(tx, session);
++      await refuseWhileComputerUse(tx, session);
+       const rev = doc.rev + 1;
+       await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at)
+         values (${session.tenantId}, ${docId}, ${rev}, ${doc.path}, ${doc.title}, ${doc.body}, ${input.action},

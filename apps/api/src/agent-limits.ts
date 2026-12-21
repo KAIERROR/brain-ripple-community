@@ -6,6 +6,7 @@ import {
 } from '@brain-ripple/contracts/a2a';
 import type { AgentLimitsMe } from '@brain-ripple/contracts/a2a';
 import type { Audit } from './audit-port.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import { withSession, withSessionReadOnly } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
@@ -162,6 +163,7 @@ export function agentLimitRoutes(db: Db, audit: Audit) {
         : pause.scope === 'channel' ? await channelOwner(tx, session, pause.channel_id)
           : await isCore(tx);
       if (!allowed) throw new ApiError('FORBIDDEN');
+      await refuseWhileComputerUse(tx, session);
       const deleted = await sql`delete from agent_auto_pauses where tenant_id = ${session.tenantId} and id = ${id.data}`
         .execute(tx);
       // Lifted by someone else meanwhile.

@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, a DM upgrade, a knowledge space, a share and an access review wait
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index 1874d69..cb29a94 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -869,7 +869,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       } else if (remedy) {
+         throw new ApiError('BAD_REQUEST');
+       }
+-      if (decision === 'confirm') await refuseWhileComputerUse(tx, session);
+       let regrant = false;
+       if (migrated && decision === 'confirm' && row.kind === 'approve_grant' && (row.subject === 'user' || row.subject === 'group')) {
+         // A3 approval is never granted: the same subject gets an assign exception (extra_assign).

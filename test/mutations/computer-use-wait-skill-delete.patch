@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, a skill on an Agent whose schedule acts above A0 is not deleted; other skills are
+diff --git a/apps/api/src/skills.ts b/apps/api/src/skills.ts
+index 58f5931..5f5c9de 100644
+--- a/apps/api/src/skills.ts
++++ b/apps/api/src/skills.ts
+@@ -243,7 +243,6 @@ export function skillRoutes(db: Db, audit: Audit, { limiter }: SkillRouteOptions
+     const skillId = param(c.req.param('id'));
+     await run(session, async (tx) => {
+       const row = await lockSkill(tx, session, skillId);
+-      await refuseForInstalled(tx, session, skillId);
+       const removed = (await sql<{ agent_id: string }>`delete from agent_skills where tenant_id = ${session.tenantId}
+         and skill_id = ${skillId} returning agent_id`.execute(tx)).rows.map((entry) => entry.agent_id);
+       await sql`delete from skills where tenant_id = ${session.tenantId} and id = ${skillId}`.execute(tx);

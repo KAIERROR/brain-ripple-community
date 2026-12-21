@@ -4,6 +4,7 @@ import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit, verifyAudit } from '@brain-ripple/audit';
 import { accessRequestApiPaths, accessRequestList, accessRequestOwn } from '@brain-ripple/contracts/access-requests';
+import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
@@ -13,6 +14,7 @@ import { syncDatabaseUrl } from '../src/deployment-guard.ts';
 import { MemberRequestRetention } from '../src/member-requests.ts';
 import { TierChanges } from '../src/members.ts';
 import { Orchestrator } from '../src/orchestration.ts';
+import { mayRunComputerUse } from './computer-use-run.ts';
 import { TestAuthzSync } from './fga-test.ts';
 
 const url = process.env.DATABASE_URL;
@@ -303,6 +305,34 @@ void test('the owner of a personal document shares it once the tier reads its le
   const taken = await f.call('ian', '/kb/docs/' + open + '/shares/' + f.ids.ivy, 'DELETE');
   assert.ok([200, 204].includes(taken.status), JSON.stringify(taken.body));
   assert.deepEqual(await f.shares(open, 'ivy'), [], 'taken back like any other share');
+});
+
+void test('while the owner\'s Computer Use may run, a yes waits and the request stays open; a no does not wait', async () => {
+  const f = await fixture({ alice: 'core', ivy: 'inner', ian: 'inner' });
+  const [paper, other, room] = [await f.doc('ian'), await f.doc('ian'), await f.channel('ian')];
+  const [toPaper, toOther, toRoom] = [await f.ask('ivy', 'doc', paper), await f.ask('ivy', 'doc', other),
+    await f.ask('ivy', 'channel', room)];
+  const waits = async (id: string) => {
+    const { status, body } = await f.decide('ian', id, 'grant');
+    assert.equal(status, 400, JSON.stringify(body));
+    assert.ok(JSON.stringify(body).includes(computerUseRunningText), JSON.stringify(body));
+    assert.deepEqual(await f.stored(id), { status: 'open', decided_by: null });
+    assert.equal(await f.refused(id), undefined, 'nobody said no');
+  };
+  const run = await mayRunComputerUse(admin, f.tenantId, f.ids.ian);
+  for (const id of [toPaper, toRoom]) await waits(id);
+  assert.deepEqual(await f.shares(paper, 'ivy'), []);
+  assert.equal(await f.inChannel(room, 'ivy'), 0);
+  assert.equal((await f.toMe('ian')).length, 3, 'all still in the owner\'s list');
+  assert.equal((await f.decide('ian', toOther, 'decline')).status, 200);
+  await run.stop('1 second');
+  await waits(toPaper);
+  await run.stop('11 seconds');
+  for (const id of [toPaper, toRoom]) assert.equal((await f.decide('ian', id, 'grant')).status, 200);
+  assert.deepEqual(await f.shares(paper, 'ivy'), ['request']);
+  assert.equal(await f.inChannel(room, 'ivy'), 1);
+  assert.deepEqual((await f.records()).map((row) => row.action).filter((action) => action !== 'access_request.created'),
+    ['access_request.declined', 'access_request.granted', 'access_request.granted'], 'a waiting yes leaves no record');
 });
 
 void test('of two decisions at once, one wins', async () => {

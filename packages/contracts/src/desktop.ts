@@ -268,6 +268,9 @@ export const desktopConfirm = z.strictObject({
  *  app says desktopOnlyApproveText. */
 export const computerUseElsewhereText = '請在執行這項工作的 Mac 上核准';
 export const desktopOnlyApproveText = 'Computer Use 開著時，請在桌面 App 核准';
+/** What gives people or Agents more access has no card to prove: while the person's Computer Use may run, and for 10
+ *  seconds after it was stopped, the server refuses it (400, nothing changes) with this text. */
+export const computerUseRunningText = 'Computer Use 可能還在使用這台電腦，請先停止那件工作，等 10 秒再做這個變更。';
 
 export const workLimits = z.strictObject({
   max_turns: z.number().int().min(1).max(10_000).nullable().default(null),

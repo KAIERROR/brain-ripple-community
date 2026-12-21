@@ -25,7 +25,7 @@ import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
 import { z } from 'zod';
 
 import type { ApprovalRevision, EditableDraft } from './approval-edit.ts';
-import { ApiFailure, apiFailure, fetchWithLimits, request } from './api.ts';
+import { ApiFailure, apiFailure, fetchWithLimits, refusalMessages, request } from './api.ts';
 import { graphPath, graphSearch } from './graph-api.ts';
 import type { GraphApi } from './graph-api.ts';
 
@@ -122,8 +122,8 @@ async function skillWrite(path: string, body: object, method: string) {
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   if (response.status === 400) {
-    const said = skillRefusalText(await response.json().catch(() => null));
-    throw new ApiFailure(400, said ? { 400: said } : undefined);
+    const said = skillRefusalText(await response.clone().json().catch(() => null));
+    throw new ApiFailure(400, said ? { 400: said } : await refusalMessages(response));
   }
   if (!response.ok) throw apiFailure(response.status, { ...messages, 404: '找不到這個技能或 Agent，或那不是你的 Agent。' });
   return skillRecord.parse(await response.json());

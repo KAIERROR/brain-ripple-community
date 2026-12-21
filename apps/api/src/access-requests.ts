@@ -8,6 +8,7 @@ import {
 import type { Audit } from './audit-port.ts';
 import type { AuthzSync } from './authz-sync.ts';
 import { addChannelMember, requirePlainAdd } from './chat.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { withSession } from './db.ts';
 import { ApiError, readBody } from './http.ts';
@@ -107,7 +108,9 @@ export function accessRequestRoutes(db: Db, audit: Audit, { sync, changes, limit
     if (status !== 201) throw new ApiError('CONFLICT', changedMessage);
     return { ok: true, after: () => sync.flush(session.tenantId, [{ type: 'channel', id: held.target_id }]) };
   };
+  /** Like any other share, it waits while the owner's Computer Use may run; the request then stays open. */
   const grantDoc = async (tx: DbTransaction, session: DbSession, held: Held) => {
+    await refuseWhileComputerUse(tx, session);
     const answer = (await sql<{ answer: string }>`select br_kb_share_on_request(${held.id}) as answer`.execute(tx)).rows.at(0)?.answer;
     if (answer === 'readable') return { ok: true, after: nothing };
     if (answer !== 'shared') return { ok: false, after: nothing };

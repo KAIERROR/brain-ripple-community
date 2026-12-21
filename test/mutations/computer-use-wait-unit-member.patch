@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, groups, units, an Agent's lists and AI exclude rules that let more in wait
+diff --git a/apps/api/src/org-unit-routes.ts b/apps/api/src/org-unit-routes.ts
+index 31c125d..1339698 100644
+--- a/apps/api/src/org-unit-routes.ts
++++ b/apps/api/src/org-unit-routes.ts
+@@ -292,7 +292,6 @@ export function orgUnitRoutes(db: Db, audit: Audit, sync: AuthzSync) {
+         throw new ApiError('BAD_REQUEST');
+       }
+       if (unit.archived) throw new ApiError('UNIT_ARCHIVED');
+-      await refuseWhileComputerUse(tx, session);
+       const inserted = (await sql<{ member_id: string }>`insert into org_unit_members
+           (tenant_id, unit_id, member_kind, member_id, role, added_by)
+         values (${session.tenantId}, ${id}, ${input.member_kind}, ${memberId}, ${input.role}, ${session.userId})

@@ -1,0 +1,14 @@
+# test: apps/api/test/takeover.integration.ts
+# expect-red: in an archived channel nobody takes over: A's task goes on, its line stays, and the refusal is recorded once
+diff --git a/apps/api/src/takeover.ts b/apps/api/src/takeover.ts
+index 77875009..e2e04949 100644
+--- a/apps/api/src/takeover.ts
++++ b/apps/api/src/takeover.ts
+@@ -72,7 +72,6 @@ async function takeOverIn(tx: DbTransaction, o: Orchestrator, audit: Audit, sess
+     throw new Refused('not_found');
+   }
+   // br_takeover_begin holds the channel row, so it cannot become archived before this commits.
+-  if (await channelArchivedFor(tx, session, channelId)) throw new Refused('not_allowed');
+   const stopped = begun.stopped_tasks ?? [];
+   const dispatched = await stopDispatched(tx, session, o, stopped.map((task) => ({ id: task.id, origin_user_id: askerId })));
+   const agents = [...new Set([agentId, ...stopped.map((item) => item.agent_id)])].sort();
