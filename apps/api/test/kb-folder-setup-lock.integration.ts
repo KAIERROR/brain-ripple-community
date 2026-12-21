@@ -9,7 +9,6 @@ import { kbSpaceList } from '@brain-ripple/contracts/kb';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { AgentAccess } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
-import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { AuthzUnavailable } from '../src/authz.ts';
 import { openDb, withSession } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
@@ -18,7 +17,7 @@ import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { TestAuthzSync } from './fga-test.ts';
 import { fakeSourceEmailKey, openSpaces, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
-import { withPreviewTimes } from './preview-times.ts';
+import { patientFga, pushed, trouble } from './patient-fga.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -27,22 +26,9 @@ const db = openDb(url);
 const admin = openDb(adminUrl);
 const fgaUrl = process.env.OPENFGA_TEST_URL;
 
-// A permission call that fails is answered like a denial, so a red test needs to show which of the two it was. The client
-// keeps only the text of a network error, not its code, and that text can hold an address: print nothing but these words.
-const knownReasons = ['ECONNRESET', 'ECONNREFUSED', 'ECONNABORTED', 'EPIPE', 'ETIMEDOUT', 'EADDRNOTAVAIL', 'EMFILE', 'ENOTFOUND',
-  'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'socket hang up', 'stream has been aborted', 'timed out', 'timeout'];
-
-function printAuthzFailure(operation: string, error: unknown) {
-  const layers = [error, error instanceof Error ? error.cause : undefined].filter((layer) => layer instanceof Error);
-  const status = layers.map((layer) => 'statusCode' in layer ? layer.statusCode : undefined).find((value) => typeof value === 'number');
-  const reason = knownReasons.find((known) => layers.some((layer) => layer.message.includes(known))) ?? 'no known code';
-  console.log('authz call failed: ' + operation + ', ' + layers.map((layer) => layer.name).join(' < ') + ', '
-    + (status === undefined ? reason : 'HTTP ' + String(status)));
-}
-
 const sync = new TestAuthzSync(db, fgaUrl
-  ? withPreviewTimes(openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN, onError: printAuthzFailure }))
-  : previewingMemoryAuthz(), () => undefined);
+  ? patientFga({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN })
+  : previewingMemoryAuthz(), (message) => { trouble.note(message); });
 
 const run = randomUUID().slice(0, 8);
 const tenantId = 'tnt_kblock_' + run;
@@ -99,8 +85,7 @@ after(async () => {
 });
 
 async function push(objects: Parameters<typeof sync.flush>[1] & object) {
-  for (const object of objects) await sync.markPendingCommitted(tenantId, object);
-  assert.equal(await sync.flush(tenantId, objects), true);
+  assert.equal(await pushed(sync, tenantId, objects), true);
 }
 
 interface Folder { folder: string; spaceId: string; docId: string; title: string; word: string }

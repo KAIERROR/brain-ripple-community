@@ -12,7 +12,6 @@ import type { Tier } from '@brain-ripple/contracts/members';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { AgentAccess } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
-import { openFgaAuthz } from '../src/authz-openfga.ts';
 import type { AuthzObject } from '../src/authz-sync.ts';
 import { openDb } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
@@ -23,7 +22,7 @@ import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { fgaTestOptions, settled, TestAuthzSync } from './fga-test.ts';
 import { fakeSourceEmailKey, previewingMemoryAuthz } from './kb-space-fixture.ts';
-import { withPreviewTimes } from './preview-times.ts';
+import { patientFga, pushed, trouble } from './patient-fga.ts';
 
 /**
  * A fake company with folders that wait for their first setting, for the tests of the preview. The tests of one file run
@@ -99,8 +98,8 @@ const proxy = createServer((req, res) => {
 await new Promise<void>((resolve) => { proxy.listen(0, '127.0.0.1', resolve); });
 const proxyUrl = 'http://127.0.0.1:' + String((proxy.address() as AddressInfo).port);
 
-export const sync = new TestAuthzSync(db, fgaUrl ? withPreviewTimes(openFgaAuthz({ apiUrl: proxyUrl, ...fgaTestOptions }))
-  : previewingMemoryAuthz(), () => undefined);
+export const sync = new TestAuthzSync(db, fgaUrl ? patientFga({ apiUrl: proxyUrl, ...fgaTestOptions })
+  : previewingMemoryAuthz(), (message) => { trouble.note(message); });
 export const kb = new KbService(db, sync, () => undefined);
 
 // ---- The API ---------------------------------------------------------------------------------------------------------
@@ -134,8 +133,7 @@ export const missingOf = (answer: Answer) => kbImportUnconfirmed.parse(answer.js
 // ---- People ----------------------------------------------------------------------------------------------------------
 export const tenantObject = { type: 'tenant', id: tenantId } as const;
 export async function push(objects: readonly AuthzObject[]) {
-  for (const object of objects) await sync.markPendingCommitted(tenantId, object);
-  assert.equal(await sync.flush(tenantId, objects), true);
+  assert.equal(await pushed(sync, tenantId, objects), true);
 }
 export const quiet = () => settled(admin, tenantId);
 

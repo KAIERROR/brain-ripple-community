@@ -379,9 +379,10 @@ void test('while Computer Use may run, a DM upgrade, a knowledge space, a share 
     values (${source}, ${tenantId}, 'Computer Use fixture', ${'fixture/cu-' + run}, 'main', ${people.alice.id}, 60, ${people.alice.id})`.execute(admin);
   const folder = async (name: string, kind: 'channel' | 'personal') => {
     const id = 'ksp_' + randomBytes(12).toString('hex');
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, channel_id, owner_id, classification, max_level)
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, channel_id, owner_id, classification, max_level,
+        awaiting_setup)
       values (${id}, ${tenantId}, ${source}, ${name}, ${kind}, ${kind === 'channel' ? room.id : null},
-        ${kind === 'personal' ? people.alice.id : null}, 'internal', ${kind === 'channel' ? 'secret' : null})`.execute(admin);
+        ${kind === 'personal' ? people.alice.id : null}, 'internal', ${kind === 'channel' ? 'secret' : null}, true)`.execute(admin);
     await openSpaces(admin, tenantId, [id]);
     await sync.markPendingCommitted(tenantId, { type: 'kb_space', id });
     assert.equal(await sync.flush(tenantId, [{ type: 'kb_space', id }]), true);
@@ -499,8 +500,8 @@ void test('while Computer Use may run, a document keeps its space and stays in t
   t.after(() => sql`delete from kb_sources where id = ${source}`.execute(admin));
   const folder = async (name: string, kind: 'personal' | 'tenant') => {
     const id = 'ksp_' + randomBytes(12).toString('hex');
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, classification)
-      values (${id}, ${tenantId}, ${source}, ${name}, ${kind}, ${kind === 'personal' ? people.alice.id : null}, 'internal')`.execute(admin);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, classification, awaiting_setup)
+      values (${id}, ${tenantId}, ${source}, ${name}, ${kind}, ${kind === 'personal' ? people.alice.id : null}, 'internal', true)`.execute(admin);
     await openSpaces(admin, tenantId, [id]);
     await sync.markPendingCommitted(tenantId, { type: 'kb_space', id });
     assert.equal(await sync.flush(tenantId, [{ type: 'kb_space', id }]), true);
