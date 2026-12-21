@@ -1,0 +1,17 @@
+# test: apps/api/test/kb-links-rename.integration.ts
+# expect-red: a new name waits for a change of links in its source and then follows the links that came with it
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 85848c78..9e7d1b48 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1090,9 +1090,9 @@
+     let result: Awaited<ReturnType<KbService['renameDoc']>>;
+     try {
+       result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
++        const linkers = await this.linkersOf(tx, session.tenantId, docId, readable, new Set());
+         const passedOver = await this.lockSourceForLinks(tx, session, doc.source_id, docId);
+         if (!passedOver) return { status: 'conflict' as const, reason: 'links_pending' as const, rev: -1 };
+-        const linkers = await this.linkersOf(tx, session.tenantId, docId, readable, passedOver);
+         const rows = await this.lockForRelink(tx, session.tenantId, docId, linkers);
+         const self = rows.find((row) => row.id === docId);
+         if (!self) return { status: 'forbidden' as const };

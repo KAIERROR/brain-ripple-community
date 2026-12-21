@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-links-rename.integration.ts
+# expect-red: a new name does not wait for good
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 85848c78..9d5d3c0b 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1133,7 +1133,6 @@
+   private async lockSourceForLinks(tx: DbTransaction, session: DbSession, sourceId: string, docId: string):
+     Promise<Set<string> | undefined> {
+     const behind = await asKnowledge(tx, () => asKbWriter(tx, session.userId, async () => {
+-      await sql`set local lock_timeout = '5s'`.execute(tx);
+       await sql`select br_kb_link_lock(${docId})`.execute(tx);
+       await sql`set local lock_timeout to default`.execute(tx);
+       return (await sql<{ id: string; failed: boolean }>`select d.id, exists (select from kb_link_attempts a

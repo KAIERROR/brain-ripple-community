@@ -189,6 +189,7 @@ async function stored(target: Target) {
     where tenant_id = ${tenantId} and object_id = any(${ids}::text[]) order by object_id`.execute(admin)).rows;
   return { docs, toPush };
 }
+const catchUp = (docId: string) => sql`update kb_docs set links_rev = rev where tenant_id = ${tenantId} and id = ${docId}`.execute(admin);
 const versionsOf = async (docId: string) => (await sql<{ rev: number }>`select rev from kb_revisions
   where tenant_id = ${tenantId} and doc_id = ${docId} order by rev`.execute(admin)).rows.map((row) => row.rev);
 const revOf = async (docId: string) => (await sql<{ rev: number }>`select rev from kb_docs
@@ -356,6 +357,8 @@ void test('an edit whose retry finds a newer version answers 409 and queues no i
     assert.deepEqual(await versionsOf(target.docId), [1, 2]);
   } finally {
     await other.save?.catch(() => undefined);
+    // No later rename in this source has to wait for this document.
+    await catchUp(target.docId);
     await sql.raw(`drop trigger ${fault} on kb_revisions; drop function ${fault}()`).execute(admin);
   }
 });
@@ -445,6 +448,24 @@ void test('a move under a new name points the link at it in its own transaction,
   assert.equal(new Set([...writers, ...versions.map((row) => row.writer)]).size, 1,
     'the same transaction wrote both versions and the record');
   assert.deepEqual([indexed, pushed], [[sourceId], [target.docId]], 'what follows the commit, once');
+});
+
+void test('a rename and a move are told to come back while the links of a document are still worked out', async () => {
+  for (const what of ['rename', 'move'] as const) {
+    const target = await targetFor(what);
+    await sql`update kb_docs set links_rev = 0 where tenant_id = ${tenantId} and id = ${target.linkerId}`.execute(admin);
+    try {
+      const [was, before] = [await stored(target), await records()];
+      const refused = await act('alice', what, target);
+      assert.deepEqual([refused.status, (JSON.parse(refused.text) as { error: { message: string } }).error.message],
+        [409, '連結還在整理，請稍後再試。'], what);
+      assert.deepEqual([await stored(target), await records()], [was, before], what);
+      assert.deepEqual([written, indexed, pushed], [0, [], []], what);
+    } finally {
+      await catchUp(target.linkerId);
+    }
+    assert.equal((await act('alice', what, target)).status, 200, what);
+  }
 });
 
 void test('only a path that is in use is called a taken name', async () => {

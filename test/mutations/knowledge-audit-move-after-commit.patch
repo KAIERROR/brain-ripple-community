@@ -3,23 +3,23 @@
 # expect-red: the change and its record are one transaction, the record last
 # expect-red: a move under a new name points the link at it in its own transaction, before the record; a failed one leaves the link
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index ee2d4da8..0d6bed70 100644
+index 85848c78..695c0c0c 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1040,7 +1040,6 @@
-           ? await this.relinkLinkers(tx, session, { linkers, rows, from: doc.path, to: path, origin: 'move', operationId }) : null;
+@@ -1043,7 +1043,6 @@
+         if (renamed) await this.followNewName(tx, session, docId, doc.source_id, [doc.path, path]);
          const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
            ...(relinked ? { updated: relinked.updated } : {}) };
 -        await record(tx, change); // last: it holds the tenant's audit lock until the commit
          return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: relinked.not_updated } : {}) };
        }));
      } catch (error) {
-@@ -1049,6 +1048,8 @@
+@@ -1053,6 +1052,8 @@
        throw error;
      }
      if (result.status !== 'saved') return result;
 +    const { status: _status, changed: _changed, not_updated: _notUpdated, ...change } = result;
 +    await withSession(this.db, session, (tx) => record(tx, { ...change, operation_id: operationId }));
      await this.relinkDocs(session.tenantId, [docId, ...(result.updated ?? [])], 'after a move');
-     if (renamed) {
-       // As after a rename: links nobody rewrote stop resolving here, links naming the new file may start to.
+     if (this.onSynced) {
+       try { await this.onSynced(session.tenantId, doc.source_id); } catch {

@@ -57,6 +57,7 @@ const isFinal = (status: string) => (finalTaskStatuses as readonly string[]).inc
 // the limit through its links to itself.
 const badNameMessage = '名稱不能有 [ ] | # 這幾個符號，不然其他文件連不到它。';
 const tooLargeMessage = '改成這個名稱後，文件裡連到自己的連結會讓內容超過 1 MiB 的上限，請換短一點的名稱。';
+const linksPendingMessage = '連結還在整理，請稍後再試。';
 import type { openDb } from './db.ts';
 
 type Db = ReturnType<typeof openDb>;
@@ -388,8 +389,9 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     if (result.status === 'too_large') throw new ApiError('PAYLOAD_TOO_LARGE', tooLargeMessage);
     if (result.status === 'conflict') {
       throw new ApiError('CONFLICT', result.reason === 'stale' ? '這份文件已有人存了新版本，請重新載入再改。'
-        : result.reason === 'level_above_space' ? '這份文件的資料等級高於目標空間的上限，不能搬進去。'
-          : '這個位置已經有同名的文件，請換一個名稱。');
+        : result.reason === 'links_pending' ? linksPendingMessage
+          : result.reason === 'level_above_space' ? '這份文件的資料等級高於目標空間的上限，不能搬進去。'
+            : '這個位置已經有同名的文件，請換一個名稱。');
     }
     // Committed and audited, but OpenFGA has not confirmed it: unreadable until then.
     if (result.status === 'unconfirmed') throw new ApiError('UNAVAILABLE');
@@ -416,7 +418,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     if (result.status === 'too_large') throw new ApiError('PAYLOAD_TOO_LARGE', tooLargeMessage);
     if (result.status === 'conflict') {
       throw new ApiError('CONFLICT', result.reason === 'stale' ? '這份文件已有人存了新版本，請重新載入再改。'
-        : '這個位置已經有同名的文件，請換一個名稱。');
+        : result.reason === 'links_pending' ? linksPendingMessage : '這個位置已經有同名的文件，請換一個名稱。');
     }
     return c.json(kbDocRenamed.parse({ rev: result.rev, changed: result.changed, updated: result.updated,
       not_updated: result.not_updated }));

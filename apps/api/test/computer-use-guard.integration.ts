@@ -511,8 +511,9 @@ void test('while Computer Use may run, a document keeps its space and stays in t
   const document = async (name: string) => {
     const id = 'kbd_' + randomBytes(12).toString('hex');
     const path = '個人/' + name + '.md';
-    await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit, rev)
-      values (${id}, ${tenantId}, ${source}, ${own}, ${path}, '假資料', '假資料內文', 'internal', 'internal', ${'a'.repeat(40)}, 1)`.execute(admin);
+    await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit, rev,
+        links_rev)
+      values (${id}, ${tenantId}, ${source}, ${own}, ${path}, '假資料', '假資料內文', 'internal', 'internal', ${'a'.repeat(40)}, 1, 1)`.execute(admin);
     await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id });
     assert.equal(await sync.flush(tenantId, [{ type: 'kb_doc', id }]), true);
     return id;

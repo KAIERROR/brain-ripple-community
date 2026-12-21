@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-links-rename.integration.ts
+# expect-red: a document that failed three times is passed over and put on the list, and the answer does not tell
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 85848c78..239cffbc 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1151,7 +1151,7 @@
+       from kb_docs d where d.tenant_id = ${tenantId} and d.id <> ${docId}
+         and exists (select from kb_links l where l.tenant_id = d.tenant_id and l.from_doc_id = d.id
+           and l.to_doc_id = ${docId})
+-      order by d.id`.execute(tx)).rows.filter((row) => readable.has(row.id) && !passedOver.has(row.id));
++      order by d.id`.execute(tx)).rows.filter((row) => readable.has(row.id));
+   }
+ 
+   /**

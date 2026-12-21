@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-organize-audit.integration.ts
+# expect-red: a rename and a move are told to come back while the links of a document are still worked out
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 54845ddc..f87d83fd 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -418,7 +418,7 @@
+     if (result.status === 'too_large') throw new ApiError('PAYLOAD_TOO_LARGE', tooLargeMessage);
+     if (result.status === 'conflict') {
+       throw new ApiError('CONFLICT', result.reason === 'stale' ? '這份文件已有人存了新版本，請重新載入再改。'
+-        : result.reason === 'links_pending' ? linksPendingMessage : '這個位置已經有同名的文件，請換一個名稱。');
++        : '這個位置已經有同名的文件，請換一個名稱。');
+     }
+     return c.json(kbDocRenamed.parse({ rev: result.rev, changed: result.changed, updated: result.updated,
+       not_updated: result.not_updated }));

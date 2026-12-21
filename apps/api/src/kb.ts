@@ -944,7 +944,7 @@ export class KbService {
     record: RecordChange<{ rev: number; from_space_id: string; from_level: DataLevel; to_level: DataLevel; operation_id: string;
       updated?: readonly string[] }>):
     Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'bad_request' } | { status: 'bad_name' }
-      | { status: 'too_large' } | { status: 'conflict'; reason: 'stale' | 'level_above_space' | 'path_taken'; rev: number }
+      | { status: 'too_large' } | { status: 'conflict'; reason: 'stale' | 'level_above_space' | 'path_taken' | 'links_pending'; rev: number }
       | { status: 'saved' | 'unconfirmed'; rev: number; changed: boolean; from_space_id: string; from_level: DataLevel;
         to_level: DataLevel; operation_id: string | null; updated?: string[]; not_updated?: KbNotUpdated }> {
     const readable = await this.readableIds(session, 'person');
@@ -996,11 +996,13 @@ export class KbService {
     // The same name keeps every link resolvable (they resolve by file name), so nothing else is written.
     const renamed = splitPath(path).name !== splitPath(doc.path).name;
     if (renamed && !linkableName(doc.path, path)) return { status: 'bad_name' };
-    const linkers = renamed ? await withSession(this.db, session, (tx) => this.linkersOf(tx, session.tenantId, docId, readable)) : [];
     const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
     let result: Awaited<ReturnType<KbService['moveDoc']>>;
     try {
       result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
+        const passedOver = await this.lockSourceForLinks(tx, session, doc.source_id, docId);
+        if (!passedOver) return { status: 'conflict' as const, reason: 'links_pending' as const, rev: -1 };
+        const linkers = renamed ? await this.linkersOf(tx, session.tenantId, docId, readable, passedOver) : [];
         // The target space is locked before the document, in saveSpace's order: what was decided above about its kind,
         // floor and ceiling must still be so, and then holds until commit.
         const same = (await asKnowledge(tx, async () => (await sql<{ same: boolean }>`select kind = ${space.kind}
@@ -1038,6 +1040,7 @@ export class KbService {
         await this.sync.markPending(tx, session.tenantId, [{ type: 'kb_doc', id: docId }]);
         const relinked = renamed
           ? await this.relinkLinkers(tx, session, { linkers, rows, from: doc.path, to: path, origin: 'move', operationId }) : null;
+        if (renamed) await this.followNewName(tx, session, docId, doc.source_id, [doc.path, path]);
         const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
           ...(relinked ? { updated: relinked.updated } : {}) };
         await record(tx, change); // last: it holds the tenant's audit lock until the commit
@@ -1046,16 +1049,11 @@ export class KbService {
     } catch (error) {
       // The same source's paths are unique (readable or not, 2.3): one fixed answer, from the constraint itself.
       if (isPathTaken(error)) return { status: 'conflict', reason: 'path_taken', rev: -1 };
+      if (errorCode(error) === '55P03') return { status: 'conflict', reason: 'links_pending', rev: -1 };
       throw error;
     }
     if (result.status !== 'saved') return result;
     await this.relinkDocs(session.tenantId, [docId, ...(result.updated ?? [])], 'after a move');
-    if (renamed) {
-      // As after a rename: links nobody rewrote stop resolving here, links naming the new file may start to.
-      try { await this.resolveFileKeys(session.tenantId, doc.source_id, [fileKey(doc.path), fileKey(path)]); } catch {
-        this.log('[kb] re-resolving the links after a move failed; the next edit or sync of those documents fixes them');
-      }
-    }
     if (this.onSynced) {
       try { await this.onSynced(session.tenantId, doc.source_id); } catch {
         this.log('[kb] queueing the vector index after a move failed; the next edit or sync queues it again');
@@ -1071,20 +1069,15 @@ export class KbService {
   async renameDoc(session: DbSession, docId: string, input: { base_rev: number; path: string },
     record: RecordChange<{ rev: number; from_path: string; operation_id: string; updated: readonly string[] }>):
     Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'bad_request' } | { status: 'bad_name' }
-      | { status: 'too_large' } | { status: 'conflict'; reason: 'stale' | 'path_taken'; rev: number }
+      | { status: 'too_large' } | { status: 'conflict'; reason: 'stale' | 'path_taken' | 'links_pending'; rev: number }
       | { status: 'saved'; rev: number; changed: boolean; from_path: string; operation_id: string | null;
         updated: string[]; not_updated: { doc_id: string; path: string }[] }> {
     const readable = await this.readableIds(session, 'person');
     if (!readable.has(docId)) return { status: 'not_found' };
-    const found = await withSession(this.db, session, async (tx) => {
-      const doc = (await sql<{ source_id: string; path: string; rev: number; can_edit: boolean }>`select d.source_id,
-          d.path, d.rev, br_kb_can_edit(d.tenant_id, d.id) as can_edit
-        from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId}`.execute(tx)).rows.at(0);
-      if (!doc) return null;
-      return { doc, from: await this.linkersOf(tx, session.tenantId, docId, readable) };
-    });
-    if (!found) return { status: 'not_found' };
-    const { doc } = found;
+    const doc = (await withSession(this.db, session, (tx) => sql<{ source_id: string; path: string; rev: number;
+      can_edit: boolean }>`select d.source_id, d.path, d.rev, br_kb_can_edit(d.tenant_id, d.id) as can_edit
+      from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId}`.execute(tx))).rows.at(0);
+    if (!doc) return { status: 'not_found' };
     if (!doc.can_edit) return { status: 'forbidden' };
     const folderOf = (path: string) => path.includes('/') ? path.slice(0, path.indexOf('/')) : '';
     if (folderOf(input.path) !== folderOf(doc.path)) return { status: 'bad_request' };
@@ -1097,7 +1090,10 @@ export class KbService {
     let result: Awaited<ReturnType<KbService['renameDoc']>>;
     try {
       result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
-        const rows = await this.lockForRelink(tx, session.tenantId, docId, found.from);
+        const passedOver = await this.lockSourceForLinks(tx, session, doc.source_id, docId);
+        if (!passedOver) return { status: 'conflict' as const, reason: 'links_pending' as const, rev: -1 };
+        const linkers = await this.linkersOf(tx, session.tenantId, docId, readable, passedOver);
+        const rows = await this.lockForRelink(tx, session.tenantId, docId, linkers);
         const self = rows.find((row) => row.id === docId);
         if (!self) return { status: 'forbidden' as const };
         if (self.rev !== input.base_rev) return { status: 'conflict' as const, reason: 'stale' as const, rev: self.rev };
@@ -1107,7 +1103,8 @@ export class KbService {
         if (own.body === null) return { status: 'too_large' as const };
         const rev = await this.writeRenamed(tx, session, self, input.path, own.body, 'rename', operationId);
         const { updated, not_updated } = await this.relinkLinkers(tx, session,
-          { linkers: found.from, rows, from: doc.path, to: input.path, origin: 'rename', operationId });
+          { linkers, rows, from: doc.path, to: input.path, origin: 'rename', operationId });
+        await this.followNewName(tx, session, docId, doc.source_id, [doc.path, input.path]);
         const change = { rev, from_path: doc.path, operation_id: operationId, updated };
         await record(tx, change); // last: it holds the tenant's audit lock until the commit
         return { status: 'saved' as const, changed: true, ...change, not_updated };
@@ -1115,15 +1112,11 @@ export class KbService {
     } catch (error) {
       // The same source's paths are unique (readable or not): one fixed answer, from the constraint itself.
       if (isPathTaken(error)) return { status: 'conflict', reason: 'path_taken', rev: -1 };
+      if (errorCode(error) === '55P03') return { status: 'conflict', reason: 'links_pending', rev: -1 };
       throw error;
     }
     if (result.status !== 'saved') return result;
     await this.relinkDocs(session.tenantId, [docId, ...result.updated], 'after a rename');
-    // Links not rewritten (documents the caller may not edit or read) still name the old file: they no longer
-    // resolve here. Links naming the new file elsewhere may now resolve here. Both are derived data (system writer).
-    try { await this.resolveFileKeys(session.tenantId, doc.source_id, [fileKey(doc.path), fileKey(input.path)]); } catch {
-      this.log('[kb] re-resolving the links after a rename failed; the next edit or sync of those documents fixes them');
-    }
     if (this.onSynced) {
       try { await this.onSynced(session.tenantId, doc.source_id); } catch {
         this.log('[kb] queueing the vector index after a rename failed; the next edit or sync queues it again');
@@ -1132,13 +1125,33 @@ export class KbService {
     return result;
   }
 
+  /**
+   * Takes the source, before any document and until the commit, so that no link in it changes meanwhile (rename, move).
+   * Returns the documents to pass over because their links failed three times, or undefined while others still wait for
+   * theirs: one of those may link to the old name and would be missed. The caller is told of neither, only to come back.
+   */
+  private async lockSourceForLinks(tx: DbTransaction, session: DbSession, sourceId: string, docId: string):
+    Promise<Set<string> | undefined> {
+    const behind = await asKnowledge(tx, () => asKbWriter(tx, session.userId, async () => {
+      await sql`set local lock_timeout = '5s'`.execute(tx);
+      await sql`select br_kb_link_lock(${docId})`.execute(tx);
+      await sql`set local lock_timeout to default`.execute(tx);
+      return (await sql<{ id: string; failed: boolean }>`select d.id, exists (select from kb_link_attempts a
+            where a.tenant_id = d.tenant_id and a.doc_id = d.id and a.kind = 'link' and a.rev = d.rev and a.failures >= 3) as failed
+          from kb_docs d where d.tenant_id = ${session.tenantId} and d.source_id = ${sourceId} and d.id <> ${docId}
+            and d.links_rev < d.rev and d.trashed_at is null`.execute(tx)).rows;
+    }));
+    return behind.every((row) => row.failed) ? new Set(behind.map((row) => row.id)) : undefined;
+  }
+
   /** Documents linking to this one, as the caller sees them: only readable ones are considered at all (rename, move). */
-  private async linkersOf(tx: DbTransaction, tenantId: string, docId: string, readable: Set<string>): Promise<KbLinker[]> {
+  private async linkersOf(tx: DbTransaction, tenantId: string, docId: string, readable: Set<string>,
+    passedOver: Set<string>): Promise<KbLinker[]> {
     return (await sql<KbLinker>`select d.id, d.path, br_kb_can_edit(d.tenant_id, d.id) as can_edit
       from kb_docs d where d.tenant_id = ${tenantId} and d.id <> ${docId}
         and exists (select from kb_links l where l.tenant_id = d.tenant_id and l.from_doc_id = d.id
           and l.to_doc_id = ${docId})
-      order by d.id`.execute(tx)).rows.filter((row) => readable.has(row.id));
+      order by d.id`.execute(tx)).rows.filter((row) => readable.has(row.id) && !passedOver.has(row.id));
   }
 
   /**
@@ -1192,12 +1205,18 @@ export class KbService {
     return { updated, not_updated };
   }
 
-  /** Re-resolve every link of a source written to one of these file keys, as the sync resolves them (unique name). */
-  private async resolveFileKeys(tenantId: string, sourceId: string, keys: string[]) {
-    await withKbSync(this.db, tenantId, async (tx) => {
+  /**
+   * What else follows a new file name, in the caller's transaction and after every version. Links nobody rewrote still
+   * name the old file and stop resolving here; links naming the new file may start to (derived data, the system writer).
+   * The documents that were passed over go on the list of those to put right (193).
+   */
+  private async followNewName(tx: DbTransaction, session: DbSession, docId: string, sourceId: string, paths: string[]) {
+    const { tenantId } = session;
+    await sql`select br_kb_link_passed_over(${docId})`.execute(tx);
+    await asKnowledge(tx, () => asKbWriter(tx, session.userId, async () => {
       const docs = (await sql<{ id: string; path: string }>`select id, path from kb_docs
         where tenant_id = ${tenantId} and source_id = ${sourceId}`.execute(tx)).rows;
-      for (const key of new Set(keys)) {
+      for (const key of new Set(paths.map(fileKey))) {
         const matches = docs.filter((candidate) => fileKey(candidate.path) === key);
         const to = matches.length === 1 ? matches[0].id : null;
         await sql`update kb_links l set to_doc_id = ${to}::text
@@ -1205,7 +1224,7 @@ export class KbService {
             and d.id = l.from_doc_id and d.source_id = ${sourceId}
             and l.to_doc_id is distinct from ${to}::text`.execute(tx);
       }
-    });
+    }));
   }
 
   /** Trashed documents this person may manage: OpenFGA's readable list, through RLS. The AI has no trash. */

@@ -1,0 +1,31 @@
+# test: apps/api/test/kb-links-rename.integration.ts
+# expect-red: links that nobody rewrote stop or start to lead to the document together with its new name
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 85848c78..167b430a 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1104,7 +1104,7 @@
+         const rev = await this.writeRenamed(tx, session, self, input.path, own.body, 'rename', operationId);
+         const { updated, not_updated } = await this.relinkLinkers(tx, session,
+           { linkers, rows, from: doc.path, to: input.path, origin: 'rename', operationId });
+-        await this.followNewName(tx, session, docId, doc.source_id, [doc.path, input.path]);
++        await sql`select br_kb_link_passed_over(${docId})`.execute(tx);
+         const change = { rev, from_path: doc.path, operation_id: operationId, updated };
+         await record(tx, change); // last: it holds the tenant's audit lock until the commit
+         return { status: 'saved' as const, changed: true, ...change, not_updated };
+@@ -1116,6 +1116,7 @@
+       throw error;
+     }
+     if (result.status !== 'saved') return result;
++    await withSession(this.db, session, (tx) => this.followNewName(tx, session, docId, doc.source_id, [doc.path, input.path]));
+     await this.relinkDocs(session.tenantId, [docId, ...result.updated], 'after a rename');
+     if (this.onSynced) {
+       try { await this.onSynced(session.tenantId, doc.source_id); } catch {
+@@ -1212,7 +1213,6 @@
+    */
+   private async followNewName(tx: DbTransaction, session: DbSession, docId: string, sourceId: string, paths: string[]) {
+     const { tenantId } = session;
+-    await sql`select br_kb_link_passed_over(${docId})`.execute(tx);
+     await asKnowledge(tx, () => asKbWriter(tx, session.userId, async () => {
+       const docs = (await sql<{ id: string; path: string }>`select id, path from kb_docs
+         where tenant_id = ${tenantId} and source_id = ${sourceId}`.execute(tx)).rows;

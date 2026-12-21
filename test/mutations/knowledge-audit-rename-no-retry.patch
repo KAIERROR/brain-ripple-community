@@ -2,19 +2,19 @@
 # expect-red: after one deadlock the action is tried again: one change, one record
 # expect-red: a second deadlock answers 503 and leaves nothing behind
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index f748207..9641ee6 100644
+index 85848c78..a2dd0f5b 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1006,7 +1006,7 @@ export class KbService {
+@@ -1089,7 +1089,7 @@
      const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
      let result: Awaited<ReturnType<KbService['renameDoc']>>;
      try {
 -      result = await retryDeadlockOnce(() => withSession(this.db, session, async (tx) => {
 +      result = await withSession(this.db, session, async (tx) => {
-         const rows = await this.lockForRelink(tx, session.tenantId, docId, found.from);
-         const self = rows.find((row) => row.id === docId);
-         if (!self) return { status: 'forbidden' as const };
-@@ -1020,7 +1020,7 @@ export class KbService {
+         const passedOver = await this.lockSourceForLinks(tx, session, doc.source_id, docId);
+         if (!passedOver) return { status: 'conflict' as const, reason: 'links_pending' as const, rev: -1 };
+         const linkers = await this.linkersOf(tx, session.tenantId, docId, readable, passedOver);
+@@ -1108,7 +1108,7 @@
          const change = { rev, from_path: doc.path, operation_id: operationId, updated };
          await record(tx, change); // last: it holds the tenant's audit lock until the commit
          return { status: 'saved' as const, changed: true, ...change, not_updated };
