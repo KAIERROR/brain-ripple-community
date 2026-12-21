@@ -66,6 +66,7 @@ async function confirmAll(card: Locator) {
     await expect(apply).toBeDisabled();
     await box.check();
   }
+  await expect(card.getByRole('checkbox', { checked: true })).toHaveCount(listed.length);
   await expect(apply).toBeEnabled();
   await apply.click();
 }
@@ -268,10 +269,13 @@ test('超過對方上限的資料夾：管理員先看到警告、按了確認�
       await route.fulfill({ response });
     });
     // FAKE: the server's answer for a folder above Bob's limit when its preview is applied; a confirmed one goes to the
-    // real server.
-    await alice.route('**' + kbApiPaths.importPreviews(sourceId) + '/*/apply', route =>
-      [...confirmedPreviews].some(id => route.request().url().includes(`/${id}/apply`)) ? route.continue() : route.fulfill({ status: 409,
-        json: { error: { code: 'ABOVE_OWNER_LEVEL', message: '裡面有超過對方上限的內容。', retryable: false } } }));
+    // real server. The refusal takes half a second, so the refused card is always still on screen after the click.
+    await alice.route('**' + kbApiPaths.importPreviews(sourceId) + '/*/apply', async route => {
+      if ([...confirmedPreviews].some(id => route.request().url().includes(`/${id}/apply`))) { await route.continue(); return; }
+      await new Promise(resolve => setTimeout(resolve, 500));
+      await route.fulfill({ status: 409,
+        json: { error: { code: 'ABOVE_OWNER_LEVEL', message: '裡面有超過對方上限的內容。', retryable: false } } });
+    });
     // FAKE: first the list names Bob as the admin, so Alice is a core member who is not.
     let admin = 'Bob';
     await alice.route('**' + memberApiPaths.members, async route => {
@@ -318,6 +322,7 @@ test('超過對方上限的資料夾：管理員先看到警告、按了確認�
     await confirmAll(await preview(folders, '合約', form.getByRole('button', { name: '下一步' })));
     // The refused card stays on screen until the warning replaces it; looked for sooner, it would pass for the next one.
     await expect(warning).toBeVisible();
+    await expect(cardOf(folders, '合約')).toHaveCount(0);
     // Said yes: the confirmed setting is previewed and confirmed again before it is applied.
     await confirmAll(await preview(folders, '合約', warning.getByRole('button', { name: '確定交給Bob' })));
     await expect(folders.getByRole('status')).toHaveText('已設定「合約」。');
