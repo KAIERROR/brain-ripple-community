@@ -492,14 +492,14 @@ export class KbService {
         select source_id, id, path, unresolved_share from kb_docs where tenant_id = ${session.tenantId}
           and cardinality(unresolved_share) > 0 order by source_id, path`.execute(tx)).rows,
     }));
-    // Documents above their space's ceiling. The two functions decide what this person is told (198).
+    // Documents above their space's ceiling. The two functions alone decide what this person is told (198): the files the
+    // AI never reads are listed too, so the paths match the count.
     const held = await withSession(this.db, session, async (tx) => ({
       counts: (await sql<{ source_id: string; folder: string; personal: boolean; data_level: DataLevel | null; doc_count: number }>`
         select source_id, folder, personal, data_level, doc_count from br_kb_held_counts()
         order by source_id, folder, data_level`.execute(tx)).rows,
       paths: (await sql<{ source_id: string; folder: string; path: string }>`
-        select source_id, folder, path from br_kb_held_paths() order by source_id, path`.execute(tx)).rows
-        .filter((doc) => !isAiExcluded(doc.path, patterns)),
+        select source_id, folder, path from br_kb_held_paths() order by source_id, path`.execute(tx)).rows,
     }));
     const heldFolders = (source: string) => {
       const counts = held.counts.filter((row) => row.source_id === source);

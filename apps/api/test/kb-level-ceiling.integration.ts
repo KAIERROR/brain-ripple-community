@@ -6,6 +6,7 @@ import { sql } from 'kysely';
 import type { RawBuilder } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { kbDocTuples } from '@brain-ripple/authz';
+import { aiExcludeDefaults, isAiExcluded } from '@brain-ripple/contracts/kb';
 import type { KbSource } from '@brain-ripple/contracts/kb';
 import type { Tier } from '@brain-ripple/contracts/members';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
@@ -127,9 +128,9 @@ async function space(sourceId: string, setting: Setting = {}): Promise<Space> {
 
 interface Doc { id: string; path: string; title: string; word: string }
 /** A document with two versions, the second one current. */
-async function doc(where: Space, level: DataLevel, state: { archived?: boolean; trashed?: boolean } = {}): Promise<Doc> {
+async function doc(where: Space, level: DataLevel, state: { archived?: boolean; trashed?: boolean; name?: string } = {}): Promise<Doc> {
   const mark = hex();
-  const title = '標題' + mark.slice(0, 8);
+  const title = (state.name ?? '標題') + mark.slice(0, 8);
   const made = { id: 'kbd_kbceil_' + mark.slice(8, 24), path: where.folder + '/' + title + '.md', title, word: '暗號' + mark.slice(24, 32) };
   const commit = 'a'.repeat(40);
   await admin.transaction().execute(async (tx) => {
@@ -581,6 +582,25 @@ void test('the core tier is told how many are held, and the path only where they
   const ownHeld = async (who: Person) => (JSON.parse((await call(who, '/kb/tree')).text) as { own_held?: unknown }).own_held;
   assert.deepEqual(await ownHeld(owner), [{ data_level: 'secret', doc_count: 1 }]);
   assert.equal(await ownHeld(bob), undefined);
+});
+
+void test('a held document the AI never reads is in the list of paths too, so the count and the list agree', async () => {
+  const sourceId = await source();
+  const where = await space(sourceId, { max: 'internal' });
+  const held = [await doc(where, 'secret'), await doc(where, 'secret', { name: '伺服器密碼' })];
+  assert.deepEqual(held.map((item) => isAiExcluded(item.path, aiExcludeDefaults)), [false, true]);
+  const answer = await call(boss, '/kb/sources');
+  assert.equal(answer.status, 200, answer.text);
+  const folder = (JSON.parse(answer.text) as { items: KbSource[] }).items.find((item) => item.id === sourceId)
+    ?.held_folders?.find((row) => row.folder === where.folder);
+  assert.deepEqual([...folder?.paths ?? []].sort(), held.map((item) => item.path).sort());
+  assert.equal(folder?.doc_count, folder?.paths.length);
+  const refused = await call(bob, '/kb/sources');
+  assert.equal(refused.status, 403);
+  assert.ok(held.every((item) => !refused.text.includes(item.title)));
+  const told = await withSession(db, as(bob), async (tx) => [(await sql`select * from br_kb_held_counts()`.execute(tx)).rows.length,
+    (await sql`select * from br_kb_held_paths()`.execute(tx)).rows.length]);
+  assert.deepEqual(told, [0, 0]);
 });
 
 // ---- Share to the company --------------------------------------------------------------------------------------------
