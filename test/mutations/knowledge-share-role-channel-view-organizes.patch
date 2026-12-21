@@ -1,5 +1,6 @@
 # test: apps/api/test/s5k-02-kb-import.integration.ts
 # expect-red: a view share through a channel lets its members read, not organize
+# expect-red: a view share through a channel shows its members the document as read-only
 diff --git a/apps/api/migrations/187-kb-document-share-roles.sql b/apps/api/migrations/187-kb-document-share-roles.sql
 index bfe0117..8db4453 100644
 --- a/apps/api/migrations/187-kb-document-share-roles.sql

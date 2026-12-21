@@ -2,8 +2,14 @@
 # expect-red: a view-only recipient can read but cannot archive
 # expect-red: a view-only recipient can read but cannot rename
 # expect-red: a view-only recipient can read but cannot trash
+# expect-red: a view-only recipient can read but cannot save its text
+# expect-red: a view-only recipient can read but cannot restore a version
+# expect-red: a view-only recipient can read but cannot move it
+# expect-red: a view-only recipient sees the document as read-only
 # expect-red: a view share through a group lets its members read, not organize
+# expect-red: a view share through a group shows its members the document as read-only
 # expect-red: a view share through a channel lets its members read, not organize
+# expect-red: a view share through a channel shows its members the document as read-only
 diff --git a/apps/api/migrations/187-kb-document-share-roles.sql b/apps/api/migrations/187-kb-document-share-roles.sql
 index bfe0117..325d744 100644
 --- a/apps/api/migrations/187-kb-document-share-roles.sql

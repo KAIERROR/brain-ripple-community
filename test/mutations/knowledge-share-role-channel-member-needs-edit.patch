@@ -1,5 +1,6 @@
 # test: apps/api/test/s5k-02-kb-import.integration.ts
 # expect-red: document share roles control organization outside the document channel
+# expect-red: an outer channel member without a share organizes the document
 diff --git a/apps/api/migrations/187-kb-document-share-roles.sql b/apps/api/migrations/187-kb-document-share-roles.sql
 index bfe0117..d6d7e84 100644
 --- a/apps/api/migrations/187-kb-document-share-roles.sql
