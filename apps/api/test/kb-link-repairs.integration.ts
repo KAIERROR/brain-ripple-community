@@ -424,7 +424,10 @@ void test('a name that is free again can be put right again', async () => {
   await rename('alice', renamed, 'New name');
   assert.deepEqual(await retry('alice', given), [rebuild, byHand]);
   await rename('alice', holder, 'Its own name');
-  assert.deepEqual((await retry('alice', given))[1], { action: 'rename', target: renamed, rev_before: 2, rev_after: 3 });
+  // The rename of the holder passed the document over too. The renames come in the order of the ids, which are random.
+  const [first, ...renames] = await retry('alice', given);
+  assert.deepEqual([first, renames.toSorted((a, b) => (String(a.target) < String(b.target) ? -1 : 1))],
+    [rebuild, [renamed, holder].toSorted().map((target) => ({ action: 'rename', target, rev_before: 2, rev_after: 3 }))]);
 });
 
 void test('a name that was taken since is not put right by itself any more', async () => {
