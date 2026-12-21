@@ -1,0 +1,13 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: a direct message with a source has the level of its claim context
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1001,7 +1001,6 @@
+         if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');
+         await dm.recordHandedOver(tx, session, row, handedOver);
+         await recordPassagesDelivered(audit, tx, row, 'claim', knowledge.docs);
+-        await recordDocsOpened(audit, tx, row, opened);
+         return job;
+       });
+       if (task === 'retry') continue;

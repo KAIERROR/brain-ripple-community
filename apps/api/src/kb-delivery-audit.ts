@@ -1,10 +1,10 @@
-// Knowledge base passages handed to an Agent (with the claim, or as search results) are a read of those documents.
+// Read records for knowledge base text: passages (with the claim, or as search results) and full documents.
 // One record per document and delivery; a later delivery is recorded again.
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { Audit } from './audit-port.ts';
 import type { DbTransaction } from './db.ts';
 
-/** A document with at least one passage in the delivery. */
+/** A document in the delivery, with at least one passage or in full. */
 export interface DeliveredDoc { id: string; data_level: DataLevel }
 
 /**
@@ -19,6 +19,17 @@ export async function recordPassagesDelivered(audit: Audit, tx: DbTransaction,
     await audit.record(tx, {
       tenantId: task.tenant_id, actorId: task.origin_user_id, action: 'kb.passages_delivered', objectId: doc.id,
       metadata: { data_level: doc.data_level, via, task_id: task.id, agent_id: task.agent_id },
+    });
+  }
+}
+
+/** One `kb.doc_opened` record for each full document of a claim. Call it last, as above. */
+export async function recordDocsOpened(audit: Audit, tx: DbTransaction,
+  task: { id: string; tenant_id: string; origin_user_id: string; agent_id: string }, docs: readonly DeliveredDoc[]) {
+  for (const doc of new Map(docs.map((given) => [given.id, given])).values()) {
+    await audit.record(tx, {
+      tenantId: task.tenant_id, actorId: task.origin_user_id, action: 'kb.doc_opened', objectId: doc.id,
+      metadata: { data_level: doc.data_level, via: 'agent', task_id: task.id, agent_id: task.agent_id },
     });
   }
 }

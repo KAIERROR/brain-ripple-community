@@ -99,8 +99,8 @@ export async function world(names: string[]) {
   };
   await push({ type: 'tenant', id: tenantId });
 
-  /** An Agent of `owner`: their own one, or a team Agent, which other people may use too. */
-  const agent = async (owner: string, kind: 'team' | 'personal' = 'personal') => {
+  /** An Agent of `owner`: their own one, or a team Agent, which other people may use too; `tier` is how far that one reads. */
+  const agent = async (owner: string, kind: 'team' | 'personal' = 'personal', tier: 'inner' | 'outer' = 'inner') => {
     const id = 'agt_' + randomUUID();
     const channel = kind === 'team' ? 'chn_' + randomUUID() : null;
     if (channel) await sql`insert into channels (id, tenant_id, name, description, visibility, created_by)
@@ -109,7 +109,7 @@ export async function world(names: string[]) {
         home_channel_id, position_tier)
       values (${id}, ${tenantId}, ${kind}, ${'助手 ' + id.slice(4, 12)}, ${ids[owner]}, 'test', 'bridge', '{"engine":"claude","model":""}',
         '{"space_ids":[],"channel_ids":[],"tools":[]}', '{"summary":"test","skills":[],"examples":[]}', ${channel},
-        ${kind === 'team' ? 'inner' : null})`.execute(admin);
+        ${kind === 'team' ? tier : null})`.execute(admin);
     await push({ type: 'agent', id });
     return id;
   };
@@ -182,7 +182,7 @@ export async function world(names: string[]) {
   };
   /** A direct-message task of `agentId` for `asker`: running at their Bridge, or waiting to be claimed. */
   const task = async (agentId: string, asker = 'boss', options: { level?: Level; workItem?: string; instructions?: string;
-    sources?: string[]; queued?: boolean } = {}) => {
+    sources?: string[]; messages?: string[]; queued?: boolean } = {}) => {
     const id = 'tsk_' + randomUUID().slice(0, 12);
     const bridge = await bridgeOf(asker);
     const level = options.level ?? 'internal';
@@ -191,7 +191,7 @@ export async function world(names: string[]) {
         version: 1, id: 'hnd_' + id.slice(4), tenant_id: tenantId, origin_user_id: ids[asker],
         chain: [{ kind: 'user', id: ids[asker] }, { kind: 'agent', id: agentId }], hop: 1, to_agent_id: agentId, action_level: 'A1',
         data_level: level, task: { title: '測試', instructions: options.instructions ?? '測試', expected_output: '' },
-        context: { message_ids: [], source_ids: options.sources ?? [], ...(options.workItem && { work_item_id: options.workItem }) },
+        context: { message_ids: options.messages ?? [], source_ids: options.sources ?? [], ...(options.workItem && { work_item_id: options.workItem }) },
         entry: { kind: 'agent_dm', agent_id: agentId }, parent_task_id: null, request_id: 'req_' + id.slice(4),
         created_at: new Date().toISOString() })}::jsonb)`.execute(admin);
     await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
@@ -243,18 +243,21 @@ export async function world(names: string[]) {
     assert.equal(beat.status, 200, beat.text);
     return heartbeatResponse.parse(beat.json);
   };
-  /** The next task `who`'s Bridge is given: the knowledge documents put into it, and all of it as text. */
+  /** The next task `who`'s Bridge is given: its level, what is put into it, the knowledge documents of that, and all of it as text. */
   const claim = async (who = 'boss') => {
     await heartbeat(who);
     const got = await bridgeCall(who, '/claim');
     assert.equal(got.status, 200, got.text);
-    const given = bridgeTask.parse((got.json as { task: unknown }).task);
-    const docs = given.context.flatMap((part) => part.ref.startsWith('kb:') ? [part.ref.slice(3)] : []);
-    return { id: given.task_id, docs, text: got.text };
+    const handed = (got.json as { task: unknown }).task;
+    assert.ok(handed, 'a task is handed out');
+    const given = bridgeTask.parse(handed);
+    const refs = given.context.map((part) => part.ref);
+    const docs = refs.flatMap((ref) => ref.startsWith('kb:') ? [ref.slice(3)] : []);
+    return { id: given.task_id, level: given.data_level, refs, docs, text: got.text };
   };
-  const finish = async (taskId: string, who = 'boss') => {
+  const finish = async (taskId: string, who = 'boss', answered = '結束') => {
     const got = await bridgeCall(who, '/tasks/' + taskId + '/complete',
-      { status: 'succeeded', text: '結束', summary: '結束', engine: 'claude', account: 'personal', model_used: 'sonnet' });
+      { status: 'succeeded', text: answered, summary: answered, engine: 'claude', account: 'personal', model_used: 'sonnet' });
     assert.equal(got.status, 204, got.text);
   };
   /** The bytes of a file on the task, as the Bridge asks for them. */
