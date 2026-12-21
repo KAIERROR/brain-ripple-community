@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { loadavg } from 'node:os';
 import { connect as tcpConnect, createServer as createTcpServer } from 'node:net';
 import type { AddressInfo, Socket } from 'node:net';
 import type { Server } from 'node:http';
@@ -85,8 +86,36 @@ async function authzUp() {
   }, 5000, 'the permission service to be back');
 }
 const openFgaUrl = process.env.OPENFGA_TEST_URL;
-// What the permission service client reported last, for whyNoTask.
+// What the permission service client reported last, for permissionFacts.
 const authzErrors: string[] = [];
+const authzTimeoutMs = openFgaUrl ? 2500 : 1000;
+// What the permission sync and its questions did last. A 503 looks the same whatever its cause; here it is one of: a
+// request that waited for a pending change until it gave up ("still pending after"), a question past its time limit
+// ("past the limit"), one the service refused ("failed after", with its line in authzErrors), or none of these (a version
+// that changed while the question was asked).
+const authzTrace: string[] = [];
+const traced = (line: string) => {
+  authzTrace.push(new Date().toISOString() + ' ' + line);
+  authzTrace.splice(0, authzTrace.length - 12);
+};
+/** The same answers and time limits; what failed or took half a second or more is written down. */
+const tracing = (inner: Authz): Authz => new Proxy(inner, { get(target, name) {
+  const value = Reflect.get(target, name) as unknown;
+  if (typeof value !== 'function') return value;
+  return async (...args: unknown[]) => {
+    const started = performance.now();
+    const took = () => String(Math.round(performance.now() - started)) + ' ms';
+    try {
+      const answer = await (value as (...input: unknown[]) => Promise<unknown>).apply(target, args);
+      if (performance.now() - started >= 500) traced(String(name) + ' answered after ' + took());
+      return answer;
+    } catch (error) {
+      const late = performance.now() - started >= authzTimeoutMs - 5;
+      traced(String(name) + (late ? ' got no answer in ' + took() + ', past the limit' : ' failed after ' + took()));
+      throw error;
+    }
+  };
+} });
 const fgaProxy = createTcpServer((client) => {
   if (outage.down || !openFgaUrl) {
     client.destroy();
@@ -148,7 +177,7 @@ const service = openFgaUrl
   : gated(memoryAuthz());
 const fga: Authz = { ...service, checkTenant: async (tenant, user, permission) =>
   !withheld.has(user + ':' + permission) && await service.checkTenant(tenant, user, permission) };
-const sync = new TestAuthzSync(db, withTimeout(fga, openFgaUrl ? 2500 : 1000), () => undefined);
+const sync = new TestAuthzSync(db, tracing(withTimeout(fga, authzTimeoutMs)), traced);
 const access = new AgentAccess(sync);
 const audited: AuditInput[] = [];
 const recordingAudit = { async record(tx: Parameters<typeof audit.record>[0], input: AuditInput) {
@@ -283,7 +312,7 @@ async function agent(who: Who, input: {
     ...(input.home_channel_id ? { home_channel_id: input.home_channel_id } : {}), ...(input.grants ? { grants: input.grants } : {}),
     ...(input.excluded ? { excluded: input.excluded } : {}), ...(position ? { position } : {}),
   });
-  assert.equal(status, 201, JSON.stringify(json));
+  assert.equal(status, 201, status === 201 ? undefined : JSON.stringify({ answer: json, ...await permissionFacts() }));
   const created = agentDetail.parse(json);
   if (position !== 'inner') {
     await settled(admin, tenantId);
@@ -307,11 +336,17 @@ async function ask(who: Who, body: string, extra: object = {}) {
   return staffRequestResult.parse(json);
 }
 
+/** What the permission service and its sync were doing, for the message of a failed assertion. */
+async function permissionFacts() {
+  const at = new Date().toISOString();
+  const pending = (await sql`select object_type, object_id, updated_at from authz_sync where synced_version < version`.execute(admin)).rows;
+  return { at, load: loadavg()[0], pending_sync: pending, permission_trace: authzTrace, permission_errors: authzErrors };
+}
+
 async function whyNoTask(who: Who, result: Awaited<ReturnType<typeof ask>>) {
   if (result.task) return undefined;
   const replies = (await staffMessages(who)).slice(-3).map((message) => message.body);
-  const pending = (await sql`select object_type, object_id from authz_sync where synced_version < version`.execute(admin)).rows;
-  return 'no task: ' + JSON.stringify({ routing: result.routing, replies, pending_sync: pending, permission_errors: authzErrors });
+  return 'no task: ' + JSON.stringify({ routing: result.routing, replies, ...await permissionFacts() });
 }
 
 async function task(who: Who, id: string) {
