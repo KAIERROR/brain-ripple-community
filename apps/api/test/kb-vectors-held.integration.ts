@@ -11,8 +11,8 @@ import {
 const notice = '公開/公告.md';
 const question = '下午茶在哪裡';
 const setCeiling = async (level: 'confidential' | 'secret') => {
-  const answer = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent('公開'),
-    { kind: 'tenant', classification: null, max_level: level }, 'PUT');
+  const answer = await call('alice', '/kb/sources/' + sourceId + '/spaces',
+    { folder: '公開', kind: 'tenant', classification: null, max_level: level }, 'PUT');
   assert.equal(answer.status, 200, answer.text);
 };
 /** What a sync does when the file declares another level; → whether the document is held now. */

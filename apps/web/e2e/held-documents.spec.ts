@@ -124,7 +124,8 @@ test('the sources page lists held documents by path for a project folder, by num
     await expect(held.locator('summary')).toBeVisible();
     await expect(held.locator('p')).toHaveText('把空間的上限調高，或在來源把文件的等級改低再同步一次，就會放行。沒有寫等級的文件會當成「機密」。 '
       + '專案的等級調高之後，要再存一次這個資料夾的空間設定才會放行。'
-      + '個人空間不同：只列份數和等級，要提高本人的層級或那個空間的上限，在來源改低不一定會放行。');
+      + '個人空間不同：只列份數和等級，要提高本人的層級或那個空間的上限，在來源改低不一定會放行。 '
+      + '主人離開期間扣住的文件，調低等級也不會放回，要等本人回來。');
     await expect(held.locator('p')).toBeVisible();
     // The list is open: the project folder's paths are on the screen.
     await expect(shown).toHaveText(paths);

@@ -216,11 +216,11 @@ const allWays = ['GET /kb/docs/:id', 'GET /kb/docs/:id/revisions', 'GET /kb/docs
 
 const labels = { public: '公開', internal: '內部', confidential: '機密', secret: '極機密' } as const;
 interface Change { path: string; level?: DataLevel; text?: string; deleted?: boolean }
-/** One sync (or import) as the Bridge of the source's sync user sends it. */
+/** One sync, or one import that a core member asked for, as the Bridge of the source's sync user sends it. */
 async function syncOnce(sourceId: string, changes: Change[], trigger: 'manual' | 'import' = 'manual') {
   const runId = 'kbr_kbceil_' + hex().slice(0, 16);
-  await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status)
-    values (${runId}, ${tenantId}, ${sourceId}, ${trigger}, 'queued')`.execute(admin);
+  await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status, requested_by)
+    values (${runId}, ${tenantId}, ${sourceId}, ${trigger}, 'queued', ${trigger === 'import' ? boss.id : null})`.execute(admin);
   const bridge = 'brg_kbceil_' + run;
   const job = await kb.claim(as(boss), bridge);
   assert.equal(job?.run_id, runId);
@@ -230,7 +230,11 @@ async function syncOnce(sourceId: string, changes: Change[], trigger: 'manual' |
     : { op: 'upsert' as const, path: change.path,
         content: `---\nclassification: ${labels[change.level ?? 'public']}\n---\n\n# ${change.text ?? '標題'}\n\n${change.text ?? '內文'}\n` })),
   changes.length);
+  // True also when the server decides that the run failed and keeps nothing of it: the row tells which it was.
   assert.equal(await kb.complete(as(boss), bridge, runId, 'succeeded', commit, null), true);
+  const ended = (await sql<{ status: string; error_kind: string | null }>`select status, error_kind from kb_sync_runs
+    where tenant_id = ${tenantId} and id = ${runId}`.execute(admin)).rows[0];
+  assert.equal(ended.status, 'succeeded', String(ended.error_kind));
 }
 const docAt = async (sourceId: string, path: string) => (await sql<{ id: string; title: string; body: string; data_level: string; held: boolean }>`
   select id, title, body, data_level, held from kb_docs where tenant_id = ${tenantId} and source_id = ${sourceId} and path = ${path}`
@@ -389,6 +393,108 @@ void test('a sync into the folder of someone who left changes no mark there; wha
   const marks = async () => Promise.all(['照舊', '降級', '升級', '新增'].map(async (name) => (await docAt(sourceId, path(name)))?.held));
   assert.deepEqual(await marks(), [false, false, true, true]);
   assert.deepEqual(await exported(owner), { paths: [path('照舊'), path('降級')].sort(), held: 2 });
+});
+
+/** Saves the lowest level of a personal space as another core member; null: its documents have their own levels only. */
+const saveFloor = (where: Space, owner: Person, classification: DataLevel | null) =>
+  save(alice, where, { kind: 'personal', owner_id: owner.id, classification });
+async function floorSaved(where: Space, owner: Person, classification: DataLevel | null) {
+  const answer = await saveFloor(where, owner, classification);
+  assert.equal(answer.status, 200, answer.text);
+  return (answer.json as { held_count?: number }).held_count;
+}
+/** The level each document has now, and whether it is held. */
+const marksOf = (docs: Doc[]) => Promise.all(docs.map(async ({ id }) => {
+  const row = (await sql<{ data_level: string; held: boolean }>`select data_level, held from kb_docs
+    where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows[0];
+  return [row.data_level, row.held];
+}));
+const floorOf = async (where: Space) => (await sql<{ classification: string | null }>`select classification from kb_spaces
+  where tenant_id = ${tenantId} and id = ${where.id}`.execute(admin)).rows[0].classification;
+
+void test('a higher lowest level for the folder of someone who left is saved: what it raises is held, recorded and out of their export', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner });
+  const [open, low, middle, top] = [await doc(own, 'public'), await doc(own, 'internal'), await doc(own, 'confidential'), await doc(own, 'secret')];
+  const all = [open, low, middle, top];
+  await remove(owner);
+  assert.ok(await frozenAt(own));
+
+  // A setting that raises no level holds nothing: the one it has, and the lowest level there is.
+  for (const same of [null, 'public'] as const) {
+    assert.equal(await floorSaved(own, owner, same), 0);
+    assert.deepEqual(await marksOf(all), [['public', false], ['internal', false], ['confidential', false], ['secret', false]]);
+    for (const { id } of all) assert.deepEqual(await heldAudits(id), []);
+    assert.deepEqual(await exported(owner), { paths: all.map(({ path }) => path).sort(), held: 0 });
+  }
+
+  assert.equal(await floorSaved(own, owner, 'confidential'), 2, 'the two that go up');
+  assert.equal(await floorOf(own), 'confidential');
+  assert.deepEqual(await marksOf(all), [['confidential', true], ['confidential', true], ['confidential', false], ['secret', false]]);
+  const recorded = [{ actor_id: alice.id, metadata: { space_id: own.id, data_level: 'confidential' } }];
+  for (const { id } of [open, low]) assert.deepEqual(await heldAudits(id), recorded);
+  for (const { id } of [middle, top]) assert.deepEqual(await heldAudits(id), []);
+  assert.deepEqual(await exported(owner), { paths: [middle.path, top.path].sort(), held: 2 });
+  for (const target of all) assert.deepEqual(await reads(alice, target), [false, false], 'and nobody reads the folder of who left');
+});
+
+void test('a lowest level taken back while its owner is away releases nothing; coming back releases what their tier reads', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner });
+  const [low, middle, top] = [await doc(own, 'internal'), await doc(own, 'confidential'), await doc(own, 'secret')];
+  const all = [low, middle, top];
+  await remove(owner);
+  assert.equal(await floorSaved(own, owner, 'secret'), 2);
+  assert.equal(await floorSaved(own, owner, null), 2, 'their own levels again, and held as before');
+  assert.equal(await floorOf(own), null);
+  assert.deepEqual(await marksOf(all), [['internal', true], ['confidential', true], ['secret', false]]);
+  assert.deepEqual(await exported(owner), { paths: [top.path], held: 2 });
+  for (const { id } of [low, middle]) assert.equal((await heldAudits(id)).length, 1, 'recorded when it was held, not again');
+
+  await rejoin(owner, 'outer');
+  // This test does not go through the accept route, so it sends the relations itself.
+  await push([{ type: 'kb_space', id: own.id }, ...all.map(({ id }) => ({ type: 'kb_doc' as const, id }))]);
+  assert.equal(await frozenAt(own), null);
+  assert.deepEqual(await marksOf(all), [['internal', false], ['confidential', true], ['secret', true]]);
+  assert.deepEqual(await waysIn(owner, low), allWays);
+  for (const target of [middle, top]) assert.deepEqual(await waysIn(owner, target), []);
+  await closed(owner, [middle, top], 'above the tier they came back to');
+});
+
+void test('a lowest level above the tier of an owner who is still here is refused, and so is one for an owner without a recorded departure', async () => {
+  for (const gone of [false, true]) {
+    const owner = await person('outer');
+    const own = await space(await source(), { owner, classification: 'public' });
+    const [open, low] = [await doc(own, 'public'), await doc(own, 'internal')];
+    // The member row and the tier alone, as an earlier version or a repair by hand may have left it: nothing is frozen.
+    if (gone) {
+      await admin.transaction().execute(async (tx) => {
+        await sql`delete from member_tiers where tenant_id = ${tenantId} and user_id = ${owner.id}`.execute(tx);
+        await sql`delete from "member" where "organizationId" = ${tenantId} and "userId" = ${owner.id}`.execute(tx);
+      });
+    }
+    assert.equal(await frozenAt(own), null);
+    const refused = await saveFloor(own, owner, 'confidential');
+    assert.equal(refused.status, 409, refused.text);
+    assert.ok(![open, low].some(({ id, title }) => refused.text.includes(id) || refused.text.includes(title)));
+    assert.equal(await floorOf(own), 'public', 'the setting it had');
+    assert.deepEqual(await marksOf([open, low]), [['public', false], ['internal', false]]);
+    for (const { id } of [open, low]) assert.deepEqual(await heldAudits(id), []);
+  }
+});
+
+void test('the folder of someone who left still takes no lowest level above its own ceiling', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner, max: 'confidential' });
+  const low = await doc(own, 'internal');
+  await remove(owner);
+  assert.ok(await frozenAt(own));
+  const refused = await saveFloor(own, owner, 'secret');
+  assert.equal(refused.status, 409, refused.text);
+  assert.equal(await floorOf(own), null);
+  assert.deepEqual(await marksOf([low]), [['internal', false]]);
+  assert.deepEqual(await exported(owner), { paths: [low.path], held: 0 });
+  assert.equal(await floorSaved(own, owner, 'confidential'), 1, 'up to the ceiling it is saved');
 });
 
 void test('held documents of someone who left are deleted with the rest when their time is over', async () => {
@@ -798,7 +904,7 @@ void test('a folder of notes above its owner\'s tier is handed over only when th
 
   const given = await hand(boss, notes);
   assert.equal(given.status, 200, given.text);
-  assert.equal((JSON.parse(given.text) as { held_count?: number }).held_count, 0);
+  assert.equal((given.json as { held_count?: number }).held_count, 0);
   await settled(admin, tenantId);
   assert.deepEqual(await allowedIn(notes.where), allowed(secrets(notes)), 'the higher of the document\'s level and its versions\'');
   for (const target of [notes.top, notes.older, notes.low]) assert.deepEqual(await waysIn(owner, target), allWays);
@@ -1134,7 +1240,7 @@ void test('an import preview counts nobody as a reader of a document that would 
   assert.deepEqual(await asAlice('internal'), [1, 'internal']);
   const saved = await save(alice, where, { kind: 'tenant', max_level: 'internal' });
   assert.equal(saved.status, 200, saved.text);
-  assert.equal((JSON.parse(saved.text) as { held_count?: number }).held_count, 1, 'and that is what the setting then does');
+  assert.equal((saved.json as { held_count?: number }).held_count, 1, 'and that is what the setting then does');
 });
 
 void test('an import preview is out of date once the project of its folder has another level', async () => {

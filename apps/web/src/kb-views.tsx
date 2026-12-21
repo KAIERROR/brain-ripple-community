@@ -288,7 +288,8 @@ export function SyncFindings({ source, run }: {
         <details className="kb-held">
           <summary>{held.reduce((sum, folder) => sum + folder.doc_count, 0)} 份文件高於空間的等級上限，現在沒有人能讀</summary>
           <p className="muted">把空間的上限調高，或在來源把文件的等級改低再同步一次，就會放行。沒有寫等級的文件會當成「{levelNames.confidential}」。
-            專案的等級調高之後，要再存一次這個資料夾的空間設定才會放行。個人空間不同：只列份數和等級，要提高本人的層級或那個空間的上限，在來源改低不一定會放行。</p>
+            專案的等級調高之後，要再存一次這個資料夾的空間設定才會放行。個人空間不同：只列份數和等級，要提高本人的層級或那個空間的上限，在來源改低不一定會放行。
+            主人離開期間扣住的文件，調低等級也不會放回，要等本人回來。</p>
           <ul>{held.map(folder => (
             <li key={folder.folder}>{spaceName(folder.folder)}：{folder.personal ? heldLevels(folder.levels) : `${String(folder.doc_count)} 份`}
               {folder.paths.length > 0 && <ul>{folder.paths.map(path => <li key={path}>{path}</li>)}</ul>}</li>

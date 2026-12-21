@@ -32,7 +32,7 @@ export function exportName(path: string): string {
 
 export const heldNoteName = 'not-included.txt';
 export const heldNote = (count: number) =>
-  `有 ${String(count)} 份文件的等級高於你離開時能讀的等級，所以沒有放進這個壓縮檔。需要的話，請聯絡原本工作區的核心圈。\n`;
+  `有 ${String(count)} 份文件因為等級限制，沒有放進這個壓縮檔。需要的話，請聯絡原本工作區的核心圈。\n`;
 
 interface ExportRow { path: string; title: string; body: string; frontmatter: Record<string, unknown>; updated_at: Date }
 
