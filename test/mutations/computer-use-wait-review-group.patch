@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, a DM upgrade, a knowledge space, a share and an access review wait
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index 1874d69..8e978b0 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -917,7 +917,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+         and r.kind = 'widened' and r.agent_id = any(${open}::text[])`));
+       if (rows.length === 0) throw new ApiError('NOT_FOUND');
+       if (remedy) await checkRemedies(tx, session, rows.map((row) => ({ ...row, status: 'dropped' as const, remedy, decided_by: session.userId })));
+-      if (decision === 'confirm') await refuseWhileComputerUse(tx, session);
+       const batchId = 'bat_' + randomUUID().replaceAll('-', '');
+       for (const row of rows) await decide(tx, session, row, decision, remedy ?? null, batchId);
+       return (await readReviews(tx, session, rows.map((row) => row.id))).map(toReview);

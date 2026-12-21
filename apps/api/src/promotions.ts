@@ -14,6 +14,7 @@ import type { Audit } from './audit-port.ts';
 import type { AuthzSync } from './authz-sync.ts';
 import { notify, readDms, readDmMessagesById } from './chat.ts';
 import { withSession, withSystemTenant } from './db.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
 import type { RateLimiter } from './rate-limit.ts';
@@ -306,6 +307,7 @@ async function decide(tx: DbTransaction, audit: Audit, session: DbSession, id: s
     await notifyPerson(tx, session.tenantId, 'promotion.decided', id, other);
     return { stale: true as const };
   }
+  await refuseWhileComputerUse(tx, session);
   // The asker chose the space; a guest may not see it (107 br_reads_space). The database refuses the work item as well;
   // here it is a 403 instead of a 500, and the request stays pending: they can decline, or the asker withdraws.
   if (row.space_id) {

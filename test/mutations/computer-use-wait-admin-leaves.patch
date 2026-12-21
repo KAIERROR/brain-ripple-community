@@ -1,0 +1,14 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: the admin leaves only when no Computer Use may run; nobody else who leaves waits
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index b352ca5..6bc2e48 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -547,7 +547,6 @@ export class TierChanges {
+         const next = await adminSuccessor(tx);
+         if (expectedSuccessor !== undefined && expectedSuccessor !== next?.user_id) throw new ApiError('SUCCESSOR_CHANGED');
+         if (!next) throw new ApiError('CONFLICT', workspaceLeaveRefusal);
+-        await refuseWhileComputerUse(tx, session);
+         if (next.tier !== 'core') {
+           revocations.push(await this.applyMember(tx, session, next.user_id, next.tier, 'core', { succession: true }));
+         }

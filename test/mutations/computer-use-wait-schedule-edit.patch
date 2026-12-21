@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, schedules, prompts, skills, levels, members and pairing that open access wait
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+index 0607f02..0e1da9e 100644
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -313,7 +313,6 @@ export class ScheduleService {
+       const harmless = (Object.keys(input) as (keyof typeof input)[]).every((key) => input[key] === undefined || key === 'title'
+         || (key === 'enabled' && input.enabled === false)
+         || (key === 'action_level' && actionLevelRank[actionLevel] <= actionLevelRank[before.action_level]));
+-      if (!harmless && actionLevelRank[actionLevel] > 0) await refuseWhileComputerUse(tx, session);
+       const trigger = input.trigger ?? before.trigger;
+       // Turning a completed schedule back on starts a new round.
+       const reopen = input.enabled === true && before.completed_at !== null;

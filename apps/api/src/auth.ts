@@ -33,6 +33,7 @@ import { assertTierVisible, lockMembership, notifyCoreChange, requireWorkspaceAd
 import { withSession, withSystemTenant } from './db.ts';
 import { defaultRateLimits } from './chat.ts';
 import { ApiError, closeAfterTooLarge, errorBody, errorBodyOf, errors, readBody } from './http.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import { tierNames } from './tier-names.ts';
 import { limitBySource } from './source-limit.ts';
 import type { DbTransaction, openDb } from './db.ts';
@@ -497,6 +498,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
     }
     const invite = await withSession(db, session, async (tx) => {
       await lockMembership(tx, session.tenantId);
+      await refuseWhileComputerUse(tx, session);
       const scoped = makeAuth(tx, config, undefined, undefined, {
         beforeCreateInvitation: async ({ inviter, organization }) => {
           if (inviter.id !== session.userId || organization.id !== session.tenantId) throw new ApiError('FORBIDDEN');

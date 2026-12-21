@@ -33,6 +33,7 @@ import type { Audit } from './audit-port.ts';
 import { channelMessageSource, insertChannelMessage, lockChannels, notify } from './chat.ts';
 import type { RealtimeKind } from './chat.ts';
 import { letStepThrough, stepsAccepted } from './computer-use.ts';
+import { bridgeOnlineMs } from './computer-use-guard.ts';
 import { mcpCardHolds } from './mcp-accepted.ts';
 import { auditAllowedByMark, letCallThrough } from './mcp-calls.ts';
 import { withSession, withSystemTenant } from './db.ts';
@@ -55,7 +56,6 @@ import { takeoverWaiting, voidedByTakeover } from './takeover-waiting.ts';
 type Db = ReturnType<typeof openDb>;
 type Log = (message: string) => void;
 
-export const bridgeOnlineMs = 10_000;
 export const leaseMs = 30_000;
 const iso = (value: Date | string | null) => value === null ? null : new Date(value).toISOString();
 const lockTenantAudit = (tx: DbTransaction, tenantId: string) =>

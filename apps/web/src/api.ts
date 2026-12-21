@@ -1,5 +1,6 @@
 import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
 import { googleRedirect, joinNoticeRequired, sessionView } from '@brain-ripple/contracts/auth';
+import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { isTauri } from '@tauri-apps/api/core';
 import { DesktopMismatch, desktopInvoke } from './desktop-ipc.tsx';
 import {
@@ -72,6 +73,12 @@ export async function knownSentence(response: Response, known: ReadonlySet<strin
   } catch {
     return undefined;
   }
+}
+
+export async function refusalMessages(response: Response, messages?: Readonly<Record<number, string>>) {
+  if (response.status !== 400) return messages;
+  const body = await response.clone().json().catch(() => null) as { error?: { message?: unknown } } | null;
+  return body?.error?.message === computerUseRunningText ? { ...messages, 400: computerUseRunningText } : messages;
 }
 
 export class RateLimited extends ApiFailure {
@@ -157,9 +164,10 @@ export async function request(
     ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   if (!response.ok) {
+    const known = await refusalMessages(response, messages);
     const said = worded.includes(response.status) ? await errorText(response) : undefined;
     const code = await errorCode(response);
-    throw apiFailure(response.status, said ? { ...messages, [response.status]: said } : messages, code, code === undefined ? undefined : await response.json());
+    throw apiFailure(response.status, said ? { ...known, [response.status]: said } : known, code, code === undefined ? undefined : await response.json());
   }
   if (response.status === 204) return null;
   const text = await response.text();

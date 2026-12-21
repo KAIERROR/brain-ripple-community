@@ -7,11 +7,13 @@ import {
   aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberApiPaths, memberDetailList, memberTierList, memberWithTier, ownTierLabels, repeatsTierName, soleAdminDuty, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeave, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
+import { tierAtLeast } from '@brain-ripple/contracts/members';
 import type { AboveTierResolve, AboveTierRow, Tier, TierChange } from '@brain-ripple/contracts/members';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
 import type { Audit } from './audit-port.ts';
 import { requireDesktopProof } from './computer-use.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { AuthzObject, AuthzObjectType, AuthzSync } from './authz-sync.ts';
 import { withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
@@ -467,6 +469,7 @@ export class TierChanges {
     await assertTierVisible(tx, session.tenantId, to);
     const core = before.tier === 'core' || to === 'core';
     if (core) await requireWorkspaceAdmin(tx);
+    if (before.tier !== to && tierAtLeast(to, before.tier)) await refuseWhileComputerUse(tx, session);
     const work = before.tier === to ? undefined
       : core ? await this.changeCore(tx, session, target, before.tier, to)
         : await this.applyMember(tx, session, target, before.tier, to);
@@ -646,6 +649,7 @@ export class TierChanges {
       const member = (await sql<{ tier: Tier }>`select tier from br_authz_tiers_for_core() where user_id = ${to}`.execute(tx)).rows.at(0);
       if (!member) throw new ApiError('NOT_FOUND');
       if (member.tier !== 'core') throw new ApiError('BAD_REQUEST');
+      await refuseWhileComputerUse(tx, session);
       await this.handOver(tx, session, to, 'handover');
       return workspaceAdminResult.parse({ admin_user_id: to });
     });
@@ -677,6 +681,7 @@ export class TierChanges {
         const next = await adminSuccessor(tx);
         if (expectedSuccessor !== undefined && expectedSuccessor !== next?.user_id) throw new ApiError('SUCCESSOR_CHANGED');
         if (!next) throw new ApiError('CONFLICT', workspaceLeaveRefusal);
+        await refuseWhileComputerUse(tx, session);
         if (next.tier !== 'core') {
           revocations.push(await this.applyMember(tx, session, next.user_id, next.tier, 'core', { succession: true }));
         }

@@ -56,12 +56,17 @@ async function mac(t: TestContext, who: Who, on = true) {
 }
 type Mac = Awaited<ReturnType<typeof mac>>;
 
+async function end(taskId: string) {
+  await call('alice', '/tasks/' + taskId + '/cancel', {});
+  await sql`update agent_tasks set computer_use_seen = false where id = ${taskId}`.execute(admin);
+}
+
 /** A local task of Alice's running on `on`, in her DM with `agentId`. */
 async function work(t: TestContext, on: Mac, agentId = fixtures.alicesOwn.id, extra: object = {}) {
   const sent = await send('alice', agentId, unique('操作 App'), extra);
   const claimed = await claim(on.token, sent.task.id);
   assert.equal(claimed.local, true);
-  t.after(() => call('alice', '/tasks/' + sent.task.id + '/cancel', {}));
+  t.after(() => end(sent.task.id));
   return { id: sent.task.id, conversation: claimed.conversation_id };
 }
 const one = async (on: Mac, taskId: string, event: BridgeEvent) => {
@@ -105,6 +110,7 @@ async function granted(t: TestContext, on: Mac) {
 
 void test('a step opens an A3 card only its own Mac approves; the approval, scope and proof reach that Mac once', async (t) => {
   const here = await mac(t, 'alice');
+  const other = await mac(t, 'alice');
   const { id } = await work(t, here);
   const asked = await cardFor(here, id);
   const shown = (await call('alice', '/approvals?status=pending')).json as { items: Approval[] };
@@ -112,7 +118,6 @@ void test('a step opens an A3 card only its own Mac approves; the approval, scop
   assert.deepEqual([view?.kind, view?.bridge_id, view?.computer_use, view?.action, view?.created_at],
     ['computer_use', here.id, step().computer_use, 'computer_use.type', asked.issued_at]);
 
-  const other = await mac(t, 'alice');
   const fields = { kind: 'approval', id: asked.id, answer: 'approve', issued_at: asked.issued_at } as const;
   await expectError(decide(asked.id, {}), 400, computerUseElsewhereText);
   await expectError(decide(asked.id, { desktop_proof: other.prove(fields) }), 400, computerUseElsewhereText);
@@ -161,6 +166,9 @@ void test('a step\'s approval never reaches another Mac that took the run over',
 
 void test('steps are denied unless a local task runs on a Mac with its key matching and its switch on', async (t) => {
   const here = await mac(t, 'alice');
+  const paired = await call('alice', '/bridges', { device_name: unique('no desktop app') });
+  const bare = bridgePairResult.parse(paired.json);
+  t.after(() => call('alice', '/bridges/' + bare.bridge.id, undefined, 'DELETE'));
   const { id } = await work(t, here);
   await here.beat([id], {});
   assert.equal((await one(here, id, step({ allowed_by: 'app_setting' }))).outcome, 'denied', 'switch off');
@@ -171,18 +179,15 @@ void test('steps are denied unless a local task runs on a Mac with its key match
   await sql`update agent_tasks set claimed_local = false where id = ${id}`.execute(admin);
   assert.equal((await one(here, id, step({ allowed_by: 'app_setting' }))).outcome, 'denied', 'not a local task');
 
-  const paired = await call('alice', '/bridges', { device_name: unique('no desktop app') });
-  const bare = bridgePairResult.parse(paired.json);
-  t.after(() => call('alice', '/bridges/' + bare.bridge.id, undefined, 'DELETE'));
   await here.retire();
   await bridgeCall(bare.token, '/heartbeat', { accounts: personal, running_task_ids: [], computer_use_enabled: true });
   const second = await send('alice', fixtures.alicesOwn.id, unique('無桌面 App'));
-  t.after(() => call('alice', '/tasks/' + second.task.id + '/cancel', {}));
+  t.after(() => end(second.task.id));
   for (;;) {
     const next = await bridgeCall(bare.token, '/claim', {});
     const taskId = (next.json as { task: { task_id: string } | null }).task?.task_id;
     if (taskId === second.task.id) break;
-    if (taskId) await call('alice', '/tasks/' + taskId + '/cancel', {});
+    if (taskId) await end(taskId);
   }
   assert.equal((await events(bare.token, second.task.id, [step({ allowed_by: 'app_setting' })]))[0].outcome, 'denied', 'no key');
 });
@@ -370,7 +375,10 @@ for (const [reason, act] of [
   ['switch_off', (here: Mac, id: string) => here.beat([id], {})],
   ['key_mismatch', (here: Mac, id: string) => here.beat([id], { computer_use_enabled: true, desktop_key_mismatch: true })],
   ['bridge_revoked', (here: Mac) => here.retire()],
-  ['new_pairing', (_here: Mac, _id: string, t: TestContext) => mac(t, 'alice')],
+  ['new_pairing', async (_here: Mac, id: string, t: TestContext) => {
+    await sql`update agent_tasks set status = 'succeeded', finished_at = now() where id = ${id}`.execute(admin);
+    await mac(t, 'alice');
+  }],
   ['emergency_stop', () => call('alice', '/stop', { scope: 'mine' })],
 ] as const) {
   void test('a grant ends on ' + reason, async (t) => {
@@ -424,6 +432,28 @@ void test('while Computer Use may run, plain cards need a proof from any of the 
   const free = list.items.find((item) => item.task_id === later.id);
   assert.ok(free);
   assert.equal((await decide(free.id, {})).status, 200);
+});
+
+void test('within 10 seconds after a run was stopped, another run\'s plain card still needs a proof; after them it does not', async (t) => {
+  const here = await mac(t, 'alice');
+  const off = await mac(t, 'alice', false);
+  const { id } = await work(t, here);
+  // The card is of a run on a Mac with Computer Use off, so only the stopped run can ask for the proof.
+  const quiet = await work(t, off);
+  await one(off, quiet.id, { type: 'action_request', level: 'A3', action: 'mail.send', detail: '寄信' });
+  const list = (await call('alice', '/approvals?status=pending')).json as { items: Approval[] };
+  const plain = list.items.find((item) => item.task_id === quiet.id);
+  assert.ok(plain);
+  assert.equal((await call('alice', '/tasks/' + id + '/cancel', {})).status, 200);
+  const endedAgo = (seconds: number, status: string) => sql`update agent_tasks set status = ${status},
+    finished_at = clock_timestamp() - make_interval(secs => ${seconds}) where id = ${id}`.execute(admin);
+  for (const status of ['cancelled', 'stopped']) {
+    await endedAgo(1, status);
+    await expectError(decide(plain.id, {}), 400, desktopOnlyApproveText);
+    assert.equal(await pending(plain.id), 'pending', 'a refused approve leaves the card');
+  }
+  await endedAgo(11, 'stopped');
+  assert.equal((await decide(plain.id, {})).status, 200);
 });
 
 void test('while Computer Use may run, a level raise is approved only with a proof; a reaction cannot approve it', async (t) => {

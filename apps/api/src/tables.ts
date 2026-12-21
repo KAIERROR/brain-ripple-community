@@ -8,10 +8,12 @@ import {
   tableRowList, tableRowsCreate, tableRowsPage, tableRowsQuery, tableRowUpdate, tableUpdate,
 } from '@brain-ripple/contracts/tables';
 import type { TableRefusal } from '@brain-ripple/contracts/tables';
+import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { z } from 'zod';
 import type { Audit } from './audit-port.ts';
 import type { AuthzSync } from './authz-sync.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
@@ -449,6 +451,10 @@ export function tableRoutes(options: TableRouteOptions) {
       // With the table locked, so a concurrent edit is either seen here or waits for this one.
       if (input.expected_data_level !== undefined && input.expected_data_level !== before.data_level) {
         throw new TableRefused('level_changed');
+      }
+      // A lower level lets more Agents read the table, so it waits while Computer Use may run; a higher one does not.
+      if (input.data_level && dataLevelRank[input.data_level] < dataLevelRank[before.data_level as DataLevel]) {
+        await refuseWhileComputerUse(tx, session);
       }
       const columns = await columnsOf(tx, session, id);
       const after = (await sql<TableRecord>`update data_tables t set
