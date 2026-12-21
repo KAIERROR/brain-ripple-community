@@ -273,7 +273,7 @@ void test('a flow that holds the project row, such as removing its last manager,
     async (tx) => {
       const { rows } = await sql<{ query: string }>`select query from pg_stat_activity
         where pg_backend_pid() = any(pg_blocking_pids(pid))`.execute(tx);
-      blockedQuery = rows[0]?.query;
+      blockedQuery = rows.at(0)?.query;
       // On a different wait, let apply finish without taking the permission-sync lock in the opposite order.
       if (!blockedQuery?.startsWith(placeLock)) return;
       await leaveUnit(project, 'bob')(tx);
