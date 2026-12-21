@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-link-repairs-routes.integration.ts
 # expect-red: the core gets the numbers, and no name
 diff --git a/apps/api/src/kb-link-repairs-view.ts b/apps/api/src/kb-link-repairs-view.ts
-index 8eec397c..895d2558 100644
+index 38427ee5..11c792cd 100644
 --- a/apps/api/src/kb-link-repairs-view.ts
 +++ b/apps/api/src/kb-link-repairs-view.ts
-@@ -53,7 +53,7 @@ export async function linkRepairsFor(kb: KbService, session: DbSession): Promise
+@@ -50,7 +50,7 @@ export async function linkRepairsFor(kb: KbService, session: DbSession): Promise
    return sources.map((source) => {
      const count = (kind: 'link' | 'index') => {
        const row = counts.find((one) => one.source_id === source && one.kind === kind);

@@ -1,11 +1,11 @@
 # test: apps/api/test/kb-link-repairs-routes.integration.ts
 # expect-red: is not on the list and cannot be put right
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 0824bdf8..39bca3c7 100644
+index 9e412c2b..3c4dc6ae 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -430,7 +430,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
-   /** The one answer for a document that is not there, not readable or not this person's to repair. */
+@@ -431,7 +431,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
+    *  asks the permission service itself. */
    const repairable = async (session: DbSession, docId: string) => {
      const id = KbDocId.safeParse(docId);
 -    if (!id.success || !await mayRead(kb, session, id.data)) throw new ApiError('NOT_FOUND');

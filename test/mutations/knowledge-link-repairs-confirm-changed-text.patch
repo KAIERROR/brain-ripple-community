@@ -1,7 +1,7 @@
 # test: apps/api/test/kb-link-repairs-routes.integration.ts
 # expect-red: a confirmation of a text that somebody changed since
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 0824bdf8..dfbf897c 100644
+index 9e412c2b..5a081ab1 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
 @@ -450,7 +450,6 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do

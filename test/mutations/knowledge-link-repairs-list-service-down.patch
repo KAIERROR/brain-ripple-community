@@ -1,15 +1,15 @@
 # test: apps/api/test/kb-link-repairs-routes.integration.ts
 # expect-red: without the permission service nothing is listed
 diff --git a/apps/api/src/kb-link-repairs-view.ts b/apps/api/src/kb-link-repairs-view.ts
-index 8eec397c..a51dfcfa 100644
+index 38427ee5..7c8f9868 100644
 --- a/apps/api/src/kb-link-repairs-view.ts
 +++ b/apps/api/src/kb-link-repairs-view.ts
-@@ -17,7 +17,7 @@ interface Detail {
- interface Named { id: string; path: string; title: string }
+@@ -25,7 +25,7 @@ export const retryIndex = (kb: KbService, session: DbSession, docId: string) =>
  
- const readableIds = async (kb: KbService, session: DbSession) =>
--  new Set(await kb.sync.authz.listReadableKbDocs(session.tenantId, session.userId));
-+  new Set(await kb.sync.authz.listReadableKbDocs(session.tenantId, session.userId).catch(() => []));
- 
- export const mayRead = async (kb: KbService, session: DbSession, docId: string) =>
-   (await readableIds(kb, session)).has(docId);
+ /** Every source this person has something to be told about; the others are left out, whatever the reason. */
+ export async function linkRepairsFor(kb: KbService, session: DbSession): Promise<KbLinkRepairSource[]> {
+-  const readable = await kb.readableIds(session, 'person');
++  const readable = await kb.readableIds(session, 'person').catch(() => new Set<string>());
+   const { sources, reads } = await withKb(kb.db, session, async (tx) => ({
+     sources: (await sql<{ id: string }>`select id from kb_sources where tenant_id = ${session.tenantId}
+       order by created_at, id`.execute(tx)).rows.map((row) => row.id),

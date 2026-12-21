@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { audit } from '@brain-ripple/audit';
-import { kbApiPaths, kbIndexRetried, kbLinkConfirmed, kbLinkRepairList, kbLinkRetried } from '@brain-ripple/contracts/kb';
+import { kbApiPaths, kbIndexRetried, kbLinkConfirmed, kbLinkRepairList } from '@brain-ripple/contracts/kb';
 import type { KbLinkRepairDoc } from '@brain-ripple/contracts/kb';
 import { sql } from 'kysely';
 import { AgentAccess } from '../src/agents.ts';
@@ -209,6 +209,7 @@ void test('without the permission service nothing is listed and nothing is put r
   const { given } = await meantTheOther(await folder(source, 'channel', ['bob']));
   const down = serve(unavailableAuthz).app;
   assert.equal((await call('bob', kbApiPaths.linkRepairs, undefined, down)).status, 503);
+  assert.equal((await call('bob', kbApiPaths.docLinksRetry(given), {}, down)).status, 503);
   assert.equal((await call('bob', kbApiPaths.docIndexRetry(given), {}, down)).status, 503);
   assert.equal((await call('bob', kbApiPaths.docLinksConfirm(given), { rev: 2, seen_at: new Date().toISOString() }, down)).status, 503);
   assert.equal((await repairs(source)).length, 1);
@@ -242,8 +243,38 @@ void test('trying the links again gives the new name to the text, and the docume
   await known();
   const { status, json } = await call('bob', kbApiPaths.docLinksRetry(given), {});
   assert.equal(status, 200, JSON.stringify(json));
-  assert.deepEqual(kbLinkRetried.parse(json), { status: 'done', rev: 3, changed: true });
+  assert.deepEqual(json, { status: 'done', rev: 3, changed: true });
   assert.deepEqual(await listed('bob'), []);
+});
+
+void test('trying the links again where a person has to look says only that, and the document stays on the list', async () => {
+  const { given, target } = await passedOver(await folder(source, 'channel', ['bob']));
+  await known(target);
+  assert.deepEqual(await call('bob', kbApiPaths.docLinksRetry(given), {}),
+    { status: 200, json: { status: 'manual', rev: 2, changed: false } });
+  assert.deepEqual((await told('bob', given)).repairs, [{ status: 'manual', target: null }]);
+});
+
+void test('links that are not worked out yet are told as such, with the text already written', async () => {
+  const { given } = await passedOver(await folder(source, 'channel', ['bob']));
+  await catchUp(given, [{ key: 'old name', to: null }]);
+  await known();
+  const answer = await admin.transaction().execute(async (tx) => {
+    await sql`select from kb_links where tenant_id = ${tenantId} and from_doc_id = ${given} for update`.execute(tx);
+    return call('bob', kbApiPaths.docLinksRetry(given), {});
+  });
+  assert.deepEqual(answer, { status: 200, json: { status: 'behind', rev: 3, changed: true } });
+});
+
+void test('trying the links again while somebody else works in the source is refused and asks to wait', async () => {
+  const { given } = await passedOver(await folder(source, 'channel', ['bob']));
+  await known();
+  const { status, json } = await admin.transaction().execute(async (tx) => {
+    await sql`select from kb_sources where tenant_id = ${tenantId} and id = ${source} for no key update`.execute(tx);
+    return call('bob', kbApiPaths.docLinksRetry(given), {});
+  });
+  assert.deepEqual([status, messageOf(json)], [409, '連結還在整理，請稍後再試。']);
+  assert.deepEqual((await repairs(source)).map((repair) => [repair.doc_id, repair.status]), [[given, 'retryable']]);
 });
 
 void test('trying the links again counts for the limit of saves in a minute', async () => {

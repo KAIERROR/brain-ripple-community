@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-link-repairs-routes.integration.ts
 # expect-red: looks like any other target that is not readable
 diff --git a/apps/api/src/kb-link-repairs-view.ts b/apps/api/src/kb-link-repairs-view.ts
-index 8eec397c..8846e8c0 100644
+index 38427ee5..e859b55c 100644
 --- a/apps/api/src/kb-link-repairs-view.ts
 +++ b/apps/api/src/kb-link-repairs-view.ts
-@@ -88,7 +88,7 @@ function docsOf(rows: readonly Detail[], names: ReadonlyMap<string, Named>): KbL
+@@ -85,7 +85,7 @@ function docsOf(rows: readonly Detail[], names: ReadonlyMap<string, Named>): KbL
      }
      const target = row.target === null ? undefined : names.get(row.target);
      const repair = target ? { status: row.status, target: { id: target.id, path: target.path, title: target.title } }

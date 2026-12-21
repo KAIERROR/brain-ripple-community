@@ -16,11 +16,8 @@ interface Detail {
 }
 interface Named { id: string; path: string; title: string }
 
-const readableIds = async (kb: KbService, session: DbSession) =>
-  new Set(await kb.sync.authz.listReadableKbDocs(session.tenantId, session.userId));
-
 export const mayRead = async (kb: KbService, session: DbSession, docId: string) =>
-  (await readableIds(kb, session)).has(docId);
+  (await kb.readableIds(session, 'person')).has(docId);
 
 /** Puts the search index of a document back in the queue. False for one this person may not repair. */
 export const retryIndex = (kb: KbService, session: DbSession, docId: string) => withSession(kb.db, session, async (tx) =>
@@ -28,12 +25,12 @@ export const retryIndex = (kb: KbService, session: DbSession, docId: string) => 
 
 /** Every source this person has something to be told about; the others are left out, whatever the reason. */
 export async function linkRepairsFor(kb: KbService, session: DbSession): Promise<KbLinkRepairSource[]> {
-  const readable = await readableIds(kb, session);
+  const readable = await kb.readableIds(session, 'person');
   const { sources, reads } = await withKb(kb.db, session, async (tx) => ({
     sources: (await sql<{ id: string }>`select id from kb_sources where tenant_id = ${session.tenantId}
       order by created_at, id`.execute(tx)).rows.map((row) => row.id),
     reads: new Set((await sql<{ source_id: string }>`select distinct source_id from kb_docs where tenant_id = ${session.tenantId}
-      and id = any(${[...readable]}::text[]) and trashed_at is null`.execute(tx)).rows.map((row) => row.source_id)),
+      and id = any(${[...readable]}::text[])`.execute(tx)).rows.map((row) => row.source_id)),
   }));
   if (sources.length === 0) return [];
   const { outdated, counts, details } = await withSession(kb.db, session, async (tx) => ({
@@ -49,7 +46,7 @@ export async function linkRepairsFor(kb: KbService, session: DbSession): Promise
     .filter((id) => readable.has(id));
   const names = shown.length === 0 ? new Map<string, Named>() : await withKb(kb.db, session, async (tx) =>
     new Map((await sql<Named>`select id, path, title from kb_docs where tenant_id = ${session.tenantId}
-      and id = any(${shown}::text[]) and trashed_at is null`.execute(tx)).rows.map((row) => [row.id, row])));
+      and id = any(${shown}::text[])`.execute(tx)).rows.map((row) => [row.id, row])));
   return sources.map((source) => {
     const count = (kind: 'link' | 'index') => {
       const row = counts.find((one) => one.source_id === source && one.kind === kind);

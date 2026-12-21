@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-link-repairs-routes.integration.ts
 # expect-red: who may put a document right is told its name
 diff --git a/apps/api/src/kb-link-repairs-view.ts b/apps/api/src/kb-link-repairs-view.ts
-index 8eec397c..b01d2618 100644
+index 38427ee5..1ebd1f81 100644
 --- a/apps/api/src/kb-link-repairs-view.ts
 +++ b/apps/api/src/kb-link-repairs-view.ts
-@@ -83,7 +83,7 @@ function docsOf(rows: readonly Detail[], names: ReadonlyMap<string, Named>): KbL
+@@ -80,7 +80,7 @@ function docsOf(rows: readonly Detail[], names: ReadonlyMap<string, Named>): KbL
      }
      if (row.status === 'failed') {
        if (row.kind === 'link') doc.link_failed = true;

@@ -427,7 +427,8 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
   // ---- Links that a rename passed over (193) ----
   routes.get('/kb/link-repairs', async (c) =>
     c.json(kbLinkRepairList.parse({ items: await linkRepairsFor(kb, c.get('session')) })));
-  /** The one answer for a document that is not there, not readable or not this person's to repair. */
+  /** The one answer for a document that is not there, not readable or not this person's to repair. Trying the links again
+   *  asks the permission service itself. */
   const repairable = async (session: DbSession, docId: string) => {
     const id = KbDocId.safeParse(docId);
     if (!id.success || !await mayRead(kb, session, id.data)) throw new ApiError('NOT_FOUND');
@@ -436,8 +437,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
   routes.post('/kb/docs/:id/links/retry', async (c) => {
     await readBody(c.req.raw);
     const session = c.get('session');
-    const docId = await repairable(session, c.req.param('id'));
-    const result = await storing(session, () => retryLinkRepairs(kb, audit, session, docId));
+    const result = await storing(session, () => retryLinkRepairs(kb, audit, session, c.req.param('id')));
     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
     if (result.status === 'busy') throw new ApiError('CONFLICT', '連結還在整理，請稍後再試。');
     return c.json(kbLinkRetried.parse({ status: result.status, rev: result.rev, changed: result.changed }));

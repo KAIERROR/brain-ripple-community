@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-link-repairs-routes.integration.ts
 # expect-red: is told only to who also reads a document for the permission service
 diff --git a/apps/api/src/kb-link-repairs-view.ts b/apps/api/src/kb-link-repairs-view.ts
-index 8eec397c..c2ddca6b 100644
+index 38427ee5..c52d479a 100644
 --- a/apps/api/src/kb-link-repairs-view.ts
 +++ b/apps/api/src/kb-link-repairs-view.ts
-@@ -61,7 +61,7 @@ export async function linkRepairsFor(kb: KbService, session: DbSession): Promise
+@@ -58,7 +58,7 @@ export async function linkRepairsFor(kb: KbService, session: DbSession): Promise
      return {
        source_id: source,
        // Only the core has a number, and needs to read no document of the source. Anybody else does, also for OpenFGA.

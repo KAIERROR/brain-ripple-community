@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-link-repairs-routes.integration.ts
 # expect-red: the places that need a person are listed once
 diff --git a/apps/api/src/kb-link-repairs-view.ts b/apps/api/src/kb-link-repairs-view.ts
-index 8eec397c..16534fc4 100644
+index 38427ee5..4256ed8c 100644
 --- a/apps/api/src/kb-link-repairs-view.ts
 +++ b/apps/api/src/kb-link-repairs-view.ts
-@@ -89,7 +89,7 @@ function docsOf(rows: readonly Detail[], names: ReadonlyMap<string, Named>): KbL
+@@ -86,7 +86,7 @@ function docsOf(rows: readonly Detail[], names: ReadonlyMap<string, Named>): KbL
      const target = row.target === null ? undefined : names.get(row.target);
      const repair = target ? { status: row.status, target: { id: target.id, path: target.path, title: target.title } }
        : { status: 'manual' as const, target: null };
