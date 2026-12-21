@@ -8,11 +8,13 @@ import { format } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from 'kysely';
 import { z } from 'zod';
+import { symmetricEncrypt } from 'better-auth/crypto';
 import { audit, verifyAudit } from '@brain-ripple/audit';
 import { joinNoticePaths, joinNoticeRequired, joinNoticeVersion } from '@brain-ripple/contracts/auth';
 import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
+import { driveApiPaths, driveScope } from '@brain-ripple/contracts/drive';
 import { invitationList } from '@brain-ripple/contracts/members';
-import { createAuthenticatedApp } from '../src/auth.ts';
+import { createAuthenticatedApp, makeAuth } from '../src/auth.ts';
 import { createFirstInvite, FirstInviteRefused } from '../src/first-invite.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import { mayRunComputerUse } from './computer-use-run.ts';
@@ -364,6 +366,66 @@ void test('first sign-in creates one 幕僚 Agent; concurrent first sign-ins bot
   assert.ok(loggedIn(b), b.headers.get('location') ?? '');
   assert.equal(exchanges - before, 2, 'each callback exchanged its own code exactly once');
   assert.deepEqual(await counts(racing), { users: 1, accounts: 1, members: 1, staff: 1, role: 'member' });
+});
+
+void test('disconnecting Google Drive asks Google to revoke that grant only; the session and signing in again still work', async (t) => {
+  const email = randomUUID() + '@example.test';
+  const tokens = new Map<string, string>();
+  const revoked: (string | null)[] = [];
+  t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const href = input instanceof Request ? input.url : String(input);
+    const fields = new URLSearchParams(typeof init?.body === 'string' || init?.body instanceof URLSearchParams ? init.body : '');
+    if (href === 'https://www.googleapis.com/oauth2/v3/certs') return Promise.resolve(Response.json({ keys: [jwk] }));
+    if (href === 'https://oauth2.googleapis.com/token') {
+      return Promise.resolve(Response.json({ id_token: tokens.get(fields.get('code') ?? ''), access_token: 'fixture-access',
+        refresh_token: 'fixture-sign-in', token_type: 'Bearer', expires_in: 300 }));
+    }
+    if (href === 'https://oauth2.googleapis.com/revoke') {
+      revoked.push(fields.get('token'));
+      return Promise.resolve(Response.json({}));
+    }
+    return Promise.reject(new Error('Unexpected external request'));
+  });
+  const config = {
+    baseURL, webOrigin, secret: randomUUID() + randomUUID(),
+    allowedEmails: new Set([email]), google: { clientId, clientSecret: 'fixture-only' },
+  };
+  const app = createAuthenticatedApp(db, config, audit, { authz: memoryAuthz(), notice: { gate: false } });
+  const request = (path: string, init?: RequestInit) => app.request(baseURL + path, init);
+  async function login() {
+    const start = await request('/api/auth/sign-in/social', {
+      method: 'POST', headers: { origin: webOrigin, 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: 'google', callbackURL: webOrigin }),
+    });
+    const authorization = new URL(z.object({ url: z.string() }).parse(await start.json()).url);
+    const code = randomUUID();
+    tokens.set(code, idToken(email, authorization.searchParams.get('nonce')));
+    const query = new URLSearchParams({ code, state: authorization.searchParams.get('state') ?? '' });
+    const done = await request('/api/auth/callback/google?' + query.toString(), { headers: { cookie: cookie(start) } });
+    assert.equal(done.status, 302);
+    assert.ok(!done.headers.get('location')?.includes('error='), done.headers.get('location') ?? '');
+    return cookie(done);
+  }
+  const signedInAs = async (session: string) => z.object({ user: z.object({ id: z.string(), email: z.string() }) })
+    .parse(await (await request('/api/auth/get-session', { headers: { cookie: session } })).json()).user;
+  const disconnect = async (session: string) => (await request(driveApiPaths.link,
+    { method: 'DELETE', headers: { origin: webOrigin, cookie: session } })).status;
+
+  const session = await login();
+  const { id } = await signedInAs(session);
+  // Signing in keeps no Google token, so somebody who never connected Drive has nothing to revoke.
+  assert.equal(await disconnect(session), 204);
+  assert.deepEqual(revoked, []);
+
+  const { secretConfig: key } = await makeAuth(db, config).$context;
+  const stored = await symmetricEncrypt({ key, data: 'fixture-drive-grant' });
+  await sql`update "account" set "refreshToken" = ${stored}, scope = ${'openid,email,profile,' + driveScope}
+    where "userId" = ${id} and "providerId" = 'google'`.execute(admin);
+  assert.equal(await disconnect(session), 204);
+  assert.deepEqual(revoked, ['fixture-drive-grant']);
+  assert.equal((await signedInAs(session)).email, email, 'still signed in');
+  assert.equal((await signedInAs(await login())).id, id, 'the same person after signing in again');
+  assert.deepEqual(revoked, ['fixture-drive-grant'], 'signing in revokes nothing');
 });
 
 void test('only a verified invitee can join; cancellation, expiry, guest channels and member revocation', async (t) => {
