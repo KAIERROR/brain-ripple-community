@@ -11,6 +11,7 @@ import {
   workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import type { MemberDetail, Tier } from '@brain-ripple/contracts/members';
+import { driveScope } from '@brain-ripple/contracts/drive';
 import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
@@ -37,7 +38,7 @@ after(async () => {
   await admin.destroy();
 });
 
-async function fixture(tiers: Record<string, Tier>, young: string[] = []) {
+async function fixture(tiers: Record<string, Tier>, young: string[] = [], changes = tierChanges) {
   const suffix = randomUUID().slice(0, 8);
   const tenantId = 'tnt_wo68_' + suffix;
   const ids = Object.fromEntries(Object.keys(tiers).map((name) => [name, 'usr_wo68_' + name + '_' + suffix]));
@@ -64,7 +65,7 @@ async function fixture(tiers: Record<string, Tier>, young: string[] = []) {
     const who = request.headers.get('cookie');
     const userId = who ? ids[who] : undefined;
     return Promise.resolve(userId ? { tenantId, userId } : null);
-  }, audit, { authzSync: sync, orchestrator, tierChanges });
+  }, audit, { authzSync: sync, orchestrator, tierChanges: changes });
   async function call(who: string, resource: string, method = 'GET', body?: object) {
     const response = await app.request('/api' + resource, {
       method, headers: { cookie: who, ...(body ? { 'content-type': 'application/json' } : {}) },
@@ -357,6 +358,34 @@ void test('with no core member left, the earliest inner, else outer, is promoted
   assert.equal((await leaveAs(nobody, 'guest')).status, 204);
   assert.equal(await nobody.tierOf('guest'), undefined);
   await nobody.auditActions();
+});
+
+void test('a removed core member and an admin who leaves each lose their own Google Drive grant, at Google too', async () => {
+  const held = async (id: string) => (await sql<{ refreshToken: string | null }>`select "refreshToken" from "account"
+    where "userId" = ${id}`.execute(admin)).rows.map((row) => row.refreshToken);
+  const asked: { stored: string | null; left: (string | null)[] }[] = [];
+  const f = await fixture({ alice: 'core', bob: 'core', carol: 'inner' }, [], new TierChanges(db, audit, sync, orchestrator, {
+    async revoke(grant) {
+      if (!grant) return;
+      // Read on another connection: the token is gone there only once the change is committed.
+      asked.push({ stored: grant.stored, left: await held((grant.stored ?? '').replace('stored:', '')) });
+    },
+  }));
+  for (const id of Object.values(f.ids)) {
+    await sql`insert into "account" (id, "accountId", "providerId", "userId", "refreshToken", scope, "createdAt", "updatedAt")
+      values (${'acc_' + randomUUID()}, ${'google-' + id}, 'google', ${id}, ${'stored:' + id}, ${'openid,' + driveScope}, now(), now())`
+      .execute(admin);
+  }
+  const ended = (who: string) => ({ stored: 'stored:' + f.ids[who], left: [null] });
+
+  assert.equal((await f.call('alice', member(f.ids.bob), 'DELETE')).status, 204);
+  assert.deepEqual(asked, [ended('bob')]);
+  // No core member is left: Carol is promoted and takes over in the same change, and keeps her grant.
+  assert.equal((await leaveAs(f, 'alice')).status, 204);
+  assert.equal(await adminOf(f), f.ids.carol);
+  assert.deepEqual(asked, [ended('bob'), ended('alice')]);
+  assert.deepEqual(await held(f.ids.carol), ['stored:' + f.ids.carol]);
+  assert.equal((await f.auditActions()).filter((action) => action === 'drive.unlinked').length, 2);
 });
 
 void test('people\'s open requests and agent promotions to core are voided by the sweep', async () => {

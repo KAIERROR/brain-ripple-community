@@ -1,15 +1,15 @@
 # test: apps/web/src/channel-agent-settings.test.tsx
 # expect-red: anyone else sees the value read-only with no buttons
 diff --git a/apps/web/src/channel-agent-settings.tsx b/apps/web/src/channel-agent-settings.tsx
-index 97f072b..73fae6d 100644
+index 8f644ad8..73b9078b 100644
 --- a/apps/web/src/channel-agent-settings.tsx
 +++ b/apps/web/src/channel-agent-settings.tsx
-@@ -139,7 +139,7 @@ export interface ChannelAgentSettingsViewProps {
- export function ChannelAgentSettingsView(props: ChannelAgentSettingsViewProps) {
-   const { enabled, owner, guest, busy, confirming, error, pauses, pausable, choice } = props;
-   // A channel with a guest can still turn it off (the server turns it off by itself, too).
--  const locked = !owner || busy || (guest && !enabled);
-+  const locked = busy || (guest && !enabled);
-   return (
-     <section className="channel-settings" aria-labelledby="channel-settings-heading">
-       <div className="channel-settings-head">
+@@ -133,7 +133,7 @@ export function ChannelAgentSettingsView(props: ChannelAgentSettingsViewProps) {
+       {enabled ? (
+         <>
+           <label className="switch-row">
+-            <input type="checkbox" role="switch" checked disabled={!owner || busy} aria-describedby="auto-speak-note" onChange={props.onTurnOff} />
++            <input type="checkbox" role="switch" checked disabled={busy} aria-describedby="auto-speak-note" onChange={props.onTurnOff} />
+             <span>{autoSpeakLabel}</span>
+             <span className="muted">已開</span>
+           </label>

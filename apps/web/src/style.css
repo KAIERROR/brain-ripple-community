@@ -169,7 +169,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .choices { border: 1px solid var(--c-line-strong); border-radius: 8px; display: grid; gap: 6px; }
 .choices label { display: flex; gap: 8px; align-items: center; }
 .conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 18px clamp(14px, 3vw, 32px) 14px; }
-/* The title row: name, the topic menu (its name gives way first), then people, 「Agent 可自動發言」 and 「⋯」, never wrapped. */
+/* The title row: name, the topic menu (its name gives way first), then people, 「Agent 自動發言」 and 「⋯」, never wrapped. */
 .conversation-header { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
 .conversation-header h1 { font-size: 1.35rem; min-width: 0; flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .connection { font-size: .8rem; color: var(--c-wait-text); background: var(--c-wait-soft); border-radius: 6px; padding: 3px 8px; }
@@ -924,7 +924,6 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .switch-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .paused-agents { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .paused-agents li { display: flex; align-items: center; gap: 8px; }
-.confirm-auto-speak { background: var(--c-wait-soft); border-radius: 8px; padding: 10px; }
 @media (max-width: 640px) {
   .channel-settings { position: fixed; inset: 0; margin: 0; z-index: 30; border-radius: 0; overflow-y: auto; align-content: start; }
 }

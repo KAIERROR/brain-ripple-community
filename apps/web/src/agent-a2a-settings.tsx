@@ -15,6 +15,7 @@ export interface AgentA2aApi {
 }
 
 export const acceptLabel = '接受別人 Agent 的提問';
+export const acceptUnusedText = '這個開關目前還用不到。';
 export const pauseAllLabel = '暫停我所有 Agent';
 export const limitsFailedText = '用量讀不到，請再試一次';
 export const saveFailedText = '設定沒有存好，請再試一次';
@@ -82,11 +83,15 @@ export function AgentA2aSettingsView({ limits, agentId, accept, busy, error, onA
     <section className="agent-a2a" aria-labelledby="agent-a2a-heading">
       <h2 id="agent-a2a-heading">和別人的 Agent 往來</h2>
       {typeof accept === 'boolean' && (
-        <label className="switch-row">
-          <input type="checkbox" role="switch" checked={accept} disabled={busy} onChange={() => { onAccept(!accept); }} />
-          <span>{acceptLabel}</span>
-          <span className="muted">{accept ? '接受' : '不接受'}</span>
-        </label>
+        <>
+          <label className="switch-row">
+            <input type="checkbox" role="switch" checked={accept} disabled={busy} aria-describedby="accept-note"
+              onChange={() => { onAccept(!accept); }} />
+            <span>{acceptLabel}</span>
+            <span className="muted">{accept ? '接受' : '不接受'}</span>
+          </label>
+          <p id="accept-note" className="muted">{acceptUnusedText}</p>
+        </>
       )}
       {limits === 'loading' ? <p className="muted" role="status">載入中…</p>
         : limits === 'failed' ? <p className="error" role="alert">{limitsFailedText}
