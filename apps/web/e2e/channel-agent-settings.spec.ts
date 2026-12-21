@@ -4,8 +4,8 @@ import { category, channelMore, pickTopic, sidebar, signInHere } from './nav.ts'
 
 // playwright.config.ts metadata: the main page (the only origin the sign-in fixture trusts) and the mock page.
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
-// The words in the title row while 「Agent 可自動發言」 is on.
-const notice = (page: Page) => page.getByText('Agent 可自動發言', { exact: true });
+// The words in the title row while 「Agent 自動發言」 is on.
+const notice = (page: Page) => page.getByText('Agent 自動發言（還沒開放）', { exact: true });
 const panel = (page: Page) => page.getByRole('region', { name: '頻道設定' });
 const autoSpeak = (page: Page) => panel(page).getByRole('switch', { name: '允許 Agent 自動發言' });
 
