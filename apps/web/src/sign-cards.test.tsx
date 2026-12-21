@@ -37,6 +37,7 @@ const { httpAgentsApi } = await import('./agents-api.ts');
 const { httpS5aApi } = await import('./s5a-api.ts');
 const { httpMembersApi } = await import('./members-api.ts');
 const { httpDmApi } = await import('./agent-thread/dm-api.ts');
+const { httpReviewsApi } = await import('./dispatch-reviews.ts');
 const { ApprovalInline } = await import('./agent-thread/agent-dm.tsx');
 const { RaiseCard } = await import('./agent-thread/raise-card.tsx');
 const { InlineDecision } = await import('./agent-thread/inline-decision.tsx');
@@ -64,24 +65,27 @@ const decision: DecisionCard = {
   options: [{ id: 'short', label: '一頁摘要', detail: '' }, { id: 'full', label: '完整報告', detail: '' }],
   recommended: null, risk: '', on_timeout: 'stay', status: 'pending', answer: null, answered_at: null, due_at: later, created_at: made,
 };
-const raise = {
+const raise: LevelRaise = {
   id: 'lvr_1', task_id: 'tsk_1', agent_id: 'agt_mine', origin_user_id: me, from_level: 'A1', to_level: 'A2', abilities: [],
-  reason: '要發到頻道', status: 'pending', decided_at: null, created_at: made, expires_at: later,
-} as unknown as LevelRaise;
+  reason: '要發到頻道', status: 'pending', decided_at: null, created_at: made,
+};
 const change = tierChangeRecord.parse({
   id: 'tch_1', kind: 'promote', subject: 'agent', target_id: 'agt_research', target_name: '研究員', from_tier: 'outer', to_tier: 'inner',
   requested_by: 'usr_bob', requested_by_name: 'Bob', status: 'pending_confirmation', created_at: made, expires_at: later,
 });
-const takeover = {
-  id: 'tko_1', task_id: 'tsk_1', agent_id: 'agt_mine', agent_name: '研究助理', origin_user_id: me, reason: 'captcha',
+const takeover: TakeoverCard = {
+  id: 'tko_1', task_id: 'tsk_1', agent_name: '研究助理', reason: 'captcha',
   site_origin: 'https://example.com', note: '', state: 'waiting', expires_at: later, created_at: made, resolved_at: null, reopened_at: null,
-} as unknown as TakeoverCard;
+};
 
 /** Called when a card was answered and leaves the list. */
 const settled = vi.fn();
-const agents = {
-  approvals: [approval()], agentMap: new Map(), settle: settled, report: vi.fn(), api: httpAgentsApi,
-} as unknown as AgentsState;
+const agents: AgentsState = {
+  api: httpAgentsApi, role: 'member', permissions: undefined, tier: undefined, identity: 'ok', isAdmin: false,
+  agents: [], agentMap: new Map(), tasks: new Map(), openTasks: [], openTasksRead: 'ok', approvals: [approval()], staff: [],
+  loaded: true, resync: 0, refresh: vi.fn(), reloadAgents: vi.fn(), remember: vi.fn(), addStaff: vi.fn(), addAgent: vi.fn(),
+  settle: settled, report: vi.fn(),
+};
 const dm: DmApi = httpDmApi(httpAgentsApi, () => () => undefined);
 
 interface Props extends Record<string, unknown> { children?: ReactNode; onClick?: (event: typeof press) => void }
@@ -160,8 +164,12 @@ const inlineRaise = () => {
   return shown(() => InlineDecision(element?.props as unknown as Parameters<typeof InlineDecision>[0]));
 };
 const home = () => shown(() => NeedsMe({
-  agents, api: httpS5aApi, me,
-  inbox: { cards: [decision], kept: [], takeovers: [takeover], answered: settled, updateTakeover: settled, refresh: vi.fn(), refreshTakeovers: vi.fn() } as unknown as Parameters<typeof NeedsMe>[0]['inbox'],
+  agents, api: httpS5aApi, me, dm, count: 3, raises: [],
+  inbox: {
+    cards: [decision], kept: [], takeovers: [takeover], answered: settled, updateTakeover: settled,
+    keep: vi.fn(), dropKept: vi.fn(), refresh: vi.fn(), refreshTakeovers: vi.fn(),
+  },
+  reviews: { api: httpReviewsApi(me), cards: [], failed: false, reload: vi.fn(), answer: vi.fn() },
 }));
 const homeCard = (type: unknown, during?: (tree: ReactNode) => void) => {
   const element = find(home(), item => item.type === type);
@@ -303,6 +311,22 @@ test.each([
     await vi.waitFor(() => { expect(sent).toHaveLength(1); });
     expect(signedFields().map(fields => [fields.kind, fields.scope])).toEqual([['computer_use_step', 'once'], ['computer_use_step', 'once']]);
     expect(sent[0]?.body).toMatchObject({ decision: 'approve', desktop_proof: proof });
+  } finally {
+    agents.approvals = [approval()];
+  }
+});
+
+test.each([
+  { name: '首頁的核准卡', tree: () => homeCard(ApprovalCardView), button: '核准' },
+  { name: '對話裡的核准卡', tree: () => inlineApproval(), button: '核准這一次' },
+  { name: 'Agent 頁的核准卡', tree: () => staff(), button: '核准' },
+])('$name：外部工具的卡照一般核准簽，只這一次，不當成 Computer Use 的一步', async ({ tree, button }) => {
+  agents.approvals = [approval({ action: 'mcp.call', allow_tool_bridge_id: 'brg_1' })];
+  try {
+    pressButton(tree(), button);
+    await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+    expect(signedFields().map(fields => [fields.kind, fields.scope])).toEqual([['approval', 'once']]);
+    expect(sent[0]?.body).toMatchObject({ decision: 'approve', scope: 'once', desktop_proof: proof });
   } finally {
     agents.approvals = [approval()];
   }

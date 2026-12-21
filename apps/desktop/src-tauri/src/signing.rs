@@ -38,9 +38,10 @@ pub trait Steps: Sync {
     fn sign(&self, signer: &Signer) -> Option<String>;
 }
 
-/// The prompt's sentence: only words written here, nothing from the page, the card or an Agent.
-fn reason(fields: &Fields) -> &'static str {
-    match (fields.kind, fields.scope) {
+/// The prompt's sentence: only words written here, nothing from the page, the card or an Agent. None for a yes that lasts
+/// longer than its kind may: that has no sentence, so it is not signed.
+fn reason(fields: &Fields) -> Option<&'static str> {
+    Some(match (fields.kind, fields.scope) {
         (Kind::ComputerUseStep, Scope::Once) => "Brain Ripple：讓 Agent 在這台 Mac 上操作這一步",
         (Kind::ComputerUseStep, Scope::ConversationApp) => {
             "Brain Ripple：這次對話都讓 Agent 在這台 Mac 上操作這個 App"
@@ -48,12 +49,18 @@ fn reason(fields: &Fields) -> &'static str {
         (Kind::Approval, Scope::ConversationTool) => {
             "Brain Ripple：這次對話都讓 Agent 使用這個外部工具"
         }
-        (Kind::Approval, _) => "Brain Ripple：核准這項工作",
-        (Kind::Decision, _) => "Brain Ripple：送出選擇",
-        (Kind::TierChange, _) => "Brain Ripple：確認職等變更",
-        (Kind::Takeover, _) => "Brain Ripple：把畫面交還給 Agent",
-        (Kind::McpChange, _) => "Brain Ripple：確認 MCP 工具的變更",
-    }
+        (Kind::Approval, Scope::Once) => "Brain Ripple：核准這項工作",
+        (Kind::Decision, Scope::Once) => "Brain Ripple：送出選擇",
+        (Kind::TierChange, Scope::Once) => "Brain Ripple：確認職等變更",
+        (Kind::Takeover, Scope::Once) => "Brain Ripple：把畫面交還給 Agent",
+        (Kind::McpChange, Scope::Once) => "Brain Ripple：確認 MCP 工具的變更",
+        (Kind::ComputerUseStep, Scope::ConversationTool)
+        | (Kind::Approval, Scope::ConversationApp)
+        | (
+            Kind::Decision | Kind::TierChange | Kind::Takeover | Kind::McpChange,
+            Scope::ConversationApp | Scope::ConversationTool,
+        ) => return None,
+    })
 }
 
 fn press(steps: &impl Steps, kind: Kind) -> Result<(), &'static str> {
@@ -76,6 +83,7 @@ pub async fn confirm(steps: &impl Steps, fields: &Fields) -> Result<Proof, &'sta
     if !fields.valid() {
         return Err("invalid");
     }
+    let reason = reason(fields).ok_or("invalid")?;
     // An accepted tool list or a read-only mark lasts, and a page could ask for another one than it shows.
     if fields.kind == Kind::McpChange {
         return Err("refused");
@@ -88,7 +96,7 @@ pub async fn confirm(steps: &impl Steps, fields: &Fields) -> Result<Proof, &'sta
     };
     // A step on this Mac, or a yes that lasts for the conversation, is never the click alone: Computer Use can click too.
     let always_ask = fields.kind == Kind::ComputerUseStep || fields.scope != Scope::Once;
-    if (keyboard || always_ask) && !steps.touch_id(reason(fields)).await {
+    if (keyboard || always_ask) && !steps.touch_id(reason).await {
         return Err(Refusal::NotMouse.code());
     }
     steps.locked(|| {
@@ -281,6 +289,10 @@ mod tests {
         (answer, pretend.0.into_inner().unwrap().done)
     }
 
+    fn sentence(fields: &Fields) -> &'static str {
+        reason(fields).expect("a sentence for the prompt")
+    }
+
     fn proof() -> Result<Proof, &'static str> {
         Ok(Proof {
             proof: "proof".into(),
@@ -395,11 +407,11 @@ mod tests {
             let card = fields(kind, Scope::Once);
             let (answer, done) = run(keyboard(true), &card);
             assert_eq!(answer, proof(), "{kind:?}");
-            assert_eq!(done[1..], [reason(&card), "sign brg_a"], "{kind:?}");
-            assert!(sentences.insert(reason(&card)), "{kind:?}");
+            assert_eq!(done[1..], [sentence(&card), "sign brg_a"], "{kind:?}");
+            assert!(sentences.insert(sentence(&card)), "{kind:?}");
             let (answer, done) = run(keyboard(false), &card);
             assert_eq!(answer, Err("not_mouse"), "{kind:?}");
-            assert_eq!(done[1..], [reason(&card)], "{kind:?}");
+            assert_eq!(done[1..], [sentence(&card)], "{kind:?}");
         }
     }
 
@@ -409,18 +421,18 @@ mod tests {
             let step = fields(Kind::ComputerUseStep, scope);
             let (answer, done) = run(mac(), &step);
             assert_eq!(answer, proof(), "{scope:?}");
-            assert_eq!(done, ["press Approve", reason(&step), "sign brg_a"]);
+            assert_eq!(done, ["press Approve", sentence(&step), "sign brg_a"]);
             let cancelled = Mac {
                 passes: false,
                 ..mac()
             };
             let (answer, done) = run(cancelled, &step);
             assert_eq!(answer, Err("not_mouse"), "{scope:?}");
-            assert_eq!(done, ["press Approve", reason(&step)]);
+            assert_eq!(done, ["press Approve", sentence(&step)]);
         }
         assert_ne!(
-            reason(&fields(Kind::ComputerUseStep, Scope::Once)),
-            reason(&fields(Kind::ComputerUseStep, Scope::ConversationApp))
+            sentence(&fields(Kind::ComputerUseStep, Scope::Once)),
+            sentence(&fields(Kind::ComputerUseStep, Scope::ConversationApp))
         );
     }
 
@@ -429,14 +441,14 @@ mod tests {
         let tool = fields(Kind::Approval, Scope::ConversationTool);
         let (answer, done) = run(mac(), &tool);
         assert_eq!(answer, proof());
-        assert_eq!(done, ["press Approve", reason(&tool), "sign brg_a"]);
+        assert_eq!(done, ["press Approve", sentence(&tool), "sign brg_a"]);
         let cancelled = Mac {
             passes: false,
             ..mac()
         };
         let (answer, done) = run(cancelled, &tool);
         assert_eq!(answer, Err("not_mouse"));
-        assert_eq!(done, ["press Approve", reason(&tool)]);
+        assert_eq!(done, ["press Approve", sentence(&tool)]);
         let running = Mac {
             running: true,
             ..mac()
@@ -445,7 +457,46 @@ mod tests {
         assert_eq!(answer, Err("computer_use_running"));
         assert_eq!(done, ["drop click"]);
         // The prompt says that the yes lasts for the conversation.
-        assert_ne!(reason(&tool), reason(&fields(Kind::Approval, Scope::Once)));
+        assert_ne!(
+            sentence(&tool),
+            sentence(&fields(Kind::Approval, Scope::Once))
+        );
+    }
+
+    #[test]
+    fn a_tool_for_the_whole_conversation_is_not_signed_without_a_persons_click() {
+        let tool = fields(Kind::Approval, Scope::ConversationTool);
+        let robot = Mac {
+            press: Err("not_human"),
+            ..mac()
+        };
+        assert_eq!(
+            run(robot, &tool),
+            (Err("not_human"), vec!["press Approve".to_owned()])
+        );
+    }
+
+    /// `Fields::valid` stops these first; without it there would still be nothing to say, so nothing to sign.
+    #[test]
+    fn a_yes_that_lasts_too_long_for_its_kind_has_no_sentence_and_is_not_signed() {
+        for kind in KINDS.into_iter().chain([Kind::McpChange]) {
+            for scope in [Scope::Once, Scope::ConversationApp, Scope::ConversationTool] {
+                let card = fields(kind, scope);
+                let known = match scope {
+                    Scope::Once => true,
+                    Scope::ConversationApp => kind == Kind::ComputerUseStep,
+                    Scope::ConversationTool => kind == Kind::Approval,
+                };
+                assert_eq!(reason(&card).is_some(), known, "{kind:?} {scope:?}");
+                if !known {
+                    assert_eq!(
+                        run(mac(), &card),
+                        (Err("invalid"), vec![]),
+                        "{kind:?} {scope:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
