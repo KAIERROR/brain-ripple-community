@@ -73,7 +73,10 @@ type Mac = Awaited<ReturnType<typeof mac>>;
 async function work(t: TestContext, on: Mac) {
   const sent = await send(on.who, (await agent(on.who, 'personal')).id, unique('操作 App'));
   assert.equal((await claim(on.token, sent.task.id)).local, true);
-  t.after(() => call(on.who, '/tasks/' + sent.task.id + '/cancel', {}));
+  t.after(async () => {
+    await call(on.who, '/tasks/' + sent.task.id + '/cancel', {});
+    await sql`update agent_tasks set finished_at = finished_at - interval '11 seconds' where id = ${sent.task.id}`.execute(admin);
+  });
   return sent.task.id;
 }
 const one = async (on: Mac, taskId: string, event: BridgeEvent) => (await events(on.token, taskId, [event]))[0];
@@ -138,11 +141,11 @@ const outcome = ({ outcome: result, reason }: { outcome: string; reason?: string
 
 void test('done needs the desktop app\'s proof for this very card while Computer Use may run, and counts once', async (t) => {
   const here = await mac(t, 'alice');
+  const gone = await mac(t, 'alice');
+  await gone.retire();
   const id = await work(t, here);
   const card = await handOver(here, id);
   const right = doneFields(card);
-  const gone = await mac(t, 'alice');
-  await gone.retire();
   const bobs = await mac(t, 'bob');
   const refused: [string, string | undefined][] = [
     ['none', undefined],

@@ -1,0 +1,16 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, a DM upgrade, a knowledge space, a share and an access review wait
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 4a9d2fea..f285b6c4 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -194,8 +194,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
+     // A folder nobody has set up yet is closed to everyone, whatever its row says: the first setting always opens it.
+     if (current && (current.awaiting_setup || !(current.kind === setting.kind && current.channel_id === setting.channel_id
+       && current.owner_id === setting.owner_id && current.unit_id === (setting.unit_id ?? null)
+-      && rank(setting.classification ?? null) >= rank(current.classification)
+-      && ceilingKept(current.max_level, setting.max_level)))) {
++      && rank(setting.classification ?? null) >= rank(current.classification)))) {
+       await withSession(db, session, (tx) => refuseWhileComputerUse(tx, session));
+     }
+     const applied = await kb.updateSpace(session, c.req.param('id'), folder, setting, {

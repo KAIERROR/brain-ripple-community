@@ -9,6 +9,7 @@ import {
   skillCreate, skillInstall, skillList, skillMaxChars, skillRecord, skillRestore, skillVersionList,
 } from '@brain-ripple/contracts/skills';
 import type { Audit } from './audit-port.ts';
+import { refusePromptWhileComputerUse } from './computer-use-guard.ts';
 import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
@@ -104,6 +105,9 @@ async function installedAgentIds(tx: DbTransaction, session: DbSession, skillIds
   for (const row of rows) byId.get(row.skill_id)?.push(row.agent_id);
   return byId;
 }
+
+const refuseForInstalled = async (tx: DbTransaction, session: DbSession, skillId: string) =>
+  refusePromptWhileComputerUse(tx, session, (await installedAgentIds(tx, session, [skillId])).get(skillId) ?? []);
 
 const toRecord = (row: SkillRow, agents: string[]) => skillRecord.parse({
   id: row.id, owner_id: row.owner_id, name: row.name, description: row.description, body: row.body,
@@ -223,6 +227,7 @@ export function skillRoutes(db: Db, audit: Audit, { limiter }: SkillRouteOptions
     const skill = await readSkill(c.req.raw);
     return c.json(await run(session, async (tx) => {
       const row = await lockSkill(tx, session, skillId);
+      await refuseForInstalled(tx, session, skillId);
       const version = await writeVersion(tx, session, row, skill);
       await audit.record(tx, {
         tenantId: session.tenantId, actorId: session.userId, action: 'skill.updated', objectId: skillId,
@@ -238,6 +243,7 @@ export function skillRoutes(db: Db, audit: Audit, { limiter }: SkillRouteOptions
     const skillId = param(c.req.param('id'));
     await run(session, async (tx) => {
       const row = await lockSkill(tx, session, skillId);
+      await refuseForInstalled(tx, session, skillId);
       const removed = (await sql<{ agent_id: string }>`delete from agent_skills where tenant_id = ${session.tenantId}
         and skill_id = ${skillId} returning agent_id`.execute(tx)).rows.map((entry) => entry.agent_id);
       await sql`delete from skills where tenant_id = ${session.tenantId} and id = ${skillId}`.execute(tx);
@@ -273,6 +279,7 @@ export function skillRoutes(db: Db, audit: Audit, { limiter }: SkillRouteOptions
         where tenant_id = ${session.tenantId} and skill_id = ${skillId} and version = ${version}`.execute(tx)).rows.at(0);
       if (!old) throw new ApiError('NOT_FOUND');
       const skill = { name: old.name, description: old.description, body: old.body };
+      await refuseForInstalled(tx, session, skillId);
       const next = await writeVersion(tx, session, row, skill);
       await audit.record(tx, {
         tenantId: session.tenantId, actorId: session.userId, action: 'skill.restored', objectId: skillId,
@@ -298,6 +305,7 @@ export function skillRoutes(db: Db, audit: Audit, { limiter }: SkillRouteOptions
       const current = new Set((await installedAgentIds(tx, session, [skillId])).get(skillId) ?? []);
       const added = agents.filter((agent) => !current.has(agent.id));
       const removed = [...current].filter((id) => !wanted.includes(id));
+      await refusePromptWhileComputerUse(tx, session, [...added.map((agent) => agent.id), ...removed]);
       for (const agentId of removed) {
         const kind = (await sql<{ kind: 'staff' | 'personal' }>`select kind from agents where tenant_id = ${session.tenantId}
           and id = ${agentId}`.execute(tx)).rows.at(0)?.kind;

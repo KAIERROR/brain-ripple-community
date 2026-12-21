@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, nobody is taken out of a group that an Agent excludes; other groups do not wait
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index 1874d69..8e92250 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -975,7 +975,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       if (add) {
+         await memberCheck(tx, session, [userId]);
+         await refuseWhileComputerUse(tx, session);
+-      } else if (await groupIsExcluded(tx, session, groupId)) {
++      } else {
+         await refuseWhileComputerUse(tx, session);
+       }
+       const result = add

@@ -1,0 +1,15 @@
+# test: apps/web/src/api.test.tsx
+# expect-red: pairing a Mac, or saving a skill, while Computer Use may run says why, not the general 400 text
+diff --git a/apps/web/src/s5a-api.ts b/apps/web/src/s5a-api.ts
+index 68b81c4..53ee5d0 100644
+--- a/apps/web/src/s5a-api.ts
++++ b/apps/web/src/s5a-api.ts
+@@ -123,7 +123,7 @@ async function skillWrite(path: string, body: object, method: string) {
+   });
+   if (response.status === 400) {
+     const said = skillRefusalText(await response.clone().json().catch(() => null));
+-    throw new ApiFailure(400, said ? { 400: said } : await refusalMessages(response));
++    throw new ApiFailure(400, said ? { 400: said } : undefined);
+   }
+   if (!response.ok) throw apiFailure(response.status, { ...messages, 404: '找不到這個技能或 Agent，或那不是你的 Agent。' });
+   return skillRecord.parse(await response.json());

@@ -17,7 +17,8 @@ import { kbCallLimit, kbQaTools } from '../../bridge/src/kb-qa.ts';
 import { syncKnowledgeOnce } from '../../bridge/src/kb-sync.ts';
 import { createApp } from '../src/app.ts';
 import { bridgeSlotLimits } from '../src/bridge-slots.ts';
-import { bridgeOnlineMs, Orchestrator } from '../src/orchestration.ts';
+import { bridgeOnlineMs } from '../src/computer-use-guard.ts';
+import { Orchestrator } from '../src/orchestration.ts';
 import {
   access, api, audited, call, db, fixtures, orchestrator, people, personal, recordingAudit, resolveSession, run, send, sleep,
   startWorld, task, waitUntil,

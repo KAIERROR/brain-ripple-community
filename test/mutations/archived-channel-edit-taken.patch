@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-archived-channel.integration.ts
+# expect-red: a member cannot post, upload or edit in an archived channel; reading stays and reopening restores the rest
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 8c44067c..9c48fe5a 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -747,7 +747,6 @@ export function chatRoutes(db: Db, audit: Audit, {
+       before.body = locked.body;
+       const access = await channelAccess(tx, session, before.channel_id);
+       if (!access.role) throw new ApiError('FORBIDDEN');
+-      if (await channelArchivedFor(tx, session, before.channel_id)) throw new ApiError('CHANNEL_ARCHIVED');
+       await sql`insert into message_edits (tenant_id, message_id, channel_id, previous_body, editor_id)
+         values (${session.tenantId}, ${messageId}, ${before.channel_id}, ${before.body}, ${session.userId})`.execute(tx);
+       await sql`update messages set body = ${body}, edited_at = now()

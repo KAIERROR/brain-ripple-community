@@ -1,0 +1,14 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: the only core member's Agent level, its channel scope, core and the admin wait while Computer Use may run
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index 1874d69..d3227ae 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -782,7 +782,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+         return { agent: await managedView(tx, session, agentId) };
+       }
+       if (await changes.soleCore(tx, session)) {
+-        await refuseWhileComputerUse(tx, session);
+         await changes.applyAgentPosition(tx, session, agentId, before, position, session.userId, true);
+         await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
+         return { agent: await managedView(tx, session, agentId) };

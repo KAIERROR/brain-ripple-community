@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-archived-channel.integration.ts
+# expect-red: archived while its work waits: the work ends, its line stays as it was and its page says why once
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index e214db5e..45a0be1a 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1176,7 +1176,7 @@ export class Orchestrator {
+     if (known) {
+       const word: StatusWord | undefined = waitingStatuses.has(to) ? 'waiting' : to === 'running' ? 'running'
+         : isFinal(to) ? (to in outcomeWords ? to as StatusWord : 'ended') : undefined;
+-      if (word && !await this.lineFrozen(tx, session, task.id, channelId)) {
++      if (word) {
+         await this.rewriteStatusMessage(tx, session, task.id, word);
+       }
+       return;

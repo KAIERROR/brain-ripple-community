@@ -29,6 +29,9 @@ const requests = { password: fill('password'), totp: fill('totp'), payment, take
 
 /** Alice's Mac with the desktop app: its switch on and its key made here, so a password step may open its card. */
 async function mac(t: TestContext) {
+  // A cancelled run holds up a new pairing for 10 more seconds; the runs of the test before this one ended just now.
+  await sql`update agent_tasks set finished_at = finished_at - interval '11 seconds'
+    where tenant_id = ${tenantId} and origin_user_id = ${people.alice.id} and status = 'cancelled'`.execute(admin);
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const desktopKey = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url');
   const paired = await call('alice', '/bridges', { device_name: unique('Mac'), desktop_key: desktopKey });

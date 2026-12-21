@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, the notes of an Agent whose schedule acts above A0 only get fewer
+diff --git a/apps/api/src/memory-routes.ts b/apps/api/src/memory-routes.ts
+index 1641726..a74192d 100644
+--- a/apps/api/src/memory-routes.ts
++++ b/apps/api/src/memory-routes.ts
+@@ -198,7 +198,6 @@ export class AgentMemory {
+     if (pinned && await this.pinnedBytes(tx, session, agentId) + bytes(input.body) > memoryPinnedMaxBytes) {
+       await this.refuse(tx, session, agentId, 'pinned_full');
+     }
+-    await refusePromptWhileComputerUse(tx, session, [agentId]);
+     const id = 'mem_' + randomUUID();
+     await sql`insert into agent_memories (id, tenant_id, agent_id, owner_id, body, pinned, status, written_by, data_level)
+       values (${id}, ${session.tenantId}, ${agentId}, ${session.userId}, ${input.body}, ${pinned}, 'active', 'owner',

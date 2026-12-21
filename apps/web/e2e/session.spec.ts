@@ -244,3 +244,35 @@ test('換人登入：核心圈的人登入後有「停止」，登出再由外�
   await expect(question).toHaveCount(0);
   await page.context().close();
 });
+
+test('right after signing in, a new direct message picked just as the lists come in stays open', async ({ page }) => {
+  let release = () => { /* set below */ };
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/channels', async route => {
+    if (route.request().method() === 'GET') await held;
+    await route.continue();
+  });
+  await page.goto('/?as=erin');
+  await signInHere(page);
+  const room = 'Just now ' + crypto.randomUUID().slice(0, 8);
+  expect((await page.request.post('/api/channels', { data: channelCreate.parse({ name: room, visibility: 'private', member_ids: [] }) })).status()).toBe(201);
+  await category(page, '訊息');
+  await expect(page).toHaveURL(/#\/search$/);
+  const pick = (await messageAdd(page)).getByRole('button', { name: '新私訊' });
+  // The click comes with the change that draws the lists, before the page has chosen a conversation to open.
+  await pick.evaluate(button => {
+    const lists = new MutationObserver(() => {
+      if (!document.querySelector('[data-section="channels"] .message-row')) return;
+      lists.disconnect();
+      (button as HTMLElement).click();
+    });
+    lists.observe(document.body, { childList: true, subtree: true });
+  });
+  release();
+  await expect(sidebar(page).getByTitle('# ' + room, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '傳私訊給 Grace' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/new-dm$/);
+  await expect(sidebar(page).locator('.message-row[aria-current="page"]')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('new-direct-message-stays-open.png') });
+  await page.unrouteAll({ behavior: 'wait' });
+});
