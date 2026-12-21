@@ -626,7 +626,7 @@ async fn set_server_url(
             .state::<computer_use_app::ComputerUse>()
             .mcp_change
             .forget();
-        Ok(())
+        Ok::<(), &'static str>(())
     })
     .await
     .map_err(|_| "無法設定伺服器。")??;

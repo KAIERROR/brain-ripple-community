@@ -307,16 +307,16 @@ pub async fn extension_set(app: AppHandle, input: Value) -> Result<Value, &'stat
 }
 
 /// The page that asks: the app's own, or the one of the server the app is on now.
-fn page(app: &AppHandle, window: &WebviewWindow) -> Option<tauri::Url> {
-    let server = app.state::<crate::Desktop>().server();
-    (crate::main_page(window) || crate::current_server_page(window, server.as_deref()))
-        .then(|| window.url().ok())
-        .flatten()
+fn page(window: &WebviewWindow) -> Option<tauri::Url> {
+    crate::trusted_page(window)?;
+    window.url().ok()
 }
 
 /// Another page, or another pairing, while the questions were open: what was asked for is not wanted any more.
 fn same<Asked: PartialEq>(before: &Asked, now: Option<Asked>) -> Result<(), &'static str> {
-    (now.as_ref() == Some(before)).then_some(()).ok_or("refused")
+    (now.as_ref() == Some(before))
+        .then_some(())
+        .ok_or("refused")
 }
 
 #[tauri::command]
@@ -326,12 +326,12 @@ pub async fn mcp_change_ask(
     input: Value,
 ) -> Result<Value, &'static str> {
     let channel = channel(&app);
-    let asks = page(&app, &window).ok_or("refused")?;
+    let asks = page(&window).ok_or("refused")?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<ComputerUse>();
         let who = Who::paired(state.pairing())?;
         let still = || {
-            same(&asks, page(&app, &window))?;
+            same(&asks, page(&window))?;
             same(&who, Who::paired(state.pairing()).ok())
         };
         QUESTIONS.ask(|| {
@@ -357,7 +357,7 @@ pub fn mcp_change_sign(
     state: State<'_, ComputerUse>,
     input: Value,
 ) -> Result<Value, &'static str> {
-    page(&app, &window).ok_or("refused")?;
+    page(&window).ok_or("refused")?;
     let desktop = app.state::<crate::Desktop>();
     let _credentials = desktop.bridge.try_credentials()?;
     let who = Who::paired(state.pairing())?;
@@ -860,9 +860,9 @@ mod tests {
             "QUESTIONS.ask(||{app.state::<ComputerUse>().mcp_change.forget();show(app,question)})",
             "crate::agreed_by(|answer|says_yes(question,answer),||app.state::<ComputerUse>().blocking(Instant::now()),",
             // A server: the same question, for the page and the pairing that asked for it only.
-            "same(&asks,page(&app,&window))?;same(&who,Who::paired(state.pairing()).ok())",
+            "same(&asks,page(&window))?;same(&who,Who::paired(state.pairing()).ok())",
             "QUESTIONS.ask(||{mcp_change::ask(&channel,&state.mcp_change,&who,input,TIMEOUT,still,|question|show(&app,question),)})",
-            "page(&app,&window).ok_or(\"refused\")?;letdesktop=app.state::<crate::Desktop>();let_credentials=desktop.bridge.try_credentials()?;",
+            "page(&window).ok_or(\"refused\")?;letdesktop=app.state::<crate::Desktop>();let_credentials=desktop.bridge.try_credentials()?;",
             "input,now,state.blocking(now),|message|state.sign(message),",
         ] {
             assert!(source.contains(wired), "{wired}");

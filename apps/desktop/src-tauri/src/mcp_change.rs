@@ -205,7 +205,9 @@ fn pages(content: &Content, changed: bool) -> Vec<Question> {
             let end = if page < last {
                 "還有下一頁。全部看完，才能在最後一頁接受。".to_string()
             } else {
-                format!("{does}你的幕僚和個人 Agent 可以使用這些工具。只有你在這裡按「接受」才會生效。")
+                format!(
+                    "{does}你的幕僚和個人 Agent 可以使用這些工具。只有你在這裡按「接受」才會生效。"
+                )
             };
             let why = if changed {
                 "這份清單或工具的用法，和你上次同意的不一樣。\n"
@@ -223,7 +225,11 @@ fn pages(content: &Content, changed: bool) -> Vec<Question> {
                     rows.join("\n")
                 ),
                 yes: if page < last { "下一頁" } else { "接受" },
-                no: if changed { "先不接受" } else { "保持關閉" },
+                no: if changed {
+                    "先不接受"
+                } else {
+                    "保持關閉"
+                },
             }
         })
         .collect()
@@ -625,7 +631,10 @@ mod tests {
         bridge: &FakeBridge,
         consents: &Consents,
         answer: impl Fn(usize) -> Result<(), &'static str>,
-    ) -> (Result<Value, &'static str>, Vec<(&'static str, &'static str)>) {
+    ) -> (
+        Result<Value, &'static str>,
+        Vec<(&'static str, &'static str)>,
+    ) {
         let mut shown = Vec::new();
         let result = ask(
             &bridge.channel,
@@ -689,8 +698,13 @@ mod tests {
             .iter()
             .all(|command| command == "extensions_list"));
         // Opened, but the list is not accepted.
-        let (answer, shown) =
-            ask_with(&bridge, &consents, |page| if page == 1 { Ok(()) } else { Err("refused") });
+        let (answer, shown) = ask_with(&bridge, &consents, |page| {
+            if page == 1 {
+                Ok(())
+            } else {
+                Err("refused")
+            }
+        });
         assert_eq!((answer, shown), (Err("refused"), vec![OPEN, TOOLS]));
         assert_eq!(kept(&consents), None);
         assert_eq!(signed(&consents), Err("refused"));
@@ -768,8 +782,13 @@ mod tests {
         let bridge = FakeBridge::with(changed(), many(45));
         for no in 1..=3 {
             let consents = Consents::default();
-            let (answer, shown) =
-                ask_with(&bridge, &consents, |page| if page == no { Err("refused") } else { Ok(()) });
+            let (answer, shown) = ask_with(&bridge, &consents, |page| {
+                if page == no {
+                    Err("refused")
+                } else {
+                    Ok(())
+                }
+            });
             assert_eq!((answer, shown.len()), (Err("refused"), no));
             assert_eq!(kept(&consents), None, "page {no}");
         }
@@ -782,7 +801,9 @@ mod tests {
     fn a_page_holds_twenty_tools_and_no_more_than_a_window_shows() {
         assert_eq!(pages(&read(many(19)), false).len(), 1);
         assert_eq!(pages(&read(many(40)), false).len(), 3);
-        let long: Vec<String> = (10..40).map(|number| format!("{number}").repeat(64)).collect();
+        let long: Vec<String> = (10..40)
+            .map(|number| format!("{number}").repeat(64))
+            .collect();
         let content = read(prepared(
             &long.iter().map(String::as_str).collect::<Vec<_>>(),
         ));
@@ -796,7 +817,9 @@ mod tests {
             assert!(lines <= PAGE_LINES + 12, "{lines} lines: {}", page.text);
         }
         for tool in &long {
-            let on = shown.iter().filter(|page| page.text.contains(tool.as_str()));
+            let on = shown
+                .iter()
+                .filter(|page| page.text.contains(tool.as_str()));
             assert_eq!(on.count(), 1, "{tool}");
         }
     }
@@ -965,7 +988,12 @@ mod tests {
         let bridge = FakeBridge::with(off(), prepared(&["read"]));
         let key = read(prepared(&["read"])).server_key();
         let sent = |consents: &Consents, key: &str| {
-            off_sent(&bridge.channel, consents, json!({ "server_key": key }), WAIT)
+            off_sent(
+                &bridge.channel,
+                consents,
+                json!({ "server_key": key }),
+                WAIT,
+            )
         };
         // The server was told it is off; another server's off does not matter.
         let consents = accepted(&bridge);
@@ -1029,14 +1057,9 @@ mod tests {
             let mut other = to_sign();
             other[key] = json!("usr_other");
             assert_eq!(
-                sign(
-                    &consents,
-                    &who(),
-                    other,
-                    Instant::now(),
-                    false,
-                    |_| panic!("signed")
-                ),
+                sign(&consents, &who(), other, Instant::now(), false, |_| panic!(
+                    "signed"
+                )),
                 Err("other_account"),
                 "{key}"
             );
@@ -1101,14 +1124,9 @@ mod tests {
             let mut more = to_sign();
             more[key] = value;
             assert_eq!(
-                sign(
-                    &consents,
-                    &who(),
-                    more,
-                    Instant::now(),
-                    false,
-                    |_| panic!("signed")
-                ),
+                sign(&consents, &who(), more, Instant::now(), false, |_| panic!(
+                    "signed"
+                )),
                 Err("invalid"),
                 "{key}"
             );
@@ -1116,25 +1134,15 @@ mod tests {
         let mut odd = to_sign();
         odd["change_id"] = json!("mcc_1\naccept");
         assert_eq!(
-            sign(
-                &consents,
-                &who(),
-                odd,
-                Instant::now(),
-                false,
-                |_| panic!("signed")
-            ),
+            sign(&consents, &who(), odd, Instant::now(), false, |_| panic!(
+                "signed"
+            )),
             Err("invalid")
         );
         assert_eq!(
-            sign(
-                &consents,
-                &who(),
-                to_sign(),
-                Instant::now(),
-                false,
-                |_| None
-            ),
+            sign(&consents, &who(), to_sign(), Instant::now(), false, |_| {
+                None
+            }),
             Err("not_paired")
         );
     }
@@ -1147,7 +1155,11 @@ mod tests {
             done(&bridge.channel, consents, who, input, WAIT)
         };
         let id = || json!({ "id": ID });
-        assert_eq!(finish(&consents, &who(), id()), Err("refused"), "not signed");
+        assert_eq!(
+            finish(&consents, &who(), id()),
+            Err("refused"),
+            "not signed"
+        );
         assert!(signed(&consents).is_ok());
         assert_eq!(
             finish(&consents, &who(), json!({ "id": "mcp_fake2" })),
@@ -1166,14 +1178,8 @@ mod tests {
         *bridge.refuses.lock().unwrap() = None;
         let accepted_input =
             json!({ "id": ID, "fingerprint": read(prepared(&["read"])).fingerprint() });
-        assert_eq!(
-            finish(&consents, &who(), id()),
-            Ok(accepted_input.clone())
-        );
-        assert_eq!(
-            bridge.last(),
-            ("mcp_accepted".to_string(), accepted_input)
-        );
+        assert_eq!(finish(&consents, &who(), id()), Ok(accepted_input.clone()));
+        assert_eq!(bridge.last(), ("mcp_accepted".to_string(), accepted_input));
         assert_eq!(kept(&consents), None, "once on, the next time asks again");
         assert_eq!(finish(&consents, &who(), id()), Err("refused"));
 

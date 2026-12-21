@@ -297,7 +297,7 @@ describe('a server that an earlier build turned on', () => {
   }
   const why = 'MCP 「notes」這次沒有用到：App 更新了，要你看過它的工具再打開一次';
 
-  const openedAgain = async (made: typeof withKey) => {
+  const openedAgain = async (made: typeof server) => {
     await write({ notes: made('a') });
     await turnOn('notes');
     const id = await idOf('notes');

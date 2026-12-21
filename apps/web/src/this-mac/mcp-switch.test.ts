@@ -16,12 +16,12 @@ const files = 'mcp_mock_files';
 /** The App and the server, with every call written down. `fails` makes one step fail once. */
 function setUp(me = mockMe) {
   const calls: string[] = [];
-  const fails = new Map<string, unknown>();
+  const fails = new Map<string, Error>();
   const step = (name: string, detail = '') => {
     calls.push(detail ? `${name} ${detail}` : name);
     const problem = fails.get(name);
     fails.delete(name);
-    if (problem !== undefined) throw problem;
+    if (problem) throw problem;
   };
   const app = createMockDesktop();
   const desktop: DesktopApi = {
