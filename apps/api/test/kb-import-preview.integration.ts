@@ -112,20 +112,26 @@ void test('a preview changes no folder, document, sync mark or tuple', async () 
   });
   const source = await sourceWith([{ docs: [{ shares: [{ subject: 'user', subject_id: people.carol.id }] }] }], { pushed: true });
   await quiet();
-  const before = await everything();
-  const made = await preview(source, [{ kind: 'personal', owner_id: people.bob.id, classification: 'internal' }]);
-  assert.equal((await call('alice', pathOf(source, made))).status, 200);
-  assert.deepEqual(await everything(), before);
+  // The background retry may push an object once more after it is settled, which moves its sync mark.
+  await sync.withRetryPaused(async () => {
+    const before = await everything();
+    const made = await preview(source, [{ kind: 'personal', owner_id: people.bob.id, classification: 'internal' }]);
+    assert.equal((await call('alice', pathOf(source, made))).status, 200);
+    assert.deepEqual(await everything(), before);
+  });
 });
 
 void test('a preview writes nothing to the permission service', needsFga, async () => {
   const place = await channel(['alice', 'bob']);
   const source = await sourceWith([{ docs: [{ shares: [{ subject: 'user', subject_id: people.carol.id }] }] }]);
   await quiet();
-  const before = await storedTuples();
-  assert.ok(before.length > 0);
-  await preview(source, [{ kind: 'channel', channel_id: place, classification: null }]);
-  assert.deepEqual(await storedTuples(), before);
+  // Without the background retry, for the same reason as above.
+  await sync.withRetryPaused(async () => {
+    const before = await storedTuples();
+    assert.ok(before.length > 0);
+    await preview(source, [{ kind: 'channel', channel_id: place, classification: null }]);
+    assert.deepEqual(await storedTuples(), before);
+  });
 });
 
 // ---- Who reads -------------------------------------------------------------------------------------------------------
