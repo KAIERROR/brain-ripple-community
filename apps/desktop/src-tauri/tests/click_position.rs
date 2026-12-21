@@ -152,6 +152,7 @@ tell('ready');
                     .accept_first_mouse(true)
                     .build()?;
                 macos::watch_clicks();
+                watch_events();
                 std::thread::spawn(move || {
                     let failed = all(&main, &notch, &told).unwrap_or_else(|why| {
                         println!("click_position: stopped, {why}");
@@ -351,6 +352,38 @@ tell('ready');
         settle(window)
     }
 
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventGetIntegerValueField(event: *const std::ffi::c_void, field: u32) -> i64;
+    }
+
+    /// Kind, window, subtype and the process it came from, of each event of the app.
+    static EVENTS: Mutex<Vec<(usize, isize, i16, i64)>> = Mutex::new(Vec::new());
+
+    fn watch_events() {
+        let block = block2::RcBlock::new(|event: *mut AnyObject| -> *mut AnyObject {
+            let kind: usize = unsafe { msg_send![event, type] };
+            let window: isize = unsafe { msg_send![event, windowNumber] };
+            let subtype: i16 = if kind < 8 {
+                unsafe { msg_send![event, subtype] }
+            } else {
+                -1
+            };
+            let cg: *const std::ffi::c_void = unsafe { msg_send![event, CGEvent] };
+            let source = if cg.is_null() {
+                -1
+            } else {
+                unsafe { CGEventGetIntegerValueField(cg, 41) }
+            };
+            EVENTS.lock().unwrap().push((kind, window, subtype, source));
+            event
+        });
+        // AppKit keeps it until it is removed.
+        let _: *mut AnyObject = unsafe {
+            msg_send![class!(NSEvent), addLocalMonitorForEventsMatchingMask: u64::MAX, handler: &*block]
+        };
+    }
+
     /// What decides whether a window takes a press.
     fn state(window: &WebviewWindow) -> Result<String, String> {
         with_window(window, |window| {
@@ -394,6 +427,7 @@ tell('ready');
         for _ in 0..5 {
             while told.try_recv().is_ok() {}
             macos::take_click();
+            EVENTS.lock().unwrap().clear();
             post(window, LEFT_MOUSE_DOWN, at)?;
             sleep(Duration::from_millis(50));
             post(window, LEFT_MOUSE_UP, at)?;
@@ -404,7 +438,12 @@ tell('ready');
                     };
                     // Another mouse event may come right after the press, and the app then forgets the press.
                     let Some(click) = macos::take_click() else {
-                        println!("    {clicked} at {at:?}: the app has no press, once more");
+                        println!(
+                            "    {clicked} at {at:?}: the app has no press, this process is {}, events {:?}, {}, once more",
+                            std::process::id(),
+                            EVENTS.lock().unwrap(),
+                            state(window)?
+                        );
                         continue;
                     };
                     println!(
