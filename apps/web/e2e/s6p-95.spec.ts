@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { messagePage } from '@brain-ripple/contracts/chat';
 import type { Locator } from '@playwright/test';
 import type { Link } from './s6p-95-shared.ts';
-import { signIn, slow, received, cuttable, missed, missedRename, reconnect, thread, tagged, hold, firstOnly, acted, go, shortPages, inNoBox, room, post, edit, remove, dmWith, postDm, editDm, deleteDm, closeContexts } from './s6p-95-shared.ts';
+import { signIn, slow, received, cuttable, missed, missedRename, reconnect, thread, opened, tagged, hold, firstOnly, acted, go, shortPages, inNoBox, room, post, edit, remove, dmWith, postDm, editDm, deleteDm, closeContexts } from './s6p-95-shared.ts';
 
 test.afterEach(closeContexts);
 
@@ -239,6 +239,7 @@ for (const { view, which, opener } of removals) {
     await go(bob, '#/channel/' + channel.id + (view === '主題' ? '/' + encodeURIComponent(topic) : ''));
     await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible(slow);
     await expect(thread(bob).getByText('密碼是 hunter2-' + tag)).toBeVisible();
+    await opened(bob);
 
     link.away = true;
     await edit(alice, changed.id, '新內容 ' + tag);
@@ -293,6 +294,7 @@ test('頻道（主題）：斷線期間開主題的那一則被管理員移除�
   await go(bob, '#/channel/' + channel.id + '/' + encodeURIComponent(topic));
   await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible(slow);
   await expect(thread(bob).getByText('密碼是 hunter2-' + tag)).toBeVisible();
+  await opened(bob);
 
   link.away = true;
   await remove(alice, secret.id);
@@ -338,6 +340,7 @@ for (const kind of ['頻道', '私訊'] as const) {
     await say('先有的 ' + tag);
     await go(bob, hash);
     await expect(thread(bob).getByText('先有的 ' + tag)).toBeVisible(slow);
+    await opened(bob);
 
     link.away = true;
     const written = await say('離線時寫的舊內容 ' + tag);
@@ -414,6 +417,7 @@ test('頻道（全部主題）：連續兩次重連，第一次重讀的那一�
   await post(alice, channel.id, topic, '後面的回覆 ' + tag);
   await go(bob, '#/channel/' + channel.id);
   await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible(slow);
+  await opened(bob);
 
   const read = await hold(bob, path, firstOnly());
   await reconnect(link);
@@ -522,7 +526,7 @@ for (const kind of ['頻道', '私訊'] as const) {
     };
 
     await go(bob, hash);
-    await expect(thread(bob)).toHaveAttribute('aria-busy', 'false', slow);
+    await opened(bob);
     if (whole) await expect(shown).toHaveCount(2, slow);
     await back(thread(bob).getByText('開頭 ' + tag));
     await expect(thread(bob).getByText('密碼是 hunter2-' + tag)).toBeVisible();
