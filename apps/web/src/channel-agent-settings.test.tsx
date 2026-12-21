@@ -1,10 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 
-import { ApiFailure } from './api.ts';
 import {
-  ChannelAgentSettingsView, afterFailedSave, afterSave, allAgentsPausedText, channelAgentState, confirmText, guestBlocked, guestPresentText,
-  isGuestPresent, ownerOnlyText, pausedName, pausesFailedText, saveFailedText,
+  ChannelAgentSettingsView, afterSave, allAgentsPausedText, channelAgentState, notOpenText, ownerOnlyText, pausedName, pausesFailedText,
+  stillOnText,
 } from './channel-agent-settings.tsx';
 import type { AgentPause, ChannelAgentSettingsViewProps } from './channel-agent-settings.tsx';
 import { createMockChat } from './mock-chat.ts';
@@ -16,24 +15,31 @@ const paused = (id: string, agentId: string | null): AgentPause => ({
 });
 const candidates = [{ id: 'agt_fake_a', name: '小研' }, { id: 'agt_fake_b', name: '測試助理' }];
 const view = (props: Partial<ChannelAgentSettingsViewProps>) => renderToStaticMarkup(
-  <ChannelAgentSettingsView enabled={false} owner guest={false} busy={false} confirming={false} error="" pauses={[]}
-    candidates={candidates} pausable={[{ id: 'agt_fake_a', name: '小研' }]} choice="agt_fake_a" onToggle={none} onConfirm={none} onCancel={none}
-    onChoose={none} onPause={none} onResume={none} onRetry={none} onClose={none} {...props} />);
+  <ChannelAgentSettingsView enabled={false} owner busy={false} error="" pauses={[]}
+    candidates={candidates} pausable={[{ id: 'agt_fake_a', name: '小研' }]} choice="agt_fake_a" onTurnOff={none} onChoose={none}
+    onPause={none} onResume={none} onRetry={none} onClose={none} {...props} />);
 const switchTag = (html: string) => /<input[^>]*role="switch"[^>]*>/.exec(html)?.[0] ?? '';
 
-test('the owner gets a switch that is off by default, and turning it on asks first', () => {
-  const off = view({});
-  expect(off).toContain('允許 Agent 自動發言');
-  expect(off).toContain('已關');
-  expect(switchTag(off)).not.toContain('checked');
-  expect(switchTag(off)).not.toContain('disabled');
-  expect(off).not.toContain(ownerOnlyText);
-  expect(off).not.toContain(confirmText);
-  const asking = view({ confirming: true });
-  expect(asking).toContain(confirmText);
-  expect(asking).toContain('role="alertdialog"');
-  expect(asking).toContain('>開啟</button>');
-  expect(switchTag(view({ enabled: true }))).toContain('checked');
+test('while it is off nothing here turns it on, for the owner or anyone else, and the panel says it is not open yet', () => {
+  for (const owner of [true, false]) {
+    const off = view({ owner });
+    expect(off).toContain('允許 Agent 自動發言：這個功能還沒開放。Agent 只在被 @ 時回覆。');
+    expect(off).toContain(notOpenText);
+    expect(switchTag(off)).toBe('');
+    expect(off).not.toContain(stillOnText);
+    // The switch was the only other way in: the buttons left are 關閉 and, for the owner, 暫停.
+    expect(off.match(/<button/g)).toHaveLength(owner ? 2 : 1);
+  }
+});
+
+test('a channel that still has it on says it does nothing yet, and its owner can turn it off', () => {
+  const on = view({ enabled: true });
+  expect(on).toContain(stillOnText);
+  expect(on).toContain('已開');
+  expect(on).not.toContain(ownerOnlyText);
+  expect(switchTag(on)).toContain('checked');
+  expect(switchTag(on)).not.toContain('disabled');
+  expect(switchTag(view({ enabled: true, busy: true }))).toContain('disabled');
 });
 
 test('anyone else sees the value read-only with no buttons', () => {
@@ -46,47 +52,19 @@ test('anyone else sees the value read-only with no buttons', () => {
   expect(shown).not.toContain('>暫停</button>');
 });
 
-test('a channel with a guest cannot turn it on and says why; one already on can still be turned off', () => {
-  const blocked = view({ guest: true });
-  expect(blocked).toContain(guestPresentText);
-  expect(switchTag(blocked)).toContain('disabled');
-  expect(switchTag(view({ guest: true, enabled: true }))).not.toContain('disabled');
-  expect(isGuestPresent(new ApiFailure(409, undefined, 'guest_present'))).toBe(true);
-  expect(isGuestPresent(new ApiFailure(409))).toBe(false);
-  expect(isGuestPresent(new ApiFailure(403, undefined, 'guest_present'))).toBe(false);
-  expect(guestBlocked({ agent_auto_speak_blocked: true })).toBe(true);
-  expect(guestBlocked({ agent_auto_speak_blocked: false })).toBe(false);
-  expect(guestBlocked({})).toBe(false);
-  expect(guestBlocked(undefined)).toBe(false);
-});
-
 test('only the owner of the channel counts as its owner, and the panel follows the row in the list', () => {
-  expect(channelAgentState({ my_role: 'owner', agent_auto_speak: true })).toEqual({ enabled: true, owner: true, blocked: false });
-  expect(channelAgentState({ my_role: 'member', agent_auto_speak: true })).toEqual({ enabled: true, owner: false, blocked: false });
-  expect(channelAgentState({ my_role: null })).toEqual({ enabled: false, owner: false, blocked: false });
-  expect(channelAgentState(undefined)).toEqual({ enabled: false, owner: false, blocked: false });
+  expect(channelAgentState({ my_role: 'owner', agent_auto_speak: true })).toEqual({ enabled: true, owner: true });
+  expect(channelAgentState({ my_role: 'member', agent_auto_speak: true })).toEqual({ enabled: true, owner: false });
+  expect(channelAgentState({ my_role: null })).toEqual({ enabled: false, owner: false });
+  expect(channelAgentState(undefined)).toEqual({ enabled: false, owner: false });
   // Saved on, then the list says a guest came in and it is off.
   const saved = { my_role: 'owner', ...afterSave({ id: 'chn_fake', agent_auto_speak: true }) };
   expect(channelAgentState(saved).enabled).toBe(true);
-  expect(channelAgentState({ ...saved, agent_auto_speak: false, agent_auto_speak_blocked: true }))
-    .toEqual({ enabled: false, owner: true, blocked: true });
+  expect(channelAgentState({ ...saved, agent_auto_speak: false, agent_auto_speak_blocked: true })).toEqual({ enabled: false, owner: true });
   // An answer that says nothing about guests leaves what the list knows.
   expect(afterSave({ id: 'chn_fake', agent_auto_speak: false })).toEqual({ agent_auto_speak: false });
   expect(afterSave({ id: 'chn_fake', agent_auto_speak: false, agent_auto_speak_blocked: true }))
     .toEqual({ agent_auto_speak: false, agent_auto_speak_blocked: true });
-});
-
-test('a save refused because a guest came in turns the switch off, locks it and says why; another failure says try again', () => {
-  const refused = afterFailedSave(new ApiFailure(409, undefined, 'guest_present'));
-  expect(refused).toEqual({ change: { agent_auto_speak: false, agent_auto_speak_blocked: true }, error: '' });
-  const { enabled, owner, blocked } = channelAgentState({ my_role: 'owner', agent_auto_speak: true, ...refused.change });
-  const shown = view({ enabled, owner, guest: blocked, error: refused.error });
-  expect(shown).toContain(guestPresentText);
-  expect(shown).toContain('已關');
-  expect(switchTag(shown)).toContain('disabled');
-  expect(shown).not.toContain(saveFailedText);
-  expect(afterFailedSave(new ApiFailure(500))).toEqual({ error: saveFailedText });
-  expect(afterFailedSave(new TypeError('offline'))).toEqual({ error: saveFailedText });
 });
 
 test('pause list: empty, loading, failed with retry, and the owner pauses or resumes', () => {
@@ -118,8 +96,7 @@ test('mock follows the server rules: owner only, 409 guest_present, pauses per c
   const product = channels.find(channel => channel.name === '產品');
   const engineering = channels.find(channel => channel.name === '工程');
   if (!product || !engineering) throw new Error('mock channels');
-  expect(guestBlocked(engineering)).toBe(true);
-  await expect(settings.setAutoSpeak(engineering.id, true)).rejects.toSatisfy(isGuestPresent);
+  await expect(settings.setAutoSpeak(engineering.id, true)).rejects.toMatchObject({ status: 409, code: 'guest_present' });
   expect(await settings.setAutoSpeak(engineering.id, false)).toMatchObject({ id: engineering.id, agent_auto_speak: false });
   expect(await settings.setAutoSpeak(product.id, false)).toMatchObject({ id: product.id, agent_auto_speak: false });
   // The row read before the save stays as it was; a new read has the new value.

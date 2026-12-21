@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
 
-import { AutoSpeakWords, autoSpeakOf, ChannelMoreMenu, otherTopicsUnread, startedTopic, startTopic, TopicMenu } from './conversation-header.tsx';
+import { AutoSpeakNote, AutoSpeakWords, autoSpeakOf, ChannelMoreMenu, otherTopicsUnread, startedTopic, startTopic, TopicMenu } from './conversation-header.tsx';
 import { Composer, topicDraftKey } from './conversation.tsx';
 import { draftStore } from './mentions.tsx';
 
@@ -13,7 +13,7 @@ const topics = [
 
 afterEach(() => { draftStore.clear(); });
 
-test("a channel's 「Agent 可自動發言」 not read yet, or not readable, is never said to be off", () => {
+test("a channel's 「Agent 自動發言」 not read yet, or not readable, is never said to be off", () => {
   expect(autoSpeakOf({ agent_auto_speak: true }, false)).toBe('on');
   expect(autoSpeakOf({ agent_auto_speak: false }, false)).toBe('off');
   expect(autoSpeakOf(undefined, false)).toBe('loading');
@@ -21,16 +21,22 @@ test("a channel's 「Agent 可自動發言」 not read yet, or not readable, is 
   expect(autoSpeakOf({}, false)).toBe('unknown');
   const label = (state: Parameters<typeof autoSpeakOf>[0], failed: boolean) =>
     renderToStaticMarkup(<ChannelMoreMenu autoSpeak={autoSpeakOf(state, failed)} items={[]} />);
-  expect(label({ agent_auto_speak: true }, false)).toContain('aria-label="更多選項，Agent 可自動發言：開"');
-  expect(label({ agent_auto_speak: false }, false)).toContain('aria-label="更多選項，Agent 可自動發言：關"');
-  expect(label(undefined, false)).toContain('aria-label="更多選項，Agent 可自動發言：讀取中"');
-  expect(label(undefined, true)).toContain('aria-label="更多選項，Agent 可自動發言：讀不到"');
+  expect(label({ agent_auto_speak: true }, false)).toContain('aria-label="更多選項，Agent 自動發言（還沒開放）：開"');
+  expect(label({ agent_auto_speak: false }, false)).toContain('aria-label="更多選項，Agent 自動發言：關"');
+  expect(label(undefined, false)).toContain('aria-label="更多選項，Agent 自動發言：讀取中"');
+  expect(label(undefined, true)).toContain('aria-label="更多選項，Agent 自動發言：讀不到"');
 });
 
-test('the title row says 「Agent 可自動發言」 in words only while it is on, shorter in a narrow window', () => {
+test('the title row says that 「Agent 自動發言」 is not open, only while it is on, shorter in a narrow window', () => {
   expect(renderToStaticMarkup(<AutoSpeakWords autoSpeak="on" />))
-    .toBe('<span class="auto-speak" role="note"><span class="wide">Agent 可自動發言</span><span class="narrow">Agent 自動發言</span></span>');
+    .toBe('<span class="auto-speak" role="note"><span class="wide">Agent 自動發言（還沒開放）</span><span class="narrow">自動發言（還沒開放）</span></span>');
   for (const state of ['off', 'loading', 'unknown'] as const) expect(renderToStaticMarkup(<AutoSpeakWords autoSpeak={state} />)).toBe('');
+});
+
+test('the opened 「⋯」 says what 「Agent 自動發言」 being on or off means here', () => {
+  const note = (state: Parameters<typeof AutoSpeakNote>[0]['autoSpeak']) => renderToStaticMarkup(<AutoSpeakNote autoSpeak={state} />);
+  expect(note('on')).toContain('Agent 自動發言（還沒開放）：開<small>這個功能還沒開放，Agent 只在被 @ 時回覆。要關掉請到頻道設定。</small>');
+  expect(note('off')).toContain('Agent 自動發言：關<small>Agent 只在被 @ 時回覆。</small>');
 });
 
 test("the topic menu's button names the topic shown and counts the unread of the other topics", () => {

@@ -6,9 +6,9 @@ import { category, pickTopic, sidebar, signInHere } from './nav.ts';
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const messages = (page: Page) => page.getByRole('list', { name: '訊息' });
 const line = (page: Page, text: string) => messages(page).locator('li.message', { hasText: text });
-// The words in the title row while 「Agent 可自動發言」 is on (1280 wide; below 900 px they say 「Agent 自動發言」).
-const notice = (page: Page, wide = true) => page.getByText(wide ? 'Agent 可自動發言' : 'Agent 自動發言', { exact: true });
-const more = (page: Page, state: '開' | '關') => page.getByRole('button', { name: '更多選項，Agent 可自動發言：' + state });
+// The words in the title row while 「Agent 自動發言」 is on (1280 wide; shorter below 900 px).
+const notice = (page: Page, wide = true) => page.getByText(wide ? 'Agent 自動發言（還沒開放）' : '自動發言（還沒開放）', { exact: true });
+const more = (page: Page, state: '開' | '關') => page.getByRole('button', { name: '更多選項，Agent 自動發言' + (state === '開' ? '（還沒開放）：' : '：') + state });
 
 /** The text is drawn on one line: one row of boxes, whatever the width of the page. */
 async function onOneLine(item: Locator) {
@@ -64,6 +64,15 @@ test('頻道裡的 Agent 訊息：誰的 Agent、等幾個回覆、鎖住的不�
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(notice(page, false)).toBeVisible();
+  // Its words stay whole: on one line and inside the screen, on a small phone too.
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await onOneLine(notice(page, false));
+    const box = await notice(page, false).boundingBox();
+    expect(box?.x, `the notice starts off the screen at ${String(width)} wide`).toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? 0), `the notice runs past the screen at ${String(width)} wide`).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: test.info().outputPath(`agent-channel-messages-notice-${String(width)}.png`) });
+  }
   await expect(locked).toBeVisible();
   // The notice leaves the channel's name whole, and nothing reaches past the side of the screen.
   await onOneLine(page.getByRole('heading', { name: '# 產品' }));

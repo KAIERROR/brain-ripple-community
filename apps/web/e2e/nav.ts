@@ -64,10 +64,10 @@ export async function newTopic(page: Page, name: string) {
   await expect(page.getByRole('button', { name: /^主題：/ }).locator('.label')).toHaveText('主題：' + name);
 }
 
-/** A channel's 「⋯」 at the end of its title, opened: what 「Agent 可自動發言」 is, then 邀同事 and 頻道設定. */
+/** A channel's 「⋯」 at the end of its title, opened: what 「Agent 自動發言」 is, then 邀同事 and 頻道設定. */
 export async function channelMore(page: Page) {
   const list = page.getByRole('group', { name: '頻道的更多選項' });
-  if (!await list.isVisible()) await page.getByRole('button', { name: /^更多選項，Agent 可自動發言：/ }).click();
+  if (!await list.isVisible()) await page.getByRole('button', { name: /^更多選項，Agent 自動發言/ }).click();
   await expect(list).toBeVisible();
   return list;
 }
