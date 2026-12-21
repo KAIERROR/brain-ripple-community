@@ -358,7 +358,7 @@ export function createApp(
     });
   }
 
-  const tierChanges = options.tierChanges ?? new TierChanges(db, audit, sync, orchestrator);
+  const tierChanges = options.tierChanges ?? new TierChanges(db, audit, sync, orchestrator, options.drive);
   kb.onUnresolvedShares ??= (tenantId, items) => tierChanges.notifyUnresolvedShares(tenantId, items);
   graph.route('/', memberRoutes(db, audit, sync, tierChanges));
   graph.route('/', memberRequestRoutes(db, audit, { sync, changes: tierChanges, keep: options.memberRequestKeep }));

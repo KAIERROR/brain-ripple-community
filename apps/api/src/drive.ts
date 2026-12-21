@@ -43,6 +43,8 @@ export interface DriveClient {
   search(accessToken: string, query: string, limit: number, excluded: DriveExcluded): Promise<DriveFile[]>;
   /** `excluded` is checked on the file's metadata, before any content is fetched: a match answers null. */
   read(accessToken: string, fileId: string, excluded: DriveExcluded): Promise<DriveReadOutcome>;
+  /** Ends the whole grant this token belongs to. False when Google refused; rejects when it did not answer. */
+  revoke(token: string, signal: AbortSignal): Promise<boolean>;
 }
 
 /** Folders followed upwards at most on one way up; with more above, the chain is cut (DriveFolders.cut). */
@@ -159,6 +161,9 @@ export function classifyGoogleError(problem: unknown): 'auth' | 'missing' | Driv
 export const driveDeadlineMs = 25_000;
 export const driveTokenTimeoutMs = 8_000;
 export const driveCallTimeoutMs = 10_000;
+/** All the time a person waits for Google when a grant ends; their tokens are already deleted here by then. */
+export const driveRevokeTimeoutMs = 5_000;
+const googleRevokeUrl = 'https://oauth2.googleapis.com/revoke';
 
 /** Rejects with DriveUnavailableError('drive_error') when `work` takes longer than `ms`. */
 function within<T>(work: Promise<T>, ms: number) {
@@ -174,7 +179,7 @@ function within<T>(work: Promise<T>, ms: number) {
 export interface GoogleDriveOptions {
   /** Per-call time limit (ms). Default driveCallTimeoutMs. */
   timeoutMs?: number;
-  /** Tests only: answers Google's HTTP calls (gaxios fetchImplementation). */
+  /** Tests only: answers Google's HTTP calls (gaxios fetchImplementation, and the revoke call). */
   fetch?: typeof fetch;
   /** Time and memory caps for parsing Office files. Default officeLimits. */
   office?: OfficeLimits;
@@ -293,6 +298,13 @@ export function googleDriveClient(options: GoogleDriveOptions = {}): DriveClient
       }
       return bytes(text) > kbMaxFileBytes ? 'too_large' : { file, text };
     },
+    async revoke(token, signal) {
+      // The token goes in the body, never in the address: addresses end up in logs.
+      const answer = await (options.fetch ?? fetch)(googleRevokeUrl,
+        { method: 'POST', body: new URLSearchParams({ token }), redirect: 'error', signal });
+      await answer.body?.cancel();
+      return answer.ok;
+    },
   };
 }
 
@@ -366,11 +378,15 @@ export function fixtureDriveClient(files: readonly FixtureDriveFile[], folders: 
       if (bytes(file.text) > kbMaxFileBytes) return 'too_large';
       return { file: view(file), text: file.text };
     },
+    revoke: () => Promise.resolve(true),
   };
 }
 
 /** The person's current Drive access token (refreshed when needed); null = not linked or the grant failed. */
 export type DriveTokens = (userId: string) => Promise<string | null>;
+
+/** What was stored for a grant that is now deleted here: the refresh token, else the access token (still encrypted). */
+export interface DeletedDriveGrant { stored: string | null }
 
 interface GoogleAccount { id: string; scope: string | null; has_token: boolean }
 
@@ -410,16 +426,19 @@ function failed(problem: unknown) {
 
 /**
  * Deletes a person's stored Google tokens and drops drive.readonly from the scope (unlink, member removal).
- * True when a grant was removed. The sign-in row itself stays.
+ * Null when there was no grant. The sign-in row itself stays. Pass the result to DriveService.revoke after the commit.
  */
-export async function deleteDriveGrant(tx: DbTransaction, userId: string) {
+export async function deleteDriveGrant(tx: DbTransaction, userId: string): Promise<DeletedDriveGrant | null> {
   const account = await googleAccount(tx, userId);
-  if (!account || (!account.has_token && !hasDriveScope(account.scope))) return false;
+  if (!account || (!account.has_token && !hasDriveScope(account.scope))) return null;
+  // Locked, so a refresh that finishes now cannot put a newer token in between.
+  const held = (await sql<DeletedDriveGrant>`select coalesce("refreshToken", "accessToken") as stored
+    from "account" where id = ${account.id} for update`.execute(tx)).rows.at(0);
   const scope = (account.scope ?? '').split(/[\s,]+/).filter((item) => item && item !== driveScope).join(',');
   await sql`update "account" set "accessToken" = null, "refreshToken" = null, "idToken" = null,
       "accessTokenExpiresAt" = null, "refreshTokenExpiresAt" = null, scope = ${scope || null}, "updatedAt" = now()
     where id = ${account.id}`.execute(tx);
-  return true;
+  return { stored: held?.stored ?? null };
 }
 
 export class DriveService {
@@ -427,14 +446,19 @@ export class DriveService {
   private readonly client: DriveClient | undefined;
   private readonly tokens: DriveTokens;
   private readonly limits: { deadlineMs: number; tokenMs: number };
+  private readonly openToken: ((stored: string) => Promise<string>) | undefined;
 
-  /** client undefined: Google is not configured here; every call answers not_linked. */
+  /**
+   * client undefined: Google is not configured here; every call answers not_linked.
+   * openToken decrypts a stored token; without it a deleted grant is not revoked at Google.
+   */
   constructor(db: Db, client: DriveClient | undefined, tokens: DriveTokens,
-    limits: { deadlineMs?: number; tokenMs?: number } = {}) {
+    limits: { deadlineMs?: number; tokenMs?: number; openToken?: (stored: string) => Promise<string> } = {}) {
     this.db = db;
     this.client = client;
     this.tokens = tokens;
     this.limits = { deadlineMs: limits.deadlineMs ?? driveDeadlineMs, tokenMs: limits.tokenMs ?? driveTokenTimeoutMs };
+    this.openToken = limits.openToken;
   }
 
   /** The person's token within its own time limit; a slow refresh is a Drive error, not "not linked". */
@@ -453,9 +477,27 @@ export class DriveService {
     return (await googleAccount(this.db, userId)) !== undefined;
   }
 
-  /** Deletes the stored Google tokens and drops drive.readonly from the scope. True when a grant was removed. */
+  /** Deletes the stored Google tokens and drops drive.readonly from the scope. Null when there was no grant. */
   unlink(tx: DbTransaction, userId: string) {
     return deleteDriveGrant(tx, userId);
+  }
+
+  /**
+   * Asks Google to end a grant that is deleted here. Call it after the commit: a call to Google must not hold a
+   * transaction, and a rollback must not end the grant. Never rejects: whatever Google does, the deletion stands.
+   */
+  async revoke(grant: DeletedDriveGrant | null | undefined) {
+    const { client, openToken } = this;
+    const stored = grant?.stored;
+    if (!stored || !client || !openToken) return;
+    try {
+      const signal = AbortSignal.timeout(driveRevokeTimeoutMs);
+      const revoked = await within(openToken(stored).then((token) => client.revoke(token, signal)), driveRevokeTimeoutMs);
+      if (!revoked) console.warn('[drive] Google refused to revoke a deleted grant');
+    } catch (problem) {
+      // The name only: a message could quote the request, and with it the token.
+      console.warn('[drive] revoking a deleted grant failed: ' + (problem instanceof Error ? problem.name : 'unknown'));
+    }
   }
 
   async search(userId: string, query: string, limit: number, excluded: DriveExcluded): Promise<DriveSearchResult> {
