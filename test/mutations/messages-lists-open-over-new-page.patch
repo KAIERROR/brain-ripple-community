@@ -1,5 +1,5 @@
-# test: apps/web/e2e/chat.spec.ts
-# expect-red: a new direct message picked just as the lists come in stays open
+# test: apps/web/e2e/session.spec.ts
+# expect-red: right after signing in, a new direct message picked just as the lists come in stays open
 diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
 index 5633cf64..d712545d 100644
 --- a/apps/web/src/app.tsx
