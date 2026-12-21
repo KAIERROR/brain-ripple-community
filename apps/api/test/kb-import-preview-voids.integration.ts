@@ -265,7 +265,7 @@ void test('a flow that holds the project row, such as removing its last manager,
   const project = await unit('project', ['alice', 'bob']);
   const source = await sourceWith([{}]);
   const made = await preview(source, [{ kind: 'unit', unit_id: project, classification: 'confidential' }]);
-  const placeLock = /^select br_kb_lock_preview_places\(/;
+  const placeLock = 'select br_kb_lock_preview_places(';
   let blockedQuery: string | undefined;
   const { answer, waited } = await during(
     (tx) => sql`select from org_units where tenant_id = ${tenantId} and id = ${project} for update`.execute(tx),
@@ -275,14 +275,15 @@ void test('a flow that holds the project row, such as removing its last manager,
         where pg_backend_pid() = any(pg_blocking_pids(pid))`.execute(tx);
       blockedQuery = rows[0]?.query;
       // On a different wait, let apply finish without taking the permission-sync lock in the opposite order.
-      if (!blockedQuery || !placeLock.test(blockedQuery)) return;
+      if (!blockedQuery?.startsWith(placeLock)) return;
       await leaveUnit(project, 'bob')(tx);
       await sync.markPending(tx, tenantId, [{ type: 'org_unit', id: project }]);
     });
   // during has committed the lock holder and waited for the request, so a failure below leaves no lock behind. An apply
   // that never waited is a time limit, not the failure this test is about, and says so in the words of one.
   if (!waited || !blockedQuery) throw new Error('Test timed out in the project lock observation: the apply never waited');
-  assert.match(blockedQuery, placeLock, 'the project row must block the preview-place check before writing kb_spaces');
+  assert.equal(blockedQuery.slice(0, placeLock.length), placeLock,
+    'the project row must block the preview-place check before writing kb_spaces');
   assert.equal(said(answer), '409 PREVIEW_STALE', 'project');
   assert.equal(await stateOf(made), 'void stale', 'project');
   assert.deepEqual(await waiting(source), [true], 'project');
