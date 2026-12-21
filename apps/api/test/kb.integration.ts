@@ -43,6 +43,7 @@ import type { KbAudience } from '../src/kb-answer.ts';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { type FixtureTier, joinAsFixture } from './fixture-member.ts';
+import { RecentTrouble } from './recent-trouble.ts';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -122,7 +123,10 @@ const fga = openFgaUrl
     apiUrl: 'http://127.0.0.1:' + String((fgaProxy.address() as AddressInfo).port), ...fgaTestOptions,
   })
   : gated(memoryAuthz());
-const sync = new TestAuthzSync(db, withTimeout(fga, openFgaUrl ? 2500 : 1000), () => undefined);
+// No test here is about a slow permission service (they cut it off or refuse a call), so the limit only has to stop a
+// call that never answers. Calls over 2.5 s are printed at the end, also when every test passed.
+const trouble = new RecentTrouble(2500);
+const sync = new TestAuthzSync(db, withTimeout(trouble.authz(fga), openFgaUrl ? 10_000 : 1000), (message) => { trouble.note(message); });
 const access = new AgentAccess(sync);
 const audited: AuditInput[] = [];
 const recordingAudit = { async record(tx: Parameters<typeof audit.record>[0], input: AuditInput) {
@@ -199,7 +203,11 @@ before(async () => {
   assert.ok(await sync.flush(tenantId, [{ type: 'tenant', id: tenantId }]));
   await sql`update tenant_settings set admin_user_id = ${people.alice.id} where tenant_id = ${tenantId}`.execute(admin);
   server = await new Promise<Server>((resolve) => {
-    const started = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 }, () => { resolve(started as Server); });
+    const started = serve({ fetch: async (request: Request, env: object) => {
+      const response = await app.fetch(request, env);
+      if (response.status >= 400) trouble.note(request.method + ' ' + new URL(request.url).pathname + ' -> ' + String(response.status));
+      return response;
+    }, hostname: '127.0.0.1', port: 0 }, () => { resolve(started as Server); });
   });
   base = '127.0.0.1:' + String((server.address() as AddressInfo).port);
 });
@@ -211,6 +219,7 @@ after(async () => {
   await db.destroy();
   await admin.destroy();
   rmSync(vault, { recursive: true, force: true });
+  if (trouble.slow.length > 0) console.error('Slow, though within the limits:\n  ' + trouble.slow.join('\n  '));
 });
 
 // ---- Helpers -------------------------------------------------------------------------
@@ -256,6 +265,23 @@ async function requestSync(id: string) {
   return call('alice', '/kb/sources/' + id + '/sync', undefined, 'POST');
 }
 
+/** Runs one step of a helper. When it fails, prints what the product hid: the last errors and the marks still waiting. */
+async function explained<T>(what: string, slowMs: number, work: () => Promise<T>): Promise<T> {
+  try {
+    return await trouble.watch(what, work, slowMs);
+  } catch (error) {
+    const waiting = await unconfirmed().then((rows) => rows.map((row) => row.object_type + ' ' + row.object_id).join(', '),
+      () => 'not known, the database did not answer');
+    console.error(what + ' failed. Permission marks still waiting: ' + (waiting || 'none') + '. Lately:\n' + trouble.report());
+    throw error;
+  }
+}
+
+/** Enough for a slow machine; it only has to stop a round that hangs. A round over 10 s is printed at the end. */
+const syncLimitMs = 60_000;
+const bridgeSync = (token: string, fixture: string | undefined) => explained('knowledge sync', 10_000, () =>
+  syncKnowledgeOnce('http://' + base, token, AbortSignal.timeout(syncLimitMs), fixture));
+
 /** Runs one sync round as the sync user's Bridge: claim → post the vault diff → complete. */
 async function syncOnce() {
   const alice = bridges.alice;
@@ -263,24 +289,26 @@ async function syncOnce() {
   assert.ok(alice && bob);
   const other = await bridgeCall(bob.token, '/kb/claim', {});
   assert.deepEqual(other.json, { job: null }, 'another Bridge must not claim this run');
-  assert.equal(await syncKnowledgeOnce('http://' + base, alice.token, AbortSignal.timeout(10_000), vault), true);
+  assert.equal(await bridgeSync(alice.token, vault), true);
 }
 
 /** A team Agent Alice creates and lets Bob ask; dispatchDirect refuses a staff Agent. */
 async function teamAgentForBob(runtime: 'bridge' | 'cloud' = 'cloud') {
-  const { status, json } = await call('alice', '/agents', {
-    kind: 'team', name: '知識 Agent ' + randomUUID().slice(0, 8), system_prompt: '你是測試 Agent。', runtime,
-    model: { engine: 'claude', model: '' }, scope: { space_ids: [], channel_ids: [], tools: [] },
-    capability: { summary: '測試用', skills: [], examples: [] },
-    home_channel_id: await teamHomeChannel(), position: 'outer',
-    grants: [{ subject: 'user', user_id: people.bob.id, level: 'assign' }],
+  return explained('creating a team Agent', 10_000, async () => {
+    const { status, json } = await call('alice', '/agents', {
+      kind: 'team', name: '知識 Agent ' + randomUUID().slice(0, 8), system_prompt: '你是測試 Agent。', runtime,
+      model: { engine: 'claude', model: '' }, scope: { space_ids: [], channel_ids: [], tools: [] },
+      capability: { summary: '測試用', skills: [], examples: [] },
+      home_channel_id: await teamHomeChannel(), position: 'outer',
+      grants: [{ subject: 'user', user_id: people.bob.id, level: 'assign' }],
+    });
+    assert.equal(status, 201, JSON.stringify(json));
+    const id = (json as { id: string }).id;
+    await sql`update agents set position_tier = 'inner' where tenant_id = ${tenantId} and id = ${id}`.execute(admin);
+    await sync.markPendingCommitted(tenantId, { type: 'agent', id });
+    assert.ok(await sync.flush(tenantId, [{ type: 'agent', id }]));
+    return id;
   });
-  assert.equal(status, 201, JSON.stringify(json));
-  const id = (json as { id: string }).id;
-  await sql`update agents set position_tier = 'inner' where tenant_id = ${tenantId} and id = ${id}`.execute(admin);
-  await sync.markPendingCommitted(tenantId, { type: 'agent', id });
-  assert.ok(await sync.flush(tenantId, [{ type: 'agent', id }]));
-  return id;
 }
 
 /** A private channel Alice owns, required as a team Agent's home channel. */
@@ -454,7 +482,7 @@ void test('M-3 runner side: a Bridge refuses to clone a repo that is not on its 
   const triggered = await requestSync(sourceId);
   assert.equal(triggered.status, 202, JSON.stringify(triggered.json));
   // No fixture vault and an empty allow-list: the run is refused before `gh` is ever called.
-  assert.equal(await syncKnowledgeOnce('http://' + base, alice.token, AbortSignal.timeout(10_000), undefined, new Set()), true);
+  assert.equal(await bridgeSync(alice.token, undefined), true);
   const run = kbSyncRunList.parse((await call('alice', '/kb/sources/' + sourceId + '/runs')).json).items[0];
   assert.equal(run.status, 'failed');
   assert.equal(run.error_kind, 'not_found');
@@ -3535,7 +3563,7 @@ void test('a real Bridge import of more than 7 MiB still succeeds, one batch aft
   assert.equal((await requestSync(sourceId)).status, 202);
   const alice = bridges.alice;
   assert.ok(alice);
-  assert.equal(await syncKnowledgeOnce('http://' + base, alice.token, AbortSignal.timeout(60_000), vault), true);
+  assert.equal(await bridgeSync(alice.token, vault), true);
   const stored = async () => (await sql<{ count: number }>`select count(*)::int as count from kb_docs where tenant_id = ${tenantId}
     and source_id = ${sourceId} and path like '公開/大匯入-%'`.execute(admin)).rows[0]?.count;
   assert.equal(await stored(), files.length);
