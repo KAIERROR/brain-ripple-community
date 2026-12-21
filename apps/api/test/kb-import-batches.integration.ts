@@ -414,8 +414,10 @@ void test('when a document cannot be marked, nothing of the sync or the import i
       await setMark(version);
     }
     assert.equal(await sent.finish(), true);
+    // An import gives every file one version of its own, also a file whose text stayed the same; a sync only what changed.
+    const same = trigger === 'import' ? 2 : 1;
     assert.deepEqual(await state(), { status: 'succeeded', canonical: trigger === 'import' ? 'postgres' : 'github',
-      docs: [['頁/一.md', '改過的\n', 'secret', 2, 2], ['頁/三.md', '第三頁\n', 'public', 1, 1], ['頁/二.md', '第二頁\n', 'public', 1, 1]] }, trigger);
+      docs: [['頁/一.md', '改過的\n', 'secret', 2, 2], ['頁/三.md', '第三頁\n', 'public', 1, 1], ['頁/二.md', '第二頁\n', 'public', same, same]] }, trigger);
     await settled(admin, tenantId);
   }
 });

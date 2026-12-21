@@ -44,7 +44,8 @@ async function workspace(authz: Authz) {
   };
   await confirm({ type: 'tenant', id: tenantId });
   const waiting = async () => (await sql<{ name: string }>`select object_type || ' ' || object_id as name from authz_sync
-    where tenant_id = ${tenantId} and version <> synced_version order by name collate "C"`.execute(admin)).rows.map((row) => row.name);
+    where tenant_id = ${tenantId} and version <> synced_version
+    order by object_type || ' ' || object_id collate "C"`.execute(admin)).rows.map((row) => row.name);
   assert.deepEqual(await waiting(), [], 'control');
   return { tenantId, userId, mark, confirm, waiting };
 }

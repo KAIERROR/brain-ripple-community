@@ -60,6 +60,7 @@ export async function writeImported(tx: DbTransaction, run: ImportRun, docs: rea
   const ids = docs.map((doc) => doc.id), paths = docs.map((doc) => doc.path);
   const titles = docs.map((doc) => doc.parsed.title), bodies = docs.map((doc) => doc.parsed.body);
   // A list in a row goes as JSON text: an array of arrays would be taken apart to its single values.
+  // br-allow-summary-details: body here is the imported file text passed in as parameters, not agent summary details
   await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, archived,
       headings, share, commit, seen_run, unresolved_share, rev, links_rev)
     select d.id, ${run.tenantId}, ${run.sourceId}, d.space_id, d.path, d.title, d.body, d.declared_level, d.data_level, d.archived,
@@ -75,6 +76,7 @@ export async function writeImported(tx: DbTransaction, run: ImportRun, docs: rea
       archived = excluded.archived, headings = excluded.headings, share = excluded.share,
       commit = excluded.commit, seen_run = excluded.seen_run, unresolved_share = excluded.unresolved_share,
       updated_at = now()`.execute(tx);
+  // br-allow-summary-details: body here is the imported file text passed in as parameters, not agent summary details
   await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_name, authored_at, commit)
     select ${run.tenantId}, v.doc_id, v.rev, v.path, v.title, v.body, 'import', v.author, coalesce(v.authored_at, now()), ${run.headCommit}
     from unnest(${ids}::text[], ${docs.map((doc) => doc.rev)}::int[], ${paths}::text[], ${titles}::text[], ${bodies}::text[],
