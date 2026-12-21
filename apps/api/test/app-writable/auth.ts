@@ -130,6 +130,8 @@ export default [
         'message; never reads "user"',
       br_kb_can_add: 'only mentions the word user (member_kind = \'user\' for unit members) and id of ' +
         'kb_spaces and kb_sources (sp.id, src.id); never reads "user"',
+      br_kb_can_manage: 'only mentions the word user for unit members and share subjects, and id of ' +
+        'kb_docs, kb_spaces, and kb_sources; never reads "user"',
       br_kb_can_read: 'only mentions id of kb_docs and kb_spaces (d.id, s.id); never reads "user"',
       br_remove_task_output: 'only mentions the word user (staff_messages.role = \'user\') and id of other ' +
         'tables; never reads "user"',

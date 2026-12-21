@@ -77,8 +77,10 @@ export default [
       br_kb_can_add: 'compares the caller\'s own tier with the target space (outer or more to add outside ' +
         'personal spaces) and with the level being added; nobody can change their own tier (tier_change USING ' +
         'user_id <> br_user())',
-      br_kb_can_manage: '(took over br_kb_can_edit\'s tier check): the caller\'s own tier, at least outer outside ' +
-        'personal spaces; nobody can change their own tier (tier_change USING user_id <> br_user())',
+      br_kb_can_manage: '(took over br_kb_can_edit\'s tier check): the caller\'s own tier. In a personal space ' +
+        'only the owner manages and no tier is asked; elsewhere the caller needs at least outer, and a company-wide ' +
+        'space, membership of its channel or unit, or a share with the edit role; nobody can change their own tier ' +
+        '(tier_change USING user_id <> br_user())',
       br_kb_can_purge: '2.6: outside personal spaces only the caller\'s own core tier may purge; nobody can ' +
         'change their own tier (tier_change USING user_id <> br_user()) and core is granted only by the workspace admin',
       br_kb_can_read_revision: 'compares the caller\'s own tier with an old version\'s level before showing it ' +
