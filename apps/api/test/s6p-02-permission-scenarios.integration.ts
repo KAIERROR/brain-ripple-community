@@ -339,7 +339,8 @@ void test('④ 別家公司的人（即使是那家的核心圈）什麼都看�
     assert.equal((await call('mallory', '/kb/docs/' + id + '/restore', { rev: 1, base_rev: 1 }, 'POST')).status, 404, id);
     for (const [what, body] of [['archive', { archived: true, base_rev: 1 }], ['trash', { base_rev: 1 }],
       ['untrash', { base_rev: 1 }], ['move', { base_rev: 1, space_id: 'ksp_' + '0'.repeat(24) }],
-      ['rename', { base_rev: 1, path: '假資料-改名.md' }]] as const) {
+      ['rename', { base_rev: 1, path: '假資料-改名.md' }], ['links/retry', {}], ['index/retry', {}],
+      ['links/confirm', { rev: 1, seen_at: '2026-12-01T00:00:00.000Z' }]] as const) {
       assert.equal((await call('mallory', '/kb/docs/' + id + '/' + what, body, 'POST')).status, 404, what + ' ' + id);
     }
     assert.equal((await call('mallory', '/kb/docs/' + id, undefined, 'DELETE')).status, 404, 'purge ' + id);

@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-link-repairs.test.tsx
+# expect-red: with nothing to tell this person the page has no such part
+diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
+index 83f252ff..0a409070 100644
+--- a/apps/web/src/kb-link-repairs.tsx
++++ b/apps/web/src/kb-link-repairs.tsx
+@@ -105,7 +105,6 @@ function RepairSource({ source, name, ...handling }: { source: KbLinkRepairSourc
+ export function LinkRepairsView({ list, sources, note, error, ...handling }: {
+   list: KbLinkRepairList; sources: readonly Pick<KbSource, 'id' | 'name'>[]; note: string; error: string;
+ } & Handling) {
+-  if (list.items.length === 0 && !note && !error) return null;
+   return (
+     <section aria-labelledby="kb-link-repairs" className="kb-link-repairs">
+       <h2 id="kb-link-repairs">連結與 AI 引用的整理狀態</h2>

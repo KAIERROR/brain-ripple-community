@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-routes.integration.ts
+# expect-red: trying the links again counts for the limit of saves
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 0824bdf8..19f06e70 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -437,7 +437,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
+     await readBody(c.req.raw);
+     const session = c.get('session');
+     const docId = await repairable(session, c.req.param('id'));
+-    const result = await storing(session, () => retryLinkRepairs(kb, audit, session, docId));
++    const result = await retryLinkRepairs(kb, audit, session, docId);
+     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
+     if (result.status === 'busy') throw new ApiError('CONFLICT', '連結還在整理，請稍後再試。');
+     return c.json(kbLinkRetried.parse({ status: result.status, rev: result.rev, changed: result.changed }));

@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-link-repairs.test.tsx
+# expect-red: the list is read again after a refusal too
+diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
+index 83f252ff..f7a2ba1f 100644
+--- a/apps/web/src/kb-link-repairs.tsx
++++ b/apps/web/src/kb-link-repairs.tsx
+@@ -132,6 +132,7 @@ export async function actThenRead(api: LinkRepairsApi, action: RepairAction, doc
+ Promise<{ note: string; error: string; list?: KbLinkRepairList }> {
+   const said = await run(api, action, doc).then(note => ({ note: `「${doc.title}」：${note}`, error: '' }),
+     (problem: unknown) => ({ note: '', error: `「${doc.title}」：` + errorText(problem) }));
++  if (said.error) return said;
+   return api.list().then(list => ({ ...said, list }), (problem: unknown) => ({ ...said, error: said.error || errorText(problem) }));
+ }
+ 

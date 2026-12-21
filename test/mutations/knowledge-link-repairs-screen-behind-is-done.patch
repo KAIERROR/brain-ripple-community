@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-link-repairs.test.tsx
+# expect-red: only an answer that nothing is left says
+diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
+index 83f252ff..96d84bc4 100644
+--- a/apps/web/src/kb-link-repairs.tsx
++++ b/apps/web/src/kb-link-repairs.tsx
+@@ -37,7 +37,7 @@ export const httpLinkRepairsApi: LinkRepairsApi = {
+ 
+ export const retriedText: Record<KbLinkRetried['status'], string> = {
+   done: '連結都更新好了。',
+-  behind: '連結還沒整理好，請稍後再重試一次。',
++  behind: '連結都更新好了。',
+   too_large: '換成新檔名後，內容會超過 1 MiB 的上限，所以沒有改。',
+   manual: '需要人工修正。',
+ };

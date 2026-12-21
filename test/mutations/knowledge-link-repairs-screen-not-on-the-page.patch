@@ -1,0 +1,14 @@
+# test: apps/web/e2e/kb-link-repairs.spec.ts
+# expect-red: documents a rename passed over: what is wrong
+diff --git a/apps/web/src/kb-views.tsx b/apps/web/src/kb-views.tsx
+index 3495c90a..3f05444a 100644
+--- a/apps/web/src/kb-views.tsx
++++ b/apps/web/src/kb-views.tsx
+@@ -315,7 +315,6 @@ export function KnowledgePage({ api, onOpen, setup }: {
+       )}</p>}
+       {searched ? <SearchResults result={searched.result} query={searched.query} onOpen={onOpen} />
+         : tree ? <KbTreeView tree={tree} onOpen={onOpen} /> : !error && <p className="muted">載入中…</p>}
+-      {tree && <LinkRepairs sources={sources ?? []} onOpen={onOpen} />}
+       {sources && <SourcesPanel api={api} sources={sources} setup={setup} onChanged={() => { setVersion(current => current + 1); }} />}
+     </section>
+   );

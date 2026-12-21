@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-link-repairs.test.tsx
+# expect-red: a confirmation sends back the version and the time
+diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
+index 83f252ff..7ed53e08 100644
+--- a/apps/web/src/kb-link-repairs.tsx
++++ b/apps/web/src/kb-link-repairs.tsx
+@@ -124,7 +124,7 @@ const run = async (api: LinkRepairsApi, action: RepairAction, doc: KbLinkRepairD
+     return queuedText;
+   }
+   // The version and the time are those of the row on the screen, not of a list read since.
+-  if (doc.seen_at !== null) await api.confirm(doc.id, doc.rev, doc.seen_at);
++  if (doc.seen_at !== null) await api.confirm(doc.id, doc.rev, new Date().toISOString());
+   return confirmedText;
+ };
+ /** Does it, then reads the list again whatever came of it: which rows are gone is for the server to say. */

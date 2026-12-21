@@ -1,10 +1,10 @@
 # test: apps/api/test/document-limits.integration.ts
 # expect-red: the API description gives a move the refusals of the limits, and the documents that follow a new name
 diff --git a/apps/api/src/openapi.ts b/apps/api/src/openapi.ts
-index 8fe30bd..e6da06a 100644
+index 4ed043d..ecf02fd 100644
 --- a/apps/api/src/openapi.ts
 +++ b/apps/api/src/openapi.ts
-@@ -630,7 +630,7 @@ function knowledgePaths() {
+@@ -646,7 +646,7 @@ function knowledgePaths() {
      '/api/kb/docs/{id}/untrash': { post: { summary: 'Take out of the trash (manage right)',
        parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
      '/api/kb/docs/{id}/move': { post: { summary: 'Move to another space of the same source (edit right here, add right there); under a new file name, links follow as in a rename',
@@ -12,4 +12,4 @@ index 8fe30bd..e6da06a 100644
 +      parameters: [pathId], requestBody: body(kbDocMove), responses: { 200: ok(kbDocMoved), ...errors } } },
      '/api/kb/docs/{id}/rename': { post: { summary: 'Rename inside the space; links in documents the caller may edit follow',
        parameters: [pathId], requestBody: body(kbDocRename), responses: { 200: ok(kbDocRenamed), ...errors, ...documentLimited } } },
-     '/api/kb/trash': { get: { summary: 'Trashed documents the caller may manage, newest first',
+     '/api/kb/link-repairs': { get: { summary: 'Documents whose links or search index were not updated, as far as the caller may know',

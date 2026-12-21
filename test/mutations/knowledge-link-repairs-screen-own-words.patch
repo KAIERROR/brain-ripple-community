@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-link-repairs.test.tsx
+# expect-red: a refusal is told in the words of the server
+diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
+index 83f252ff..7d7d678a 100644
+--- a/apps/web/src/kb-link-repairs.tsx
++++ b/apps/web/src/kb-link-repairs.tsx
+@@ -12,7 +12,7 @@ import type { Route } from './route.ts';
+ 
+ const messages = { 404: '這份文件現在不能處理，請重新整理再看。', 503: kbUnavailableText };
+ /** The server says in words why it did nothing: busy, changed since, or no room for another version. */
+-const worded = [409, 422] as const;
++const worded = [422] as const;
+ const errorText = (problem: unknown) => problem instanceof Error ? problem.message : '服務暫時無法處理請求，請稍後再試。';
+ const path = (make: (id: string) => string, docId: string) => make(encodeURIComponent(docId));
+ 

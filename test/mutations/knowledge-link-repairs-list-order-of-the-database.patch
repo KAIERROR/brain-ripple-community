@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-routes.integration.ts
+# expect-red: listed once, after the others, and those by path
+diff --git a/apps/api/src/kb-link-repairs-view.ts b/apps/api/src/kb-link-repairs-view.ts
+index 8eec397c..2b824ecc 100644
+--- a/apps/api/src/kb-link-repairs-view.ts
++++ b/apps/api/src/kb-link-repairs-view.ts
+@@ -93,7 +93,7 @@ function docsOf(rows: readonly Detail[], names: ReadonlyMap<string, Named>): KbL
+   }
+   for (const doc of docs.values()) {
+     doc.repairs.sort((a, b) => Number(a.target === null) - Number(b.target === null)
+-      || (a.target?.path ?? '').localeCompare(b.target?.path ?? '') || a.status.localeCompare(b.status));
++      || (a.target?.id ?? '').localeCompare(b.target?.id ?? '') || a.status.localeCompare(b.status));
+   }
+   return [...docs.values()].sort((a, b) => a.path.localeCompare(b.path));
+ }
