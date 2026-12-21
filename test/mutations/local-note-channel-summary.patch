@@ -1,0 +1,15 @@
+# test: apps/api/test/private-channels.integration.ts
+# expect-red: the channel line of work given words of a run on local files says only where to look
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 08deb060..ef75b37b 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1106,7 +1106,7 @@ export class Orchestrator {
+     // shows no title or result here, whatever its level, since the channel's members are not those people. The same goes
+     // for local_notes_read, the mark of words from the asker's own computer.
+     // local_touched was refused above; Drive and knowledge reads raise summary_level, which `general` already reads.
+-    const limited = (task.limited_touched ?? false) || (task.local_notes_read ?? false);
++    const limited = task.limited_touched ?? false;
+     const general = limited || dataLevelRank[summaryLevel(task)] >= dataLevelRank.confidential;
+     const status = outcomeWords[task.status] ?? '已結束';
+     const actor = byStaff ? asker + ' 的幕僚' : asker;
