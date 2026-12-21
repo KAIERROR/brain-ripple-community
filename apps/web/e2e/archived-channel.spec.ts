@@ -62,7 +62,7 @@ async function project(browser: Browser, size: Size) {
   return {
     alice, heidi, tag, channelId, post,
     /** Heidi asks the Agent in the channel; resolves once the channel says that her work waits. */
-    async ask() {
+    ask: async () => {
       const asked = await post(heidi, `@[${agent.name}](${agent.id}) 整理名單 ${tag}`);
       const open = taskList.parse(await (await heidi.request.get(agentApiPaths.tasks + '?state=open')).json());
       const task = open.items.find(item => item.handoff.entry?.kind === 'channel' && item.handoff.entry.message_id === asked);
@@ -71,12 +71,12 @@ async function project(browser: Browser, size: Size) {
       await lineSays('交辦的工作等待中。');
       return task.id;
     },
-    async cancel(taskId: string) {
+    cancel: async (taskId: string) => {
       expect((await heidi.request.post(agentApiPaths.cancelTask(taskId), write(heidi))).status()).toBe(200);
       waiting.splice(0);
     },
     lineSays,
-    async archive() {
+    archive: async () => {
       expect((await alice.request.patch(orgUnitRoutes.unit(unit.id), write(alice, { archived: true }))).status()).toBe(200);
     },
   };
@@ -122,13 +122,14 @@ function listReadsAfterReload(page: Page, channelId: string) {
   page.on('websocket', socket => {
     if (opened) socket.on('framereceived', frame => { connected ||= String(frame.payload).includes('"type":"hello"'); });
   });
-  /** How many reads are answered, or 0 while another one may still follow. */
+  const awaited = () => [...(connected ? [] : ['the greeting']), ...(marked ? [] : ['a read mark answered with 200']),
+    ...[...open].map(request => 'the end of ' + what(request))];
+  /** What is missing before the list has been read twice and no other read may follow. A wait that runs out shows it. */
   return async () => {
-    const settled = () => connected && marked && open.size === 0;
-    const before = settled();
+    const before = awaited();
     // The page asks again as soon as it has the answer or the greeting, so after a turn of its own that request is in `open`.
     await page.evaluate(() => new Promise<void>(done => { setTimeout(done, 0); }));
-    return before && settled() ? reads : 0;
+    return [...new Set([...before, ...awaited(), ...(reads < 2 ? ['two list reads, not ' + String(reads)] : [])])];
   };
 }
 
@@ -148,7 +149,7 @@ async function takesNothing(browser: Browser, size: Size) {
   const edit = list.getByRole('button', { name: '編輯', exact: true });
   const takeOver = list.getByRole('button', { name: '改由我接手', exact: true });
   await alice.goto('/#/channel/' + encodeURIComponent(channelId) + '/' + encodeURIComponent(topic));
-  const listReads = listReadsAfterReload(alice, channelId);
+  const missing = listReadsAfterReload(alice, channelId);
   await alice.reload();
   await expect(mine).toContainText(before, slow);
   await closeColumn(alice);
@@ -157,7 +158,7 @@ async function takesNothing(browser: Browser, size: Size) {
   await expect(edit).toHaveCount(1);
   // The page reads the channel list when it opens, again once it is connected, and once more when marking the conversation
   // read overlaps one of those. None of them may be the one that finds the channel archived.
-  await expect.poll(listReads, slow).toBeGreaterThanOrEqual(2);
+  await expect.poll(missing, slow).toEqual([]);
 
   // The edit form and the message box are open when the channel is archived.
   await edit.click();

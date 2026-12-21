@@ -182,7 +182,7 @@ void test('messages of an archived channel still become a work item and a decisi
     const copied = (await (kind === 'work_item'
       ? sql<{ text: string }>`select description as text from work_items where tenant_id = ${f.tenantId} and id = ${objectId}`
       : sql<{ text: string }>`select context as text from decisions where tenant_id = ${f.tenantId} and id = ${objectId}`)
-      .execute(admin)).rows[0]?.text;
+      .execute(admin)).rows.at(0)?.text;
     assert.ok(copied?.includes(message.body), kind + ' carries the old message');
   }
 });

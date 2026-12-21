@@ -296,8 +296,10 @@ void test('the summary of an Agent or a schedule is not posted in an archived ch
 void test('archived while its work waits: the work ends, its line stays as it was and its page says why once', async () => {
   const topic = 'waiting-' + suffix;
   const taskId = await ask(topic, false);
-  const [waiting, ...more] = await agentLines(topic);
-  assert.ok(waiting && more.length === 0, 'the work has one line');
+  const lines = await agentLines(topic);
+  assert.equal(lines.length, 1, 'the work has one line');
+  const waiting = lines.at(0);
+  assert.ok(waiting);
   assert.equal((await task(taskId)).status_message_id, waiting.id);
   assert.equal(waiting.body, 'carol 交辦的工作等待中。');
   await archive(open, true);
@@ -357,8 +359,10 @@ void test('once the channel is open again, work gets its line and its result the
   await beat();
   await claim(taskId);
   await taken(await complete(taskId));
-  const [line, ...more] = await agentLines(topic);
-  assert.ok(line && more.length === 0, 'the work has one line');
+  const lines = await agentLines(topic);
+  assert.equal(lines.length, 1, 'the work has one line');
+  const line = lines.at(0);
+  assert.ok(line);
   assert.notEqual(line.body, 'carol 交辦的工作等待中。');
   assert.equal(await details(line.id), 1, 'the line has the result');
   assert.equal(await archivedSteps(taskId), 0);
