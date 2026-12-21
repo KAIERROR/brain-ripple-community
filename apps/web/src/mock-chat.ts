@@ -16,7 +16,6 @@ import { containsAll, displayText, searchSnippet, searchTerms } from '@brain-rip
 import type { MessageSearchHit } from '@brain-ripple/contracts/search';
 
 import type { AgentChannelMessage, AgentMessageFields, ChannelMessage } from './agent-messages.tsx';
-import { guestBlocked } from './channel-agent-settings.tsx';
 import type { AgentPause, AutoSpeakState } from './channel-agent-settings.tsx';
 
 const tenant = 'tnt_demo';
@@ -137,7 +136,7 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     summary(me.id, `${me.name} 交辦的工作等待中。`, 'direct', false, true);
     // Agents asking each other in 產品, which allows Agents to speak on their own. Made-up Agents and owners;
     // the locked reply carries only the server's fixed sentence, never an amount.
-    // You own 產品 (on) and 工程, which has a guest, so the switch cannot turn on there.
+    // You own 產品 (on) and 工程, which has a guest, so the server refuses to turn it on there.
     Object.assign(product, { agent_auto_speak: true, my_role: 'owner' });
     Object.assign(engineering, { agent_auto_speak: false, agent_auto_speak_blocked: true, my_role: 'owner' });
     const say = (author: string, body: string, fields: AgentMessageFields) => {
@@ -278,11 +277,9 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
       const found = find(channelId);
       const message = post(channelId, me.id, topic, body);
       emit({ type: 'message.created', message });
-      // FAKE: stands for somebody adding a guest, which turns the switch off without this person doing anything. With
-      // 「未通知」 the screen has not heard of it yet, so turning the switch on is refused.
+      // FAKE: stands for somebody adding a guest, which turns the switch off without this person doing anything.
       const guestJoined = { agent_auto_speak: false, agent_auto_speak_blocked: true };
       if (body.includes('[訪客加入]')) emit({ type: 'channel.joined', channel: changeAutoSpeak(found, guestJoined) });
-      if (body.includes('[訪客加入未通知]')) changeAutoSpeak(found, guestJoined);
       if (body.includes('[設定儲存失敗]')) nextSaveFails = true;
       // FAKE: a slow answer for the paused Agents, until the second message lets it through.
       if (body.includes('[暫停清單讀取中]')) heldPauses = new Promise(resolve => { releasePauses = resolve; });
@@ -353,7 +350,7 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
         const found = find(channelId);
         if (found.my_role !== 'owner') throw new ApiFailure(403);
         if (nextSaveFails) { nextSaveFails = false; throw new ApiFailure(500); }
-        if (enabled && guestBlocked(found)) throw new ApiFailure(409, undefined, 'guest_present');
+        if (enabled && found.agent_auto_speak_blocked === true) throw new ApiFailure(409, undefined, 'guest_present');
         return changeAutoSpeak(found, { agent_auto_speak: enabled });
       }),
       pauses: async channelId => {

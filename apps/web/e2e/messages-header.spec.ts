@@ -68,9 +68,10 @@ for (const width of [720, 1120]) {
     await shot(page, `messages-${String(width)}-all-topics-typing.png`);
     expect(await lowContrast(page, '.conversation-header', '.composer', '.agent-message')).toEqual([]);
 
-    // ⋯ open: what 「Agent 可自動發言」 is and what it means here, readable.
+    // ⋯ open: what 「Agent 自動發言」 is and what it means here, readable.
     const more = await channelMore(page);
-    await expect(more.getByRole('note')).toContainText('Agent 可自動發言：開');
+    await expect(more.getByRole('note')).toContainText('Agent 自動發言（還沒開放）：開');
+    await expect(more.getByRole('note')).toContainText('這個功能還沒開放，Agent 只在被 @ 時回覆。要關掉請到頻道設定。');
     await shot(page, `messages-${String(width)}-more-open.png`);
     expect(await lowContrast(page, '.conversation-header')).toEqual([]);
     await page.keyboard.press('Escape');
@@ -162,7 +163,7 @@ test('頻道名很長時，主題清單仍在按鈕正下方而且不超出畫�
     await inTopics(page, list => directlyUnder(list, 'short name', width));
   }
 
-  // 30 characters, and no 「Agent 可自動發言」 in the row, so the name has the most room to push the button to the right.
+  // 30 characters, and no 「Agent 自動發言」 in the row, so the name has the most room to push the button to the right.
   const long = '客戶成功與產品設計每週同步討論以及跨部門專案進度追蹤公告頻道';
   await page.setViewportSize({ width: 1120, height: 900 });
   await (await messageAdd(page)).getByRole('button', { name: '建立頻道' }).click();

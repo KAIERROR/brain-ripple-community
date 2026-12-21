@@ -5,7 +5,7 @@ import { agentLimitsMe } from '@brain-ripple/contracts/a2a';
 import type { AgentLimitsMe } from '@brain-ripple/contracts/a2a';
 
 import {
-  acceptLabel, AgentA2aSettingsView, AgentLimitNoticesView, companyStreakText, pauseAllLabel, showsA2aSettings, streakText,
+  acceptLabel, acceptUnusedText, AgentA2aSettingsView, AgentLimitNoticesView, companyStreakText, pauseAllLabel, showsA2aSettings, streakText,
 } from './agent-a2a-settings.tsx';
 import type { AgentA2aSettingsViewProps } from './agent-a2a-settings.tsx';
 import { httpAgentsApi } from './agents-api.ts';
@@ -37,6 +37,7 @@ test('only my own 幕僚 and personal Agents show the settings: not another pers
 test('the page shows the switch, this Agent’s 今天 12／15 則 and my total 21／30 則', () => {
   const html = view();
   expect(html).toContain(acceptLabel);
+  expect(html).toContain('目前還用不到');
   expect(html).toMatch(/role="switch"[^>]*checked=""/);
   expect(html).toContain('今天 12／15 則');
   expect(html).toContain('今天 21／30 則');
@@ -49,6 +50,7 @@ test('switched off reads 不接受; 0 today is the empty state; at the limit say
   expect(off).toContain('role="switch"');
   expect(off).not.toMatch(/role="switch"[^>]*checked=""/);
   expect(off).toContain('不接受');
+  expect(off).toContain(acceptUnusedText);
   expect(off).toContain('今天還沒有回別人的 Agent（上限 15 則）');
   const full = view({ limits: limits({ agents: [{ agent_id: 'agt_a', today: 15, limit: 15 }], mine: { today: 30, hour: 0 } }) });
   expect(full).toContain('今天 15／15 則，已到上限');
@@ -60,6 +62,7 @@ test('no switch for a 幕僚 (the API answers null) or before the Agent is read;
     const html = view({ accept });
     expect(html).not.toContain('role="switch"');
     expect(html).not.toContain(acceptLabel);
+    expect(html).not.toContain(acceptUnusedText);
     expect(html).toContain('今天 12／15 則');
     expect(html).toContain(pauseAllLabel);
   }
