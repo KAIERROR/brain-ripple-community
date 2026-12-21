@@ -141,10 +141,11 @@ void test('a personal document is on the list of its owner alone, also when it i
   await share(given, 'alice');
   await alreadyFailed(given, 3, 'index');
   await known();
-  assert.equal((await call('alice', kbApiPaths.doc(given))).status, 200, 'control: they read it');
   assert.deepEqual(await listed('alice'), []);
   assert.deepEqual(await listed('dave'), []);
   assert.equal((await told('bob', given)).link_failed, true);
+  // Last: opening a document works its links out, and then they have not failed any more.
+  assert.equal((await call('alice', kbApiPaths.doc(given))).status, 200, 'control: they read it');
 });
 
 void test('the core gets the numbers, and no name of a document in a channel it is not in', async () => {
