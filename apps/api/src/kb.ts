@@ -2023,6 +2023,7 @@ export class KbService {
           await sql`update kb_sources set canonical = 'postgres', imported_at = now(), imported_commit = ${headCommit},
             updated_at = now() where tenant_id = ${session.tenantId} and id = ${run.source_id}`.execute(tx);
         }
+        await this.tryLinksAgain(tx, session.tenantId, runId);
       }
       await sql`delete from kb_sync_batches where tenant_id = ${session.tenantId} and run_id = ${runId}`.execute(tx);
       await sql`update kb_sync_runs set status = ${outcome}, head_commit = ${headCommit}, error_kind = ${kind},
@@ -2063,6 +2064,26 @@ export class KbService {
       }
     }
     return true;
+  }
+
+  /** While GitHub is the source nobody can ask for another try of links that failed, so every sync that goes through is
+   *  one, also a sync without a change. The database says whether this run is one of such a source and still going on; an
+   *  import has made its source another kind by now. The failures go when the links catch up with the text (193), so for
+   *  the length of these two statements they do. Nobody else sees that: the locks and the transaction are still held. */
+  private async tryLinksAgain(tx: DbTransaction, tenantId: string, runId: string) {
+    const failed = (await sql<{ id: string; links_rev: number }>`select d.id, d.links_rev from kb_sync_runs r
+        join kb_sources s on s.tenant_id = r.tenant_id and s.id = r.source_id and s.canonical = 'github'
+        join kb_docs d on d.tenant_id = s.tenant_id and d.source_id = s.id and d.links_rev < d.rev
+      where r.tenant_id = ${tenantId} and r.id = ${runId} and r.status = 'running'
+        and exists (select from kb_link_attempts a where a.tenant_id = d.tenant_id and a.doc_id = d.id and a.kind = 'link'
+          and a.failures > 0)
+      order by d.id for update of d`.execute(tx)).rows;
+    if (failed.length === 0) return;
+    const ids = failed.map((doc) => doc.id);
+    await sql`update kb_docs set links_rev = rev where tenant_id = ${tenantId} and id = any(${ids}::text[])`.execute(tx);
+    await sql`update kb_docs d set links_rev = v.links_rev
+      from unnest(${ids}::text[], ${failed.map((doc) => doc.links_rev)}::int[]) as v(id, links_rev)
+      where d.tenant_id = ${tenantId} and d.id = v.id`.execute(tx);
   }
 
   /** A document whose file is now above what the owner of its personal space may read. Nothing of the file is written;

@@ -81,18 +81,23 @@ async function newSource(spaces: Record<string, DataLevel | null> = {}) {
   for (const space of made) await sync.markPendingCommitted(tenantId, { type: 'kb_space', id: space.id });
   assert.equal(await sync.flush(tenantId, made.map((space) => ({ type: 'kb_space' as const, id: space.id }))), true);
   let round = 0;
-  /** Sends these changes, each list as a request of its own; `finish` is the last request. */
-  const send = async (trigger: 'schedule' | 'import', requests: readonly (readonly KbChange[])[], service = kb) => {
+  /** Sends these changes, each list as a request of its own; `finish` is the last request. `exclude`: what the Bridge
+   *  leaves out; `resend`: whether it was asked for every file again. */
+  const send = async (trigger: 'schedule' | 'manual' | 'import', requests: readonly (readonly KbChange[])[], service = kb,
+    exclude: readonly string[] = []) => {
     round++;
     const runId = 'kbr_kbbatch_' + hex + '_' + String(round);
     await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status, requested_by)
       values (${runId}, ${tenantId}, ${id}, ${trigger}, 'queued', ${trigger === 'import' ? people.boss.id : null})`.execute(admin);
-    assert.equal((await service.claim(alice, bridge))?.run_id, runId);
+    const claimed = await service.claim(alice, bridge, exclude);
+    assert.equal(claimed?.run_id, runId);
     const add = async (changes: readonly KbChange[]) => {
       assert.equal(await service.applyChanges(alice, bridge, runId, commit, changes), changes.length);
     };
     for (const changes of requests) await add(changes);
-    return { runId, add, finish: () => service.complete(alice, bridge, runId, 'succeeded', commit, null) };
+    const finish = (status: 'succeeded' | 'failed' = 'succeeded') =>
+      service.complete(alice, bridge, runId, status, commit, status === 'failed' ? 'other' : null);
+    return { runId, add, finish, resend: claimed.resend_all };
   };
   const bring = async (...args: Parameters<typeof send>) => {
     const sent = await send(...args);
@@ -135,6 +140,11 @@ const linksOf = async (sourceId: string) => (await sql<{ path: string; ord: numb
     (select t.path from kb_docs t where t.tenant_id = l.tenant_id and t.id = l.to_doc_id) as leads_to
   from kb_links l join kb_docs d on d.tenant_id = l.tenant_id and d.id = l.from_doc_id
   where d.tenant_id = ${tenantId} and d.source_id = ${sourceId} order by d.path collate "C", l.ord`.execute(admin)).rows;
+
+/** Where the links of a source are in the table, and who wrote them: the same for one that was left alone. */
+const placesOf = async (sourceId: string) => (await sql<{ place: string }>`select l.ctid::text || ' ' || l.xmin::text as place from kb_links l
+    join kb_docs d on d.tenant_id = l.tenant_id and d.id = l.from_doc_id
+  where d.tenant_id = ${tenantId} and d.source_id = ${sourceId} order by d.path collate "C", l.ord`.execute(admin)).rows.map((row) => row.place);
 
 /** The same requests once as a sync and once as an import, each into a new source. */
 async function bothWays(spaces: Record<string, DataLevel | null>, requests: readonly (readonly KbChange[])[]) {
@@ -336,12 +346,9 @@ void test('a sync does not write a link again whose page stays the same', async 
   const source = await newSource();
   await source.bring('schedule', [[upsert('頁/一.md', '[[二]] [[三]]\n'), upsert('頁/二.md', '# 二\n')]]);
   await workOutLinks();
-  const rows = async () => (await sql<{ ord: number; place: string }>`select l.ord, l.ctid::text || ' ' || l.xmin::text as place from kb_links l
-    join kb_docs d on d.tenant_id = l.tenant_id and d.id = l.from_doc_id
-    where d.tenant_id = ${tenantId} and d.source_id = ${source.id} order by l.ord`.execute(admin)).rows.map((row) => row.place);
-  const [second, third] = await rows();
+  const [second, third] = await placesOf(source.id);
   await source.bring('schedule', [[upsert('頁/二.md', '# 二，改過\n'), upsert('頁/三.md', '# 三\n')]]);
-  const [secondNow, thirdNow] = await rows();
+  const [secondNow, thirdNow] = await placesOf(source.id);
   assert.equal(secondNow, second, 'the link to the page that was there is the same row');
   assert.notEqual(thirdNow, third, 'the link whose page is new was written');
   assert.deepEqual((await linksOf(source.id)).map((link) => link.leads_to), ['頁/二.md', '頁/三.md']);
@@ -542,4 +549,108 @@ void test('a sync and an import let other requests go first every few steps', as
     });
     await settled(admin, tenantId);
   }
+});
+
+const versions = async (source: Awaited<ReturnType<typeof newSource>>) =>
+  (await source.docs()).map((doc) => [doc.path, doc.rev, doc.links_rev]);
+
+void test('a sync that changes only who a file is shared with leaves its links alone', async () => {
+  const source = await newSource({ 頁: null });
+  const page = (reader: string) => upsert('頁/從.md', "---\nshare: ['" + reader + "']\n---\n\n[[到]] [[沒有]]\n");
+  const sharedWith = async () => (await sql<{ subject: string }>`select x.subject from kb_doc_shares x
+    join kb_docs d on d.tenant_id = x.tenant_id and d.id = x.doc_id
+    where d.tenant_id = ${tenantId} and d.source_id = ${source.id}`.execute(admin)).rows.map((row) => row.subject);
+  await source.bring('schedule', [[page('user:' + people.carol.id + '@example.test'), upsert('頁/到.md', '# 到\n')]]);
+  await workOutLinks();
+  const before = { versions: await versions(source), places: await placesOf(source.id) };
+  assert.deepEqual([before.versions, before.places.length, await sharedWith()],
+    [[['頁/到.md', 1, 1], ['頁/從.md', 1, 1]], 2, ['user']], 'control');
+  await source.bring('schedule', [[page('group:' + team)]]);
+  assert.deepEqual(await sharedWith(), ['group']);
+  assert.deepEqual({ versions: await versions(source), places: await placesOf(source.id) }, before);
+});
+
+void test('files that come again because fewer are left out keep their links', async () => {
+  const source = await newSource();
+  const files = [upsert('頁/從.md', '[[到]] [[計畫]]\n'), upsert('頁/到.md', '# 到\n')];
+  assert.equal(await (await source.send('schedule', [files], kb, ['計畫.md'])).finish(), true);
+  await workOutLinks();
+  const [first] = await placesOf(source.id);
+  assert.deepEqual((await linksOf(source.id)).map((link) => link.leads_to), ['頁/到.md', null], 'control');
+  const again = await source.send('schedule', [[...files, upsert('頁/計畫.md', '# 計畫\n')]]);
+  assert.equal(again.resend, true, 'control: every file is asked for again');
+  assert.equal(await again.finish(), true);
+  // The page that was left out has come, so the link to it leads there now.
+  assert.deepEqual((await linksOf(source.id)).map((link) => link.leads_to), ['頁/到.md', '頁/計畫.md']);
+  assert.equal((await placesOf(source.id)).at(0), first);
+  assert.deepEqual(await versions(source), [['頁/到.md', 1, 1], ['頁/從.md', 1, 1], ['頁/計畫.md', 1, 0]]);
+});
+
+void test('a new text takes its links and their backlinks away at once, and its own come when they are worked out', async () => {
+  for (const trigger of ['schedule', 'import'] as const) {
+    const source = await newSource({ 頁: null });
+    const files = (name: string) => [upsert('頁/從.md', open('[[' + name + ']]')), upsert('頁/新.md', open('# 新')), upsert('頁/舊.md', open('# 舊'))];
+    /** Where the link leads, and who links to the new page and to the old one. */
+    const seen = async () => {
+      await settled(admin, tenantId);
+      const backlinks = async (path: string) => {
+        const page = await kb.detail(alice, 'person', (await source.docs()).find((doc) => doc.path === path)?.id ?? '');
+        assert.ok(page, path);
+        return page.backlinks.map((doc) => doc.path);
+      };
+      return [(await linksOf(source.id)).map((link) => link.leads_to), await backlinks('頁/新.md'), await backlinks('頁/舊.md')];
+    };
+    await source.bring('schedule', [files('舊')]);
+    await workOutLinks();
+    assert.deepEqual(await seen(), [['頁/舊.md'], [], ['頁/從.md']], 'control: ' + trigger);
+    await source.bring(trigger, [files('新')]);
+    assert.deepEqual(await seen(), [[], [], []], trigger);
+    await workOutLinks();
+    assert.deepEqual(await seen(), [['頁/新.md'], ['頁/從.md'], []], trigger);
+  }
+});
+
+const untouched = { failures: [3, 3], versions: [['頁/到.md', 1, 0], ['頁/從.md', 1, 0]], links: [] };
+/** A source with a link whose documents have failed three times, so that the work leaves them alone. */
+async function givenUp() {
+  const source = await newSource();
+  await source.bring('schedule', [[upsert('頁/從.md', '[[到]]\n'), upsert('頁/到.md', '# 到\n')]]);
+  await sql`insert into kb_link_attempts (tenant_id, doc_id, kind, rev, failures, error_code)
+    select tenant_id, id, 'link', rev, 3, 'write_failed' from kb_docs where tenant_id = ${tenantId} and source_id = ${source.id}`.execute(admin);
+  /** What is there after the work had its turn: the failures, the versions, and where the link leads. */
+  const left = async () => {
+    await workOutLinks();
+    const failures = (await sql<{ failures: number }>`select a.failures from kb_link_attempts a
+      join kb_docs d on d.tenant_id = a.tenant_id and d.id = a.doc_id
+      where d.tenant_id = ${tenantId} and d.source_id = ${source.id}`.execute(admin)).rows.map((row) => row.failures);
+    return { failures, versions: await versions(source), links: (await linksOf(source.id)).map((link) => link.leads_to) };
+  };
+  assert.deepEqual(await left(), untouched, 'control: nothing is tried by itself');
+  return { ...source, left };
+}
+
+void test('links that failed three times are tried again after the next sync that goes through, also one without a change', async () => {
+  for (const trigger of ['schedule', 'manual'] as const) {
+    const source = await givenUp();
+    await source.bring(trigger, [[]]);
+    assert.deepEqual(await versions(source), untouched.versions, 'the sync itself works out no link and does not say so');
+    assert.deepEqual(await source.left(), { failures: [], versions: [['頁/到.md', 1, 1], ['頁/從.md', 1, 1]], links: ['頁/到.md'] }, trigger);
+  }
+});
+
+void test('neither a sync that fails nor one of another source is a new try for links that failed three times', async () => {
+  const source = await givenUp(), other = await newSource();
+  await other.bring('schedule', [[]]);
+  assert.deepEqual(await source.left(), untouched, 'after a sync of another source');
+  assert.equal(await (await source.send('schedule', [[]])).finish('failed'), true);
+  assert.deepEqual(await source.left(), untouched, 'after a sync that failed');
+});
+
+void test('a sync that is still going on when its source is an imported one is no new try for links that failed', async () => {
+  const source = await givenUp();
+  const sent = await source.send('schedule', [[]]);
+  await sql`update kb_sources set canonical = 'postgres', imported_at = now(), imported_commit = ${commit}
+    where tenant_id = ${tenantId} and id = ${source.id}`.execute(admin);
+  const ended = await sent.finish();
+  assert.deepEqual([await source.left(), ended], [untouched, false]);
 });

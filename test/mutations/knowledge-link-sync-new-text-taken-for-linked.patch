@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-batches.integration.ts
+# expect-red: a new text takes its links and their backlinks away at once, and its own come when they are worked out
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index e83ac654..f373cc0f 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1941,7 +1941,7 @@
+           .execute(tx);
+         // The links are those of this text only: the old ones go now, and LinkBackfill works out the new ones. A file with
+         // the text it had keeps its links, because without a new version nothing would work them out again.
+-        await sql`update kb_docs set rev = ${rev} where tenant_id = ${session.tenantId} and id = ${doc}`.execute(tx);
++        await sql`update kb_docs set rev = ${rev}, links_rev = ${rev} where tenant_id = ${session.tenantId} and id = ${doc}`.execute(tx);
+         await sql`delete from kb_links where tenant_id = ${session.tenantId} and from_doc_id = ${doc}`.execute(tx);
+       }
+       await addFolders(change.path, space);

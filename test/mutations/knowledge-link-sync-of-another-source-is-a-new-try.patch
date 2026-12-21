@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-batches.integration.ts
+# expect-red: neither a sync that fails nor one of another source is a new try for links that failed three times
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index e83ac654..c668485b 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -2073,7 +2073,7 @@
+   private async tryLinksAgain(tx: DbTransaction, tenantId: string, runId: string) {
+     const failed = (await sql<{ id: string; links_rev: number }>`select d.id, d.links_rev from kb_sync_runs r
+         join kb_sources s on s.tenant_id = r.tenant_id and s.id = r.source_id and s.canonical = 'github'
+-        join kb_docs d on d.tenant_id = s.tenant_id and d.source_id = s.id and d.links_rev < d.rev
++        join kb_docs d on d.tenant_id = s.tenant_id and d.links_rev < d.rev
+       where r.tenant_id = ${tenantId} and r.id = ${runId} and r.status = 'running'
+         and exists (select from kb_link_attempts a where a.tenant_id = d.tenant_id and a.doc_id = d.id and a.kind = 'link'
+           and a.failures > 0)

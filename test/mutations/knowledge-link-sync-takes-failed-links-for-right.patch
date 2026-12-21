@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-import-batches.integration.ts
+# expect-red: links that failed three times are tried again after the next sync that goes through, also one without a change
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index e83ac654..b1c135da 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -2081,9 +2081,6 @@
+     if (failed.length === 0) return;
+     const ids = failed.map((doc) => doc.id);
+     await sql`update kb_docs set links_rev = rev where tenant_id = ${tenantId} and id = any(${ids}::text[])`.execute(tx);
+-    await sql`update kb_docs d set links_rev = v.links_rev
+-      from unnest(${ids}::text[], ${failed.map((doc) => doc.links_rev)}::int[]) as v(id, links_rev)
+-      where d.tenant_id = ${tenantId} and d.id = v.id`.execute(tx);
+   }
+ 
+   /** A document whose file is now above what the owner of its personal space may read. Nothing of the file is written;
